@@ -1,6 +1,6 @@
 # taka 機能一覧
 
-[README](../README.md) · [要件と受け入れ条件](requirements.md) · [MCP ツール設計](mcp.md)
+[README](../README.md) · [画面一覧と遷移図](screens.md) · [要件と受け入れ条件](requirements.md) · [MCP ツール設計](mcp.md)
 
 初版では 4 分野、計 23 機能を想定している。現在は設計段階で、各機能は未実装。
 
