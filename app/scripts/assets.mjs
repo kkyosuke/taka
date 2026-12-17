@@ -27,3 +27,15 @@ const board = template
   .replace("<body>", "<body data-authenticated>");
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
+
+// The PC console uses fictional data only. Serve its HTML behind the admin route.
+const adminDir = "../docs/admin";
+await mkdir("public/demo/admin", { recursive: true });
+for (const file of ["admin.css", "data.js", "admin.js"]) {
+  await copyFile(adminDir + "/" + file, "public/demo/admin/" + file);
+}
+const admin = (await readFile(adminDir + "/index.html", "utf8"))
+  .replaceAll("../../assets/brand/", "/brand/")
+  .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/admin/$2"')
+  .replace("<body>", "<body data-hosted>");
+await writeFile(".generated/admin.html", admin);
