@@ -140,3 +140,20 @@ const count = (k) => allRuns.filter((r) => r.k === k).length;
 
 const questions = rows.filter((r) => r.k === 2);
 const findTask = (id) => byId(id) || allRuns.find((r) => r.id === id);
+
+// W02 and W04 share the same reports for each open question.
+byId(123).reports = [
+  ["09:02", "昨日の変更 12 件のレビューを開始しました。"],
+  ["10:15", "手動で編集された 8 件を確認しました。指摘事項はありません。"],
+];
+byId(123).progress = { label: "レビュー済み", value: 8, total: 12 };
+byId(122).reports = [
+  [
+    "09:35",
+    "確認待ちのタスクを見落とさないよう、通知先と送信のタイミングを確認しています。",
+  ],
+  [
+    "09:58",
+    "現在の通知先は担当者のみです。30 分経過後に送るリマインダーの文面を用意しました。",
+  ],
+];

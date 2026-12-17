@@ -1,6 +1,7 @@
 // W04 on phones. Keep the active task and each draft when changing views.
 const phone = matchMedia("(max-width: 800px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const courier = document.querySelector("#courier").content.firstElementChild;
 let currentId, pausedId;
 
 function renderDeck(waiting) {
@@ -19,32 +20,40 @@ function renderDeck(waiting) {
     };
     return;
   }
-  const dots = waiting
-    .map((r, i) => `<i class="${i === index ? "selected" : ""}"></i>`)
+  $("#position").textContent = `${index + 1} / ${waiting.length}`;
+  const plan = plans.find(({ runs }) => runs.includes(task));
+  const reports = (task.reports || [])
+    .slice(-2)
+    .map(([at, text]) => `<li><time>${at}</time><span>${text}</span></li>`)
     .join("");
   cards.innerHTML = `
-  <div class="deck ${waiting.length > 1 ? "stacked" : ""}">
-   <svg class="sky" viewBox="0 0 350 100" aria-hidden="true">
-    <path fill="#e3edff" d="M13 65a12 12 0 0 1 13-13 20 20 0 0 1 39 0 13 13 0 0 1 14 13z M275 46a9 9 0 0 1 9-8 16 16 0 0 1 31 0 9 9 0 0 1 12 8z"/>
-    <path stroke="#c6dcff" stroke-width="3" d="M48 74h21m9 0h6m183-18h7m8 0h19"/>
-    <path fill="#ffbf00" d="M103 20q1 9 8 10-7 1-8 10-1-9-8-10 7-1 8-10M248 62q1 10 9 11-8 1-9 11-1-10-9-11 8-1 9-11"/>
-    <circle fill="#92baff" cx="110" cy="83" r="3"/><circle fill="#92baff" cx="232" cy="23" r="2.5"/>
-   </svg>
+  <div class="deck">
    <div class="parcel">
     <article class="card">
-      <a href="${link(task, "todo")}" class="cardtitle"><strong>${task.title}</strong><span>詳細 ${arrow}</span></a>
-      <div class="author">${avatar(task.a)}${names[task.a]}<time>${task.time}</time></div>
-      <p class="question">${task.text}</p>
+      <a href="${link(task, "todo")}" class="cardtitle">
+        <div class="ticket">TK-${task.id}</div><span>詳細を見る ${arrow}</span>
+      </a>
+      <h1>${task.title}</h1>
+      <div class="author">${avatar(task.a)}${names[task.a]}
+        ${plan ? `<span class="due">${repeat}${plan.when}</span>` : ""}
+      </div>
+      <div class="context">
+        ${taskProgress(task)}
+        ${reports ? `<ol class="reports">${reports}</ol>` : ""}
+      </div>
+      <div class="question">
+        <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
+        <p>${task.text}</p>
+      </div>
       <form class="reply" data-task="${task.id}">
-       <textarea required rows="3" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
+       <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
        <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
        <button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}送信</button>
       </form>
     </article>
    </div>
-   <div class="position" aria-label="${waiting.length}件中${index + 1}件目">${waiting.length > 1 ? dots : ""}</div>
   </div>`;
-  cards.querySelector(".parcel").prepend($("#courier").content.cloneNode(true));
+  cards.querySelector(".parcel").prepend(courier);
   cards.querySelector(".skip").onclick = () => {
     if (waiting.length === 1) pausedId = task.id;
     else currentId = waiting[(index + 1) % waiting.length].id;
@@ -54,29 +63,40 @@ function renderDeck(waiting) {
 
 async function advanceCard(deck, action) {
   if (deck.inert) return;
+  const keyboard = deck.querySelector("button:focus-visible");
   deck.inert = true;
-  deck.classList.remove("arrived", "skipped");
   const sending = action === "deliver";
-  // Return the grip point to view when the soft keyboard has scrolled the page.
+  const cards = $("#cards");
   window.scrollTo(0, 0);
-  if (!reducedMotion.matches) {
-    deck.classList.add(action);
-    const target = deck.querySelector(sending ? ".parcel" : "article");
-    await Promise.allSettled(target.getAnimations().map((a) => a.finished));
-  }
-  // A tab change can replace the deck while the outgoing card is in flight.
+  // Keep the new card in place underneath the one being carried away.
   if (sending) {
+    // Match the talons' position when the user pressed Send.
+    deck.style.setProperty("--pickup", getComputedStyle(courier).translate);
     renderBoard();
     renderPlans();
   }
-  if (!deck.isConnected) return;
   renderTodo();
-  const next = $("#cards .deck");
-  if (next && currentPage === "todo") {
-    next.classList.add(sending ? "arrived" : "skipped");
-    next.querySelector(".cardtitle").focus({ preventScroll: true });
+  const next = cards.querySelector(".deck");
+  if (!reducedMotion.matches) {
+    deck.classList.add(action, "outgoing");
+    if (sending) deck.querySelector(".parcel").prepend(courier);
+    cards.append(deck);
+    if (next) next.inert = true;
+    const target = deck.querySelector(sending ? ".parcel" : "article");
+    await Promise.allSettled(target.getAnimations().map((a) => a.finished));
+    deck.remove();
+    if (next?.isConnected) {
+      if (sending) next.querySelector(".parcel").prepend(courier);
+      next.inert = false;
+    }
+  }
+  if (currentPage !== "todo") return;
+  if (keyboard && document.activeElement === document.body) {
+    cards
+      .querySelector(".cardtitle, .paused button, .empty a")
+      ?.focus({ preventScroll: true });
   }
   $("#deck-status").textContent =
     (sending ? "送信しました。" : "スキップしました。") +
-    ($("#cards strong")?.textContent || "返信待ちはありません。");
+    ($("#cards h1, #cards strong")?.textContent || "返信待ちはありません。");
 }

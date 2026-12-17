@@ -22,13 +22,6 @@
         /></a>
         <span class="team">開発チーム</span>
         <nav aria-label="メイン">
-          <a href="#todo"
-            ><svg viewBox="0 0 24 24">
-              <path
-                d="M3 14l3-10h12l3 10v6H3zM3 14h5l2 3h4l2-3h5M9 9l2 2 4-4"
-              /></svg
-            >Todo <b id="badge"></b
-          ></a>
           <a href="#tasks"
             ><svg viewBox="0 0 24 24">
               <path
@@ -36,6 +29,15 @@
               /></svg
             >タスク一覧</a
           >
+          <a class="home" href="#todo"
+            ><svg viewBox="0 0 24 24">
+              <path
+                d="M3 14l3-10h12l3 10v6H3zM3 14h5l2 3h4l2-3h5M9 9l2 2 4-4"
+              /></svg
+            ><span class="home-icon"
+              ><img src="../../assets/brand/mascot.svg" alt="" /></span
+            >Todo <b id="badge"></b
+          ></a>
           <a href="#schedules"
             ><svg viewBox="0 0 24 24">
               <path
@@ -59,6 +61,10 @@
         </div>
         <div class="tabs" id="inbox" role="group" aria-label="返信状況"></div>
         <div id="cards"></div>
+        <div class="deck-tools">
+          <button id="reply-history" hidden></button>
+          <span id="position"></span>
+        </div>
         <div class="sr-only" role="status" id="deck-status"></div>
       </section>
       <section id="page-tasks" hidden>
