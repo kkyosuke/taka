@@ -167,6 +167,18 @@ p.question,
     flex: 1;
     max-width: 100%;
   }
+  #w02 dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    font-size: 13px;
+  }
+  #w02 dt {
+    display: block;
+  }
+  #w02 dl div {
+    min-height: 28px;
+  }
   .w-feed .reply {
     margin: 12px;
   }
@@ -215,4 +227,140 @@ p.question,
 }
 #load-state button {
   min-height: 44px;
+}
+
+.request-actions,
+#new-request,
+#request-editor :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#new-request,
+#request-editor footer button {
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  color: var(--blue);
+  background: var(--tint);
+}
+#new-request,
+#request-editor button[type="submit"] {
+  background: var(--blue);
+  color: white;
+}
+#new-request {
+  gap: 5px;
+}
+#new-request span {
+  font-size: 20px;
+}
+#edit-request {
+  margin-left: auto;
+  padding: 10px 12px;
+  margin-block: -8px;
+  font-size: 14px;
+  color: var(--blue);
+  background: var(--tint);
+  border-radius: 10px;
+}
+body:has(#request-editor[open]) {
+  overflow: hidden;
+}
+#request-editor {
+  width: min(520px, 100%);
+  max-width: none;
+  max-height: 95dvh;
+  border: 0;
+  color: var(--ink);
+  padding: 0;
+  border-radius: 22px;
+  box-shadow: 0 16px 70px #09224730;
+  overscroll-behavior: contain;
+}
+#request-editor::backdrop {
+  background: #0c214566;
+}
+#request-editor form {
+  display: grid;
+  gap: 18px;
+  padding: 26px;
+}
+#request-editor header {
+  position: static;
+  background: none;
+  border: 0;
+  padding: 0;
+  height: auto;
+}
+#request-editor h2 {
+  font-size: 21px;
+}
+#request-editor header button {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+}
+#request-editor label {
+  font-weight: bold;
+}
+#request-editor :is(p, small) {
+  color: var(--muted);
+  font-weight: normal;
+}
+#request-editor :is(input, textarea, select) {
+  display: block;
+  margin-top: 7px;
+  width: 100%;
+  height: auto;
+  border: 1px solid #becfe7;
+  background: white;
+  padding: 11px 12px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: normal;
+  resize: vertical;
+}
+#request-editor :is(input, textarea, select):focus {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+}
+#request-editor [role="alert"] {
+  color: #ab311d;
+}
+#request-editor footer {
+  justify-content: flex-end;
+}
+#request-editor form[inert] {
+  opacity: 0.65;
+}
+@media (max-width: 600px) {
+  #request-editor {
+    margin: auto 0 0;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #request-editor form {
+    padding: 18px;
+    gap: 15px;
+  }
+  #request-editor footer button {
+    flex: 1;
+    padding: 0 5px;
+    min-height: 50px;
+  }
+  #page-tasks .title {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .request-actions {
+    margin-left: auto;
+    gap: 6px;
+  }
+  #new-request {
+    padding: 0 10px;
+    gap: 2px;
+  }
 }

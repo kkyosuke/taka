@@ -56,6 +56,8 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed` の 4 種類。
 
+Web の「依頼する」で登録した単発タスクも `list_tasks` の `claimable_only: true` に含まれる。`requestUpdatedAt` があるタスクは人からの依頼。着手前は依頼者だけが編集できる。`claim_task` の応答で最新の依頼内容を確認してから作業を始める。
+
 ## 定期予定を使う例
 
 毎週月曜の朝 9 時にレビューする場合は `create_schedule` に次の引数を渡す。

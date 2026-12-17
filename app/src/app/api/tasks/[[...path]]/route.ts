@@ -8,6 +8,7 @@ import {
   listProjects,
   listTasks,
   recordEvent,
+  saveRequest,
   writeTask,
 } from "@/server/tasks/service";
 import {
@@ -48,6 +49,18 @@ async function respond(request: Request, context: Context) {
     );
     const { path = [] } = await context.params;
     const [id, action] = path;
+    if (id === "requests") {
+      if (method === "POST" && path.length === 1)
+        return json(
+          await saveRequest(db, actor, await parseBody(request)),
+          201,
+        );
+      if (method === "PATCH" && path.length === 2)
+        return json(
+          await saveRequest(db, actor, await parseBody(request), action),
+        );
+      missing();
+    }
     if (id === "notifications" && path.length === 1) {
       if (method === "GET") return json(await preferences(db, actor));
       if (method === "PATCH")

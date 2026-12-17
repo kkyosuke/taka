@@ -6,6 +6,7 @@ import {
   boardSnapshot,
   recordEvent,
   writeTask,
+  saveRequest,
   detail,
 } from "../../src/server/tasks/service.ts";
 import {
@@ -29,7 +30,7 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    d1Databases: ["DB"],
+    d1Databases: ["DB", "UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -43,10 +44,16 @@ const run = (sql: string, ...args: (string | number | null)[]) =>
 after(async () => {
   await mf.dispose();
 });
-before(async () => {
+type TestDB = typeof db;
+async function migrate(db: TestDB, from: number, to: number) {
   const dir = new URL("../../drizzle/", import.meta.url);
   for (const name of (await readdir(dir))
-    .filter((n) => n.endsWith(".sql"))
+    .filter(
+      (n) =>
+        n.endsWith(".sql") &&
+        Number(n.slice(0, 4)) >= from &&
+        Number(n.slice(0, 4)) <= to,
+    )
     .sort()) {
     const statements = (await readFile(new URL(name, dir), "utf8"))
       .split("--> statement-breakpoint")
@@ -54,6 +61,9 @@ before(async () => {
       .filter(Boolean);
     await db.batch(statements.map((s) => db.prepare(s)));
   }
+}
+before(async () => {
+  await migrate(db, 0, Infinity);
   await run(
     "INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','a@example.test',0,0),('v','B','b@example.test',0,0)",
   );
@@ -487,5 +497,67 @@ test("D1 で運営権限、監査と停止処理を一括確定し、古い版�
   assert.equal(
     await query("SELECT id FROM announcement WHERE author_id='u'").first(),
     null,
+  );
+});
+
+test("既存の D1 を 0004 に移行して履歴・通知・制約を保ち、Web 依頼を引き受ける", async () => {
+  const upgrade = await mf.getD1Database("UPGRADE");
+  await migrate(upgrade, 0, 3);
+  await upgrade.batch(
+    [
+      "INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('owner','User','example@example.test',0,0)",
+      "INSERT INTO board VALUES ('board','owner',0)",
+      "INSERT INTO agent(id,board_id,name,created_at) VALUES ('agent','board','AI',0)",
+      "INSERT INTO task(id,board_id,title,description,created_at,created_by) VALUES ('old','board','既存','変更しない',0,'agent')",
+      "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('first','old',1,'claim',1,'agent')",
+      "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES ('second','old',2,'question',2,'agent','対象は？')",
+    ].map((s) => upgrade.prepare(s)),
+  );
+  await migrate(upgrade, 4, 4);
+  const database = createAppDatabase(upgrade);
+  const human = { userId: "owner", boardId: "board" };
+  const ai = { agentId: "agent", boardId: "board" };
+  const existing = await detail(database, human, "old");
+  assert.equal(existing.title, "既存");
+  assert.equal(existing.requestUpdatedAt, null);
+  assert.equal(existing.events.length, 2);
+  assert.equal(
+    await upgrade
+      .prepare("SELECT event_id FROM notification_delivery")
+      .first("event_id"),
+    "second",
+  );
+  assert.equal(await upgrade.prepare("PRAGMA foreign_key_check").first(), null);
+  await assert.rejects(
+    upgrade.prepare("UPDATE task SET created_at=99").run(),
+    /immutable task origin/,
+  );
+  await recordEvent(database, human, "old", "replies", {
+    version: 2,
+    questionId: "second",
+    message: "すべて",
+  });
+  const input = { title: "新しい依頼", requestId: crypto.randomUUID() };
+  const request = await saveRequest(database, human, input);
+  assert.equal((await saveRequest(database, human, input)).id, request.id);
+  const edit = {
+    title: "変更後",
+    requestVersion: request.requestUpdatedAt!.getTime(),
+  };
+  const edited = await saveRequest(database, human, edit, request.id);
+  await assert.rejects(saveRequest(database, human, edit, request.id), {
+    status: 409,
+  });
+  const claimed = await recordEvent(database, ai, edited.id, "claim", {});
+  assert.equal(claimed.title, edit.title);
+  assert.equal(claimed.agentId, "agent");
+  await assert.rejects(
+    saveRequest(
+      database,
+      human,
+      { ...edit, requestVersion: edited.requestUpdatedAt!.getTime() },
+      request.id,
+    ),
+    { status: 409 },
   );
 });

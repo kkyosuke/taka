@@ -31,6 +31,7 @@ import {
   forbidden,
   missing,
   value,
+  TaskError,
   type Input,
 } from "./validation.ts";
 
@@ -66,6 +67,7 @@ export async function listTasks(
       description: task.description,
       createdAt: task.createdAt,
       createdBy: task.createdBy,
+      requestUpdatedAt: task.requestUpdatedAt,
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
       projectId: task.projectId,
@@ -199,27 +201,7 @@ export async function writeTask(
 ) {
   if (!actor.agentId) forbidden();
   fields(input, "title", "description", "projectId");
-  const attrs: Partial<typeof task.$inferInsert> = {};
-  if ("title" in input || !id) attrs.title = value(input.title, 160);
-  if ("description" in input || !id)
-    attrs.description = value(input.description ?? "", 10000, true);
-  if ("projectId" in input) {
-    const tag = input.projectId === null ? null : value(input.projectId, 128);
-    if (tag) {
-      const [found] = await db
-        .select({ id: project.id })
-        .from(project)
-        .where(
-          and(
-            eq(project.boardId, actor.boardId),
-            eq(project.id, tag),
-            isNull(project.archivedAt),
-          ),
-        );
-      if (!found) missing();
-    }
-    attrs.projectId = tag;
-  }
+  const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
     const taskId = randomUUID();
     await db.insert(task).values({
@@ -297,5 +279,131 @@ export async function recordEvent(
     body: kind === "claim" ? null : value(input.message, 5000),
     artifactUrl: artifact(input.artifactUrl),
   });
+  return detail(db, actor, id);
+}
+
+async function taskFields(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  partial: boolean,
+) {
+  const attrs: Partial<typeof task.$inferInsert> = {};
+  if ("title" in input || !partial) attrs.title = value(input.title, 160);
+  if ("description" in input || !partial)
+    attrs.description = value(input.description ?? "", 10000, true);
+  if ("projectId" in input) {
+    const tag = input.projectId === null ? null : value(input.projectId, 128);
+    if (tag) {
+      const [found] = await db
+        .select({ id: project.id })
+        .from(project)
+        .where(
+          and(
+            eq(project.boardId, actor.boardId),
+            eq(project.id, tag),
+            isNull(project.archivedAt),
+          ),
+        );
+      if (!found) missing();
+    }
+    attrs.projectId = tag;
+  }
+  return attrs;
+}
+
+// Browser requests use their own idempotency key. Only the board owner can
+// revise them, and only before the first event fixes the assignee.
+export async function saveRequest(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  id?: string,
+) {
+  if (!actor.userId) forbidden();
+  const { boardId } = actor;
+  fields(
+    input,
+    "title",
+    "description",
+    "projectId",
+    id ? "requestVersion" : "requestId",
+  );
+  const attrs = await taskFields(db, actor, input, !!id);
+  if (!id) {
+    const requestId = value(input.requestId, 36);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        requestId,
+      )
+    )
+      bad();
+    const now = new Date();
+    const [created] = await db
+      .insert(task)
+      .values({
+        id: randomUUID(),
+        boardId,
+        requestId,
+        requestUpdatedAt: now,
+        createdAt: now,
+        title: attrs.title!,
+        description: attrs.description!,
+        projectId: attrs.projectId,
+      })
+      .onConflictDoNothing({ target: [task.boardId, task.requestId] })
+      .returning({ id: task.id });
+    if (created) return detail(db, actor, created.id);
+    const [saved] = await db
+      .select()
+      .from(task)
+      .where(and(eq(task.boardId, boardId), eq(task.requestId, requestId)));
+    if (
+      !saved ||
+      saved.title !== attrs.title ||
+      saved.description !== attrs.description ||
+      saved.projectId !== (attrs.projectId ?? null)
+    )
+      throw new TaskError(
+        409,
+        "この依頼はすでに登録されています。タスク一覧で内容を確認してください。",
+      );
+    return detail(db, actor, saved.id);
+  }
+  const version = input.requestVersion;
+  if (
+    typeof version !== "number" ||
+    !Number.isSafeInteger(version) ||
+    version < 0 ||
+    version >= 8640000000000000 ||
+    !Object.keys(attrs).length
+  )
+    bad();
+  const [updated] = await db
+    .update(task)
+    .set({
+      ...attrs,
+      requestUpdatedAt: new Date(Math.max(Date.now(), version + 1)),
+    })
+    .where(
+      and(
+        eq(task.boardId, boardId),
+        eq(task.id, id),
+        eq(task.requestUpdatedAt, new Date(version)),
+        sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
+      ),
+    )
+    .returning({ id: task.id });
+  if (!updated) {
+    const [current] = await listTasks(db, actor, new URLSearchParams(), id);
+    if (!current) missing();
+    if (!current.requestUpdatedAt) forbidden();
+    throw new TaskError(
+      409,
+      current.agentId
+        ? "AI がすでに着手したため、編集できません。"
+        : "ほかの画面で依頼が更新されました。最新の内容を確認してください。",
+    );
+  }
   return detail(db, actor, id);
 }

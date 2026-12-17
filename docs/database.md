@@ -13,7 +13,7 @@
 | 概念 | 意味と責務 | 守ること |
 | --- | --- | --- |
 | ユーザー | Better Auth で識別する人。メールや表示名は変更できる | 権限の判定には user.id を使う |
-| ボード | 人と AI が共有できるデータの範囲 | 初版は人ごとに最大 1 件。初回利用時に作り、所有者だけが閲覧・返信・設定を行う |
+| ボード | 人と AI が共有できるデータの範囲 | 初版は人ごとに最大 1 件。初回利用時に作り、所有者だけが Web から依頼・閲覧・返信・設定を行う |
 | プロジェクト | 一覧を絞り込む色付きタグ | タスク・予定ごとに 0 または 1 個。タグなしも同じ一覧。タグによって閲覧権限は変わらない |
 | エージェント | MCP 経由で仕事をする AI の継続的な識別子 | 同じ製品名の別個体を区別する。認証情報の交換や再接続で担当は変わらない |
 | 定期予定 | いつ、どんな仕事を作るかを指定するひな型 | 条件を変更するたびに版を追加する。停止期間も保存する |
@@ -26,7 +26,7 @@
 
 ## 2. ER 図と物理モデル
 
-19 テーブルと 2 ビュー。ID はアプリで発行する不透明な TEXT。業務 ID は UUID を推奨し、認証の ID は Better Auth が発行した値を保つ。日時は UTC の Unix ミリ秒で D1 の INTEGER に保存し、Drizzle では原則 Date に変換する。時刻の同値や時計のずれを考慮し、会話は連番順で読む。
+21 テーブルと 4 ビュー（SQL で追加した announcement_recipient、admin_user を含む）。ID はアプリで発行する不透明な TEXT。業務 ID は UUID を推奨し、認証の ID は Better Auth が発行した値を保つ。日時は UTC の Unix ミリ秒で D1 の INTEGER に保存し、Drizzle では原則 Date に変換する。時刻の同値や時計のずれを考慮し、会話は連番順で読む。
 
 ### ボード・タスク・予定
 
@@ -61,8 +61,10 @@ erDiagram
 | agent_credential | agent_id、token_hash 一意、expires_at、revoked_at、last_used_at。1 エージェントに複数の鍵を発行可能 |
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |
 | schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |
-| task | 単発なら created_by が必須。子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
+| task | 単発の登録元は AI（created_by）かボード所有者（request_id、request_updated_at）のいずれか。定期予定の子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
 | task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意 |
+
+Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後は最新のイベント時刻を使う。
 
 プロジェクト、登録 AI、親予定などへの参照は board_id を含む複合外部キーで検証する。これにより別ユーザーの ID を知っていても他のボードのタグや予定は紐付かない。task_event の所属は task_id から一意に決まり、発言者との関係は挿入時に検査する。
 
@@ -167,8 +169,10 @@ bun run lint
 ```
 
 - [テスト](../app/tests/db/schema.test.ts) は使い捨ての Miniflare D1 に SQL を順番に適用する。Cloudflare アカウントやリモート DB は不要。確認コードによる認証、所有者の分離、競合、返信、定期予定を検証する。日次バッチの時刻列挙や MCP 通信自体は対象外。
-- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) → [0003](../app/drizzle/0003_admin.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
-- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001、0002、0003 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) → [0003](../app/drizzle/0003_admin.sql) → [0004](../app/drizzle/0004_web_requests.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
+- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001〜0004 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+
+0004 では task の登録元の制約を変更するためテーブルを再作成する。適用前にバックアップし、作業用のコピーを置ける空き容量を確認する。履歴からの参照を保持するため、各 SQL 文は同一トランザクション（D1 は同一 batch）で実行する。移行後は `PRAGMA foreign_key_check` が空であることを確認する。
 
 ### D1 に切り替える際の手順
 

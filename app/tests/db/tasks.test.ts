@@ -9,6 +9,7 @@ import {
   listTasks,
   recordEvent,
   writeTask,
+  saveRequest,
   boardSnapshot,
 } from "../../src/server/tasks/service.ts";
 import {
@@ -193,4 +194,183 @@ test("有効期限・無効な担当・利用停止で鍵の使用を拒否す�
   );
   await assert.rejects(login(key.token), { status: 401 });
   await assert.rejects(owner("u"), { status: 403 });
+});
+
+test("Web 依頼の入力、ボードの分離、再送と同時編集を検証する", async (t) => {
+  const { sqlite, db, owner } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const other = await owner("v");
+  const request = {
+    requestId: crypto.randomUUID(),
+    title: "確認",
+    description: "手順",
+  };
+  const tag = await manage(db, human, ["projects"], "POST", {
+    name: "開発",
+    color: "#205bda",
+  });
+  assert.ok("id" in tag);
+  for (const invalid of [
+    { title: " " },
+    { title: "x".repeat(161) },
+    { description: "x".repeat(10001) },
+    { requestId: "invalid" },
+    { agentId: "abc" },
+    { boardId: other.boardId },
+    { status: "completed" },
+  ])
+    await assert.rejects(saveRequest(db, human, { ...request, ...invalid }), {
+      status: 400,
+    });
+  await assert.rejects(
+    saveRequest(db, other, { ...request, projectId: tag.id }),
+    { status: 404 },
+  );
+  const [one, two] = await Promise.all([
+    saveRequest(db, human, request),
+    saveRequest(db, human, request),
+  ]);
+  assert.equal(one.id, two.id);
+  assert.equal(one.createdBy, null);
+  assert.equal(one.status, "pending");
+  assert.ok(one.requestUpdatedAt);
+  assert.equal(one.version, 0);
+  assert.equal((await boardSnapshot(db, human)).tasks.length, 1);
+  for (const changed of [
+    { title: "変更" },
+    { description: "別の内容" },
+    { projectId: tag.id },
+  ])
+    await assert.rejects(saveRequest(db, human, { ...request, ...changed }), {
+      status: 409,
+    });
+  sqlite.prepare("UPDATE project SET archived_at=1 WHERE id=?").run(tag.id!);
+  await assert.rejects(
+    saveRequest(db, human, {
+      ...request,
+      requestId: crypto.randomUUID(),
+      projectId: tag.id,
+    }),
+    { status: 404 },
+  );
+  sqlite.exec("UPDATE project SET archived_at=NULL");
+  const outside = await saveRequest(db, other, request);
+  assert.notEqual(one.id, outside.id);
+  const version = one.requestUpdatedAt.getTime();
+  const update = {
+    requestVersion: version,
+    title: "修正版",
+    projectId: tag.id,
+  };
+  // No projectId here: a foreign tag would fail before reaching the board guard.
+  await assert.rejects(
+    saveRequest(
+      db,
+      other,
+      { requestVersion: version, title: "別ボード" },
+      one.id,
+    ),
+    { status: 404 },
+  );
+  assert.deepEqual(await detail(db, human, one.id), one);
+  for (const invalid of [
+    { requestVersion: version },
+    { ...update, requestVersion: -1 },
+    { ...update, requestVersion: 1.1 },
+    { ...update, requestVersion: 8640000000000000 },
+    { title: "版なし" },
+    { ...update, requestId: request.requestId },
+  ])
+    await assert.rejects(saveRequest(db, human, invalid, one.id), {
+      status: 400,
+    });
+  const results = await Promise.allSettled([
+    saveRequest(db, human, update, one.id),
+    saveRequest(db, human, update, one.id),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((r) => r.status === "rejected")?.reason.status,
+    409,
+  );
+  const edited = await detail(db, human, one.id);
+  assert.ok(edited.requestUpdatedAt!.getTime() > version);
+  assert.equal(edited.updatedAt.getTime(), edited.requestUpdatedAt!.getTime());
+  assert.equal(edited.projectName, "開発");
+  assert.equal(edited.description, "手順");
+  const restored = await saveRequest(
+    db,
+    human,
+    { requestVersion: edited.requestUpdatedAt!.getTime(), projectId: null },
+    one.id,
+  );
+  assert.equal(restored.projectId, null);
+  assert.equal(restored.title, "修正版");
+  assert.deepEqual(restored.events, []);
+  assert.throws(
+    () => sqlite.exec("UPDATE task SET request_id='modified'"),
+    /immutable task origin/,
+  );
+});
+
+test("人からの依頼は着手前は本人、着手後は担当 AI だけが編集できる", async (t) => {
+  const { sqlite, db, owner } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const agent = await manage(db, human, ["agents"], "POST", { name: "AI" });
+  assert.ok("id" in agent);
+  const ai = { boardId: human.boardId, agentId: agent.id };
+  const request = {
+    requestId: crypto.randomUUID(),
+    title: "a".repeat(160),
+    description: "b".repeat(10000),
+  };
+  await assert.rejects(saveRequest(db, ai, request), { status: 403 });
+  const item = await saveRequest(db, human, request);
+  assert.equal(item.title, request.title);
+  assert.equal(item.description, request.description);
+  assert.throws(
+    () =>
+      sqlite
+        .prepare(
+          "INSERT INTO task(id,board_id,title,description,created_at,created_by,request_id,request_updated_at) VALUES('invalid',?,'x','',1,?,'web',1)",
+        )
+        .run(human.boardId, agent.id!),
+    /task_source/,
+  );
+  assert.throws(
+    () =>
+      sqlite
+        .prepare("UPDATE task SET request_updated_at=created_at-1 WHERE id=?")
+        .run(item.id),
+    /task_source/,
+  );
+  const edit = {
+    title: "変更",
+    requestVersion: item.requestUpdatedAt!.getTime(),
+  };
+  const aiTask = await writeTask(db, ai, { title: "AI登録" });
+  await assert.rejects(saveRequest(db, human, edit, aiTask.id), {
+    status: 403,
+  });
+  await assert.rejects(writeTask(db, ai, { title: "代理" }, item.id), {
+    status: 403,
+  });
+  await assert.rejects(recordEvent(db, human, item.id, "claim", {}), {
+    status: 403,
+  });
+  const claim = await recordEvent(db, ai, item.id, "claim", {});
+  assert.equal(claim.version, 1);
+  await assert.rejects(saveRequest(db, human, edit, item.id), { status: 409 });
+  assert.equal((await detail(db, human, item.id)).title, request.title);
+  const result = await writeTask(db, ai, { title: "AIによる更新" }, item.id);
+  assert.equal(result.agentId, agent.id);
+  assert.equal(result.title, "AIによる更新");
+  await recordEvent(db, ai, item.id, "complete", {
+    version: 1,
+    message: "実施済み",
+  });
+  await assert.rejects(saveRequest(db, human, edit, item.id), { status: 409 });
+  assert.equal((await detail(db, human, item.id)).events.length, 2);
 });
