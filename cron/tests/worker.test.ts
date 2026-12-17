@@ -9,7 +9,7 @@ const secret = "s".repeat(32);
 const env = { TAKA_ORIGIN: "https://taka.example", TAKA_CRON_SECRET: secret };
 test("Cloudflare の scheduled イベントから JST の対象日を認証付きで送信する", async (t) => {
   const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
-  assert.deepEqual(config.triggers.crons, ["0 15 * * *"]);
+  assert.deepEqual(config.triggers.crons, ["0 15 * * *", "* * * * *"]);
   const requests: unknown[] = [];
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -47,7 +47,10 @@ test("Cloudflare の scheduled イベントから JST の対象日を認証付�
   ]);
 });
 test("不正な接続先・短い秘密鍵・失敗応答を成功扱いしない", async (t) => {
-  const event = { scheduledTime: Date.parse("2025-12-31T15:00Z") };
+  const event = {
+    cron: "0 15 * * *",
+    scheduledTime: Date.parse("2025-12-31T15:00Z"),
+  };
   const send = async (bindings = env) =>
     worker.scheduled(event as Parameters<typeof worker.scheduled>[0], bindings);
   await assert.rejects(
@@ -68,11 +71,41 @@ test("不正な接続先・短い秘密鍵・失敗応答を成功扱いしな�
 
 test("リダイレクトに認証情報を転送せず、対象日が違う応答を拒否する", async (t) => {
   const event = {
+    cron: "0 15 * * *",
     scheduledTime: Date.parse("2025-12-31T15:00Z"),
   } as Parameters<typeof worker.scheduled>[0];
   t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => {
     assert.equal(init.redirect, "manual");
     return globalThis.Response.json({ date: "2025-12-31", written: 24 });
   });
+  await assert.rejects(worker.scheduled(event, env), /Unexpected/);
+});
+
+test("毎分の起動は通知だけを処理し、配信失敗と不正な応答を検知する", async (t) => {
+  const event = {
+    cron: "* * * * *",
+    scheduledTime: Date.parse("2025-12-31T15:00Z"),
+  } as Parameters<typeof worker.scheduled>[0];
+  const counts = { sent: 1, skipped: 0, retry: 0, failed: 0 };
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, "https://taka.example/api/internal/notifications");
+    assert.equal(init.redirect, "manual");
+    assert.equal(
+      new Headers(init.headers).get("Authorization"),
+      "Bearer " + secret,
+    );
+    return globalThis.Response.json(counts);
+  });
+  await assert.rejects(
+    worker.scheduled({ ...event, cron: "0 0 * * *" }, env),
+    /Unknown cron/,
+  );
+  await assert.doesNotReject(worker.scheduled(event, env));
+  counts.retry = 1;
+  await assert.rejects(worker.scheduled(event, env), /retry/);
+  counts.retry = 0;
+  counts.failed = 1;
+  await assert.rejects(worker.scheduled(event, env), /failed/);
+  counts.failed = -1;
   await assert.rejects(worker.scheduled(event, env), /Unexpected/);
 });

@@ -6,9 +6,17 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { taskEvent } from "./task.ts";
 import { user } from "./auth.ts";
 
+export const notificationTopics = [
+  "question",
+  "completion",
+  "schedule_start",
+  "announcement",
+] as const;
 export const notificationPreference = sqliteTable(
   "notification_preference",
   {
@@ -16,7 +24,7 @@ export const notificationPreference = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     topic: text("topic", {
-      enum: ["question", "completion", "schedule_start", "announcement"],
+      enum: notificationTopics,
     }).notNull(),
     enabled: integer("enabled", { mode: "boolean" }).notNull(),
   },
@@ -110,5 +118,44 @@ export const systemLog = sqliteTable(
       sql`(${t.targetType} IS NULL) = (${t.targetId} IS NULL)`,
     ),
     check("audit_actor", sql`${t.kind} <> 'audit' OR ${t.actorId} IS NOT NULL`),
+  ],
+);
+
+// A durable delivery per source and recipient. Resolve the address only at send time.
+export const notificationDelivery = sqliteTable(
+  "notification_delivery",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    topic: text("topic", { enum: notificationTopics }).notNull(),
+    eventId: text("event_id").references(() => taskEvent.id),
+    announcementId: text("announcement_id").references(() => announcement.id, {
+      onDelete: "cascade",
+    }),
+    status: text("status", { enum: ["pending", "sent", "skipped", "failed"] })
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    firstAttemptAt: integer("first_attempt_at", { mode: "timestamp_ms" }),
+    nextAttemptAt: integer("next_attempt_at", {
+      mode: "timestamp_ms",
+    }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("delivery_event_uidx").on(t.eventId),
+    uniqueIndex("delivery_announcement_uidx").on(t.announcementId, t.userId),
+    index("delivery_due_idx").on(t.status, t.nextAttemptAt),
+    check(
+      "delivery_source",
+      sql`(${t.topic} = 'announcement' AND ${t.announcementId} IS NOT NULL AND ${t.eventId} IS NULL) OR
+ (${t.topic} IN ('question','completion','schedule_start') AND ${t.announcementId} IS NULL AND ${t.eventId} IS NOT NULL)`,
+    ),
+    check(
+      "delivery_status",
+      sql`${t.status} IN ('pending','sent','skipped','failed')`,
+    ),
+    check("delivery_attempts", sql`${t.attempts} >= 0`),
   ],
 );

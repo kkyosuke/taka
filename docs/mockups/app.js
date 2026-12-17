@@ -336,6 +336,14 @@ function route() {
     scrollTo(0, 0);
   }
   if (task) showDetail(task);
+  else if (liveBoard && target === "tasks" && id) {
+    // A mail link can arrive in a tab whose last snapshot predates the task.
+    const destination = location.hash;
+    liveBoard.sync(true).then((loaded) => {
+      const fresh = findTask(id);
+      if (loaded && location.hash === destination && fresh) showDetail(fresh);
+    });
+  }
 }
 phone.addEventListener("change", renderTodo);
 preferences.init();

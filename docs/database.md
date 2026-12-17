@@ -82,6 +82,9 @@ erDiagram
         integer last_request
     }
     user ||--o{ notification_preference : chooses
+    user ||--o{ notification_delivery : receives
+    task_event o|--o| notification_delivery : triggers
+    announcement o|--o{ notification_delivery : publishes
     user ||--o| user_restriction : restricted
     user ||--o| operator : granted
     user ||--o{ announcement : authors
@@ -93,6 +96,7 @@ erDiagram
 | user / session / account / passkey | Better Auth の本人情報、ログインセッション、外部 ID、パスキー公開鍵。公開鍵の credential_id は一意。生体情報を保存しない |
 | verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
 | notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。未設定時は画面案に合わせ、定期開始だけオフ |
+| notification_delivery | [メール通知](notifications.md) の予約・結果。タスクイベントごと、またはお知らせと受信者の組ごとに一意。送信時に宛先を解決し、本文は保存しない |
 | user_restriction | 行なしは利用可。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
 | operator | 1 人 1 ロール。viewer は閲覧、editor は加えて利用停止・解除と告知の編集公開、admin はさらに運営権限を変更可能 |
 | announcement | 種類はメンテナンス、新機能、一般。published_at が空なら下書き。公開サイトには公開時刻を迎えたものだけを出す |
@@ -157,8 +161,8 @@ bun run lint
 ```
 
 - [テスト](../app/tests/db/schema.test.ts) は使い捨ての Miniflare D1 に SQL を順番に適用する。Cloudflare アカウントやリモート DB は不要。確認コードによる認証、所有者の分離、競合、返信、定期予定を検証する。日次バッチの時刻列挙や MCP 通信自体は対象外。
-- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
-- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
+- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001、0002 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
 
 ### D1 に切り替える際の手順
 

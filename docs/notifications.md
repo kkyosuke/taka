@@ -1,0 +1,40 @@
+# メール通知の設定と配信
+
+ログイン後、右上のアイコンから「通知設定」を開く。変更はその都度保存され、同じアカウントの他の端末でも次に画面を開いたときに反映される。保存に失敗したときはスイッチを元に戻し、エラーを表示する。公開デモでは保存も配信もしない。
+
+| 通知 | API の topic | 初期値 | 通知を予約するタイミング |
+| --- | --- | --- | --- |
+| 返信待ち | `question` | オン | AI がタスクについて質問したとき。配信までに返信した場合は取り消す |
+| タスクの完了 | `completion` | オン | AI が完了を報告したとき |
+| 定期タスクの開始 | `schedule_start` | オフ | AI が定期予定の子タスクを引き受けたとき |
+| 運営からのお知らせ | `announcement` | オン | DB のお知らせに公開時刻を設定したとき。配信は公開時刻以降 |
+
+タスク通知はボードの所有者が対象。メールには通知の種類とタスク詳細・通知設定へのリンクを載せる。タスク名、会話、成果物の URL は含めない。未ログインの場合、同じアカウントで認証するとリンク先へ移動する。
+
+お知らせは公開予約時点で対象のユーザーにタイトルと本文を送る。公開前の取り消しや時刻の変更に対応し、同じお知らせを再公開しても配信済みの人には再送しない。現在の `/admin` はサンプルを使うデモのため、画面内の公開操作は配信につながらない。
+
+## 配信経路
+
+1. タスクのイベントまたはお知らせの公開時刻を保存すると、DB トリガーが同じトランザクションで `notification_delivery` に登録する。既存データの移行時に過去の通知は作らない。
+2. Cloudflare Cron Triggers の毎分の起動で、既存の [Worker](../cron/src/index.ts) が `POST /api/internal/notifications` を呼ぶ。日本時間 0 時の子タスク生成とは別に動く。1 回に最大 5 件を順に処理する。大量のお知らせを予約すると待ち時間が長くなる。
+3. Web は 1 件ずつ DB で確保し、通知設定、利用停止・退会、確認済みの宛先、質問の回答状況と公開状態を再確認する。送信対象外なら `skipped` にする。メールの送信結果はタスクの状態に影響しない。
+4. 送信には Resend を使い、同じ配信 ID を冪等キーにする。通信障害などの失敗時は 1・2・4・8・16 分後から再試行する。処理途中で停止した場合は 1 分後に再取得できる。最大 6 回、初回試行から 23 時間未満に制限し、上限に達した場合は `failed` にする。
+
+## 開発環境で確認する
+
+1. [Web のセットアップ](../app/README.md) に従い、`app/.env.local` に `TAKA_LOCAL_MAIL=1` と開発専用の `TAKA_CRON_SECRET`（`openssl rand -hex 32` で生成）を設定する。`app/` で `bun run db:migrate` と `bun run dev` を実行する。
+2. 通知設定を確認し、[タスク管理 API の例](task-api.md) に沿って AI から質問を登録する。
+3. 同じ秘密鍵を環境変数に設定した別の端末で以下を実行する。宛先やメール本文を API の引数に指定する必要はない。
+
+```sh
+curl --fail-with-body -X POST -H "Authorization: Bearer $TAKA_CRON_SECRET" \
+  http://localhost:3000/api/internal/notifications
+```
+
+`app/.data/notifications/<配信ID>.json` に 1 通ずつ保存する。ログイン確認コードの `last-email.txt` とは別のファイルを使う。ローカル保存は localhost の開発時のみ。機密情報を含む可能性があるためファイルを共有しない。
+
+## 本番設定と監視
+
+- Web に `TAKA_LOCAL_MAIL=0`、`RESEND_API_KEY`、送信元 `TAKA_EMAIL_FROM` と HTTPS の `BETTER_AUTH_URL` を設定する。Web 側で DB のマイグレーションを適用してから [Worker の設定手順](schedules.md) に従って公開する。Worker にメール配信の鍵は渡さない。
+- 専用の `TAKA_CRON_SECRET` を Web と Worker で共有する。API は送信受付 `sent`、対象外 `skipped`、再試行待ち `retry`、打ち切り `failed` の処理件数を返す。`retry` または `failed` があれば Worker の実行履歴に失敗を記録する。次の毎分起動は継続する。
+- 設定や Resend の稼働状況を確認し、必要に応じて `SELECT status, count(*) FROM notification_delivery GROUP BY status;` で滞留を確認する。`sent` は配信サービスによる受付を表す。受信側への到達は Resend 側で確認する。

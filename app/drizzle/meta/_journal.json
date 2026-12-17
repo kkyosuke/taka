@@ -15,6 +15,13 @@
       "when": 1797507565295,
       "tag": "0001_domain_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797516171652,
+      "tag": "0002_notification_delivery",
+      "breakpoints": true
     }
   ]
 }

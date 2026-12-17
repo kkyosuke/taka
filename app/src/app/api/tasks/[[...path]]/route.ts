@@ -1,3 +1,4 @@
+import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
 import {
@@ -43,6 +44,12 @@ async function handle(request: Request, context: Context) {
     );
     const { path = [] } = await context.params;
     const [id, action] = path;
+    if (id === "notifications" && path.length === 1) {
+      if (method === "GET") return json(await preferences(db, actor));
+      if (method === "PATCH")
+        return json(await setPreference(db, actor, await parseBody(request)));
+      missing();
+    }
     if (method === "GET") {
       if (!path.length)
         return json({

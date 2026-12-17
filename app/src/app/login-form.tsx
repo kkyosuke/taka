@@ -15,6 +15,12 @@ export default function LoginForm({ registering }: { registering: boolean }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  function finishLogin(fallback: string) {
+    const hash = location.hash;
+    const notification = /^#(notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(hash);
+    location.replace(notification ? "/" + hash : fallback);
+  }
+
   async function submit(action: "passkey" | "send" | "verify") {
     if (busy) return;
     setBusy(true);
@@ -35,7 +41,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
           );
           return;
         }
-        location.replace("/");
+        finishLogin("/");
       } else if (action === "send") {
         const result = await client.emailOtp.sendVerificationOtp({
           email: email.trim(),
@@ -69,7 +75,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
           );
           return;
         }
-        location.replace("/account");
+        finishLogin("/account");
       }
     } catch {
       setError("通信に失敗しました。もう一度お試しください。");
