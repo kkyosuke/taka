@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>taka | Todo</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="detail.css" />
+    <link rel="stylesheet" href="deck.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#todo"
+          ><img src="../../assets/brand/icon.svg" width="35" alt="" /><img
+            src="../../assets/brand/wordmark.svg"
+            width="79"
+            alt="taka"
+        /></a>
+        <span class="team">開発チーム</span>
+        <nav aria-label="メイン">
+          <a href="#todo"
+            ><svg viewBox="0 0 24 24">
+              <path
+                d="M3 14l3-10h12l3 10v6H3zM3 14h5l2 3h4l2-3h5M9 9l2 2 4-4"
+              /></svg
+            >Todo <b id="badge"></b
+          ></a>
+          <a href="#tasks"
+            ><svg viewBox="0 0 24 24">
+              <path
+                d="M3 5l2 2 3-4M3 12l2 2 3-4M3 19l2 2 3-4M12 5h9M12 12h9M12 19h9"
+              /></svg
+            >タスク一覧</a
+          >
+          <a href="#schedules"
+            ><svg viewBox="0 0 24 24">
+              <path
+                d="M21 10A9 9 0 0 0 4 8l-1 2m0-6v6h6M3 14a9 9 0 0 0 17 2l1-2m0 6v-6h-6M12 8v4l3 1"
+              /></svg
+            >定期タスク</a
+          >
+        </nav>
+        <small class="demo">デモ</small><span class="user">KK</span>
+      </div>
+    </header>
+    <main>
+      <section id="page-todo">
+        <div class="title">
+          <h1>Todo</h1>
+          <time>6月16日（月）</time>
+        </div>
+        <div class="hero">
+          <img src="../../assets/brand/mascot.svg" alt="" />
+          <div id="prompt"></div>
+        </div>
+        <div class="tabs" id="inbox" role="group" aria-label="返信状況"></div>
+        <div id="cards"></div>
+        <div class="sr-only" role="status" id="deck-status"></div>
+      </section>
+      <section id="page-tasks" hidden>
+        <div class="title">
+          <h1>タスク一覧</h1>
+          <a href="#todo" id="attention"></a>
+        </div>
+        <div class="tools">
+          <div class="tabs" id="filters" role="group" aria-label="状態"></div>
+          <div class="search">
+            <label
+              ><svg viewBox="0 0 24 24">
+                <circle cx="10" cy="10" r="7" />
+                <path d="m15 15 6 6" /></svg
+              ><input
+                type="search"
+                placeholder="タスクを検索"
+                aria-label="タスクを検索"
+            /></label>
+            <select aria-label="担当 AI">
+              <option value="">すべての担当</option>
+              <option>Codex</option>
+              <option>Claude Code</option>
+              <option>Gemini CLI</option>
+              <option>担当未定</option>
+            </select>
+          </div>
+        </div>
+        <div id="board"></div>
+        <div id="list"></div>
+      </section>
+      <section id="page-schedules" hidden>
+        <div class="title">
+          <h1>定期タスク</h1>
+          <time>6月16日（月）</time>
+        </div>
+        <div id="overview" class="hero"></div>
+        <div
+          id="active"
+          class="tabs"
+          role="group"
+          aria-label="定期タスクの絞り込み"
+        ></div>
+        <div id="plans"></div>
+      </section>
+    </main>
+    <dialog id="w02"></dialog>
+    <div id="sent" role="status" hidden></div>
+    <script src="data.js"></script>
+    <script src="detail.js"></script>
+    <template id="courier">
+      <div class="hawk" aria-hidden="true">
+        <svg
+          viewBox="630 0 1130 730"
+          class="bird"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <g
+              id="feathers"
+              stroke="#0645ba"
+              stroke-width="15"
+              stroke-linejoin="round"
+              fill="#fff"
+            >
+              <path
+                fill="#ffca07"
+                d="M941 527Q857 622 869 784Q960 745 1002 575Z"
+              />
+              <path d="M985 544Q941 654 968 743Q1052 671 1058 550Z" />
+              <path d="M1058 485Q954 444 876 619Q979 614 1058 529Z" />
+              <circle cx="1057" cy="500" r="44" />
+              <circle cx="1057" cy="500" r="20" fill="#0645ba" stroke="none" />
+            </g>
+            <g
+              id="claw"
+              stroke="#0645ba"
+              stroke-width="17"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              fill="#ffca07"
+            >
+              <path
+                d="M1098 602Q1072 630 1079 678Q1085 718 1110 698L1121 663L1121 692Q1137 724 1157 690L1171 640Q1174 615 1155 602Z"
+              />
+            </g>
+          </defs>
+          <g
+            stroke="#0645ba"
+            stroke-width="16"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="#fff"
+          >
+            <path d="M1059 470Q1056 592 1158 625H1246Q1338 599 1342 470Z" />
+            <ellipse cx="1198" cy="457" rx="78" ry="32" fill="#0645ba" />
+            <ellipse cx="991" cy="318" rx="35" ry="62" />
+            <path
+              stroke-linejoin="miter"
+              d="M982 308C984 164 1093 112 1202 116Q1400 64 1481 155Q1406 162 1331 185Q1416 193 1450 244L1375 236C1484 467 1133 513 1018 411Q970 365 982 308Z"
+            />
+            <ellipse
+              cx="1393"
+              cy="351"
+              rx="54"
+              ry="73"
+              transform="rotate(15 1393 351)"
+            />
+            <ellipse
+              cx="1409"
+              cy="352"
+              rx="30"
+              ry="45"
+              transform="rotate(15 1409 352)"
+              fill="#ffca07"
+              stroke-width="9"
+            />
+          </g>
+          <g class="flap"><use href="#feathers" /></g>
+          <g transform="translate(2390 0) scale(-1 1)">
+            <g class="flap"><use href="#feathers" /></g>
+          </g>
+          <path
+            fill="#0645ba"
+            d="M1077 244C1156 246 1206 263 1272 260C1341 253 1347 393 1256 401Q1156 410 1054 387C978 365 988 236 1077 244Z"
+          />
+          <path
+            fill="#fff"
+            d="M1028 355Q1001 296 1052 260Q1016 296 1028 355Z"
+          />
+          <path
+            d="M1045 330Q1077 271 1101 335M1198 340Q1234 276 1265 343"
+            stroke="#fff"
+            stroke-linecap="round"
+            stroke-width="18"
+            fill="none"
+          />
+          <path fill="#fff" d="M1100 146L1185 119L1198 174Z" />
+          <path
+            fill="#ffca07"
+            stroke="#0645ba"
+            stroke-width="14"
+            d="M1071 153Q1100 119 1157 139Q1270 42 1380 50Q1269 109 1176 236Q1128 171 1071 153Z"
+          />
+          <path
+            fill="#ffca07"
+            d="M1122 428C1073 350 1170 318 1179 388Q1179 437 1132 417Q1143 410 1164 403Q1137 399 1122 428ZM1120 502L1170 519Q1176 541 1159 535L1130 524Q1120 521 1120 502ZM1135 534L1170 546Q1174 565 1161 562Q1135 555 1135 534ZM1187 532Q1182 517 1197 516L1240 505Q1240 523 1227 524L1187 539ZM1187 547L1226 536Q1225 552 1197 561Q1184 566 1187 547Z"
+          />
+          <g class="foot"><use href="#claw" /></g>
+          <g transform="translate(2390 0) scale(-1 1)">
+            <g class="foot"><use href="#claw" /></g>
+          </g>
+        </svg>
+      </div>
+    </template>
+    <script src="deck.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

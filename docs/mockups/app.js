@@ -1,0 +1,296 @@
+const $ = (selector) => document.querySelector(selector);
+const icon = (d) =>
+  `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const arrow = icon("M9 5l7 7-7 7");
+const repeat = icon(
+  "M4 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3",
+);
+const avatar = (a) =>
+  `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${["–", "C", "✺", "✦"][a]}</i>`;
+const statusTag = (k) =>
+  `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
+const link = (r, page) => `#${page}/${r.id}`;
+const tabs = (selector, labels, selected, choose) => {
+  const el = $(selector);
+  el.innerHTML = labels
+    .map(
+      (label, i) =>
+        `<button aria-pressed="${selected === i}">${label}</button>`,
+    )
+    .join("");
+  Array.from(el.children).forEach(
+    (btn, i) =>
+      (btn.onclick = () => {
+        choose(i);
+        el.children[i].focus({ preventScroll: true });
+      }),
+  );
+};
+const dialog = $("#w02");
+let answered = false,
+  stateFilter = 0,
+  planFilter = 0,
+  toastTimer;
+
+function composer(r) {
+  return `<form class="reply" data-task="${r.id}"><textarea aria-label="${r.title}への返信" placeholder="${names[r.a]} に返信…" rows="1" required></textarea><button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}返信</button></form>`;
+}
+function bindDrafts(container) {
+  container.querySelectorAll(".reply").forEach((form) => {
+    const task = findTask(Number(form.dataset.task));
+    const field = form.querySelector("textarea");
+    field.value = task.draft || "";
+    field.oninput = () => {
+      task.draft = field.value;
+      form.querySelector("button[type=submit]").disabled = !task.draft.trim();
+      if (form.closest(".deck")) return;
+      field.style.height = "auto";
+      field.style.height = Math.max(44, field.scrollHeight + 2) + "px";
+    };
+    field.oninput();
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (task.k !== 2 || !field.value.trim()) return;
+      const deck = form.closest(".deck");
+      if (deck?.inert) return;
+      // Simulate the assigned AI reading the answer and reporting its return.
+      task.reply = field.value.trim();
+      task.draft = "";
+      task.k = 1;
+      task.resumed = "返信を確認しました。作業を再開します。";
+      if (deck) {
+        await advanceCard(deck, "deliver");
+        return;
+      }
+      answered = false;
+      refresh();
+      if (dialog.open) {
+        showDetail(task);
+        dialog.scrollTop = dialog.scrollHeight;
+      } else {
+        $("#sent").innerHTML =
+          `返信しました <a href="#todo/${task.id}">履歴を見る</a>`;
+        $("#sent").hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ($("#sent").hidden = true), 4500);
+      }
+    };
+  });
+}
+function renderTodo() {
+  const waiting = questions.filter((r) => r.k === 2);
+  const n = waiting.length;
+  $("#badge").textContent = n;
+  $("#badge").hidden = !n;
+  $("#attention").hidden = !n;
+  $("#attention").innerHTML = `返信待ち ${n} 件 ${arrow}`;
+  $("#prompt").innerHTML = n
+    ? `<strong>返信待ちのタスクが <b>${n}</b> 件あります</strong><small>カードから担当 AI に直接返信できます。</small>`
+    : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
+  tabs(
+    "#inbox",
+    [`返信待ち <b>${n}</b>`, `返信済み <b>${questions.length - n}</b>`],
+    Number(answered),
+    (i) => {
+      answered = !!i;
+      renderTodo();
+    },
+  );
+  const mobile = phone.matches && !answered && n > 0;
+  $("#page-todo").classList.toggle("single-todo", mobile);
+  if (mobile) {
+    renderDeck(waiting);
+    bindDrafts($("#cards"));
+    return;
+  }
+  const visible = answered ? questions.filter((r) => r.reply) : waiting;
+  $("#cards").innerHTML =
+    visible
+      .map(
+        (r) => `
+  <article class="card">
+  <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
+  <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
+  <p class="question">${r.text}</p>
+  ${answered ? '<div class="mine"><b>あなたの返信</b><p></p></div>' : composer(r)}</article>`,
+      )
+      .join("") ||
+    `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`;
+  $("#cards")
+    .querySelectorAll(".mine p")
+    .forEach((p, i) => (p.textContent = visible[i].reply));
+  bindDrafts($("#cards"));
+}
+const order = [-1, 2, 1, 0, 3];
+function renderBoard() {
+  const q = $("input").value.trim().toLowerCase();
+  const agent = $("select").value;
+  const matches = rows.filter(
+    (r) =>
+      (!agent || names[r.a] === agent) &&
+      [`TK-${r.id}`, r.title, r.text, r.resumed]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+  );
+  const group = (k) => matches.filter((r) => k === -1 || r.k === k);
+  tabs(
+    "#filters",
+    order.map(
+      (k) =>
+        (k === -1 ? "すべて" : states[k][0]) +
+        (k === 2 ? ` <b>${group(2).length}</b>` : ""),
+    ),
+    stateFilter,
+    (i) => {
+      stateFilter = i;
+      renderBoard();
+    },
+  );
+  const k = order[stateFilter];
+  const latest = (r) => r.resumed || r.text;
+  const due = (r) =>
+    r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
+  const time = (r) => (r.reply ? "10:30" : r.time);
+  $("#board").classList.toggle("single", k !== -1);
+  $("#board").innerHTML = (k === -1 ? [0, 1, 2, 3] : [k])
+    .map((i) => {
+      const items = group(i);
+      return `<div class="column"><h2 style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${items.length}</b></h2><div class="stack">${
+        items
+          .map(
+            (r) => `
+  <a class="card" href="${link(r, "tasks")}"><div class="meta">TK-${r.id}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
+          )
+          .join("") || '<div class="empty">該当するタスクはありません</div>'
+      }</div></div>`;
+    })
+    .join("");
+  $("#list").innerHTML =
+    group(k)
+      .sort(
+        (a, b) =>
+          Number(b.k === 2) - Number(a.k === 2) ||
+          time(b).localeCompare(time(a)),
+      )
+      .map(
+        (r) => `
+ <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${statusTag(r.k)} ${names[r.a]}${due(r)}</div></div></a>`,
+      )
+      .join("") || '<div class="empty">該当するタスクはありません</div>';
+}
+$("input").oninput = $("select").onchange = renderBoard;
+function renderPlans() {
+  $("#overview").innerHTML =
+    `<img src="../../assets/brand/mascot.svg" alt=""><div><strong>今日の実行状況　<b>${count(3)}</b> / ${allRuns.length} 件完了</strong><small>進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}</small></div>`;
+  const filter = (p, i) => i === 0 || !!p.paused === (i === 2);
+  tabs(
+    "#active",
+    ["すべて", "有効", "停止中"].map(
+      (label, i) =>
+        `${label} <b>${plans.filter((p) => filter(p, i)).length}</b>`,
+    ),
+    planFilter,
+    (i) => {
+      planFilter = i;
+      renderPlans();
+    },
+  );
+  const opened = new Map(
+    Array.from(document.querySelectorAll(".plan[open]"), (el) => [
+      el.id,
+      el.lastElementChild.scrollTop,
+    ]),
+  );
+  $("#plans").innerHTML = plans
+    .map((plan, i) => {
+      const { when, next, runs, paused } = plan;
+      const r = runs[0],
+        many = runs.length > 1;
+      const bar = many
+        ? `<div class="slots" aria-hidden="true">${runs.map((run) => `<i class="${run.k === 3 ? "finished" : ""}"></i>`).join("")}</div><div class="hours"><span>0時</span><span>6時</span><span>12時</span><span>18時</span><span>24時</span></div>`
+        : "";
+      return `<details class="card plan" id="plan${i}" ${filter(plan, planFilter) ? "" : "hidden"}><summary><span class="plan-title"><strong>${r.title}</strong>${icon("M5 9l7 7 7-7")}</span><span class="hint">${repeat}${when}</span>${bar}
+  <div class="meta">${many ? `<b>${completed(runs)} / ${runs.length} 件完了</b>` : statusTag(r.k) + names[r.a]}<span>${paused ? "停止中" : "次回 " + next}</span></div></summary>
+  <div class="runs">${runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)} ${names[run.a]}<small>TK-${run.id}</small>${arrow}</a>`).join("")}</div></details>`;
+    })
+    .join("");
+  document.querySelectorAll(".plan").forEach((el) => {
+    const panel = el.lastElementChild;
+    el.ontoggle = () => {
+      if (el.open && panel.children.length > 1 && !panel.scrollTop)
+        panel.scrollTop = panel.firstElementChild.offsetHeight * 9;
+    };
+    if (opened.has(el.id)) {
+      el.open = true;
+      panel.scrollTop = opened.get(el.id);
+    }
+  });
+}
+function refresh() {
+  renderTodo();
+  renderBoard();
+  renderPlans();
+}
+
+const pages = { todo: "Todo", tasks: "タスク一覧", schedules: "定期タスク" };
+let currentPage = "";
+function showDetail(task) {
+  openTask(task, pages[currentPage]);
+  bindDrafts(dialog);
+  document.title = "taka | " + task.title;
+}
+function goBack() {
+  if (history.state?.from === currentPage) history.back();
+  else location.replace("#" + currentPage);
+}
+dialog.oncancel = (e) => {
+  e.preventDefault();
+  goBack();
+};
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a");
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (a.hash === "#todo" && currentPage !== "todo") {
+    answered = false;
+    renderTodo();
+  }
+  if (a.hash.includes("/")) {
+    e.preventDefault();
+    history.pushState({ from: currentPage }, "", a.hash);
+    route();
+  }
+});
+function route() {
+  const [target, id] = location.hash.slice(1).split("/");
+  const page = Object.hasOwn(pages, target) ? target : "todo";
+  const task = findTask(Number(id));
+  $("#sent").hidden = true;
+  if (dialog.open && !task) {
+    dialog.close();
+    document.body.style.overflow = "";
+    bindDrafts($("#cards"));
+  }
+  document.title = "taka | " + pages[page];
+  if (currentPage !== page) {
+    currentPage = page;
+    document
+      .querySelectorAll("main>section")
+      .forEach((el) => (el.hidden = el.id !== "page-" + page));
+    document
+      .querySelectorAll("nav a")
+      .forEach((a) =>
+        a.setAttribute(
+          "aria-current",
+          a.hash === "#" + page ? "page" : "false",
+        ),
+      );
+    if (page === "todo") bindDrafts($("#cards"));
+    scrollTo(0, 0);
+  }
+  if (task) showDetail(task);
+}
+phone.addEventListener("change", renderTodo);
+window.onpopstate = route;
+route();
+refresh();

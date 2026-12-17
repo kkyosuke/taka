@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>taka | 画面プレビュー</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #dde6f4;
+      font:
+        14px Arial,
+        "Noto Sans CJK JP",
+        sans-serif;
+    }
+    header {
+      height: 52px;
+      background: #112547;
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 8px;
+    }
+    button {
+      cursor: pointer;
+      font: inherit;
+      color: #fff;
+      background: none;
+      border: none;
+      border-radius: 8px;
+      padding: 0 clamp(5px, 2.5vw, 13px);
+      white-space: nowrap;
+      min-height: 38px;
+    }
+    button[aria-pressed="true"] {
+      color: #082450;
+      background: white;
+      font-weight: bold;
+    }
+    button:focus-visible {
+      outline: 2px solid #ffca07;
+    }
+    main {
+      height: calc(100dvh - 52px);
+      overflow: hidden;
+    }
+    iframe {
+      display: block;
+      background: white;
+      border: 0;
+      margin: auto;
+      transform-origin: top left;
+      box-shadow: 0 4px 28px #2838601c;
+    }
+  </style>
+  <header>
+    <button data-screen="auto">自動</button>
+    <button data-screen="phone">スマホ</button>
+    <button data-screen="pc">PC</button>
+    <button id="restart">↻ 最初から</button>
+  </header>
+  <main><iframe title="taka の操作デモ"></iframe></main>
+  <script>
+    const frame = document.querySelector("iframe");
+    const controls = document.querySelectorAll("[data-screen]");
+    const demo = "./index.html";
+    frame.src = demo;
+    document.getElementById("restart").onclick = () => {
+      frame.src = demo;
+    };
+    let mode = "auto";
+    function fit() {
+      const w = frame.parentElement.clientWidth,
+        h = frame.parentElement.clientHeight;
+      const width =
+        mode === "auto"
+          ? w
+          : mode === "phone"
+            ? Math.min(390, w)
+            : Math.max(1280, w);
+      const scale = Math.min(1, w / width);
+      frame.style.width = width + "px";
+      frame.style.height = Math.floor(h / scale) + "px";
+      frame.style.transform = "scale(" + scale + ")";
+      controls.forEach((el) =>
+        el.setAttribute("aria-pressed", el.dataset.screen === mode),
+      );
+    }
+    controls.forEach(
+      (el) =>
+        (el.onclick = () => {
+          mode = el.dataset.screen;
+          fit();
+        }),
+    );
+    window.onresize = fit;
+    fit();
+  </script>
+</html>
