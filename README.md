@@ -22,3 +22,7 @@
 現在は設計段階です。表のクライアント名は利用例で、接続は未検証です。
 
 [機能一覧](docs/features.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
+
+## マスコット
+
+[ロボット鷹のアニメーションを見る](docs/motion/README.md)
