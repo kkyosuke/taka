@@ -8,7 +8,15 @@
 
 ### Codex CLI
 
-このブランチをチェックアウトしたリポジトリのルートで実行する。
+GitHub からインストールする場合は次のコマンドを使う。クラウド環境へのリポジトリ配置だけでは MCP 接続は作成されない。[掲載原稿と公開前の確認事項](plugin-submission.md) も参照。
+
+```sh
+codex plugin marketplace add kkyosuke/taka
+codex plugin add taka@taka
+codex mcp login taka
+```
+
+ローカルの変更を試す場合はリポジトリのルートで次のコマンドを使う。
 
 ```sh
 codex plugin marketplace add .
@@ -27,13 +35,24 @@ claude plugin install taka@taka
 
 両方ともインストール後にクライアントを再起動し、鷹のタスク一覧の取得を依頼する。手動設定の同名サーバーがあれば、重複しないよう先に構成を確認する。ローカルの開発サーバーへ接続する場合は `.mcp.json` の URL を自分の環境に合わせる。
 
+### ChatGPT
+
+ChatGPT でカスタム MCP 接続を作成できるアカウントを使用する。画面やメニュー名はプランや管理者の設定によって異なる。
+
+1. ChatGPT の設定で開発者モードを有効にし、アプリまたはプラグインの新規作成からリモート MCP サーバーを登録する。
+2. 開発環境の URL は `https://taka.dev.kyosuke.dev/mcp`。認証方式は OAuth を選択し、クライアント ID・シークレットは動的登録に任せる。dev の新規登録制限は同じ。
+3. TAKA にログインして戻り先を確認し、ChatGPT 専用の AI エージェントを選んで許可する。既存の Codex 連携を残すには別のエージェントを使う。
+4. 新しい会話で TAKA を有効にし、「今引き受けられるタスクを変更せずに一覧にして」と依頼する。古い接続情報が残っている場合はメタデータを更新するか接続を作り直す。
+
+[ChatGPT の戻り先](https://developers.openai.com/plugins/build/auth#redirect-url) は `https://chatgpt.com/connector_platform_oauth_redirect` と完全一致する場合のみ許可する。認可サーバーは [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) のサポートを宣言し、許可時も拒否時も `iss` と受け取った `state` を返す。動的な任意パスや他の HTTPS ドメインは許可しない。
+
 ### OAuth の許可と解除
 
 1. 自分で認証を開始したブラウザで鷹にログインする。クライアント名は自己申告なので、起動元と戻り先を確認する。
 2. 既存の AI エージェントを選ぶか、新規作成を選択して「接続を許可」を押す。ボード全体の閲覧、タスクと定期タスクの操作ができる。人としての返信や設定操作はできない。
 3. 同じエージェントで再度許可すると、以前の OAuth 連携は置き換わる。「AIエージェント管理」→ 対象の AI →「OAuth 接続を解除」で、更新トークンも含めて失効する。API キーは別に管理する。
 
-OAuth 対応はループバックの HTTP 戻り先を持つネイティブ公開クライアント向け。Claude.ai などの Web クライアント向け HTTPS 戻り先は受け付けない。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` は公開クライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。クライアントの秘密鍵は不要。
+CLI のループバック HTTP と ChatGPT の固定 HTTPS は別々に登録する。どちらも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
 
 対象は当該ホストの `/mcp`、スコープは `mcp` のみ。認可コードは 5 分、アクセストークンは最長 1 時間、許可は最長 30 日。更新のたびにトークンを交換し、使用済みの更新トークンを再利用するとその接続全体を失効する。署名には既存の `BETTER_AUTH_SECRET` を使う。変更後はクライアントを再登録する。デプロイ前に D1 の `0005_mcp_oauth.sql` を適用する。
 

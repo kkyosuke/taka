@@ -71,7 +71,15 @@ export function equal(value: string, expected: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// RFC 9207 lets ChatGPT use its stable redirect. Never accept a host wildcard.
+const chatGptRedirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+export const clientMethods = [
+  "none",
+  "client_secret_post",
+  "client_secret_basic",
+];
 function callback(value: unknown): value is string {
+  if (value === chatGptRedirect) return true;
   if (
     typeof value !== "string" ||
     value.length > 256 ||
@@ -87,7 +95,7 @@ function callback(value: unknown): value is string {
   }
 }
 
-// Only native public clients. No registry writes or outbound metadata fetches.
+// The signed client ID binds the redirect list and authentication method.
 export function register(input: Record<string, unknown>) {
   const urls = input.redirect_uris;
   if (
@@ -97,10 +105,15 @@ export function register(input: Record<string, unknown>) {
     !urls.every(callback)
   )
     return null;
-  if (
-    input.token_endpoint_auth_method !== undefined &&
-    input.token_endpoint_auth_method !== "none"
-  )
+  // Keep public native registrations compatible. Never mix loopback and hosted
+  // redirects in a single registration, even with the same client_name.
+  const hosted = urls.includes(chatGptRedirect);
+  if (hosted && urls.length !== 1) return null;
+  const method =
+    input.token_endpoint_auth_method === undefined
+      ? "none"
+      : input.token_endpoint_auth_method;
+  if (typeof method !== "string" || !clientMethods.includes(method))
     return null;
   const name = input.client_name ?? "MCP";
   if (
@@ -111,17 +124,65 @@ export function register(input: Record<string, unknown>) {
   )
     return null;
   const payload = Buffer.from(
-    JSON.stringify({ urls, name, nonce: random() }),
+    JSON.stringify({ urls, name, method, nonce: random() }),
   ).toString("base64url");
+  const client_id = payload + "." + sign("client", payload);
   return {
-    client_id: payload + "." + sign("client", payload),
+    client_id,
+    ...(method === "none"
+      ? {}
+      : {
+          client_secret: sign("client-secret", client_id),
+          client_secret_expires_at: 0,
+        }),
     client_name: name,
     redirect_uris: urls,
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    token_endpoint_auth_method: "none",
+    token_endpoint_auth_method: method,
     scope: "mcp",
   };
+}
+
+function registration(clientId: string) {
+  if (!clientId || clientId.length > 2500) return null;
+  const [payload, mac, ...extra] = clientId.split(".");
+  if (!mac || extra.length || !equal(mac, sign("client", payload))) return null;
+  return JSON.parse(Buffer.from(payload, "base64url").toString()) as {
+    urls: string[];
+    name: string;
+    method?: string;
+  };
+}
+
+// The only basic credentials we issue contain URL-safe characters.
+export function authenticateClient(p: URLSearchParams, header: string | null) {
+  let id = p.get("client_id") ?? "";
+  let secret = p.get("client_secret");
+  if (header !== null) {
+    if (
+      secret !== null ||
+      header.length > 4096 ||
+      !/^Basic [A-Za-z0-9+/]+=*$/i.test(header)
+    )
+      return null;
+    const decoded = Buffer.from(header.slice(6), "base64").toString();
+    const split = decoded.indexOf(":");
+    if (split < 1 || (p.has("client_id") && id !== decoded.slice(0, split)))
+      return null;
+    id = decoded.slice(0, split);
+    secret = decoded.slice(split + 1);
+  }
+  const client = registration(id);
+  if (!client) return null;
+  // Registrations issued before client authentication were all public.
+  const method = client.method ?? "none";
+  if (method === "none") return secret === null ? id : null;
+  if (
+    method !== (header === null ? "client_secret_post" : "client_secret_basic")
+  )
+    return null;
+  return secret && equal(secret, sign("client-secret", id)) ? id : null;
 }
 
 export function targetError(p: URLSearchParams) {
@@ -145,21 +206,20 @@ export function authorization(p: URLSearchParams) {
   if (
     !/^[\w-]{43}$/.test(challenge) ||
     !callback(redirect) ||
-    clientId.length > 2500 ||
+    (redirect === chatGptRedirect && !state) ||
     (state?.length ?? 0) > 1024
   )
     return null;
-  const [payload, mac, ...extra] = clientId.split(".");
-  if (!mac || extra.length || !equal(mac, sign("client", payload))) return null;
-  const client: { urls: string[]; name: string } = JSON.parse(
-    Buffer.from(payload, "base64url").toString(),
-  );
+  const client = registration(clientId);
+  if (!client) return null;
   // RFC 8252 permits the loopback port to change between sessions.
   const url = new URL(redirect);
   if (
     !client.urls.some((uri) => {
+      if (url.protocol === "https:") return uri === redirect;
       const registered = new URL(uri);
       return (
+        registered.protocol === "http:" &&
         registered.hostname === url.hostname &&
         registered.pathname === url.pathname
       );
