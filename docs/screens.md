@@ -54,6 +54,8 @@
 
 ### 運営管理画面（Admin・PC 版）
 
+PC 版の画面例　[ダッシュボード](admin/screenshots/dashboard.png) · [ユーザー管理](admin/screenshots/users.png) · [システムログ](admin/screenshots/logs.png) · [お知らせ管理](admin/screenshots/announcements.png) · [運営者管理](admin/screenshots/operators.png)
+
 [PC 版の操作デモ](admin/index.html) でダッシュボードと左サイドバーの各画面を確認できる。ユーザー検索、停止と解除、ログの絞り込み、告知の下書きと公開、運営者の追加と権限設定を試せる。課金管理は将来の予定で、デモには含めていない。
 
 画面の数値・人物・権限はサンプルで、操作は開いているページ内でのみ有効。再読み込みか「デモをリセット」で初期状態に戻る。認証アプリの `/admin` は[許可リストの設定](../app/README.md)が必要。デモで権限を変更しても実際のアクセス権は変わらない。
