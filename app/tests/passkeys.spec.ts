@@ -1,3 +1,4 @@
+import { agentClient, registerAgent } from "./task-client";
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -85,6 +86,15 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   await button("パスキーでログイン").click();
   await expect(page.locator("#page-todo")).toBeVisible();
   expect((await page.request.get("/admin/users")).status()).toBe(403);
+  await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
+  const ai = agentClient(page, (await registerAgent(page, "Codex")).token);
+  const task = await ai("", { title: "レビュー" }, 201);
+  await ai("/" + task.id + "/claim", {});
+  await ai("/" + task.id + "/questions", {
+    message: "実行しますか？",
+    version: 1,
+  });
+  await page.reload();
   await expect(page.locator("#cards .deck")).toBeVisible();
   await page.getByRole("link", { name: /詳細を見る/ }).click();
   await expect(page.locator("#w02")).toBeVisible();

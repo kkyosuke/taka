@@ -25,7 +25,21 @@ const demo = template
   .replaceAll("../../assets/brand/", "/brand/")
   .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"');
 await writeFile("public/demo/preview.html", demo);
-const board = demo.replace("<body>", "<body data-authenticated>");
+const board = demo
+  .replace("<body>", "<body data-authenticated>")
+  .replace("</head>", '<link rel="stylesheet" href="/live/board.css"></head>')
+  .replace("/demo/data.js", "/live/model.js")
+  .replace("/demo/detail.js", "/live/detail.js")
+  .replace(/<small class="demo">デモ<\/small\s*>/, "")
+  .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
+  .replace(
+    /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
+    '<select aria-label="担当 AI"></select><select id="project-filter" aria-label="プロジェクト"></select>',
+  )
+  .replace(
+    "<main>",
+    '<main><div id="load-state" role="status">タスクを読み込んでいます…</div>',
+  );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 

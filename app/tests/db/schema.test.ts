@@ -1,4 +1,10 @@
 import {
+  boardSnapshot,
+  recordEvent,
+  writeTask,
+  detail,
+} from "../../src/server/tasks/service.ts";
+import {
   unansweredQuestions,
   claimableTasks,
 } from "../../src/server/db/queries.ts";
@@ -326,4 +332,28 @@ test("日次生成の再試行・予定時刻・停止と再開・同じ回の�
     /append only/,
   );
   assert.deepEqual((await query("PRAGMA foreign_key_check").all()).results, []);
+});
+
+test("D1 のボードは最新の進捗、詳細はすべての報告を返す", async () => {
+  const actor = { boardId: "two", agentId: "c" };
+  const { id } = await writeTask(appDb, actor, { title: "レビュー" });
+  await recordEvent(appDb, actor, id, "claim", {});
+  await writeTask(appDb, actor, { description: "対象の変更" }, id);
+  await recordEvent(appDb, actor, id, "progress", {
+    version: 1,
+    message: "4 件",
+  });
+  await recordEvent(appDb, actor, id, "progress", {
+    version: 2,
+    message: "8 件",
+  });
+  const human = { boardId: "two", userId: "v" };
+  const snapshot = await boardSnapshot(appDb, human);
+  assert.equal(snapshot.tasks.find((t) => t.id === id)?.message, "8 件");
+  const item = await detail(appDb, human, id);
+  assert.equal(item.description, "対象の変更");
+  assert.deepEqual(
+    item.events.map((e) => e.body),
+    [null, "4 件", "8 件"],
+  );
 });
