@@ -1,0 +1,407 @@
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.single-todo .hero {
+  display: none;
+}
+.single-todo #inbox {
+  margin-bottom: 0;
+}
+.single-todo #cards {
+  display: block;
+}
+body:has(.deck) {
+  overflow-x: clip;
+}
+.deck {
+  --air: clamp(96px, 15svh, 144px);
+  --bird: calc(var(--air) * 0.76);
+  --trip: 1280ms;
+  position: relative;
+  isolation: isolate;
+  padding-top: var(--air);
+}
+.sky {
+  position: absolute;
+  width: 100%;
+  height: var(--air);
+  left: 0;
+  top: 0;
+  stroke: none;
+}
+.parcel {
+  position: relative;
+  transform-origin: 50% 0;
+}
+.hawk {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  height: var(--bird);
+  transform: translate(-50%, -14%);
+  pointer-events: none;
+  z-index: 1;
+}
+.bird {
+  display: block;
+  height: 100%;
+  width: auto;
+  overflow: visible;
+  stroke: none;
+  fill: none;
+}
+.flap {
+  transform-origin: 1057px 500px;
+  transform: rotate(32deg);
+}
+.foot {
+  transform-origin: 1130px 600px;
+}
+#cards .deck .card {
+  position: relative;
+  border-radius: 24px;
+  border: 1px solid #d5e2f6;
+  box-shadow:
+    0 8px 24px #183c7910,
+    0 2px 5px #163b7610;
+  padding: clamp(14px, 2.3svh, 22px) clamp(16px, 5vw, 24px)
+    clamp(17px, 2.6svh, 24px);
+  transform-origin: center top;
+}
+.deck.stacked:before {
+  content: "";
+  position: absolute;
+  top: calc(var(--air) + 14px);
+  bottom: 29px;
+  left: 13px;
+  right: 13px;
+  border-radius: 22px;
+  border: 1px solid #d8e4f5;
+  background: #eaf2ff;
+  box-shadow: 0 7px 13px #143a820b;
+}
+.deck .cardtitle {
+  font-size: clamp(17px, 5vw, 21px);
+  line-height: 1.5;
+  min-height: 38px;
+}
+.deck .cardtitle span {
+  white-space: nowrap;
+  font-size: 13px;
+}
+#cards .deck .author {
+  margin: 12px 0 10px;
+  font-size: 14px;
+}
+.deck .agent {
+  width: 32px;
+  height: 32px;
+  font-size: 18px;
+  border-radius: 10px;
+}
+.deck .question {
+  padding: 15px 16px;
+  font-size: clamp(16px, 4.45vw, 18px);
+  line-height: 1.8;
+  letter-spacing: 0.01em;
+  line-break: strict;
+  text-wrap: balance;
+  border-radius: 4px 16px 16px 16px;
+}
+.deck .reply {
+  display: grid;
+  grid-template-columns: 1fr 1.32fr;
+  gap: clamp(13px, 2.2svh, 20px) 11px;
+  margin-top: clamp(15px, 2.5svh, 22px);
+}
+.deck .reply textarea {
+  display: block;
+  width: 100%;
+  grid-column: 1/-1;
+  height: clamp(96px, 15svh, 146px);
+  line-height: 1.65;
+  padding: 14px 15px;
+  border-radius: 14px;
+  font-size: 16px;
+  scroll-margin-bottom: 156px;
+}
+.deck textarea::placeholder {
+  font-size: 15px;
+}
+.deck .reply button,
+.paused button {
+  height: 52px;
+  font-weight: bold;
+  font-size: 16px;
+  border-radius: 14px;
+  gap: 8px;
+}
+.deck .reply button[type="submit"]:disabled {
+  background: #346ac6;
+}
+.deck .reply .skip {
+  background: #f0f5fd;
+  color: #36567f;
+  font-size: 15px;
+  padding: 0 5px;
+}
+.deck .skip svg {
+  width: 18px;
+}
+.deck .reply button:active {
+  transform: scale(0.97);
+}
+.position {
+  height: 40px;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: end;
+  padding-bottom: 5px;
+}
+.position i {
+  width: 7px;
+  height: 7px;
+  border-radius: 8px;
+  background: #c6d7ef;
+}
+.position .selected {
+  width: 21px;
+  background: var(--blue);
+}
+#cards .paused {
+  margin-top: 26px;
+  padding: 36px 10px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.paused strong {
+  font-size: 17px;
+}
+.paused p {
+  color: var(--muted);
+}
+.paused button {
+  margin-top: 14px;
+  background: var(--blue);
+  color: white;
+  padding: 0 22px;
+}
+@media (max-height: 787px) {
+  .deck {
+    --air: 88px;
+  }
+  #cards .deck .card {
+    padding-top: 11px;
+    padding-bottom: 15px;
+  }
+  #cards .deck .author {
+    margin: 5px 0 9px;
+  }
+  .deck .reply {
+    margin-top: 12px;
+    row-gap: 12px;
+  }
+  .deck .reply textarea {
+    height: clamp(80px, calc(45svh - 218px), 126px);
+    padding: 10px 12px;
+  }
+  .deck .question {
+    padding: 11px 12px;
+    line-height: 1.62;
+  }
+  .deck .reply button {
+    height: 48px;
+  }
+}
+@media (max-height: 690px) {
+  .single-todo .title {
+    display: none;
+  }
+  .deck {
+    --air: 76px;
+  }
+  .deck .reply textarea {
+    height: 62px;
+    line-height: 1.45;
+  }
+  .deck .question {
+    font-size: 15px;
+  }
+}
+@media (max-height: 600px) {
+  .deck {
+    --air: 64px;
+  }
+  #cards .deck .author {
+    margin: 2px 0 7px;
+  }
+  .deck .question {
+    padding: 8px 10px;
+  }
+  .deck .reply button {
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bird {
+    animation: hover-flight 1.9s ease-in-out infinite;
+  }
+  .flap {
+    animation: beat 0.95s ease-in-out infinite;
+  }
+  .deliver .parcel {
+    animation: carry var(--trip) both;
+  }
+  .deliver .hawk {
+    animation: swoop var(--trip) both;
+  }
+  .deliver .bird {
+    animation: none;
+  }
+  .deliver .foot {
+    animation: grip var(--trip) both;
+  }
+  .deliver .flap {
+    animation: lift 0.28s ease-in-out infinite;
+  }
+  .deliver .card {
+    animation: paper var(--trip) both;
+  }
+  .deliver .sky,
+  .deliver:before,
+  .skip-card:before {
+    animation: recede 0.35s 0.25s both;
+  }
+  .skip-card .card {
+    animation: pass 0.28s ease-in both;
+  }
+  .arrived .parcel,
+  .skipped article {
+    animation: next 0.32s cubic-bezier(0.17, 0.76, 0.32, 1) both;
+  }
+  .arrived .hawk {
+    animation: return 0.48s ease-out both;
+  }
+}
+@keyframes hover-flight {
+  0%,
+  100% {
+    transform: translateY(-3%);
+  }
+  50% {
+    transform: translateY(4%);
+  }
+}
+@keyframes beat {
+  0%,
+  100% {
+    transform: rotate(18deg);
+  }
+  50% {
+    transform: rotate(57deg);
+  }
+}
+@keyframes lift {
+  0%,
+  100% {
+    transform: rotate(20deg);
+  }
+  50% {
+    transform: rotate(88deg);
+  }
+}
+/* At contact the feet overlap the paper. Both then move about the same hinge. */
+@keyframes swoop {
+  0% {
+    transform: translate(-50%, -14%);
+  }
+  13% {
+    transform: translate(-50%, -27%) rotate(-5deg);
+  }
+  30% {
+    transform: translate(-50%, 14%);
+  }
+  38% {
+    transform: translate(-50%, 10%);
+  }
+  52%,
+  100% {
+    transform: translate(-50%, 12%);
+  }
+}
+@keyframes grip {
+  0%,
+  23% {
+    transform: translateX(-28px) rotate(15deg);
+  }
+  34%,
+  100% {
+    transform: translateX(7px) scaleY(1.16) rotate(-7deg);
+  }
+}
+@keyframes paper {
+  0%,
+  30% {
+    transform: scale(1);
+  }
+  36% {
+    transform: scale(1.01, 0.972);
+  }
+  52% {
+    transform: scale(0.76) rotate(2deg);
+  }
+  70% {
+    transform: scale(0.48) rotate(10deg);
+  }
+  100% {
+    transform: scale(0.29) rotate(21deg);
+  }
+}
+@keyframes carry {
+  0%,
+  30% {
+    transform: translate(0, 0);
+  }
+  35% {
+    transform: translate(0, 5px);
+  }
+  53% {
+    transform: translate(-3%, -9%) rotate(-3deg);
+  }
+  67% {
+    transform: translate(1%, -14%) rotate(5deg);
+    animation-timing-function: cubic-bezier(0.55, 0.03, 0.86, 0.53);
+  }
+  100% {
+    transform: translate(105vw, -94%) rotate(16deg) scale(0.58);
+  }
+}
+@keyframes recede {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pass {
+  to {
+    transform: translateX(-125%) rotate(-9deg);
+    opacity: 0;
+  }
+}
+@keyframes next {
+  from {
+    opacity: 0;
+    transform: translate(0, 18px) scale(0.94);
+  }
+}
+@keyframes return {
+  from {
+    transform: translate(-160%, -50%) rotate(-14deg);
+    opacity: 0;
+  }
+}
