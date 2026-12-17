@@ -23,6 +23,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
+  await page.getByRole("link", { name: "ログイン" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.screenshot({ path: test.info().outputPath("login.png") });
   await page.getByText("新規登録はこちら").click();
@@ -118,6 +119,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
     page.getByText("パスキーでログインできませんでした。", { exact: false }),
   ).toBeVisible();
   await page.goto("/");
+  await page.getByRole("link", { name: "ログイン" }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   // Email recovery signs back in to the same user, even without a passkey.

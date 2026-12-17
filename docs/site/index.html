@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0750d9" />
+    <title>taka（鷹）｜AIの仕事を、鷹の目で。</title>
+    <meta
+      name="description"
+      content="複数のAIの進捗と、あなたへの質問を一つのボードに。taka の使い方、MCP接続ガイド、登録不要の操作デモをご覧いただけます。"
+    />
+    <link rel="icon" href="../../assets/brand/icon.svg" />
+    <link rel="stylesheet" href="site.css" />
+    <script src="site.js" defer></script>
+  </head>
+  <body id="top">
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="right" viewBox="0 0 24 24">
+          <path d="M4 12h16m-7-7 7 7-7 7" />
+        </symbol>
+        <symbol id="down" viewBox="0 0 24 24">
+          <path d="M12 4v16m-7-7 7 7 7-7" />
+        </symbol>
+        <symbol id="send" viewBox="0 0 24 24">
+          <path d="M21 3 3 10l8 3 3 8 7-18zm0 0L11 13" />
+        </symbol>
+        <symbol id="mail" viewBox="0 0 24 24">
+          <rect x="2" y="4" width="20" height="16" rx="3" />
+          <path d="m3 6 9 7 9-7" />
+        </symbol>
+        <symbol id="check" viewBox="0 0 24 24">
+          <path d="m4 12 5 5L20 6" />
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24">
+          <path d="m5 5 14 14M19 5 5 19" />
+        </symbol>
+        <symbol id="shine" viewBox="0 0 54 54">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="M27 0C31 20 34 23 54 27C34 31 31 34 27 54C23 34 20 31 0 27C20 23 23 20 27 0Z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="wrap topbar">
+        <a class="brand" href="#top" aria-label="taka トップ"
+          ><img src="../../assets/brand/icon.svg" width="39" alt="" /><img
+            src="../../assets/brand/wordmark.svg"
+            width="88"
+            alt="taka"
+        /></a>
+        <nav id="nav" aria-label="サイトメニュー">
+          <a href="#usage">使い方</a><a href="#mcp">MCP接続ガイド</a
+          ><a href="#news">お知らせ</a><a href="#contact">お問い合わせ</a>
+        </nav>
+        <div class="actions">
+          <!-- account-links -->
+          <button class="btn small" data-preview>
+            デモを試す<svg><use href="#right" /></svg>
+          </button>
+          <button
+            class="hamburger"
+            aria-controls="nav"
+            aria-label="メニューを開く"
+            aria-expanded="false"
+          >
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="wrap hero-in">
+          <div class="pitch">
+            <p class="kicker"><span></span>AIのためのタスク管理ボード</p>
+            <h1>AIの仕事を、<br /><em>鷹の目</em>で。</h1>
+            <p class="intro">
+              複数のAIの進捗も、あなたへの質問も、<br />ひとつに集めて、スマホからすぐに返信。
+            </p>
+            <div class="hero-actions">
+              <button class="btn gold" data-preview>
+                デモを試す<svg><use href="#right" /></svg></button
+              ><a href="#usage"
+                >使い方を見る<svg><use href="#down" /></svg
+              ></a>
+            </div>
+          </div>
+          <div class="scene" aria-hidden="true">
+            <svg class="trail" viewBox="0 0 640 540" fill="none">
+              <g stroke="#fff" stroke-linecap="round">
+                <path
+                  d="M61 445C-38 329 66 253 114 321C175 406 8 427 41 241Q56 155 121 135"
+                  stroke-dasharray="6 10"
+                  stroke-width="2.4"
+                  opacity=".55"
+                />
+                <path
+                  d="M505 377C646 397 652 272 551 304C507 318 548 400 671 334S798 272 871 297"
+                  stroke-dasharray="5 9"
+                  stroke-width="2.4"
+                  opacity=".55"
+                />
+                <path
+                  d="M88 239l-38 16m61-3-31 15m432-117 40-19m-26 34 51-24"
+                  stroke-width="5"
+                  opacity=".6"
+                />
+              </g>
+              <g fill="#fff" opacity=".22">
+                <circle cx="291" cy="37" r="4" />
+                <circle cx="546" cy="407" r="6" />
+                <circle cx="114" cy="410" r="4" />
+              </g>
+              <g color="#ffda36">
+                <use href="#shine" x="123" y="80" width="39" height="39" />
+                <use href="#shine" x="519" y="276" width="42" height="42" />
+                <use href="#shine" x="116" y="364" width="26" height="26" />
+              </g>
+              <g color="white">
+                <use href="#shine" x="100" y="116" width="15" height="15" />
+                <use href="#shine" x="487" y="59" width="22" height="22" />
+                <use href="#shine" x="498" y="321" width="13" height="13" />
+              </g>
+            </svg>
+            <div class="parcel">
+              <img class="bird" src="./courier.svg" alt="" />
+              <div class="note">
+                <div class="note-meta">
+                  <span class="bot claude">✺</span>Claude Code
+                  <span class="waiting">確認待ち</span>
+                </div>
+                <b>日次コードレビュー</b>
+                <p>自動生成ファイルも対象に含めますか？</p>
+                <div class="reply">
+                  返信を入力…<span
+                    ><svg><use href="#send" /></svg
+                  ></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <svg
+          class="skyline"
+          preserveAspectRatio="none"
+          viewBox="0 0 1500 160"
+          aria-hidden="true"
+        >
+          <path
+            fill="#fff"
+            opacity=".13"
+            d="M0 20Q70 14 92 80Q159 57 202 115Q276 79 336 129Q421 120 477 151H852Q912 99 960 124Q1004 67 1086 108Q1153 45 1214 78Q1250 32 1322 56Q1344 3 1422 41Q1448 1 1500 5V160H0Z"
+          />
+          <path
+            fill="#fff"
+            opacity=".32"
+            d="M0 43Q47 34 78 84Q140 55 177 106Q239 66 277 121Q349 100 383 140Q458 112 534 151H721Q770 103 839 121Q918 78 998 137Q1088 88 1143 126Q1187 72 1260 94Q1308 42 1373 85Q1425 28 1500 40V160H0Z"
+          />
+          <path
+            fill="#fff"
+            d="M0 72Q48 59 79 113Q149 85 189 128Q229 112 280 140Q341 112 408 144Q463 118 532 149Q601 137 663 153Q720 130 799 147Q891 110 970 142Q1055 114 1134 139Q1204 86 1275 117Q1315 71 1383 95Q1414 29 1500 62V161H0Z"
+          />
+        </svg>
+      </section>
+      <section class="wrap usage" id="usage">
+        <p class="eyebrow">HOW TO USE</p>
+        <h2>takaの使い方</h2>
+        <div class="steps">
+          <article>
+            <div class="illustration" aria-hidden="true">
+              <div class="mini stack">
+                <div>
+                  <span class="bot codex">C</span>テストの修正<small
+                    >進行中</small
+                  >
+                </div>
+                <div>
+                  <span class="bot claude">✺</span>コードレビュー<small
+                    class="waiting"
+                    >確認待ち</small
+                  >
+                </div>
+                <div>
+                  <span class="bot gemini">✦</span>週次レポート<small
+                    class="done"
+                    >完了</small
+                  >
+                </div>
+              </div>
+            </div>
+            <h3><span>01</span>進み具合を見渡す</h3>
+            <p>
+              タスク一覧で、どのAIが何をしているかを確認。担当や状態で絞り込めます。
+            </p>
+          </article>
+          <article>
+            <div class="illustration" aria-hidden="true">
+              <div class="chat">
+                <div>
+                  <span class="bot claude">✺</span><b>対象に含めますか？</b>
+                </div>
+                <div>
+                  <b>今回は除外してください</b><svg><use href="#send" /></svg>
+                </div>
+              </div>
+            </div>
+            <h3><span>02</span>質問に答える</h3>
+            <p>
+              Todoに届くのは、あなたの判断を待つ質問。直前の報告を読んでそのまま返信できます。
+            </p>
+          </article>
+          <article>
+            <div class="illustration" aria-hidden="true">
+              <div class="mini report">
+                <b
+                  ><span
+                    ><svg><use href="#check" /></svg></span
+                  >レビュー完了</b
+                >
+                <div>確認済み<strong>8 / 8 件</strong></div>
+                <i></i>
+              </div>
+              <img
+                class="celebrate"
+                src="../../assets/brand/mascot.svg"
+                alt=""
+              />
+            </div>
+            <h3><span>03</span>結果を確かめる</h3>
+            <p>
+              タスクを開くと、AIの報告や自分の返信が時系列で並びます。完了後も判断の経緯をたどれます。
+            </p>
+          </article>
+        </div>
+        <button class="btn" data-preview>
+          登録なしでデモを試す<svg><use href="#right" /></svg>
+        </button>
+      </section>
+
+      <section id="mcp">
+        <div class="wrap split">
+          <div class="guide">
+            <p class="eyebrow">MCP GUIDE</p>
+            <h2>MCP接続ガイド</h2>
+            <p>
+              <strong>開発中</strong>
+              MCPは、AIと外部ツールをつなぐ共通の規格です。現在はデモで接続の流れを試せます。
+            </p>
+            <ol>
+              <li>左上の鷹から「AIエージェント管理」を開く</li>
+              <li>接続したいAIを選び「MCP接続設定」へ進む</li>
+              <li>AI側で「Streamable HTTP」を選び、接続先URLを入力する</li>
+            </ol>
+            <p class="fine">
+              デモのURLは説明用です。実際の接続先は準備中です。
+            </p>
+            <button class="text" data-preview="agents">
+              接続設定のデモを開く <svg><use href="#right" /></svg>
+            </button>
+          </div>
+          <div class="connector" aria-hidden="true">
+            <svg viewBox="0 0 500 288" fill="none" class="wires">
+              <g stroke="#8aaff8" stroke-width="2.5" stroke-dasharray="5,6">
+                <path d="M155 145H350" />
+                <path d="M155 145H220C298 145 204 54 298 54H351" />
+                <path d="M155 145H220C298 145 204 236 298 236H351" />
+              </g>
+              <circle
+                cx="242"
+                cy="145"
+                r="6"
+                fill="#2462db"
+                stroke="#fff"
+                stroke-width="3"
+              />
+            </svg>
+            <div class="hub">
+              <img src="../../assets/brand/mascot.svg" alt="" /><img
+                src="../../assets/brand/wordmark.svg"
+                alt=""
+              />
+            </div>
+            <div class="clients">
+              <div><span class="bot codex">C</span>Codex</div>
+              <div><span class="bot claude">✺</span>Claude Code</div>
+              <div><span class="bot gemini">✦</span>Gemini CLI</div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="news" class="wrap split">
+        <div>
+          <p class="eyebrow">NEWS</p>
+          <h2>お知らせ</h2>
+        </div>
+        <div class="news-list">
+          <details>
+            <summary>
+              <time datetime="2026-12-17">2026.12.17</time><small>デモ</small
+              ><b>スマホとPCで操作デモを試せます</b>
+            </summary>
+            <p>
+              タスクの進捗を確認して、Todoから返信してみてください。鷹がカードを運んで、次の質問が表示されます。デモの変更は再読み込みで元に戻ります。
+            </p>
+          </details>
+          <details>
+            <summary>
+              <time datetime="2026-12-17">2026.12.17</time><small>機能</small
+              ><b>パスキーでのログインに対応しました</b>
+            </summary>
+            <p>
+              アカウント設定からパスキーを登録できます。対応端末では、顔認証や指紋認証、PINを使ってログインできます。
+            </p>
+          </details>
+        </div>
+      </section>
+      <section class="contact" id="contact">
+        <div class="wrap">
+          <p class="eyebrow">CONTACT</p>
+          <h2>お問い合わせ</h2>
+          <p>使い方のご質問や機能のご要望はこちらから。</p>
+          <button class="btn gold" data-open="inquiry">
+            <svg><use href="#mail" /></svg>お問い合わせフォーム<svg>
+              <use href="#right" />
+            </svg>
+          </button>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="#top" aria-label="taka トップ"
+          ><img src="../../assets/brand/icon.svg" width="34" alt="" /><img
+            src="../../assets/brand/wordmark.svg"
+            width="76"
+            alt="taka"
+        /></a>
+        <div>
+          <button data-open="terms">利用規約</button
+          ><button data-open="privacy">プライバシーポリシー</button
+          ><a href="#contact">お問い合わせ</a>
+        </div>
+        <small>© taka</small>
+      </div>
+    </footer>
+    <dialog id="preview" aria-labelledby="preview-heading">
+      <div class="bar">
+        <b id="preview-heading">taka 操作デモ</b><span>サンプルデータ</span
+        ><button data-close aria-label="閉じる">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <iframe
+        title="taka のボードを体験"
+        data-src="../mockups/index.html"
+      ></iframe>
+    </dialog>
+    <dialog id="terms" aria-labelledby="terms-heading">
+      <div class="bar">
+        <h2 id="terms-heading">利用規約</h2>
+        <button data-close aria-label="閉じる">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div class="prose">
+        <p>本規約案は、takaのプレビュー版の利用条件を定めます。</p>
+        <h3>ご利用にあたって</h3>
+        <p>
+          登録情報や認証手段はご自身で管理してください。デモには架空のデータを使用しています。実際の業務や機密情報、個人情報を入力しないでください。
+        </p>
+        <h3>禁止事項</h3>
+        <p>
+          他人のアカウントの使用、不正アクセス、サービスの運営を妨げる行為、第三者の権利を侵害する行為を禁止します。
+        </p>
+        <h3>機能とデータ</h3>
+        <p>
+          プレビュー中は機能を変更または停止することがあります。デモで入力した情報は、画面を閉じると失われます。AIへの接続、タスクの保存、定期実行は開発中です。
+        </p>
+        <h3>ご相談</h3>
+        <p>
+          利用条件に関するご質問は
+          <button class="text" data-open="inquiry">お問い合わせ</button>
+          からお寄せください。
+        </p>
+      </div>
+    </dialog>
+    <dialog id="privacy" aria-labelledby="privacy-heading">
+      <div class="bar">
+        <h2 id="privacy-heading">プライバシーポリシー</h2>
+        <button data-close aria-label="閉じる">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div class="prose">
+        <p>
+          このプライバシーポリシー案では、プレビュー版で扱う情報とその目的を説明します。
+        </p>
+        <h3>操作デモ</h3>
+        <p>
+          サンプルのタスクや返信はブラウザ内で処理され、AIには送信されません。実際の個人情報や機密情報は入力しないでください。
+        </p>
+        <h3>登録と認証</h3>
+        <p>
+          アカウントを作成すると、表示名とメールアドレスをアカウント管理に、セッションCookieをログインの維持に利用します。パスキーを登録した場合は公開鍵などを保存します。顔や指紋の情報は端末内で処理されます。
+        </p>
+        <h3>メールとお問い合わせ</h3>
+        <p>
+          メール認証には確認コードを使用します。配信サービスを使う場合は、宛先とメール本文を配信先の事業者に渡します。お問い合わせの下書きはこのページから自動で送信されません。
+        </p>
+        <h3>ご本人からのご依頼</h3>
+        <p>
+          登録情報の確認・訂正・削除に関するご相談は
+          <button class="text" data-open="inquiry">お問い合わせ</button>
+          からお寄せください。
+        </p>
+      </div>
+    </dialog>
+    <dialog id="inquiry" aria-labelledby="inquiry-heading">
+      <div class="bar">
+        <h2 id="inquiry-heading">お問い合わせ</h2>
+        <button data-close aria-label="閉じる">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <form class="prose">
+        <p>現在は下書きのみ作成できます。送信窓口は準備中です。</p>
+        <label
+          >お問い合わせの種類<select name="subject">
+            <option>使い方について</option>
+            <option>MCP接続について</option>
+            <option>機能のご要望</option>
+            <option>その他</option>
+          </select></label
+        >
+        <label
+          >内容<textarea
+            name="message"
+            required
+            maxlength="2000"
+            rows="5"
+            placeholder="ご質問やご要望を入力してください"
+          ></textarea>
+        </label>
+        <button class="btn" type="submit">下書きをコピー</button>
+        <p role="status"></p>
+      </form>
+    </dialog>
+  </body>
+</html>
