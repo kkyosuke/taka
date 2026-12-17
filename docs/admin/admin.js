@@ -1,0 +1,639 @@
+const $ = (selector) => document.querySelector(selector);
+const icons = {
+  dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  users:
+    "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20v-1a7 5 0 1 1 14 0v1M17 4q6 4 0 8m2 3q3 1 3 5",
+  tasks: "M10 6h11M10 12h11M10 18h11M3 5l2 2 3-4M3 11l2 2 3-4M3 17l2 2 3-4",
+  agents:
+    "M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
+  logs: "M5 3h10l5 5v13H5zM14 3v6h6M9 13h7m-7 4h5",
+  announcements: "M3 9h5l12-5v16L8 15H3zM5 15l2 6h4l-2-6M8 9v6",
+  operators: "M12 2l9 4v6q-1 7-9 10-8-3-9-10V6zM8 12l3 3 5-6",
+  collapse: "M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M9 3v18",
+  next: "M9 6l6 6-6 6",
+  prev: "M15 6l-6 6 6 6",
+  plus: "M12 5v14M5 12h14",
+  close: "M6 6l12 12M18 6 6 18",
+  search: "M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5",
+};
+const icon = (k) =>
+  `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
+const pages = {
+  dashboard: "ダッシュボード",
+  users: "ユーザー管理",
+  logs: "システムログ",
+  announcements: "お知らせ管理",
+  operators: "運営者管理",
+};
+const descriptions = {
+  users: "ユーザーを検索して利用状況や退会状況を確認できます。",
+  logs: "API・認証エラーと運営者の操作履歴を確認できます。",
+  announcements: "メンテナンスや新機能の案内を作成・公開できます。",
+  operators: "管理画面を利用するメンバーと権限を管理できます。",
+};
+const metrics = ["ユーザー数", "タスク数", "AI 接続数"];
+const colors = ["#235fe8", "#009e91", "#815bec", "#f5b52b"];
+const roles = {
+  管理者: "すべての管理操作と運営者の権限設定",
+  編集者: "ユーザーの利用停止・解除とお知らせの編集・公開",
+  閲覧者: "各画面の閲覧のみ",
+};
+const kinds = ["メンテナンス", "新機能", "お知らせ"];
+const main = $("main"),
+  modal = $("dialog");
+const hosted = document.body.hasAttribute("data-hosted");
+const url = (key) =>
+  hosted ? "/admin" + (key === "dashboard" ? "" : "/" + key) : "#" + key;
+const number = (n) => n.toLocaleString("ja-JP");
+const esc = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const options = (values, chosen) =>
+  values
+    .map((v) => `<option ${v === chosen ? "selected" : ""}>${v}</option>`)
+    .join("");
+const tabs = (name, items, selected) =>
+  `<div class="tabs">${items.map((v, i) => `<button data-${name}="${i}" aria-pressed="${i === selected}">${v}</button>`).join("")}</div>`;
+const tags = {
+  利用中: "teal",
+  利用停止: "rose",
+  公開中: "teal",
+  下書き: "amber",
+  監査ログ: "indigo",
+  APIエラー: "rose",
+  認証エラー: "amber",
+  管理者: "indigo",
+  編集者: "violet",
+  新機能: "indigo",
+  メンテナンス: "amber",
+};
+const badge = (s, dot = false) =>
+  `<span class="${dot ? "status" : "tag"} ${tags[s] || ""}">${s}</span>`;
+const person = (p, i) =>
+  `<div class="person"><span class="avatar ${["indigo", "violet", "teal", "amber"][i % 4]}">${esc(Array.from(p.name)[0])}</span><div><b>${esc(p.name)}</b><small>${esc(p.email)}</small></div></div>`;
+const button = (key, label, i = "", style = "text") =>
+  `<button class="${style}" data-action="${key}" data-id="${i}">${label}</button>`;
+const table = (head, rows) =>
+  `<table><thead><tr>${head.map((t) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td class="empty" colspan="${head.length}">該当するデータがありません。${button("clear", "絞り込みを解除")}</td></tr>`}</tbody></table>`;
+let page,
+  metric = 0,
+  period = 30,
+  filter = 0,
+  query = "",
+  pageNo = 1,
+  toastTimer;
+
+function route() {
+  const slug = hosted
+    ? location.pathname.split("/")[2]
+    : location.hash.slice(1);
+  page = Object.hasOwn(pages, slug) ? slug : "dashboard";
+  modal.close();
+  pageNo = 1;
+  filter = 0;
+  query = "";
+  document.title = pages[page] + " | taka Admin";
+  $("#current").textContent = pages[page];
+  document.querySelectorAll("[data-page]").forEach((a) => {
+    a.href = url(a.dataset.page);
+    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  render();
+  window.scrollTo(0, 0);
+}
+function render() {
+  const action =
+    page === "announcements"
+      ? button("write", icon("plus") + "お知らせを作成", "", "action")
+      : page === "operators"
+        ? button("operator", icon("plus") + "運営者を追加", "", "action")
+        : "";
+  if (page === "dashboard") {
+    dashboard();
+    return;
+  }
+  main.innerHTML = `<div class="titlebar"><div><h1>${pages[page]}</h1><p>${descriptions[page]}</p></div>${action}</div>
+ <section class="panel table-panel"><div class="filters">
+ <label class="search">${icon("search")}<input type="search" value="${esc(query)}" aria-label="検索" placeholder="${config[page].search}"></label>
+ ${tabs("filter", config[page].types, filter)}
+ <div class="count"></div></div><div id="results"></div></section>`;
+  updateTable();
+}
+function showToast(message) {
+  clearTimeout(toastTimer);
+  $("#toast").textContent = message;
+  $("#toast").hidden = false;
+  toastTimer = setTimeout(() => ($("#toast").hidden = true), 3200);
+}
+
+// The chart uses the same totals as the user list and simulates earlier snapshots.
+function series(key) {
+  const total = demo.users.reduce(
+    (sum, u) => sum + [1, u.tasks, u.agents][key],
+    0,
+  );
+  return Array.from({ length: period }, (_, i) => {
+    const d = period - 1 - i;
+    const wave =
+      Math.sin(d * 1.2) + Math.sin(d * 0.58) + Math.sin(d * 2.4) * 0.4;
+    if (key === 0)
+      return total - demo.registrations.slice(0, d).reduce((a, b) => a + b, 0);
+    return Math.round(total * (1 - d * [0, 0.006, 0.004][key] + wave * 0.009));
+  });
+}
+const pathFor = (points) =>
+  points.map(([x, y], i) => (i ? `L${x},${y}` : `M${x},${y}`)).join("");
+function gradient(id, c) {
+  return `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c}" stop-opacity=".19"/><stop offset="1" stop-color="${c}" stop-opacity=".01"/></linearGradient></defs>`;
+}
+function stat(title, k) {
+  const s = series(k),
+    low = Math.min(...s),
+    high = Math.max(...s);
+  const points = s.map((v, j) => [
+    (j * 114) / (s.length - 1),
+    44 - ((v - low) / Math.max(1, high - low)) * 39,
+  ]);
+  const d = pathFor(points);
+  const growth = (s.at(-1) / s[0] - 1) * 100;
+  return `<div class="stat panel"><div class="stat-label"><span class="tile" style="--tint:${colors[k]}">${icon(["users", "tasks", "agents"][k])}</span>${title}</div>
+ <strong>${number(s.at(-1))}</strong><div class="growth"><b>↗ ${growth.toFixed(1)}%</b>期間初日比</div>
+ <svg class="spark" viewBox="0 0 116 52" aria-hidden="true" preserveAspectRatio="none">${gradient("g" + k, colors[k])}
+ <path d="${d} V52H0Z" fill="url(#g${k})"/><path d="${d}" stroke="${colors[k]}" fill="none" stroke-linejoin="round" stroke-width="2.4"/></svg></div>`;
+}
+function distribution() {
+  const total = series(2).at(-1);
+  const portions = [0.42, 0.31, 0.19, 0.08];
+  let start = 0,
+    remain = total;
+  const ring = portions.map((v, i) => {
+    const stop = start + v * 100;
+    const seg = `${colors[i]} ${start}% ${stop - 0.42}%,white ${stop - 0.42}% ${stop}%`;
+    start = stop;
+    return seg;
+  });
+  return `<section class="panel pad"><h2>AI 接続の内訳</h2><div class="ring" style="background:conic-gradient(${ring.join(",")})"><div><b>${number(total)}</b><small>合計</small></div></div>
+ ${["Codex", "Claude Code", "Gemini CLI", "その他"]
+   .map((label, i) => {
+     const value = i === 3 ? remain : Math.round(total * portions[i]);
+     remain -= value;
+     return `<div class="legend"><i class="dot" style="color:${colors[i]}"></i>${label}<b>${number(value)}</b><small>${Math.round(portions[i] * 100)}%</small></div>`;
+   })
+   .join("")}</section>`;
+}
+function drawChart() {
+  const el = $(".plot");
+  if (!el) return;
+  const s = series(metric),
+    w = el.clientWidth - 65,
+    h = 202,
+    c = colors[metric],
+    min = Math.min(...s),
+    max = Math.max(...s);
+  const unit = max - min > 1000 ? 500 : 10;
+  const step = Math.ceil((max - min) / 4 / unit) * unit;
+  const base = Math.floor(min / step) * step;
+  const count = Math.ceil((max - base) / step);
+  const points = s.map((v, i) => [
+    (i * w) / (s.length - 1),
+    h - ((v - base) * h) / (count * step),
+  ]);
+  const path = pathFor(points);
+  const ticks = Array.from(
+    { length: count + 1 },
+    (_, i) =>
+      `<g transform="translate(0 ${h - (h * i) / count})"><path stroke="#dfe6f1" stroke-dasharray="4 4" d="M0 0H${w}"/><text x="-12" y="4" text-anchor="end">${number(base + i * step)}</text></g>`,
+  );
+  const dates = Array.from({ length: 7 }, (_, i) =>
+    Math.round(((s.length - 1) * i) / 6),
+  );
+  const date = (i) =>
+    demo
+      .date(s.length - i - 1)
+      .slice(5)
+      .replace(/^0/, "");
+  el.innerHTML = `<svg role="img" aria-label="${metrics[metric]}の推移、初日 ${s[0]}、最終日 ${s.at(-1)}" viewBox="0 0 ${w + 65} 245">
+ ${gradient("area", c)}<g transform="translate(46 11)">${ticks.join("")}
+ ${dates.map((i) => `<text text-anchor="middle" x="${points[i][0]}" y="228">${date(i)}</text>`).join("")}
+ <path fill="url(#area)" d="${path}V${h}H0Z"/>
+ <path d="${path}" stroke="${c}" stroke-width="3" stroke-linejoin="round" fill="none"/>
+ ${points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === s.length - 1 ? 5 : period <= 7 ? 4 : 0}" fill="${c}" stroke="white" stroke-width="2"/>`).join("")}
+ <g id="marker" opacity="0"><path stroke="${c}" stroke-dasharray="3 3" d="M0 0V${h}"/><circle r="5" fill="${c}" stroke="white" stroke-width="2"/></g></g></svg><div class="tooltip" hidden></div>`;
+  const tip = el.querySelector(".tooltip"),
+    marker = $("#marker");
+  el.onpointermove = (e) => {
+    const i = Math.max(
+      0,
+      Math.min(
+        s.length - 1,
+        Math.round(
+          ((e.clientX - el.getBoundingClientRect().left - 46) *
+            (s.length - 1)) /
+            w,
+        ),
+      ),
+    );
+    const [x, y] = points[i];
+    marker.setAttribute("opacity", 1);
+    marker.setAttribute("transform", "translate(" + x + " 0)");
+    marker.querySelector("circle").setAttribute("cy", y);
+    tip.textContent = date(i) + "　" + number(s[i]);
+    tip.hidden = false;
+    tip.style.left = Math.min(w + 16, Math.max(54, x + 46)) + "px";
+    tip.style.top = y + "px";
+  };
+  el.onpointerleave = () => {
+    tip.hidden = true;
+    marker.setAttribute("opacity", 0);
+  };
+}
+function dashboard() {
+  const periods = [7, 30, 90];
+  main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p>${demo.date(period - 1)} 〜 ${demo.date(0)}</p></div>
+ ${tabs(
+   "period",
+   periods.map((d) => "過去" + d + "日"),
+   periods.indexOf(period),
+ )}</div>
+ <div class="stats">${metrics.map(stat).join("")}</div>
+ <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section>${distribution()}</div>
+ <section class="panel table-panel"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div>${table(config.logs.head, demo.logs.slice(0, 3).map(config.logs.row))}</section>`;
+  drawChart();
+}
+const config = {
+  users: {
+    items: demo.users,
+    types: ["すべて", "利用中", "利用停止", "退会済み"],
+    search: "名前・メール・ID で検索",
+    head: [
+      "ユーザー",
+      "ユーザーID",
+      "登録日",
+      "タスク数",
+      "AI 接続数",
+      "ステータス",
+      "操作",
+    ],
+    row: (u, i) =>
+      `<tr><td>${person(u, i)}</td><td class="dim">${u.id}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${button("user", "詳細", i, "plain")}</td></tr>`,
+  },
+  logs: {
+    items: demo.logs,
+    types: ["すべて", "APIエラー", "認証エラー", "監査ログ"],
+    search: "内容・実行者・対象で検索",
+    head: ["日時", "種別", "内容", "実行者", "詳細"],
+    row: (l, i) =>
+      `<tr><td class="nowrap dim">${l.time}</td><td>${badge(l.kind)}</td><td>${esc(l.name)}</td><td>${esc(l.by)}</td><td>${button("log", "詳細を見る" + icon("next"), i)}</td></tr>`,
+  },
+  announcements: {
+    items: demo.notices,
+    types: ["すべて", "公開中", "下書き", "公開終了"],
+    search: "タイトル・本文で検索",
+    head: ["タイトル", "カテゴリ", "公開状態", "更新者", "更新日", "操作"],
+    row: (a, i) =>
+      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${a.author}</td><td>${a.date}</td><td>${button("write", "編集", i, "plain")}</td></tr>`,
+  },
+  operators: {
+    items: demo.operators,
+    types: ["すべて", ...Object.keys(roles)],
+    search: "名前・メールで検索",
+    head: ["運営者", "権限", "操作できる範囲", "最終アクセス", "操作"],
+    row: (a, i) =>
+      `<tr><td>${person(a, i)}</td><td>${badge(a.role)}</td><td class="scope">${roles[a.role]}</td><td>${a.last}</td><td>${i ? button("operator", "権限設定", i, "plain") : '<span class="dim">自分</span>'}</td></tr>`,
+  },
+};
+function updateTable() {
+  const { items, types, head, row } = config[page];
+  const matches = items
+    .map((record, index) => ({ record, index }))
+    .filter(({ record: r }) => {
+      const category = r.status || r.kind || r.role;
+      return (
+        (!filter || types[filter] === category) &&
+        Object.values(r)
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())
+      );
+    });
+  const total = matches.length,
+    size = 8,
+    pages = Math.ceil(total / size);
+  pageNo = Math.min(pageNo, pages || 1);
+  const start = (pageNo - 1) * size,
+    first = Math.max(1, Math.min(pages - 4, pageNo - 2));
+  $(".count").innerHTML = `全 <strong>${number(total)}</strong> 件`;
+  const pager =
+    pages > 1
+      ? `<div class="pager">${number(start + 1)} 〜 ${number(Math.min(start + size, total))} 件を表示<div class="row">
+ <button aria-label="前のページ" data-no="${pageNo - 1}" ${pageNo === 1 ? "disabled" : ""}>${icon("prev")}</button>
+ ${Array.from({ length: Math.min(5, pages) }, (_, i) => `<button data-no="${first + i}" ${first + i === pageNo ? 'aria-current="page"' : ""}>${first + i}</button>`).join("")}
+ ${first + 4 < pages ? `…<button data-no="${pages}">${pages}</button>` : ""}
+ <button aria-label="次のページ" data-no="${pageNo + 1}" ${pageNo === pages ? "disabled" : ""}>${icon("next")}</button></div></div>`
+      : "";
+  $("#results").innerHTML =
+    table(
+      head,
+      matches
+        .slice(start, start + size)
+        .map(({ record, index }) => row(record, index)),
+    ) + pager;
+}
+function audit(name, detail) {
+  demo.logs.unshift({
+    time: now(),
+    kind: "監査ログ",
+    name,
+    by: "Kyosuke",
+    detail,
+  });
+}
+// Advance the demo clock by one minute for each management action.
+function now() {
+  return (
+    demo.date(0) +
+    " " +
+    new Date((897 + demo.logs.length - 48) * 60000).toISOString().slice(11, 16)
+  );
+}
+function done(message) {
+  modal.close();
+  render();
+  showToast(message);
+}
+function details(fields) {
+  return (
+    "<dl>" +
+    Object.entries(fields)
+      .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`)
+      .join("") +
+    "</dl>"
+  );
+}
+function openDialog(title, body, buttons = "", submit) {
+  modal.innerHTML = `<form><div class="modal-head"><h2 id="title">${title}</h2><button type="button" data-dismiss aria-label="閉じる">${icon("close")}</button></div>
+ <div class="modal-body">${body}</div>
+ <div class="dialog-buttons"><button class="plain" type="button" data-dismiss>${buttons ? "キャンセル" : "閉じる"}</button>${buttons}</div></form>`;
+  const form = modal.querySelector("form");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    for (const field of form.querySelectorAll(
+      "input[required],textarea[required]",
+    )) {
+      if (!field.value.trim()) {
+        field.setCustomValidity("空白以外の文字を入力してください。");
+        field.reportValidity();
+        return;
+      }
+    }
+    submit?.(new FormData(form), e.submitter?.value);
+  };
+  form.oninput = (e) => e.target.setCustomValidity("");
+  if (!modal.open) modal.showModal();
+}
+const confirmButton = (text, style = "action") =>
+  `<button type="submit" class="${style}">${text}</button>`;
+function userDetail(i) {
+  const u = demo.users[i];
+  const active = u.status === "利用中",
+    removed = u.status === "退会済み";
+  const data = {
+    ユーザーID: u.id,
+    ステータス: u.status,
+    登録日: u.date,
+    タスク数: u.tasks,
+    "AI 接続数": u.agents,
+  };
+  if (u.reason) data["停止理由"] = u.reason;
+  openDialog(
+    "ユーザー詳細",
+    `<div class="split person-detail">${person(u, i)}${badge(u.status, true)}</div>${details(data)}`,
+    removed
+      ? ""
+      : confirmButton(
+          active ? "利用を停止" : "停止を解除",
+          active ? "action danger" : "action",
+        ),
+    () => {
+      openDialog(
+        active ? "利用を停止しますか？" : "利用停止を解除しますか？",
+        `<p>${esc(u.name)}（${u.id}）さんの利用を${active ? "停止" : "再開"}します。この操作は監査ログに記録されます。</p>` +
+          (active
+            ? '<label class="reason">停止理由<textarea name="reason" placeholder="停止する理由を入力" required maxlength="200"></textarea></label>'
+            : ""),
+        confirmButton(
+          active ? "停止する" : "解除する",
+          active ? "action danger" : "action",
+        ),
+        (f) => {
+          u.status = active ? "利用停止" : "利用中";
+          u.reason = String(f.get("reason") || "").trim();
+          audit(
+            active ? "ユーザーの利用を停止" : "ユーザーの利用を再開",
+            u.id + (active ? "　" + u.reason : ""),
+          );
+          done(active ? "利用を停止しました" : "利用停止を解除しました");
+        },
+      );
+    },
+  );
+}
+function logDetail(i) {
+  const l = demo.logs[i];
+  openDialog(
+    "ログ詳細",
+    details({
+      ログID: "LOG-" + (8000 + demo.logs.length - i),
+      発生日時: l.time,
+      種別: l.kind,
+      内容: l.name,
+      実行者: l.by,
+      詳細: l.detail,
+    }),
+  );
+}
+function preview(i) {
+  const n = demo.notices[i];
+  openDialog(
+    "お知らせのプレビュー",
+    `<div class="split">${badge(n.kind)}${badge(n.status, true)}</div><h3>${esc(n.title)}</h3><p>${esc(n.body)}</p>`,
+    confirmButton("編集する"),
+    () => write(i),
+  );
+}
+function write(i) {
+  const existing = demo.notices[i],
+    published = existing?.status === "公開中";
+  const fields = `<label>タイトル<input name="title" autofocus required maxlength="80" placeholder="お知らせのタイトル" value="${esc(existing?.title || "")}"></label>
+ <label>カテゴリ<select name="kind">${options(kinds, existing?.kind)}</select></label>
+ <label>本文<textarea name="body" required rows="6" maxlength="2000" placeholder="お知らせの内容を入力">${esc(existing?.body || "")}</textarea></label><small>デモ内の操作です。実際のユーザーには配信されません。</small>`;
+  const actions = `<button type="submit" class="plain" value="secondary">${published ? "公開を終了" : "下書き保存"}</button><button class="action" value="publish">${published ? "更新する" : "公開する"}</button>`;
+  openDialog(
+    existing ? "お知らせを編集" : "お知らせを作成",
+    fields,
+    actions,
+    (f, action) => {
+      const status =
+        action === "secondary" ? (published ? "公開終了" : "下書き") : "公開中";
+      const data = {
+        title: f.get("title").trim(),
+        kind: f.get("kind"),
+        body: f.get("body").trim(),
+        status,
+        date: now().slice(0, 10),
+        author: "Kyosuke",
+      };
+      if (existing) Object.assign(existing, data);
+      else demo.notices.unshift(data);
+      const verb =
+        status === "下書き"
+          ? "下書き保存"
+          : status === "公開終了"
+            ? "公開終了"
+            : published
+              ? "更新"
+              : "公開";
+      audit("お知らせを" + verb, data.title);
+      filter = 0;
+      query = "";
+      pageNo = 1;
+      done("お知らせを" + verb + "しました");
+    },
+  );
+}
+function operator(i) {
+  const existing = demo.operators[i];
+  if (i === 0) return;
+  const selected = existing?.role || "閲覧者";
+  const fields =
+    (existing
+      ? `<div class="person-detail">${person(existing, i)}</div>`
+      : `<label>名前<input name="name" autofocus required maxlength="50" placeholder="運営者の名前"></label>
+ <label>メールアドレス<input name="email" type="email" required maxlength="128" placeholder="name@example.com"></label>`) +
+    `<label>権限<select name="role">${options(Object.keys(roles), selected)}</select></label><div class="inset" id="scope">${roles[selected]}</div>
+ <p class="hint">デモ用の権限です。実際のアカウントには反映されません。</p>`;
+  openDialog(
+    existing ? "権限設定" : "運営者を追加",
+    fields,
+    confirmButton(existing ? "変更を保存" : "追加する"),
+    (f) => {
+      const role = f.get("role");
+      if (existing) {
+        if (existing.role === role) {
+          modal.close();
+          return;
+        }
+        audit(
+          "運営者の権限を変更",
+          existing.name + "　" + existing.role + " → " + role,
+        );
+        existing.role = role;
+      } else {
+        const email = f.get("email").trim().toLowerCase(),
+          name = f.get("name").trim();
+        if (demo.operators.some((o) => o.email === email)) {
+          const input = modal.querySelector('[name="email"]');
+          input.setCustomValidity("このメールアドレスは登録済みです。");
+          input.reportValidity();
+          return;
+        }
+        demo.operators.push({ name, email, role, last: "未アクセス" });
+        audit("運営者を追加", name + "　" + role);
+      }
+      filter = 0;
+      query = "";
+      pageNo = Math.ceil((existing ? i + 1 : demo.operators.length) / 8);
+      done(existing ? "権限を変更しました" : "運営者を追加しました");
+    },
+  );
+  modal.querySelector("select").onchange = (e) =>
+    ($("#scope").textContent = roles[e.target.value]);
+}
+
+$("nav").innerHTML =
+  "<small>メニュー</small>" +
+  Object.entries(pages)
+    .map(
+      ([key, label]) =>
+        `${key === "operators" ? "<hr><small>管理設定</small>" : ""}<a data-page="${key}" aria-label="${label}" title="${label}">${icon(key)}<span>${label}</span></a>`,
+    )
+    .join("");
+$("#divider").innerHTML = icon("next");
+$("#collapse").innerHTML = icon("collapse");
+$("#collapse").onclick = (e) => {
+  const folded = document.body.classList.toggle("fold");
+  e.currentTarget.setAttribute("aria-expanded", !folded);
+  e.currentTarget.setAttribute(
+    "aria-label",
+    folded ? "サイドバーを展開" : "サイドバーを折りたたむ",
+  );
+  drawChart();
+};
+main.oninput = (e) => {
+  if (e.target.type === "search") {
+    query = e.target.value;
+    pageNo = 1;
+    updateTable();
+  }
+};
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-page]");
+  if (hosted && a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    history.pushState(null, "", a.href);
+    route();
+    return;
+  }
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.dismiss !== undefined) modal.close();
+  if (d.period !== undefined) {
+    period = [7, 30, 90][+d.period];
+    dashboard();
+  }
+  if (d.metric !== undefined) {
+    metric = +d.metric;
+    dashboard();
+  }
+  if (d.no !== undefined) {
+    pageNo = +d.no;
+    updateTable();
+  }
+  if (d.filter !== undefined) {
+    filter = +d.filter;
+    pageNo = 1;
+    render();
+  }
+  if (!d.action) return;
+  const handlers = {
+    user: userDetail,
+    operator,
+    log: logDetail,
+    write,
+    preview,
+    clear() {
+      query = "";
+      filter = 0;
+      render();
+    },
+    reset() {
+      openDialog(
+        "デモをリセットしますか？",
+        "<p>編集したすべてのサンプルデータを初期状態に戻します。</p>",
+        confirmButton("リセット"),
+        () => location.reload(),
+      );
+    },
+  };
+  handlers[d.action](d.id === "" ? null : Number(d.id));
+});
+window.addEventListener(hosted ? "popstate" : "hashchange", route);
+window.addEventListener("resize", drawChart);
+route();

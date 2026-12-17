@@ -24,6 +24,7 @@ export default defineConfig({
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       TAKA_LOCAL_MAIL: "1",
       TAKA_DATA_DIR: dataDir,
+      TAKA_ADMIN_EMAILS: "operator@example.test",
     },
   },
 });

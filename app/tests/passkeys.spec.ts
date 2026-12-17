@@ -83,6 +83,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   });
   await button("パスキーでログイン").click();
   await expect(page.locator("#page-todo")).toBeVisible();
+  expect((await page.request.get("/admin/users")).status()).toBe(403);
   await expect(page.locator("#cards .deck")).toBeVisible();
   await page.getByRole("link", { name: /詳細を見る/ }).click();
   await expect(page.locator("#w02")).toBeVisible();
