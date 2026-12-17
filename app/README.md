@@ -32,7 +32,7 @@ bun run dev --hostname 127.0.0.1
 ## HTTPS 環境
 
 - `BETTER_AUTH_URL` にユーザーが開く固定の HTTPS オリジンを指定する。ホスト名が RP ID になり、登録したパスキーは他のドメインには引き継がれない。スマホの実機確認には、端末から到達できる HTTPS ドメインを使う。
-- `BETTER_AUTH_SECRET` は32バイト以上の乱数から作成し、安全に管理する。`TAKA_LOCAL_MAIL=0` にして、Resend の `RESEND_API_KEY` と送信元 `TAKA_EMAIL_FROM` を設定する。ローカルメールは localhost 以外と本番実行時に拒否する。
+- `BETTER_AUTH_SECRET` は32バイト以上の乱数から作成し、安全に管理する。本番では Cloudflare Email Sending を有効にし、Web Worker の `EMAIL` バインディングと `TAKA_EMAIL_FROM` で確認コード・通知を送る。ローカルメールは localhost 以外と本番実行時に拒否する。
 - [本番は Cloudflare Workers と D1](../docs/deployment.md) を使用する。`build:worker` で本番用 DB アダプターを選択し、D1 のバインディングはリクエスト内で取得する。
 
 ## 確認

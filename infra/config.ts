@@ -32,6 +32,5 @@ export function production(env: NodeJS.ProcessEnv, stack: string) {
     cron,
     admins,
     from: required("TAKA_EMAIL_FROM", mail),
-    resend: required("RESEND_API_KEY"),
   };
 }

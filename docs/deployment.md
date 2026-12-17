@@ -9,7 +9,7 @@ flowchart LR
   Domain --> Web[taka-web / OpenNext]
   Web --> Assets[Workers Static Assets]
   Web --> DB[(D1 / taka-prd)]
-  Web --> Mail[Resend]
+  Web -->|EMAIL| Mail[Cloudflare Email Sending]
   Cron[Cron Triggers] --> Schedule[taka-schedules]
   Schedule -->|Service Binding WEB + 専用鍵| Web
   Actions[GitHub Actions / prd] --> Pulumi[Pulumi / taka / prd]
@@ -20,27 +20,29 @@ flowchart LR
   Actions -->|Wrangler SQL| DB
 ```
 
-本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信鍵、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分。
+本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信バインディング、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分。
 
 ## 初回準備
 
-1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。OpenNext、認証、日次生成の CPU 使用量を考慮し Workers Paid を推奨する。
+1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。一般ユーザーのメールアドレス宛に送る本番環境には Workers Paid が必要。Workers Free ではアカウントに登録した確認済み宛先に限られる。[送信先の制限](https://developers.cloudflare.com/email-service/platform/limits/)を確認する。
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
-3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts と D1 の編集、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。Resend は送信ドメインの検証を済ませ、送信専用キーを使う。
-4. GitHub の Settings → Environments で `prd` を作る。デプロイ元を `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
+3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts と D1 の編集、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
+4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
+5. GitHub の Settings → Environments で `prd` を作る。デプロイ元を `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
 
 | 種別 | 名前 | 値 |
 | --- | --- | --- |
 | Variables | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` | それぞれ 32 桁の小文字の 16 進数 |
 | Variables | `CLOUDFLARE_CUSTOM_DOMAIN` | ホスト名のみ。例 `taka.example.org` |
 | Variables | `R2_STATE_BUCKET` | state 用バケット名。標準の R2 エンドポイントを使用 |
-| Variables | `TAKA_EMAIL_FROM` | 検証済み送信元のメールアドレス |
+| Variables | `TAKA_EMAIL_FROM` | Email Sending が有効なドメインのアドレスのみ。例 `noreply@example.org` |
 | Secrets | `CLOUDFLARE_API_TOKEN` | Cloudflare リソース管理と D1 適用用 |
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |
 | Secrets | `BETTER_AUTH_SECRET`, `TAKA_CRON_SECRET` | 用途別の独立した乱数。パスフレーズも含め `openssl rand -hex 32` を毎回別に実行 |
-| Secrets | `RESEND_API_KEY` | 確認コードと通知の送信用 |
 | Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
+
+Pulumi が Web Worker にだけ [`send_email` バインディング](https://developers.cloudflare.com/email-service/configuration/send-bindings/) を `EMAIL` という名前で設定する。送信元を `TAKA_EMAIL_FROM` の 1 件に制限し、確認コードと通知に共用する。メール送信用の API キーは不要。ローカルの Worker テストは Miniflare のメール保存先から確認コードと通知本文を取得する。外部には配信しない。
 
 `BETTER_AUTH_URL` と `TAKA_ORIGIN` はホスト名から生成する。Pulumi の秘密値を Worker の secret_text に割り当てる。秘密値をログや Git、ビルド時の環境に含めない。CI 用の認証情報をアプリには渡さない。
 

@@ -115,7 +115,11 @@ const live = deploy("web", web, {
     { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
     secret("BETTER_AUTH_SECRET", cfg.auth),
     secret("TAKA_CRON_SECRET", cfg.cron),
-    secret("RESEND_API_KEY", cfg.resend),
+    {
+      type: "send_email",
+      name: app.send_email[0].name,
+      allowedSenderAddresses: [cfg.from],
+    },
     ...(cfg.admins ? [secret("TAKA_ADMIN_EMAILS", cfg.admins)] : []),
   ],
 });

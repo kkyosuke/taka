@@ -27,6 +27,7 @@ const subjects = {
 };
 const minute = 60_000;
 const maxAttempts = 6;
+const maxAge = 23 * 60 * minute;
 
 // Claim one row atomically. Its next attempt doubles as a lease if this process stops.
 async function claim(db: TaskDatabase, now: number) {
@@ -118,14 +119,29 @@ export async function deliverPending(db: TaskDatabase, options: Options) {
     const job = await claim(db, now);
     if (!job) break;
     let outcome: keyof typeof counts = "failed";
-    // Stay inside Resend's 24-hour idempotency window even after an outage.
-    if (
-      job.attempts <= maxAttempts &&
-      now - job.firstAttemptAt!.getTime() < 23 * 60 * minute
-    ) {
+    // Expire stale notifications after an outage.
+    const expiresAt = job.firstAttemptAt!.getTime() + maxAge;
+    if (job.attempts <= maxAttempts && now < expiresAt) {
       const mail = await message(db, job, options, now);
       if (!mail) outcome = "skipped";
       else {
+        if (options.authSchema === "d1") {
+          // Cloudflare Email Sending has no idempotency key. Before handing
+          // off, extend our lease to expiry. A crash after acceptance must
+          // not trigger another send. A rejected send schedules a retry below.
+          const [reserved] = await db
+            .update(delivery)
+            .set({ nextAttemptAt: new Date(expiresAt) })
+            .where(
+              and(
+                eq(delivery.id, job.id),
+                eq(delivery.attempts, job.attempts),
+                eq(delivery.status, "pending"),
+              ),
+            )
+            .returning({ id: delivery.id });
+          if (!reserved) continue;
+        }
         try {
           await options.send(mail);
           outcome = "sent";

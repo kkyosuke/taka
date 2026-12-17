@@ -94,4 +94,3 @@ jobs:
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}
           TAKA_EMAIL_FROM: ${{ vars.TAKA_EMAIL_FROM }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}

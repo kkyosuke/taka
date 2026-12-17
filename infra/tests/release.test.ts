@@ -84,7 +84,6 @@ exit "$RESULT"
       BETTER_AUTH_SECRET: "a".repeat(32),
       TAKA_CRON_SECRET: "b".repeat(32),
       TAKA_EMAIL_FROM: "test@example.org",
-      RESEND_API_KEY: "test",
     };
     const proc = spawnSync("bash", ["infra/release.sh", action], {
       cwd: dir,

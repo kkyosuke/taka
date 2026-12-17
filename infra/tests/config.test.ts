@@ -9,7 +9,6 @@ const env = {
   TAKA_EMAIL_FROM: "notify@example.org",
   BETTER_AUTH_SECRET: "a".repeat(32),
   TAKA_CRON_SECRET: "b".repeat(32),
-  RESEND_API_KEY: "dummy",
 };
 test("prd の認証・Cron では同じ HTTPS origin を使用する", () => {
   assert.equal(production(env, "prd").origin, "https://taka.example.org");

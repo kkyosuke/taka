@@ -18,7 +18,8 @@
 1. タスクのイベントまたはお知らせの公開時刻を保存すると、DB トリガーが同じトランザクションで `notification_delivery` に登録する。既存データの移行時に過去の通知は作らない。
 2. Cloudflare Cron Triggers の毎分の起動で、既存の [Worker](../cron/src/index.ts) が `POST /api/internal/notifications` を呼ぶ。日本時間 0 時の子タスク生成とは別に動く。1 回に最大 5 件を順に処理する。大量のお知らせを予約すると待ち時間が長くなる。
 3. Web は 1 件ずつ DB で確保し、通知設定、利用停止・退会、確認済みの宛先、質問の回答状況と公開状態を再確認する。送信対象外なら `skipped` にする。メールの送信結果はタスクの状態に影響しない。
-4. 送信には Resend を使い、同じ配信 ID を冪等キーにする。通信障害などの失敗時は 1・2・4・8・16 分後から再試行する。処理途中で停止した場合は 1 分後に再取得できる。最大 6 回、初回試行から 23 時間未満に制限し、上限に達した場合は `failed` にする。
+4. Web Worker が Cloudflare Email Sending の `EMAIL.send()` を呼ぶ。送信エラーは 1・2・4・8・16 分後から再試行する。最大 6 回、初回試行から 23 時間未満に制限し、上限に達した場合は `failed` にする。
+5. 送信準備中に処理が止まった場合は 1 分後に再取得する。Cloudflare の送信 API に冪等キーがないため、本番では送信直前に D1 で同じ配信の再取得を期限まで止める。送信中に Worker が停止し受付結果が不明な場合は重複防止を優先し、自動再送せず期限後に `failed` にする。未送信の可能性もあるため、送信履歴を確認する。
 
 ## 開発環境で確認する
 
@@ -35,6 +36,6 @@ curl --fail-with-body -X POST -H "Authorization: Bearer $TAKA_CRON_SECRET" \
 
 ## 本番設定と監視
 
-- [本番の設定](deployment.md)で Web に `RESEND_API_KEY`、送信元 `TAKA_EMAIL_FROM` と HTTPS の `BETTER_AUTH_URL` を設定する。Web 側で DB のマイグレーションを適用してから [Worker の設定手順](schedules.md) に従って公開する。Cron Worker にメール配信の鍵は渡さない。
+- [本番の設定](deployment.md)で Web に Cloudflare の `EMAIL` バインディング、送信元 `TAKA_EMAIL_FROM` と HTTPS の `BETTER_AUTH_URL` を設定する。Web 側で DB のマイグレーションを適用してから [Worker の設定手順](schedules.md) に従って公開する。Cron Worker にメール送信権限は渡さない。
 - 専用の `TAKA_CRON_SECRET` を Web と Worker で共有する。API は送信受付 `sent`、対象外 `skipped`、再試行待ち `retry`、打ち切り `failed` の処理件数を返す。`retry` または `failed` があれば Worker の実行履歴に失敗を記録する。次の毎分起動は継続する。
-- 設定や Resend の稼働状況を確認し、必要に応じて `SELECT status, count(*) FROM notification_delivery GROUP BY status;` で滞留を確認する。`sent` は配信サービスによる受付を表す。受信側への到達は Resend 側で確認する。
+- 設定や Cloudflare Email Service の稼働状況を確認し、必要に応じて `SELECT status, count(*) FROM notification_delivery GROUP BY status;` で滞留を確認する。`sent` は配信サービスによる受付を表す。配信結果は Cloudflare Email Service の送信履歴で確認する。

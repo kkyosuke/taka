@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { authOptions } from "./auth-options";
 
 import { localDatabase } from "@/server/db/local";
+export { notificationMailer } from "@/server/notifications/mail";
 export const authSchema = "local" as const;
 
 function initAuth() {
