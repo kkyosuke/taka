@@ -2,6 +2,51 @@
 const phone = matchMedia("(max-width: 800px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const courier = document.querySelector("#courier").content.firstElementChild;
+// Reuse the delivery bird, with separate SVG references while both are visible.
+function setupTodoHawk(icon) {
+  const bird = courier.querySelector(".bird").cloneNode(true);
+  for (const part of bird.querySelectorAll("defs [id]")) {
+    const id = part.id;
+    part.id = "nav-" + id;
+    for (const use of bird.querySelectorAll(`use[href="#${id}"]`))
+      use.setAttribute("href", "#" + part.id);
+  }
+  icon.append(bird);
+
+  // Keep a tap on the link distinct from steering the bird.
+  let startX, dragged;
+  icon.closest("a").draggable = false;
+  icon.onpointerdown = (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    icon.setPointerCapture(event.pointerId);
+    startX = event.clientX;
+    dragged = false;
+  };
+  icon.onpointermove = (event) => {
+    if (!icon.hasPointerCapture(event.pointerId)) return;
+    if (!dragged && Math.abs(event.clientX - startX) < 6) return;
+    dragged = true;
+    const rect = icon.getBoundingClientRect();
+    const offset = event.clientX - rect.left - rect.width / 2;
+    icon.style.setProperty(
+      "--steer",
+      Math.max(-13, Math.min(13, offset)) + "px",
+    );
+    icon.classList.add("steering");
+  };
+  icon.onlostpointercapture = () => {
+    icon.classList.remove("steering");
+    icon.style.removeProperty("--steer");
+  };
+  icon.onclick = (event) => {
+    if (dragged && event.detail) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+}
+setupTodoHawk(document.querySelector(".home-icon"));
+
 let currentId, pausedId;
 
 function renderDeck(waiting) {
