@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
+import { mcpGrant } from "../db/schema/oauth.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
@@ -44,19 +45,7 @@ export async function resolveActor(
       )
       .returning({ id: agentCredential.agentId });
     if (!key) unauthorized();
-    const [identity] = await db
-      .select({ boardId: board.id, agentId: agent.id })
-      .from(agent)
-      .innerJoin(board, eq(board.id, agent.boardId))
-      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
-      .where(
-        and(
-          eq(agent.id, key.id),
-          isNull(agent.disabledAt),
-          isNull(userRestriction.userId),
-        ),
-      );
-    return identity ?? unauthorized();
+    return activeAgent(db, key.id);
   }
   const userId = await sessionUser();
   if (!userId) unauthorized();
@@ -79,6 +68,25 @@ export async function resolveActor(
     [owner] = await lookup();
   }
   return { boardId: owner.boardId, userId };
+}
+
+export async function activeAgent(
+  db: TaskDatabase,
+  id: string,
+): Promise<Actor> {
+  const [identity] = await db
+    .select({ boardId: board.id, agentId: agent.id })
+    .from(agent)
+    .innerJoin(board, eq(board.id, agent.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(agent.id, id),
+        isNull(agent.disabledAt),
+        isNull(userRestriction.userId),
+      ),
+    );
+  return identity ?? unauthorized();
 }
 
 // One rotatable credential per agent in the first version. Its secret is returned only once.
@@ -109,7 +117,7 @@ export async function manage(
     }
     if (
       path.length !== 3 ||
-      action !== "key" ||
+      (action !== "key" && !(action === "oauth" && method === "DELETE")) ||
       !["POST", "DELETE"].includes(method)
     )
       missing();
@@ -125,6 +133,10 @@ export async function manage(
         ),
       );
     if (!target) missing();
+    if (action === "oauth") {
+      await db.delete(mcpGrant).where(eq(mcpGrant.agentId, id));
+      return { revoked: true };
+    }
     if (method === "DELETE") {
       await db
         .update(agentCredential)

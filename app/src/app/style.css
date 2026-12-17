@@ -276,3 +276,23 @@ small {
     font-size: 13px;
   }
 }
+
+.oauth {
+  display: grid;
+  gap: 14px;
+}
+.oauth .account-section {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.oauth select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: white;
+  border: 1px solid #c7d5eb;
+  border-radius: 11px;
+  margin-top: 6px;
+  padding: 12px;
+}

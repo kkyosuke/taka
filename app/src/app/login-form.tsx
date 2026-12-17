@@ -3,7 +3,13 @@ import { useEffect, useState } from "react";
 import { client } from "@/lib/client";
 import KeyIcon from "./key-icon";
 
-export default function LoginForm({ registering }: { registering: boolean }) {
+export default function LoginForm({
+  registering,
+  oauth = false,
+}: {
+  registering: boolean;
+  oauth?: boolean;
+}) {
   // Keep pre-hydration input from being lost when React takes over the form.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
@@ -16,6 +22,10 @@ export default function LoginForm({ registering }: { registering: boolean }) {
   const [notice, setNotice] = useState("");
 
   function finishLogin(fallback: string) {
+    if (oauth) {
+      location.reload();
+      return;
+    }
     const hash = location.hash;
     const notification = /^#(notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(hash);
     location.replace(notification ? "/" + hash : fallback);
@@ -211,7 +221,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
             コードを再送
           </button>
         </div>
-      ) : (
+      ) : oauth ? null : (
         <a className="link" href={registering ? "/login" : "/register"}>
           {registering ? "ログインに戻る" : "新規登録はこちら"}
         </a>

@@ -5,10 +5,12 @@ import { authSchema } from "./schema/auth.ts";
 import * as board from "./schema/board.ts";
 import * as schedule from "./schema/schedule.ts";
 import * as task from "./schema/task.ts";
+import { mcpGrant } from "./schema/oauth.ts";
 import * as operations from "./schema/operations.ts";
 
 export const appSchema = {
   ...authSchema,
+  mcpGrant,
   ...board,
   ...schedule,
   ...task,

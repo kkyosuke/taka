@@ -1,0 +1,100 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { getSession, getTaskDatabase } from "@/lib/auth";
+import { agent } from "@/server/db/schema/board";
+import { resolveActor } from "@/server/tasks/identity";
+import { approval, authorization } from "@/server/oauth/protocol";
+import LoginForm from "../../login-form";
+
+export const metadata = {
+  title: "MCP 接続の許可 | taka",
+  referrer: "same-origin" as const,
+};
+export default async function Authorize({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (typeof value !== "string")
+      return <p>接続リクエストが重複しています。</p>;
+    params.set(key, value);
+  }
+  const request = authorization(params);
+  if (!request)
+    return (
+      <p role="alert">
+        接続リクエストが無効です。AI 側で接続をやり直してください。
+      </p>
+    );
+  const session = await getSession();
+  if (!session) return <LoginForm registering={false} oauth />;
+  const db = getTaskDatabase();
+  const owner = await resolveActor(db, null, async () => session.user.id);
+  const choices = await db
+    .select({ id: agent.id, name: agent.name })
+    .from(agent)
+    .where(and(eq(agent.boardId, owner.boardId), isNull(agent.disabledAt)));
+  const time = String(Date.now()),
+    query = params.toString();
+  return (
+    <section className="oauth">
+      <img src="/brand/mascot.svg" width="64" alt="" />
+      <h1>MCP 接続を許可しますか？</h1>
+      <p>
+        <strong>{session.user.email}</strong>{" "}
+        のボードに、次のアプリがアクセスを求めています。
+      </p>
+      <div className="account-section">
+        <h2 dir="auto">{request.clientName}</h2>
+        <p>
+          アプリの自己申告名です。自分で接続を開始した場合だけ許可してください。
+        </p>
+        <p>
+          戻り先　<code>{request.redirectUri}</code>
+        </p>
+      </div>
+      <p>
+        許可すると、ボード全体のタスク・会話・成果物の閲覧、タスクの登録と更新、定期タスクの操作ができます。人としての返信や設定変更はできません。
+      </p>
+      <form method="post" action="/oauth/consent">
+        <input type="hidden" name="query" value={query} />
+        <input type="hidden" name="time" value={time} />
+        <input
+          type="hidden"
+          name="approval"
+          value={approval(session.session.id, query, time)}
+        />
+        <label>
+          接続する AI エージェント
+          <select name="agent" required defaultValue="">
+            <option disabled value="">
+              選択してください
+            </option>
+            {choices.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}（{a.id.slice(0, 8)}）
+              </option>
+            ))}
+            <option value="new">新しいエージェントを作成</option>
+          </select>
+        </label>
+        <p>
+          同じエージェントの以前の OAuth 接続は置き換わります。許可は最長 30
+          日間有効で、AI エージェント管理から解除できます。
+        </p>
+        <button className="primary" name="decision" value="allow">
+          接続を許可
+        </button>
+        <button
+          className="secondary"
+          name="decision"
+          value="deny"
+          formNoValidate
+        >
+          キャンセル
+        </button>
+      </form>
+    </section>
+  );
+}
