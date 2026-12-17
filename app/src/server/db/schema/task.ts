@@ -1,0 +1,176 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  sqliteTable,
+  sqliteView,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from "drizzle-orm/sqlite-core";
+import { user } from "./auth.ts";
+import { agent, board, project } from "./board.ts";
+import { schedule, scheduleRevision } from "./schedule.ts";
+
+export const task = sqliteTable(
+  "task",
+  {
+    id: text("id").primaryKey(),
+    boardId: text("board_id")
+      .notNull()
+      .references(() => board.id),
+    projectId: text("project_id"),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    createdBy: text("created_by"),
+    scheduleId: text("schedule_id"),
+    revisionAt: integer("revision_at", { mode: "timestamp_ms" }),
+    scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.boardId, t.projectId],
+      foreignColumns: [project.boardId, project.id],
+    }),
+    foreignKey({
+      columns: [t.boardId, t.createdBy],
+      foreignColumns: [agent.boardId, agent.id],
+    }),
+    foreignKey({
+      columns: [t.boardId, t.scheduleId],
+      foreignColumns: [schedule.boardId, schedule.id],
+    }),
+    foreignKey({
+      columns: [t.scheduleId, t.revisionAt],
+      foreignColumns: [
+        scheduleRevision.scheduleId,
+        scheduleRevision.effectiveAt,
+      ],
+    }),
+    uniqueIndex("task_occurrence_uidx").on(t.scheduleId, t.scheduledAt),
+    index("task_board_time_idx").on(t.boardId, t.createdAt),
+    index("task_project_idx").on(t.boardId, t.projectId),
+    index("task_due_idx").on(t.boardId, t.scheduledAt),
+    check("task_title", sql`length(trim(${t.title})) > 0`),
+    check(
+      "task_source",
+      sql`
+    (${t.createdBy} IS NOT NULL AND ${t.scheduleId} IS NULL AND ${t.revisionAt} IS NULL AND ${t.scheduledAt} IS NULL)
+    OR (${t.createdBy} IS NULL AND ${t.scheduleId} IS NOT NULL AND ${t.revisionAt} IS NOT NULL AND ${t.scheduledAt} IS NOT NULL AND ${t.revisionAt} <= ${t.scheduledAt})`,
+    ),
+  ],
+);
+
+const kinds = [
+  "claim",
+  "progress",
+  "question",
+  "reply",
+  "resume",
+  "complete",
+] as const;
+const statuses = [
+  "pending",
+  "in_progress",
+  "waiting_for_input",
+  "completed",
+] as const;
+
+// The first event fixes the assignee. Every write supplies the next sequence number.
+export const taskEvent = sqliteTable(
+  "task_event",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => task.id),
+    sequence: integer("sequence").notNull(),
+    kind: text("kind", { enum: kinds }).notNull(),
+    occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
+    agentId: text("agent_id").references(() => agent.id),
+    userId: text("user_id").references(() => user.id),
+    questionId: text("question_id").references(
+      (): AnySQLiteColumn => taskEvent.id,
+    ),
+    body: text("body"),
+    artifactUrl: text("artifact_url"),
+  },
+  (t) => [
+    uniqueIndex("event_order_uidx").on(t.taskId, t.sequence),
+    uniqueIndex("event_reply_uidx")
+      .on(t.questionId)
+      .where(sql`${t.questionId} IS NOT NULL`),
+    index("event_agent_idx").on(t.agentId, t.occurredAt),
+    check(
+      "event_kind",
+      sql`${t.kind} IN ('claim','progress','question','reply','resume','complete')`,
+    ),
+    check(
+      "event_actor",
+      sql`
+    (${t.kind} = 'reply' AND ${t.userId} IS NOT NULL AND ${t.agentId} IS NULL AND ${t.questionId} IS NOT NULL)
+    OR (${t.kind} <> 'reply' AND ${t.agentId} IS NOT NULL AND ${t.userId} IS NULL AND ${t.questionId} IS NULL)`,
+    ),
+    check(
+      "event_body",
+      sql`
+    (${t.kind} = 'claim' AND ${t.body} IS NULL) OR
+    (${t.kind} <> 'claim' AND ${t.body} IS NOT NULL AND length(trim(${t.body}, char(9,10,11,12,13,32,160,12288))) > 0)`,
+    ),
+    check(
+      "event_artifact",
+      sql`${t.artifactUrl} IS NULL OR (${t.kind} = 'complete' AND ${t.artifactUrl} LIKE 'https://_%')`,
+    ),
+  ],
+);
+
+// Look up just the first and last events, even for a long conversation.
+export const taskState = sqliteView("task_state", {
+  taskId: text("task_id").notNull(),
+  boardId: text("board_id").notNull(),
+  assigneeId: text("assignee_id"),
+  status: text("status", { enum: statuses }).notNull(),
+  version: integer("version").notNull(),
+  latestEventId: text("latest_event_id"),
+  latestKind: text("latest_kind", { enum: kinds }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+}).as(sql`
+  SELECT t.id AS task_id, t.board_id, first.agent_id AS assignee_id,
+    CASE
+      WHEN last.id IS NULL THEN 'pending'
+      WHEN last.kind IN ('question','reply') THEN 'waiting_for_input'
+      WHEN last.kind = 'complete' THEN 'completed'
+      ELSE 'in_progress'
+    END AS status,
+    coalesce(last.sequence, 0) AS version, last.id AS latest_event_id,
+    last.kind AS latest_kind, coalesce(last.occurred_at, t.created_at) AS updated_at
+  FROM task t
+  LEFT JOIN task_event first ON first.task_id = t.id AND first.sequence = 1
+  LEFT JOIN task_event last ON last.task_id = t.id AND last.sequence = (
+    SELECT max(sequence) FROM task_event WHERE task_id = t.id
+  )
+`);
+
+// Filter by board_id and (scheduled_at IS NULL OR scheduled_at <= server_now)
+// on every list and claim. Replaced future slots stay invisible until refreshed.
+export const taskCandidate = sqliteView("task_candidate", {
+  taskId: text("task_id").notNull(),
+  boardId: text("board_id").notNull(),
+  scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
+}).as(sql`
+  SELECT t.id AS task_id, t.board_id, t.scheduled_at
+  FROM task t
+  WHERE NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+    AND (t.schedule_id IS NULL OR (
+      (SELECT enabled FROM schedule_revision r WHERE r.schedule_id=t.schedule_id
+        ORDER BY effective_at DESC LIMIT 1) = 1
+      AND t.revision_at = (SELECT effective_at FROM schedule_revision r
+        WHERE r.schedule_id=t.schedule_id AND r.effective_at <= t.scheduled_at
+        ORDER BY effective_at DESC LIMIT 1)
+      AND EXISTS (SELECT 1 FROM schedule_revision r WHERE r.schedule_id=t.schedule_id
+        AND r.effective_at=t.revision_at AND r.enabled=1)
+    ))
+`);

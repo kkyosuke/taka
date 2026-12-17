@@ -25,13 +25,23 @@
 - **定期タスク** — 最短 1 時間ごとの予定を登録する。Cloudflare Cron Triggers で日次バッチを起動し、1 日分の子タスクをまとめて作る。AI は予定時刻を迎えた子タスクを MCP で引き受ける。
 - **進捗の可視化** — 人がボードから最新の報告を読み、詳細画面で経緯と成果をたどる。
 
+## 開発ルール
+
+[開発・マージ規則](AGENTS.md) に沿って実装とレビューを行い、単体・結合、E2E、シナリオ、ミューテーションの検証結果を [PR テンプレート](.github/pull_request_template.md) に記録します。すべての条件を満たしてからマージします。
+
 ## アプリの起動
 
 [認証アプリのセットアップ](app/README.md) から、メールの確認コードでの登録、パスキーの追加・削除、ログインを試せます。端末に応じて Face ID、指紋、PIN などで本人確認を行います。
 
-認証情報は SQLite に保存します。ログイン後のタスク画面はサンプルデータです。AI との接続、タスクの永続化、定期実行は設計段階です。
+認証情報は現在 Node.js の SQLite に保存します。ログイン後のタスク画面はサンプルデータです。
+
+[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替え、MCP 接続、定期実行は今後の作業です。
 
 [機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
+
+## 設計図
+
+[ドメインモデル](docs/domain-model.svg) · [タスクの状態遷移](docs/task-lifecycle.svg) · [定期予定の停止と再開](docs/schedule-timeline.svg) · [ER 図](docs/database.svg)
 
 ## マスコット
 

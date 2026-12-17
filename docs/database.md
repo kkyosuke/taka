@@ -1,0 +1,168 @@
+# 鷹のドメインモデルとデータベース設計
+
+[機能一覧](features.md) · [受け入れ条件](requirements.md) · [MCP](mcp.md) · [スキーマ](../app/src/server/db/schema/) · [SQL](../app/drizzle/)
+
+鷹は、複数の AI が取り組む仕事を人が一か所で見渡し、判断が必要なときだけ返信するためのボード。設計の中心は **1 回の仕事を表すタスク** と **誰が何をしたかを記録する履歴**。
+
+![ドメインモデル図。人が所有するボードで複数の AI が単発・定期の仕事を共有し、未回答の質問を Todo に表示する](domain-model.svg)
+
+たとえば Codex が登録したレビューを Claude Code が引き受け、判断に迷った点を質問する。人は Todo から回答し、担当 AI は同じタスクの履歴で回答を確認する。図の点線は、履歴から未回答の質問を取り出して表示する関係を示す。
+
+## 1. 業務用語と変更の単位
+
+| 概念 | 意味と責務 | 守ること |
+| --- | --- | --- |
+| ユーザー | Better Auth で識別する人。メールや表示名は変更できる | 権限の判定には user.id を使う |
+| ボード | 人と AI が共有できるデータの範囲 | 初版は人ごとに最大 1 件。初回利用時に作り、所有者だけが閲覧・返信・設定を行う |
+| プロジェクト | 一覧を絞り込む色付きタグ | タスク・予定ごとに 0 または 1 個。タグなしも同じ一覧。タグによって閲覧権限は変わらない |
+| エージェント | MCP 経由で仕事をする AI の継続的な識別子 | 同じ製品名の別個体を区別する。認証情報の交換や再接続で担当は変わらない |
+| 定期予定 | いつ、どんな仕事を作るかを指定するひな型 | 条件を変更するたびに版を追加する。停止期間も保存する |
+| タスク | 単発の依頼、または定期予定から生成した 1 回分の仕事 | 登録者と担当者は独立。AI の引き受けは 1 回だけ |
+| タスク履歴 | タスクに属する業務上の出来事。質問・返信・再開・結果も含む | 追加だけを許可し、順序と発言者を保持。1 件の追加で状態も決まる |
+| Todo | 所有者の返信を待っている質問の集合 | 未回答の質問だけを表示。スキップは画面内で順序を変える。コピーしたタスクや別の完了フラグを持たない |
+| 運営者 | 全体の利用状況、アカウント、告知を管理する人 | 運営権限で利用者のタスク本文や質問への返信権限は増えない |
+
+初版では、人の共同編集・ボード切り替え・複数タグ・担当の移管は扱わない。将来共同利用する際は board_member と返信権限を追加し、所有者確認をメンバー権限の検査に置き換える。複数タグが必要になれば task_project を追加する。
+
+## 2. ER 図と物理モデル
+
+19 テーブルと 2 ビュー。ID はアプリで発行する不透明な TEXT。業務 ID は UUID を推奨し、認証の ID は Better Auth が発行した値を保つ。日時は UTC の Unix ミリ秒で D1 の INTEGER に保存し、Drizzle では原則 Date に変換する。時刻の同値や時計のずれを考慮し、会話は連番順で読む。
+
+### ボード・タスク・予定
+
+![鷹の主要なエンティティとその関係](database.svg)
+
+```mermaid
+erDiagram
+    user ||--o| board : owns
+    board ||--o{ project : classifies
+    board ||--o{ agent : authorizes
+    agent ||--o{ agent_credential : authenticates
+    board ||--o{ schedule : contains
+    agent ||--o{ schedule : creates
+    schedule ||--|{ schedule_revision : versions
+    agent ||--o{ schedule_revision : changes
+    project o|--o{ schedule_revision : tags
+    board ||--o{ task : contains
+    project o|--o{ task : tags
+    agent o|--o{ task : creates_once
+    schedule_revision o|--o{ task : generates
+    task ||--o{ task_event : records
+    agent o|--o{ task_event : reports
+    user o|--o{ task_event : replies
+    task_event o|--o| task_event : answers
+```
+
+| テーブル | 主要なキーと制約 |
+| --- | --- |
+| board | owner_id 一意。作成後の所有者変更を禁止 |
+| project | 同じボードの有効なタグ名は一意。アーカイブ時も既存タスクの参照を保持 |
+| agent | board_id は固定。disabled_at があれば接続不可。無効化しても既存の担当と履歴は残る |
+| agent_credential | agent_id、token_hash 一意、expires_at、revoked_at、last_used_at。1 エージェントに複数の鍵を発行可能 |
+| schedule | id は予定の生涯を通して固定。created_by は登録した AI |
+| schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |
+| task | 単発なら created_by が必須。子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
+| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意 |
+
+プロジェクト、登録 AI、親予定などへの参照は board_id を含む複合外部キーで検証する。これにより別ユーザーの ID を知っていても他のボードのタグや予定は紐付かない。task_event の所属は task_id から一意に決まり、発言者との関係は挿入時に検査する。
+
+### 認証・通知・運営
+
+```mermaid
+erDiagram
+    user ||--o{ session : sessions
+    user ||--o{ account : identities
+    user ||--o{ passkey : credentials
+    verification {
+        text identifier
+        integer expires_at
+    }
+    rate_limit {
+        text key UK
+        integer last_request
+    }
+    user ||--o{ notification_preference : chooses
+    user ||--o| user_restriction : restricted
+    user ||--o| operator : granted
+    user ||--o{ announcement : authors
+    user o|--o{ system_log : acts
+```
+
+| スキーマ | 意味と運用 |
+| --- | --- |
+| user / session / account / passkey | Better Auth の本人情報、ログインセッション、外部 ID、パスキー公開鍵。公開鍵の credential_id は一意。生体情報を保存しない |
+| verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
+| notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。未設定時は画面案に合わせ、定期開始だけオフ |
+| user_restriction | 行なしは利用可。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
+| operator | 1 人 1 ロール。viewer は閲覧、editor は加えて利用停止・解除と告知の編集公開、admin はさらに運営権限を変更可能 |
+| announcement | 種類はメンテナンス、新機能、一般。published_at が空なら下書き。公開サイトには公開時刻を迎えたものだけを出す |
+| system_log | API・認証エラーと監査。監査は実行者必須。対象の種類と ID は削除後も追跡できる記録。メール、トークン、会話本文を含めない |
+
+運営者の権限は保存時にも再確認し、変更と監査記録を D1 batch で一括確定する。最後の管理者の剥奪は拒否する。停止・退会時はセッションと AI の鍵を無効化し、新規ログイン・既存セッション・MCP・バッチの全経路で制限を確認する。ユーザー削除で業務履歴を連鎖削除しない。退会後の保持期限・匿名化・消去の手順は公開前に確定し、通常の履歴更新と区別した管理用移行で実施する。
+
+## 3. タスクと「次は誰の番か」
+
+![状態遷移図。確認待ちの中で、人の返信待ちから担当 AI の再開待ちに移る](task-lifecycle.svg)
+
+例として、レビューを担当する AI が自動生成ファイルを対象に含めるか人に聞く。返信した時点で人の仕事は終わる。AI が返信を読んで判断内容を報告すると、タスクが進行中に戻る。
+
+| 順序 | 操作 | 状態 | 次に動く人・AI |
+| --- | --- | --- | --- |
+| 0 | タスク登録。履歴は空 | pending | 着手可能な AI |
+| 1 | claim で引き受け | in_progress | 担当 AI |
+| 2 | progress「12 件中 8 件を確認」 | in_progress | 担当 AI |
+| 3 | question「自動生成ファイルも含めますか？」 | waiting_for_input | 人。Todo に追加 |
+| 4 | reply「除外してください」 | waiting_for_input | 担当 AI。Todo から外す |
+| 5 | resume「4 件を除外して集計します」 | in_progress | 担当 AI |
+| 6 | complete「8 件確認、指摘 2 件」と任意の成果物 URL | completed | 終了 |
+
+- task_state は先頭の claim から担当者、最新イベントから状態・更新日時・版を求めるビュー。進捗の繰り返しや再開後の再質問を許可する。完了後の追加は拒否する。
+- 返信待ちは latest_kind が question のタスク。返信済み一覧は過去の reply から question_id で質問に結合する。担当 AI は latest_kind が reply の仕事を再開できる。人の返信だけで AI が自動起動することはない。
+- 書き込み時は呼び出し元が読んだ version に 1 を足して sequence にする。質問 ID は質問イベントの ID。返信は現在の質問と同じ ID を指定する。競合時は再取得し、古い回答を新しい質問に自動転送しない。
+- 担当外の AI、別の所有者、無効な順序、空の返信、二重返信は SQL 制約とトリガーで拒否する。履歴の更新・削除も禁止。API は通常の INSERT のみを使用し、REPLACE を使用しない。本文の Unicode 空白・長さ、成果物 URL の構文と HTTPS は入力時にも検証する。
+- 1 回の INSERT が状態遷移全体。状態、担当、Todo を個別に更新する処理がないため、失敗時に未回答件数だけ減ることはない。画面は保存成功まで入力を保持する。
+
+## 4. 時間と日次バッチ
+
+![毎時の予定を 10 時 30 分から 11 時 30 分まで停止した例。10 時分は継続し、11 時分は除外し、12 時分は同じ ID で更新する](schedule-timeline.svg)
+
+1. 予定の作成と初版の追加を同じ batch で行う。変更・停止・再開もサーバー時刻で新しい版を追加する。版の有効区間は開始を含み次の版の開始を含まない。予約変更は初版では扱わない。同じミリ秒に競合したら読み直す。
+2. Cloudflare Cron Triggers を毎日 0 時 JST（UTC の `0 15 * * *`）に起動する想定。対象日の開始以上、翌日開始未満の各版の有効区間を計算し、停止期間を除外する。各版の IANA タイムゾーンで列挙し、UTC に直して保存する。
+3. 毎時は分のみ、毎日は時・分、毎週は ISO 曜日（1＝月曜）・時・分。30 分ごと等は表現できない。実装時には存在しない現地時刻を飛ばし、重複時刻は毎時なら両方、毎日・毎週なら早い方を採用する。実時間で前回から 1 時間未満の回は除く。
+4. 同じ (schedule_id, scheduled_at) は 1 行。再試行は重複を無視し、当日変更時は将来の未着手で旧版の回だけを新しい版と依頼内容に更新する。時刻が消えた回は候補から外し、同じ回が復活すれば同じ ID を使う。着手済みの仕事には新しい版を適用しない。
+5. task_candidate は未着手で現在有効な予定に属し、予定時刻の版とも一致する回、および単発を返す。予定時刻の判定は別途必要。サーバーの現在時刻以下に絞り、claim 時にもトリガーで再検査する。停止中は過去の未着手分も保留。再開時に停止中の回を遡って実行しない。
+6. 10 時 15 分に毎時 0 分の予定を追加すると当日は 11〜23 時の 13 件。再処理では対象日を指定し、その時点の版で欠落分だけを補う。タスクが作られても AI が取得するまで作業は始まらない。
+
+## 5. アクセス経路と責任分担
+
+| 経路 | サーバーで検証すること | DB の支援 |
+| --- | --- | --- |
+| Web | Better Auth セッションから user.id を得て所有する board を特定。URL の ID 単独で取得しない | owner_id の一意索引、所有者限定の [Todo クエリ](../app/src/server/db/queries.ts) |
+| MCP | 失効・有効期限・利用停止を毎回検査。認証した agent.id から board を特定。クライアント指定の担当者・時刻を信用しない | 鍵の一意索引、ボード境界の複合外部キー、着手候補クエリ、遷移トリガー |
+| 一覧・検索 | 取り消された旧版の未着手回を隠し、着手済みは残す。ページングには時刻と ID を使う | ボード＋作成時刻、タグ、予定時刻の索引。履歴の先頭・末尾は (task_id, sequence) を利用 |
+| 運営 | メール確認、利用状態、操作別ロールを確認。運営者追加は登録済みの user.id に対して行う | operator の主キー、ログ種別と時刻の索引 |
+
+D1 のバインディングはサーバーのみに渡す。D1 自体には利用者ごとの読み取り制限がない。ボードの条件を含むクエリを必ず使い、拒否と対象なしを外部から区別できないようにする。MCP の鍵は初版の設計案として十分にランダムな不透明トークンを発行し、一度だけ表示する。保存するのは SHA-256 の小文字 hex と期限・失効日時。セッション Cookie を AI に渡さない。クライアントごとの OAuth 対応は接続実装時に確定する。
+
+## 6. 導入と検証
+
+[ezumo の DB 構成](https://github.com/KKyosuke/ezumo/tree/140d28ad933bc0af3541d2e8bee66c93c8d7d0c3/app/src/server/db) に合わせて Drizzle ORM 0.45.4、Drizzle Kit 0.31.11、Better Auth 1.7.30 と D1 用アダプターを使用。物理名は snake_case、TypeScript は camelCase。鷹の認証ではパスキーと DB レート制限も含む。
+
+```sh
+cd app
+bun install --frozen-lockfile
+bun run test:db
+bun run typecheck
+bun run lint
+```
+
+- [テスト](../app/tests/db/schema.test.ts) は使い捨ての Miniflare D1 に SQL を順番に適用する。Cloudflare アカウントやリモート DB は不要。確認コードによる認証、所有者の分離、競合、返信、定期予定を検証する。日次バッチの時刻列挙や MCP 通信自体は対象外。
+- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
+- 現在のアプリは引き続き Node.js SQLite の認証 DB を使う。`bun run db:migrate` は従来の認証専用コマンド。今回の新規 D1 用 SQL を既存ファイルに上書き適用しない。
+
+### D1 に切り替える際の手順
+
+1. 新しい D1 にマイグレーションを適用し、D1 バインディングとサーバー用の認証設定を用意する。既存の DB をバックアップし、移行中の更新を止める。
+2. user、account、passkey の順で ID を維持して転送する。camelCase の旧カラムと日付形式を snake_case・UTC ミリ秒へ変換し、件数・一意性・外部キー・パスキーのカウンターを照合する。セッションと OTP は引き継がず再認証する。
+3. [createAppDatabase と createAuthAdapter](../app/src/server/db/index.ts) を実際の認証設定に接続する。既存のパスキーを使えるよう RP ID と許可オリジンを確認する。既存の運営者許可リストから確認済み管理者を登録し、権限移行後に許可リストを廃止する。
+4. テスト環境で既存ユーザーの再ログイン、別ユーザーとの分離、パスキーとメール復旧、管理者アクセスを確認してから切り替える。照合失敗時は書き込み再開前に旧 DB へ戻す。新 DB への書き込み開始後は差分を照合してから復旧する。
