@@ -2,6 +2,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import {
+  createScheduleSchema,
+  updateScheduleSchema,
+  type ScheduleChange,
+} from "./schedules.ts";
+export type { ScheduleChange };
 
 type Change = {
   title?: string;
@@ -13,6 +19,8 @@ type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 // The host binds these operations to a single verified agent for one HTTP request.
 export interface TaskOperations {
   projects(): Promise<object[]>;
+  schedules(enabled?: boolean): Promise<object[]>;
+  saveSchedule(change: ScheduleChange): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
   get(id: string): Promise<{ latestKind: string | null }>;
   write(change: Change, id?: string): Promise<object>;
@@ -50,6 +58,7 @@ export function createServer(tasks: TaskOperations) {
   );
   async function run(
     operation: () => Promise<object>,
+    schedule = false,
   ): Promise<CallToolResult> {
     try {
       const text = JSON.stringify(await operation());
@@ -59,9 +68,16 @@ export function createServer(tasks: TaskOperations) {
         structuredContent: JSON.parse(text),
       };
     } catch (error) {
-      const text =
-        hints[tasks.errorStatus(error)] ??
+      const status = tasks.errorStatus(error);
+      let text =
+        hints[status] ??
         "タスクを処理できませんでした。再試行前に状態を確認してください。";
+      if (schedule && [400, 403, 404, 409].includes(status)) {
+        text =
+          status === 400
+            ? "時刻・曜日・IANA タイムゾーン・タグを確認してください。"
+            : "list_schedules で予定の ID、登録者、最新の version を確認してください。変更は登録した AI のみ可能です。タグの ID は list_projects で確認できます。";
+      }
       return { isError: true, content: [{ type: "text", text }] };
     }
   }
@@ -218,6 +234,35 @@ export function createServer(tasks: TaskOperations) {
           artifactUrl: artifact_url,
         }),
       ),
+  );
+  server.registerTool(
+    "create_schedule",
+    {
+      description:
+        "毎時・毎日・毎週の定期予定を登録します。最短間隔は1時間。当日分の子タスクを生成し、今後は日次生成します。",
+      inputSchema: createScheduleSchema,
+    },
+    (args) => run(() => tasks.saveSchedule(args), true),
+  );
+  server.registerTool(
+    "list_schedules",
+    {
+      description:
+        "定期予定と次回の予定日時を取得します。enabled で有効・停止中を絞り込みます。",
+      inputSchema: z.strictObject({ enabled: z.boolean().optional() }),
+      annotations: read,
+    },
+    ({ enabled }) =>
+      run(async () => ({ schedules: await tasks.schedules(enabled) }), true),
+  );
+  server.registerTool(
+    "update_schedule",
+    {
+      description:
+        "登録した AI が予定を変更します。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
+      inputSchema: updateScheduleSchema,
+    },
+    (args) => run(() => tasks.saveSchedule(args), true),
   );
   return server;
 }

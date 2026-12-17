@@ -120,6 +120,37 @@ window.takaBoard = (() => {
       };
       return row;
     });
+    const day = Date.parse(data.today + "T00:00:00+09:00");
+    const grouped = new Map();
+    for (const row of rows) {
+      const id = row.raw.scheduleId;
+      if (!id) continue;
+      if (!grouped.has(id)) grouped.set(id, []);
+      grouped.get(id).push(row);
+    }
+    const tags = new Map(projects.map((p) => [p.id, p.name]));
+    plans.length = 0;
+    for (const schedule of data.schedules) {
+      const all = (grouped.get(schedule.id) || []).sort((a, b) =>
+        a.raw.scheduledAt.localeCompare(b.raw.scheduledAt),
+      );
+      const today = all.filter(
+        (r) =>
+          Date.parse(r.raw.scheduledAt) >= day &&
+          Date.parse(r.raw.scheduledAt) < day + 86400000,
+      );
+      const past = all
+        .filter((r) => Date.parse(r.raw.scheduledAt) < day)
+        .reverse();
+      const tag = tags.get(schedule.projectId);
+      plans.push({
+        ...schedule,
+        when: scheduleText(schedule),
+        today,
+        runs: [...today, ...past],
+        tag: tag ? `<span class="project-label">${escapeHtml(tag)}</span>` : "",
+      });
+    }
     const byId = new Map(rows.map((r) => [r.id, r]));
     questions = rows.filter((r) => r.raw.latestKind === "question").reverse();
     for (const reply of replies) {
@@ -254,20 +285,77 @@ window.takaBoard = (() => {
       sending = false;
     }
   }
+  function scheduleText({ rule, timeZone }) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const when =
+      rule.frequency === "hourly"
+        ? "毎時 " + pad(rule.minute) + " 分"
+        : (rule.frequency === "weekly"
+            ? "毎週" + " 月火水木金土日"[rule.iso_weekday] + "曜"
+            : "毎日") +
+          " " +
+          pad(rule.hour) +
+          ":" +
+          pad(rule.minute);
+    return (
+      when +
+      " · " +
+      (timeZone === "Asia/Tokyo" ? "日本時間" : escapeHtml(timeZone))
+    );
+  }
   function renderRuns() {
-    const runs = rows
-      .filter((r) => r.raw.scheduledAt)
-      .sort((a, b) => a.raw.scheduledAt.localeCompare(b.raw.scheduledAt));
-    $("#active").hidden = true;
-    $("#overview").hidden = true;
+    const today = plans.flatMap((p) => p.today);
+    const count = (k) => today.filter((r) => r.k === k).length;
+    $("#overview").innerHTML =
+      `<img src="/brand/mascot.svg" alt=""><div><strong>今日の実行状況　<b>${count(3)}</b> / ${today.length} 件完了</strong><small>進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}</small></div>`;
+    const matches = (p, i) => i === 0 || p.enabled === (i === 1);
+    tabs(
+      "#active",
+      ["すべて", "有効", "停止中"].map(
+        (label, i) =>
+          label + " <b>" + plans.filter((p) => matches(p, i)).length + "</b>",
+      ),
+      planFilter,
+      (i) => {
+        planFilter = i;
+        renderRuns();
+      },
+    );
+    const opened = new Map(
+      Array.from(document.querySelectorAll("#plans details[open]"), (el) => [
+        el.id,
+        el.lastElementChild.scrollTop,
+      ]),
+    );
     $("#plans").innerHTML =
-      runs
-        .map(
-          (r) =>
-            `<a class="card run" href="${link(r, "schedules")}"><strong>${r.title}</strong><time>${r.due} 予定</time>${statusTag(r.k)}</a>`,
-        )
+      plans
+        .filter((p) => matches(p, planFilter))
+        .map((p) => {
+          const done = p.today.filter((r) => r.k === 3).length;
+          const next = p.enabled
+            ? p.nextRunAt
+              ? "次回 " + formatTime(p.nextRunAt) + " JST"
+              : "次回未定"
+            : "停止中";
+          const bar =
+            p.today.length > 1
+              ? `<div class="slots" aria-hidden="true">${p.today.map((r) => `<i class="${r.k === 3 ? "finished" : ""}"></i>`).join("")}</div>`
+              : "";
+          return `<details class="card plan" id="plan-${escapeHtml(p.id)}"><summary>
+        <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
+        <span class="hint">${repeat}${p.when}</span>${bar}
+        <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
+        <div class="runs">${p.description ? `<p>${escapeHtml(p.description)}</p>` : ""}
+        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>TK-${run.shortId}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
+        })
         .join("") ||
-      '<div class="empty">定期予定から作成されたタスクはありません。</div>';
+      `<div class="empty">${plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;
+    for (const el of document.querySelectorAll("#plans details")) {
+      if (opened.has(el.id)) {
+        el.open = true;
+        el.lastElementChild.scrollTop = opened.get(el.id);
+      }
+    }
   }
   function emptyInbox() {
     if (data?.agents.length) return;

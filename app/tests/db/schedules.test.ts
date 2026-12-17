@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { migrateDomain } from "../../scripts/domain.ts";
+import { localDatabase } from "../../src/server/db/local.ts";
+import {
+  generateDay,
+  saveSchedule,
+  listSchedules,
+} from "../../src/server/schedules/service.ts";
+import {
+  DAY,
+  HOUR,
+  dayStart,
+  jstDate,
+  occurrences,
+  nextRun,
+  type Revision,
+} from "../../src/server/schedules/clock.ts";
+import {
+  listTasks,
+  recordEvent,
+  detail,
+} from "../../src/server/tasks/service.ts";
+
+const actor = { boardId: "b", agentId: "a" };
+const day = "2025-02-03";
+const start = dayStart(day);
+const at = (hour: number) => new Date(start + hour * HOUR);
+const input = {
+  title: "定期レビュー",
+  time_zone: "Asia/Tokyo",
+  rule: { frequency: "hourly", minute: 0 },
+} as const;
+
+function fixture(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec(
+    "CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES('u'),('v')",
+  );
+  migrateDomain(sqlite);
+  sqlite.exec(
+    "INSERT INTO board VALUES ('b','u',0),('other','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0),('c','b','AI',0),('d','other','AI',0)",
+  );
+  const db = localDatabase(sqlite);
+  const tasks = () => listTasks(db, actor, new URLSearchParams());
+  return { sqlite, db, tasks };
+}
+
+test("10:15 の登録、翌日24回の生成、対象日再処理と所有者制限", async (t) => {
+  const { sqlite, db, tasks } = fixture(t);
+  const parent = await saveSchedule(db, actor, input, at(10.25));
+  assert.deepEqual(parent.nextRunAt, at(11));
+  assert.equal((await tasks()).length, 13);
+  assert.equal((await generateDay(db, day)).written, 0);
+  assert.equal((await generateDay(db, "2025-02-04")).written, 24);
+  assert.equal((await generateDay(db, "2025-02-04")).written, 0);
+  assert.equal((await tasks()).length, 37);
+  assert.ok((await tasks()).every((t) => t.scheduledAt! >= at(11)));
+  sqlite.exec(
+    "INSERT INTO user_restriction(user_id,kind,since) VALUES('u','suspended',1)",
+  );
+  assert.equal((await generateDay(db, "2025-02-05")).written, 0);
+});
+
+test("停止期間を飛ばし、将来分のID・着手済みの内容・履歴を維持する", async (t) => {
+  const { db, tasks } = fixture(t);
+  const parent = await saveSchedule(db, actor, input, at(0));
+  const find = async (h: number) =>
+    (await tasks()).find((t) => t.scheduledAt?.getTime() === at(h).getTime());
+  const ten = (await find(10))!,
+    twelve = (await find(12))!;
+  await recordEvent(db, actor, ten.id, "claim", {});
+  const edit = {
+    schedule_id: parent.id,
+    version: parent.version,
+    enabled: false,
+  };
+  const paused = await saveSchedule(db, actor, edit, at(10.5));
+  assert.equal(paused.nextRunAt, null);
+  assert.equal((await generateDay(db, "2025-02-04")).written, 0);
+  assert.equal((await listSchedules(db, actor, false, at(11))).length, 1);
+  assert.equal((await listSchedules(db, actor, true, at(11))).length, 0);
+  assert.equal((await tasks()).length, 1);
+  await assert.rejects(recordEvent(db, actor, twelve.id, "claim", {}), {
+    status: 404,
+  });
+  await assert.rejects(saveSchedule(db, actor, edit, at(11)), { status: 409 });
+  await saveSchedule(
+    db,
+    actor,
+    { ...edit, version: paused.version, enabled: true, title: "変更後" },
+    at(11.5),
+  );
+  await generateDay(db, day);
+  assert.equal(await find(11), undefined);
+  assert.equal((await find(12))?.id, twelve.id);
+  assert.equal((await find(12))?.title, "変更後");
+  assert.equal((await find(10))?.title, input.title);
+  assert.equal((await detail(db, actor, ten.id)).events.length, 1);
+  assert.equal((await tasks()).length, 23);
+});
+
+test("変更後は直前から1時間未満の回と消えた予定を除外し、版の競合を検出する", async (t) => {
+  const { db, tasks } = fixture(t);
+  const parent = await saveSchedule(db, actor, input, at(0));
+  const edit = {
+    schedule_id: parent.id,
+    version: parent.version,
+    rule: { frequency: "hourly", minute: 30 },
+  } as const;
+  const results = await Promise.allSettled([
+    saveSchedule(db, actor, edit, at(10.1)),
+    saveSchedule(db, actor, edit, at(10.2)),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((r) => r.status === "rejected")?.reason.status,
+    409,
+  );
+  const [plan] = await listSchedules(db, actor, true, at(10.25));
+  assert.deepEqual(plan.nextRunAt, at(11.5));
+  const times = (await tasks()).map((t) => t.scheduledAt?.getTime());
+  assert.ok(times.includes(at(10).getTime()));
+  assert.ok(!times.includes(at(10.5).getTime()));
+  assert.ok(!times.includes(at(11).getTime()));
+  assert.ok(times.includes(at(11.5).getTime()));
+});
+
+test("登録者・ボード・タグ・タイムゾーンを検証し失敗時は親も残さない", async (t) => {
+  const { sqlite, db } = fixture(t);
+  await assert.rejects(
+    saveSchedule(db, actor, { ...input, time_zone: "Invalid/Zone" }, at(1)),
+    { status: 400 },
+  );
+  await assert.rejects(
+    saveSchedule(db, actor, { ...input, project_id: "absent" }, at(1)),
+    { status: 404 },
+  );
+  await assert.rejects(
+    saveSchedule(db, { boardId: "b", userId: "u" }, input, at(1)),
+    { status: 403 },
+  );
+  sqlite.exec(
+    "CREATE TRIGGER stop_task BEFORE INSERT ON task BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+  );
+  await assert.rejects(saveSchedule(db, actor, input, at(1)), /test failure/);
+  assert.equal(
+    sqlite.prepare("SELECT count(*) AS n FROM schedule").get()?.n,
+    0,
+  );
+  sqlite.exec("DROP TRIGGER stop_task");
+  const p = await saveSchedule(db, actor, input, at(1));
+  const edit = { schedule_id: p.id, version: p.version, enabled: false };
+  await assert.rejects(
+    saveSchedule(db, { boardId: "b", agentId: "c" }, edit, at(2)),
+    { status: 403 },
+  );
+  const other = { boardId: "other", agentId: "d" };
+  assert.deepEqual(await listSchedules(db, other), []);
+  await assert.rejects(saveSchedule(db, other, edit, at(2)), { status: 404 });
+});
+
+test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
+  assert.equal(jstDate(new Date(start)), day);
+  assert.equal(jstDate(new Date(start - 1)), "2025-02-02");
+  assert.throws(() => dayStart("2025-02-29"));
+  const revision: Revision = {
+    scheduleId: "s",
+    boardId: "b",
+    effectiveAt: new Date(0),
+    changedBy: "a",
+    enabled: true,
+    projectId: null,
+    title: "X",
+    description: "",
+    timeZone: "America/New_York",
+    frequency: "daily",
+    minute: 30,
+    hour: 2,
+    isoWeekday: null,
+  };
+  const runs = (date: string, r: Revision) =>
+    occurrences([r], dayStart(date), dayStart(date) + DAY);
+  assert.equal(runs("2025-03-09", revision).length, 0);
+  const fold = { ...revision, hour: 1 };
+  assert.deepEqual(
+    runs("2025-11-02", fold).map((s) => s.at),
+    [Date.parse("2025-11-02T05:30Z")],
+  );
+  const hourly = { ...fold, frequency: "hourly" as const, hour: null };
+  assert.equal(
+    runs("2025-11-02", hourly).filter(
+      (s) =>
+        s.at >= Date.parse("2025-11-02T05:30Z") &&
+        s.at <= Date.parse("2025-11-02T06:30Z"),
+    ).length,
+    2,
+  );
+  const weekly = {
+    ...revision,
+    timeZone: "Asia/Tokyo",
+    frequency: "weekly" as const,
+    isoWeekday: 1,
+  };
+  assert.equal(runs(day, weekly).length, 1);
+  assert.equal(runs("2025-02-04", weekly).length, 0);
+  assert.deepEqual(nextRun([weekly], at(2.5)), at(7 * 24 + 2.5));
+});
+
+test("日次生成の失敗後に不足分だけを補い、タグのアーカイブ後も停止できる", async (t) => {
+  const { sqlite, db, tasks } = fixture(t);
+  sqlite.exec("INSERT INTO project VALUES('p','b','運用','#123456',0,NULL)");
+  const p = await saveSchedule(
+    db,
+    actor,
+    { ...input, project_id: "p" },
+    at(23.5),
+  );
+  await saveSchedule(db, actor, { ...input, title: "別の予定" }, at(23.75));
+  sqlite.exec(
+    "CREATE TRIGGER stop_batch BEFORE INSERT ON task WHEN NEW.title='別の予定' BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+  );
+  await assert.rejects(generateDay(db, "2025-02-04"), /test failure/);
+  const first = await tasks();
+  assert.equal(first.length, 24);
+  assert.ok(first.every((t) => t.projectId === "p"));
+  sqlite.exec("DROP TRIGGER stop_batch; UPDATE project SET archived_at=1");
+  assert.equal((await generateDay(db, "2025-02-04")).written, 24);
+  assert.equal((await tasks()).length, 48);
+  await assert.rejects(
+    saveSchedule(db, actor, { ...input, project_id: "p" }, at(24)),
+    { status: 404 },
+  );
+  const paused = await saveSchedule(
+    db,
+    actor,
+    { schedule_id: p.id, version: p.version, enabled: false },
+    at(25),
+  );
+  assert.equal(paused.enabled, false);
+  assert.equal((await tasks()).length, 24);
+});

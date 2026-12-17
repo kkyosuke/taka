@@ -32,7 +32,7 @@
 #board,
 #list,
 #w02,
-.run,
+#plans,
 .s-code {
   overflow-wrap: anywhere;
 }
@@ -73,15 +73,53 @@ p.question,
 .w-titlebar .tag {
   flex-shrink: 0;
 }
-.run {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 10px;
-  flex-wrap: wrap;
+#plans .empty {
+  grid-column: 1/-1;
 }
-.run time {
+.plan .slots {
+  margin-bottom: 12px;
+}
+.plan .meta {
+  justify-content: space-between;
+}
+.plan .runs p {
+  padding: 14px 18px;
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 14px;
+}
+.plan .runs a {
+  min-height: 50px;
+  height: auto;
+  gap: 10px;
+  padding-block: 8px;
+  font-size: 14px;
+}
+.plan .runs a span:not(.tag) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.plan .runs :is(time, small, .tag, svg),
+.plan-title svg {
+  flex-shrink: 0;
+}
+.plan .runs small {
   margin-left: auto;
+}
+@media (max-width: 480px) {
+  .plan .runs a {
+    padding-inline: 12px;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .plan .runs small {
+    display: none;
+  }
+  .plan .runs a svg {
+    margin-left: auto;
+  }
 }
 .search select {
   max-width: 170px;

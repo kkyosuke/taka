@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { handleMcp, type TaskOperations } from "../src/server.ts";
 
 const tasks: TaskOperations = {
+  schedules: async (enabled) => [{ enabled }],
+  saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
@@ -76,11 +78,14 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.deepEqual(result.tools.map((t: { name: string }) => t.name).sort(), [
     "claim_task",
     "complete_task",
+    "create_schedule",
     "create_task",
     "get_task",
     "list_projects",
+    "list_schedules",
     "list_tasks",
     "report_progress",
+    "update_schedule",
     "update_task",
   ]);
   assert.equal(
@@ -254,4 +259,49 @@ test("stdio は外部の平文 URL、認証情報入り URL、不正なキーを
     assert.match(result.stderr, /TAKA_MCP_URL/);
     assert.ok(!result.stderr.includes(key));
   }
+});
+
+test("定期予定の最短間隔・週の曜日・停止・再開をツール境界で検証する", async () => {
+  const create = {
+    title: "review",
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 0 },
+  };
+  assert.deepEqual(
+    (await call("create_schedule", create)).structuredContent,
+    create,
+  );
+  for (const rule of [
+    { frequency: "hourly", minute: 0, interval: 30 },
+    { frequency: "hourly", minute: 60 },
+    { frequency: "daily", minute: 0, hour: 24 },
+    { frequency: "weekly", minute: 0, hour: 9, iso_weekday: 0 },
+    { frequency: "weekly", minute: 0, hour: 9, iso_weekday: 8 },
+    { frequency: "daily", minute: 10 },
+  ]) {
+    assert.equal(
+      (await call("create_schedule", { ...create, rule })).isError,
+      true,
+    );
+  }
+  for (const enabled of [true, false]) {
+    const update = { schedule_id: "s", version: 12, enabled };
+    assert.deepEqual(
+      (await call("update_schedule", update)).structuredContent,
+      update,
+    );
+    assert.deepEqual(
+      (await call("list_schedules", { enabled })).structuredContent,
+      { schedules: [{ enabled }] },
+    );
+  }
+  assert.equal(
+    (await call("update_schedule", { schedule_id: "s", version: 12 })).isError,
+    true,
+  );
+  assert.equal(
+    (await call("update_schedule", { schedule_id: "s", enabled: true }))
+      .isError,
+    true,
+  );
 });

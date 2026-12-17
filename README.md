@@ -31,12 +31,13 @@
 
 ## モノレポの構成
 
-Bun ワークスペースで [Web アプリ](app) と [MCP サーバー](mcp) を管理します。Node.js 24 と Bun 1.4 を使い、依存関係はルートで `bun install --frozen-lockfile` を実行してインストールします。
+Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[日次 Worker](cron) を管理します。Node.js 24 と Bun 1.4 を使い、依存関係はルートで `bun install --frozen-lockfile` を実行してインストールします。
 
 | 場所 | 役割 |
 | --- | --- |
 | `app/` | Next.js、認証、タスクサービス、DB、HTTP の `/api/tasks`・`/mcp` |
 | `mcp/` | 公式 SDK を使ったツール定義、Streamable HTTP の処理、stdio ブリッジ |
+| `cron/` | Cloudflare Cron Triggers で起動し、Web 側の認証付き API に日次生成を依頼 |
 
 ## アプリの起動
 
@@ -44,7 +45,7 @@ Bun ワークスペースで [Web アプリ](app) と [MCP サーバー](mcp) �
 
 ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信は Node.js の SQLite に保存します。
 
-[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替えと定期実行は今後の作業です。
+[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替えは今後の作業です。[定期タスクの運用手順](docs/schedules.md) に従って日次 Worker と Web に共通の秘密鍵を設定します。
 
 セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。鷹のアイコンからエージェントごとのキーを発行し、[接続ガイド](docs/mcp.md) に従ってクライアントを設定してください。
 

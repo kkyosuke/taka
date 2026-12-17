@@ -12,6 +12,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["定期", ".max(59)", ".max(60)"],
+  ["定期", ".max(23)", ".max(24)"],
+  ["定期", ".max(7)", ".max(8)"],
+  ["定期", "z.strictObject", "z.object"],
+  ["定期", "length > 2", "length >= 2"],
   ["MCP", "private, no-store", "public"],
   ["MCP", "128 * 1024", "512 * 1024"],
   ["担当", "agentId: agent_id", "agentId: project_id"],
@@ -32,7 +37,7 @@ const cases = [
   ["引き受け", "/^https$/", "/^https?$/"],
   ["引き受け", ".nonnegative()", ".optional()"],
   ["競合", "isError: true", "isError: false"],
-  ["競合", "hints[tasks.errorStatus(error)]", "String(error)"],
+  ["競合", "hints[status]", "String(error)"],
   ["stdio", 'url.protocol !== "https:"', "false"],
   ["stdio", "url.username ||", ""],
   ["stdio", "url.search ||", ""],
@@ -59,7 +64,15 @@ try {
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let count = 0;
   for (const [name, before, after] of cases) {
-    const file = join(dir, "src", name === "stdio" ? "stdio.ts" : "server.ts");
+    const file = join(
+      dir,
+      "src",
+      name === "定期"
+        ? "schedules.ts"
+        : name === "stdio"
+          ? "stdio.ts"
+          : "server.ts",
+    );
     const original = readFileSync(file, "utf8");
     if (!original.includes(before)) throw Error("Missing target " + before);
     writeFileSync(file, original.replace(before, after));

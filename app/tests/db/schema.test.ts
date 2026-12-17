@@ -1,4 +1,8 @@
 import {
+  saveSchedule,
+  generateDay,
+} from "../../src/server/schedules/service.ts";
+import {
   boardSnapshot,
   recordEvent,
   writeTask,
@@ -356,4 +360,41 @@ test("D1 のボードは最新の進捗、詳細はすべての報告を返す",
     item.events.map((e) => e.body),
     [null, "4 件", "8 件"],
   );
+});
+
+test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保持する", async () => {
+  const actor = { boardId: "two", agentId: "c" };
+  const now = new Date("2025-01-01T00:00:00+09:00");
+  const daily = await saveSchedule(
+    appDb,
+    actor,
+    {
+      title: "朝のレビュー",
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 9, minute: 0 },
+    },
+    now,
+  );
+  const runs = async () =>
+    (
+      await query(
+        "SELECT id,title FROM task WHERE schedule_id=? ORDER BY scheduled_at",
+        daily.id,
+      ).all()
+    ).results;
+  const first = await runs();
+  assert.equal(first.length, 1);
+  await saveSchedule(
+    appDb,
+    actor,
+    { schedule_id: daily.id, version: daily.version, title: "改訂" },
+    new Date(now.getTime() + 1),
+  );
+  assert.deepEqual(await runs(), [{ id: first[0].id, title: "改訂" }]);
+  await generateDay(appDb, "2025-01-02");
+  const retry = await generateDay(appDb, "2025-01-02");
+  assert.equal(retry.written, 0);
+  const both = await runs();
+  assert.equal(both.length, 2);
+  assert.notEqual(both[0].id, both[1].id);
 });

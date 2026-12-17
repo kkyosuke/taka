@@ -1,0 +1,109 @@
+import { Temporal } from "@js-temporal/polyfill";
+import type { scheduleRevision } from "../db/schema/schedule.ts";
+import { bad } from "../tasks/validation.ts";
+
+export type Revision = typeof scheduleRevision.$inferSelect;
+export const HOUR = 3600000;
+export const DAY = 24 * HOUR;
+export function jstDate(now: Date) {
+  return new Date(now.getTime() + 9 * HOUR).toISOString().slice(0, 10);
+}
+export function dayStart(date: string) {
+  const start = Date.parse(date + "T00:00:00+09:00");
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(start) ||
+    jstDate(new Date(start)) !== date
+  )
+    bad("日本時間の日付を YYYY-MM-DD 形式で指定してください。");
+  return start;
+}
+export function timeZone(name: string) {
+  if (/^[+-]/.test(name)) bad();
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: name }).resolvedOptions()
+      .timeZone;
+  } catch {
+    bad("IANA タイムゾーンを指定してください。");
+  }
+}
+
+type Slot = { at: number; revision: Revision };
+const localDate = (ms: number, zone: string) =>
+  Temporal.Instant.fromEpochMilliseconds(ms)
+    .toZonedDateTimeISO(zone)
+    .toPlainDate();
+
+// Enumerate wall times within each revision's half-open interval. On a fold,
+// hourly rules use both instants, daily and weekly rules only the first.
+function candidates(revisions: Revision[], start: number, end: number) {
+  const result: Slot[] = [];
+  for (const [index, r] of revisions.entries()) {
+    if (!r.enabled) continue;
+    const from = Math.max(start, r.effectiveAt.getTime());
+    const until = Math.min(
+      end,
+      revisions[index + 1]?.effectiveAt.getTime() ?? end,
+    );
+    if (from >= until) continue;
+    const last = localDate(until - 1, r.timeZone);
+    for (
+      let date = localDate(from, r.timeZone);
+      Temporal.PlainDate.compare(date, last) <= 0;
+      date = date.add({ days: 1 })
+    ) {
+      if (r.isoWeekday !== null && r.isoWeekday !== date.dayOfWeek) continue;
+      for (let hour = r.hour ?? 0; hour <= (r.hour ?? 23); hour++) {
+        const wall = date.toPlainDateTime({ hour, minute: r.minute });
+        const early = wall.toZonedDateTime(r.timeZone, {
+          disambiguation: "earlier",
+        });
+        if (!early.toPlainDateTime().equals(wall)) continue;
+        const times = [early.epochMilliseconds];
+        if (r.frequency === "hourly") {
+          const late = wall.toZonedDateTime(r.timeZone, {
+            disambiguation: "later",
+          });
+          if (!late.equals(early)) times.push(late.epochMilliseconds);
+        }
+        for (const at of times)
+          if (at >= from && at < until) result.push({ at, revision: r });
+      }
+    }
+  }
+  return result.sort((a, b) => a.at - b.at);
+}
+
+// Look across midnight and revisions. Only a chain of candidates separated
+// by less than an hour can affect the first accepted occurrence.
+export function occurrences(revisions: Revision[], start: number, end: number) {
+  const slots = candidates(revisions, start, end);
+  if (!slots.length) return [];
+  let first = slots[0].at;
+  while (true) {
+    const prior = candidates(revisions, first - HOUR + 1, first);
+    if (!prior.length) break;
+    slots.unshift(...prior);
+    first = prior[0].at;
+  }
+  const accepted: Slot[] = [];
+  let previous = -Infinity;
+  for (const slot of slots) {
+    if (slot.at - previous < HOUR) continue;
+    previous = slot.at;
+    if (slot.at >= start) accepted.push(slot);
+  }
+  return accepted;
+}
+
+export function nextRun(revisions: Revision[], now: Date) {
+  const last = revisions.at(-1)!;
+  if (!last.enabled) return null;
+  // A weekly slot may be skipped by the spring clock change.
+  const horizon = { hourly: 4 * HOUR, daily: 3 * DAY, weekly: 16 * DAY }[
+    last.frequency
+  ];
+  const start = now.getTime() + 1;
+  const next = occurrences(revisions, start, start + horizon)[0];
+  return next ? new Date(next.at) : null;
+}

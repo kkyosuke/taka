@@ -1,10 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { drizzle } from "drizzle-orm/sqlite-proxy";
+import { drizzle, type AsyncRemoteCallback } from "drizzle-orm/sqlite-proxy";
 
-// Use the same SQLite connection as the current Better Auth session.
-// Drizzle expects positional rows for its typed selects and RETURNING clauses.
+// Keep batches synchronous on the shared connection so another request
+// cannot join an in-flight transaction between two awaited statements.
 export function localDatabase(db: DatabaseSync) {
-  return drizzle(async (sql, params, method) => {
+  function execute([sql, params, method]: Parameters<AsyncRemoteCallback>) {
     const statement = db.prepare(sql);
     if (method === "run") {
       statement.run(...params);
@@ -14,5 +14,21 @@ export function localDatabase(db: DatabaseSync) {
     if (method === "get")
       return { rows: statement.get(...params) as unknown as unknown[] };
     return { rows: statement.all(...params) };
-  });
+  }
+  return drizzle(
+    async (...args) => execute(args),
+    async (queries) => {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const results = queries.map(({ sql, params, method }) =>
+          execute([sql, params, method]),
+        );
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  );
 }

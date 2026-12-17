@@ -1,0 +1,243 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
+import type { ScheduleChange } from "@taka/mcp";
+import type { TaskDatabase } from "../db/queries.ts";
+import { board, project } from "../db/schema/board.ts";
+import { userRestriction } from "../db/schema/operations.ts";
+import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
+import { task } from "../db/schema/task.ts";
+import type { Actor } from "../tasks/identity.ts";
+import { conflict, forbidden, missing, value } from "../tasks/validation.ts";
+import {
+  DAY,
+  dayStart,
+  jstDate,
+  nextRun,
+  occurrences,
+  timeZone,
+  type Revision,
+} from "./clock.ts";
+
+type History = { createdBy: string; revisions: Revision[] };
+
+// Only the internal daily job enumerates all boards. Skip suspended owners.
+async function histories(
+  db: TaskDatabase,
+  scope: { boardId: string; id?: string } | { before: Date },
+) {
+  const rows = await db
+    .select({ createdBy: schedule.createdBy, revision: scheduleRevision })
+    .from(schedule)
+    .innerJoin(scheduleRevision, eq(schedule.id, scheduleRevision.scheduleId))
+    .innerJoin(board, eq(board.id, schedule.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        isNull(userRestriction.userId),
+        "before" in scope
+          ? lt(scheduleRevision.effectiveAt, scope.before)
+          : and(
+              eq(schedule.boardId, scope.boardId),
+              scope.id ? eq(schedule.id, scope.id) : undefined,
+            ),
+      ),
+    )
+    .orderBy(asc(schedule.createdAt), asc(scheduleRevision.effectiveAt));
+  const groups = new Map<string, History>();
+  for (const { createdBy, revision } of rows) {
+    const history = groups.get(revision.scheduleId) ?? {
+      createdBy,
+      revisions: [],
+    };
+    history.revisions.push(revision);
+    groups.set(revision.scheduleId, history);
+  }
+  return groups;
+}
+function summary({ createdBy, revisions }: History, now: Date) {
+  const r = revisions.at(-1)!;
+  return {
+    id: r.scheduleId,
+    createdBy,
+    version: r.effectiveAt.getTime(),
+    enabled: r.enabled,
+    title: r.title,
+    description: r.description,
+    projectId: r.projectId,
+    timeZone: r.timeZone,
+    rule: {
+      frequency: r.frequency,
+      minute: r.minute,
+      hour: r.hour ?? undefined,
+      iso_weekday: r.isoWeekday ?? undefined,
+    },
+    nextRunAt: nextRun(revisions, now),
+  };
+}
+export async function listSchedules(
+  db: TaskDatabase,
+  actor: Actor,
+  enabled?: boolean,
+  now = new Date(),
+) {
+  const groups = await histories(db, { boardId: actor.boardId });
+  return [...groups.values()]
+    .filter(
+      (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
+    )
+    .map((h) => summary(h, now));
+}
+
+function children(
+  db: TaskDatabase,
+  revisions: Revision[],
+  start: number,
+  end: number,
+  now: Date,
+) {
+  return occurrences(revisions, start, end).map(({ at, revision: r }) =>
+    db
+      .insert(task)
+      .values({
+        id: randomUUID(),
+        boardId: r.boardId,
+        scheduleId: r.scheduleId,
+        revisionAt: r.effectiveAt,
+        scheduledAt: new Date(at),
+        createdAt: now,
+        projectId: r.projectId,
+        title: r.title,
+        description: r.description,
+      })
+      .onConflictDoUpdate({
+        target: [task.scheduleId, task.scheduledAt],
+        set: {
+          revisionAt: r.effectiveAt,
+          projectId: r.projectId,
+          title: r.title,
+          description: r.description,
+        },
+        // Reuse the original task id only for unstarted slots superseded by a later revision.
+        setWhere: and(
+          lt(task.revisionAt, r.effectiveAt),
+          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
+        ),
+      })
+      .returning({ id: task.id }),
+  );
+}
+
+export async function saveSchedule(
+  db: TaskDatabase,
+  actor: Actor,
+  input: ScheduleChange,
+  now = new Date(),
+) {
+  if (!actor.agentId) forbidden();
+  const { boardId, agentId } = actor;
+  const edit = "schedule_id" in input;
+  const id = edit ? input.schedule_id : randomUUID();
+  const history = edit
+    ? (await histories(db, { boardId, id })).get(id)
+    : { createdBy: agentId, revisions: [] };
+  if (!history) missing();
+  if (history.createdBy !== agentId) forbidden();
+  const prior = history.revisions.at(-1);
+  if (
+    edit &&
+    (prior?.effectiveAt.getTime() !== input.version ||
+      input.version >= now.getTime())
+  )
+    conflict();
+  const projectId =
+    input.project_id === undefined
+      ? (prior?.projectId ?? null)
+      : input.project_id;
+  if (input.project_id) {
+    const [found] = await db
+      .select({ id: project.id })
+      .from(project)
+      .where(
+        and(
+          eq(project.id, input.project_id),
+          eq(project.boardId, boardId),
+          isNull(project.archivedAt),
+        ),
+      );
+    if (!found) missing();
+  }
+  const rule = input.rule;
+  const revision: Revision = {
+    scheduleId: id,
+    boardId,
+    changedBy: agentId,
+    effectiveAt: now,
+    projectId,
+    enabled: edit ? (input.enabled ?? prior!.enabled) : true,
+    title: value(input.title ?? prior?.title, 160),
+    description: value(
+      input.description ?? prior?.description ?? "",
+      10000,
+      true,
+    ),
+    timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
+    frequency: rule?.frequency ?? prior!.frequency,
+    minute: rule?.minute ?? prior!.minute,
+    hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
+    isoWeekday: rule
+      ? "iso_weekday" in rule
+        ? rule.iso_weekday
+        : null
+      : prior!.isoWeekday,
+  };
+  history.revisions.push(revision);
+  const end = dayStart(jstDate(now)) + DAY;
+  const slots = children(db, history.revisions, now.getTime(), end, now);
+  // Recheck the version inside the batch. On mismatch the append-only trigger
+  // rejects the old timestamp, rolling back the revision and all its children.
+  const append = db.insert(scheduleRevision).values({
+    ...revision,
+    effectiveAt: edit
+      ? sql`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id})=${input.version} THEN ${now.getTime()} ELSE ${input.version} END`
+      : now,
+  });
+  try {
+    if (edit) await db.batch([append, ...slots]);
+    else
+      await db.batch([
+        db
+          .insert(schedule)
+          .values({ id, boardId, createdBy: agentId, createdAt: now }),
+        append,
+        ...slots,
+      ]);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes("invalid revision order") ||
+        String(error.cause).includes("invalid revision order"))
+    )
+      conflict();
+    throw error;
+  }
+  return summary(history, now);
+}
+
+export async function generateDay(
+  db: TaskDatabase,
+  date: string,
+  now = new Date(),
+) {
+  const start = dayStart(date);
+  const end = start + DAY;
+  const groups = await histories(db, { before: new Date(end) });
+  let written = 0;
+  for (const { revisions } of groups.values()) {
+    const [first, ...rest] = children(db, revisions, start, end, now);
+    if (first) {
+      const results = await db.batch([first, ...rest]);
+      for (const changes of results) written += changes.length;
+    }
+  }
+  return { date, written };
+}
