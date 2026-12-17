@@ -55,4 +55,4 @@ database_id=$(pulumi stack output databaseId --stack "$stack") || fail "Cannot r
   CI=true ../node_modules/.bin/wrangler d1 migrations apply DB --remote --config "$file" || fail "D1 migrations failed"
 )
 apply Workers
-node smoke.mjs
+node smoke.mjs "$stack"

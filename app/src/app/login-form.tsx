@@ -48,6 +48,10 @@ export default function LoginForm({ registering }: { registering: boolean }) {
           type: "sign-in",
         });
         if (result.error) {
+          if (result.error.code === "SIGNUP_RESTRICTED") {
+            setError("この環境では新規登録を制限しています。");
+            return;
+          }
           setError(
             result.error.status === 429
               ? "時間をおいてから再送してください。"
@@ -68,6 +72,10 @@ export default function LoginForm({ registering }: { registering: boolean }) {
           name: name.trim() || undefined,
         });
         if (result.error) {
+          if (result.error.code === "SIGNUP_RESTRICTED") {
+            setError("この環境では新規登録を制限しています。");
+            return;
+          }
           setError(
             result.error.status === 429
               ? "時間をおいてから再度お試しください。"

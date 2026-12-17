@@ -35,6 +35,7 @@ try {
     }
   }
   check("config", [
+    ['signupPolicy:\n      stack === "dev"', 'signupPolicy:\n      stack === "prd"'],
     ['stack !== "prd"', "false"],
     ["auth === cron", "false"],
     ["{32,}", "{31,}"],

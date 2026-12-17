@@ -115,6 +115,7 @@ const live = deploy("web", web, {
     { type: "assets", name: app.assets.binding },
     { type: "d1", name: binding.binding, id: db.id },
     { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
+    { type: "plain_text", name: "TAKA_SIGNUP_POLICY", text: cfg.signupPolicy },
     { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
     secret("BETTER_AUTH_SECRET", cfg.auth),
     secret("TAKA_CRON_SECRET", cfg.cron),

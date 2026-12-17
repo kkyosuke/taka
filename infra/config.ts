@@ -40,6 +40,11 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
   return {
     accountId,
     databaseName: "taka-" + stack,
+    // SHA-256 of the single lowercased dev address. Never publish the address.
+    signupPolicy:
+      stack === "dev"
+        ? "534079879518eaeb1d5d4b8e61812788d8ca22caf393b990fe5e1843c41057e4"
+        : "open",
     workerSuffix: stack === "dev" ? "-dev" : "",
     hostname,
     origin: "https://" + hostname,

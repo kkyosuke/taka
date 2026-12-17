@@ -148,3 +148,25 @@ test("メールで登録し、パスキーで再ログインして削除でき�
     page.getByText("パスキーはまだ登録されていません。"),
   ).toBeVisible();
 });
+
+test("登録制限を表示し、確認コードの入力に進まない", async ({ page }) => {
+  await page.route("**/api/auth/email-otp/send-verification-otp", (route) =>
+    route.fulfill({
+      status: 403,
+      json: {
+        code: "SIGNUP_RESTRICTED",
+        message: "Registration is restricted",
+      },
+    }),
+  );
+  for (const path of ["/register", "/login"]) {
+    await page.goto(path);
+    if (path === "/register") await page.getByLabel("名前").fill("新規");
+    await page.getByLabel("メールアドレス").fill("other@example.test");
+    await page.getByRole("button", { name: "確認コードを送信" }).click();
+    await expect(page.locator(".login").getByRole("alert")).toHaveText(
+      "この環境では新規登録を制限しています。",
+    );
+    await expect(page.getByLabel("確認コード", { exact: true })).toHaveCount(0);
+  }
+});

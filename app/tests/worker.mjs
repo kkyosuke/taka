@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
@@ -6,10 +7,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
-test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", async (t) => {
+async function worker(t, signupPolicy) {
   const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
   const origin = "https://taka.example.org";
-  const email = "user@example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
   // Miniflare writes structured send_email text parts asynchronously.
@@ -43,6 +43,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
       d1Databases: ["DB"],
       bindings: {
         BETTER_AUTH_URL: origin,
+        ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
         BETTER_AUTH_SECRET: crypto.randomUUID(),
         TAKA_CRON_SECRET: secret,
         TAKA_EMAIL_FROM: from,
@@ -73,12 +74,8 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     assert.equal(res.status, status, path);
     return res;
   }
-  await check("/", 200);
-  await check("/login", 200);
-  await check("/api/tasks", 401);
-  await check("/mcp", 401, { method: "POST" });
-  const post = (path, data) =>
-    check("/api/auth/" + path, 200, {
+  const post = (path, data, status = 200) =>
+    check("/api/auth/" + path, status, {
       method: "POST",
       headers: {
         origin,
@@ -87,6 +84,79 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
       },
       body: JSON.stringify(data),
     });
+  return { origin, secret, check, db, post, received };
+}
+
+test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザーのログインは維持する", async (t) => {
+  const email = "owner@example.org";
+  const other = "owner+other@example.org";
+  const policy = createHash("sha256").update(email).digest("hex");
+  const { db, post, received } = await worker(t, policy);
+  const send = (email, status) =>
+    post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);
+  const denied = await send(other, 403);
+  assert.equal((await denied.json()).code, "SIGNUP_RESTRICTED");
+  assert.equal(
+    await db.prepare("SELECT COUNT(*) AS n FROM verification").first("n"),
+    0,
+  );
+
+  await send(email.toUpperCase(), 200);
+  const [mail] = await received(1);
+  const otp = mail.match(/確認コードは (\d{6}) です/)?.[1];
+  assert.ok(otp);
+  // Simulate a valid code issued just before the policy changed.
+  await db
+    .prepare(
+      "INSERT INTO verification SELECT 'previous', ?, value, expires_at, created_at, updated_at FROM verification WHERE identifier = ?",
+    )
+    .bind("sign-in-otp-" + other, "sign-in-otp-" + email)
+    .run();
+  const blocked = await post("sign-in/email-otp", { email: other, otp }, 403);
+  assert.equal((await blocked.json()).code, "SIGNUP_RESTRICTED");
+  assert.equal(
+    await db.prepare("SELECT COUNT(*) AS n FROM user").first("n"),
+    0,
+  );
+
+  await post("sign-in/email-otp", { email, otp });
+  assert.equal(
+    await db.prepare("SELECT email FROM user").first("email"),
+    email,
+  );
+  await db
+    .prepare(
+      "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES('existing','Existing',?,1,0,0)",
+    )
+    .bind(other)
+    .run();
+  await send(other, 200);
+  const messages = await received(2);
+  const code = (messages.find((text) => text !== mail) ?? mail).match(
+    /確認コードは (\d{6}) です/,
+  )?.[1];
+  assert.ok(code);
+  const session = await post("sign-in/email-otp", { email: other, otp: code });
+  assert.equal((await session.json()).user.id, "existing");
+});
+
+test("登録設定が欠けた Worker は新規登録を拒否する", async (t) => {
+  const { post } = await worker(t);
+  const denied = await post(
+    "email-otp/send-verification-otp",
+    { email: "user@example.org", type: "sign-in" },
+    403,
+  );
+  assert.equal((await denied.json()).code, "SIGNUP_RESTRICTED");
+});
+
+test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", async (t) => {
+  const email = "user@example.org";
+  const { origin, secret, check, db, post, received } = await worker(t, "open");
+  await check("/", 200);
+  await check("/login", 200);
+  await check("/api/tasks", 401);
+  await check("/mcp", 401, { method: "POST" });
   await post("email-otp/send-verification-otp", { email, type: "sign-in" });
   const [codeMail] = await received(1);
   const otp = codeMail.match(/確認コードは (\d{6}) です/)?.[1];

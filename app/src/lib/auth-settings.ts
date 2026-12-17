@@ -1,4 +1,5 @@
-import { APIError } from "better-auth/api";
+import { createHash } from "node:crypto";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { passkey } from "@better-auth/passkey";
 import { emailOTP } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
@@ -13,6 +14,7 @@ export function authSettings(
   mail:
     | { saveLocalCode: (email: string, otp: string) => void }
     | { send: (message: EmailContent) => Promise<void> },
+  signupPolicy: string | undefined,
 ) {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret || secret.length < 32)
@@ -36,11 +38,49 @@ export function authSettings(
   ) {
     throw new Error("Local mail is only for localhost development.");
   }
+  // Missing or malformed Worker bindings must never open registration.
+  function canRegister(email: string) {
+    return (
+      signupPolicy === "open" ||
+      createHash("sha256").update(email.toLowerCase()).digest("hex") ===
+        signupPolicy
+    );
+  }
+  function restricted() {
+    return new APIError("FORBIDDEN", {
+      code: "SIGNUP_RESTRICTED",
+      message: "Registration is restricted",
+    });
+  }
   return {
     appName: "taka",
     baseURL: url.origin,
     secret,
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (
+          ctx.path !== "/email-otp/send-verification-otp" ||
+          ctx.body?.type !== "sign-in" ||
+          typeof ctx.body.email !== "string"
+        )
+          return;
+        const email = ctx.body.email.toLowerCase();
+        if (
+          !canRegister(email) &&
+          !(await ctx.context.internalAdapter.findUserByEmail(email))
+        )
+          throw restricted();
+      }),
+    },
     databaseHooks: {
+      user: {
+        create: {
+          // Also covers OTPs issued before this deployment and other signup paths.
+          before: async (user) => {
+            if (!canRegister(user.email)) throw restricted();
+          },
+        },
+      },
       session: {
         create: {
           before: async (session) => {
