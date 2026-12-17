@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { client } from "@/lib/client";
 import KeyIcon from "../key-icon";
@@ -12,7 +12,11 @@ type Props = {
 
 export default function Settings({ email, name, keys }: Props) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  // Avoid offering actions before the form has hydrated.
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    setBusy(false);
+  }, []);
   const [displayName, setDisplayName] = useState(name);
 
   const [error, setError] = useState("");
@@ -56,7 +60,7 @@ export default function Settings({ email, name, keys }: Props) {
         <h1>アカウント設定</h1>
         <a href="/">Todo を開く →</a>
       </div>
-      <section className="panel">
+      <section className="account-section">
         <h2>
           <KeyIcon />
           パスキー
@@ -136,7 +140,7 @@ export default function Settings({ email, name, keys }: Props) {
           {notice}
         </p>
       )}
-      <section className="panel">
+      <section className="account-section">
         <h2>プロフィール</h2>
         <p>{email}</p>
         <form

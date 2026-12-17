@@ -24,14 +24,6 @@ const template = await readFile("../docs/mockups/index.html", "utf8");
 const board = template
   .replaceAll("../../assets/brand/", "/brand/")
   .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"')
-  .replace(
-    '<span class="user">KK</span>',
-    '<a href="/account" class="settings" aria-label="アカウント設定">設定</a>',
-  );
+  .replace("<body>", "<body data-authenticated>");
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
-await writeFile(
-  "public/demo/app.css",
-  "\n.settings { display:grid; place-items:center; min-width:44px; height:44px; color:#0645ba; }\n",
-  { flag: "a" },
-);

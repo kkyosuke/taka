@@ -1,0 +1,366 @@
+// Settings for the board demo. Only the authenticated build uses Better Auth.
+const preferences = (() => {
+  const get = (selector) => document.querySelector(selector);
+  const menu = get("#settings-menu"),
+    profile = get("#profile"),
+    editor = get("#edit-setting"),
+    content = get("#settings-content");
+  const live = document.body.hasAttribute("data-authenticated");
+  const labels = {
+    projects: "プロジェクト管理",
+    agents: "AIエージェント管理",
+    notifications: "通知設定",
+    account: "アカウント設定",
+    mcp: "MCP接続設定",
+  };
+  const paths = {
+    projects: "M3 5h6l3 3h9v11H3z M3 11h18",
+    agents:
+      "M6 7h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
+    notifications: "M4 17h16l-2-3V9a6 6 0 1 0-12 0v5z M10 20a2.3 2.3 0 0 0 4 0",
+    account: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z",
+    logout: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
+    back: "M15 5l-7 7 7 7",
+    plus: "M12 5v14M5 12h14",
+    edit: "M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3",
+    tag: "M3 4h9l9 9-8 8-10-10zM8 8h.01",
+    copy: "M9 9h11v12H9zM15 6V3H4v12h2",
+    key: "M14 9a5 5 0 1 1 2 4L9 20H4v-5l7-7",
+    check: "M5 12l4 4L19 6",
+    close: "M6 6l12 12M6 18 18 6",
+    question: "M3 5h18v12H10l-6 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1m0 2h.01",
+    clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
+    mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+  };
+  const glyph = (name) => icon(paths[name]);
+  const palette = [
+    "#205bda",
+    "#8354d6",
+    "#09977d",
+    "#e88719",
+    "#dc4e73",
+    "#56718e",
+  ];
+  const projects = [
+    { name: "taka", color: palette[0], ids: [123, 125, 120, 122] },
+    { name: "クライアント A", color: palette[1], ids: [124, 126, 128] },
+    { name: "個人", color: palette[2], ids: [121, 119] },
+  ];
+  const agents = [
+    { name: "Codex", a: 1, last: "2 分前", active: true },
+    { name: "Claude Code", a: 2, last: "6 分前", active: true },
+    { name: "Gemini CLI", a: 3, last: "昨日 18:42", active: false },
+  ];
+  const alerts = [
+    ["question", "返信待ち", "AI から質問が届いたとき", true],
+    ["check", "タスクの完了", "担当 AI が作業を終えたとき", true],
+    ["clock", "定期タスクの開始", "予定していた作業が始まったとき", false],
+    [
+      "notifications",
+      "運営からのお知らせ",
+      "新機能やメンテナンスのご案内",
+      true,
+    ],
+  ];
+  let origin = "todo",
+    demoName = "Kyosuke",
+    passkey = "自分のスマホ";
+  function escape(text) {
+    const span = document.createElement("span");
+    span.textContent = text;
+    return span.innerHTML;
+  }
+  function identity(name, email) {
+    get("#profile-name").textContent = name;
+    get("#profile-email").textContent = email;
+    document
+      .querySelectorAll(".initials")
+      .forEach(
+        (el) =>
+          (el.textContent =
+            Array.from(name.trim()).slice(0, 2).join("").toUpperCase() || "T"),
+      );
+  }
+  function list(current) {
+    return (
+      ["projects", "agents", "notifications", "account"]
+        .map(
+          (key) =>
+            `<a href="${key === "account" && live ? "/account" : "#" + key}" ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${arrow}</a>`,
+        )
+        .join("") +
+      `<button data-action="logout">${glyph("logout")}ログアウト</button>`
+    );
+  }
+  function init() {
+    get("#settings-menu .preferences-list").innerHTML = list();
+    profile.onclick = () => {
+      const rect = profile.getBoundingClientRect();
+      menu.style.setProperty(
+        "--menu-right",
+        Math.max(10, innerWidth - rect.right) + "px",
+      );
+      menu.style.setProperty("--menu-top", rect.bottom + 8 + "px");
+      menu.showModal();
+      profile.setAttribute("aria-expanded", "true");
+    };
+    menu.onclose = () => profile.setAttribute("aria-expanded", "false");
+    for (const popup of [editor, menu])
+      popup.addEventListener("click", (e) => {
+        if (e.target === popup) {
+          const r = popup.getBoundingClientRect();
+          if (
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom
+          )
+            popup.close();
+        }
+      });
+    menu.addEventListener("click", (e) => {
+      if (e.target.closest("a,button")) menu.close();
+    });
+    if (live) {
+      identity("ユーザー", "");
+      fetch("/api/auth/get-session")
+        .then((r) => r.json())
+        .then((s) => {
+          if (s?.user) identity(s.user.name, s.user.email);
+        })
+        .catch(() => {});
+    }
+  }
+  const heading = (key, back) =>
+    `<a href="#${back}" class="s-back">${glyph("back")}${key === "mcp" ? labels.agents : pages[back]}に戻る</a><h1>${labels[key]}</h1>`;
+  function banner(large, small) {
+    return `<div class="s-banner"><div><strong>${large}</strong><p>${small}</p></div><img alt="" src="../../assets/brand/mascot.svg"></div>`;
+  }
+  const add = (kind, text) =>
+    `<button class="s-primary" data-action="${kind}">${glyph("plus")}${text}</button>`;
+  function agentsView() {
+    const connected = agents.filter((a) => a.active).length;
+    return (
+      banner(
+        `<b>${connected}</b> / ${agents.length} 接続中`,
+        "AI エージェントの接続状況",
+      ) +
+      `<div class="s-list">${agents
+        .map(
+          (item, i) => `
+      <a class="s-line" href="#mcp/${i}">
+        ${avatar(item.a)}
+        <div><strong>${escape(item.name)}</strong><small>最終接続　${item.last}</small></div>
+        <span class="s-state ${item.active ? "online" : ""}">${item.active ? "接続中" : "未接続"}</span>${arrow}
+      </a>`,
+        )
+        .join("")}</div>` +
+      add("agent", "エージェントを追加")
+    );
+  }
+  function projectsView() {
+    return (
+      `<p class="s-lead">プロジェクトはタスクを分類するタグです。すべてのタスクを同じ一覧で確認できます。</p>
+      <div class="s-list">${projects
+        .map(
+          (
+            p,
+            i,
+          ) => `<button class="s-line" data-action="project" data-index="${i}">
+        <span class="s-tile" style="--accent:${p.color}">${glyph("tag")}</span>
+        <strong>${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}</button>`,
+        )
+        .join("")}</div>` + add("project", "プロジェクトを追加")
+    );
+  }
+  function notificationsView() {
+    return `<p class="s-lead">メールで受け取りたい通知を選んでください。</p>
+      <div class="s-list">${alerts
+        .map(
+          (
+            [g, title, sub, on],
+            i,
+          ) => `<label class="s-line"><span class="s-tile">${glyph(g)}</span><div><strong>${title}</strong><small>${sub}</small></div>
+      <input type="checkbox" role="switch" aria-label="${title}" data-notice="${i}" ${on ? "checked" : ""}></label>`,
+        )
+        .join("")}</div>
+      <p class="s-note">${glyph("mail")}デモではメールは送信されません。</p>`;
+  }
+  function mcpView(i) {
+    const agent = agents[i];
+    return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
+    <h3>接続方法</h3><ol class="s-guide"><li>AI クライアントで MCP サーバーを追加します。</li><li>通信方式に Streamable HTTP を選び、以下の URL を入力します。</li></ol>
+    <div class="s-code"><code>https://taka.example/mcp</code><button data-action="copy" aria-label="URLをコピー">${glyph("copy")}</button></div>
+    <p class="s-note" role="status" id="copy-status">接続手順のデモ用 URL です。</p>
+    <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
+  }
+  function accountView() {
+    return `<h3>プロフィール</h3><div class="s-list">
+    <button class="s-line" data-action="name"><span class="s-tile">${glyph("account")}</span><div><strong>${escape(demoName)}</strong><small>kyosuke@example.com</small></div>${glyph("edit")}</button></div>
+    <h3>パスキー</h3><p class="s-lead">Face ID、指紋、端末の PIN でログインできます。</p>
+    ${passkey ? `<div class="s-line"><span class="s-tile">${glyph("key")}</span><strong>${escape(passkey)}</strong><button class="s-danger" data-action="remove-key">削除</button></div>` : add("key", "パスキーを登録")}
+    <p class="s-note">このプレビューでは端末にパスキーを保存しません。</p>`;
+  }
+  function show(key, i = 0) {
+    const views = {
+      projects: projectsView,
+      agents: agentsView,
+      notifications: notificationsView,
+      account: accountView,
+      mcp: () => mcpView(i),
+    };
+    get("#page-settings .preferences-list").innerHTML = list(
+      key === "mcp" ? "agents" : key,
+    );
+    content.innerHTML =
+      heading(key, key === "mcp" ? "agents" : origin) + views[key]();
+  }
+  function route(key, id, previous) {
+    menu.close();
+    editor.close();
+    if (!Object.hasOwn(labels, key)) return;
+    if (previous && previous !== "settings") origin = previous;
+    if (key === "account" && live) {
+      location.replace("/account");
+      return;
+    }
+    show(key, agents[Number(id)] ? Number(id) : 0);
+    scrollTo(0, 0);
+  }
+  function modal(title, html, submit, callback) {
+    editor.innerHTML = `<form><div class="s-top"><h2 id="edit-title">${title}</h2><button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button></div>
+    ${html}<p role="alert" class="s-danger"></p><button class="s-primary" type="submit">${submit}</button></form>`;
+    editor.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget,
+        button = form.querySelector('[type="submit"]');
+      const data = new FormData(form);
+      const name = String(data.get("name") || "").trim();
+      button.disabled = true;
+      try {
+        const error =
+          data.has("name") && !name
+            ? "名前を入力してください。"
+            : await callback(name, data);
+        if (error) form.querySelector('[role="alert"]').textContent = error;
+        else editor.close();
+      } catch {
+        form.querySelector('[role="alert"]').textContent =
+          "操作を完了できませんでした。もう一度お試しください。";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    editor.showModal();
+  }
+  function edit(action, i) {
+    const project = projects[i];
+    const isTag = action === "project";
+    const title = isTag
+      ? project
+        ? "プロジェクトを編集"
+        : "プロジェクトを追加"
+      : {
+          agent: "エージェントを追加",
+          key: "パスキーを登録",
+          name: "プロフィールを編集",
+        }[action];
+    const label = {
+      agent: "エージェント名",
+      key: "パスキーの名前",
+      name: "名前",
+      project: "プロジェクト名",
+    }[action];
+    const colors = isTag
+      ? `<fieldset><legend>タグの色</legend>${palette.map((c, n) => `<input aria-label="${["青", "紫", "緑", "オレンジ", "ピンク", "グレー"][n]}" style="--accent:${c}" type="radio" value="${c}" name="color" ${(project?.color || palette[0]) === c ? "checked" : ""}>`).join("")}</fieldset>`
+      : "";
+    modal(
+      title,
+      `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,
+      project || action === "name" ? "保存" : "追加",
+      (name, data) => {
+        if (isTag) {
+          if (projects.some((p) => p !== project && p.name === name))
+            return "同じ名前のプロジェクトがあります。";
+          const attrs = { name, color: data.get("color") };
+          if (project) Object.assign(project, attrs);
+          else projects.push({ ...attrs, ids: [] });
+          show("projects");
+        } else if (action === "agent") {
+          agents.push({ name, a: 0, last: "未接続", active: false });
+          show("agents");
+          location.hash = "mcp/" + (agents.length - 1);
+        } else {
+          if (action === "name") {
+            demoName = name;
+            identity(name, "kyosuke@example.com");
+          } else passkey = name;
+          show("account");
+        }
+      },
+    );
+    editor.querySelector("input").value =
+      action === "name" ? demoName : project?.name || "";
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target.matches("[data-notice]"))
+      alerts[e.target.dataset.notice][3] = e.target.checked;
+  });
+  document.addEventListener("click", async (e) => {
+    const button = e.target.closest("[data-action]");
+    if (!button) return;
+    const { action, index } = button.dataset;
+    if (action === "close") editor.close();
+    if (["agent", "project", "key", "name"].includes(action))
+      edit(action, Number(index));
+    if (action === "remove-key") {
+      passkey = "";
+      show("account");
+    }
+    if (action === "connect") {
+      const a = agents[index];
+      a.active = !a.active;
+      a.last = "たった今";
+      show("mcp", index);
+    }
+    if (action === "copy") {
+      const url = content.querySelector("code"),
+        status = get("#copy-status");
+      try {
+        await navigator.clipboard.writeText(url.textContent);
+        status.textContent = "URL をコピーしました。";
+      } catch {
+        window.getSelection().selectAllChildren(url);
+        status.textContent = "選択された URL をコピーしてください。";
+      }
+    }
+    if (action === "logout")
+      modal(
+        "ログアウトしますか？",
+        `<p>${live ? "この端末での利用を終了します。" : "デモを終了し、変更をリセットします。"}</p>`,
+        "ログアウト",
+        async () => {
+          if (live) {
+            const result = await fetch("/api/auth/sign-out", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            });
+            if (!result.ok) throw Error();
+            location.replace("/login");
+          } else {
+            history.replaceState(null, "", "#todo");
+            document.querySelector("header").hidden = true;
+            document.querySelector("main").innerHTML =
+              '<div class="s-done"><img src="../../assets/brand/mascot.svg" width="80" alt=""><h1>ログアウトしました</h1><button class="s-primary" data-action="restart">デモをもう一度開く</button></div>';
+          }
+        },
+      );
+    if (action === "restart") location.reload();
+  });
+  return {
+    init,
+    route,
+    title: (key) => (Object.hasOwn(labels, key) ? labels[key] : ""),
+  };
+})();

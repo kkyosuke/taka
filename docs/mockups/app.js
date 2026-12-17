@@ -272,15 +272,21 @@ document.addEventListener("click", (e) => {
 });
 function route() {
   const [target, id] = location.hash.slice(1).split("/");
-  const page = Object.hasOwn(pages, target) ? target : "todo";
-  const task = findTask(Number(id));
+  const setting = preferences.title(target);
+  const page = setting
+    ? "settings"
+    : Object.hasOwn(pages, target)
+      ? target
+      : "todo";
+  const task = !setting && findTask(Number(id));
+  preferences.route(target, id, currentPage);
   $("#sent").hidden = true;
   if (dialog.open && !task) {
     dialog.close();
     document.body.style.overflow = "";
     bindDrafts($("#cards"));
   }
-  document.title = "taka | " + pages[page];
+  document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
     currentPage = page;
     document
@@ -299,9 +305,8 @@ function route() {
   }
   if (task) showDetail(task);
 }
-const settingsLink = $(".bar .settings");
-if (settingsLink) $(".deck-tools").append(settingsLink.cloneNode(true));
 phone.addEventListener("change", renderTodo);
+preferences.init();
 window.onpopstate = route;
 route();
 refresh();
