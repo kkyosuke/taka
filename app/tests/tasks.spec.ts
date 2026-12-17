@@ -1,25 +1,9 @@
-import { test, expect, type Page } from "@playwright/test";
-import { readFile } from "node:fs/promises";
-import { agentClient, registerAgent } from "./task-client";
+import { test, expect } from "@playwright/test";
+import { agentClient, registerAgent, login } from "./task-client";
 
 // Give this browser its own client address for Better Auth's per-IP OTP limit.
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.42" } });
 
-async function login(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("メールアドレス").fill(email);
-  await page.getByRole("button", { name: "確認コードを送信" }).click();
-  await expect(page.getByLabel("確認コード")).toBeVisible();
-  const [to, otp] = (
-    await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
-  ).split("\n");
-  expect(to).toBe(email);
-  await page.getByLabel("確認コード").fill(otp);
-  await page.getByRole("button", { name: "確認して続ける" }).click();
-  await expect(page).toHaveURL(/\/account$/);
-  await page.goto("/");
-  await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
-}
 test("スマホでキーを発行し、タスクの質問に返信。PC で履歴と成果物を確認する", async ({
   page,
 }) => {
@@ -31,6 +15,18 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.getByText("エージェントを追加").click();
   await page.getByLabel("エージェント名").fill("Codex");
   await page.getByRole("button", { name: "追加", exact: true }).click();
+  await expect(
+    page.locator("#settings-content .s-code code").first(),
+  ).toHaveText(new URL(page.url()).origin + "/mcp");
+  await page.screenshot({ path: test.info().outputPath("mcp-settings.png") });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "MCP の URL をコピー" }).click();
+  await expect(page.locator("#copy-status")).toHaveText(
+    "URL をコピーしました。",
+  );
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    new URL(page.url()).origin + "/mcp",
+  );
   await page.getByText("API キーを発行").click();
   const code = page.locator("#key-result code");
   await expect(code).toBeVisible();

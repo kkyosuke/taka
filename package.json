@@ -1,0 +1,15 @@
+{
+  "name": "taka-workspace",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": ["app", "mcp"],
+  "scripts": {
+    "dev": "bun run --cwd app dev",
+    "mcp:stdio": "node mcp/src/stdio.ts",
+    "build": "bun run --cwd mcp build && bun run --cwd app build",
+    "lint": "bun run --cwd mcp lint && bun run --cwd app lint",
+    "typecheck": "bun run --cwd mcp typecheck && bun run --cwd app typecheck",
+    "test": "bun run --cwd mcp test && bun run --cwd app test:db",
+    "test:e2e": "bun run --cwd app test:e2e"
+  }
+}

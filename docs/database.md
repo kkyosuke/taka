@@ -142,15 +142,15 @@ erDiagram
 | 一覧・検索 | 取り消された旧版の未着手回を隠し、着手済みは残す。ページングには時刻と ID を使う | ボード＋作成時刻、タグ、予定時刻の索引。履歴の先頭・末尾は (task_id, sequence) を利用 |
 | 運営 | メール確認、利用状態、操作別ロールを確認。運営者追加は登録済みの user.id に対して行う | operator の主キー、ログ種別と時刻の索引 |
 
-D1 のバインディングはサーバーのみに渡す。D1 自体には利用者ごとの読み取り制限がない。ボードの条件を含むクエリを必ず使い、拒否と対象なしを外部から区別できないようにする。MCP の鍵は初版の設計案として十分にランダムな不透明トークンを発行し、一度だけ表示する。保存するのは SHA-256 の小文字 hex と期限・失効日時。セッション Cookie を AI に渡さない。クライアントごとの OAuth 対応は接続実装時に確定する。
+D1 のバインディングはサーバーのみに渡す。D1 自体には利用者ごとの読み取り制限がない。ボードの条件を含むクエリを必ず使い、拒否と対象なしを外部から区別できないようにする。MCP の鍵には十分にランダムな不透明トークンを発行し、一度だけ表示する。保存するのは SHA-256 の小文字 hex と期限・失効日時。セッション Cookie を AI に渡さない。初版は Bearer 認証を使う。
 
 ## 6. 導入と検証
 
 [ezumo の DB 構成](https://github.com/KKyosuke/ezumo/tree/140d28ad933bc0af3541d2e8bee66c93c8d7d0c3/app/src/server/db) に合わせて Drizzle ORM 0.45.4、Drizzle Kit 0.31.11、Better Auth 1.7.30 と D1 用アダプターを使用。物理名は snake_case、TypeScript は camelCase。鷹の認証ではパスキーと DB レート制限も含む。
 
 ```sh
-cd app
 bun install --frozen-lockfile
+cd app
 bun run test:db
 bun run typecheck
 bun run lint

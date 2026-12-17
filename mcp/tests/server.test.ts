@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { handleMcp, type TaskOperations } from "../src/server.ts";
+
+const tasks: TaskOperations = {
+  projects: async () => [{ id: "p" }],
+  list: async (params) => [Object.fromEntries(params)],
+  get: async (id) => ({
+    id,
+    latestKind: id === "answered" ? "reply" : "progress",
+  }),
+  write: async (change, id) => ({ id, change }),
+  record: async (id, action, body) => ({ id, action, ...body }),
+  errorStatus: () => 500,
+};
+
+function post(
+  message: object,
+  backend = tasks,
+  extra: Record<string, string> = {},
+) {
+  return handleMcp(
+    new Request("https://example.test/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...extra,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...message }),
+    }),
+    backend,
+  );
+}
+async function call(name: string, args: object, backend = tasks) {
+  const response = await post(
+    { method: "tools/call", params: { name, arguments: args } },
+    backend,
+  );
+  assert.equal(response.status, 200);
+  const { result } = await response.json();
+  if (!result.isError) {
+    assert.ok(result.structuredContent);
+    assert.deepEqual(
+      JSON.parse(result.content[0].text),
+      result.structuredContent,
+    );
+  }
+  return result;
+}
+
+test("MCP の初期化、ツール一覧、非対応のバージョンと応答形式", async () => {
+  const res = await post({
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "client", version: "1" },
+    },
+  });
+  assert.equal((await res.json()).result.protocolVersion, "2025-06-18");
+  assert.equal(res.headers.get("mcp-session-id"), null);
+  assert.equal(
+    (
+      await post({
+        method: "tools/list",
+        params: { q: "x".repeat(128 * 1024) },
+      })
+    ).status,
+    413,
+  );
+  assert.match(res.headers.get("cache-control")!, /no-store/);
+  const { result } = await (await post({ method: "tools/list" })).json();
+  assert.deepEqual(result.tools.map((t: { name: string }) => t.name).sort(), [
+    "claim_task",
+    "complete_task",
+    "create_task",
+    "get_task",
+    "list_projects",
+    "list_tasks",
+    "report_progress",
+    "update_task",
+  ]);
+  assert.equal(
+    (
+      await post({ method: "tools/list" }, tasks, {
+        "mcp-protocol-version": "bad",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await post({ method: "tools/list" }, tasks, { Accept: "text/html" }))
+      .status,
+    406,
+  );
+});
+test("担当、タグ、状態、検索語、着手可否を同時に指定できる", async () => {
+  assert.deepEqual((await call("list_projects", {})).structuredContent, {
+    projects: [{ id: "p" }],
+  });
+  assert.equal(
+    (await call("list_projects", { board_id: "other" })).isError,
+    true,
+  );
+  const args = {
+    agent_id: "a",
+    project_id: "p",
+    status: "pending",
+    q: "A & B",
+    claimable_only: true,
+  };
+  assert.deepEqual((await call("list_tasks", args)).structuredContent.tasks, [
+    {
+      agentId: "a",
+      projectId: "p",
+      status: "pending",
+      q: "A & B",
+      claimable_only: "true",
+    },
+  ]);
+  assert.deepEqual((await call("list_tasks", {})).structuredContent.tasks, [
+    {},
+  ]);
+});
+test("登録と編集で省略・タグ解除・境界値を区別する", async () => {
+  const title = "鷹".repeat(160);
+  assert.equal((await call("update_task", { task_id: "a" })).isError, true);
+  const created = await call("create_task", { title, project_id: "p" });
+  assert.ok(!created.isError);
+  assert.deepEqual(created.structuredContent.change, { title, projectId: "p" });
+  assert.deepEqual(
+    (await call("update_task", { task_id: "a", description: "" }))
+      .structuredContent,
+    { id: "a", change: { description: "" } },
+  );
+  assert.deepEqual(
+    (await call("update_task", { task_id: "a", project_id: null }))
+      .structuredContent.change,
+    { projectId: null },
+  );
+  for (const args of [
+    { title: " " },
+    { title: title + "a" },
+    { title, agent_id: "fake" },
+    { title, board_id: "other" },
+  ]) {
+    assert.equal((await call("create_task", args)).isError, true);
+  }
+  assert.equal(
+    (await call("update_task", { task_id: "a", status: "completed" })).isError,
+    true,
+  );
+});
+test("引き受け、進捗、質問、返信後の再開、完了に版と本文を渡す", async () => {
+  assert.deepEqual(
+    (await call("claim_task", { task_id: "a" })).structuredContent,
+    { id: "a", action: "claim", version: 0 },
+  );
+  const args = {
+    task_id: "a",
+    message: "確認",
+    version: 2,
+    status: "in_progress",
+  };
+  for (const [task_id, status, action] of [
+    ["a", "in_progress", "progress"],
+    ["a", "waiting_for_input", "questions"],
+    ["answered", "in_progress", "resume"],
+  ]) {
+    const result = await call("report_progress", { ...args, task_id, status });
+    assert.deepEqual(result.structuredContent, {
+      id: task_id,
+      action,
+      version: 2,
+      message: "確認",
+    });
+  }
+  for (const patch of [
+    { version: -1 },
+    { version: 1.5 },
+    { message: "  " },
+    { status: "completed" },
+    { user_id: "x" },
+  ]) {
+    assert.equal(
+      (await call("report_progress", { ...args, ...patch })).isError,
+      true,
+    );
+  }
+  const done = {
+    task_id: "a",
+    version: 4,
+    summary: "完了",
+    artifact_url: "https://example.org/test",
+  };
+  assert.deepEqual((await call("complete_task", done)).structuredContent, {
+    id: "a",
+    action: "complete",
+    version: 4,
+    message: "完了",
+    artifactUrl: done.artifact_url,
+  });
+  assert.equal(
+    (
+      await call("complete_task", {
+        ...done,
+        artifact_url: "http://example.org",
+      })
+    ).isError,
+    true,
+  );
+});
+test("競合・担当外・内部エラーの区別と秘密情報の保護", async () => {
+  for (const [code, hint] of [
+    [409, "競合"],
+    [403, "担当"],
+    [404, "対象"],
+    [500, "処理できません"],
+  ] as const) {
+    const result = await call(
+      "get_task",
+      { task_id: "a" },
+      {
+        ...tasks,
+        get: async () => {
+          throw Error("sensitive SQL");
+        },
+        errorStatus: () => code,
+      },
+    );
+    assert.equal(result.isError, true);
+    assert.ok(result.content[0].text.includes(hint));
+    assert.ok(!JSON.stringify(result).includes("sensitive SQL"));
+  }
+});
+test("stdio は外部の平文 URL、認証情報入り URL、不正なキーを拒否する", () => {
+  const token = "taka_" + "A".repeat(43);
+  for (const [url, key] of [
+    ["http://example.org/mcp", token],
+    ["https://user@example.org/mcp", token],
+    ["https://example.org/mcp?key=x", token],
+    ["https://example.org/mcp", "abc"],
+  ]) {
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("../src/stdio.ts", import.meta.url))],
+      { env: { TAKA_MCP_URL: url, TAKA_API_KEY: key }, encoding: "utf8" },
+    );
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /TAKA_MCP_URL/);
+    assert.ok(!result.stderr.includes(key));
+  }
+});

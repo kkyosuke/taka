@@ -167,7 +167,7 @@ const preferences = (() => {
     return (
       banner(
         `<b>${connected}</b> / ${agents.length} ${live ? "キー有効" : "接続中"}`,
-        live ? "タスク API の利用状況" : "AI エージェントの接続状況",
+        live ? "MCP・タスク API の利用状況" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
         .map(
@@ -215,12 +215,16 @@ const preferences = (() => {
     if (live) {
       if (!agent) return agentsView();
       return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
-        <h3>タスク API</h3><p class="s-lead">MCP 接続は準備中です。現在は API キーを使って、このボードのタスクの読み取り・登録・更新ができます。</p>
-        <div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div>
+        <h3>Streamable HTTP</h3>
+        <p class="s-lead">AI の MCP 設定に次の URL を入力し、認証に Bearer トークンを選んで API キーを設定してください。</p>
+        <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー">${glyph("copy")}</button></div>
+        <p class="s-note" id="copy-status" role="status"></p>
+        <p class="s-note">このキーを持つ AI はボード全体のタスクと返信を読み、タスクを登録・更新できます。AI ごとに別のキーを使ってください。</p>
         <p class="s-note">${agent.active ? "有効期限　" + formatTime(agent.expiresAt) + "（日本時間）" : "キーは発行から 90 日間有効です。"}</p>
         <div id="key-result" role="status"></div>
         <button class="s-primary" data-action="issue" data-index="${i}">${agent.active ? "API キーを再発行" : "API キーを発行"}</button>
-        ${agent.active ? `<button class="s-danger" data-action="revoke" data-index="${i}">API キーを失効</button>` : ""}`;
+        ${agent.active ? `<button class="s-danger" data-action="revoke" data-index="${i}">API キーを失効</button>` : ""}
+        <details><summary>タスク API の URL</summary><div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div></details>`;
     }
     return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
     <h3>接続方法</h3><ol class="s-guide"><li>AI クライアントで MCP サーバーを追加します。</li><li>通信方式に Streamable HTTP を選び、以下の URL を入力します。</li></ol>
@@ -406,7 +410,7 @@ const preferences = (() => {
         if (revoke) panel.textContent = "キーを失効しました。";
         else {
           panel.innerHTML = `<p class="s-note">このキーは一度だけ表示します。安全な場所に保存してください。</p>
-            <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー">${glyph("copy")}</button></div><p id="copy-status"></p>`;
+            <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー">${glyph("copy")}</button></div><p id="key-copy-status" role="status"></p>`;
           panel.querySelector("code").textContent = result.token;
         }
       } catch {
@@ -417,10 +421,10 @@ const preferences = (() => {
     }
     if (action === "copy") {
       const url = button.closest(".s-code").querySelector("code"),
-        status = get("#copy-status");
+        status = button.closest(".s-code").nextElementSibling;
       try {
         await navigator.clipboard.writeText(url.textContent);
-        status.textContent = live
+        status.textContent = button.closest("#key-result")
           ? "キーをコピーしました。"
           : "URL をコピーしました。";
       } catch {
