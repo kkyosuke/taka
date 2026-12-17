@@ -1,6 +1,7 @@
 import type { ExportedHandler } from "@cloudflare/workers-types";
 
 interface Env {
+  WEB?: { fetch: typeof fetch };
   TAKA_ORIGIN: string;
   TAKA_CRON_SECRET: string;
 }
@@ -25,7 +26,8 @@ export default {
     const endpoint = notifications
       ? "/api/internal/notifications"
       : "/api/internal/schedules";
-    const response = await fetch(new URL(endpoint, origin), {
+    const send = env.WEB ? env.WEB.fetch.bind(env.WEB) : fetch;
+    const response = await send(new URL(endpoint, origin), {
       method: "POST",
       redirect: "manual",
       headers: {

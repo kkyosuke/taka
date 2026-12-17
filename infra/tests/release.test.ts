@@ -1,0 +1,113 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  readFileSync,
+  writeFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  readdirSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { parse } from "yaml";
+
+test("本番の資格情報を検証ジョブに渡さず main の手動実行に限定する", () => {
+  const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
+  const { verify, production } = flow.jobs;
+  assert.ok("pull_request" in flow.on);
+  assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
+  assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
+  assert.equal(
+    production.if,
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+  );
+  assert.equal(production.environment, "prd");
+  assert.equal(production.needs, "verify");
+  assert.equal(production.concurrency["cancel-in-progress"], false);
+  assert.doesNotMatch(
+    JSON.stringify(production.steps.slice(0, -1)),
+    /secrets\./,
+  );
+  assert.match(production.steps.at(-1).run, /release.sh/);
+});
+test("preview は読み取りのみ。D1 の異常で公開を止め、再試行で移行後に公開する", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "taka-test-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  for (const path of ["infra", "app", "node_modules/.bin"])
+    mkdirSync(join(dir, path), { recursive: true });
+  for (const file of ["release.sh", "config.ts"])
+    cpSync(file, join(dir, "infra", file));
+  cpSync("../app/wrangler.json", join(dir, "app/wrangler.json"));
+  const trace = join(dir, "log");
+  const id = "12345678-1234-1234-1234-123456789012";
+  writeFileSync(
+    join(dir, "pulumi"),
+    `#!/bin/bash
+echo "$@" >> "$TRACE"
+if [[ "$2" == output ]]; then echo "$ID"; fi
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(dir, "node_modules/.bin/wrangler"),
+    `#!/bin/bash
+set -eu
+[[ "$*" == 'd1 migrations apply DB --remote --config '* ]] || exit 2
+grep -q "$ID" "$7"
+echo migrate >> "$TRACE"
+exit "$RESULT"
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(dir, "infra/smoke.mjs"),
+    'import {appendFileSync} from "node:fs";appendFileSync(process.env.TRACE,"smoke\\n");',
+  );
+  function run(action: string, success: boolean, result = 0, database = id) {
+    writeFileSync(trace, "");
+    const env = {
+      PATH: dir + ":" + process.env.PATH,
+      TRACE: trace,
+      ID: database,
+      RESULT: String(result),
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+      CLOUDFLARE_ZONE_ID: "b".repeat(32),
+      CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
+      CLOUDFLARE_API_TOKEN: "test",
+      R2_STATE_BUCKET: "test",
+      AWS_ACCESS_KEY_ID: "test",
+      AWS_SECRET_ACCESS_KEY: "test",
+      PULUMI_CONFIG_PASSPHRASE: "test",
+      BETTER_AUTH_SECRET: "a".repeat(32),
+      TAKA_CRON_SECRET: "b".repeat(32),
+      TAKA_EMAIL_FROM: "test@example.org",
+      RESEND_API_KEY: "test",
+    };
+    const proc = spawnSync("bash", ["infra/release.sh", action], {
+      cwd: dir,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(proc.status === 0, success, proc.stderr);
+    assert.deepEqual(readdirSync(join(dir, "app")), ["wrangler.json"]);
+    return readFileSync(trace, "utf8").trim().split("\n");
+  }
+  const preview = [
+    "stack select prd --non-interactive",
+    "preview --stack prd --non-interactive",
+  ];
+  const up = "up --stack prd --non-interactive --yes";
+  const db = [
+    ...preview,
+    up +
+      " --target urn:pulumi:prd::taka::cloudflare:index/d1Database:D1Database::taka-db",
+    "stack output databaseId --stack prd",
+  ];
+  assert.deepEqual(run("preview", true), preview);
+  assert.deepEqual(run("up", false, 0, "invalid"), db);
+  assert.deepEqual(run("up", false, 1), [...db, "migrate"]);
+  assert.deepEqual(run("up", true), [...db, "migrate", up, "smoke"]);
+});

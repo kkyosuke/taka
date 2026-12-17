@@ -1,4 +1,4 @@
-import { getTaskDatabase } from "@/lib/auth";
+import { getTaskDatabase, authSchema } from "@/lib/auth";
 import { rejectCron } from "@/server/cron";
 import { deliverPending } from "@/server/notifications/delivery";
 import { notificationMailer } from "@/server/notifications/mail";
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     const db = getTaskDatabase();
     const counts = await deliverPending(db, {
       origin: new URL(process.env.BETTER_AUTH_URL!).origin,
-      authSchema: "local",
+      authSchema,
       send: notificationMailer(),
     });
     return Response.json(counts);

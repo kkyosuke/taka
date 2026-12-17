@@ -35,6 +35,6 @@ curl --fail-with-body -X POST -H "Authorization: Bearer $TAKA_CRON_SECRET" \
 
 ## 本番設定と監視
 
-- Web に `TAKA_LOCAL_MAIL=0`、`RESEND_API_KEY`、送信元 `TAKA_EMAIL_FROM` と HTTPS の `BETTER_AUTH_URL` を設定する。Web 側で DB のマイグレーションを適用してから [Worker の設定手順](schedules.md) に従って公開する。Worker にメール配信の鍵は渡さない。
+- [本番の設定](deployment.md)で Web に `RESEND_API_KEY`、送信元 `TAKA_EMAIL_FROM` と HTTPS の `BETTER_AUTH_URL` を設定する。Web 側で DB のマイグレーションを適用してから [Worker の設定手順](schedules.md) に従って公開する。Cron Worker にメール配信の鍵は渡さない。
 - 専用の `TAKA_CRON_SECRET` を Web と Worker で共有する。API は送信受付 `sent`、対象外 `skipped`、再試行待ち `retry`、打ち切り `failed` の処理件数を返す。`retry` または `failed` があれば Worker の実行履歴に失敗を記録する。次の毎分起動は継続する。
 - 設定や Resend の稼働状況を確認し、必要に応じて `SELECT status, count(*) FROM notification_delivery GROUP BY status;` で滞留を確認する。`sent` は配信サービスによる受付を表す。受信側への到達は Resend 側で確認する。

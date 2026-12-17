@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import pages from "../../../../.generated/pages.json";
 import { notFound, redirect } from "next/navigation";
 import { identify } from "@/server/admin/service";
 import { getSession, getTaskDatabase } from "@/lib/auth";
@@ -29,7 +29,7 @@ export async function GET(
       },
     });
   }
-  const html = await readFile(process.cwd() + "/.generated/admin.html", "utf8");
+  const html = pages.admin;
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",

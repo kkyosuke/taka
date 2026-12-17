@@ -40,18 +40,19 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 | `app/` | Next.js、認証、タスクサービス、DB、HTTP の `/api/tasks`・`/mcp` |
 | `mcp/` | 公式 SDK を使ったツール定義、Streamable HTTP の処理、stdio ブリッジ |
 | `cron/` | Cloudflare Cron Triggers で起動し、Web 側の認証付き API に日次の子タスク生成と毎分の通知配信を依頼 |
+| `infra/` | [Pulumi と GitHub Actions による Cloudflare 本番環境](docs/deployment.md) |
 
 ## アプリの起動
 
 [認証アプリのセットアップ](app/README.md) から、メールの確認コードでの登録、パスキーの追加・削除、ログインを試せます。端末に応じて Face ID、指紋、PIN などで本人確認を行います。
 
-ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信は Node.js の SQLite に保存します。
+ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信はローカルでは Node.js の SQLite、本番では Cloudflare D1 に保存します。
 
-[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替えは今後の作業です。[定期タスクの運用手順](docs/schedules.md) に従って Cron Worker と Web に共通の秘密鍵を設定します。
+[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。[本番へのデプロイ](docs/deployment.md)では OpenNext で Web と MCP を Workers に配置します。[定期タスクの運用手順](docs/schedules.md) に従って Cron Worker と Web に共通の秘密鍵を設定します。
 
 セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。鷹のアイコンからエージェントごとのキーを発行し、[接続ガイド](docs/mcp.md) に従ってクライアントを設定してください。
 
-ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。ミューテーションテストは `bun run --cwd mcp test:mutation` で実行します。
+ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。ミューテーションテストは `bun run --cwd mcp test:mutation` と `bun run --cwd infra test:mutation` で実行します。
 
 [機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
 
