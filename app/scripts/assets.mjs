@@ -11,6 +11,20 @@ await mkdir("public/demo", { recursive: true });
 for (const asset of ["icon.svg", "wordmark.svg", "mascot.svg"]) {
   await copyFile("../assets/brand/" + asset, "public/brand/" + asset);
 }
+// Browsers may request these files at the site root without reading a link tag.
+const rootIcons = ["favicon.ico", "apple-touch-icon.png"];
+for (const file of rootIcons) {
+  await copyFile("../assets/brand/" + file, "public/" + file);
+}
+
+async function readTemplate(path) {
+  let html = await readFile(path, "utf8");
+  for (const file of rootIcons) {
+    html = html.replaceAll("../../assets/brand/" + file, "/" + file);
+  }
+  return html.replaceAll("../../assets/brand/", "/brand/");
+}
+
 for (const file of await readdir("../docs/mockups")) {
   if (!/\.(css|js)$/.test(file)) continue;
   const source = await readFile("../docs/mockups/" + file, "utf8");
@@ -20,10 +34,11 @@ for (const file of await readdir("../docs/mockups")) {
   );
 }
 // The public sample uses the local mock settings and never enters authenticated mode.
-const template = await readFile("../docs/mockups/index.html", "utf8");
-const demo = template
-  .replaceAll("../../assets/brand/", "/brand/")
-  .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"');
+const template = await readTemplate("../docs/mockups/index.html");
+const demo = template.replace(
+  /(src|href)="([a-z]+\.(?:css|js))"/g,
+  '$1="/demo/$2"',
+);
 await writeFile("public/demo/preview.html", demo);
 const board = demo
   .replace("<body>", "<body data-authenticated>")
@@ -56,8 +71,7 @@ await mkdir("public/site", { recursive: true });
 for (const file of ["site.css", "site.js", "courier.svg"]) {
   await copyFile("../docs/site/" + file, "public/site/" + file);
 }
-const site = (await readFile("../docs/site/index.html", "utf8"))
-  .replaceAll("../../assets/brand/", "/brand/")
+const site = (await readTemplate("../docs/site/index.html"))
   .replace('"site.css"', '"/site/site.css"')
   .replace('"site.js"', '"/site/site.js"')
   .replace('"./courier.svg"', '"/site/courier.svg"')
@@ -75,8 +89,7 @@ await mkdir("public/demo/admin", { recursive: true });
 for (const file of ["admin.css", "admin.js"]) {
   await copyFile(adminDir + "/" + file, "public/demo/admin/" + file);
 }
-const admin = (await readFile(adminDir + "/index.html", "utf8"))
-  .replaceAll("../../assets/brand/", "/brand/")
+const admin = (await readTemplate(adminDir + "/index.html"))
   .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/admin/$2"')
   .replace("/demo/admin/data.js", "/live/admin.js")
   .replace(

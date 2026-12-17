@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectFavicon } from "./favicon";
 
 test("公開サイトからサンプルの Todo と MCP 設定を試せる", async ({ page }) => {
   await page.goto("/");
@@ -20,4 +21,20 @@ test("公開サイトからサンプルの Todo と MCP 設定を試せる", asy
   await expect(
     page.getByRole("button", { name: "下書きをコピー" }),
   ).toBeVisible();
+});
+
+test("公開サイト、デモ、認証画面で鷹のアイコンを使える", async ({ page }) => {
+  for (const url of ["/", "/demo/preview.html", "/register", "/login"]) {
+    await page.goto(url);
+    await expectFavicon(page);
+  }
+  for (const [url, type] of [
+    ["/favicon.ico", /^image\/(x-icon|vnd\.microsoft\.icon)/],
+    ["/brand/icon.svg", /^image\/svg\+xml/],
+    ["/apple-touch-icon.png", /^image\/png/],
+  ] as const) {
+    const response = await page.request.get(url);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toMatch(type);
+  }
 });
