@@ -7,7 +7,7 @@ function taskProgress({ progress }) {
 // W02 — the same task should read the same way from either list.
 function openTask(task, origin) {
   const { id, title, text, a, time, due, k } = task;
-  const dialog = document.querySelector("dialog");
+  const dialog = document.querySelector("#w02");
   const review = id === 123;
   const waiting = k === 2;
   const asked = waiting || task.reply;

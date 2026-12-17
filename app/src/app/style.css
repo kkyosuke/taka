@@ -83,6 +83,13 @@ p strong {
   box-shadow: 0 5px 20px #173b7907;
   margin-top: 18px;
 }
+body:has(.account-section) {
+  background: white;
+}
+.account-section {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+}
 .login {
   max-width: 434px;
   margin: auto;

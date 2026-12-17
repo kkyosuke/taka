@@ -6,17 +6,9 @@
   clip-path: inset(50%);
 }
 @media (max-width: 800px) {
-  /* Keep bottom navigation available without the team header. */
   body:has(#page-todo:not([hidden])) {
     overflow-x: clip;
   }
-  body:has(#page-todo:not([hidden])) header {
-    border: 0;
-  }
-  body:has(#page-todo:not([hidden])) .bar {
-    height: 0;
-  }
-  body:has(#page-todo:not([hidden])) .bar > :not(nav),
   #page-todo .title,
   #inbox,
   .single-todo .hero {
@@ -24,14 +16,14 @@
   }
   body:has(#page-todo:not([hidden])) main {
     padding: 0 10px calc(85px + env(safe-area-inset-bottom));
-    margin-top: calc(10px + env(safe-area-inset-top));
+    margin-top: 10px;
   }
   #page-todo {
     position: relative;
     --height: min(
       880px,
       calc(
-        100svh - 142px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+        100svh - 196px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
       )
     );
   }
@@ -63,9 +55,6 @@
     grid-column: 2;
     font-variant-numeric: tabular-nums;
     font-weight: 600;
-  }
-  .deck-tools .settings {
-    justify-self: end;
   }
 }
 .deck {
@@ -262,7 +251,7 @@
   color: white;
   padding: 0 22px;
 }
-@media (max-height: 810px) {
+@media (max-height: 860px) {
   #cards .deck .card {
     padding-top: 2px;
     padding-bottom: 14px;
@@ -302,7 +291,7 @@
     height: 48px;
   }
 }
-@media (max-height: 700px) {
+@media (max-height: 754px) {
   .reports li:first-child:not(:last-child) {
     display: none;
   }
@@ -316,7 +305,7 @@
     height: 45px;
   }
 }
-@media (max-height: 620px) {
+@media (max-height: 674px) {
   #cards .deck .card {
     padding-block: 0 10px;
   }
@@ -339,6 +328,25 @@
   .deck .reply {
     margin-top: 8px;
     row-gap: 8px;
+  }
+}
+@media (max-width: 800px) and (max-height: 620px) {
+  #position {
+    display: none;
+  }
+  .deck-tools:has(#reply-history[hidden]) {
+    display: none;
+  }
+  #page-todo {
+    --height: calc(
+      100svh - 149px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+    );
+  }
+  #cards .deck .card {
+    padding-bottom: 8px;
+  }
+  .deck .reply {
+    gap: 6px 10px;
   }
 }
 .outgoing {

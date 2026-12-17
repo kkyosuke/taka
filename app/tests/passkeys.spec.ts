@@ -84,7 +84,19 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   await button("パスキーでログイン").click();
   await expect(page.locator("#page-todo")).toBeVisible();
   await expect(page.locator("#cards .deck")).toBeVisible();
-  await page.getByRole("link", { name: "アカウント設定" }).click();
+  await page.getByRole("link", { name: /詳細を見る/ }).click();
+  await expect(page.locator("#w02")).toBeVisible();
+  await button("Todoに戻る").click();
+  await expect(page.locator("#w02")).not.toBeVisible();
+  await page.getByRole("link", { name: "AIエージェント管理" }).click();
+  await page.getByRole("link", { name: /Codex/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "MCP接続設定" }),
+  ).toBeVisible();
+  await button("設定を開く").click();
+  const menu = page.getByRole("dialog", { name: "設定" });
+  await expect(menu.getByText(email)).toBeVisible();
+  await menu.getByRole("link", { name: "アカウント設定" }).click();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await button("削除").click();
@@ -92,7 +104,14 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   await expect(page.getByText("試験用パスキー", { exact: true })).toHaveCount(
     0,
   );
-  await button("ログアウト").click();
+  await page.getByRole("link", { name: /Todo を開く/ }).click();
+  await button("設定を開く").click();
+  await menu.getByRole("button", { name: "ログアウト" }).click();
+  await page
+    .getByRole("dialog", { name: "ログアウトしますか？" })
+    .getByRole("button", { name: "ログアウト" })
+    .click();
+  await expect(page).toHaveURL(/\/login$/);
   await button("パスキーでログイン").click();
   await expect(
     page.getByText("パスキーでログインできませんでした。", { exact: false }),
