@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.data/
+.env*
+!.env.example
+*.tsbuildinfo
+playwright-report/
+test-results/
+public/brand/
+public/demo/
+.generated/
+next-env.d.ts

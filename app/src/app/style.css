@@ -1,0 +1,271 @@
+:root {
+  color-scheme: light;
+  --blue: #074ac5;
+  --ink: #162c50;
+  --line: #dae4f4;
+  --muted: #536885;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f3f7fe;
+  color: var(--ink);
+  font:
+    15px/1.65 Arial,
+    "Hiragino Sans",
+    "Noto Sans CJK JP",
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+header {
+  height: 66px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+header a,
+h2,
+button,
+.row,
+.actions,
+.divide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+a,
+button {
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--blue);
+  cursor: pointer;
+}
+main {
+  max-width: 520px;
+  margin: 36px auto;
+  padding: 0 18px;
+}
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+h1 {
+  font-size: 24px;
+  line-height: 1.45;
+}
+h2 {
+  font-size: 19px;
+  margin-bottom: 8px;
+}
+h2 svg {
+  color: var(--blue);
+}
+p,
+small {
+  color: var(--muted);
+  font-size: 14px;
+}
+p strong {
+  color: var(--ink);
+}
+.panel {
+  background: white;
+  padding: 26px 28px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 5px 20px #173b7907;
+  margin-top: 18px;
+}
+.login {
+  max-width: 434px;
+  margin: auto;
+  text-align: center;
+  padding: 30px;
+}
+.sky {
+  position: relative;
+  width: 180px;
+  margin: 0 auto 12px;
+}
+.sky img {
+  display: block;
+  margin: auto;
+}
+.sky:before,
+.sky:after {
+  content: "✦";
+  color: #ffbe00;
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  font-size: 22px;
+}
+.sky:after {
+  left: auto;
+  right: 13px;
+  top: 46px;
+  font-size: 17px;
+}
+.intro {
+  margin: 8px auto 20px;
+}
+button {
+  justify-content: center;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.primary,
+.secondary {
+  width: 100%;
+  min-height: 50px;
+  border: 1px solid var(--blue);
+  border-radius: 12px;
+  font-size: 16px;
+}
+.primary {
+  background: var(--blue);
+  color: white;
+}
+.secondary {
+  background: #f5f9ff;
+  border-color: #c1d5fc;
+}
+.primary:hover:enabled {
+  background: #00389f;
+}
+.secondary:hover:enabled {
+  background: #e8f1ff;
+}
+.divide {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 24px 0 19px;
+}
+.divide:after,
+.divide:before {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+form {
+  display: grid;
+  gap: 16px;
+  text-align: left;
+  margin-top: 16px;
+}
+label {
+  font-weight: bold;
+  font-size: 14px;
+}
+input {
+  width: 100%;
+  height: 50px;
+  margin-top: 6px;
+  display: block;
+  background: white;
+  border: 1px solid #c7d5eb;
+  border-radius: 11px;
+  padding: 0 13px;
+  font:
+    400 16px Arial,
+    sans-serif;
+  color: var(--ink);
+}
+input::placeholder {
+  color: #6b7c98;
+}
+:focus-visible {
+  outline: 3px solid #6399ff;
+  outline-offset: 2px;
+}
+.hint {
+  font-size: 12px;
+  margin-top: -8px;
+}
+.actions,
+.row {
+  justify-content: space-between;
+  font-size: 14px;
+}
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px auto 0;
+  min-height: 44px;
+  font-size: 14px;
+}
+.actions {
+  margin-top: 14px;
+}
+.error,
+.notice,
+.empty {
+  border-radius: 10px;
+  margin-top: 14px;
+  padding: 11px 14px;
+  background: #edf4ff;
+  color: #16418e;
+}
+.error {
+  background: #fff1e9;
+  color: #942f24;
+}
+.notice {
+  background: #dcf6ec;
+  color: #046346;
+}
+ul {
+  padding: 0;
+  margin-top: 14px;
+}
+li {
+  padding: 10px 0;
+  border-block-end: 1px solid var(--line);
+}
+small {
+  display: block;
+  font-size: 12px;
+}
+.remove {
+  color: #ae3e24;
+  font-size: 14px;
+  min-width: 48px;
+}
+@media (max-width: 530px) {
+  header {
+    height: 56px;
+  }
+  main {
+    margin: 18px auto;
+    padding: 0 14px;
+  }
+  .panel {
+    padding: 20px;
+    border-radius: 18px;
+  }
+  h1 {
+    font-size: 21px;
+  }
+  .sky img {
+    width: 72px;
+  }
+  .actions,
+  .row {
+    font-size: 13px;
+  }
+}
