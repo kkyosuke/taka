@@ -60,6 +60,8 @@ test("dev と prd は別の Worker と D1 を使う。送信元はドメイン�
   const prd = deployment(env, "prd");
   assert.equal(dev.from, "noreply@example.org");
   assert.equal(prd.from, env.TAKA_EMAIL_FROM);
+  assert.match(dev.signupPolicy, /^[0-9a-f]{64}$/);
+  assert.equal(prd.signupPolicy, "open");
   assert.equal(dev.workerSuffix, "-dev");
   assert.equal(prd.workerSuffix, "");
   assert.equal(dev.databaseName, "taka-dev");

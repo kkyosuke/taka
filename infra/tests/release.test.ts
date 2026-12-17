@@ -184,3 +184,29 @@ test("HTTPS 検査がリトライを使い切ったらパスとステータス�
   assert.equal(result.stdout.trim(), "12");
   assert.equal(result.stderr.trim(), "::error title=HTTPS check::/login expected 200, got 503");
 });
+
+test("登録制限の検査は dev だけで実行し、別の理由での 403 は失敗とする", () => {
+  const script = `
+    globalThis.fetch = async (url, options) => {
+      if (options.method !== "POST") return { status: url.endsWith("/api/tasks") ? 401 : 200 };
+      console.log(url);
+      return Response.json({ code: process.argv[3] }, { status: Number(process.argv[4]) });
+    };
+    await import("./smoke.mjs");
+  `;
+  function run(stack: string, code: string, status: number) {
+    return spawnSync(process.execPath, ["--input-type=module", "-e", script, "smoke", stack, code, String(status)], {
+      encoding: "utf8",
+      env: { CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org" },
+      timeout: 5000,
+    });
+  }
+  const dev = run("dev", "SIGNUP_RESTRICTED", 403);
+  assert.equal(dev.status, 0, dev.stderr);
+  assert.equal(dev.stdout.trim(), "https://taka.example.org/api/auth/email-otp/send-verification-otp");
+  assert.equal(run("dev", "FORBIDDEN", 403).status, 1);
+  assert.equal(run("dev", "SIGNUP_RESTRICTED", 200).status, 1);
+  const prd = run("prd", "OK", 200);
+  assert.equal(prd.status, 0);
+  assert.equal(prd.stdout, "");
+});

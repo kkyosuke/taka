@@ -14,11 +14,19 @@ export function authOptions() {
 
   return {
     database,
-    ...authSettings(localDatabase(database), {
-      saveLocalCode: (email, otp) =>
-        writeFileSync(join(dir, "last-email.txt"), email + "\n" + otp + "\n", {
-          mode: 0o600,
-        }),
-    }),
+    ...authSettings(
+      localDatabase(database),
+      {
+        saveLocalCode: (email, otp) =>
+          writeFileSync(
+            join(dir, "last-email.txt"),
+            email + "\n" + otp + "\n",
+            {
+              mode: 0o600,
+            },
+          ),
+      },
+      "open",
+    ),
   };
 }

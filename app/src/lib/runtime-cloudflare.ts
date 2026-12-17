@@ -10,6 +10,7 @@ declare global {
     DB: D1Database;
     EMAIL: SendEmail;
     TAKA_EMAIL_FROM: string;
+    TAKA_SIGNUP_POLICY?: string;
   }
 }
 
@@ -29,7 +30,11 @@ export function notificationMailer() {
 export function getAuth() {
   const db = getTaskDatabase();
   return betterAuth({
-    ...authSettings(db, { send: notificationMailer() }),
+    ...authSettings(
+      db,
+      { send: notificationMailer() },
+      getCloudflareContext().env.TAKA_SIGNUP_POLICY,
+    ),
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     database: createAuthAdapter(db),
   });
