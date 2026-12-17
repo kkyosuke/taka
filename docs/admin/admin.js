@@ -119,7 +119,7 @@ function render() {
     return;
   }
   main.innerHTML = `<div class="titlebar"><div><h1>${pages[page]}</h1><p>${descriptions[page]}</p></div>${action}</div>
- <section class="panel table-panel"><div class="filters">
+ <section><div class="filters">
  <label class="search">${icon("search")}<input type="search" value="${esc(query)}" aria-label="検索" placeholder="${config[page].search}"></label>
  ${tabs("filter", config[page].types, filter)}
  <div class="count"></div></div><div id="results"></div></section>`;
@@ -263,7 +263,7 @@ function dashboard() {
  )}</div>
  <div class="stats">${metrics.map(stat).join("")}</div>
  <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section>${distribution()}</div>
- <section class="panel table-panel"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div>${table(config.logs.head, demo.logs.slice(0, 3).map(config.logs.row))}</section>`;
+ <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div>${table(config.logs.head, demo.logs.slice(0, 3).map(config.logs.row))}</section>`;
   drawChart();
 }
 const config = {
@@ -281,7 +281,7 @@ const config = {
       "操作",
     ],
     row: (u, i) =>
-      `<tr><td>${person(u, i)}</td><td class="dim">${u.id}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${button("user", "詳細", i, "plain")}</td></tr>`,
+      `<tr><td>${person(u, i)}</td><td class="dim">${u.id}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${button("user", "詳細", i)}</td></tr>`,
   },
   logs: {
     items: demo.logs,
@@ -297,7 +297,7 @@ const config = {
     search: "タイトル・本文で検索",
     head: ["タイトル", "カテゴリ", "公開状態", "更新者", "更新日", "操作"],
     row: (a, i) =>
-      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${a.author}</td><td>${a.date}</td><td>${button("write", "編集", i, "plain")}</td></tr>`,
+      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${a.author}</td><td>${a.date}</td><td>${button("write", "編集", i)}</td></tr>`,
   },
   operators: {
     items: demo.operators,
@@ -305,7 +305,7 @@ const config = {
     search: "名前・メールで検索",
     head: ["運営者", "権限", "操作できる範囲", "最終アクセス", "操作"],
     row: (a, i) =>
-      `<tr><td>${person(a, i)}</td><td>${badge(a.role)}</td><td class="scope">${roles[a.role]}</td><td>${a.last}</td><td>${i ? button("operator", "権限設定", i, "plain") : '<span class="dim">自分</span>'}</td></tr>`,
+      `<tr><td>${person(a, i)}</td><td>${badge(a.role)}</td><td class="scope">${roles[a.role]}</td><td>${a.last}</td><td>${i ? button("operator", "権限設定", i) : '<span class="dim">自分</span>'}</td></tr>`,
   },
 };
 function updateTable() {

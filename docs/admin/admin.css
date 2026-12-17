@@ -12,7 +12,7 @@
 }
 body {
   margin: 0;
-  background: #f5f7fc;
+  background: white;
   color: var(--navy);
   font:
     14px/1.55 Arial,
@@ -513,39 +513,30 @@ textarea {
   border-radius: 50%;
   flex: none;
 }
-.table-panel {
-  overflow: hidden;
-}
-.table-panel > .split,
-.filters {
-  padding: 19px 23px;
+.recent-logs > .split {
+  margin: 26px 0 12px;
 }
 table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
 }
 td,
 th {
-  padding: 15px 18px;
-  border-top: 1px solid #e8edf5;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
 }
 th {
-  background: #f8fafd;
+  background: #f4f7fc;
   font-weight: 600;
-  color: #61728c;
-  font-size: 12px;
-  padding-block: 12px;
+  color: #526583;
+  font-size: 13px;
+  padding-block: 11px;
   white-space: nowrap;
-}
-td:first-child,
-th:first-child {
-  padding-left: 24px;
 }
 td:last-child,
 th:last-child {
-  padding-right: 24px;
   text-align: right;
 }
 td:last-child button,
@@ -559,7 +550,7 @@ td small {
   margin-top: 2px;
 }
 tbody tr:hover {
-  background: #fafcff;
+  background: #f7faff;
 }
 .dim {
   color: #596e8a;
@@ -606,6 +597,7 @@ tbody tr:hover {
   background: #f2ecff;
 }
 .filters {
+  margin-bottom: 18px;
   flex-wrap: wrap;
   gap: 14px;
 }
@@ -641,8 +633,7 @@ tbody tr:hover {
   font-size: 16px;
 }
 .pager {
-  padding: 14px 24px;
-  border-top: 1px solid var(--line);
+  padding: 14px 0;
   color: var(--muted);
   font-size: 13px;
 }
