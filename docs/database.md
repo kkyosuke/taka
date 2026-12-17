@@ -89,6 +89,11 @@ erDiagram
     user ||--o| operator : granted
     user ||--o{ announcement : authors
     user o|--o{ system_log : acts
+    connection_history {
+        integer id PK
+        integer started_at
+        integer ended_at
+    }
 ```
 
 | スキーマ | 意味と運用 |
@@ -97,12 +102,13 @@ erDiagram
 | verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
 | notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。未設定時は画面案に合わせ、定期開始だけオフ |
 | notification_delivery | [メール通知](notifications.md) の予約・結果。タスクイベントごと、またはお知らせと受信者の組ごとに一意。送信時に宛先を解決し、本文は保存しない |
-| user_restriction | 行なしは利用可。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
-| operator | 1 人 1 ロール。viewer は閲覧、editor は加えて利用停止・解除と告知の編集公開、admin はさらに運営権限を変更可能 |
-| announcement | 種類はメンテナンス、新機能、一般。published_at が空なら下書き。公開サイトには公開時刻を迎えたものだけを出す |
+| connection_history | 鍵の交換時に過去の有効期間だけを保存する。ID は独立した連番でユーザーや鍵には紐付けない |
+| user_restriction | 行なしは利用可。停止理由は reason に保存する。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
+| operator | 1 人 1 ロール。granted_at は権限の版、last_accessed_at は管理 API の最終閲覧時刻。viewer は閲覧、editor は加えて利用停止・解除と告知の編集公開、admin はさらに運営権限を変更可能 |
+| announcement | 種類はメンテナンス、新機能、一般。ended_at があれば公開終了。両時刻が空なら下書き。公開サイトには公開時刻を迎えたものだけを出す |
 | system_log | API・認証エラーと監査。監査は実行者必須。対象の種類と ID は削除後も追跡できる記録。メール、トークン、会話本文を含めない |
 
-運営者の権限は保存時にも再確認し、変更と監査記録を D1 batch で一括確定する。最後の管理者の剥奪は拒否する。停止・退会時はセッションと AI の鍵を無効化し、新規ログイン・既存セッション・MCP・バッチの全経路で制限を確認する。ユーザー削除で業務履歴を連鎖削除しない。退会後の保持期限・匿名化・消去の手順は公開前に確定し、通常の履歴更新と区別した管理用移行で実施する。
+[運営管理](admin.md)では admin_user ビューで認証 DB ごとの列名と登録時刻の違いを吸収する。書き込み時は同じバッチの先頭で運営権限と対象の版を再確認する。不一致なら監査の audit_actor 制約で失敗し、変更を含めてロールバックする。最後の管理者の剥奪は拒否する。停止・退会時はセッションと AI の鍵を無効化し、新規ログイン・既存セッション・MCP・バッチの全経路で制限を確認する。ユーザー削除で業務履歴を連鎖削除しない。退会後の保持期限・匿名化・消去の手順は公開前に確定し、通常の履歴更新と区別した管理用移行で実施する。
 
 ## 3. タスクと「次は誰の番か」
 
@@ -161,12 +167,12 @@ bun run lint
 ```
 
 - [テスト](../app/tests/db/schema.test.ts) は使い捨ての Miniflare D1 に SQL を順番に適用する。Cloudflare アカウントやリモート DB は不要。確認コードによる認証、所有者の分離、競合、返信、定期予定を検証する。日次バッチの時刻列挙や MCP 通信自体は対象外。
-- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
-- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001、0002 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+- 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) → [0003](../app/drizzle/0003_admin.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
+- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001、0002、0003 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
 
 ### D1 に切り替える際の手順
 
 1. 新しい D1 にマイグレーションを適用し、D1 バインディングとサーバー用の認証設定を用意する。既存の DB をバックアップし、移行中の更新を止める。
 2. user、account、passkey の順で ID を維持して転送する。camelCase の旧カラムと日付形式を snake_case・UTC ミリ秒へ変換し、件数・一意性・外部キー・パスキーのカウンターを照合する。セッションと OTP は引き継がず再認証する。ボード・タグ・エージェント・鍵のハッシュ・タスクと履歴も ID を維持して移す。イベントは連番順に取り込み、担当・最新状態・未回答件数を照合する。
-3. [createAppDatabase と createAuthAdapter](../app/src/server/db/index.ts) を実際の認証設定に接続する。既存のパスキーを使えるよう RP ID と許可オリジンを確認する。既存の運営者許可リストから確認済み管理者を登録し、権限移行後に許可リストを廃止する。
+3. [createAppDatabase と createAuthAdapter](../app/src/server/db/index.ts) を実際の認証設定に接続する。既存のパスキーを使えるよう RP ID と許可オリジンを確認する。運営者と付与権限、利用制限、監査記録、お知らせ、通知設定・配信履歴、接続履歴も移行し、初期管理者の環境変数は空にする。
 4. テスト環境で既存ユーザーの再ログイン、別ユーザーとの分離、パスキーとメール復旧、管理者アクセスを確認してから切り替える。照合失敗時は書き込み再開前に旧 DB へ戻す。新 DB への書き込み開始後は差分を照合してから復旧する。

@@ -21,7 +21,7 @@ function fixture(t: TestContext) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   sqlite.exec(
-    "CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER); INSERT INTO user VALUES ('u','user@example.test',1),('v','other@example.test',1)",
+    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER); INSERT INTO user VALUES ('u','user@example.test',1),('v','other@example.test',1)",
   );
   migrateDomain(sqlite);
   migrateDomain(sqlite);
@@ -173,7 +173,9 @@ test("通知オフの間は予約しない。配信直前にも設定・利用�
   assert.deepEqual(await deliver(), { ...zero, skipped: 1 });
   sqlite.exec("UPDATE user SET emailVerified=1");
   await question();
-  sqlite.exec("INSERT INTO user_restriction VALUES('u','suspended',1)");
+  sqlite.exec(
+    "INSERT INTO user_restriction(user_id,kind,since) VALUES('u','suspended',1)",
+  );
   assert.deepEqual(await deliver(), { ...zero, skipped: 1 });
   assert.deepEqual(messages, []);
 });
@@ -181,7 +183,7 @@ test("お知らせは下書き・公開取消・予約を区別し、再公開�
   const { db, sqlite, deliver, messages, advance } = fixture(t);
   await setPreference(db, owner, { topic: "announcement", enabled: false });
   sqlite.exec(
-    "INSERT INTO announcement VALUES('news','u','news','更新','内容',0,0,NULL)",
+    "INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at) VALUES('news','u','news','更新','内容',0,0,NULL)",
   );
   assert.deepEqual(await deliver(), zero);
   sqlite
@@ -200,7 +202,7 @@ test("お知らせは下書き・公開取消・予約を区別し、再公開�
   );
   assert.deepEqual(await deliver(), zero);
   sqlite.exec(
-    "INSERT INTO announcement VALUES('now','u','news','即時','内容',0,0,1)",
+    "INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at) VALUES('now','u','news','即時','内容',0,0,1)",
   );
   assert.deepEqual(await deliver(), { ...zero, sent: 1 });
 });
@@ -274,7 +276,9 @@ test("配信予約の上限と再実行、使用停止後の通知を確認す�
   for (let i = 0; i < 6; i++) await question();
   assert.deepEqual(await deliver(), { ...zero, sent: 5 });
   assert.equal(new Set(messages.map((m) => m.id)).size, 5);
-  sqlite.exec("INSERT INTO user_restriction VALUES('u','withdrawn',1)");
+  sqlite.exec(
+    "INSERT INTO user_restriction(user_id,kind,since) VALUES('u','withdrawn',1)",
+  );
   assert.deepEqual(await deliver(), { ...zero, skipped: 1 });
   assert.deepEqual(await deliver(), zero);
 });

@@ -1,0 +1,183 @@
+// Adapter for the hosted PC console. The offline demo only loads docs/admin/data.js.
+const adminLive = (() => {
+  const roleNames = { admin: "管理者", editor: "編集者", viewer: "閲覧者" };
+  const categories = {
+    maintenance: "メンテナンス",
+    feature: "新機能",
+    news: "お知らせ",
+  };
+  const kindsByCode = {
+    api_error: "APIエラー",
+    auth_error: "認証エラー",
+    audit: "監査ログ",
+  };
+  const states = {
+    published: "公開中",
+    draft: "下書き",
+    ended: "公開終了",
+    scheduled: "公開予約",
+  };
+  const filters = {
+    users: ["", "active", "suspended", "withdrawn"],
+    operators: ["", ...Object.keys(roleNames)],
+    announcements: ["", ...Object.keys(states)],
+    logs: ["", ...Object.keys(kindsByCode)],
+  };
+  const date = (v, time = false) =>
+    v != null
+      ? new Date(+new Date(v) + 32400000)
+          .toISOString()
+          .slice(0, time ? 16 : 10)
+          .replaceAll("-", "/")
+          .replace("T", " ")
+      : "未アクセス";
+  const labels = {
+    "user.suspend": "ユーザーの利用を停止",
+    "user.restore": "ユーザーの利用を再開",
+    "operator.bootstrap": "初期管理者を登録",
+    "operator.remove": "運営権限を解除",
+    "notice.published": "お知らせを公開",
+    "notice.draft": "お知らせを下書き保存",
+    "notice.ended": "お知らせの公開終了",
+    "notice.update": "お知らせを更新",
+  };
+  function log(l) {
+    const [source, action, role] = l.code.split(".");
+    const name =
+      labels[l.code] ||
+      (source === "operator"
+        ? (action === "add" ? "運営者を追加" : "運営者の権限を変更") +
+          "（" +
+          roleNames[role] +
+          "）"
+        : l.code);
+    return {
+      ...l,
+      name,
+      kind: kindsByCode[l.kind],
+      time: date(l.at, true),
+      by: l.actorId || "システム",
+      detail: l.targetId ? l.targetType + " / " + l.targetId : l.code,
+    };
+  }
+  const convert = {
+    users: (u) => ({
+      ...u,
+      name: u.name || "名前未設定",
+      date: date(u.date),
+      status:
+        u.kind === "withdrawn" ? "退会済み" : u.kind ? "利用停止" : "利用中",
+    }),
+    operators: (o) => ({
+      ...o,
+      name: o.name || "名前未設定",
+      role: roleNames[o.role],
+      last: date(o.last, true),
+    }),
+    announcements: (a) => ({
+      ...a,
+      author: a.author || "運営者",
+      version: Date.parse(a.date),
+      date: date(a.date),
+      status: states[a.status],
+      kind: categories[a.category],
+    }),
+    logs: log,
+  };
+  let sequence = 0;
+  async function request(url, payload) {
+    const response = await fetch(url, {
+      cache: "no-store",
+      ...(payload
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+        : {}),
+    });
+    if (response.status === 401) location.replace("/login");
+    if (response.status === 403) location.reload();
+    const json = await response.json();
+    if (!response.ok)
+      throw Error(json.error || "管理情報を取得できませんでした。");
+    return json;
+  }
+  const state = {
+    users: [],
+    operators: [],
+    logs: [],
+    notices: [],
+    total: 0,
+    roleNames,
+    categories,
+    date: (days) => date((state.today - days) * 86400000),
+    async load(tableOnly = false) {
+      const ticket = ++sequence;
+      const target = page;
+      const params = new URLSearchParams({
+        section: page,
+        page: String(pageNo),
+        q: query,
+        filter: filters[page]?.[filter] || "",
+      });
+      const results = tableOnly ? $("#results") : null;
+      if (results) results.inert = true;
+      else main.innerHTML = '<p role="status">読み込んでいます…</p>';
+      try {
+        const { actor, data } = await request("/api/admin?" + params);
+        if (ticket !== sequence) return;
+        const changed = state.actor?.role !== actor.role;
+        state.actor = actor;
+        $(".profile .avatar").textContent = Array.from(actor.name)[0];
+        $(".profile div").innerHTML =
+          esc(actor.name) + "<small>" + roleNames[actor.role] + "</small>";
+        if (target === "dashboard") {
+          state.today = data.today;
+          state.series = data.series;
+          state.portions = data.portions;
+          state.logs.splice(0, state.logs.length, ...data.logs.map(log));
+        } else {
+          state.total = data[0]?.total ?? 0;
+          const rows = config[target].items;
+          rows.splice(0, rows.length, ...data.map(convert[target]));
+        }
+        if (results && !changed) {
+          results.inert = false;
+          updateTable();
+        } else render();
+      } catch {
+        if (ticket !== sequence) return;
+        main.innerHTML =
+          '<p role="alert">管理情報を取得できませんでした。</p><button class="text" data-action="retry">再読み込み</button>';
+      }
+    },
+    async save(payload, message, reset = false) {
+      const form = modal.querySelector("form");
+      if (form.inert) return;
+      form.inert = true;
+      try {
+        await request("/api/admin", payload);
+        if (!form.isConnected) return;
+        modal.close();
+        if (reset) {
+          filter = 0;
+          query = "";
+          pageNo = 1;
+        }
+        await state.load();
+        showToast(message);
+      } catch (error) {
+        form.inert = false;
+        let warning = form.querySelector('[role="alert"]');
+        if (!warning) {
+          warning = document.createElement("p");
+          warning.setAttribute("role", "alert");
+          form.querySelector(".modal-body").append(warning);
+        }
+        warning.textContent = error.message;
+      }
+    },
+  };
+  return state;
+})();

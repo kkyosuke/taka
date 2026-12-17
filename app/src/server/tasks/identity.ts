@@ -129,7 +129,12 @@ export async function manage(
       await db
         .update(agentCredential)
         .set({ revokedAt: now })
-        .where(eq(agentCredential.agentId, id));
+        .where(
+          and(
+            eq(agentCredential.agentId, id),
+            isNull(agentCredential.revokedAt),
+          ),
+        );
       return { revoked: true };
     }
     const token = "taka_" + randomBytes(32).toString("base64url");

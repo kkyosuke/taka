@@ -1,3 +1,4 @@
+import { APIError } from "better-auth/api";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -36,6 +37,22 @@ export function authOptions() {
     baseURL: url.origin,
     secret,
     database,
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            if (
+              database
+                .prepare("SELECT 1 FROM user_restriction WHERE user_id=?")
+                .get(session.userId)
+            )
+              throw new APIError("FORBIDDEN", {
+                message: "Account unavailable",
+              });
+          },
+        },
+      },
+    },
     trustedOrigins: [url.origin],
     rateLimit: { enabled: true, storage: "database" },
     plugins: [

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { notFound, redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { identify } from "@/server/admin/service";
+import { getSession, getTaskDatabase } from "@/lib/auth";
 
 const sections = new Set(["users", "logs", "announcements", "operators"]);
 
@@ -13,14 +14,12 @@ export async function GET(
     notFound();
   const session = await getSession();
   if (!session) redirect("/login");
-  // Demo role edits never grant access to this route.
-  const allowed = (process.env.TAKA_ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((address) => address.trim().toLowerCase())
-    .filter(Boolean);
   if (
-    !session.user.emailVerified ||
-    !allowed.includes(session.user.email.toLowerCase())
+    !(await identify(
+      getTaskDatabase(),
+      session.user.id,
+      process.env.TAKA_ADMIN_EMAILS,
+    ))
   ) {
     return new Response("この画面を開くには運営権限が必要です。", {
       status: 403,

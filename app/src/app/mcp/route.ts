@@ -1,3 +1,4 @@
+import { report } from "@/lib/operations";
 import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
@@ -24,6 +25,9 @@ function rejectRequest(status: number) {
 }
 
 export async function POST(request: Request) {
+  return report("mcp", await respond(request));
+}
+async function respond(request: Request) {
   const origin = request.headers.get("origin");
   if (
     origin !== null &&

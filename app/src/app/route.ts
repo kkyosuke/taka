@@ -1,12 +1,15 @@
 import { readFile } from "node:fs/promises";
-import { getSession } from "@/lib/auth";
+import { renderNews } from "@/server/admin/news";
+import { publicNews } from "@/server/admin/read";
+import { getSession, getTaskDatabase } from "@/lib/auth";
 
 export async function GET() {
   const page = (await getSession()) ? "board" : "site";
-  const html = await readFile(
-    process.cwd() + `/.generated/${page}.html`,
-    "utf8",
-  );
+  let html = await readFile(process.cwd() + `/.generated/${page}.html`, "utf8");
+  if (page === "site") {
+    const news = renderNews(await publicNews(getTaskDatabase()));
+    html = html.replace("<!-- public-news -->", () => news);
+  }
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",

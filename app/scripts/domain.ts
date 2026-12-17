@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
 // Better Auth already owns the first six tables on Node (camelCase columns).
-// The remaining D1 schema references only user.id, common to both adapters.
+// Normalize the user view and session references for the local Better Auth adapter.
 export function migrateDomain(db: DatabaseSync) {
   const read = (file: string) =>
     readFileSync(new URL("../drizzle/" + file, import.meta.url), "utf8");
@@ -13,6 +13,16 @@ export function migrateDomain(db: DatabaseSync) {
     ["0000_domain", initial.slice(start)],
     ["0001_domain_guards", read("0001_domain_guards.sql")],
     ["0002_notification_delivery", read("0002_notification_delivery.sql")],
+    [
+      "0003_admin",
+      read("0003_admin.sql")
+        .replace(
+          "email_verified AS verified,created_at AS registered_at",
+          "emailVerified AS verified, CAST(round(unixepoch(createdAt,'subsec')*1000) AS INTEGER) AS registered_at",
+        )
+        .replaceAll("session WHERE user_id", "session WHERE userId")
+        .replace("r.user_id=NEW.user_id", "r.user_id=NEW.userId"),
+    ],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

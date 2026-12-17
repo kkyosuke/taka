@@ -1,25 +1,28 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { login, registerAgent, agentClient } from "./task-client";
 
 test.use({ viewport: { width: 1366, height: 930 } });
 
-test("運営者専用の PC デモでユーザー管理・お知らせ・権限変更を試す", async ({
+test("独立した PC デモでユーザー管理・お知らせ・権限変更を試す", async ({
   page,
 }) => {
-  await page.goto("/admin");
-  await expect(page).toHaveURL(/\/login$/);
-  const email = "operator@example.test";
-  await page.getByLabel("メールアドレス").fill(email);
-  await page.getByRole("button", { name: "確認コードを送信" }).click();
-  await expect(page.getByLabel("確認コード")).toBeVisible();
-  const [recipient, code] = (
-    await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
-  ).split("\n");
-  expect(recipient).toBe(email);
-  await page.getByLabel("確認コード").fill(code);
-  await page.getByRole("button", { name: "確認して続ける" }).click();
-  await expect(page).toHaveURL(/\/account$/);
-  await page.goto("/admin");
+  for (const file of ["index.html", "data.js", "admin.js", "admin.css"]) {
+    await page.route("**/sample/" + file, async (route) =>
+      route.fulfill({
+        contentType: file.endsWith(".js")
+          ? "text/javascript"
+          : file.endsWith(".css")
+            ? "text/css"
+            : "text/html; charset=utf-8",
+        body: (await readFile("../docs/admin/" + file, "utf8")).replaceAll(
+          "../../assets/brand/",
+          "/brand/",
+        ),
+      }),
+    );
+  }
+  await page.goto("/sample/index.html");
   const goto = (name: string) =>
     page.getByRole("navigation").getByRole("link", { name }).click();
   const button = (name: string) =>
@@ -64,4 +67,181 @@ test("運営者専用の PC デモでユーザー管理・お知らせ・権限�
     page.getByRole("heading", { name: "システムログ" }),
   ).toBeVisible();
   await expect(page.locator("tbody")).not.toContainText("運営者を追加");
+});
+
+test("運営者が実データを管理し、停止・解除・公開・権限変更を監査できる", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const origin = baseURL!;
+  const visit = (name: string) =>
+    page.getByRole("navigation").getByRole("link", { name }).click();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const shot = async (name: string) =>
+    page.screenshot({ path: test.info().outputPath("admin-" + name + ".png") });
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await page.request.get("/api/admin")).status()).toBe(401);
+  const member = await browser.newPage({
+    baseURL,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.52" },
+  });
+  const staff = await browser.newPage({
+    baseURL,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.53" },
+  });
+  try {
+    await login(member, "member@example.test");
+    const { token } = await registerAgent(member, "Codex");
+    const api = agentClient(member, token);
+    const privateTitle = "非公開の会話";
+    await api("", { title: privateTitle }, 201);
+    await login(staff, "staff@example.test");
+    expect((await staff.request.get("/admin/users")).status()).toBe(403);
+    expect((await staff.request.get("/api/admin?section=users")).status()).toBe(
+      403,
+    );
+    await login(page, "operator@example.test");
+    expect(
+      (
+        await page.request.post("/api/admin", {
+          headers: { origin: "https://elsewhere.example" },
+          data: { action: "suspend" },
+        })
+      ).status(),
+    ).toBe(403);
+    await page.goto("/admin");
+    await expect(
+      page.getByRole("heading", { name: "ダッシュボード" }),
+    ).toBeVisible();
+    await button("過去7日").click();
+    await button("タスク数").click();
+    await expect(
+      page.getByRole("img", { name: /タスク数の推移/ }),
+    ).toBeVisible();
+    await expect(page.locator(".plot")).not.toContainText("NaN");
+    await expect(page.locator(".ring b")).toHaveText("1");
+    await shot("dashboard");
+    await visit("ユーザー管理");
+    await page.getByRole("searchbox").fill("member@example.test");
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await expect(page.locator("tbody")).toContainText("member@example.test");
+    await button("詳細").click();
+    await button("利用を停止").click();
+    await page.getByLabel("停止理由").fill("権限の確認");
+    await button("停止する").click();
+    await expect(page.locator("tbody")).toContainText("利用停止");
+    await shot("users");
+    expect((await member.request.get("/api/tasks/board")).status()).toBe(401);
+    await api("", undefined, 401);
+    const headers = { origin };
+    const email = "member@example.test";
+    const code = await member.request.post(
+      "/api/auth/email-otp/send-verification-otp",
+      { headers, data: { email, type: "sign-in" } },
+    );
+    expect(code.status()).toBe(200);
+    const [, otp] = (
+      await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
+    ).split("\n");
+    const denied = await member.request.post("/api/auth/sign-in/email-otp", {
+      headers,
+      data: { email, otp },
+    });
+    expect(denied.status()).toBe(403);
+    expect((await member.request.get("/api/tasks/board")).status()).toBe(401);
+    await button("詳細").click();
+    await expect(page.getByRole("dialog")).toContainText("権限の確認");
+    await button("停止を解除").click();
+    await button("解除する").click();
+    await expect(page.locator("tbody")).toContainText("利用中");
+    await api("", undefined, 401);
+    await visit("お知らせ管理");
+    await button("お知らせを作成").click();
+    const title = "新機能のお知らせ <確認>";
+    await page.getByLabel("タイトル").fill(title);
+    await page
+      .getByLabel("本文")
+      .fill("新しい定期タスク機能をご利用いただけます。");
+    await button("下書き保存").click();
+    await expect(page.locator("tbody")).toContainText("下書き");
+    await member.goto("/");
+    await expect(member.locator("#news")).not.toContainText(title);
+    await button("編集").click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await button("公開する").click();
+    await expect(page.locator("tbody")).toContainText("公開中");
+    await member.reload();
+    await expect(member.locator("#news")).toContainText(title);
+    await shot("announcements");
+    await button("編集").click();
+    await button("公開を終了").click();
+    await expect(page.locator("tbody")).toContainText("公開終了");
+    await member.reload();
+    await expect(member.locator("#news")).not.toContainText(title);
+    await visit("運営者管理");
+    await button("運営者を追加").click();
+    await page
+      .getByLabel("登録済みのメールアドレス")
+      .fill("staff@example.test");
+    await button("追加する").click();
+    await expect(page.locator("tbody")).toContainText("staff@example.test");
+    await staff.goto("/admin/announcements");
+    await expect(
+      staff.getByRole("heading", { name: "お知らせ管理" }),
+    ).toBeVisible();
+    await expect(
+      staff.getByRole("button", { name: "お知らせを作成" }),
+    ).toHaveCount(0);
+    expect(
+      (
+        await staff.request.post("/api/admin", {
+          headers: { origin },
+          data: { action: "notice" },
+        })
+      ).status(),
+    ).toBe(403);
+    await button("権限設定").click();
+    await page
+      .getByRole("combobox", { name: "権限" })
+      .selectOption({ label: "編集者" });
+    await button("変更を保存").click();
+    await expect(page.locator("tbody")).toContainText("編集者");
+    await staff.reload();
+    await expect(
+      staff.getByRole("button", { name: "お知らせを作成" }),
+    ).toBeVisible();
+    await shot("operators");
+    await button("権限設定").click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await button("権限を解除").click();
+    await expect(page.locator("tbody")).not.toContainText("staff@example.test");
+    expect((await staff.request.get("/api/admin")).status()).toBe(403);
+    await visit("システムログ");
+    await button("監査ログ").click();
+    await expect(page.locator("tbody")).toContainText("運営者を追加");
+    await expect(page.locator("tbody")).toContainText("ユーザーの利用を停止");
+    await shot("logs");
+    await page.reload();
+    await button("監査ログ").click();
+    await expect(page.locator("tbody")).toContainText("ユーザーの利用を停止");
+    const logs = await (
+      await page.request.get("/api/admin?section=logs")
+    ).text();
+    for (const secret of [
+      token,
+      privateTitle,
+      "権限の確認",
+      "member@example.test",
+    ])
+      expect(logs).not.toContain(secret);
+    expect(errors).toEqual([]);
+  } finally {
+    await member.close();
+    await staff.close();
+  }
 });

@@ -46,6 +46,7 @@ export const userRestriction = sqliteTable(
       .primaryKey()
       .references(() => user.id),
     kind: text("kind", { enum: ["suspended", "withdrawn"] }).notNull(),
+    reason: text("reason"),
     since: integer("since", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
@@ -60,6 +61,7 @@ export const operator = sqliteTable(
       .primaryKey()
       .references(() => user.id),
     role: text("role", { enum: ["admin", "editor", "viewer"] }).notNull(),
+    lastAccessedAt: integer("last_accessed_at", { mode: "timestamp_ms" }),
     grantedAt: integer("granted_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
@@ -81,6 +83,7 @@ export const announcement = sqliteTable(
     body: text("body").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    endedAt: integer("ended_at", { mode: "timestamp_ms" }),
     publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   },
   (t) => [
@@ -157,5 +160,19 @@ export const notificationDelivery = sqliteTable(
       sql`${t.status} IN ('pending','sent','skipped','failed')`,
     ),
     check("delivery_attempts", sql`${t.attempts} >= 0`),
+  ],
+);
+
+// Completed credential intervals, without the credential or its hash.
+export const connectionHistory = sqliteTable(
+  "connection_history",
+  {
+    id: integer("id").primaryKey(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    endedAt: integer("ended_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("connection_history_end_idx").on(t.endedAt),
+    check("connection_duration", sql`${t.endedAt} > ${t.startedAt}`),
   ],
 );

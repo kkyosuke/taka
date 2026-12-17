@@ -42,6 +42,9 @@ const kinds = ["メンテナンス", "新機能", "お知らせ"];
 const main = $("main"),
   modal = $("dialog");
 const hosted = document.body.hasAttribute("data-hosted");
+const store = hosted ? adminLive : demo;
+const canEdit = () => !hosted || store.actor.role !== "viewer";
+const canManage = () => !hosted || store.actor.role === "admin";
 const url = (key) =>
   hosted ? "/admin" + (key === "dashboard" ? "" : "/" + key) : "#" + key;
 const number = (n) => n.toLocaleString("ja-JP");
@@ -104,14 +107,15 @@ function route() {
     if (a.dataset.page === page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  render();
+  if (hosted) store.load();
+  else render();
   window.scrollTo(0, 0);
 }
 function render() {
   const action =
-    page === "announcements"
+    page === "announcements" && canEdit()
       ? button("write", icon("plus") + "お知らせを作成", "", "action")
-      : page === "operators"
+      : page === "operators" && canManage()
         ? button("operator", icon("plus") + "運営者を追加", "", "action")
         : "";
   if (page === "dashboard") {
@@ -120,7 +124,7 @@ function render() {
   }
   main.innerHTML = `<div class="titlebar"><div><h1>${pages[page]}</h1><p>${descriptions[page]}</p></div>${action}</div>
  <section><div class="filters">
- <label class="search">${icon("search")}<input type="search" value="${esc(query)}" aria-label="検索" placeholder="${config[page].search}"></label>
+ <label class="search">${icon("search")}<input type="search" value="${esc(query)}" aria-label="検索" maxlength="128" placeholder="${config[page].search}"></label>
  ${tabs("filter", config[page].types, filter)}
  <div class="count"></div></div><div id="results"></div></section>`;
   updateTable();
@@ -134,7 +138,8 @@ function showToast(message) {
 
 // The chart uses the same totals as the user list and simulates earlier snapshots.
 function series(key) {
-  const total = demo.users.reduce(
+  if (hosted) return store.series[key].slice(-period);
+  const total = store.users.reduce(
     (sum, u) => sum + [1, u.tasks, u.agents][key],
     0,
   );
@@ -143,7 +148,7 @@ function series(key) {
     const wave =
       Math.sin(d * 1.2) + Math.sin(d * 0.58) + Math.sin(d * 2.4) * 0.4;
     if (key === 0)
-      return total - demo.registrations.slice(0, d).reduce((a, b) => a + b, 0);
+      return total - store.registrations.slice(0, d).reduce((a, b) => a + b, 0);
     return Math.round(total * (1 - d * [0, 0.006, 0.004][key] + wave * 0.009));
   });
 }
@@ -161,24 +166,33 @@ function stat(title, k) {
     44 - ((v - low) / Math.max(1, high - low)) * 39,
   ]);
   const d = pathFor(points);
-  const growth = (s.at(-1) / s[0] - 1) * 100;
+  const growth = s[0] ? (s.at(-1) / s[0] - 1) * 100 : null;
+  const delta =
+    growth === null
+      ? "+" + number(s.at(-1))
+      : (growth < 0 ? "↘ " : growth > 0 ? "↗ " : "") +
+        growth.toFixed(1) +
+        "%";
   return `<div class="stat panel"><div class="stat-label"><span class="tile" style="--tint:${colors[k]}">${icon(["users", "tasks", "agents"][k])}</span>${title}</div>
- <strong>${number(s.at(-1))}</strong><div class="growth"><b>↗ ${growth.toFixed(1)}%</b>期間初日比</div>
+ <strong>${number(s.at(-1))}</strong><div class="growth"><b>${delta}</b>期間初日比</div>
  <svg class="spark" viewBox="0 0 116 52" aria-hidden="true" preserveAspectRatio="none">${gradient("g" + k, colors[k])}
  <path d="${d} V52H0Z" fill="url(#g${k})"/><path d="${d}" stroke="${colors[k]}" fill="none" stroke-linejoin="round" stroke-width="2.4"/></svg></div>`;
 }
 function distribution() {
   const total = series(2).at(-1);
-  const portions = [0.42, 0.31, 0.19, 0.08];
+  const portions = hosted
+    ? store.portions.map((n) => (total ? n / total : 0))
+    : [0.42, 0.31, 0.19, 0.08];
   let start = 0,
     remain = total;
   const ring = portions.map((v, i) => {
+    if (!v) return "";
     const stop = start + v * 100;
-    const seg = `${colors[i]} ${start}% ${stop - 0.42}%,white ${stop - 0.42}% ${stop}%`;
+    const seg = `${colors[i]} ${start}% ${stop - Math.min(0.42, v * 50)}%,white ${stop - Math.min(0.42, v * 50)}% ${stop}%`;
     start = stop;
     return seg;
   });
-  return `<section class="panel pad"><h2>AI 接続の内訳</h2><div class="ring" style="background:conic-gradient(${ring.join(",")})"><div><b>${number(total)}</b><small>合計</small></div></div>
+  return `<section class="panel pad"><h2>AI 接続の内訳</h2><div class="ring" style="background:conic-gradient(${total ? ring.filter(Boolean).join(",") : "#eaf0fa 0% 100%"})"><div><b>${number(total)}</b><small>合計</small></div></div>
  ${["Codex", "Claude Code", "Gemini CLI", "その他"]
    .map((label, i) => {
      const value = i === 3 ? remain : Math.round(total * portions[i]);
@@ -196,10 +210,10 @@ function drawChart() {
     c = colors[metric],
     min = Math.min(...s),
     max = Math.max(...s);
-  const unit = max - min > 1000 ? 500 : 10;
-  const step = Math.ceil((max - min) / 4 / unit) * unit;
+  const unit = max - min > 1000 ? 500 : max - min > 40 ? 10 : 1;
+  const step = Math.max(1, Math.ceil((max - min) / 4 / unit)) * unit;
   const base = Math.floor(min / step) * step;
-  const count = Math.ceil((max - base) / step);
+  const count = Math.max(1, Math.ceil((max - base) / step));
   const points = s.map((v, i) => [
     (i * w) / (s.length - 1),
     h - ((v - base) * h) / (count * step),
@@ -214,7 +228,7 @@ function drawChart() {
     Math.round(((s.length - 1) * i) / 6),
   );
   const date = (i) =>
-    demo
+    store
       .date(s.length - i - 1)
       .slice(5)
       .replace(/^0/, "");
@@ -255,7 +269,7 @@ function drawChart() {
 }
 function dashboard() {
   const periods = [7, 30, 90];
-  main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p>${demo.date(period - 1)} 〜 ${demo.date(0)}</p></div>
+  main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p>${store.date(period - 1)} 〜 ${store.date(0)}</p></div>
  ${tabs(
    "period",
    periods.map((d) => "過去" + d + "日"),
@@ -263,12 +277,12 @@ function dashboard() {
  )}</div>
  <div class="stats">${metrics.map(stat).join("")}</div>
  <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section>${distribution()}</div>
- <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div>${table(config.logs.head, demo.logs.slice(0, 3).map(config.logs.row))}</section>`;
+ <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div>${table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))}</section>`;
   drawChart();
 }
 const config = {
   users: {
-    items: demo.users,
+    items: store.users,
     types: ["すべて", "利用中", "利用停止", "退会済み"],
     search: "名前・メール・ID で検索",
     head: [
@@ -281,31 +295,39 @@ const config = {
       "操作",
     ],
     row: (u, i) =>
-      `<tr><td>${person(u, i)}</td><td class="dim">${u.id}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${button("user", "詳細", i)}</td></tr>`,
+      `<tr><td>${person(u, i)}</td><td class="dim">${esc(u.id)}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${button("user", "詳細", i)}</td></tr>`,
   },
   logs: {
-    items: demo.logs,
+    items: store.logs,
     types: ["すべて", "APIエラー", "認証エラー", "監査ログ"],
-    search: "内容・実行者・対象で検索",
+    search: hosted
+      ? "コード・実行者ID・対象IDで検索"
+      : "内容・実行者・対象で検索",
     head: ["日時", "種別", "内容", "実行者", "詳細"],
     row: (l, i) =>
       `<tr><td class="nowrap dim">${l.time}</td><td>${badge(l.kind)}</td><td>${esc(l.name)}</td><td>${esc(l.by)}</td><td>${button("log", "詳細を見る" + icon("next"), i)}</td></tr>`,
   },
   announcements: {
-    items: demo.notices,
-    types: ["すべて", "公開中", "下書き", "公開終了"],
+    items: store.notices,
+    types: [
+      "すべて",
+      "公開中",
+      "下書き",
+      "公開終了",
+      ...(hosted ? ["公開予約"] : []),
+    ],
     search: "タイトル・本文で検索",
     head: ["タイトル", "カテゴリ", "公開状態", "更新者", "更新日", "操作"],
     row: (a, i) =>
-      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${a.author}</td><td>${a.date}</td><td>${button("write", "編集", i)}</td></tr>`,
+      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${esc(a.author)}</td><td>${a.date}</td><td>${canEdit() ? button("write", "編集", i) : "—"}</td></tr>`,
   },
   operators: {
-    items: demo.operators,
+    items: store.operators,
     types: ["すべて", ...Object.keys(roles)],
     search: "名前・メールで検索",
     head: ["運営者", "権限", "操作できる範囲", "最終アクセス", "操作"],
     row: (a, i) =>
-      `<tr><td>${person(a, i)}</td><td>${badge(a.role)}</td><td class="scope">${roles[a.role]}</td><td>${a.last}</td><td>${i ? button("operator", "権限設定", i) : '<span class="dim">自分</span>'}</td></tr>`,
+      `<tr><td>${person(a, i)}</td><td>${badge(a.role)}</td><td class="scope">${roles[a.role]}</td><td>${a.last}</td><td>${(hosted ? a.id === store.actor.id : !i) ? '<span class="dim">自分</span>' : canManage() ? button("operator", "権限設定", i) : "—"}</td></tr>`,
   },
 };
 function updateTable() {
@@ -313,6 +335,7 @@ function updateTable() {
   const matches = items
     .map((record, index) => ({ record, index }))
     .filter(({ record: r }) => {
+      if (hosted) return true;
       const category = r.status || r.kind || r.role;
       return (
         (!filter || types[filter] === category) &&
@@ -322,7 +345,7 @@ function updateTable() {
           .includes(query.trim().toLowerCase())
       );
     });
-  const total = matches.length,
+  const total = hosted ? store.total : matches.length,
     size = 8,
     pages = Math.ceil(total / size);
   pageNo = Math.min(pageNo, pages || 1);
@@ -341,12 +364,12 @@ function updateTable() {
     table(
       head,
       matches
-        .slice(start, start + size)
+        .slice(hosted ? 0 : start, hosted ? size : start + size)
         .map(({ record, index }) => row(record, index)),
     ) + pager;
 }
 function audit(name, detail) {
-  demo.logs.unshift({
+  store.logs.unshift({
     time: now(),
     kind: "監査ログ",
     name,
@@ -357,9 +380,9 @@ function audit(name, detail) {
 // Advance the demo clock by one minute for each management action.
 function now() {
   return (
-    demo.date(0) +
+    store.date(0) +
     " " +
-    new Date((897 + demo.logs.length - 48) * 60000).toISOString().slice(11, 16)
+    new Date((897 + store.logs.length - 48) * 60000).toISOString().slice(11, 16)
   );
 }
 function done(message) {
@@ -400,7 +423,7 @@ function openDialog(title, body, buttons = "", submit) {
 const confirmButton = (text, style = "action") =>
   `<button type="submit" class="${style}">${text}</button>`;
 function userDetail(i) {
-  const u = demo.users[i];
+  const u = store.users[i];
   const active = u.status === "利用中",
     removed = u.status === "退会済み";
   const data = {
@@ -414,7 +437,7 @@ function userDetail(i) {
   openDialog(
     "ユーザー詳細",
     `<div class="split person-detail">${person(u, i)}${badge(u.status, true)}</div>${details(data)}`,
-    removed
+    removed || !canEdit() || (hosted && u.role)
       ? ""
       : confirmButton(
           active ? "利用を停止" : "停止を解除",
@@ -423,7 +446,10 @@ function userDetail(i) {
     () => {
       openDialog(
         active ? "利用を停止しますか？" : "利用停止を解除しますか？",
-        `<p>${esc(u.name)}（${u.id}）さんの利用を${active ? "停止" : "再開"}します。この操作は監査ログに記録されます。</p>` +
+        `<p>${esc(u.name)}（${esc(u.id)}）さんの利用を${active ? "停止" : "再開"}します。この操作は監査ログに記録されます。</p>` +
+          (hosted && active
+            ? "<p>全端末からログアウトし、MCP キーを失効させます。解除後もキーの再発行が必要です。</p>"
+            : "") +
           (active
             ? '<label class="reason">停止理由<textarea name="reason" placeholder="停止する理由を入力" required maxlength="200"></textarea></label>'
             : ""),
@@ -432,6 +458,13 @@ function userDetail(i) {
           active ? "action danger" : "action",
         ),
         (f) => {
+          if (hosted)
+            return store.save(
+              active
+                ? { action: "suspend", id: u.id, reason: f.get("reason") }
+                : { action: "restore", id: u.id, version: Date.parse(u.since) },
+              active ? "利用を停止しました" : "利用停止を解除しました",
+            );
           u.status = active ? "利用停止" : "利用中";
           u.reason = String(f.get("reason") || "").trim();
           audit(
@@ -445,11 +478,11 @@ function userDetail(i) {
   );
 }
 function logDetail(i) {
-  const l = demo.logs[i];
+  const l = store.logs[i];
   openDialog(
     "ログ詳細",
     details({
-      ログID: "LOG-" + (8000 + demo.logs.length - i),
+      ログID: l.id || "LOG-" + (8000 + store.logs.length - i),
       発生日時: l.time,
       種別: l.kind,
       内容: l.name,
@@ -459,20 +492,20 @@ function logDetail(i) {
   );
 }
 function preview(i) {
-  const n = demo.notices[i];
+  const n = store.notices[i];
   openDialog(
     "お知らせのプレビュー",
     `<div class="split">${badge(n.kind)}${badge(n.status, true)}</div><h3>${esc(n.title)}</h3><p>${esc(n.body)}</p>`,
-    confirmButton("編集する"),
+    canEdit() ? confirmButton("編集する") : "",
     () => write(i),
   );
 }
 function write(i) {
-  const existing = demo.notices[i],
+  const existing = store.notices[i],
     published = existing?.status === "公開中";
   const fields = `<label>タイトル<input name="title" autofocus required maxlength="80" placeholder="お知らせのタイトル" value="${esc(existing?.title || "")}"></label>
  <label>カテゴリ<select name="kind">${options(kinds, existing?.kind)}</select></label>
- <label>本文<textarea name="body" required rows="6" maxlength="2000" placeholder="お知らせの内容を入力">${esc(existing?.body || "")}</textarea></label><small>デモ内の操作です。実際のユーザーには配信されません。</small>`;
+ <label>本文<textarea name="body" required rows="6" maxlength="2000" placeholder="お知らせの内容を入力">${esc(existing?.body || "")}</textarea></label><small>${hosted ? "公開するとWebサイトに掲載し、通知を希望するユーザーにメールを送ります。" : "デモ内の操作です。実際のユーザーには配信されません。"}</small>`;
   const actions = `<button type="submit" class="plain" value="secondary">${published ? "公開を終了" : "下書き保存"}</button><button class="action" value="publish">${published ? "更新する" : "公開する"}</button>`;
   openDialog(
     existing ? "お知らせを編集" : "お知らせを作成",
@@ -481,6 +514,35 @@ function write(i) {
     (f, action) => {
       const status =
         action === "secondary" ? (published ? "公開終了" : "下書き") : "公開中";
+      if (hosted) {
+        const category = Object.keys(store.categories).find(
+          (key) => store.categories[key] === f.get("kind"),
+        );
+        const state =
+          status === "下書き"
+            ? "draft"
+            : status === "公開終了"
+              ? "ended"
+              : "published";
+        if (
+          state === "published" &&
+          !published &&
+          !confirm("お知らせを公開し、メール配信を予約しますか？")
+        )
+          return;
+        return store.save(
+          {
+            action: "notice",
+            ...(existing ? { id: existing.id, version: existing.version } : {}),
+            title: f.get("title"),
+            body: f.get("body"),
+            category,
+            status: state,
+          },
+          "お知らせを保存しました",
+          true,
+        );
+      }
       const data = {
         title: f.get("title").trim(),
         kind: f.get("kind"),
@@ -490,7 +552,7 @@ function write(i) {
         author: "Kyosuke",
       };
       if (existing) Object.assign(existing, data);
-      else demo.notices.unshift(data);
+      else store.notices.unshift(data);
       const verb =
         status === "下書き"
           ? "下書き保存"
@@ -508,22 +570,52 @@ function write(i) {
   );
 }
 function operator(i) {
-  const existing = demo.operators[i];
-  if (i === 0) return;
+  const existing = store.operators[i];
+  if (hosted ? !canManage() || existing?.id === store.actor.id : i === 0)
+    return;
   const selected = existing?.role || "閲覧者";
   const fields =
     (existing
       ? `<div class="person-detail">${person(existing, i)}</div>`
-      : `<label>名前<input name="name" autofocus required maxlength="50" placeholder="運営者の名前"></label>
+      : hosted
+        ? '<label>登録済みのメールアドレス<input name="email" type="email" autofocus required maxlength="254" placeholder="name@example.com"></label>'
+        : `<label>名前<input name="name" autofocus required maxlength="50" placeholder="運営者の名前"></label>
  <label>メールアドレス<input name="email" type="email" required maxlength="128" placeholder="name@example.com"></label>`) +
     `<label>権限<select name="role">${options(Object.keys(roles), selected)}</select></label><div class="inset" id="scope">${roles[selected]}</div>
- <p class="hint">デモ用の権限です。実際のアカウントには反映されません。</p>`;
+ <p class="hint">${hosted ? "確認済みのアカウントに権限を付与します。変更はすぐに反映されます。" : "デモ用の権限です。実際のアカウントには反映されません。"}</p>`;
   openDialog(
     existing ? "権限設定" : "運営者を追加",
     fields,
-    confirmButton(existing ? "変更を保存" : "追加する"),
-    (f) => {
+    (hosted && existing
+      ? '<button type="submit" class="plain" value="remove">権限を解除</button>'
+      : "") + confirmButton(existing ? "変更を保存" : "追加する"),
+    (f, action) => {
       const role = f.get("role");
+      if (hosted) {
+        const target = existing
+          ? { id: existing.id, version: Date.parse(existing.version) }
+          : { email: f.get("email") };
+        if (action === "remove") {
+          if (confirm("この運営者の管理画面へのアクセス権限を解除しますか？"))
+            return store.save(
+              { ...target, action: "remove" },
+              "運営権限を解除しました",
+              true,
+            );
+          return;
+        }
+        return store.save(
+          {
+            ...target,
+            action: existing ? "role" : "add",
+            role: Object.keys(store.roleNames).find(
+              (k) => store.roleNames[k] === role,
+            ),
+          },
+          existing ? "権限を変更しました" : "運営者を追加しました",
+          true,
+        );
+      }
       if (existing) {
         if (existing.role === role) {
           modal.close();
@@ -537,18 +629,18 @@ function operator(i) {
       } else {
         const email = f.get("email").trim().toLowerCase(),
           name = f.get("name").trim();
-        if (demo.operators.some((o) => o.email === email)) {
+        if (store.operators.some((o) => o.email === email)) {
           const input = modal.querySelector('[name="email"]');
           input.setCustomValidity("このメールアドレスは登録済みです。");
           input.reportValidity();
           return;
         }
-        demo.operators.push({ name, email, role, last: "未アクセス" });
+        store.operators.push({ name, email, role, last: "未アクセス" });
         audit("運営者を追加", name + "　" + role);
       }
       filter = 0;
       query = "";
-      pageNo = Math.ceil((existing ? i + 1 : demo.operators.length) / 8);
+      pageNo = Math.ceil((existing ? i + 1 : store.operators.length) / 8);
       done(existing ? "権限を変更しました" : "運営者を追加しました");
     },
   );
@@ -579,7 +671,8 @@ main.oninput = (e) => {
   if (e.target.type === "search") {
     query = e.target.value;
     pageNo = 1;
-    updateTable();
+    if (hosted) store.load(true);
+    else updateTable();
   }
 };
 document.addEventListener("click", (e) => {
@@ -604,12 +697,14 @@ document.addEventListener("click", (e) => {
   }
   if (d.no !== undefined) {
     pageNo = +d.no;
-    updateTable();
+    if (hosted) store.load(true);
+    else updateTable();
   }
   if (d.filter !== undefined) {
     filter = +d.filter;
     pageNo = 1;
-    render();
+    if (hosted) store.load();
+    else render();
   }
   if (!d.action) return;
   const handlers = {
@@ -618,10 +713,15 @@ document.addEventListener("click", (e) => {
     log: logDetail,
     write,
     preview,
+    retry() {
+      store.load();
+    },
     clear() {
       query = "";
       filter = 0;
-      render();
+      pageNo = 1;
+      if (hosted) store.load();
+      else render();
     },
     reset() {
       openDialog(
