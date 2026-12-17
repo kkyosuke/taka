@@ -11,3 +11,4 @@ public/demo/
 .generated/
 next-env.d.ts
 public/site/
+.open-next/

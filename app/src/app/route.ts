@@ -1,11 +1,11 @@
-import { readFile } from "node:fs/promises";
+import pages from "../../.generated/pages.json";
 import { renderNews } from "@/server/admin/news";
 import { publicNews } from "@/server/admin/read";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 
 export async function GET() {
   const page = (await getSession()) ? "board" : "site";
-  let html = await readFile(process.cwd() + `/.generated/${page}.html`, "utf8");
+  let html = pages[page];
   if (page === "site") {
     const news = renderNews(await publicNews(getTaskDatabase()));
     html = html.replace("<!-- public-news -->", () => news);

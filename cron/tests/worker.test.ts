@@ -109,3 +109,29 @@ test("毎分の起動は通知だけを処理し、配信失敗と不正な応�
   counts.failed = -1;
   await assert.rejects(worker.scheduled(event, env), /Unexpected/);
 });
+
+test("本番の Cron は公開ネットワークを経由せず Web binding を使う", async () => {
+  let sent = false;
+  const WEB = {
+    async fetch(url: URL | string | Request) {
+      assert.equal(
+        String(url),
+        env.TAKA_ORIGIN + "/api/internal/notifications",
+      );
+      sent = true;
+      return globalThis.Response.json({
+        sent: 0,
+        skipped: 0,
+        retry: 0,
+        failed: 0,
+      });
+    },
+  };
+  await worker.scheduled(
+    { cron: "* * * * *", scheduledTime: 0 } as Parameters<
+      typeof worker.scheduled
+    >[0],
+    { ...env, WEB },
+  );
+  assert.ok(sent);
+});

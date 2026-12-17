@@ -1,0 +1,73 @@
+# Cloudflare 本番環境
+
+[構成定義](../infra/index.ts) · [GitHub Actions](../.github/workflows/ci.yml) · [反映手順の実装](../infra/release.sh)
+
+```mermaid
+flowchart LR
+  Human[ブラウザ] --> Domain[独自ドメイン]
+  AI[MCP クライアント] -->|POST /mcp| Domain
+  Domain --> Web[taka-web / OpenNext]
+  Web --> Assets[Workers Static Assets]
+  Web --> DB[(D1 / taka-prd)]
+  Web --> Mail[Resend]
+  Cron[Cron Triggers] --> Schedule[taka-schedules]
+  Schedule -->|Service Binding WEB + 専用鍵| Web
+  Actions[GitHub Actions / prd] --> Pulumi[Pulumi / taka / prd]
+  Pulumi --> R2[(非公開 R2 / state)]
+  Pulumi --> Web
+  Pulumi --> Schedule
+  Pulumi --> DB
+  Actions -->|Wrangler SQL| DB
+```
+
+本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信鍵、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分。
+
+## 初回準備
+
+1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。OpenNext、認証、日次生成の CPU 使用量を考慮し Workers Paid を推奨する。
+2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
+3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts と D1 の編集、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。Resend は送信ドメインの検証を済ませ、送信専用キーを使う。
+4. GitHub の Settings → Environments で `prd` を作る。デプロイ元を `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
+
+| 種別 | 名前 | 値 |
+| --- | --- | --- |
+| Variables | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` | それぞれ 32 桁の小文字の 16 進数 |
+| Variables | `CLOUDFLARE_CUSTOM_DOMAIN` | ホスト名のみ。例 `taka.example.org` |
+| Variables | `R2_STATE_BUCKET` | state 用バケット名。標準の R2 エンドポイントを使用 |
+| Variables | `TAKA_EMAIL_FROM` | 検証済み送信元のメールアドレス |
+| Secrets | `CLOUDFLARE_API_TOKEN` | Cloudflare リソース管理と D1 適用用 |
+| Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
+| Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |
+| Secrets | `BETTER_AUTH_SECRET`, `TAKA_CRON_SECRET` | 用途別の独立した乱数。パスフレーズも含め `openssl rand -hex 32` を毎回別に実行 |
+| Secrets | `RESEND_API_KEY` | 確認コードと通知の送信用 |
+| Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
+
+`BETTER_AUTH_URL` と `TAKA_ORIGIN` はホスト名から生成する。Pulumi の秘密値を Worker の secret_text に割り当てる。秘密値をログや Git、ビルド時の環境に含めない。CI 用の認証情報をアプリには渡さない。
+
+## リリース
+
+- PR・main への push では検証だけを実行する。GitHub Actions の **CI and Cloudflare production** → **Run workflow** で `main` を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
+- 置換・削除や予期しない公開先がないか確認し、同じ main のコミットで `up` を実行する。検証成功と main の先頭であることを確認してから、D1 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1 と Worker とドメインは Pulumi の削除保護付き。
+- `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を自動確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
+- 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
+
+## 障害対応
+
+- 旧 Worker も動作する追加型の移行を先にリリースし、削除は後続リリースに分ける。既存 D1 の変更前にはバックアップと Time Travel の復旧可能時点を確認する。適用失敗時は公開を止める。適用済み SQL を確認し原因を直してから再実行する。
+- 公開後の検査失敗で自動復元は行わない。緊急時は Workers の Deployments から互換性のある直前のバージョンに戻し、main の修正を再反映する。D1 のデータは別管理。復旧時点以降の書き込みを確認してから復元を判断する。
+- Cron Trigger は provider の削除操作で Cloudflare に残る。停止時はスケジュールを空にして反映し、管理画面で実行停止を確認する。[日次生成の再実行](schedules.md)・[通知の監視](notifications.md)も参照。
+
+## ローカル検証
+
+Node.js 24、Bun 1.4.5、Pulumi CLI 3.280.0 と Cloudflare provider 6.25.0 を使う。OpenNext による設定の混入を防ぐため、`.env.local` や `.dev.vars` がないクリーンな作業ツリーを使う。次のコマンドでは本番の資格情報は不要。
+
+```sh
+bun install --frozen-lockfile
+bun run lint && bun run typecheck && bun run test && bun run build
+bun run --cwd mcp test:mutation && bun run --cwd infra test:mutation
+node_modules/.bin/playwright install chromium
+bun run test:e2e
+(cd app && ../node_modules/.bin/wrangler d1 migrations apply DB --local)
+bun run --cwd app build:worker && bun run --cwd app test:worker
+bash infra/test-preview.sh
+```

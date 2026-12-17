@@ -33,6 +33,8 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     ).status(),
   ).toBe(403);
   await page.goto("/#tasks");
+  // A hash navigation reuses the empty board from login. Load the API fixtures now.
+  await page.reload();
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const editor = page.locator("#request-editor");

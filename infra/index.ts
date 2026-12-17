@@ -1,0 +1,157 @@
+import * as cf from "@pulumi/cloudflare";
+import * as pulumi from "@pulumi/pulumi";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { production } from "./config.ts";
+
+const cfg = production(process.env, pulumi.getStack());
+const { accountId, origin } = cfg;
+const app = JSON.parse(readFileSync("../../app/wrangler.json", "utf8"));
+const cron = JSON.parse(readFileSync("../../cron/wrangler.jsonc", "utf8"));
+const [binding] = app.d1_databases;
+const db = new cf.D1Database(
+  "taka-db",
+  {
+    accountId,
+    name: binding.database_name,
+    primaryLocationHint: "apac",
+  },
+  { protect: true },
+);
+export const databaseId = db.id;
+export const url = origin;
+
+function worker(name: string) {
+  return new cf.Worker(
+    name,
+    {
+      accountId,
+      name,
+      subdomain: { enabled: false, previewsEnabled: false },
+      observability: { enabled: true, headSamplingRate: 0.1 },
+    },
+    { protect: true },
+  );
+}
+
+// Keep paths stable between runners. Include file changes in the version diff.
+function bundle(file: string, directory?: string) {
+  const hash = createHash("sha256");
+  function add(path: string) {
+    hash
+      .update(path + "\0")
+      .update(createHash("sha256").update(readFileSync(path)).digest());
+  }
+  add(file);
+  if (directory) {
+    for (const entry of readdirSync(directory, {
+      recursive: true,
+      withFileTypes: true,
+    }).sort((a, b) =>
+      resolve(a.parentPath, a.name).localeCompare(
+        resolve(b.parentPath, b.name),
+      ),
+    )) {
+      if (entry.isFile()) add(entry.parentPath + "/" + entry.name);
+    }
+  }
+  return {
+    mainModule: "worker.js",
+    modules: [
+      {
+        name: "worker.js",
+        contentFile: resolve(file),
+        contentType: "application/javascript+module",
+      },
+    ],
+    annotations: { workersMessage: "sha256:" + hash.digest("hex") },
+    deploy: false,
+  };
+}
+function deploy(
+  name: string,
+  script: cf.Worker,
+  args: Omit<cf.WorkerVersionArgs, "workerId" | "accountId">,
+  dependsOn: pulumi.Resource[] = [],
+) {
+  const version = new cf.WorkerVersion(
+    name + "-version",
+    { accountId, workerId: script.id, ...args },
+    {
+      dependsOn,
+      retainOnDelete: true,
+      additionalSecretOutputs: ["bindings"],
+    },
+  );
+  return new cf.WorkersDeployment(name + "-live", {
+    accountId,
+    scriptName: script.name,
+    strategy: "percentage",
+    versions: [{ versionId: version.id, percentage: 100 }],
+  });
+}
+const secret = (name: string, value: string) => ({
+  name,
+  type: "secret_text",
+  text: pulumi.secret(value),
+});
+const web = worker(app.name);
+const live = deploy("web", web, {
+  ...bundle(
+    "../../app/.open-next/upload/worker.js",
+    "../../app/" + app.assets.directory,
+  ),
+  compatibilityDate: app.compatibility_date,
+  compatibilityFlags: app.compatibility_flags,
+  assets: {
+    directory: resolve("../../app", app.assets.directory),
+    config: { htmlHandling: app.assets.html_handling },
+  },
+  bindings: [
+    { type: "assets", name: app.assets.binding },
+    { type: "d1", name: binding.binding, id: db.id },
+    { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
+    { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
+    secret("BETTER_AUTH_SECRET", cfg.auth),
+    secret("TAKA_CRON_SECRET", cfg.cron),
+    secret("RESEND_API_KEY", cfg.resend),
+    ...(cfg.admins ? [secret("TAKA_ADMIN_EMAILS", cfg.admins)] : []),
+  ],
+});
+const domain = new cf.WorkersCustomDomain(
+  "web-domain",
+  {
+    accountId,
+    service: web.name,
+    hostname: cfg.hostname,
+    zoneId: cfg.zoneId,
+    enabled: true,
+  },
+  { dependsOn: [live], protect: true },
+);
+
+const scheduler = worker(cron.name);
+const scheduled = deploy(
+  "cron",
+  scheduler,
+  {
+    ...bundle("../../cron/dist/index.js"),
+    compatibilityDate: cron.compatibility_date,
+    bindings: [
+      { type: "service", name: "WEB", service: web.name },
+      { type: "plain_text", name: "TAKA_ORIGIN", text: origin },
+      secret("TAKA_CRON_SECRET", cfg.cron),
+    ],
+  },
+  [domain, live],
+);
+new cf.WorkersCronTrigger(
+  "schedules",
+  {
+    accountId,
+    scriptName: scheduler.name,
+    schedules: cron.triggers.crons.map((cron: string) => ({ cron })),
+  },
+  { dependsOn: [scheduled] },
+);

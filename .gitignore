@@ -6,3 +6,7 @@ node_modules/
 /cron/dist/
 .wrangler/
 .dev.vars*
+/infra/dist/
+/infra/.pulumi/
+/infra/Pulumi.*.yaml
+/app/.wrangler-prd-*.json

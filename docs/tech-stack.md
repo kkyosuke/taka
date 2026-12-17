@@ -11,7 +11,7 @@
 - **定期実行** — Cloudflare Cron Triggers で Worker の `scheduled()` を日次生成と毎分の [通知配信](notifications.md) に分けて起動する。[日次生成](schedules.md) は日本時間 0 時に動かす。Cron 式を `0 15 * * *`（UTC）とし、[当日分の子タスク](requirements.md)を一括生成する。D1 では `(schedule_id, scheduled_at)` に一意制約を設ける。
 - **AI 連携** — taka が [MCP サーバー](mcp.md) を提供する。各クライアントで共通のツールと権限判定を使う。Bun ワークスペースの `@taka/mcp` に公式 TypeScript SDK で実装し、Streamable HTTP と stdio ブリッジに対応する。
 
-人の閲覧・返信権限と AI の更新権限を分ける。人のログインには [Better Auth とパスキー](../app/README.md) を導入し、現在は Node.js の SQLite に認証データを保存する。AI はエージェントごとの Bearer キーで同じ所有者のボードに接続する。画面は約 15 秒間隔で更新する。
+人の閲覧・返信権限と AI の更新権限を分ける。人のログインには [Better Auth とパスキー](../app/README.md) を導入し、ローカルでは Node.js の SQLite、[本番の OpenNext Worker](deployment.md) では D1 に認証データを保存する。AI はエージェントごとの Bearer キーで同じ所有者のボードに接続する。画面は約 15 秒間隔で更新する。
 
 ## 将来、人向けの CLI を追加する場合
 

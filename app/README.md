@@ -1,6 +1,6 @@
 # 鷹の認証アプリ
 
-Next.js 16、React 19、Better Auth でパスワードレス認証を行う。パスキーの公開鍵、アカウント、セッションは Node.js の SQLite に保存する。ログイン後は [タスク管理 API](../docs/task-api.md) と同じ DB のタスクを表示し、Todo と詳細からの返信を保存する。既存環境も起動前に `bun run db:migrate` を実行する。
+Next.js 16、React 19、Better Auth でパスワードレス認証を行う。パスキーの公開鍵、アカウント、セッションはローカル開発では Node.js の SQLite、本番では D1 に保存する。ログイン後は [タスク管理 API](../docs/task-api.md) と同じ DB のタスクを表示し、Todo と詳細からの返信を保存する。ローカルの既存環境も起動前に `bun run db:migrate` を実行する。
 
 ## ローカル起動
 
@@ -33,7 +33,7 @@ bun run dev --hostname 127.0.0.1
 
 - `BETTER_AUTH_URL` にユーザーが開く固定の HTTPS オリジンを指定する。ホスト名が RP ID になり、登録したパスキーは他のドメインには引き継がれない。スマホの実機確認には、端末から到達できる HTTPS ドメインを使う。
 - `BETTER_AUTH_SECRET` は32バイト以上の乱数から作成し、安全に管理する。`TAKA_LOCAL_MAIL=0` にして、Resend の `RESEND_API_KEY` と送信元 `TAKA_EMAIL_FROM` を設定する。ローカルメールは localhost 以外と本番実行時に拒否する。
-- Node.js の永続ディスクに `TAKA_DATA_DIR`（既定は `.data`）を用意し、公開ディレクトリの外に置く。デプロイ時に環境変数を設定して `bun run db:migrate`、`bun run build`、`bun run start` を実行する。ビルド時に生成する `.generated` と `public` も必要になる。Cloudflare D1 への移行は別途行う。
+- [本番は Cloudflare Workers と D1](../docs/deployment.md) を使用する。`build:worker` で本番用 DB アダプターを選択し、D1 のバインディングはリクエスト内で取得する。
 
 ## 確認
 

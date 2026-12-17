@@ -89,3 +89,9 @@ const admin = (await readFile(adminDir + "/index.html", "utf8"))
   )
   .replace("<body>", "<body data-hosted>");
 await writeFile(".generated/admin.html", admin);
+
+// Static imports let workerd serve the protected HTML without a writable filesystem.
+await writeFile(
+  ".generated/pages.json",
+  JSON.stringify({ site, board, admin }),
+);
