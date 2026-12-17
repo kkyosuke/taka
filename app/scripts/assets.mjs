@@ -19,14 +19,29 @@ for (const file of await readdir("../docs/mockups")) {
     source.replaceAll("../../assets/brand/", "/brand/"),
   );
 }
-// Serve the demo document only after the server has checked the session.
+// The public sample uses the local mock settings and never enters authenticated mode.
 const template = await readFile("../docs/mockups/index.html", "utf8");
-const board = template
+const demo = template
   .replaceAll("../../assets/brand/", "/brand/")
-  .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"')
-  .replace("<body>", "<body data-authenticated>");
+  .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"');
+await writeFile("public/demo/preview.html", demo);
+const board = demo.replace("<body>", "<body data-authenticated>");
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
+
+// Keep the standalone landing page usable from docs/ without an app server.
+await mkdir("public/site", { recursive: true });
+for (const file of ["site.css", "site.js", "courier.svg"]) {
+  await copyFile("../docs/site/" + file, "public/site/" + file);
+}
+const site = (await readFile("../docs/site/index.html", "utf8"))
+  .replaceAll("../../assets/brand/", "/brand/")
+  .replace('"site.css"', '"/site/site.css"')
+  .replace('"site.js"', '"/site/site.js"')
+  .replace('"./courier.svg"', '"/site/courier.svg"')
+  .replace('"../mockups/index.html"', '"/demo/preview.html"')
+  .replace("<!-- account-links -->", '<a href="/login">ログイン</a>');
+await writeFile(".generated/site.html", site);
 
 // The PC console uses fictional data only. Serve its HTML behind the admin route.
 const adminDir = "../docs/admin";

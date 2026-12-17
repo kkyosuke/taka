@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 
 export async function GET() {
-  if (!(await getSession())) redirect("/login");
-  const html = await readFile(process.cwd() + "/.generated/board.html", "utf8");
+  const page = (await getSession()) ? "board" : "site";
+  const html = await readFile(
+    process.cwd() + `/.generated/${page}.html`,
+    "utf8",
+  );
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
