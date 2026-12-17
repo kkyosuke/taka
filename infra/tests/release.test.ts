@@ -41,7 +41,7 @@ test("preview は読み取りのみ。D1 の異常で公開を止め、再試行
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   for (const path of ["infra", "app", "node_modules/.bin"])
     mkdirSync(join(dir, path), { recursive: true });
-  for (const file of ["release.sh", "config.ts"])
+  for (const file of ["release.sh", "config.ts", "preflight.mjs"])
     cpSync(file, join(dir, "infra", file));
   cpSync("../app/wrangler.json", join(dir, "app/wrangler.json"));
   const trace = join(dir, "log");
@@ -125,4 +125,23 @@ exit "$RESULT"
     success.map((s) => s.replaceAll("prd", "dev")),
   );
   assert.deepEqual(run("up", false, 0, id, "unknown"), [""]);
+});
+
+test("設定不足を値を含めず Actions のエラー欄に表示する", () => {
+  const proc = spawnSync(process.execPath, ["preflight.mjs", "dev"], {
+    env: {
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+      CLOUDFLARE_API_TOKEN: "example-private",
+      CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
+      R2_STATE_BUCKET: "https://private.example.org",
+      BETTER_AUTH_SECRET: "example-short",
+    },
+    encoding: "utf8",
+  });
+  assert.equal(proc.status, 1);
+  assert.match(proc.stderr, /::error .*R2_STATE_BUCKET/);
+  assert.match(proc.stderr, /::error .*BETTER_AUTH_SECRET/);
+  assert.match(proc.stderr, /::error .*R2_ACCESS_KEY_ID/);
+  assert.doesNotMatch(proc.stderr, /private|example-short/);
+  assert.equal(proc.stdout, "");
 });

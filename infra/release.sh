@@ -5,20 +5,21 @@ cd "$(dirname "$0")"
 stack=${2:?Specify dev or prd}
 case "$stack" in dev|prd) ;; *) exit 2 ;; esac
 case "$1" in preview|up) ;; *) exit 2 ;; esac
-: "${CLOUDFLARE_API_TOKEN:?}" "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${PULUMI_CONFIG_PASSPHRASE:?}"
-bucket=$(node --input-type=module -e '
-  import {deployment, stateBucket} from "./config.ts";
-  const cfg=deployment(process.env,process.argv[1]);
-  console.log(stateBucket(process.env.R2_STATE_BUCKET,cfg.accountId));
-' "$stack")
+bucket=$(node preflight.mjs "$stack")
 export PULUMI_BACKEND_URL="s3://${bucket}?endpoint=https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com&region=auto&s3ForcePathStyle=true&awssdk=v2"
 export AWS_EC2_METADATA_DISABLED=true AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 export PULUMI_SKIP_UPDATE_CHECK=true
 stack_args=("$stack" --non-interactive)
 if [[ "${CREATE_STACK:-false}" == true ]]; then stack_args+=(--create); fi
-pulumi stack select "${stack_args[@]}"
+pulumi stack select "${stack_args[@]}" || {
+  echo "::error title=Pulumi state::Check R2 bucket, Object Read and Write credentials, stack initialization and passphrase." >&2
+  exit 1
+}
 args=(--stack "$stack" --non-interactive)
-pulumi preview "${args[@]}"
+pulumi preview "${args[@]}" || {
+  echo "::error title=Pulumi preview::Check the provider error, including account access and Zone Read for the custom domain." >&2
+  exit 1
+}
 if [[ "$1" == preview ]]; then exit 0; fi
 
 # On the first run the database must exist before any code receives traffic.
