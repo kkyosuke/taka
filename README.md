@@ -50,7 +50,7 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 
 [ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。[本番へのデプロイ](docs/deployment.md)では OpenNext で Web と MCP を Workers に配置します。[定期タスクの運用手順](docs/schedules.md) に従って Cron Worker と Web に共通の秘密鍵を設定します。
 
-セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。鷹のアイコンからエージェントごとのキーを発行し、[接続ガイド](docs/mcp.md) に従ってクライアントを設定してください。
+セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。[接続ガイド](docs/mcp.md) から Codex・Claude Code 用プラグイン（dev）と OAuth の手順を確認できます。従来の API キーも利用できます。
 
 ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。ミューテーションテストは `bun run --cwd mcp test:mutation` と `bun run --cwd infra test:mutation` で実行します。
 

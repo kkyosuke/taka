@@ -1,3 +1,5 @@
+import { oauthActor } from "@/server/oauth/grants";
+import { issuer } from "@/server/oauth/protocol";
 import { report } from "@/lib/operations";
 import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
@@ -19,9 +21,18 @@ function rejectRequest(status: number) {
     status,
     headers: {
       "Cache-Control": "private, no-store",
-      ...(status === 401 ? { "WWW-Authenticate": 'Bearer realm="taka"' } : {}),
+      ...(status === 401
+        ? {
+            "WWW-Authenticate": `Bearer realm="taka", resource_metadata="${issuer()}/.well-known/oauth-protected-resource/mcp", scope="mcp"`,
+          }
+        : {}),
     },
   });
+}
+
+export function GET(request: Request) {
+  if (!request.headers.has("authorization")) return rejectRequest(401);
+  return new Response(null, { status: 405, headers: { Allow: "POST" } });
 }
 
 export async function POST(request: Request) {
@@ -39,7 +50,10 @@ async function respond(request: Request) {
   try {
     const db = getTaskDatabase();
     // Never use the browser's session as an MCP identity.
-    const actor = await resolveActor(db, authorization, async () => undefined);
+    const oauth = /^Bearer (taka_mcp_[A-Za-z0-9_-]{43})$/i.exec(authorization);
+    const actor = oauth
+      ? await oauthActor(db, oauth[1])
+      : await resolveActor(db, authorization, async () => undefined);
     return await handleMcp(request, {
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),

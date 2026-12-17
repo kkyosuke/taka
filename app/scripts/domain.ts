@@ -24,6 +24,7 @@ export function migrateDomain(db: DatabaseSync) {
         .replace("r.user_id=NEW.user_id", "r.user_id=NEW.userId"),
     ],
     ["0004_web_requests", read("0004_web_requests.sql")],
+    ["0005_mcp_oauth", read("0005_mcp_oauth.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

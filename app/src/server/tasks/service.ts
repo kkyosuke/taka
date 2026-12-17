@@ -8,12 +8,14 @@ import {
   eq,
   inArray,
   isNull,
+  isNotNull,
   lte,
   ne,
   or,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import { mcpGrant } from "../db/schema/oauth.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, project } from "../db/schema/board.ts";
 import {
@@ -140,11 +142,21 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .select({
       id: agent.id,
       name: agent.name,
+      oauthName: mcpGrant.clientName,
+      oauthExpiresAt: mcpGrant.expiresAt,
+      oauthUsedAt: mcpGrant.lastUsedAt,
       lastUsedAt: agentCredential.lastUsedAt,
       expiresAt: agentCredential.expiresAt,
       revokedAt: agentCredential.revokedAt,
     })
     .from(agent)
+    .leftJoin(
+      mcpGrant,
+      and(
+        eq(mcpGrant.agentId, agent.id),
+        isNotNull(mcpGrant.accessHash),
+      ),
+    )
     .leftJoin(agentCredential, eq(agentCredential.id, agent.id))
     .where(and(eq(agent.boardId, boardId), isNull(agent.disabledAt)))
     .orderBy(asc(agent.createdAt), asc(agent.id));

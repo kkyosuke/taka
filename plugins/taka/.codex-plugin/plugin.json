@@ -1,0 +1,14 @@
+{
+  "name": "taka",
+  "version": "0.1.0",
+  "description": "鷹のタスクを引き受け、進捗と質問を共有します（dev）。",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "鷹 · taka (dev)",
+    "shortDescription": "鷹のタスク・進捗・定期タスクを操作",
+    "category": "Productivity",
+    "logo": "./assets/icon.png",
+    "brandColor": "#064AC3"
+  }
+}

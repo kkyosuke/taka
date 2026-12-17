@@ -38,6 +38,7 @@ erDiagram
     board ||--o{ project : classifies
     board ||--o{ agent : authorizes
     agent ||--o{ agent_credential : authenticates
+    agent ||--o| mcp_grant : authorizes
     board ||--o{ schedule : contains
     agent ||--o{ schedule : creates
     schedule ||--|{ schedule_revision : versions
@@ -58,6 +59,7 @@ erDiagram
 | board | owner_id 一意。作成後の所有者変更を禁止 |
 | project | 同じボードの有効なタグ名は一意。アーカイブ時も既存タスクの参照を保持 |
 | agent | board_id は固定。disabled_at があれば接続不可。無効化しても既存の担当と履歴は残る |
+| mcp_grant | エージェントごとに OAuth 接続 1 件。未交換の認可コードと PKCE、または発行後のアクセストークンと更新トークンを保持。コードとトークンはハッシュだけを保存し、同じ行の条件付き更新で再利用を防ぐ。利用停止時と接続解除時に削除する |
 | agent_credential | agent_id、token_hash 一意、expires_at、revoked_at、last_used_at。1 エージェントに複数の鍵を発行可能 |
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |
 | schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |

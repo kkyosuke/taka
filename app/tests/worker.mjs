@@ -223,4 +223,89 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
         text.includes(origin + "/#notifications"),
     ),
   );
+  // Exercise packaged Next.js routes and the real D1 column mappings.
+  const metadata = await (
+    await check("/.well-known/oauth-protected-resource/mcp", 200)
+  ).json();
+  assert.equal(metadata.resource, origin + "/mcp");
+  await check("/.well-known/oauth-authorization-server", 200);
+  const redirect_uri = "http://localhost:8082/callback";
+  const registration = await check("/oauth/register", 201, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Codex",
+      redirect_uris: [redirect_uri],
+    }),
+  });
+  const { client_id } = await registration.json();
+  const code_verifier = "A".repeat(43);
+  const query = new URLSearchParams({
+    client_id,
+    redirect_uri,
+    response_type: "code",
+    state: "roundtrip",
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256")
+      .update(code_verifier)
+      .digest("base64url"),
+    resource: metadata.resource,
+    scope: "mcp",
+  }).toString();
+  const consent = await check("/oauth/authorize?" + query, 200, {
+    headers: { cookie },
+  });
+  assert.match(
+    consent.headers.get("content-security-policy") ?? "",
+    /frame-ancestors 'none'/,
+  );
+  const html = await consent.text();
+  const fields = new URLSearchParams({ agent: "new", decision: "allow" });
+  for (const name of ["query", "time", "approval"]) {
+    const match = html.match(new RegExp('name="' + name + '" value="([^"]+)"'));
+    assert.ok(match, name);
+    fields.set(name, match[1].replaceAll("&amp;", "&"));
+  }
+  const redirect = await check("/oauth/consent", 303, {
+    method: "POST",
+    headers: {
+      cookie,
+      origin,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: fields.toString(),
+    redirect: "manual",
+  });
+  const code = new URL(redirect.headers.get("location")).searchParams.get(
+    "code",
+  );
+  assert.ok(code);
+  const tokens = await check("/oauth/token", 200, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      client_id,
+      redirect_uri,
+      code_verifier,
+    }).toString(),
+  });
+  const { access_token } = await tokens.json();
+  const mcp = {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + access_token,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  };
+  await check("/mcp", 200, mcp);
+  await check("/oauth/revoke", 200, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id, token: access_token }).toString(),
+  });
+  await check("/mcp", 401, mcp);
 });

@@ -156,7 +156,10 @@ const preferences = (() => {
       ...items.map((a, i) => ({
         ...a,
         a: i + 1,
-        last: a.lastUsedAt ? formatTime(a.lastUsedAt) : "未使用",
+        last: [a.lastUsedAt, a.oauthUsedAt].some(Boolean)
+          ? formatTime([a.lastUsedAt, a.oauthUsedAt].filter(Boolean).sort().at(-1))
+          : "未使用",
+        oauth: Date.parse(a.oauthExpiresAt) > Date.now(),
         active: !a.revokedAt && Date.parse(a.expiresAt) > Date.now(),
       })),
     );
@@ -170,10 +173,10 @@ const preferences = (() => {
     );
   }
   function agentsView() {
-    const connected = agents.filter((a) => a.active).length;
+    const connected = agents.filter((a) => a.active || a.oauth).length;
     return (
       banner(
-        `<b>${connected}</b> / ${agents.length} ${live ? "キー有効" : "接続中"}`,
+        `<b>${connected}</b> / ${agents.length} 接続中`,
         live ? "MCP・タスク API の利用状況" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
@@ -182,7 +185,7 @@ const preferences = (() => {
       <a class="s-line" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
         <div><strong>${escape(item.name)}</strong><small>最終接続　${item.last}</small></div>
-        <span class="s-state ${item.active ? "online" : ""}">${live ? (item.active ? "有効" : "キーなし") : item.active ? "接続中" : "未接続"}</span>${arrow}
+        <span class="s-state ${item.active || item.oauth ? "online" : ""}">${live ? (item.oauth ? "OAuth" : item.active ? "有効" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>`,
         )
         .join("")}</div>` +
@@ -238,9 +241,14 @@ const preferences = (() => {
       if (!agent) return agentsView();
       return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
         <h3>Streamable HTTP</h3>
-        <p class="s-lead">AI の MCP 設定に次の URL を入力し、認証に Bearer トークンを選んで API キーを設定してください。</p>
+        <p class="s-lead">Codex・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
         <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー">${glyph("copy")}</button></div>
         <p class="s-note" id="copy-status" role="status"></p>
+        <h3>OAuth</h3>
+        <p class="s-note">${agent.oauth ? escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "未接続です。OAuth なら API キーの発行は不要です。"}</p>
+        ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-index="${i}">OAuth 接続を解除</button>` : ""}
+        <p id="oauth-status" role="status"></p>
+        <h3>API キー</h3>
         <p class="s-note">このキーを持つ AI はボード全体のタスクと返信を読み、タスクを登録・更新できます。AI ごとに別のキーを使ってください。</p>
         <p class="s-note">${agent.active ? "有効期限　" + formatTime(agent.expiresAt) + "（日本時間）" : "キーは発行から 90 日間有効です。"}</p>
         <div id="key-result" role="status"></div>
@@ -434,6 +442,22 @@ const preferences = (() => {
       a.active = !a.active;
       a.last = "たった今";
       show("mcp", index);
+    }
+    if (live && action === "disconnect-oauth") {
+      const agent = agents[index];
+      if (!confirm("このエージェントの OAuth 接続を解除しますか？")) return;
+      button.disabled = true;
+      try {
+        await liveBoard.api("agents/" + agent.id + "/oauth", "DELETE");
+        if (!button.isConnected) return;
+        agent.oauth = false;
+        show("mcp", index);
+        get("#oauth-status").textContent = "OAuth 接続を解除しました。";
+      } catch {
+        if (!button.isConnected) return;
+        button.disabled = false;
+        get("#oauth-status").textContent = "接続を解除できませんでした。";
+      }
     }
     if (live && (action === "issue" || action === "revoke")) {
       const agent = agents[index],
