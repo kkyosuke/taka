@@ -7,8 +7,8 @@ Next.js 16、React 19、Better Auth でパスワードレス認証を行う。�
 Node.js 24 と Bun 1.4 を使う。リポジトリのルートで、初回のみ次のコマンドで設定を作る。すでに設定済みの場合は秘密鍵を維持する。
 
 ```sh
-cd app
 bun install --frozen-lockfile
+cd app
 umask 077
 test -f .env.local || sed "s/^BETTER_AUTH_SECRET=$/BETTER_AUTH_SECRET=$(openssl rand -hex 32)/" .env.example > .env.local
 bun run db:migrate
@@ -19,6 +19,8 @@ bun run dev --hostname 127.0.0.1
 2. ローカル開発用の `TAKA_LOCAL_MAIL=1` ではメールを配信せず、`app/.data/last-email.txt` に直近の宛先と確認コードを保存する。5分以内に6桁のコードを入力する。OTP は DB にハッシュとして保存し、誤入力は3回まで受け付ける。
 3. 「パスキーを登録」で端末の本人確認を行う。パスキーを登録せずに「Todo を開く」も選べる。
 4. ログアウトし、「パスキーでログイン」から Todo に戻る。別端末での再登録や復旧には同じメールアドレスで確認コードを受け取る。
+
+[MCP の接続ガイド](../docs/mcp.md) に従って、ログイン後に AI を追加する。Web サーバーの `/mcp` に Streamable HTTP で接続できる。
 
 ## 認証の仕組み
 

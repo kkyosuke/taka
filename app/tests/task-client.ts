@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 
 export async function registerAgent(page: Page, name: string) {
@@ -33,4 +34,20 @@ export function agentClient(page: Page, token: string) {
     expect(response.status(), json.error ?? path).toBe(status);
     return json;
   };
+}
+
+export async function login(page: Page, email: string) {
+  await page.goto("/login");
+  await page.getByLabel("メールアドレス").fill(email);
+  await page.getByRole("button", { name: "確認コードを送信" }).click();
+  await expect(page.getByLabel("確認コード")).toBeVisible();
+  const [to, otp] = (
+    await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
+  ).split("\n");
+  expect(to).toBe(email);
+  await page.getByLabel("確認コード").fill(otp);
+  await page.getByRole("button", { name: "確認して続ける" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await page.goto("/");
+  await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
 }

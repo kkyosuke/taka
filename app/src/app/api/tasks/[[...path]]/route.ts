@@ -13,6 +13,7 @@ import {
   missing,
   parseBody,
   TaskError,
+  taskErrorStatus,
 } from "@/server/tasks/validation";
 
 export const runtime = "nodejs";
@@ -70,11 +71,7 @@ async function handle(request: Request, context: Context) {
   } catch (error) {
     if (error instanceof TaskError)
       return json({ error: error.message }, error.status);
-    const reason = error instanceof Error ? String(error.cause) : "";
-    if (
-      reason.includes("invalid task transition") ||
-      reason.includes("UNIQUE constraint failed")
-    )
+    if (taskErrorStatus(error) === 409)
       return json(
         { error: "操作が競合したか、現在の状態では実行できません。" },
         409,

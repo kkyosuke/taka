@@ -1,0 +1,25 @@
+{
+  "name": "@taka/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "exports": { ".": "./src/server.ts" },
+  "scripts": {
+    "start": "node src/stdio.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src tests",
+    "test:mutation": "node tests/mutations.mjs",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "oxlint": "^1.98.0",
+    "typescript": "5"
+  }
+}

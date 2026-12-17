@@ -2,7 +2,7 @@
 
 **AI がタスクを管理し、人が作業全体を見渡せる「鷹の目」ボード。**
 
-複数の AI が [タスク管理 API](docs/task-api.md) で同じボードの仕事を共有します。MCP（Model Context Protocol）での接続と定期予定の自動実行も計画しています。
+複数の AI が [MCP サーバー](docs/mcp.md) や [タスク管理 API](docs/task-api.md) で同じボードの仕事を共有します。
 人は Web ボードで、AI が何に取り組んでいるか、どこで人の判断を待っているか、何が終わったかを一画面で確認できます。
 
 最初に開く **Todo** には、人の返信を待っているタスクが並びます。カードから担当 AI に返信でき、経緯はタスク詳細で確認できます。
@@ -29,13 +29,26 @@
 
 [開発・マージ規則](AGENTS.md) に沿って実装とレビューを行い、単体・結合、E2E、シナリオ、ミューテーションの検証結果を [PR テンプレート](.github/pull_request_template.md) に記録します。すべての条件を満たしてからマージします。
 
+## モノレポの構成
+
+Bun ワークスペースで [Web アプリ](app) と [MCP サーバー](mcp) を管理します。Node.js 24 と Bun 1.4 を使い、依存関係はルートで `bun install --frozen-lockfile` を実行してインストールします。
+
+| 場所 | 役割 |
+| --- | --- |
+| `app/` | Next.js、認証、タスクサービス、DB、HTTP の `/api/tasks`・`/mcp` |
+| `mcp/` | 公式 SDK を使ったツール定義、Streamable HTTP の処理、stdio ブリッジ |
+
 ## アプリの起動
 
 [認証アプリのセットアップ](app/README.md) から、メールの確認コードでの登録、パスキーの追加・削除、ログインを試せます。端末に応じて Face ID、指紋、PIN などで本人確認を行います。
 
 ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信は Node.js の SQLite に保存します。
 
-[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替え、MCP 接続、定期実行は今後の作業です。
+[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替えと定期実行は今後の作業です。
+
+セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。鷹のアイコンからエージェントごとのキーを発行し、[接続ガイド](docs/mcp.md) に従ってクライアントを設定してください。
+
+ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。ミューテーションテストは `bun run --cwd mcp test:mutation` で実行します。
 
 [機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
 

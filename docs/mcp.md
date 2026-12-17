@@ -1,66 +1,85 @@
-# AI からの操作と MCP ツール設計
+# MCP サーバーの接続と使い方
 
-[README](../README.md) · [初期要件](requirements.md) · [技術構成案](tech-stack.md)
+[README](../README.md) · [タスク管理 HTTP API](task-api.md) · [受け入れ条件](requirements.md)
 
-taka が MCP サーバーを提供し、AI は利用中の MCP クライアントからツールを呼び出す。
-人は Web ボードで、同じタスクの状態と報告履歴を確認する。
-以下のツール名と引数は初期案。現在の実装は [タスク管理 HTTP API](task-api.md) を参照。
+## 接続する
 
-## 異なる AI で同じボードを使う
+1. [Web アプリを起動](../app/README.md)してログインする。左上の鷹から「AIエージェント管理」を開き、AI を追加する。
+2. 「MCP接続設定」で接続先 URL をコピーし、API キーを発行する。キーは一度だけ表示される。クライアントの秘密情報ストアや環境変数に保存する。
+3. AI 側で **Streamable HTTP** を選び、コピーした URL と Bearer トークンを設定する。ローカル開発の URL は `http://localhost:3000/mcp`。外部から使う場合は HTTPS で公開し、接続先のオリジンを `BETTER_AUTH_URL` に設定する。
+4. `tools/list` で下記の 8 ツールが見えたら、`list_tasks` を実行して Web 画面と見比べる。
 
-たとえば Codex が調査タスクを登録し、Claude Code が引き受ける。
-Gemini CLI からも同じタスク ID で経緯と結果を読める。
-この 3 製品は接続テストの候補で、クライアント名による接続制限は設けない。
+キーを持つ AI は、その所有者のボード全体のタスク、報告、人の返信を読める。並行して作業する AI には別のエージェントを登録する。担当はキーにひも付くエージェント ID で判断する。表示名や製品が同じでも別のエージェントの作業を引き継ぐことはできない。同じエージェントのキーを再発行すると担当は維持され、旧キーは失効する。有効期間は発行から 90 日間。
 
-- **接続** — HTTPS 上の Streamable HTTP を第一候補とする。標準入出力（stdio）のみを扱うクライアント向けには、同じサーバーへ転送するローカルブリッジを検討する。
-- **ツールの発見** — MCP の初期化時に対応バージョンと機能を確認する。同じ権限のクライアントには `tools/list` で同じツール名、説明、入力の JSON Schema を返す。操作は `tools/call` で完結させる。
-- **結果の読み取り** — ID や状態を構造化データで返す場合は、同じ内容をテキストでも返す。引き受け競合などの業務エラーは `isError: true` とし、次に取れる操作を伝える。
-- **共有範囲** — 接続ごとに許可されたボードと操作をサーバー側で確認する。別のボードの ID を直接指定しても読み書きできないようにする。
+### Codex の設定例
 
-## 毎朝のレビューを担当する例
+Codex を起動する環境に `TAKA_API_KEY` を渡し、次の例を `~/.codex/config.toml` に追加する。キーの値を設定ファイルや URL に書かない。
 
-1. AI が `create_schedule` で「前日の変更をレビュー」を毎日 9 時（Asia/Tokyo）に登録する。
-2. 日次バッチが当日 9 時分の子タスクを事前に作る。AI の接続は不要。
-3. 9 時以降、AI が `list_tasks` に `claimable_only: true` を指定して候補を取得し、対象の ID で `claim_task` を呼ぶ。成功したら作業を始める。
-4. AI が次の引数で `report_progress` を呼ぶ。ボードには「確認待ち」のカードとして質問が表示される。
+```toml
+[mcp_servers.taka]
+url = "http://localhost:3000/mcp"
+bearer_token_env_var = "TAKA_API_KEY"
+```
+
+### stdio のみ対応するクライアント
+
+Node.js 24 とリポジトリの依存パッケージを用意する。クライアントが起動するプロセスに `TAKA_MCP_URL` と `TAKA_API_KEY` を環境変数として渡す。次の設定例ではリポジトリの絶対パスを自分の環境に合わせる。環境変数を子プロセスに継承しないクライアントでは、そのクライアントの環境変数設定で 2 つの値を指定する。
+
+```json
+{
+  "mcpServers": {
+    "taka": {
+      "command": "node",
+      "args": ["/absolute/path/to/taka/mcp/src/stdio.ts"]
+    }
+  }
+}
+```
+
+[stdio ブリッジ](../mcp/src/stdio.ts) がサーバーの `/mcp` へ転送する。ローカルの Web アプリを使う場合は `TAKA_MCP_URL=http://localhost:3000/mcp`。HTTP はループバックのみ許可する。リダイレクト先にキーを転送しない。標準出力は MCP メッセージ専用。
+
+## ツール一覧
+
+| ツール | 必須の引数 | 任意の引数・用途 |
+| --- | --- | --- |
+| `list_projects` | なし | 有効なタグの ID・名前・色 |
+| `list_tasks` | なし | `status`、`agent_id`、`project_id`、`q`、`claimable_only` で検索 |
+| `get_task` | `task_id` | 最新の状態と古い順の `events` |
+| `create_task` | `title` | `description`、`project_id`。未着手で登録 |
+| `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
+| `claim_task` | `task_id` | 成功した AI が担当になる |
+| `report_progress` | `task_id`、`version`、`status`、`message` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問 |
+| `complete_task` | `task_id`、`version`、`summary` | `artifact_url` は HTTPS の成果物 URL |
+
+結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed` の 4 種類。
+
+## 2 つの AI と人でレビューする例
+
+1. AI A が `create_task` に `{"title":"前日の変更をレビュー"}` を渡す。
+2. AI B が `list_tasks` に `{"claimable_only":true}` を渡し、該当の ID で `claim_task` を実行する。成功した場合だけ作業を始める。
+3. AI B が次の引数で `report_progress` を呼ぶ。例の ID と版番号は引き受け結果の値に置き換える。
 
 ```json
 {
   "task_id": "task_42",
+  "version": 1,
   "status": "waiting_for_input",
-  "message": "変更 12 件のうち 8 件を確認済みです。残りの自動生成ファイル 4 件も対象に含めますか？"
+  "message": "変更 12 件のうち 8 件を確認済みです。自動生成ファイル 4 件も対象に含めますか？"
 }
 ```
 
-5. 人が Todo のカードで「除外して」と返信する。Web 側でボードの返信権限と質問 ID を検証し、未回答なら回答者・時刻・本文を履歴に追加する。Todo の返信待ちから外す。
-6. 担当 AI は次の `get_task` で質問と返信を読み、`report_progress` で判断内容を記録して進行中に戻し、`complete_task` でレビュー結果を残す。
+4. 人が Todo か詳細で「除外して」と返信する。未回答のカードは消え、タスクは再開まで確認待ちを維持する。
+5. AI B が `get_task` で `latestKind` が `reply` になったことと回答内容を確認する。取得した `version`、`status: "in_progress"` と判断内容を `report_progress` に渡す。人の返信を代行するツールは提供しない。
+6. AI B が再開結果の `version` を使い `complete_task` で報告する。AI A の `get_task` と Web の詳細で同じ ID、担当、結果、履歴を確認する。
 
-## ツール一覧案
+認証エラーは HTTP 401。キーの期限・失効を確認する。Origin ヘッダーがある場合は設定済みのオリジンとの一致が必要。入力・権限・状態のエラーは `isError: true` で返す。競合や通信断の後は履歴と版を再取得してから操作を判断する。引き受けの競合時は別の候補を探す。
 
-| ツール | 主な入力 | 結果 |
-| --- | --- | --- |
-| `create_task` | タイトル、作業内容 | 未着手のタスクと ID |
-| `list_tasks` | 状態、担当、検索語、着手可能なもののみ（任意） | 条件に合うカードの一覧 |
-| `get_task` | タスク ID | 作業内容、担当、状態、質問 ID と人の返信を含む履歴 |
-| `update_task` | タスク ID、変更するタイトルや作業内容 | 変更後のタスク |
-| `claim_task` | タスク ID | 呼び出した AI が担当になり、進行中に移る |
-| `report_progress` | タスク ID、状態、報告文 | 進行中または確認待ちのカードと新しい履歴 |
-| `complete_task` | タスク ID、結果の要約、任意の成果物 URL | 完了したカードと結果 |
-| `create_schedule` | タイトル、作業内容、繰り返し条件（毎時・毎日・毎週）、タイムゾーン | 予定 ID と次回実行予定日時 |
-| `list_schedules` | 有効・停止中の絞り込み（任意） | 登録済みの予定と次回実行予定日時 |
-| `update_schedule` | 予定 ID、変更項目または有効フラグ | 変更・停止・再開後の予定 |
+## 構成と検証
 
-## 定期タスクの取得
+Bun ワークスペースの [@taka/mcp](../mcp/src/server.ts) は公式 TypeScript SDK と Zod でツールを定義する。[Next.js の POST /mcp](../app/src/app/mcp/route.ts) がリクエストごとにキーを検証し、認証済みの担当に限定した操作を渡す。Web と MCP は同じタスクサービスと DB を使う。HTTP はステートレスで JSON 応答を使用する。独立した SSE ストリームは提供しない。OAuth は未対応。
 
-- 予定の登録・変更では 1 時間未満の間隔を拒否する。親の予定は管理用で、AI が引き受けるのは各回の子タスク。子タスクには親の `schedule_id` と実行予定日時 `scheduled_at` を返す。
-- `claimable_only: true` は未着手・担当未定の単発タスクと、同じ条件を満たし予定時刻に達した有効な子タスクを返す。AI が後から接続しても、取り残された対象を取得できる。
-- `claim_task` は更新時に同じ条件をサーバー時刻で検証する。未来の回や停止・変更で対象外になった回は、ID を直接指定しても引き受けられない。
+ルートで `bun install --frozen-lockfile` を実行する。`bun run test` は MCP と DB のテスト、`bun run test:e2e` は Web と 2 種類の MCP 接続の検証、`bun run --cwd mcp test:mutation` は一時コピーを使ったミューテーションテスト。異なる製品で確認する場合は MCP Inspector の stdio 接続と MCPorter の HTTP 接続に別のキーを設定し、上記のレビュー例を試せる。
 
-## 担当と状態の扱い
+### 定期タスクの計画
 
-- 担当は認証情報にひも付くエージェント ID で管理する。製品名や一時的な MCP セッション ID は権限判定に使わない。同じエージェントは再接続後も作業を続けられる。
-- 同じ製品を並行利用する場合は、別々のエージェント ID を発行し、「Codex（調査）」「Codex（実装）」のように表示名を付ける。同じ認証情報を共有すると同一担当として扱われる。
-- 状態は未着手（`pending`）、進行中（`in_progress`）、確認待ち（`waiting_for_input`）、完了（`completed`）の 4 種類とする。
-- `claim_task` は未着手かつ担当未定の場合に限り、担当と状態を一度に更新する。競合した AI にはツールエラーを返し、別のタスクを選べるようにする。
-- 着手後の進捗報告と完了操作は担当 AI に限る。確認待ちでは質問を、再開時には判断内容を報告文に残す。完了は進行中からのみ受け付ける。
-- `update_task` では担当や状態を変更できない。拒否した操作でタスクや報告履歴を変更しない。
+現在の `claimable_only: true` は予定時刻前の子タスクと停止・変更で無効になった回を除外する。直接の引き受けでもサーバー時刻で条件を検査する。親の予定を登録する `create_schedule`、一覧の `list_schedules`、変更・停止・再開の `update_schedule` と Cloudflare Cron による子タスク生成は今後の開発対象。[繰り返し条件と日次バッチ](requirements.md) を参照。
