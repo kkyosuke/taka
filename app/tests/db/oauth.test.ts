@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import {
+  authenticateClient,
   authorization,
   random,
   register,
@@ -180,4 +181,75 @@ test("同時のトークン更新は 1 回だけ成功し、前の許可から�
   const fresh = (await exchange(db, await start()))!;
   assert.equal(await exchange(db, refresh(first.refresh_token)), null);
   await oauthActor(db, fresh.access_token);
+});
+
+const chatGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
+
+test("ChatGPT の固定 HTTPS 戻り先だけを許可し、CLI の登録と混在させない", () => {
+  for (const url of [
+    chatGPT + "/",
+    chatGPT + "?next=example.org",
+    chatGPT + "#fragment",
+    chatGPT.replace("https:", "http:"),
+    chatGPT.replace(".com", ".com.example.org"),
+    chatGPT.replace(".com", ".com:443"),
+    chatGPT.replace(".com", ".com@evil.example"),
+    chatGPT.replace("connector", "foo/../connector"),
+    "https://chatgpt.com/connector/oauth/arbitrary",
+    "https://localhost:8765/callback",
+  ]) {
+    assert.equal(register({ redirect_uris: [url] }), null, url);
+  }
+  assert.equal(register({ redirect_uris: [redirect, chatGPT] }), null);
+  const client = register({
+    client_name: "ChatGPT",
+    redirect_uris: [chatGPT],
+  })!;
+  const { params } = request();
+  params.set("state", "roundtrip");
+  params.set("redirect_uri", chatGPT);
+  assert.equal(authorization(params), null);
+  params.set("client_id", client.client_id);
+  assert.equal(authorization(params)?.redirectUri, chatGPT);
+  params.delete("state");
+  assert.equal(authorization(params), null);
+  params.set("redirect_uri", redirect);
+  assert.equal(authorization(params), null);
+});
+
+test("クライアント認証の方式変更、別の秘密鍵、複数の認証を拒否する", () => {
+  const basic = (id: string, secret: string) =>
+    "Basic " + Buffer.from(id + ":" + secret).toString("base64");
+  for (const method of ["none", "client_secret_basic", "client_secret_post"]) {
+    const client = register({
+      redirect_uris: [chatGPT],
+      token_endpoint_auth_method: method,
+    })!;
+    const id = client.client_id;
+    const key = client.client_secret ?? "";
+    assert.equal(Boolean(key), method !== "none");
+    const form = new URLSearchParams({ client_id: id });
+    assert.equal(authenticateClient(form, null), method === "none" ? id : null);
+    assert.equal(
+      authenticateClient(new URLSearchParams(), basic(id, key)),
+      method === "client_secret_basic" ? id : null,
+    );
+    assert.equal(authenticateClient(form, basic(id, key + "x")), null);
+    assert.equal(authenticateClient(form, basic(id + "x", key)), null);
+    form.set("client_secret", key);
+    assert.equal(
+      authenticateClient(form, null),
+      method === "client_secret_post" ? id : null,
+    );
+    assert.equal(authenticateClient(form, basic(id, key)), null);
+    form.set("client_secret", key + "x");
+    assert.equal(authenticateClient(form, null), null);
+  }
+  assert.equal(
+    register({
+      redirect_uris: [chatGPT],
+      token_endpoint_auth_method: "unknown",
+    }),
+    null,
+  );
 });

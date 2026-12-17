@@ -29,6 +29,7 @@ export async function POST(request: Request) {
   const intent = authorization(new URLSearchParams(query));
   if (!intent) return invalid();
   const callback = new URL(intent.redirectUri);
+  callback.searchParams.set("iss", issuer());
   if (intent.state !== null) callback.searchParams.set("state", intent.state);
   if (decision === "deny") callback.searchParams.set("error", "access_denied");
   else if (decision === "allow") {

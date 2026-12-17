@@ -150,3 +150,119 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     ).status(),
   ).toBe(200);
 });
+
+test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ MCP を利用できる", async ({
+  page,
+}) => {
+  await login(page, "hosted@example.test");
+  const api = page.request;
+  const origin = new URL(page.url()).origin;
+  const metadata = await (
+    await api.get("/.well-known/oauth-authorization-server")
+  ).json();
+  expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
+  const redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const registration = await api.post(metadata.registration_endpoint, {
+    data: {
+      client_name: "ChatGPT",
+      redirect_uris: [redirect_uri],
+      token_endpoint_auth_method: "client_secret_post",
+    },
+  });
+  expect(registration.status()).toBe(201);
+  const { client_id, client_secret } = await registration.json();
+  const code_verifier = randomBytes(32).toString("base64url");
+  const p = new URLSearchParams({
+    client_id,
+    redirect_uri,
+    state: "a+b/c=",
+    scope: "mcp",
+    resource: origin + "/mcp",
+    response_type: "code",
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256")
+      .update(code_verifier)
+      .digest("base64url"),
+  });
+  await page.goto(metadata.authorization_endpoint + "?" + p);
+  await expect(page.getByText(redirect_uri, { exact: true })).toBeVisible();
+  const form = await page
+    .locator("form")
+    .evaluate(
+      (el) =>
+        Object.fromEntries(new FormData(el as HTMLFormElement)) as Record<
+          string,
+          string
+        >,
+    );
+  // Inspect the 303 locally. Never send a test authorization code to ChatGPT.
+  async function consent(decision: string) {
+    const res = await api.post("/oauth/consent", {
+      headers: { origin },
+      form: { ...form, agent: "new", decision },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(303);
+    const location = new URL(res.headers().location);
+    expect(location.origin + location.pathname).toBe(redirect_uri);
+    expect(location.searchParams.get("iss")).toBe(metadata.issuer);
+    expect(location.searchParams.get("state")).toBe(p.get("state"));
+    return location.searchParams;
+  }
+  const denied = await consent("deny");
+  expect(denied.get("error")).toBe("access_denied");
+  expect(denied.has("code")).toBe(false);
+  const code = (await consent("allow")).get("code")!;
+  expect(code).toBeTruthy();
+  const exchange = {
+    grant_type: "authorization_code",
+    client_id,
+    client_secret,
+    code,
+    redirect_uri,
+    code_verifier,
+  };
+  const token = (form: Record<string, string>) =>
+    api.post(metadata.token_endpoint, { form });
+  expect((await token({ ...exchange, client_secret: "bad" })).status()).toBe(
+    400,
+  );
+  const first = await (await token(exchange)).json();
+  const fresh = await (
+    await token({
+      client_id,
+      client_secret,
+      grant_type: "refresh_token",
+      refresh_token: first.refresh_token,
+    })
+  ).json();
+  const call = (tool?: string) =>
+    api.post("/mcp", {
+      headers: {
+        authorization: "Bearer " + fresh.access_token,
+        accept: "application/json, text/event-stream",
+      },
+      data: tool
+        ? {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: { name: tool, arguments: {} },
+          }
+        : { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+  const tools = await call();
+  expect(tools.status()).toBe(200);
+  expect(await tools.text()).toContain("list_tasks");
+  const tasks = await call("list_tasks");
+  expect(tasks.status()).toBe(200);
+  expect(await tasks.text()).toContain('"tasks":[]');
+  const revoke = (secret: string) =>
+    api.post(metadata.revocation_endpoint, {
+      form: { client_id, client_secret: secret, token: fresh.access_token },
+    });
+  expect((await revoke("bad")).status()).toBe(400);
+  expect((await call()).status()).toBe(200);
+  expect((await revoke(client_secret)).status()).toBe(200);
+  expect((await call()).status()).toBe(401);
+});
