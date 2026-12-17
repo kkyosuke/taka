@@ -30,6 +30,14 @@ const board = demo
   .replace("</head>", '<link rel="stylesheet" href="/live/board.css"></head>')
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
+  .replace(
+    '<script src="/live/detail.js">',
+    '<script src="/live/requests.js"></script><script src="/live/detail.js">',
+  )
+  .replace(
+    '<a href="#todo" id="attention"></a>',
+    '<div class="request-actions"><a href="#todo" id="attention"></a><button id="new-request" disabled><span aria-hidden="true">＋</span>依頼する</button></div>',
+  )
   .replace(/<small class="demo">デモ<\/small\s*>/, "")
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(

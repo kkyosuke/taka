@@ -19,6 +19,7 @@ import {
 } from "../../src/server/schedules/clock.ts";
 import {
   listTasks,
+  saveRequest,
   recordEvent,
   detail,
 } from "../../src/server/tasks/service.ts";
@@ -53,6 +54,17 @@ test("10:15 の登録、翌日24回の生成、対象日再処理と所有者制
   const parent = await saveSchedule(db, actor, input, at(10.25));
   assert.deepEqual(parent.nextRunAt, at(11));
   assert.equal((await tasks()).length, 13);
+  const child = (await tasks())[0];
+  await assert.rejects(
+    saveRequest(
+      db,
+      { boardId: "b", userId: "u" },
+      { title: "直接編集", requestVersion: 0 },
+      child.id,
+    ),
+    { status: 403 },
+  );
+  assert.equal((await detail(db, actor, child.id)).title, input.title);
   assert.equal((await generateDay(db, day)).written, 0);
   assert.equal((await generateDay(db, "2025-02-04")).written, 24);
   assert.equal((await generateDay(db, "2025-02-04")).written, 0);

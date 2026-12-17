@@ -80,6 +80,8 @@ window.takaBoard = (() => {
     ]);
     $("#project-filter").hidden = !projects.length;
     preferences.update(agents, projects, tasks);
+    $("#new-request").disabled = false;
+    $("#new-request").onclick = () => editRequest(projects);
     const details = new Map();
     for (const report of reports) {
       if (!details.has(report.taskId)) details.set(report.taskId, []);
@@ -184,6 +186,7 @@ window.takaBoard = (() => {
       !force &&
       (loading ||
         sending ||
+        $("#request-editor[open]") ||
         document.hidden ||
         document.activeElement?.matches("textarea") ||
         $("#cards .outgoing") ||
@@ -198,6 +201,7 @@ window.takaBoard = (() => {
       if (
         !force &&
         (sending ||
+          $("#request-editor[open]") ||
           document.activeElement?.matches("textarea") ||
           $("#cards .outgoing"))
       )
@@ -380,6 +384,9 @@ window.takaBoard = (() => {
     send,
     emptyInbox,
     renderRuns,
+    edit(task) {
+      editRequest(data.projects, task);
+    },
     initial(index) {
       const name = data?.agents[index - 1]?.name;
       if (!name) return "–";

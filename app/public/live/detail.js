@@ -34,7 +34,10 @@ async function openTask(row, origin) {
     const task = await liveBoard.api(row.id);
     if (request !== detailRequest || hash !== location.hash || !dialog.open)
       return;
-    if (task.version !== row.raw.version) {
+    if (
+      task.version !== row.raw.version ||
+      task.requestUpdatedAt !== row.raw.requestUpdatedAt
+    ) {
       if (!(await liveBoard.sync(true))) throw Error();
       return;
     }
@@ -45,6 +48,10 @@ async function openTask(row, origin) {
       ? `<div class="w-caption">結果の要約</div><div class="w-text">${escapeHtml(task.message)}</div>
       ${url?.protocol === "https:" ? `<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>` : ""}`
       : "";
+    const waiting = task.requestUpdatedAt && task.status === "pending";
+    const empty = waiting
+      ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
+      : "まだ報告はありません";
     dialog.setAttribute("aria-labelledby", "w-title");
     dialog.innerHTML = `<div class="w-bar"><div class="w-max">
       <div class="w-brand"><img src="/brand/icon.svg" alt="" width="36"><img src="/brand/wordmark.svg" alt="taka" width="79"></div>
@@ -54,19 +61,22 @@ async function openTask(row, origin) {
       <div class="w-titlebar"><h1 id="w-title">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">${result}
-          <div class="w-caption">作業内容</div>
+          <div class="w-caption">作業内容${waiting ? '<button id="edit-request">依頼を編集</button>' : ""}</div>
           <div class="w-text">${escapeHtml(task.description) || "説明なし"}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${avatar(row.a)}${names[row.a]}</dd></div>
+        ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
-      ${task.events.map((event) => eventRow(event, row)).join("") || '<div class="w-empty">まだ報告はありません</div>'}
+      ${task.events.map((event) => eventRow(event, row)).join("") || `<div class="w-empty">${empty}</div>`}
       ${task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div></div>`;
+    const edit = dialog.querySelector("#edit-request");
+    if (edit) edit.onclick = () => liveBoard.edit(task);
     bindDrafts(dialog);
     if (!same) dialog.scrollTop = 0;
   } catch {

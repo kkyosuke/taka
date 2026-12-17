@@ -26,6 +26,9 @@ export const task = sqliteTable(
     description: text("description").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     createdBy: text("created_by"),
+    // A web request belongs to the board's immutable owner.
+    requestId: text("request_id"),
+    requestUpdatedAt: integer("request_updated_at", { mode: "timestamp_ms" }),
     scheduleId: text("schedule_id"),
     revisionAt: integer("revision_at", { mode: "timestamp_ms" }),
     scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
@@ -50,6 +53,7 @@ export const task = sqliteTable(
         scheduleRevision.effectiveAt,
       ],
     }),
+    uniqueIndex("task_request_uidx").on(t.boardId, t.requestId),
     uniqueIndex("task_occurrence_uidx").on(t.scheduleId, t.scheduledAt),
     index("task_board_time_idx").on(t.boardId, t.createdAt),
     index("task_project_idx").on(t.boardId, t.projectId),
@@ -58,8 +62,11 @@ export const task = sqliteTable(
     check(
       "task_source",
       sql`
-    (${t.createdBy} IS NOT NULL AND ${t.scheduleId} IS NULL AND ${t.revisionAt} IS NULL AND ${t.scheduledAt} IS NULL)
-    OR (${t.createdBy} IS NULL AND ${t.scheduleId} IS NOT NULL AND ${t.revisionAt} IS NOT NULL AND ${t.scheduledAt} IS NOT NULL AND ${t.revisionAt} <= ${t.scheduledAt})`,
+    (${t.scheduleId} IS NULL AND ${t.revisionAt} IS NULL AND ${t.scheduledAt} IS NULL AND (
+      (${t.createdBy} IS NOT NULL AND ${t.requestId} IS NULL AND ${t.requestUpdatedAt} IS NULL)
+      OR (${t.createdBy} IS NULL AND ${t.requestId} IS NOT NULL AND ${t.requestUpdatedAt} IS NOT NULL AND ${t.requestUpdatedAt} >= ${t.createdAt})
+    ))
+    OR (${t.createdBy} IS NULL AND ${t.requestId} IS NULL AND ${t.requestUpdatedAt} IS NULL AND ${t.scheduleId} IS NOT NULL AND ${t.revisionAt} IS NOT NULL AND ${t.scheduledAt} IS NOT NULL AND ${t.revisionAt} <= ${t.scheduledAt})`,
     ),
   ],
 );
@@ -146,7 +153,7 @@ export const taskState = sqliteView("task_state", {
       ELSE 'in_progress'
     END AS status,
     coalesce(last.sequence, 0) AS version, last.id AS latest_event_id,
-    last.kind AS latest_kind, coalesce(last.occurred_at, t.created_at) AS updated_at
+    last.kind AS latest_kind, coalesce(last.occurred_at, t.request_updated_at, t.created_at) AS updated_at
   FROM task t
   LEFT JOIN task_event first ON first.task_id = t.id AND first.sequence = 1
   LEFT JOIN task_event last ON last.task_id = t.id AND last.sequence = (

@@ -2,6 +2,13 @@
 
 [ローカル起動](../app/README.md) · [状態遷移](database.md) · [MCP の設計](mcp.md)
 
+## Web から AI に作業を依頼する
+
+1. [DB を更新](database.md)してログインし、「タスク一覧」から「依頼する」を押す。スマホでは下から、PC では中央にフォームが開く。
+2. タイトルを入力する。作業内容とプロジェクトは任意。プロジェクトで絞り込み中ならそのタグが初期値になる。「依頼を登録」で未着手のタスクを作り、詳細を開く。
+3. AI が引き受けるまでは詳細の「依頼を編集」から変更できる。通信エラー時は同じフォームから再送する。別の画面で先に変更された場合や AI が着手した場合は、必要な入力を控えてからフォームを閉じ、最新の詳細を確認する。
+4. 接続済みの AI が [MCP](mcp.md) の `list_tasks` で候補を確認し、`claim_task` で担当になる。登録だけでは AI は起動しない。
+
 ## AI から質問を送り、スマホで返信する
 
 1. 既存の環境でも `app/` で `bun run db:migrate` を実行してから起動する。ログインし、ヘッダーの鷹から「AIエージェント管理」を開く。
@@ -40,6 +47,8 @@ unset TAKA_API_KEY
 | GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`q`（タイトル・説明・最新本文）、`claimable_only=true` を組み合わせられる |
 | GET /projects | 両方 | `{projects: [...]}`。有効なタグの ID、名前、色 |
 | GET /:id | 両方 | タスクと古い順の `events` |
+| POST /requests | 人 | `requestId`（フォームごとに発行した小文字の UUID v4）、`title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。同じボード・同じ ID・同じ内容の再送も元のタスク詳細を 201 で返す。内容が異なれば 409 |
+| PATCH /requests/:id | 人 | タスク ID を指定。`requestVersion`（詳細の `requestUpdatedAt` を `Date.parse` したミリ秒）と変更する項目。タグ解除は null。着手後・版の競合は 409 |
 | POST （ルート） | AI | `title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。201 で詳細を返す |
 | PATCH /:id | AI | 上記のうち変更する項目。タグ解除は null。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
 | POST /:id/claim | AI | `{}` で未着手の仕事を引き受ける。実行予定のあるタスクは予定時刻以降のみ |
@@ -53,7 +62,7 @@ unset TAKA_API_KEY
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
 
-更新成功時はタスクの詳細を返す。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`。報告などのイベントを追加するたびに `version` が 0 から 1 ずつ増える。本文は空白のみ不可、5,000 字まで。時刻は UTC で返し、画面では日本時間で表示する。
+Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依頼時刻になる。AI 登録分と定期予定の子では `requestUpdatedAt` は null。依頼の編集では履歴の `version` を進めない。更新成功時はタスクの詳細を返す。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`。報告などのイベントを追加するたびに `version` が 0 から 1 ずつ増える。本文は空白のみ不可、5,000 字まで。時刻は UTC で返し、画面では日本時間で表示する。
 
 エラーは `{error: "..."}`。入力不備は 400、未認証・無効なキーは 401、権限不足は 403、別ボードや存在しない対象は 404、競合・不正な状態遷移は 409。通信切断や競合時は詳細を再取得し、最新の版、質問 ID と履歴を確認してから再試行する。
 

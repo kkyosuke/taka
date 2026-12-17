@@ -23,6 +23,7 @@ export function migrateDomain(db: DatabaseSync) {
         .replaceAll("session WHERE user_id", "session WHERE userId")
         .replace("r.user_id=NEW.user_id", "r.user_id=NEW.userId"),
     ],
+    ["0004_web_requests", read("0004_web_requests.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {
