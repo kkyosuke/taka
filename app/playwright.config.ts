@@ -3,6 +3,8 @@ import { defineConfig } from "@playwright/test";
 
 const baseURL = "http://localhost:3142";
 const dataDir = (process.env.TAKA_TEST_DIR ??= ".data/e2e-" + randomUUID());
+const cronSecret = (process.env.TAKA_TEST_CRON_SECRET ??=
+  randomBytes(32).toString("hex"));
 export default defineConfig({
   workers: 1,
   testDir: "tests",
@@ -25,6 +27,7 @@ export default defineConfig({
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       TAKA_LOCAL_MAIL: "1",
       TAKA_DATA_DIR: dataDir,
+      TAKA_CRON_SECRET: cronSecret,
       TAKA_ADMIN_EMAILS: "operator@example.test",
     },
   },

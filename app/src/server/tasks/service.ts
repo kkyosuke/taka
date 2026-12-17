@@ -1,3 +1,5 @@
+import { listSchedules } from "../schedules/service.ts";
+import { jstDate } from "../schedules/clock.ts";
 import { randomUUID } from "node:crypto";
 import {
   and,
@@ -176,7 +178,17 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       ),
     )
     .orderBy(asc(taskEvent.sequence));
-  return { tasks, agents, projects, replies, reports };
+  const now = new Date();
+  const schedules = await listSchedules(db, actor, undefined, now);
+  return {
+    tasks,
+    agents,
+    projects,
+    replies,
+    reports,
+    schedules,
+    today: jstDate(now),
+  };
 }
 
 export async function writeTask(

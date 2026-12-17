@@ -2,14 +2,18 @@
   "name": "taka-workspace",
   "private": true,
   "packageManager": "bun@1.4.5",
-  "workspaces": ["app", "mcp"],
+  "workspaces": [
+    "app",
+    "mcp",
+    "cron"
+  ],
   "scripts": {
     "dev": "bun run --cwd app dev",
     "mcp:stdio": "node mcp/src/stdio.ts",
-    "build": "bun run --cwd mcp build && bun run --cwd app build",
-    "lint": "bun run --cwd mcp lint && bun run --cwd app lint",
-    "typecheck": "bun run --cwd mcp typecheck && bun run --cwd app typecheck",
-    "test": "bun run --cwd mcp test && bun run --cwd app test:db",
+    "build": "bun run --cwd cron build && bun run --cwd mcp build && bun run --cwd app build",
+    "lint": "bun run --cwd cron lint && bun run --cwd mcp lint && bun run --cwd app lint",
+    "typecheck": "bun run --cwd cron typecheck && bun run --cwd mcp typecheck && bun run --cwd app typecheck",
+    "test": "bun run --cwd cron test && bun run --cwd mcp test && bun run --cwd app test:db",
     "test:e2e": "bun run --cwd app test:e2e"
   }
 }

@@ -46,7 +46,7 @@ unset TAKA_API_KEY
 | POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問 |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。完了時は任意の `artifactUrl`（HTTPS）が使える |
-| GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告 |
+| GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告、定期予定一覧と日本時間の対象日 |
 | POST /agents | 人 | `name` で登録 |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
@@ -55,4 +55,4 @@ unset TAKA_API_KEY
 
 エラーは `{error: "..."}`。入力不備は 400、未認証・無効なキーは 401、権限不足は 403、別ボードや存在しない対象は 404、競合・不正な状態遷移は 409。通信切断や競合時は詳細を再取得し、最新の版、質問 ID と履歴を確認してから再試行する。
 
-同じタスクを [MCP サーバー](mcp.md) からも操作できる。定期予定の登録と Cron による生成は今後の開発対象。タスク API 自体は AI を起動しない。
+同じタスクを [MCP サーバー](mcp.md) からも操作できる。定期予定は MCP で管理する。[子タスクの日次生成](schedules.md) には専用の認証が必要。タスク API 自体は AI を起動しない。

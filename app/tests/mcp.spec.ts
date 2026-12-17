@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -62,7 +63,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(8);
+    expect(tools).toHaveLength(11);
     const { id: task_id } = await call(http, "create_task", {
       title: "レビュー",
     });
@@ -191,5 +192,113 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
   } finally {
     await Promise.all([http.close(), stdio.close()]);
+  }
+});
+
+test("定期予定を登録し、日次生成・再試行・引き受け・停止と再開を画面に反映する", async ({
+  page,
+}) => {
+  await login(page, "schedules@example.test");
+  const creator = await registerAgent(page, "Codex");
+  const url = new URL("/mcp", page.url());
+  const client = new Client({ name: "schedules", version: "1" });
+  const authorization = "Bearer " + creator.token;
+  await client.connect(
+    new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { authorization } },
+    }),
+  );
+  try {
+    // Simulate a plan active before midnight so the job has a full day to fill.
+    const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    const then = Date.now() - 2 * 86400000;
+    try {
+      db.prepare(
+        "INSERT INTO schedule SELECT 'check',board_id,id,? FROM agent WHERE id=?",
+      ).run(then, creator.id);
+      db.prepare(
+        `INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute)
+    SELECT id,created_at,board_id,created_by,1,'サービスの稼働チェック','応答時間とエラー率を確認し、異常があれば報告してください。','Asia/Tokyo','hourly',0 FROM schedule WHERE id='check'`,
+      ).run();
+    } finally {
+      db.close();
+    }
+    const plan = await call(client, "create_schedule", {
+      title: "週次の振り返り",
+      rule: { frequency: "weekly", hour: 9, minute: 30, iso_weekday: 1 },
+      time_zone: "Asia/Tokyo",
+    });
+    expect(plan.enabled).toBe(true);
+    const edit = {
+      schedule_id: plan.id,
+      version: plan.version,
+      enabled: false,
+    };
+    const paused = await call(client, "update_schedule", edit);
+    expect(paused.nextRunAt).toBeNull();
+    expect(
+      await call(client, "list_schedules", { enabled: false }),
+    ).toMatchObject({ schedules: [{ id: plan.id }] });
+    expect(
+      (await client.callTool({ name: "update_schedule", arguments: edit }))
+        .isError,
+    ).toBe(true);
+
+    const date = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    const endpoint = "/api/internal/schedules";
+    const generate = (
+      day: string,
+      token = "Bearer " + process.env.TAKA_TEST_CRON_SECRET,
+    ) =>
+      page.request.post(endpoint, {
+        headers: { authorization: token },
+        data: { date: day },
+      });
+    expect((await generate(date, authorization)).status()).toBe(401);
+    expect((await generate("2999-01-01")).status()).toBe(400);
+    expect(await (await generate(date)).json()).toEqual({ date, written: 24 });
+    expect(await (await generate(date)).json()).toEqual({ date, written: 0 });
+    const { tasks } = await call(client, "list_tasks", {
+      claimable_only: true,
+      q: "稼働チェック",
+    });
+    const task_id = (tasks as { id: string; scheduledAt: string }[]).sort(
+      (a, b) => a.scheduledAt.localeCompare(b.scheduledAt),
+    )[0].id;
+    await call(client, "claim_task", { task_id });
+    await page.goto("/#schedules");
+    await page.reload();
+    const check = page.locator("#plan-check");
+    await expect(check).toContainText("本日 0 / 24 件完了");
+    await expect(page.locator("#overview")).toContainText("進行中 1");
+    await page.locator("#active button").filter({ hasText: "停止中" }).click();
+    await expect(check).toHaveCount(0);
+    await expect(page.locator("#plans")).toContainText("週次の振り返り");
+    await call(client, "update_schedule", {
+      ...edit,
+      version: paused.version,
+      enabled: true,
+    });
+    await page.reload();
+    await expect(page.locator("#active")).toContainText("有効 2");
+    await check.locator("summary").click();
+    await expect(check.locator(".runs a")).toHaveCount(24);
+    for (const [device, width, height] of [
+      ["sp", 390, 844],
+      ["pc", 1366, 920],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(check.locator(".runs a").first()).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: test.info().outputPath("schedules-" + device + ".png"),
+      });
+    }
+    await check.locator(".runs a").filter({ hasText: "進行中" }).click();
+    await expect(page.locator("#w02")).toContainText(task_id);
+  } finally {
+    await client.close();
   }
 });

@@ -1,12 +1,12 @@
 import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
+import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { agent, board } from "./schema/board.ts";
 import { userRestriction } from "./schema/operations.ts";
 import { task, taskCandidate, taskEvent, taskState } from "./schema/task.ts";
 
 export type TaskDatabase = Pick<
-  BaseSQLiteDatabase<"async", unknown>,
-  "select" | "update" | "insert"
+  SqliteRemoteDatabase,
+  "select" | "update" | "insert" | "batch"
 >;
 
 // Only accept identities resolved on the server from a session or an MCP credential.

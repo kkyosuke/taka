@@ -1,3 +1,4 @@
+import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
 import { resolveActor } from "@/server/tasks/identity";
@@ -36,6 +37,8 @@ export async function POST(request: Request) {
     // Never use the browser's session as an MCP identity.
     const actor = await resolveActor(db, authorization, async () => undefined);
     return await handleMcp(request, {
+      schedules: (enabled) => listSchedules(db, actor, enabled),
+      saveSchedule: (change) => saveSchedule(db, actor, change),
       projects: () => listProjects(db, actor),
       list: (params) => listTasks(db, actor, params),
       get: (id) => detail(db, actor, id),

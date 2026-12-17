@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { Miniflare, convertV4MiniflareOptions, Response } from "miniflare";
+import worker from "../src/index.ts";
+
+const secret = "s".repeat(32);
+const env = { TAKA_ORIGIN: "https://taka.example", TAKA_CRON_SECRET: secret };
+test("Cloudflare の scheduled イベントから JST の対象日を認証付きで送信する", async (t) => {
+  const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+  assert.deepEqual(config.triggers.crons, ["0 15 * * *"]);
+  const requests: unknown[] = [];
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      cf: false,
+      compatibilityDate: config.compatibility_date,
+      modules: true,
+      bindings: env,
+      script: stripTypeScriptTypes(readFileSync(config.main, "utf8")),
+      outboundService: async (request) => {
+        const payload = await request.json();
+        requests.push([
+          request.method,
+          request.url,
+          request.headers.get("authorization"),
+          payload,
+        ]);
+        return Response.json({ date: "2026-01-01", written: 24 });
+      },
+    }),
+  );
+  t.after(() => mf.dispose());
+  const service = await mf.getWorker();
+  const result = await service.scheduled({
+    scheduledTime: new Date("2025-12-31T15:00Z"),
+    cron: config.triggers.crons[0],
+  });
+  assert.equal(result.outcome, "ok");
+  assert.deepEqual(requests, [
+    [
+      "POST",
+      "https://taka.example/api/internal/schedules",
+      "Bearer " + secret,
+      { date: "2026-01-01" },
+    ],
+  ]);
+});
+test("不正な接続先・短い秘密鍵・失敗応答を成功扱いしない", async (t) => {
+  const event = { scheduledTime: Date.parse("2025-12-31T15:00Z") };
+  const send = async (bindings = env) =>
+    worker.scheduled(event as Parameters<typeof worker.scheduled>[0], bindings);
+  await assert.rejects(
+    send({ ...env, TAKA_ORIGIN: "http://taka.example" }),
+    /configuration/,
+  );
+  await assert.rejects(
+    send({ ...env, TAKA_CRON_SECRET: "short" }),
+    /configuration/,
+  );
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new globalThis.Response("bad", { status: 503 }),
+  );
+  await assert.rejects(send(), /503/);
+});
+
+test("リダイレクトに認証情報を転送せず、対象日が違う応答を拒否する", async (t) => {
+  const event = {
+    scheduledTime: Date.parse("2025-12-31T15:00Z"),
+  } as Parameters<typeof worker.scheduled>[0];
+  t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => {
+    assert.equal(init.redirect, "manual");
+    return globalThis.Response.json({ date: "2025-12-31", written: 24 });
+  });
+  await assert.rejects(worker.scheduled(event, env), /Unexpected/);
+});
