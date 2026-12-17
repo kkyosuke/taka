@@ -96,6 +96,15 @@ function renderTodo() {
       renderTodo();
     },
   );
+  const historyButton = $("#reply-history");
+  historyButton.hidden = questions.length === n;
+  historyButton.textContent = answered ? "← Todo に戻る" : "返信履歴";
+  historyButton.onclick = () => {
+    answered = !answered;
+    renderTodo();
+    scrollTo(0, 0);
+  };
+  $("#position").textContent = "";
   const mobile = phone.matches && !answered && n > 0;
   $("#page-todo").classList.toggle("single-todo", mobile);
   if (mobile) {
@@ -251,7 +260,7 @@ dialog.oncancel = (e) => {
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a");
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  if (a.hash === "#todo" && currentPage !== "todo") {
+  if (a.hash === "#todo" && (currentPage !== "todo" || answered)) {
     answered = false;
     renderTodo();
   }
@@ -290,6 +299,8 @@ function route() {
   }
   if (task) showDetail(task);
 }
+const settingsLink = $(".bar .settings");
+if (settingsLink) $(".deck-tools").append(settingsLink.cloneNode(true));
 phone.addEventListener("change", renderTodo);
 window.onpopstate = route;
 route();

@@ -598,6 +598,15 @@ summary::-webkit-details-marker {
     margin-left: 5px;
   }
 }
+.home-icon,
+.deck-tools {
+  display: none;
+}
+@media (min-width: 801px) {
+  nav .home {
+    order: -1;
+  }
+}
 @media (max-width: 800px) {
   .bar,
   main {
@@ -657,10 +666,53 @@ summary::-webkit-details-marker {
     width: 23px;
     height: 23px;
   }
+  nav .home {
+    gap: 2px;
+    background: white;
+  }
+  nav .home svg {
+    display: none;
+  }
+  nav .home .home-icon {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    padding: 4px;
+    background: var(--blue);
+    margin-top: -19px;
+    outline: 4px solid white;
+    box-shadow: 0 3px 11px #193d7538;
+  }
+  nav .home-icon img {
+    height: 48px;
+    filter: drop-shadow(0 1px white);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    nav .home-icon img {
+      animation: hover-hawk 2.8s ease-in-out -1.4s infinite alternate;
+    }
+  }
+  @keyframes hover-hawk {
+    from {
+      transform: translateX(-3px) rotate(-4deg);
+    }
+    to {
+      transform: translateX(3px) rotate(4deg);
+    }
+  }
+  nav .home[aria-current="page"] {
+    background: white;
+  }
+  nav .home[aria-current="page"] .home-icon {
+    box-shadow: 0 4px 15px #0645ba55;
+  }
   nav b {
     position: absolute;
-    left: calc(50% + 8px);
-    top: 5px;
+    left: calc(50% + 18px);
+    top: -17px;
+    box-shadow: 0 0 0 2px white;
     font-size: 11px;
     padding: 2px 6px;
   }

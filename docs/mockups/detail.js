@@ -1,3 +1,9 @@
+function taskProgress({ progress }) {
+  if (!progress) return "";
+  const { label, value, total } = progress;
+  return `<div class="w-count">${label} <span><b>${value}</b> / ${total} 件</span></div>
+    <progress value="${value}" max="${total}" aria-label="${label}"></progress>`;
+}
 // W02 — the same task should read the same way from either list.
 function openTask(task, origin) {
   const { id, title, text, a, time, due, k } = task;
@@ -5,27 +11,14 @@ function openTask(task, origin) {
   const review = id === 123;
   const waiting = k === 2;
   const asked = waiting || task.reply;
-  const log = review
-    ? [
-        ["09:02", "昨日の変更 12 件のレビューを開始しました。"],
-        [
-          "10:15",
-          "手動で編集された 8 件を確認しました。指摘事項はありません。",
-        ],
-        [time, "残りの自動生成ファイル 4 件もレビュー対象に含めますか？"],
-      ]
-    : time
-      ? [[time, text]]
-      : [];
+  const log = [...(task.reports || [])];
+  if (time) log.push([time, text]);
   const summary =
     task.resumed ||
     (review
       ? "手動で編集された 8 件は指摘なし。自動生成された 4 件を含めるか、判断を待っています。"
       : text);
-  const progress = review
-    ? `<div class="w-count">レビュー済み <span><b>8</b> / 12 件</span></div>
-    <progress value="8" max="12" aria-label="レビュー済み"></progress>`
-    : "";
+  const progress = taskProgress(task);
   const icon = (d) =>
     `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   const agentBadge = `<span class="w-agent" style="background:${colors[a]}" aria-hidden="true">${["–", "C", "✺", "✦"][a]}</span>`;

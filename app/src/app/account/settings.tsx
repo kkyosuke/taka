@@ -1,0 +1,180 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { client } from "@/lib/client";
+import KeyIcon from "../key-icon";
+
+type Props = {
+  email: string;
+  name: string;
+  keys: { id: string; name: string; date: string }[];
+};
+
+export default function Settings({ email, name, keys }: Props) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [displayName, setDisplayName] = useState(name);
+
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function run(
+    operation: () => Promise<{ error: { status?: number } | null }>,
+    success: string,
+  ) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await operation();
+      if (result.error) {
+        setError(
+          result.error.status === 401 || result.error.status === 403
+            ? "再ログインしてからお試しください。"
+            : "操作を完了できませんでした。もう一度お試しください。",
+        );
+        return;
+      }
+      if (!success) {
+        location.replace("/login");
+        return;
+      }
+      setNotice(success);
+      router.refresh();
+    } catch {
+      setError(
+        "操作を完了できませんでした。通信と端末の設定をご確認ください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="row">
+        <h1>アカウント設定</h1>
+        <a href="/">Todo を開く →</a>
+      </div>
+      <section className="panel">
+        <h2>
+          <KeyIcon />
+          パスキー
+        </h2>
+        <p>
+          Face
+          ID、指紋、端末のPINなどでログインできます。生体情報は鷹に送られません。
+        </p>
+        {keys.length > 0 ? (
+          <ul>
+            {keys.map((key) => (
+              <li key={key.id} className="row">
+                <div>
+                  <strong>{key.name}</strong>
+                  <small>{key.date} 登録</small>
+                </div>
+                <button
+                  className="remove"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `「${key.name}」を鷹から削除しますか？メールの確認コードでもログインできます。`,
+                      )
+                    )
+                      void run(
+                        () => client.passkey.deletePasskey({ id: key.id }),
+                        "パスキーを削除しました。",
+                      );
+                  }}
+                >
+                  削除
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="empty">パスキーはまだ登録されていません。</p>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!window.isSecureContext || !window.PublicKeyCredential) {
+              setError(
+                "この環境ではパスキーを登録できません。対応ブラウザでお試しください。",
+              );
+              return;
+            }
+            const form = e.currentTarget;
+            const label = String(new FormData(form).get("label") ?? "");
+            void run(async () => {
+              const result = await client.passkey.addPasskey({
+                name: label.trim() || undefined,
+              });
+              if (!result.error) form.reset();
+              return result;
+            }, "パスキーを登録しました。");
+          }}
+        >
+          <label>
+            パスキーの名前（任意）
+            <input maxLength={64} name="label" placeholder="例　自分のスマホ" />
+          </label>
+          <button disabled={busy} className="primary">
+            <KeyIcon />
+            パスキーを{keys.length ? "追加" : "登録"}
+          </button>
+        </form>
+      </section>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+      <section className="panel">
+        <h2>プロフィール</h2>
+        <p>{email}</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(
+              () => client.updateUser({ name: displayName.trim() }),
+              "名前を保存しました。",
+            );
+          }}
+        >
+          <label>
+            名前
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              autoComplete="name"
+              required
+              maxLength={64}
+            />
+          </label>
+          <button
+            className="secondary"
+            disabled={
+              busy || !displayName.trim() || displayName.trim() === name
+            }
+          >
+            名前を保存
+          </button>
+        </form>
+      </section>
+      <button
+        className="link"
+        disabled={busy}
+        onClick={() => run(() => client.signOut(), "")}
+      >
+        ログアウト
+      </button>
+    </>
+  );
+}

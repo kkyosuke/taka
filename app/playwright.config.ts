@@ -1,0 +1,29 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { defineConfig } from "@playwright/test";
+
+const baseURL = "http://localhost:3142";
+const dataDir = (process.env.TAKA_TEST_DIR ??= ".data/e2e-" + randomUUID());
+export default defineConfig({
+  workers: 1,
+  testDir: "tests",
+  timeout: 90000,
+  expect: { timeout: 12000 },
+  use: {
+    actionTimeout: 15000,
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+  },
+  webServer: {
+    command:
+      "bun run db:migrate && bun run dev --hostname 127.0.0.1 --port 3142",
+    url: baseURL + "/login",
+    timeout: 120000,
+    env: {
+      BETTER_AUTH_URL: baseURL,
+      BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+      TAKA_LOCAL_MAIL: "1",
+      TAKA_DATA_DIR: dataDir,
+    },
+  },
+});
