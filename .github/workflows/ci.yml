@@ -64,15 +64,16 @@ jobs:
 
   deploy:
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      ((inputs.target == 'dev' && github.ref_type == 'branch') ||
-       (inputs.target == 'prd' && github.ref == 'refs/heads/main'))
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' &&
+       ((inputs.target == 'dev' && github.ref_type == 'branch') ||
+        (inputs.target == 'prd' && github.ref == 'refs/heads/main')))
     needs: verify
-    environment: ${{ inputs.target }}
+    environment: ${{ github.event_name == 'push' && 'dev' || inputs.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
-      group: taka-${{ inputs.target }}
+      group: taka-${{ github.event_name == 'push' && 'dev' || inputs.target }}
       cancel-in-progress: false
     steps:
       - *checkout
@@ -86,12 +87,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Pulumi ${{ inputs.target }}
+      - name: Pulumi ${{ github.event_name == 'push' && 'dev' || inputs.target }}
         run: bash infra/release.sh "$ACTION" "$TARGET"
         env:
-          TARGET: ${{ inputs.target }}
-          ACTION: ${{ inputs.action }}
-          CREATE_STACK: ${{ inputs.create_stack }}
+          TARGET: ${{ github.event_name == 'push' && 'dev' || inputs.target }}
+          ACTION: ${{ github.event_name == 'push' && 'up' || inputs.action }}
+          CREATE_STACK: ${{ github.event_name == 'workflow_dispatch' && inputs.create_stack }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
