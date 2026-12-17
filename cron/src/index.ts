@@ -19,17 +19,37 @@ export default {
     const date = new Date(controller.scheduledTime + 9 * 3600000)
       .toISOString()
       .slice(0, 10);
-    const response = await fetch(new URL("/api/internal/schedules", origin), {
+    const notifications = controller.cron === "* * * * *";
+    if (!notifications && controller.cron !== "0 15 * * *")
+      throw Error("Unknown cron trigger");
+    const endpoint = notifications
+      ? "/api/internal/notifications"
+      : "/api/internal/schedules";
+    const response = await fetch(new URL(endpoint, origin), {
       method: "POST",
       redirect: "manual",
       headers: {
         "Content-Type": "application/json",
         Authorization: "Bearer " + env.TAKA_CRON_SECRET,
       },
-      body: JSON.stringify({ date }),
+      body: notifications ? undefined : JSON.stringify({ date }),
     });
     if (!response.ok)
-      throw Error("Schedule generation failed (" + response.status + ")");
+      throw Error(endpoint + " failed (" + response.status + ")");
+    if (notifications) {
+      const counts = (await response.json()) as Record<string, number>;
+      if (
+        !["sent", "skipped", "retry", "failed"].every(
+          (k) => Number.isSafeInteger(counts[k]) && counts[k] >= 0,
+        )
+      )
+        throw Error("Unexpected delivery response");
+      if (counts.failed || counts.retry)
+        throw Error(
+          `Notifications failed: ${counts.failed}, retry: ${counts.retry}`,
+        );
+      return;
+    }
     const result = (await response.json()) as { date: string; written: number };
     if (result.date !== date || !Number.isSafeInteger(result.written))
       throw Error("Unexpected schedule response");

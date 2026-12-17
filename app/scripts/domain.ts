@@ -12,6 +12,7 @@ export function migrateDomain(db: DatabaseSync) {
   const steps = [
     ["0000_domain", initial.slice(start)],
     ["0001_domain_guards", read("0001_domain_guards.sql")],
+    ["0002_notification_delivery", read("0002_notification_delivery.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

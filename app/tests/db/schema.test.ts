@@ -398,3 +398,41 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
   assert.equal(both.length, 2);
   assert.notEqual(both[0].id, both[1].id);
 });
+
+test("D1 の確認済みユーザーの通知を配信し、同じイベントの重複登録を拒否する", async () => {
+  const { deliverPending } = await import(
+    "../../src/server/notifications/delivery.ts"
+  );
+  const actor = { boardId: "two", agentId: "c" };
+  const task = await writeTask(appDb, actor, { title: "メール確認" });
+  await recordEvent(appDb, actor, task.id, "claim", {});
+  const q = await recordEvent(appDb, actor, task.id, "questions", {
+    version: 1,
+    message: "対象は？",
+  });
+  await assert.rejects(
+    run(
+      "INSERT INTO notification_delivery(id,user_id,topic,event_id,next_attempt_at) VALUES('dup','v','question',?,0)",
+      q.latestEventId!,
+    ),
+    /UNIQUE/,
+  );
+  await assert.rejects(
+    run(
+      "INSERT INTO notification_delivery(id,user_id,topic,next_attempt_at) VALUES('bad','v','question',0)",
+    ),
+    /CHECK/,
+  );
+  await run("UPDATE user SET email_verified=1 WHERE id='v'");
+  const recipients: string[] = [];
+  const dispatch = () =>
+    deliverPending(appDb, {
+      origin: "https://taka.example",
+      authSchema: "d1",
+      send: async (mail) => {
+        if (mail.text.includes(task.id)) recipients.push(mail.to);
+      },
+    });
+  for (let i = 0; i < 3; i++) await dispatch();
+  assert.deepEqual(recipients, ["b@example.test"]);
+});

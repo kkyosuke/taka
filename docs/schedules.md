@@ -12,6 +12,8 @@
 
 ## 本番環境への設定
 
+この Worker は [メール通知の配信](notifications.md) も毎分実行する。公開前に Web のマイグレーションとメールの設定を済ませる。
+
 1. Web を Worker から HTTPS で直接到達できる場所に配置する。Web と MCP は現在同じ SQLite を使うため、永続化した DB にアクセスできる Web を指定する。Worker に DB 接続情報は不要。
 2. `openssl rand -hex 32` で生成した専用の値を Web の環境変数 `TAKA_CRON_SECRET` に設定する。API キーや Better Auth の秘密鍵とは分ける。秘密値を Git、ログ、URL に残さない。
 3. ルートで `bun install --frozen-lockfile` を実行し、Cloudflare の対象アカウントを確認する。`cron/` で以下を実行する。最初のコマンドはローカルでバンドルを確認する。続く 2 つのコマンドで Web のオリジン（例 `https://taka.example`、パスやクエリは付けない）と Web と同じ専用の秘密鍵を順に入力する。最後のコマンドで Worker と Cron を公開する。

@@ -56,14 +56,21 @@ const preferences = (() => {
         { name: "Gemini CLI", a: 3, last: "昨日 18:42", active: false },
       ];
   const alerts = [
-    ["question", "返信待ち", "AI から質問が届いたとき", true],
-    ["check", "タスクの完了", "担当 AI が作業を終えたとき", true],
-    ["clock", "定期タスクの開始", "予定していた作業が始まったとき", false],
+    ["question", "返信待ち", "AI から質問が届いたとき", true, "question"],
+    ["check", "タスクの完了", "担当 AI が作業を終えたとき", true, "completion"],
+    [
+      "clock",
+      "定期タスクの開始",
+      "予定していた作業が始まったとき",
+      false,
+      "schedule_start",
+    ],
     [
       "notifications",
       "運営からのお知らせ",
       "新機能やメンテナンスのご案内",
       true,
+      "announcement",
     ],
   ];
   let origin = "todo",
@@ -197,6 +204,21 @@ const preferences = (() => {
         .join("")}</div>` + add("project", "プロジェクトを追加")
     );
   }
+  let saving;
+  async function loadNotices() {
+    const panel = get("#notices");
+    try {
+      await saving;
+      const settings = await liveBoard.api("notifications");
+      if (!panel.isConnected) return;
+      for (const item of alerts) item[3] = settings[item[4]];
+      panel.innerHTML = notificationsView();
+    } catch {
+      panel.innerHTML =
+        '<p role="alert">通知設定を読み込めませんでした。</p><button class="s-primary">再読み込み</button>';
+      panel.querySelector("button").onclick = loadNotices;
+    }
+  }
   function notificationsView() {
     return `<p class="s-lead">メールで受け取りたい通知を選んでください。</p>
       <div class="s-list">${alerts
@@ -208,7 +230,7 @@ const preferences = (() => {
       <input type="checkbox" role="switch" aria-label="${title}" data-notice="${i}" ${on ? "checked" : ""}></label>`,
         )
         .join("")}</div>
-      <p class="s-note">${glyph("mail")}デモではメールは送信されません。</p>`;
+      ${live ? `<p class="s-note">${glyph("mail")}登録済みのメールアドレスに届きます。</p><p class="s-note" id="notice-status" role="status">変更は自動で保存されます。</p>` : `<p class="s-note">${glyph("mail")}デモではメールは送信されません。</p>`}`;
   }
   function mcpView(i) {
     const agent = agents[i];
@@ -243,7 +265,10 @@ const preferences = (() => {
     const views = {
       projects: projectsView,
       agents: agentsView,
-      notifications: notificationsView,
+      notifications: live
+        ? () =>
+            '<div id="notices"><p role="status">通知設定を読み込んでいます…</p></div>'
+        : notificationsView,
       account: accountView,
       mcp: () => mcpView(i),
     };
@@ -252,6 +277,7 @@ const preferences = (() => {
     );
     content.innerHTML =
       heading(key, key === "mcp" ? "agents" : origin) + views[key]();
+    if (live && key === "notifications") loadNotices();
   }
   function route(key, id, previous) {
     if (previous) {
@@ -366,8 +392,31 @@ const preferences = (() => {
       action === "name" ? demoName : project?.name || "";
   }
   document.addEventListener("change", (e) => {
-    if (e.target.matches("[data-notice]"))
-      alerts[e.target.dataset.notice][3] = e.target.checked;
+    const input = e.target;
+    if (!input.matches("[data-notice]")) return;
+    const item = alerts[input.dataset.notice];
+    if (!live) {
+      item[3] = input.checked;
+      return;
+    }
+    const status = get("#notice-status");
+    const switches = content.querySelectorAll("[data-notice]");
+    switches.forEach((el) => (el.disabled = true));
+    status.textContent = "保存中…";
+    saving = liveBoard
+      .api("notifications", "PATCH", { topic: item[4], enabled: input.checked })
+      .then((result) => {
+        item[3] = result.enabled;
+        status.textContent = `「${item[1]}」を${result.enabled ? "オン" : "オフ"}にしました。`;
+      })
+      .catch(() => {
+        input.checked = item[3];
+        status.textContent =
+          "保存を確認できませんでした。もう一度お試しください。";
+      })
+      .finally(() => {
+        switches.forEach((el) => (el.disabled = false));
+      });
   });
   document.addEventListener("click", async (e) => {
     const button = e.target.closest("[data-action]");

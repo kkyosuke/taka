@@ -23,6 +23,7 @@
 
 - **タスク管理** — AI がタスクを登録し、担当と状態を更新する。
 - **定期タスク** — 最短 1 時間ごとの予定を登録する。Cloudflare Cron Triggers で日次バッチを起動し、1 日分の子タスクをまとめて作る。AI は予定時刻を迎えた子タスクを MCP で引き受ける。
+- **[メール通知](docs/notifications.md)** — AI の質問、タスクの完了、定期タスクの開始、運営からのお知らせを個別に選ぶ。
 - **進捗の可視化** — 人がボードから最新の報告を読み、詳細画面で経緯と成果をたどる。
 
 ## 開発ルール
@@ -31,13 +32,13 @@
 
 ## モノレポの構成
 
-Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[日次 Worker](cron) を管理します。Node.js 24 と Bun 1.4 を使い、依存関係はルートで `bun install --frozen-lockfile` を実行してインストールします。
+Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[Cron Worker](cron) を管理します。Node.js 24 と Bun 1.4 を使い、依存関係はルートで `bun install --frozen-lockfile` を実行してインストールします。
 
 | 場所 | 役割 |
 | --- | --- |
 | `app/` | Next.js、認証、タスクサービス、DB、HTTP の `/api/tasks`・`/mcp` |
 | `mcp/` | 公式 SDK を使ったツール定義、Streamable HTTP の処理、stdio ブリッジ |
-| `cron/` | Cloudflare Cron Triggers で起動し、Web 側の認証付き API に日次生成を依頼 |
+| `cron/` | Cloudflare Cron Triggers で起動し、Web 側の認証付き API に日次の子タスク生成と毎分の通知配信を依頼 |
 
 ## アプリの起動
 
@@ -45,7 +46,7 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[�
 
 ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信は Node.js の SQLite に保存します。
 
-[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替えは今後の作業です。[定期タスクの運用手順](docs/schedules.md) に従って日次 Worker と Web に共通の秘密鍵を設定します。
+[ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。ローカル D1 で検証でき、アプリの保存先切り替えは今後の作業です。[定期タスクの運用手順](docs/schedules.md) に従って Cron Worker と Web に共通の秘密鍵を設定します。
 
 セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。鷹のアイコンからエージェントごとのキーを発行し、[接続ガイド](docs/mcp.md) に従ってクライアントを設定してください。
 

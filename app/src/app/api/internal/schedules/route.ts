@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { rejectCron } from "@/server/cron";
 import { getTaskDatabase } from "@/lib/auth";
 import { generateDay } from "@/server/schedules/service";
 import { jstDate } from "@/server/schedules/clock";
@@ -13,15 +13,8 @@ import {
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const secret = process.env.TAKA_CRON_SECRET;
-  if (!secret || secret.length < 32) return new Response(null, { status: 503 });
-  const expected = Buffer.from("Bearer " + secret);
-  const received = Buffer.from(request.headers.get("authorization") ?? "");
-  if (
-    received.length !== expected.length ||
-    !timingSafeEqual(received, expected)
-  )
-    return new Response(null, { status: 401 });
+  const rejected = rejectCron(request);
+  if (rejected) return rejected;
   try {
     const body = await parseBody(request);
     fields(body, "date");

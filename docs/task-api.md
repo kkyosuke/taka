@@ -46,6 +46,8 @@ unset TAKA_API_KEY
 | POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問 |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。完了時は任意の `artifactUrl`（HTTPS）が使える |
+| GET /notifications | 人 | [通知設定](notifications.md) を種類ごとの真偽値で取得 |
+| PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で 1 項目を保存 |
 | GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告、定期予定一覧と日本時間の対象日 |
 | POST /agents | 人 | `name` で登録 |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |

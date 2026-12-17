@@ -1,3 +1,11 @@
+// Notification links retain their destination when a session has expired.
+if (
+  document.querySelector('a[href="/login"]') &&
+  /^#(notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(location.hash)
+) {
+  location.replace("/login" + location.hash);
+}
+
 const menu = document.querySelector(".hamburger");
 const nav = document.querySelector("#nav");
 function setMenu(open) {
