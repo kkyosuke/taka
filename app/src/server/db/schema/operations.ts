@@ -1,0 +1,114 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
+import { user } from "./auth.ts";
+
+export const notificationPreference = sqliteTable(
+  "notification_preference",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    topic: text("topic", {
+      enum: ["question", "completion", "schedule_start", "announcement"],
+    }).notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.topic] }),
+    check(
+      "notification_topic",
+      sql`${t.topic} IN ('question','completion','schedule_start','announcement')`,
+    ),
+    check("notification_enabled", sql`${t.enabled} IN (0,1)`),
+  ],
+);
+
+// No row means active. These restrictions are independent of login credentials.
+export const userRestriction = sqliteTable(
+  "user_restriction",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id),
+    kind: text("kind", { enum: ["suspended", "withdrawn"] }).notNull(),
+    since: integer("since", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    check("restriction_kind", sql`${t.kind} IN ('suspended','withdrawn')`),
+  ],
+);
+
+export const operator = sqliteTable(
+  "operator",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id),
+    role: text("role", { enum: ["admin", "editor", "viewer"] }).notNull(),
+    grantedAt: integer("granted_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    check("operator_role", sql`${t.role} IN ('admin','editor','viewer')`),
+  ],
+);
+
+export const announcement = sqliteTable(
+  "announcement",
+  {
+    id: text("id").primaryKey(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => user.id),
+    category: text("category", {
+      enum: ["maintenance", "feature", "news"],
+    }).notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    publishedAt: integer("published_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    index("announcement_published_idx").on(t.publishedAt),
+    check(
+      "announcement_category",
+      sql`${t.category} IN ('maintenance','feature','news')`,
+    ),
+    check(
+      "announcement_text",
+      sql`length(trim(${t.title})) BETWEEN 1 AND 80 AND length(trim(${t.body})) BETWEEN 1 AND 2000`,
+    ),
+  ],
+);
+
+// Store action codes and opaque references only, never request bodies or tokens.
+export const systemLog = sqliteTable(
+  "system_log",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", {
+      enum: ["api_error", "auth_error", "audit"],
+    }).notNull(),
+    code: text("code").notNull(),
+    actorId: text("actor_id").references(() => user.id),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("log_kind_time_idx").on(t.kind, t.occurredAt),
+    check("log_kind", sql`${t.kind} IN ('api_error','auth_error','audit')`),
+    check(
+      "log_target",
+      sql`(${t.targetType} IS NULL) = (${t.targetId} IS NULL)`,
+    ),
+    check("audit_actor", sql`${t.kind} <> 'audit' OR ${t.actorId} IS NOT NULL`),
+  ],
+);

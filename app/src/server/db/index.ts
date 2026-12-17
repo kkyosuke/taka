@@ -1,0 +1,26 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { drizzle } from "drizzle-orm/d1";
+import { authSchema } from "./schema/auth.ts";
+import * as board from "./schema/board.ts";
+import * as schedule from "./schema/schedule.ts";
+import * as task from "./schema/task.ts";
+import * as operations from "./schema/operations.ts";
+
+export const appSchema = {
+  ...authSchema,
+  ...board,
+  ...schedule,
+  ...task,
+  ...operations,
+};
+
+export function createAppDatabase(binding: D1Database) {
+  return drizzle(binding, { schema: appSchema });
+}
+
+export type AppDatabase = ReturnType<typeof createAppDatabase>;
+
+export function createAuthAdapter(db: AppDatabase) {
+  return drizzleAdapter(db, { provider: "sqlite", schema: authSchema });
+}

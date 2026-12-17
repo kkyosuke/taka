@@ -1,0 +1,329 @@
+import {
+  unansweredQuestions,
+  claimableTasks,
+} from "../../src/server/db/queries.ts";
+import type { taskEvent } from "../../src/server/db/schema/task.ts";
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { readdir, readFile } from "node:fs/promises";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { betterAuth } from "better-auth";
+import { emailOTP } from "better-auth/plugins";
+import { passkey } from "@better-auth/passkey";
+import {
+  createAppDatabase,
+  createAuthAdapter,
+} from "../../src/server/db/index.ts";
+
+const mf = new Miniflare(
+  convertV4MiniflareOptions({
+    modules: true,
+    script: "export default {}",
+    d1Databases: ["DB"],
+    compatibilityDate: "2026-01-01",
+  }),
+);
+const db = await mf.getD1Database("DB");
+const appDb = createAppDatabase(db);
+const query = (sql: string, ...args: (string | number | null)[]) =>
+  db.prepare(sql).bind(...args);
+const run = (sql: string, ...args: (string | number | null)[]) =>
+  query(sql, ...args).run();
+
+after(async () => {
+  await mf.dispose();
+});
+before(async () => {
+  const dir = new URL("../../drizzle/", import.meta.url);
+  for (const name of (await readdir(dir))
+    .filter((n) => n.endsWith(".sql"))
+    .sort()) {
+    const statements = (await readFile(new URL(name, dir), "utf8"))
+      .split("--> statement-breakpoint")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await db.batch(statements.map((s) => db.prepare(s)));
+  }
+  await run(
+    "INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','a@example.test',0,0),('v','B','b@example.test',0,0)",
+  );
+  await run(
+    "INSERT INTO board(id,owner_id,created_at) VALUES ('one','u',0),('two','v',0)",
+  );
+  await run(
+    "INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','one','AI',0),('b','one','AI',0),('c','two','AI',0)",
+  );
+});
+
+test("D1 上で Better Auth が確認コードを照合しセッションを発行する", async () => {
+  let otp = "";
+  const auth = betterAuth({
+    secret: crypto.randomUUID() + crypto.randomUUID(),
+    baseURL: "https://taka.example",
+    database: createAuthAdapter(appDb),
+    rateLimit: { enabled: true, storage: "database" },
+    plugins: [
+      emailOTP({
+        storeOTP: "hashed",
+        async sendVerificationOTP(message) {
+          otp = message.otp;
+        },
+      }),
+      passkey(),
+    ],
+  });
+  const email = "otp@example.test";
+  await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });
+  assert.match(otp, /^\d{6}$/);
+  const result = await auth.api.signInEmailOTP({ body: { email, otp } });
+  assert.equal(result.user.emailVerified, true);
+  const session = await appDb.query.session.findFirst();
+  assert.equal(session?.userId, result.user.id);
+  assert.ok(session?.expiresAt instanceof Date);
+});
+
+function single(id: string, agent = "a", project: string | null = null) {
+  return run(
+    "INSERT INTO task(id,board_id,created_by,project_id,title,description,created_at) VALUES (?,'one',?,?,'レビュー','対象を確認',0)",
+    id,
+    agent,
+    project,
+  );
+}
+type EventKind = (typeof taskEvent.$inferInsert)["kind"];
+function append(
+  task: string,
+  sequence: number,
+  kind: EventKind,
+  actor: string,
+  {
+    id = crypto.randomUUID() as string,
+    time = sequence,
+    body = kind === "claim" ? null : "報告",
+    question = null as string | null,
+  } = {},
+) {
+  return run(
+    `INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,user_id,question_id,body)
+    VALUES (?,?,?,?,?,?,?,?,?)`,
+    id,
+    task,
+    sequence,
+    kind,
+    time,
+    kind === "reply" ? null : actor,
+    kind === "reply" ? actor : null,
+    question,
+    body,
+  );
+}
+async function state(id: string) {
+  return query(
+    "SELECT status,assignee_id,version,latest_kind FROM task_state WHERE task_id=?",
+    id,
+  ).first();
+}
+const invalid = /invalid task transition/;
+test("所有者・タグ・登録者・担当の境界を守る", async () => {
+  await assert.rejects(run("INSERT INTO board VALUES ('dup','u',0)"), /UNIQUE/);
+  await run(
+    "INSERT INTO project(id,board_id,name,color,created_at) VALUES ('x','two','taka','#1455AA',0)",
+  );
+  await assert.rejects(single("bad", "a", "x"), /FOREIGN KEY/);
+  await assert.rejects(single("bad", "c"), /FOREIGN KEY/);
+  await single("private");
+  await assert.rejects(
+    run("UPDATE agent SET board_id='two' WHERE id='a'"),
+    /cannot move/,
+  );
+  assert.deepEqual(await claimableTasks(appDb, "c", new Date(1)), []);
+  assert.equal(
+    (await claimableTasks(appDb, "a", new Date(1)))[0]?.taskId,
+    "private",
+  );
+  await assert.rejects(append("private", 1, "claim", "c"), invalid);
+  await run("INSERT INTO user_restriction VALUES ('u','suspended',1)");
+  assert.deepEqual(await claimableTasks(appDb, "a", new Date(1)), []);
+  await assert.rejects(append("private", 1, "claim", "a"), invalid);
+  await run("DELETE FROM user_restriction WHERE user_id='u'");
+  await run("UPDATE agent SET disabled_at=1 WHERE id='b'");
+  assert.deepEqual(await claimableTasks(appDb, "b", new Date(1)), []);
+  await assert.rejects(append("private", 1, "claim", "b"), invalid);
+  await run("UPDATE agent SET disabled_at=NULL WHERE id='b'");
+  assert.equal((await state("private"))?.status, "pending");
+});
+
+test("同名の2エージェントが競合しても担当は1つに決まる", async () => {
+  await single("race");
+  const results = await Promise.allSettled(
+    ["a", "b"].map((a) => append("race", 1, "claim", a)),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const winner = results[0].status === "fulfilled" ? "a" : "b";
+  assert.equal((await state("race"))?.assignee_id, winner);
+  await assert.rejects(
+    append("race", 2, "complete", winner === "a" ? "b" : "a"),
+    invalid,
+  );
+  await append("race", 2, "progress", winner);
+  await append("race", 3, "progress", winner);
+  assert.equal((await state("race"))?.version, 3);
+});
+
+test("連番の飛びと時刻の逆転を拒否し、同時刻の再試行を正しい順序で記録する", async () => {
+  await single("order");
+  await append("order", 1, "claim", "a", { time: 100 });
+  await assert.rejects(
+    append("order", 3, "progress", "a", { time: 101 }),
+    invalid,
+  );
+  await assert.rejects(
+    append("order", 2, "progress", "a", { time: 99 }),
+    invalid,
+  );
+  assert.equal((await state("order"))?.version, 1);
+  await append("order", 2, "progress", "a", { time: 100 });
+  assert.equal((await state("order"))?.version, 2);
+});
+
+test("質問・返信・再開は別の出来事。古い質問、二重送信、横取りで履歴が変わらない", async () => {
+  await single("chat");
+  await append("chat", 1, "claim", "b");
+  await append("chat", 2, "question", "b", { id: "q1" });
+  const todo = async () =>
+    (await unansweredQuestions(appDb, "u"))[0]?.questionId;
+  assert.deepEqual(await unansweredQuestions(appDb, "v"), []);
+  assert.equal(await todo(), "q1");
+  await assert.rejects(append("chat", 3, "resume", "b"), invalid);
+  await assert.rejects(
+    append("chat", 3, "reply", "v", { question: "q1" }),
+    invalid,
+  );
+  await assert.rejects(
+    append("chat", 3, "reply", "u", { question: "q1", body: " \t　\n" }),
+    /CHECK/,
+  );
+  await append("chat", 3, "reply", "u", { question: "q1", body: "除外して" });
+  assert.equal(await todo(), undefined);
+  assert.equal((await state("chat"))?.status, "waiting_for_input");
+  assert.deepEqual(
+    await query(
+      "SELECT user_id, occurred_at, body FROM task_event WHERE question_id=?",
+      "q1",
+    ).first(),
+    { user_id: "u", occurred_at: 3, body: "除外して" },
+  );
+  await assert.rejects(
+    append("chat", 4, "reply", "u", { question: "q1" }),
+    invalid,
+  );
+  await assert.rejects(append("chat", 4, "complete", "b"), invalid);
+  await append("chat", 4, "resume", "b");
+  await append("chat", 5, "question", "b", { id: "q2" });
+  await assert.rejects(
+    append("chat", 6, "reply", "u", { question: "q1" }),
+    invalid,
+  );
+  await append("chat", 6, "reply", "u", { question: "q2" });
+  await append("chat", 7, "resume", "b");
+  await append("chat", 8, "complete", "b");
+  assert.equal((await state("chat"))?.status, "completed");
+  await assert.rejects(append("chat", 9, "progress", "b"), invalid);
+  await assert.rejects(
+    run("UPDATE task_event SET body='改変' WHERE id='q1'"),
+    /append only/,
+  );
+  await assert.rejects(
+    run("DELETE FROM task_event WHERE id='q1'"),
+    /append only/,
+  );
+  assert.equal((await state("chat"))?.version, 8);
+});
+
+test("日次生成の再試行・予定時刻・停止と再開・同じ回の再利用", async () => {
+  const hour = 3_600_000;
+  await run(
+    "INSERT INTO schedule(id,board_id,created_by,created_at) VALUES ('s','one','a',0)",
+  );
+  const revision = (at: number, enabled: number, frequency = "hourly") =>
+    run(
+      `
+    INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute)
+    VALUES('s',?,'one','a',?,'毎時レビュー','','Asia/Tokyo',?,0)`,
+      at,
+      enabled,
+      frequency,
+    );
+  await assert.rejects(revision(0, 1, "half_hourly"), /CHECK/);
+  await assert.rejects(revision(0, 1, "daily"), /CHECK/);
+  await revision(0, 1);
+  const day = () =>
+    db.batch(
+      Array.from({ length: 24 }, (_, i) =>
+        query(
+          `
+    INSERT INTO task(id,board_id,title,description,created_at,schedule_id,revision_at,scheduled_at)
+    VALUES(?,'one','レビュー','',0,'s',0,?)
+    ON CONFLICT(schedule_id,scheduled_at) DO NOTHING`,
+          crypto.randomUUID(),
+          i * hour,
+        ),
+      ),
+    );
+  await day();
+  await day();
+  assert.equal(
+    await query("SELECT count(*) FROM task WHERE schedule_id='s'").first(
+      "count(*)",
+    ),
+    24,
+  );
+  const slot = async (h: number) =>
+    String(
+      await query(
+        "SELECT id FROM task WHERE schedule_id='s' AND scheduled_at=?",
+        h * hour,
+      ).first("id"),
+    );
+  const ten = await slot(10),
+    eleven = await slot(11),
+    twelve = await slot(12);
+  const available = async (time: number) =>
+    (await claimableTasks(appDb, "a", new Date(time))).some(
+      (t) => t.taskId === ten,
+    );
+  assert.equal(await available(10 * hour - 1), false);
+  assert.equal(await available(10 * hour), true);
+  await assert.rejects(
+    append(ten, 1, "claim", "a", { time: 10 * hour - 1 }),
+    invalid,
+  );
+  await append(ten, 1, "claim", "a", { time: 10 * hour });
+  await revision(10.5 * hour, 0);
+  await assert.rejects(
+    append(await slot(9), 1, "claim", "a", { time: 11 * hour }),
+    invalid,
+  );
+  await append(ten, 2, "complete", "a", { time: 11 * hour });
+  await revision(11.5 * hour, 1);
+  await assert.rejects(
+    append(eleven, 1, "claim", "a", { time: 12 * hour }),
+    invalid,
+  );
+  await assert.rejects(
+    append(twelve, 1, "claim", "a", { time: 12 * hour }),
+    invalid,
+  );
+  await run("UPDATE task SET revision_at=? WHERE id=?", 11.5 * hour, twelve);
+  await append(twelve, 1, "claim", "a", { time: 12 * hour });
+  assert.equal((await state(ten))?.status, "completed");
+  await assert.rejects(
+    run("UPDATE task SET scheduled_at=? WHERE id=?", 25 * hour, ten),
+    /immutable/,
+  );
+  await assert.rejects(
+    run("UPDATE schedule_revision SET enabled=1 WHERE enabled=0"),
+    /append only/,
+  );
+  assert.deepEqual((await query("PRAGMA foreign_key_check").all()).results, []);
+});

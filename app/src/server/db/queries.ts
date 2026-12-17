@@ -1,0 +1,56 @@
+import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
+import type { AppDatabase } from "./index.ts";
+import { agent, board } from "./schema/board.ts";
+import { userRestriction } from "./schema/operations.ts";
+import { task, taskCandidate, taskEvent, taskState } from "./schema/task.ts";
+
+// Only accept identities resolved on the server from a session or an MCP credential.
+export function unansweredQuestions(db: AppDatabase, ownerId: string) {
+  return db
+    .select({
+      questionId: taskEvent.id,
+      taskId: task.id,
+      title: task.title,
+      agentId: taskState.assigneeId,
+      question: taskEvent.body,
+      askedAt: taskEvent.occurredAt,
+      version: taskState.version,
+    })
+    .from(board)
+    .innerJoin(taskState, eq(taskState.boardId, board.id))
+    .innerJoin(task, eq(task.id, taskState.taskId))
+    .innerJoin(taskEvent, eq(taskEvent.id, taskState.latestEventId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(board.ownerId, ownerId),
+        isNull(userRestriction.userId),
+        eq(taskState.latestKind, "question"),
+      ),
+    )
+    .orderBy(asc(taskEvent.occurredAt), asc(taskEvent.id));
+}
+
+export function claimableTasks(db: AppDatabase, agentId: string, now: Date) {
+  return db
+    .select({
+      taskId: taskCandidate.taskId,
+      scheduledAt: taskCandidate.scheduledAt,
+    })
+    .from(agent)
+    .innerJoin(board, eq(board.id, agent.boardId))
+    .innerJoin(taskCandidate, eq(taskCandidate.boardId, board.id))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(agent.id, agentId),
+        isNull(agent.disabledAt),
+        isNull(userRestriction.userId),
+        or(
+          isNull(taskCandidate.scheduledAt),
+          lte(taskCandidate.scheduledAt, now),
+        ),
+      ),
+    )
+    .orderBy(asc(taskCandidate.scheduledAt), asc(taskCandidate.taskId));
+}

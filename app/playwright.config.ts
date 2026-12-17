@@ -6,6 +6,7 @@ const dataDir = (process.env.TAKA_TEST_DIR ??= ".data/e2e-" + randomUUID());
 export default defineConfig({
   workers: 1,
   testDir: "tests",
+  testIgnore: "**/db/**",
   timeout: 90000,
   expect: { timeout: 12000 },
   use: {

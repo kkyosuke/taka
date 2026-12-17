@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" role="img" aria-labelledby="title desc">
+  <title id="title">タスクの状態と次に動く人・AI</title>
+  <desc id="desc">未着手のタスクをAIが引き受けると進行中になる。AIが質問すると人の返信待ちになり、返信するとAIの再開待ちになる。担当AIが再開を記録したら進行中に戻り、結果の報告で完了する。</desc>
+  <style>
+    text { font-family: Arial, "Noto Sans CJK JP", "Hiragino Sans", sans-serif; fill: #16365c; text-anchor: middle; font-size: 18px }
+    .title { text-anchor: start; font-size: 27px; font-weight: bold }
+    .node { font-size: 23px; font-weight: bold }
+    .edge { fill: #164eae; font-weight: bold; font-size: 17px }
+    .hint { fill: #4d6688; font-size: 17px }
+    .white { fill: #fff }
+    .box { fill: white; stroke: #c3d5ed; stroke-width: 2 }
+    .arrow { fill: none; stroke: #3766ab; stroke-width: 2.5; marker-end: url(#head) }
+  </style>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="9" refY="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#3766ab"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="560" fill="#f5f8fe" rx="16"/>
+  <path d="M43 27h13l-9 25H34zm20 0h13l-9 25H54z" fill="#ffcb13"/>
+  <text class="title" x="90" y="50">タスクの状態と次に動く人・AI</text>
+  <path class="arrow" d="M499 153V102Q499 86 515 86H605Q621 86 621 102V151"/>
+  <text class="edge" x="708" y="97">進捗を報告</text>
+  <g>
+    <rect class="box" x="46" y="153" width="220" height="103" rx="16"/>
+    <text class="node" x="156" y="197">未着手</text>
+    <text class="hint" x="156" y="228">pending</text>
+    <rect x="431" y="153" width="258" height="103" rx="16" fill="#0c51cb"/>
+    <text class="node white" x="560" y="197">進行中</text>
+    <text class="white" x="560" y="228">in_progress</text>
+    <rect x="854" y="153" width="220" height="103" rx="16" fill="#006f65"/>
+    <text class="node white" x="964" y="197">完了</text>
+    <text class="white" x="964" y="228">completed</text>
+    <path class="arrow" d="M266 205H429"/>
+    <text class="edge" x="348" y="188">AI が引き受け</text>
+    <path class="arrow" d="M689 205H852"/>
+    <text class="edge" x="771" y="188">結果を報告</text>
+  </g>
+  <rect x="46" y="358" width="1028" height="168" rx="18" fill="#e2edff" stroke="#acc9f9" stroke-width="2"/>
+  <text class="edge" x="560" y="390">確認待ち　waiting_for_input</text>
+  <path class="arrow" d="M493 256V295Q493 307 481 307H250Q238 307 238 319V406"/>
+  <text class="edge" x="346" y="290">担当 AI が質問</text>
+  <path class="arrow" d="M882 408V319Q882 307 870 307H639Q627 307 627 295V258"/>
+  <text class="edge" x="770" y="290">担当 AI が再開を報告</text>
+  <rect x="80" y="408" width="316" height="92" rx="13" fill="#ffe377"/>
+  <text class="node" x="238" y="445">人の返信待ち</text>
+  <text x="238" y="477">Todo に質問を表示</text>
+  <rect class="box" x="724" y="408" width="316" height="92" rx="13"/>
+  <text class="node" x="882" y="445">担当 AI の再開待ち</text>
+  <text x="882" y="477">Todo の返信待ちから外す</text>
+  <path class="arrow" d="M396 454H722"/>
+  <text class="edge" x="560" y="439">人が返信</text>
+  <text class="hint" x="560" y="484">タスクの状態は変わらない</text>
+</svg>
