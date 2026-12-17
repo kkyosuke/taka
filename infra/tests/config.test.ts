@@ -56,7 +56,10 @@ test("本番ドメイン・ID・秘密鍵・メールの不正な値を拒否す
   }
 });
 test("dev と prd は別の Worker と D1 を使う。送信元はドメインだけでも指定できる", () => {
-  const dev = deployment({ ...env, TAKA_EMAIL_FROM: "example.org" }, "dev");
+  const dev = deployment(
+    { ...env, WHITELIST_IPS: "192.0.2.1", TAKA_EMAIL_FROM: "example.org" },
+    "dev",
+  );
   const prd = deployment(env, "prd");
   assert.equal(dev.from, "noreply@example.org");
   assert.equal(prd.from, env.TAKA_EMAIL_FROM);
@@ -88,4 +91,25 @@ test("R2 は同一アカウントのバケット URL、またはバケット名�
     "a",
   ])
     assert.throws(() => stateBucket(raw, id), /R2_STATE_BUCKET/);
+});
+
+test("dev の許可 IP は必須。prd には渡さず、不正な値をエラーに含めない", () => {
+  const config = { ...env, WHITELIST_IPS: "192.0.2.1, 2001:0db8::2" };
+  assert.equal(deployment(config, "dev").whitelist, "192.0.2.1,2001:db8::2");
+  assert.equal(deployment(config, "prd").whitelist, undefined);
+  for (const WHITELIST_IPS of [
+    undefined,
+    "",
+    "*",
+    "192.0.2.1,",
+    "192.0.2.1/24",
+    "2001:db8::1%eth0",
+    "localhost",
+    "192.0.2.1,garbage",
+  ]) {
+    assert.throws(
+      () => deployment({ ...env, WHITELIST_IPS }, "dev"),
+      /^Error: Missing or invalid WHITELIST_IPS$/,
+    );
+  }
 });

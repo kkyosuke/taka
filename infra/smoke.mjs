@@ -1,50 +1,37 @@
 import { setTimeout as delay } from "node:timers/promises";
+
 const origin = "https://" + process.env.CLOUDFLARE_CUSTOM_DOMAIN;
-for (const [path, expected] of [
-  ["/", 200],
-  ["/login", 200],
-  ["/brand/icon.svg", 200],
-  ["/api/tasks", 401],
-]) {
+const dev = process.argv[2] === "dev";
+// GitHub-hosted runners are deliberately outside the dev allowlist.
+const checks = [
+  ["/", dev ? 403 : 200],
+  ["/login", dev ? 403 : 200],
+  ["/brand/icon.svg", dev ? 403 : 200],
+  ["/api/tasks", dev ? 403 : 401],
+  ["/.well-known/oauth-authorization-server", 200],
+  ["/mcp", 401],
+];
+for (const [path, expected] of checks) {
   for (let i = 0; ; i++) {
     const response = await fetch(origin + path, {
       redirect: "manual",
       signal: AbortSignal.timeout(10000),
     }).catch(() => null);
-    await response?.body?.cancel();
-    if (response?.status === expected) break;
+    const denied = expected === 403;
+    const code = denied
+      ? (await response?.json().catch(() => null))?.code
+      : undefined;
+    if (!denied) await response?.body?.cancel();
+    if (response?.status === expected && (!denied || code === "IP_NOT_ALLOWED"))
+      break;
     if (i === 11) {
       const actual = response?.status ?? "network error";
+      const reason = denied ? " IP_NOT_ALLOWED" : "";
       console.error(
-        `::error title=HTTPS check::${path} expected ${expected}, got ${actual}`,
+        `::error title=HTTPS check::${path} expected ${expected}${reason}, got ${actual}`,
       );
       process.exit(1);
     }
     await delay(5000);
-  }
-}
-
-// Probe only dev, with a reserved, non-deliverable address.
-if (process.argv[2] === "dev") {
-  const response = await fetch(
-    origin + "/api/auth/email-otp/send-verification-otp",
-    {
-      method: "POST",
-      redirect: "manual",
-      signal: AbortSignal.timeout(10000),
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({
-        email: "signup-check@example.invalid",
-        type: "sign-in",
-      }),
-    },
-  ).catch(() => null);
-  const body = await response?.json().catch(() => null);
-  if (response?.status !== 403 || body?.code !== "SIGNUP_RESTRICTED") {
-    console.error(
-      "::error title=Dev registration::Expected SIGNUP_RESTRICTED (403), got " +
-        (response?.status ?? "network error"),
-    );
-    process.exit(1);
   }
 }

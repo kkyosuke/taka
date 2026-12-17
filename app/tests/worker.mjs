@@ -29,7 +29,7 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
   assert.equal(png.readUInt32BE(20), 180);
 });
 
-async function worker(t, signupPolicy) {
+async function worker(t, signupPolicy, stage = "prd") {
   const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
   const origin = "https://taka.example.org";
   const from = "test@example.org";
@@ -57,6 +57,19 @@ async function worker(t, signupPolicy) {
           allowed_sender_addresses: [from],
         })),
       },
+      ratelimits: Object.fromEntries(
+        config.ratelimits.map(({ name, ...setting }) => [name, setting]),
+      ),
+      ...(stage === "dev"
+        ? {
+            assets: {
+              directory: config.assets.directory,
+              binding: "ASSETS",
+              run_worker_first: true,
+              routerConfig: { has_user_worker: true },
+            },
+          }
+        : {}),
       modules: true,
       scriptPath: ".open-next/upload/worker.js",
       cf: false,
@@ -65,6 +78,8 @@ async function worker(t, signupPolicy) {
       d1Databases: ["DB"],
       bindings: {
         BETTER_AUTH_URL: origin,
+        TAKA_STAGE: stage,
+        ...(stage === "dev" ? { WHITELIST_IPS: "192.0.2.1" } : {}),
         ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
         BETTER_AUTH_SECRET: crypto.randomUUID(),
         TAKA_CRON_SECRET: secret,
@@ -92,8 +107,13 @@ async function worker(t, signupPolicy) {
     );
   }
   async function check(path, status, options = {}) {
-    const res = await mf.dispatchFetch(origin + path, options);
-    assert.equal(res.status, status, path);
+    const res = await mf.dispatchFetch(origin + path, {
+      ...options,
+      headers: { "CF-Connecting-IP": "192.0.2.1", ...options.headers },
+    });
+    if (Array.isArray(status))
+      assert.ok(status.includes(res.status), path + " " + res.status);
+    else assert.equal(res.status, status, path);
     return res;
   }
   const post = (path, data, status = 200) =>
@@ -102,7 +122,6 @@ async function worker(t, signupPolicy) {
       headers: {
         origin,
         "content-type": "application/json",
-        "cf-connecting-ip": "192.0.2.1",
       },
       body: JSON.stringify(data),
     });
@@ -113,7 +132,29 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   const email = "owner@example.org";
   const other = "owner+other@example.org";
   const policy = createHash("sha256").update(email).digest("hex");
-  const { db, post, received } = await worker(t, policy);
+  const { db, post, received, check } = await worker(t, policy, "dev");
+  const outside = {
+    headers: {
+      "CF-Connecting-IP": "192.0.2.2",
+      "X-Forwarded-For": "192.0.2.1",
+    },
+  };
+  for (const path of [
+    "/",
+    "/login",
+    "/api/tasks",
+    "/oauth/authorize",
+    "/favicon.ico",
+    "/brand/icon.svg",
+    "/demo/preview.html",
+  ]) {
+    const res = await check(path, 403, outside);
+    assert.equal((await res.json()).code, "IP_NOT_ALLOWED");
+  }
+  await check("/mcp", 401, outside);
+  await check("/.well-known/oauth-authorization-server", 200, outside);
+  await check("/login", 200);
+  await check("/brand/icon.svg", 200);
   const send = (email, status) =>
     post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);
   const denied = await send(other, 403);
@@ -162,6 +203,22 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   assert.equal((await session.json()).user.id, "existing");
 });
 
+test("prd で認証の上限に達したら 429 を返し、通常の Web と MCP は維持する", async (t) => {
+  const { check } = await worker(t, "open");
+  // A GET exercises the auth bucket without creating clients or sending mail.
+  const responses = await Promise.all(
+    Array.from({ length: 31 }, () => check("/oauth/authorize", [200, 429])),
+  );
+  const limited = responses.filter((response) => response.status === 429);
+  assert.equal(limited.length, 1);
+  assert.equal(limited[0].headers.get("retry-after"), "60");
+  await check("/login", 200);
+  await check("/mcp", 401);
+  await check("/oauth/authorize", 200, {
+    headers: { "CF-Connecting-IP": "192.0.2.99" },
+  });
+});
+
 test("登録設定が欠けた Worker は新規登録を拒否する", async (t) => {
   const { post } = await worker(t);
   const denied = await post(
@@ -176,7 +233,9 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const email = "user@example.org";
   const { origin, secret, check, db, post, received } = await worker(t, "open");
   await check("/", 200);
-  await check("/login", 200);
+  const login = await check("/login", 200);
+  assert.equal(login.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(login.headers.get("x-frame-options"), "SAMEORIGIN");
   await check("/api/tasks", 401);
   await check("/mcp", 401, { method: "POST" });
   await post("email-otp/send-verification-otp", { email, type: "sign-in" });

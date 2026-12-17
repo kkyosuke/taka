@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 const domain =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -37,7 +39,20 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
   const from = domain.test(sender) ? "noreply@" + sender : sender;
   if (!mail.test(from) || !domain.test(from.split("@")[1]))
     throw Error("Invalid TAKA_EMAIL_FROM");
+  let whitelist: string | undefined;
+  if (stack === "dev") {
+    const ips = (env.WHITELIST_IPS ?? "").split(",").map((ip) => ip.trim());
+    if (!ips.every((ip) => isIP(ip) && !ip.includes("%")))
+      throw Error("Missing or invalid WHITELIST_IPS");
+    whitelist = ips
+      .map((ip) =>
+        isIP(ip) === 6 ? new URL(`http://[${ip}]/`).hostname.slice(1, -1) : ip,
+      )
+      .join(",");
+  }
   return {
+    stage: stack,
+    whitelist,
     accountId,
     databaseName: "taka-" + stack,
     // SHA-256 of the single lowercased dev address. Never publish the address.

@@ -109,11 +109,29 @@ const live = deploy("web", web, {
   compatibilityFlags: app.compatibility_flags,
   assets: {
     directory: resolve("../../app", app.assets.directory),
-    config: { htmlHandling: app.assets.html_handling },
+    config: {
+      htmlHandling: app.assets.html_handling,
+      runWorkerFirst: cfg.stage === "dev",
+    },
   },
   bindings: [
     { type: "assets", name: app.assets.binding },
     { type: "d1", name: binding.binding, id: db.id },
+    { type: "plain_text", name: "TAKA_STAGE", text: cfg.stage },
+    ...(cfg.stage === "dev"
+      ? [secret("WHITELIST_IPS", cfg.whitelist!)]
+      : app.ratelimits.map(
+          (rule: {
+            name: string;
+            namespace_id: string;
+            simple: { limit: number; period: number };
+          }) => ({
+            type: "ratelimit",
+            name: rule.name,
+            namespaceId: rule.namespace_id,
+            simple: rule.simple,
+          }),
+        )),
     { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
     { type: "plain_text", name: "TAKA_SIGNUP_POLICY", text: cfg.signupPolicy },
     { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },

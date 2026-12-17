@@ -75,7 +75,9 @@ jobs:
     concurrency:
       group: taka-${{ github.event_name == 'push' && 'dev' || inputs.target }}
       cancel-in-progress: false
-    steps:
+    env:
+      TARGET: ${{ github.event_name == 'push' && 'dev' || inputs.target }}
+    steps: &release-steps
       - *checkout
       - *node
       - *bun
@@ -87,10 +89,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Pulumi ${{ github.event_name == 'push' && 'dev' || inputs.target }}
+      - name: Pulumi ${{ env.TARGET }}
         run: bash infra/release.sh "$ACTION" "$TARGET"
         env:
-          TARGET: ${{ github.event_name == 'push' && 'dev' || inputs.target }}
           ACTION: ${{ github.event_name == 'push' && 'up' || inputs.action }}
           CREATE_STACK: ${{ github.event_name == 'workflow_dispatch' && inputs.create_stack }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -103,4 +104,22 @@ jobs:
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}
+          WHITELIST_IPS: ${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}
           TAKA_EMAIL_FROM: ${{ vars.TAKA_EMAIL_FROM }}
+
+  # Temporary during submission. Repository variable TAKA_AUTO_DEPLOY_PRD=false restores manual-only production.
+  deploy_prd:
+    needs: deploy
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.deploy.result == 'success' &&
+      (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')
+    environment: prd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: taka-prd
+      cancel-in-progress: false
+    env:
+      TARGET: prd
+    steps: *release-steps
