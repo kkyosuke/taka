@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>taka · モーション</title>
+  <style>
+    body {
+      margin: 0;
+      background: #eff5ff;
+      color: #0645b8;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      font: 16px system-ui;
+    }
+    main {
+      width: min(94vw, 680px);
+      text-align: center;
+      padding: 16px 0;
+    }
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+    }
+    b {
+      font: bold italic 36px Arial;
+      letter-spacing: -2px;
+    }
+    canvas {
+      display: block;
+      width: min(100%, 82vh);
+      margin: auto;
+    }
+    button {
+      color: inherit;
+      font: bold clamp(13px, 3vw, 16px) system-ui;
+      background: white;
+      border: 0;
+      border-radius: 18px;
+      padding: 14px 10px;
+      cursor: pointer;
+    }
+    nav button {
+      flex: 1;
+    }
+    button[aria-pressed="true"] {
+      background: #0645b8;
+      color: white;
+    }
+    button:hover {
+      box-shadow: 0 0 0 3px #ffc900;
+    }
+    header button {
+      padding: 8px 16px;
+    }
+  </style>
+  <main>
+    <header><b>taka</b><button id="pause">Ⅱ 一時停止</button></header>
+    <canvas
+      width="1200"
+      height="960"
+      aria-label="ロボット鷹のアニメーション"
+    ></canvas>
+    <nav>
+      <button>飛行</button><button>待機</button><button>確認待ち</button
+      ><button>完了</button>
+    </nav>
+  </main>
+  <script>
+    const canvas = document.querySelector("canvas"),
+      c = canvas.getContext("2d"),
+      blue = "#0645ba",
+      white = "#fff",
+      gold = "#ffca07",
+      sky = "#eff5ff",
+      tau = Math.PI * 2,
+      { sin, cos } = Math;
+    const group = (x, y, a, f, sx = 1, sy = 1) => {
+      c.save();
+      c.translate(x, y);
+      c.rotate(a);
+      c.scale(sx, sy);
+      f();
+      c.restore();
+    };
+    function paint(p, fill = white, w = 6, color = blue) {
+      if (fill) {
+        c.fillStyle = fill;
+        c.fill(p);
+      }
+      if (w) {
+        c.strokeStyle = color;
+        c.lineWidth = w;
+        c.stroke(p);
+      }
+    }
+    function path(d, ...args) {
+      paint(new Path2D(d), ...args);
+    }
+    function oval(x, y, r, h, ...args) {
+      let p = new Path2D();
+      p.ellipse(x, y, r, h, 0, 0, tau);
+      paint(p, ...args);
+    }
+    function wing(beat, bend) {
+      group(0, 0, beat, () => {
+        group(49, 27, bend, () => {
+          path("M-16 -6 Q47 0 68 86 Q16 68 -16 -6Z", gold);
+          path("M-15 0 Q4 44 29 58 Q32 23 6 -4Z");
+        });
+        path("M0 -12 Q43 -15 76 38 Q32 42 -6 11Z");
+      });
+    }
+    function head(mode, t) {
+      oval(-89, 6, 17, 28);
+      path(
+        "M-92 5 C-93 -47 -52 -85 7 -83 Q71 -122 118 -73 Q87 -73 65 -65 Q96 -61 104 -40 L78 -44 C118 17 69 71 -8 72 Q-97 70 -92 5Z",
+      );
+      oval(84, 6, 22, 31);
+      oval(90, 6, 12, 22, gold, 0);
+      path(
+        "M-56 -76 Q-43 -91 -28 -86 Q10 -121 73 -126 Q28 -101 -7 -54 Q-24 -72 -56 -76Z",
+        gold,
+      );
+      path(
+        "M-79 -7 Q-78 -30 -52 -28 L27 -24 Q57 -23 52 9 Q49 39 -13 36 Q-87 38 -79 -7",
+        blue,
+        0,
+      );
+      path("M-73 3 Q-74 -14 -64 -17 Q-71 -9 -73 3", white, 0);
+      for (let s of [-1, 1])
+        group(
+          -14 + s * 29,
+          4,
+          0,
+          () => {
+            if (mode === 2 || mode === 1) oval(0, 0, 5, 10, white, 0);
+            else path("M-11 5 Q-1 -16 11 5", null, 7, white);
+          },
+          1,
+          1 - 0.93 * Math.pow((1 + cos(t * 2 - 1)) / 2, 80),
+        );
+      path(
+        "M-28 31 C-28 5 7 11 1 32 Q-1 45 -14 41 Q-10 37 -5 36 Q-14 35 -21 46 Q-28 39 -28 31",
+        gold,
+        0,
+      );
+    }
+    function draw(mode, u) {
+      let t = u * tau,
+        fly = mode === 0,
+        ask = mode === 2,
+        win = mode === 3,
+        flap = t * (fly ? 6 : win ? 4 : 2),
+        jump = win ? Math.pow((1 - cos(t * 2)) / 2, 3) : 0;
+      let x = fly ? 55 * sin(t) : 0,
+        y = fly ? 22 * sin(t * 2) + 6 * cos(flap) : 10 * sin(t * 2) - 42 * jump;
+      c.setTransform(2, 0, 0, 2, 600, 480);
+      c.lineJoin = c.lineCap = "round";
+      c.fillStyle = sky;
+      c.fillRect(-300, -240, 600, 480);
+      oval(x, 188, 68 + y * 0.32, 7, "#d6e5ff", 0);
+      if (fly)
+        for (let i = 0; i < 14; i++) {
+          let z = (u * (2 + (i % 3)) + i * 0.417) % 1;
+          oval(
+            ((i * 173) % 530) - 265,
+            500 * z - 250,
+            2,
+            10 + (i % 4) * 5,
+            "#d2e4ff",
+            0,
+          );
+        }
+      group(x, y, fly ? -0.14 * cos(t) : 0.025 * sin(t), () => {
+        for (let s of [-1, 1])
+          group(
+            s * 58,
+            42,
+            0,
+            () =>
+              wing(
+                (fly ? -0.5 : win ? -0.15 - jump : 0.17) +
+                  (fly ? 0.64 : 0.15) * sin(flap),
+                0.34 * sin(flap - 0.9),
+              ),
+            s,
+            1,
+          );
+        path("M-59 41 Q-58 103 0 108 Q58 103 59 41L0 12Z");
+        oval(0, 37, 31, 14, blue, 0);
+        for (let s of [-1, 1])
+          group(
+            0,
+            0,
+            0,
+            () => {
+              oval(58, 42, 19, 19);
+              oval(58, 42, 9, 9, blue, 0);
+              path("M5 68L23 60 Q25 68 5 73ZM5 79L18 74Q17 81 5 84Z", gold, 0);
+              group(22, 108 + 3 * sin(flap - 0.6), 0.13 * sin(t * 2), () => {
+                oval(0, 0, 19, 19, blue, 0);
+                oval(-6, -2, 8, 13, gold, 0);
+                oval(6, -2, 8, 13, gold, 0);
+              });
+            },
+            s,
+            1,
+          );
+        group(
+          0,
+          -45 + 2 * sin(flap - 0.3),
+          ask ? 0.23 * sin(t) : 0.04 * sin(t),
+          () => head(mode, t),
+        );
+      });
+      if (ask)
+        group(145, -113 + 8 * sin(t * 2), 0.12 * sin(t), () => {
+          oval(0, 0, 31, 31, gold, 0);
+          path("M-10 -7 C-10 -22 15 -19 10 -6 Q8 -2 0 2V4", null, 6);
+          oval(0, 14, 3, 3, blue, 0);
+        });
+      if (win)
+        for (let i = 0; i < 12; i++) {
+          let a = (i * tau) / 12,
+            z = (u * 2 + (i % 3) / 3) % 1,
+            r = 125 + 105 * z;
+          group(
+            r * cos(a),
+            r * sin(a),
+            a + t,
+            () =>
+              path(
+                "M0 -13Q2 -2 10 0Q2 2 0 13Q-2 2 -10 0Q-2 -2 0 -13",
+                i % 3 ? gold : blue,
+                0,
+              ),
+            sin(z * Math.PI),
+            sin(z * Math.PI),
+          );
+        }
+    }
+    let mode = 0,
+      time = 0,
+      last = 0,
+      id,
+      paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const buttons = document.querySelectorAll("nav button"),
+      pause = document.querySelector("#pause");
+    function frame(now) {
+      if (last) time += now - last;
+      last = now;
+      draw(mode, (time % 4000) / 4000);
+      id = requestAnimationFrame(frame);
+    }
+    function select(i) {
+      mode = i;
+      time = 0;
+      buttons.forEach((b, n) => b.setAttribute("aria-pressed", n === i));
+      draw(i, 0);
+    }
+    function play() {
+      cancelAnimationFrame(id);
+      last = 0;
+      pause.textContent = paused ? "▶ 再生" : "Ⅱ 一時停止";
+      if (!paused) id = requestAnimationFrame(frame);
+    }
+    buttons.forEach((b, i) => (b.onclick = () => select(i)));
+    pause.onclick = () => {
+      paused = !paused;
+      play();
+    };
+    select(0);
+    play();
+  </script>
+</html>
