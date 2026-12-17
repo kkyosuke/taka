@@ -50,6 +50,10 @@ test("preview は読み取りのみ。D1 の異常で公開を止め、再試行
     join(dir, "pulumi"),
     `#!/bin/bash
 echo "$@" >> "$TRACE"
+if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 2 ]]; then
+  echo 'error: cloudflare:index/workerVersion:WorkerVersion (web-version): 403 Forbidden private-detail' >&2
+  exit 1
+fi
 if [[ "$2" == output ]]; then echo "$ID"; fi
 `,
     { mode: 0o700 },
@@ -62,7 +66,7 @@ set -eu
 grep -q "$ID" "$7"
 grep -q "$EXPECTED_DB" "$7"
 echo migrate >> "$TRACE"
-exit "$RESULT"
+if [[ "$RESULT" == 1 ]]; then exit 1; fi
 `,
     { mode: 0o700 },
   );
@@ -101,6 +105,15 @@ exit "$RESULT"
       encoding: "utf8",
     });
     assert.equal(proc.status === 0, success, proc.stderr);
+    if (result === 1) assert.match(proc.stderr, /::error .*D1 migrations/);
+    if (result === 2) {
+      const annotation = proc.stderr
+        .split("\n")
+        .find((s) => s.startsWith("::error"));
+      assert.match(annotation ?? "", /Workers.*403.*WorkerVersion/);
+      assert.doesNotMatch(annotation ?? "", /private-detail/);
+    }
+    if (database === "invalid") assert.match(proc.stderr, /::error .*D1 ID/);
     assert.deepEqual(readdirSync(join(dir, "app")), ["wrangler.json"]);
     return readFileSync(trace, "utf8").trim().split("\n");
   }
@@ -118,6 +131,7 @@ exit "$RESULT"
   assert.deepEqual(run("preview", true), preview);
   assert.deepEqual(run("up", false, 0, "invalid"), db);
   assert.deepEqual(run("up", false, 1), [...db, "migrate"]);
+  assert.deepEqual(run("up", false, 2), [...db, "migrate", up]);
   const success = [...db, "migrate", up, "smoke"];
   assert.deepEqual(run("up", true), success);
   assert.deepEqual(
@@ -144,4 +158,29 @@ test("設定不足を値を含めず Actions のエラー欄に表示する", ()
   assert.match(proc.stderr, /::error .*R2_ACCESS_KEY_ID/);
   assert.doesNotMatch(proc.stderr, /private|example-short/);
   assert.equal(proc.stdout, "");
+});
+
+test("HTTPS 検査がリトライを使い切ったらパスとステータスだけを報告する", () => {
+  const script = `
+    import timers from "node:timers/promises";
+    import {syncBuiltinESMExports} from "node:module";
+    timers.setTimeout = async () => {};
+    syncBuiltinESMExports();
+    let attempts = 0;
+    globalThis.fetch = async url => {
+      if (!url.endsWith("/login")) return { status: 200 };
+      attempts++;
+      if (attempts > 12) throw Error("too many attempts");
+      return { status: 503, statusText: "private-detail" };
+    };
+    process.on("exit", () => console.log(attempts));
+    await import("./smoke.mjs");
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout.trim(), "12");
+  assert.equal(result.stderr.trim(), "::error title=HTTPS check::/login expected 200, got 503");
 });

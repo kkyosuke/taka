@@ -13,14 +13,11 @@ for (const [path, expected] of [
     }).catch(() => null);
     await response?.body?.cancel();
     if (response?.status === expected) break;
-    if (i === 11)
-      throw Error(
-        path +
-          " expected " +
-          expected +
-          ", got " +
-          (response?.status ?? "network error"),
-      );
+    if (i === 11) {
+      const actual = response?.status ?? "network error";
+      console.error(`::error title=HTTPS check::${path} expected ${expected}, got ${actual}`);
+      process.exit(1);
+    }
     await delay(5000);
   }
 }
