@@ -112,6 +112,18 @@ footer .wrap > div,
 .brand {
   gap: 10px;
 }
+.beta {
+  flex: none;
+  color: #1648b9;
+  background: #eef4ff;
+  border: 1px solid #cfdefc;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
 nav {
   gap: clamp(20px, 2.6vw, 44px);
   font-size: 14px;
@@ -221,11 +233,11 @@ footer button:hover,
 }
 h1 {
   font-size: clamp(53px, 5.35vw, 79px);
-  letter-spacing: -0.034em;
+  letter-spacing: 0;
   line-height: 1.27;
   margin: 19px 0 22px;
-  font-weight: 900;
-  -webkit-text-stroke: 0.024em;
+  font-weight: 700;
+  font-synthesis: none;
   white-space: nowrap;
 }
 em {
@@ -1005,6 +1017,10 @@ iframe {
   .brand {
     gap: 6px;
   }
+  .beta {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
   .brand img:first-child {
     width: 30px;
   }
@@ -1223,5 +1239,41 @@ iframe {
   }
   .stack {
     width: 92%;
+  }
+}
+
+@media (max-width: 425px) {
+  .topbar {
+    width: 94%;
+  }
+  .actions {
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .btn.small {
+    padding-inline: 9px;
+  }
+  .btn.small svg {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .hamburger {
+    width: 38px;
+  }
+  .brand {
+    gap: 4px;
+  }
+  .brand img:first-child {
+    width: 25px;
+  }
+  .beta {
+    padding-inline: 4px;
+  }
+  .actions {
+    gap: 4px;
+  }
+  .btn.small {
+    padding-inline: 6px;
   }
 }

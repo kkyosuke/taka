@@ -38,3 +38,33 @@ test("公開サイト、デモ、認証画面で鷹のアイコンを使える",
     expect(response.headers()["content-type"]).toMatch(type);
   }
 });
+
+test("スマホとPCでベータ版チップと見出しを表示し、TAKAにログインできる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  const chip = banner.getByText("ベータ版");
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toHaveCSS("-webkit-text-stroke-width", "0px");
+  await expect(title).toHaveCSS("font-weight", "700");
+  for (const width of [320, 375, 390, 430, 768, 920, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(chip).toBeVisible();
+    const logo = (await banner.locator('img[alt="taka"]').boundingBox())!;
+    const tag = (await chip.boundingBox())!;
+    const login = (await banner
+      .getByRole("link", { name: "ログイン" })
+      .boundingBox())!;
+    expect(tag.x).toBeGreaterThan(logo.x + logo.width);
+    expect(tag.x + tag.width).toBeLessThan(login.x);
+    expect(await banner.evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+  await banner.getByRole("link", { name: "ログイン" }).click();
+  await expect(
+    page.getByRole("heading", { name: "TAKAにログイン" }),
+  ).toBeVisible();
+  await expect(page.getByRole("img", { name: "ハヤテ" })).toBeVisible();
+});
