@@ -11,6 +11,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   page.on("pageerror", (e) => errors.push(e.message));
   expect((await page.request.get("/api/tasks")).status()).toBe(401);
   await login(page, "tasks@example.test");
+  await expect(page.locator(".home-icon")).toHaveAttribute("data-flight", "rest");
   await page.getByText("AI エージェントを登録する").click();
   await page.getByText("エージェントを追加").click();
   await page.getByLabel("エージェント名").fill("Codex");
@@ -84,6 +85,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const deck = page.locator("#cards .deck");
   await expect(deck).toContainText("8 件確認");
+  await expect(page.locator(".home-icon")).toHaveAttribute("data-flight", "hover");
   await expect(deck).toContainText("残りの自動生成ファイル");
   await page.screenshot({ path: test.info().outputPath("mobile.png") });
   await deck.getByRole("button", { name: "スキップ" }).click();

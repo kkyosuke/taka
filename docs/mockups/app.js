@@ -88,6 +88,7 @@ function bindDrafts(container) {
 function renderTodo() {
   const waiting = questions.filter((r) => r.k === 2 && !r.reply);
   const n = waiting.length;
+  $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
   $("#badge").textContent = n;
   $("#badge").hidden = !n;
   $("#attention").hidden = !n;
