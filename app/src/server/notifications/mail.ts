@@ -18,21 +18,5 @@ export function notificationMailer(env: NodeJS.ProcessEnv = process.env) {
       });
     };
   }
-  const key = env.RESEND_API_KEY,
-    from = env.TAKA_EMAIL_FROM;
-  if (!key || !from) throw Error("Email delivery is not configured");
-  return async ({ id, to, subject, text }: Mail) => {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-      headers: {
-        Authorization: "Bearer " + key,
-        "Content-Type": "application/json",
-        "Idempotency-Key": "taka-notification/" + id,
-      },
-      body: JSON.stringify({ from, to: [to], subject, text }),
-    });
-    if (!response.ok) throw Error("Notification delivery failed");
-  };
+  throw Error("Local email is disabled");
 }

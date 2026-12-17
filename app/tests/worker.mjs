@@ -1,16 +1,40 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { Miniflare, convertV4MiniflareOptions, Response } from "miniflare";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", async (t) => {
   const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
   const origin = "https://taka.example.org";
   const email = "user@example.org";
-  let otp;
+  const from = "test@example.org";
+  const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
+  // Miniflare writes structured send_email text parts asynchronously.
+  async function received(count) {
+    for (let i = 0; i < 100; i++) {
+      const files = readdirSync(dir, { recursive: true }).filter((f) =>
+        f.endsWith(".txt"),
+      );
+      if (files.length === count) {
+        const bodies = files.map((f) => readFileSync(join(dir, f), "utf8"));
+        if (bodies.every(Boolean)) return bodies;
+      }
+      await delay(30);
+    }
+    assert.fail("Expected " + count + " local emails");
+  }
   const secret = "c".repeat(32);
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
+  const mf = new Miniflare({
+    ...convertV4MiniflareOptions({
+      email: {
+        send_email: config.send_email.map((entry) => ({
+          ...entry,
+          allowed_sender_addresses: [from],
+        })),
+      },
       modules: true,
       scriptPath: ".open-next/upload/worker.js",
       cf: false,
@@ -21,19 +45,18 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
         BETTER_AUTH_URL: origin,
         BETTER_AUTH_SECRET: crypto.randomUUID(),
         TAKA_CRON_SECRET: secret,
-        RESEND_API_KEY: "fake",
-        TAKA_EMAIL_FROM: "test@example.org",
+        TAKA_EMAIL_FROM: from,
       },
-      outboundService: async (req) => {
-        assert.equal(req.url, "https://api.resend.com/emails");
-        const mail = await req.json();
-        assert.deepEqual(mail.to, [email]);
-        otp = mail.text.match(/\d{6}/)[0];
-        return Response.json({ id: "test" });
+      outboundService: async () => {
+        throw Error("External network disabled");
       },
     }),
-  );
-  t.after(() => mf.dispose());
+    resourceTmpPath: dir,
+  });
+  t.after(async () => {
+    await mf.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const db = await mf.getD1Database("DB");
   for (const file of readdirSync("drizzle")
     .filter((name) => name.endsWith(".sql"))
@@ -65,6 +88,8 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
       body: JSON.stringify(data),
     });
   await post("email-otp/send-verification-otp", { email, type: "sign-in" });
+  const [codeMail] = await received(1);
+  const otp = codeMail.match(/確認コードは (\d{6}) です/)?.[1];
   assert.ok(otp);
   const session = await post("sign-in/email-otp", { email, otp });
   const cookie = session.headers
@@ -96,9 +121,36 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     },
     body: JSON.stringify({ date: "2026-01-01" }),
   });
+  await db
+    .prepare(
+      "INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at) SELECT 'news',id,'news','更新','お知らせ本文',0,0,1 FROM user",
+    )
+    .run();
   await check("/api/internal/notifications", 401, { method: "POST" });
-  await check("/api/internal/notifications", 200, {
-    method: "POST",
-    headers: { authorization: "Bearer " + secret },
+  const dispatch = async () =>
+    (
+      await check("/api/internal/notifications", 200, {
+        method: "POST",
+        headers: { authorization: "Bearer " + secret },
+      })
+    ).json();
+  assert.deepEqual(await dispatch(), {
+    sent: 1,
+    failed: 0,
+    retry: 0,
+    skipped: 0,
   });
+  assert.deepEqual(await dispatch(), {
+    sent: 0,
+    failed: 0,
+    retry: 0,
+    skipped: 0,
+  });
+  assert.ok(
+    (await received(2)).some(
+      (text) =>
+        text.includes("お知らせ本文") &&
+        text.includes(origin + "/#notifications"),
+    ),
+  );
 });

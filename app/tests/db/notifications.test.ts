@@ -11,6 +11,7 @@ import {
   deliverPending,
   type Mail,
 } from "../../src/server/notifications/delivery.ts";
+import { cloudflareMailer } from "../../src/server/cloudflare-mail.ts";
 import { notificationMailer } from "../../src/server/notifications/mail.ts";
 import { recordEvent, writeTask } from "../../src/server/tasks/service.ts";
 import { saveSchedule } from "../../src/server/schedules/service.ts";
@@ -234,41 +235,70 @@ test("失敗後は同じ配信 ID で再試行し、上限と長時間停止後�
   assert.deepEqual(await deliver(), { ...zero, failed: 1 });
   assert.equal(messages.length, 1);
 });
-test("Resend の宛先・冪等キーとエラー処理を検証し、本番でローカル保存しない", async (t) => {
+test("Cloudflare のバインディングと送信元を必須にし、本番ではローカルに保存しない", async () => {
   const env = {
     NODE_ENV: "production",
     BETTER_AUTH_URL: "https://taka.example",
-    RESEND_API_KEY: "example",
-    TAKA_EMAIL_FROM: "from@example.test",
   } as const;
   assert.throws(() => notificationMailer({ ...env, TAKA_LOCAL_MAIL: "1" }));
-  assert.throws(() => notificationMailer({ ...env, RESEND_API_KEY: "" }));
-  const mail = {
-    id: "id",
-    to: "to@example.test",
-    subject: "test",
-    text: "body",
+  assert.throws(() => notificationMailer(env));
+  const from = "sender@example.org";
+  const messages: unknown[] = [];
+  const binding = {
+    async send(message: unknown) {
+      messages.push(message);
+      return { messageId: "accepted" };
+    },
   };
-  const send = notificationMailer(env);
-  let status = 503;
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    assert.equal(url, "https://api.resend.com/emails");
-    assert.equal(init.redirect, "error");
-    assert.equal(
-      new Headers(init.headers).get("Idempotency-Key"),
-      "taka-notification/id",
-    );
-    assert.deepEqual(JSON.parse(String(init.body)), {
-      from: env.TAKA_EMAIL_FROM,
-      to: [mail.to],
-      subject: "test",
-      text: "body",
+  assert.throws(() => cloudflareMailer(undefined, from), /not configured/);
+  assert.throws(() => cloudflareMailer(binding, ""), /not configured/);
+  const mail = {
+    id: "internal",
+    to: "person@example.org",
+    subject: "確認",
+    text: "本文",
+  };
+  await cloudflareMailer(binding, from)(mail);
+  assert.deepEqual(messages, [
+    { from, to: mail.to, subject: mail.subject, text: mail.text },
+  ]);
+  for (const sender of [
+    {
+      async send() {
+        throw Error("private recipient information");
+      },
+    },
+    {
+      async send() {
+        return { messageId: "" };
+      },
+    },
+  ])
+    await assert.rejects(cloudflareMailer(sender, from)(mail), {
+      message: "Email delivery failed",
     });
-    return new Response(null, { status });
-  });
-  await assert.rejects(send(mail), /delivery failed/);
-  status = 200;
-  await send(mail);
+});
+
+test("Cloudflare が通知を拒否した場合は再試行し、受付後の次回起動で重複送信しない", async (t) => {
+  const { deliver, advance, question } = fixture(t);
+  await question();
+  let attempts = 0;
+  const send = cloudflareMailer(
+    {
+      async send() {
+        if (++attempts === 1) throw Error("service unavailable");
+        return { messageId: "receipt" };
+      },
+    },
+    "sender@example.org",
+  );
+  assert.deepEqual(await deliver(send), { ...zero, retry: 1 });
+  assert.deepEqual(await deliver(send), zero);
+  advance(60000);
+  assert.deepEqual(await deliver(send), { ...zero, sent: 1 });
+  advance(60000);
+  assert.deepEqual(await deliver(send), zero);
+  assert.equal(attempts, 2);
 });
 
 test("配信予約の上限と再実行、使用停止後の通知を確認する", async (t) => {

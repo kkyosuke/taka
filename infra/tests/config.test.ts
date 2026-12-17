@@ -1,27 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { production } from "../config.ts";
+import { deployment, stateBucket } from "../config.ts";
 
 const env = {
   CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
-  CLOUDFLARE_ZONE_ID: "b".repeat(32),
   CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
   TAKA_EMAIL_FROM: "notify@example.org",
   BETTER_AUTH_SECRET: "a".repeat(32),
   TAKA_CRON_SECRET: "b".repeat(32),
-  RESEND_API_KEY: "dummy",
 };
 test("prd の認証・Cron では同じ HTTPS origin を使用する", () => {
-  assert.equal(production(env, "prd").origin, "https://taka.example.org");
-  assert.throws(() => production(env, "dev"), /prd/);
+  assert.equal(deployment(env, "prd").origin, "https://taka.example.org");
+  assert.throws(() => deployment(env, "other"), /prd/);
   assert.throws(
     () =>
-      production({ ...env, TAKA_CRON_SECRET: env.BETTER_AUTH_SECRET }, "prd"),
+      deployment({ ...env, TAKA_CRON_SECRET: env.BETTER_AUTH_SECRET }, "prd"),
     /separate/,
   );
   for (const key of Object.keys(env))
     assert.throws(
-      () => production({ ...env, [key]: "" }, "prd"),
+      () => deployment({ ...env, [key]: "" }, "prd"),
       new RegExp(key),
     );
 });
@@ -36,25 +34,56 @@ test("本番ドメイン・ID・秘密鍵・メールの不正な値を拒否す
     "foo..example.org",
   ]) {
     assert.throws(
-      () => production({ ...env, CLOUDFLARE_CUSTOM_DOMAIN: name }, "prd"),
+      () => deployment({ ...env, CLOUDFLARE_CUSTOM_DOMAIN: name }, "prd"),
       /DOMAIN/,
     );
   }
   for (const key of [
     "CLOUDFLARE_ACCOUNT_ID",
-    "CLOUDFLARE_ZONE_ID",
     "BETTER_AUTH_SECRET",
     "TAKA_CRON_SECRET",
   ]) {
     assert.throws(
-      () => production({ ...env, [key]: "f".repeat(31) }, "prd"),
+      () => deployment({ ...env, [key]: "f".repeat(31) }, "prd"),
       new RegExp(key),
     );
   }
   for (const key of ["TAKA_ADMIN_EMAILS", "TAKA_EMAIL_FROM"]) {
     assert.throws(
-      () => production({ ...env, [key]: "a@a.org\ncc:user@a.org" }, "prd"),
+      () => deployment({ ...env, [key]: "a@a.org\ncc:user@a.org" }, "prd"),
       new RegExp(key),
     );
   }
+});
+test("dev と prd は別の Worker と D1 を使う。送信元はドメインだけでも指定できる", () => {
+  const dev = deployment({ ...env, TAKA_EMAIL_FROM: "example.org" }, "dev");
+  const prd = deployment(env, "prd");
+  assert.equal(dev.from, "noreply@example.org");
+  assert.equal(prd.from, env.TAKA_EMAIL_FROM);
+  assert.equal(dev.workerSuffix, "-dev");
+  assert.equal(prd.workerSuffix, "");
+  assert.equal(dev.databaseName, "taka-dev");
+  assert.equal(prd.databaseName, "taka-prd");
+});
+test("R2 は同一アカウントのバケット URL、またはバケット名に限定する", () => {
+  const id = env.CLOUDFLARE_ACCOUNT_ID;
+  const endpoint = "https://" + id + ".r2.cloudflarestorage.com";
+  for (const raw of [
+    "taka-dev",
+    endpoint + "/taka-dev",
+    endpoint + "/taka-dev/",
+  ])
+    assert.equal(stateBucket(raw, id), "taka-dev");
+  for (const raw of [
+    undefined,
+    endpoint,
+    endpoint + "/",
+    endpoint + "/a/b",
+    endpoint + "/foo?param=1",
+    endpoint + "/../taka-dev",
+    endpoint.replace(id, "b".repeat(32)) + "/taka-dev",
+    "s3://foo",
+    "a",
+  ])
+    assert.throws(() => stateBucket(raw, id), /R2_STATE_BUCKET/);
 });

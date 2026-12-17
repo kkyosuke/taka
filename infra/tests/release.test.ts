@@ -16,29 +16,32 @@ import { parse } from "yaml";
 
 test("本番の資格情報を検証ジョブに渡さず main の手動実行に限定する", () => {
   const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
-  const { verify, production } = flow.jobs;
+  const { verify, deploy } = flow.jobs;
   assert.ok("pull_request" in flow.on);
   assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
-    production.if,
-    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+    deploy.if.trim().replace(/\s+/g, " "),
+    "github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))",
   );
-  assert.equal(production.environment, "prd");
-  assert.equal(production.needs, "verify");
-  assert.equal(production.concurrency["cancel-in-progress"], false);
-  assert.doesNotMatch(
-    JSON.stringify(production.steps.slice(0, -1)),
-    /secrets\./,
-  );
-  assert.match(production.steps.at(-1).run, /release.sh/);
+  assert.equal(deploy.environment, "${{ inputs.target }}");
+  assert.equal(flow.on.workflow_dispatch.inputs.target.default, "dev");
+  assert.deepEqual(flow.on.workflow_dispatch.inputs.target.options, [
+    "dev",
+    "prd",
+  ]);
+  assert.equal(deploy.concurrency.group, "taka-${{ inputs.target }}");
+  assert.equal(deploy.needs, "verify");
+  assert.equal(deploy.concurrency["cancel-in-progress"], false);
+  assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
+  assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
 test("preview は読み取りのみ。D1 の異常で公開を止め、再試行で移行後に公開する", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-test-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   for (const path of ["infra", "app", "node_modules/.bin"])
     mkdirSync(join(dir, path), { recursive: true });
-  for (const file of ["release.sh", "config.ts"])
+  for (const file of ["release.sh", "config.ts", "preflight.mjs"])
     cpSync(file, join(dir, "infra", file));
   cpSync("../app/wrangler.json", join(dir, "app/wrangler.json"));
   const trace = join(dir, "log");
@@ -47,6 +50,10 @@ test("preview は読み取りのみ。D1 の異常で公開を止め、再試行
     join(dir, "pulumi"),
     `#!/bin/bash
 echo "$@" >> "$TRACE"
+if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 2 ]]; then
+  echo 'error: cloudflare:index/workerVersion:WorkerVersion (web-version): 403 Forbidden private-detail' >&2
+  exit 1
+fi
 if [[ "$2" == output ]]; then echo "$ID"; fi
 `,
     { mode: 0o700 },
@@ -57,8 +64,9 @@ if [[ "$2" == output ]]; then echo "$ID"; fi
 set -eu
 [[ "$*" == 'd1 migrations apply DB --remote --config '* ]] || exit 2
 grep -q "$ID" "$7"
+grep -q "$EXPECTED_DB" "$7"
 echo migrate >> "$TRACE"
-exit "$RESULT"
+if [[ "$RESULT" == 1 ]]; then exit 1; fi
 `,
     { mode: 0o700 },
   );
@@ -66,15 +74,21 @@ exit "$RESULT"
     join(dir, "infra/smoke.mjs"),
     'import {appendFileSync} from "node:fs";appendFileSync(process.env.TRACE,"smoke\\n");',
   );
-  function run(action: string, success: boolean, result = 0, database = id) {
+  function run(
+    action: string,
+    success: boolean,
+    result = 0,
+    database = id,
+    stack = "prd",
+  ) {
     writeFileSync(trace, "");
     const env = {
       PATH: dir + ":" + process.env.PATH,
       TRACE: trace,
       ID: database,
+      EXPECTED_DB: "taka-" + stack,
       RESULT: String(result),
       CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
-      CLOUDFLARE_ZONE_ID: "b".repeat(32),
       CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
       CLOUDFLARE_API_TOKEN: "test",
       R2_STATE_BUCKET: "test",
@@ -84,14 +98,22 @@ exit "$RESULT"
       BETTER_AUTH_SECRET: "a".repeat(32),
       TAKA_CRON_SECRET: "b".repeat(32),
       TAKA_EMAIL_FROM: "test@example.org",
-      RESEND_API_KEY: "test",
     };
-    const proc = spawnSync("bash", ["infra/release.sh", action], {
+    const proc = spawnSync("bash", ["infra/release.sh", action, stack], {
       cwd: dir,
       env,
       encoding: "utf8",
     });
     assert.equal(proc.status === 0, success, proc.stderr);
+    if (result === 1) assert.match(proc.stderr, /::error .*D1 migrations/);
+    if (result === 2) {
+      const annotation = proc.stderr
+        .split("\n")
+        .find((s) => s.startsWith("::error"));
+      assert.match(annotation ?? "", /Workers.*403.*WorkerVersion/);
+      assert.doesNotMatch(annotation ?? "", /private-detail/);
+    }
+    if (database === "invalid") assert.match(proc.stderr, /::error .*D1 ID/);
     assert.deepEqual(readdirSync(join(dir, "app")), ["wrangler.json"]);
     return readFileSync(trace, "utf8").trim().split("\n");
   }
@@ -109,5 +131,56 @@ exit "$RESULT"
   assert.deepEqual(run("preview", true), preview);
   assert.deepEqual(run("up", false, 0, "invalid"), db);
   assert.deepEqual(run("up", false, 1), [...db, "migrate"]);
-  assert.deepEqual(run("up", true), [...db, "migrate", up, "smoke"]);
+  assert.deepEqual(run("up", false, 2), [...db, "migrate", up]);
+  const success = [...db, "migrate", up, "smoke"];
+  assert.deepEqual(run("up", true), success);
+  assert.deepEqual(
+    run("up", true, 0, id, "dev"),
+    success.map((s) => s.replaceAll("prd", "dev")),
+  );
+  assert.deepEqual(run("up", false, 0, id, "unknown"), [""]);
+});
+
+test("設定不足を値を含めず Actions のエラー欄に表示する", () => {
+  const proc = spawnSync(process.execPath, ["preflight.mjs", "dev"], {
+    env: {
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+      CLOUDFLARE_API_TOKEN: "example-private",
+      CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
+      R2_STATE_BUCKET: "https://private.example.org",
+      BETTER_AUTH_SECRET: "example-short",
+    },
+    encoding: "utf8",
+  });
+  assert.equal(proc.status, 1);
+  assert.match(proc.stderr, /::error .*R2_STATE_BUCKET/);
+  assert.match(proc.stderr, /::error .*BETTER_AUTH_SECRET/);
+  assert.match(proc.stderr, /::error .*R2_ACCESS_KEY_ID/);
+  assert.doesNotMatch(proc.stderr, /private|example-short/);
+  assert.equal(proc.stdout, "");
+});
+
+test("HTTPS 検査がリトライを使い切ったらパスとステータスだけを報告する", () => {
+  const script = `
+    import timers from "node:timers/promises";
+    import {syncBuiltinESMExports} from "node:module";
+    timers.setTimeout = async () => {};
+    syncBuiltinESMExports();
+    let attempts = 0;
+    globalThis.fetch = async url => {
+      if (!url.endsWith("/login")) return { status: 200 };
+      attempts++;
+      if (attempts > 12) throw Error("too many attempts");
+      return { status: 503, statusText: "private-detail" };
+    };
+    process.on("exit", () => console.log(attempts));
+    await import("./smoke.mjs");
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout.trim(), "12");
+  assert.equal(result.stderr.trim(), "::error title=HTTPS check::/login expected 200, got 503");
 });

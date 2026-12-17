@@ -1,4 +1,4 @@
-name: CI and Cloudflare production
+name: CI and Cloudflare
 
 on:
   pull_request:
@@ -6,15 +6,21 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      target:
+        type: choice
+        description: 対象環境
+        required: true
+        default: dev
+        options: [dev, prd]
       action:
         type: choice
-        description: 本番の差分確認または反映
+        description: 差分確認または反映
         required: true
         default: preview
         options: [preview, up]
       create_stack:
         type: boolean
-        description: 初回のみ R2 に prd スタックを作成
+        description: 初回のみ R2 に対象スタックを作成
         default: false
 
 permissions:
@@ -56,14 +62,17 @@ jobs:
         run: bash infra/install-cli.sh
       - run: bash infra/test-preview.sh
 
-  production:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      ((inputs.target == 'dev' && github.ref_type == 'branch') ||
+       (inputs.target == 'prd' && github.ref == 'refs/heads/main'))
     needs: verify
-    environment: prd
+    environment: ${{ inputs.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
-      group: taka-prd
+      group: taka-${{ inputs.target }}
       cancel-in-progress: false
     steps:
       - *checkout
@@ -73,17 +82,17 @@ jobs:
       - run: bun run --cwd infra build && bun run --cwd cron build
       - *worker
       - *pulumi
-      - name: Check current main
+      - name: Check current branch head
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-      - name: Pulumi prd
-        run: bash infra/release.sh "$ACTION"
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Pulumi ${{ inputs.target }}
+        run: bash infra/release.sh "$ACTION" "$TARGET"
         env:
+          TARGET: ${{ inputs.target }}
           ACTION: ${{ inputs.action }}
           CREATE_STACK: ${{ inputs.create_stack }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
           CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           R2_STATE_BUCKET: ${{ vars.R2_STATE_BUCKET }}
@@ -94,4 +103,3 @@ jobs:
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}
           TAKA_EMAIL_FROM: ${{ vars.TAKA_EMAIL_FROM }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}

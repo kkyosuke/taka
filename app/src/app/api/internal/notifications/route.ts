@@ -1,7 +1,7 @@
 import { getTaskDatabase, authSchema } from "@/lib/auth";
 import { rejectCron } from "@/server/cron";
 import { deliverPending } from "@/server/notifications/delivery";
-import { notificationMailer } from "@/server/notifications/mail";
+import { notificationMailer } from "@/lib/runtime";
 
 export const runtime = "nodejs";
 export async function POST(request: Request) {

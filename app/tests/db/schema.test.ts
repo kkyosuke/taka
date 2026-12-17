@@ -437,15 +437,32 @@ test("D1 の確認済みユーザーの通知を配信し、同じイベント�
   );
   await run("UPDATE user SET email_verified=1 WHERE id='v'");
   const recipients: string[] = [];
-  const dispatch = () =>
+  let now = Date.now() + 60_000;
+  let rejected = false;
+  const dispatch = (): Promise<unknown> =>
     deliverPending(appDb, {
+      now: () => now,
       origin: "https://taka.example",
       authSchema: "d1",
       send: async (mail) => {
-        if (mail.text.includes(task.id)) recipients.push(mail.to);
+        if (!mail.text.includes(task.id)) return;
+        if (!rejected) {
+          rejected = true;
+          throw Error("temporary failure");
+        }
+        recipients.push(mail.to);
+        // Another Cron tick after the original claim has expired.
+        if (recipients.length === 1) {
+          now += 60_000;
+          await dispatch();
+        }
       },
     });
-  for (let i = 0; i < 3; i++) await dispatch();
+  for (let i = 0; i < 3; i++) {
+    await dispatch();
+    now += 60_000;
+  }
+  assert.ok(rejected);
   assert.deepEqual(recipients, ["b@example.test"]);
 });
 
