@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "taka-web",
-  "main": ".open-next/worker.js",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
@@ -11,6 +11,11 @@
     "binding": "ASSETS",
     "html_handling": "none"
   },
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "40101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "WEB_LIMIT", "namespace_id": "40102", "simple": { "limit": 240, "period": 60 } },
+    { "name": "MCP_LIMIT", "namespace_id": "40103", "simple": { "limit": 600, "period": 60 } }
+  ],
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     {

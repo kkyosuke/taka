@@ -29,7 +29,7 @@ flowchart LR
 | `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | リポジトリのブランチ |
 | `prd` | `taka-web` | `taka-schedules` | `taka-prd` | `main` のみ |
 
-図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず、ローカルで両スタックをプレビューする。main の検証が成功すると dev に自動反映する。本番は手動に限定する。
+図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず、ローカルで両スタックをプレビューする。main の検証が成功すると dev に自動反映する。申請準備期間は dev の HTTPS 検査に成功した同じコミットを prd にも自動反映する。
 
 Pulumi の `cloudflare.getZones` がアカウント ID とホスト名から Zone ID を取得する。例えば `taka.dev.example.org` はホスト名全体、`dev.example.org`、`example.org` の順に完全一致を検索する。対象アカウントの有効なゾーン 1 件を確認できない場合は停止する。ゾーンの手入力は不要。該当なし・403 の場合は対象ゾーンの `Zone Read` とトークンのリソース範囲を確認する。複数階層のサブドメインは、対象ホストをカバーするエッジ証明書も確認する。
 
@@ -37,7 +37,33 @@ Pulumi の `cloudflare.getZones` がアカウント ID とホスト名から Zon
 
 Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `infra/config.ts` に登録した 1 件の SHA-256 ハッシュと、小文字化したメールアドレスのハッシュを照合する。別名（`+` 付きなど）は許可しない。許可先の更新時は平文をコミットせず、前後の空白や改行を除いた小文字のアドレスからハッシュを再計算する。ハッシュは候補の照合ができるため、本人確認には引き続きメール認証を使う。
 
-登録制限は確認コードの発行前とユーザー作成直前に適用する。設定の欠落時は新規登録を拒否する。既存アカウントのログインは維持し、運営者権限とは独立して判定する。`prd` とローカルは `open`。反映後の dev 検査では予約ドメイン `.invalid` のアドレスに対して API が `403 SIGNUP_RESTRICTED` を返すことも確認する。
+登録制限は確認コードの発行前とユーザー作成直前に適用する。設定の欠落時は新規登録を拒否する。既存アカウントのログインは維持し、運営者権限とは独立して判定する。`prd` とローカルは `open`。許可した IP での登録拒否と OTP はデプロイ前の Worker テストで確認する。
+
+## dev の IP 制限
+
+GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アドレスをカンマ区切りで設定する。IPv4・IPv6 の完全一致を使い、ワイルドカード・CIDR・空欄は受け付けない。未設定や不正な設定では反映を止める。更新後は dev に再反映する。値はリポジトリやログに書かず、Pulumi の secret として dev Worker にだけ渡す。
+
+- Web、ログイン、管理画面、ブラウザ用 API、OAuth の同意画面、静的ファイルを保護する。Cloudflare の `CF-Connecting-IP` を使用し、`X-Forwarded-For` は使わない。
+- 外部 AI は `/mcp`、OAuth 検出、動的登録・交換・失効にアクセス可能。最初の同意は許可 IP のブラウザで行う。トークンや API キーの検証は継続する。Cron 用の 2 経路は専用鍵で認証する。
+- 静的ファイルも dev では Worker を先に実行する。許可外の GitHub ランナーからは `403 IP_NOT_ALLOWED` を確認する。ログインの成功を装うための検査用例外は設けない。
+
+## 本番のレート制限
+
+[Worker 設定](../app/wrangler.json) の `ratelimits` から Pulumi が prd にバインディングを作る。初期値は Cloudflare の拠点・接続元 IP ごとに次のとおり。別枠なので認証が上限でも通常のページや MCP を利用できる。
+
+| 対象 | 60 秒あたり |
+| --- | ---: |
+| Better Auth、OAuth の登録・認可画面 | 30 件 |
+| MCP、OAuth の検出・トークン交換・失効 | 600 件 |
+| その他の動的な Web、API | 240 件 |
+
+超過時は `429` と `Retry-After: 60` を返す。IP や制限の設定が取得できないときは `503`。既存の OTP・Better Auth の上限も適用する。静的ファイルと内部 Cron は上記の対象外。共有 IP の利用者は枠を共有する。Cloudflare の分散カウンターは概算であり、厳密な課金上限には使わない。変更する場合は同じファイルの上限と Worker の境界値テストを一緒に更新する。
+
+## 申請期間の自動反映
+
+- PR は検証だけを行う。main への push は検証 → dev 反映と HTTPS 検査 → prd 反映と HTTPS 検査の順。各環境で反映前に main の先頭と照合する。失敗したら後続へ進まない。手動で dev を選んだ場合は prd に連動しない。
+- 申請が終わったら **Settings → Secrets and variables → Actions → Variables → Repository variables** の `TAKA_AUTO_DEPLOY_PRD` を `false` にする。次回から dev のみ自動反映する。未設定または `true` で自動反映が有効になるので、停止中は削除しない。既に開始した実行は別途確認する。
+- prd の Environment と初回のスタック作成は事前に済ませる。自動実行ではスタックを初期化しない。手動実行は従来どおり main から `prd` の `preview` または `up` を選択できる。
 
 ## 初回準備
 
@@ -57,6 +83,7 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |
 | Secrets | `BETTER_AUTH_SECRET`, `TAKA_CRON_SECRET` | 用途別の独立した乱数。パスフレーズも含め `openssl rand -hex 32` を毎回別に実行 |
+| Secrets | `WHITELIST_IPS` | dev のみ。許可する IP アドレスをカンマ区切りで指定 |
 | Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
 
 Pulumi が Web Worker にだけ [`send_email` バインディング](https://developers.cloudflare.com/email-service/configuration/send-bindings/) を `EMAIL` という名前で設定する。送信元を `TAKA_EMAIL_FROM` の 1 件に制限し、確認コードと通知に共用する。メール送信用の API キーは不要。ローカルの Worker テストは Miniflare のメール保存先から確認コードと通知本文を取得する。外部には配信しない。
@@ -65,9 +92,9 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## リリース
 
-- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば停止する。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
+- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば停止する。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
 - 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1 と Worker とドメインは Pulumi の削除保護付き。
-- `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を自動確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
+- prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
 
 ## 障害対応
