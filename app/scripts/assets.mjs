@@ -54,17 +54,30 @@ const site = (await readFile("../docs/site/index.html", "utf8"))
   .replace('"site.js"', '"/site/site.js"')
   .replace('"./courier.svg"', '"/site/courier.svg"')
   .replace('"../mockups/index.html"', '"/demo/preview.html"')
+  .replace(
+    /<div class="news-list">[\s\S]*?<\/div>/,
+    '<div class="news-list"><!-- public-news --></div>',
+  )
   .replace("<!-- account-links -->", '<a href="/login">ログイン</a>');
 await writeFile(".generated/site.html", site);
 
-// The PC console uses fictional data only. Serve its HTML behind the admin route.
+// The hosted console fetches authenticated pages. Keep the fixture in docs only.
 const adminDir = "../docs/admin";
 await mkdir("public/demo/admin", { recursive: true });
-for (const file of ["admin.css", "data.js", "admin.js"]) {
+for (const file of ["admin.css", "admin.js"]) {
   await copyFile(adminDir + "/" + file, "public/demo/admin/" + file);
 }
 const admin = (await readFile(adminDir + "/index.html", "utf8"))
   .replaceAll("../../assets/brand/", "/brand/")
   .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/admin/$2"')
+  .replace("/demo/admin/data.js", "/live/admin.js")
+  .replace(
+    /<strong>デモモード[\s\S]*?<\/button>/,
+    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/">ボードへ戻る</a>',
+  )
+  .replace(
+    /<span class="avatar">KK[\s\S]*?<\/div>/,
+    '<span class="avatar"></span><div></div>',
+  )
   .replace("<body>", "<body data-hosted>");
 await writeFile(".generated/admin.html", admin);

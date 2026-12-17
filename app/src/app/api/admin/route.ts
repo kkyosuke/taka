@@ -1,0 +1,53 @@
+import { getSession, getTaskDatabase } from "@/lib/auth";
+import { report } from "@/lib/operations";
+import { change, identify } from "@/server/admin/service";
+import { readPage } from "@/server/admin/read";
+import { operator } from "@/server/db/schema/operations";
+import { eq } from "drizzle-orm";
+import { forbidden, parseBody, TaskError } from "@/server/tasks/validation";
+
+export const runtime = "nodejs";
+function json(data: unknown, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+async function handle(request: Request) {
+  try {
+    if (request.headers.has("authorization")) forbidden();
+    if (
+      request.method === "POST" &&
+      request.headers.get("origin") !==
+        new URL(process.env.BETTER_AUTH_URL!).origin
+    )
+      forbidden();
+    const session = await getSession();
+    if (!session) throw new TaskError(401, "ログインしてください。");
+    const db = getTaskDatabase();
+    const actor = await identify(
+      db,
+      session.user.id,
+      process.env.TAKA_ADMIN_EMAILS,
+    );
+    if (!actor) forbidden();
+    if (request.method === "POST")
+      return json(await change(db, actor, await parseBody(request)));
+    await db
+      .update(operator)
+      .set({ lastAccessedAt: new Date() })
+      .where(eq(operator.userId, actor.id));
+    return json({
+      actor,
+      data: await readPage(db, new URL(request.url).searchParams),
+    });
+  } catch (error) {
+    const result =
+      error instanceof TaskError
+        ? json({ error: error.message }, error.status)
+        : json({ error: "管理操作に失敗しました。" }, 500);
+    return report("admin", result);
+  }
+}
+export { handle as GET, handle as POST };

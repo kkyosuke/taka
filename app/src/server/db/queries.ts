@@ -6,7 +6,7 @@ import { task, taskCandidate, taskEvent, taskState } from "./schema/task.ts";
 
 export type TaskDatabase = Pick<
   SqliteRemoteDatabase,
-  "select" | "update" | "insert" | "batch"
+  "select" | "update" | "insert" | "delete" | "batch"
 >;
 
 // Only accept identities resolved on the server from a session or an MCP credential.

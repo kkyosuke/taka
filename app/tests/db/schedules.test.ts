@@ -37,7 +37,7 @@ function fixture(t: TestContext) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   sqlite.exec(
-    "CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES('u'),('v')",
+    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES('u'),('v')",
   );
   migrateDomain(sqlite);
   sqlite.exec(

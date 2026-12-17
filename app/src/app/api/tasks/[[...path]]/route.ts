@@ -1,3 +1,4 @@
+import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
@@ -26,6 +27,9 @@ function json(data: unknown, status = 200) {
   });
 }
 async function handle(request: Request, context: Context) {
+  return report("tasks", await respond(request, context));
+}
+async function respond(request: Request, context: Context) {
   try {
     const method = request.method;
     const authorization = request.headers.get("authorization");

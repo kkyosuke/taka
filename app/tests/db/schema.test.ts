@@ -152,7 +152,9 @@ test("所有者・タグ・登録者・担当の境界を守る", async () => {
     "private",
   );
   await assert.rejects(append("private", 1, "claim", "c"), invalid);
-  await run("INSERT INTO user_restriction VALUES ('u','suspended',1)");
+  await run(
+    "INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)",
+  );
   assert.deepEqual(await claimableTasks(appDb, "a", new Date(1)), []);
   await assert.rejects(append("private", 1, "claim", "a"), invalid);
   await run("DELETE FROM user_restriction WHERE user_id='u'");
@@ -435,4 +437,55 @@ test("D1 の確認済みユーザーの通知を配信し、同じイベント�
     });
   for (let i = 0; i < 3; i++) await dispatch();
   assert.deepEqual(recipients, ["b@example.test"]);
+});
+
+test("D1 で運営権限、監査と停止処理を一括確定し、古い版の操作を拒否する", async () => {
+  const { identify, change } = await import(
+    "../../src/server/admin/service.ts"
+  );
+  const { dashboard, readPage } = await import(
+    "../../src/server/admin/read.ts"
+  );
+  await run("UPDATE user SET email_verified=1 WHERE id IN ('u','v')");
+  const admin = (await identify(appDb, "v", "b@example.test"))!;
+  assert.equal(admin.role, "admin");
+  const user = await query(
+    "SELECT id FROM user WHERE email='otp@example.test'",
+  ).first<{ id: string }>();
+  assert.ok(user);
+  const sessions = () =>
+    query("SELECT id FROM session WHERE user_id=?", user.id).first();
+  assert.ok(await sessions());
+  const suspend = { action: "suspend", id: user.id, reason: "確認中" };
+  await change(appDb, admin, suspend);
+  assert.equal(await sessions(), null);
+  await assert.rejects(change(appDb, admin, suspend), { status: 409 });
+  const logs = await readPage(
+    appDb,
+    new URLSearchParams("section=logs&filter=audit"),
+  );
+  assert.ok(Array.isArray(logs));
+  assert.equal(logs.length, 2);
+  assert.equal((await dashboard(appDb)).series[0].at(-1), 3);
+  await change(appDb, admin, {
+    action: "add",
+    email: "a@example.test",
+    role: "editor",
+  });
+  const editor = (await identify(appDb, "u"))!;
+  await run("UPDATE operator SET role='viewer' WHERE user_id='u'");
+  await assert.rejects(
+    change(appDb, editor, {
+      action: "notice",
+      title: "告知",
+      body: "本文",
+      category: "news",
+      status: "draft",
+    }),
+    { status: 409 },
+  );
+  assert.equal(
+    await query("SELECT id FROM announcement WHERE author_id='u'").first(),
+    null,
+  );
 });
