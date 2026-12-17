@@ -1,0 +1,180 @@
+#load-state,
+.awaiting,
+.reply-error {
+  margin: 16px auto;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+#load-state button,
+.artifact {
+  color: var(--blue);
+  font-weight: bold;
+  padding: 12px;
+}
+.reply-error {
+  color: #b12719;
+}
+.project-label {
+  display: inline-block;
+  color: #1352b9;
+  background: #edf4ff;
+  border-radius: 6px;
+  padding: 1px 7px;
+  margin-left: 7px;
+  vertical-align: middle;
+  max-width: 12em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#cards,
+#board,
+#list,
+#w02,
+.run,
+.s-code {
+  overflow-wrap: anywhere;
+}
+.instructions,
+.w-text,
+.w-message,
+p.question,
+.question p,
+.reports span,
+.mine p {
+  white-space: pre-wrap;
+}
+.instructions {
+  font-size: 15px;
+  line-height: 1.75;
+  margin-bottom: 12px;
+}
+.w-message strong {
+  display: block;
+  font-size: 13px;
+  color: #435d81;
+}
+.w-text + .w-caption,
+.artifact + .w-caption {
+  margin-top: 16px;
+}
+.artifact {
+  display: inline-block;
+  padding-left: 0;
+}
+#w02 dd {
+  max-width: 64%;
+  text-align: right;
+}
+.w-feed .reply {
+  margin: 18px;
+}
+.w-titlebar .tag {
+  flex-shrink: 0;
+}
+.run {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.run time {
+  margin-left: auto;
+}
+.search select {
+  max-width: 170px;
+}
+.tools {
+  flex-wrap: wrap;
+}
+#cards .empty .setup-agent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  background: #104dd0;
+  color: white;
+  border-radius: 14px;
+  padding: 0 22px;
+}
+#cards .empty {
+  grid-column: 1/-1;
+}
+#settings-content .s-code {
+  margin-top: 12px;
+}
+#settings-content .s-danger {
+  margin-top: 14px;
+  min-height: 42px;
+}
+#settings-content .s-code code {
+  user-select: all;
+}
+#settings-content .s-lead {
+  line-height: 1.8;
+}
+@media (max-width: 800px) {
+  .search {
+    flex-wrap: wrap;
+  }
+  .search:has(#project-filter:not([hidden])) label {
+    flex-basis: 100%;
+  }
+  .search select {
+    max-width: 47%;
+  }
+  .search:has(#project-filter:not([hidden])) select {
+    flex: 1;
+    max-width: 100%;
+  }
+  .w-feed .reply {
+    margin: 12px;
+  }
+  .w-info {
+    position: static;
+  }
+}
+
+#profile {
+  margin-left: auto;
+}
+.cardtitle .ticket {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+.cardtitle .project-label {
+  display: inline-block;
+  max-width: 20vw;
+}
+.cardtitle > span {
+  flex-shrink: 0;
+}
+.card .meta {
+  flex-wrap: wrap;
+}
+#cards .reports time {
+  min-width: max-content;
+}
+#cards .author time,
+.author time {
+  white-space: nowrap;
+}
+#cards .deck .question {
+  gap: 10px;
+}
+#cards .deck .question p {
+  margin-block: auto;
+}
+#cards .deck .question .ask-label {
+  flex-wrap: wrap;
+}
+.card .author {
+  overflow-wrap: anywhere;
+}
+#load-state button {
+  min-height: 44px;
+}

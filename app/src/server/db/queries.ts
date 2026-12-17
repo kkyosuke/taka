@@ -1,11 +1,16 @@
 import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
-import type { AppDatabase } from "./index.ts";
+import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { agent, board } from "./schema/board.ts";
 import { userRestriction } from "./schema/operations.ts";
 import { task, taskCandidate, taskEvent, taskState } from "./schema/task.ts";
 
+export type TaskDatabase = Pick<
+  BaseSQLiteDatabase<"async", unknown>,
+  "select" | "update" | "insert"
+>;
+
 // Only accept identities resolved on the server from a session or an MCP credential.
-export function unansweredQuestions(db: AppDatabase, ownerId: string) {
+export function unansweredQuestions(db: TaskDatabase, ownerId: string) {
   return db
     .select({
       questionId: taskEvent.id,
@@ -31,7 +36,7 @@ export function unansweredQuestions(db: AppDatabase, ownerId: string) {
     .orderBy(asc(taskEvent.occurredAt), asc(taskEvent.id));
 }
 
-export function claimableTasks(db: AppDatabase, agentId: string, now: Date) {
+export function claimableTasks(db: TaskDatabase, agentId: string, now: Date) {
   return db
     .select({
       taskId: taskCandidate.taskId,

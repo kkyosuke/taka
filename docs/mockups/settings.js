@@ -41,16 +41,20 @@ const preferences = (() => {
     "#dc4e73",
     "#56718e",
   ];
-  const projects = [
-    { name: "taka", color: palette[0], ids: [123, 125, 120, 122] },
-    { name: "クライアント A", color: palette[1], ids: [124, 126, 128] },
-    { name: "個人", color: palette[2], ids: [121, 119] },
-  ];
-  const agents = [
-    { name: "Codex", a: 1, last: "2 分前", active: true },
-    { name: "Claude Code", a: 2, last: "6 分前", active: true },
-    { name: "Gemini CLI", a: 3, last: "昨日 18:42", active: false },
-  ];
+  const projects = live
+    ? []
+    : [
+        { name: "taka", color: palette[0], ids: [123, 125, 120, 122] },
+        { name: "クライアント A", color: palette[1], ids: [124, 126, 128] },
+        { name: "個人", color: palette[2], ids: [121, 119] },
+      ];
+  const agents = live
+    ? []
+    : [
+        { name: "Codex", a: 1, last: "2 分前", active: true },
+        { name: "Claude Code", a: 2, last: "6 分前", active: true },
+        { name: "Gemini CLI", a: 3, last: "昨日 18:42", active: false },
+      ];
   const alerts = [
     ["question", "返信待ち", "AI から質問が届いたとき", true],
     ["check", "タスクの完了", "担当 AI が作業を終えたとき", true],
@@ -138,20 +142,40 @@ const preferences = (() => {
   }
   const add = (kind, text) =>
     `<button class="s-primary" data-action="${kind}">${glyph("plus")}${text}</button>`;
+  function update(items, tags, tasks) {
+    agents.splice(
+      0,
+      agents.length,
+      ...items.map((a, i) => ({
+        ...a,
+        a: i + 1,
+        last: a.lastUsedAt ? formatTime(a.lastUsedAt) : "未使用",
+        active: !a.revokedAt && Date.parse(a.expiresAt) > Date.now(),
+      })),
+    );
+    projects.splice(
+      0,
+      projects.length,
+      ...tags.map((tag) => ({
+        ...tag,
+        ids: tasks.filter((t) => t.projectId === tag.id).map((t) => t.id),
+      })),
+    );
+  }
   function agentsView() {
     const connected = agents.filter((a) => a.active).length;
     return (
       banner(
-        `<b>${connected}</b> / ${agents.length} 接続中`,
-        "AI エージェントの接続状況",
+        `<b>${connected}</b> / ${agents.length} ${live ? "キー有効" : "接続中"}`,
+        live ? "タスク API の利用状況" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
         .map(
           (item, i) => `
-      <a class="s-line" href="#mcp/${i}">
+      <a class="s-line" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
         <div><strong>${escape(item.name)}</strong><small>最終接続　${item.last}</small></div>
-        <span class="s-state ${item.active ? "online" : ""}">${item.active ? "接続中" : "未接続"}</span>${arrow}
+        <span class="s-state ${item.active ? "online" : ""}">${live ? (item.active ? "有効" : "キーなし") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>`,
         )
         .join("")}</div>` +
@@ -188,6 +212,16 @@ const preferences = (() => {
   }
   function mcpView(i) {
     const agent = agents[i];
+    if (live) {
+      if (!agent) return agentsView();
+      return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
+        <h3>タスク API</h3><p class="s-lead">MCP 接続は準備中です。現在は API キーを使って、このボードのタスクの読み取り・登録・更新ができます。</p>
+        <div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div>
+        <p class="s-note">${agent.active ? "有効期限　" + formatTime(agent.expiresAt) + "（日本時間）" : "キーは発行から 90 日間有効です。"}</p>
+        <div id="key-result" role="status"></div>
+        <button class="s-primary" data-action="issue" data-index="${i}">${agent.active ? "API キーを再発行" : "API キーを発行"}</button>
+        ${agent.active ? `<button class="s-danger" data-action="revoke" data-index="${i}">API キーを失効</button>` : ""}`;
+    }
     return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
     <h3>接続方法</h3><ol class="s-guide"><li>AI クライアントで MCP サーバーを追加します。</li><li>通信方式に Streamable HTTP を選び、以下の URL を入力します。</li></ol>
     <div class="s-code"><code>https://taka.example/mcp</code><button data-action="copy" aria-label="URLをコピー">${glyph("copy")}</button></div>
@@ -216,15 +250,25 @@ const preferences = (() => {
       heading(key, key === "mcp" ? "agents" : origin) + views[key]();
   }
   function route(key, id, previous) {
-    menu.close();
-    editor.close();
+    if (previous) {
+      menu.close();
+      editor.close();
+    }
+    if (live) get("#key-result")?.replaceChildren();
     if (!Object.hasOwn(labels, key)) return;
     if (previous && previous !== "settings") origin = previous;
     if (key === "account" && live) {
       location.replace("/account");
       return;
     }
-    show(key, agents[Number(id)] ? Number(id) : 0);
+    show(
+      key,
+      live
+        ? agents.findIndex((a) => a.id === id)
+        : agents[Number(id)]
+          ? Number(id)
+          : 0,
+    );
     scrollTo(0, 0);
   }
   function modal(title, html, submit, callback) {
@@ -278,7 +322,22 @@ const preferences = (() => {
       title,
       `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,
       project || action === "name" ? "保存" : "追加",
-      (name, data) => {
+      async (name, data) => {
+        if (live && (isTag || action === "agent")) {
+          const body = isTag ? { name, color: data.get("color") } : { name };
+          const path = isTag
+            ? "projects" + (project ? "/" + project.id : "")
+            : "agents";
+          const result = await liveBoard.api(
+            path,
+            isTag && project ? "PATCH" : "POST",
+            body,
+          );
+          await liveBoard.sync(true);
+          show(isTag ? "projects" : "agents");
+          if (!isTag) location.hash = "mcp/" + result.id;
+          return;
+        }
         if (isTag) {
           if (projects.some((p) => p !== project && p.name === name))
             return "同じ名前のプロジェクトがあります。";
@@ -323,15 +382,50 @@ const preferences = (() => {
       a.last = "たった今";
       show("mcp", index);
     }
+    if (live && (action === "issue" || action === "revoke")) {
+      const agent = agents[index],
+        revoke = action === "revoke";
+      if (
+        agent.active &&
+        !confirm("現在のキーは使えなくなります。続けますか？")
+      )
+        return;
+      button.disabled = true;
+      const hash = location.hash;
+      try {
+        const result = await liveBoard.api(
+          "agents/" + agent.id + "/key",
+          revoke ? "DELETE" : "POST",
+          {},
+        );
+        agent.active = !revoke;
+        agent.expiresAt = result.expiresAt;
+        if (location.hash !== hash) return;
+        show("mcp", index);
+        const panel = get("#key-result");
+        if (revoke) panel.textContent = "キーを失効しました。";
+        else {
+          panel.innerHTML = `<p class="s-note">このキーは一度だけ表示します。安全な場所に保存してください。</p>
+            <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー">${glyph("copy")}</button></div><p id="copy-status"></p>`;
+          panel.querySelector("code").textContent = result.token;
+        }
+      } catch {
+        button.disabled = false;
+        if (get("#key-result"))
+          get("#key-result").textContent = "キーを更新できませんでした。";
+      }
+    }
     if (action === "copy") {
-      const url = content.querySelector("code"),
+      const url = button.closest(".s-code").querySelector("code"),
         status = get("#copy-status");
       try {
         await navigator.clipboard.writeText(url.textContent);
-        status.textContent = "URL をコピーしました。";
+        status.textContent = live
+          ? "キーをコピーしました。"
+          : "URL をコピーしました。";
       } catch {
         window.getSelection().selectAllChildren(url);
-        status.textContent = "選択された URL をコピーしてください。";
+        status.textContent = "選択された内容をコピーしてください。";
       }
     }
     if (action === "logout")
@@ -360,6 +454,7 @@ const preferences = (() => {
   });
   return {
     init,
+    update,
     route,
     title: (key) => (Object.hasOwn(labels, key) ? labels[key] : ""),
   };

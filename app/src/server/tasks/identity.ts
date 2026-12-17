@@ -1,0 +1,171 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import type { TaskDatabase } from "../db/queries.ts";
+import { agent, agentCredential, board, project } from "../db/schema/board.ts";
+import { userRestriction } from "../db/schema/operations.ts";
+import {
+  bad,
+  fields,
+  forbidden,
+  missing,
+  TaskError,
+  value,
+  type Input,
+} from "./validation.ts";
+
+export type Actor = { boardId: string } & (
+  | { userId: string; agentId?: never }
+  | { agentId: string; userId?: never }
+);
+const digest = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
+function unauthorized(): never {
+  throw new TaskError(401, "認証が必要です。");
+}
+
+export async function resolveActor(
+  db: TaskDatabase,
+  authorization: string | null,
+  sessionUser: () => Promise<string | undefined>,
+): Promise<Actor> {
+  const now = new Date();
+  if (authorization !== null) {
+    const token = /^Bearer (taka_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1];
+    if (!token) unauthorized();
+    const [key] = await db
+      .update(agentCredential)
+      .set({ lastUsedAt: now })
+      .where(
+        and(
+          eq(agentCredential.tokenHash, digest(token)),
+          gt(agentCredential.expiresAt, now),
+          isNull(agentCredential.revokedAt),
+        ),
+      )
+      .returning({ id: agentCredential.agentId });
+    if (!key) unauthorized();
+    const [identity] = await db
+      .select({ boardId: board.id, agentId: agent.id })
+      .from(agent)
+      .innerJoin(board, eq(board.id, agent.boardId))
+      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+      .where(
+        and(
+          eq(agent.id, key.id),
+          isNull(agent.disabledAt),
+          isNull(userRestriction.userId),
+        ),
+      );
+    return identity ?? unauthorized();
+  }
+  const userId = await sessionUser();
+  if (!userId) unauthorized();
+  const [blocked] = await db
+    .select()
+    .from(userRestriction)
+    .where(eq(userRestriction.userId, userId));
+  if (blocked) forbidden();
+  const lookup = () =>
+    db
+      .select({ boardId: board.id })
+      .from(board)
+      .where(eq(board.ownerId, userId));
+  let [owner] = await lookup();
+  if (!owner) {
+    await db
+      .insert(board)
+      .values({ id: randomUUID(), ownerId: userId, createdAt: now })
+      .onConflictDoNothing({ target: board.ownerId });
+    [owner] = await lookup();
+  }
+  return { boardId: owner.boardId, userId };
+}
+
+// One rotatable credential per agent in the first version. Its secret is returned only once.
+export async function manage(
+  db: TaskDatabase,
+  actor: Actor,
+  path: string[],
+  method: string,
+  input: Input,
+) {
+  if (!actor.userId) forbidden();
+  const [resource, id, action] = path;
+  const { boardId } = actor;
+  const now = new Date();
+  if (resource === "agents") {
+    if (!id && method === "POST") {
+      fields(input, "name");
+      const [created] = await db
+        .insert(agent)
+        .values({
+          id: randomUUID(),
+          boardId,
+          name: value(input.name, 48),
+          createdAt: now,
+        })
+        .returning();
+      return created;
+    }
+    if (
+      path.length !== 3 ||
+      action !== "key" ||
+      !["POST", "DELETE"].includes(method)
+    )
+      missing();
+    fields(input);
+    const [target] = await db
+      .select()
+      .from(agent)
+      .where(
+        and(
+          eq(agent.boardId, boardId),
+          eq(agent.id, id),
+          isNull(agent.disabledAt),
+        ),
+      );
+    if (!target) missing();
+    if (method === "DELETE") {
+      await db
+        .update(agentCredential)
+        .set({ revokedAt: now })
+        .where(eq(agentCredential.agentId, id));
+      return { revoked: true };
+    }
+    const token = "taka_" + randomBytes(32).toString("base64url");
+    const expiresAt = new Date(now.getTime() + 90 * 86400000);
+    const attrs = {
+      tokenHash: digest(token),
+      createdAt: now,
+      expiresAt,
+      revokedAt: null,
+      lastUsedAt: null,
+    };
+    await db
+      .insert(agentCredential)
+      .values({ id, agentId: id, ...attrs })
+      .onConflictDoUpdate({ target: agentCredential.id, set: attrs });
+    return { token, expiresAt };
+  }
+  if (resource === "projects") {
+    fields(input, "name", "color");
+    const attrs = { name: value(input.name, 48), color: value(input.color, 7) };
+    if (!/^#[0-9a-f]{6}$/i.test(attrs.color)) bad();
+    if (path.length === 1 && method === "POST") {
+      const [created] = await db
+        .insert(project)
+        .values({ id: randomUUID(), boardId, createdAt: now, ...attrs })
+        .returning();
+      return created;
+    }
+    if (path.length === 2 && method === "PATCH") {
+      const [edited] = await db
+        .update(project)
+        .set(attrs)
+        .where(and(eq(project.id, id), eq(project.boardId, boardId)))
+        .returning();
+      return edited ?? missing();
+    }
+  }
+  missing();
+}

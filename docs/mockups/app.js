@@ -1,3 +1,4 @@
+const liveBoard = window.takaBoard;
 const $ = (selector) => document.querySelector(selector);
 const icon = (d) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
@@ -6,7 +7,7 @@ const repeat = icon(
   "M4 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3",
 );
 const avatar = (a) =>
-  `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${["–", "C", "✺", "✦"][a]}</i>`;
+  `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
 const statusTag = (k) =>
   `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
 const link = (r, page) => `#${page}/${r.id}`;
@@ -37,7 +38,10 @@ function composer(r) {
 }
 function bindDrafts(container) {
   container.querySelectorAll(".reply").forEach((form) => {
-    const task = findTask(Number(form.dataset.task));
+    const task = findTask(
+      liveBoard ? form.dataset.task : Number(form.dataset.task),
+    );
+    if (!task) return;
     const field = form.querySelector("textarea");
     field.value = task.draft || "";
     field.oninput = () => {
@@ -53,6 +57,10 @@ function bindDrafts(container) {
       if (task.k !== 2 || !field.value.trim()) return;
       const deck = form.closest(".deck");
       if (deck?.inert) return;
+      if (liveBoard) {
+        await liveBoard.send(form, task, field.value.trim(), deck);
+        return;
+      }
       // Simulate the assigned AI reading the answer and reporting its return.
       task.reply = field.value.trim();
       task.draft = "";
@@ -78,7 +86,7 @@ function bindDrafts(container) {
   });
 }
 function renderTodo() {
-  const waiting = questions.filter((r) => r.k === 2);
+  const waiting = questions.filter((r) => r.k === 2 && !r.reply);
   const n = waiting.length;
   $("#badge").textContent = n;
   $("#badge").hidden = !n;
@@ -86,7 +94,9 @@ function renderTodo() {
   $("#attention").innerHTML = `返信待ち ${n} 件 ${arrow}`;
   $("#prompt").innerHTML = n
     ? `<strong>返信待ちのタスクが <b>${n}</b> 件あります</strong><small>カードから担当 AI に直接返信できます。</small>`
-    : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
+    : liveBoard
+      ? "<strong>返信待ちはありません</strong><small>新しい質問が届くとここに表示されます。</small>"
+      : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
   tabs(
     "#inbox",
     [`返信待ち <b>${n}</b>`, `返信済み <b>${questions.length - n}</b>`],
@@ -128,6 +138,7 @@ function renderTodo() {
   $("#cards")
     .querySelectorAll(".mine p")
     .forEach((p, i) => (p.textContent = visible[i].reply));
+  if (liveBoard && !answered && !n) liveBoard.emptyInbox();
   bindDrafts($("#cards"));
 }
 const order = [-1, 2, 1, 0, 3];
@@ -136,8 +147,17 @@ function renderBoard() {
   const agent = $("select").value;
   const matches = rows.filter(
     (r) =>
-      (!agent || names[r.a] === agent) &&
-      [`TK-${r.id}`, r.title, r.text, r.resumed]
+      (!agent ||
+        (liveBoard ? r.raw.agentId || "none" : names[r.a]) === agent) &&
+      (!liveBoard || liveBoard.matches(r)) &&
+      [
+        `TK-${r.id}`,
+        r.raw?.title ?? r.title,
+        r.raw?.description,
+        r.raw?.message ?? r.text,
+        r.raw?.projectName,
+        r.resumed,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(q),
@@ -160,7 +180,7 @@ function renderBoard() {
   const latest = (r) => r.resumed || r.text;
   const due = (r) =>
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
-  const time = (r) => (r.reply ? "10:30" : r.time);
+  const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
   $("#board").classList.toggle("single", k !== -1);
   $("#board").innerHTML = (k === -1 ? [0, 1, 2, 3] : [k])
     .map((i) => {
@@ -169,7 +189,7 @@ function renderBoard() {
         items
           .map(
             (r) => `
-  <a class="card" href="${link(r, "tasks")}"><div class="meta">TK-${r.id}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
+  <a class="card" href="${link(r, "tasks")}"><div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
           )
           .join("") || '<div class="empty">該当するタスクはありません</div>'
       }</div></div>`;
@@ -180,16 +200,19 @@ function renderBoard() {
       .sort(
         (a, b) =>
           Number(b.k === 2) - Number(a.k === 2) ||
-          time(b).localeCompare(time(a)),
+          (liveBoard
+            ? b.raw.updatedAt.localeCompare(a.raw.updatedAt)
+            : time(b).localeCompare(time(a))),
       )
       .map(
         (r) => `
- <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${statusTag(r.k)} ${names[r.a]}${due(r)}</div></div></a>`,
+ <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${due(r)}</div></div></a>`,
       )
       .join("") || '<div class="empty">該当するタスクはありません</div>';
 }
 $("input").oninput = $("select").onchange = renderBoard;
 function renderPlans() {
+  if (liveBoard) return liveBoard.renderRuns();
   $("#overview").innerHTML =
     `<img src="../../assets/brand/mascot.svg" alt=""><div><strong>今日の実行状況　<b>${count(3)}</b> / ${allRuns.length} 件完了</strong><small>進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}</small></div>`;
   const filter = (p, i) => i === 0 || !!p.paused === (i === 2);
@@ -245,6 +268,7 @@ function refresh() {
 const pages = { todo: "Todo", tasks: "タスク一覧", schedules: "定期タスク" };
 let currentPage = "";
 function showDetail(task) {
+  if (liveBoard) return openTask(task, pages[currentPage]);
   openTask(task, pages[currentPage]);
   bindDrafts(dialog);
   document.title = "taka | " + task.title;
@@ -259,7 +283,15 @@ dialog.oncancel = (e) => {
 };
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a");
-  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (
+    !a ||
+    !a.getAttribute("href")?.startsWith("#") ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    e.altKey
+  )
+    return;
   if (a.hash === "#todo" && (currentPage !== "todo" || answered)) {
     answered = false;
     renderTodo();
@@ -278,7 +310,7 @@ function route() {
     : Object.hasOwn(pages, target)
       ? target
       : "todo";
-  const task = !setting && findTask(Number(id));
+  const task = !setting && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage);
   $("#sent").hidden = true;
   if (dialog.open && !task) {
@@ -308,5 +340,8 @@ function route() {
 phone.addEventListener("change", renderTodo);
 preferences.init();
 window.onpopstate = route;
-route();
-refresh();
+if (liveBoard) liveBoard.start();
+else {
+  route();
+  refresh();
+}

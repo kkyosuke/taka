@@ -1,9 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { client } from "@/lib/client";
 import KeyIcon from "./key-icon";
 
 export default function LoginForm({ registering }: { registering: boolean }) {
+  // Keep pre-hydration input from being lost when React takes over the form.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [otp, setOtp] = useState("");
@@ -100,7 +103,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
           <p className="intro">Face ID・指紋・端末のPINなどを使えます。</p>
           <button
             className="primary"
-            disabled={busy}
+            disabled={!ready || busy}
             onClick={() => submit("passkey")}
           >
             <KeyIcon />
@@ -137,6 +140,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
                 名前
                 <input
                   required
+                  disabled={!ready}
                   autoComplete="name"
                   maxLength={64}
                   value={name}
@@ -148,6 +152,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
             <label>
               メールアドレス
               <input
+                disabled={!ready}
                 type="email"
                 autoComplete="email"
                 required
@@ -165,7 +170,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
         )}
         <button
           className={sent || registering ? "primary" : "secondary"}
-          disabled={busy || (!sent && registering && !name.trim())}
+          disabled={!ready || busy || (!sent && registering && !name.trim())}
         >
           {busy ? "処理中…" : sent ? "確認して続ける" : "確認コードを送信"}
         </button>
@@ -179,7 +184,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
       {sent ? (
         <div className="actions">
           <button
-            disabled={busy}
+            disabled={!ready || busy}
             onClick={() => {
               setSent(false);
               setError("");
@@ -188,7 +193,7 @@ export default function LoginForm({ registering }: { registering: boolean }) {
           >
             入力に戻る
           </button>
-          <button disabled={busy} onClick={() => submit("send")}>
+          <button disabled={!ready || busy} onClick={() => submit("send")}>
             コードを再送
           </button>
         </div>

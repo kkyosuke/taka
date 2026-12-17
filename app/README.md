@@ -1,6 +1,6 @@
 # 鷹の認証アプリ
 
-Next.js 16、React 19、Better Auth でパスワードレス認証を行う。パスキーの公開鍵、アカウント、セッションは Node.js の SQLite に保存する。ログイン後のタスク画面には [4画面のデモ](../docs/screens.md) を使い、タスクへの返信は再読み込みでリセットされる。
+Next.js 16、React 19、Better Auth でパスワードレス認証を行う。パスキーの公開鍵、アカウント、セッションは Node.js の SQLite に保存する。ログイン後は [タスク管理 API](../docs/task-api.md) と同じ DB のタスクを表示し、Todo と詳細からの返信を保存する。既存環境も起動前に `bun run db:migrate` を実行する。
 
 ## ローカル起動
 
@@ -56,4 +56,4 @@ bun run test:e2e
 [ドメインモデル・ER 図と移行計画](../docs/database.md) に対応する定義は `src/server/db/schema/`、SQL は `drizzle/` にある。
 `bun run test:db` は一時的な Miniflare D1 でマイグレーション、Better Auth のメール確認、業務制約とクエリを検証する。
 スキーマを変更したら `bun run db:generate --name 変更名` を実行する。独自トリガーの変更は `--custom` で別途作成する。
-現行の `bun run db:migrate` は開発用 SQLite の認証テーブル専用で、D1 には適用しない。
+現行の `bun run db:migrate` は Node.js 用 SQLite に認証・業務テーブルを作成するコマンドで、D1 には適用しない。

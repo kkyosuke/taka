@@ -12,7 +12,8 @@ function renderDeck(waiting) {
   );
   const task = waiting[index];
   currentId = task.id;
-  if (waiting.length === 1 && pausedId === task.id) {
+  const questionId = task.raw?.latestEventId ?? task.id;
+  if (waiting.length === 1 && pausedId === questionId) {
     cards.innerHTML = `<div class="paused card"><img width="86" src="../../assets/brand/mascot.svg" alt=""><strong>最後の1件をスキップしました</strong><p>返信待ちに残っています。</p><button>もう一度表示</button></div>`;
     cards.querySelector("button").onclick = () => {
       pausedId = null;
@@ -31,7 +32,7 @@ function renderDeck(waiting) {
    <div class="parcel">
     <article class="card">
       <a href="${link(task, "todo")}" class="cardtitle">
-        <div class="ticket">TK-${task.id}</div><span>詳細を見る ${arrow}</span>
+        <div class="ticket">TK-${task.shortId ?? task.id}${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>
       <h1>${task.title}</h1>
       <div class="author">${avatar(task.a)}${names[task.a]}
@@ -55,7 +56,7 @@ function renderDeck(waiting) {
   </div>`;
   cards.querySelector(".parcel").prepend(courier);
   cards.querySelector(".skip").onclick = () => {
-    if (waiting.length === 1) pausedId = task.id;
+    if (waiting.length === 1) pausedId = questionId;
     else currentId = waiting[(index + 1) % waiting.length].id;
     advanceCard(cards.querySelector(".deck"), "skip-card");
   };
