@@ -104,14 +104,14 @@ export default function LoginForm({
   return (
     <section className="panel login">
       <div className="sky">
-        <img width="86" src="/brand/mascot.svg" alt="" />
+        <img width="86" src="/brand/mascot.svg" alt="ハヤテ" />
       </div>
       <h1>
         {sent
           ? "メールを確認"
           : registering
             ? "アカウントを作成"
-            : "鷹にログイン"}
+            : "TAKAにログイン"}
       </h1>
       {sent ? (
         <p className="intro">

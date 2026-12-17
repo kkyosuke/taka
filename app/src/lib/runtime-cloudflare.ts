@@ -3,6 +3,8 @@ import { cloudflareMailer } from "@/server/cloudflare-mail";
 import type { D1Database, SendEmail } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
 import { createAppDatabase, createAuthAdapter } from "@/server/db";
+import images from "../../.generated/email-images.json";
+import { verificationEmail } from "@/server/verification-email";
 import { authSettings } from "./auth-settings";
 
 declare global {
@@ -29,10 +31,13 @@ export function notificationMailer() {
 
 export function getAuth() {
   const db = getTaskDatabase();
+  const send = notificationMailer();
   return betterAuth({
     ...authSettings(
       db,
-      { send: notificationMailer() },
+      {
+        sendCode: (email, otp) => send(verificationEmail(email, otp, images)),
+      },
       getCloudflareContext().env.TAKA_SIGNUP_POLICY,
     ),
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
