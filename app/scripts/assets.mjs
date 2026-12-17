@@ -108,3 +108,13 @@ await writeFile(
   ".generated/pages.json",
   JSON.stringify({ site, board, admin }),
 );
+
+// Bundle the two inline email images on the server without remote image requests.
+const brand = "../assets/brand/";
+await writeFile(
+  ".generated/email-images.json",
+  JSON.stringify({
+    mascot: await readFile(brand + "mascot.png", "base64"),
+    wordmark: await readFile(brand + "wordmark.png", "base64"),
+  }),
+);

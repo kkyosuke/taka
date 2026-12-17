@@ -6,14 +6,14 @@ import type { BetterAuthOptions } from "better-auth";
 
 import { eq } from "drizzle-orm";
 import { userRestriction } from "../server/db/schema/operations.ts";
-import type { EmailContent } from "../server/cloudflare-mail.ts";
+import { codeMinutes } from "../server/verification-email.ts";
 import type { TaskDatabase } from "../server/db/queries.ts";
 
 export function authSettings(
   db: TaskDatabase,
   mail:
     | { saveLocalCode: (email: string, otp: string) => void }
-    | { send: (message: EmailContent) => Promise<void> },
+    | { sendCode: (email: string, otp: string) => Promise<void> },
   signupPolicy: string | undefined,
 ) {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -100,7 +100,7 @@ export function authSettings(
     rateLimit: { enabled: true, storage: "database" },
     plugins: [
       emailOTP({
-        expiresIn: 300,
+        expiresIn: codeMinutes * 60,
         allowedAttempts: 3,
         storeOTP: "hashed",
         async sendVerificationOTP({ email, otp, type }) {
@@ -110,11 +110,7 @@ export function authSettings(
             mail.saveLocalCode(email, otp);
             return;
           }
-          await mail.send({
-            to: email,
-            subject: "taka の確認コード",
-            text: `確認コードは ${otp} です。5分以内に入力してください。\nこのコードは他の人に教えないでください。心当たりがない場合は、このメールを破棄してください。`,
-          });
+          await mail.sendCode(email, otp);
         },
       }),
       passkey({
