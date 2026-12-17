@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 560" width="560" height="560">
+  <title>taka · ロボット鷹の横顔</title>
+  <rect width="560" height="560" rx="126" fill="#0645ba"/>
+  <g transform="translate(-196 -101)" fill="#fff">
+    <path d="M511 264Q630 221 726 287Q634 285 594 325Q672 269 719 341Q657 338 619 359Q587 292 511 264Z"/>
+    <path d="M287 383Q301 340 339 307L380 360L479 275Q575 302 599 386A85 85 0 1 0 530 532C494 563 420 552 346 591L352 565Q320 557 300 491C382 510 464 479 465 405Q466 355 406 363Z"/>
+    <circle cx="546" cy="451" r="68"/>
+    <circle cx="550" cy="451" r="46" fill="#0645ba"/>
+    <path d="M337 438Q368 377 402 438" stroke="#fff" stroke-width="17" stroke-linecap="round" fill="none"/>
+  </g>
+  <g transform="translate(-196 -101)" fill="#ffca07">
+    <circle cx="550" cy="451" r="39"/>
+    <path d="M320 270Q350 235 395 255Q533 148 675 154Q509 218 382 340Q353 291 320 270Z"/>
+    <path d="M280 424C222 420 205 490 239 530Q250 473 304 493Q278 490 257 504C300 533 341 500 307 459Q285 438 280 424Z"/>
+  </g>
+</svg>

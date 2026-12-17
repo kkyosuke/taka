@@ -25,4 +25,4 @@
 
 ## マスコット
 
-[ロボット鷹のアニメーションを見る](docs/motion/README.md)
+[アイコン・マスコット・ロゴの素材集](assets/brand/README.md) · [ロボット鷹のアニメーションを見る](docs/motion/README.md)
