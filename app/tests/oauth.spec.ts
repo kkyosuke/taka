@@ -1,4 +1,7 @@
+import assert from "node:assert/strict";
 import { test, expect } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -25,7 +28,13 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
         "/.well-known/oauth-authorization-server",
     )
   ).json();
-  const redirect_uri = "http://127.0.0.1:47382/callback";
+  // Playwright routes only intercept the first URL in an HTTP redirect chain.
+  await using callbackServer = createServer((_req, res) => res.end("callback"));
+  callbackServer.listen(0, "127.0.0.1");
+  await once(callbackServer, "listening");
+  const address = callbackServer.address();
+  assert(address && typeof address === "object");
+  const redirect_uri = `http://127.0.0.1:${address.port}/callback`;
   const reg = await api.post(server.registration_endpoint, {
     data: {
       client_name: "Codex",
@@ -49,7 +58,6 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     scope: "mcp",
   });
   const url = server.authorization_endpoint + "?" + params;
-  await page.route(redirect_uri + "**", (r) => r.fulfill({ body: "callback" }));
   await page.goto(url);
   await page.getByRole("button", { name: "キャンセル" }).click();
   await expect(page).toHaveURL(/error=access_denied/);

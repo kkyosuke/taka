@@ -22,15 +22,22 @@ test("本番の資格情報を検証ジョブに渡さず main の手動実行�
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
     deploy.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))",
+    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
   );
-  assert.equal(deploy.environment, "${{ inputs.target }}");
+  assert.deepEqual(flow.on.push.branches, ["main"]);
+  const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
+  assert.equal(deploy.environment, target);
+  const release = deploy.steps.at(-1);
+  assert.equal(release.env.TARGET, target);
+  assert.equal(release.env.ACTION, "${{ github.event_name == 'push' && 'up' || inputs.action }}");
+  assert.equal(release.env.CREATE_STACK, "${{ github.event_name == 'workflow_dispatch' && inputs.create_stack }}");
+  assert.match(deploy.steps.at(-2).run, /GITHUB_SHA/);
   assert.equal(flow.on.workflow_dispatch.inputs.target.default, "dev");
   assert.deepEqual(flow.on.workflow_dispatch.inputs.target.options, [
     "dev",
     "prd",
   ]);
-  assert.equal(deploy.concurrency.group, "taka-${{ inputs.target }}");
+  assert.equal(deploy.concurrency.group, "taka-" + target);
   assert.equal(deploy.needs, "verify");
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
