@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { expectFavicon } from "./favicon";
 import { readFile } from "node:fs/promises";
 import { login, registerAgent, agentClient } from "./task-client";
 
@@ -106,6 +107,7 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
       403,
     );
     await login(page, "operator@example.test");
+    await expectFavicon(page);
     expect(
       (
         await page.request.post("/api/admin", {
@@ -115,6 +117,7 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
       ).status(),
     ).toBe(403);
     await page.goto("/admin");
+    await expectFavicon(page);
     await expect(
       page.getByRole("heading", { name: "ダッシュボード" }),
     ).toBeVisible();

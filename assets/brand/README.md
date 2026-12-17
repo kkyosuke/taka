@@ -42,3 +42,10 @@ for name in icon mascot wordmark; do
   inkscape "assets/brand/$name.svg" -w 1024 -o "assets/brand/$name.png"
 done
 ```
+
+ブラウザのタブには SVG と [ICO](favicon.ico)、iPhone のホーム画面には [Apple Touch Icon](apple-touch-icon.png) を使います。横顔を更新したときは、PNG の更新後に ImageMagick で両方を書き出してください。
+
+```sh
+convert assets/brand/icon.png -define icon:auto-resize=48,32,16 assets/brand/favicon.ico
+convert assets/brand/icon.png -resize 180x180 assets/brand/apple-touch-icon.png
+```

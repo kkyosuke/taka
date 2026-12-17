@@ -7,6 +7,28 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
+test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコンが含まれる", () => {
+  const asset = (name) => readFileSync(".open-next/assets/" + name);
+  assert.deepEqual(
+    asset("brand/icon.svg"),
+    readFileSync("../assets/brand/icon.svg"),
+  );
+  const ico = asset("favicon.ico");
+  assert.equal(ico.readUInt16LE(2), 1);
+  assert.equal(ico.readUInt16LE(4), 3);
+  const sizes = [6, 22, 38].map((offset) => {
+    assert.equal(ico[offset], ico[offset + 1]);
+    return ico[offset];
+  });
+  assert.deepEqual(
+    sizes.sort((a, b) => a - b),
+    [16, 32, 48],
+  );
+  const png = asset("apple-touch-icon.png");
+  assert.equal(png.readUInt32BE(16), 180);
+  assert.equal(png.readUInt32BE(20), 180);
+});
+
 async function worker(t, signupPolicy) {
   const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
   const origin = "https://taka.example.org";

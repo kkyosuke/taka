@@ -7,6 +7,7 @@ const cronSecret = (process.env.TAKA_TEST_CRON_SECRET ??=
   randomBytes(32).toString("hex"));
 export default defineConfig({
   workers: 1,
+  reporter: process.env.GITHUB_ACTIONS ? "github" : "list",
   testDir: "tests",
   testIgnore: "**/db/**",
   timeout: 90000,
