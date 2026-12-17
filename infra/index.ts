@@ -3,10 +3,12 @@ import * as pulumi from "@pulumi/pulumi";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { production } from "./config.ts";
+import { findZoneId } from "./zone.ts";
+import { deployment } from "./config.ts";
 
-const cfg = production(process.env, pulumi.getStack());
+const cfg = deployment(process.env, pulumi.getStack());
 const { accountId, origin } = cfg;
+const zoneId = pulumi.output(findZoneId(accountId, cfg.hostname, cf.getZones));
 const app = JSON.parse(readFileSync("../../app/wrangler.json", "utf8"));
 const cron = JSON.parse(readFileSync("../../cron/wrangler.jsonc", "utf8"));
 const [binding] = app.d1_databases;
@@ -14,7 +16,7 @@ const db = new cf.D1Database(
   "taka-db",
   {
     accountId,
-    name: binding.database_name,
+    name: cfg.databaseName,
     primaryLocationHint: "apac",
   },
   { protect: true },
@@ -22,7 +24,8 @@ const db = new cf.D1Database(
 export const databaseId = db.id;
 export const url = origin;
 
-function worker(name: string) {
+function worker(baseName: string) {
+  const name = baseName + cfg.workerSuffix;
   return new cf.Worker(
     name,
     {
@@ -129,7 +132,7 @@ const domain = new cf.WorkersCustomDomain(
     accountId,
     service: web.name,
     hostname: cfg.hostname,
-    zoneId: cfg.zoneId,
+    zoneId,
     enabled: true,
   },
   { dependsOn: [live], protect: true },

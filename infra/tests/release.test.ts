@@ -16,22 +16,25 @@ import { parse } from "yaml";
 
 test("本番の資格情報を検証ジョブに渡さず main の手動実行に限定する", () => {
   const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
-  const { verify, production } = flow.jobs;
+  const { verify, deploy } = flow.jobs;
   assert.ok("pull_request" in flow.on);
   assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
-    production.if,
-    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+    deploy.if.trim().replace(/\s+/g, " "),
+    "github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))",
   );
-  assert.equal(production.environment, "prd");
-  assert.equal(production.needs, "verify");
-  assert.equal(production.concurrency["cancel-in-progress"], false);
-  assert.doesNotMatch(
-    JSON.stringify(production.steps.slice(0, -1)),
-    /secrets\./,
-  );
-  assert.match(production.steps.at(-1).run, /release.sh/);
+  assert.equal(deploy.environment, "${{ inputs.target }}");
+  assert.equal(flow.on.workflow_dispatch.inputs.target.default, "dev");
+  assert.deepEqual(flow.on.workflow_dispatch.inputs.target.options, [
+    "dev",
+    "prd",
+  ]);
+  assert.equal(deploy.concurrency.group, "taka-${{ inputs.target }}");
+  assert.equal(deploy.needs, "verify");
+  assert.equal(deploy.concurrency["cancel-in-progress"], false);
+  assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
+  assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
 test("preview は読み取りのみ。D1 の異常で公開を止め、再試行で移行後に公開する", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-test-"));
@@ -57,6 +60,7 @@ if [[ "$2" == output ]]; then echo "$ID"; fi
 set -eu
 [[ "$*" == 'd1 migrations apply DB --remote --config '* ]] || exit 2
 grep -q "$ID" "$7"
+grep -q "$EXPECTED_DB" "$7"
 echo migrate >> "$TRACE"
 exit "$RESULT"
 `,
@@ -66,15 +70,21 @@ exit "$RESULT"
     join(dir, "infra/smoke.mjs"),
     'import {appendFileSync} from "node:fs";appendFileSync(process.env.TRACE,"smoke\\n");',
   );
-  function run(action: string, success: boolean, result = 0, database = id) {
+  function run(
+    action: string,
+    success: boolean,
+    result = 0,
+    database = id,
+    stack = "prd",
+  ) {
     writeFileSync(trace, "");
     const env = {
       PATH: dir + ":" + process.env.PATH,
       TRACE: trace,
       ID: database,
+      EXPECTED_DB: "taka-" + stack,
       RESULT: String(result),
       CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
-      CLOUDFLARE_ZONE_ID: "b".repeat(32),
       CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
       CLOUDFLARE_API_TOKEN: "test",
       R2_STATE_BUCKET: "test",
@@ -85,7 +95,7 @@ exit "$RESULT"
       TAKA_CRON_SECRET: "b".repeat(32),
       TAKA_EMAIL_FROM: "test@example.org",
     };
-    const proc = spawnSync("bash", ["infra/release.sh", action], {
+    const proc = spawnSync("bash", ["infra/release.sh", action, stack], {
       cwd: dir,
       env,
       encoding: "utf8",
@@ -108,5 +118,11 @@ exit "$RESULT"
   assert.deepEqual(run("preview", true), preview);
   assert.deepEqual(run("up", false, 0, "invalid"), db);
   assert.deepEqual(run("up", false, 1), [...db, "migrate"]);
-  assert.deepEqual(run("up", true), [...db, "migrate", up, "smoke"]);
+  const success = [...db, "migrate", up, "smoke"];
+  assert.deepEqual(run("up", true), success);
+  assert.deepEqual(
+    run("up", true, 0, id, "dev"),
+    success.map((s) => s.replaceAll("prd", "dev")),
+  );
+  assert.deepEqual(run("up", false, 0, id, "unknown"), [""]);
 });

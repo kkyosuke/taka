@@ -1,4 +1,4 @@
-# Cloudflare 本番環境
+# Cloudflare 開発・本番環境
 
 [構成定義](../infra/index.ts) · [GitHub Actions](../.github/workflows/ci.yml) · [反映手順の実装](../infra/release.sh)
 
@@ -22,20 +22,31 @@ flowchart LR
 
 本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信バインディング、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分。
 
+## 環境の選択
+
+| GitHub Environment・Pulumi スタック | Web | Cron | D1 | 手動実行の対象 |
+| --- | --- | --- | --- | --- |
+| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | リポジトリのブランチ |
+| `prd` | `taka-web` | `taka-schedules` | `taka-prd` | `main` のみ |
+
+図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず、ローカルで両スタックをプレビューする。実環境の操作は手動実行に限定する。
+
+Pulumi の `cloudflare.getZones` がアカウント ID とホスト名から Zone ID を取得する。例えば `taka.dev.example.org` はホスト名全体、`dev.example.org`、`example.org` の順に完全一致を検索する。対象アカウントの有効なゾーン 1 件を確認できない場合は停止する。ゾーンの手入力は不要。該当なし・403 の場合は対象ゾーンの `Zone Read` とトークンのリソース範囲を確認する。複数階層のサブドメインは、対象ホストをカバーするエッジ証明書も確認する。
+
 ## 初回準備
 
 1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。一般ユーザーのメールアドレス宛に送る本番環境には Workers Paid が必要。Workers Free ではアカウントに登録した確認済み宛先に限られる。[送信先の制限](https://developers.cloudflare.com/email-service/platform/limits/)を確認する。
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
 3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts と D1 の編集、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
 4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
-5. GitHub の Settings → Environments で `prd` を作る。デプロイ元を `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
+5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は信頼できるブランチ、`prd` は `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
 
 | 種別 | 名前 | 値 |
 | --- | --- | --- |
-| Variables | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` | それぞれ 32 桁の小文字の 16 進数 |
+| Variables | `CLOUDFLARE_ACCOUNT_ID` | 32 桁の小文字の 16 進数 |
 | Variables | `CLOUDFLARE_CUSTOM_DOMAIN` | ホスト名のみ。例 `taka.example.org` |
-| Variables | `R2_STATE_BUCKET` | state 用バケット名。標準の R2 エンドポイントを使用 |
-| Variables | `TAKA_EMAIL_FROM` | Email Sending が有効なドメインのアドレスのみ。例 `noreply@example.org` |
+| Variables | `R2_STATE_BUCKET` | state 用バケット名、または `https://<account-id>.r2.cloudflarestorage.com/<bucket>`。バケット名を含まない URL は不可 |
+| Variables | `TAKA_EMAIL_FROM` | 有効化した送信元アドレス。ドメインだけなら `example.org` → `noreply@example.org` |
 | Secrets | `CLOUDFLARE_API_TOKEN` | Cloudflare リソース管理と D1 適用用 |
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |
@@ -48,8 +59,8 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## リリース
 
-- PR・main への push では検証だけを実行する。GitHub Actions の **CI and Cloudflare production** → **Run workflow** で `main` を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
-- 置換・削除や予期しない公開先がないか確認し、同じ main のコミットで `up` を実行する。検証成功と main の先頭であることを確認してから、D1 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1 と Worker とドメインは Pulumi の削除保護付き。
+- PR・main への push では検証だけを実行する。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
+- 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1 と Worker とドメインは Pulumi の削除保護付き。
 - `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を自動確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
 
