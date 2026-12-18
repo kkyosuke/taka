@@ -66,10 +66,10 @@ const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeleton
 const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
+    <div class="todo-waiting-sky" aria-hidden="true"><i></i><i></i><i></i></div>
     <img src="/brand/mascot.svg" alt="" width="44" height="44">
     <div class="todo-compact-copy">
       <h2>
-        <span class="todo-compact-progress">返信待ちを確認中… <i aria-hidden="true"></i></span>
         <span class="todo-compact-zero">おつかれさま。 <small>返信待ち 0件</small></span>
       </h2>
       <p id="todo-compact-help">新しい質問がここに届きます。</p>
@@ -84,10 +84,12 @@ const board = demo
     "</head>",
     `<link rel="stylesheet" href="/live/board.css">
       <link rel="stylesheet" href="/live/board-loading.css">
+      <link rel="stylesheet" href="/live/todo-flight.css">
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,
   )
+  .replace('<script src="/demo/app.js">', '<script src="/live/todo-flight.js"></script><script src="/demo/app.js">')
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(

@@ -127,6 +127,7 @@ function setTodoReplyHistory(visible) {
 }
 
 function renderTodo() {
+  window.takaTodoFlight?.update();
   if (liveBoard?.showTodoLoading()) {
     const loading = $("#page-todo").hasAttribute("data-todo-loading");
     const compactLoading = phone.matches && loading;
@@ -533,6 +534,7 @@ document.addEventListener("click", (e) => {
   }
 });
 function route() {
+  window.takaTodoFlight?.update();
   let [target, id] = location.hash.slice(1).split("/");
   if (liveBoard && target === "todo-notices") {
     target = "notices";

@@ -59,7 +59,7 @@ for (const width of [390, 1366]) {
       await expect(page.locator("#plans").getByText("タスクを読み込んでいます…")).toBeVisible();
       await nav.getByRole("link", { name: "Todo" }).click();
       const loadingTodo = width <= 800
-        ? page.getByText("返信待ちを確認中…")
+        ? page.locator(".todo-waiting-sky")
         : page.locator("#cards").getByText("タスクを読み込んでいます…");
       await expect(loadingTodo).toBeVisible();
       await expect(page.getByText("返信待ちはありません")).toBeHidden();

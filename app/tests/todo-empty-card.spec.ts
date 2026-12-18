@@ -48,7 +48,8 @@ for (const width of [320, 390, 1280]) {
       await expect(skeleton).toHaveCount(mobile ? 0 : 2);
       if (mobile) {
         await expect(compactBanner).toBeVisible();
-        await expect(compactBanner.getByText("返信待ちを確認中…")).toBeVisible();
+        await expect(compactBanner.locator(".todo-waiting-sky")).toBeVisible();
+        await expect(compactBanner.getByText("返信待ちを確認中…")).toHaveCount(0);
         await expect(history).toBeVisible();
         await page.screenshot({ path: test.info().outputPath("mobile-loading.png") });
         await history.press("Enter");

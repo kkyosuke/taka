@@ -188,8 +188,7 @@ html:has(body[data-authenticated]) {
 @media (max-width: 800px) {
   #page-todo:is([data-todo-loading], [data-todo-compact]) > .hero,
   #page-todo[data-todo-loading] .todo-loading,
-  #page-todo[data-todo-loading] .todo-compact-zero,
-  #page-todo[data-todo-compact] .todo-compact-progress {
+  #page-todo[data-todo-loading] .todo-compact-copy {
     display: none;
   }
   #page-todo:is([data-todo-loading], [data-todo-compact]) > #todo-compact-status {
@@ -218,7 +217,6 @@ html:has(body[data-authenticated]) {
     font-size: 15px;
     line-height: 1.4;
   }
-  .todo-compact-progress,
   .todo-compact-zero {
     display: flex;
     align-items: center;
@@ -235,15 +233,6 @@ html:has(body[data-authenticated]) {
     color: #3d5d82;
     font-size: 13px;
     line-height: 1.45;
-  }
-  .todo-compact-progress i {
-    inline-size: 7px;
-    block-size: 7px;
-    flex: none;
-    border: 0;
-    border-radius: 50%;
-    background: #4775c7;
-    box-shadow: 0 0 0 3px #d8e8fb;
   }
   #todo-compact-actions {
     display: flex;

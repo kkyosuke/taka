@@ -1,0 +1,197 @@
+import { expect, test, type Page } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+test.use({
+  viewport: { width: 390, height: 820 },
+  hasTouch: true,
+  isMobile: true,
+  extraHTTPHeaders: { "x-forwarded-for": "192.0.2.219" },
+});
+
+const route = "**/api/tasks/board";
+function gate() {
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  return { release, waiting };
+}
+
+type FlightTrace = {
+  phase: string;
+  hidden: string | null;
+  hitTesting: string;
+  frames: ComputedKeyframe[];
+  viewport: number[][];
+};
+
+async function recordFlights(page: Page) {
+  await page.addInitScript(() => {
+    const state = window as typeof window & { todoFlightTrace?: FlightTrace[] };
+    state.todoFlightTrace = [];
+    const spy = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement) || !node.matches(".todo-flight-stage")) continue;
+          const trace = {
+            phase: node.dataset.phase ?? "",
+            hidden: node.getAttribute("aria-hidden"),
+            hitTesting: getComputedStyle(node).pointerEvents,
+            frames: (node.querySelector("img")?.getAnimations()[0]?.effect as KeyframeEffect)
+              ?.getKeyframes() ?? [],
+            viewport: [] as number[][],
+          };
+          state.todoFlightTrace?.push(trace);
+          const sample = () => {
+            if (!node.isConnected) return;
+            trace.viewport.push([
+              innerWidth, visualViewport?.width ?? innerWidth,
+              document.querySelector("nav")!.getBoundingClientRect().top,
+            ]);
+            requestAnimationFrame(sample);
+          };
+          sample();
+        }
+      }
+    });
+    spy.observe(document, { childList: true, subtree: true });
+  });
+}
+
+const traces = (page: Page) => page.evaluate(() =>
+  (window as typeof window & { todoFlightTrace?: FlightTrace[] }).todoFlightTrace ?? [],
+);
+const phases = async (page: Page) => (await traces(page)).map((flight) => flight.phase);
+
+test("取得待ちに一周だけ飛び、取得後は実カードを待たずに着地させる", async ({ page }) => {
+  await login(page, "todo-flight-positive@example.test");
+  const { token } = await registerAgent(page, "ハヤテ担当");
+  const api = agentClient(page, token);
+  const { id } = await api("", { title: "すぐ確認できる質問" }, 201);
+  await api(`/${id}/claim`, {});
+  await api(`/${id}/questions`, { version: 1, message: "進めてよいですか？" });
+  await recordFlights(page);
+  const pending = gate();
+  await page.route(route, async (request) => {
+    await pending.waiting;
+    await request.continue();
+  }, { times: 1 });
+
+  try {
+    await page.goto("/?todo-flight=slow#todo");
+    const cards = page.locator("#cards");
+    const stage = page.locator(".todo-flight-stage");
+    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
+    await expect(page.locator(".todo-waiting-sky")).toHaveAttribute("aria-hidden", "true");
+    await expect(page.getByText("返信待ちを確認中…")).toHaveCount(0);
+    await expect(page.locator("#todo-load-status")).toHaveText("返信待ちのタスクを読み込んでいます");
+    await expect(cards.getByRole("article")).toHaveCount(0);
+    await expect.poll(() => phases(page)).toEqual(["orbit"]);
+    const [{ hidden, hitTesting, frames: curve, viewport: [restingViewport] }] = await traces(page);
+    expect(hidden).toBe("true");
+    expect(hitTesting).toBe("none");
+    expect(curve.length).toBe(7);
+    expect(curve[0].transform).toBe(curve.at(-1)?.transform);
+    expect(curve.some((frame) => Number(frame.opacity) === .8)).toBe(true);
+    await expect(stage).toHaveCount(0);
+    expect(await phases(page)).toEqual(["orbit"]);
+    await expect(cards).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
+
+    pending.release();
+    const reply = cards.getByRole("textbox");
+    await expect(cards.getByRole("heading", { name: "すぐ確認できる質問" })).toBeVisible();
+    await expect.poll(() => phases(page)).toEqual(["orbit", "land"]);
+    await expect(page.locator("#position")).toHaveText("1 / 1");
+    const landing = (await traces(page)).find((flight) => flight.phase === "land")!;
+    expect(landing.viewport.length).toBeGreaterThan(0);
+    for (const point of landing.viewport) expect(point).toEqual(restingViewport);
+    await reply.focus();
+    await reply.fill("書きかけの返信");
+    await expect(reply).toBeFocused();
+    await expect(stage).toHaveCount(0);
+    const refresh = page.waitForResponse((response) =>
+      response.url().endsWith("/api/tasks/board"),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    // A focused editor suppresses automatic refresh, so use explicit sync.
+    await page.evaluate(() =>
+      (window as typeof window & { takaBoard: { sync(force: boolean): Promise<unknown> } }).takaBoard.sync(true),
+    );
+    await refresh;
+    await expect(reply).toHaveValue("書きかけの返信");
+    await expect(reply).toBeFocused();
+    expect(await phases(page)).toEqual(["orbit", "land"]);
+
+    await page.getByRole("navigation").getByRole("link", { name: "タスク一覧" }).tap();
+    await page.getByRole("navigation").getByRole("link", { name: /Todo/ }).tap();
+    await expect(reply).toHaveValue("書きかけの返信");
+    await expect(stage).toHaveCount(0);
+    expect(await phases(page)).toEqual(["orbit", "land"]);
+
+    // Fast responses are not delayed by the decorative orbit.
+    await page.goto("/?todo-flight=fast#todo");
+    await expect(cards.getByRole("heading", { name: "すぐ確認できる質問" })).toBeVisible();
+    await expect(cards).not.toHaveAttribute("aria-busy", "true");
+    await expect.poll(() => phases(page)).toEqual(["orbit", "land"]);
+  } finally {
+    pending.release();
+  }
+});
+
+test("取得失敗では飛行を消し、再試行で確認した0件だけをねぎらう", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await login(page, "todo-flight-zero@example.test");
+  await registerAgent(page, "ハヤテ担当");
+  await recordFlights(page);
+  await page.route(route, (request) => request.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto("/?todo-flight=error#todo");
+  const stage = page.locator(".todo-flight-stage");
+  const cards = page.locator("#cards");
+  const greeting = page.getByRole("heading", { name: /おつかれさま.*0件/ });
+  await expect(cards.getByRole("alert")).toContainText("タスクを取得できませんでした");
+  await expect(stage).toHaveCount(0);
+  await expect(greeting).toBeHidden();
+  await expect(page.locator(".todo-waiting-sky")).toBeHidden();
+
+  const retry = gate();
+  await page.route(route, async (request) => {
+    await retry.waiting;
+    await request.continue();
+  }, { times: 1 });
+  try {
+    await cards.getByRole("button", { name: "再読み込み" }).tap();
+    await expect.poll(() => phases(page)).toContain("orbit");
+    await expect(greeting).toBeHidden();
+    await expect(page.getByRole("button", { name: "返信履歴" })).toBeVisible();
+    retry.release();
+    await expect(greeting).toBeVisible();
+    await expect(stage).toHaveCount(0);
+    await expect(cards.getByRole("article")).toHaveCount(0);
+    await expect(page.locator("#todo-empty-status")).toHaveText("いま返信が必要なタスクはありません。");
+    expect((await phases(page))?.at(-1)).toBe("greet");
+    expect(await phases(page)).not.toContain("land");
+  } finally {
+    retry.release();
+  }
+});
+
+
+test("モーションの低減時は雲だけを表示し、0件に切り替えても飛行しない", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, "todo-flight-reduced@example.test");
+  await recordFlights(page);
+  const pending = gate();
+  await page.route(route, async (request) => {
+    await pending.waiting;
+    await request.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/?todo-flight=reduced#todo");
+    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
+    await expect(page.locator("#cards")).toHaveAttribute("aria-busy", "true");
+    pending.release();
+    await expect(page.getByRole("heading", { name: /おつかれさま.*0件/ })).toBeVisible();
+    expect(await phases(page)).toEqual([]);
+  } finally {
+    pending.release();
+  }
+});
