@@ -90,8 +90,14 @@ export function createServer(tasks: TaskOperations) {
   const server = new McpServer(
     { name: "taka", version: "0.1.0" },
     {
-      instructions:
-        "タスクを実行する前に claim_task で引き受けてください。質問の返信は get_task で確認し、担当 AI が再開を報告してください。作業中や外部操作の直前に get_task で確認し、cancelled なら作業を中止してください。",
+      instructions: [
+        "TAKA は人と AI の共有タスクボードです。人が依頼・回答・成果の確認を行い、担当 AI が引き受け・作業・進捗・成果を記録します。TAKA が接続だけで AI を起動するわけではありません。",
+        "一覧を見るだけなら list_tasks を使い、状態は変えません。作業する場合は get_task で内容・状態を読み、未着手なら claim_task に成功してから作業します。",
+        "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
+        "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
+        "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
+        "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
+      ].join("\n"),
     },
   );
   async function run(
@@ -292,7 +298,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "担当 AI が進捗を報告します。質問は waiting_for_input、人の返信を確認した後の再開は in_progress で判断内容を報告します。",
+        "担当 AI が進捗を報告します。質問・成果の確認依頼は waiting_for_input、人の返信を確認した後の再開は in_progress で報告します。",
       inputSchema: z.strictObject({
         task_id: id,
         version,
@@ -316,7 +322,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "進行中の作業を完了し、結果の要約と任意の HTTPS 成果物 URL を残します。",
+        "成果に対する人の明示的な承認を get_task で確認し、再開を報告した後に完了を記録します。結果の要約と任意の HTTPS 成果物 URL を残します。",
       inputSchema: z.strictObject({
         task_id: id,
         version,

@@ -2,6 +2,17 @@
 
 [README](../README.md) · [タスク管理 HTTP API](task-api.md) · [受け入れ条件](requirements.md)
 
+## 人と AI の受け渡し
+
+TAKA は人が依頼・回答・確認を行い、AI が仕事を引き受けて進捗と成果を記録する共有タスクボード。MCP に接続しただけで AI が起動するわけではない。Streamable HTTP と stdio の両方で、初期化の `instructions` に以下の使い方を返す。
+
+1. 内容を `get_task` で読み、未着手のタスクは `claim_task` に成功してから着手する。一覧を確認するだけなら引き受けない。
+2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認の `message` には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を書く。タスクは「確認待ち」に表示される。
+3. 担当 AI は `get_task` で人の返信を読み、最新の版で `report_progress` に `status: "in_progress"` を指定して再開を報告する。修正依頼なら対応後に再度確認待ちにする。
+4. 人が成果を明示的に承認した場合だけ、再開報告後の最新の版で `complete_task` を呼ぶ。実装やテストが終わっただけでは完了にしない。人の返信や承認は代筆しない。
+
+このルールは接続した AI への運用案内。既存の状態遷移や API の互換性は変えない。
+
 ## Codex・Claude Code のプラグインと ChatGPT 連携
 
 [両クライアント共通のプラグイン](../plugins/taka) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/?view=plugins#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
@@ -110,8 +121,8 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 | `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
 | `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
 | `claim_task` | `task_id` | 成功した AI が担当になる |
-| `report_progress` | `task_id`、`version`、`status`、`message` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問 |
-| `complete_task` | `task_id`、`version`、`summary` | `artifact_url` は HTTPS の成果物 URL |
+| `report_progress` | `task_id`、`version`、`status`、`message` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
+| `complete_task` | `task_id`、`version`、`summary` | 人の承認後に記録する。`artifact_url` は HTTPS の成果物 URL |
 | `create_schedule` | `title`、`time_zone`、`rule` | `description`、`project_id`。登録時に当日の残りの回を作る |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
 | `update_schedule` | `schedule_id`、`version` と変更する項目 | 登録した AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
@@ -172,12 +183,14 @@ Web の「依頼する」で登録した単発タスクも `list_tasks` の `cla
 
 4. 人が Todo か詳細で「除外して」と返信する。未回答のカードは消え、タスクは再開まで確認待ちを維持する。
 5. AI B が `get_task` で `latestKind` が `reply` になったことと回答内容を確認する。取得した `version`、`status: "in_progress"` と判断内容を `report_progress` に渡す。人の返信を代行するツールは提供しない。
-6. AI B が再開結果の `version` を使い `complete_task` で報告する。AI A の `get_task` と Web の詳細で同じ ID、担当、結果、履歴を確認する。
+6. AI B は残りの作業を検証し、最新の `version` で `report_progress` を `waiting_for_input` にする。例: 「対象の 8 件を確認済み。自動生成 4 件は除外しました。指摘と検証結果をご確認ください。」
+7. 人が成果を明示的に承認したら、AI B は `get_task` で返信を読み、`report_progress` を `in_progress` にして再開を記録する。修正指示なら作業を再開し、手順 6 に戻る。
+8. AI B が再開結果の `version` を使い `complete_task` で成果を報告する。AI A の `get_task` と Web の詳細で同じ ID、担当、結果、履歴を確認する。
 
 認証エラーは HTTP 401。キーの期限・失効を確認する。Origin ヘッダーがある場合は設定済みのオリジンとの一致が必要。入力・権限・状態のエラーは `isError: true` で返す。競合や通信断の後は履歴と版を再取得してから操作を判断する。引き受けの競合時は別の候補を探す。
 
 ## 構成と検証
 
-Bun ワークスペースの [@taka/mcp](../mcp/src/server.ts) は公式 TypeScript SDK と Zod でツールを定義する。[Next.js の POST /mcp](../app/src/app/mcp/route.ts) がリクエストごとにキーを検証し、認証済みの担当に限定した操作を渡す。Web と MCP は同じタスクサービスと DB を使う。HTTP はステートレスで JSON 応答を使用する。独立した SSE ストリームは提供しない。OAuth は未対応。
+Bun ワークスペースの [@taka/mcp](../mcp/src/server.ts) は公式 TypeScript SDK と Zod でツールを定義する。[Next.js の POST /mcp](../app/src/app/mcp/route.ts) がリクエストごとに API キーまたは OAuth トークンを検証し、認証済みの担当に限定した操作を渡す。Web と MCP は同じタスクサービスと DB を使う。HTTP はステートレスで JSON 応答を使用する。独立した SSE ストリームは提供しない。
 
 ルートで `bun install --frozen-lockfile` を実行する。`bun run test` は Worker、MCP、DB のテスト、`bun run test:e2e` は Web と 2 種類の MCP 接続の検証、`bun run --cwd mcp test:mutation` は一時コピーを使ったミューテーションテスト。異なる製品で確認する場合は MCP Inspector の stdio 接続と MCPorter の HTTP 接続に別のキーを設定し、上記のレビュー例を試せる。
