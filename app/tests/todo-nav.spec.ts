@@ -29,8 +29,12 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   const label = page.locator("nav .home-label");
   const labelBox = (await label.boundingBox())!;
   const badgeBox = (await badge.boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual((await nav.boundingBox())!.y - 13);
-  expect(labelBox.y).toBeGreaterThanOrEqual(box.y + box.height);
+  const offset = (await nav.boundingBox())!.y - box.y;
+  expect(offset).toBeGreaterThanOrEqual(16);
+  expect(offset).toBeLessThanOrEqual(19);
+  expect(labelBox.y - (box.y + box.height)).toBeGreaterThanOrEqual(3);
+  await expect(label).toHaveCSS("font-size", "13px");
+  await expect(icon).toHaveCSS("outline-width", "1px");
   await expect(bird).toHaveCSS("animation-name", "todo-orbit");
   await expect(bird).toHaveCSS("animation-iteration-count", "1");
   await expect(bird).toHaveCSS("animation-name", "none");
@@ -68,7 +72,9 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   await expect(icon).toBeVisible();
   const phoneBox = (await icon.boundingBox())!;
   expect(phoneBox.width).toBeCloseTo(phoneBox.height, 0);
-  expect(phoneBox.y).toBeGreaterThanOrEqual((await nav.boundingBox())!.y - 13);
+  expect((await nav.boundingBox())!.y - phoneBox.y).toBeGreaterThanOrEqual(16);
+  expect((await nav.boundingBox())!.y - phoneBox.y).toBeLessThanOrEqual(19);
+  expect((await label.boundingBox())!.y - (phoneBox.y + phoneBox.height)).toBeGreaterThanOrEqual(3);
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(
     await icon.evaluate((el) => el.getAnimations({ subtree: true }).length),
