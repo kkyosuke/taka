@@ -27,12 +27,17 @@ async function recordFlights(page: Page) {
   await page.addInitScript(() => {
     const state = window as typeof window & { todoFlightTrace?: FlightTrace[] };
     state.todoFlightTrace = [];
+    const last = new WeakMap<HTMLElement, string>();
     const spy = new MutationObserver((records) => {
       for (const record of records) {
-        for (const node of record.addedNodes) {
+        const candidates = record.type === "attributes" ? [record.target] : record.addedNodes;
+        for (const node of candidates) {
           if (!(node instanceof HTMLElement) || !node.matches(".todo-flight-stage")) continue;
+          const phase = node.dataset.phase ?? "";
+          if (!phase || phase === "parked" || last.get(node) === phase) continue;
+          last.set(node, phase);
           const trace = {
-            phase: node.dataset.phase ?? "",
+            phase,
             hidden: node.getAttribute("aria-hidden"),
             hitTesting: getComputedStyle(node).pointerEvents,
             frames: (node.querySelector("img")?.getAnimations()[0]?.effect as KeyframeEffect)
@@ -41,7 +46,7 @@ async function recordFlights(page: Page) {
           };
           state.todoFlightTrace?.push(trace);
           const sample = () => {
-            if (!node.isConnected) return;
+            if (!node.isConnected || node.dataset.phase !== phase) return;
             trace.viewport.push([
               innerWidth, visualViewport?.width ?? innerWidth,
               document.querySelector("nav")!.getBoundingClientRect().top,
@@ -52,7 +57,9 @@ async function recordFlights(page: Page) {
         }
       }
     });
-    spy.observe(document, { childList: true, subtree: true });
+    spy.observe(document, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["data-phase"],
+    });
   });
 }
 
@@ -88,10 +95,13 @@ test("取得待ちに一周だけ飛び、取得後は実カードを待たず�
     const [{ hidden, hitTesting, frames: curve, viewport: [restingViewport] }] = await traces(page);
     expect(hidden).toBe("true");
     expect(hitTesting).toBe("none");
-    expect(curve.length).toBe(7);
+    expect(curve.length).toBeGreaterThan(120);
     expect(curve[0].transform).toBe(curve.at(-1)?.transform);
-    expect(curve.some((frame) => Number(frame.opacity) === .8)).toBe(true);
-    await expect(stage).toHaveCount(0);
+    const opacity = curve.map((frame) => Number(frame.opacity));
+    expect(Math.min(...opacity)).toBeLessThan(.81);
+    expect(Math.max(...opacity)).toBe(1);
+    await expect(stage).toHaveAttribute("data-phase", "parked");
+    await expect(stage).toBeHidden();
     expect(await phases(page)).toEqual(["orbit"]);
     await expect(cards).toHaveAttribute("aria-busy", "true");
     await expect(page.locator(".todo-waiting-sky")).toBeVisible();

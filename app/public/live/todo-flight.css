@@ -63,24 +63,30 @@
     pointer-events: none;
     z-index: 3;
   }
+  /* The only carried paper is a translucent edge following the bird.
+     The actual content never moves or waits for this effect. */
+  .todo-flight-paper {
+    position: absolute;
+    border-radius: 22px;
+    border: 1px solid #a8c6f4;
+    box-shadow: 4px 5px 14px #3071bd26;
+    box-sizing: border-box;
+    pointer-events: none;
+  }
   .todo-flight-bird {
     position: absolute;
     inset: 0 auto auto 0;
     width: 54px;
     height: 54px;
     margin: -27px 0 0 -27px;
-    filter: drop-shadow(0 4px 6px #173c821a);
+    will-change: transform, opacity;
   }
-  body:has(.todo-flight-stage[data-phase="orbit"]) .home-icon .bird {
+  .todo-flight-stage[data-phase="parked"] { visibility: hidden; }
+  body:has(.todo-flight-stage:is([data-phase="orbit"], [data-phase="greet"], [data-phase="land"])) .home-icon .bird {
     visibility: hidden;
   }
   #page-todo:has(.todo-flight-stage[data-phase="greet"]) .todo-compact-banner img {
     visibility: hidden;
-  }
-  /* A translated card must not enlarge the mobile viewport, or shift the
-     fixed navigation, while it moves through the edge of its own deck. */
-  #page-todo:has(.todo-flight-stage[data-phase="land"]) .parcel {
-    overflow: clip;
   }
   #page-todo:has(.todo-flight-stage[data-phase="land"]) .deck:not(.outgoing) .hawk {
     visibility: hidden;
