@@ -102,6 +102,77 @@ test.describe("今日の完了と履歴", () => {
   });
 });
 
+test("PCの完了の下線は件数や履歴ボタンの有無にかかわらずカード幅に揃う", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.244" });
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await seed(page, "completed-line", true);
+  let showHistory = false;
+  let keepToday = false;
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.tasks = snapshot.tasks.filter((task: { id: string }) => {
+      if (task.id === "completed-line-completed-1") return showHistory;
+      if (task.id === "completed-line-completed-2") return keepToday;
+      return !task.id.startsWith("completed-line-completed-");
+    });
+    await route.fulfill({ response, json: { ...snapshot, today } });
+  });
+  let openCount = 0;
+  async function openBoard() {
+    await page.goto(`/?completed-line=${++openCount}#tasks`);
+    await expect(page.locator("#board .card").first()).toBeVisible();
+  }
+  const column = page.locator("#board .column").filter({
+    has: page.getByRole("heading", { name: /^完了/ }),
+  });
+  const history = column.getByRole("button", { name: "過去分を表示" });
+  async function expectFullLine() {
+    const heading = column.getByRole("heading", { name: /^完了/ });
+    const lane = await column.locator(".stack").boundingBox();
+    const geometry = await heading.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const block = node.parentElement!.getBoundingClientRect();
+      const line = getComputedStyle(node, "::after");
+      // The original title border is the reference when no pseudo-element exists.
+      return line.content === "none" ? { x: box.x, w: box.width } : {
+        x: block.x + parseFloat(line.left), w: parseFloat(line.width),
+      };
+    });
+    expect(geometry.x).toBeCloseTo(lane!.x, 0);
+    expect(geometry.w).toBeCloseTo(lane!.width, 0);
+    await expect(column.locator(".board-history")).toHaveCSS("position", "sticky");
+  }
+
+  await openBoard();
+  await expect(column.locator("h2 b")).toHaveText("0");
+  await expect(history).toHaveCount(0);
+  await expectFullLine();
+
+  showHistory = true;
+  await openBoard();
+  await expect(column.locator("h2 b")).toHaveText("0");
+  await expect(history).toBeVisible();
+  await expectFullLine();
+
+  showHistory = false;
+  keepToday = true;
+  await openBoard();
+  await expect(column.locator("h2 b")).toHaveText("1");
+  await expect(history).toHaveCount(0);
+  await expectFullLine();
+
+  showHistory = true;
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await openBoard();
+  await expect(history).toBeVisible();
+  await expectFullLine();
+  await history.press("Enter");
+  await expect(column.getByRole("button", { name: "本日分のみ表示" })).toBeFocused();
+  await expect(column.locator("h2 b")).toHaveText("2");
+  await expectFullLine();
+});
+
 test.describe("スマホでのスクロール", () => {
   test.use({ viewport: { width: 320, height: 780 }, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.115" } });
 

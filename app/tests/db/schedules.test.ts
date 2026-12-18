@@ -76,6 +76,44 @@ test("10:15 の登録、翌日24回の生成、対象日再処理と所有者制
   assert.equal((await generateDay(db, "2025-02-05")).written, 0);
 });
 
+test("同じボードの有効な定期予定を並行登録しても1件だけ残す", async (t) => {
+  const { db, sqlite } = fixture(t);
+  const now = at(10.25);
+  const second = { boardId: "b", agentId: "c" };
+  const [first, again] = await Promise.all([
+    saveSchedule(db, actor, { ...input, description: "初回内容" }, now),
+    saveSchedule(db, second, { ...input, time_zone: "Japan", description: "上書きしない" }, now),
+  ]);
+  assert.equal(first.id, again.id);
+  assert.equal("duplicate" in again && again.duplicate, true);
+  assert.equal(again.createdBy, actor.agentId);
+  assert.equal(again.description, "初回内容");
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM schedule").get()?.n, 1);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM schedule_revision").get()?.n, 1);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, 13);
+
+  sqlite.exec("INSERT INTO project(id,board_id,name,color,created_at) VALUES('tag','b','分離','#205bda',0)");
+  const otherBoard = { boardId: "other", agentId: "d" };
+  const distinct = await Promise.all([
+    saveSchedule(db, actor, { ...input, project_id: "tag" }, now),
+    saveSchedule(db, actor, { ...input, time_zone: "UTC" }, now),
+    saveSchedule(db, actor, { ...input, rule: { frequency: "hourly", minute: 30 } }, now),
+    saveSchedule(db, actor, { ...input, rule: { frequency: "weekly", hour: 12, minute: 0, iso_weekday: 1 } }, now),
+    saveSchedule(db, actor, { ...input, rule: { frequency: "weekly", hour: 12, minute: 0, iso_weekday: 2 } }, now),
+    saveSchedule(db, actor, { ...input, rule: { frequency: "weekly", hour: 13, minute: 0, iso_weekday: 1 } }, now),
+    saveSchedule(db, otherBoard, input, now),
+  ]);
+  assert.equal(new Set([first.id, ...distinct.map((p) => p.id)]).size, 8);
+  await saveSchedule(db, actor, { schedule_id: first.id, version: first.version, enabled: false }, at(10.5));
+  const replacement = await saveSchedule(db, actor, input, at(11));
+  assert.notEqual(replacement.id, first.id);
+  const edited = await saveSchedule(db, actor, {
+    schedule_id: replacement.id, version: replacement.version, description: "意図した編集",
+  }, at(11.1));
+  assert.equal(edited.id, replacement.id);
+  assert.equal(edited.description, "意図した編集");
+});
+
 test("停止期間を飛ばし、将来分のID・着手済みの内容・履歴を維持する", async (t) => {
   const { db, tasks } = fixture(t);
   const parent = await saveSchedule(db, actor, input, at(0));

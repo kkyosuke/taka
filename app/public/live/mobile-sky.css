@@ -31,9 +31,13 @@
     transform: translateX(var(--sky-offset));
   }
   #mobile-sky:not([data-sky-slot]) .mobile-sky__clouds { visibility: hidden; }
-  /* #101's foreground flight is independent; do not show a second sky. */
-  body:has(> #mobile-sky) .todo-waiting-sky {
+  /* Keep the flight/loading wrapper intact but paint only the shared sky.
+     Its static fallback silhouettes still work when no shared layer exists. */
+  body:has(> #mobile-sky) .todo-waiting-sky > i {
     display: none;
+  }
+  body:has(> #mobile-sky) #page-todo[data-todo-loading] .todo-compact-banner:has(.todo-waiting-sky) {
+    background: linear-gradient(166deg, #f4f9ff66, #e8f3ff38 65%, #e4effd66);
   }
 }
 @media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
