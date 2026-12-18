@@ -153,6 +153,8 @@ function renderTodo() {
 }
 const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
 const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
+const boardFeed = createBoardFeed();
+let showPastCompletions = false;
 function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
@@ -173,7 +175,15 @@ function renderBoard() {
         .toLowerCase()
         .includes(q),
   );
-  const group = (k) => matches.filter((r) => k === -1 || r.k === k);
+  const k = order[stateFilter];
+  const isPastCompletion = (r) =>
+    liveBoard && r.k === 3 && !liveBoard.completedToday(r);
+  const pastCompletions = matches.filter(isPastCompletion);
+  const todayAndOpen = matches.filter((r) => !isPastCompletion(r));
+  const visible = k !== -1 ? matches
+    : showPastCompletions ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
+  const group = (state) => visible.filter((r) => state === -1 || r.k === state);
+  boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k, showPastCompletions]));
   tabs(
     "#filters",
     order.map(
@@ -187,7 +197,6 @@ function renderBoard() {
       renderBoard();
     },
   );
-  const k = order[stateFilter];
   $("#board").classList.toggle("single", k !== -1);
   if (pending) {
     $("#board").innerHTML = liveBoard.initialPanel();
@@ -199,33 +208,46 @@ function renderBoard() {
   const due = (r) =>
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
-  $("#board").innerHTML = (k === -1 ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) : [k])
-    .map((i) => {
-      const items = group(i);
-      return `<div class="column"><h2 style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${items.length}</b></h2><div class="stack">${
-        items
-          .map(
-            (r) => `
-  <a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
-          )
-          .join("") || '<div class="empty">該当するタスクはありません</div>'
-      }</div></div>`;
-    })
-    .join("");
+  const empty = '<div class="empty">該当するタスクはありません</div>';
+  const heading = (i, count) =>
+    `<h2 style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${count}</b></h2>`;
+  const historyButton = pastCompletions.length
+    ? `<button type="button" data-board-history aria-expanded="${showPastCompletions}">${showPastCompletions ? "本日分のみ表示" : "過去分を表示"}</button>`
+    : "";
+  const historyHeading = (count, mobile = false) =>
+    `<div class="board-history${mobile ? " board-history-mobile" : ""}">${heading(3, count)}${historyButton}</div>`;
+  const boardCard = (r) =>
+    `<a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`;
+  const mobileCard = (r) =>
+    `<a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`;
+  const activeColumns = k === -1
+    ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
+    : [k];
+  $("#board").innerHTML = activeColumns.map((i) => {
+    const items = group(i);
+    const title = i === 3 && k === -1 && liveBoard
+      ? historyHeading(items.length)
+      : heading(i, items.length);
+    return `<div class="column">${title}<div class="stack">${boardFeed.render(`lane-${i}`, items, boardCard, empty)}</div></div>`;
+  }).join("");
+  const mobileItems = group(k).sort(
+    (a, b) =>
+      Number(b.k === 2) - Number(a.k === 2) ||
+      (liveBoard ? 0 /* preserve server priority and deadline order */ : time(b).localeCompare(time(a))),
+  );
   $("#list").innerHTML =
-    group(k)
-      .sort(
-        (a, b) =>
-          Number(b.k === 2) - Number(a.k === 2) ||
-          (liveBoard
-            ? 0 /* preserve server priority and deadline order */
-            : time(b).localeCompare(time(a))),
-      )
-      .map(
-        (r) => `
- <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`,
-      )
-      .join("") || '<div class="empty">該当するタスクはありません</div>';
+    (k === -1 && liveBoard ? historyHeading(group(3).length, true) : "") +
+    boardFeed.render("mobile", mobileItems, mobileCard, empty);
+  boardFeed.activate();
+
+  for (const button of document.querySelectorAll("[data-board-history]")) {
+    button.addEventListener("click", () => {
+      const container = button.closest("#list, #board");
+      showPastCompletions = !showPastCompletions;
+      renderBoard();
+      container.querySelector("[data-board-history]")?.focus({ preventScroll: true });
+    });
+  }
 }
 function renderPlans() {
   if (liveBoard) return liveBoard.renderRuns();

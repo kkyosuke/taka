@@ -490,6 +490,11 @@ window.takaBoard = (() => {
     sync,
     isReady: () => !!data,
     initialPanel,
+    completedToday(row) {
+      const day = Date.parse(data?.today + "T00:00:00+09:00");
+      const at = Date.parse(row.raw.completedAt);
+      return at >= day && at < day + 86_400_000;
+    },
     start,
     send,
     emptyInbox,
