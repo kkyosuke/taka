@@ -322,6 +322,32 @@ body:has(#settings-menu[open], #edit-setting[open]) {
   margin-top: 22px;
   padding: 8px;
 }
+.s-project-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 6px 0 16px;
+}
+#settings-content .s-project-heading h1,
+.s-project-heading .s-primary {
+  margin: 0;
+}
+.s-project-heading .s-primary {
+  width: auto;
+  padding-inline: 14px;
+}
+.s-project-list .s-line {
+  border-radius: 12px;
+  padding-inline: 12px;
+  scroll-margin: 8px;
+}
+.s-project-list .s-line small {
+  flex: none;
+  margin-top: 0;
+  white-space: nowrap;
+}
 .s-primary:hover {
   background: #003cad;
 }
