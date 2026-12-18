@@ -64,7 +64,7 @@ erDiagram
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |
 | schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |
 | task | 単発の登録元は AI（created_by）かボード所有者（request_id、request_updated_at）のいずれか。定期予定の子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
-| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意 |
+| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意。質問の reply_options は任意の返信候補の JSON 配列。既存イベントは NULL |
 
 Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後は最新のイベント時刻を使う。
 

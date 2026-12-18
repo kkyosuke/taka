@@ -1,3 +1,4 @@
+import { replyOptionsSchema } from "@taka/mcp/reply-options";
 import { listSchedules } from "../schedules/service.ts";
 import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
 import { randomUUID } from "node:crypto";
@@ -115,6 +116,7 @@ export async function listTasks(
       latestKind: taskState.latestKind,
       latestEventId: taskState.latestEventId,
       message: taskEvent.body,
+      replyOptions: taskEvent.replyOptions,
       artifactUrl: taskEvent.artifactUrl,
     })
     .from(task)
@@ -399,6 +401,7 @@ export async function recordEvent(
     "version",
     ...(kind === "claim" ? [] : ["message"]),
     ...(kind === "reply" ? ["questionId"] : []),
+    ...(kind === "question" ? ["replyOptions"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
   );
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
@@ -414,6 +417,11 @@ export async function recordEvent(
   const version = kind === "claim" ? (input.version ?? 0) : input.version;
   if (!Number.isSafeInteger(version)) bad("version を指定してください。");
   if (version !== current.version) conflict();
+  const options = replyOptionsSchema.optional().safeParse(input.replyOptions);
+  if (!options.success)
+    bad(
+      "返信候補は重複しない1行の文章を1〜4件、各80文字以内で指定してください。",
+    );
   await db.insert(taskEvent).values({
     id: randomUUID(),
     taskId: id,
@@ -424,6 +432,7 @@ export async function recordEvent(
     userId: actor.userId,
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
     body: kind === "claim" ? null : value(input.message, 5000),
+    replyOptions: options.data,
     artifactUrl: artifact(input.artifactUrl),
   });
   return detail(db, actor, id);

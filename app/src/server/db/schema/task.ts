@@ -121,6 +121,7 @@ export const taskEvent = sqliteTable(
       (): AnySQLiteColumn => taskEvent.id,
     ),
     body: text("body"),
+    replyOptions: text("reply_options", { mode: "json" }).$type<string[]>(),
     artifactUrl: text("artifact_url"),
   },
   (t) => [

@@ -705,6 +705,49 @@ taka-install {
   font-weight: 700;
 }
 
+.reply:has(.reply-options) {
+  flex-wrap: wrap;
+}
+.reply-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-basis: 100%;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.reply .reply-options button {
+  height: auto;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 7px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--blue);
+  background: #f3f7ff;
+  border: 1px solid #c1d6fc;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.reply .reply-options button:enabled:is(:hover, :active) {
+  color: #073e9c;
+  background: #e0edff;
+  border-color: #82aaf4;
+}
+.reply .reply-options button:disabled {
+  opacity: 0.55;
+}
+.deck .reply:has(.reply-options) {
+  grid-template-rows: auto minmax(54px, 1fr) auto;
+  row-gap: 10px;
+}
+.deck .reply-options {
+  max-height: 136px;
+  overflow-y: auto;
+  scroll-margin-bottom: 120px;
+}
+
 .assignment-wrap { min-width: 0; }
 .assignment-wrap > :is(.row, .card) { border-end-start-radius: 0; border-end-end-radius: 0; }
 .assignment-footer {

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "256533c8-1e10-4e6f-ab2f-0c09e7af5974",
+  "id": "0ecacf71-fac3-418a-b6a8-8b560a34c951",
   "prevId": "ba517e88-6fba-44a9-9834-2112ddebd123",
   "tables": {
     "account": {
@@ -2040,21 +2040,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "assigned_agent_id": {
-          "name": "assigned_agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "assignment_version": {
-          "name": "assignment_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
         "request_id": {
           "name": "request_id",
           "type": "text",
@@ -2180,19 +2165,6 @@
           "tableTo": "task",
           "columnsFrom": [
             "retry_of"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_assigned_agent_id_agent_id_fk": {
-          "name": "task_assigned_agent_id_agent_id_fk",
-          "tableFrom": "task",
-          "tableTo": "agent",
-          "columnsFrom": [
-            "assigned_agent_id"
           ],
           "columnsTo": [
             "id"
@@ -2335,6 +2307,13 @@
         },
         "body": {
           "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reply_options": {
+          "name": "reply_options",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

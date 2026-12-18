@@ -319,6 +319,35 @@ window.takaBoard = (() => {
       if (ticket === generation) loading = false;
     }
   }
+  function bindReplyOptions(form, row, field) {
+    // Closing a detail dialog can bind the same Todo form again.
+    form.querySelector(".reply-options")?.remove();
+    const options = row.raw.replyOptions;
+    if (row.raw.latestKind !== "question" || !options?.length) return;
+    const group = document.createElement("div");
+    group.className = "reply-options";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "担当AIの返信候補");
+    for (const text of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.onclick = () => {
+        if (field.readOnly || form.closest("[inert]")) return;
+        if (
+          field.value.trim() &&
+          !options.includes(field.value) &&
+          !confirm("入力中の返信を選んだ候補に置き換えますか？")
+        ) return;
+        field.value = text;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.focus({ preventScroll: true });
+      };
+      group.append(button);
+    }
+    form.prepend(group);
+  }
+
   async function send(form, row, message, deck) {
     if (sending || row.raw.latestKind !== "question") return;
     sending = true;
@@ -561,6 +590,7 @@ window.takaBoard = (() => {
     start,
     send,
     emptyInbox,
+    bindReplyOptions,
     renderRuns,
     edit(task, parentId) {
       editRequest(data.projects, task, parentId);

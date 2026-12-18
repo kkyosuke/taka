@@ -49,7 +49,7 @@ bun run test:e2e
 
 ## タスク計画と稼働状況
 
-既存のローカル環境は `bun run db:migrate` で 0007 を適用する。[計画と進捗の仕様](../docs/task-api.md#計画と進捗)と [MCP 操作例](../docs/mcp.md#子タスクの登録と進捗確認)を参照。
+既存のローカル環境は `bun run db:migrate` で 0010（質問ごとの返信候補）まで適用する。[計画と進捗の仕様](../docs/task-api.md#計画と進捗)と [MCP 操作例](../docs/mcp.md#子タスクの登録と進捗確認)を参照。
 
 - `node --test tests/db/planning.test.ts` で依存関係、深い階層、競合、停滞判定と再実行を検証する。
 - `bun run test:e2e planning.spec.ts` でスマホからの依頼、AI の着手、PC での中止・再実行と停滞の解消を確認する。

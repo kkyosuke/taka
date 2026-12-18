@@ -120,13 +120,26 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       (await http.callTool({ name: "report_progress", arguments: report }))
         .isError,
     ).toBe(true);
-    expect(await call(stdio, "report_progress", report)).toMatchObject({
+    const replyOptions = ["全件お願いします", "一部だけお願いします"];
+    expect(
+      await call(stdio, "report_progress", {
+        ...report,
+        reply_options: replyOptions,
+      }),
+    ).toMatchObject({
+      replyOptions,
       version: 2,
       latestKind: "question",
     });
     await page.reload();
     await expect(page.locator("#cards .deck")).toContainText(report.message);
-    await page.locator("#cards textarea").fill("全件お願いします");
+    await page.getByRole("button", { name: replyOptions[0] }).click();
+    await expect(page.locator("#cards textarea")).toHaveValue(replyOptions[0]);
+    expect(await call(http, "get_task", { task_id })).toMatchObject({
+      latestKind: "question",
+      version: 2,
+      replyOptions,
+    });
     await page.getByRole("button", { name: "送信", exact: true }).click();
     await expect(page.getByText("返信履歴")).toBeVisible();
     const after = await call(stdio, "get_task", { task_id });
