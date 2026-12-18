@@ -40,6 +40,12 @@ for (const [label, width] of [["スマホ", 320], ["PC", 1280]] as const) {
     }
     const decisionPath = path + "/followups/" + proposalId + "/decision";
     const origin = url.origin;
+    // These synthetic approval scenarios do not test email delivery; keep the
+    // shared Playwright notification queue reserved for the notification suite.
+    const quiet = await page.request.patch("/api/tasks/notifications", {
+      headers: { origin }, data: { topic: "question", enabled: false },
+    });
+    expect(quiet.ok()).toBe(true);
     const question = await api(path + "/questions", { version: 1, message: "成果物の確認", replyOptions: ["承認"] });
     await api(decisionPath, { decision: "approve" }, 403);
     expect((await api("?q=" + encodeURIComponent(title))).tasks).toHaveLength(0);
