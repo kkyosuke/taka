@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
 import { agentClient, login, registerAgent } from "./task-client";
 
+// Keep the independent synthetic sign-ins off the shared localhost auth rate-limit bucket.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.221" } });
+
 test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, browser, baseURL }) => {
   await login(page, "attachment-owner@example.test");
   const agent = await registerAgent(page, "添付確認");
@@ -64,7 +67,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(directTab.locator("script, img, form")).toHaveCount(0);
   await directTab.close();
 
-  const guest = await browser.newContext({ baseURL });
+  const guest = await browser.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.222" } });
   const guestPage = await guest.newPage();
   expect((await guestPage.request.get(direct)).status()).toBe(401);
   await login(guestPage, "attachment-foreign@example.test");
