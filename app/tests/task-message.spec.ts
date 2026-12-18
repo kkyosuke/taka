@@ -289,6 +289,12 @@ test("一覧の説明と進捗にも安全なリンクを表示し、詳細と�
     await expect(description.getByRole("link", { name: "危険" })).toHaveCount(0);
     await expect(description.locator("img[src=x]")).toHaveCount(0);
     await expect(layout.locator("a a")).toHaveCount(0);
+    if (width === 390) {
+      // The Jiku block makes this card taller than the mobile preview limit.
+      // Keep testing the actual outbound link and its tab/rel attributes after expansion.
+      await expect(progress.getByRole("link", { name: bare })).toBeHidden();
+      await progress.getByText("本文を表示", { exact: true }).click();
+    }
     await expectNewTab(page, progress.getByRole("link", { name: bare }), bare);
     await expectNewTab(page, description.getByRole("link", { name: "資料を開く" }), labeled);
     await progress.getByRole("link", { name: "進捗のリンクを確認" }).click();
