@@ -141,7 +141,8 @@ function bindDuplicateActions(task, row, origin) {
     await liveBoard.api(id + "/duplicates", "PATCH", { representativeId, version });
   };
   const reload = () => {
-    if (!dialog.open || dialog.dataset.task !== row.id) return;
+    const isOpen = typeof detailIsOpen === "function" ? detailIsOpen() : dialog.open;
+    if (!isOpen || dialog.dataset.task !== row.id) return;
     void openTask(row, origin);
   };
   section.addEventListener("click", async (event) => {
