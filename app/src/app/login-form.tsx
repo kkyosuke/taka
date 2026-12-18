@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { client } from "@/lib/client";
+import { loginAddress } from "@/lib/login-id";
 import KeyIcon from "./key-icon";
 
 export default function LoginForm({
@@ -13,7 +14,10 @@ export default function LoginForm({
   // Keep pre-hydration input from being lost when React takes over the form.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
+  const [passwordStep, setPasswordStep] = useState(false);
+  const [password, setPassword] = useState("");
+  const useId = !registering && !identifier.includes("@");
   const [name, setName] = useState("");
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState(false);
@@ -31,7 +35,7 @@ export default function LoginForm({
     location.replace(notification ? "/" + hash : fallback);
   }
 
-  async function submit(action: "passkey" | "send" | "verify") {
+  async function submit(action: "password" | "passkey" | "send" | "verify") {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -52,9 +56,35 @@ export default function LoginForm({
           return;
         }
         finishLogin("/");
+      } else if (action === "password") {
+        const address = loginAddress(identifier);
+        if (!address) {
+          setError("メールアドレスまたはログインIDを確認してください。");
+          return;
+        }
+        // Do not check whether the ID exists before asking for the password.
+        if (!passwordStep) {
+          setPasswordStep(true);
+          return;
+        }
+        const result = await client.signIn.email({
+          email: address,
+          password,
+          rememberMe: false,
+        });
+        if (result.error || !result.data) {
+          setPassword("");
+          setError(
+            result.error?.status === 429
+              ? "時間をおいてから再度お試しください。"
+              : "ログインIDまたはパスワードが違います。",
+          );
+          return;
+        }
+        finishLogin("/");
       } else if (action === "send") {
         const result = await client.emailOtp.sendVerificationOtp({
-          email: email.trim(),
+          email: identifier.trim(),
           type: "sign-in",
         });
         if (result.error) {
@@ -77,7 +107,7 @@ export default function LoginForm({
         setSent(true);
       } else {
         const result = await client.signIn.emailOtp({
-          email: email.trim(),
+          email: identifier.trim(),
           otp,
           name: name.trim() || undefined,
         });
@@ -107,15 +137,17 @@ export default function LoginForm({
         <img width="86" src="/brand/mascot.svg" alt="ハヤテ" />
       </div>
       <h1>
-        {sent
-          ? "メールを確認"
-          : registering
-            ? "アカウントを作成"
-            : "TAKAにログイン"}
+        {passwordStep
+          ? "パスワードを入力"
+          : sent
+            ? "メールを確認"
+            : registering
+              ? "アカウントを作成"
+              : "TAKAにログイン"}
       </h1>
-      {sent ? (
+      {passwordStep ? null : sent ? (
         <p className="intro">
-          <strong>{email}</strong>{" "}
+          <strong>{identifier}</strong>{" "}
           に送った6桁の確認コードを5分以内に入力してください。
         </p>
       ) : registering ? (
@@ -133,13 +165,13 @@ export default function LoginForm({
             <KeyIcon />
             パスキーでログイン
           </button>
-          <div className="divide">またはメールで続ける</div>
+          <div className="divide">またはメール・IDで続ける</div>
         </>
       )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(sent ? "verify" : "send");
+          void submit(sent ? "verify" : useId ? "password" : "send");
         }}
       >
         {sent ? (
@@ -174,29 +206,64 @@ export default function LoginForm({
               </label>
             )}
             <label>
-              メールアドレス
+              {registering
+                ? "メールアドレス"
+                : passwordStep
+                  ? "ログインID"
+                  : "メールアドレスまたはログインID"}
               <input
-                disabled={!ready}
-                type="email"
-                autoComplete="email"
+                disabled={!ready || busy}
+                readOnly={passwordStep}
+                type={registering ? "email" : "text"}
+                autoCapitalize="none"
+                spellCheck={false}
+                autoComplete={registering ? "email" : "username"}
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder={
+                  registering ? "you@example.com" : "you@example.com または ID"
+                }
               />
             </label>
-            {!registering && (
-              <p className="hint">
-                初めての方は確認後にアカウントが作成されます。
-              </p>
+            {passwordStep ? (
+              <label>
+                パスワード
+                <input
+                  autoFocus
+                  required
+                  disabled={busy}
+                  type="password"
+                  autoComplete="current-password"
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+            ) : (
+              !registering && (
+                <p className="hint">
+                  メールには確認コードを送ります。専用IDの方は次の画面でパスワードを入力してください。
+                </p>
+              )
             )}
           </>
         )}
         <button
-          className={sent || registering ? "primary" : "secondary"}
+          className={
+            sent || passwordStep || registering ? "primary" : "secondary"
+          }
           disabled={!ready || busy || (!sent && registering && !name.trim())}
         >
-          {busy ? "処理中…" : sent ? "確認して続ける" : "確認コードを送信"}
+          {busy
+            ? "処理中…"
+            : sent
+              ? "確認して続ける"
+              : passwordStep
+                ? "ログイン"
+                : useId
+                  ? "次へ"
+                  : "確認コードを送信"}
         </button>
       </form>
       {!sent && (
@@ -215,7 +282,19 @@ export default function LoginForm({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      {sent ? (
+      {passwordStep ? (
+        <button
+          className="link"
+          disabled={busy}
+          onClick={() => {
+            setPassword("");
+            setPasswordStep(false);
+            setError("");
+          }}
+        >
+          入力に戻る
+        </button>
+      ) : sent ? (
         <div className="actions">
           <button
             disabled={!ready || busy}

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { integer, sqliteView, text } from "drizzle-orm/sqlite-core";
+import { credentials } from "./credentials.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import {
   announcement,
@@ -15,6 +16,7 @@ import {
   forbidden,
   missing,
   value,
+  TaskError,
   type Input,
 } from "../tasks/validation.ts";
 
@@ -111,7 +113,7 @@ export async function identify(
   return lookup();
 }
 
-function isConflict(error: unknown) {
+function isConflict(error: unknown): error is Error {
   return (
     error instanceof Error &&
     /audit_actor|UNIQUE constraint failed/.test(
@@ -126,10 +128,18 @@ function version(input: unknown) {
   return input;
 }
 
-export async function change(db: TaskDatabase, actor: Staff, input: Input) {
+export async function change(
+  db: TaskDatabase,
+  actor: Staff,
+  input: Input,
+  schema: "local" | "d1" = "local",
+) {
   const { action } = input;
   const staffing = action === "add" || action === "role" || action === "remove";
-  if (actor.role === "viewer" || (staffing && actor.role !== "admin"))
+  if (
+    actor.role === "viewer" ||
+    ((staffing || action === "createPasswordUser") && actor.role !== "admin")
+  )
     forbidden();
   const now = new Date();
   const log = (code: string, type: string, target: string, condition: SQL) =>
@@ -142,6 +152,12 @@ export async function change(db: TaskDatabase, actor: Staff, input: Input) {
       sql`EXISTS(SELECT 1 FROM operator WHERE user_id=${actor.id} AND role=${actor.role}) AND (${condition})`,
     );
   try {
+    if (action === "createPasswordUser") {
+      const id = randomUUID();
+      const inserts = await credentials(db, schema, id, now, input);
+      await db.batch([log("user.create", "user", id, sql`1`), ...inserts]);
+      return { id };
+    }
     if (action === "suspend" || action === "restore") {
       const id = value(input.id, 128);
       if (id === actor.id) forbidden();
@@ -315,7 +331,16 @@ export async function change(db: TaskDatabase, actor: Staff, input: Input) {
     }
     bad();
   } catch (error) {
-    if (isConflict(error)) conflict();
+    if (isConflict(error)) {
+      if (
+        action === "createPasswordUser" &&
+        /UNIQUE constraint failed: user\.email/.test(
+          String(error) + String(error.cause),
+        )
+      )
+        throw new TaskError(409, "このログインIDは使用できません。");
+      conflict();
+    }
     throw error;
   }
 }
