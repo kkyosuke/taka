@@ -72,6 +72,7 @@ for (const file of ["site.css", "site.js", "courier.svg"]) {
   await copyFile("../docs/site/" + file, "public/site/" + file);
 }
 const site = (await readTemplate("../docs/site/index.html"))
+  .replaceAll('href="https://taka.kyosuke.dev/', 'href="/')
   .replace('"site.css"', '"/site/site.css"')
   .replace('"site.js"', '"/site/site.js"')
   .replace('"./courier.svg"', '"/site/courier.svg"')

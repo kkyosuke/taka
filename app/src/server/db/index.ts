@@ -7,6 +7,7 @@ import * as schedule from "./schema/schedule.ts";
 import * as task from "./schema/task.ts";
 import { mcpGrant } from "./schema/oauth.ts";
 import * as operations from "./schema/operations.ts";
+import * as legal from "./schema/legal.ts";
 
 export const appSchema = {
   ...authSchema,
@@ -15,6 +16,7 @@ export const appSchema = {
   ...schedule,
   ...task,
   ...operations,
+  ...legal,
 };
 
 export function createAppDatabase(binding: D1Database) {

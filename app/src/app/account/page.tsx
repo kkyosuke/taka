@@ -1,16 +1,35 @@
+import { consentStatus, consentHistory } from "@/server/legal";
+import ConsentForm from "../consent/form";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getAuth, getSession } from "@/lib/auth";
+import { getAuth, getSession, getTaskDatabase } from "@/lib/auth";
 import Settings from "./settings";
 
 export default async function Account() {
   const session = await getSession();
   if (!session) redirect("/login");
+  const db = getTaskDatabase();
+  const documents = await consentStatus(db, session.user.id);
+  if (documents.some((d) => !d.acceptedAt))
+    return (
+      <ConsentForm
+        documents={documents}
+        email={session.user.email}
+        subject={session.user.id}
+      />
+    );
+  const history = await consentHistory(db, session.user.id);
   const keys = await getAuth().api.listPasskeys({ headers: await headers() });
   return (
     <Settings
       email={session.user.email}
       name={session.user.name}
+      history={history.map((d) => ({
+        ...d,
+        acceptedAt: d.acceptedAt.toLocaleString("ja-JP", {
+          timeZone: "Asia/Tokyo",
+        }),
+      }))}
       keys={keys.map(({ id, name, createdAt }) => ({
         id,
         name: name || "パスキー",

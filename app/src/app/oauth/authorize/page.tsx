@@ -1,3 +1,5 @@
+import { consentStatus } from "@/server/legal";
+import ConsentForm from "../../consent/form";
 import { and, eq, isNull } from "drizzle-orm";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { agent } from "@/server/db/schema/board";
@@ -30,6 +32,15 @@ export default async function Authorize({
   const session = await getSession();
   if (!session) return <LoginForm registering={false} oauth />;
   const db = getTaskDatabase();
+  const documents = await consentStatus(db, session.user.id);
+  if (documents.some((d) => !d.acceptedAt))
+    return (
+      <ConsentForm
+        documents={documents}
+        email={session.user.email}
+        subject={session.user.id}
+      />
+    );
   const owner = await resolveActor(db, null, async () => session.user.id);
   const choices = await db
     .select({ id: agent.id, name: agent.name })

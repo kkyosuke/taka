@@ -34,14 +34,6 @@ for (const button of document.querySelectorAll("[data-preview]")) {
 }
 preview.addEventListener("close", () => frame.removeAttribute("src"));
 
-for (const button of document.querySelectorAll("[data-open]")) {
-  button.addEventListener("click", () => {
-    button.closest("dialog")?.close();
-    const box = document.getElementById(button.dataset.open);
-    box.showModal();
-    box.scrollTop = 0;
-  });
-}
 for (const box of document.querySelectorAll("dialog")) {
   box
     .querySelector("[data-close]")
@@ -73,32 +65,3 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     }
   });
 }
-
-const form = document.querySelector("#inquiry form");
-const feedback = form.querySelector("[role=status]");
-const message = form.elements.message;
-form.addEventListener("input", () => {
-  message.setCustomValidity("");
-  feedback.textContent = "";
-});
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!message.value.trim()) {
-    message.setCustomValidity("お問い合わせ内容を入力してください。");
-    message.reportValidity();
-    return;
-  }
-  const draft =
-    "【" + form.elements.subject.value + "】\n" + message.value.trim();
-  try {
-    await navigator.clipboard.writeText(draft);
-    feedback.textContent = "下書きをコピーしました。送信はしていません。";
-  } catch {
-    const copy = document.createElement("textarea");
-    copy.readOnly = true;
-    copy.value = draft;
-    copy.setAttribute("aria-label", "コピー用の下書き");
-    feedback.replaceChildren("以下の下書きを手動でコピーしてください。", copy);
-    copy.select();
-  }
-});

@@ -65,6 +65,7 @@ const adminLive = (() => {
       ...u,
       name: u.name || "名前未設定",
       date: date(u.date),
+      history:u.history.map(item=>({...item,date:date(item.acceptedAt,true)})),
       status:
         u.kind === "withdrawn" ? "退会済み" : u.kind ? "利用停止" : "利用中",
     }),

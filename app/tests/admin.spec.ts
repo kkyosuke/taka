@@ -134,6 +134,12 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
     await expect(page.locator("tbody tr")).toHaveCount(1);
     await expect(page.locator("tbody")).toContainText("member@example.test");
     await button("詳細").click();
+    await expect(page.getByRole("dialog")).toContainText("最新版への同意");
+    await expect(page.getByRole("dialog")).toContainText("同意済み");
+    await expect(page.getByRole("dialog")).toContainText("利用規約 第");
+    await expect(page.getByRole("dialog")).toContainText(
+      "プライバシーポリシー 第",
+    );
     await button("利用を停止").click();
     await page.getByLabel("停止理由").fill("権限の確認");
     await button("停止する").click();

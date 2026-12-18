@@ -5,12 +5,13 @@ import { client } from "@/lib/client";
 import KeyIcon from "../key-icon";
 
 type Props = {
+  history: { kind: string; version: number; acceptedAt: string }[];
   email: string;
   name: string;
   keys: { id: string; name: string; date: string }[];
 };
 
-export default function Settings({ email, name, keys }: Props) {
+export default function Settings({ email, name, keys, history }: Props) {
   const router = useRouter();
   // Avoid offering actions before the form has hydrated.
   const [busy, setBusy] = useState(true);
@@ -171,6 +172,21 @@ export default function Settings({ email, name, keys }: Props) {
             名前を保存
           </button>
         </form>
+      </section>
+      <section className="account-section">
+        <h2>同意履歴</h2>
+        <p>同意日時は日本時間です。</p>
+        <ul>
+          {history.map((d) => (
+            <li key={d.kind + d.version}>
+              <a href={`/${d.kind}?v=${d.version}`}>
+                {d.kind === "terms" ? "利用規約" : "プライバシーポリシー"} 第
+                {d.version}版
+              </a>
+              <small>{d.acceptedAt}</small>
+            </li>
+          ))}
+        </ul>
       </section>
       <button
         className="link"

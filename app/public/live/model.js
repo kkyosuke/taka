@@ -47,6 +47,7 @@ window.takaBoard = (() => {
       throw Error("再ログインしてください。");
     }
     const json = await response.json();
+    if (json.code === "CONSENT_REQUIRED") location.replace("/consent" + location.hash);
     if (!response.ok) throw Error(json.error || "操作に失敗しました。");
     return json;
   }

@@ -581,8 +581,7 @@ h2 {
 }
 .steps p,
 .guide > p:not(.eyebrow),
-.news-list details p,
-.prose {
+.news-list details p {
   color: var(--muted);
   font-size: 15px;
   line-height: 1.95;
@@ -894,36 +893,6 @@ dialog::backdrop {
   width: 42px;
   height: 42px;
   margin-left: auto;
-}
-.prose {
-  padding: 26px;
-}
-.prose h3 {
-  color: var(--ink);
-  font-size: 17px;
-  margin-top: 20px;
-}
-.prose label {
-  display: block;
-  margin: 16px 0;
-  color: var(--ink);
-  font-weight: bold;
-}
-.prose textarea,
-.prose select {
-  display: block;
-  width: 100%;
-  font-size: 16px;
-  font-weight: 400;
-  padding: 10px;
-  margin-top: 7px;
-  border: 1px solid #b4c9e3;
-  background: white;
-  border-radius: 9px;
-}
-.prose [role="status"] {
-  margin-top: 12px;
-  color: var(--blue);
 }
 #preview {
   width: min(1240px, 96vw);
@@ -1277,9 +1246,6 @@ iframe {
   }
   .bar h2 {
     font-size: 17px;
-  }
-  .prose {
-    padding: 18px;
   }
 }
 @media (max-width: 370px) {

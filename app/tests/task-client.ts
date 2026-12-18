@@ -36,7 +36,7 @@ export function agentClient(page: Page, token: string) {
   };
 }
 
-export async function login(page: Page, email: string) {
+export async function authenticate(page: Page, email: string) {
   await page.goto("/login");
   await page.getByLabel("メールアドレス").fill(email);
   await page.getByRole("button", { name: "確認コードを送信" }).click();
@@ -48,6 +48,22 @@ export async function login(page: Page, email: string) {
   await page.getByLabel("確認コード").fill(otp);
   await page.getByRole("button", { name: "確認して続ける" }).click();
   await expect(page).toHaveURL(/\/account$/);
+}
+
+export async function confirmPolicies(page: Page) {
+  await page.getByRole("checkbox", { name: "利用規約に同意する" }).check();
+  await page
+    .getByRole("checkbox", { name: "プライバシーポリシーに同意する" })
+    .check();
+  await page.getByRole("button", { name: "同意して続ける" }).click();
+  await expect(
+    page.getByRole("heading", { name: "アカウント設定" }),
+  ).toBeVisible();
+}
+
+export async function login(page: Page, email: string) {
+  await authenticate(page, email);
+  await confirmPolicies(page);
   await page.goto("/");
   await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
 }

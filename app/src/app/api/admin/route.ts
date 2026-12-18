@@ -1,3 +1,4 @@
+import { accepted, consentRequired } from "@/server/legal";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { report } from "@/lib/operations";
 import { change, identify } from "@/server/admin/service";
@@ -26,6 +27,8 @@ async function handle(request: Request) {
     const session = await getSession();
     if (!session) throw new TaskError(401, "ログインしてください。");
     const db = getTaskDatabase();
+    if (!(await accepted(db, { userId: session.user.id })))
+      return consentRequired();
     const actor = await identify(
       db,
       session.user.id,

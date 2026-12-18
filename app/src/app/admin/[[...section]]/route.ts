@@ -1,3 +1,4 @@
+import { accepted } from "@/server/legal";
 import pages from "../../../../.generated/pages.json";
 import { notFound, redirect } from "next/navigation";
 import { identify } from "@/server/admin/service";
@@ -14,6 +15,10 @@ export async function GET(
     notFound();
   const session = await getSession();
   if (!session) redirect("/login");
+  if (!(await accepted(getTaskDatabase(), { userId: session.user.id })))
+    redirect(
+      "/consent?next=" + encodeURIComponent(new URL(_request.url).pathname),
+    );
   if (
     !(await identify(
       getTaskDatabase(),

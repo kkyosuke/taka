@@ -1,3 +1,4 @@
+import { accepted, consentRequired } from "@/server/legal";
 import { oauthActor } from "@/server/oauth/grants";
 import { issuer } from "@/server/oauth/protocol";
 import { report } from "@/lib/operations";
@@ -54,6 +55,8 @@ async function respond(request: Request) {
     const actor = oauth
       ? await oauthActor(db, oauth[1])
       : await resolveActor(db, authorization, async () => undefined);
+    if (!(await accepted(db, { boardId: actor.boardId })))
+      return consentRequired();
     return await handleMcp(request, {
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),
