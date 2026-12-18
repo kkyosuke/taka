@@ -161,10 +161,47 @@ body:has(#settings-menu[open], #edit-setting[open]) {
   width: 17px;
 }
 .preferences-list a:is(:hover, [aria-current="page"]),
-.s-line:is(a, button, label):hover,
+.s-line:is(a, button, label):not(.s-guide-link):hover,
 .s-top button:hover,
 .s-code button:hover {
   background: #eff5ff;
+  color: var(--blue);
+}
+.s-guide-link:is(:hover, :active, :focus-visible) strong {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.s-guide-link:is(:hover, :active, :focus-visible) > svg:last-child {
+  color: var(--blue);
+}
+.s-agent-tasks {
+  margin-block-end: 6px;
+}
+.s-agent-tasks summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-inline: 6px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.s-agent-tasks summary::-webkit-details-marker {
+  display: none;
+}
+.s-agent-tasks summary svg {
+  width: 16px;
+  height: 16px;
+}
+.s-agent-tasks[open] summary svg {
+  transform: rotate(90deg);
+}
+.s-agent-tasks summary:is(:hover, :focus-visible) {
   color: var(--blue);
 }
 #page-settings {

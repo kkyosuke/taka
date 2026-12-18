@@ -14,8 +14,9 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse } from "yaml";
 
+const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
+
 test("main の dev 反映成功後だけ本番に自動反映し、停止時も手動実行を維持する", () => {
-  const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
   const { verify, deploy } = flow.jobs;
   assert.ok("pull_request" in flow.on);
   assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
@@ -29,6 +30,12 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(deploy.environment, target);
   const release = deploy.steps.at(-1);
   assert.equal(deploy.env.TARGET, target);
+  assert.deepEqual(deploy.outputs, {
+    deployed: "${{ steps.release.outputs.deployed }}",
+  });
+  assert.equal(release.id, "release");
+  assert.equal(release.if, "steps.head.outputs.current == 'true'");
+  assert.equal(release.shell, "bash");
   assert.equal(
     release.env.WHITELIST_IPS,
     "${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}",
@@ -37,7 +44,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(prod.needs, "deploy");
   assert.equal(
     prod.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')",
+    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')",
   );
   assert.equal(prod.environment, "prd");
   assert.equal(prod.env.TARGET, "prd");
@@ -52,7 +59,9 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     release.env.CREATE_STACK,
     "${{ github.event_name == 'workflow_dispatch' && inputs.create_stack }}",
   );
-  assert.match(deploy.steps.at(-2).run, /GITHUB_SHA/);
+  const head = deploy.steps.at(-2);
+  assert.equal(head.id, "head");
+  assert.equal(head.run, "bash infra/check-release-head.sh");
   assert.equal(flow.on.workflow_dispatch.inputs.target.default, "dev");
   assert.deepEqual(flow.on.workflow_dispatch.inputs.target.options, [
     "dev",
@@ -64,6 +73,134 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
+test("デプロイ直前の照合: 一致のみ反映し、古い実行は成功のままスキップする", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "taka-release-head-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  mkdirSync(join(dir, "infra"));
+  cpSync("check-release-head.sh", join(dir, "infra/check-release-head.sh"));
+  const out = join(dir, "output");
+  const summary = join(dir, "summary");
+  const trace = join(dir, "trace");
+  const current = "a".repeat(40);
+  const newer = "b".repeat(40);
+  writeFileSync(
+    join(dir, "gh"),
+    `#!/bin/bash
+set -eu
+[[ "$1" == api && "$2" == repos/example/taka/git/ref/heads/feature/test ]]
+[[ "$3" == --jq && "$4" == 'select(.object.type == "commit" and (.object.sha | type) == "string") | [.ref, .object.sha] | @tsv' ]]
+printf '%s\t%s\n' "$RESPONSE_REF" "$RESPONSE"
+if [[ "$FAIL_API" == 1 ]]; then echo private-api-detail >&2; exit 4; fi
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(dir, "infra/release.sh"),
+    `printf '%s\n' "$*" >> "$TRACE"
+exit "$RELEASE_STATUS"`,
+  );
+  const [head, release] = flow.jobs.deploy.steps.slice(-2);
+  function run({
+    response = current,
+    responseRef = "refs/heads/feature/test",
+    requested = current,
+    failApi = false,
+    action = "up",
+    stack = "dev",
+    releaseStatus = 0,
+  } = {}) {
+    for (const path of [out, summary, trace]) writeFileSync(path, "");
+    const env = {
+      PATH: dir + ":" + process.env.PATH,
+      GITHUB_OUTPUT: out,
+      GITHUB_STEP_SUMMARY: summary,
+      GITHUB_REPOSITORY: "example/taka",
+      GITHUB_REF_NAME: "feature/test",
+      GITHUB_SHA: requested,
+      RESPONSE: response,
+      RESPONSE_REF: responseRef,
+      FAIL_API: failApi ? "1" : "0",
+      ACTION: action,
+      TARGET: stack,
+      TRACE: trace,
+      RELEASE_STATUS: String(releaseStatus),
+    };
+    const checked = spawnSync("bash", ["-e", "-o", "pipefail", "-c", head.run], {
+      cwd: dir,
+      env,
+      encoding: "utf8",
+    });
+    // The workflow's condition above is asserted separately.
+    const guardOutput = readFileSync(out, "utf8");
+    writeFileSync(out, "");
+    const deployed =
+      checked.status === 0 && guardOutput === "current=true\n"
+        ? spawnSync("bash", ["-e", "-o", "pipefail", "-c", release.run], {
+            cwd: dir,
+            env,
+            encoding: "utf8",
+          })
+        : null;
+    return {
+      checked,
+      guardOutput,
+      deployed,
+      releaseOutput: readFileSync(out, "utf8"),
+      summary: readFileSync(summary, "utf8"),
+      trace: readFileSync(trace, "utf8"),
+    };
+  }
+
+  const equal = run();
+  assert.equal(equal.checked.status, 0, equal.checked.stderr);
+  assert.equal(equal.guardOutput, "current=true\n");
+  assert.equal(equal.deployed?.status, 0);
+  assert.equal(equal.releaseOutput, "deployed=true\n");
+  assert.equal(equal.trace, "up dev\n");
+  assert.equal(equal.summary, "");
+
+  for (const [action, stack] of [["up", "dev"], ["up", "prd"], ["preview", "prd"]]) {
+    const skipped = run({ response: newer, action, stack });
+    assert.equal(skipped.checked.status, 0);
+    assert.equal(skipped.guardOutput, "current=false\n");
+    assert.match(skipped.checked.stdout, /::notice title=Deployment superseded/);
+    assert.match(skipped.summary, /Deployment superseded/);
+    assert.match(skipped.summary, new RegExp(newer));
+    assert.equal(skipped.deployed, null);
+    assert.equal(skipped.trace, "");
+    assert.equal(skipped.releaseOutput, "");
+  }
+
+  for (const options of [
+    { failApi: true }, // Exit status wins even if partial stdout contains a good SHA.
+    { response: "" },
+    { response: "null" },
+    { response: "a".repeat(39) },
+    { response: "0".repeat(40) },
+    { response: current + "\nextra" },
+    { requested: "malformed" },
+    { responseRef: "refs/heads/feature/wrong" },
+  ]) {
+    const failed = run(options);
+    assert.equal(failed.checked.status, 1, JSON.stringify(options));
+    assert.match(failed.checked.stderr, /::error title=Deployment guard/);
+    assert.doesNotMatch(failed.checked.stderr, /private-api-detail/);
+    assert.equal(failed.guardOutput, "");
+    assert.equal(failed.deployed, null);
+    assert.equal(failed.trace, "");
+    assert.equal(failed.releaseOutput, "");
+  }
+
+  const preview = run({ action: "preview", stack: "prd" });
+  assert.equal(preview.deployed?.status, 0);
+  assert.equal(preview.trace, "preview prd\n");
+  assert.equal(preview.releaseOutput, "");
+  const failure = run({ releaseStatus: 21 });
+  assert.equal(failure.deployed?.status, 21);
+  assert.equal(failure.trace, "up dev\n");
+  assert.equal(failure.releaseOutput, "");
+});
+
 test("preview は読み取りのみ。D1 の異常で公開を止め、再試行で移行後に公開する", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-test-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));

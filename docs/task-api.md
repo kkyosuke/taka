@@ -52,7 +52,7 @@ unset TAKA_API_KEY
 | POST （ルート） | AI | `title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。201 で詳細を返す |
 | PATCH /:id | AI | 上記のうち変更する項目。タグ解除は null。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
 | POST /:id/claim | AI | `{}` で未着手の仕事を引き受ける。実行予定のあるタスクは予定時刻以降のみ |
-| POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問 |
+| POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問。質問には任意で `replyOptions` を指定できる |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。完了時は任意の `artifactUrl`（HTTPS）が使える |
 | POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
@@ -64,6 +64,8 @@ unset TAKA_API_KEY
 | PATCH /agents/:id | 人 | `{ "manageProjects": true }` で当該 AI の MCP タグ作成・編集を許可。`false` で取り消し。新規・既存とも既定はオフ |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
+
+`POST /:id/questions` の `replyOptions` は人に提示する返信候補の配列（1〜4件、各80文字以内の1行、前後の空白を除いて重複不可）。候補がなければフィールドを省略する。質問イベントとその質問が最新の間のタスクに `replyOptions` を返す。候補がない場合は `null`。返信には人が確定した `message` を送る。
 
 Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依頼時刻になる。AI 登録分と定期予定の子では `requestUpdatedAt` は null。依頼の編集では履歴の `version` を進めない。更新成功時はタスクの詳細を返す。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled`。報告などのイベントを追加するたびに `version` が 0 から 1 ずつ増える。本文は空白のみ不可、5,000 字まで。時刻は UTC で返し、画面では日本時間で表示する。
 
