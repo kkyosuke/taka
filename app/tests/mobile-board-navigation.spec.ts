@@ -57,7 +57,7 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
     const before = page.url();
     await add.press("Enter");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("textbox", { name: "タイトル" })).toBeFocused();
+    await expect(dialog.getByRole("heading", { name: "AI にタスクを依頼" })).toBeFocused();
     await expect(page).toHaveURL(before);
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(add).toBeFocused();

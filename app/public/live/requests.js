@@ -1,14 +1,16 @@
 // The draft stays outside the periodically refreshed board and task detail.
 function editRequest(projects, task, parentId) {
+  // Choose autofocus before showModal() so mobile never briefly focuses the title.
+  const focusHeading = !task && matchMedia("(max-width: 800px)").matches;
   const editor = document.createElement("dialog");
   editor.id = "request-editor";
   editor.setAttribute("aria-labelledby", "request-heading");
   editor.innerHTML = `<form>
     <header><img src="/brand/icon.svg" width="40" height="40" alt="">
-      <h2 id="request-heading">${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
+      <h2 id="request-heading"${focusHeading ? ' tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
     </header>
-    <label>タイトル<input required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" autofocus></label>
+    <label>タイトル<input required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー"${focusHeading ? "" : " autofocus"}></label>
     <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     <label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>
     <div class="plan-inputs">
