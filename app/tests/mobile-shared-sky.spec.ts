@@ -1,0 +1,128 @@
+import { devices, expect, test, type Locator } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+const cloudX = (clouds: Locator) => clouds.evaluate((el) => {
+  const matrix = getComputedStyle(el).transform;
+  return matrix === "none" ? 0 : Math.round(new DOMMatrixReadOnly(matrix).m41);
+});
+
+for (const width of [320, 390]) {
+  test.describe(`スマホ ${width}px`, () => {
+    test.use({
+      viewport: { width, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      userAgent: devices["Pixel 7"].userAgent,
+      extraHTTPHeaders: { "x-forwarded-for": width === 320 ? "192.0.2.235" : "192.0.2.236" },
+    });
+
+    test("5入口で同じ空だけが移動し、追加・履歴・フォーカスは従来どおり", async ({ page }, info) => {
+      await login(page, `shared-sky-${width}@example.test`);
+      const agent = await registerAgent(page, "空の表示確認");
+      const origin = new URL(page.url()).origin;
+      const quiet = await page.request.patch("/api/tasks/notifications", {
+        headers: { origin }, data: { topic: "question", enabled: false },
+      });
+      expect(quiet.ok()).toBe(true);
+      const api = agentClient(page, agent.token);
+      const item = await api("", { title: "返信下書きは保存" }, 201);
+      await api("/" + item.id + "/claim", {});
+      await api("/" + item.id + "/questions", { version: 1, message: "確認してください。" });
+
+      await page.goto("/?shared-sky=initial#tasks");
+      const sky = page.locator("#mobile-sky");
+      const clouds = sky.locator(".mobile-sky__clouds");
+      const nav = page.getByRole("navigation", { name: "メイン" });
+      const todo = nav.getByRole("link", { name: /^Todo/ });
+      const schedule = nav.getByRole("link", { name: "定期タスク" });
+      const notices = nav.getByRole("link", { name: "お知らせ" });
+      const tasks = nav.getByRole("link", { name: "タスク一覧" });
+      const add = nav.getByRole("button", { name: "タスクを追加" });
+      const modal = page.locator("#request-editor");
+      const fixed = async () => Promise.all([
+        page.getByRole("banner").boundingBox(), nav.boundingBox(), todo.locator(".home-icon").boundingBox(),
+      ]);
+
+      await expect(sky).toBeVisible();
+      await expect(sky).toHaveAttribute("aria-hidden", "true");
+      await expect(sky).toHaveAttribute("data-sky-slot", "tasks");
+      await expect.poll(() => cloudX(clouds)).toBe(0);
+      await expect(sky).toHaveCSS("pointer-events", "none");
+      await expect(clouds).toHaveCSS("transition-duration", "0.56s");
+      await expect(add).toBeEnabled();
+      await expect(tasks).toHaveAttribute("aria-current", "page");
+      const before = await fixed();
+      if (width === 390) await page.screenshot({ path: info.outputPath("mobile-shared-sky.png") });
+
+      const homeX = Math.round(width * -.28);
+      const scheduleX = Math.round(width * -.42);
+      const noticeX = Math.round(width * -.56);
+      const addX = Math.round(width * -.14);
+      await todo.tap();
+      await expect(sky).toHaveAttribute("data-sky-slot", "todo");
+      await expect.poll(() => clouds.evaluate((el) => el.getAnimations().map((animation) => animation.playState))).toContain("running");
+      await expect.poll(() => cloudX(clouds)).toBe(homeX);
+      const reply = page.locator("#cards textarea");
+      await reply.fill("あとで確認します。");
+      await expect(reply).toBeFocused();
+      await reply.blur();
+      await schedule.tap();
+      await expect(sky).toHaveAttribute("data-sky-slot", "schedules");
+      await expect.poll(() => cloudX(clouds)).toBe(scheduleX);
+      await notices.tap();
+      await expect(sky).toHaveAttribute("data-sky-slot", "notices");
+      await expect.poll(() => cloudX(clouds)).toBe(noticeX);
+      await expect(page.getByRole("heading", { name: "お知らせ" })).toBeFocused();
+      await expect(page.getByText("新しいお知らせはありません")).toBeVisible();
+      expect(await fixed()).toEqual(before);
+
+      const from = page.url();
+      const scroll = await page.evaluate(() => scrollY);
+      await add.tap();
+      await expect(modal).toBeVisible();
+      await expect(sky).toHaveAttribute("data-sky-slot", "add");
+      await expect.poll(() => cloudX(clouds)).toBe(addX);
+      expect(page.url()).toBe(from);
+      await modal.getByRole("button", { name: "キャンセル", exact: true }).click();
+      await expect(modal).toHaveCount(0);
+      await expect(sky).toHaveAttribute("data-sky-slot", "notices");
+      await expect.poll(() => cloudX(clouds)).toBe(noticeX);
+      expect(page.url()).toBe(from);
+      expect(await page.evaluate(() => scrollY)).toBe(scroll);
+
+      await page.goBack();
+      await expect(schedule).toHaveAttribute("aria-current", "page");
+      await expect.poll(() => cloudX(clouds)).toBe(scheduleX);
+      await page.goBack();
+      await expect(todo).toHaveAttribute("aria-current", "page");
+      await expect.poll(() => cloudX(clouds)).toBe(homeX);
+      await expect(reply).toHaveValue("あとで確認します。");
+      await expect.poll(() => clouds.evaluate((el) => el.getAnimations().length)).toBe(0);
+      expect(await fixed()).toEqual(before);
+      await expect(page.locator("main > section:visible")).toHaveCount(1);
+    });
+  });
+}
+
+test("動きを減らす設定、直リンクの読み込みエラー、PCでは空のアニメーションがない", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.237" });
+  await login(page, "sky-no-motion@example.test");
+  await page.route("**/api/tasks/board", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto("/?shared-sky=error#schedules");
+  const sky = page.locator("#mobile-sky");
+  const clouds = sky.locator(".mobile-sky__clouds");
+  await expect(sky).toHaveAttribute("data-sky-slot", "schedules");
+  await expect(page.locator("#plans").getByRole("alert")).toBeVisible();
+  await expect(clouds).toHaveCSS("transition-duration", "0s");
+  expect(await cloudX(clouds)).toBe(Math.round((await clouds.boundingBox())!.width * -.21));
+  await page.getByRole("navigation").getByRole("link", { name: "タスク一覧" }).click();
+  await expect(sky).toHaveAttribute("data-sky-slot", "tasks");
+  expect(await cloudX(clouds)).toBe(0);
+  expect(await clouds.evaluate((el) => el.getAnimations().length)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(sky).toBeHidden();
+  await expect(page.getByRole("heading", { name: "タスク一覧" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "タスクを検索" })).toBeVisible();
+});

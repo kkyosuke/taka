@@ -25,6 +25,23 @@ for (const file of rootIcons) {
   await copyFile("../assets/brand/" + file, "public/" + file);
 }
 
+const mobileSky = `<div id="mobile-sky" aria-hidden="true">
+  <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
+    <defs>
+      <path id="mobile-sky-cloud" d="M2 63Q2 49 27 46Q39 25 74 29Q93 4 123 4Q164 4 180 24Q207 24 225 43Q247 45 249 56Q257 70 230 73L34 73Q8 72 2 63Z"/>
+      <path id="mobile-sky-wisp" d="M2 28Q2 18 32 17Q39 4 61 4Q95-1 114 14Q137 12 148 21Q166 25 158 36L27 36Q3 36 2 28Z"/>
+    </defs>
+    <use href="#mobile-sky-wisp" transform="translate(34 235) scale(.98 .64)"/>
+    <use href="#mobile-sky-cloud" transform="translate(235 321) scale(1.04 .72)"/>
+    <use href="#mobile-sky-wisp" transform="translate(598 224) scale(1.18 .72)"/>
+    <use href="#mobile-sky-cloud" transform="translate(806 368) scale(1.19 .79)"/>
+    <use href="#mobile-sky-cloud" transform="translate(-108 520) scale(1.02 1)"/>
+    <use href="#mobile-sky-cloud" transform="translate(169 574) scale(1.36 1.02)"/>
+    <use href="#mobile-sky-cloud" transform="translate(589 532) scale(1.24 .97)"/>
+    <use href="#mobile-sky-wisp" transform="translate(892 629) scale(1.2 1)"/>
+  </svg>
+</div>`;
+
 async function readTemplate(path) {
   let html = await readFile(path, "utf8");
   for (const file of rootIcons) {
@@ -128,7 +145,14 @@ ${filterCss}</style>`)
     "</main>",
     '<div id="w02" role="region" aria-labelledby="w-title" hidden></div></main><div id="load-state" role="alert" hidden></div>',
   )
-  .replace('<dialog id="w02"></dialog>', "");
+  .replace('<dialog id="w02"></dialog>', "")
+  .replace("<body data-authenticated>", () => `<body data-authenticated>
+${mobileSky}`)
+  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"></head>')
+  .replace(
+    '<script src="/demo/app.js">',
+    '<script src="/live/mobile-sky.js"></script><script src="/demo/app.js">',
+  );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 
