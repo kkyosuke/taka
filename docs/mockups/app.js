@@ -230,7 +230,14 @@ function renderTodo() {
   if (liveBoard && !compact && !answered && !n) liveBoard.emptyInbox();
   finishCards(visible);
 }
-const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
+const aiResumeWait = "ai-resume";
+const aiResumePresentation = ["AIの再開待ち", "#eee7ff", "#5a3696"];
+const boardPresentation = (stage) => stage === aiResumeWait ? aiResumePresentation : states[stage];
+// Same event distinction as the authenticated inbox: a reply leaves the
+// native task waiting_for_input until the assigned AI actually resumes it.
+const boardStage = (row) =>
+  row.k === 2 && row.raw?.latestKind === "reply" ? aiResumeWait : row.k;
+const order = liveBoard ? [-1, 2, aiResumeWait, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
 const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
 const boardFeed = createBoardFeed();
 let showPastCompletions = false;
@@ -319,14 +326,17 @@ function renderBoard() {
   const todayAndOpen = matches.filter((r) => !isPastCompletion(r));
   const visible = k !== -1 ? matches
     : showPastCompletions || exactNumber ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
-  const group = (state) => visible.filter((r) => state === -1 || r.k === state);
+  const group = (stage) => visible.filter((r) => stage === -1 || boardStage(r) === stage);
   boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
   tabs(
     "#filters",
     order.map(
-      (k) =>
-        (k === -1 ? "すべて" : states[k][0]) +
-        (k === 2 ? ` <b>${pending ? "–" : group(2).length}</b>` : ""),
+      (stage) => {
+        const label = stage === -1 ? "すべて" : boardPresentation(stage)[0];
+        if (stage !== 2 && stage !== aiResumeWait) return label;
+        const kind = stage === 2 ? "human" : "ai";
+        return `${label} <b class="review-wait-count--${kind}">${pending ? "–" : group(stage).length}</b>`;
+      },
     ),
     stateFilter,
     (i) => {
@@ -346,8 +356,16 @@ function renderBoard() {
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
   const empty = '<div class="empty">該当するタスクはありません</div>';
-  const heading = (i, count, id = "") =>
-    `<h2${id ? ` id="${id}"` : ""} style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${count}</b></h2>`;
+  const heading = (stage, count, id = "") => {
+    const [label, pale, dark] = boardPresentation(stage);
+    return `<h2${id ? ` id="${id}"` : ""} style="--pale:${pale};--dark:${dark}"><i></i>${label}<b>${count}</b></h2>`;
+  };
+  const boardStatusTag = (row) => {
+    const stage = boardStage(row);
+    if (stage !== aiResumeWait) return statusTag(stage);
+    const [label, pale, dark] = boardPresentation(stage);
+    return `<span class="tag" style="background:${pale};color:${dark}">${label}</span>`;
+  };
   const historyButton = !exactNumber && pastCompletions.length
     ? `<button type="button" data-board-history aria-expanded="${showPastCompletions}">${showPastCompletions ? "本日分のみ表示" : "過去分を表示"}</button>`
     : "";
@@ -356,24 +374,26 @@ function renderBoard() {
   const taskTitle = (r) =>
     `<a class="task-list-detail" href="${link(r, "tasks")}"><strong>${r.title}</strong></a>`;
   const taskSnippet = (r) =>
-    `<div class="task-list-message task-message${r.k === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
+    `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
     assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) =>
-    assignmentCard(r, `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
-  const activeColumns = k === -1
-    ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
-    : [k];
+    assignmentCard(r, `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : boardStatusTag(r)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
+  const activeColumns = k === -1 ? [0, 1, 2, 3] : [k];
+  if (k === -1 && liveBoard) {
+    if (group(aiResumeWait).length) activeColumns.push(aiResumeWait);
+    if (group(4).length) activeColumns.push(4);
+  }
   $("#board").innerHTML = activeColumns.map((i) => {
     const items = group(i);
     const title = i === 3 && k === -1 && liveBoard
       ? historyHeading(items.length)
       : heading(i, items.length);
-    return `<div class="column">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showPastCompletions : ""}`, items, boardCard, empty)}</div></div>`;
+    return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showPastCompletions : ""}`, items, boardCard, empty)}</div></div>`;
   }).join("");
   const mobileItems = group(k).sort(
     (a, b) =>
-      Number(b.k === 2) - Number(a.k === 2) ||
+      Number(boardStage(b) === 2) - Number(boardStage(a) === 2) ||
       (liveBoard ? 0 /* preserve server priority and deadline order */ : time(b).localeCompare(time(a))),
   );
   if (k === -1 && liveBoard) {

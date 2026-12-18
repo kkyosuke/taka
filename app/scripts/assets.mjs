@@ -64,6 +64,13 @@ function todoSkeletonCard(withStatus) {
 }
 const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeletonCard(true)}${todoSkeletonCard(false)}</div>`;
 const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
+// The authenticated page is served no-store, but the shared demo stylesheet
+// can be cached independently. Keep the responsive filter shell in the same
+// response as its controls, so a stale/missing asset can't paint native
+// selects before the compact mobile row. Preserve the original cascade slot.
+const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
+if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
+const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
     <div class="todo-waiting-sky" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -79,6 +86,8 @@ const todoCompact = `<div id="todo-compact-status">
   <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
 </div>`;
 const board = demo
+  .replace(filterSheet, () => `<style data-task-filters>
+${filterCss}</style>`)
   .replace("<body>", "<body data-authenticated>")
   .replace(
     "</head>",
@@ -107,7 +116,7 @@ const board = demo
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
     /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
-    '<select aria-label="担当 AI" disabled><option>すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option>全プロジェクト</option></select>',
+    '<select aria-label="担当 AI" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
   .replace('<div class="tabs" id="inbox"', todoCompact + '<div class="tabs" id="inbox"')
