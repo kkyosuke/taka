@@ -80,6 +80,10 @@
           <img src="../../assets/brand/mascot.svg" alt="" />
           <div id="prompt"></div>
         </div>
+        <div class="deck-tools">
+          <span id="position" role="group"></span>
+          <button id="reply-history" hidden></button>
+        </div>
         <div class="tabs" id="inbox" role="group" aria-label="返信状況"></div>
         <details id="todo-notices" hidden>
           <summary>タスクのお知らせ <b>0</b></summary>
@@ -88,10 +92,6 @@
         </details>
         <div id="cards"></div>
         <div id="todo-empty-status" class="sr-only" role="status"></div>
-        <div class="deck-tools">
-          <button id="reply-history" hidden></button>
-          <span id="position"></span>
-        </div>
         <div class="sr-only" role="status" id="deck-status"></div>
       </section>
       <section id="page-tasks" hidden>

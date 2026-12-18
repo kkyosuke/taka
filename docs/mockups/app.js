@@ -149,6 +149,7 @@ function renderTodo() {
     scrollTo(0, 0);
   };
   $("#position").textContent = "";
+  $("#position").removeAttribute("aria-label");
   const cards = $("#cards");
   rememberTodoContext(cards);
   const restoreContextFocus = liveBoard ? captureTodoContextFocus(cards) : () => {};
