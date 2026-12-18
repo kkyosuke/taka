@@ -1154,6 +1154,20 @@ nav .nav-short-label {
     z-index: 2;
     background: #f5f8fd;
   }
+  #board .column > .board-history > h2 {
+    --board-heading-gap: 14px;
+    margin-block-end: var(--board-heading-gap);
+    border-bottom-color: transparent;
+  }
+  /* The sticky row spans the entire lane, including the history action. */
+  #board .column > .board-history > h2::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: var(--board-heading-gap);
+    border-bottom: 3px solid var(--pale);
+    pointer-events: none;
+  }
 }
 
 @media (max-width: 800px) {
