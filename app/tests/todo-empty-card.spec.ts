@@ -9,13 +9,28 @@ function gate() {
   return { release, wait };
 }
 
-for (const width of [320, 1280]) {
+for (const width of [320, 390, 1280]) {
   test("確認した0件だけにねぎらいのカードを表示する：" + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await login(page, "todo-empty-" + width + "@example.test");
     const cards = page.locator("#cards");
     const empty = cards.getByRole("article", { name: "おつかれさま。" });
+    const banner = page.locator("#page-todo > .hero");
+    const expectSeparated = async () => {
+      await expect(banner).toBeVisible();
+      await expect(empty).toBeVisible();
+      const top = (await empty.boundingBox())!.y;
+      const { y, height } = (await banner.boundingBox())!;
+      expect(top - (y + height)).toBeGreaterThanOrEqual(12);
+      if (width <= 800) {
+        expect(top - (y + height)).toBeCloseTo(12, 0);
+      } else {
+        await expect(page.getByRole("group", { name: "返信状況" })).toBeVisible();
+        await expect(empty).toHaveCSS("margin-block-start", "0px");
+      }
+    };
     await expect(empty.getByRole("link", { name: "AI エージェントを登録する" })).toBeVisible();
+    await expectSeparated();
     const agent = await registerAgent(page, "確認担当");
     const delay = gate();
     await page.route("**/api/tasks/board", async (route) => {
@@ -30,6 +45,7 @@ for (const width of [320, 1280]) {
       const before = await nav.boundingBox();
       delay.release();
       await expect(empty).toBeVisible();
+      await expectSeparated();
       await expect(empty).toContainText("いま返信が必要なタスクはありません。");
       expect(await nav.boundingBox()).toEqual(before);
       expect(await empty.evaluate((element) => element.scrollWidth === element.clientWidth)).toBe(true);
@@ -86,7 +102,7 @@ for (const width of [320, 1280]) {
       await expect(cards.locator('button[type="submit"]')).toBeDisabled();
       await expect(empty).toHaveCount(0);
       pending.release();
-      await expect(empty).toBeVisible();
+      await expectSeparated();
       await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
     } finally {
       pending.release();
