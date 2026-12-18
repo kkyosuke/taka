@@ -30,7 +30,7 @@ const cases = [
   ["MCP", "destructiveHint: true", "destructiveHint: false"],
   ["MCP", "128 * 1024", "512 * 1024"],
   ["担当", "          agentId: agent_id,", "          agentId: project_id,"],
-  ["担当", "projectId: project_id", "projectId: agent_id"],
+  ["担当", "          projectId: project_id,", "          projectId: agent_id,"],
   ["担当", "          claimable_only,", "          claimable_only: false,"],
   ["登録", "max(160)", "max(159)"],
   ["登録", "if (project_id !== undefined)", "if (project_id)"],
