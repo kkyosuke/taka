@@ -169,20 +169,17 @@ window.takaTodoFlight = (() => {
     const card = cards.querySelector(".deck:not(.outgoing) article.card");
     if (!card) return clearFlight();
     const rect = card.getBoundingClientRect();
-    const y = rect.top - 14;
-    if (y < 0 || y > innerHeight - 80) return clearFlight();
-    const x = Math.min(rect.right - 38, rect.left + rect.width * .75);
-    const contact = pose(x, y, .87, -4);
-    const exit = pose(x + 23, y - 28, .65, 7, 0);
-    const drift = [.055, -.045, 0, .018, 0];
+    const perch = card.querySelector(".todo-perched-bird")?.getBoundingClientRect();
+    if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
+    const [x, y] = center(perch);
+    const contact = pose(x, y, perch.width / birdSize);
     const approach = clamp(270 + Math.hypot(x - start[0], y - start[1]) * .36, 300, 500);
-    const release = 165;
-    const toCard = bridge(start, velocity, contact, drift, approach);
-    const away = bridge(contact, drift, exit, quiet, release);
-    // The real card is already usable and stays upright. Its short sideways
-    // carry finishes at the bird's point of contact, with no vertical shift.
-    animate("land", (t) => t <= approach ? toCard(t) : away(t - approach),
-      approach + release, { card, rect, contactTime: approach });
+    const settle = 150;
+    const toPerch = bridge(start, velocity, contact, quiet, approach);
+    // End at the full-size, card-relative sprite's exact pose. It is
+    // revealed as the fixed layer is removed, so one whole bird stays put.
+    animate("land", (t) => t <= approach ? toPerch(t) : contact,
+      approach + settle, { card, rect, contactTime: approach });
   }
 
   function render() {
