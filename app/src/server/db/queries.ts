@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { agent, board } from "./schema/board.ts";
 import { userRestriction } from "./schema/operations.ts";
@@ -31,6 +31,7 @@ export function unansweredQuestions(db: TaskDatabase, ownerId: string) {
         eq(board.ownerId, ownerId),
         isNull(userRestriction.userId),
         eq(taskState.latestKind, "question"),
+        eq(taskState.status, "waiting_for_input"),
       ),
     )
     .orderBy(asc(taskEvent.occurredAt), asc(taskEvent.id));
@@ -50,6 +51,7 @@ export function claimableTasks(db: TaskDatabase, agentId: string, now: Date) {
       and(
         eq(agent.id, agentId),
         isNull(agent.disabledAt),
+        sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${taskCandidate.taskId})`,
         isNull(userRestriction.userId),
         or(
           isNull(taskCandidate.scheduledAt),

@@ -142,7 +142,7 @@ function renderTodo() {
   if (liveBoard && !answered && !n) liveBoard.emptyInbox();
   bindDrafts($("#cards"));
 }
-const order = [-1, 2, 1, 0, 3];
+const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
 function renderBoard() {
   const q = $("input").value.trim().toLowerCase();
   const agent = $("select").value;
@@ -183,14 +183,14 @@ function renderBoard() {
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
   $("#board").classList.toggle("single", k !== -1);
-  $("#board").innerHTML = (k === -1 ? [0, 1, 2, 3] : [k])
+  $("#board").innerHTML = (k === -1 ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) : [k])
     .map((i) => {
       const items = group(i);
       return `<div class="column"><h2 style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${items.length}</b></h2><div class="stack">${
         items
           .map(
             (r) => `
-  <a class="card" href="${link(r, "tasks")}"><div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
+  <a class="card" href="${link(r, "tasks")}"><div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
           )
           .join("") || '<div class="empty">該当するタスクはありません</div>'
       }</div></div>`;
@@ -202,12 +202,12 @@ function renderBoard() {
         (a, b) =>
           Number(b.k === 2) - Number(a.k === 2) ||
           (liveBoard
-            ? b.raw.updatedAt.localeCompare(a.raw.updatedAt)
+            ? 0 /* preserve server priority and deadline order */
             : time(b).localeCompare(time(a))),
       )
       .map(
         (r) => `
- <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${due(r)}</div></div></a>`,
+ <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`,
       )
       .join("") || '<div class="empty">該当するタスクはありません</div>';
 }

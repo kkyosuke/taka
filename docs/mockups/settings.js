@@ -156,9 +156,8 @@ const preferences = (() => {
       ...items.map((a, i) => ({
         ...a,
         a: i + 1,
-        last: [a.lastUsedAt, a.oauthUsedAt].some(Boolean)
-          ? formatTime([a.lastUsedAt, a.oauthUsedAt].filter(Boolean).sort().at(-1))
-          : "未使用",
+        work: tasks.filter(t=>t.agentId===a.id && (t.status==="in_progress" || t.status==="waiting_for_input")),
+        last: a.lastSeenAt ? formatTime(a.lastSeenAt) : "未使用",
         oauth: Date.parse(a.oauthExpiresAt) > Date.now(),
         active: !a.revokedAt && Date.parse(a.expiresAt) > Date.now(),
       })),
@@ -172,21 +171,28 @@ const preferences = (() => {
       })),
     );
   }
+  function workLinks(work) {
+    return work.map(task=>{
+      const label=task.stalled ? "停滞中" : task.latestKind==="question" ? "返信待ち" : task.latestKind==="reply" ? "再開待ち":"進行中";
+      return `<a class="agent-work" href="#tasks/${task.id}"><span>${escape(task.title)}</span><b class="${task.stalled?"late":""}">${label} ›</b></a>`;
+    }).join("");
+  }
   function agentsView() {
     const connected = agents.filter((a) => a.active || a.oauth).length;
     return (
       banner(
-        `<b>${connected}</b> / ${agents.length} 接続中`,
-        live ? "MCP・タスク API の利用状況" : "AI エージェントの接続状況",
+        live ? `<b>${agents.filter(a=>a.recentlyActive).length}</b> / ${agents.length} 通信あり` : `<b>${connected}</b> / ${agents.length} 接続中`,
+        live ? "直近5分の通信を集計。最終通信は日本時間です。" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
         .map(
           (item, i) => `
       <a class="s-line" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
-        <div><strong>${escape(item.name)}</strong><small>最終接続　${item.last}</small></div>
-        <span class="s-state ${item.active || item.oauth ? "online" : ""}">${live ? (item.oauth ? "OAuth" : item.active ? "有効" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
-      </a>`,
+        <div><strong>${escape(item.name)}</strong><small>${live?"最終通信":"最終接続"}　${item.last}</small>
+          ${live?`<small>${item.oauth?"OAuth　":""}${item.active?"API キー　":""}進行中 ${item.work.filter(t=>t.status==="in_progress").length}・確認待ち ${item.work.filter(t=>t.status==="waiting_for_input").length}</small>`:""}</div>
+        <span class="s-state ${(live?item.recentlyActive:item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active||item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
+      </a>${live?workLinks(item.work):""}`,
         )
         .join("")}</div>` +
       add("agent", "エージェントを追加") +

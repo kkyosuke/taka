@@ -13,7 +13,7 @@ import {
 } from "../../src/server/notifications/delivery.ts";
 import { cloudflareMailer } from "../../src/server/cloudflare-mail.ts";
 import { notificationMailer } from "../../src/server/notifications/mail.ts";
-import { recordEvent, writeTask } from "../../src/server/tasks/service.ts";
+import { controlTask, recordEvent, writeTask } from "../../src/server/tasks/service.ts";
 import { saveSchedule } from "../../src/server/schedules/service.ts";
 
 const owner = { userId: "u", boardId: "b" };
@@ -331,4 +331,12 @@ test("配信中にプロセスが止まった場合は1分後に回収し、古�
   assert.equal(row?.attempts, 2);
   advance(60000);
   assert.deepEqual(await deliver(), zero);
+});
+
+test("中止したタスクの未配信の質問メールは送らない", async (t) => {
+  const { db, question, deliver, messages } = fixture(t);
+  const q = await question();
+  await controlTask(db, owner, q.id, "cancel", { version: q.version });
+  assert.deepEqual(await deliver(), { ...zero, skipped: 1 });
+  assert.deepEqual(messages, []);
 });

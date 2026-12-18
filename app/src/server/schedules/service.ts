@@ -120,6 +120,7 @@ function children(
         // Reuse the original task id only for unstarted slots superseded by a later revision.
         setWhere: and(
           lt(task.revisionAt, r.effectiveAt),
+          isNull(task.cancelledAt),
           sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
         ),
       })

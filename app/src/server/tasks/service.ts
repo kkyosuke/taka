@@ -1,5 +1,5 @@
 import { listSchedules } from "../schedules/service.ts";
-import { jstDate } from "../schedules/clock.ts";
+import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
 import { randomUUID } from "node:crypto";
 import {
   and,
@@ -23,6 +23,7 @@ import {
   taskState,
   taskEvent,
   taskCandidate,
+  priorities,
 } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
 import {
@@ -42,6 +43,7 @@ const statusNames = [
   "in_progress",
   "waiting_for_input",
   "completed",
+  "cancelled",
 ] as const;
 
 export async function listTasks(
@@ -58,13 +60,36 @@ export async function listTasks(
   if (status && !statusNames.some((s) => s === status)) bad();
   if (claimable !== null && claimable !== "true" && claimable !== "false")
     bad();
+  const priority = params.get("priority");
+  const parentId = params.get("parentId");
+  if (priority && !priorities.some((p) => p === priority)) bad();
   const eligible = and(
+    sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id=${task.id})`,
     sql`${taskCandidate.taskId} IS NOT NULL`,
     or(isNull(task.scheduledAt), lte(task.scheduledAt, new Date())),
   );
-  return db
+  const items = await db
     .select({
       id: task.id,
+      priority: task.priority,
+      dueOn: task.dueOn,
+      parentId: task.parentId,
+      dependencyIds: task.dependencyIds,
+      cancelledAt: task.cancelledAt,
+      retryOf: task.retryOf,
+      blockedBy: sql<
+        string[]
+      >`(SELECT json_group_array(prerequisite) FROM task_blocker WHERE task_id=${task.id})`.mapWith(
+        JSON.parse,
+      ),
+      childIds: sql<
+        string[]
+      >`(SELECT json_group_array(c.id) FROM task c WHERE c.parent_id=${task.id})`.mapWith(
+        JSON.parse,
+      ),
+      retryId: sql<
+        string | null
+      >`(SELECT r.id FROM task r WHERE r.retry_of=${task.id})`,
       title: task.title,
       description: task.description,
       createdAt: task.createdAt,
@@ -103,6 +128,10 @@ export async function listTasks(
         status
           ? eq(taskState.status, status as (typeof statusNames)[number])
           : undefined,
+        priority
+          ? eq(task.priority, priority as (typeof priorities)[number])
+          : undefined,
+        parentId ? eq(task.parentId, parentId) : undefined,
         assignee ? eq(taskState.assigneeId, assignee) : undefined,
         tag ? eq(task.projectId, tag) : undefined,
         search
@@ -110,7 +139,35 @@ export async function listTasks(
           : undefined,
       ),
     )
-    .orderBy(desc(taskState.updatedAt), asc(task.id));
+    .orderBy(
+      sql`CASE ${task.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
+      sql`${task.dueOn} IS NULL`,
+      asc(task.dueOn),
+      desc(taskState.updatedAt),
+      asc(task.id),
+    );
+  const now = new Date();
+  const today = jstDate(now);
+  return items.map((item) => ({
+    ...item,
+    overdue:
+      !!item.dueOn &&
+      item.dueOn < today &&
+      item.status !== "completed" &&
+      item.status !== "cancelled",
+    stalled: isStalled(item, now),
+  }));
+}
+
+export function isStalled(
+  item: { status: string; latestKind: string | null; updatedAt: Date },
+  now: Date,
+) {
+  return (
+    (item.status === "in_progress" ||
+      (item.status === "waiting_for_input" && item.latestKind === "reply")) &&
+    now.getTime() - item.updatedAt.getTime() >= HOUR
+  );
 }
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
@@ -152,10 +209,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .from(agent)
     .leftJoin(
       mcpGrant,
-      and(
-        eq(mcpGrant.agentId, agent.id),
-        isNotNull(mcpGrant.accessHash),
-      ),
+      and(eq(mcpGrant.agentId, agent.id), isNotNull(mcpGrant.accessHash)),
     )
     .leftJoin(agentCredential, eq(agentCredential.id, agent.id))
     .where(and(eq(agent.boardId, boardId), isNull(agent.disabledAt)))
@@ -187,6 +241,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       and(
         eq(taskState.boardId, boardId),
         eq(taskState.latestKind, "question"),
+        eq(taskState.status, "waiting_for_input"),
         inArray(taskEvent.kind, ["progress", "resume"]),
         sql`${taskEvent.sequence} >= ${taskState.version} - 2`,
       ),
@@ -196,7 +251,24 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
-    agents,
+    agents: agents.map((a) => {
+      const lastSeenAt = [a.lastUsedAt, a.oauthUsedAt].reduce<Date | null>(
+        (last, v) => (v && (!last || v > last) ? v : last),
+        null,
+      );
+      const connected =
+        (!a.revokedAt && a.expiresAt && a.expiresAt > now) ||
+        (a.oauthExpiresAt && a.oauthExpiresAt > now);
+      return {
+        ...a,
+        lastSeenAt,
+        recentlyActive: Boolean(
+          connected &&
+          lastSeenAt &&
+          now.getTime() - lastSeenAt.getTime() < 5 * 60_000,
+        ),
+      };
+    }),
     projects,
     replies,
     reports,
@@ -205,6 +277,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   };
 }
 
+const planFields = ["priority", "dueOn", "parentId", "dependencyIds"];
+
 export async function writeTask(
   db: TaskDatabase,
   actor: Actor,
@@ -212,7 +286,7 @@ export async function writeTask(
   id?: string,
 ) {
   if (!actor.agentId) forbidden();
-  fields(input, "title", "description", "projectId");
+  fields(input, "title", "description", "projectId", ...planFields);
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
     const taskId = randomUUID();
@@ -223,7 +297,7 @@ export async function writeTask(
       createdAt: new Date(),
       title: attrs.title!,
       description: attrs.description!,
-      projectId: attrs.projectId,
+      ...attrs,
     });
     return detail(db, actor, taskId);
   }
@@ -231,7 +305,13 @@ export async function writeTask(
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
   if ((current.agentId ?? current.createdBy) !== actor.agentId) forbidden();
-  if (current.status === "completed") conflict();
+  if (current.status === "completed" || current.status === "cancelled")
+    conflict();
+  if (
+    current.status !== "pending" &&
+    ("parentId" in attrs || "dependencyIds" in attrs)
+  )
+    conflict();
   const [updated] = await db
     .update(task)
     .set(attrs)
@@ -274,6 +354,10 @@ export async function recordEvent(
   );
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
+  if (current.status === "cancelled")
+    throw new TaskError(409, "このタスクは中止されました。");
+  if (kind === "claim" && current.blockedBy.length)
+    throw new TaskError(409, "先行タスクの完了を待ってください。");
   if (kind !== "claim" && actor.agentId && current.agentId !== actor.agentId)
     forbidden();
   const version = kind === "claim" ? (input.version ?? 0) : input.version;
@@ -321,6 +405,24 @@ async function taskFields(
     }
     attrs.projectId = tag;
   }
+  if ("priority" in input) {
+    const priority = priorities.find((p) => p === input.priority);
+    if (!priority) bad();
+    attrs.priority = priority;
+  }
+  if ("dueOn" in input) {
+    attrs.dueOn = input.dueOn === null ? null : value(input.dueOn, 10);
+    if (attrs.dueOn !== null) dayStart(attrs.dueOn);
+  }
+  if ("parentId" in input)
+    attrs.parentId =
+      input.parentId === null ? null : value(input.parentId, 128);
+  if ("dependencyIds" in input) {
+    if (!Array.isArray(input.dependencyIds)) bad();
+    const ids = input.dependencyIds.map((x) => value(x, 128)).sort();
+    if (new Set(ids).size !== ids.length) bad("先行タスクが重複しています。");
+    attrs.dependencyIds = ids;
+  }
   return attrs;
 }
 
@@ -339,6 +441,7 @@ export async function saveRequest(
     "title",
     "description",
     "projectId",
+    ...planFields,
     id ? "requestVersion" : "requestId",
   );
   const attrs = await taskFields(db, actor, input, !!id);
@@ -361,7 +464,7 @@ export async function saveRequest(
         createdAt: now,
         title: attrs.title!,
         description: attrs.description!,
-        projectId: attrs.projectId,
+        ...attrs,
       })
       .onConflictDoNothing({ target: [task.boardId, task.requestId] })
       .returning({ id: task.id });
@@ -374,7 +477,12 @@ export async function saveRequest(
       !saved ||
       saved.title !== attrs.title ||
       saved.description !== attrs.description ||
-      saved.projectId !== (attrs.projectId ?? null)
+      saved.projectId !== (attrs.projectId ?? null) ||
+      saved.priority !== (attrs.priority ?? "normal") ||
+      saved.dueOn !== (attrs.dueOn ?? null) ||
+      saved.parentId !== (attrs.parentId ?? null) ||
+      JSON.stringify(saved.dependencyIds) !==
+        JSON.stringify(attrs.dependencyIds ?? [])
     )
       throw new TaskError(
         409,
@@ -402,6 +510,7 @@ export async function saveRequest(
         eq(task.boardId, boardId),
         eq(task.id, id),
         eq(task.requestUpdatedAt, new Date(version)),
+        isNull(task.cancelledAt),
         sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
       ),
     )
@@ -418,4 +527,78 @@ export async function saveRequest(
     );
   }
   return detail(db, actor, id);
+}
+
+// Owner actions never rewrite the original conversation or reuse the old assignee.
+export async function controlTask(
+  db: TaskDatabase,
+  actor: Actor,
+  id: string,
+  action: "cancel" | "retry",
+  input: Input,
+) {
+  if (!actor.userId) forbidden();
+  fields(input, "version");
+  if (!Number.isSafeInteger(input.version)) bad();
+  const current = await detail(db, actor, id);
+  if (input.version !== current.version) conflict();
+  const now = new Date();
+  if (action === "cancel") {
+    if (current.status === "completed") conflict();
+    if (current.status === "cancelled") return current;
+    const [saved] = await db
+      .update(task)
+      .set({ cancelledAt: now })
+      .where(
+        and(
+          eq(task.id, id),
+          eq(task.boardId, actor.boardId),
+          isNull(task.cancelledAt),
+          sql`(SELECT version FROM task_state WHERE task_id=${task.id})=${current.version}`,
+          sql`NOT EXISTS (SELECT 1 FROM task c JOIN task_state s ON s.task_id=c.id WHERE c.parent_id=${task.id} AND s.status NOT IN ('completed','cancelled'))`,
+        ),
+      )
+      .returning({ id: task.id });
+    if (!saved)
+      throw new TaskError(
+        409,
+        "最新の状態を確認し、未完了のサブタスクを先に完了または中止してください。",
+      );
+    return detail(db, actor, id);
+  }
+  if (current.status !== "completed" && current.status !== "cancelled")
+    conflict();
+  if (current.retryId) return detail(db, actor, current.retryId);
+  const parent = current.parentId
+    ? await detail(db, actor, current.parentId)
+    : null;
+  const parentId =
+    parent && !["cancelled", "completed"].includes(parent.status)
+      ? parent.id
+      : null;
+  const next = randomUUID();
+  await db
+    .insert(task)
+    .values({
+      id: next,
+      boardId: actor.boardId,
+      requestId: randomUUID(),
+      requestUpdatedAt: now,
+      createdAt: now,
+      title: current.title,
+      description: current.description,
+      projectId: current.projectId,
+      priority: current.priority,
+      dueOn: current.dueOn,
+      parentId,
+      dependencyIds: current.dependencyIds,
+      retryOf: id,
+    })
+    .onConflictDoNothing({ target: task.retryOf });
+  const [saved] = await db
+    .select({ id: task.id })
+    .from(task)
+    .where(and(eq(task.retryOf, id), eq(task.boardId, actor.boardId)));
+  if (!saved) conflict();
+  return detail(db, actor, saved.id);
 }

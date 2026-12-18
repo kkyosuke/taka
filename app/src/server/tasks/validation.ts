@@ -62,7 +62,10 @@ export async function parseBody(request: Request): Promise<Input> {
 // Only return a status across transport boundaries. Drizzle errors may include private data.
 export function taskErrorStatus(error: unknown): number {
   if (error instanceof TaskError) return error.status;
-  const cause = error instanceof Error ? String(error.cause) : "";
+  const cause =
+    error instanceof Error ? String(error.cause ?? error.message) : "";
+  if (cause.includes("invalid task link") || cause.includes("cyclic task link"))
+    return 400;
   return cause.includes("invalid task transition") ||
     cause.includes("UNIQUE constraint failed")
     ? 409

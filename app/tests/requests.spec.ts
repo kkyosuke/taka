@@ -40,7 +40,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
   const editor = page.locator("#request-editor");
   const title = editor.getByLabel("タイトル");
   const description = editor.getByLabel("作業内容");
-  const project = editor.getByRole("combobox");
+  const project = editor.getByRole("combobox", { name: /プロジェクト/ });
   const detail = page.locator("#w02");
   const shot = async (name: string) =>
     page.screenshot({

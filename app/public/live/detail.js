@@ -36,12 +36,14 @@ async function openTask(row, origin) {
       return;
     if (
       task.version !== row.raw.version ||
+      task.status !== row.raw.status ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
       return;
     }
     document.title = "taka | " + task.title;
+    const cancelled = task.status === "cancelled";
     const completed = task.status === "completed";
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
@@ -49,9 +51,12 @@ async function openTask(row, origin) {
       ${url?.protocol === "https:" ? `<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>` : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
-    const empty = waiting
-      ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
-      : "まだ報告はありません";
+    const empty =
+      task.blockedBy.length && !cancelled
+        ? "先行タスクの完了を待っています。"
+        : waiting
+          ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
+          : "まだ報告はありません";
     dialog.setAttribute("aria-labelledby", "w-title");
     dialog.innerHTML = `<div class="w-bar"><div class="w-max">
       <div class="w-brand"><img src="/brand/icon.svg" alt="" width="36"><img src="/brand/wordmark.svg" alt="taka" width="79"></div>
@@ -60,7 +65,10 @@ async function openTask(row, origin) {
     <div class="w-max w-inner">
       <div class="w-titlebar"><h1 id="w-title">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>
       <div class="w-grid"><div class="w-info">
-        <div class="w-summary">${result}
+        <div class="w-summary">
+          <div class="detail-labels">${planLabels(task, true)}</div>
+          ${task.stalled ? '<p class="stall-note">1時間以上、AI からの進捗報告がありません。</p>' : ""}
+          ${result}
           <div class="w-caption">作業内容${waiting ? '<button id="edit-request">依頼を編集</button>' : ""}</div>
           <div class="w-text">${escapeHtml(task.description) || "説明なし"}</div>
         </div>
@@ -70,13 +78,15 @@ async function openTask(row, origin) {
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
+        ${taskLinks(task)}
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
       ${task.events.map((event) => eventRow(event, row)).join("") || `<div class="w-empty">${empty}</div>`}
-      ${task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
+      ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div></div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
+    bindTaskActions(task);
     bindDrafts(dialog);
     if (!same) dialog.scrollTop = 0;
   } catch {
@@ -84,4 +94,69 @@ async function openTask(row, origin) {
     dialog.innerHTML = `<div class="empty">履歴を取得できませんでした。${back}</div>`;
   }
   dialog.querySelector(".w-return").onclick = goBack;
+}
+
+function taskLinks(task) {
+  const items = new Map(rows.map((r) => [r.id, r]));
+  function section(title, ids) {
+    if (!ids.length) return "";
+    return `<div class="related"><b>${title}</b>${ids
+      .map((id) => {
+        const row = items.get(id);
+        return row
+          ? `<a href="${link(row, currentPage)}"><span>${row.title}</span>${statusTag(row.k)} ›</a>`
+          : "";
+      })
+      .join("")}</div>`;
+  }
+  const closed = ["completed", "cancelled"].includes(task.status);
+  return `<section class="task-actions">
+    ${section("親タスク", task.parentId ? [task.parentId] : [])}
+    ${section("先行タスク", task.dependencyIds)}
+    ${section("サブタスク", task.childIds)}
+    ${section("再実行元", task.retryOf ? [task.retryOf] : [])}
+    ${section("再実行先", task.retryId ? [task.retryId] : [])}
+    ${task.cancelledAt ? `<p>中止日時　${formatTime(task.cancelledAt)}（日本時間）</p>` : ""}
+    <div class="task-buttons">
+    ${
+      closed
+        ? task.retryId
+          ? ""
+          : '<button data-command="retry">再実行する</button>'
+        : `${task.scheduleId && task.status === "pending" ? "" : '<button data-command="child">＋ サブタスクを追加</button>'}
+    <button data-command="cancel">中止する</button>`
+    }
+    </div><p role="alert" hidden></p></section>`;
+}
+
+function bindTaskActions(task) {
+  const actions = dialog.querySelector(".task-actions");
+  actions.onclick = async (event) => {
+    const command = event.target.closest("button")?.dataset.command;
+    if (!command || actions.inert) return;
+    if (command === "child") return liveBoard.edit(null, task.id);
+    const warning =
+      command === "cancel"
+        ? "タスクを中止しますか？ TAKA は以後の報告を拒否します。外部 AI で実行中の処理は直接停止できません。"
+        : "同じ内容を新しい単発タスクとして依頼しますか？ 元の履歴は残ります。外部で作業が停止していることを確認してください。";
+    if (!window.confirm(warning)) return;
+    actions.inert = true;
+    try {
+      const saved = await liveBoard.api(task.id + "/" + command, "POST", {
+        version: task.version,
+      });
+      const loaded = await liveBoard.sync(true);
+      if (dialog.dataset.task !== task.id || !dialog.open) return;
+      if (command === "retry") {
+        history.pushState({}, "", link(saved, "tasks"));
+        if (loaded) route();
+      }
+      if (!loaded) location.reload();
+    } catch (error) {
+      actions.inert = false;
+      const message = actions.querySelector('[role="alert"]');
+      message.hidden = false;
+      message.textContent = error.message;
+    }
+  };
 }

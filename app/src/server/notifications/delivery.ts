@@ -91,7 +91,13 @@ async function message(
       .innerJoin(task, eq(task.id, taskEvent.taskId))
       .innerJoin(board, eq(board.id, task.boardId))
       .innerJoin(taskState, eq(taskState.taskId, task.id))
-      .where(and(eq(taskEvent.id, job.eventId!), eq(board.ownerId, userId)));
+      .where(
+        and(
+          eq(taskEvent.id, job.eventId!),
+          eq(board.ownerId, userId),
+          isNull(task.cancelledAt),
+        ),
+      );
     if (!source || (topic === "question" && source.latest !== job.eventId))
       return;
     // Keep task contents and AI-supplied links out of mail and lock-screen previews.
