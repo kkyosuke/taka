@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { client } from "@/lib/client";
+import { loginId } from "@/lib/login-id";
 import KeyIcon from "../key-icon";
 
 type Props = {
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export default function Settings({ email, name, keys, history }: Props) {
+  const id = loginId(email);
   const router = useRouter();
   // Avoid offering actions before the form has hydrated.
   const [busy, setBusy] = useState(true);
@@ -61,7 +63,7 @@ export default function Settings({ email, name, keys, history }: Props) {
         <h1>アカウント設定</h1>
         <a href="/">Todo を開く →</a>
       </div>
-      <section className="account-section">
+      {!id && <section className="account-section">
         <h2>
           <KeyIcon />
           パスキー
@@ -130,7 +132,7 @@ export default function Settings({ email, name, keys, history }: Props) {
             パスキーを{keys.length ? "追加" : "登録"}
           </button>
         </form>
-      </section>
+      </section>}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -143,7 +145,7 @@ export default function Settings({ email, name, keys, history }: Props) {
       )}
       <section className="account-section">
         <h2>プロフィール</h2>
-        <p>{email}</p>
+        <p>{id ? "ログインID　" + id : email}</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();

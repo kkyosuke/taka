@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { loginId } from "@/lib/login-id";
 import { client } from "@/lib/client";
 import type { consentStatus, Kind } from "@/server/legal";
 
@@ -58,7 +59,7 @@ export default function ConsentForm({
         <img src="/brand/mascot.svg" width="72" alt="ハヤテ" />
       </div>
       <h1>{update ? "改定内容のご確認" : "ご利用前の確認"}</h1>
-      <p className="identity">{email}</p>
+      <p className="identity">{loginId(email) ?? email}</p>
       <p>
         各文書を開いて内容をご確認ください。同意するまで、ボードと接続中のAIの操作は停止します。
       </p>

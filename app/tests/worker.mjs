@@ -414,3 +414,81 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   });
   await check("/mcp", 401, mcp);
 });
+
+test("D1 に管理者が作成したIDでログインでき、公開登録とメール認証は使えない", async (t) => {
+  const { origin, check, post, db, received } = await worker(t, "open");
+  const email = "owner@example.org";
+  await post("email-otp/send-verification-otp", { email, type: "sign-in" });
+  const otp = (await received(1))[0].match(/確認コードは (\d{6}) です/)?.[1];
+  assert.ok(otp);
+  const session = await post("sign-in/email-otp", { email, otp });
+  const cookies = (res) =>
+    res.headers
+      .getSetCookie()
+      .map((h) => h.split(";")[0])
+      .join("; ");
+  const accept = async (cookie) => {
+    const { subject } = await (
+      await check("/api/legal", 200, { headers: { cookie } })
+    ).json();
+    await check("/api/legal", 200, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({
+        subject,
+        terms: 1,
+        privacy: 1,
+        confirmed: ["terms", "privacy"],
+      }),
+    });
+  };
+  await accept(cookies(session));
+  await db
+    .prepare(
+      "INSERT INTO operator(user_id,role,granted_at) SELECT id,'admin',0 FROM user",
+    )
+    .run();
+  const password = crypto.randomUUID();
+  const create = {
+    method: "POST",
+    headers: {
+      origin,
+      cookie: cookies(session),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      action: "createPasswordUser",
+      loginId: "Review-1",
+      password,
+    }),
+  };
+  const created = await check("/api/admin", 200, create);
+  assert.deepEqual(Object.keys(await created.json()), ["id"]);
+  await check("/api/admin", 409, create);
+  const address = "review-1@id.taka.invalid";
+  await post(
+    "email-otp/send-verification-otp",
+    { email: address, type: "sign-in" },
+    403,
+  );
+  await post("sign-in/email-otp", { email: address, otp }, 403);
+  await post(
+    "sign-up/email",
+    { name: "Test", email: "other@example.org", password },
+    404,
+  );
+  await post("sign-in/email", { email, password }, 403);
+  await post(
+    "sign-in/email",
+    { email: address, password: crypto.randomUUID() },
+    401,
+  );
+  const login = await post("sign-in/email", { email: address, password });
+  const headers = { cookie: cookies(login) };
+  await check("/api/tasks/board", 403, { headers });
+  await accept(headers.cookie);
+  await check("/api/tasks/board", 200, { headers });
+  await check("/api/admin", 403, { headers });
+  await check("/api/auth/passkey/generate-register-options", 403, { headers });
+  await received(1);
+});

@@ -22,6 +22,7 @@ import {
 } from "../db/schema/operations.ts";
 import { task } from "../db/schema/task.ts";
 import { bad, missing, value } from "../tasks/validation.ts";
+import { loginId } from "../../lib/login-id.ts";
 import { people } from "./service.ts";
 
 export async function publicNews(db: TaskDatabase, now = new Date()) {
@@ -183,9 +184,11 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams) {
       .from(legalDocument)
       .groupBy(legalDocument.kind);
     return rows.map((row) => {
+      const id = loginId(row.email);
       const history = consents.filter((d) => d.userId === row.id);
       return {
         ...row,
+        email: id ? "ログインID　" + id : row.email,
         history,
         current:
           versions.length === 2 &&
