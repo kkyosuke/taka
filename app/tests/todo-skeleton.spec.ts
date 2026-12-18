@@ -44,6 +44,10 @@ for (const mobile of [true, false]) {
         const animation = await skeleton.first().locator(".todo-skeleton-title")
           .evaluate((el) => getComputedStyle(el).animationName);
         expect(animation).toBe(mobile ? "none" : "todo-skeleton-breathe");
+        if (!mobile) {
+          const titles = skeleton.locator(".todo-skeleton-title");
+          expect((await position(titles.first())).y).toBe((await position(titles.last())).y);
+        }
         const fixed = await Promise.all([position(nav), position(profile)]);
         const cardY = (await position(skeleton.first())).y;
         await page.screenshot({

@@ -168,6 +168,11 @@ html:has(body[data-authenticated]) {
   inline-size: 78px;
   background: #d4e2fa;
 }
+@media (min-width: 801px) {
+  .todo-skeleton-top {
+    min-block-size: 20px;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .todo-skeleton-fill {
     animation: todo-skeleton-breathe 1.65s ease-in-out infinite alternate;
