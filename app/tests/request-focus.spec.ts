@@ -92,6 +92,8 @@ test("PCはタイトルから入力でき、Tab移動とEscapeで開いたボタ
 
 test("作成への直リンクは他のページを覆わず、保存前のスクロールとタブ操作を妨げない", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 660 });
+  // Keep the direct-entry signup separate from the CI suite’s shared OTP throttle.
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.190" });
   await login(page, "request-direct-create@example.test");
   await page.goto("/#create");
   const create = page.locator("#page-create");
