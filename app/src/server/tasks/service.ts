@@ -53,6 +53,7 @@ export async function listTasks(
   actor: Actor,
   params: URLSearchParams,
   id?: string,
+  includeBoardCompletion = false,
 ) {
   const status = params.get("status");
   const assignee = params.get("agentId");
@@ -118,6 +119,12 @@ export async function listTasks(
       message: taskEvent.body,
       replyOptions: taskEvent.replyOptions,
       artifactUrl: taskEvent.artifactUrl,
+      ...(includeBoardCompletion
+        ? {
+            // The terminal event, not task creation, edits, or state timestamps.
+            completedAt: sql<Date | null>`CASE WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt),
+          }
+        : {}),
     })
     .from(task)
     .innerJoin(taskState, eq(task.id, taskState.taskId))
@@ -210,7 +217,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const question = alias(taskEvent, "question");
-  const tasks = await listTasks(db, actor, new URLSearchParams());
+  const tasks = await listTasks(db, actor, new URLSearchParams(), undefined, true);
   const agents = await db
     .select({
       id: agent.id,
