@@ -242,8 +242,9 @@ test("定期タスクの作業内容をスマホで展開し、入力はプレ�
     expect(saved.structuredContent).toMatchObject({ schedules: [{ id, description }] });
 
     await page.locator("nav").getByRole("link", { name: "タスク一覧" }).click();
-    await page.getByRole("button", { name: "依頼する" }).click();
-    const editor = page.locator("#request-editor");
+    await page.getByRole("link", { name: "タスクを追加" }).click();
+    await page.getByRole("button", { name: "詳細作成に切り替える" }).click();
+    const editor = page.locator("#page-create");
     await editor.getByLabel("タイトル").fill("手入力の作業内容");
     const input = editor.getByLabel("作業内容");
     await input.fill(description);
@@ -254,7 +255,7 @@ test("定期タスクの作業内容をスマホで展開し、入力はプレ�
     await expect(detail.locator(".w-summary .jiku-fence .jk-str").first()).toContainText("定期作業の説明");
     await expect(detail.getByRole("link", { name: "仕様" })).toHaveAttribute("target", "_blank");
     await detail.getByRole("button", { name: "依頼を編集" }).click();
-    await expect(input).toHaveValue(description);
+    await expect(page.locator("#request-editor").getByLabel("作業内容")).toHaveValue(description);
   } finally {
     releaseWasm();
     await client.close();

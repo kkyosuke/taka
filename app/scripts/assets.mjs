@@ -143,6 +143,10 @@ ${filterCss}</style>`)
   )
   .replace(
     "</main>",
+    '<section id="page-create" aria-labelledby="create-heading" hidden><h1 id="create-heading" tabindex="-1">作成</h1><div id="create-editor" class="request-composer"></div></section></main>',
+  )
+  .replace(
+    "</main>",
     '<div id="w02" role="region" aria-labelledby="w-title" hidden></div></main><div id="load-state" role="alert" hidden></div>',
   )
   .replace('<dialog id="w02"></dialog>', "")

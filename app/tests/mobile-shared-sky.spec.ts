@@ -37,8 +37,8 @@ for (const width of [320, 390]) {
       const schedule = nav.getByRole("link", { name: "定期タスク" });
       const notices = nav.getByRole("link", { name: "お知らせ" });
       const tasks = nav.getByRole("link", { name: "タスク一覧" });
-      const add = nav.getByRole("button", { name: "タスクを追加" });
-      const modal = page.locator("#request-editor");
+      const add = nav.getByRole("link", { name: "タスクを追加" });
+      const create = page.locator("#page-create");
       const fixed = async () => Promise.all([
         page.getByRole("banner").boundingBox(), nav.boundingBox(), todo.locator(".home-icon").boundingBox(),
       ]);
@@ -79,12 +79,14 @@ for (const width of [320, 390]) {
       const from = page.url();
       const scroll = await page.evaluate(() => scrollY);
       await add.tap();
-      await expect(modal).toBeVisible();
+      await expect(create).toBeVisible();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await expect(add).toHaveAttribute("aria-current", "page");
       await expect(sky).toHaveAttribute("data-sky-slot", "add");
       await expect.poll(() => cloudX(clouds)).toBe(addX);
-      expect(page.url()).toBe(from);
-      await modal.getByRole("button", { name: "キャンセル", exact: true }).click();
-      await expect(modal).toHaveCount(0);
+      await expect(page).toHaveURL(/#create$/);
+      await create.getByRole("button", { name: "キャンセル", exact: true }).click();
+      await expect(create).toBeHidden();
       await expect(sky).toHaveAttribute("data-sky-slot", "notices");
       await expect.poll(() => cloudX(clouds)).toBe(noticeX);
       expect(page.url()).toBe(from);

@@ -80,6 +80,28 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (width === 390) await page.screenshot({ path: test.info().outputPath("mobile-filter-groups.png") });
 
+    if (width === 320) {
+      const add = page.getByRole("link", { name: "タスクを追加" });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const previousScroll = await page.evaluate(() => window.scrollY);
+      expect(previousScroll).toBeGreaterThan(0);
+      await add.click();
+      const quick = page.locator("#page-create").getByLabel("やりたいこと");
+      await expect(quick).not.toBeFocused();
+      await quick.fill("絞り込みを残したまま作成");
+      await page.goBack();
+      await expect(active).toContainText("長いプロジェクト名");
+      await expect(active).toContainText("進行中");
+      await expect(list.locator("[data-mobile-task]")).toHaveCount(1);
+      await expect(visibleTitle("レビュー 本命")).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(previousScroll);
+      await page.goForward();
+      await expect(quick).toHaveValue("絞り込みを残したまま作成");
+      await expect(quick).not.toBeFocused();
+      await page.goBack();
+    }
+
+
     await toggle.click();
     await expect(project).toHaveValue(projectId);
     await expect(assignee).toHaveValue(agent.id);

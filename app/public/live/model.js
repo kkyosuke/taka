@@ -133,9 +133,6 @@ window.takaBoard = (() => {
     }
     $("#new-request").disabled = false;
     $("#new-request").onclick = () => editRequest(projects);
-    const mobileRequest = $("#mobile-new-request");
-    mobileRequest.disabled = false;
-    mobileRequest.onclick = () => editRequest(projects, undefined, undefined, true);
     const details = new Map();
     for (const report of reports) {
       if (!details.has(report.taskId)) details.set(report.taskId, []);
@@ -858,6 +855,30 @@ window.takaBoard = (() => {
     todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
     bindReplyOptions,
     renderRuns,
+    renderCreate() {
+      const host = $("#create-editor");
+      if (!host || host.querySelector("form")) return;
+      if (!data) {
+        const markup = initialPanel();
+        if (host.dataset.loading !== markup) {
+          host.dataset.loading = markup;
+          host.innerHTML = markup;
+        }
+        return;
+      }
+      host.replaceChildren();
+      delete host.dataset.loading;
+      editRequest(data.projects, undefined, undefined, host);
+    },
+    unmountCreate() {
+      const host = $("#create-editor");
+      // Leave an in-flight form attached (but hidden with the page) so a Back/
+      // Forward round trip cannot start a second submission with the same draft.
+      if (!host || host.querySelector("form")?.inert) return;
+      host.saveRequestDraft?.();
+      host.replaceChildren();
+      delete host.saveRequestDraft;
+    },
     edit(task, parentId) {
       editRequest(data.projects, task, parentId);
     },

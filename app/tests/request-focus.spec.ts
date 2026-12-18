@@ -10,17 +10,16 @@ test.describe("スマホの新規依頼", () => {
 
   for (const { width, route, name } of [
     { width: 320, route: "/#todo", name: "タスクを追加" },
-    { width: 390, route: "/#tasks", name: "依頼する" },
+    { width: 390, route: "/#tasks", name: "タスクを追加" },
   ]) {
     test(`${width}px の「${name}」は入力欄を触るまで編集フォーカスしない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await login(page, `request-focus-${width}@example.test`);
       await page.goto(route);
-      const trigger = page.getByRole("button", { name, exact: true });
-      const isQuick = name === "タスクを追加";
-      const editor = page.getByRole("dialog", { name: isQuick ? "QUICK作成" : "AI にタスクを依頼" });
-      const heading = editor.getByRole("heading");
-      const title = editor.getByLabel(isQuick ? "やりたいこと" : "タイトル");
+      const trigger = page.getByRole("link", { name, exact: true });
+      const editor = page.locator("#page-create");
+      const heading = editor.getByRole("heading", { name: "作成", exact: true });
+      const title = editor.getByLabel("やりたいこと");
 
       await page.evaluate(() => {
         const state = window as Window & { requestEditableFocus?: number };
@@ -28,7 +27,7 @@ test.describe("スマホの新規依頼", () => {
         document.addEventListener("focusin", (event) => {
           if (
             event.target instanceof Element &&
-            event.target.closest("#request-editor") &&
+            event.target.closest("#create-editor") &&
             event.target.matches("input, textarea, [contenteditable]")
           ) {
             state.requestEditableFocus = (state.requestEditableFocus ?? 0) + 1;
@@ -54,16 +53,18 @@ test.describe("スマホの新規依頼", () => {
       await expect(title).toHaveValue("キーボードを自分で開く");
 
       await page.keyboard.press("Escape");
-      await expect(editor).toHaveCount(0);
+      await expect(page).toHaveURL(/#create$/);
+      await page.goBack();
+      await expect(editor).toBeHidden();
       await expect(trigger).toBeFocused();
       expect(submissions).toBe(0);
 
       await trigger.tap();
       await expect(heading).toBeFocused();
-      await expect(title).toHaveValue(isQuick ? "キーボードを自分で開く" : "");
+      await expect(title).toHaveValue("キーボードを自分で開く");
       await title.tap();
       await title.fill("スマホから依頼を登録");
-      await editor.getByRole("button", { name: isQuick ? "QUICK登録" : "依頼を登録" }).tap();
+      await editor.getByRole("button", { name: "QUICK登録" }).tap();
       await expect(
         page.locator("#w02").getByRole("heading", { name: "スマホから依頼を登録" }),
       ).toBeVisible();
@@ -87,4 +88,46 @@ test("PCはタイトルから入力でき、Tab移動とEscapeで開いたボタ
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
   await expect(trigger).toBeFocused();
+});
+
+test("作成への直リンクは他のページを覆わず、保存前のスクロールとタブ操作を妨げない", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  // Keep the direct-entry signup separate from the CI suite’s shared OTP throttle.
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.190" });
+  await login(page, "request-direct-create@example.test");
+  await page.goto("/#create");
+  const create = page.locator("#page-create");
+  const nav = page.getByRole("navigation", { name: "メイン" });
+  await expect(create.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
+  await expect(create.getByRole("textbox", { name: "やりたいこと" })).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "タスクを追加" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-sky-slot", "add");
+  await expect(page.locator("main > section:visible")).toHaveCount(1);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
+  await create.getByRole("button", { name: "キャンセル" }).click();
+  await expect(page).toHaveURL(/#tasks$/);
+  await expect(page.getByRole("button", { name: "依頼する", exact: true })).toBeHidden();
+  await nav.getByRole("link", { name: "タスクを追加" }).click();
+  await create.getByRole("textbox", { name: "やりたいこと" }).fill("直接開いた作成の下書き");
+  await nav.getByRole("link", { name: "定期タスク" }).click();
+  await expect(page).toHaveURL(/#schedules$/);
+  await page.goBack();
+  await expect(create.getByRole("textbox", { name: "やりたいこと" })).toHaveValue("直接開いた作成の下書き");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/tasks/requests", async (route) => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await create.getByRole("button", { name: "QUICK登録" }).click();
+    await expect(create.locator("form")).toHaveAttribute("inert", "");
+    await nav.getByRole("link", { name: "定期タスク" }).click();
+    await page.goBack();
+    await expect(create.locator("form")).toHaveAttribute("inert", "");
+  } finally { release(); }
+  await expect(page.locator("#w02").getByRole("heading", { name: "直接開いた作成の下書き" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#tasks$/);
 });

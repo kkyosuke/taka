@@ -481,6 +481,7 @@ function renderDependencies() {
 }
 function refresh() {
   if (currentPage === "dependencies") renderDependencies();
+  if (currentPage === "create") liveBoard?.renderCreate();
   renderTodo();
   renderBoard();
   renderPlans();
@@ -488,13 +489,21 @@ function refresh() {
 
 const pages = {
   todo: "Todo",
-  ...(liveBoard ? { notices: "お知らせ" } : {}),
+  ...(liveBoard ? { notices: "お知らせ", create: "作成" } : {}),
   tasks: "タスク一覧",
   dependencies: "依存関係",
   schedules: "定期タスク",
 };
 let currentPage = "";
 let detailReturnScroll = 0;
+let createOrigin;
+function leaveCreate() {
+  if (history.state?.fromCreateEntry) history.back();
+  else {
+    history.replaceState({}, "", "#tasks");
+    route();
+  }
+}
 let restoreTodoDownstreamFocus;
 function detailIsOpen() {
   return liveBoard ? !dialog.hidden : dialog.open;
@@ -537,6 +546,14 @@ document.addEventListener("click", (e) => {
     answered = false;
     renderTodo();
   }
+  if (liveBoard && a.hash === "#create") {
+    e.preventDefault();
+    if (currentPage === "create") return $("#create-heading").focus({ preventScroll: true });
+    createOrigin = { hash: location.hash || "#todo", y: window.scrollY };
+    history.pushState({ fromCreateEntry: true }, "", "#create");
+    route();
+    return;
+  }
   if ((liveBoard && a.hash === "#notices") || a.hash.includes("/")) {
     if (a.hash === "#notices" && a.hash === location.hash) {
       e.preventDefault();
@@ -568,7 +585,7 @@ function route() {
       ? target
       : "todo";
   window.takaMobileSky?.route(page);
-  const task = !setting && findTask(liveBoard ? id : Number(id));
+  const task = !setting && page !== "create" && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage);
   $("#sent").hidden = true;
   if (detailIsOpen() && !task) {
@@ -588,6 +605,8 @@ function route() {
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
+    const leftCreate = currentPage === "create";
+    if (leftCreate) liveBoard?.unmountCreate();
     if (page !== "tasks") taskFilterBar.close();
     currentPage = page;
     document
@@ -607,8 +626,15 @@ function route() {
       renderDependencies();
       $("#dependency-heading").focus({ preventScroll: true });
     }
-    scrollTo(0, 0);
-    if (page === "notices" && !task) $("#notice-heading").focus({ preventScroll: true });
+    const returnToOrigin = leftCreate && createOrigin?.hash === (location.hash || "#todo");
+    scrollTo(0, returnToOrigin ? createOrigin.y : 0);
+    if (returnToOrigin && !task && $("#mobile-new-request").getClientRects().length)
+      $("#mobile-new-request").focus({ preventScroll: true });
+    if (page === "create") {
+      liveBoard?.renderCreate();
+      $("#create-heading").focus({ preventScroll: true });
+    }
+    if (page === "notices" && !task && !returnToOrigin) $("#notice-heading").focus({ preventScroll: true });
   }
   if (task) showDetail(task);
   else if (liveBoard?.isReady() && target === "tasks" && id) {

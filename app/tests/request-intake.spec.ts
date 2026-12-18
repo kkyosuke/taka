@@ -37,7 +37,8 @@ test("スマホのざっくり依頼から、振り分け、別の担当の着�
     await call(triage, "list_intake", {}, true);
     await page.goto("/#tasks");
     await page.reload();
-    await page.getByRole("button", { name: "依頼する" }).click();
+    await page.getByRole("link", { name: "タスクを追加" }).click();
+    await page.getByRole("button", { name: "詳細作成に切り替える" }).click();
     await page.getByLabel("受付方法").selectOption("true");
     await page.getByLabel("タイトル").fill("検索の表示を改善");
     await page.getByLabel("作業内容").fill("スマホでも使いやすくしたい");

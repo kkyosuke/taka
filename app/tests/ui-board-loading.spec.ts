@@ -51,7 +51,8 @@ for (const width of [390, 1366]) {
       const search = page.getByRole("searchbox", { name: "タスクを検索" });
       const requestButton = page.getByRole("button", { name: "依頼する" });
       await expect(title).toBeVisible();
-      await expect(requestButton).toBeDisabled();
+      if (width <= 800) await expect(requestButton).toBeHidden();
+      else await expect(requestButton).toBeDisabled();
       const results = page.locator(width <= 800 ? "#list" : "#board");
       await expect(results.getByText("タスクを読み込んでいます…")).toBeVisible();
       await nav.getByRole("link", { name: "定期タスク" }).click();
@@ -66,13 +67,13 @@ for (const width of [390, 1366]) {
       await nav.getByRole("link", { name: "タスク一覧" }).click();
       await search.fill("読み込み");
       await expect(search).toBeFocused();
-      const fixed = [title, search, requestButton, nav.getByRole("link", { name: "定期タスク" })];
+      const fixed = [title, search, ...(width <= 800 ? [] : [requestButton]), nav.getByRole("link", { name: "定期タスク" })];
       const before = await Promise.all(fixed.map(spot));
       // Exclude any layout change attributed to the preceding key or tab action.
       await page.waitForTimeout(550);
       const start = await page.evaluate(() => performance.now());
       release();
-      await expect(requestButton).toBeEnabled();
+      if (width > 800) await expect(requestButton).toBeEnabled();
       await expect(results.getByText("読み込みの確認")).toBeVisible();
       await expect(search).toHaveValue("読み込み");
       await expect(search).toBeFocused();

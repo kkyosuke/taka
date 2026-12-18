@@ -1,20 +1,24 @@
 // The draft stays outside the periodically refreshed board and task detail.
 let mobileCreationDraft;
-function editRequest(projects, task, parentId, fromMobileAdd = false) {
-  if (document.querySelector("#request-editor[open]")) return;
-  const focusHeading = !task && matchMedia("(max-width: 800px)").matches;
+function editRequest(projects, task, parentId, createHost) {
+  const fromMobileAdd = Boolean(createHost);
+  if (!createHost && document.querySelector("#request-editor[open]")) return;
+  const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
     quickId: crypto.randomUUID(), detailedId: crypto.randomUUID(), quickText: "",
   }) : null;
   let quickMode = fromMobileAdd;
   let savedOnce = false;
-  const editor = document.createElement("dialog");
-  editor.id = "request-editor";
-  editor.setAttribute("aria-labelledby", "request-heading");
+  const editor = createHost ?? document.createElement("dialog");
+  if (!createHost) {
+    editor.id = "request-editor";
+    editor.className = "request-composer";
+    editor.setAttribute("aria-labelledby", "request-heading");
+  }
   editor.innerHTML = `<form>
     <header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : fromMobileAdd ? "QUICK作成" : "AI にタスクを依頼"}</h2>
-      <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
+      ${createHost ? "" : `<button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>`}
     </header>
     ${fromMobileAdd ? `<button type="button" class="request-mode-toggle" data-request-mode>詳細作成に切り替える</button>
     <div data-quick-fields>
@@ -44,7 +48,7 @@ function editRequest(projects, task, parentId, fromMobileAdd = false) {
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
     </footer>
   </form>`;
-  document.body.append(editor);
+  if (!createHost) document.body.append(editor);
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const quickText = form.elements.quickText;
@@ -117,23 +121,27 @@ function editRequest(projects, task, parentId, fromMobileAdd = false) {
   }
   const cancel = () => {
     if (form.inert) return;
+    if (createHost) return leaveCreate();
     editor.close();
     if (task) liveBoard.sync(true);
   };
   form
     .querySelectorAll('button[type="button"]:not([data-request-mode])')
     .forEach((b) => (b.onclick = cancel));
-  editor.oncancel = (event) => {
-    event.preventDefault();
-    cancel();
-  };
-  const leave = () => editor.close();
-  window.addEventListener("popstate", leave);
-  editor.onclose = () => {
-    window.removeEventListener("popstate", leave);
-    if (draft && !savedOnce) rememberDraft();
-    editor.remove();
-  };
+  if (createHost) {
+    editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
+  } else {
+    editor.oncancel = (event) => {
+      event.preventDefault();
+      cancel();
+    };
+    const leave = () => editor.close();
+    window.addEventListener("popstate", leave);
+    editor.onclose = () => {
+      window.removeEventListener("popstate", leave);
+      editor.remove();
+    };
+  }
   function rememberDraft() {
       draft.quickText = quickText.value;
       draft.detailed = {
@@ -185,6 +193,18 @@ function editRequest(projects, task, parentId, fromMobileAdd = false) {
         else { delete draft.detailed; draft.detailedId = crypto.randomUUID(); }
       }
       const loaded = await liveBoard.sync(true);
+      if (createHost) {
+        if (currentPage !== "create" || !form.isConnected) {
+          editor.replaceChildren();
+          delete editor.saveRequestDraft;
+          return;
+        }
+        form.inert = false;
+        history.replaceState({}, "", link(saved, "tasks"));
+        route();
+        if (!loaded) location.reload();
+        return;
+      }
       if (!editor.open) return;
       editor.close();
       if (!task) {
@@ -205,5 +225,5 @@ function editRequest(projects, task, parentId, fromMobileAdd = false) {
       error.hidden = false;
     }
   };
-  editor.showModal();
+  if (!createHost) editor.showModal();
 }
