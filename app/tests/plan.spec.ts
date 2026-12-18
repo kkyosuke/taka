@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { agentClient, authenticate, confirmPolicies, registerAgent } from "./task-client";
 
+// Keep the login fixture independent of other browser scenarios’ OTP rate limits.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.124" } });
 test("未ログイン時は表示せず、同意済みアカウントが現在のプランを確認できる", async ({ page }) => {
   await page.goto("/account");
   await expect(page).toHaveURL(/\/login$/);
