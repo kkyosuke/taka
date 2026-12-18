@@ -116,7 +116,7 @@ test("動きを減らす設定、直リンクの読み込みエラー、PCでは
   await expect(sky).toHaveAttribute("data-sky-slot", "schedules");
   await expect(page.locator("#plans").getByRole("alert")).toBeVisible();
   await expect(clouds).toHaveCSS("transition-duration", "0s");
-  expect(await cloudX(clouds)).toBe(-164);
+  expect(await cloudX(clouds)).toBe(Math.round((await clouds.boundingBox())!.width * -.21));
   await page.getByRole("navigation").getByRole("link", { name: "タスク一覧" }).click();
   await expect(sky).toHaveAttribute("data-sky-slot", "tasks");
   expect(await cloudX(clouds)).toBe(0);
