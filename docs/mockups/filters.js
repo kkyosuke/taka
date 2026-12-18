@@ -77,6 +77,7 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
         .map((select) => select.selectedOptions[0]?.text ?? "");
       const stage = stages.find(([key]) => key === getStage());
       if (stage) names.push(stage[1]);
+      labels.toggleAttribute("data-stage", !!stage);
       const count = names.length;
       if (labels.childElementCount !== count ||
           names.some((name, index) => labels.children[index]?.textContent !== name)) {

@@ -48,7 +48,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     });
   await button("絞り込み").click();
   const filterSheet = page.getByRole("dialog", { name: "絞り込み" });
-  await filterSheet.getByLabel("プロジェクト", { exact: true }).selectOption(projectId);
+  await filterSheet.getByRole("combobox", { name: "プロジェクト", exact: true }).selectOption(projectId);
   await filterSheet.getByRole("button", { name: "適用", exact: true }).click();
   await button("依頼する").click();
   await expect(project).toHaveValue(projectId);

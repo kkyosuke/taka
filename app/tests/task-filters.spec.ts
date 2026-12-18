@@ -40,6 +40,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     await expect(list.getByRole("region", { name: /^進行中/ }).locator("h2 b")).toHaveText("3");
     await expect(list.getByRole("region", { name: /^未着手/ }).locator("h2 b")).toHaveText("1");
     await expect(list.getByRole("region", { name: /^完了/ })).toHaveCount(0);
+    if (width === 390) await page.screenshot({ path: test.info().outputPath("mobile-status-groups.png") });
     await search.fill("レビュー");
     await search.focus();
     await page.keyboard.press("Tab");

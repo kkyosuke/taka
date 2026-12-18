@@ -143,6 +143,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .task-filter-bar__active ul[data-stage] li:last-child {
+    flex-shrink: 0;
+  }
   .task-filter-bar__active button {
     flex: none;
     min-height: 44px;
@@ -178,9 +181,14 @@
   margin: 0;
   border: 0;
 }
+#task-filter-sheet h2:focus {
+  /* The heading announces the dialog, but is not an interactive control. */
+  outline: none;
+}
 .task-filter-sheet__fields {
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 8px;
   padding: 7px 16px 12px;
@@ -196,6 +204,8 @@
   flex: none;
   font-size: 16px;
   font-weight: 400;
+  appearance: auto;
+  background-image: none;
 }
 #task-filter-sheet footer {
   display: grid;
