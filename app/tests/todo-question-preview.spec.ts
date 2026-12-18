@@ -29,7 +29,11 @@ test("mobile Todo limits a long question without cutting its links, draft or det
     const decision = card.getByRole("group", { name: "確認結果" }).getByRole("radio", { name: "修正依頼" });
     await expect(excerpt).toContainText(sample);
     await expect(message).toBeHidden();
-    await expect(card.getByRole("link", { name: "仕様を読む" })).toHaveCount(0);
+    const previewLink = card.locator(".todo-question-links").getByRole("link", { name: "仕様を読む" });
+    await expect(previewLink).toBeVisible();
+    await expect(previewLink).toHaveAttribute("href", url);
+    await expect(previewLink).toHaveAttribute("target", "_blank");
+    await expect(previewLink).toHaveAttribute("rel", /noopener/);
     expect(await excerpt.evaluate((node) => node.getBoundingClientRect().height <= 4 * parseFloat(getComputedStyle(node).lineHeight) + 1)).toBeTruthy();
     await decision.check();
     await field.fill("返信の下書き");
@@ -101,5 +105,6 @@ test("desktop Todo leaves short links readable and keeps independent previews wi
   await a.getByRole("button", open).click();
   await expect(a.getByRole("link", { name: "仕様を読む" })).toBeVisible();
   await expect(b.getByRole("button", open)).toBeVisible();
-  await expect(b.getByRole("link", { name: "仕様を読む" })).toHaveCount(0);
+  await expect(b.locator("[data-todo-question]").getByRole("link", { name: "仕様を読む" })).toHaveCount(0);
+  await expect(b.locator(".todo-question-links").getByRole("link", { name: "仕様を読む" })).toBeVisible();
 });

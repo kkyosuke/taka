@@ -146,12 +146,20 @@ function renderTodo() {
   };
   $("#position").textContent = "";
   const cards = $("#cards");
+  rememberTodoContext(cards);
+  const restoreContextFocus = liveBoard ? captureTodoContextFocus(cards) : () => {};
   const restoreFocus = liveBoard ? captureTodoQuestionFocus(cards) : () => {};
   const finishCards = (visible) => {
     bindDrafts(cards);
     if (!liveBoard) return;
+    if (!answered && !phone.matches) {
+      cards.querySelectorAll(":scope > .card").forEach((card, index) =>
+        card.insertAdjacentHTML("beforeend", `<div class="todo-context-slot">${todoContext(visible[index])}</div>`),
+      );
+    }
     const remeasure = bindTodoQuestions(cards);
     restoreFocus();
+    restoreContextFocus();
     void hydrateTodoTaskMessages(cards, visible).then(remeasure);
   };
   const mobile = phone.matches && !answered && n > 0;
