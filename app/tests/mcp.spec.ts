@@ -6,6 +6,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { login, registerAgent } from "./task-client";
 
+const emptyInbox = { agent_inbox: { has_pending_replies: false } };
+const pendingInbox = { agent_inbox: { has_pending_replies: true } };
+
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.43" } });
 
 async function call(
@@ -74,13 +77,14 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       (await page.request.patch(permission, { headers: { authorization }, data: { manageProjects: true } })).status()
     ).toBe(403);
     expect((await setPermission(true)).status()).toBe(200);
-    const tag = await call(http, "create_project", attrs);
+    const { agent_inbox: inbox, ...tag } = await call(http, "create_project", attrs);
+    expect(inbox).toEqual(emptyInbox.agent_inbox);
     expect((await createTag(http)).isError).toBe(true);
     expect((await createTag(stdio)).isError).toBe(true);
     expect(await call(http, "update_project", {
       project_id: tag.id, name: "設計",
-    })).toEqual({ ...tag, name: "設計" });
-    expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計" }] });
+    })).toEqual({ ...tag, name: "設計", ...emptyInbox });
+    expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計" }], ...emptyInbox });
     await page.goto("/#projects");
     await page.reload();
     await page.getByRole("button", { name: /設計/ }).click();
@@ -88,7 +92,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await page.getByLabel("プロジェクト名").fill("設計レビュー");
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("button", { name: /設計レビュー/ })).toBeVisible();
-    expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計レビュー" }] });
+    expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計レビュー" }], ...emptyInbox });
     await page.goto("/#todo");
 
     expect((await setPermission(false)).status()).toBe(200);
@@ -131,6 +135,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       version: 2,
       latestKind: "question",
     });
+    expect(await call(stdio, "list_tasks", { awaiting_agent_only: true })).toEqual({ tasks: [], ...emptyInbox });
     await page.reload();
     await expect(page.locator("#cards .deck")).toContainText(report.message);
     await page.getByRole("button", { name: replyOptions[0] }).click();
@@ -147,7 +152,37 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       version: 3,
       latestKind: "reply",
       message: "全件お願いします",
+      ...pendingInbox,
     });
+    expect(await call(stdio, "list_projects")).toMatchObject(pendingInbox);
+    expect(await call(http, "list_projects")).toMatchObject(emptyInbox);
+    expect(await call(stdio, "list_tasks", { awaiting_agent_only: true })).toMatchObject({
+      tasks: [{ id: task_id, latestKind: "reply" }], ...pendingInbox,
+    });
+    expect(await call(http, "list_tasks", { awaiting_agent_only: true, agent_id: worker.id })).toEqual({ tasks: [], ...emptyInbox });
+    expect(await call(stdio, "list_tasks", { awaiting_agent_only: true, agent_id: creator.id })).toEqual({ tasks: [], ...pendingInbox });
+    expect(await call(stdio, "get_task", { task_id })).toEqual(after);
+    const foreignPage = await browser.newPage({
+      baseURL: url.origin,
+      extraHTTPHeaders: { "x-forwarded-for": "192.0.2.46" },
+    });
+    const foreignClient = new Client({ name: "foreign", version: "1" });
+    try {
+      await login(foreignPage, "mcp-inbox-foreign@example.test");
+      const foreignAgent = await registerAgent(foreignPage, "AI");
+      await foreignClient.connect(new StreamableHTTPClientTransport(url, {
+        requestInit: { headers: { authorization: "Bearer " + foreignAgent.token } },
+      }));
+      expect(await call(foreignClient, "list_projects")).toEqual({
+        projects: [], ...emptyInbox,
+      });
+      expect(await call(foreignClient, "list_tasks", {
+        awaiting_agent_only: true, agent_id: worker.id,
+      })).toEqual({ tasks: [], ...emptyInbox });
+    } finally {
+      await foreignClient.close();
+      await foreignPage.close();
+    }
     const resume = {
       ...report,
       status: "in_progress",
@@ -162,13 +197,14 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
         ...resume,
         version: after.version,
       }),
-    ).toMatchObject({ latestKind: "resume", version: 4 });
+    ).toMatchObject({ latestKind: "resume", version: 4, ...emptyInbox });
     const result = await call(stdio, "complete_task", {
       task_id,
       version: 4,
       summary: "全件確認完了",
       artifact_url: "https://example.org/review",
     });
+    expect(result).toMatchObject(emptyInbox);
     expect(await call(http, "get_task", { task_id })).toEqual(result);
     await page.goto("/#tasks/" + task_id);
     await page.reload();
@@ -204,7 +240,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
           },
         }),
       );
-      expect(await call(other, "list_tasks")).toEqual({ tasks: [] });
+      expect(await call(other, "list_tasks", { awaiting_agent_only: true, agent_id: worker.id })).toEqual({ tasks: [], ...emptyInbox });
       expect((await otherPage.request.patch("/api/tasks/agents/" + outsider.id, {
         headers: { origin: url.origin },
         data: { manageProjects: true },
@@ -212,7 +248,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       expect((await other.callTool({ name: "update_project", arguments: {
         project_id: tag.id, name: "別ボードから編集",
       } })).isError).toBe(true);
-      expect(await call(other, "list_projects")).toEqual({ projects: [] });
+      expect(await call(other, "list_projects")).toEqual({ projects: [], ...emptyInbox });
 
       expect(
         (await other.callTool({ name: "get_task", arguments: { task_id } }))
