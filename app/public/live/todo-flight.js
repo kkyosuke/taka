@@ -61,7 +61,9 @@ window.takaTodoFlight = (() => {
     // Approximate the analytic curve at 120 Hz. WAAPI interpolates poses
     // between dense samples on the compositor; no per-frame DOM reads/writes.
     const count = Math.ceil(duration / (1000 / 120));
-    const times = Array.from({ length: count + 1 }, (_, i) => duration * i / count);
+    // The last timestamp must be exactly duration. Multiply/divide rounding
+    // can otherwise give WAAPI an invalid offset greater than 1.
+    const times = Array.from({ length: count + 1 }, (_, i) => i === count ? duration : duration * (i / count));
     // A short first sample also preserves the outgoing tangent closely at
     // refresh rates between compositor samples.
     if (kind !== "orbit") times.splice(1, 0, 2);
