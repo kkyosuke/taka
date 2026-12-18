@@ -44,7 +44,8 @@ function bindDrafts(container) {
     liveBoard?.bindReplyOptions(form, task, field);
     field.oninput = () => {
       task.draft = field.value;
-      form.querySelector("button[type=submit]").disabled = !task.draft.trim();
+      form.querySelector("button[type=submit]").disabled =
+        !task.draft.trim() && !form.elements.namedItem("reviewDecision")?.value;
       if (form.closest(".deck")) return;
       field.style.height = "auto";
       field.style.height = Math.max(44, field.scrollHeight + 2) + "px";
@@ -52,7 +53,8 @@ function bindDrafts(container) {
     field.oninput();
     form.onsubmit = async (e) => {
       e.preventDefault();
-      if (task.k !== 2 || !field.value.trim()) return;
+      if (task.k !== 2 ||
+          (!field.value.trim() && !form.elements.namedItem("reviewDecision")?.value)) return;
       const deck = form.closest(".deck");
       if (deck?.inert) return;
       if (liveBoard) {
@@ -142,7 +144,7 @@ function renderTodo() {
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
   <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question task-message" data-todo-question>${r.text}</div>` : `<p class="question">${r.text}</p>`}
-  ${answered ? `<div class="mine"><b>あなたの返信</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
+  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
     `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`;

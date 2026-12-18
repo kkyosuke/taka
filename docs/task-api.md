@@ -38,6 +38,10 @@ taka_request "/$id/complete" -d '{"version":5,"message":"確認完了","artifact
 unset TAKA_API_KEY
 ```
 
+### 確認結果を添える返信
+
+ログイン済みの本人が質問に返信する際、`POST /:id/replies` に `reviewDecision` を省略するか、`"approve"`（承認）・`"request_changes"`（修正依頼）のいずれかを明示できます。確認結果を選んだときは `message` を省略でき、その場合は対応するラベルが履歴本文になります。通常返信は本文必須です。既存の質問 ID、版、本人・ボード境界、再開のルールは変わりません。MCP の `get_task` の reply イベントから `reviewDecision` を読みます。`null` の場合は通常返信です。確認結果によってタスクを自動完了しません。
+
 ## HTTP 仕様
 
 以下はすべて `/api/tasks` からの相対パス。書き込みは JSON。AI は Bearer キー、人は Better Auth のセッションを使う。人の書き込みには設定済みオリジンと一致する Origin が必要。ボード、記録者、時刻はサーバーが決める。
