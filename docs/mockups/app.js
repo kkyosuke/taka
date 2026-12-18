@@ -152,10 +152,10 @@ function renderTodo() {
   bindDrafts($("#cards"));
 }
 const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
+const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
 function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
-  const q = $("input").value.trim().toLowerCase();
-  const agent = $("select").value;
+  const { query: q, agent } = taskFilterBar.read();
   const matches = rows.filter(
     (r) =>
       (!agent ||
@@ -227,7 +227,6 @@ function renderBoard() {
       )
       .join("") || '<div class="empty">該当するタスクはありません</div>';
 }
-$("input").oninput = $("select").onchange = renderBoard;
 function renderPlans() {
   if (liveBoard) return liveBoard.renderRuns();
   $("#overview").innerHTML =

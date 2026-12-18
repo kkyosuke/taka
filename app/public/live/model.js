@@ -472,7 +472,6 @@ window.takaBoard = (() => {
       icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2") +
       "<span></span>";
     $("#page-tasks h1").after(notice);
-    $("#project-filter").onchange = renderBoard;
     document.addEventListener("click", (event) => {
       if (event.target.closest("[data-board-retry]") && !loading) sync(true);
     });

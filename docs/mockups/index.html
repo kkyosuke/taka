@@ -11,6 +11,7 @@
     <link rel="icon" href="../../assets/brand/icon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="../../assets/brand/apple-touch-icon.png" sizes="180x180" />
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="filters.css" />
     <link rel="stylesheet" href="detail.css" />
     <link rel="stylesheet" href="deck.css" />
     <link rel="stylesheet" href="settings.css" />
@@ -89,9 +90,9 @@
         </div>
         <div class="tools">
           <div class="tabs" id="filters" role="group" aria-label="状態"></div>
-          <div class="search">
-            <label
-              ><svg viewBox="0 0 24 24">
+          <div class="search task-filter-bar" role="group" aria-label="タスクの検索と絞り込み">
+            <label class="task-filter-bar__query"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="10" cy="10" r="7" />
                 <path d="m15 15 6 6" /></svg
               ><input
@@ -255,6 +256,7 @@
     </template>
     <script src="deck.js"></script>
     <script src="settings.js"></script>
+    <script src="filters.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
