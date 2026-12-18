@@ -203,3 +203,7 @@ Web の「依頼する」で登録した単発タスクも `list_tasks` の `cla
 Bun ワークスペースの [@taka/mcp](../mcp/src/server.ts) は公式 TypeScript SDK と Zod でツールを定義する。[Next.js の POST /mcp](../app/src/app/mcp/route.ts) がリクエストごとに API キーまたは OAuth トークンを検証し、認証済みの担当に限定した操作を渡す。Web と MCP は同じタスクサービスと DB を使う。HTTP はステートレスで JSON 応答を使用する。独立した SSE ストリームは提供しない。
 
 ルートで `bun install --frozen-lockfile` を実行する。`bun run test` は Worker、MCP、DB のテスト、`bun run test:e2e` は Web と 2 種類の MCP 接続の検証、`bun run --cwd mcp test:mutation` は一時コピーを使ったミューテーションテスト。異なる製品で確認する場合は MCP Inspector の stdio 接続と MCPorter の HTTP 接続に別のキーを設定し、上記のレビュー例を試せる。
+
+### フォローアップを提案する
+
+担当中の元タスクに `propose_followup_task`（`task_id`、`title`、`description`、`reason`）で次の仕事を提案できます。戻り値は提案 ID と `status: "pending"` で、タスクはまだ作成されません。元タスク詳細の「承認して作成」をボード所有者が押したときだけ、担当なしの未着手タスクが作成されます。MCP に承認ツールはなく、通常返信や成果の承認でも作成しません。

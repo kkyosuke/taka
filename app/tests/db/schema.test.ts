@@ -644,3 +644,52 @@ test("D1 で認証方式を選択して一般ユーザーを発行する", async
   await assert.rejects(change(appDb, admin, { ...mail, email: password.loginId }, "d1"), {status: 409});
   await assert.rejects(change(appDb, admin, { ...password, loginId: mail.email }, "d1"), {status: 409});
 });
+
+test("D1 follow-up decisions are immutable and atomically create only an owner-approved task", async () => {
+  const { proposeFollowup, decideFollowup, followupDetail } = await import("../../src/server/tasks/followups.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const actor = { boardId: "one", agentId: "a" };
+  const draft = { title: "後続案件", description: "内容\nそのまま", reason: "切り分けるため" };
+  const source = await writeTask(appDb, actor, { title: "提案元" });
+  await recordEvent(appDb, actor, source.id, "claim", {});
+  await assert.rejects(proposeFollowup(appDb, owner, source.id, draft), { status: 403 });
+  await assert.rejects(proposeFollowup(appDb, { ...actor, agentId: "b" }, source.id, draft), { status: 403 });
+  const entry = await proposeFollowup(appDb, actor, source.id, draft);
+  await assert.rejects(proposeFollowup(appDb, actor, source.id, draft), (error) => taskErrorStatus(error) === 409);
+  await assert.rejects(run("UPDATE followup_proposal SET title='tampered' WHERE id=?", entry.id), /invalid followup proposal/);
+  await assert.rejects(run("UPDATE followup_proposal SET decision='approve',decided_by='v',decided_at=?,created_task_id='forged' WHERE id=?", Date.now(), entry.id), /invalid followup proposal/);
+  await assert.rejects(decideFollowup(appDb, actor, source.id, entry.id, { decision: "approve" }), { status: 403 });
+  await assert.rejects(decideFollowup(appDb, { boardId: "two", userId: "v" }, source.id, entry.id, { decision: "approve" }), { status: 404 });
+  assert.equal((await query("SELECT count(*) AS total FROM task WHERE request_id=?", "followup:" + entry.id).first())?.total, 0);
+
+  // Simulate a failure at the task insert: a colliding task ID rolls back approval.
+  await assert.rejects(run("UPDATE followup_proposal SET decision='approve',decided_by='u',decided_at=?,created_task_id=? WHERE id=?", Date.now(), source.id, entry.id), /UNIQUE/);
+  assert.equal((await query("SELECT decision FROM followup_proposal WHERE id=?", entry.id).first())?.decision, null);
+
+  await recordEvent(appDb, actor, source.id, "complete", { version: 1, message: "元の作業は完了" });
+  await assert.rejects(run("DELETE FROM followup_proposal WHERE id=?", entry.id), /invalid followup proposal/);
+  const approvals = await Promise.all([
+    decideFollowup(appDb, owner, source.id, entry.id, { decision: "approve" }),
+    decideFollowup(appDb, owner, source.id, entry.id, { decision: "approve" }),
+  ]);
+  assert.deepEqual(approvals[0], approvals[1]);
+  const id = approvals[0].createdTaskId!;
+  assert.deepEqual(await query("SELECT board_id,title,description,parent_id,assigned_agent_id,dependency_ids FROM task WHERE id=?", id).first(), {
+    board_id: "one", title: draft.title, description: draft.description, parent_id: null, assigned_agent_id: null, dependency_ids: "[]",
+  });
+  assert.equal((await query("SELECT count(*) AS total FROM task WHERE request_id=?", "followup:" + entry.id).first())?.total, 1);
+  assert.equal((await detail(appDb, owner, id)).status, "pending");
+  assert.equal((await detail(appDb, owner, source.id)).status, "completed");
+  assert.deepEqual((await followupDetail(appDb, owner, id, "pending")).followupSource, { id: source.id, title: "提案元" });
+  await assert.rejects(decideFollowup(appDb, owner, source.id, entry.id, { decision: "reject" }), { status: 409 });
+
+  const stopped = await writeTask(appDb, actor, { title: "中止する元タスク" });
+  await recordEvent(appDb, actor, stopped.id, "claim", {});
+  const second = await proposeFollowup(appDb, actor, stopped.id, draft);
+  await controlTask(appDb, owner, stopped.id, "cancel", { version: 1 });
+  await assert.rejects(proposeFollowup(appDb, actor, stopped.id, draft), { status: 409 });
+  await assert.rejects(decideFollowup(appDb, owner, stopped.id, second.id, { decision: "approve" }), (error) => taskErrorStatus(error) === 409);
+  await assert.rejects(decideFollowup(appDb, owner, source.id, second.id, { decision: "reject" }), { status: 404 });
+  assert.equal((await decideFollowup(appDb, owner, stopped.id, second.id, { decision: "reject" })).createdTaskId, null);
+  assert.equal((await query("SELECT count(*) AS total FROM task WHERE request_id=?", "followup:" + second.id).first())?.total, 0);
+});

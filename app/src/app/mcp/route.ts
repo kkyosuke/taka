@@ -7,6 +7,7 @@ import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
 import { resolveActor } from "@/server/tasks/identity";
 import { hasPendingReplies } from "@/server/tasks/inbox";
+import { proposeFollowup } from "@/server/tasks/followups";
 import { saveProject } from "@/server/tasks/projects";
 import {
   detail,
@@ -70,6 +71,7 @@ async function respond(request: Request) {
       },
       list: (params) => listTasks(db, actor, params),
       get: (id) => detail(db, actor, id),
+      proposeFollowup: (id, input) => proposeFollowup(db, actor, id, input),
       write: (change, id) => writeTask(db, actor, change, id),
       record: (id, action, body) => recordEvent(db, actor, id, action, body),
       errorStatus: taskErrorStatus,

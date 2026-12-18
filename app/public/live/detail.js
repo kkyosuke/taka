@@ -102,12 +102,14 @@ async function openTask(row, origin) {
       ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
+      ${followupSection(task)}
       ${duplicateSection(task.duplicateGroup)}
     </div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
     bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
+    bindFollowups(task);
     bindDrafts(dialog);
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
@@ -233,6 +235,75 @@ function openDuplicatePicker(task, save, opener) {
   selectCandidates();
   document.body.append(picker);
   picker.showModal();
+}
+
+function followupSection(task) {
+  if (!task.followupSource && !task.followupProposals?.length) return "";
+  const source = task.followupSource;
+  return `<section class="followup-section" aria-labelledby="followup-heading">
+    <h2 id="followup-heading">${source && !task.followupProposals.length ? "提案元" : "フォローアップの提案"}</h2>
+    ${source ? `<p>提案元のタスク：<a href="${escapeHtml(link(source, "tasks"))}">${escapeHtml(source.title)}</a></p>` : ""}
+    ${task.followupProposals.map(followupCard).join("")}
+  </section>`;
+}
+
+function followupCard(proposal) {
+  const status = proposal.decision === "approve" ? "作成済み" :
+    proposal.decision === "reject" ? "却下済み" : "未承認";
+  return `<article class="followup-card" data-followup-id="${escapeHtml(proposal.id)}">
+    <p class="followup-meta">${escapeHtml(proposal.agentName)} の提案 · <span tabindex="-1">${status}</span></p>
+    <h3>${escapeHtml(proposal.title)}</h3>
+    <dl><div><dt>作業内容</dt><dd>${escapeHtml(proposal.description)}</dd></div>
+    <div><dt>提案理由</dt><dd>${escapeHtml(proposal.reason)}</dd></div></dl>
+    ${proposal.createdTaskId ? `<a href="${escapeHtml(link({ id: proposal.createdTaskId }, "tasks"))}">作成したタスクを開く →</a>` : ""}
+    ${proposal.decision ? "" : `<p class="followup-meta">${proposal.canApprove ? "承認すると、未着手・担当なしで作成します。" : "元タスクが中止されたか、提案した AI が無効なため作成できません。"}</p>
+    <div class="task-buttons">
+      ${proposal.canApprove ? '<button type="button" data-followup-decision="approve">承認して作成</button>' : ""}
+      <button type="button" data-followup-decision="reject">却下</button>
+    </div><p role="alert" hidden></p>`}
+  </article>`;
+}
+
+function bindFollowups(task) {
+  const section = dialog.querySelector(".followup-section");
+  if (!section) return;
+  section.onclick = async (event) => {
+    const button = event.target.closest("button[data-followup-decision]");
+    const card = button?.closest("[data-followup-id]");
+    if (!card || card.dataset.sending) return;
+    const proposal = task.followupProposals.find(({ id }) => id === card.dataset.followupId);
+    if (!proposal || proposal.decision) return;
+    card.dataset.sending = "true";
+    const buttons = card.querySelectorAll("button");
+    buttons.forEach((element) => { element.disabled = true; });
+    const errorText = card.querySelector('[role="alert"]');
+    errorText.hidden = true;
+    try {
+      const response = await liveBoard.api(
+        task.id + "/followups/" + proposal.id + "/decision",
+        "POST", { decision: button.dataset.followupDecision },
+      );
+      Object.assign(proposal, response);
+      if (card.isConnected) {
+        const shouldFocus = card.contains(document.activeElement) || document.activeElement === document.body;
+        card.outerHTML = followupCard(proposal);
+        if (shouldFocus) {
+          const updated = [...section.querySelectorAll("[data-followup-id]")]
+            .find((element) => element.dataset.followupId === proposal.id);
+          updated?.querySelector(".followup-meta span")?.focus({ preventScroll: true });
+        }
+      }
+      // The #tasks link uses the board cache. Sync before it is needed.
+      if (proposal.createdTaskId) await liveBoard.sync();
+    } catch (error) {
+      if (!card.isConnected) return;
+      errorText.textContent = error.message;
+      errorText.hidden = false;
+      buttons.forEach((element) => { element.disabled = false; });
+      delete card.dataset.sending;
+      if (document.activeElement === document.body) button.focus({ preventScroll: true });
+    }
+  };
 }
 
 function taskLinks(task) {

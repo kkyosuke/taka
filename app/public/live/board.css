@@ -989,3 +989,32 @@ taka-install {
   min-height: 2.5rem;
   margin: .3rem 0 .75rem;
 }
+
+.followup-section {
+  display: grid;
+  gap: 12px;
+  margin-block: 20px;
+  overflow-wrap: anywhere;
+}
+.followup-section h2, .followup-card h3 { margin: 0; }
+.followup-section h2 { font-size: 1.1rem; }
+.followup-card {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid #d8e2f2;
+  border-radius: 14px;
+  background: #fff;
+}
+.followup-card .followup-meta {
+  color: #526789;
+  font-size: .83rem;
+  margin: 0 0 10px;
+}
+.followup-card dl { display: block; }
+.followup-card dl div { display: block; margin-block: 12px; }
+.followup-card dd { margin: 4px 0 0; white-space: pre-wrap; }
+.followup-card button[data-followup-decision="approve"] {
+  background: #2449c0;
+  color: white;
+  border-color: #2449c0;
+}

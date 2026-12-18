@@ -30,6 +30,7 @@ export interface TaskOperations {
   saveSchedule(change: ScheduleChange): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
   get(id: string): Promise<{ latestKind: string | null }>;
+  proposeFollowup(id: string, draft: { title: string; description: string; reason: string }): Promise<object>;
   write(change: Change, id?: string): Promise<object>;
   record(
     id: string,
@@ -104,6 +105,7 @@ export function createServer(tasks: TaskOperations) {
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
         "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
+        "次の作業を人に提案する場合は propose_followup_task を使います。提案はタスクを作らず、ボード所有者が元タスクで明示的に承認した場合だけ未着手タスクが作成されます。通常返信・成果の承認・候補選択は提案の承認ではありません。",
         "成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
       ].join("\n"),
@@ -192,6 +194,20 @@ export function createServer(tasks: TaskOperations) {
       }).refine(({ name, color }) => name !== undefined || color !== undefined, "変更する項目を指定してください。"),
     },
     ({ project_id, ...change }) => run(() => tasks.saveProject(change, project_id), "project"),
+  );
+  server.registerTool(
+    "propose_followup_task",
+    {
+      description: "担当中のタスクに、次のタスク案を一件提案します。タスクを作らず、元タスクの詳細で所有者の承認を待ちます。",
+      annotations: create,
+      inputSchema: z.strictObject({
+        task_id: id,
+        title,
+        description: z.string().max(10000).trim().min(1),
+        reason: message,
+      }),
+    },
+    ({ task_id, ...draft }) => run(() => tasks.proposeFollowup(task_id, draft)),
   );
   server.registerTool(
     "list_tasks",

@@ -10,6 +10,7 @@ const tasks: TaskOperations = {
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
+  proposeFollowup: async (id, draft) => ({ id, ...draft, status: "pending" }),
   saveProject: async (change, id) => ({ ...change, id: id ?? "new" }),
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
@@ -95,6 +96,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "list_projects",
     "list_schedules",
     "list_tasks",
+    "propose_followup_task",
     "report_progress",
     "update_project",
     "update_schedule",
@@ -121,7 +123,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
       {
         readOnlyHint: readOnly,
         destructiveHint:
-          !readOnly && !["create_task", "create_schedule", "create_project"].includes(name),
+          !readOnly && !["create_task", "create_schedule", "create_project", "propose_followup_task"].includes(name),
         openWorldHint: false,
       },
       name,
@@ -507,4 +509,26 @@ test("全MCP成功応答の inbox を表示し、追加の確認失敗後も確�
   assert.deepEqual(saved.structuredContent, { id: "saved", version: 0 });
   assert.doesNotMatch(JSON.stringify(saved), /private DB error/);
   assert.equal((await call("list_tasks", { awaiting_agent_only: "true" }, backend)).isError, true);
+});
+
+test("MCP proposes a follow-up without task creation or an approval operation", async () => {
+  const valid = { task_id: "source", title: " next ", description: " body ", reason: " why " };
+  let calls = 0;
+  const backend = {
+    ...tasks,
+    write: async () => assert.fail("proposal must not write a task"),
+    proposeFollowup: async (id: string, draft: { title: string; description: string; reason: string }) => {
+      calls++;
+      assert.equal(id, "source");
+      assert.deepEqual(draft, { title: "next", description: "body", reason: "why" });
+      return { id: "proposal", sourceId: id, status: "pending" };
+    },
+  };
+  assert.deepEqual((await call("propose_followup_task", valid, backend)).structuredContent, {
+    id: "proposal", sourceId: "source", status: "pending", ...emptyInbox,
+  });
+  for (const input of [{ ...valid, decision: "approve" }, { ...valid, reason: "" }, { ...valid, description: "" }])
+    assert.equal((await call("propose_followup_task", input, backend)).isError, true);
+  assert.equal((await call("approve_followup_task", { id: "proposal" }, backend)).isError, true);
+  assert.equal(calls, 1);
 });
