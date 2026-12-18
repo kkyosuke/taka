@@ -201,7 +201,7 @@ test.describe("スマホでのスクロール", () => {
       await expect(mobileRow).toHaveCSS("border-bottom-width", "1px");
     }
     const list = page.locator("#list");
-    const ongoing = list.getByRole("region", { name: /完了以外/ });
+    const ongoing = list.getByRole("region", { name: /^未着手/ });
     const completed = list.getByRole("region", { name: /^完了\s/ });
     await expect(ongoing.locator(".row")).toHaveCount(12);
     await expect(completed.locator(".row")).toHaveCount(2);
@@ -260,7 +260,7 @@ test.describe("Androidの「すべて」一覧", () => {
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
     await page.goto("/?mobile-groups=1#tasks");
-    const ongoing = page.locator("#list").getByRole("region", { name: /完了以外/ });
+    const ongoing = page.locator("#list").getByRole("region", { name: /^未着手/ });
     const completed = page.locator("#list").getByRole("region", { name: /^完了\s/ });
     await expect(ongoing.getByRole("heading")).toContainText("28");
     await expect(completed.getByRole("heading")).toContainText("2");
@@ -275,8 +275,35 @@ test.describe("Androidの「すべて」一覧", () => {
     await completed.getByRole("button", { name: "過去分を表示" }).tap();
     await expect(completed.getByRole("heading")).toContainText("4");
     await expect(completed).toContainText("境界の直前に完了");
-    await page.locator("#filters").getByRole("button", { name: "完了", exact: true }).tap();
+    await page.getByRole("button", { name: "絞り込み", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "絞り込み" });
+    await sheet.getByRole("combobox", { name: "ステータス" }).selectOption("3");
+    await sheet.getByRole("button", { name: "適用" }).tap();
     await expect(page.locator("#list .row")).toHaveCount(4);
     await expect(page.locator("#list")).not.toContainText("未着手");
   });
+});
+
+
+test("スマホで今日の完了がなくても過去分を開閉でき、空の区分は出さない", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.236" });
+  await seed(page, "mobile-history-only", true);
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), today: "2026-07-18" } });
+  });
+  await page.goto("/?past-only#tasks");
+  const list = page.locator("#list");
+  const done = list.getByRole("region", { name: /^完了/ });
+  const past = list.getByRole("button", { name: "過去分を表示" });
+  await expect(past).toBeVisible();
+  await expect(done).toHaveCount(0);
+  await past.click();
+  await expect(done.locator(".row")).toHaveCount(4);
+  const todayOnly = done.getByRole("button", { name: "本日分のみ表示" });
+  await expect(todayOnly).toBeFocused();
+  await todayOnly.click();
+  await expect(done).toHaveCount(0);
+  await expect(past).toBeFocused();
 });

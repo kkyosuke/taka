@@ -4,7 +4,7 @@ import { agentClient, login, registerAgent } from "./task-client";
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.126" } });
 
 test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再質問に追従する", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 820 });
+  await page.setViewportSize({ width: 1256, height: 820 });
   await login(page, "board-review-waits@example.test");
   // Keep this synthetic board out of the shared notification-dispatch fixture.
   const quiet = await page.request.patch("/api/tasks/notifications", {
@@ -47,8 +47,8 @@ test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再
   await counts(1, 1);
 
   for (const width of [320, 390, 1256]) {
-    await page.setViewportSize({ width, height: 820 });
     await all.click();
+    await page.setViewportSize({ width, height: 820 });
     const mobile = width <= 800;
     const list = page.locator(mobile ? "#list" : "#board");
     const firstLink = list.getByRole("link", { name: "人への初回確認", exact: true });
@@ -60,6 +60,9 @@ test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再
       const secondBadge = list.locator("article").filter({ has: page.getByRole("link", { name: "返信後に再確認するタスク", exact: true }) }).locator(".tag").first();
       await expect(firstBadge).toHaveText("確認待ち");
       await expect(secondBadge).toHaveText("AIの再開待ち");
+      await expect(list.getByRole("region", { name: /^確認待ち/ })).toContainText("人への初回確認");
+      await expect(list.getByRole("region", { name: /^AIの再開待ち/ })).toContainText("返信後に再確認するタスク");
+      await expect(filters).toBeHidden();
       expect(await firstBadge.evaluate((node) => getComputedStyle(node).backgroundColor))
         .not.toBe(await secondBadge.evaluate((node) => getComputedStyle(node).backgroundColor));
     } else {
@@ -73,6 +76,10 @@ test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再
       expect((await aiLane.boundingBox())!.y).toBeGreaterThan((await humanLane.boundingBox())!.y);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (mobile) {
+      await page.setViewportSize({ width: 1256, height: 820 });
+      continue;
+    }
     expect((await human.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect((await ai.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await human.focus();

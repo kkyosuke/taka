@@ -48,9 +48,9 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
       path: test.info().outputPath("request-" + name + ".png"),
     });
   await button("絞り込み").click();
-  await page
-    .getByLabel("プロジェクト", { exact: true })
-    .selectOption(projectId);
+  const filterSheet = page.getByRole("dialog", { name: "絞り込み" });
+  await filterSheet.getByRole("combobox", { name: "プロジェクト", exact: true }).selectOption(projectId);
+  await filterSheet.getByRole("button", { name: "適用", exact: true }).click();
   await page.getByRole("link", { name: "タスクを追加" }).click();
   await create.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(project).toHaveValue(projectId);

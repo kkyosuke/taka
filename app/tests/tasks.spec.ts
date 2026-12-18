@@ -121,8 +121,8 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.goto("/#tasks");
   await page.reload();
   await page.getByLabel("タスクを検索").fill("日次");
-  await page
-    .getByLabel("プロジェクト", { exact: true })
+  await page.locator("#task-filter-options")
+    .getByRole("combobox", { name: "プロジェクト", exact: true })
     .selectOption(projectId);
   await page.locator("#board .card").click();
   await expect(page.locator("#w02")).toContainText("除外します");
