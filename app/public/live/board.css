@@ -106,6 +106,28 @@ p.question,
   display: inline-block;
   padding-left: 0;
 }
+/* The signed-in detail is a routed section below the actual board header. */
+body[data-authenticated] main:has(> #w02:not([hidden])) > section {
+  display: none;
+}
+#w02 .w-context {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+#w02 .w-context .w-return {
+  margin: 0;
+}
+#w02 .w-task-code {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+#w02 .w-context + .w-titlebar {
+  margin-top: 16px;
+}
 #w02 dd {
   max-width: 64%;
   text-align: right;
