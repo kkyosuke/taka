@@ -101,23 +101,20 @@ function todoEmptyCard(setup) {
     </div>
   </article>`;
 }
-function placeTodoDeckTools(aboveCards, compact = false) {
+function placeTodoDeckTools(aboveCards) {
   const tools = $(".deck-tools");
   const anchor = aboveCards ? $("#cards") : $("#todo-empty-status");
-  const compactActions = compact ? $("#todo-compact-actions") : null;
-  if (compactActions ? tools.parentElement === compactActions
-    : aboveCards ? tools.nextElementSibling === anchor : tools.previousElementSibling === anchor)
+  if (aboveCards ? tools.nextElementSibling === anchor : tools.previousElementSibling === anchor)
     return;
   const focused = tools.contains(document.activeElement) ? document.activeElement : null;
-  if (compactActions) compactActions.append(tools);
-  else if (aboveCards) anchor.before(tools);
+  if (aboveCards) anchor.before(tools);
   else anchor.after(tools);
   focused?.focus({ preventScroll: true });
 }
 
 function setTodoReplyHistory(visible) {
   const button = $("#reply-history");
-  button.hidden = !visible;
+  button.hidden = !visible || (Boolean(liveBoard) && phone.matches);
   button.textContent = answered ? "← Todo に戻る" : "返信履歴";
   button.onclick = () => {
     answered = !answered;
@@ -127,12 +124,13 @@ function setTodoReplyHistory(visible) {
 }
 
 function renderTodo() {
+  const mobileTodo = Boolean(liveBoard) && phone.matches;
+  if (mobileTodo) answered = false;
+  $("#inbox").hidden = mobileTodo;
   window.takaTodoFlight?.update();
   if (liveBoard?.showTodoLoading()) {
-    const loading = $("#page-todo").hasAttribute("data-todo-loading");
-    const compactLoading = phone.matches && loading;
-    placeTodoDeckTools(false, compactLoading);
-    setTodoReplyHistory(compactLoading || (phone.matches && answered));
+    placeTodoDeckTools(false);
+    setTodoReplyHistory(false);
     $("#badge").hidden = true;
     $("#attention").hidden = true;
     $("#prompt").innerHTML =
@@ -203,7 +201,7 @@ function renderTodo() {
   };
   const mobile = phone.matches && !answered && n > 0;
   $("#page-todo").classList.toggle("single-todo", mobile);
-  placeTodoDeckTools(phone.matches && (mobile || answered), compact);
+  placeTodoDeckTools(phone.matches && (mobile || answered));
   if (mobile) {
     renderDeck(waiting);
     finishCards(waiting.filter((task) => task.id === currentId));

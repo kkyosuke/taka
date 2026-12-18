@@ -187,11 +187,10 @@ html:has(body[data-authenticated]) {
 }
 @media (max-width: 800px) {
   #page-todo:is([data-todo-loading], [data-todo-compact]) > .hero,
-  #page-todo[data-todo-loading] .todo-loading,
-  #page-todo[data-todo-loading] .todo-compact-copy {
+  #page-todo[data-todo-loading] .todo-loading {
     display: none;
   }
-  #page-todo:is([data-todo-loading], [data-todo-compact]) > #todo-compact-status {
+  #page-todo[data-todo-compact]:not([data-todo-loading]) > #todo-compact-status {
     display: block;
   }
   .todo-compact-banner {
@@ -242,13 +241,6 @@ html:has(body[data-authenticated]) {
     gap: 10px;
     margin-block-start: 4px;
   }
-  #page-todo[data-todo-loading] #todo-compact-actions .deck-tools {
-    visibility: visible;
-  }
-  #todo-compact-actions .deck-tools {
-    margin: 0 0 0 auto;
-    padding: 0;
-  }
   #todo-compact-actions a,
   #todo-compact-setup {
     display: inline-flex;
@@ -259,7 +251,5 @@ html:has(body[data-authenticated]) {
     font-size: 13px;
     font-weight: 650;
   }
-  #page-todo[data-todo-loading] #todo-compact-actions a {
-    visibility: hidden;
-  }
+
 }

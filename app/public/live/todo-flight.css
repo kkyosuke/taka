@@ -1,60 +1,19 @@
-.todo-waiting-sky {
-  display: none;
-}
-
 @media (max-width: 800px) {
-  #page-todo[data-todo-loading] .todo-compact-banner {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(166deg, #e8f1fe, #edf5ff 58%, #e4effd);
-  }
-  #page-todo[data-todo-loading] .todo-compact-banner img {
-    visibility: hidden;
-  }
-  #page-todo[data-todo-loading] .todo-waiting-sky {
-    display: block;
-    position: absolute;
-    inset: 0;
+  /* A static first paint also serves people who reduce motion. The shared
+     sky already supplies the quiet clouds, so no second panel is needed. */
+  #page-todo[data-todo-loading]:not([hidden]):not(:has(.todo-flight-stage))::before {
+    content: "";
+    position: fixed;
+    inset-inline-start: 50%;
+    inset-block-start: 50%;
+    width: 54px;
+    height: 54px;
+    transform: translate(-50%, -50%);
+    background: url("/brand/mascot.svg") center / contain no-repeat;
     pointer-events: none;
   }
-  .todo-waiting-sky i {
-    --cloud-size: 86px;
-    position: absolute;
-    bottom: var(--cloud-bottom);
-    left: var(--cloud-left);
-    width: var(--cloud-size);
-    height: calc(var(--cloud-size) * .22);
-    border-radius: 99px;
-    color: #fff;
-    background: currentColor;
-    opacity: var(--cloud-opacity);
-  }
-  .todo-waiting-sky i::before,
-  .todo-waiting-sky i::after {
-    content: "";
-    position: absolute;
-    bottom: 4px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-  .todo-waiting-sky i::before { left: 17%; width: 38%; aspect-ratio: 1; }
-  .todo-waiting-sky i::after { right: 18%; width: 30%; aspect-ratio: 1; }
-  .todo-waiting-sky i:nth-child(1) {
-    --cloud-left: 7%;
-    --cloud-bottom: 15px;
-    --cloud-opacity: .76;
-  }
-  .todo-waiting-sky i:nth-child(2) {
-    --cloud-size: 72px;
-    --cloud-left: 44%;
-    --cloud-bottom: 42px;
-    --cloud-opacity: .52;
-  }
-  .todo-waiting-sky i:nth-child(3) {
-    --cloud-size: 96px;
-    --cloud-left: 76%;
-    --cloud-bottom: 16px;
-    --cloud-opacity: .85;
+  body:has(#page-todo[data-todo-loading]:not([hidden]), #page-todo .todo-flight-stage) .home-icon .bird {
+    animation: none;
   }
   .todo-flight-stage {
     position: fixed;
@@ -69,20 +28,47 @@
     width: 54px;
     height: 54px;
     margin: -27px 0 0 -27px;
-    filter: drop-shadow(0 4px 6px #173c821a);
+    will-change: transform, opacity;
   }
-  body:has(.todo-flight-stage[data-phase="orbit"]) .home-icon .bird {
-    visibility: hidden;
+  .todo-flight-face {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    will-change: transform, opacity;
   }
   #page-todo:has(.todo-flight-stage[data-phase="greet"]) .todo-compact-banner img {
     visibility: hidden;
   }
-  /* A translated card must not enlarge the mobile viewport, or shift the
-     fixed navigation, while it moves through the edge of its own deck. */
-  #page-todo:has(.todo-flight-stage[data-phase="land"]) .parcel {
-    overflow: clip;
+  /* The sticky app chrome covers the card as it scrolls beneath it. */
+  body[data-authenticated]:has(#page-todo:not([hidden])) > header {
+    z-index: 2;
   }
-  #page-todo:has(.todo-flight-stage[data-phase="land"]) .deck:not(.outgoing) .hawk {
+  /* The standing mascot is part of the real card, not a fixed overlay.
+     Its yellow feet (near 80% of the image) touch the card's top edge. */
+  .todo-perched-bird {
+    position: absolute;
+    inset-block-start: -44px;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    width: 54px;
+    height: 54px;
+    max-width: none;
+    object-fit: contain;
+    pointer-events: none;
+    z-index: 1;
+  }
+  /* Re-show the full mascot at exactly the flying mascot's last pose.
+     The old clipped patrol bird is only used for the send-off animation. */
+  body[data-authenticated] #page-todo .deck:not(.deliver) .hawk,
+  #page-todo:has(.todo-flight-stage[data-phase="land"]) .todo-perched-bird,
+  #cards:has(.deliver.outgoing) .todo-perched-bird,
+  .outgoing .todo-perched-bird {
     visibility: hidden;
+  }
+  body[data-authenticated] #page-todo .deck:not(.deliver) .hawk {
+    animation: none;
   }
 }
