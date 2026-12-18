@@ -27,7 +27,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   const assignee = page.getByRole("combobox", { name: "担当 AI" });
   const project = page.getByRole("combobox", { name: "プロジェクト" });
-  const toggle = page.getByRole("button", { name: /絞り込み/ });
+  const toggle = page.getByRole("button", { name: /^絞り込み(?:\s+\d+)?$/ });
   await toggle.click();
   await expect(
     project.locator("option").filter({ hasText: "長いプロジェクト名" }),
@@ -111,6 +111,26 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
       await toggle.click();
       await expect(assignee).toHaveValue(agent.id);
       await expect(project).toHaveValue(projectId);
+      const labels = page.getByRole("list", { name: "適用中の絞り込み" });
+      await expect(labels).toContainText("長いエージェント名");
+      await expect(labels).toContainText("長いプロジェクト名");
+      await toggle.click();
+      const inProgress = page.getByRole("button", { name: "進行中", exact: true });
+      await inProgress.click();
+      const clear = page.getByRole("button", { name: "検索と絞り込みを解除" });
+      await expect(clear).toBeVisible();
+      expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await clear.focus();
+      await page.keyboard.press("Enter");
+      await expect(clear).toBeHidden();
+      await expect(search).toHaveValue("");
+      await expect(search).toBeFocused();
+      await expect(inProgress).toHaveAttribute("aria-pressed", "true");
+      await page.getByRole("button", { name: "すべて", exact: true }).click();
+      await toggle.click();
+      await expect(assignee).toHaveValue("");
+      await expect(project).toHaveValue("");
     }
     await search.fill("");
     await assignee.selectOption("");

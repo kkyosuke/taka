@@ -1155,3 +1155,42 @@ nav .nav-short-label {
     background: #f5f8fd;
   }
 }
+
+@media (max-width: 800px) {
+  #list .row .task-list-detail strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  #list [data-board-message]:not([data-mobile-message-ready]) {
+    max-block-size: 3lh;
+    overflow: hidden;
+  }
+  .mobile-task-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    margin: 5px 0 0;
+    color: #4f6383;
+    font-size: 13px;
+    white-space: pre-line;
+  }
+  .mobile-task-excerpt:has(+ details[open]) {
+    display: none;
+  }
+  .mobile-task-message summary {
+    display: list-item;
+    width: fit-content;
+    min-height: 44px;
+    align-content: center;
+    padding: 0 6px 0 0;
+    color: var(--blue);
+    font-weight: 700;
+  }
+  .mobile-task-message[open] .mobile-task-message__show,
+  .mobile-task-message:not([open]) .mobile-task-message__hide {
+    display: none;
+  }
+}
