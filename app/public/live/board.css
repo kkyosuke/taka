@@ -350,7 +350,6 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   min-height: 44px;
 }
 
-.request-actions,
 #new-request,
 #request-editor :is(header, footer) {
   display: flex;
@@ -373,6 +372,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 #new-request {
   gap: 5px;
+  white-space: nowrap;
 }
 #new-request span {
   font-size: 20px;
@@ -471,10 +471,6 @@ body:has(#request-editor[open]) {
     flex: 1;
     padding: 0 5px;
     min-height: 50px;
-  }
-  .request-actions {
-    margin-left: auto;
-    gap: 6px;
   }
   #new-request {
     padding: 0 10px;
@@ -634,13 +630,6 @@ body:has(#request-editor[open]) {
 }
 #request-editor :is(input, select, textarea) {
   scroll-margin-bottom: 82px;
-}
-/* The title and request button keep their positions as the count changes. */
-#page-tasks .title {
-  justify-content: flex-start;
-}
-#page-tasks .request-actions {
-  margin-left: auto;
 }
 #stall-alert {
   display: inline-flex;

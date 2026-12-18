@@ -115,6 +115,20 @@ test.describe("スマホでのスクロール", () => {
       Object.defineProperty(window, "IntersectionObserver", { value: undefined });
     });
     await page.goto("/?board-feed=1#tasks");
+    const mobileSections = page.locator("#list .mobile-task-group");
+    const mobileRow = mobileSections.first().locator(".row").first();
+    await expect(mobileRow).toBeVisible();
+    for (const width of [320, 390, 320]) {
+      await page.setViewportSize({ width, height: 780 });
+      const contentWidth = (await page.getByRole("main").boundingBox())!.width;
+      for (const row of [mobileSections.first(), mobileRow]) {
+        const bounds = (await row.boundingBox())!;
+        expect(bounds.x).toBe(0);
+        expect(bounds.width).toBe(contentWidth);
+        await expect(row).toHaveCSS("border-radius", "0px");
+      }
+      await expect(mobileRow).toHaveCSS("border-bottom-width", "1px");
+    }
     const list = page.locator("#list");
     const ongoing = list.getByRole("region", { name: /完了以外/ });
     const completed = list.getByRole("region", { name: /^完了\s/ });
