@@ -3,6 +3,7 @@ import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
+import { decideFollowup, followupDetail } from "@/server/tasks/followups";
 import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
 import {
   assignTask,
@@ -87,7 +88,8 @@ async function respond(request: Request, context: Context) {
         if (id === "board") return json(await boardSnapshot(db, actor));
         const record = await detail(db, actor, id);
         return json(actor.userId
-          ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id) }
+          ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id),
+              ...await followupDetail(db, actor, id, record.status) }
           : record);
       }
       missing();
@@ -95,6 +97,8 @@ async function respond(request: Request, context: Context) {
     const input = method === "DELETE" ? {} : await parseBody(request);
     if (id === "agents" || id === "projects")
       return json(await manage(db, actor, path, method, input));
+    if (method === "POST" && path.length === 4 && action === "followups" && path[3] === "decision")
+      return json(await decideFollowup(db, actor, id, path[2], input));
     if (method === "POST" && path.length === 0)
       return json(await writeTask(db, actor, input), 201);
     if (method === "PATCH" && path.length === 2 && action === "assignment")

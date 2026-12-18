@@ -128,10 +128,16 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     await expect(field).toBeFocused();
     finishWasm();
     await expect(body.locator(".jiku-fence .jk-str")).toContainText("確認の流れ");
-    await expect(cards.locator(".instructions").getByRole("link", { name: "作業資料" }))
-      .toHaveAttribute("href", "https://example.com/work");
     await expect(field).toBeFocused();
     await expect(field).toHaveValue(answer);
+    const history = cards.locator(".todo-context");
+    await expect(history.locator(".instructions")).toBeHidden();
+    await history.locator("summary").click();
+    await expect(history.getByRole("link", { name: "作業資料" }))
+      .toHaveAttribute("href", "https://example.com/work");
+    await expect(history.getByRole("link", { name: "作業資料" })).toHaveAttribute("target", "_blank");
+    await history.locator("summary").click();
+    await expectNewTab(page, body.locator(".todo-question-links").getByRole("link", { name: "example.com", exact: true }), bare);
     await expect(body.locator("img[src=x]")).toHaveCount(0);
     await body.getByRole("button", { name: "全文を表示" }).click();
     await expect(body.getByRole("link")).toHaveCount(2);

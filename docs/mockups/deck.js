@@ -13,9 +13,68 @@ function setupTodoHawk(icon) {
   }
   icon.append(bird);
 
+  // Short, varied movements inside the orb. Routine board rerenders write
+  // the same data-flight value; only a real change or an idle period animates.
+  const link = icon.closest("a");
+  const moves = {
+    rest: ["bob", "look", "settle"],
+    hover: ["orbit", "glide", "bob"],
+    dash: ["bank", "swoop", "orbit"],
+  };
+  let previousMove, idleTimer, previousFlight, wasTodo;
+  const isTodo = () => link.getAttribute("aria-current") === "page";
+  const blocked = () =>
+    !phone.matches || reducedMotion.matches || document.hidden ||
+    document.body.classList.contains("todo-keyboard-open") ||
+    document.activeElement?.matches(".reply :is(textarea, input, select)") ||
+    icon.classList.contains("steering");
+  const stopFlight = () => icon.classList.remove("is-flying");
+  const fly = () => {
+    const pool = moves[icon.dataset.flight];
+    if (blocked() || !pool || icon.classList.contains("is-flying")) return;
+    const choices = pool.filter((move) => move !== previousMove);
+    previousMove = choices[Math.floor(Math.random() * choices.length)];
+    icon.dataset.hawkMotion = previousMove;
+    icon.classList.add("is-flying");
+  };
+  const reschedule = () => {
+    clearTimeout(idleTimer);
+    if (blocked()) {
+      stopFlight();
+      return;
+    }
+    if (!isTodo()) return;
+    idleTimer = setTimeout(() => {
+      fly();
+      reschedule();
+    }, 18000 + Math.floor(Math.random() * 7000));
+  };
+  bird.addEventListener("animationend", (event) => {
+    if (event.target === bird) stopFlight();
+  });
+  for (const medium of [reducedMotion, phone]) medium.addEventListener("change", reschedule);
+  document.addEventListener("visibilitychange", reschedule);
+  for (const event of ["focusin", "focusout"]) {
+    document.addEventListener(event, () => queueMicrotask(reschedule));
+  }
+  const stateChanged = new MutationObserver(() => {
+    const next = icon.dataset.flight;
+    const active = isTodo();
+    if (next === previousFlight && active === wasTodo) return;
+    if (next !== previousFlight || active) fly();
+    previousFlight = next;
+    wasTodo = active;
+    reschedule();
+  });
+  stateChanged.observe(icon, { attributes: true, attributeFilter: ["data-flight"] });
+  stateChanged.observe(link, { attributes: true, attributeFilter: ["aria-current"] });
+  new MutationObserver(reschedule).observe(document.body, {
+    attributes: true, attributeFilter: ["class"],
+  });
+
   // Keep a tap on the link distinct from steering the bird.
   let startX, dragged;
-  icon.closest("a").draggable = false;
+  link.draggable = false;
   icon.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     icon.setPointerCapture(event.pointerId);
@@ -26,6 +85,8 @@ function setupTodoHawk(icon) {
     if (!icon.hasPointerCapture(event.pointerId)) return;
     if (!dragged && Math.abs(event.clientX - startX) < 6) return;
     dragged = true;
+    if (reducedMotion.matches) return;
+    stopFlight();
     const rect = icon.getBoundingClientRect();
     const offset = event.clientX - rect.left - rect.width / 2;
     icon.style.setProperty(
@@ -37,11 +98,15 @@ function setupTodoHawk(icon) {
   icon.onlostpointercapture = () => {
     icon.classList.remove("steering");
     icon.style.removeProperty("--steer");
+    reschedule();
   };
   icon.onclick = (event) => {
     if (dragged && event.detail) {
       event.preventDefault();
       event.stopPropagation();
+    } else {
+      fly();
+      reschedule();
     }
   };
 }
@@ -72,9 +137,86 @@ function todoQuestionText(task) {
   const key = task.questionKey ?? task.raw.latestEventId;
   return `<div class="todo-question-preview" data-question-key="${key}">
     <div class="todo-question-excerpt" hidden></div>
+    <div class="todo-question-links" hidden></div>
     <button type="button" class="todo-question-toggle" aria-controls="todo-question-${key}" aria-expanded="false" hidden>全文を表示</button>
     <div class="task-message" id="todo-question-${key}" data-todo-question>${task.text}</div>
   </div>`;
+}
+
+const expandedTodoContext = new Set();
+const questionSegmenter = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
+function cutQuestionText(text, maximum) {
+  let result = "", count = 0;
+  const parts = questionSegmenter ? questionSegmenter.segment(text) : text;
+  for (const part of parts) {
+    if (count++ === maximum) return { result: result.trimEnd() + "…", shortened: true };
+    result += typeof part === "string" ? part : part.segment;
+  }
+  return { result, shortened: false };
+}
+
+function todoLinkLabel(link, url) {
+  const label = link.textContent.trim();
+  if (label && !/^https?:\/\//i.test(label) && !cutQuestionText(label, 32).shortened)
+    return label;
+  const pr = url.hostname === "github.com" && /^\/[^/]+\/[^/]+\/pull\/(\d+)\/?$/.exec(url.pathname);
+  return pr ? "GitHub PR #" + pr[1] : url.hostname;
+}
+
+function todoQuestionSummary(message) {
+  const copy = message.cloneNode(true);
+  const safe = new Map();
+  let compacted = false;
+  for (const link of copy.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href");
+    const url = URL.parse(href);
+    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password)
+      continue;
+    const label = todoLinkLabel(link, url);
+    if (!safe.has(href)) safe.set(href, label);
+    compacted ||= link.textContent.trim() !== label;
+    link.textContent = label;
+  }
+  const text = copy.textContent.replace(/\s+/gu, " ").trim();
+  return { ...cutQuestionText(text, 120), compacted, safe };
+}
+
+function todoContext(task) {
+  const prior = liveBoard && task.previousReview;
+  const description = taskProgress(task);
+  const reports = (task.reports || []).slice(-2);
+  if (!prior && !description && !reports.length) return "";
+  const key = todoQueueKey(task);
+  return `<details class="todo-context" data-todo-context="${liveBoard ? escapeHtml(key) : key}"${expandedTodoContext.has(String(key)) ? " open" : ""}>
+    <summary>${prior ? "前回の確認・経緯" : "作業内容・経緯"}</summary>
+    <div class="todo-context-content">
+      ${prior ? `<section><strong>前回の確認</strong><div class="task-message" data-todo-previous-question>${escapeHtml(prior.question)}</div>
+      <strong>あなたの返信${reviewDecisionBadge(prior.reviewDecision)}</strong><div class="task-message" data-todo-previous-response>${escapeHtml(prior.body)}</div></section>` : ""}
+      ${description ? `<section><strong>作業内容</strong>${description}</section>` : ""}
+      ${reports.length ? `<section><strong>直近の進捗</strong><ol class="reports">${reports.map(([at, text], index) =>
+        `<li><time>${at}</time><div class="task-message" data-todo-report="${index}">${text}</div></li>`).join("")}</ol></section>` : ""}
+    </div>
+  </details>`;
+}
+
+function rememberTodoContext(cards) {
+  for (const details of cards.querySelectorAll("[data-todo-context]")) {
+    if (details.open) expandedTodoContext.add(details.dataset.todoContext);
+    else expandedTodoContext.delete(details.dataset.todoContext);
+  }
+}
+
+function captureTodoContextFocus(cards) {
+  const active = document.activeElement;
+  if (!active?.matches(".todo-context summary") || !cards.contains(active)) return () => {};
+  const key = active.parentElement.dataset.todoContext;
+  return () => {
+    [...cards.querySelectorAll("[data-todo-context]")]
+      .find((details) => details.dataset.todoContext === key)
+      ?.querySelector("summary")?.focus({ preventScroll: true });
+  };
 }
 
 function bindTodoQuestions(cards) {
@@ -86,17 +228,34 @@ function bindTodoQuestions(cards) {
     const toggle = panel.querySelector(".todo-question-toggle");
     const key = panel.dataset.questionKey;
     const lineHeight = parseFloat(getComputedStyle(message).lineHeight);
-    const long = message.offsetHeight > 4 * lineHeight + 1;
+    const summary = todoQuestionSummary(message);
+    const long = summary.shortened || summary.compacted || summary.safe.size > 2 ||
+      message.offsetHeight > 4 * lineHeight + 1;
     const open = long && expandedTodoQuestions.has(key);
     const clipped = long && !open;
-    // Only the excerpt is clipped. A collapsed message must not have
-    // invisible keyboard tab stops from the underlying formatted links.
-    excerpt.textContent = clipped ? message.textContent : "";
+    excerpt.textContent = clipped ? summary.result : "";
     excerpt.hidden = !clipped;
+    const links = panel.querySelector(".todo-question-links");
+    const primary = [...summary.safe].slice(0, 2);
+    const extra = summary.safe.size - primary.length;
+    const signature = JSON.stringify(primary.concat(extra));
+    if (links.dataset.signature !== signature) {
+      links.dataset.signature = signature;
+      links.replaceChildren(...primary.map(([href, label]) => {
+        const a = document.createElement("a");
+        a.setAttribute("href", href);
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = label;
+        a.title = href;
+        return a;
+      }));
+    }
+    links.hidden = !clipped || !primary.length;
     panel.classList.toggle("is-clipped", clipped);
     toggle.hidden = !long;
     toggle.setAttribute("aria-expanded", String(open));
-    toggle.textContent = open ? "閉じる" : "全文を表示";
+    toggle.textContent = open ? "閉じる" : extra ? `全文を表示（ほか${extra}リンク）` : "全文を表示";
   };
   if ("ResizeObserver" in window) {
     todoQuestionObserver = new ResizeObserver((entries) => {
@@ -168,24 +327,16 @@ function renderDeck(waiting) {
   }
   $("#position").textContent = `${index + 1} / ${waiting.length}`;
   const plan = plans.find(({ runs }) => runs.includes(task));
-  const reports = (task.reports || [])
-    .slice(-2)
-    .map(([at, text]) => `<li><time>${at}</time><span>${text}</span></li>`)
-    .join("");
   cards.innerHTML = `
   <div class="deck">
    <div class="parcel">
     <article class="card">
       <a href="${link(task, "todo")}" class="cardtitle">
-        <div class="ticket">TK-${task.shortId ?? task.id}${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
+        <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>
       <h1>${task.title}</h1>
       <div class="author">${avatar(task.a)}${names[task.a]}
         ${plan ? `<span class="due">${repeat}${plan.when}</span>` : ""}
-      </div>
-      <div class="context">
-        ${taskProgress(task)}
-        ${reports ? `<ol class="reports">${reports}</ol>` : ""}
       </div>
       <div class="question">
         <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
@@ -196,6 +347,7 @@ function renderDeck(waiting) {
        <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
        <button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}送信</button>
       </form>
+      ${todoContext(task)}
     </article>
    </div>
   </div>`;
@@ -242,7 +394,7 @@ async function advanceCard(deck, action) {
   if (currentPage !== "todo") return;
   if (keyboard && document.activeElement === document.body) {
     cards
-      .querySelector(".cardtitle, .paused button, .empty a")
+      .querySelector(".cardtitle, .paused button, .empty a, .todo-empty-card a")
       ?.focus({ preventScroll: true });
   }
   $("#deck-status").textContent =

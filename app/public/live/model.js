@@ -136,7 +136,7 @@ window.takaBoard = (() => {
       if (!details.has(report.taskId)) details.set(report.taskId, []);
       details
         .get(report.taskId)
-        .push([formatTime(report.at), escapeHtml(report.body)]);
+        .push([formatTime(report.at), escapeHtml(report.body), report.body]);
     }
     rows = tasks.map((t) => {
       const text =
@@ -149,6 +149,7 @@ window.takaBoard = (() => {
               : t.message || t.description;
       const row = {
         id: t.id,
+        number: t.number,
         shortId: escapeHtml(t.id.slice(0, 8)),
         raw: t,
         title: escapeHtml(t.title),
@@ -216,6 +217,9 @@ window.takaBoard = (() => {
       .reverse();
     for (const reply of replies) {
       const row = byId.get(reply.taskId);
+      if (row?.raw.latestKind === "question" && reply.sequence < row.raw.version &&
+          (!row.previousReview || row.previousReview.sequence < reply.sequence))
+        row.previousReview = reply;
       if (row && reply.sequence <= row.raw.version)
         questions.push({
           ...row,
@@ -262,12 +266,15 @@ window.takaBoard = (() => {
     }
     return state !== "ready";
   }
+  let boardRefreshFailed = false;
   function failure() {
     if (!data) {
       initialError = true;
       refresh();
       return;
     }
+    boardRefreshFailed = true;
+    if ($("#cards .todo-empty-card")) renderTodo();
     const el = $("#load-state");
     el.hidden = false;
     el.innerHTML =
@@ -280,7 +287,7 @@ window.takaBoard = (() => {
         sending ||
         $("#request-editor[open]") ||
         document.hidden ||
-        document.activeElement?.matches("textarea, .review-decision input, #cards [data-todo-question] a") ||
+        document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
         $("#cards .outgoing") ||
         (currentPage === "settings" &&
           (location.hash !== "#agents" ||
@@ -300,13 +307,18 @@ window.takaBoard = (() => {
         !force &&
         (sending ||
           $("#request-editor[open]") ||
-          document.activeElement?.matches("textarea, .review-decision input, #cards [data-todo-question] a") ||
+          document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
           $("#cards .outgoing"))
       )
         return;
       const serialized = JSON.stringify(snapshot);
       $("#load-state").hidden = true;
-      if (!force && serialized === lastSnapshot) return;
+      const recovered = boardRefreshFailed;
+      boardRefreshFailed = false;
+      if (!force && serialized === lastSnapshot) {
+        if (recovered) renderTodo();
+        return;
+      }
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
       apply(snapshot);
@@ -368,9 +380,9 @@ window.takaBoard = (() => {
       field.placeholder = value ? "メモを添える（任意）" : replyPlaceholder;
     };
     for (const [value, text] of Object.entries({
+      request_changes: "修正依頼",
       "": "通常返信",
       approve: "承認",
-      request_changes: "修正依頼",
     })) {
       const label = document.createElement("label");
       const radio = document.createElement("input");
@@ -548,7 +560,7 @@ window.takaBoard = (() => {
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
         ${p.description ? `<div class="schedule-description task-message">${escapeHtml(p.description)}</div>` : ""}
         <div class="runs">
-        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>TK-${run.shortId}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
+        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })
         .join("") ||
       `<div class="empty">${plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;
@@ -581,11 +593,9 @@ window.takaBoard = (() => {
     }
   }
   function emptyInbox() {
-    if (data?.agents.length) return;
+    if (boardRefreshFailed || data?.agents.length) return;
     $("#prompt").innerHTML =
       "<strong>AI と仕事を始めましょう</strong><small>エージェントを登録すると、AI からの質問にここで返信できます。</small>";
-    $("#cards").innerHTML =
-      '<div class="empty"><a class="setup-agent" href="#agents">AI エージェントを登録する →</a></div>';
   }
   function assignmentButton(row) {
     const label = row.raw.assignedAgentName
@@ -713,6 +723,7 @@ window.takaBoard = (() => {
     start,
     send,
     emptyInbox,
+    todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
     bindReplyOptions,
     renderRuns,
     edit(task, parentId) {

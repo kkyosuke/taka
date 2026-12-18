@@ -34,7 +34,7 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    d1Databases: ["DB", "UPGRADE"],
+    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -413,6 +413,9 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
   const both = await runs();
   assert.equal(both.length, 2);
   assert.notEqual(both[0].id, both[1].id);
+  const firstNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[0].id)).first<number>("number");
+  const nextNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[1].id)).first<number>("number");
+  assert.ok(firstNumber && nextNumber && nextNumber > firstNumber);
 });
 
 test("D1 の確認済みユーザーの通知を配信し、同じイベントの重複登録を拒否する", async () => {
@@ -643,4 +646,107 @@ test("D1 で認証方式を選択して一般ユーザーを発行する", async
   assert.ok(await query("SELECT id FROM account WHERE user_id=?", b.id).first());
   await assert.rejects(change(appDb, admin, { ...mail, email: password.loginId }, "d1"), {status: 409});
   await assert.rejects(change(appDb, admin, { ...password, loginId: mail.email }, "d1"), {status: 409});
+});
+
+test("D1 follow-up decisions are immutable and atomically create only an owner-approved task", async () => {
+  const { proposeFollowup, decideFollowup, followupDetail } = await import("../../src/server/tasks/followups.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const actor = { boardId: "one", agentId: "a" };
+  const draft = { title: "後続案件", description: "内容\nそのまま", reason: "切り分けるため" };
+  const source = await writeTask(appDb, actor, { title: "提案元" });
+  await recordEvent(appDb, actor, source.id, "claim", {});
+  await assert.rejects(proposeFollowup(appDb, owner, source.id, draft), { status: 403 });
+  await assert.rejects(proposeFollowup(appDb, { ...actor, agentId: "b" }, source.id, draft), { status: 403 });
+  const entry = await proposeFollowup(appDb, actor, source.id, draft);
+  await assert.rejects(proposeFollowup(appDb, actor, source.id, draft), (error) => taskErrorStatus(error) === 409);
+  await assert.rejects(run("UPDATE followup_proposal SET title='tampered' WHERE id=?", entry.id), /invalid followup proposal/);
+  await assert.rejects(run("UPDATE followup_proposal SET decision='approve',decided_by='v',decided_at=?,created_task_id='forged' WHERE id=?", Date.now(), entry.id), /invalid followup proposal/);
+  await assert.rejects(decideFollowup(appDb, actor, source.id, entry.id, { decision: "approve" }), { status: 403 });
+  await assert.rejects(decideFollowup(appDb, { boardId: "two", userId: "v" }, source.id, entry.id, { decision: "approve" }), { status: 404 });
+  assert.equal((await query("SELECT count(*) AS total FROM task WHERE request_id=?", "followup:" + entry.id).first())?.total, 0);
+
+  // Simulate a failure at the task insert: a colliding task ID rolls back approval.
+  await assert.rejects(run("UPDATE followup_proposal SET decision='approve',decided_by='u',decided_at=?,created_task_id=? WHERE id=?", Date.now(), source.id, entry.id), /UNIQUE/);
+  assert.equal((await query("SELECT decision FROM followup_proposal WHERE id=?", entry.id).first())?.decision, null);
+
+  await recordEvent(appDb, actor, source.id, "complete", { version: 1, message: "元の作業は完了" });
+  await assert.rejects(run("DELETE FROM followup_proposal WHERE id=?", entry.id), /invalid followup proposal/);
+  const approvals = await Promise.all([
+    decideFollowup(appDb, owner, source.id, entry.id, { decision: "approve" }),
+    decideFollowup(appDb, owner, source.id, entry.id, { decision: "approve" }),
+  ]);
+  assert.deepEqual(approvals[0], approvals[1]);
+  const id = approvals[0].createdTaskId!;
+  assert.deepEqual(await query("SELECT board_id,title,description,parent_id,assigned_agent_id,dependency_ids FROM task WHERE id=?", id).first(), {
+    board_id: "one", title: draft.title, description: draft.description, parent_id: null, assigned_agent_id: null, dependency_ids: "[]",
+  });
+  assert.equal((await query("SELECT count(*) AS total FROM task WHERE request_id=?", "followup:" + entry.id).first())?.total, 1);
+  assert.equal((await detail(appDb, owner, id)).status, "pending");
+  const sourceNumber = await query("SELECT number FROM task_number WHERE task_id=?", source.id).first<number>("number");
+  const approvedNumber = await query("SELECT number FROM task_number WHERE task_id=?", id).first<number>("number");
+  assert.ok(sourceNumber && approvedNumber);
+  assert.equal(approvedNumber, sourceNumber + 1);
+
+  assert.equal((await detail(appDb, owner, source.id)).status, "completed");
+  assert.deepEqual((await followupDetail(appDb, owner, id, "pending")).followupSource, { id: source.id, title: "提案元" });
+  await assert.rejects(decideFollowup(appDb, owner, source.id, entry.id, { decision: "reject" }), { status: 409 });
+
+  const stopped = await writeTask(appDb, actor, { title: "中止する元タスク" });
+  await recordEvent(appDb, actor, stopped.id, "claim", {});
+  const second = await proposeFollowup(appDb, actor, stopped.id, draft);
+  await controlTask(appDb, owner, stopped.id, "cancel", { version: 1 });
+  await assert.rejects(proposeFollowup(appDb, actor, stopped.id, draft), { status: 409 });
+  await assert.rejects(decideFollowup(appDb, owner, stopped.id, second.id, { decision: "approve" }), (error) => taskErrorStatus(error) === 409);
+  await assert.rejects(decideFollowup(appDb, owner, source.id, second.id, { decision: "reject" }), { status: 404 });
+  assert.equal((await decideFollowup(appDb, owner, stopped.id, second.id, { decision: "reject" })).createdTaskId, null);
+  assert.equal((await query("SELECT count(*) AS total FROM task WHERE request_id=?", "followup:" + second.id).first())?.total, 0);
+});
+
+test("D1 board-local task numbers backfill consistently and survive concurrency and deletion", async () => {
+  const previous = await mf.getD1Database("NUMBER_UPGRADE");
+  const dir = new URL("../../drizzle/", import.meta.url);
+  const migration = (await readdir(dir)).find((name) => name.endsWith("_task_numbers.sql"))!;
+  const index = Number(migration.slice(0, 4));
+  await migrate(previous, 0, index - 1);
+  const owner = "numbers-owner";
+  const other = "numbers-other";
+  const firstBoard = "numbers-board";
+  const otherBoard = "numbers-board-two";
+  const firstAgent = "numbers-ai";
+  const otherAgent = "numbers-ai-two";
+  const exec = (statement: string, ...args: (string | number)[]) => previous.prepare(statement).bind(...args).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES (?,?,'numbers@tests.example',0,0),(?,?,'numbers-other@tests.example',0,0)", owner, owner, other, other);
+  await exec("INSERT INTO board VALUES (?,?,0),(?,?,0)", firstBoard, owner, otherBoard, other);
+  await exec("INSERT INTO agent (id,board_id,name,created_at) VALUES (?,?,'AI',0),(?,?,'AI',0)", firstAgent, firstBoard, otherAgent, otherBoard);
+  const insert = (id: string, boardId: string, agentId: string, at: number) => exec(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES (?,?,?,'Task','',?)", id, boardId, agentId, at,
+  );
+  for (const [id, stamp] of [["num-tie-b", 200], ["num-tie-a", 200], ["num-first", 100]] as const)
+    await insert(id, firstBoard, firstAgent, stamp);
+  await insert("num-other", otherBoard, otherAgent, 300);
+  await migrate(previous, index, index);
+  const rows = () => previous.prepare("SELECT task_id, number FROM task_number WHERE board_id=? ORDER BY number").bind(firstBoard).all();
+  assert.deepEqual((await rows()).results, [
+    { task_id: "num-first", number: 1 }, { task_id: "num-tie-a", number: 2 }, { task_id: "num-tie-b", number: 3 },
+  ]);
+  const numbered = createAppDatabase(previous);
+  const human = { userId: owner, boardId: firstBoard };
+  const ai = { agentId: firstAgent, boardId: firstBoard };
+  const webInput = { title: "Web", requestId: "293f94a0-4f70-4400-97bf-444dd83d2fc9" };
+  const [first, again, agentTask] = await Promise.all([
+    saveRequest(numbered, human, webInput),
+    saveRequest(numbered, human, webInput),
+    writeTask(numbered, ai, { title: "MCP" }),
+  ]);
+  assert.equal(first.id, again.id);
+  assert.equal(Object.hasOwn(agentTask, "number"), false);
+  assert.deepEqual((await rows()).results.map(({ number }) => number), [1, 2, 3, 4, 5]);
+  await exec("DELETE FROM task WHERE id='num-tie-b'");
+  const last = await previous.prepare("SELECT task_id FROM task_number WHERE board_id=? AND number=5").bind(firstBoard).first<string>("task_id");
+  await exec("DELETE FROM task WHERE id=?", last!);
+  await insert("num-next", firstBoard, firstAgent, 10);
+  assert.deepEqual((await rows()).results.at(-1), { task_id: "num-next", number: 6 });
+  assert.equal(await previous.prepare("SELECT number FROM task_number WHERE task_id='num-other'").first("number"), 1);
+  assert.ok((await boardSnapshot(numbered, human)).tasks.some((task) => task.id === "num-next" && task.number === 6));
+  await assert.rejects(exec("UPDATE task_number SET number=8 WHERE task_id='num-next'"), /immutable task number/);
 });

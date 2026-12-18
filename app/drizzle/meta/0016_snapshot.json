@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7e67508b-7e3a-45a4-ab44-c30060c0f6c5",
+  "id": "4c778f19-1811-4e64-9d7f-7c49ee580b36",
   "prevId": "e2e8d5c1-ff3a-494b-a07a-9aa0795d27ac",
   "tables": {
     "task_attachment": {
@@ -947,6 +947,202 @@
         "project_hex": {
           "name": "project_hex",
           "value": "length(\"project\".\"color\") = 7 AND substr(\"project\".\"color\",1,1) = '#' AND substr(\"project\".\"color\",2) NOT GLOB '*[^0-9a-fA-F]*'"
+        }
+      }
+    },
+    "followup_proposal": {
+      "name": "followup_proposal",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "board_id": {
+          "name": "board_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_task_id": {
+          "name": "created_task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "followup_pending_uidx": {
+          "name": "followup_pending_uidx",
+          "columns": [
+            "source_id"
+          ],
+          "isUnique": true,
+          "where": "\"followup_proposal\".\"decision\" IS NULL"
+        },
+        "followup_created_task_uidx": {
+          "name": "followup_created_task_uidx",
+          "columns": [
+            "created_task_id"
+          ],
+          "isUnique": true
+        },
+        "followup_source_idx": {
+          "name": "followup_source_idx",
+          "columns": [
+            "board_id",
+            "source_id",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "followup_proposal_board_id_board_id_fk": {
+          "name": "followup_proposal_board_id_board_id_fk",
+          "tableFrom": "followup_proposal",
+          "tableTo": "board",
+          "columnsFrom": [
+            "board_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "followup_proposal_source_id_task_id_fk": {
+          "name": "followup_proposal_source_id_task_id_fk",
+          "tableFrom": "followup_proposal",
+          "tableTo": "task",
+          "columnsFrom": [
+            "source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "followup_proposal_decided_by_user_id_fk": {
+          "name": "followup_proposal_decided_by_user_id_fk",
+          "tableFrom": "followup_proposal",
+          "tableTo": "user",
+          "columnsFrom": [
+            "decided_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "followup_proposal_created_task_id_task_id_fk": {
+          "name": "followup_proposal_created_task_id_task_id_fk",
+          "tableFrom": "followup_proposal",
+          "tableTo": "task",
+          "columnsFrom": [
+            "created_task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "followup_proposal_board_id_agent_id_agent_board_id_id_fk": {
+          "name": "followup_proposal_board_id_agent_id_agent_board_id_id_fk",
+          "tableFrom": "followup_proposal",
+          "tableTo": "agent",
+          "columnsFrom": [
+            "board_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "board_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "followup_document": {
+          "name": "followup_document",
+          "value": "length(trim(\"followup_proposal\".\"title\")) BETWEEN 1 AND 160\n    AND length(trim(\"followup_proposal\".\"description\")) BETWEEN 1 AND 10000\n    AND length(trim(\"followup_proposal\".\"reason\")) BETWEEN 1 AND 5000"
+        },
+        "followup_state": {
+          "name": "followup_state",
+          "value": "\n    (\"followup_proposal\".\"decision\" IS NULL AND \"followup_proposal\".\"decided_by\" IS NULL AND \"followup_proposal\".\"decided_at\" IS NULL AND \"followup_proposal\".\"created_task_id\" IS NULL)\n    OR (\"followup_proposal\".\"decision\" IS NOT NULL AND \"followup_proposal\".\"decided_by\" IS NOT NULL AND \"followup_proposal\".\"decided_at\" IS NOT NULL\n      AND ((\"followup_proposal\".\"decision\" = 'approve' AND \"followup_proposal\".\"created_task_id\" IS NOT NULL)\n        OR (\"followup_proposal\".\"decision\" = 'reject' AND \"followup_proposal\".\"created_task_id\" IS NULL)))\n  "
         }
       }
     },
@@ -2132,13 +2328,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "structured_brief": {
-          "name": "structured_brief",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -2507,13 +2696,6 @@
         },
         "body": {
           "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "structured_report": {
-          "name": "structured_report",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
