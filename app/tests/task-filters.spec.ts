@@ -25,115 +25,109 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   await page.goto("/#tasks");
   await page.reload();
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
-  const assignee = page.getByRole("combobox", { name: "担当 AI" });
-  const project = page.getByRole("combobox", { name: "プロジェクト" });
-  const toggle = page.getByRole("button", { name: /^絞り込み(?:\s+\d+)?$/ });
-  await toggle.click();
-  await expect(
-    project.locator("option").filter({ hasText: "長いプロジェクト名" }),
-  ).toHaveCount(1);
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const toggle = page.getByRole("button", { name: /^絞り込み(?:\s*\d+)?$/ });
+  const sheet = page.getByRole("dialog", { name: "絞り込み" });
+  const assignee = sheet.getByRole("combobox", { name: "担当 AI" });
+  const project = sheet.getByRole("combobox", { name: "プロジェクト" });
+  const stage = sheet.getByRole("combobox", { name: "ステータス" });
+  const active = page.getByRole("list", { name: "適用中の絞り込み" });
+  const list = page.locator("#list");
+  const visibleTitle = (name: string) => list.getByRole("link", { name, exact: true });
 
-  for (const width of [320, 390, 768, 1280]) {
-    await page.setViewportSize({ width, height: 840 });
-    const mobile = width <= 650;
-    if (mobile) {
-      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
-      await expect(assignee).toBeHidden();
-      await expect(project).toBeHidden();
-      const toolbar = page.getByRole("group", { name: "タスクの検索と絞り込み" });
-      expect((await toolbar.boundingBox())!.height).toBe(44);
-      expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect((await search.boundingBox())!.y).toBeLessThan((await toggle.boundingBox())!.y + 44);
-      await search.focus();
-      await page.keyboard.press("Tab");
-      await expect(toggle).toBeFocused();
-      await page.keyboard.press("Enter");
-    } else {
-      await expect(toggle).toBeHidden();
-    }
-    const boxes = await Promise.all(
-      [search, assignee, project].map((field) => field.boundingBox()),
-    );
-    const [queryBox, assigneeBox, projectBox] = boxes.map((box) => {
-      expect(box).not.toBeNull();
-      const bounds = box!;
-      expect(bounds.x).toBeGreaterThanOrEqual(0);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-      return bounds;
-    });
-    expect(assigneeBox.y).toBe(projectBox.y);
-    expect(assigneeBox.x + assigneeBox.width).toBeLessThan(projectBox.x);
-    expect(assigneeBox.height).toBe(projectBox.height);
-    for (const select of [assignee, project]) {
-      const layout = await select.evaluate((field: HTMLSelectElement) => {
-        const css = getComputedStyle(field);
-        const canvas = document.createElement("canvas").getContext("2d")!;
-        canvas.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
-        return {
-          trailingPadding: parseFloat(css.paddingInlineEnd),
-          available: field.clientWidth - parseFloat(css.paddingInlineStart) - parseFloat(css.paddingInlineEnd),
-          labelWidth: canvas.measureText(field.selectedOptions[0].text).width,
-        };
-      });
-      expect(layout.trailingPadding).toBeGreaterThanOrEqual(28);
-      expect(layout.available).toBeGreaterThanOrEqual(layout.labelWidth - 1);
-    }
-    if (mobile) {
-      expect(queryBox.y + queryBox.height).toBeLessThan(assigneeBox.y);
-      expect(queryBox.width).toBeGreaterThan(assigneeBox.width);
-    } else {
-      expect(queryBox.y).toBeLessThan(assigneeBox.y + assigneeBox.height);
-      expect(queryBox.y + queryBox.height).toBeGreaterThan(assigneeBox.y);
-    }
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: width === 320 ? 355 : 840 });
+    await expect(page.locator("#filters")).toBeHidden();
+    await expect(list.getByRole("region", { name: /^進行中/ }).locator("h2 b")).toHaveText("3");
+    await expect(list.getByRole("region", { name: /^未着手/ }).locator("h2 b")).toHaveText("1");
+    await expect(list.getByRole("region", { name: /^完了/ })).toHaveCount(0);
+    if (width === 390) await page.screenshot({ path: test.info().outputPath("mobile-status-groups.png") });
+    await search.fill("レビュー");
     await search.focus();
     await page.keyboard.press("Tab");
-    if (mobile) await page.keyboard.press("Tab");
-    await expect(assignee).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(project).toBeFocused();
-    await search.fill("レビュー");
-    await assignee.selectOption(agent.id);
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByRole("heading")).toBeFocused();
+    await expect(sheet.getByRole("button", { name: "適用" })).toBeInViewport();
     await project.selectOption(projectId);
-    const taskLinks = page.getByRole("link", { name: /レビュー 本命/ });
-    await expect(taskLinks).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: /レビュー タグなし|レビュー 未担当|別の作業/ }),
-    ).toHaveCount(0);
-    if (mobile) {
-      await expect(toggle).toContainText("2");
-      await project.focus();
-      await page.keyboard.press("Escape");
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(toggle).toBeFocused();
-      await expect(assignee).toBeHidden();
-      await expect(taskLinks).toBeVisible();
-      await toggle.click();
-      await expect(assignee).toHaveValue(agent.id);
-      await expect(project).toHaveValue(projectId);
-      const labels = page.getByRole("list", { name: "適用中の絞り込み" });
-      await expect(labels).toContainText("長いエージェント名");
-      await expect(labels).toContainText("長いプロジェクト名");
-      await toggle.click();
-      const inProgress = page.getByRole("button", { name: "進行中", exact: true });
-      await inProgress.click();
-      const clear = page.getByRole("button", { name: "検索と絞り込みを解除" });
-      await expect(clear).toBeVisible();
-      expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await clear.focus();
-      await page.keyboard.press("Enter");
-      await expect(clear).toBeHidden();
-      await expect(search).toHaveValue("");
-      await expect(search).toBeFocused();
-      await expect(inProgress).toHaveAttribute("aria-pressed", "true");
-      await page.getByRole("button", { name: "すべて", exact: true }).click();
-      await toggle.click();
-      await expect(assignee).toHaveValue("");
-      await expect(project).toHaveValue("");
-    }
-    await search.fill("");
-    await assignee.selectOption("");
-    await project.selectOption("");
+    await assignee.selectOption(agent.id);
+    await stage.selectOption("1");
+    // Editing the draft does not mutate the real selects or the list count.
+    await expect(page.locator("#project-filter")).toHaveValue("");
+    await expect(list.locator("[data-mobile-task]")).toHaveCount(3);
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(sheet).toBeHidden();
+    await expect(visibleTitle("レビュー 未担当")).toBeVisible();
+
+    await toggle.click();
+    await expect(project).toHaveValue("");
+    await expect(assignee).toHaveValue("");
+    await expect(stage).toHaveValue("");
+    await project.selectOption(projectId);
+    await assignee.selectOption(agent.id);
+    await stage.selectOption("1");
+    if (width === 390) await page.screenshot({ path: test.info().outputPath("mobile-filter-sheet.png") });
+    await sheet.getByRole("button", { name: "適用" }).click();
+    await expect(toggle).toBeFocused();
+    await expect(sheet).toBeHidden();
+    await expect(active).toContainText("長いエージェント名");
+    await expect(active).toContainText("長いプロジェクト名");
+    await expect(active).toContainText("進行中");
+    await expect(toggle).toHaveAccessibleName(/絞り込み\s*3/);
+    await expect(visibleTitle("レビュー 本命")).toBeVisible();
+    await expect(list.locator("[data-mobile-task]")).toHaveCount(1);
+    await expect(list.getByRole("region", { name: /^進行中/ }).locator("h2 b")).toHaveText("1");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width === 390) await page.screenshot({ path: test.info().outputPath("mobile-filter-groups.png") });
+
+    await toggle.click();
+    await expect(project).toHaveValue(projectId);
+    await expect(assignee).toHaveValue(agent.id);
+    await expect(stage).toHaveValue("1");
+    await sheet.getByRole("button", { name: "リセット" }).click();
+    await expect(stage).toHaveValue("");
+    await sheet.getByRole("button", { name: "キャンセル" }).click();
+    await expect(toggle).toBeFocused();
+    await expect(list.locator("[data-mobile-task]")).toHaveCount(1);
+    await search.fill("該当しない語");
+    await expect(list.getByText("該当するタスクはありません")).toBeVisible();
+    await expect(list.getByRole("region")).toHaveCount(0);
+    const clear = page.getByRole("button", { name: "検索と絞り込みを解除" });
+    await clear.click();
+    await expect(toggle).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(active).toBeHidden();
+    await expect(list.locator("[data-mobile-task]")).toHaveCount(4);
+
+    await toggle.click();
+    await stage.selectOption("0");
+    await sheet.getByRole("button", { name: "適用" }).click();
+    await expect(visibleTitle("レビュー 未担当")).toBeVisible();
+    await toggle.click();
+    await sheet.getByRole("button", { name: "リセット" }).click();
+    await sheet.getByRole("button", { name: "適用" }).click();
+    await expect(list.locator("[data-mobile-task]")).toHaveCount(4);
   }
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const desktop = page.locator("#task-filter-options");
+  const desktopAssignee = desktop.getByRole("combobox", { name: "担当 AI" });
+  const desktopProject = desktop.getByRole("combobox", { name: "プロジェクト" });
+  await expect(toggle).toBeHidden();
+  await expect(desktopAssignee).toBeVisible();
+  await expect(desktopProject).toBeVisible();
+  const a = (await desktopAssignee.boundingBox())!;
+  const p = (await desktopProject.boundingBox())!;
+  expect(a.y).toBe(p.y);
+  expect(a.x + a.width).toBeLessThan(p.x);
+  await search.focus();
+  await page.keyboard.press("Tab");
+  await expect(desktopAssignee).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(desktopProject).toBeFocused();
+  await search.fill("レビュー");
+  await desktopAssignee.selectOption(agent.id);
+  await desktopProject.selectOption(projectId);
+  await page.locator("#filters").getByRole("button", { name: "進行中", exact: true }).click();
+  await expect(page.locator("#board .task-list-detail")).toHaveText("レビュー 本命");
 });

@@ -57,17 +57,19 @@ for (const width of [320, 390]) {
       const toggle = toolbar.getByRole("button", { name: /^絞り込み(?:\s*\d+)?$/ });
       const options = page.locator("#task-filter-options");
       const list = page.locator("#list");
-      const below = page.getByRole("group", { name: "状態" });
+      const tabs = page.locator("#filters");
+      const sheet = page.getByRole("dialog", { name: "絞り込み" });
       const measure = async () => {
-        const boxes = await Promise.all([toolbar, search, toggle, below, list].map((item) => item.boundingBox()));
+        const boxes = await Promise.all([toolbar, search, toggle, list].map((item) => item.boundingBox()));
         expect(boxes.every(Boolean)).toBe(true);
-        return boxes.map((b) => [b!.x, b!.y, b!.width, b!.height]).map((b, i) => i === 4 ? b.slice(0, 3) : b);
+        return boxes.map((b) => [b!.x, b!.y, b!.width, b!.height]).map((b, i) => i === 3 ? b.slice(0, 3) : b);
       };
       try {
         await page.goto("/?filter-first=1#tasks");
         await expect(list.getByText("タスクを読み込んでいます…")).toBeVisible();
         await expect(toggle).toBeVisible();
         await expect(options).toBeHidden();
+        await expect(tabs).toBeHidden();
         expect(await options.getByRole("combobox").count()).toBe(0);
         await expect(toolbar.getByRole("list", { name: "適用中の絞り込み" })).toHaveCount(0);
         await expect(toolbar.getByRole("button", { name: "検索と絞り込みを解除" })).toHaveCount(0);
@@ -75,6 +77,14 @@ for (const width of [320, 390]) {
         await expect(options.locator("select").last()).toHaveValue("");
         const first = await measure();
         expect(first[0][3]).toBe(44);
+        await toggle.click();
+        await expect(sheet.getByRole("heading")).toBeFocused();
+        await expect(sheet.getByRole("combobox", { name: "プロジェクト" })).toBeDisabled();
+        await expect(sheet.getByRole("combobox", { name: "担当 AI" })).toBeDisabled();
+        await expect(sheet.getByRole("combobox", { name: "ステータス" })).toBeEnabled();
+        await page.keyboard.press("Escape");
+        await expect(toggle).toBeFocused();
+        expect(await measure()).toEqual(first);
         initial.release();
         await expect(list.getByRole("alert")).toBeVisible();
         expect(await measure()).toEqual(first);
@@ -95,8 +105,8 @@ for (const width of [320, 390]) {
         await expect(search).toBeFocused();
         await expect(options).toBeHidden();
         await toggle.click();
-        await toolbar.getByRole("combobox", { name: "プロジェクト" }).selectOption(projectId);
-        await page.keyboard.press("Escape");
+        await sheet.getByRole("combobox", { name: "プロジェクト" }).selectOption(projectId);
+        await sheet.getByRole("button", { name: "適用", exact: true }).click();
         await expect(toggle).toBeFocused();
         await expect(options).toBeHidden();
         await expect(toolbar.getByRole("list", { name: "適用中の絞り込み" })).toContainText("長いプロジェクト");

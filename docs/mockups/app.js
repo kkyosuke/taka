@@ -238,7 +238,13 @@ const boardPresentation = (stage) => stage === aiResumeWait ? aiResumePresentati
 const boardStage = (row) =>
   row.k === 2 && row.raw?.latestKind === "reply" ? aiResumeWait : row.k;
 const order = liveBoard ? [-1, 2, aiResumeWait, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
-const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
+const taskFilterBar = createTaskFilterBar(
+  $(".task-filter-bar"),
+  order.slice(1).map((stage) => [stage, boardPresentation(stage)[0]]),
+  () => order[stateFilter],
+  (value) => { stateFilter = Math.max(0, order.findIndex((stage) => String(stage) === value)); },
+  renderBoard,
+);
 const boardFeed = createBoardFeed();
 let showPastCompletions = false;
 function assignmentCard(row, html) {
@@ -391,31 +397,24 @@ function renderBoard() {
       : heading(i, items.length);
     return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showPastCompletions : ""}`, items, boardCard, empty)}</div></div>`;
   }).join("");
-  const mobileItems = group(k).sort(
-    (a, b) =>
-      Number(boardStage(b) === 2) - Number(boardStage(a) === 2) ||
-      (liveBoard ? 0 /* preserve server priority and deadline order */ : time(b).localeCompare(time(a))),
-  );
-  if (k === -1 && liveBoard) {
-    const ongoing = mobileItems.filter((r) => r.k !== 3);
-    const completed = group(3);
-    const completedEmpty = '<div class="empty">表示できる完了タスクはありません</div>';
-    // Keep an independent feed and paging limit for each group. Toggling
-    // completion history must not collapse the non-completed tasks.
-    $("#list").innerHTML =
-      (ongoing.length
-        ? `<section class="mobile-task-group" aria-labelledby="mobile-open-heading">
-          <div class="mobile-task-group-header"><h2 id="mobile-open-heading" class="mobile-open-heading">完了以外<b>${ongoing.length}</b></h2></div>
-          ${boardFeed.render("mobile-open", ongoing, mobileCard, empty)}
-        </section>`
-        : "") +
-      `<section class="mobile-task-group" aria-labelledby="mobile-completed-heading">
-        <div class="board-history mobile-task-group-header">${heading(3, completed.length, "mobile-completed-heading")}${historyButton}</div>
-        ${boardFeed.render("mobile-completed-" + showPastCompletions, completed, mobileCard, completedEmpty)}
-      </section>`;
-  } else {
-    $("#list").innerHTML = boardFeed.render("mobile", mobileItems, mobileCard, empty);
-  }
+  // Each visible mobile status has its own paging limit. Past completions
+  // are opt-in in the unfiltered view, including when there are none today.
+  const mobileStages = k === -1 ? order.slice(1) : [k];
+  const mobileRows = mobileStages.map((stage) => {
+    const items = group(stage);
+    if (!items.length) return "";
+    const id = "mobile-stage-" + stage;
+    const history = stage === 3 && k === -1 ? historyButton : "";
+    const feed = "mobile-" + stage + (history ? "-" + showPastCompletions : "");
+    return `<section class="mobile-task-group" aria-labelledby="${id}">
+      <div class="board-history mobile-task-group-header">${heading(stage, items.length, id)}${history}</div>
+      ${boardFeed.render(feed, items, mobileCard, empty)}
+    </section>`;
+  });
+  const onlyPast = k === -1 && !group(3).length && historyButton;
+  list.innerHTML = (mobileRows.join("") || (onlyPast
+    ? '<div class="empty">表示できる本日のタスクはありません</div>' : empty)) +
+    (onlyPast ? `<div class="mobile-completed-history">${historyButton}</div>` : "");
   boardFeed.activate(prepareBoardMessages);
   if (liveBoard) void prepareBoardMessages($("#board"));
   void prepareBoardMessages(list, restoreFocus);
@@ -591,6 +590,7 @@ function route() {
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
+    if (page !== "tasks") taskFilterBar.close();
     currentPage = page;
     document
       .querySelectorAll("main>section")
