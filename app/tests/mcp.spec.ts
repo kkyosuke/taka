@@ -63,7 +63,37 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(13);
+    const attrs = { name: "開発", color: "#205bda" };
+    const permission = "/api/tasks/agents/" + creator.id;
+    const setPermission = (manageProjects: boolean) =>
+      page.request.patch(permission, { headers: { origin: url.origin }, data: { manageProjects } });
+    const createTag = (client: Client) => client.callTool({ name: "create_project", arguments: attrs });
+    expect((await createTag(http)).isError).toBe(true);
+    expect(
+      (await page.request.patch(permission, { headers: { authorization }, data: { manageProjects: true } })).status()
+    ).toBe(403);
+    expect((await setPermission(true)).status()).toBe(200);
+    const tag = await call(http, "create_project", attrs);
+    expect((await createTag(http)).isError).toBe(true);
+    expect((await createTag(stdio)).isError).toBe(true);
+    expect(await call(http, "update_project", {
+      project_id: tag.id, name: "設計",
+    })).toEqual({ ...tag, name: "設計" });
+    expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計" }] });
+    await page.goto("/#projects");
+    await page.reload();
+    await page.getByRole("button", { name: /設計/ }).click();
+    await expect(page.getByRole("radio", { name: "現在の色" })).toBeChecked();
+    await page.getByLabel("プロジェクト名").fill("設計レビュー");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByRole("button", { name: /設計レビュー/ })).toBeVisible();
+    expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計レビュー" }] });
+    await page.goto("/#todo");
+
+    expect((await setPermission(false)).status()).toBe(200);
+    expect((await http.callTool({ name: "update_project", arguments: { project_id: tag.id, color: "#123abc" } })).isError).toBe(true);
+
     const { id: task_id } = await call(http, "create_task", {
       title: "レビュー",
     });
@@ -162,6 +192,15 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
         }),
       );
       expect(await call(other, "list_tasks")).toEqual({ tasks: [] });
+      expect((await otherPage.request.patch("/api/tasks/agents/" + outsider.id, {
+        headers: { origin: url.origin },
+        data: { manageProjects: true },
+      })).status()).toBe(200);
+      expect((await other.callTool({ name: "update_project", arguments: {
+        project_id: tag.id, name: "別ボードから編集",
+      } })).isError).toBe(true);
+      expect(await call(other, "list_projects")).toEqual({ projects: [] });
+
       expect(
         (await other.callTool({ name: "get_task", arguments: { task_id } }))
           .isError,
