@@ -156,13 +156,18 @@ const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
 const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
 const boardFeed = createBoardFeed();
 let showPastCompletions = false;
+function assignmentCard(row, html) {
+  if (!liveBoard || row.raw.status !== "pending") return html;
+  return `<div class="assignment-wrap">${html}<div class="assignment-footer">${liveBoard.assignmentButton(row)}</div></div>`;
+}
+
 function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
   const matches = rows.filter(
     (r) =>
       (!agent ||
-        (liveBoard ? r.raw.agentId || "none" : names[r.a]) === agent) &&
+        (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || "none" : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
       [
         `TK-${r.id}`,
@@ -218,9 +223,9 @@ function renderBoard() {
   const historyHeading = (count, mobile = false) =>
     `<div class="board-history${mobile ? " board-history-mobile" : ""}">${heading(3, count)}${historyButton}</div>`;
   const boardCard = (r) =>
-    `<a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`;
+    assignmentCard(r, `<a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`);
   const mobileCard = (r) =>
-    `<a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`;
+    assignmentCard(r, `<a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`);
   const activeColumns = k === -1
     ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
     : [k];
@@ -343,6 +348,10 @@ document.addEventListener("click", (e) => {
 });
 function route() {
   const [target, id] = location.hash.slice(1).split("/");
+  $(".mcp-link").setAttribute(
+    "aria-current",
+    ["agents", "mcp"].includes(target) ? "page" : "false",
+  );
   const setting = preferences.title(target);
   const page = setting
     ? "settings"

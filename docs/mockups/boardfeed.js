@@ -36,7 +36,12 @@ function createBoardFeed() {
         );
         feed.limit = next;
         limits.set(button.dataset.boardMore, next);
-        if (focus) previous?.nextElementSibling?.focus({ preventScroll: true });
+        if (focus) {
+          // Pending rows can include a sibling assignment action inside a wrapper.
+          const item = previous?.nextElementSibling;
+          const link = item?.matches("a[href]") ? item : item?.querySelector("a[href]");
+          link?.focus({ preventScroll: true });
+        }
         observer?.unobserve(button);
         if (next === feed.rows.length) tail.remove();
         else observer?.observe(button);

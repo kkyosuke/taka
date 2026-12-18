@@ -4,6 +4,7 @@ import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
 import {
+  assignTask,
   boardSnapshot,
   controlTask,
   detail,
@@ -94,6 +95,8 @@ async function respond(request: Request, context: Context) {
       return json(await manage(db, actor, path, method, input));
     if (method === "POST" && path.length === 0)
       return json(await writeTask(db, actor, input), 201);
+    if (method === "PATCH" && path.length === 2 && action === "assignment")
+      return json(await assignTask(db, actor, id, input));
     if (method === "PATCH" && path.length === 1)
       return json(await writeTask(db, actor, input, id));
     if (

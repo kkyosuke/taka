@@ -19,16 +19,10 @@
   <body>
     <header>
       <div class="bar">
-        <a
-          class="hawk-link"
-          href="#agents"
-          aria-label="AIエージェント管理"
-          title="AIエージェント管理"
-          ><img src="../../assets/brand/mascot.svg" alt=""
-        /></a>
-        <a class="brand" href="#todo" aria-label="taka ホーム"
-          ><img src="../../assets/brand/wordmark.svg" width="79" alt="taka"
-        /></a>
+        <a class="brand" href="#todo" aria-label="taka ホーム">
+          <img class="brand-mascot" src="../../assets/brand/mascot.svg" alt="" />
+          <img src="../../assets/brand/wordmark.svg" width="79" alt="" />
+        </a>
         <nav aria-label="メイン">
           <a href="#tasks"
             ><svg viewBox="0 0 24 24">
@@ -53,16 +47,26 @@
             >定期タスク</a
           >
         </nav>
-        <small class="demo">デモ</small
-        ><button
-          id="profile"
-          aria-label="設定を開く"
-          aria-haspopup="dialog"
-          aria-controls="settings-menu"
-          aria-expanded="false"
-        >
-          <span class="initials">KK</span>
-        </button>
+        <div class="header-actions">
+          <small class="demo">デモ</small>
+          <a class="mcp-link" href="#agents" aria-label="MCP接続" title="MCP接続">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="5" y="7" width="14" height="13" rx="3" />
+              <path d="M12 4v3M2.5 12v4m19-4v4m-12 1h5" />
+              <circle cx="12" cy="3" r="1" />
+              <path d="M9 12v1m6-1v1" />
+            </svg>
+          </a>
+          <button
+            id="profile"
+            aria-label="設定を開く"
+            aria-haspopup="dialog"
+            aria-controls="settings-menu"
+            aria-expanded="false"
+          >
+            <span class="initials">KK</span>
+          </button>
+        </div>
       </div>
     </header>
     <main>

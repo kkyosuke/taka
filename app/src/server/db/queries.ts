@@ -46,10 +46,12 @@ export function claimableTasks(db: TaskDatabase, agentId: string, now: Date) {
     .from(agent)
     .innerJoin(board, eq(board.id, agent.boardId))
     .innerJoin(taskCandidate, eq(taskCandidate.boardId, board.id))
+    .innerJoin(task, eq(task.id, taskCandidate.taskId))
     .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
     .where(
       and(
         eq(agent.id, agentId),
+        or(isNull(task.assignedAgentId), eq(task.assignedAgentId, agentId)),
         isNull(agent.disabledAt),
         sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${taskCandidate.taskId})`,
         isNull(userRestriction.userId),

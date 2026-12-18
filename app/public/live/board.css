@@ -747,3 +747,49 @@ taka-install {
   overflow-y: auto;
   scroll-margin-bottom: 120px;
 }
+
+.assignment-wrap { min-width: 0; }
+.assignment-wrap > :is(.row, .card) { border-end-start-radius: 0; border-end-end-radius: 0; }
+.assignment-footer {
+  display: flex;
+  padding: .35rem .65rem;
+  background: #fff;
+  border: 1px solid #d7e1f1;
+  border-top: 0;
+  border-radius: 0 0 .65rem .65rem;
+}
+.assignment-button, .assignment-actions button {
+  padding: .3rem .65rem;
+  min-height: 2.5rem;
+  max-width: 100%;
+  border: 1px solid #b6c8e9;
+  border-radius: .5rem;
+  background: #eef4ff;
+  color: #173a7a;
+  font: inherit;
+  font-size: .875rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.assignment-button:focus-visible, .assignment-dialog :is(button, select):focus-visible {
+  outline: 2px solid #205bda;
+  outline-offset: 2px;
+}
+#w02 .assignment-button { min-height: 2.25rem; }
+.assignment-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  margin: auto;
+  border: 1px solid #c6d5ee;
+  border-radius: .8rem;
+  padding: 1.25rem;
+  background: #fff;
+  color: #192d50;
+}
+.assignment-dialog::backdrop { background: #17254266; }
+.assignment-dialog select { width: 100%; margin: .5rem 0 1rem; min-height: 2.65rem; }
+.assignment-dialog p { overflow-wrap: anywhere; }
+.assignment-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }

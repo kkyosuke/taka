@@ -6,6 +6,7 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import {
+  assignTask,
   detail,
   listTasks,
   recordEvent,
@@ -409,4 +410,56 @@ test("所有者の明示許可だけで同じボードのタグを保存でき�
   await manage(db, human, path, "PATCH", grant);
   sqlite.prepare("UPDATE agent SET disabled_at=1 WHERE id=?").run(ai.id);
   await assert.rejects(saveProject(db, actor, attrs), { status: 403 });
+});
+
+test("担当の予約は未着手を維持し、所有者と同じボードの担当だけを許す", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const other = await owner("v");
+  async function make(who: typeof human, name: string) {
+    const item = await manage(db, who, ["agents"], "POST", { name });
+    assert.ok("id" in item);
+    const key = await manage(db, who, ["agents", item.id, "key"], "POST", {});
+    assert.ok("token" in key && key.token);
+    return { id: item.id, actor: await login(key.token) };
+  }
+  const a = await make(human, "A");
+  const b = await make(human, "B");
+  const alien = await make(other, "異なるボード");
+  const item = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "割当対象" });
+  const change = { assignmentVersion: 0, agentId: a.id };
+  await assert.rejects(assignTask(db, a.actor, item.id, change), { status: 403 });
+  await assert.rejects(assignTask(db, other, item.id, change), { status: 404 });
+  await assert.rejects(assignTask(db, human, item.id, { ...change, agentId: alien.id }), { status: 404 });
+  const reserved = await assignTask(db, human, item.id, change);
+  assert.equal(reserved.assignedAgentId, a.id);
+  assert.equal(reserved.status, "pending");
+  assert.equal(reserved.version, 0);
+  assert.equal(reserved.agentId, null);
+  assert.equal(reserved.events.length, 0);
+  await assert.rejects(assignTask(db, human, item.id, change), { status: 409 });
+  const filter = new URLSearchParams({ claimable_only: "true" });
+  assert.equal((await listTasks(db, a.actor, filter))[0].id, item.id);
+  assert.deepEqual(await listTasks(db, b.actor, filter), []);
+  await assert.rejects(recordEvent(db, b.actor, item.id, "claim", {}), { status: 409 });
+  // Enforce the invariant even when a claim was prepared before reservation.
+  assert.throws(
+    () => sqlite.prepare(
+      "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES(?,?,1,'claim',?,?)",
+    ).run(crypto.randomUUID(), item.id, Date.now(), b.id),
+    /invalid task transition/,
+  );
+  const reassigned = await assignTask(db, human, item.id, { assignmentVersion: 1, agentId: b.id });
+  assert.equal(reassigned.assignmentVersion, 2);
+  const results = await Promise.allSettled([
+    recordEvent(db, b.actor, item.id, "claim", {}),
+    assignTask(db, human, item.id, { assignmentVersion: 2, agentId: a.id }),
+  ]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  let current = await detail(db, human, item.id);
+  if (current.status === "pending")
+    current = await recordEvent(db, a.actor, item.id, "claim", {});
+  assert.equal(current.status, "in_progress");
+  await assert.rejects(assignTask(db, human, item.id, { assignmentVersion: current.assignmentVersion, agentId: null }), { status: 409 });
 });

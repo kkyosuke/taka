@@ -44,6 +44,7 @@ async function seed(page: Page, name: string, withBoundary = false) {
   } finally {
     db.close();
   }
+  return agent;
 }
 
 test.describe("今日の完了と履歴", () => {
@@ -105,7 +106,7 @@ test.describe("スマホでのスクロール", () => {
   test.use({ viewport: { width: 320, height: 780 }, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.115" } });
 
   test("自動追加に非対応でもキーボードで続きを表示できる", async ({ page }) => {
-    await seed(page, "mobile", true);
+    const agent = await seed(page, "mobile", true);
     await page.route("**/api/tasks/board", async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), today } });
@@ -122,7 +123,16 @@ test.describe("スマホでのスクロール", () => {
     await more.focus();
     await page.keyboard.press("Enter");
     await expect(list.locator("a.row")).toHaveCount(24);
-    await expect(list.locator("a.row").nth(12)).toBeFocused();
+    const appended = list.locator("a.row").nth(12);
+    await expect(appended).toBeFocused();
+    const assignment = appended.locator("..").getByRole("button", { name: /担当をつける/ });
+    await assignment.click();
+    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    await picker.getByLabel("担当予定").selectOption(agent.id);
+    await picker.getByRole("button", { name: "保存" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(list.locator("a.row")).toHaveCount(24);
+    await expect(list.getByRole("button", { name: /担当予定: 一覧確認/ })).toBeFocused();
     expect((await header.boundingBox())?.y).toBe(before.y);
     const bottomNav = (await page.getByRole("navigation", { name: "メイン" }).boundingBox())!;
     expect(bottomNav.y + bottomNav.height).toBe(780);
