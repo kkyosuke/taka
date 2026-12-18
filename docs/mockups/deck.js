@@ -13,9 +13,68 @@ function setupTodoHawk(icon) {
   }
   icon.append(bird);
 
+  // Short, varied movements inside the orb. Routine board rerenders write
+  // the same data-flight value; only a real change or an idle period animates.
+  const link = icon.closest("a");
+  const moves = {
+    rest: ["bob", "look", "settle"],
+    hover: ["orbit", "glide", "bob"],
+    dash: ["bank", "swoop", "orbit"],
+  };
+  let previousMove, idleTimer, previousFlight, wasTodo;
+  const isTodo = () => link.getAttribute("aria-current") === "page";
+  const blocked = () =>
+    !phone.matches || reducedMotion.matches || document.hidden ||
+    document.body.classList.contains("todo-keyboard-open") ||
+    document.activeElement?.matches(".reply :is(textarea, input, select)") ||
+    icon.classList.contains("steering");
+  const stopFlight = () => icon.classList.remove("is-flying");
+  const fly = () => {
+    const pool = moves[icon.dataset.flight];
+    if (blocked() || !pool || icon.classList.contains("is-flying")) return;
+    const choices = pool.filter((move) => move !== previousMove);
+    previousMove = choices[Math.floor(Math.random() * choices.length)];
+    icon.dataset.hawkMotion = previousMove;
+    icon.classList.add("is-flying");
+  };
+  const reschedule = () => {
+    clearTimeout(idleTimer);
+    if (blocked()) {
+      stopFlight();
+      return;
+    }
+    if (!isTodo()) return;
+    idleTimer = setTimeout(() => {
+      fly();
+      reschedule();
+    }, 18000 + Math.floor(Math.random() * 7000));
+  };
+  bird.addEventListener("animationend", (event) => {
+    if (event.target === bird) stopFlight();
+  });
+  for (const medium of [reducedMotion, phone]) medium.addEventListener("change", reschedule);
+  document.addEventListener("visibilitychange", reschedule);
+  for (const event of ["focusin", "focusout"]) {
+    document.addEventListener(event, () => queueMicrotask(reschedule));
+  }
+  const stateChanged = new MutationObserver(() => {
+    const next = icon.dataset.flight;
+    const active = isTodo();
+    if (next === previousFlight && active === wasTodo) return;
+    if (next !== previousFlight || active) fly();
+    previousFlight = next;
+    wasTodo = active;
+    reschedule();
+  });
+  stateChanged.observe(icon, { attributes: true, attributeFilter: ["data-flight"] });
+  stateChanged.observe(link, { attributes: true, attributeFilter: ["aria-current"] });
+  new MutationObserver(reschedule).observe(document.body, {
+    attributes: true, attributeFilter: ["class"],
+  });
+
   // Keep a tap on the link distinct from steering the bird.
   let startX, dragged;
-  icon.closest("a").draggable = false;
+  link.draggable = false;
   icon.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     icon.setPointerCapture(event.pointerId);
@@ -26,6 +85,8 @@ function setupTodoHawk(icon) {
     if (!icon.hasPointerCapture(event.pointerId)) return;
     if (!dragged && Math.abs(event.clientX - startX) < 6) return;
     dragged = true;
+    if (reducedMotion.matches) return;
+    stopFlight();
     const rect = icon.getBoundingClientRect();
     const offset = event.clientX - rect.left - rect.width / 2;
     icon.style.setProperty(
@@ -37,11 +98,15 @@ function setupTodoHawk(icon) {
   icon.onlostpointercapture = () => {
     icon.classList.remove("steering");
     icon.style.removeProperty("--steer");
+    reschedule();
   };
   icon.onclick = (event) => {
     if (dragged && event.detail) {
       event.preventDefault();
       event.stopPropagation();
+    } else {
+      fly();
+      reschedule();
     }
   };
 }
