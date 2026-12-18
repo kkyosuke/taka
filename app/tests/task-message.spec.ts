@@ -39,13 +39,13 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   const progress = "PRを作成しました\n" + oldUrl + "\n" + longUrl;
   await api(id + "/progress", { version: 1, message: progress });
   const replyOptions = ["確認しました", "[修正](https://example.com/revise)"];
+  await page.route("**/task-message.wasm", (route) => route.abort());
   await api(id + "/questions", {
     replyOptions,
     version: 2,
     message: '[プルリク](https://example.com/pr) を確認してください\n```jiku\n[[overview #review]] "変更 <img src=x>"\n```',
   });
   // Use the actual detail URL to avoid racing a mobile/desktop list redraw.
-  await page.route("**/task-message.wasm", (route) => route.abort(), { times: 1 });
   await page.goto("/#tasks/" + task.id);
   const dialog = page.locator("#w02");
   const feed = dialog.locator(".w-feed");
@@ -53,6 +53,7 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   await expect(feed.locator(".jiku-fence")).toHaveCount(0);
   const options = feed.getByRole("group", { name: "担当AIの返信候補" });
   await expect(options.getByRole("button")).toHaveText(replyOptions);
+  await page.unroute("**/task-message.wasm");
   await page.reload();
   const links = feed.getByRole("link");
   await expect(links).toHaveCount(3);
