@@ -10,6 +10,12 @@
     visibility: hidden;
     pointer-events: none;
   }
+  body.todo-keyboard-open:has(#page-todo:not([hidden])) main {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  body.todo-keyboard-open #page-todo .deck .reply textarea {
+    scroll-margin-bottom: 8px;
+  }
   body:has(#page-todo:not([hidden])) {
     overflow-x: clip;
   }
