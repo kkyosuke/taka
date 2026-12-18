@@ -182,32 +182,95 @@ html:has(body[data-authenticated]) {
     to { opacity: 1; }
   }
 }
+#todo-compact-status {
+  display: none;
+}
 @media (max-width: 800px) {
-  #page-todo[data-todo-loading] .hero {
+  #page-todo:is([data-todo-loading], [data-todo-compact]) > .hero,
+  #page-todo[data-todo-loading] .todo-loading,
+  #page-todo[data-todo-loading] .todo-compact-zero,
+  #page-todo[data-todo-compact] .todo-compact-progress {
     display: none;
   }
-  .todo-loading {
-    grid-template-columns: minmax(0, 1fr);
+  #page-todo:is([data-todo-loading], [data-todo-compact]) > #todo-compact-status {
+    display: block;
   }
-  .todo-skeleton + .todo-skeleton {
-    display: none;
+  .todo-compact-banner {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    min-block-size: 86px;
+    padding: 10px 12px;
+    border: 1px solid #d5e5fc;
+    border-radius: 16px;
+    background: #e9f2ff;
+    color: #17365f;
   }
-  .todo-skeleton {
-    min-block-size: var(--height);
-    padding: 15px clamp(16px, 5vw, 25px) 14px;
-    border-radius: 22px;
+  .todo-compact-banner img {
+    display: block;
+    object-fit: contain;
   }
-  .todo-skeleton-message {
-    margin-block-start: 9px;
+  .todo-compact-copy h2 {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 15px;
+    line-height: 1.4;
   }
-  .todo-skeleton-actions .todo-skeleton-fill,
-  .todo-skeleton-actions .todo-skeleton-fill:last-child {
-    inline-size: auto;
-    flex: 1;
-    block-size: 40px;
-    border-radius: 12px;
+  .todo-compact-progress,
+  .todo-compact-zero {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 7px;
   }
-  .todo-skeleton-actions .todo-skeleton-fill:last-child {
-    flex: 1.32;
+  .todo-compact-zero small {
+    font-size: 13px;
+    color: #365780;
+    white-space: nowrap;
+  }
+  .todo-compact-copy p {
+    margin: 5px 0 0;
+    color: #3d5d82;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .todo-compact-progress i {
+    inline-size: 7px;
+    block-size: 7px;
+    flex: none;
+    border: 0;
+    border-radius: 50%;
+    background: #4775c7;
+    box-shadow: 0 0 0 3px #d8e8fb;
+  }
+  #todo-compact-actions {
+    display: flex;
+    min-block-size: 44px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-block-start: 4px;
+  }
+  #page-todo[data-todo-loading] #todo-compact-actions .deck-tools {
+    visibility: visible;
+  }
+  #todo-compact-actions .deck-tools {
+    margin: 0 0 0 auto;
+    padding: 0;
+  }
+  #todo-compact-actions a,
+  #todo-compact-setup {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    padding-inline: 8px;
+    color: var(--blue);
+    font-size: 13px;
+    font-weight: 650;
+  }
+  #page-todo[data-todo-loading] #todo-compact-actions a {
+    visibility: hidden;
   }
 }

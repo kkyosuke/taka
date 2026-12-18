@@ -14,23 +14,28 @@ for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await login(page, "todo-empty-" + width + "@example.test");
     const cards = page.locator("#cards");
-    const empty = cards.getByRole("article", { name: "おつかれさま。" });
-    const banner = page.locator("#page-todo > .hero");
-    const expectSeparated = async () => {
-      await expect(banner).toBeVisible();
+    const mobile = width <= 800;
+    const compact = page.locator("#todo-compact-status");
+    const compactBanner = compact.locator(".todo-compact-banner");
+    const empty = mobile
+      ? compact.getByRole("heading", { name: /おつかれさま.*返信待ち 0件/ })
+      : cards.getByRole("article", { name: "おつかれさま。" });
+    const history = page.getByRole("button", { name: "返信履歴", exact: true });
+    const expectEmpty = async () => {
       await expect(empty).toBeVisible();
-      const top = (await empty.boundingBox())!.y;
-      const { y, height } = (await banner.boundingBox())!;
-      expect(top - (y + height)).toBeGreaterThanOrEqual(12);
-      if (width <= 800) {
-        expect(top - (y + height)).toBeCloseTo(12, 0);
+      if (mobile) {
+        await expect(page.locator("#page-todo > .hero")).toBeHidden();
+        await expect(cards.locator(".todo-empty-card")).toHaveCount(0);
+        await expect(history).toBeVisible();
       } else {
+        await expect(page.locator("#page-todo > .hero")).toBeVisible();
         await expect(page.getByRole("group", { name: "返信状況" })).toBeVisible();
+        await expect(compact).toBeHidden();
         await expect(empty).toHaveCSS("margin-block-start", "0px");
       }
     };
-    await expect(empty.getByRole("link", { name: "AI エージェントを登録する" })).toBeVisible();
-    await expectSeparated();
+    await expect((mobile ? compact : empty).getByRole("link", { name: "AI エージェントを登録する" })).toBeVisible();
+    await expectEmpty();
     const agent = await registerAgent(page, "確認担当");
     const delay = gate();
     await page.route("**/api/tasks/board", async (route) => {
@@ -39,17 +44,44 @@ for (const width of [320, 390, 1280]) {
     }, { times: 1 });
     await page.goto("/?todo-empty=1#todo");
     try {
-      await expect(cards.locator(".todo-skeleton").first()).toBeVisible();
+      const skeleton = cards.locator(".todo-skeleton").filter({ visible: true });
+      await expect(skeleton).toHaveCount(mobile ? 0 : 2);
+      if (mobile) {
+        await expect(compactBanner).toBeVisible();
+        await expect(compactBanner.getByText("返信待ちを確認中…")).toBeVisible();
+        await expect(history).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("mobile-loading.png") });
+        await history.press("Enter");
+        const backFromHistory = page.getByRole("button", { name: /Todo に戻る/ });
+        await expect(backFromHistory).toBeFocused();
+        await backFromHistory.press("Enter");
+        await expect(history).toBeFocused();
+      }
+      const loadingBanner = mobile ? await compactBanner.boundingBox() : null;
+      const loadingHistory = mobile ? await history.boundingBox() : null;
       await expect(empty).toHaveCount(0);
       const nav = page.getByRole("navigation", { name: "メイン" });
       const before = await nav.boundingBox();
       delay.release();
       await expect(empty).toBeVisible();
-      await expectSeparated();
-      await expect(empty).toContainText("いま返信が必要なタスクはありません。");
+      await expectEmpty();
+      if (mobile) {
+        expect(await compactBanner.boundingBox()).toEqual(loadingBanner);
+        expect(await history.boundingBox()).toEqual(loadingHistory);
+        await expect(compactBanner).toContainText("新しい質問がここに届きます。");
+        await expect(compact.getByRole("link", { name: "タスク一覧へ" })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("mobile-settled-zero.png") });
+        await history.press("Enter");
+        await expect(cards.getByText("まだ返信したタスクはありません")).toBeVisible();
+        await page.getByRole("button", { name: /Todo に戻る/ }).press("Enter");
+        await expectEmpty();
+        await expect(history).toBeFocused();
+      } else {
+        await expect(empty).toContainText("いま返信が必要なタスクはありません。");
+        await expect(empty.getByRole("link", { name: "タスク一覧を見る" })).toBeVisible();
+      }
       expect(await nav.boundingBox()).toEqual(before);
       expect(await empty.evaluate((element) => element.scrollWidth === element.clientWidth)).toBe(true);
-      await expect(empty.getByRole("link", { name: "タスク一覧を見る" })).toBeVisible();
       await expect(page.locator("#todo-empty-status")).toHaveText("いま返信が必要なタスクはありません。");
     } finally {
       delay.release();
@@ -76,6 +108,10 @@ for (const width of [320, 390, 1280]) {
     const reply = cards.getByRole("textbox");
     await expect(reply).toBeVisible();
     await expect(empty).toHaveCount(0);
+    if (mobile) {
+      await expect(compact).toBeHidden();
+      expect((await cards.locator(".deck .card").boundingBox())!.height).toBeGreaterThan(300);
+    }
     if (width === 320) {
       await cards.getByRole("button", { name: "スキップ" }).click();
       await expect(cards.getByText("返信待ちに残っています。")).toBeVisible();
@@ -102,7 +138,7 @@ for (const width of [320, 390, 1280]) {
       await expect(cards.locator('button[type="submit"]')).toBeDisabled();
       await expect(empty).toHaveCount(0);
       pending.release();
-      await expectSeparated();
+      await expectEmpty();
       await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
     } finally {
       pending.release();

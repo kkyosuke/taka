@@ -64,6 +64,20 @@ function todoSkeletonCard(withStatus) {
 }
 const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeletonCard(true)}${todoSkeletonCard(false)}</div>`;
 const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
+const todoCompact = `<div id="todo-compact-status">
+  <div class="todo-compact-banner">
+    <img src="/brand/mascot.svg" alt="" width="44" height="44">
+    <div class="todo-compact-copy">
+      <h2>
+        <span class="todo-compact-progress">返信待ちを確認中… <i aria-hidden="true"></i></span>
+        <span class="todo-compact-zero">おつかれさま。 <small>返信待ち 0件</small></span>
+      </h2>
+      <p id="todo-compact-help">新しい質問がここに届きます。</p>
+    </div>
+  </div>
+  <div id="todo-compact-actions"><a href="#tasks">タスク一覧へ →</a></div>
+  <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
+</div>`;
 const board = demo
   .replace("<body>", "<body data-authenticated>")
   .replace(
@@ -94,6 +108,7 @@ const board = demo
     '<select aria-label="担当 AI" disabled><option>すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option>全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
+  .replace('<div class="tabs" id="inbox"', todoCompact + '<div class="tabs" id="inbox"')
   .replace(
     '<div id="cards"></div>',
     `<div id="cards" data-todo-state="loading" aria-busy="true">${todoLoading}</div><div id="todo-load-status" class="sr-only" role="status" aria-atomic="true" data-message="${todoLoadingAnnouncement}">${todoLoadingAnnouncement}</div><template id="todo-loading-template">${todoLoading}</template>`,

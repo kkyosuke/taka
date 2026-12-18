@@ -15,7 +15,7 @@ for (const mobile of [true, false]) {
       reducedMotion: mobile ? "reduce" : "no-preference",
       extraHTTPHeaders: { "x-forwarded-for": mobile ? "192.0.2.211" : "192.0.2.212" },
     });
-    test("返信待ちをカード形で読み込み表示し、ドラフトの更新には使わない", async ({ page }) => {
+    test("初回の返信待ちを読み込み表示し、ドラフトの更新には使わない", async ({ page }) => {
       await login(page, `todo-skeleton-${mobile}@example.test`);
       const { token } = await registerAgent(page, "Todo表示");
       const api = agentClient(page, token);
@@ -35,21 +35,27 @@ for (const mobile of [true, false]) {
         const nav = page.getByRole("navigation", { name: "メイン" });
         const profile = page.getByRole("button", { name: "設定を開く" });
         const skeleton = cards.locator(".todo-skeleton").filter({ visible: true });
-        await expect(skeleton).toHaveCount(mobile ? 1 : 2);
+        await expect(skeleton).toHaveCount(mobile ? 0 : 2);
+        const banner = page.locator(".todo-compact-banner");
+        if (mobile) {
+          await expect(banner).toContainText("返信待ちを確認中…");
+          await expect(banner).toBeVisible();
+          await expect(banner.locator(".todo-compact-progress i")).toHaveCSS("animation-name", "none");
+        } else {
+          await expect(banner).toBeHidden();
+        }
         await expect(cards).toHaveAttribute("aria-busy", "true");
         await expect(cards.locator(".todo-loading")).toHaveAttribute("aria-hidden", "true");
         await expect(page.getByRole("status").filter({ hasText: "返信待ちのタスクを読み込んでいます" })).toHaveCount(1);
         await expect(page.getByText("返信待ちはありません")).toBeHidden();
         await expect(cards.locator("button, textarea, input, a, [tabindex]")).toHaveCount(0);
-        const animation = await skeleton.first().locator(".todo-skeleton-title")
-          .evaluate((el) => getComputedStyle(el).animationName);
-        expect(animation).toBe(mobile ? "none" : "todo-skeleton-breathe");
         if (!mobile) {
+          await expect(skeleton.first().locator(".todo-skeleton-title")).toHaveCSS("animation-name", "todo-skeleton-breathe");
           const titles = skeleton.locator(".todo-skeleton-title");
           expect((await position(titles.first())).y).toBe((await position(titles.last())).y);
         }
         const fixed = await Promise.all([position(nav), position(profile)]);
-        const cardY = (await position(skeleton.first())).y;
+        const loadingHeight = mobile ? (await banner.boundingBox())!.height : 0;
         await page.screenshot({
           path: test.info().outputPath(mobile ? "todo-loading-android.png" : "todo-loading-desktop.png"),
           animations: "disabled",
@@ -61,7 +67,11 @@ for (const mobile of [true, false]) {
         await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
         await expect(cards).not.toHaveAttribute("aria-busy", "true");
         expect(await Promise.all([position(nav), position(profile)])).toEqual(fixed);
-        if (mobile) expect(Math.abs((await position(task)).y - cardY)).toBeLessThan(2);
+        if (mobile) {
+          await expect(banner).toBeHidden();
+          expect((await task.boundingBox())!.height).toBeGreaterThan(loadingHeight * 2);
+          await page.screenshot({ path: test.info().outputPath("todo-active-android.png"), animations: "disabled" });
+        }
 
         let refresh!: () => void;
         const next = new Promise<void>((resolve) => { refresh = resolve; });
@@ -106,6 +116,7 @@ test("Todoの取得エラーと空状態を読み込みカードと区別し、�
   const cards = page.locator("#cards");
   await expect(cards.getByRole("alert")).toHaveText(/タスクを取得できませんでした/);
   await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
+  await expect(page.locator(".todo-compact-banner")).toBeHidden();
   await expect(cards).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByText("返信待ちはありません")).toHaveCount(0);
   let release!: () => void;
@@ -116,11 +127,13 @@ test("Todoの取得エラーと空状態を読み込みカードと区別し、�
   }, { times: 1 });
   try {
     await cards.getByRole("button", { name: "再読み込み" }).click();
-    await expect(cards.locator(".todo-skeleton").first()).toBeVisible();
+    await expect(page.locator(".todo-compact-banner")).toBeVisible();
+    await expect(page.getByText("返信待ちを確認中…")).toBeVisible();
+    await expect(cards.locator(".todo-skeleton").filter({ visible: true })).toHaveCount(0);
     await expect(cards).toHaveAttribute("aria-busy", "true");
     await expect(cards.getByRole("alert")).toHaveCount(0);
     release();
-    await expect(page.locator("#prompt")).toContainText("返信待ちはありません");
+    await expect(page.locator(".todo-compact-banner")).toContainText("返信待ち 0件");
     await expect(cards).not.toHaveAttribute("aria-busy", "true");
     await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
   } finally {
