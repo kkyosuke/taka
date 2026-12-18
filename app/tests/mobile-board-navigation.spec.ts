@@ -30,7 +30,7 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
   const deskLabel = nav.getByRole("link", { name: "タスク一覧" });
   const draft = page.locator("#cards textarea");
   const noticeHeading = page.getByRole("heading", { name: "お知らせ", exact: true });
-  const dialog = page.getByRole("dialog", { name: "AI にタスクを依頼" });
+  const dialog = page.getByRole("dialog", { name: "QUICK作成" });
   const badge = nav.locator("#mobile-notice-count");
   const todo = nav.getByRole("link", { name: /^Todo/ });
 
@@ -57,7 +57,7 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
     const before = page.url();
     await add.press("Enter");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("textbox", { name: "タイトル" })).toBeFocused();
+    await expect(dialog.getByRole("heading", { name: "QUICK作成" })).toBeFocused();
     await expect(page).toHaveURL(before);
     await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(add).toBeFocused();

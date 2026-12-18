@@ -135,7 +135,7 @@ window.takaBoard = (() => {
     $("#new-request").onclick = () => editRequest(projects);
     const mobileRequest = $("#mobile-new-request");
     mobileRequest.disabled = false;
-    mobileRequest.onclick = $("#new-request").onclick;
+    mobileRequest.onclick = () => editRequest(projects, undefined, undefined, true);
     const details = new Map();
     for (const report of reports) {
       if (!details.has(report.taskId)) details.set(report.taskId, []);

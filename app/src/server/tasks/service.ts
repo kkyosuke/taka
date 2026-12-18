@@ -113,6 +113,9 @@ export async function listTasks(
       createdBy: task.createdBy,
       requestUpdatedAt: task.requestUpdatedAt,
       intake: task.intake,
+      quickRequest: task.quickRequest,
+      quickProjectLocked: task.quickProjectLocked,
+      quickProjectReason: task.quickProjectReason,
       intakeRoutingReason: task.intakeRoutingReason,
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
@@ -351,6 +354,8 @@ export async function writeTask(
   // Scope and findings belong in progress reports; preserve the human's brief.
   if (current.intake && ("title" in attrs || "description" in attrs))
     forbidden();
+  if (current.quickRequest && "projectId" in attrs)
+    throw new TaskError(403, "QUICK依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。");
   if (current.status === "completed" || current.status === "cancelled")
     conflict();
   if (
@@ -556,13 +561,22 @@ export async function saveRequest(
 ) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
+  const quick = !id && Object.hasOwn(input, "quickText");
+  if (quick) {
+    fields(input, "quickText", "requestId");
+    const text = value(input.quickText, 10000);
+    // Preserve the full brief; use only the first line as a readable title.
+    const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
+      .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+    input = { requestId: input.requestId, title, description: text, intake: true };
+  }
   fields(
     input,
     "title",
     "description",
     "projectId",
     ...planFields,
-    ...(id ? ["requestVersion"] : ["requestId", "intake"]),
+    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake"]),
   );
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
@@ -583,6 +597,7 @@ export async function saveRequest(
         boardId,
         requestId,
         intake,
+        quickRequest: quick,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,
@@ -600,8 +615,9 @@ export async function saveRequest(
       !saved ||
       saved.title !== attrs.title ||
       saved.intake !== intake ||
+      saved.quickRequest !== quick ||
       saved.description !== attrs.description ||
-      saved.projectId !== (attrs.projectId ?? null) ||
+      (!quick && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||
       saved.dueOn !== (attrs.dueOn ?? null) ||
       saved.parentId !== (attrs.parentId ?? null) ||
@@ -613,6 +629,16 @@ export async function saveRequest(
         "この依頼はすでに登録されています。タスク一覧で内容を確認してください。",
       );
     return detail(db, actor, saved.id);
+  }
+  if ("keepUnclassified" in input) {
+    if (input.keepUnclassified !== true || ("projectId" in attrs && attrs.projectId !== null)) bad();
+    const current = await detail(db, actor, id);
+    if (!current.quickRequest) bad();
+    attrs.projectId = null;
+  }
+  if ("projectId" in attrs) {
+    // A user selecting or deliberately clearing a tag closes automatic categorization.
+    attrs.quickProjectReason = null;
   }
   const version = input.requestVersion;
   if (
@@ -627,6 +653,9 @@ export async function saveRequest(
     .update(task)
     .set({
       ...attrs,
+      ...("projectId" in attrs ? {
+        quickProjectLocked: sql`CASE WHEN ${task.quickRequest} = 1 THEN 1 ELSE ${task.quickProjectLocked} END`,
+      } : {}),
       requestUpdatedAt: new Date(Math.max(Date.now(), version + 1)),
     })
     .where(

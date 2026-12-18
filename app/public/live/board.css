@@ -1462,3 +1462,24 @@ taka-install {
 #page-notices > .title { margin-block-end: 8px; }
 #page-notices #todo-notices summary { display: none; }
 #page-notices #todo-notices ul { margin-block-start: .6rem; }
+
+#request-editor [data-detailed-fields]:not([hidden]) {
+  display: contents;
+}
+#request-editor [data-quick-fields]:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
+#request-editor :is([data-detailed-fields], [data-quick-fields])[hidden] {
+  display: none;
+}
+#request-editor .request-mode-toggle {
+  justify-self: start;
+  min-height: 44px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--blue);
+  font-weight: 700;
+}
