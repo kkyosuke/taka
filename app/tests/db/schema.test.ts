@@ -729,6 +729,8 @@ test("D1 board-local task numbers backfill consistently and survive concurrency 
   assert.deepEqual((await rows()).results, [
     { task_id: "num-first", number: 1 }, { task_id: "num-tie-a", number: 2 }, { task_id: "num-tie-b", number: 3 },
   ]);
+  // Verify the historical backfill above, then exercise current services on the latest schema.
+  await migrate(previous, index + 1, Infinity);
   const numbered = createAppDatabase(previous);
   const human = { userId: owner, boardId: firstBoard };
   const ai = { agentId: firstAgent, boardId: firstBoard };
