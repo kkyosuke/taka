@@ -130,6 +130,35 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 #w02 .w-context + .w-titlebar {
   margin-top: 16px;
 }
+#w02 .w-titlebar:has(+ .detail-question-action) {
+  margin-bottom: .4rem;
+}
+#w02 .detail-question-action {
+  margin-block: 0 .65rem;
+}
+#w02 .detail-question-jump {
+  min-height: 44px;
+  padding: .35rem .65rem;
+  border: 0;
+  border-radius: .55rem;
+  background: var(--tint);
+  color: var(--blue);
+  font: inherit;
+  font-weight: 650;
+}
+#w02 .detail-question-jump:focus-visible,
+#detail-current-question:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+#detail-current-question {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  scroll-margin-block-start: 12px;
+  font-size: 13px;
+  color: #435d81;
+}
 @media (max-width: 800px) {
   /* The board main already supplies the page gutters. */
   #w02 .w-inner {

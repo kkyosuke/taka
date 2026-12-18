@@ -34,18 +34,27 @@ function structuredBriefHtml(brief, fallback, renderMessage) {
   return `<div class="structured-report structured-brief">${[["目的", brief.goal], ["作業", brief.work], ["完了条件", brief.done]]
     .map(([label, value]) => `<div><strong>${label}</strong><p>${escapeHtml(value)}</p></div>`).join("")}</div>`;
 }
-function eventRow(event, row, renderMessage) {
+function eventRow(event, row, renderMessage, currentQuestion) {
   const time = formatTime(event.occurredAt);
   const body = structuredReportHtml(event.structuredReport, event.body, renderMessage);
   if (event.kind === "reply")
     return `<div class="mine"><b>あなた　${time}${reviewDecisionBadge(event.reviewDecision)}</b><div class="task-message">${body}</div></div>`;
+  const label = currentQuestion
+    ? `<h2 id="detail-current-question" tabindex="-1">${eventLabels.question}</h2>`
+    : `<strong>${eventLabels[event.kind]}</strong>`;
   return `<div class="w-row">${avatar(row.a)}<div>
   <div class="w-author">${names[row.a]} <time>${time}</time></div>
-  <div class="w-message ${event.kind === "question" ? "w-ask" : ""}"><strong>${eventLabels[event.kind]}</strong><div class="task-message">${body}</div></div></div></div>`;
+  <div class="w-message ${event.kind === "question" ? "w-ask" : ""}">${label}<div class="task-message">${body}</div></div></div></div>`;
 }
 let detailRequest = 0;
 document.querySelector("#w02").addEventListener("click", (event) => {
   if (event.target.closest(".w-return")) goBack();
+  if (event.target.closest(".detail-question-jump")) {
+    const heading = dialog.querySelector("#detail-current-question");
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start", behavior: "instant" });
+  }
 });
 async function openTask(row, origin) {
   const request = ++detailRequest;
@@ -85,6 +94,9 @@ async function openTask(row, origin) {
     document.title = "taka | " + task.title;
     const cancelled = task.status === "cancelled";
     const completed = task.status === "completed";
+    const currentQuestion = task.status === "waiting_for_input" && task.latestKind === "question"
+      ? task.events.find((event) => event.id === task.latestEventId && event.kind === "question")
+      : null;
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
       ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${structuredReportHtml(task.structuredReport, task.message, renderMessage)}</div>
@@ -103,6 +115,7 @@ async function openTask(row, origin) {
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}
       <div class="w-titlebar"><h1 id="w-title" tabindex="-1">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>
+      ${currentQuestion ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">
           <div class="detail-labels">${planLabels(task, true)}</div>
@@ -122,7 +135,7 @@ async function openTask(row, origin) {
         ${taskLinks(task)}
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
-      ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
+      ${task.events.map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
       ${followupSection(task)}
