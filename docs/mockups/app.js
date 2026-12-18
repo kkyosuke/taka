@@ -397,6 +397,7 @@ function route() {
 }
 phone.addEventListener("change", renderTodo);
 preferences.init();
+watchTodoKeyboard();
 window.onpopstate = route;
 if (liveBoard) liveBoard.start();
 else {
