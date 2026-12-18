@@ -324,7 +324,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。優先度・期限も編集できます。親・先行タスクの変更は未着手のみ。タグ解除は null。完了・中止後は変更不可。",
+        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。ざっくり依頼の元のタイトル・作業内容は変更できません。優先度・期限も編集できます。親・先行タスクの変更は未着手のみ。タグ解除は null。完了・中止後は変更不可。",
       inputSchema: z
         .strictObject({
           task_id: id,
