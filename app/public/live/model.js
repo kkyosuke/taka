@@ -14,6 +14,8 @@ const priorityLabels = {
 };
 function planLabels(t, full = false) {
   const labels = [];
+  if (t.intake && t.status === "pending" && !t.assignedAgentId)
+    labels.push('<span class="plan-label">受付中</span>');
   if (full || t.priority !== "normal")
     labels.push(
       `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,

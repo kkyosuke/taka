@@ -47,6 +47,8 @@ export const task = sqliteTable(
     duplicateVersion: integer("duplicate_version").notNull().default(0),
     // A web request belongs to the board's immutable owner.
     requestId: text("request_id"),
+    intake: integer("intake", { mode: "boolean" }).notNull().default(false),
+    intakeRoutingReason: text("intake_routing_reason"),
     requestUpdatedAt: integer("request_updated_at", { mode: "timestamp_ms" }),
     scheduleId: text("schedule_id"),
     revisionAt: integer("revision_at", { mode: "timestamp_ms" }),

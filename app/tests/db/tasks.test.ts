@@ -1,3 +1,4 @@
+import { listIntake, routeIntake } from "../../src/server/tasks/intake.ts";
 import { duplicateGroup, saveDuplicate } from "../../src/server/tasks/duplicates.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -511,4 +512,96 @@ test("重複グループは所有者だけが変更し、履歴を保ち、別�
   assert.deepEqual((await duplicateGroup(db, human, a.id)).members, []);
   assert.deepEqual((await duplicateGroup(db, human, c.id)).members, []);
   assert.deepEqual(await detail(db, human, b.id), before);
+});
+
+test("受付の振り分けは専用権限、ボード、最新版、未割当を要求し、引き受けは別操作", async (t) => {
+  const { db, sqlite, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const outsider = await owner("v");
+  const addAgent = async (name: string, who = human) => {
+    const created = await manage(db, who, ["agents"], "POST", { name });
+    assert.ok("id" in created);
+    const issued = await manage(db, who, ["agents", created.id, "key"], "POST", {});
+    assert.ok("token" in issued && typeof issued.token === "string");
+    return { id: created.id, actor: await login(issued.token) };
+  };
+  const triage = await addAgent("振り分け");
+  const runner = await addAgent("担当");
+  const second = await addAgent("別の担当");
+  const foreign = await addAgent("別ボード", outsider);
+  const create = (intake: boolean, who = human, dependencyIds: string[] = []) =>
+    saveRequest(db, who, { requestId: crypto.randomUUID(), title: "ざっくり", description: "元の依頼", intake, dependencyIds });
+  const intake = await create(true);
+  const normal = await create(false);
+  const outside = await create(true, outsider);
+  const blocked = await create(true, human, [normal.id]);
+  const args = {
+    agentId: runner.id,
+    reason: "直近の類似実績を確認",
+    assignmentVersion: 0,
+    requestVersion: intake.requestUpdatedAt!.getTime(),
+  };
+
+  await manage(db, human, ["agents", triage.id], "PATCH", { manageProjects: true });
+  await assert.rejects(listIntake(db, triage.actor), { status: 403 });
+  await assert.rejects(routeIntake(db, human, intake.id, args), { status: 403 });
+  await assert.rejects(routeIntake(db, triage.actor, intake.id, args), { status: 403 });
+  await assert.rejects(manage(db, runner.actor, ["agents", runner.id], "PATCH", { routeIntake: true }), { status: 403 });
+  await assert.rejects(manage(db, outsider, ["agents", triage.id], "PATCH", { routeIntake: true }), { status: 404 });
+  await manage(db, human, ["agents", triage.id], "PATCH", { routeIntake: true });
+  await manage(db, outsider, ["agents", foreign.id], "PATCH", { routeIntake: true });
+  const inbox = await listIntake(db, triage.actor);
+  assert.deepEqual(new Set(inbox.requests.map((r) => r.id)), new Set([intake.id, blocked.id]));
+  assert.deepEqual(new Set(inbox.candidates.map((a) => a.id)), new Set([runner.id, second.id]));
+  assert.equal(inbox.requests.find((r) => r.id === intake.id)?.requestVersion, args.requestVersion);
+  await assert.rejects(listIntake(db, triage.actor, outside.id), { status: 404 });
+  await assert.rejects(routeIntake(db, foreign.actor, intake.id, { ...args, agentId: runner.id }), { status: 404 });
+  await assert.rejects(routeIntake(db, triage.actor, outside.id, args), { status: 404 });
+  await assert.rejects(routeIntake(db, triage.actor, intake.id, { ...args, agentId: foreign.id }), { status: 404 });
+  await assert.rejects(routeIntake(db, triage.actor, intake.id, { ...args, agentId: triage.id }), { status: 400 });
+  await assert.rejects(routeIntake(db, triage.actor, intake.id, { ...args, reason: " " }), { status: 400 });
+  await assert.rejects(routeIntake(db, triage.actor, normal.id, args), { status: 409 });
+  const claimable = (who: typeof runner.actor) => listTasks(db, who, new URLSearchParams({ claimable_only: "true" }));
+  assert.ok(!(await claimable(runner.actor)).some((r) => r.id === intake.id));
+  await assert.rejects(recordEvent(db, runner.actor, intake.id, "claim", {}), { status: 409 });
+  assert.throws(() => sqlite.prepare(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES (?,?,1,'claim',?,?)",
+  ).run(crypto.randomUUID(), intake.id, Date.now(), runner.id), /invalid task transition/);
+
+  const edited = await saveRequest(db, human, { title: "最新版", requestVersion: args.requestVersion }, intake.id);
+  await assert.rejects(routeIntake(db, triage.actor, intake.id, args), { status: 409 });
+  args.requestVersion = edited.requestUpdatedAt!.getTime();
+  const race = await Promise.allSettled([
+    routeIntake(db, triage.actor, intake.id, args),
+    routeIntake(db, triage.actor, intake.id, { ...args, agentId: second.id }),
+    recordEvent(db, second.actor, intake.id, "claim", {}),
+  ]);
+  assert.equal(race.slice(0, 2).filter((x) => x.status === "fulfilled").length, 1);
+  const reserved = await detail(db, human, intake.id);
+  assert.equal(reserved.intakeRoutingReason, args.reason);
+  const winner = reserved.assignedAgentId === runner.id ? runner : second;
+  const loser = winner === runner ? second : runner;
+  assert.ok(!(await claimable(loser.actor)).some((r) => r.id === intake.id));
+  await assert.rejects(recordEvent(db, loser.actor, intake.id, "claim", {}), { status: 409 });
+  if (reserved.status === "pending") {
+    assert.deepEqual(reserved.events, []);
+    assert.ok((await claimable(winner.actor)).some((r) => r.id === intake.id));
+    await recordEvent(db, winner.actor, intake.id, "claim", {});
+  }
+  await assert.rejects(writeTask(db, winner.actor, { description: "履歴を上書き" }, intake.id), { status: 403 });
+  assert.equal((await detail(db, human, intake.id)).description, "元の依頼");
+
+  const blockedRouted = await routeIntake(db, triage.actor, blocked.id, {
+    ...args, requestVersion: blocked.requestUpdatedAt!.getTime(),
+  });
+  assert.equal(blockedRouted.status, "pending");
+  assert.ok(!(await claimable(runner.actor)).some((r) => r.id === blocked.id));
+  await assert.rejects(recordEvent(db, runner.actor, blocked.id, "claim", {}), { status: 409 });
+  const cleared = await assignTask(db, human, blocked.id, { assignmentVersion: 1, agentId: null });
+  assert.equal(cleared.intakeRoutingReason, null);
+  assert.ok((await listIntake(db, triage.actor)).requests.some((r) => r.id === blocked.id));
+  await manage(db, human, ["agents", triage.id], "PATCH", { routeIntake: false });
+  await assert.rejects(listIntake(db, triage.actor), { status: 403 });
+  await assert.rejects(routeIntake(db, triage.actor, blocked.id, args), { status: 403 });
 });

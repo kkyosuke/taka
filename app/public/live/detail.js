@@ -75,7 +75,9 @@ async function openTask(row, origin) {
     const empty =
       task.blockedBy.length && !cancelled
         ? "先行タスクの完了を待っています。"
-        : waiting
+        : waiting && task.intake && !task.assignedAgentId
+          ? "受付中です。担当 AI の振り分けを待っています。"
+          : waiting
           ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
@@ -91,6 +93,8 @@ async function openTask(row, origin) {
           <div class="w-text task-message">${renderMessage(task.description) || "説明なし"}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
+        ${task.intake ? "<div><dt>受付方法</dt><dd>ざっくり依頼</dd></div>" : ""}
+        ${task.intakeRoutingReason ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
