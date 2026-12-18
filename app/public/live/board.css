@@ -351,10 +351,6 @@ body:has(#request-editor[open]) {
     padding: 0 5px;
     min-height: 50px;
   }
-  #page-tasks .title {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
   .request-actions {
     margin-left: auto;
     gap: 6px;
@@ -518,16 +514,71 @@ body:has(#request-editor[open]) {
 #request-editor :is(input, select, textarea) {
   scroll-margin-bottom: 82px;
 }
-#stall-alert {
-  display: block;
-  background: #fff1d1;
-  color: #764108;
-  padding: 12px 16px;
-  border-radius: 12px;
-  margin: 0 0 14px;
-  font-weight: bold;
-  font-size: 14px;
+/* The title and request button keep their positions as the count changes. */
+#page-tasks .title {
+  justify-content: flex-start;
 }
-#stall-alert[hidden] {
-  display: none;
+#page-tasks .request-actions {
+  margin-left: auto;
+}
+#stall-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  white-space: nowrap;
+  padding: 0 9px;
+  position: relative;
+  isolation: isolate;
+  color: #814500;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 18px;
+}
+#stall-alert::before {
+  content: "";
+  position: absolute;
+  inset: 7px 0;
+  z-index: -1;
+  border-radius: 999px;
+  background: #ffefc4;
+}
+#stall-alert svg {
+  width: 15px;
+  height: 15px;
+}
+.stalled-marker {
+  color: #954209;
+  background: #fff0c5;
+}
+.stack .card {
+  position: relative;
+}
+.stack .stalled-marker {
+  position: absolute;
+  top: -9px;
+  right: 14px;
+  line-height: 1.3;
+}
+@media (max-width: 520px) {
+  /* The bottom Todo button already carries the reply count on phones. */
+  #page-tasks #attention {
+    display: none;
+  }
+  #stall-alert {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+}
+@media (max-width: 365px) {
+  #page-tasks h1 {
+    font-size: 20px;
+  }
+  #stall-alert svg {
+    display: none;
+  }
+  #new-request {
+    padding: 0 7px;
+  }
 }

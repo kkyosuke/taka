@@ -22,7 +22,8 @@ function planLabels(t, full = false) {
     labels.push(
       `<span class="plan-label ${t.overdue ? "late" : ""}">${t.overdue ? "期限超過" : "期限"} ${escapeHtml(t.dueOn.replaceAll("-", "/"))}</span>`,
     );
-  if (t.stalled) labels.push('<span class="plan-label late">停滞中</span>');
+  if (full && t.stalled)
+    labels.push('<span class="plan-label late">停滞中</span>');
   if (t.blockedBy.length && t.status === "pending")
     labels.push(
       `<span class="plan-label">先行待ち ${t.blockedBy.length}件</span>`,
@@ -114,7 +115,11 @@ window.takaBoard = (() => {
     const notice = $("#stall-alert");
     notice.hidden = !stalled.length;
     if (stalled.length) {
-      notice.textContent = `AI の進捗が1時間以上ないタスクが ${stalled.length} 件あります　確認する →`;
+      const count = stalled.length;
+      notice.querySelector("span").textContent =
+        `停滞 ${count > 99 ? "99+" : count} 件`;
+      notice.title = `AI の進捗が1時間以上ないタスク ${count} 件を確認する`;
+      notice.setAttribute("aria-label", notice.title);
       notice.href =
         stalled.length === 1 ? link(stalled[0], "tasks") : "#agents";
     }
@@ -430,7 +435,10 @@ window.takaBoard = (() => {
     const notice = document.createElement("a");
     notice.id = "stall-alert";
     notice.hidden = true;
-    $("#page-tasks .tools").before(notice);
+    notice.innerHTML =
+      icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2") +
+      "<span></span>";
+    $("#page-tasks h1").after(notice);
     $("#project-filter").onchange = renderBoard;
     sync(true);
     setInterval(() => sync(), 15000);

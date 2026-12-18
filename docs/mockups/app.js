@@ -179,6 +179,7 @@ function renderBoard() {
   );
   const k = order[stateFilter];
   const latest = (r) => r.resumed || r.text;
+  const stallTag = '<span class="tag stalled-marker" title="進行中 · 1時間以上進捗なし">停滞中</span>';
   const due = (r) =>
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
@@ -190,7 +191,7 @@ function renderBoard() {
         items
           .map(
             (r) => `
-  <a class="card" href="${link(r, "tasks")}"><div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
+  <a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
           )
           .join("") || '<div class="empty">該当するタスクはありません</div>'
       }</div></div>`;
@@ -207,7 +208,7 @@ function renderBoard() {
       )
       .map(
         (r) => `
- <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`,
+ <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`,
       )
       .join("") || '<div class="empty">該当するタスクはありません</div>';
 }

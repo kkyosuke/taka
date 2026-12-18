@@ -142,3 +142,110 @@ test("AIの通信だけでは停滞は解消せず、進捗を報告すると解
   await expect(page.locator("#list")).toContainText("確認中");
   await expect(page.locator("#stall-alert")).toBeHidden();
 });
+
+test("停滞の発生・件数変更・解消で一覧の操作位置が動かない", async ({
+  page,
+}) => {
+  await login(page, "task-layout@example.test");
+  const agent = await registerAgent(page, "調査 AI");
+  const api = agentClient(page, agent.token);
+  for (const title of ["調査結果の整理", "レポートの確認", "資料の更新"]) {
+    const task = await api(
+      "",
+      { title, priority: "high", dueOn: "2030-10-01" },
+      201,
+    );
+    await api("/" + task.id + "/claim", {});
+    if (title === "資料の更新") {
+      await api("/" + task.id + "/questions", {
+        version: 1,
+        message: "内容を確認してください",
+      });
+    }
+  }
+  let count = 0;
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.tasks
+      .filter((t: { status: string }) => t.status === "in_progress")
+      .forEach((t: { stalled: boolean }, i: number) => {
+        t.stalled = i < count;
+      });
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/#tasks");
+  await page.reload();
+  await expect(page.locator("#list .row")).toHaveCount(3);
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+  for (const width of [390, 320, 521, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await settle();
+    const positions = () =>
+      page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            "#page-tasks h1, #attention, #new-request, .tools input, .tools select, #filters button, #list .row, #board .card",
+          ),
+          (el) => el.getBoundingClientRect().toJSON(),
+        ),
+      );
+    const baseline = await positions();
+
+    await page.evaluate(() => {
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & { value: number };
+          scores.push(shift.value);
+        }
+      });
+      const scores: number[] = [];
+      observer.observe({ type: "layout-shift" });
+      Object.assign(window, {
+        measureShifts: () => {
+          observer.disconnect();
+          return scores;
+        },
+      });
+    });
+    for (count of [1, 2, 0]) {
+      await page.evaluate(() =>
+        (
+          window as unknown as {
+            takaBoard: { sync: (force: boolean) => Promise<boolean> };
+          }
+        ).takaBoard.sync(true),
+      );
+      await settle();
+      const notice = page.locator("#stall-alert");
+      if (count) {
+        await expect(notice).toBeVisible();
+        await expect(notice).toContainText(count + " 件");
+        await expect(page.locator(".stalled-marker:visible")).toHaveCount(
+          count,
+        );
+        if (count === 1)
+          await page.screenshot({
+            path: test.info().outputPath("stall-" + width + ".png"),
+          });
+        await expect(notice).toHaveAttribute(
+          "href",
+          count === 1 ? /^#tasks\// : "#agents",
+        );
+      } else await expect(notice).toBeHidden();
+      expect(await positions(), `${width}px / ${count} stalled`).toEqual(
+        baseline,
+      );
+    }
+    const scores = await page.evaluate(() =>
+      (window as unknown as { measureShifts: () => number[] }).measureShifts(),
+    );
+    expect(scores, `${width}px layout shifts`).toEqual([]);
+  }
+});
