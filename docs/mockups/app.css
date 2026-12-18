@@ -1098,3 +1098,13 @@ summary::-webkit-details-marker {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Keep each lane's heading with its own cards as the page scrolls. */
+@media (min-width: 801px) {
+  #board .column > :is(h2, .board-history) {
+    position: sticky;
+    inset-block-start: var(--task-board-header-offset, var(--board-header-offset));
+    z-index: 2;
+    background: #f5f8fd;
+  }
+}

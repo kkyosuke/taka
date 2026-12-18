@@ -102,7 +102,7 @@ test("操作デモでも依存関係をキーボードで確認できる", async
   await expect(page).toHaveURL(/#tasks$/);
 });
 
-test("一覧の依存関係と依頼をスマホの同じ行から操作できる", async ({ page }) => {
+test("タスク一覧はPCで見出しと操作が1行に収まり、スマホでも両方の操作を使える", async ({ page }) => {
   await login(page, "task-list-actions@example.test");
   await page.goto("/#tasks");
   const dependency = page.getByRole("link", { name: "依存関係", exact: true });
@@ -112,7 +112,11 @@ test("一覧の依存関係と依頼をスマホの同じ行から操作でき�
   const navigation = page.getByRole("navigation").getByRole("link", { name: "タスク一覧" });
   await expect(request).toBeEnabled();
 
-  for (const width of [320, 390, 1280]) {
+  const header = page.locator(".task-list-header");
+  const title = header.getByRole("heading", { name: "タスク一覧" });
+  const filters = page.locator("#page-tasks .tools");
+  const globalHeader = page.locator("body > header");
+  for (const width of [320, 390, 800, 801, 1256]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(search).toBeVisible();
     await expect(navigation).toHaveAttribute("aria-current", "page");
@@ -120,11 +124,22 @@ test("一覧の依存関係と依頼をスマホの同じ行から操作でき�
     const create = (await request.boundingBox())!;
     expect(graph.height).toBeGreaterThanOrEqual(44);
     expect(create.height).toBeGreaterThanOrEqual(44);
-    if (width <= 390) {
-      expect(graph.y).toBeCloseTo(create.y);
-      expect(create.x + create.width).toBeLessThanOrEqual(graph.x);
+    const heading = (await title.boundingBox())!;
+    const local = (await header.boundingBox())!;
+    const tools = (await filters.boundingBox())!;
+    const global = (await globalHeader.boundingBox())!;
+    const center = (box: { y: number; height: number }) => box.y + box.height / 2;
+    expect(center(graph)).toBeCloseTo(center(create), 0);
+    expect(create.x + create.width).toBeLessThanOrEqual(graph.x);
+    expect(local.y).toBeGreaterThanOrEqual(global.y + global.height - 1);
+    expect(tools.y - (local.y + local.height)).toBeLessThanOrEqual(12);
+    expect(await globalHeader.evaluate((element) => getComputedStyle(element).position)).toBe("sticky");
+    if (width > 800) {
+      expect(center(heading)).toBeCloseTo(center(create), 0);
+      expect(heading.x + heading.width).toBeLessThan(create.x);
+      expect(local.height).toBeLessThanOrEqual(48);
     } else {
-      expect(graph.y).toBeGreaterThanOrEqual(create.y + create.height);
+      expect(heading.y + heading.height).toBeLessThan(create.y);
     }
     for (const action of [graph, create]) {
       expect(action.x).toBeGreaterThanOrEqual(0);
@@ -133,7 +148,9 @@ test("一覧の依存関係と依頼をスマホの同じ行から操作でき�
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
-    await dependency.focus();
+    await request.focus();
+    await page.keyboard.press("Tab");
+    await expect(dependency).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "タスクの依存関係" })).toBeFocused();
     await page.getByRole("link", { name: "タスク一覧へ" }).click();
@@ -144,4 +161,51 @@ test("一覧の依存関係と依頼をスマホの同じ行から操作でき�
     await editor.getByRole("button", { name: "キャンセル" }).click();
     await expect(request).toBeFocused();
   }
+});
+
+
+test("PCでタスク一覧をスクロールしても列の状態と件数が上部に残る", async ({ page }) => {
+  await login(page, "sticky-task-status@example.test");
+  const agent = await registerAgent(page, "列見出しの確認 AI");
+  const api = agentClient(page, agent.token);
+  for (let i = 1; i <= 12; i++)
+    await api("", { title: "スクロール確認 " + i }, 201);
+
+  await page.goto("/#tasks");
+  await page.reload();
+  const first = page.locator("#board .column").first();
+  const heading = first.getByRole("heading", { name: /未着手\s*12/ });
+  const top = page.locator("body > header");
+  const tools = page.locator("#page-tasks .tools");
+  for (const width of [1256, 801]) {
+    await page.setViewportSize({ width, height: 520 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(heading).toBeVisible();
+    const before = (await heading.boundingBox())!;
+    expect(before.y).toBeGreaterThan((await top.boundingBox())!.height);
+    await page.evaluate(() => window.scrollTo(0, 550));
+    const offsetFromTop = async () => {
+      const nav = (await top.boundingBox())!;
+      return Math.abs((await heading.boundingBox())!.y - (nav.y + nav.height));
+    };
+    await expect.poll(offsetFromTop).toBeLessThan(1);
+    expect((await tools.boundingBox())!.y).toBeLessThan(0);
+    await expect(heading).toHaveText(/未着手\s*12/);
+    expect(await first.evaluate((lane) => {
+      const rect = lane.querySelector("h2")!.getBoundingClientRect();
+      return document.elementFromPoint(rect.left + 8, rect.top + 8)?.closest("h2")
+        === lane.querySelector("h2");
+    })).toBe(true);
+
+    // A changed global header height must not cover the lane label.
+    const bar = top.locator(".bar");
+    await bar.evaluate((element: HTMLElement) => element.style.height = "86px");
+    await expect.poll(offsetFromTop).toBeLessThan(1);
+    await bar.evaluate((element: HTMLElement) => element.style.removeProperty("height"));
+    await expect.poll(offsetFromTop).toBeLessThan(1);
+  }
+
+  await page.setViewportSize({ width: 320, height: 650 });
+  await expect(heading).toBeHidden();
+  await expect(page.getByRole("link", { name: /スクロール確認 1$/ })).toBeVisible();
 });
