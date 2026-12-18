@@ -482,23 +482,36 @@ function createUser() {
   if (!hosted || !canManage()) return;
   openDialog(
     "アカウントを作成",
-    `<div class="inset">審査用の一般アカウントです。ID・パスワードでログインします。専用のボードが作られます。メール認証とパスキーは使えません。</div>
-    <label>ログインID<input name="loginId" autocomplete="off" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{2,63}" placeholder="例　review-user"></label>
-    <p>英数字で始まる3〜64文字。英数字と - _ が使えます。大文字・小文字は区別しません。</p>
-    <label>表示名（任意）<input name="name" maxlength="64" placeholder="省略時はログインID"></label>
-    <label>パスワード<input name="password" type="password" autocomplete="new-password" required minlength="15" maxlength="128"></label>
-    <p>15〜128文字。作成後は表示できません。安全な場所に保存してください。</p>`,
+    `<div class="inset">一般ユーザーのアカウントを作成します。認証方式を選択してください。</div>
+    <label>認証方式<select name="method"><option value="password">パスワード認証</option><option value="email">メール認証</option></select></label>
+    <div data-account-fields></div>
+    <label>表示名（任意）<input name="name" maxlength="64" placeholder="省略時はログインIDまたはメールアドレス"></label>`,
     confirmButton("ID・パスワードで作成"),
     (data) => {
-      store.save({
-        action: "createPasswordUser",
-        loginId: data.get("loginId"),
-        name: data.get("name"),
-        password: data.get("password"),
-      }, "アカウントを作成しました。", true);
+      const payload = data.get("method") === "email"
+        ? {action: "createEmailUser", email: data.get("email"), name: data.get("name")}
+        : {action: "createPasswordUser", loginId: data.get("loginId"), name: data.get("name"), password: data.get("password")};
+      store.save(payload, "アカウントを作成しました。", true);
     },
   );
   const form = modal.querySelector("form");
+  const method = form.querySelector('[name="method"]');
+  const fields = form.querySelector("[data-account-fields]");
+  const submit = form.querySelector('button[type="submit"]');
+  const update = () => {
+    const email = method.value === "email";
+    fields.innerHTML = email
+      ? `<label>メールアドレス<input name="email" type="email" autocomplete="off" required maxlength="254" placeholder="you@example.com"></label>
+         <p>ログイン時にメールで確認コードを送信します。作成時にはメールを送信しません。</p>`
+      : `<label>ログインID<input name="loginId" autocomplete="off" required maxlength="238" placeholder="review-user または you@example.com"></label>
+         <p>メールアドレス、または英数字で始まる3〜64文字（英数字・ - _）を使用できます。</p>
+         <label>パスワード<input name="password" type="password" autocomplete="new-password" required minlength="15" maxlength="128"></label>
+         <p>15〜128文字。作成後は表示できません。メール認証・パスキーは使用できません。</p>`;
+    submit.textContent = email ? "メール認証で作成" : "ID・パスワードで作成";
+    form.querySelector('[role="alert"]')?.remove();
+  };
+  method.onchange = update;
+  update();
   modal.addEventListener("close", () => form.reset(), { once: true });
 }
 function userDetail(i) {
