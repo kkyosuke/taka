@@ -43,11 +43,30 @@ for (const { width, elapsed, result, octet } of [
         const deltas = angles.slice(1).map((m, i) => [m.e - angles[i].e, m.f - angles[i].f]);
         const biggestKink = Math.max(...deltas.slice(1).map((d, i) =>
           Math.hypot(d[0] - deltas[i][0], d[1] - deltas[i][1])));
-        return { count: keyframes.length, biggestKink, pose: live.transform, opacity: Number(live.opacity) };
+        // Discard the initial climb and final descent; measure a full loop
+        // from compositor keyframes rather than a hard-coded radius value.
+        const loop = angles.filter((_, i) =>
+          keyframes[i].computedOffset! >= .30 && keyframes[i].computedOffset! <= .747);
+        const minX = Math.min(...loop.map((m) => m.e)), maxX = Math.max(...loop.map((m) => m.e));
+        const minY = Math.min(...loop.map((m) => m.f)), maxY = Math.max(...loop.map((m) => m.f));
+        const rx = (maxX - minX) / 2, ry = (maxY - minY) / 2;
+        const directions = loop.map((m) =>
+          Math.atan2((m.f - minY - ry) / ry, (m.e - minX - rx) / rx));
+        const steps = directions.slice(1).map((a, i) =>
+          (a - directions[i] + 2 * Math.PI) % (2 * Math.PI));
+        return {
+          count: keyframes.length, biggestKink, pose: live.transform,
+          ratio: ry / rx, travel: steps.reduce((sum, step) => sum + step, 0),
+          speedSpread: Math.max(...steps) / Math.min(...steps),
+        };
       }, elapsed);
       // The former 7 straight legs change finite-difference velocity sharply.
       expect(orbit.count).toBeGreaterThan(120);
       expect(orbit.biggestKink).toBeLessThan(2);
+      expect(orbit.ratio).toBeGreaterThan(.78);
+      expect(orbit.ratio).toBeLessThan(.90);
+      expect(orbit.travel).toBeGreaterThan(6);
+      expect(orbit.speedSpread).toBeLessThan(1.1);
 
       const handoff = await bird.evaluateHandle((element) => {
         const state = {

@@ -123,13 +123,16 @@ window.takaTodoFlight = (() => {
     const start = orbPose();
     const sky = todo.querySelector(".todo-compact-banner").getBoundingClientRect();
     const cx = sky.x + sky.width / 2;
-    const cy = sky.bottom + 53;
-    const rx = Math.min(73, sky.width / 4);
-    const ry = 33;
+    const orbTop = orb.getBoundingClientRect().top;
+    const standingRoom = Math.max(24, orbTop - sky.bottom - 16);
+    const perspective = .84;
+    const rx = Math.min(74, sky.width / 4, standingRoom / (2 * perspective));
+    const ry = rx * perspective;
+    const cy = Math.min(sky.bottom + ry + 8, Math.max(sky.top + ry + 4, orbTop - ry - 5));
     const rise = 440, loop = 660, back = 370;
     const arc = (t) => {
       const u = t / loop;
-      const theta = Math.PI / 2 + 2 * Math.PI * u - .23 * Math.sin(2 * Math.PI * u);
+      const theta = Math.PI / 2 + 2 * Math.PI * u;
       const near = (Math.sin(theta) + 1) / 2;
       return pose(cx + rx * Math.cos(theta), cy + ry * Math.sin(theta),
         .49 + .42 * near, 15 * Math.cos(theta), .78 + .22 * near);
