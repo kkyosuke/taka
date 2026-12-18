@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { briefSchema, reportSchema, type StructuredBrief, type StructuredReport } from "./authoring.ts";
 import { replyOptionsSchema } from "./reply-options.ts";
 import {
   createScheduleSchema,
@@ -13,6 +14,7 @@ export type { ScheduleChange };
 type Change = {
   title?: string;
   description?: string;
+  brief?: StructuredBrief;
   projectId?: string | null;
   priority?: "urgent" | "high" | "normal" | "low";
   dueOn?: string | null;
@@ -41,6 +43,7 @@ export interface TaskOperations {
     body: {
       version: number;
       message?: string;
+      report?: StructuredReport;
       replyOptions?: string[];
       artifactUrl?: string;
     },
@@ -112,6 +115,7 @@ export function createServer(tasks: TaskOperations) {
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
         "所有者から受付の振り分けを許可された AI は list_intake で未振り分けの依頼と担当候補を読みます。list_tasks で status=completed と project_id、q、agent_id を使って関連実績を調べ、必要に応じ get_task で根拠を確認し、候補に説得力のある根拠がある場合だけ route_intake に理由を記録してください。根拠がないときは未割当のまま残します。",
         "振り分けは担当予定にするだけで、自動起動・引き受け・成果承認ではありません。実行担当は list_tasks の claimable_only で発見し、claim_task 後に元の依頼を保持したまま、report_progress で具体化・実装・確認を記録します。受付や作業範囲への同意を、完成した成果の承認として使わないでください。",
+        "新しい作業報告には report（例: {\"summary\":\"モバイルの表示を修正しました\",\"checks\":[\"Android で確認\"],\"links\":[{\"label\":\"差分\",\"url\":\"https://example.com/pr\"}]}）を使えます。要約120文字、確認とリンク各3件まで。補足は details に入れます。従来の文章入力と同時には指定しません。",
       ].join("\n"),
     },
   );
@@ -306,14 +310,15 @@ export function createServer(tasks: TaskOperations) {
         title,
         ...planning,
         description: description.optional(),
+        brief: briefSchema.optional(),
         project_id: id.optional(),
-      }),
+      }).refine((x) => x.description === undefined || x.brief === undefined, "description と brief はどちらか一方を指定してください。"),
     },
-    ({ title, description, project_id, ...values }) =>
+    ({ title, description, brief, project_id, ...values }) =>
       run(() =>
         tasks.write({
           title,
-          description,
+          ...(brief ? { brief } : { description }),
           projectId: project_id ?? null,
           ...plan(values),
         }),
@@ -331,18 +336,21 @@ export function createServer(tasks: TaskOperations) {
           ...planning,
           title: title.optional(),
           description: description.optional(),
+        brief: briefSchema.optional(),
           project_id: id.nullable().optional(),
         })
+        .refine((x) => x.description === undefined || x.brief === undefined, "description と brief はどちらか一方を指定してください。")
         .refine(
           ({ task_id: _id, ...changes }) => Object.keys(changes).length > 0,
           "変更する項目を指定してください。",
         ),
     },
-    ({ task_id, title, description, project_id, ...values }) =>
+    ({ task_id, title, description, brief, project_id, ...values }) =>
       run(() => {
         const change: Change = plan(values);
         if (title !== undefined) change.title = title;
         if (description !== undefined) change.description = description;
+        if (brief !== undefined) change.brief = brief;
         if (project_id !== undefined) change.projectId = project_id;
         return tasks.write(change, task_id);
       }),
@@ -367,7 +375,8 @@ export function createServer(tasks: TaskOperations) {
         .strictObject({
           task_id: id,
           version,
-          message,
+          message: message.optional(),
+          report: reportSchema.optional(),
           status: z.enum(["in_progress", "waiting_for_input"]),
           reply_options: replyOptionsSchema
             .optional()
@@ -375,13 +384,14 @@ export function createServer(tasks: TaskOperations) {
               "waiting_for_input 専用。質問に合った人の返信候補を1〜4件、各80文字以内で指定。例「マージしました。」「修正をお願いします。」「却下しました。」",
             ),
         })
+        .refine((x) => Boolean(x.message) !== Boolean(x.report), "message または report のどちらか一方を指定してください。")
         .refine(
           (input) =>
             !input.reply_options || input.status === "waiting_for_input",
           "返信候補は確認待ちのときだけ指定できます。",
         ),
     },
-    ({ task_id, version, message, status, reply_options }) =>
+    ({ task_id, version, message, report, status, reply_options }) =>
       run(async () => {
         const action =
           status === "waiting_for_input"
@@ -391,7 +401,7 @@ export function createServer(tasks: TaskOperations) {
               : "progress";
         return tasks.record(task_id, action, {
           version,
-          message,
+          ...(report ? { report } : { message }),
           ...(reply_options && { replyOptions: reply_options }),
         });
       }),
@@ -405,18 +415,20 @@ export function createServer(tasks: TaskOperations) {
       inputSchema: z.strictObject({
         task_id: id,
         version,
-        summary: message,
+        summary: message.optional(),
+        report: reportSchema.optional(),
         artifact_url: z
           .url({ protocol: /^https$/ })
           .max(2048)
           .optional(),
-      }),
+      }).refine((x) => Boolean(x.summary) !== Boolean(x.report), "summary または report のどちらか一方を指定してください。")
+        .refine((x) => !x.report || !x.artifact_url, "report を使う場合は成果物を report.links に入れてください。"),
     },
-    ({ task_id, version, summary, artifact_url }) =>
+    ({ task_id, version, summary, report, artifact_url }) =>
       run(() =>
         tasks.record(task_id, "complete", {
           version,
-          message: summary,
+          ...(report ? { report } : { message: summary }),
           artifactUrl: artifact_url,
         }),
       ),

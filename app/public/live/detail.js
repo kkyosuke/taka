@@ -15,9 +15,28 @@ function reviewDecisionBadge(value) {
   const label = value === "approve" ? "承認" : value === "request_changes" ? "修正依頼" : "";
   return label ? ` <span class="review-badge">${label}</span>` : "";
 }
+function structuredReportHtml(report, fallback, renderMessage) {
+  if (!report) return renderMessage(fallback);
+  const links = (report.links ?? []).map(({ url, label }) => {
+    const parsed = URL.parse(url);
+    return parsed?.protocol === "https:" && !parsed.username && !parsed.password
+      ? `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>` : "";
+  }).filter(Boolean);
+  return `<div class="structured-report">
+    <p class="structured-summary">${escapeHtml(report.summary)}</p>
+    ${report.checks?.length ? `<div><strong>確認すること</strong><ul>${report.checks.map((check) => `<li>${escapeHtml(check)}</li>`).join("")}</ul></div>` : ""}
+    ${links.length ? `<div><strong>リンク</strong><ul class="structured-links">${links.join("")}</ul></div>` : ""}
+    ${report.details ? `<details><summary>詳しく見る</summary><div class="task-message">${renderMessage(report.details)}</div></details>` : ""}
+  </div>`;
+}
+function structuredBriefHtml(brief, fallback, renderMessage) {
+  if (!brief) return renderMessage(fallback) || "説明なし";
+  return `<div class="structured-report structured-brief">${[["目的", brief.goal], ["作業", brief.work], ["完了条件", brief.done]]
+    .map(([label, value]) => `<div><strong>${label}</strong><p>${escapeHtml(value)}</p></div>`).join("")}</div>`;
+}
 function eventRow(event, row, renderMessage) {
   const time = formatTime(event.occurredAt);
-  const body = renderMessage(event.body);
+  const body = structuredReportHtml(event.structuredReport, event.body, renderMessage);
   if (event.kind === "reply")
     return `<div class="mine"><b>あなた　${time}${reviewDecisionBadge(event.reviewDecision)}</b><div class="task-message">${body}</div></div>`;
   return `<div class="w-row">${avatar(row.a)}<div>
@@ -68,7 +87,7 @@ async function openTask(row, origin) {
     const completed = task.status === "completed";
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
-      ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${renderMessage(task.message)}</div>
+      ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${structuredReportHtml(task.structuredReport, task.message, renderMessage)}</div>
       ${url?.protocol === "https:" ? `<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>` : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
@@ -90,7 +109,7 @@ async function openTask(row, origin) {
           ${task.stalled ? '<p class="stall-note">1時間以上、AI からの進捗報告がありません。</p>' : ""}
           ${result}
           <div class="w-caption">作業内容${waiting ? '<button id="edit-request">依頼を編集</button>' : ""}</div>
-          <div class="w-text task-message">${renderMessage(task.description) || "説明なし"}</div>
+          <div class="w-text task-message">${structuredBriefHtml(task.structuredBrief, task.description, renderMessage)}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
         ${task.intake ? "<div><dt>受付方法</dt><dd>ざっくり依頼</dd></div>" : ""}

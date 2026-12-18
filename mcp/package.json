@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "exports": { ".": "./src/server.ts", "./reply-options": "./src/reply-options.ts" },
+  "exports": { ".": "./src/server.ts", "./reply-options": "./src/reply-options.ts", "./authoring": "./src/authoring.ts" },
   "scripts": {
     "start": "node src/stdio.ts",
     "build": "tsc -p tsconfig.build.json",
