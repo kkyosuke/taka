@@ -1,4 +1,6 @@
 // Share the reviewed UI and artwork without committing generated copies.
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   copyFile,
   mkdir,
@@ -132,4 +134,19 @@ await writeFile(
     mascot: await readFile(brand + "mascot.png", "base64"),
     wordmark: await readFile(brand + "wordmark.png", "base64"),
   }),
+);
+
+// The authenticated detail lazy-loads this same-origin bundle and, only for
+// Jiku fences, the engine shipped by the pinned official package.
+execFileSync("bun", [
+  "build",
+  "src/ui/task-message.ts",
+  "--target=browser",
+  "--format=esm",
+  "--minify",
+  "--outfile=public/live/task-message.bundle.js",
+]);
+await copyFile(
+  fileURLToPath(import.meta.resolve("@jiku-lang/jiku/wasm/jiku_wasm.wasm")),
+  "public/live/task-message.wasm",
 );

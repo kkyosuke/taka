@@ -55,6 +55,48 @@ p.question,
   font-size: 13px;
   color: #435d81;
 }
+.task-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#w02 .mine .task-message {
+  margin-top: 4px;
+  text-align: left;
+  background: #e5efff;
+  padding: 11px 16px;
+  border-radius: 13px 3px 13px 13px;
+}
+.task-message a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.task-message a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.task-message .jiku-fence {
+  margin: 0.25rem 0;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #fff;
+  border: 1px solid #d6e0ef;
+  border-radius: 0.5rem;
+  font-size: 0.875em;
+}
+.task-message .jk-hdr,
+.task-message .jk-id,
+.task-message .jk-kw {
+  color: #205bda;
+}
+.task-message .jk-str {
+  color: #25623c;
+}
+.task-message .jk-cmt {
+  color: #53647b;
+}
 .w-text + .w-caption,
 .artifact + .w-caption {
   margin-top: 16px;
