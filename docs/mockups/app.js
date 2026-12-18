@@ -153,7 +153,7 @@ function renderTodo() {
         (r) => `
   <article class="card">
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
-  <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
+  <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
       )
