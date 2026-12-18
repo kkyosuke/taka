@@ -154,13 +154,18 @@ function renderTodo() {
 }
 const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
 const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
+function assignmentCard(row, html) {
+  if (!liveBoard || row.raw.status !== "pending") return html;
+  return `<div class="assignment-wrap">${html}<div class="assignment-footer">${liveBoard.assignmentButton(row)}</div></div>`;
+}
+
 function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
   const matches = rows.filter(
     (r) =>
       (!agent ||
-        (liveBoard ? r.raw.agentId || "none" : names[r.a]) === agent) &&
+        (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || "none" : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
       [
         `TK-${r.id}`,
@@ -206,8 +211,8 @@ function renderBoard() {
       return `<div class="column"><h2 style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${items.length}</b></h2><div class="stack">${
         items
           .map(
-            (r) => `
-  <a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`,
+            (r) => assignmentCard(r, `
+  <a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${i === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`),
           )
           .join("") || '<div class="empty">該当するタスクはありません</div>'
       }</div></div>`;
@@ -223,8 +228,8 @@ function renderBoard() {
             : time(b).localeCompare(time(a))),
       )
       .map(
-        (r) => `
- <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`,
+        (r) => assignmentCard(r, `
+ <a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`),
       )
       .join("") || '<div class="empty">該当するタスクはありません</div>';
 }

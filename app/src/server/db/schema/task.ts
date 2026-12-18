@@ -39,6 +39,8 @@ export const task = sqliteTable(
     description: text("description").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     createdBy: text("created_by"),
+    assignedAgentId: text("assigned_agent_id").references(() => agent.id),
+    assignmentVersion: integer("assignment_version").notNull().default(0),
     // A web request belongs to the board's immutable owner.
     requestId: text("request_id"),
     requestUpdatedAt: integer("request_updated_at", { mode: "timestamp_ms" }),

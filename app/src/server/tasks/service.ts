@@ -7,6 +7,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   inArray,
   isNull,
   isNotNull,
@@ -64,10 +65,14 @@ export async function listTasks(
   const priority = params.get("priority");
   const parentId = params.get("parentId");
   if (priority && !priorities.some((p) => p === priority)) bad();
+  const reservedAgent = alias(agent, "reserved_agent");
   const eligible = and(
     sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id=${task.id})`,
     sql`${taskCandidate.taskId} IS NOT NULL`,
     or(isNull(task.scheduledAt), lte(task.scheduledAt, new Date())),
+    actor.agentId
+      ? or(isNull(task.assignedAgentId), eq(task.assignedAgentId, actor.agentId))
+      : undefined,
   );
   const items = await db
     .select({
@@ -104,6 +109,9 @@ export async function listTasks(
       version: taskState.version,
       updatedAt: taskState.updatedAt,
       agentId: taskState.assigneeId,
+      assignedAgentId: sql<string | null>`CASE WHEN ${taskState.status} = 'pending' THEN ${task.assignedAgentId} END`,
+      assignedAgentName: sql<string | null>`CASE WHEN ${taskState.status} = 'pending' THEN ${reservedAgent.name} END`,
+      assignmentVersion: task.assignmentVersion,
       agentName: agent.name,
       latestKind: taskState.latestKind,
       latestEventId: taskState.latestEventId,
@@ -116,6 +124,7 @@ export async function listTasks(
     .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
     .leftJoin(taskEvent, eq(taskEvent.id, taskState.latestEventId))
     .leftJoin(agent, eq(agent.id, taskState.assigneeId))
+    .leftJoin(reservedAgent, eq(reservedAgent.id, task.assignedAgentId))
     .leftJoin(project, eq(project.id, task.projectId))
     .where(
       and(
@@ -134,7 +143,12 @@ export async function listTasks(
           ? eq(task.priority, priority as (typeof priorities)[number])
           : undefined,
         parentId ? eq(task.parentId, parentId) : undefined,
-        assignee ? eq(taskState.assigneeId, assignee) : undefined,
+        assignee
+          ? or(
+              eq(taskState.assigneeId, assignee),
+              and(eq(taskState.status, "pending"), eq(task.assignedAgentId, assignee)),
+            )
+          : undefined,
         tag ? eq(task.projectId, tag) : undefined,
         search
           ? sql`instr(lower(${task.title} || ' ' || ${task.description} || ' ' || coalesce(${taskEvent.body},'')),lower(${search})) > 0`
@@ -330,6 +344,40 @@ export async function writeTask(
   return detail(db, actor, id);
 }
 
+export async function assignTask(
+  db: TaskDatabase,
+  actor: Actor,
+  id: string,
+  input: Input,
+) {
+  if (!actor.userId) forbidden();
+  fields(input, "agentId", "assignmentVersion");
+  const target = input.agentId === null ? null : value(input.agentId, 128);
+  const version = Number(input.assignmentVersion);
+  if (typeof input.assignmentVersion !== "number" || !Number.isSafeInteger(version) || version < 0)
+    bad("最新の担当設定を確認してください。");
+  const current = await detail(db, actor, id);
+  if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
+  const eligibleAgent = target
+    ? db.select({ id: agent.id }).from(agent).where(and(
+        eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt),
+      ))
+    : null;
+  if (eligibleAgent && !(await eligibleAgent).length) missing();
+  const [updated] = await db.update(task).set({
+    assignedAgentId: target,
+    assignmentVersion: sql`${task.assignmentVersion} + 1`,
+  }).where(and(
+    eq(task.id, id), eq(task.boardId, actor.boardId),
+    eq(task.assignmentVersion, version), isNull(task.cancelledAt),
+    exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),
+    sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${id})`,
+    eligibleAgent ? exists(eligibleAgent) : undefined,
+  )).returning({ id: task.id });
+  if (!updated) conflict();
+  return detail(db, actor, id);
+}
+
 const actions = {
   claim: "claim",
   progress: "progress",
@@ -360,6 +408,8 @@ export async function recordEvent(
   if (!current) missing();
   if (current.status === "cancelled")
     throw new TaskError(409, "このタスクは中止されました。");
+  if (kind === "claim" && current.assignedAgentId && current.assignedAgentId !== actor.agentId)
+    throw new TaskError(409, "別の AI が担当に指定されています。");
   if (kind === "claim" && current.blockedBy.length)
     throw new TaskError(409, "先行タスクの完了を待ってください。");
   if (kind !== "claim" && actor.agentId && current.agentId !== actor.agentId)

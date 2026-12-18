@@ -37,6 +37,7 @@ async function openTask(row, origin) {
     if (
       task.version !== row.raw.version ||
       task.status !== row.raw.status ||
+      task.assignmentVersion !== row.raw.assignmentVersion ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
@@ -85,7 +86,7 @@ async function openTask(row, origin) {
           <div class="w-caption">作業内容${waiting ? '<button id="edit-request">依頼を編集</button>' : ""}</div>
           <div class="w-text task-message">${renderMessage(task.description) || "説明なし"}</div>
         </div>
-        <dl><div><dt>担当 AI</dt><dd>${avatar(row.a)}${names[row.a]}</dd></div>
+        <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
