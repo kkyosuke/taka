@@ -30,6 +30,7 @@ import {
 } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import type { Actor } from "./identity.ts";
+import { readyPrerequisites } from "./dependency-readiness.ts";
 import { listTodoNotices } from "./todo-notices.ts";
 import { ownPendingReply } from "./inbox.ts";
 import {
@@ -291,6 +292,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
+    readyPrerequisites: readyPrerequisites(tasks, agents, now),
     agents: agents.map((a) => {
       const lastSeenAt = [a.lastUsedAt, a.oauthUsedAt].reduce<Date | null>(
         (last, v) => (v && (!last || v > last) ? v : last),

@@ -42,6 +42,14 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   await expect(view.locator(".dependency-stats")).toContainText("関連タスク6件");
   await expect(view.locator(".dependency-stats")).toContainText("依存関係4件");
   await expect(view.locator(".dependency-stats")).toContainText("先行待ち4件");
+  const candidates = view.getByRole("region", { name: "今進められる先行タスク" });
+  await expect(candidates.getByRole("link")).toHaveCount(1);
+  const readyDesign = candidates.getByRole("link", { name: /仕様を確定.*先行待ちの後続 1件/ });
+  await expect(readyDesign).toHaveAttribute("href", "#dependencies/" + design.id);
+  await readyDesign.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#w02").getByRole("heading", { name: /仕様を確定/ })).toBeVisible();
+  await page.getByRole("button", { name: "依存関係に戻る" }).click();
   const stage2 = view.getByRole("region", { name: "段階 2" });
   const stage3 = view.getByRole("region", { name: "段階 3" });
   await expect(stage2.getByRole("link", { name: /仕様を確定 <img src=x>.*完了待ち/ })).toBeVisible();
@@ -71,6 +79,8 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   await api("/" + design.id + "/complete", { version: 1, message: "完了" });
   await page.reload();
   await expect(view.locator(".dependency-stats")).toContainText("先行待ち3件");
+  await expect(candidates.getByRole("link")).toHaveCount(1);
+  await expect(candidates.getByRole("link", { name: /仕様をレビュー.*先行待ちの後続 1件/ })).toBeVisible();
   await expect(stage2.getByRole("link", { name: /仕様をレビュー.*先行条件を満たしています/ })).toBeVisible();
   await view.getByRole("button", { name: "先行待ちのみ" }).click();
   await expect(view.getByRole("button", { name: "先行待ちのみ" })).toHaveAttribute("aria-pressed", "true");
@@ -85,6 +95,9 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   ]);
   expect(sides[0]!.y).toBeLessThan(sides[1]!.y);
   expect(sides[1]!.x + sides[1]!.width).toBeLessThanOrEqual(320);
+  const summaryBox = (await candidates.boundingBox())!;
+  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(320);
+  expect((await candidates.getByRole("link").boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("操作デモでも依存関係をキーボードで確認できる", async ({ page }) => {
