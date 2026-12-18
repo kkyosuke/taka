@@ -32,7 +32,7 @@ window.takaTodoFlight = (() => {
   let queued = false;
   let phase = "";
   let waitingFlight = false;
-  let stage, bird, motion;
+  let stage, bird, motion, heldPointer;
   function ensureBird() {
     if (stage) return;
     stage = document.createElement("div");
@@ -48,8 +48,10 @@ window.takaTodoFlight = (() => {
   function clearFlight() {
     const previous = motion;
     motion = undefined;
+    heldPointer = undefined;
     previous?.animation.cancel();
     previous?.edgeMotion?.cancel();
+    previous?.slide?.cancel();
     stage?.remove();
     stage = bird = undefined;
   }
@@ -67,11 +69,20 @@ window.takaTodoFlight = (() => {
     const frames = times.map((time) => frame(path(time), time / duration));
     const animation = bird.animate(frames, { duration, fill: "both" });
     animation.currentTime = 0;
-    let edgeMotion;
+    let edgeMotion, slide;
     if (rim) {
       const edge = document.createElement("div");
       edge.className = "todo-flight-paper";
-      const { rect, contactTime, contactX } = rim;
+      const { card, rect, contactTime } = rim;
+      const offsetX = (t) => {
+        const u = clamp((t / contactTime - .38) / .62, 0, 1);
+        return 16 * (1 - u * u * (3 - 2 * u));
+      };
+      slide = card.animate(times.map((t) => ({
+        offset: t / duration,
+        transform: `translate3d(${offsetX(t)}px,0,0)`,
+      })), { duration, fill: "both" });
+      slide.currentTime = 0;
       Object.assign(edge.style, {
         left: rect.left + "px", top: rect.top + "px",
         width: rect.width + "px", height: rect.height + "px",
@@ -84,18 +95,19 @@ window.takaTodoFlight = (() => {
         return {
           offset,
           opacity: .72 * Math.sin(progress * Math.PI / 2) * (1 - release) ** 2,
-          transform: `translate3d(${clamp(path(t)[0] - contactX, -26, 26)}px,0,0)`,
+          transform: `translate3d(${offsetX(t) + 2 * (1 - release)}px,0,0)`,
         };
       }), { duration, fill: "both" });
       edgeMotion.currentTime = 0;
     }
-    motion = { path, duration, animation, edgeMotion };
+    motion = { path, duration, animation, edgeMotion, slide };
     previous?.animation.cancel();
     animation.finished.then(() => {
       if (motion?.animation !== animation) return;
       motion = undefined;
       animation.cancel();
       edgeMotion?.cancel();
+      slide?.cancel();
       if (kind === "orbit" && phase === "loading") {
         // A slow request should not keep flapping. Park the same overlay
         // until an actual result arrives, with the ordinary orb visible.
@@ -167,10 +179,10 @@ window.takaTodoFlight = (() => {
     const release = 165;
     const toCard = bridge(start, velocity, contact, drift, approach);
     const away = bridge(contact, drift, exit, quiet, release);
-    // The real card stays fully readable and upright at its true hit boxes
-    // from the first frame. The bird alone approaches and releases its corner.
+    // The real card is already usable and stays upright. Its short sideways
+    // carry finishes at the bird's point of contact, with no vertical shift.
     animate("land", (t) => t <= approach ? toCard(t) : away(t - approach),
-      approach + release, { rect, contactTime: approach, contactX: x });
+      approach + release, { card, rect, contactTime: approach });
   }
 
   function render() {
@@ -206,10 +218,31 @@ window.takaTodoFlight = (() => {
     waitingFlight = false;
   }
   document.addEventListener("focusin", (event) => {
-    if (cards.contains(event.target) || event.target.closest("dialog")) stopForInput();
+    if ((cards.contains(event.target) && heldPointer === undefined) ||
+        event.target.closest("dialog")) stopForInput();
   });
   document.addEventListener("pointerdown", (event) => {
-    if (cards.contains(event.target) || !todo.contains(event.target)) stopForInput();
+    if (cards.contains(event.target) && motion?.slide) {
+      if (!event.isPrimary) return;
+      heldPointer = event.pointerId;
+      // Keep hit boxes under the finger until the native click and focus
+      // run; keyboard focus can settle directly without this pointer hold.
+      motion.slide.pause();
+      motion.animation.pause();
+      motion.edgeMotion?.pause();
+    } else if (cards.contains(event.target) || !todo.contains(event.target)) {
+      stopForInput();
+    }
+  }, { capture: true });
+  document.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== heldPointer) return;
+    const press = motion;
+    requestAnimationFrame(() => {
+      if (press === motion && event.pointerId === heldPointer) stopForInput();
+    });
+  }, { capture: true });
+  document.addEventListener("pointercancel", (event) => {
+    if (event.pointerId === heldPointer) stopForInput();
   }, { capture: true });
   // Android's toolbar changes the visual viewport mid-flight. The fixed
   // layer and all path coordinates are in the layout viewport; do not cancel

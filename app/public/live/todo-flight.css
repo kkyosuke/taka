@@ -63,8 +63,7 @@
     pointer-events: none;
     z-index: 3;
   }
-  /* The only carried paper is a translucent edge following the bird.
-     The actual content never moves or waits for this effect. */
+  /* A translucent paper edge reinforces the short, upright lateral carry. */
   .todo-flight-paper {
     position: absolute;
     border-radius: 22px;
@@ -87,6 +86,9 @@
   }
   #page-todo:has(.todo-flight-stage[data-phase="greet"]) .todo-compact-banner img {
     visibility: hidden;
+  }
+  #page-todo:has(.todo-flight-stage[data-phase="land"]) .parcel {
+    overflow: clip;
   }
   #page-todo:has(.todo-flight-stage[data-phase="land"]) .deck:not(.outgoing) .hawk {
     visibility: hidden;
