@@ -93,6 +93,8 @@ window.takaBoard = (() => {
     );
     if (choices.some(([id]) => id === before)) select.value = before;
   }
+  let downstreamByTask = new Map();
+
   function apply(snapshot) {
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
@@ -211,6 +213,16 @@ window.takaBoard = (() => {
       });
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
+    // The authenticated board already scopes this snapshot and its dependency IDs.
+    downstreamByTask = new Map();
+    for (const row of byId.values()) {
+      if (!["pending", "in_progress", "waiting_for_input"].includes(row.raw.status)) continue;
+      for (const id of new Set(row.raw.dependencyIds)) {
+        if (id === row.id || !byId.has(id)) continue;
+        if (!downstreamByTask.has(id)) downstreamByTask.set(id, []);
+        downstreamByTask.get(id).push(row);
+      }
+    }
     questions = rows
       .filter((r) => r.k === 2 && r.raw.latestKind === "question")
       .reverse();
@@ -705,6 +717,9 @@ window.takaBoard = (() => {
     isReady: () => !!data,
     initialPanel,
     showTodoLoading,
+    downstreamTasks(id) {
+      return downstreamByTask.get(id) || [];
+    },
     completedToday(row) {
       const day = Date.parse(data?.today + "T00:00:00+09:00");
       const at = Date.parse(row.raw.completedAt);

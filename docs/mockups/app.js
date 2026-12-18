@@ -129,6 +129,7 @@ function renderTodo() {
   $("#position").textContent = "";
   const cards = $("#cards");
   const restoreFocus = liveBoard ? captureTodoQuestionFocus(cards) : () => {};
+  rememberTodoDownstream(cards);
   const finishCards = (visible) => {
     bindDrafts(cards);
     if (!liveBoard) return;
@@ -152,7 +153,7 @@ function renderTodo() {
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
   <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
-  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
+  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
     `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`;
@@ -358,6 +359,7 @@ const pages = {
 };
 let currentPage = "";
 let detailReturnScroll = 0;
+let restoreTodoDownstreamFocus;
 function detailIsOpen() {
   return liveBoard ? !dialog.hidden : dialog.open;
 }
@@ -400,6 +402,8 @@ document.addEventListener("click", (e) => {
     renderTodo();
   }
   if (a.hash.includes("/")) {
+    if (a.closest(".todo-downstream"))
+      restoreTodoDownstreamFocus = captureTodoQuestionFocus($("#cards"), a);
     e.preventDefault();
     history.pushState({ from: currentPage }, "", a.hash);
     route();
@@ -430,6 +434,8 @@ function route() {
       document.body.style.overflow = "";
     }
     bindDrafts($("#cards"));
+    if (page === "todo") restoreTodoDownstreamFocus?.();
+    restoreTodoDownstreamFocus = undefined;
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {

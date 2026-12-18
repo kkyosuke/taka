@@ -66,6 +66,29 @@ function orderTodoWaiting(waiting) {
     [...skippedTodoQuestions].map((key) => skipped.get(key)).filter(Boolean),
   );
 }
+const expandedTodoDownstream = new Set();
+
+function rememberTodoDownstream(cards) {
+  for (const details of cards.querySelectorAll(".todo-downstream")) {
+    const key = details.dataset.downstreamQuestion;
+    if (details.open) expandedTodoDownstream.add(key);
+    else expandedTodoDownstream.delete(key);
+  }
+}
+
+function todoDownstream(task) {
+  const items = liveBoard?.downstreamTasks(task.id);
+  if (!items?.length || task.reply) return "";
+  const key = todoQueueKey(task);
+  const links = items.map((next) =>
+    `<li><a href="${escapeHtml(link(next, "todo"))}">${next.title}</a></li>`,
+  ).join("");
+  return `<details class="todo-downstream" data-downstream-question="${escapeHtml(key)}"${expandedTodoDownstream.has(key) ? " open" : ""}>
+    <summary>後続タスク <strong>${items.length}件</strong></summary>
+    <ul>${links}</ul>
+  </details>`;
+}
+
 let todoQuestionObserver;
 
 function todoQuestionText(task) {
@@ -125,14 +148,16 @@ function bindTodoQuestions(cards) {
   };
 }
 
-function captureTodoQuestionFocus(cards) {
-  const active = document.activeElement;
+function captureTodoQuestionFocus(cards, active = document.activeElement) {
   const card = active?.closest(".card");
   if (!card || !cards.contains(card)) return () => {};
   const key = card.querySelector("[data-question-key]")?.dataset.questionKey;
+  const downstreamFocus = active.closest(".todo-downstream");
+  const href = downstreamFocus && active.getAttribute("href");
   const selector = active.matches(".todo-question-toggle")
     ? ".todo-question-toggle"
-    : active.closest("form.reply") ? "form.reply :is(button, input, textarea)" : "";
+    : downstreamFocus ? ".todo-downstream summary"
+      : active.closest("form.reply") ? "form.reply :is(button, input, textarea)" : "";
   if (!key || !selector) return () => {};
   const index = Array.from(card.querySelectorAll(selector)).indexOf(active);
   const selection = active.matches("textarea")
@@ -140,7 +165,12 @@ function captureTodoQuestionFocus(cards) {
   return () => {
     const panel = Array.from(cards.querySelectorAll("[data-question-key]"))
       .find((node) => node.dataset.questionKey === key);
-    const target = panel?.closest(".card").querySelectorAll(selector)[index];
+    const fresh = panel?.closest(".card");
+    const target = downstreamFocus
+      ? [...(fresh?.querySelectorAll(".todo-downstream[open] a") ?? [])]
+          .find((link) => href && link.getAttribute("href") === href) ??
+        fresh?.querySelector(".todo-downstream summary") ?? fresh?.querySelector(".cardtitle")
+      : fresh?.querySelectorAll(selector)[index];
     if (!target || target.hidden) return;
     target.focus({ preventScroll: true });
     if (selection) target.setSelectionRange(...selection);
@@ -191,6 +221,7 @@ function renderDeck(waiting) {
         <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
         ${liveBoard ? todoQuestionText(task) : `<p>${task.text}</p>`}
       </div>
+      ${todoDownstream(task)}
       <form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
        <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
