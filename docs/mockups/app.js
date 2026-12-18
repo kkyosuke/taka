@@ -153,6 +153,8 @@ function renderTodo() {
   rememberTodoContext(cards);
   const restoreContextFocus = liveBoard ? captureTodoContextFocus(cards) : () => {};
   const restoreFocus = liveBoard ? captureTodoQuestionFocus(cards) : () => {};
+  rememberTodoDownstream(cards);
+  const restoreDownstreamFocus = captureTodoDownstreamFocus(cards);
   const finishCards = (visible) => {
     bindDrafts(cards);
     if (!liveBoard) return;
@@ -164,6 +166,7 @@ function renderTodo() {
     const remeasure = bindTodoQuestions(cards);
     restoreFocus();
     restoreContextFocus();
+    restoreDownstreamFocus();
     void hydrateTodoTaskMessages(cards, visible).then(remeasure);
   };
   const mobile = phone.matches && !answered && n > 0;
@@ -182,7 +185,7 @@ function renderTodo() {
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
   <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
-  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
+  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
     (["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")
@@ -392,6 +395,7 @@ const pages = {
 };
 let currentPage = "";
 let detailReturnScroll = 0;
+let restoreTodoDownstreamFocus;
 function detailIsOpen() {
   return liveBoard ? !dialog.hidden : dialog.open;
 }
@@ -434,6 +438,8 @@ document.addEventListener("click", (e) => {
     renderTodo();
   }
   if (a.hash.includes("/")) {
+    if (a.closest(".todo-downstream"))
+      restoreTodoDownstreamFocus = captureTodoDownstreamFocus($("#cards"), a);
     e.preventDefault();
     history.pushState({ from: currentPage }, "", a.hash);
     route();
@@ -464,6 +470,8 @@ function route() {
       document.body.style.overflow = "";
     }
     bindDrafts($("#cards"));
+    if (page === "todo") restoreTodoDownstreamFocus?.();
+    restoreTodoDownstreamFocus = undefined;
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
