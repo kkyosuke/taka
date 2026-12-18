@@ -262,12 +262,15 @@ window.takaBoard = (() => {
     }
     return state !== "ready";
   }
+  let boardRefreshFailed = false;
   function failure() {
     if (!data) {
       initialError = true;
       refresh();
       return;
     }
+    boardRefreshFailed = true;
+    if ($("#cards .todo-empty-card")) renderTodo();
     const el = $("#load-state");
     el.hidden = false;
     el.innerHTML =
@@ -306,7 +309,12 @@ window.takaBoard = (() => {
         return;
       const serialized = JSON.stringify(snapshot);
       $("#load-state").hidden = true;
-      if (!force && serialized === lastSnapshot) return;
+      const recovered = boardRefreshFailed;
+      boardRefreshFailed = false;
+      if (!force && serialized === lastSnapshot) {
+        if (recovered) renderTodo();
+        return;
+      }
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
       apply(snapshot);
@@ -581,11 +589,9 @@ window.takaBoard = (() => {
     }
   }
   function emptyInbox() {
-    if (data?.agents.length) return;
+    if (boardRefreshFailed || data?.agents.length) return;
     $("#prompt").innerHTML =
       "<strong>AI と仕事を始めましょう</strong><small>エージェントを登録すると、AI からの質問にここで返信できます。</small>";
-    $("#cards").innerHTML =
-      '<div class="empty"><a class="setup-agent" href="#agents">AI エージェントを登録する →</a></div>';
   }
   function assignmentButton(row) {
     const label = row.raw.assignedAgentName
@@ -713,6 +719,7 @@ window.takaBoard = (() => {
     start,
     send,
     emptyInbox,
+    todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
     bindReplyOptions,
     renderRuns,
     edit(task, parentId) {

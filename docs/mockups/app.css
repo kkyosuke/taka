@@ -673,13 +673,28 @@ summary::-webkit-details-marker {
     aspect-ratio: 1;
     border-radius: 50%;
     overflow: hidden;
-    background: radial-gradient(ellipse at 33% 20%, #408efe, #0a55d7 66%, #0843aa);
+    background:
+      radial-gradient(ellipse at 35% 25%, #69b8ff 0%, transparent 45%),
+      radial-gradient(ellipse at 52% 62%, #2189ef, #0c54c6 65%, #0b377e);
+    isolation: isolate;
     outline: 3px solid white;
-    box-shadow: 0 4px 12px #193d7533;
+    box-shadow: inset 0 0 0 1px #9ad6ff99, inset 0 -6px 12px #072d7899,
+      0 4px 12px #193d7533;
     touch-action: pan-y pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     cursor: grab;
+  }
+  nav .home-icon::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-radius: inherit;
+    background:
+      radial-gradient(ellipse at 31% 11%, #e1f7ffbe, transparent 31%),
+      radial-gradient(ellipse at 63% 102%, #b4f1ff79, transparent 37%);
+    box-shadow: inset 0 0 0 1px #e1f7ff36;
+    pointer-events: none;
   }
   nav .home-icon .bird {
     position: relative;
@@ -702,7 +717,8 @@ summary::-webkit-details-marker {
     background: white;
   }
   nav .home[aria-current="page"] .home-icon {
-    box-shadow: 0 4px 14px #0645ba52;
+    box-shadow: inset 0 0 0 1px #b4e8ffb3, inset 0 -6px 12px #072d7899,
+      0 4px 14px #0645ba52;
   }
   nav b {
     position: absolute;
@@ -719,50 +735,89 @@ summary::-webkit-details-marker {
   }
   @media (prefers-reduced-motion: no-preference) {
     .home-icon.is-flying:not(.steering) .bird {
-      animation: todo-depth 1.55s ease-in-out;
+      animation: var(--hawk-move, none);
     }
-    .home-icon.is-flying[data-flight="hover"]:not(.steering) .bird {
-      animation-duration: 1.35s;
+    .home-icon.is-flying[data-hawk-motion="bob"] {
+      --hawk-move: todo-bob 1.32s ease-in-out;
     }
-    .home-icon.is-flying[data-flight="dash"]:not(.steering) .bird {
-      animation: todo-orbit 1.65s ease-in-out;
+    .home-icon.is-flying[data-hawk-motion="look"] {
+      --hawk-move: todo-look 1.38s ease-in-out;
     }
-    .home-icon.is-flying:not(.steering) .flap {
+    .home-icon.is-flying[data-hawk-motion="settle"] {
+      --hawk-move: todo-settle 1.7s ease-in-out;
+    }
+    .home-icon.is-flying[data-hawk-motion="orbit"] {
+      --hawk-move: todo-orbit 1.92s linear;
+    }
+    .home-icon.is-flying[data-hawk-motion="glide"] {
+      --hawk-move: todo-glide 1.48s ease-in-out;
+    }
+    .home-icon.is-flying[data-hawk-motion="bank"] {
+      --hawk-move: todo-orbit 1.66s linear;
+    }
+    .home-icon.is-flying[data-hawk-motion="swoop"] {
+      --hawk-move: todo-swoop 1.64s ease-in-out;
+    }
+    .home-icon.is-flying:is([data-hawk-motion="orbit"], [data-hawk-motion="bank"],
+                           [data-hawk-motion="glide"], [data-hawk-motion="swoop"])
+      :is(.flap) {
       animation: lift 0.43s ease-in-out 3;
     }
   }
-  @keyframes todo-depth {
-    24% {
-      transform: translate(-8px, -7px) rotate(-10deg) scale(.76);
-      opacity: .83;
-    }
-    63% {
-      transform: translate(5px, 4px) rotate(7deg) scale(1.10);
-    }
-    100% {
-      transform: none;
-    }
+  @keyframes todo-bob {
+    48% { transform: translateY(-5px) rotate(-4deg) scale(.94); }
   }
+  @keyframes todo-look {
+    28% { transform: translate(-3px, -1px) rotate(-8deg) rotateY(-18deg); }
+    67% { transform: translate(3px, -1px) rotate(8deg) rotateY(18deg); }
+  }
+  @keyframes todo-settle {
+    42% { transform: translateY(4px) scale(.93, .89); }
+    73% { transform: translateY(-2px) scale(.98); }
+  }
+  @keyframes todo-glide {
+    28% { transform: translate(-8px, -7px) rotate(-10deg) scale(.72); opacity: .82; }
+    63% { transform: translate(7px, 5px) rotate(10deg) scale(1.05); }
+  }
+  @keyframes todo-swoop {
+    20% { transform: translate(9px, -8px) rotate(14deg) scale(.70); opacity: .83; }
+    48% { transform: translate(-8px, 7px) rotate(-13deg) scale(.99); }
+    79% { transform: translate(-4px, -7px) rotate(8deg) scale(.76); opacity: .9; }
+  }
+  /* From the resting center: top → right → bottom → left → top.
+     The far side is smaller and cooler; the front side catches the light. */
   @keyframes todo-orbit {
-    17% {
-      transform: translate(-12px, 0) rotate(-17deg) scale(.88);
+    0%, 100% { transform: none; }
+    12% {
+      transform: translate(0, -11px) rotate(-5deg) rotateY(-14deg) scale(.68);
+      opacity: .79;
     }
-    36% {
-      transform: translate(-6px, -13px) rotate(-10deg) scale(.69);
-      opacity: .81;
+    22% {
+      transform: translate(8px, -8px) rotate(9deg) rotateY(-19deg) scale(.73);
+      opacity: .84;
     }
-    55% {
-      transform: translate(9px, -8px) rotate(11deg) scale(.78);
-      opacity: .91;
+    32% {
+      transform: translate(12px, 0) rotate(14deg) rotateY(-9deg) scale(.85);
     }
-    73% {
-      transform: translate(10px, 6px) rotate(14deg) scale(.98);
+    42% {
+      transform: translate(8px, 7px) rotate(8deg) scale(.94);
     }
-    87% {
-      transform: translate(-2px, 6px) rotate(-6deg) scale(1.10);
+    52% {
+      transform: translate(0, 10px) rotate(0) scale(1.03);
     }
-    100% {
-      transform: none;
+    62% {
+      transform: translate(-8px, 7px) rotate(-8deg) scale(.94);
+    }
+    72% {
+      transform: translate(-12px, 0) rotate(-14deg) rotateY(9deg) scale(.85);
+    }
+    82% {
+      transform: translate(-8px, -8px) rotate(-9deg) rotateY(19deg) scale(.73);
+      opacity: .84;
+    }
+    92% {
+      transform: translate(0, -11px) rotate(5deg) rotateY(14deg) scale(.68);
+      opacity: .79;
     }
   }
   .title {
