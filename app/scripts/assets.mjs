@@ -79,8 +79,7 @@ const site = (await readTemplate("../docs/site/index.html"))
   .replace(
     /<div class="news-list">[\s\S]*?<\/div>/,
     '<div class="news-list"><!-- public-news --></div>',
-  )
-  .replace("<!-- account-links -->", '<a href="/login">ログイン</a>');
+  );
 await writeFile(".generated/site.html", site);
 
 // The hosted console fetches authenticated pages. Keep the fixture in docs only.

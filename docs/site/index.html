@@ -7,7 +7,7 @@
     <title>taka（鷹）｜AIの仕事を、鷹の目で。</title>
     <meta
       name="description"
-      content="複数のAIの進捗と、あなたへの質問を一つのボードに。taka の使い方、MCP接続ガイド、登録不要の操作デモをご覧いただけます。"
+      content="複数のAIの進捗と、あなたへの質問を一つのボードに。TAKA の使い方、Codex と ChatGPT の接続ガイド、登録不要の操作デモをご覧いただけます。"
     />
     <link rel="icon" href="../../assets/brand/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" href="../../assets/brand/icon.svg" type="image/svg+xml" sizes="any" />
@@ -55,7 +55,8 @@
             alt="taka"
         /><span class="beta">ベータ版</span></a>
         <nav id="nav" aria-label="サイトメニュー">
-          <a href="#usage">使い方</a><a href="#mcp">MCP接続ガイド</a
+          <a href="#usage">使い方</a><a href="#plugins">プラグイン</a>
+          <a href="#mcp">MCP接続ガイド</a
           ><a href="#news">お知らせ</a><a href="#contact">お問い合わせ</a>
         </nav>
         <div class="actions">
@@ -86,8 +87,8 @@
             <div class="hero-actions">
               <button class="btn gold" data-preview>
                 デモを試す<svg><use href="#right" /></svg></button
-              ><a href="#usage"
-                >使い方を見る<svg><use href="#down" /></svg
+              ><a href="#plugins"
+                >AIとつなぐ<svg><use href="#down" /></svg
               ></a>
             </div>
           </div>
@@ -241,6 +242,32 @@
         <button class="btn" data-preview>
           登録なしでデモを試す<svg><use href="#right" /></svg>
         </button>
+      </section>
+
+      <section class="wrap" id="plugins" aria-labelledby="plugins-title">
+        <p class="eyebrow">PLUGINS</p>
+        <h2 id="plugins-title">AIとつなぐ</h2>
+        <div class="plugin-clients">
+          <article>
+            <h3>Codex CLI <span>プラグイン</span></h3>
+            <p>Codex CLIをインストールした端末で、次の3行を順番に実行し、ブラウザでTAKAにログインします。</p>
+            <code>codex plugin marketplace add kkyosuke/taka
+codex plugin add taka@taka
+codex mcp login taka</code>
+            <button class="btn small" data-copy>コマンドをコピー</button>
+            <p role="status"></p>
+          </article>
+          <article>
+            <h3>ChatGPT Web <span>カスタムアプリ</span></h3>
+            <p>開発者モードを有効にし、アプリの作成画面で次のMCPサーバーURLと「OAuth」を指定します。</p>
+            <code>https://taka.kyosuke.dev/mcp</code>
+            <button class="btn small" data-copy>接続URLをコピー</button>
+            <p role="status"></p>
+          </article>
+        </div>
+        <p>接続ごとにTAKAで別のAIエージェントを選びます。許可すると、AIはボード全体を閲覧し、タスクと定期予定を変更できます。</p>
+        <p>ChatGPTでは新しい会話でTAKAを選択します。接続後は「TAKAで今できるタスクを、変更せずに一覧にして」と聞いてみましょう。</p>
+        <a class="text" href="https://github.com/kkyosuke/taka/blob/main/docs/mcp.md">詳しい接続手順をGitHubで見る <svg><use href="#right" /></svg></a>
       </section>
 
       <section id="mcp">

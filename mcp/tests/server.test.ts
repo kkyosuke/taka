@@ -88,6 +88,24 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "update_schedule",
     "update_task",
   ]);
+  for (const { name, annotations } of result.tools) {
+    const readOnly = [
+      "list_projects",
+      "list_tasks",
+      "list_schedules",
+      "get_task",
+    ].includes(name);
+    assert.deepEqual(
+      annotations,
+      {
+        readOnlyHint: readOnly,
+        destructiveHint:
+          !readOnly && !["create_task", "create_schedule"].includes(name),
+        openWorldHint: false,
+      },
+      name,
+    );
+  }
   assert.equal(
     (
       await post({ method: "tools/list" }, tasks, {

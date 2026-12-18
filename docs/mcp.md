@@ -2,9 +2,9 @@
 
 [README](../README.md) · [タスク管理 HTTP API](task-api.md) · [受け入れ条件](requirements.md)
 
-## Codex と Claude Code のプラグイン
+## Codex・Claude Code のプラグインと ChatGPT 連携
 
-[両クライアント共通のプラグイン](../plugins/taka) は `https://taka.dev.kyosuke.dev/mcp` に接続する。dev の新規登録には制限がある。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
+[両クライアント共通のプラグイン](../plugins/taka) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/?view=plugins#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
 
 ### Codex CLI
 
@@ -15,6 +15,8 @@ codex plugin marketplace add kkyosuke/taka
 codex plugin add taka@taka
 codex mcp login taka
 ```
+
+以前の dev 版を GitHub から導入済みの場合は、`codex mcp logout taka` で旧接続を解除し、`codex plugin marketplace upgrade taka` で配布元を更新する。プラグインを再インストールし、`codex mcp list` で本番 URL を確認してから再認証する。dev のデータは移行されない。
 
 ローカルの変更を試す場合はリポジトリのルートで次のコマンドを使う。
 
@@ -40,7 +42,7 @@ claude plugin install taka@taka
 ChatGPT でカスタム MCP 接続を作成できるアカウントを使用する。画面やメニュー名はプランや管理者の設定によって異なる。
 
 1. ChatGPT の設定で開発者モードを有効にし、アプリまたはプラグインの新規作成からリモート MCP サーバーを登録する。
-2. 開発環境の URL は `https://taka.dev.kyosuke.dev/mcp`。認証方式は OAuth を選択し、クライアント ID・シークレットは動的登録に任せる。dev の新規登録制限は同じ。
+2. 本番の URL は `https://taka.kyosuke.dev/mcp`。認証方式は OAuth を選択し、クライアント ID・シークレットは動的登録に任せる。
 3. TAKA にログインして戻り先を確認し、ChatGPT 専用の AI エージェントを選んで許可する。既存の Codex 連携を残すには別のエージェントを使う。
 4. 新しい会話で TAKA を有効にし、「今引き受けられるタスクを変更せずに一覧にして」と依頼する。古い接続情報が残っている場合はメタデータを更新するか接続を作り直す。
 

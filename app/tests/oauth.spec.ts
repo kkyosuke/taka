@@ -236,7 +236,7 @@ test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ M
       refresh_token: first.refresh_token,
     })
   ).json();
-  const call = (tool?: string) =>
+  const call = (tool?: string, args: Record<string, string> = {}) =>
     api.post("/mcp", {
       headers: {
         authorization: "Bearer " + fresh.access_token,
@@ -247,7 +247,7 @@ test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ M
             jsonrpc: "2.0",
             id: 2,
             method: "tools/call",
-            params: { name: tool, arguments: {} },
+            params: { name: tool, arguments: args },
           }
         : { jsonrpc: "2.0", id: 1, method: "tools/list" },
     });
@@ -257,6 +257,11 @@ test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ M
   const tasks = await call("list_tasks");
   expect(tasks.status()).toBe(200);
   expect(await tasks.text()).toContain('"tasks":[]');
+  const title = "Web 連携の確認";
+  const created = await call("create_task", { title });
+  expect(created.status()).toBe(200);
+  expect((await created.json()).result.isError).not.toBe(true);
+  expect(await (await call("list_tasks")).text()).toContain(title);
   const revoke = (secret: string) =>
     api.post(metadata.revocation_endpoint, {
       form: { client_id, client_secret: secret, token: fresh.access_token },
