@@ -5,6 +5,12 @@ test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.238" }, hasTouch: tru
 
 test("現在の未返信の質問にだけ移動し、入力・下書きと閲覧位置の履歴を変えない", async ({ page }) => {
   await login(page, "detail-question-jump@example.test");
+  // These synthetic history events must not enqueue messages for the shared notification E2E.
+  const preference = await page.request.patch("/api/tasks/notifications", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { topic: "question", enabled: false },
+  });
+  expect(preference.ok()).toBe(true);
   const agent = await registerAgent(page, "質問の移動確認");
   const api = agentClient(page, agent.token);
   const { id } = await api("", {
