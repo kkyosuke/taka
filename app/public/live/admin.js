@@ -111,6 +111,7 @@ const adminLive = (() => {
     logs: [],
     notices: [],
     total: 0,
+    dashboardStatus: "loading",
     roleNames,
     categories,
     date: (days) => date((state.today - days) * 86400000),
@@ -123,13 +124,19 @@ const adminLive = (() => {
         q: query,
         filter: filters[page]?.[filter] || "",
       });
-      const results = tableOnly ? $("#results") : null;
-      if (results) results.inert = true;
-      else main.innerHTML = '<p role="status">読み込んでいます…</p>';
+      if (target === "dashboard") {
+        state.dashboardStatus = "loading";
+        if (tableOnly && $(".period-range")) refreshDashboard();
+        else dashboard();
+      } else {
+        // Render the fixed controls immediately, then refresh only the results.
+        if (!tableOnly || !$("#results")) render();
+        listStatus();
+      }
       try {
         const { actor, data } = await request("/api/admin?" + params);
         if (ticket !== sequence) return;
-        const changed = state.actor?.role !== actor.role;
+        const roleChanged = currentRole() !== actor.role;
         state.actor = actor;
         $(".profile .avatar").textContent = Array.from(actor.name)[0];
         $(".profile div").innerHTML =
@@ -139,19 +146,21 @@ const adminLive = (() => {
           state.series = data.series;
           state.portions = data.portions;
           state.logs.splice(0, state.logs.length, ...data.logs.map(log));
+          state.dashboardStatus = "ready";
+          refreshDashboard();
         } else {
           state.total = data[0]?.total ?? 0;
           const rows = config[target].items;
           rows.splice(0, rows.length, ...data.map(convert[target]));
-        }
-        if (results && !changed) {
-          results.inert = false;
+          if (roleChanged) syncListAction();
           updateTable();
-        } else render();
+        }
       } catch {
         if (ticket !== sequence) return;
-        main.innerHTML =
-          '<p role="alert">管理情報を取得できませんでした。</p><button class="text" data-action="retry">再読み込み</button>';
+        if (target === "dashboard") {
+          state.dashboardStatus = "error";
+          refreshDashboard();
+        } else listStatus(true);
       }
     },
     async save(payload, message, reset = false) {
@@ -167,7 +176,7 @@ const adminLive = (() => {
           query = "";
           pageNo = 1;
         }
-        await state.load();
+        await state.load(true);
         showToast(message);
       } catch (error) {
         form.inert = false;

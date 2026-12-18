@@ -199,6 +199,13 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
       .fill("staff@example.test");
     await button("追加する").click();
     await expect(page.locator("tbody")).toContainText("staff@example.test");
+    await staff.goto("/admin/users");
+    await expect(
+      staff.getByRole("heading", { name: "ユーザー管理" }),
+    ).toBeVisible();
+    await expect(
+      staff.getByRole("button", { name: "アカウントを作成", exact: true }),
+    ).toHaveCount(0);
     await staff.goto("/admin/announcements");
     await expect(
       staff.getByRole("heading", { name: "お知らせ管理" }),
@@ -224,6 +231,13 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
     await expect(
       staff.getByRole("button", { name: "お知らせを作成" }),
     ).toBeVisible();
+    await staff.goto("/admin/users");
+    await expect(
+      staff.getByRole("heading", { name: "ユーザー管理" }),
+    ).toBeVisible();
+    await expect(
+      staff.getByRole("button", { name: "アカウントを作成", exact: true }),
+    ).toHaveCount(0);
     await shot("operators");
     await button("権限設定").click();
     page.once("dialog", (dialog) => dialog.accept());
