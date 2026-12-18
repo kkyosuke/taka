@@ -97,13 +97,13 @@ async function openTask(row, origin) {
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
         ${taskLinks(task)}
-        ${attachmentSection()}
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
       ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
       ${duplicateSection(task.duplicateGroup)}
+      ${attachmentSection()}
     </div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);

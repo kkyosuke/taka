@@ -54,6 +54,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   expect(response.headers()["content-security-policy"]).toContain("frame-ancestors 'self'");
   expect(response.headers()["x-content-type-options"]).toBe("nosniff");
   expect(response.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(response.headers()["cross-origin-resource-policy"]).toBe("same-origin");
   expect(response.headers()["cache-control"]).toBe("private, no-store");
   expect(await response.text()).not.toContain("preview-marker");
   expect(requested).toEqual([]);
