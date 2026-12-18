@@ -52,6 +52,10 @@ erDiagram
     agent o|--o{ task_event : reports
     user o|--o{ task_event : replies
     task_event o|--o| task_event : answers
+    task ||--o{ work_change : controls
+    task ||--o{ work_proposal : proposes
+    task ||--o{ task_attachment : stores
+    board ||--o{ request_template : saves
 ```
 
 | テーブル | 主要なキーと制約 |
@@ -64,9 +68,13 @@ erDiagram
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |
 | schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |
 | task | 単発の登録元は AI（created_by）かボード所有者（request_id、request_updated_at）のいずれか。定期予定の子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
-| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意。質問の reply_options は任意の返信候補の JSON 配列。既存イベントは NULL |
+| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意。質問の reply_options は任意の返信候補の JSON 配列。既存イベントは NULL。進捗と再開の next_update_minutes は5〜60分、省略時は60分 |
+| work_change | 一時停止、解除、引き継ぎを所有者の操作として追記する。task_event と同じタスク内の連番を使い、双方の挿入時に現在の版を検査する |
+| work_proposal | タスクごとに未判断の案は最大1件。提案内容は不変で、所有者が一度だけ判断する。承認時は子タスクの一括作成または担当変更を同じ SQL 文で実行する |
+| task_attachment | 既存ファイルと新たな人の添付は shared が偽。AI の成果物は提出元と日時を持ち、初期値は共有。閲覧時にも現在の担当と停止状態を検査する |
+| request_template | 名前はボード内で一意。作成方法と再利用する文章・分類・優先度を保存し、依頼 ID や期限を複製しない |
 
-Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後は最新のイベント時刻を使う。
+Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後はイベント、作業の管理操作、提案への判断のうち最新の時刻を使う。
 
 プロジェクト、登録 AI、親予定などへの参照は board_id を含む複合外部キーで検証する。これにより別ユーザーの ID を知っていても他のボードのタグや予定は紐付かない。task_event の所属は task_id から一意に決まり、発言者との関係は挿入時に検査する。
 
@@ -130,7 +138,7 @@ erDiagram
 | 5 | resume「4 件を除外して集計します」 | in_progress | 担当 AI |
 | 6 | complete「8 件確認、指摘 2 件」と任意の成果物 URL | completed | 終了 |
 
-- task_state は先頭の claim から担当者、最新イベントから状態・更新日時・版を求めるビュー。進捗の繰り返しや再開後の再質問を許可する。完了後の追加は拒否する。
+- task_state は最初の claim と直近の work_change から担当者・一時停止を、最新イベントと制御の連番から状態・更新日時・版を求めるビュー。進捗の繰り返しや再開後の再質問を許可する。完了後の追加は拒否する。
 - 返信待ちは latest_kind が question のタスク。返信済み一覧は過去の reply から question_id で質問に結合する。担当 AI は latest_kind が reply の仕事を再開できる。人の返信だけで AI が自動起動することはない。
 - 書き込み時は呼び出し元が読んだ version に 1 を足して sequence にする。質問 ID は質問イベントの ID。返信は現在の質問と同じ ID を指定する。競合時は再取得し、古い回答を新しい質問に自動転送しない。
 - 担当外の AI、別の所有者、無効な順序、空の返信、二重返信は SQL 制約とトリガーで拒否する。履歴の更新・削除も禁止。API は通常の INSERT のみを使用し、REPLACE を使用しない。本文の Unicode 空白・長さ、成果物 URL の構文と HTTPS は入力時にも検証する。

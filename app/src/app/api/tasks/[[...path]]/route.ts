@@ -1,3 +1,4 @@
+import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { accepted, consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
@@ -60,6 +61,12 @@ async function respond(request: Request, context: Context) {
       return consentRequired();
     const { path = [] } = await context.params;
     const [id, action] = path;
+    if (id === "templates") {
+      if (path.length === 1 && method === "GET") return json(await templates(db, actor));
+      if (path.length === 1 && method === "POST") return json(await templates(db, actor, await parseBody(request)), 201);
+      if (path.length === 2 && method === "DELETE") return json(await templates(db, actor, undefined, action));
+      missing();
+    }
     if (id === "requests") {
       if (method === "POST" && path.length === 1)
         return json(
@@ -98,6 +105,10 @@ async function respond(request: Request, context: Context) {
       missing();
     }
     const input = method === "DELETE" ? {} : await parseBody(request);
+    if (method === "POST" && action === "work" && path.length === 2)
+      return json(await changeWork(db, actor, id, input));
+    if (method === "POST" && action === "proposals" && path.length === 4 && path[3] === "decision")
+      return json(await decideWork(db, actor, id, path[2], input));
     if (id === "agents" || id === "projects")
       return json(await manage(db, actor, path, method, input));
     if (method === "POST" && path.length === 4 && action === "followups" && path[3] === "decision")

@@ -882,3 +882,177 @@ test("D1 の同じ定期予定を別エージェントが同時登録しても�
   assert.equal(await query("SELECT count(*) AS n FROM schedule_revision WHERE title=?", input.title).first<number>("n"), 1);
   assert.equal(await query("SELECT count(*) AS n FROM task WHERE schedule_id=?", outcomes[0].id).first<number>("n"), 1);
 });
+
+test("D1 では分解の承認を一括確定し、一時停止・引き継ぎ後の旧版や旧担当を拒否する", async () => {
+  const { changeWork, proposeWork, decideWork, templates } =
+    await import("../../src/server/tasks/collaboration.ts");
+  const { submitArtifact, listAttachments, shareAttachment, readAttachment, deleteAttachment } =
+    await import("../../src/server/attachments/service.ts");
+  const { listTodoNotices } = await import("../../src/server/tasks/todo-notices.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const other = { boardId: "two", userId: "v" };
+  const a = { boardId: "one", agentId: "a" };
+  const b = { boardId: "one", agentId: "b" };
+  const { id } = await writeTask(appDb, a, { title: "引き継ぎ確認" });
+  await recordEvent(appDb, a, id, "claim", {});
+  const refused = (e: unknown) => [403, 404, 409].includes(taskErrorStatus(e));
+  const draft = {
+    version: 1,
+    reason: "役割を分ける",
+    steps: ["企画", "制作"].map((title) => ({ title, description: title + "の説明" })),
+  };
+  await assert.rejects(proposeWork(appDb, b, id, draft), refused);
+  await assert.rejects(
+    proposeWork(appDb, a, id, { version: 1, reason: "別ボード", targetId: "c" }),
+    refused,
+  );
+  const proposal = await proposeWork(appDb, a, id, draft);
+  const decision = { version: 1, decision: "approve" };
+  await assert.rejects(decideWork(appDb, a, id, proposal.id, decision), refused);
+  await assert.rejects(decideWork(appDb, other, id, proposal.id, decision), refused);
+  assert.deepEqual((await detail(appDb, a, id)).childIds, []);
+  await Promise.all([1, 2].map(() => decideWork(appDb, owner, id, proposal.id, decision)));
+  assert.equal((await detail(appDb, a, id)).childIds.length, 2);
+  await assert.rejects(
+    decideWork(appDb, owner, id, proposal.id, { ...decision, decision: "reject" }),
+    refused,
+  );
+  const file = await submitArtifact(
+    appDb,
+    a,
+    id,
+    1,
+    "見本.html",
+    Buffer.from("<b>確認</b>").toString("base64"),
+  );
+  assert.equal((await listAttachments(appDb, a, id, null)).attachments[0].submittedBy, "a");
+  await assert.rejects(readAttachment(appDb, b, id, file.id), refused);
+  await assert.rejects(deleteAttachment(appDb, a, id, file.id), refused);
+  await shareAttachment(appDb, owner, id, file.id, false);
+  await assert.rejects(readAttachment(appDb, a, id, file.id), refused);
+  await shareAttachment(appDb, owner, id, file.id, true);
+  const progress = await recordEvent(appDb, a, id, "progress", {
+    version: 1,
+    message: "更新",
+    nextUpdateMinutes: 5,
+  });
+  const pending = async (delay: number) =>
+    (await listTodoNotices(appDb, owner, new Date(+progress.updatedAt + delay))).find(
+      (n) => n.taskId === id,
+    );
+  assert.equal(await pending(299999), undefined);
+  assert.equal((await pending(300000))?.kind, "stalled");
+  await changeWork(appDb, owner, id, { version: 2, kind: "pause" });
+  assert.equal(await pending(3600001), undefined);
+  await assert.rejects(
+    recordEvent(appDb, a, id, "progress", { version: 3, message: "停止中" }),
+    refused,
+  );
+  await assert.rejects(writeTask(appDb, a, { title: "編集中" }, id), refused);
+  await assert.rejects(submitArtifact(appDb, a, id, 3, "停止.html", "YQ=="), refused);
+  await changeWork(appDb, owner, id, { version: 3, kind: "restart" });
+  await assert.rejects(recordEvent(appDb, a, id, "progress", { version: 2, message: "旧版" }), refused);
+  const handoff = { kind: "handoff", version: 4, note: "実装をお願いします", targetId: "b" };
+  await assert.rejects(changeWork(appDb, owner, id, { ...handoff, targetId: "c" }), refused);
+  await assert.rejects(changeWork(appDb, owner, id, { ...handoff, targetId: "a" }), refused);
+  await changeWork(appDb, owner, id, handoff);
+  await assert.rejects(readAttachment(appDb, a, id, file.id), refused);
+  assert.equal((await readAttachment(appDb, b, id, file.id)).media, "text/html");
+  await assert.rejects(
+    recordEvent(appDb, a, id, "progress", { version: 5, message: "旧担当" }),
+    refused,
+  );
+  const current = await recordEvent(appDb, b, id, "progress", { version: 5, message: "引き継ぎました" });
+  assert.equal(current.version, 6);
+  assert.equal(current.controls.at(-1)?.fromId, "a");
+  assert.equal(current.events[0].agentId, "a");
+  const question = await recordEvent(appDb, b, id, "questions", {
+    version: 6,
+    message: "どうしますか？",
+  });
+  await assert.rejects(changeWork(appDb, owner, id, { ...handoff, version: 7, targetId: "a" }), refused);
+  await recordEvent(appDb, owner, id, "replies", {
+    version: 7,
+    questionId: question.latestEventId,
+    message: "進めて",
+  });
+  await changeWork(appDb, owner, id, { ...handoff, version: 8, targetId: "a" });
+  await assert.rejects(recordEvent(appDb, b, id, "resume", { version: 9, message: "旧担当" }), refused);
+  assert.equal(
+    (await recordEvent(appDb, a, id, "resume", { version: 9, message: "確認済み" })).version,
+    10,
+  );
+  const saved = await templates(appDb, owner, {
+    name: "週報",
+    quick: true,
+    description: "週報を書く",
+    priority: "normal",
+  });
+  assert.deepEqual((await templates(appDb, other)).templates, []);
+  await assert.rejects(templates(appDb, a), refused);
+  await assert.rejects(templates(appDb, other, undefined, saved.templates[0].id), refused);
+  assert.deepEqual((await templates(appDb, owner, undefined, saved.templates[0].id)).templates, []);
+});
+
+test("D1 では提案判断を待った時間を停滞に含めず、回答後の長い再開待ちを区別する", async () => {
+  const { proposeWork, decideWork } = await import("../../src/server/tasks/collaboration.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const worker = { boardId: "one", agentId: "a" };
+  const id = "decision-clock";
+  const hour = 3600000;
+  const at = Date.now() - 2 * hour;
+  await run(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES (?,'one','a',?,'',?)",
+    id,
+    id,
+    at,
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('delayed-claim',?,1,'claim',?,'a')",
+    id,
+    at,
+  );
+  const get = () => detail(appDb, owner, id);
+  assert.equal((await get()).stalled, true);
+  const proposal = await proposeWork(appDb, worker, id, {
+    version: 1,
+    reason: "作業の相談",
+    targetId: "b",
+  });
+  assert.equal((await get()).stalled, false);
+  await decideWork(appDb, owner, id, proposal.id, { version: 1, decision: "reject" });
+  const after = await get();
+  assert.equal(after.stalled, false);
+  assert.equal(Number(after.stallAt), Number(after.proposals[0].decidedAt) + hour);
+
+  const replied = "resume-clock";
+  await run(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES (?,'one','a',?,'',?)",
+    replied,
+    replied,
+    at,
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('late-claim',?,1,'claim',?,'a')",
+    replied,
+    at,
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES ('late-question',?,2,'question',?,'a','確認')",
+    replied,
+    at,
+  );
+  assert.equal((await detail(appDb, owner, replied)).resumeOverdue, false);
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,user_id,question_id,body) VALUES ('late-reply',?,3,'reply',?,'u','late-question','返信')",
+    replied,
+    at,
+  );
+  const waiting = await detail(appDb, owner, replied);
+  assert.equal(waiting.stalled, false);
+  assert.equal(waiting.resumeOverdue, true);
+  assert.equal(
+    (await recordEvent(appDb, worker, replied, "resume", { version: 3, message: "再開" })).resumeOverdue,
+    false,
+  );
+});

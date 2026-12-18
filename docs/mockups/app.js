@@ -156,8 +156,9 @@ function renderTodo() {
   const emptyStatus = $("#todo-empty-status");
   if (emptyStatus.textContent !== announcement) emptyStatus.textContent = announcement;
   $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
-  $("#badge").textContent = n;
-  $("#badge").hidden = !n;
+  const decisions = liveBoard ? renderWorkInbox(n) : 0;
+  $("#badge").textContent = n + decisions;
+  $("#badge").hidden = !n && !decisions;
   $("#attention").hidden = !n;
   $("#attention").innerHTML = `返信待ち ${n} 件 ${arrow}`;
   $("#prompt").innerHTML = n
@@ -216,6 +217,7 @@ function renderTodo() {
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
   <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
+  ${liveBoard && !answered ? artifactButton(r.raw) : ""}
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||

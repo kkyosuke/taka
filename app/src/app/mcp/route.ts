@@ -1,3 +1,6 @@
+import { Buffer } from "node:buffer";
+import { listAttachments, readAttachment, submitArtifact } from "@/server/attachments/service";
+import { proposeWork } from "@/server/tasks/collaboration";
 import { accepted, consentRequired } from "@/server/legal";
 import { oauthActor } from "@/server/oauth/grants";
 import { issuer } from "@/server/oauth/protocol";
@@ -74,6 +77,13 @@ async function respond(request: Request) {
       listIntake: (after) => listIntake(db, actor, after),
       routeIntake: (id, change) => routeIntake(db, actor, id, change),
       get: (id) => detail(db, actor, id),
+      proposeWork: (id, draft) => proposeWork(db, actor, id, draft),
+      attachments: (id, cursor) => listAttachments(db, actor, id, cursor ?? null),
+      attachment: async (id, file) => {
+        const { media, bytes } = await readAttachment(db, actor, id, file);
+        return { media, data: Buffer.from(bytes).toString(media === "text/html" ? "utf8" : "base64") };
+      },
+      submitArtifact: (id, version, name, data) => submitArtifact(db, actor, id, version, name, data),
       proposeFollowup: (id, input) => proposeFollowup(db, actor, id, input),
       write: (change, id) => writeTask(db, actor, change, id),
       record: (id, action, body) => recordEvent(db, actor, id, action, body),

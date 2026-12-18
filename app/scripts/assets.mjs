@@ -127,7 +127,7 @@ ${filterCss}</style>`)
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
-    '<script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
+    '<script src="/live/collaboration.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
     '<!-- live-request-action -->',
@@ -143,6 +143,8 @@ ${filterCss}</style>`)
     '<select aria-label="担当 AI" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
+  .replace('<div class="sr-only" role="status" id="deck-status">', '<details id="work-queue" hidden></details><div class="sr-only" role="status" id="deck-status">')
+  .replace('<span id="todo-notice-slot"', '<details id="work-inbox" hidden></details><span id="todo-notice-slot"')
   .replace('<div class="tabs" id="inbox"', todoCompact + '<div class="tabs" id="inbox"')
   .replace(
     '<div id="cards"></div>',

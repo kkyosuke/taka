@@ -132,6 +132,20 @@ function editRequest(projects, task, parentId, createHost) {
   form
     .querySelectorAll('button[type="button"]:not([data-request-mode])')
     .forEach((b) => (b.onclick = cancel));
+  if (!task && !parentId) {
+    bindTemplates(form, () => quickMode, item => {
+      if (item.quick) {
+        quickText.value = item.description;
+        quickText.setCustomValidity("");
+      } else {
+        title.value = item.title;
+        title.setCustomValidity("");
+        description.value = item.description;
+        form.elements.priority.value = item.priority;
+        projectId.value = item.projectId || "";
+      }
+    });
+  }
   if (createHost) {
     editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
   } else {
@@ -230,4 +244,100 @@ function editRequest(projects, task, parentId, createHost) {
     }
   };
   if (!createHost) editor.showModal();
+}
+
+// Templates contain reusable text and classification only. Never copy live
+// deadlines, dependencies, assignees, or the original submission key.
+function bindTemplates(form, isQuick, apply) {
+  const panel = document.createElement("details");
+  panel.className = "request-templates";
+  panel.innerHTML = `<summary>依頼テンプレート</summary>
+    <div data-saved></div>
+    <label>テンプレート名<input maxlength="60" autocomplete="off" placeholder="例　毎週のレビュー"></label>
+    <button type="button" class="detail-utility-action">今の内容を保存</button>
+    <p role="status"></p>`;
+  form.querySelector("footer").before(panel);
+  const list = panel.querySelector("[data-saved]");
+  const input = panel.querySelector("input");
+  const save = panel.querySelector("button");
+  const status = panel.querySelector("[role=status]");
+  let items = [];
+  function render() {
+    const choices = items.filter((item) => item.quick === isQuick());
+    list.replaceChildren();
+    if (!choices.length) list.textContent = "この作成方法のテンプレートはありません。";
+    for (const item of choices) {
+      const line = document.createElement("div");
+      const use = document.createElement("button");
+      use.type = "button";
+      use.className = "detail-utility-action";
+      use.textContent = item.name;
+      use.onclick = () => {
+        if (
+          (isQuick()
+            ? form.elements.quickText.value
+            : form.elements.title.value || form.elements.description.value) &&
+          !confirm("入力中の文章と分類を置き換えますか？ 期限や先行タスクはそのままです。")
+        )
+          return;
+        apply(item);
+        panel.open = false;
+        panel.querySelector("summary").focus();
+      };
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "detail-utility-quiet";
+      remove.textContent = "削除";
+      remove.setAttribute("aria-label", item.name + " を削除");
+      remove.onclick = () => {
+        if (confirm(item.name + " を削除しますか？")) void refresh("DELETE", "/" + item.id);
+      };
+      line.append(use, remove);
+      list.append(line);
+    }
+  }
+  async function refresh(method = "GET", suffix = "", data) {
+    if (save.disabled) return;
+    save.disabled = list.inert = true;
+    status.textContent = "読み込み中…";
+    try {
+      items = (await liveBoard.api("templates" + suffix, method, data)).templates;
+      render();
+      if (method === "POST") input.value = "";
+      status.textContent = method === "POST" ? "保存しました。" : "";
+    } catch (e) {
+      status.textContent = e.message;
+    } finally {
+      save.disabled = list.inert = false;
+    }
+  }
+  input.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      save.click();
+    }
+  };
+  save.onclick = () => {
+    const fields = form.elements;
+    const quick = isQuick();
+    if (!input.value.trim() || !(quick ? fields.quickText : fields.title).value.trim()) {
+      status.textContent = "依頼の内容とテンプレート名を入力してください。";
+      return;
+    }
+    void refresh("POST", "", {
+      name: input.value,
+      quick,
+      title: quick ? "" : fields.title.value,
+      description: quick ? fields.quickText.value : fields.description.value,
+      projectId: quick ? null : fields.projectId.value || null,
+      priority: quick ? "normal" : fields.priority.value,
+    });
+  };
+  panel.ontoggle = () => {
+    if (panel.open) void refresh();
+  };
+  for (const button of form.querySelectorAll("[data-request-mode]"))
+    button.addEventListener("click", () => {
+      if (panel.open) render();
+    });
 }

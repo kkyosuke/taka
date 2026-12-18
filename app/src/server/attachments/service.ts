@@ -10,27 +10,57 @@ import { bad, forbidden, missing, TaskError } from "../tasks/validation.ts";
 import { mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
 
 const pageSize = 30;
-const metadata = { id: files.id, name: files.name, media: files.media, size: files.size };
+const metadata = { id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
 const validAttachmentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-function scope(actor: Actor, taskId: string) {
-  if (!actor.userId) forbidden();
-  return and(eq(files.boardId, actor.boardId), eq(files.taskId, taskId));
+// Recheck assignment inside each file operation so handoffs take effect even
+// between the task lookup and the read/insert. The HTTP route remains owner-only.
+function access(actor: Actor, taskId: string, version?: number) {
+  if (actor.userId) return undefined;
+  if (!actor.agentId) forbidden();
+  return sql`EXISTS (SELECT 1 FROM task_state s WHERE s.task_id=${taskId} AND s.board_id=${actor.boardId}
+    AND s.assignee_id=${actor.agentId} AND s.status IN ('in_progress','waiting_for_input') AND s.paused=0
+    ${version === undefined ? sql`` : sql`AND s.version=${version} AND s.status='in_progress'`})`;
 }
-async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string) {
-  if (!actor.userId) forbidden();
+function scope(actor: Actor, taskId: string) {
+  return and(eq(files.boardId, actor.boardId), eq(files.taskId, taskId),
+    actor.agentId ? eq(files.shared, true) : undefined, access(actor, taskId));
+}
+async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
   const [row] = await db.select({ id: task.id }).from(task).where(
-    and(eq(task.boardId, actor.boardId), eq(task.id, taskId)),
+    and(eq(task.boardId, actor.boardId), eq(task.id, taskId), access(actor, taskId, version)),
   );
   if (!row) missing();
 }
 
-export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null) {
+export async function shareAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, shared: unknown) {
+  if (!actor.userId) forbidden();
+  if (typeof shared !== "boolean") bad();
+  const [updated] = await db.update(files).set({ shared }).where(and(scope(actor, taskId), eq(files.id, id)))
+    .returning(metadata);
+  if (!updated) missing();
+  return updated;
+}
+
+export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: string, version: number, name: string, data: string) {
+  if (!actor.agentId || !Number.isSafeInteger(version)) forbidden();
+  const bytes = Buffer.from(data, "base64");
+  if (!bytes.length || bytes.toString("base64") !== data || !name.isWellFormed()) bad();
+  const request = new Request("https://taka.invalid/artifact", { method: "POST",
+    headers: { "x-attachment-name": encodeURIComponent(name), "content-type": mediaForName(name) },
+    body: new Uint8Array(bytes) });
+  return saveAttachment(db, actor, taskId, request, resolveBoardPlan(), version);
+}
+
+export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null, artifactsOnly = false) {
   await verifyTask(db, actor, taskId);
   if (cursor !== null && !validAttachmentId.test(cursor)) bad();
+  const after = !cursor ? undefined : !artifactsOnly ? lt(files.id, cursor)
+    : sql`(${files.submittedAt}, ${files.id}) < (SELECT submitted_at,id FROM task_attachment
+        WHERE id=${cursor} AND board_id=${actor.boardId} AND task_id=${taskId})`;
   const results = await db.select(metadata).from(files).where(
-    and(scope(actor, taskId), cursor ? lt(files.id, cursor) : undefined),
-  ).orderBy(desc(files.id)).limit(pageSize + 1);
+    and(scope(actor, taskId), artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
+  ).orderBy(...(artifactsOnly ? [desc(files.submittedAt)] : []), desc(files.id)).limit(pageSize + 1);
   const attachments = results.slice(0, pageSize);
   return { attachments, cursor: results.length > pageSize ? attachments.at(-1)!.id : null };
 }
@@ -41,8 +71,10 @@ export async function saveAttachment(
   taskId: string,
   request: Request,
   plan: BoardPlan = resolveBoardPlan(),
+  version?: number,
 ) {
-  await verifyTask(db, actor, taskId);
+  if (actor.agentId && version === undefined) forbidden();
+  await verifyTask(db, actor, taskId, version);
   let name: string;
   try {
     name = decodeURIComponent(request.headers.get("x-attachment-name") ?? "").trim();
@@ -69,6 +101,9 @@ export async function saveAttachment(
       id: sql<string>`${id}`.as("id"),
       boardId: task.boardId,
       taskId: task.id,
+      shared: sql<boolean>`${actor.agentId ? 1 : 0}`.as("shared"),
+      submittedBy: sql<string | null>`${actor.agentId ?? null}`.as("submitted_by"),
+      submittedAt: sql<Date | null>`${actor.agentId ? Date.now() : null}`.as("submitted_at"),
       name: sql<string>`${name}`.as("name"),
       media: sql<typeof media>`${media}`.as("media"),
       size: sql<number>`${size}`.as("size"),
@@ -76,12 +111,13 @@ export async function saveAttachment(
     }).from(task).where(and(
       eq(task.id, taskId),
       eq(task.boardId, actor.boardId),
+      access(actor, taskId, version),
       limit === null ? undefined :
         sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) <= ${limit - size}`,
     )),
   ).returning(metadata);
   if (!stored) {
-    await verifyTask(db, actor, taskId);
+    await verifyTask(db, actor, taskId, version);
     throw quotaError();
   }
   return stored;
@@ -97,6 +133,7 @@ export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: str
 
 export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string) {
   if (!validAttachmentId.test(id)) missing();
+  if (!actor.userId) forbidden();
   const [row] = await db.delete(files).where(and(scope(actor, taskId), eq(files.id, id)))
     .returning({ id: files.id });
   if (!row) missing();

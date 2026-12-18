@@ -148,6 +148,13 @@
       "when": 1797592806375,
       "tag": "0020_quick_creation",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797632546621,
+      "tag": "0021_collaboration",
+      "breakpoints": true
     }
   ]
 }
