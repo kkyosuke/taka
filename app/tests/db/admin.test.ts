@@ -334,7 +334,7 @@ test("0002 からの移行で停止済みの人のセッションと鍵だけを
     INSERT INTO user(id) VALUES ('u'),('v');
     INSERT INTO session VALUES('u'),('v');
     INSERT INTO board VALUES ('one','u',0),('two','v',0);
-    INSERT INTO agent VALUES ('a','one','AI',0,NULL),('b','two','AI',0,NULL);
+    INSERT INTO agent(id,board_id,name,created_at,disabled_at) VALUES ('a','one','AI',0,NULL),('b','two','AI',0,NULL);
     INSERT INTO agent_credential(id,agent_id,token_hash,created_at,expires_at)
       SELECT id,id,lower(hex(randomblob(32))),1,100 FROM agent;
     INSERT INTO user_restriction(user_id,kind,since) VALUES('u','suspended',5);

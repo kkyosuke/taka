@@ -77,7 +77,7 @@ function fixture() {
   );
   migrateDomain(sqlite);
   sqlite.exec(
-    "INSERT INTO board VALUES ('one','u',0),('two','v',0); INSERT INTO agent VALUES ('a','one','AI',0,NULL),('b','two','AI',0,NULL)",
+    "INSERT INTO board VALUES ('one','u',0),('two','v',0); INSERT INTO agent(id,board_id,name,created_at,disabled_at) VALUES ('a','one','AI',0,NULL),('b','two','AI',0,NULL)",
   );
   const db = localDatabase(sqlite);
   const { params, client, verifier } = request();

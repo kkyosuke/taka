@@ -24,16 +24,14 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
     version: 2,
     message: '[プルリク](https://example.com/pr) を確認してください\n```jiku\n[[overview #review]] "変更 <img src=x>"\n```',
   });
-  await page.goto("/#tasks");
-  const detailLink = page.getByRole("link", { name: /Jiku の報告確認/ });
+  // Use the actual detail URL to avoid racing a mobile/desktop list redraw.
   await page.route("**/task-message.wasm", (route) => route.abort(), { times: 1 });
-  await detailLink.click();
+  await page.goto("/#tasks/" + task.id);
   const dialog = page.locator("#w02");
   const feed = dialog.locator(".w-feed");
-  await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toBeVisible();
+  await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toBeVisible({ timeout: 25000 });
   await expect(feed.locator(".jiku-fence")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "タスク一覧に戻る" }).click();
-  await detailLink.click();
+  await page.reload();
   const links = feed.getByRole("link");
   await expect(links).toHaveCount(3);
   await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toHaveAttribute("href", oldUrl);

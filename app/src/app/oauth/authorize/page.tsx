@@ -67,7 +67,7 @@ export default async function Authorize({
         </p>
       </div>
       <p>
-        許可すると、ボード全体のタスク・会話・成果物の閲覧、タスクの登録と更新、定期タスクの操作ができます。人としての返信や設定変更はできません。
+        許可すると、ボード全体のタスク・会話・成果物の閲覧、タスクの登録と更新、定期タスクの操作ができます。人としての返信や設定変更はできません。プロジェクトの作成・編集は、ボード所有者がこの AI に個別に許可した場合のみ可能です。
       </p>
       <form method="post" action="/oauth/consent">
         <input type="hidden" name="query" value={query} />
