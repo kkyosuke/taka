@@ -242,7 +242,7 @@ async function advanceCard(deck, action) {
   if (currentPage !== "todo") return;
   if (keyboard && document.activeElement === document.body) {
     cards
-      .querySelector(".cardtitle, .paused button, .empty a")
+      .querySelector(".cardtitle, .paused button, .empty a, .todo-empty-card a")
       ?.focus({ preventScroll: true });
   }
   $("#deck-status").textContent =
