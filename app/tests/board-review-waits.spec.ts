@@ -6,6 +6,12 @@ test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.126" } });
 test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再質問に追従する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 });
   await login(page, "board-review-waits@example.test");
+  // Keep this synthetic board out of the shared notification-dispatch fixture.
+  const quiet = await page.request.patch("/api/tasks/notifications", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { topic: "question", enabled: false },
+  });
+  expect(quiet.ok()).toBe(true);
   const agent = await registerAgent(page, "確認状態のテスト AI");
   const api = agentClient(page, agent.token);
   const first = await api("", { title: "人への初回確認" }, 201);
