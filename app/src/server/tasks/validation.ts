@@ -68,6 +68,7 @@ export function taskErrorStatus(error: unknown): number {
     return 400;
   return cause.includes("invalid task transition") ||
     cause.includes("invalid duplicate group") ||
+    cause.includes("invalid followup proposal") ||
     cause.includes("UNIQUE constraint failed")
     ? 409
     : 500;
