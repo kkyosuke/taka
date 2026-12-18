@@ -16,13 +16,44 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   await page.reload();
   const detail = page.locator("#w02");
   const action = detail.getByRole("button", { name: "同じ作業のタスクをまとめる" });
-  await action.focus();
-  await page.keyboard.press("Enter");
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
-  await expect(picker.getByLabel("タスク名で検索")).toBeFocused();
-  await picker.getByLabel("タスク名で検索").fill("販売前");
-  await picker.getByLabel("代表タスク", { exact: true }).selectOption(representative.id);
-  await picker.getByRole("button", { name: "まとめる", exact: true }).click();
+  const query = picker.getByRole("searchbox", { name: "タスク名・番号で検索" });
+  const target = picker.getByLabel("代表タスク", { exact: true });
+  const submit = picker.getByRole("button", { name: "まとめる", exact: true });
+  const open = async () => {
+    await action.focus();
+    await page.keyboard.press("Enter");
+    await expect(query).toBeFocused();
+  };
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 820 });
+    await open();
+    await expect(query).toHaveAttribute("placeholder", "タスク名の一部、または #123");
+    await expect(query).toHaveCSS("border-top-width", "1px");
+    await expect(query).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(query).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(query).toHaveCSS("outline-style", "solid");
+    await expect(query).toHaveCSS("outline-width", "2px");
+    const bounds = (await query.boundingBox())!;
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+
+    await query.fill("該当しないタスク");
+    await expect(target.locator("option")).toHaveCount(1);
+    await expect(submit).toBeDisabled();
+    await query.fill("販売前");
+    await target.selectOption(representative.id);
+    await expect(submit).toBeEnabled();
+    await picker.getByRole("button", { name: "キャンセル" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(action).toBeFocused();
+    expect(await api("/" + member.id)).toEqual(before);
+  }
+  await open();
+  await query.fill("販売前");
+  await target.selectOption(representative.id);
+  await submit.click();
   await expect(picker).toHaveCount(0);
   const primaryLink = detail.getByRole("link", { name: /販売前に集計する/ });
   await expect(primaryLink).toBeVisible();

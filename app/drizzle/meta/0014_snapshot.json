@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bce63149-1241-48f9-836c-7bbd1c9a1f3f",
+  "id": "b9a75ce3-190f-4413-a1e9-c7f84a1b1fb7",
   "prevId": "9392e038-8465-444d-9a84-74bc4fd5e27f",
   "tables": {
     "account": {
@@ -557,6 +557,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "route_intake": {
+          "name": "route_intake",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "manage_projects": {
           "name": "manage_projects",
@@ -1944,121 +1952,6 @@
         }
       }
     },
-    "task_number": {
-      "name": "task_number",
-      "columns": {
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "board_id": {
-          "name": "board_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "number": {
-          "name": "number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "task_number_board_uidx": {
-          "name": "task_number_board_uidx",
-          "columns": [
-            "board_id",
-            "number"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "task_number_task_id_task_id_fk": {
-          "name": "task_number_task_id_task_id_fk",
-          "tableFrom": "task_number",
-          "tableTo": "task",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "task_number_board_id_board_id_fk": {
-          "name": "task_number_board_id_board_id_fk",
-          "tableFrom": "task_number",
-          "tableTo": "board",
-          "columnsFrom": [
-            "board_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "task_number_positive": {
-          "name": "task_number_positive",
-          "value": "typeof(\"task_number\".\"number\") = 'integer' AND \"task_number\".\"number\" BETWEEN 1 AND 9007199254740991"
-        }
-      }
-    },
-    "task_number_counter": {
-      "name": "task_number_counter",
-      "columns": {
-        "board_id": {
-          "name": "board_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "last_number": {
-          "name": "last_number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "task_number_counter_board_id_board_id_fk": {
-          "name": "task_number_counter_board_id_board_id_fk",
-          "tableFrom": "task_number_counter",
-          "tableTo": "board",
-          "columnsFrom": [
-            "board_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "task_number_counter_positive": {
-          "name": "task_number_counter_positive",
-          "value": "typeof(\"task_number_counter\".\"last_number\") = 'integer' AND \"task_number_counter\".\"last_number\" BETWEEN 1 AND 9007199254740991"
-        }
-      }
-    },
     "task": {
       "name": "task",
       "columns": {
@@ -2187,6 +2080,21 @@
         },
         "request_id": {
           "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "intake": {
+          "name": "intake",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "intake_routing_reason": {
+          "name": "intake_routing_reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

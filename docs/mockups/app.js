@@ -10,6 +10,7 @@ const avatar = (a) =>
   `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
 const statusTag = (k) =>
   `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
+const isTaskNumberQuery = (query) => /^#\d+$/.test(query);
 const taskCode = (row) => Number.isSafeInteger(row.number) && row.number > 0
   ? "#" + row.number
   : "TK-" + (row.shortId ?? row.id);
@@ -88,6 +89,18 @@ function bindDrafts(container) {
     };
   });
 }
+function todoEmptyCard(setup) {
+  return `<article class="todo-empty-card" aria-labelledby="todo-empty-heading">
+    <span class="todo-empty-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>
+    </span>
+    <div>
+      <h2 id="todo-empty-heading">おつかれさま。</h2>
+      <p>いま返信が必要なタスクはありません。</p>
+      ${setup ? '<a class="setup-agent" href="#agents">AI エージェントを登録する →</a>' : '<a href="#tasks">タスク一覧を見る →</a>'}
+    </div>
+  </article>`;
+}
 function renderTodo() {
   if (liveBoard?.showTodoLoading()) {
     $("#badge").hidden = true;
@@ -102,6 +115,10 @@ function renderTodo() {
   }
   const waiting = orderTodoWaiting(questions.filter((r) => r.k === 2 && !r.reply));
   const n = waiting.length;
+  const emptyState = liveBoard && !answered && n === 0 ? liveBoard.todoEmptyStatus() : "";
+  const announcement = ["ready", "setup"].includes(emptyState) ? "いま返信が必要なタスクはありません。" : "";
+  const emptyStatus = $("#todo-empty-status");
+  if (emptyStatus.textContent !== announcement) emptyStatus.textContent = announcement;
   $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
   $("#badge").textContent = n;
   $("#badge").hidden = !n;
@@ -109,9 +126,11 @@ function renderTodo() {
   $("#attention").innerHTML = `返信待ち ${n} 件 ${arrow}`;
   $("#prompt").innerHTML = n
     ? `<strong>返信待ちのタスクが <b>${n}</b> 件あります</strong><small>カードから担当 AI に直接返信できます。</small>`
-    : liveBoard
-      ? "<strong>返信待ちはありません</strong><small>新しい質問が届くとここに表示されます。</small>"
-      : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
+    : emptyState === "stale"
+      ? "<strong>返信待ちを確認できませんでした</strong>"
+      : liveBoard
+        ? "<strong>返信待ちはありません</strong><small>新しい質問が届くとここに表示されます。</small>"
+        : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
   tabs(
     "#inbox",
     [`返信待ち <b>${n}</b>`, `返信済み <b>${questions.length - n}</b>`],
@@ -158,7 +177,9 @@ function renderTodo() {
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
-    `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`;
+    (["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")
+      : emptyState === "stale" ? '<div class="todo-empty-unavailable"></div>'
+      : `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`);
   cards
     .querySelectorAll("[data-todo-reply], .mine p")
     .forEach((p, i) => (p.textContent = visible[i].reply));
@@ -177,12 +198,13 @@ function assignmentCard(row, html) {
 function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
+  const exactNumber = isTaskNumberQuery(q);
   const matches = rows.filter(
     (r) =>
       (!agent ||
         (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || "none" : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
-      (/^#\d+$/.test(q) ? taskCode(r) === q : [
+      (exactNumber ? taskCode(r) === q : [
         taskCode(r),
         `TK-${r.id}`,
         r.raw?.title ?? r.title,
@@ -201,7 +223,7 @@ function renderBoard() {
   const pastCompletions = matches.filter(isPastCompletion);
   const todayAndOpen = matches.filter((r) => !isPastCompletion(r));
   const visible = k !== -1 ? matches
-    : showPastCompletions ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
+    : showPastCompletions || exactNumber ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
   const group = (state) => visible.filter((r) => state === -1 || r.k === state);
   boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
   tabs(
@@ -231,7 +253,7 @@ function renderBoard() {
   const empty = '<div class="empty">該当するタスクはありません</div>';
   const heading = (i, count, id = "") =>
     `<h2${id ? ` id="${id}"` : ""} style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${count}</b></h2>`;
-  const historyButton = pastCompletions.length
+  const historyButton = !exactNumber && pastCompletions.length
     ? `<button type="button" data-board-history aria-expanded="${showPastCompletions}">${showPastCompletions ? "本日分のみ表示" : "過去分を表示"}</button>`
     : "";
   const historyHeading = (count) =>

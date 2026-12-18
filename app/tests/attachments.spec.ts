@@ -1,0 +1,87 @@
+import { expect, test } from "@playwright/test";
+import { PNG } from "pngjs";
+import { agentClient, login, registerAgent } from "./task-client";
+
+// Keep the independent synthetic sign-ins off the shared localhost auth rate-limit bucket.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.221" } });
+
+test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, browser, baseURL }) => {
+  await login(page, "attachment-owner@example.test");
+  const agent = await registerAgent(page, "添付確認");
+  const { id } = await agentClient(page, agent.token)("", { title: "合成ファイル添付" }, 201);
+  const path = "/api/tasks/" + id + "/attachments";
+  const origin = new URL(baseURL!).origin;
+  expect((await page.request.get(path, { headers: { authorization: "Bearer " + agent.token } })).status()).toBe(403);
+  expect((await page.request.post(path, {
+    headers: { origin: "https://other.example", "x-attachment-name": "draft.html", "content-type": "text/html" },
+    data: "<p>資料</p>",
+  })).status()).toBe(403);
+  expect((await page.request.post(path, {
+    headers: { origin, "x-attachment-name": "draft.png", "content-type": "image/png" },
+    data: Buffer.from("<svg></svg>"),
+  })).status()).toBe(415);
+
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto("/#tasks/" + id);
+  await page.reload();
+  const section = page.getByRole("region", { name: "添付ファイル" });
+  const input = section.getByLabel("ファイルを選ぶ");
+  const submit = section.getByRole("button", { name: "添付する" });
+  await expect(section.getByText("添付ファイルはありません。")).toBeVisible();
+  const png = new PNG({ width: 2, height: 2 });
+  png.data.fill(255);
+  await input.setInputFiles({ name: "資料.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
+  await submit.click();
+  await section.getByRole("button", { name: "資料.png をプレビュー" }).click();
+  const image = section.getByRole("img", { name: "資料.png" });
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  const requested: string[] = [];
+  page.on("request", (req) => { if (req.url().includes("preview-network-sentinel")) requested.push(req.url()); });
+  await input.setInputFiles({ name: "集計.html", mimeType: "text/html", buffer: Buffer.from(
+    "<h1>今週の合計</h1><table><tr><td>20</td></tr></table>" +
+    '<img src="/preview-network-sentinel"><script>console.log("preview-marker")</script><form><button>送信</button></form>',
+  ) });
+  await submit.click();
+  await section.getByRole("button", { name: "集計.html をプレビュー" }).click();
+  const frame = section.locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", "");
+  await expect(frame.contentFrame().getByRole("heading", { name: "今週の合計" })).toBeVisible();
+  await expect(frame.contentFrame().getByRole("cell", { name: "20" })).toBeVisible();
+  await expect(frame.contentFrame().locator("script, img, form")).toHaveCount(0);
+  const direct = (await frame.getAttribute("src"))!;
+  const response = await page.request.get(direct);
+  expect(response.headers()["content-security-policy"]).toContain("sandbox; default-src 'none'");
+  expect(response.headers()["content-security-policy"]).toContain("frame-ancestors 'self'");
+  expect(response.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(response.headers()["referrer-policy"]).toBe("no-referrer");
+  expect(response.headers()["cross-origin-resource-policy"]).toBe("same-origin");
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+  expect(await response.text()).not.toContain("preview-marker");
+  expect(requested).toEqual([]);
+  const directTab = await page.context().newPage();
+  await directTab.goto(direct);
+  await expect(directTab.getByRole("heading", { name: "今週の合計" })).toBeVisible();
+  await expect(directTab.locator("script, img, form")).toHaveCount(0);
+  await directTab.close();
+
+  const guest = await browser.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.222" } });
+  const guestPage = await guest.newPage();
+  expect((await guestPage.request.get(direct)).status()).toBe(401);
+  await login(guestPage, "attachment-foreign@example.test");
+  expect((await guestPage.request.get(path)).status()).toBe(404);
+  expect((await guestPage.request.get(direct)).status()).toBe(404);
+  expect((await guestPage.request.delete(direct, { headers: { origin } })).status()).toBe(404);
+  await guest.close();
+
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.reload();
+  await section.getByRole("button", { name: "集計.html をプレビュー" }).click();
+  await expect(frame.contentFrame().getByRole("heading", { name: "今週の合計" })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await section.getByRole("button", { name: "集計.html を削除" }).click();
+  await expect(section.getByRole("button", { name: "集計.html をプレビュー" })).toHaveCount(0);
+  expect((await page.request.get(direct)).status()).toBe(404);
+});

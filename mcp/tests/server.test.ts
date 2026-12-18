@@ -10,7 +10,10 @@ const tasks: TaskOperations = {
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
+  proposeFollowup: async (id, draft) => ({ id, ...draft, status: "pending" }),
   saveProject: async (change, id) => ({ ...change, id: id ?? "new" }),
+  listIntake: async (after) => ({ after }),
+  routeIntake: async (id, change) => ({ id, change }),
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
     id,
@@ -73,6 +76,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.match(initialization.instructions, /report_progress を status=waiting_for_input/);
   assert.match(initialization.instructions, /人の返信は get_task で読み/);
   assert.match(initialization.instructions, /明示的な承認があった場合だけ.*complete_task/);
+  assert.match(initialization.instructions, /作業範囲への同意を、完成した成果の承認として使わない/);
   assert.equal(res.headers.get("mcp-session-id"), null);
   assert.equal(
     (
@@ -92,10 +96,13 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "create_schedule",
     "create_task",
     "get_task",
+    "list_intake",
     "list_projects",
     "list_schedules",
     "list_tasks",
+    "propose_followup_task",
     "report_progress",
+    "route_intake",
     "update_project",
     "update_schedule",
     "update_task",
@@ -111,6 +118,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.ok(!progress.inputSchema.required.includes("reply_options"));
   for (const { name, annotations } of result.tools) {
     const readOnly = [
+      "list_intake",
       "list_projects",
       "list_tasks",
       "list_schedules",
@@ -121,7 +129,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
       {
         readOnlyHint: readOnly,
         destructiveHint:
-          !readOnly && !["create_task", "create_schedule", "create_project"].includes(name),
+          !readOnly && !["create_task", "create_schedule", "create_project", "route_intake", "propose_followup_task"].includes(name),
         openWorldHint: false,
       },
       name,
@@ -507,4 +515,26 @@ test("全MCP成功応答の inbox を表示し、追加の確認失敗後も確�
   assert.deepEqual(saved.structuredContent, { id: "saved", version: 0 });
   assert.doesNotMatch(JSON.stringify(saved), /private DB error/);
   assert.equal((await call("list_tasks", { awaiting_agent_only: "true" }, backend)).isError, true);
+});
+
+test("MCP proposes a follow-up without task creation or an approval operation", async () => {
+  const valid = { task_id: "source", title: " next ", description: " body ", reason: " why " };
+  let calls = 0;
+  const backend = {
+    ...tasks,
+    write: async () => assert.fail("proposal must not write a task"),
+    proposeFollowup: async (id: string, draft: { title: string; description: string; reason: string }) => {
+      calls++;
+      assert.equal(id, "source");
+      assert.deepEqual(draft, { title: "next", description: "body", reason: "why" });
+      return { id: "proposal", sourceId: id, status: "pending" };
+    },
+  };
+  assert.deepEqual((await call("propose_followup_task", valid, backend)).structuredContent, {
+    id: "proposal", sourceId: "source", status: "pending", ...emptyInbox,
+  });
+  for (const input of [{ ...valid, decision: "approve" }, { ...valid, reason: "" }, { ...valid, description: "" }])
+    assert.equal((await call("propose_followup_task", input, backend)).isError, true);
+  assert.equal((await call("approve_followup_task", { id: "proposal" }, backend)).isError, true);
+  assert.equal(calls, 1);
 });

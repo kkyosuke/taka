@@ -53,6 +53,7 @@ export const agent = sqliteTable(
     name: text("name").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
+    routeIntake: integer("route_intake", { mode: "boolean" }).notNull().default(false),
     manageProjects: integer("manage_projects", { mode: "boolean" })
       .notNull()
       .default(false),

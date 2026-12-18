@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { PNG } from "pngjs";
 
 test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコンが含まれる", () => {
   const asset = (name) => readFileSync(".open-next/assets/" + name);
@@ -269,8 +270,27 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
       requestId: crypto.randomUUID(),
     }),
   };
+  const { id: createdTask } = await (await check("/api/tasks/requests", 201, create)).json();
   await check("/api/tasks/requests", 201, create);
-  await check("/api/tasks/requests", 201, create);
+  const attachmentPath = "/api/tasks/" + createdTask + "/attachments";
+  const mount = (name, media, body) => check(attachmentPath, 201, {
+    method: "POST",
+    headers: { cookie, origin, "content-type": media, "x-attachment-name": name },
+    body,
+  });
+  const htmlAttachment = await (await mount("summary.html", "text/html", "<h1>合計</h1><img src='https://example.org/sample.png'>")).json();
+  const preview = await check(attachmentPath + "/" + htmlAttachment.id, 200, { headers: { cookie } });
+  assert.match(preview.headers.get("content-security-policy") ?? "", /^sandbox;/);
+  assert.equal(preview.headers.get("referrer-policy"), "no-referrer");
+  const markup = await preview.text();
+  assert.match(markup, /<h1>合計<\/h1>/);
+  assert.doesNotMatch(markup, /example.org|<img/);
+  const png = new PNG({ width: 1, height: 1 });
+  png.data.fill(255);
+  const image = await (await mount("sample.png", "image/png", PNG.sync.write(png))).json();
+  const picture = await check(attachmentPath + "/" + image.id, 200, { headers: { cookie } });
+  assert.equal(picture.headers.get("content-type"), "image/png");
+  assert.equal(PNG.sync.read(Buffer.from(await picture.arrayBuffer())).width, 1);
   const board = await check("/api/tasks/board", 200, { headers: { cookie } });
   assert.match(await board.text(), /Worker からの依頼/);
   assert.equal(

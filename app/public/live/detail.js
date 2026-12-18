@@ -75,7 +75,9 @@ async function openTask(row, origin) {
     const empty =
       task.blockedBy.length && !cancelled
         ? "先行タスクの完了を待っています。"
-        : waiting
+        : waiting && task.intake && !task.assignedAgentId
+          ? "受付中です。担当 AI の振り分けを待っています。"
+          : waiting
           ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
@@ -91,6 +93,8 @@ async function openTask(row, origin) {
           <div class="w-text task-message">${renderMessage(task.description) || "説明なし"}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
+        ${task.intake ? "<div><dt>受付方法</dt><dd>ざっくり依頼</dd></div>" : ""}
+        ${task.intakeRoutingReason ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
@@ -102,12 +106,16 @@ async function openTask(row, origin) {
       ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
+      ${followupSection(task)}
       ${duplicateSection(task.duplicateGroup)}
+      ${attachmentSection()}
     </div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
     bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
+    bindAttachments(task);
+    bindFollowups(task);
     bindDrafts(dialog);
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
@@ -189,7 +197,7 @@ function openDuplicatePicker(task, save, opener) {
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
   picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" autofocus>
+    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" autofocus>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
@@ -202,9 +210,10 @@ function openDuplicatePicker(task, save, opener) {
   const selectCandidates = () => {
     const query = input.value.trim().toLocaleLowerCase();
     const prev = target.value;
+    const exactNumber = isTaskNumberQuery(query);
     target.replaceChildren(new Option("代表タスクを選択", ""), ...candidates
-      .filter((r) => r.raw.title.toLocaleLowerCase().includes(query))
-      .map((r) => new Option(`${r.raw.title} · ${duplicateStatus[r.raw.status]}`, r.id)));
+      .filter((r) => exactNumber ? taskCode(r) === query : r.raw.title.toLocaleLowerCase().includes(query))
+      .map((r) => new Option(`${r.raw.title} · ${taskCode(r)} · ${duplicateStatus[r.raw.status]}`, r.id)));
     if ([...target.options].some((o) => o.value === prev)) target.value = prev;
     submit.disabled = !target.value;
   };
@@ -233,6 +242,75 @@ function openDuplicatePicker(task, save, opener) {
   selectCandidates();
   document.body.append(picker);
   picker.showModal();
+}
+
+function followupSection(task) {
+  if (!task.followupSource && !task.followupProposals?.length) return "";
+  const source = task.followupSource;
+  return `<section class="followup-section" aria-labelledby="followup-heading">
+    <h2 id="followup-heading">${source && !task.followupProposals.length ? "提案元" : "フォローアップの提案"}</h2>
+    ${source ? `<p>提案元のタスク：<a href="${escapeHtml(link(source, "tasks"))}">${escapeHtml(source.title)}</a></p>` : ""}
+    ${task.followupProposals.map(followupCard).join("")}
+  </section>`;
+}
+
+function followupCard(proposal) {
+  const status = proposal.decision === "approve" ? "作成済み" :
+    proposal.decision === "reject" ? "却下済み" : "未承認";
+  return `<article class="followup-card" data-followup-id="${escapeHtml(proposal.id)}">
+    <p class="followup-meta">${escapeHtml(proposal.agentName)} の提案 · <span tabindex="-1">${status}</span></p>
+    <h3>${escapeHtml(proposal.title)}</h3>
+    <dl><div><dt>作業内容</dt><dd>${escapeHtml(proposal.description)}</dd></div>
+    <div><dt>提案理由</dt><dd>${escapeHtml(proposal.reason)}</dd></div></dl>
+    ${proposal.createdTaskId ? `<a href="${escapeHtml(link({ id: proposal.createdTaskId }, "tasks"))}">作成したタスクを開く →</a>` : ""}
+    ${proposal.decision ? "" : `<p class="followup-meta">${proposal.canApprove ? "承認すると、未着手・担当なしで作成します。" : "元タスクが中止されたか、提案した AI が無効なため作成できません。"}</p>
+    <div class="task-buttons">
+      ${proposal.canApprove ? '<button type="button" data-followup-decision="approve">承認して作成</button>' : ""}
+      <button type="button" data-followup-decision="reject">却下</button>
+    </div><p role="alert" hidden></p>`}
+  </article>`;
+}
+
+function bindFollowups(task) {
+  const section = dialog.querySelector(".followup-section");
+  if (!section) return;
+  section.onclick = async (event) => {
+    const button = event.target.closest("button[data-followup-decision]");
+    const card = button?.closest("[data-followup-id]");
+    if (!card || card.dataset.sending) return;
+    const proposal = task.followupProposals.find(({ id }) => id === card.dataset.followupId);
+    if (!proposal || proposal.decision) return;
+    card.dataset.sending = "true";
+    const buttons = card.querySelectorAll("button");
+    buttons.forEach((element) => { element.disabled = true; });
+    const errorText = card.querySelector('[role="alert"]');
+    errorText.hidden = true;
+    try {
+      const response = await liveBoard.api(
+        task.id + "/followups/" + proposal.id + "/decision",
+        "POST", { decision: button.dataset.followupDecision },
+      );
+      Object.assign(proposal, response);
+      if (card.isConnected) {
+        const shouldFocus = card.contains(document.activeElement) || document.activeElement === document.body;
+        card.outerHTML = followupCard(proposal);
+        if (shouldFocus) {
+          const updated = [...section.querySelectorAll("[data-followup-id]")]
+            .find((element) => element.dataset.followupId === proposal.id);
+          updated?.querySelector(".followup-meta span")?.focus({ preventScroll: true });
+        }
+      }
+      // The #tasks link uses the board cache. Sync before it is needed.
+      if (proposal.createdTaskId) await liveBoard.sync();
+    } catch (error) {
+      if (!card.isConnected) return;
+      errorText.textContent = error.message;
+      errorText.hidden = false;
+      buttons.forEach((element) => { element.disabled = false; });
+      delete card.dataset.sending;
+      if (document.activeElement === document.body) button.focus({ preventScroll: true });
+    }
+  };
 }
 
 function taskLinks(task) {
@@ -298,4 +376,150 @@ function bindTaskActions(task) {
       message.textContent = error.message;
     }
   };
+}
+
+function attachmentSection() {
+  return `<section class="task-attachments" aria-labelledby="task-attachments-heading">
+    <h2 id="task-attachments-heading">添付ファイル</h2>
+    <form><label>ファイルを選ぶ <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm"></label>
+      <button type="submit">添付する</button></form>
+    <p class="attachment-hint">PNG・JPEG・静的 HTML（最大 512 KiB）</p>
+    <p class="attachment-status" role="status">添付ファイルを読み込んでいます…</p>
+    <p class="attachment-error" role="alert" hidden></p>
+    <ul></ul><button type="button" data-attachments-more hidden>添付ファイルをもっと表示</button>
+    <div class="attachment-preview"></div>
+  </section>`;
+}
+
+function bindAttachments(task) {
+  const section = dialog.querySelector(".task-attachments");
+  if (!section) return;
+  const base = "/api/tasks/" + encodeURIComponent(task.id) + "/attachments";
+  const list = section.querySelector("ul");
+  const form = section.querySelector("form");
+  const input = section.querySelector("input");
+  const submit = form.querySelector("button");
+  const more = section.querySelector("[data-attachments-more]");
+  const preview = section.querySelector(".attachment-preview");
+  const status = section.querySelector(".attachment-status");
+  const alert = section.querySelector(".attachment-error");
+  let cursor = null;
+  let operation = 0;
+  const fail = (error) => {
+    alert.textContent = error.message;
+    alert.hidden = false;
+  };
+  async function api(url, options) {
+    const response = await fetch(url, options);
+    if (response.status === 204) return;
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload) throw new Error(payload?.error || "添付ファイルを取得できませんでした。");
+    return payload;
+  }
+  function item(file) {
+    const path = base + "/" + encodeURIComponent(file.id);
+    const row = document.createElement("li");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = file.name;
+    open.setAttribute("aria-label", file.name + " をプレビュー");
+    open.onclick = () => {
+      const element = document.createElement(file.media === "text/html" ? "iframe" : "img");
+      if (element instanceof HTMLIFrameElement) {
+        element.title = file.name + " のプレビュー";
+        element.setAttribute("sandbox", "");
+      } else {
+        element.alt = file.name;
+      }
+      element.referrerPolicy = "no-referrer";
+      element.src = path;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "プレビューを閉じる";
+      close.onclick = () => {
+        preview.replaceChildren();
+        open.focus();
+      };
+      preview.dataset.file = file.id;
+      preview.replaceChildren(close, element);
+      close.focus({ preventScroll: true });
+      preview.scrollIntoView({ block: "nearest" });
+    };
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "削除";
+    remove.setAttribute("aria-label", file.name + " を削除");
+    remove.onclick = async () => {
+      if (!confirm(file.name + " を削除しますか？")) return;
+      remove.disabled = true;
+      alert.hidden = true;
+      try {
+        await api(path, { method: "DELETE" });
+        if (!section.isConnected) return;
+        if (preview.dataset.file === file.id) preview.replaceChildren();
+        row.remove();
+        status.textContent = "添付ファイルを削除しました。";
+        input.focus();
+      } catch (error) {
+        fail(error);
+        remove.disabled = false;
+      }
+    };
+    row.dataset.file = file.id;
+    row.append(open, remove);
+    return row;
+  }
+  async function load(after = null) {
+    const current = ++operation;
+    more.disabled = true;
+    alert.hidden = true;
+    try {
+      const { attachments, cursor: next } = await api(base + (after ? "?cursor=" + encodeURIComponent(after) : ""));
+      if (current !== operation || !section.isConnected) return;
+      const ids = new Set([...list.children].map((row) => row.dataset.file));
+      const rows = attachments.filter((file) => !ids.has(file.id)).map(item);
+      list.append(...rows);
+      cursor = next;
+      more.hidden = !next;
+      status.textContent = list.childElementCount ? "" : "添付ファイルはありません。";
+    } catch (error) {
+      status.textContent = "";
+      fail(error);
+    } finally {
+      if (current === operation) more.disabled = false;
+    }
+  }
+  more.onclick = () => void load(cursor);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const file = input.files?.[0];
+    if (!file || submit.disabled) return;
+    alert.hidden = true;
+    const extension = file.name.toLowerCase().split(".").at(-1);
+    const media = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", html: "text/html", htm: "text/html" }[extension];
+    if (!media || !file.size || file.size > 512 * 1024) {
+      fail(new Error("512 KiB 以下の PNG・JPEG・HTML を選んでください。"));
+      return;
+    }
+    submit.disabled = true;
+    input.disabled = true;
+    try {
+      const stored = await api(base, {
+        method: "POST",
+        headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name) },
+        body: file,
+      });
+      if (!section.isConnected) return;
+      if (![...list.children].some((row) => row.dataset.file === stored.id))
+        list.prepend(item(stored));
+      form.reset();
+      status.textContent = "ファイルを添付しました。";
+    } catch (error) {
+      fail(error);
+    } finally {
+      submit.disabled = false;
+      input.disabled = false;
+    }
+  };
+  void load();
 }
