@@ -1,0 +1,125 @@
+import { expect, test, type Locator } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+const position = (locator: Locator) => locator.evaluate((el) => {
+  const { x, y } = el.getBoundingClientRect();
+  return { x, y };
+});
+
+for (const mobile of [true, false]) {
+  test.describe(mobile ? "Android" : "PC", () => {
+    test.use({
+      viewport: mobile ? { width: 393, height: 820 } : { width: 1366, height: 920 },
+      isMobile: mobile,
+      hasTouch: mobile,
+      reducedMotion: mobile ? "reduce" : "no-preference",
+      extraHTTPHeaders: { "x-forwarded-for": mobile ? "192.0.2.211" : "192.0.2.212" },
+    });
+    test("返信待ちをカード形で読み込み表示し、ドラフトの更新には使わない", async ({ page }) => {
+      await login(page, `todo-skeleton-${mobile}@example.test`);
+      const { token } = await registerAgent(page, "Todo表示");
+      const api = agentClient(page, token);
+      const { id } = await api("", { title: "今回の質問" }, 201);
+      await api(`/${id}/claim`, {});
+      await api(`/${id}/questions`, { version: 1, message: "続けてもいいですか？" });
+      const endpoint = "**/api/tasks/board";
+      let release!: () => void;
+      const first = new Promise<void>((resolve) => { release = resolve; });
+      await page.route(endpoint, async (route) => {
+        await first;
+        await route.continue();
+      }, { times: 1 });
+      try {
+        await page.goto("/?todo-skeleton-test=1#todo");
+        const cards = page.locator("#cards");
+        const nav = page.getByRole("navigation", { name: "メイン" });
+        const profile = page.getByRole("button", { name: "設定を開く" });
+        const skeleton = cards.locator(".todo-skeleton").filter({ visible: true });
+        await expect(skeleton).toHaveCount(mobile ? 1 : 2);
+        await expect(cards).toHaveAttribute("aria-busy", "true");
+        await expect(cards.locator(".todo-loading")).toHaveAttribute("aria-hidden", "true");
+        await expect(page.getByRole("status").filter({ hasText: "返信待ちのタスクを読み込んでいます" })).toHaveCount(1);
+        await expect(page.getByText("返信待ちはありません")).toBeHidden();
+        await expect(cards.locator("button, textarea, input, a, [tabindex]")).toHaveCount(0);
+        const animation = await skeleton.first().locator(".todo-skeleton-title")
+          .evaluate((el) => getComputedStyle(el).animationName);
+        expect(animation).toBe(mobile ? "none" : "todo-skeleton-breathe");
+        const fixed = await Promise.all([position(nav), position(profile)]);
+        const cardY = (await position(skeleton.first())).y;
+        await page.screenshot({
+          path: test.info().outputPath(mobile ? "todo-loading-android.png" : "todo-loading-desktop.png"),
+          animations: "disabled",
+        });
+
+        release();
+        const task = cards.locator("article.card").first();
+        await expect(task).toContainText("今回の質問");
+        await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
+        await expect(cards).not.toHaveAttribute("aria-busy", "true");
+        expect(await Promise.all([position(nav), position(profile)])).toEqual(fixed);
+        if (mobile) expect(Math.abs((await position(task)).y - cardY)).toBeLessThan(2);
+
+        let refresh!: () => void;
+        const next = new Promise<void>((resolve) => { refresh = resolve; });
+        await page.route(endpoint, async (route) => {
+          await next;
+          await route.continue();
+        }, { times: 1 });
+        const started = page.waitForRequest("**/api/tasks/board");
+        const settled = page.evaluate(() =>
+          (window as typeof window & { takaBoard: { sync(): Promise<unknown> } }).takaBoard.sync(),
+        );
+        try {
+          await started;
+          const field = cards.getByRole("textbox");
+          await field.fill("返信の下書き");
+          await expect(field).toBeFocused();
+          await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
+          refresh();
+          await settled;
+          await expect(field).toHaveValue("返信の下書き");
+          await expect(field).toBeFocused();
+        } finally {
+          refresh();
+          await settled;
+        }
+      } finally {
+        release();
+      }
+    });
+  });
+}
+
+test("Todoの取得エラーと空状態を読み込みカードと区別し、再試行できる", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.213" });
+  await login(page, "todo-skeleton-retry@example.test");
+  await registerAgent(page, "Todo表示");
+  await page.route("**/api/tasks/board", (route) => route.fulfill({
+    status: 503,
+    json: { error: "取得失敗" },
+  }), { times: 1 });
+  await page.goto("/?todo-skeleton-retry=1#todo");
+  const cards = page.locator("#cards");
+  await expect(cards.getByRole("alert")).toHaveText(/タスクを取得できませんでした/);
+  await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
+  await expect(cards).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByText("返信待ちはありません")).toHaveCount(0);
+  let release!: () => void;
+  const retry = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/tasks/board", async (route) => {
+    await retry;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await cards.getByRole("button", { name: "再読み込み" }).click();
+    await expect(cards.locator(".todo-skeleton").first()).toBeVisible();
+    await expect(cards).toHaveAttribute("aria-busy", "true");
+    await expect(cards.getByRole("alert")).toHaveCount(0);
+    release();
+    await expect(page.locator("#prompt")).toContainText("返信待ちはありません");
+    await expect(cards).not.toHaveAttribute("aria-busy", "true");
+    await expect(cards.locator(".todo-skeleton")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});

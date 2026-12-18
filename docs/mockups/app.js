@@ -84,7 +84,7 @@ function bindDrafts(container) {
   });
 }
 function renderTodo() {
-  if (liveBoard && !liveBoard.isReady()) {
+  if (liveBoard?.showTodoLoading()) {
     $("#badge").hidden = true;
     $("#attention").hidden = true;
     $("#prompt").innerHTML =
@@ -93,7 +93,6 @@ function renderTodo() {
       answered = !!i;
       renderTodo();
     });
-    $("#cards").innerHTML = liveBoard.initialPanel();
     return;
   }
   const waiting = questions.filter((r) => r.k === 2 && !r.reply);

@@ -58,3 +58,151 @@ html:has(body[data-authenticated]) {
     inset-block-end: calc(82px + env(safe-area-inset-bottom));
   }
 }
+
+/* Echo the reply card's cool frame and warm question panel without implying
+   that any controls can be used before the board data is available. */
+.todo-loading {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.todo-skeleton {
+  --todo-skeleton-ink: #e4edf9;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-block-size: 245px;
+  padding: 16px 22px 20px;
+  border: 1px solid #d8e3f3;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff 66%, #f5f9ff);
+  box-shadow: 0 3px 12px #1539720a;
+}
+.todo-skeleton-top,
+.todo-skeleton-byline,
+.todo-skeleton-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.todo-skeleton-top {
+  justify-content: space-between;
+}
+.todo-skeleton-fill {
+  display: block;
+  border-radius: 999px;
+  background: var(--todo-skeleton-ink);
+}
+.todo-skeleton-ticket {
+  inline-size: min(25%, 72px);
+  block-size: 8px;
+}
+.todo-skeleton-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4b6487;
+  font-size: 12px;
+  font-weight: 600;
+}
+.todo-skeleton-status i {
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #4b76cf;
+  box-shadow: 0 0 0 3px #e7efff;
+}
+.todo-skeleton-title {
+  inline-size: 72%;
+  block-size: 17px;
+  background: #d8e5fb;
+}
+.todo-skeleton-avatar {
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 9px;
+  background: #d4e2fa;
+}
+.todo-skeleton-name {
+  inline-size: 31%;
+  block-size: 10px;
+}
+.todo-skeleton-message {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid #f5e6be;
+  border-radius: 13px;
+  background: #fff6dc;
+}
+.todo-skeleton-message .todo-skeleton-fill {
+  inline-size: 87%;
+  block-size: 9px;
+  background: #f1dfad;
+}
+.todo-skeleton-message .todo-skeleton-fill:last-child {
+  inline-size: 55%;
+}
+.todo-skeleton-reply {
+  min-block-size: 40px;
+  flex: 1;
+  padding: 12px;
+  border: 1px solid #dce7f7;
+  border-radius: 12px;
+  background: #fff;
+}
+.todo-skeleton-reply .todo-skeleton-fill {
+  inline-size: 41%;
+  block-size: 8px;
+}
+.todo-skeleton-actions {
+  justify-content: end;
+}
+.todo-skeleton-actions .todo-skeleton-fill {
+  inline-size: 62px;
+  block-size: 12px;
+}
+.todo-skeleton-actions .todo-skeleton-fill:last-child {
+  inline-size: 78px;
+  background: #d4e2fa;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .todo-skeleton-fill {
+    animation: todo-skeleton-breathe 1.65s ease-in-out infinite alternate;
+  }
+  @keyframes todo-skeleton-breathe {
+    from { opacity: 0.72; }
+    to { opacity: 1; }
+  }
+}
+@media (max-width: 800px) {
+  #page-todo[data-todo-loading] .hero {
+    display: none;
+  }
+  .todo-loading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .todo-skeleton + .todo-skeleton {
+    display: none;
+  }
+  .todo-skeleton {
+    min-block-size: var(--height);
+    padding: 15px clamp(16px, 5vw, 25px) 14px;
+    border-radius: 22px;
+  }
+  .todo-skeleton-message {
+    margin-block-start: 9px;
+  }
+  .todo-skeleton-actions .todo-skeleton-fill,
+  .todo-skeleton-actions .todo-skeleton-fill:last-child {
+    inline-size: auto;
+    flex: 1;
+    block-size: 40px;
+    border-radius: 12px;
+  }
+  .todo-skeleton-actions .todo-skeleton-fill:last-child {
+    flex: 1.32;
+  }
+}
