@@ -3,6 +3,7 @@ import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
+import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
 import {
   assignTask,
   boardSnapshot,
@@ -82,12 +83,13 @@ async function respond(request: Request, context: Context) {
         });
       if (path.length === 1 && id === "projects")
         return json({ projects: await listProjects(db, actor) });
-      if (path.length === 1)
-        return json(
-          id === "board"
-            ? await boardSnapshot(db, actor)
-            : await detail(db, actor, id),
-        );
+      if (path.length === 1) {
+        if (id === "board") return json(await boardSnapshot(db, actor));
+        const record = await detail(db, actor, id);
+        return json(actor.userId
+          ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id) }
+          : record);
+      }
       missing();
     }
     const input = method === "DELETE" ? {} : await parseBody(request);
@@ -97,6 +99,8 @@ async function respond(request: Request, context: Context) {
       return json(await writeTask(db, actor, input), 201);
     if (method === "PATCH" && path.length === 2 && action === "assignment")
       return json(await assignTask(db, actor, id, input));
+    if (method === "PATCH" && path.length === 2 && action === "duplicates")
+      return json(await saveDuplicate(db, actor, id, input));
     if (method === "PATCH" && path.length === 1)
       return json(await writeTask(db, actor, input, id));
     if (

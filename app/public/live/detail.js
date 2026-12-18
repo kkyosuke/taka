@@ -1,6 +1,8 @@
 function taskProgress(row) {
   const info = row.raw.description;
-  return info ? `<p class="instructions">${escapeHtml(info)}</p>` : "";
+  return info
+    ? `<div class="instructions task-message" data-todo-description>${escapeHtml(info)}</div>`
+    : "";
 }
 const eventLabels = {
   claim: "作業を開始しました",
@@ -19,20 +21,27 @@ function eventRow(event, row, renderMessage) {
   <div class="w-message ${event.kind === "question" ? "w-ask" : ""}"><strong>${eventLabels[event.kind]}</strong><div class="task-message">${body}</div></div></div></div>`;
 }
 let detailRequest = 0;
+document.querySelector("#w02").addEventListener("click", (event) => {
+  if (event.target.closest(".w-return")) goBack();
+});
 async function openTask(row, origin) {
   const request = ++detailRequest;
   const hash = location.hash;
-  const same = dialog.open && dialog.dataset.task === row.id;
+  const same = detailIsOpen() && dialog.dataset.task === row.id;
+  let preserveBackFocus = false;
+  const back =
+    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code">TK-${row.shortId}</span></div>`;
   dialog.dataset.task = row.id;
   if (!same) {
-    dialog.innerHTML = '<p class="empty">履歴を読み込んでいます…</p>';
-    dialog.showModal();
-    document.body.style.overflow = "hidden";
+    dialog.innerHTML = `<div class="w-max w-inner">
+      ${back}<div class="w-titlebar"><h1 id="w-title" tabindex="-1">${row.title}</h1></div>
+      <p class="empty" role="status">履歴を読み込んでいます…</p></div>`;
+    dialog.hidden = false;
+    scrollTo(0, 0);
   }
-  const back = `<button class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button>`;
   try {
     const task = await liveBoard.api(row.id);
-    if (request !== detailRequest || hash !== location.hash || !dialog.open)
+    if (request !== detailRequest || hash !== location.hash || !detailIsOpen())
       return;
     if (
       task.version !== row.raw.version ||
@@ -48,7 +57,7 @@ async function openTask(row, origin) {
       task.message,
       ...task.events.map((event) => event.body),
     ]);
-    if (request !== detailRequest || hash !== location.hash || !dialog.open)
+    if (request !== detailRequest || hash !== location.hash || !detailIsOpen())
       return;
     document.title = "taka | " + task.title;
     const cancelled = task.status === "cancelled";
@@ -65,13 +74,10 @@ async function openTask(row, origin) {
         : waiting
           ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
-    dialog.setAttribute("aria-labelledby", "w-title");
-    dialog.innerHTML = `<div class="w-bar"><div class="w-max">
-      <div class="w-brand"><img src="/brand/icon.svg" alt="" width="36"><img src="/brand/wordmark.svg" alt="taka" width="79"></div>
-      ${back}<taka-install></taka-install><span class="w-code">TK-${row.shortId}</span>
-    </div></div>
-    <div class="w-max w-inner">
-      <div class="w-titlebar"><h1 id="w-title">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>
+    preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
+    dialog.innerHTML = `<div class="w-max w-inner">
+      ${back}
+      <div class="w-titlebar"><h1 id="w-title" tabindex="-1">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">
           <div class="detail-labels">${planLabels(task, true)}</div>
@@ -91,17 +97,138 @@ async function openTask(row, origin) {
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
       ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
-      </div></div></div>`;
+      </div></div>
+      ${duplicateSection(task.duplicateGroup)}
+    </div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
+    bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
     bindDrafts(dialog);
-    if (!same) dialog.scrollTop = 0;
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
-    dialog.innerHTML = `<div class="empty">履歴を取得できませんでした。${back}</div>`;
+    preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
+    dialog.innerHTML = `<div class="w-max w-inner">${back}
+      <div class="w-titlebar"><h1 id="w-title" tabindex="-1">${row.title}</h1></div>
+      <p class="empty" role="alert">履歴を取得できませんでした。</p></div>`;
   }
-  dialog.querySelector(".w-return").onclick = goBack;
+  if (document.activeElement === document.body && (preserveBackFocus || !same))
+    dialog.querySelector(preserveBackFocus ? ".w-return" : "#w-title")?.focus({ preventScroll: true });
+}
+
+const duplicateStatus = {
+  pending: "未着手",
+  in_progress: "進行中",
+  waiting_for_input: "確認待ち",
+  completed: "完了",
+  cancelled: "中止",
+};
+
+function duplicateSection(group) {
+  if (!group) return "";
+  const relatedLink = (t) =>
+    `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span> <small>${duplicateStatus[t.status]}</small></a>`;
+  return `<section class="task-duplicates" aria-labelledby="duplicate-heading">
+    <h2 id="duplicate-heading">同じ作業のまとめ</h2>
+    ${group.representative ? `<p><b>代表タスク</b> ${relatedLink(group.representative)}</p>` :
+      group.representativeId ? '<p>代表タスクは表示できません。</p>' : ""}
+    ${group.members.length ? `<p><b>まとまっているタスク</b></p><ul>${group.members.map((member) =>
+      `<li>${relatedLink(member)} <button type="button" data-duplicate-detach="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.title)}のまとめを解除">解除</button></li>`
+    ).join("")}</ul>` : ""}
+    <div class="duplicate-actions">
+      ${!group.members.length ? `<button type="button" data-duplicate-select>${group.representativeId ? "代表タスクを変更" : "同じ作業のタスクをまとめる"}</button>` : ""}
+      ${group.representativeId ? '<button type="button" data-duplicate-detach>まとめを解除</button>' : ""}
+    </div><p role="alert" hidden></p>
+  </section>`;
+}
+
+function bindDuplicateActions(task, row, origin) {
+  const group = task.duplicateGroup;
+  const section = dialog.querySelector(".task-duplicates");
+  if (!group || !section) return;
+  const alert = section.querySelector('[role="alert"]');
+  const save = async (id, representativeId, version) => {
+    await liveBoard.api(id + "/duplicates", "PATCH", { representativeId, version });
+  };
+  const reload = () => {
+    const isOpen = typeof detailIsOpen === "function" ? detailIsOpen() : dialog.open;
+    if (!isOpen || dialog.dataset.task !== row.id) return;
+    void openTask(row, origin);
+  };
+  section.addEventListener("click", async (event) => {
+    const select = event.target.closest("[data-duplicate-select]");
+    const detach = event.target.closest("[data-duplicate-detach]");
+    if (select) {
+      openDuplicatePicker(task, async (id) => {
+        await save(row.id, id, group.version);
+        reload();
+      }, select);
+    } else if (detach && !detach.disabled) {
+      const member = group.members.find((m) => m.id === detach.dataset.duplicateDetach);
+      detach.disabled = true;
+      alert.hidden = true;
+      try {
+        await save(member?.id ?? row.id, null, member?.version ?? group.version);
+        reload();
+      } catch (error) {
+        alert.textContent = error.message;
+        alert.hidden = false;
+        detach.disabled = false;
+      }
+    }
+  });
+}
+
+function openDuplicatePicker(task, save, opener) {
+  const picker = document.createElement("dialog");
+  picker.className = "duplicate-picker";
+  picker.setAttribute("aria-labelledby", "duplicate-picker-title");
+  picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
+    <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
+    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" autofocus>
+    <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
+    <p role="alert" hidden></p><div class="duplicate-actions">
+    <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
+  const input = picker.querySelector("input");
+  const target = picker.querySelector("select");
+  const cancel = picker.querySelector("[data-duplicate-cancel]");
+  const submit = picker.querySelector('[type="submit"]');
+  const alert = picker.querySelector('[role="alert"]');
+  const candidates = rows.filter((r) => r.id !== task.id);
+  const selectCandidates = () => {
+    const query = input.value.trim().toLocaleLowerCase();
+    const prev = target.value;
+    target.replaceChildren(new Option("代表タスクを選択", ""), ...candidates
+      .filter((r) => r.raw.title.toLocaleLowerCase().includes(query))
+      .map((r) => new Option(`${r.raw.title} · ${duplicateStatus[r.raw.status]}`, r.id)));
+    if ([...target.options].some((o) => o.value === prev)) target.value = prev;
+    submit.disabled = !target.value;
+  };
+  input.oninput = selectCandidates;
+  target.onchange = () => { submit.disabled = !target.value; };
+  cancel.onclick = () => picker.close();
+  picker.addEventListener("close", () => {
+    picker.remove();
+    if (opener.isConnected) opener.focus();
+  }, { once: true });
+  picker.querySelector("form").onsubmit = async (event) => {
+    event.preventDefault();
+    if (!target.value || submit.disabled) return;
+    alert.hidden = true;
+    submit.disabled = target.disabled = input.disabled = cancel.disabled = true;
+    try {
+      await save(target.value);
+      picker.close();
+    } catch (error) {
+      alert.textContent = error.message;
+      alert.hidden = false;
+      submit.disabled = target.disabled = input.disabled = cancel.disabled = false;
+      target.focus();
+    }
+  };
+  selectCandidates();
+  document.body.append(picker);
+  picker.showModal();
 }
 
 function taskLinks(task) {
@@ -154,7 +281,7 @@ function bindTaskActions(task) {
         version: task.version,
       });
       const loaded = await liveBoard.sync(true);
-      if (dialog.dataset.task !== task.id || !dialog.open) return;
+      if (dialog.dataset.task !== task.id || !detailIsOpen()) return;
       if (command === "retry") {
         history.pushState({}, "", link(saved, "tasks"));
         if (loaded) route();

@@ -63,6 +63,7 @@ window.takaBoard = (() => {
     initialError = false,
     sending = false,
     lastSnapshot = "",
+    lastPlanMarkup = "",
     generation = 0;
   const drafts = new Map();
   async function api(path, method = "GET", payload) {
@@ -283,7 +284,7 @@ window.takaBoard = (() => {
       $("#load-state").hidden = true;
       if (!force && serialized === lastSnapshot) return;
       const first = !data;
-      const active = dialog.open ? findTask(location.hash.split("/")[1]) : null;
+      const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
       apply(snapshot);
       setDate();
       lastSnapshot = serialized;
@@ -393,11 +394,11 @@ window.takaBoard = (() => {
       });
       apply(data);
       lastSnapshot = "";
-      if (deck?.isConnected && currentPage === "todo" && !dialog.open)
+      if (deck?.isConnected && currentPage === "todo" && !detailIsOpen())
         await advanceCard(deck, "deliver");
       else {
         refresh();
-        if (dialog.open && location.hash.endsWith("/" + row.id))
+        if (detailIsOpen() && location.hash.endsWith("/" + row.id))
           showDetail(findTask(row.id));
         else {
           $("#sent").textContent = "返信しました";
@@ -451,15 +452,10 @@ window.takaBoard = (() => {
       $("#plans").innerHTML = initialPanel();
       return;
     }
-    const opened = new Map(
-      Array.from(document.querySelectorAll("#plans details[open]"), (el) => [
-        el.id,
-        el.lastElementChild.scrollTop,
-      ]),
-    );
-    $("#plans").innerHTML =
-      plans
-        .filter((p) => matches(p, planFilter))
+    const container = $("#plans");
+    const visible = plans.filter((p) => matches(p, planFilter));
+    const markup =
+      visible
         .map((p) => {
           const done = p.today.filter((r) => r.k === 3).length;
           const next = p.enabled
@@ -475,16 +471,38 @@ window.takaBoard = (() => {
         <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
         <span class="hint">${repeat}${p.when}</span>${bar}
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
-        <div class="runs">${p.description ? `<p>${escapeHtml(p.description)}</p>` : ""}
+        ${p.description ? `<div class="schedule-description task-message">${escapeHtml(p.description)}</div>` : ""}
+        <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>TK-${run.shortId}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })
         .join("") ||
       `<div class="empty">${plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;
-    for (const el of document.querySelectorAll("#plans details")) {
+    // An unrelated board update must not replace an expanded plan or its links.
+    if (markup === lastPlanMarkup) return;
+    lastPlanMarkup = markup;
+    const descriptions = new Map(visible.map((p) => ["plan-" + p.id, p.description]));
+    const opened = new Map(
+      Array.from(container.querySelectorAll("details[open]"), (el) => [
+        el.id,
+        el.lastElementChild.scrollTop,
+      ]),
+    );
+    container.innerHTML = markup;
+    for (const el of container.querySelectorAll("details")) {
       if (opened.has(el.id)) {
         el.open = true;
         el.lastElementChild.scrollTop = opened.get(el.id);
       }
+      const node = el.querySelector(".schedule-description");
+      if (!node) continue;
+      let started = false;
+      const renderDescription = () => {
+        if (!el.open || started) return;
+        started = true;
+        void hydrateTaskMessageTargets(container, [[node, descriptions.get(el.id)]]);
+      };
+      el.addEventListener("toggle", renderDescription);
+      renderDescription();
     }
   }
   function emptyInbox() {

@@ -1,0 +1,85 @@
+import { expect, test } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+test.use({
+  isMobile: true,
+  hasTouch: true,
+  extraHTTPHeaders: { "x-forwarded-for": "192.0.2.175" },
+});
+
+test("Todoの返信中だけソフトキーボードに合わせて下部ナビを隠す", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const viewport = window.visualViewport!;
+    let drop = 0;
+    let scale = 1;
+    Object.defineProperties(viewport, {
+      height: { get: () => window.innerHeight - drop },
+      scale: { get: () => scale },
+    });
+    window.addEventListener("taka-test-viewport", ((event: CustomEvent) => {
+      ({ drop, scale } = event.detail);
+      viewport.dispatchEvent(new Event("resize"));
+    }) as EventListener);
+  });
+  const visual = (drop: number, scale = 1) => page.evaluate(
+    (detail) => window.dispatchEvent(new CustomEvent("taka-test-viewport", { detail })),
+    { drop, scale },
+  );
+
+  await login(page, "todo-keyboard@example.test");
+  const preference = await page.request.patch("/api/tasks/notifications", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { topic: "question", enabled: false },
+  });
+  expect(preference.ok()).toBe(true);
+  const { token } = await registerAgent(page, "キーボード確認");
+  const api = agentClient(page, token);
+  const task = await api("", { title: "下部ナビの位置を確認" }, 201);
+  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/questions", { version: 1, message: "入力できますか？" });
+
+  await page.goto("/#todo");
+  await page.reload();
+  const nav = page.locator('nav[aria-label="メイン"]');
+  const reply = page.getByRole("textbox");
+  await expect(reply).toBeVisible();
+  await visual(300);
+  await expect(nav).toBeVisible();
+  await visual(0);
+  await reply.fill("入力途中の下書き");
+  await expect(reply).toBeFocused();
+  await expect(nav).toBeVisible();
+
+  await visual(65); // Browser chrome can move while the editor is focused.
+  await expect(nav).toBeVisible();
+  await visual(300, 1.25); // Pinch zoom alone is not a keyboard.
+  await expect(nav).toBeVisible();
+  await visual(300);
+  await expect(nav).toBeHidden();
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveValue("入力途中の下書き");
+
+  // Rotate while the keyboard still reduces the visual viewport.
+  await page.setViewportSize({ width: 740, height: 390 });
+  await visual(180);
+  await expect(nav).toBeHidden();
+  await visual(0);
+  await expect(nav).toBeVisible();
+  await expect(reply).toHaveValue("入力途中の下書き");
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Some WebViews resize the layout and visual viewports together.
+  await reply.focus();
+  await page.setViewportSize({ width: 390, height: 530 });
+  await expect(nav).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(nav).toBeVisible();
+  await expect(reply).toBeFocused();
+
+  await page.setViewportSize({ width: 1100, height: 820 });
+  await visual(300);
+  await expect(nav).toBeVisible();
+});

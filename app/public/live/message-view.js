@@ -1,4 +1,4 @@
-// Both the detail dialog and Todo use the same authenticated message renderer.
+// Read-only task text uses the same renderer in details, Todo, and recurring plans.
 async function loadTaskMessageRenderer(values) {
   try {
     const { createTaskMessageRenderer } = await import("/live/task-message.bundle.js");
@@ -13,19 +13,32 @@ async function hydrateTodoTaskMessages(container, rows) {
   const targets = rows.flatMap((row, index) => {
     const question = nodes[index];
     if (!question) return [];
-    const reply = question.closest(".card")?.querySelector("[data-todo-reply]");
+    const card = question.closest(".card");
+    const reply = card?.querySelector("[data-todo-reply]");
+    const description = card?.querySelector("[data-todo-description]");
     return [
       [question, row.questionBody ?? row.raw.message ?? ""],
       ...(reply ? [[reply, row.reply]] : []),
+      ...(description ? [[description, row.raw.description]] : []),
     ];
   });
+  await hydrateTaskMessageTargets(container, targets);
+}
+
+async function hydrateTaskMessageTargets(container, targets) {
   if (!targets.length) return;
   const render = await loadTaskMessageRenderer(targets.map(([, value]) => value));
   for (const [node, value] of targets) {
     // An async formatter must not touch a replaced or outgoing card, or any
-    // form, reply draft, or focused control surrounding the message.
-    if (node.isConnected && container.contains(node) && !node.closest(".outgoing")) {
-      node.innerHTML = render(value);
+    // form, reply draft, or focused control surrounding the text.
+    if (
+      node.isConnected &&
+      container.contains(node) &&
+      !node.closest(".outgoing") &&
+      !node.contains(document.activeElement)
+    ) {
+      const html = render(value);
+      if (node.innerHTML !== html) node.innerHTML = html;
     }
   }
 }
