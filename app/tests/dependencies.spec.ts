@@ -101,3 +101,47 @@ test("操作デモでも依存関係をキーボードで確認できる", async
   await page.getByRole("link", { name: "タスク一覧へ" }).click();
   await expect(page).toHaveURL(/#tasks$/);
 });
+
+test("一覧の依存関係と依頼をスマホの同じ行から操作できる", async ({ page }) => {
+  await login(page, "task-list-actions@example.test");
+  await page.goto("/#tasks");
+  const dependency = page.getByRole("link", { name: "依存関係", exact: true });
+  const request = page.getByRole("button", { name: "依頼する", exact: true });
+  const editor = page.locator("#request-editor");
+  const search = page.getByRole("searchbox", { name: "タスクを検索" });
+  const navigation = page.getByRole("navigation").getByRole("link", { name: "タスク一覧" });
+  await expect(request).toBeEnabled();
+
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(search).toBeVisible();
+    await expect(navigation).toHaveAttribute("aria-current", "page");
+    const graph = (await dependency.boundingBox())!;
+    const create = (await request.boundingBox())!;
+    expect(graph.height).toBeGreaterThanOrEqual(44);
+    expect(create.height).toBeGreaterThanOrEqual(44);
+    if (width <= 390) {
+      expect(graph.y).toBeCloseTo(create.y);
+      expect(create.x + create.width).toBeLessThanOrEqual(graph.x);
+    } else {
+      expect(graph.y).toBeGreaterThanOrEqual(create.y + create.height);
+    }
+    for (const action of [graph, create]) {
+      expect(action.x).toBeGreaterThanOrEqual(0);
+      expect(action.x + action.width).toBeLessThanOrEqual(width);
+      expect(action.y + action.height).toBeLessThan((await search.boundingBox())!.y);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+    await dependency.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "タスクの依存関係" })).toBeFocused();
+    await page.getByRole("link", { name: "タスク一覧へ" }).click();
+    await expect(page).toHaveURL(/#tasks$/);
+    await request.focus();
+    await page.keyboard.press("Enter");
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "キャンセル" }).click();
+    await expect(request).toBeFocused();
+  }
+});

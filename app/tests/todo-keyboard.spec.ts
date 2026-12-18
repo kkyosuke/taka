@@ -83,3 +83,69 @@ test("Todoの返信中だけソフトキーボードに合わせて下部ナビ�
   await visual(300);
   await expect(nav).toBeVisible();
 });
+
+test("長い質問でも返信欄と送信ボタンが見える最小限だけ移動する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, "todo-keyboard-spacing@example.test");
+  const preference = await page.request.patch("/api/tasks/notifications", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { topic: "question", enabled: false },
+  });
+  expect(preference.ok()).toBe(true);
+  const { token } = await registerAgent(page, "返信位置確認");
+  const api = agentClient(page, token);
+  const task = await api("", { title: "長い質問への返信" }, 201);
+  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/questions", {
+    version: 1,
+    message: "位置を確認してください。長い質問の本文もスクロールできます。\n\n".repeat(16),
+  });
+  await page.goto("/#todo");
+  await page.reload();
+  const nav = page.locator('nav[aria-label="メイン"]');
+  const reply = page.getByRole("textbox");
+  const send = page.locator('#cards .deck form button[type="submit"]');
+  const main = page.locator("main");
+  await expect(reply).toBeVisible();
+  await expect(main).toHaveCSS("padding-bottom", "85px");
+  // The long question is now collapsed by default; exercise the long layout.
+  const questionToggle = page.locator("#cards .deck .todo-question-toggle");
+  await expect(questionToggle).toHaveAttribute("aria-expanded", "false");
+  await questionToggle.click();
+  await expect(questionToggle).toHaveAttribute("aria-expanded", "true");
+  await page.evaluate(() => window.scrollTo(0, 60));
+  await reply.evaluate((field: HTMLTextAreaElement) => field.focus({ preventScroll: true }));
+  await page.keyboard.insertText("下書きを残す");
+  await page.setViewportSize({ width: 390, height: 510 });
+  await expect(nav).toBeHidden();
+  await expect(main).toHaveCSS("padding-bottom", "8px");
+  await expect(reply).toHaveCSS("scroll-margin-bottom", "8px");
+
+  const geometry = () => send.evaluate((button) => ({
+    gap: (visualViewport?.height ?? innerHeight) + (visualViewport?.offsetTop ?? 0)
+      - button.getBoundingClientRect().bottom,
+    top: button.closest("form")!.querySelector("textarea")!.getBoundingClientRect().top,
+    scroll: scrollY,
+  }));
+  await expect.poll(async () => Math.round((await geometry()).gap)).toBe(8);
+  expect((await geometry()).top).toBeGreaterThan(0);
+  const settled = (await geometry()).scroll;
+  expect(settled).toBeGreaterThanOrEqual(82);
+
+  // Simulate the browser's extra motion after initially placing the caret.
+  // A new viewport resize corrects only the extra movement.
+  await page.evaluate(() => window.scrollBy(0, 80));
+  expect((await geometry()).scroll).toBeGreaterThan(settled + 4);
+  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await expect.poll(async () => Math.round((await geometry()).gap)).toBe(8);
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveValue("下書きを残す");
+
+  // Normal manual scrolling while the keyboard is open is left alone.
+  await page.evaluate(() => window.scrollBy(0, -82));
+  await expect.poll(async () => (await geometry()).scroll).toBeLessThan(settled - 50);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(nav).toBeVisible();
+  await expect(main).toHaveCSS("padding-bottom", "85px");
+  await expect(reply).toHaveValue("下書きを残す");
+});

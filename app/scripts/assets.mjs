@@ -48,6 +48,22 @@ const demo = template.replace(
   '$1="/demo/$2"',
 );
 await writeFile("public/demo/preview.html", demo);
+// The first painted frame and a retry use the same noninteractive shapes.
+function todoSkeletonCard(withStatus) {
+  return `<div class="todo-skeleton">
+    <div class="todo-skeleton-top">
+      <span class="todo-skeleton-fill todo-skeleton-ticket"></span>
+      ${withStatus ? '<span class="todo-skeleton-status"><i></i>タスクを読み込んでいます…</span>' : '<span class="todo-skeleton-fill todo-skeleton-ticket"></span>'}
+    </div>
+    <span class="todo-skeleton-fill todo-skeleton-title"></span>
+    <div class="todo-skeleton-byline"><span class="todo-skeleton-fill todo-skeleton-avatar"></span><span class="todo-skeleton-fill todo-skeleton-name"></span></div>
+    <div class="todo-skeleton-message"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div>
+    <div class="todo-skeleton-reply"><span class="todo-skeleton-fill"></span></div>
+    <div class="todo-skeleton-actions"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div>
+  </div>`;
+}
+const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeletonCard(true)}${todoSkeletonCard(false)}</div>`;
+const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
 const board = demo
   .replace("<body>", "<body data-authenticated>")
   .replace(
@@ -65,8 +81,8 @@ const board = demo
     '<script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
-    '<a href="#todo" id="attention"></a>',
-    '<div class="request-actions"><a href="#todo" id="attention"></a><button id="new-request" disabled><span aria-hidden="true">＋</span>依頼する</button></div>',
+    '<!-- live-request-action -->',
+    '<button id="new-request" type="button" disabled><span aria-hidden="true">＋</span>依頼する</button>',
   )
   .replace(
     /<small class="demo">デモ<\/small\s*>/,
@@ -77,9 +93,10 @@ const board = demo
     /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
     '<select aria-label="担当 AI" disabled><option>すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option>全プロジェクト</option></select>',
   )
+  .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
   .replace(
     '<div id="cards"></div>',
-    '<div id="cards"><div class="empty board-load" role="status">タスクを読み込んでいます…</div></div>',
+    `<div id="cards" data-todo-state="loading" aria-busy="true">${todoLoading}</div><div id="todo-load-status" class="sr-only" role="status" aria-atomic="true" data-message="${todoLoadingAnnouncement}">${todoLoadingAnnouncement}</div><template id="todo-loading-template">${todoLoading}</template>`,
   )
   .replace(
     "</main>",
