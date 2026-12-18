@@ -12,6 +12,7 @@
     <link rel="apple-touch-icon" href="../../assets/brand/apple-touch-icon.png" sizes="180x180" />
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="filters.css" />
+    <link rel="stylesheet" href="dependencies.css" />
     <link rel="stylesheet" href="detail.css" />
     <link rel="stylesheet" href="deck.css" />
     <link rel="stylesheet" href="settings.css" />
@@ -92,6 +93,12 @@
           <h1>タスク一覧</h1>
           <a href="#todo" id="attention"></a>
         </div>
+        <div class="dependency-toolbar">
+          <a class="dependency-entry" href="#dependencies">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v8a4 4 0 0 0 4 4h6M7 9h6a4 4 0 0 0 4-4"/><circle cx="7" cy="4" r="2"/><circle cx="17" cy="4" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+            依存関係
+          </a>
+        </div>
         <div class="tools">
           <div class="tabs" id="filters" role="group" aria-label="状態"></div>
           <div class="search task-filter-bar" role="group" aria-label="タスクの検索と絞り込み">
@@ -115,6 +122,17 @@
         </div>
         <div id="board"></div>
         <div id="list"></div>
+      </section>
+      <section id="page-dependencies" aria-labelledby="dependency-heading" hidden>
+        <div class="dependency-header">
+          <div>
+            <a class="dependency-back" href="#tasks">← タスク一覧へ</a>
+            <h1 id="dependency-heading" tabindex="-1">タスクの依存関係</h1>
+            <p>先に終えるタスクから、その完了を待つタスクへのつながりを確認できます。</p>
+          </div>
+          <button class="dependency-filter" type="button" data-dependency-filter aria-pressed="false" hidden>先行待ちのみ</button>
+        </div>
+        <div id="dependency-content"></div>
       </section>
       <section id="page-schedules" hidden>
         <div class="title">
@@ -262,6 +280,7 @@
     <script src="settings.js"></script>
     <script src="filters.js"></script>
     <script src="boardfeed.js"></script>
+    <script src="dependencies.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -64,14 +64,16 @@ test.describe("iPhone", () => {
       await expect(chip(page)).toBeVisible();
     }
     await page.locator("#list .row").click();
-    await expect(page.locator("#w02 taka-install")).toBeVisible();
+    await expect(page.locator("#w02")).toBeVisible();
+    await expect(chip(page)).toBeVisible();
+    await expect(page.locator("#w02 taka-install")).toHaveCount(0);
     await page.setViewportSize({ width: 320, height: 740 });
-    await expect(page.locator("#w02 taka-install")).toBeInViewport({
+    await expect(chip(page)).toBeInViewport({
       ratio: 1,
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: test.info().outputPath("detail.png") });
-    await page.locator("#w02 taka-install button").first().click();
+    await chip(page).click();
     const guide = page.getByRole("dialog", { name: "ホーム画面に追加" });
     await expect(guide).toContainText("共有");
     await expect(guide).toContainText("「ホーム画面に追加」");

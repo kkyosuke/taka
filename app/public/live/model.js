@@ -285,7 +285,7 @@ window.takaBoard = (() => {
       $("#load-state").hidden = true;
       if (!force && serialized === lastSnapshot) return;
       const first = !data;
-      const active = dialog.open ? findTask(location.hash.split("/")[1]) : null;
+      const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
       apply(snapshot);
       setDate();
       lastSnapshot = serialized;
@@ -430,11 +430,11 @@ window.takaBoard = (() => {
       });
       apply(data);
       lastSnapshot = "";
-      if (deck?.isConnected && currentPage === "todo" && !dialog.open)
+      if (deck?.isConnected && currentPage === "todo" && !detailIsOpen())
         await advanceCard(deck, "deliver");
       else {
         refresh();
-        if (dialog.open && location.hash.endsWith("/" + row.id))
+        if (detailIsOpen() && location.hash.endsWith("/" + row.id))
           showDetail(findTask(row.id));
         else {
           $("#sent").textContent = "返信しました";

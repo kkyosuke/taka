@@ -1,0 +1,43 @@
+import { expect, test } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.181" } });
+
+test("処理中の重複を代表とまとめ、両側から詳細を開いて解除できる", async ({ page }) => {
+  await login(page, "duplicates@example.test");
+  const agent = await registerAgent(page, "対応AI");
+  const api = agentClient(page, agent.token);
+  const representative = await api("", { title: "販売前に集計する" }, 201);
+  const member = await api("", { title: "同じ集計に対応中" }, 201);
+  await api("/" + member.id + "/claim", {});
+  const before = await api("/" + member.id);
+  const detailPath = "/#tasks/" + member.id;
+  await page.goto(detailPath);
+  await page.reload();
+  const detail = page.locator("#w02");
+  const action = detail.getByRole("button", { name: "同じ作業のタスクをまとめる" });
+  await action.focus();
+  await page.keyboard.press("Enter");
+  const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
+  await expect(picker.getByLabel("タスク名で検索")).toBeFocused();
+  await picker.getByLabel("タスク名で検索").fill("販売前");
+  await picker.getByLabel("代表タスク", { exact: true }).selectOption(representative.id);
+  await picker.getByRole("button", { name: "まとめる", exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  const primaryLink = detail.getByRole("link", { name: /販売前に集計する/ });
+  await expect(primaryLink).toBeVisible();
+  expect(await api("/" + member.id)).toEqual(before);
+  await primaryLink.click();
+  await expect(detail.getByRole("heading", { name: "販売前に集計する" })).toBeVisible();
+  const memberLink = detail.getByRole("link", { name: /同じ集計に対応中/ });
+  await expect(memberLink).toBeVisible();
+  await memberLink.click();
+  await expect(detail.getByRole("button", { name: "まとめを解除" })).toBeVisible();
+  await detail.getByRole("button", { name: "まとめを解除" }).click();
+  await expect(action).toBeVisible();
+  await expect(primaryLink).toHaveCount(0);
+  expect(await api("/" + member.id)).toEqual(before);
+  await page.goto("/#tasks");
+  await expect(page.getByRole("link", { name: /同じ集計に対応中/ }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /販売前に集計する/ }).filter({ visible: true })).toBeVisible();
+});

@@ -41,6 +41,10 @@ export const task = sqliteTable(
     createdBy: text("created_by"),
     assignedAgentId: text("assigned_agent_id").references(() => agent.id),
     assignmentVersion: integer("assignment_version").notNull().default(0),
+    duplicateOf: text("duplicate_of").references((): AnySQLiteColumn => task.id, {
+      onDelete: "set null",
+    }),
+    duplicateVersion: integer("duplicate_version").notNull().default(0),
     // A web request belongs to the board's immutable owner.
     requestId: text("request_id"),
     requestUpdatedAt: integer("request_updated_at", { mode: "timestamp_ms" }),
@@ -69,6 +73,7 @@ export const task = sqliteTable(
       ],
     }),
     index("task_parent_idx").on(t.parentId),
+    index("task_duplicate_idx").on(t.boardId, t.duplicateOf),
     uniqueIndex("task_retry_uidx").on(t.retryOf),
     uniqueIndex("task_request_uidx").on(t.boardId, t.requestId),
     uniqueIndex("task_occurrence_uidx").on(t.scheduleId, t.scheduledAt),

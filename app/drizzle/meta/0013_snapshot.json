@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8b2e8e25-1f2c-4cac-84fd-f865dc5096b9",
-  "prevId": "f59d996b-9274-4bf4-ab22-400e9d225d81",
+  "id": "9392e038-8465-444d-9a84-74bc4fd5e27f",
+  "prevId": "2c25c973-0df7-48b2-9dac-7f29333f4e53",
   "tables": {
     "account": {
       "name": "account",
@@ -2055,6 +2055,21 @@
           "autoincrement": false,
           "default": 0
         },
+        "duplicate_of": {
+          "name": "duplicate_of",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "duplicate_version": {
+          "name": "duplicate_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "request_id": {
           "name": "request_id",
           "type": "text",
@@ -2096,6 +2111,14 @@
           "name": "task_parent_idx",
           "columns": [
             "parent_id"
+          ],
+          "isUnique": false
+        },
+        "task_duplicate_idx": {
+          "name": "task_duplicate_idx",
+          "columns": [
+            "board_id",
+            "duplicate_of"
           ],
           "isUnique": false
         },
@@ -2198,6 +2221,19 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_duplicate_of_task_id_fk": {
+          "name": "task_duplicate_of_task_id_fk",
+          "tableFrom": "task",
+          "tableTo": "task",
+          "columnsFrom": [
+            "duplicate_of"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "task_board_id_project_id_project_board_id_id_fk": {
