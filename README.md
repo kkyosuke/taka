@@ -46,7 +46,7 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 
 [認証アプリのセットアップ](app/README.md) から、メールの確認コードでの登録、パスキーの追加・削除、ログインを試せます。端末に応じて Face ID、指紋、PIN などで本人確認を行います。
 
-ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信はローカルでは Node.js の SQLite、本番では Cloudflare D1 に保存します。
+ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信はローカルでは Node.js の SQLite、本番では Cloudflare D1 に保存します。添付と成果物の本体には環境ごとの非公開 R2 を使います。
 
 [ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。[本番へのデプロイ](docs/deployment.md)では OpenNext で Web と MCP を Workers に配置します。[定期タスクの運用手順](docs/schedules.md) に従って Cron Worker と Web に共通の秘密鍵を設定します。
 

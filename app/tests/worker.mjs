@@ -77,6 +77,7 @@ async function worker(t, signupPolicy, stage = "prd") {
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
       d1Databases: ["DB"],
+      r2Buckets: config.r2_buckets.map((entry) => entry.binding),
       bindings: {
         BETTER_AUTH_URL: origin,
         TAKA_STAGE: stage,
@@ -126,7 +127,7 @@ async function worker(t, signupPolicy, stage = "prd") {
       },
       body: JSON.stringify(data),
     });
-  return { origin, secret, check, db, post, received };
+  return { origin, secret, check, db, post, received, bucket: await mf.getR2Bucket("ATTACHMENTS") };
 }
 
 test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザーのログインは維持する", async (t) => {
@@ -232,7 +233,7 @@ test("登録設定が欠けた Worker は新規登録を拒否する", async (t)
 
 test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", async (t) => {
   const email = "user@example.org";
-  const { origin, secret, check, db, post, received } = await worker(t, "open");
+  const { origin, secret, check, db, post, received, bucket } = await worker(t, "open");
   await check("/", 200);
   const login = await check("/login", 200);
   assert.equal(login.headers.get("x-content-type-options"), "nosniff");
@@ -285,6 +286,24 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const markup = await preview.text();
   assert.match(markup, /<h1>合計<\/h1>/);
   assert.doesNotMatch(markup, /example.org|<img/);
+  assert.equal("objectKey" in htmlAttachment, false);
+  const stored = await db.prepare("SELECT * FROM task_attachment WHERE id=?").bind(htmlAttachment.id).first();
+  assert.equal(stored.preview, null);
+  assert.equal(await (await bucket.get(stored.object_key)).text(), markup);
+  const legacyId = crypto.randomUUID();
+  await db.prepare("INSERT INTO task_attachment(id,board_id,task_id,name,media,size,preview) VALUES(?,?,?,?,?,?,?)")
+    .bind(legacyId, stored.board_id, createdTask, "old.html", "text/html", stored.size, Buffer.from(markup).toString("base64")).run();
+  const getLegacy = async () => (await check(attachmentPath + "/" + legacyId, 200, { headers: { cookie } })).text();
+  assert.equal(await getLegacy(), markup);
+  await check("/api/internal/attachments", 401, { method: "POST", headers: { cookie } });
+  const sweep = async () => (await check("/api/internal/attachments", 200, {
+    method: "POST", headers: { authorization: "Bearer " + secret },
+  })).json();
+  assert.deepEqual(await sweep(), { migrated: 1, removed: 0, failed: 0, remaining: 0 });
+  assert.deepEqual(await sweep(), { migrated: 0, removed: 0, failed: 0, remaining: 0 });
+  assert.equal(await getLegacy(), markup);
+  await check(attachmentPath + "/" + htmlAttachment.id, 204, { method: "DELETE", headers: { cookie, origin } });
+  assert.equal(await bucket.get(stored.object_key), null);
   const png = new PNG({ width: 1, height: 1 });
   png.data.fill(255);
   const image = await (await mount("sample.png", "image/png", PNG.sync.write(png))).json();

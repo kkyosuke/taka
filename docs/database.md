@@ -71,7 +71,8 @@ erDiagram
 | task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意。質問の reply_options は任意の返信候補の JSON 配列。既存イベントは NULL。進捗と再開の next_update_minutes は5〜60分、省略時は60分 |
 | work_change | 一時停止、解除、引き継ぎを所有者の操作として追記する。task_event と同じタスク内の連番を使い、双方の挿入時に現在の版を検査する |
 | work_proposal | タスクごとに未判断の案は最大1件。提案内容は不変で、所有者が一度だけ判断する。承認時は子タスクの一括作成または担当変更を同じ SQL 文で実行する |
-| task_attachment | 既存ファイルと新たな人の添付は shared が偽。AI の成果物は提出元と日時を持ち、初期値は共有。閲覧時にも現在の担当と停止状態を検査する |
+| task_attachment | 既存ファイルと新たな人の添付は shared が偽。AI の成果物は提出元と日時を持ち、初期値は共有。閲覧時にも現在の担当と停止状態を検査する。移行前の preview または R2 の object_key・sha256 を保持する |
+| attachment_cleanup | object_key ごとの保存予約と削除待ち。公開時に同じ SQL 文で予約を除き、削除時にはトリガーで回収対象に加える |
 | request_template | 名前はボード内で一意。作成方法と再利用する文章・分類・優先度を保存し、依頼 ID や期限を複製しない |
 
 Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後はイベント、作業の管理操作、提案への判断のうち最新の時刻を使う。
@@ -180,11 +181,15 @@ bun run lint
 
 - [テスト](../app/tests/db/schema.test.ts) は使い捨ての Miniflare D1 に SQL を順番に適用する。Cloudflare アカウントやリモート DB は不要。確認コードによる認証、所有者の分離、競合、返信、定期予定を検証する。日次バッチの時刻列挙や MCP 通信自体は対象外。
 - 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) → [0003](../app/drizzle/0003_admin.sql) → [0004](../app/drizzle/0004_web_requests.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
-- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001〜0004 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001〜0022 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
 
 0004 では task の登録元の制約を変更するためテーブルを再作成する。適用前にバックアップし、作業用のコピーを置ける空き容量を確認する。履歴からの参照を保持するため、各 SQL 文は同一トランザクション（D1 は同一 batch）で実行する。移行後は `PRAGMA foreign_key_check` が空であることを確認する。
 
 [本番のデプロイ](deployment.md)では Pulumi で D1 を管理し、Wrangler で SQL を適用する。新規導入では既存データの転送は不要。
+
+### D1 と R2 の添付データ
+
+0022 で既存の Base64 は残したまま、D1 の添付テーブルに R2 参照を追加する。R2 キーはファイル名とは独立した UUID で、同じキーを再利用しない。新規保存は D1 に回収予約を記録し、R2 に検証済みのバイト列を書き込んで読み戻す。最後の D1 書き込みで権限・容量を確認し、メタデータの登録と回収予約の解除を同時に確定する。失敗時に予約が残れば回収処理が引き継ぐ。旧ファイルの移行では保存場所と照合情報だけを変更し、ファイル ID・提出者・共有設定・容量を維持する。[運用手順](deployment.md#添付と成果物の-r2-移行)を参照。
 
 ### D1 に切り替える際の手順
 

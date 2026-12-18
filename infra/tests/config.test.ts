@@ -69,6 +69,12 @@ test("dev と prd は別の Worker と D1 を使う。送信元はドメイン�
   assert.equal(prd.workerSuffix, "");
   assert.equal(dev.databaseName, "taka-dev");
   assert.equal(prd.databaseName, "taka-prd");
+  assert.equal(dev.attachmentBucket, "taka-attachments-dev");
+  assert.equal(prd.attachmentBucket, "taka-attachments-prd");
+  for (const name of [dev.attachmentBucket, prd.attachmentBucket]) {
+    for (const bucket of [name, `https://${env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com/${name}/`])
+      assert.throws(() => deployment({ ...env, R2_STATE_BUCKET: bucket }, "prd"), /must be separate/);
+  }
 });
 test("R2 は同一アカウントのバケット URL、またはバケット名に限定する", () => {
   const id = env.CLOUDFLARE_ACCOUNT_ID;

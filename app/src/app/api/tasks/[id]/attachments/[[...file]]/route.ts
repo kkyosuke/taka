@@ -1,3 +1,4 @@
+import { getAttachmentBucket } from "@/lib/runtime";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { accepted, consentRequired } from "@/server/legal";
 import { resolveActor } from "@/server/tasks/identity";
@@ -28,15 +29,15 @@ async function handle(request: Request, context: Context) {
     if (file.length === 0 && request.method === "GET")
       return json(await listAttachments(db, actor, id, new URL(request.url).searchParams.get("cursor"), new URL(request.url).searchParams.has("artifacts")));
     if (file.length === 0 && request.method === "POST")
-      return json(await saveAttachment(db, actor, id, request), 201);
+      return json(await saveAttachment(db, actor, id, request, getAttachmentBucket()), 201);
     if (file.length === 1 && request.method === "PATCH")
       return json(await shareAttachment(db, actor, id, file[0], (await parseBody(request)).shared));
     if (file.length === 1 && request.method === "DELETE") {
-      await deleteAttachment(db, actor, id, file[0]);
+      await deleteAttachment(db, actor, id, file[0], getAttachmentBucket());
       return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
     }
     if (file.length === 1 && request.method === "GET") {
-      const { media, bytes } = await readAttachment(db, actor, id, file[0]);
+      const { media, bytes } = await readAttachment(db, actor, id, file[0], getAttachmentBucket());
       return new Response(bytes, { headers: {
         ...previewHeaders,
         "Content-Type": media === "text/html" ? "text/html; charset=utf-8" : media,

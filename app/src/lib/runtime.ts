@@ -1,4 +1,5 @@
 import "server-only";
+import { localAttachments } from "@/server/attachments/local";
 import { betterAuth } from "better-auth";
 import { authOptions } from "./auth-options";
 
@@ -21,4 +22,8 @@ export function getAuth() {
 }
 export function getTaskDatabase() {
   return services().db;
+}
+
+export function getAttachmentBucket() {
+  return localAttachments(process.env.TAKA_DATA_DIR || ".data");
 }

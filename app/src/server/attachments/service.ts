@@ -1,3 +1,4 @@
+import { readObject, removeObject, stageObject, type AttachmentBucket } from "./storage.ts";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
@@ -42,14 +43,14 @@ export async function shareAttachment(db: TaskDatabase, actor: Actor, taskId: st
   return updated;
 }
 
-export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: string, version: number, name: string, data: string) {
+export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: string, version: number, name: string, data: string, bucket: AttachmentBucket) {
   if (!actor.agentId || !Number.isSafeInteger(version)) forbidden();
   const bytes = Buffer.from(data, "base64");
   if (!bytes.length || bytes.toString("base64") !== data || !name.isWellFormed()) bad();
   const request = new Request("https://taka.invalid/artifact", { method: "POST",
     headers: { "x-attachment-name": encodeURIComponent(name), "content-type": mediaForName(name) },
     body: new Uint8Array(bytes) });
-  return saveAttachment(db, actor, taskId, request, resolveBoardPlan(), version);
+  return saveAttachment(db, actor, taskId, request, bucket, resolveBoardPlan(), version);
 }
 
 export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null, artifactsOnly = false) {
@@ -70,6 +71,7 @@ export async function saveAttachment(
   actor: Actor,
   taskId: string,
   request: Request,
+  bucket: AttachmentBucket,
   plan: BoardPlan = resolveBoardPlan(),
   version?: number,
 ) {
@@ -96,6 +98,7 @@ export async function saveAttachment(
   // The capacity predicate is evaluated in the same INSERT as the write, so independent
   // concurrent uploads cannot both claim the same remaining capacity once configured.
   const id = randomUUID();
+  const { key, sha256 } = await stageObject(db, bucket, bytes);
   const [stored] = await db.insert(files).select(
     db.select({
       id: sql<string>`${id}`.as("id"),
@@ -107,7 +110,10 @@ export async function saveAttachment(
       name: sql<string>`${name}`.as("name"),
       media: sql<typeof media>`${media}`.as("media"),
       size: sql<number>`${size}`.as("size"),
-      preview: sql<string>`${bytes.toString("base64")}`.as("preview"),
+      preview: sql`NULL`.as("preview"),
+      objectKey: sql<string>`${key}`.as("object_key"),
+      sha256: sql<string>`${sha256}`.as("sha256"),
+      migrateAfter: sql`0`.as("migrate_after"),
     }).from(task).where(and(
       eq(task.id, taskId),
       eq(task.boardId, actor.boardId),
@@ -123,18 +129,26 @@ export async function saveAttachment(
   return stored;
 }
 
-export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string) {
+export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {
   if (!validAttachmentId.test(id)) missing();
-  const [row] = await db.select({ media: files.media, preview: files.preview }).from(files)
+  const [row] = await db.select({ media: files.media, preview: files.preview, key: files.objectKey, size: files.size, sha256: files.sha256 }).from(files)
     .where(and(scope(actor, taskId), eq(files.id, id)));
   if (!row) missing();
-  return { media: row.media, bytes: new Uint8Array(Buffer.from(row.preview, "base64")) };
+  if (row.preview !== null) return { media: row.media, bytes: new Uint8Array(Buffer.from(row.preview, "base64")) };
+  const bytes = await readObject(bucket, row.key!, row.size, row.sha256!);
+  // A share, pause or assignment can change while waiting for R2.
+  const [current] = await db.select({ id: files.id }).from(files)
+    .where(and(scope(actor, taskId), eq(files.id, id), eq(files.objectKey, row.key!)));
+  if (!current) missing();
+  return { media: row.media, bytes };
 }
 
-export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string) {
+export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {
   if (!validAttachmentId.test(id)) missing();
   if (!actor.userId) forbidden();
   const [row] = await db.delete(files).where(and(scope(actor, taskId), eq(files.id, id)))
-    .returning({ id: files.id });
+    .returning({ key: files.objectKey });
   if (!row) missing();
+  // D1 revoked access and durably queued deletion in the same statement.
+  if (row.key) await removeObject(db, bucket, row.key).catch(() => {});
 }

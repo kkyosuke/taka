@@ -32,19 +32,24 @@ log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 apply() {
   local stage=$1 markers
-  local resources='D1Database|WorkerVersion|WorkersDeployment|WorkersCustomDomain|WorkersCronTrigger'
+  local resources='R2Bucket|D1Database|WorkerVersion|WorkersDeployment|WorkersCustomDomain|WorkersCronTrigger'
   local http='400 Bad Request|401 Unauthorized|403 Forbidden|404 Not Found|409 Conflict|413 Request Entity Too Large|429 Too Many Requests'
   local errors='Authentication error|already exists|not enabled|exceeded|not authorized|permission denied|invalid binding|timed out|not found'
   shift
   pulumi up "${args[@]}" --yes "$@" 2>&1 | tee "$log" || {
     markers=$(grep -Ei 'error|failed|forbidden|unauthorized' "$log" |
       grep -Eow "$resources|$http|$errors" | sort -u | paste -sd ' ' || true)
+    if [[ $stage == Storage && $markers == *403* ]]; then
+      fail "Check account Workers R2 Storage Edit and D1 Edit permissions. $markers"
+    fi
     fail "$stage failed. $markers"
   }
 }
 
-# On the first run the database must exist before any code receives traffic.
-apply D1 --target "urn:pulumi:${stack}::taka::cloudflare:index/d1Database:D1Database::taka-db"
+# On the first run both storage resources must exist before any code receives traffic.
+apply Storage \
+  --target "urn:pulumi:${stack}::taka::cloudflare:index/d1Database:D1Database::taka-db" \
+  --target "urn:pulumi:${stack}::taka::cloudflare:index/r2Bucket:R2Bucket::taka-attachments"
 database_id=$(pulumi stack output databaseId --stack "$stack") || fail "Cannot read D1 ID"
 [[ "$database_id" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$database_id" != 00000000-0000-0000-0000-000000000000 ]] || fail "Invalid D1 ID"
 (
