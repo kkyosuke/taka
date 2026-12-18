@@ -206,7 +206,58 @@ function assignmentCard(row, html) {
   return `<div class="assignment-wrap">${html}<div class="assignment-footer">${liveBoard.assignmentButton(row)}</div></div>`;
 }
 
+const openMobileMessages = new Set();
+
+function compactMobileTaskMessages(list) {
+  for (const node of list.querySelectorAll(".task-list-message")) {
+    if ((liveBoard && !node.hasAttribute("data-mobile-message-ready")) || !node.getClientRects().length ||
+        node.closest("details") || node.contains(document.activeElement)) continue;
+    const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+    if (node.getBoundingClientRect().height <= lineHeight * 3 + 1) continue;
+    const id = node.closest("[data-mobile-task]").dataset.mobileTask;
+    const excerpt = document.createElement("div");
+    excerpt.className = "mobile-task-excerpt";
+    const text = Array.from(node.innerText.trim());
+    excerpt.textContent = text.slice(0, 180).join("") + (text.length > 180 ? "…" : "");
+    const disclosure = document.createElement("details");
+    disclosure.className = "mobile-task-message";
+    disclosure.innerHTML = '<summary><span class="mobile-task-message__show">本文を表示</span><span class="mobile-task-message__hide">本文を閉じる</span></summary>';
+    disclosure.open = openMobileMessages.has(id);
+    disclosure.addEventListener("toggle", () => {
+      if (!disclosure.isConnected) return;
+      if (disclosure.open) openMobileMessages.add(id);
+      else openMobileMessages.delete(id);
+    });
+    node.before(excerpt, disclosure);
+    disclosure.append(node);
+  }
+}
+
+async function prepareBoardMessages(surface, restoreFocus) {
+  const pending = liveBoard && surface.id === "list"
+    ? [...surface.querySelectorAll("[data-board-message]:not([data-rendering])")]
+    : [];
+  if (liveBoard) await hydrateBoardTaskMessages(surface);
+  if (surface.id !== "list") return;
+  pending.forEach((node) => node.setAttribute("data-mobile-message-ready", ""));
+  compactMobileTaskMessages(surface);
+  if (restoreFocus && document.activeElement === document.body) {
+    const row = [...surface.querySelectorAll("[data-mobile-task]")]
+      .find((item) => item.dataset.mobileTask === restoreFocus.id);
+    const original = restoreFocus.href && [...(row?.querySelectorAll(".task-list-message a") ?? [])]
+      .find((link) => link.getAttribute("href") === restoreFocus.href);
+    (original || row?.querySelector(".mobile-task-message summary") || row?.querySelector(".task-list-detail"))
+      ?.focus({ preventScroll: true });
+  }
+}
+
 function renderBoard() {
+  const list = $("#list");
+  const focusedMobileMessage = document.activeElement?.closest("#list .mobile-task-message");
+  const restoreFocus = focusedMobileMessage ? {
+    id: focusedMobileMessage.closest("[data-mobile-task]").dataset.mobileTask,
+    href: document.activeElement.getAttribute("href"),
+  } : undefined;
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
   const exactNumber = isTaskNumberQuery(q);
@@ -276,7 +327,7 @@ function renderBoard() {
   const boardCard = (r) =>
     assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) =>
-    assignmentCard(r, `<article class="row task-list-card">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
+    assignmentCard(r, `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
   const activeColumns = k === -1
     ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
     : [k];
@@ -312,11 +363,9 @@ function renderBoard() {
   } else {
     $("#list").innerHTML = boardFeed.render("mobile", mobileItems, mobileCard, empty);
   }
-  boardFeed.activate(liveBoard ? hydrateBoardTaskMessages : undefined);
-  if (liveBoard) {
-    hydrateBoardTaskMessages($("#board"));
-    hydrateBoardTaskMessages($("#list"));
-  }
+  boardFeed.activate(prepareBoardMessages);
+  if (liveBoard) void prepareBoardMessages($("#board"));
+  void prepareBoardMessages(list, restoreFocus);
 
   for (const button of document.querySelectorAll("[data-board-history]")) {
     button.addEventListener("click", () => {
@@ -418,7 +467,7 @@ dialog.oncancel = (e) => {
 };
 document.addEventListener("click", (e) => {
   let a = e.target.closest("a");
-  if (!a && e.button === 0 && !e.target.closest("button, input, select, textarea")) {
+  if (!a && e.button === 0 && !e.target.closest("button, input, select, textarea, .mobile-task-message")) {
     const card = e.target.closest(".task-list-card");
     const selection = window.getSelection();
     if (card && (selection?.isCollapsed !== false || !card.contains(selection.anchorNode)))
@@ -517,6 +566,7 @@ if (typeof ResizeObserver !== "undefined")
   new ResizeObserver(updateTaskBoardHeaderOffset).observe(globalHeader, { box: "border-box" });
 
 phone.addEventListener("change", renderTodo);
+window.addEventListener("resize", () => compactMobileTaskMessages($("#list")));
 preferences.init();
 watchTodoKeyboard();
 window.onpopstate = route;
