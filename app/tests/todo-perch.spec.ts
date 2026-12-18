@@ -85,6 +85,18 @@ for (const { width, height, motion, octet } of [
       expect(scrolled.birdTop).toBeLessThan(scrolled.headerBottom);
       expect(scrolled.y - initial.y).toBeCloseTo(initial.scroll - scrolled.scroll, 1);
       expect(scrolled.foot).toBeCloseTo(initial.foot, 1);
+      // Test the paint order, not only geometry behind the sticky header.
+      expect(await perched.evaluate((bird: HTMLImageElement) => {
+        const header = document.querySelector("body > header")!;
+        const box = bird.getBoundingClientRect();
+        const y = Math.max(1, Math.min(box.bottom - 2, header.getBoundingClientRect().bottom - 2));
+        bird.style.pointerEvents = "auto";
+        try {
+          return document.elementFromPoint(box.left + box.width / 2, y)?.closest("header") === header;
+        } finally {
+          bird.style.removeProperty("pointer-events");
+        }
+      })).toBe(true);
 
       const textbox = cards.getByRole("textbox");
       await textbox.focus();

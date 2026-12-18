@@ -91,6 +91,11 @@
   #page-todo:has(.todo-flight-stage[data-phase="land"]) .parcel {
     overflow: clip;
   }
+  /* The sticky app chrome always covers the card as it scrolls beneath it;
+     the flying layer still sits above the orb during takeoff. */
+  body[data-authenticated]:has(#page-todo:not([hidden])) > header {
+    z-index: 2;
+  }
   /* The standing mascot is part of the real card, not a fixed overlay.
      Its yellow feet (near 80% of the image) touch the card's top edge. */
   .todo-perched-bird {
@@ -103,7 +108,7 @@
     max-width: none;
     object-fit: contain;
     pointer-events: none;
-    z-index: 2;
+    z-index: 1;
   }
   /* Re-show the full mascot at exactly the flying mascot's last pose.
      The old clipped patrol bird is only used for the send-off animation. */
