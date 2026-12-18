@@ -748,6 +748,18 @@ details[open] summary:after {
 .contact .btn {
   gap: 14px;
 }
+.contact-note {
+  width: fit-content;
+  max-width: min(100%, 25em);
+  margin: 12px auto 0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  color: white;
+  background: #063da5;
+  font-size: 14px;
+  line-height: 1.6;
+  text-wrap: balance;
+}
 footer .wrap {
   justify-content: space-between;
   gap: 24px;
