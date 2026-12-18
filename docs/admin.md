@@ -47,3 +47,7 @@ GET は `section` で画面を選び、`actor` と `data` を返す。ダッシ�
 | notice | title（1〜80 文字）、body（1〜2,000 文字）、category（maintenance / feature / news）、status（draft / published / ended）。更新時は id と version（更新時刻 date）も指定 |
 
 POST の `version` は GET の各時刻を `Date.parse` でミリ秒に変換した整数。公開中の記事は公開終了か更新を選ぶ。公開予約は既存データの表示に対応する。
+
+## ユーザー別の同意履歴
+
+「ユーザー管理」でユーザーを検索し、「詳細」で最新版への同意状況と文書ごとの版・同意日時を確認できる。運営者による代理同意や過去の同意の編集はできない。[改定手順と同意の仕様](legal.md)を参照。

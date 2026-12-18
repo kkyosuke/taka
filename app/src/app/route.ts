@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { accepted } from "@/server/legal";
 import pages from "../../.generated/pages.json";
 import { renderNews } from "@/server/admin/news";
 import { publicNews } from "@/server/admin/read";
@@ -7,6 +9,12 @@ export async function GET(request: Request) {
   const session = await getSession();
   const guide = new URL(request.url).searchParams.get("view") === "plugins";
   const page = session && !guide ? "board" : "site";
+  if (
+    session &&
+    !guide &&
+    !(await accepted(getTaskDatabase(), { userId: session.user.id }))
+  )
+    redirect("/consent");
   let html = pages[page];
   if (page === "site") {
     html = html.replace(

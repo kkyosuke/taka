@@ -17,11 +17,23 @@ test("公開サイトからサンプルの Todo と MCP 設定を試せる", asy
   await demo.getByRole("link", { name: /Codex/ }).click();
   await expect(demo.getByText(/Streamable HTTP/).first()).toBeVisible();
   await page.getByRole("button", { name: "閉じる" }).click();
-  await page.getByRole("button", { name: "利用規約" }).click();
-  await page.getByRole("dialog").getByText("お問い合わせ").click();
+  const contact = "https://kyosuke.dev/about#contact";
   await expect(
-    page.getByRole("button", { name: "下書きをコピー" }),
-  ).toBeVisible();
+    page.getByRole("link", { name: "お問い合わせフォーム" }),
+  ).toHaveAttribute("href", contact);
+  await page.getByRole("link", { name: "利用規約" }).click();
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(
+    page.getByRole("link", { name: "kyosuke.dev のお問い合わせフォーム" }),
+  ).toHaveAttribute("href", contact);
+  await page.getByRole("link", { name: "プライバシーポリシー" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "プライバシーポリシー",
+  );
+  await expect(
+    page.getByRole("link", { name: "kyosuke.dev のお問い合わせフォーム" }),
+  ).toHaveAttribute("href", contact);
 });
 
 test("公開サイト、デモ、認証画面で鷹のアイコンを使える", async ({ page }) => {

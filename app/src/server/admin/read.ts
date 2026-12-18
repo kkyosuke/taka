@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { legalDocument, legalAcceptance } from "../db/schema/legal.ts";
+import {
+  inArray,
+  max,
+  and,
+  asc,
+  desc,
+  eq,
+  isNull,
+  lte,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, board } from "../db/schema/board.ts";
 import {
@@ -135,7 +147,7 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams) {
   );
   if (section === "users") {
     const now = Date.now();
-    return db
+    const rows = await db
       .select({
         ...identity,
         total,
@@ -155,6 +167,33 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams) {
       .orderBy(desc(people.registeredAt), asc(people.id))
       .limit(size)
       .offset(offset);
+    if (!rows.length) return [];
+    const consents = await db
+      .select()
+      .from(legalAcceptance)
+      .where(
+        inArray(
+          legalAcceptance.userId,
+          rows.map((row) => row.id),
+        ),
+      )
+      .orderBy(desc(legalAcceptance.acceptedAt), desc(legalAcceptance.kind));
+    const versions = await db
+      .select({ kind: legalDocument.kind, version: max(legalDocument.version) })
+      .from(legalDocument)
+      .groupBy(legalDocument.kind);
+    return rows.map((row) => {
+      const history = consents.filter((d) => d.userId === row.id);
+      return {
+        ...row,
+        history,
+        current:
+          versions.length === 2 &&
+          versions.every((v) =>
+            history.some((h) => h.kind === v.kind && h.version === v.version),
+          ),
+      };
+    });
   }
   if (section === "operators") {
     return db

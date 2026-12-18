@@ -1,4 +1,4 @@
-import { agentClient, registerAgent } from "./task-client";
+import { agentClient, registerAgent, confirmPolicies } from "./task-client";
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -41,6 +41,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   expect(recipient).toBe(email);
   await page.getByLabel("確認コード").fill(otp);
   await button("確認して続ける").click();
+  await confirmPolicies(page);
   await expect(page.getByText(email, { exact: true })).toBeVisible();
   await page.getByPlaceholder("例　自分のスマホ").fill("試験用パスキー");
   await button("パスキーを登録").click();

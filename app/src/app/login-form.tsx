@@ -199,6 +199,16 @@ export default function LoginForm({
           {busy ? "処理中…" : sent ? "確認して続ける" : "確認コードを送信"}
         </button>
       </form>
+      {!sent && (
+        <p className="legal-links">
+          <a href="/terms" target="_blank" rel="noreferrer">
+            利用規約
+          </a>
+          <a href="/privacy" target="_blank" rel="noreferrer">
+            プライバシーポリシー
+          </a>
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

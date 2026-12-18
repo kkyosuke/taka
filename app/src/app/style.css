@@ -296,3 +296,88 @@ small {
   margin-top: 6px;
   padding: 12px;
 }
+
+/* Legal documents and the signed-in confirmation step. */
+body:has(.legal-document, .legal-form) {
+  background: white;
+}
+main:has(.legal-document) {
+  max-width: 760px;
+  margin-block: clamp(24px, 6vw, 64px);
+}
+.legal-document p {
+  font-size: 15px;
+  color: var(--ink);
+  line-height: 1.95;
+}
+.legal-document .edition {
+  font-size: 13px;
+  color: var(--blue);
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.legal-document .summary {
+  margin: 20px 0 32px;
+  padding: 14px 18px;
+  background: #f3f7fe;
+  border-left: 4px solid #ffca0b;
+}
+.legal-document h2 {
+  margin-top: 30px;
+  font-size: 18px;
+}
+.legal-document section p + p {
+  margin-top: 12px;
+}
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+  font-size: 13px;
+  margin-top: 20px;
+}
+.legal-form h1,
+.legal-form .identity {
+  text-align: center;
+}
+.legal-form .identity {
+  margin: 6px 0 18px;
+}
+.legal-form form {
+  gap: 0;
+}
+.legal-item {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.legal-item a {
+  font-size: 16px;
+}
+.legal-item p {
+  margin-top: 6px;
+}
+.legal-item label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  cursor: pointer;
+}
+.legal-item input {
+  width: 21px;
+  height: 21px;
+  margin: 0;
+  accent-color: var(--blue);
+  flex-shrink: 0;
+}
+.legal-item .accepted {
+  color: #036347;
+  font-weight: bold;
+}
+.legal-form .link {
+  margin-top: 3px;
+}
+.legal-form .error {
+  margin: 0 0 12px;
+}

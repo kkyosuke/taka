@@ -37,8 +37,8 @@
 ## 公開前の確認事項
 
 - [x] 公開先を `taka.kyosuke.dev` に決定し、`.mcp.json`、表示情報、スキルと手順書を切り替える。
-- [ ] サポート窓口を確定する。
-- [ ] 利用規約・プライバシーポリシーの草案を確定し、ログインせずに直接読める URL を用意する。取得データ、保存期間、削除手順、第三者提供と問い合わせ方法を確認する。
+- [x] [サポート窓口](https://kyosuke.dev/about#contact)を決定。
+- [ ] 本番反映後に [利用規約](https://taka.kyosuke.dev/terms) と [プライバシーポリシー](https://taka.kyosuke.dev/privacy) を未ログインで開き、取得データ、保存期間、削除手順、第三者提供と問い合わせ方法が実際の運用と一致することを確認する。
 - [ ] 配布ライセンスと公開者情報を確認し、確定した情報だけをマニフェストに反映する。
 - [ ] 公開先で Codex と ChatGPT をそれぞれ接続し、上のシナリオを実行する。審査用アクセス方法と必要なテストデータを用意する。
 - [ ] [OpenAI の申請案内](https://developers.openai.com/plugins/deploy/submission) と [ガイドライン](https://developers.openai.com/plugins/plugin-guidelines) で、対象製品、提出方法、最新の必須項目を確認する。公開者の承認後に申請する。

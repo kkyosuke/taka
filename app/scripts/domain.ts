@@ -25,6 +25,7 @@ export function migrateDomain(db: DatabaseSync) {
     ],
     ["0004_web_requests", read("0004_web_requests.sql")],
     ["0005_mcp_oauth", read("0005_mcp_oauth.sql")],
+    ["0006_legal_consent", read("0006_legal_consent.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

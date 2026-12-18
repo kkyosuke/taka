@@ -1,0 +1,119 @@
+import { test, expect } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
+import { authenticate, registerAgent, confirmPolicies } from "./task-client";
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
+test("同意前のアクセス拒否、片方の改定、旧版、再同意後の復帰", async ({
+  page,
+}) => {
+  const api = page.request;
+  expect((await api.get("/api/legal")).status()).toBe(401);
+  expect((await api.get("/privacy?v=0")).status()).toBe(404);
+  await authenticate(page, "legal@example.test");
+  const origin = new URL(page.url()).origin;
+  const get = async () => (await api.get("/api/legal")).json();
+  const { subject, documents } = await get();
+  const versions = Object.fromEntries(
+    documents.map((d: { kind: string; version: number }) => [
+      d.kind,
+      d.version,
+    ]),
+  );
+  const data = { subject, ...versions, confirmed: ["terms", "privacy"] };
+  const send = async (body: object, from = origin) =>
+    (
+      await api.post("/api/legal", { headers: { origin: from }, data: body })
+    ).status();
+  expect(await send(data, "https://other.example")).toBe(403);
+  expect(await send({ ...data, subject: "other" })).toBe(403);
+  expect(await send({ ...data, confirmed: ["terms"] })).toBe(400);
+  expect((await api.get("/api/tasks/board")).status()).toBe(403);
+  await expect(
+    page.getByRole("button", { name: "同意して続ける" }),
+  ).toBeDisabled();
+  await page.screenshot({
+    path: test.info().outputPath("consent.png"),
+    fullPage: true,
+  });
+  await confirmPolicies(page);
+  const { token } = await registerAgent(page, "Test");
+  const ai = () =>
+    api.get("/api/tasks", { headers: { authorization: "Bearer " + token } });
+  expect((await ai()).status()).toBe(200);
+  const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+  try {
+    sqlite
+      .prepare(
+        "INSERT INTO legal_document VALUES ('terms',?,'2026-12-21','改定テスト','変更内容')",
+      )
+      .run(versions.terms + 1);
+  } finally {
+    sqlite.close();
+  }
+  expect(await send(data)).toBe(409);
+  expect((await ai()).status()).toBe(403);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#tasks");
+  await expect(
+    page.getByRole("heading", { name: "改定内容のご確認" }),
+  ).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  expect(
+    (
+      await api.post("/api/auth/update-user", {
+        headers: { origin },
+        data: { name: "before consent" },
+      })
+    ).status(),
+  ).toBe(403);
+  expect(
+    (
+      await api.post("/api/tasks/requests", {
+        headers: { origin },
+        data: { title: "blocked", requestId: crypto.randomUUID() },
+      })
+    ).status(),
+  ).toBe(403);
+  expect(
+    (
+      await api.post("/mcp", {
+        headers: { authorization: "Bearer " + token },
+        data: {},
+      })
+    ).status(),
+  ).toBe(403);
+  await page.screenshot({
+    path: test.info().outputPath("reconfirm.png"),
+    fullPage: true,
+  });
+  await expect(page.getByText("同意済み")).toBeVisible();
+  await page.getByRole("checkbox").check();
+  await page.route("**/api/legal", (route) => route.abort(), { times: 1 });
+  const accept = page.getByRole("button", { name: "同意して続ける" });
+  await accept.click();
+  await expect(page.locator("main").getByRole("alert")).toContainText("再試行");
+  expect((await ai()).status()).toBe(403);
+  await accept.click();
+  await expect(page).toHaveURL(/\/#tasks$/);
+  expect((await ai()).status()).toBe(200);
+  await page.goto("/account");
+  await expect(page.getByRole("link", { name: /利用規約 第/ })).toHaveCount(2);
+  await page
+    .getByRole("link", { name: "利用規約 第" + versions.terms + "版" })
+    .click();
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
+});
+
+test("未同意ならログアウトでき、次回ログイン時にも確認が必要", async ({
+  page,
+}) => {
+  const email = "declined@example.test";
+  await authenticate(page, email);
+  await page.getByRole("button", { name: "同意せずログアウト" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await page.request.get("/api/legal")).status()).toBe(401);
+  await authenticate(page, email);
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(
+    page.getByRole("button", { name: "同意して続ける" }),
+  ).toBeDisabled();
+});

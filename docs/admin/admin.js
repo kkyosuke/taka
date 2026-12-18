@@ -434,6 +434,12 @@ function userDetail(i) {
     "AI 接続数": u.agents,
   };
   if (u.reason) data["停止理由"] = u.reason;
+  if (hosted) {
+    data["最新版への同意"] = u.current ? "同意済み" : "未同意";
+    for (const d of u.history) {
+      data[(d.kind === "terms" ? "利用規約" : "プライバシーポリシー") + " 第" + d.version + "版"] = d.date + " 同意（日本時間）";
+    }
+  }
   openDialog(
     "ユーザー詳細",
     `<div class="split person-detail">${person(u, i)}${badge(u.status, true)}</div>${details(data)}`,

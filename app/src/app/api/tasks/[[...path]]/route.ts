@@ -1,3 +1,4 @@
+import { accepted, consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
@@ -42,11 +43,16 @@ async function respond(request: Request, context: Context) {
     )
       forbidden();
     const db = getTaskDatabase();
+    const session = authorization === null ? await getSession() : null;
+    if (session && !(await accepted(db, { userId: session.user.id })))
+      return consentRequired();
     const actor = await resolveActor(
       db,
       authorization,
-      async () => (await getSession())?.user.id,
+      async () => session?.user.id,
     );
+    if (actor.agentId && !(await accepted(db, { boardId: actor.boardId })))
+      return consentRequired();
     const { path = [] } = await context.params;
     const [id, action] = path;
     if (id === "requests") {

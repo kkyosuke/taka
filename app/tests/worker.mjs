@@ -247,6 +247,20 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     .getSetCookie()
     .map((h) => h.split(";")[0])
     .join("; ");
+  const accept = async (terms, privacy, confirmed, status = 200) => {
+    const { subject } = await (
+      await check("/api/legal", 200, { headers: { cookie } })
+    ).json();
+    return check("/api/legal", status, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ subject, terms, privacy, confirmed }),
+    });
+  };
+  await check("/terms", 200);
+  await check("/privacy", 200);
+  await check("/api/tasks/board", 403, { headers: { cookie } });
+  await accept(1, 1, ["terms", "privacy"]);
   const create = {
     method: "POST",
     headers: { cookie, origin, "content-type": "application/json" },
@@ -382,6 +396,16 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   };
+  await check("/mcp", 200, mcp);
+  await db
+    .prepare(
+      "INSERT INTO legal_document VALUES ('privacy',2,'2026-12-20','改定','プライバシー改定')",
+    )
+    .run();
+  await check("/mcp", 403, mcp);
+  await check("/api/tasks/board", 403, { headers: { cookie } });
+  await accept(1, 1, ["privacy"], 409);
+  await accept(1, 2, ["privacy"]);
   await check("/mcp", 200, mcp);
   await check("/oauth/revoke", 200, {
     method: "POST",
