@@ -320,6 +320,10 @@ document.addEventListener("click", (e) => {
 });
 function route() {
   const [target, id] = location.hash.slice(1).split("/");
+  $(".mcp-link").setAttribute(
+    "aria-current",
+    ["agents", "mcp"].includes(target) ? "page" : "false",
+  );
   const setting = preferences.title(target);
   const page = setting
     ? "settings"

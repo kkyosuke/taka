@@ -3,7 +3,7 @@ header {
   position: relative;
   z-index: 3;
 }
-.hawk-link,
+.mcp-link,
 #profile,
 .initials,
 .s-tile,
@@ -13,29 +13,41 @@ header {
   place-items: center;
   flex: none;
 }
-.hawk-link,
+.mcp-link,
 #profile,
 .s-code button,
 .s-top button {
   width: 44px;
   height: 44px;
 }
-.hawk-link {
-  position: relative;
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
 }
-.hawk-link img {
+.brand {
+  flex: none;
+  min-height: 44px;
+}
+.brand-mascot {
   height: 44px;
 }
-.hawk-link:after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 3px;
-  width: 9px;
-  height: 9px;
-  background: #11ae81;
-  border: 2px solid white;
+.mcp-link {
+  color: var(--blue);
   border-radius: 50%;
+}
+.mcp-link svg {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  box-sizing: content-box;
+  border-radius: 8px;
+  background: var(--tint);
+}
+.mcp-link:hover svg,
+.mcp-link[aria-current="page"] svg {
+  background: #e0edff;
 }
 .initials {
   width: 36px;
@@ -507,7 +519,7 @@ body:has(#page-settings:not([hidden])) {
     height: 53px;
     gap: 4px;
   }
-  .hawk-link img {
+  .brand-mascot {
     height: 41px;
   }
   #settings-menu {
