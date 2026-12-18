@@ -69,6 +69,8 @@ jobs:
        ((inputs.target == 'dev' && github.ref_type == 'branch') ||
         (inputs.target == 'prd' && github.ref == 'refs/heads/main')))
     needs: verify
+    outputs:
+      deployed: ${{ steps.release.outputs.deployed }}
     environment: ${{ github.event_name == 'push' && 'dev' || inputs.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -86,11 +88,19 @@ jobs:
       - *worker
       - *pulumi
       - name: Check current branch head
+        id: head
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+        run: bash infra/check-release-head.sh
       - name: Pulumi ${{ env.TARGET }}
-        run: bash infra/release.sh "$ACTION" "$TARGET"
+        id: release
+        if: steps.head.outputs.current == 'true'
+        shell: bash
+        run: |
+          bash infra/release.sh "$ACTION" "$TARGET"
+          if [[ "$ACTION" == up ]]; then
+            printf 'deployed=true\n' >> "$GITHUB_OUTPUT"
+          fi
         env:
           ACTION: ${{ github.event_name == 'push' && 'up' || inputs.action }}
           CREATE_STACK: ${{ github.event_name == 'workflow_dispatch' && inputs.create_stack }}
@@ -112,7 +122,7 @@ jobs:
     needs: deploy
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.deploy.result == 'success' &&
+      needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' &&
       (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')
     environment: prd
     runs-on: ubuntu-24.04

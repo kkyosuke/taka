@@ -1,0 +1,136 @@
+import { expect, test } from "@playwright/test";
+import { login, registerAgent, agentClient } from "./task-client";
+
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.161" } });
+
+test("AIの候補を詳細とTodoで下書きにし、編集後の本文だけを一度送信する", async ({
+  page,
+}) => {
+  await login(page, "reply-options@example.test");
+  const agent = await registerAgent(page, "ChatGPT");
+  const api = agentClient(page, agent.token);
+  const { id } = await api(
+    "",
+    {
+      title: "TAKA MCPの接続説明に確認待ちルールを追加",
+      description: "接続時にAIへ渡す案内を更新します。",
+    },
+    201,
+  );
+  const path = "/" + id;
+  await api(path + "/claim", {});
+  const replyOptions = [
+    "マージしました。",
+    "修正をお願いします。",
+    "却下しました。",
+  ];
+  const message =
+    "PRの変更内容を確認してください。確認待ちのルールと、返信を受けてから再開する手順を追記しました。";
+  await api(path + "/questions", { version: 1, message, replyOptions });
+  await page.reload();
+  const todo = page.locator("#cards");
+  const detail = page.locator("#w02");
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(todo.locator(".reply-options button")).toHaveText(
+      replyOptions,
+    );
+    await expect(todo.locator("textarea")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: test.info().outputPath("todo-" + width + ".png"),
+    });
+    await todo.locator(".cardtitle").click();
+    await expect(detail.locator(".reply-options button")).toHaveText(
+      replyOptions,
+    );
+    await expect(detail.locator(".reply-options")).toBeInViewport();
+    expect(await detail.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.screenshot({
+      path: test.info().outputPath("detail-" + width + ".png"),
+    });
+    if (width !== 1280) await detail.locator(".w-return").click();
+  }
+  const field = detail.locator("textarea");
+  const select = (i: number) =>
+    detail.getByRole("button", { name: replyOptions[i] }).click();
+  const replies: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith(path + "/replies")) replies.push(r.url());
+  });
+  await select(0);
+  await expect(field).toHaveValue(replyOptions[0]);
+  await select(2);
+  await expect(field).toHaveValue(replyOptions[2]);
+  expect((await api(path)).version).toBe(2);
+  expect(replies).toHaveLength(0);
+  const final = "却下しました。内容を再検討してください。";
+  await field.fill(final);
+  page.once("dialog", (d) => d.dismiss());
+  await select(1);
+  await expect(field).toHaveValue(final);
+  await detail.locator(".w-return").click();
+  await expect(todo.locator(".reply-options")).toHaveCount(1);
+  await expect(todo.locator("textarea")).toHaveValue(final);
+  await page.route("**/api/tasks/*/replies", (route) => route.abort(), {
+    times: 1,
+  });
+  const send = todo.locator('button[type="submit"]');
+  await send.click();
+  await expect(todo.getByRole("alert")).toBeVisible();
+  await expect(todo.locator("textarea")).toHaveValue(final);
+  await send.click();
+  await expect(todo.locator(".reply-options")).toHaveCount(0);
+  expect(await api(path)).toMatchObject({
+    version: 3,
+    latestKind: "reply",
+    message: final,
+    replyOptions: null,
+  });
+  await api(path + "/resume", { version: 3, message: "再検討します。" });
+  await api(path + "/questions", {
+    version: 4,
+    message: "ご希望を教えてください。",
+  });
+  await page.reload();
+  await expect(todo.locator("textarea")).toHaveValue("");
+  await expect(todo.locator(".reply-options")).toHaveCount(0);
+  await api(path + "/replies", { version: 5, message: "AIによる返信" }, 403);
+});
+
+test("小さい画面でも長文とタグを含む候補をテキストとして選択できる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page, "long-reply-options@example.test");
+  const agent = await registerAgent(page, "ChatGPT");
+  const api = agentClient(page, agent.token);
+  const { id } = await api("", { title: "表示内容の確認" }, 201);
+  await api("/" + id + "/claim", {});
+  const replyOptions = [
+    "<b>承認</b>",
+    "あ".repeat(80),
+    "a".repeat(80),
+    "保留します。",
+  ];
+  await api("/" + id + "/questions", {
+    version: 1,
+    message: "どの内容で進めますか？",
+    replyOptions,
+  });
+  await page.reload();
+  const todo = page.locator("#cards");
+  const buttons = todo.locator(".reply-options button");
+  await expect(buttons).toHaveText(replyOptions);
+  await expect(buttons.locator("b")).toHaveCount(0);
+  await buttons.last().click();
+  await expect(todo.locator("textarea")).toHaveValue(replyOptions[3]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await expect(todo.locator('button[type="submit"]')).toBeInViewport();
+});

@@ -14,9 +14,14 @@ import { join, resolve } from "node:path";
 const files = {
   service: "src/server/tasks/service.ts",
   sql: "drizzle/0007_task_planning.sql",
+  options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["service", "replyOptions: options.data", "replyOptions: null"],
+  ["service", 'kind === "question" ? ["replyOptions"]', 'true ? ["replyOptions"]'],
+  ["options", "NEW.kind <> 'question'", "0"],
+  ["options", "type <> 'text'", "0"],
   ["service", ">= HOUR", "> HOUR"],
   ["service", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
   ["service", "< 5 * 60_000", "< 10 * 60_000"],
