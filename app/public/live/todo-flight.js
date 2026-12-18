@@ -83,7 +83,7 @@ window.takaTodoFlight = (() => {
     const duration = 420;
     const eased = "cubic-bezier(.18,.74,.35,1)";
     const landing = card.animate([
-      { transform: `translateX(${distance}px) rotate(.7deg)`, easing: eased },
+      { transform: `translateX(${distance}px)`, easing: eased },
       { transform: "none", offset: .78 },
       { transform: "none" },
     ], duration);
