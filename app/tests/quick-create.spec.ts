@@ -77,7 +77,7 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
       requests: [expect.objectContaining({ id: task_id, quickProjectOpen: true, projectId: null, description: brief })],
       projects: expect.arrayContaining([{ id: web, name: "Web" }, { id: wrong, name: "別分類" }]),
     });
-    const [entry] = list.structuredContent!.requests as { assignmentVersion: number; requestVersion: number }[];
+    const [entry] = (list.structuredContent as { requests: { assignmentVersion: number; requestVersion: number }[] }).requests;
     const route = {
       task_id, reason: "同じ検索の完了実績", project_id: web, project_evidence_task_id: past.id,
       project_confidence: "high", assignment_version: entry.assignmentVersion, request_version: entry.requestVersion,
