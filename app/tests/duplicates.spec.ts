@@ -17,7 +17,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   const detail = page.locator("#w02");
   const action = detail.getByRole("button", { name: "同じ作業のタスクをまとめる" });
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
-  const query = picker.getByRole("searchbox", { name: "タスク名で検索" });
+  const query = picker.getByRole("searchbox", { name: "タスク名・番号で検索" });
   const target = picker.getByLabel("代表タスク", { exact: true });
   const submit = picker.getByRole("button", { name: "まとめる", exact: true });
   const open = async () => {
@@ -28,7 +28,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 820 });
     await open();
-    await expect(query).toHaveAttribute("placeholder", "タスク名の一部を入力");
+    await expect(query).toHaveAttribute("placeholder", "タスク名の一部、または #123");
     await expect(query).toHaveCSS("border-top-width", "1px");
     await expect(query).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(query).not.toHaveCSS("background-color", "rgb(255, 255, 255)");

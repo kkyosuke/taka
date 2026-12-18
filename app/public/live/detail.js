@@ -34,7 +34,7 @@ async function openTask(row, origin) {
   const same = detailIsOpen() && dialog.dataset.task === row.id;
   let preserveBackFocus = false;
   const back =
-    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code">TK-${row.shortId}</span></div>`;
+    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code task-number">${taskCode(row)}</span></div>`;
   dialog.dataset.task = row.id;
   if (!same) {
     dialog.innerHTML = `<div class="w-max w-inner">
@@ -197,7 +197,7 @@ function openDuplicatePicker(task, save, opener) {
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
   picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部を入力" autofocus>
+    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" autofocus>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
@@ -210,9 +210,10 @@ function openDuplicatePicker(task, save, opener) {
   const selectCandidates = () => {
     const query = input.value.trim().toLocaleLowerCase();
     const prev = target.value;
+    const exactNumber = isTaskNumberQuery(query);
     target.replaceChildren(new Option("代表タスクを選択", ""), ...candidates
-      .filter((r) => r.raw.title.toLocaleLowerCase().includes(query))
-      .map((r) => new Option(`${r.raw.title} · ${duplicateStatus[r.raw.status]}`, r.id)));
+      .filter((r) => exactNumber ? taskCode(r) === query : r.raw.title.toLocaleLowerCase().includes(query))
+      .map((r) => new Option(`${r.raw.title} · ${taskCode(r)} · ${duplicateStatus[r.raw.status]}`, r.id)));
     if ([...target.options].some((o) => o.value === prev)) target.value = prev;
     submit.disabled = !target.value;
   };

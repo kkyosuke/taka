@@ -332,7 +332,7 @@ function renderDeck(waiting) {
    <div class="parcel">
     <article class="card">
       <a href="${link(task, "todo")}" class="cardtitle">
-        <div class="ticket">TK-${task.shortId ?? task.id}${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
+        <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>
       <h1>${task.title}</h1>
       <div class="author">${avatar(task.a)}${names[task.a]}

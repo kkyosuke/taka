@@ -10,6 +10,10 @@ const avatar = (a) =>
   `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
 const statusTag = (k) =>
   `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
+const isTaskNumberQuery = (query) => /^#\d+$/.test(query);
+const taskCode = (row) => Number.isSafeInteger(row.number) && row.number > 0
+  ? "#" + row.number
+  : "TK-" + (row.shortId ?? row.id);
 const link = (r, page) => `#${page}/${r.id}`;
 const tabs = (selector, labels, selected, choose) => {
   const el = $(selector);
@@ -176,7 +180,7 @@ function renderTodo() {
         (r) => `
   <article class="card">
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
-  <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
+  <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
       )
@@ -202,12 +206,14 @@ function assignmentCard(row, html) {
 function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
+  const exactNumber = isTaskNumberQuery(q);
   const matches = rows.filter(
     (r) =>
       (!agent ||
         (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || "none" : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
-      [
+      (exactNumber ? taskCode(r) === q : [
+        taskCode(r),
         `TK-${r.id}`,
         r.raw?.title ?? r.title,
         r.raw?.description,
@@ -217,7 +223,7 @@ function renderBoard() {
       ]
         .join(" ")
         .toLowerCase()
-        .includes(q),
+        .includes(q)),
   );
   const k = order[stateFilter];
   const isPastCompletion = (r) =>
@@ -225,7 +231,7 @@ function renderBoard() {
   const pastCompletions = matches.filter(isPastCompletion);
   const todayAndOpen = matches.filter((r) => !isPastCompletion(r));
   const visible = k !== -1 ? matches
-    : showPastCompletions ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
+    : showPastCompletions || exactNumber ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
   const group = (state) => visible.filter((r) => state === -1 || r.k === state);
   boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
   tabs(
@@ -255,7 +261,7 @@ function renderBoard() {
   const empty = '<div class="empty">該当するタスクはありません</div>';
   const heading = (i, count, id = "") =>
     `<h2${id ? ` id="${id}"` : ""} style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${count}</b></h2>`;
-  const historyButton = pastCompletions.length
+  const historyButton = !exactNumber && pastCompletions.length
     ? `<button type="button" data-board-history aria-expanded="${showPastCompletions}">${showPastCompletions ? "本日分のみ表示" : "過去分を表示"}</button>`
     : "";
   const historyHeading = (count) =>
@@ -265,9 +271,9 @@ function renderBoard() {
   const taskSnippet = (r) =>
     `<div class="task-list-message task-message${r.k === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
-    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) =>
-    assignmentCard(r, `<article class="row task-list-card">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
+    assignmentCard(r, `<article class="row task-list-card">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
   const activeColumns = k === -1
     ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
     : [k];
