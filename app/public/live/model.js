@@ -60,6 +60,7 @@ const formatTime = (iso) =>
 window.takaBoard = (() => {
   let data,
     loading = false,
+    initialError = false,
     sending = false,
     lastSnapshot = "",
     generation = 0;
@@ -109,7 +110,8 @@ window.takaBoard = (() => {
       ...projects.map((p) => [p.id, p.name]),
       ["none", "タグなし"],
     ]);
-    $("#project-filter").hidden = !projects.length;
+    $(".search select").disabled = false;
+    $("#project-filter").disabled = false;
     preferences.update(agents, projects, tasks);
     const stalled = tasks.filter((t) => t.stalled);
     const notice = $("#stall-alert");
@@ -217,6 +219,8 @@ window.takaBoard = (() => {
           reply: reply.body,
         });
     }
+  }
+  function setDate() {
     document.querySelectorAll(".title time").forEach(
       (el) =>
         (el.textContent = new Date().toLocaleDateString("ja-JP", {
@@ -227,11 +231,21 @@ window.takaBoard = (() => {
         })),
     );
   }
+  function initialPanel() {
+    return initialError
+      ? '<div class="empty board-load" role="alert">タスクを取得できませんでした。<button type="button" data-board-retry>再読み込み</button></div>'
+      : '<div class="empty board-load" role="status">タスクを読み込んでいます…</div>';
+  }
   function failure() {
+    if (!data) {
+      initialError = true;
+      refresh();
+      return;
+    }
     const el = $("#load-state");
     el.hidden = false;
-    el.innerHTML = "タスクを取得できませんでした。<button>再読み込み</button>";
-    el.querySelector("button").onclick = () => sync(true);
+    el.innerHTML =
+      'タスクを更新できませんでした。<button type="button" data-board-retry>再読み込み</button>';
   }
   async function sync(force = false) {
     if (
@@ -249,6 +263,10 @@ window.takaBoard = (() => {
       return;
     const ticket = ++generation;
     loading = true;
+    if (!data && initialError) {
+      initialError = false;
+      refresh();
+    }
     try {
       const snapshot = await api("board");
       if (ticket !== generation) return;
@@ -266,6 +284,7 @@ window.takaBoard = (() => {
       const first = !data;
       const active = dialog.open ? findTask(location.hash.split("/")[1]) : null;
       apply(snapshot);
+      setDate();
       lastSnapshot = serialized;
       refresh();
       if (first) route();
@@ -371,16 +390,17 @@ window.takaBoard = (() => {
     );
   }
   function renderRuns() {
+    const pending = !data;
     const today = plans.flatMap((p) => p.today);
     const count = (k) => today.filter((r) => r.k === k).length;
     $("#overview").innerHTML =
-      `<img src="/brand/mascot.svg" alt=""><div><strong>今日の実行状況　<b>${count(3)}</b> / ${today.length} 件完了</strong><small>進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}</small></div>`;
+      `<img src="/brand/mascot.svg" alt=""><div><strong>今日の実行状況${pending ? "" : `　<b>${count(3)}</b> / ${today.length} 件完了`}</strong><small>${pending ? "実行件数を確認中" : `進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}`}</small></div>`;
     const matches = (p, i) => i === 0 || p.enabled === (i === 1);
     tabs(
       "#active",
       ["すべて", "有効", "停止中"].map(
         (label, i) =>
-          label + " <b>" + plans.filter((p) => matches(p, i)).length + "</b>",
+          label + " <b>" + (pending ? "–" : plans.filter((p) => matches(p, i)).length) + "</b>",
       ),
       planFilter,
       (i) => {
@@ -388,6 +408,10 @@ window.takaBoard = (() => {
         renderRuns();
       },
     );
+    if (pending) {
+      $("#plans").innerHTML = initialPanel();
+      return;
+    }
     const opened = new Map(
       Array.from(document.querySelectorAll("#plans details[open]"), (el) => [
         el.id,
@@ -440,6 +464,12 @@ window.takaBoard = (() => {
       "<span></span>";
     $("#page-tasks h1").after(notice);
     $("#project-filter").onchange = renderBoard;
+    document.addEventListener("click", (event) => {
+      if (event.target.closest("[data-board-retry]") && !loading) sync(true);
+    });
+    setDate();
+    refresh();
+    route();
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());
@@ -450,6 +480,8 @@ window.takaBoard = (() => {
   return {
     api,
     sync,
+    isReady: () => !!data,
+    initialPanel,
     start,
     send,
     emptyInbox,

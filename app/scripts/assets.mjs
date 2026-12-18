@@ -42,7 +42,10 @@ const demo = template.replace(
 await writeFile("public/demo/preview.html", demo);
 const board = demo
   .replace("<body>", "<body data-authenticated>")
-  .replace("</head>", '<link rel="stylesheet" href="/live/board.css"></head>')
+  .replace(
+    "</head>",
+    '<link rel="stylesheet" href="/live/board.css"><link rel="stylesheet" href="/live/board-loading.css"></head>',
+  )
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
@@ -57,11 +60,15 @@ const board = demo
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
     /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
-    '<select aria-label="担当 AI"></select><select id="project-filter" aria-label="プロジェクト"></select>',
+    '<select aria-label="担当 AI" disabled><option>すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option>全プロジェクト</option></select>',
   )
   .replace(
-    "<main>",
-    '<main><div id="load-state" role="status">タスクを読み込んでいます…</div>',
+    '<div id="cards"></div>',
+    '<div id="cards"><div class="empty board-load" role="status">タスクを読み込んでいます…</div></div>',
+  )
+  .replace(
+    "</main>",
+    '</main><div id="load-state" role="alert" hidden></div>',
   );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
