@@ -7,6 +7,12 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
   page,
 }) => {
   await login(page, "agent-disclosure@example.test");
+  // Keep this UI fixture's question out of the later notification test's batch.
+  const preference = await page.request.patch("/api/tasks/notifications", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { topic: "question", enabled: false },
+  });
+  expect(preference.ok()).toBe(true);
   const active = await registerAgent(page, '担当 AI "A"');
   const quiet = await registerAgent(page, "待機 AI");
   const api = agentClient(page, active.token);
