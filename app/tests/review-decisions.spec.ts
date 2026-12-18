@@ -20,12 +20,14 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
 
   const todo = page.locator("#cards");
   const field = todo.getByRole("textbox");
-  const choice = todo.getByRole("combobox", { name: "確認結果", exact: true });
+  const choice = todo.getByRole("group", { name: "確認結果", exact: true });
+  const ordinaryChoice = choice.getByRole("radio", { name: "通常返信" });
+  const approve = choice.getByRole("radio", { name: "承認" });
   const send = todo.getByRole("button", { name: "送信", exact: true });
   await expect(send).toBeDisabled();
   await todo.getByRole("button", { name: "承認", exact: true }).click();
   await expect(field).toHaveValue("承認");
-  await expect(choice).toHaveValue("");
+  await expect(ordinaryChoice).toBeChecked();
   expect((await api(path)).version).toBe(2);
   await send.click();
   await expect(todo.locator("form")).toHaveCount(0);
@@ -35,10 +37,17 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   await api(path + "/resume", { version: 3, message: "通常返信を確認" });
   const q = await api(path + "/questions", { version: 4, message: "改めて確認してください" });
   await page.reload();
-  await expect(choice).toHaveValue("");
-  await choice.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(choice).toHaveValue("approve");
+  await expect(ordinaryChoice).toBeChecked();
+  await expect(choice.getByRole("radio")).toHaveCount(3);
+  for (const label of await choice.locator("label").all()) {
+    const bounds = (await label.boundingBox())!;
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+  }
+  await ordinaryChoice.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(approve).toBeFocused();
+  await expect(approve).toBeChecked();
   await expect(field).toHaveValue("");
   await expect(send).toBeEnabled();
   expect((await api(path)).version).toBe(5);
@@ -66,15 +75,38 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   const origin = new URL(page.url()).origin;
   await page.goto("/#tasks/" + task.id);
   const detail = page.locator("#w02");
-  const decision = detail.getByRole("combobox", { name: "確認結果", exact: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const decision = detail.getByRole("group", { name: "確認結果", exact: true });
+  const revise = decision.getByRole("radio", { name: "修正依頼" });
   const bad = await page.request.post("/api/tasks" + path + "/replies", {
     headers: { origin },
     data: { version: 8, questionId: next.latestEventId, reviewDecision: "looks-approved", message: "やり直し" },
   });
   expect(bad.status()).toBe(400);
-  await decision.selectOption("request_changes");
-  await detail.getByRole("textbox").fill("見出しを短くしてください。");
-  await detail.getByRole("button", { name: "返信", exact: true }).click();
+  await expect(decision.getByRole("radio", { name: "通常返信" })).toBeChecked();
+  await revise.check();
+  await expect(revise).toBeChecked();
+  expect((await api(path)).version).toBe(8);
+  const memo = detail.getByRole("textbox");
+  await memo.fill("見出しを短くしてください。");
+  await page.goto("/#todo");
+  await expect(choice.getByRole("radio", { name: "修正依頼" })).toBeChecked();
+  await expect(field).toHaveValue("見出しを短くしてください。");
+  await page.goto("/#tasks/" + task.id);
+  await expect(revise).toBeChecked();
+  await expect(memo).toHaveValue("見出しを短くしてください。");
+  const submit = detail.getByRole("button", { name: "返信", exact: true });
+  await page.route("**/api/tasks/" + task.id + "/replies", async (route) => {
+    await expect(revise).toBeDisabled();
+    await route.abort("failed");
+  }, { times: 1 });
+  await submit.click();
+  await expect(detail.locator(".reply-error")).toBeVisible();
+  await expect(revise).toBeEnabled();
+  await expect(revise).toBeChecked();
+  await expect(memo).toHaveValue("見出しを短くしてください。");
+  expect((await api(path)).version).toBe(8);
+  await submit.click();
   await expect(detail.locator(".review-badge").last()).toHaveText("修正依頼");
   await expect(detail).toContainText("見出しを短くしてください。");
   expect((await api(path)).events.at(-1)).toMatchObject({

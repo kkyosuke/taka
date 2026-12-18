@@ -791,20 +791,58 @@ taka-install {
 
 .reply:has(.review-decision) { flex-wrap: wrap; }
 .review-decision {
-  flex-basis: 100%;
+  flex: 1 0 100%;
   grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
   font-size: 13px;
   font-weight: 600;
 }
-.review-decision select {
-  min-height: 36px;
-  padding-inline: 8px;
-  border-radius: 8px;
+.review-decision legend {
+  padding: 0;
+  margin-block-end: 4px;
+}
+.review-decision__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.review-decision__choices label {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 6px;
+  gap: 4px;
   border: 1px solid var(--line);
+  border-radius: 9px;
   background: #fff;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.review-decision__choices input {
+  appearance: auto;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.review-decision__choices label:has(input:checked) {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--tint);
+}
+.review-decision__choices label:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.review-decision:disabled label {
+  cursor: default;
+  opacity: 0.65;
 }
 .review-badge {
   display: inline-block;

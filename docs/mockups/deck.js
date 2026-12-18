@@ -49,6 +49,23 @@ setupTodoHawk(document.querySelector(".home-icon"));
 
 let currentId, pausedId;
 const expandedTodoQuestions = new Set();
+// Match the current question, not the task: a later question starts unskipped.
+const skippedTodoQuestions = new Set();
+const todoQueueKey = (task) => task.raw?.latestEventId ?? task.id;
+
+function orderTodoWaiting(waiting) {
+  if (!skippedTodoQuestions.size) return waiting;
+  const pending = [];
+  const skipped = new Map();
+  for (const task of waiting) {
+    const key = todoQueueKey(task);
+    if (skippedTodoQuestions.has(key)) skipped.set(key, task);
+    else pending.push(task);
+  }
+  return pending.concat(
+    [...skippedTodoQuestions].map((key) => skipped.get(key)).filter(Boolean),
+  );
+}
 let todoQuestionObserver;
 
 function todoQuestionText(task) {
@@ -115,7 +132,7 @@ function captureTodoQuestionFocus(cards) {
   const key = card.querySelector("[data-question-key]")?.dataset.questionKey;
   const selector = active.matches(".todo-question-toggle")
     ? ".todo-question-toggle"
-    : active.closest("form.reply") ? "form.reply :is(button, select, textarea)" : "";
+    : active.closest("form.reply") ? "form.reply :is(button, input, textarea)" : "";
   if (!key || !selector) return () => {};
   const index = Array.from(card.querySelectorAll(selector)).indexOf(active);
   const selection = active.matches("textarea")
@@ -134,11 +151,13 @@ function renderDeck(waiting) {
   const cards = $("#cards");
   const index = Math.max(
     0,
-    waiting.findIndex((r) => r.id === currentId),
+    waiting.findIndex((r) =>
+      r.id === currentId && (waiting.length === 1 || todoQueueKey(r) !== pausedId),
+    ),
   );
   const task = waiting[index];
   currentId = task.id;
-  const questionId = task.raw?.latestEventId ?? task.id;
+  const questionId = todoQueueKey(task);
   if (waiting.length === 1 && pausedId === questionId) {
     cards.innerHTML = `<div class="paused card"><img width="86" src="../../assets/brand/mascot.svg" alt=""><strong>最後の1件をスキップしました</strong><p>返信待ちに残っています。</p><button>もう一度表示</button></div>`;
     cards.querySelector("button").onclick = () => {
@@ -182,8 +201,11 @@ function renderDeck(waiting) {
   </div>`;
   cards.querySelector(".parcel").prepend(courier);
   cards.querySelector(".skip").onclick = () => {
+    // Repeated skips rotate to the end of the deferred group as well.
+    skippedTodoQuestions.delete(questionId);
+    skippedTodoQuestions.add(questionId);
     if (waiting.length === 1) pausedId = questionId;
-    else currentId = waiting[(index + 1) % waiting.length].id;
+    else currentId = orderTodoWaiting(waiting)[0].id;
     advanceCard(cards.querySelector(".deck"), "skip-card");
   };
 }

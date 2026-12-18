@@ -97,7 +97,7 @@ function renderTodo() {
     });
     return;
   }
-  const waiting = questions.filter((r) => r.k === 2 && !r.reply);
+  const waiting = orderTodoWaiting(questions.filter((r) => r.k === 2 && !r.reply));
   const n = waiting.length;
   $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
   $("#badge").textContent = n;
