@@ -313,8 +313,15 @@ function refresh() {
 
 const pages = { todo: "Todo", tasks: "タスク一覧", schedules: "定期タスク" };
 let currentPage = "";
+let detailReturnScroll = 0;
+function detailIsOpen() {
+  return liveBoard ? !dialog.hidden : dialog.open;
+}
 function showDetail(task) {
-  if (liveBoard) return openTask(task, pages[currentPage]);
+  if (liveBoard) {
+    if (!detailIsOpen()) detailReturnScroll = window.scrollY;
+    return openTask(task, pages[currentPage]);
+  }
   openTask(task, pages[currentPage]);
   bindDrafts(dialog);
   document.title = "taka | " + task.title;
@@ -363,9 +370,15 @@ function route() {
   const task = !setting && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage);
   $("#sent").hidden = true;
-  if (dialog.open && !task) {
-    dialog.close();
-    document.body.style.overflow = "";
+  if (detailIsOpen() && !task) {
+    if (liveBoard) {
+      dialog.hidden = true;
+      dialog.replaceChildren();
+      if (currentPage === page) scrollTo(0, detailReturnScroll);
+    } else {
+      dialog.close();
+      document.body.style.overflow = "";
+    }
     bindDrafts($("#cards"));
   }
   document.title = "taka | " + (setting || pages[page]);

@@ -83,8 +83,9 @@ const board = demo
   )
   .replace(
     "</main>",
-    '</main><div id="load-state" role="alert" hidden></div>',
-  );
+    '<div id="w02" role="region" aria-labelledby="w-title" hidden></div></main><div id="load-state" role="alert" hidden></div>',
+  )
+  .replace('<dialog id="w02"></dialog>', "");
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 
