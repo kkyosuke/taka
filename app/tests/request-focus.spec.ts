@@ -22,7 +22,7 @@ test.describe("スマホの新規依頼", () => {
       const title = editor.getByLabel("タイトル");
 
       await page.evaluate(() => {
-        const state = window as Window & { requestEditableFocus: number };
+        const state = window as Window & { requestEditableFocus?: number };
         state.requestEditableFocus = 0;
         document.addEventListener("focusin", (event) => {
           if (
@@ -30,7 +30,7 @@ test.describe("スマホの新規依頼", () => {
             event.target.closest("#request-editor") &&
             event.target.matches("input, textarea, [contenteditable]")
           ) {
-            state.requestEditableFocus++;
+            state.requestEditableFocus = (state.requestEditableFocus ?? 0) + 1;
           }
         });
       });
@@ -45,7 +45,7 @@ test.describe("スマホの新規依頼", () => {
       await trigger.tap();
       await expect(heading).toBeFocused();
       expect(await page.evaluate(() =>
-        (window as Window & { requestEditableFocus: number }).requestEditableFocus,
+        (window as Window & { requestEditableFocus?: number }).requestEditableFocus,
       )).toBe(0);
       await title.tap();
       await expect(title).toBeFocused();
