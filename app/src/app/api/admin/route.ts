@@ -1,5 +1,5 @@
 import { accepted, consentRequired } from "@/server/legal";
-import { getSession, getTaskDatabase } from "@/lib/auth";
+import { authSchema, getSession, getTaskDatabase } from "@/lib/auth";
 import { report } from "@/lib/operations";
 import { change, identify } from "@/server/admin/service";
 import { readPage } from "@/server/admin/read";
@@ -36,7 +36,9 @@ async function handle(request: Request) {
     );
     if (!actor) forbidden();
     if (request.method === "POST")
-      return json(await change(db, actor, await parseBody(request)));
+      return json(
+        await change(db, actor, await parseBody(request), authSchema),
+      );
     await db
       .update(operator)
       .set({ lastAccessedAt: new Date() })

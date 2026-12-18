@@ -357,3 +357,78 @@ test("0002 からの移行で停止済みの人のセッションと鍵だけを
     null,
   );
 });
+
+test("管理者だけがIDを払い出せる。重複・権限変更・書込み失敗では監査も含めて戻す", async (t) => {
+  const { db, sqlite, count, query } = fixture(t);
+  sqlite.exec(`
+    CREATE UNIQUE INDEX user_email ON user(email);
+    ALTER TABLE user ADD COLUMN updatedAt TEXT;
+    CREATE TABLE account(id TEXT PRIMARY KEY,userId TEXT,providerId TEXT,accountId TEXT,password TEXT,createdAt TEXT,updatedAt TEXT);
+  `);
+  const admin = (await identify(db, "admin", seed))!;
+  await change(db, admin, add);
+  const editor = (await identify(db, "editor"))!;
+  const password = crypto.randomUUID().slice(0, 15);
+  const create = { action: "createPasswordUser", loginId: "Ab3", password };
+  const before = count();
+  await assert.rejects(change(db, editor, create), { status: 403 });
+  await assert.rejects(change(db, { ...editor, role: "viewer" }, create), {
+    status: 403,
+  });
+  for (const invalid of [
+    { loginId: "ab" },
+    { loginId: "_bad" },
+    { loginId: "a@b.co" },
+    { loginId: "a".repeat(65) },
+    { password: "a".repeat(14) },
+    { password: "a".repeat(129) },
+    { password: " ".repeat(15) },
+    { password: 42 },
+    { role: "admin" },
+  ])
+    await assert.rejects(change(db, admin, { ...create, ...invalid }), {
+      status: 400,
+    });
+  assert.equal(count(), before);
+  const { id } = await change(db, admin, create);
+  assert.equal(await identify(db, id, "ab3@id.taka.invalid"), undefined);
+  const rows = await query("section=users&q=ab3");
+  assert.match(JSON.stringify(rows), /ログインID　ab3/);
+  assert.doesNotMatch(JSON.stringify(rows), /taka\.invalid|password/);
+  const stored = sqlite
+    .prepare("SELECT password FROM account WHERE userId=?")
+    .get(id)?.password;
+  assert.equal(typeof stored, "string");
+  assert.ok(!String(stored).includes(password));
+  assert.ok(
+    !JSON.stringify(sqlite.prepare("SELECT * FROM system_log").all()).includes(
+      password,
+    ),
+  );
+  const after = count();
+  assert.equal(after, Number(before) + 1);
+  await assert.rejects(change(db, admin, { ...create, loginId: "ab3" }), {
+    status: 409,
+  });
+  await assert.rejects(
+    change(db, admin, { ...add, email: "ab3@id.taka.invalid" }),
+    { status: 409 },
+  );
+  const other = {
+    ...create,
+    loginId: "z".repeat(64),
+    password: crypto.randomUUID().repeat(4).slice(0, 128),
+  };
+  sqlite.exec(
+    "CREATE TRIGGER fail_insert BEFORE INSERT ON account BEGIN SELECT RAISE(ABORT,'credential failure'); END",
+  );
+  await assert.rejects(change(db, admin, other), /credential failure/);
+  sqlite.exec(
+    "DROP TRIGGER fail_insert;UPDATE operator SET role='editor' WHERE user_id='admin'",
+  );
+  await assert.rejects(change(db, admin, other), { status: 409 });
+  assert.equal(count(), after);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM account").get()?.n, 1);
+  sqlite.exec("UPDATE operator SET role='admin' WHERE user_id='admin'");
+  await change(db, admin, other);
+});

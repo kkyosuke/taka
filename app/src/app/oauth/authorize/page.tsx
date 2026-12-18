@@ -5,6 +5,7 @@ import { getSession, getTaskDatabase } from "@/lib/auth";
 import { agent } from "@/server/db/schema/board";
 import { resolveActor } from "@/server/tasks/identity";
 import { approval, authorization } from "@/server/oauth/protocol";
+import { loginId } from "@/lib/login-id";
 import LoginForm from "../../login-form";
 
 export const metadata = {
@@ -53,7 +54,7 @@ export default async function Authorize({
       <img src="/brand/mascot.svg" width="64" alt="" />
       <h1>MCP 接続を許可しますか？</h1>
       <p>
-        <strong>{session.user.email}</strong>{" "}
+        <strong>{loginId(session.user.email) ?? session.user.email}</strong>{" "}
         のボードに、次のアプリがアクセスを求めています。
       </p>
       <div className="account-section">

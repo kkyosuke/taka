@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { loginId } from "./login-id.ts";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { passkey } from "@better-auth/passkey";
 import { emailOTP } from "better-auth/plugins";
 import type { BetterAuthOptions } from "better-auth";
@@ -56,8 +61,40 @@ export function authSettings(
     appName: "taka",
     baseURL: url.origin,
     secret,
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      minPasswordLength: 15,
+      maxPasswordLength: 128,
+    },
+    // Credentials are issued by the admin console only.
+    disabledPaths: [
+      "/sign-up/email",
+      "/change-password",
+      "/set-password",
+      "/reset-password",
+      "/request-password-reset",
+      "/forget-password/email-otp",
+      "/email-otp/request-password-reset",
+      "/email-otp/reset-password",
+    ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        const address =
+          typeof ctx.body?.email === "string" ? ctx.body.email : "";
+        if (ctx.path === "/sign-in/email") {
+          if (!loginId(address)) throw restricted();
+          return;
+        }
+        if (loginId(address) !== undefined) throw restricted();
+        if (
+          ctx.path === "/passkey/generate-register-options" ||
+          ctx.path === "/passkey/verify-registration"
+        ) {
+          const session = await getSessionFromCtx(ctx);
+          if (session && loginId(session.user.email))
+            throw new APIError("FORBIDDEN", { message: "Password login only" });
+        }
         if (
           ctx.path !== "/email-otp/send-verification-otp" ||
           ctx.body?.type !== "sign-in" ||
@@ -77,7 +114,8 @@ export function authSettings(
         create: {
           // Also covers OTPs issued before this deployment and other signup paths.
           before: async (user) => {
-            if (!canRegister(user.email)) throw restricted();
+            if (loginId(user.email) !== undefined || !canRegister(user.email))
+              throw restricted();
           },
         },
       },
