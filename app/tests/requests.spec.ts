@@ -37,10 +37,11 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
   await page.reload();
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
+  const create = page.locator("#page-create");
   const editor = page.locator("#request-editor");
-  const title = editor.getByLabel("タイトル");
-  const description = editor.getByLabel("作業内容");
-  const project = editor.getByRole("combobox", { name: /プロジェクト/ });
+  const title = page.getByLabel("タイトル", { exact: true });
+  const description = page.getByLabel("作業内容");
+  const project = create.getByRole("combobox", { name: /プロジェクト/ });
   const detail = page.locator("#w02");
   const shot = async (name: string) =>
     page.screenshot({
@@ -50,11 +51,12 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
   await page
     .getByLabel("プロジェクト", { exact: true })
     .selectOption(projectId);
-  await button("依頼する").click();
+  await page.getByRole("link", { name: "タスクを追加" }).click();
+  await create.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(project).toHaveValue(projectId);
   await title.fill("　");
   await button("依頼を登録").click();
-  await expect(editor).toBeVisible();
+  await expect(create).toBeVisible();
   await title.fill("週次レポートを作成");
   await description.fill(
     "今週完了したタスクをプロジェクト別に整理してください。\n次週の優先事項も3つ提案してください。",
@@ -70,7 +72,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     { times: 1 },
   );
   await button("依頼を登録").click();
-  await expect(editor.getByRole("alert")).toContainText("通信に失敗");
+  await expect(create.getByRole("alert")).toContainText("通信に失敗");
   await expect(title).toHaveValue("週次レポートを作成");
   await button("依頼を登録").click();
   await expect(

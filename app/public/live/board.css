@@ -530,13 +530,13 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 
 #new-request,
-#request-editor :is(header, footer) {
+.request-composer :is(header, footer) {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 #new-request,
-#request-editor footer button {
+.request-composer footer button {
   font-weight: 700;
   min-height: 44px;
   padding: 0 18px;
@@ -545,7 +545,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   background: var(--tint);
 }
 #new-request,
-#request-editor button[type="submit"] {
+.request-composer button[type="submit"] {
   background: var(--blue);
   color: white;
 }
@@ -582,35 +582,35 @@ body:has(#request-editor[open]) {
 #request-editor::backdrop {
   background: #0c214566;
 }
-#request-editor form {
+.request-composer form {
   display: grid;
   gap: 18px;
   padding: 26px;
 }
-#request-editor header {
+.request-composer header {
   position: static;
   background: none;
   border: 0;
   padding: 0;
   height: auto;
 }
-#request-editor h2 {
+.request-composer h2 {
   font-size: 21px;
 }
-#request-editor header button {
+.request-composer header button {
   margin-left: auto;
   width: 44px;
   height: 44px;
   color: var(--muted);
 }
-#request-editor label {
+.request-composer label {
   font-weight: bold;
 }
-#request-editor :is(p, small) {
+.request-composer :is(p, small) {
   color: var(--muted);
   font-weight: normal;
 }
-#request-editor :is(input, textarea, select) {
+.request-composer :is(input, textarea, select) {
   display: block;
   margin-top: 7px;
   width: 100%;
@@ -623,17 +623,17 @@ body:has(#request-editor[open]) {
   font-weight: normal;
   resize: vertical;
 }
-#request-editor :is(input, textarea, select):focus {
+.request-composer :is(input, textarea, select):focus {
   outline: 2px solid var(--blue);
   outline-offset: -1px;
 }
-#request-editor [role="alert"] {
+.request-composer [role="alert"] {
   color: #ab311d;
 }
-#request-editor footer {
+.request-composer footer {
   justify-content: flex-end;
 }
-#request-editor form[inert] {
+.request-composer form[inert] {
   opacity: 0.65;
 }
 @media (max-width: 600px) {
@@ -642,11 +642,11 @@ body:has(#request-editor[open]) {
     border-radius: 22px 22px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
-  #request-editor form {
+  .request-composer form {
     padding: 18px;
     gap: 15px;
   }
-  #request-editor footer button {
+  .request-composer footer button {
     flex: 1;
     padding: 0 5px;
     min-height: 50px;
@@ -658,7 +658,7 @@ body:has(#request-editor[open]) {
 }
 
 /* Planning controls stay within the width of the mobile sheet. */
-#request-editor form {
+.request-composer form {
   grid-template-columns: minmax(0, 1fr);
 }
 .plan-inputs {
@@ -666,11 +666,11 @@ body:has(#request-editor[open]) {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 12px;
 }
-#request-editor .plan-inputs :is(input, select) {
+.request-composer .plan-inputs :is(input, select) {
   min-width: 0;
   height: 46px;
 }
-#request-editor summary {
+.request-composer summary {
   cursor: pointer;
   color: var(--blue);
   font-weight: bold;
@@ -691,7 +691,7 @@ body:has(#request-editor[open]) {
   margin-top: 6px;
   font-size: 14px;
 }
-#request-editor .prerequisites label {
+.request-composer .prerequisites label {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -699,7 +699,7 @@ body:has(#request-editor[open]) {
   overflow-wrap: anywhere;
   font-weight: normal;
 }
-#request-editor input[type="checkbox"] {
+.request-composer input[type="checkbox"] {
   width: 18px;
   height: 18px;
   margin: 0;
@@ -797,14 +797,14 @@ body:has(#request-editor[open]) {
 #settings-content .s-banner > div {
   max-width: calc(100% - 112px);
 }
-#request-editor footer {
+.request-composer footer {
   position: sticky;
   bottom: 0;
   padding: 10px 0;
   background: white;
   border-top: 1px solid var(--line);
 }
-#request-editor :is(input, select, textarea) {
+.request-composer :is(input, select, textarea) {
   scroll-margin-bottom: 82px;
 }
 #stall-alert {
@@ -1460,17 +1460,17 @@ taka-install {
 #page-notices #todo-notices summary { display: none; }
 #page-notices #todo-notices ul { margin-block-start: .6rem; }
 
-#request-editor [data-detailed-fields]:not([hidden]) {
+.request-composer [data-detailed-fields]:not([hidden]) {
   display: contents;
 }
-#request-editor [data-quick-fields]:not([hidden]) {
+.request-composer [data-quick-fields]:not([hidden]) {
   display: grid;
   gap: 8px;
 }
-#request-editor :is([data-detailed-fields], [data-quick-fields])[hidden] {
+.request-composer :is([data-detailed-fields], [data-quick-fields])[hidden] {
   display: none;
 }
-#request-editor .request-mode-toggle {
+.request-composer .request-mode-toggle {
   justify-self: start;
   min-height: 44px;
   padding: 5px 12px;
@@ -1479,4 +1479,29 @@ taka-install {
   background: #fff;
   color: var(--blue);
   font-weight: 700;
+}
+
+#page-create {
+  max-width: 680px;
+  margin: 0 auto;
+}
+#page-create > h1 {
+  margin: 2px 0 12px;
+}
+#create-editor form {
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+#create-editor footer {
+  position: static;
+}
+@media (max-width: 800px) {
+  #page-tasks #new-request {
+    display: none;
+  }
+  #page-create {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
 }

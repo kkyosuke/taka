@@ -25,16 +25,20 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
   await api("/" + past.id + "/complete", { version: 1, message: "完了" });
   await page.reload();
 
-  const add = page.getByRole("button", { name: "タスクを追加" });
-  const editor = page.locator("#request-editor");
+  const add = page.getByRole("link", { name: "タスクを追加" });
+  const editor = page.locator("#page-create");
   const quick = editor.getByRole("textbox", { name: "やりたいこと" });
   const title = editor.getByRole("textbox", { name: "タイトル" });
   const requests: Record<string, unknown>[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname === "/api/tasks/requests") requests.push(req.postDataJSON());
   });
+  const beforeCreate = page.url();
   await add.click();
-  await expect(editor.getByRole("heading", { name: "QUICK作成" })).toBeFocused();
+  await expect(editor.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
+  await expect(page).toHaveURL(/#create$/);
+  await expect(add).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(quick).not.toBeFocused();
   await expect(title).toBeHidden();
   await quick.fill("  ");
@@ -47,8 +51,10 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
   await expect(title).toBeVisible();
   await title.fill("送っていない詳細下書き");
   await editor.getByLabel("プロジェクト").selectOption(wrong);
-  await editor.getByRole("button", { name: "閉じる" }).click();
-  await add.click();
+  await page.goBack();
+  await expect(page).toHaveURL(beforeCreate);
+  await page.goForward();
+  await expect(page).toHaveURL(/#create$/);
   await expect(quick).toHaveValue(brief);
   await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(title).toHaveValue("送っていない詳細下書き");
@@ -98,8 +104,9 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
     await page.reload();
     await expect(detail.getByText(route.reason, { exact: true })).toBeVisible();
     await detail.getByRole("button", { name: "依頼を編集" }).click();
-    await editor.getByLabel("プロジェクト").selectOption(wrong);
-    await editor.getByRole("button", { name: "変更を保存" }).click();
+    const edit = page.locator("#request-editor");
+    await edit.getByLabel("プロジェクト").selectOption(wrong);
+    await edit.getByRole("button", { name: "変更を保存" }).click();
     await expect(detail.getByText("別分類", { exact: true })).toBeVisible();
     await expect(detail.getByText(route.reason, { exact: true })).toHaveCount(0);
     const current = await call("list_intake");
@@ -108,8 +115,12 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
     });
   } finally { await client.close(); }
   await page.goto("/#tasks");
-  await page.getByRole("button", { name: "依頼する" }).click();
-  await expect(editor.getByRole("heading", { name: "AI にタスクを依頼" })).toBeVisible();
-  await expect(title).toBeVisible();
-  await expect(editor.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
+  const listCta = page.getByRole("button", { name: "依頼する", exact: true });
+  await expect(listCta).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await expect(listCta).toBeVisible();
+  await listCta.click();
+  const desktop = page.getByRole("dialog", { name: "AI にタスクを依頼" });
+  await expect(desktop.getByRole("textbox", { name: "タイトル" })).toBeFocused();
+  await expect(desktop.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
 });
