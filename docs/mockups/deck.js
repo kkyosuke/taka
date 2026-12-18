@@ -48,6 +48,87 @@ function setupTodoHawk(icon) {
 setupTodoHawk(document.querySelector(".home-icon"));
 
 let currentId, pausedId;
+const expandedTodoQuestions = new Set();
+let todoQuestionObserver;
+
+function todoQuestionText(task) {
+  const key = task.questionKey ?? task.raw.latestEventId;
+  return `<div class="todo-question-preview" data-question-key="${key}">
+    <div class="todo-question-excerpt" hidden></div>
+    <button type="button" class="todo-question-toggle" aria-controls="todo-question-${key}" aria-expanded="false" hidden>全文を表示</button>
+    <div class="task-message" id="todo-question-${key}" data-todo-question>${task.text}</div>
+  </div>`;
+}
+
+function bindTodoQuestions(cards) {
+  todoQuestionObserver?.disconnect();
+  const refresh = (message) => {
+    if (!message.offsetWidth || message.closest(".outgoing")) return;
+    const panel = message.parentElement;
+    const excerpt = panel.querySelector(".todo-question-excerpt");
+    const toggle = panel.querySelector(".todo-question-toggle");
+    const key = panel.dataset.questionKey;
+    const lineHeight = parseFloat(getComputedStyle(message).lineHeight);
+    const long = message.offsetHeight > 4 * lineHeight + 1;
+    const open = long && expandedTodoQuestions.has(key);
+    const clipped = long && !open;
+    // Only the excerpt is clipped. A collapsed message must not have
+    // invisible keyboard tab stops from the underlying formatted links.
+    excerpt.textContent = clipped ? message.textContent : "";
+    excerpt.hidden = !clipped;
+    panel.classList.toggle("is-clipped", clipped);
+    toggle.hidden = !long;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "閉じる" : "全文を表示";
+  };
+  if ("ResizeObserver" in window) {
+    todoQuestionObserver = new ResizeObserver((entries) => {
+      for (const { target } of entries) refresh(target);
+    });
+  }
+  for (const panel of cards.querySelectorAll(".todo-question-preview")) {
+    const message = panel.querySelector("[data-todo-question]");
+    const toggle = panel.querySelector(".todo-question-toggle");
+    toggle.onclick = () => {
+      const key = panel.dataset.questionKey;
+      if (expandedTodoQuestions.delete(key)) {
+        refresh(message);
+        toggle.scrollIntoView({ block: "nearest" });
+      } else {
+        expandedTodoQuestions.add(key);
+        refresh(message);
+      }
+    };
+    todoQuestionObserver?.observe(message);
+    refresh(message);
+  }
+  return () => {
+    for (const panel of cards.querySelectorAll(".todo-question-preview"))
+      refresh(panel.querySelector("[data-todo-question]"));
+  };
+}
+
+function captureTodoQuestionFocus(cards) {
+  const active = document.activeElement;
+  const card = active?.closest(".card");
+  if (!card || !cards.contains(card)) return () => {};
+  const key = card.querySelector("[data-question-key]")?.dataset.questionKey;
+  const selector = active.matches(".todo-question-toggle")
+    ? ".todo-question-toggle"
+    : active.closest("form.reply") ? "form.reply :is(button, select, textarea)" : "";
+  if (!key || !selector) return () => {};
+  const index = Array.from(card.querySelectorAll(selector)).indexOf(active);
+  const selection = active.matches("textarea")
+    ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+  return () => {
+    const panel = Array.from(cards.querySelectorAll("[data-question-key]"))
+      .find((node) => node.dataset.questionKey === key);
+    const target = panel?.closest(".card").querySelectorAll(selector)[index];
+    if (!target || target.hidden) return;
+    target.focus({ preventScroll: true });
+    if (selection) target.setSelectionRange(...selection);
+  };
+}
 
 function renderDeck(waiting) {
   const cards = $("#cards");
@@ -89,7 +170,7 @@ function renderDeck(waiting) {
       </div>
       <div class="question">
         <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
-        ${liveBoard ? `<div class="task-message" data-todo-question>${task.text}</div>` : `<p>${task.text}</p>`}
+        ${liveBoard ? todoQuestionText(task) : `<p>${task.text}</p>`}
       </div>
       <form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
@@ -100,7 +181,6 @@ function renderDeck(waiting) {
    </div>
   </div>`;
   cards.querySelector(".parcel").prepend(courier);
-  if (liveBoard) void hydrateTodoTaskMessages(cards, [task]);
   cards.querySelector(".skip").onclick = () => {
     if (waiting.length === 1) pausedId = questionId;
     else currentId = waiting[(index + 1) % waiting.length].id;
