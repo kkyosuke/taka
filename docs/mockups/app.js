@@ -389,6 +389,7 @@ function refresh() {
 
 const pages = {
   todo: "Todo",
+  ...(liveBoard ? { notices: "お知らせ" } : {}),
   tasks: "タスク一覧",
   dependencies: "依存関係",
   schedules: "定期タスク",
@@ -437,7 +438,12 @@ document.addEventListener("click", (e) => {
     answered = false;
     renderTodo();
   }
-  if (a.hash.includes("/")) {
+  if ((liveBoard && a.hash === "#notices") || a.hash.includes("/")) {
+    if (a.hash === "#notices" && a.hash === location.hash) {
+      e.preventDefault();
+      $("#notice-heading").focus({ preventScroll: true });
+      return;
+    }
     if (a.closest(".todo-downstream"))
       restoreTodoDownstreamFocus = captureTodoDownstreamFocus($("#cards"), a);
     e.preventDefault();
@@ -446,7 +452,11 @@ document.addEventListener("click", (e) => {
   }
 });
 function route() {
-  const [target, id] = location.hash.slice(1).split("/");
+  let [target, id] = location.hash.slice(1).split("/");
+  if (liveBoard && target === "todo-notices") {
+    target = "notices";
+    history.replaceState(history.state, "", "#notices" + (id ? "/" + id : ""));
+  }
   $(".mcp-link").setAttribute(
     "aria-current",
     ["agents", "mcp"].includes(target) ? "page" : "false",
@@ -472,6 +482,8 @@ function route() {
     bindDrafts($("#cards"));
     if (page === "todo") restoreTodoDownstreamFocus?.();
     restoreTodoDownstreamFocus = undefined;
+    if (page === "notices" && currentPage === page)
+      $("#notice-heading").focus({ preventScroll: true });
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
@@ -487,12 +499,14 @@ function route() {
           a.hash === "#" + (page === "dependencies" ? "tasks" : page) ? "page" : "false",
         ),
       );
+    liveBoard?.setNoticeDestination(page === "notices");
     if (page === "todo") bindDrafts($("#cards"));
     if (page === "dependencies") {
       renderDependencies();
       $("#dependency-heading").focus({ preventScroll: true });
     }
     scrollTo(0, 0);
+    if (page === "notices" && !task) $("#notice-heading").focus({ preventScroll: true });
   }
   if (task) showDetail(task);
   else if (liveBoard?.isReady() && target === "tasks" && id) {

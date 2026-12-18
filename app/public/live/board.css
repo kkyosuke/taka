@@ -1429,3 +1429,7 @@ taka-install {
   min-height: 44px;
   padding-inline: .6rem;
 }
+
+#page-notices > .title { margin-block-end: 8px; }
+#page-notices #todo-notices summary { display: none; }
+#page-notices #todo-notices ul { margin-block-start: .6rem; }
