@@ -36,6 +36,7 @@ test("AIの候補を詳細とTodoで下書きにし、編集後の本文だけ�
       replyOptions,
     );
     await expect(todo.locator("textarea")).toBeVisible();
+    await expect(todo.locator(".review-decision + .reply-options + textarea")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
@@ -47,6 +48,7 @@ test("AIの候補を詳細とTodoで下書きにし、編集後の本文だけ�
       replyOptions,
     );
     await expect(detail.locator(".reply-options")).toBeInViewport();
+    await expect(detail.locator(".review-decision + .reply-options + textarea")).toBeVisible();
     expect(await detail.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
       width,
     );

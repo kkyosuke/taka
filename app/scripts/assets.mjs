@@ -32,6 +32,10 @@ const mobileSky = `<div id="mobile-sky" aria-hidden="true">
       <path id="mobile-sky-cloud" d="M2 63Q2 49 27 46Q39 25 74 29Q93 4 123 4Q164 4 180 24Q207 24 225 43Q247 45 249 56Q257 70 230 73L34 73Q8 72 2 63Z"/>
       <path id="mobile-sky-wisp" d="M2 28Q2 18 32 17Q39 4 61 4Q95-1 114 14Q137 12 148 21Q166 25 158 36L27 36Q3 36 2 28Z"/>
     </defs>
+    <use href="#mobile-sky-cloud" transform="translate(-48 97) scale(.84 .6)"/>
+    <use href="#mobile-sky-wisp" transform="translate(225 74) scale(.85 .55)"/>
+    <use href="#mobile-sky-cloud" transform="translate(473 113) scale(.67 .46)"/>
+    <use href="#mobile-sky-wisp" transform="translate(696 81) scale(.91 .66)"/>
     <use href="#mobile-sky-wisp" transform="translate(34 235) scale(.98 .64)"/>
     <use href="#mobile-sky-cloud" transform="translate(235 321) scale(1.04 .72)"/>
     <use href="#mobile-sky-wisp" transform="translate(598 224) scale(1.18 .72)"/>
@@ -103,6 +107,9 @@ const todoCompact = `<div id="todo-compact-status">
   <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
 </div>`;
 const board = demo
+  .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
+  .replace('id="profile-name">Kyosuke', 'id="profile-name">')
+  .replace('id="profile-email">kyosuke@example.com', 'id="profile-email">')
   .replace(filterSheet, () => `<style data-task-filters>
 ${filterCss}</style>`)
   .replace("<body>", "<body data-authenticated>")

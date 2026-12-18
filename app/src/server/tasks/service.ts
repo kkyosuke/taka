@@ -358,7 +358,7 @@ export async function writeTask(
   if (current.intake && ("title" in attrs || "description" in attrs))
     forbidden();
   if (current.quickRequest && "projectId" in attrs)
-    throw new TaskError(403, "QUICK依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。");
+    throw new TaskError(403, "ざっくり依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。");
   if (current.status === "completed" || current.status === "cancelled")
     conflict();
   if (

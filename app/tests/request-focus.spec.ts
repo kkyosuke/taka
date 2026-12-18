@@ -64,7 +64,7 @@ test.describe("スマホの新規依頼", () => {
       await expect(title).toHaveValue("キーボードを自分で開く");
       await title.tap();
       await title.fill("スマホから依頼を登録");
-      await editor.getByRole("button", { name: "QUICK登録" }).tap();
+      await editor.getByRole("button", { name: "依頼を登録" }).tap();
       await expect(
         page.locator("#w02").getByRole("heading", { name: "スマホから依頼を登録" }),
       ).toBeVisible();
@@ -74,6 +74,7 @@ test.describe("スマホの新規依頼", () => {
 });
 
 test("PCはタイトルから入力でき、Tab移動とEscapeで開いたボタンへ戻る", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.244" });
   await page.setViewportSize({ width: 1280, height: 850 });
   await login(page, "request-focus-desktop@example.test");
   await page.goto("/#tasks");
@@ -121,7 +122,7 @@ test("作成への直リンクは他のページを覆わず、保存前のス�
     await route.continue();
   }, { times: 1 });
   try {
-    await create.getByRole("button", { name: "QUICK登録" }).click();
+    await create.getByRole("button", { name: "依頼を登録" }).click();
     await expect(create.locator("form")).toHaveAttribute("inert", "");
     await nav.getByRole("link", { name: "定期タスク" }).click();
     await page.goBack();

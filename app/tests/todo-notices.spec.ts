@@ -43,7 +43,15 @@ test("Todoのお知らせは返信と別で、実際の先行完了・進行中�
   await page.goto("/?notices-ready#todo");
   await expect(region.locator("summary")).toHaveText(/タスクのお知らせ\s*2/);
   const summary = region.locator("summary");
+  const afterCards = page.locator("#page-todo #cards ~ #todo-notices");
+  await expect(afterCards).toHaveCount(1);
   await summary.focus();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(page.locator("#page-todo #todo-notices ~ #cards")).toHaveCount(1);
+  await expect(summary).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(afterCards).toHaveCount(1);
+  await expect(summary).toBeFocused();
   await page.keyboard.press("Enter");
   const dependency = region.locator("li").filter({ hasText: "先行がなくなる作業" });
   const stalled = region.locator("li").filter({ hasText: "進行中の停滞" });
