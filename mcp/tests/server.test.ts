@@ -59,6 +59,42 @@ async function call(name: string, args: object, backend = tasks) {
   return result;
 }
 
+test("定期実行回だけは初期化を読まなくても MCP の各ツール出力から実行方法が分かる", async () => {
+  const occurrence = {
+    id: "run",
+    taskOrigin: "scheduled_occurrence",
+    scheduleId: "plan",
+    scheduledAt: new Date("2025-02-03T00:00:00Z"),
+    latestKind: null,
+  };
+  const standalone = { id: "solo", taskOrigin: "one_off", latestKind: null };
+  const backend = {
+    ...tasks,
+    list: async () => [occurrence, standalone],
+    get: async (id: string) => id === "run" ? occurrence : standalone,
+    record: async (id: string) => id === "run" ? occurrence : standalone,
+  };
+  const { structuredContent: list } = await call("list_tasks", {}, backend);
+  const [recurring, single] = list.tasks;
+  const note = recurring.scheduledRunGuidance;
+  assert.match(note, /TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません/);
+  assert.match(note, /今回の実行回だけを処理/);
+  assert.match(note, /定期予定・リマインダー・外部ジョブを新規登録してはいけません/);
+  assert.equal(recurring.scheduleId, occurrence.scheduleId);
+  assert.equal(recurring.scheduledAt, occurrence.scheduledAt.toISOString());
+  assert.deepEqual(single, standalone);
+  for (const tool of ["get_task", "claim_task"]) {
+    assert.equal((await call(tool, { task_id: "run" }, backend)).structuredContent.scheduledRunGuidance, note);
+    assert.equal("scheduledRunGuidance" in (await call(tool, { task_id: "solo" }, backend)).structuredContent, false);
+  }
+  const response = await post({
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  }, backend);
+  const { result } = await response.json();
+  assert.ok(result.instructions.includes(note));
+});
+
 test("MCP の初期化、ツール一覧、非対応のバージョンと応答形式", async () => {
   const res = await post({
     method: "initialize",
