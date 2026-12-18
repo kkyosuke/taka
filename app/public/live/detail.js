@@ -97,6 +97,7 @@ async function openTask(row, origin) {
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
         ${taskLinks(task)}
+        ${attachmentSection()}
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
       ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
@@ -108,6 +109,7 @@ async function openTask(row, origin) {
     if (edit) edit.onclick = () => liveBoard.edit(task);
     bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
+    bindAttachments(task);
     bindDrafts(dialog);
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
@@ -298,4 +300,150 @@ function bindTaskActions(task) {
       message.textContent = error.message;
     }
   };
+}
+
+function attachmentSection() {
+  return `<section class="task-attachments" aria-labelledby="task-attachments-heading">
+    <h2 id="task-attachments-heading">添付ファイル</h2>
+    <form><label>ファイルを選ぶ <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm"></label>
+      <button type="submit">添付する</button></form>
+    <p class="attachment-hint">PNG・JPEG・静的 HTML（最大 512 KiB）</p>
+    <p class="attachment-status" role="status">添付ファイルを読み込んでいます…</p>
+    <p class="attachment-error" role="alert" hidden></p>
+    <ul></ul><button type="button" data-attachments-more hidden>添付ファイルをもっと表示</button>
+    <div class="attachment-preview"></div>
+  </section>`;
+}
+
+function bindAttachments(task) {
+  const section = dialog.querySelector(".task-attachments");
+  if (!section) return;
+  const base = "/api/tasks/" + encodeURIComponent(task.id) + "/attachments";
+  const list = section.querySelector("ul");
+  const form = section.querySelector("form");
+  const input = section.querySelector("input");
+  const submit = form.querySelector("button");
+  const more = section.querySelector("[data-attachments-more]");
+  const preview = section.querySelector(".attachment-preview");
+  const status = section.querySelector(".attachment-status");
+  const alert = section.querySelector(".attachment-error");
+  let cursor = null;
+  let operation = 0;
+  const fail = (error) => {
+    alert.textContent = error.message;
+    alert.hidden = false;
+  };
+  async function api(url, options) {
+    const response = await fetch(url, options);
+    if (response.status === 204) return;
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload) throw new Error(payload?.error || "添付ファイルを取得できませんでした。");
+    return payload;
+  }
+  function item(file) {
+    const path = base + "/" + encodeURIComponent(file.id);
+    const row = document.createElement("li");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = file.name;
+    open.setAttribute("aria-label", file.name + " をプレビュー");
+    open.onclick = () => {
+      const element = document.createElement(file.media === "text/html" ? "iframe" : "img");
+      if (element instanceof HTMLIFrameElement) {
+        element.title = file.name + " のプレビュー";
+        element.setAttribute("sandbox", "");
+      } else {
+        element.alt = file.name;
+      }
+      element.referrerPolicy = "no-referrer";
+      element.src = path;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "プレビューを閉じる";
+      close.onclick = () => {
+        preview.replaceChildren();
+        open.focus();
+      };
+      preview.dataset.file = file.id;
+      preview.replaceChildren(close, element);
+      close.focus({ preventScroll: true });
+      preview.scrollIntoView({ block: "nearest" });
+    };
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "削除";
+    remove.setAttribute("aria-label", file.name + " を削除");
+    remove.onclick = async () => {
+      if (!confirm(file.name + " を削除しますか？")) return;
+      remove.disabled = true;
+      alert.hidden = true;
+      try {
+        await api(path, { method: "DELETE" });
+        if (!section.isConnected) return;
+        if (preview.dataset.file === file.id) preview.replaceChildren();
+        row.remove();
+        status.textContent = "添付ファイルを削除しました。";
+        input.focus();
+      } catch (error) {
+        fail(error);
+        remove.disabled = false;
+      }
+    };
+    row.dataset.file = file.id;
+    row.append(open, remove);
+    return row;
+  }
+  async function load(after = null) {
+    const current = ++operation;
+    more.disabled = true;
+    alert.hidden = true;
+    try {
+      const { attachments, cursor: next } = await api(base + (after ? "?cursor=" + encodeURIComponent(after) : ""));
+      if (current !== operation || !section.isConnected) return;
+      const ids = new Set([...list.children].map((row) => row.dataset.file));
+      const rows = attachments.filter((file) => !ids.has(file.id)).map(item);
+      list.append(...rows);
+      cursor = next;
+      more.hidden = !next;
+      status.textContent = list.childElementCount ? "" : "添付ファイルはありません。";
+    } catch (error) {
+      status.textContent = "";
+      fail(error);
+    } finally {
+      if (current === operation) more.disabled = false;
+    }
+  }
+  more.onclick = () => void load(cursor);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const file = input.files?.[0];
+    if (!file || submit.disabled) return;
+    alert.hidden = true;
+    const extension = file.name.toLowerCase().split(".").at(-1);
+    const media = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", html: "text/html", htm: "text/html" }[extension];
+    if (!media || !file.size || file.size > 512 * 1024) {
+      fail(new Error("512 KiB 以下の PNG・JPEG・HTML を選んでください。"));
+      return;
+    }
+    submit.disabled = true;
+    input.disabled = true;
+    try {
+      const stored = await api(base, {
+        method: "POST",
+        headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name) },
+        body: file,
+      });
+      if (!section.isConnected) return;
+      if (![...list.children].some((row) => row.dataset.file === stored.id))
+        list.prepend(item(stored));
+      form.reset();
+      status.textContent = "ファイルを添付しました。";
+    } catch (error) {
+      fail(error);
+    } finally {
+      submit.disabled = false;
+      input.disabled = false;
+    }
+  };
+  void load();
 }
