@@ -11,6 +11,7 @@ for (const width of [390, 1366]) {
   test(`遅いボード取得で画面を切り替えても固定UIは動かない (${width}px)`, async ({
     page,
   }) => {
+    await page.setExtraHTTPHeaders({ "x-forwarded-for": width === 390 ? "192.0.2.201" : "192.0.2.202" });
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await login(page, `board-loading-${width}@example.test`);
@@ -89,6 +90,7 @@ for (const width of [390, 1366]) {
 }
 
 test("初回失敗は表示中のデータ欄だけに出て、定期タスクから再取得できる", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.203" });
   await login(page, "board-loading-retry@example.test");
   await page.route("**/api/tasks/board", (route) => route.fulfill({
     status: 503,
@@ -106,6 +108,7 @@ test("初回失敗は表示中のデータ欄だけに出て、定期タスク�
 });
 
 test("初回取得が完了しても操作中の設定ダイアログを閉じない", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.204" });
   await login(page, "board-loading-dialog@example.test");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
