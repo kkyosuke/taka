@@ -23,6 +23,7 @@ type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 // The host binds these operations to a single verified agent for one HTTP request.
 export interface TaskOperations {
   projects(): Promise<object[]>;
+  saveProject(change: { name?: string; color?: string }, id?: string): Promise<object>;
   schedules(enabled?: boolean): Promise<object[]>;
   saveSchedule(change: ScheduleChange): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
@@ -68,6 +69,8 @@ function plan(values: {
     change.dependencyIds = values.dependency_ids;
   return change;
 }
+const projectName = z.string().max(48).trim().min(1).regex(/^[^\0]+$/);
+const projectColor = z.string().regex(/^#[0-9a-f]{6}$/i).describe("例: #205bda");
 const title = z.string().max(160).trim().min(1);
 const description = z.string().max(10000);
 const version = z
@@ -93,7 +96,7 @@ export function createServer(tasks: TaskOperations) {
   );
   async function run(
     operation: () => Promise<object>,
-    schedule = false,
+    kind: "task" | "schedule" | "project" = "task",
   ): Promise<CallToolResult> {
     try {
       const text = JSON.stringify(await operation());
@@ -107,11 +110,19 @@ export function createServer(tasks: TaskOperations) {
       let text =
         hints[status] ??
         "タスクを処理できませんでした。再試行前に状態を確認してください。";
-      if (schedule && [400, 403, 404, 409].includes(status)) {
+      if (kind === "schedule" && [400, 403, 404, 409].includes(status)) {
         text =
           status === 400
             ? "時刻・曜日・IANA タイムゾーン・タグを確認してください。"
             : "list_schedules で予定の ID、登録者、最新の version を確認してください。変更は登録した AI のみ可能です。タグの ID は list_projects で確認できます。";
+      }
+      if (kind === "project") {
+        text = {
+          400: "名前と色（#RRGGBB）を確認してください。",
+          403: "ボード所有者が AI エージェント管理で、この AI にプロジェクトの作成・編集を許可する必要があります。",
+          404: "対象がありません。list_projects でこのボードのプロジェクト ID を確認してください。",
+          409: "同じ名前のプロジェクトがすでにあります。list_projects で確認してください。",
+        }[status] ?? "プロジェクトの保存を確認できませんでした。再試行の前に list_projects で確認してください。";
       }
       return { isError: true, content: [{ type: "text", text }] };
     }
@@ -133,6 +144,28 @@ export function createServer(tasks: TaskOperations) {
       annotations: read,
     },
     () => run(async () => ({ projects: await tasks.projects() })),
+  );
+  server.registerTool(
+    "create_project",
+    {
+      description: "このボードに分類タグを作成します。所有者がこの AI にプロジェクトの作成・編集を許可している場合のみ。",
+      annotations: create,
+      inputSchema: z.strictObject({ name: projectName, color: projectColor }),
+    },
+    (change) => run(() => tasks.saveProject(change), "project"),
+  );
+  server.registerTool(
+    "update_project",
+    {
+      description: "このボードの分類タグの名前・色を編集します。既存のタスクにも反映されます。所有者の許可が必要です。",
+      annotations: update,
+      inputSchema: z.strictObject({
+        project_id: id,
+        name: projectName.optional(),
+        color: projectColor.optional(),
+      }).refine(({ name, color }) => name !== undefined || color !== undefined, "変更する項目を指定してください。"),
+    },
+    ({ project_id, ...change }) => run(() => tasks.saveProject(change, project_id), "project"),
   );
   server.registerTool(
     "list_tasks",
@@ -311,7 +344,7 @@ export function createServer(tasks: TaskOperations) {
         "毎時・毎日・毎週の定期予定を登録します。最短間隔は1時間。当日分の子タスクを生成し、今後は日次生成します。",
       inputSchema: createScheduleSchema,
     },
-    (args) => run(() => tasks.saveSchedule(args), true),
+    (args) => run(() => tasks.saveSchedule(args), "schedule"),
   );
   server.registerTool(
     "list_schedules",
@@ -322,7 +355,7 @@ export function createServer(tasks: TaskOperations) {
       annotations: read,
     },
     ({ enabled }) =>
-      run(async () => ({ schedules: await tasks.schedules(enabled) }), true),
+      run(async () => ({ schedules: await tasks.schedules(enabled) }), "schedule"),
   );
   server.registerTool(
     "update_schedule",
@@ -332,7 +365,7 @@ export function createServer(tasks: TaskOperations) {
         "登録した AI が予定を変更します。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
       inputSchema: updateScheduleSchema,
     },
-    (args) => run(() => tasks.saveSchedule(args), true),
+    (args) => run(() => tasks.saveSchedule(args), "schedule"),
   );
   return server;
 }

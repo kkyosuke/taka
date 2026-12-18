@@ -199,6 +199,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .select({
       id: agent.id,
       name: agent.name,
+      manageProjects: agent.manageProjects,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: mcpGrant.expiresAt,
       oauthUsedAt: mcpGrant.lastUsedAt,

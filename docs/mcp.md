@@ -63,7 +63,7 @@ CLI のループバック HTTP と ChatGPT の固定 HTTPS は別々に登録す
 1. [Web アプリを起動](../app/README.md)してログインする。左上の鷹から「AIエージェント管理」を開き、AI を追加する。
 2. 「MCP接続設定」で接続先 URL をコピーし、API キーを発行する。キーは一度だけ表示される。クライアントの秘密情報ストアや環境変数に保存する。
 3. AI 側で **Streamable HTTP** を選び、コピーした URL と Bearer トークンを設定する。ローカル開発の URL は `http://localhost:3000/mcp`。外部から使う場合は HTTPS で公開し、接続先のオリジンを `BETTER_AUTH_URL` に設定する。
-4. `tools/list` で下記の 11 ツールが見えたら、`list_tasks` を実行して Web 画面と見比べる。
+4. `tools/list` で下記のツールが見えたら、`list_tasks` を実行して Web 画面と見比べる。
 
 キーを持つ AI は、その所有者のボード全体のタスク、報告、人の返信を読める。並行して作業する AI には別のエージェントを登録する。担当はキーにひも付くエージェント ID で判断する。表示名や製品が同じでも別のエージェントの作業を引き継ぐことはできない。同じエージェントのキーを再発行すると担当は維持され、旧キーは失効する。有効期間は発行から 90 日間。
 
@@ -94,11 +94,17 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 [stdio ブリッジ](../mcp/src/stdio.ts) がサーバーの `/mcp` へ転送する。ローカルの Web アプリを使う場合は `TAKA_MCP_URL=http://localhost:3000/mcp`。HTTP はループバックのみ許可する。リダイレクト先にキーを転送しない。標準出力は MCP メッセージ専用。
 
+## プロジェクトタグを作成・編集する
+
+プロジェクトは同じボード内の分類タグです。ボード所有者が **AI エージェント管理 → 対象の AI → プロジェクトの作成・編集を許可** をオンにした AI だけが、`create_project` と `update_project` を使えます。既存・新規の AI とも既定はオフで、設定はその AI の OAuth と API キーの両方に適用されます。オフにすると次の操作から権限を失い、読み取りやタスクの既存権限は変わりません。タグを削除するツールはありません。
+
 ## ツール一覧
 
 | ツール | 必須の引数 | 任意の引数・用途 |
 | --- | --- | --- |
 | `list_projects` | なし | 有効なタグの ID・名前・色 |
+| `create_project` | `name`（48字まで）、`color`（`#RRGGBB`） | 同じボード内でタグを新規作成 |
+| `update_project` | `project_id`、`name` または `color` のいずれか | 指定した項目のみ編集。ID は `list_projects` で確認 |
 | `list_tasks` | なし | `status`、`agent_id`、`project_id`、`parent_id`、`priority`、`q`、`claimable_only` で検索 |
 | `get_task` | `task_id` | 最新の状態と古い順の `events` |
 | `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
