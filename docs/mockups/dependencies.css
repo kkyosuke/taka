@@ -23,8 +23,10 @@
 .dependency-filter[aria-pressed="true"] {
   background: var(--tint);
 }
-#page-tasks > .title {
-  flex-wrap: wrap;
+.dependency-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: 10px;
 }
 #page-dependencies {
   max-width: 1080px;
