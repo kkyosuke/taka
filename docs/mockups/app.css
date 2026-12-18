@@ -579,7 +579,9 @@ summary::-webkit-details-marker {
   }
 }
 .home-icon,
-.deck-tools {
+.deck-tools,
+nav .mobile-board-nav,
+nav .nav-short-label {
   display: none;
 }
 @media (min-width: 801px) {
@@ -644,6 +646,49 @@ summary::-webkit-details-marker {
     padding: 0;
     height: 65px;
     border: 0;
+  }
+  body[data-authenticated] nav .mobile-board-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 0;
+  }
+  body[data-authenticated] nav :is(a, .mobile-board-nav) {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+  body[data-authenticated] nav .home {
+    flex: 0 0 64px;
+  }
+  body[data-authenticated] nav .nav-full-label {
+    display: none;
+  }
+  body[data-authenticated] nav .nav-short-label {
+    display: inline;
+  }
+  nav button.mobile-board-nav {
+    color: var(--muted);
+    height: 65px;
+    flex-direction: column;
+    gap: 3px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    position: relative;
+  }
+  nav button.mobile-board-nav:disabled {
+    opacity: .5;
+  }
+  nav #mobile-notice-count {
+    position: absolute;
+    inset: 4px auto auto calc(50% + 6px);
+    min-inline-size: 16px;
+    padding: 0 3px;
+    line-height: 16px;
+    font-size: 10px;
   }
   nav a[aria-current="page"] {
     background: linear-gradient(#edf4ff, #fff);

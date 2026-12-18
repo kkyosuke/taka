@@ -133,6 +133,9 @@ window.takaBoard = (() => {
     }
     $("#new-request").disabled = false;
     $("#new-request").onclick = () => editRequest(projects);
+    const mobileRequest = $("#mobile-new-request");
+    mobileRequest.disabled = false;
+    mobileRequest.onclick = $("#new-request").onclick;
     const details = new Map();
     for (const report of reports) {
       if (!details.has(report.taskId)) details.set(report.taskId, []);
@@ -283,6 +286,7 @@ window.takaBoard = (() => {
     if (!data) {
       initialError = true;
       refresh();
+      showNoticePresence();
       return;
     }
     boardRefreshFailed = true;
@@ -296,10 +300,54 @@ window.takaBoard = (() => {
   let latestNoticeProjection = "";
   const acknowledgedThisSession = new Set();
   const noticeKey = (n) => [n.kind, n.taskId, n.eventId].join(":");
+  const dedicatedNoticePage = () => $("#notice-page-list").contains($("#todo-notices"));
+  let todoNoticesExpanded = false;
+  function showNoticePresence() {
+    const panel = $("#todo-notices");
+    const dedicated = dedicatedNoticePage();
+    const count = notices.length;
+    panel.hidden = !count;
+    if (!count && !dedicated) panel.open = false;
+    if (dedicated) panel.open = true;
+    const badge = $("#mobile-notice-count");
+    badge.hidden = !count;
+    badge.textContent = count > 99 ? "99+" : count;
+    $("#mobile-notices-link").setAttribute("aria-label", count ? `お知らせ 未確認 ${count}件` : "お知らせ");
+    const status = $("#notice-page-status");
+    status.hidden = !dedicated || !!count;
+    const message = initialError ? "お知らせを取得できませんでした"
+      : data ? "新しいお知らせはありません" : "お知らせを読み込んでいます…";
+    if (status.textContent !== message) status.textContent = message;
+  }
+  function setNoticeDestination(dedicated) {
+    if (dedicated === dedicatedNoticePage()) return;
+    const panel = $("#todo-notices");
+    if (dedicated) {
+      todoNoticesExpanded = panel.open;
+      $("#notice-page-list").append(panel);
+    } else {
+      $("#todo-notice-slot").after(panel);
+      panel.open = todoNoticesExpanded;
+    }
+    panel.querySelectorAll("li a").forEach((a) => {
+      a.hash = `#${dedicated ? "notices" : "tasks"}/${a.hash.split("/")[1]}`;
+    });
+    showNoticePresence();
+  }
+  function noticeReturnFocus(panel) {
+    if (dedicatedNoticePage())
+      return currentPage === "notices" && !detailIsOpen() ? $("#notice-heading") : null;
+    return currentPage === "todo" && !detailIsOpen()
+      ? panel.hidden ? $("#page-todo") : panel.querySelector("summary")
+      : null;
+  }
   function renderNotices(items) {
     items = items.filter((item) => !acknowledgedThisSession.has(noticeKey(item)));
     const projection = JSON.stringify(items);
-    if (projection === latestNoticeProjection) return;
+    if (projection === latestNoticeProjection) {
+      showNoticePresence();
+      return;
+    }
     latestNoticeProjection = projection;
     notices = items;
     const panel = $("#todo-notices");
@@ -307,8 +355,7 @@ window.takaBoard = (() => {
     const focused = document.activeElement;
     const focusedKey = list.contains(focused) && focused.closest("li")?.dataset.noticeKey;
     const focusedKind = focused?.matches("a") ? "a" : "button";
-    panel.hidden = items.length === 0;
-    if (panel.hidden) panel.open = false;
+    showNoticePresence();
     panel.querySelector("summary b").textContent = items.length;
     const labels = {
       available: "引き受け候補になりました。",
@@ -318,13 +365,13 @@ window.takaBoard = (() => {
       unavailable: "引き受け可能なAIがいません。",
     };
     list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
-      <a href="${escapeHtml(link({ id: item.taskId }, "tasks"))}">${escapeHtml(item.title)}</a>
+      <a href="${escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"))}">${escapeHtml(item.title)}</a>
       <p>${item.kind === "stalled" ? "1時間以上、進捗の報告がありません。" : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}">確認済みにする</button>
     </li>`).join("");
     if (focusedKey) {
       const replacement = [...list.children].find((li) => li.dataset.noticeKey === focusedKey)?.querySelector(focusedKind);
-      (replacement || (panel.hidden ? $("#page-todo") : panel.querySelector("summary"))).focus({ preventScroll: true });
+      (replacement || noticeReturnFocus(panel))?.focus({ preventScroll: true });
     }
   }
   async function acknowledgeNotice(event) {
@@ -344,7 +391,7 @@ window.takaBoard = (() => {
       renderNotices(notices);
       if (hadFocus && document.activeElement === document.body) {
         const panel = $("#todo-notices");
-        (panel.hidden ? $("#page-todo") : panel.querySelector("summary")).focus({ preventScroll: true });
+        noticeReturnFocus(panel)?.focus({ preventScroll: true });
       }
       void sync();
     } catch (error) {
@@ -397,6 +444,7 @@ window.takaBoard = (() => {
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
       apply(snapshotContent);
+      showNoticePresence();
       setDate();
       lastSnapshot = serialized;
       refresh();
@@ -760,6 +808,8 @@ window.takaBoard = (() => {
 
   function start() {
     $("#page-todo").tabIndex = -1;
+    $("#mobile-new-request").hidden = false;
+    $("#mobile-notices-link").hidden = false;
     $("#todo-notices").onclick = acknowledgeNotice;
     document.addEventListener("click", (event) => {
       const button = event.target.closest("[data-assignment]");
@@ -795,6 +845,7 @@ window.takaBoard = (() => {
     downstreamTasks(id) {
       return downstreamByTask.get(id) || [];
     },
+    setNoticeDestination,
     completedToday(row) {
       const day = Date.parse(data?.today + "T00:00:00+09:00");
       const at = Date.parse(row.raw.completedAt);
