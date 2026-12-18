@@ -653,22 +653,27 @@ summary::-webkit-details-marker {
     height: 23px;
   }
   nav .home {
-    gap: 2px;
+    gap: 0;
     background: white;
   }
   nav .home > svg {
     display: none;
   }
+  nav .home .home-label {
+    position: absolute;
+    inset-block-end: 0;
+    line-height: 12px;
+  }
   nav .home .home-icon {
-    position: relative;
+    position: absolute;
+    inset-block-start: -12px;
     display: grid;
     place-items: center;
-    flex: none;
-    width: 96px;
-    height: 54px;
-    border-radius: 19px;
-    margin-top: -17px;
-    background: linear-gradient(160deg, #2676f7, #0849c6 68%);
+    inline-size: 64px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 33% 20%, #408efe, #0a55d7 66%, #0843aa);
     outline: 3px solid white;
     box-shadow: 0 4px 12px #193d7533;
     touch-action: pan-y pinch-zoom;
@@ -678,7 +683,7 @@ summary::-webkit-details-marker {
   }
   nav .home-icon .bird {
     position: relative;
-    height: 46px;
+    height: 43px;
     width: auto;
     pointer-events: none;
     filter: drop-shadow(0 1px 0 #fff9);
@@ -701,7 +706,7 @@ summary::-webkit-details-marker {
   }
   nav b {
     position: absolute;
-    left: calc(50% + 29px);
+    left: calc(50% + 18px);
     top: -20px;
     box-shadow: 0 0 0 2px white;
     font:
@@ -713,102 +718,51 @@ summary::-webkit-details-marker {
     padding: 0 5px;
   }
   @media (prefers-reduced-motion: no-preference) {
-    .home-icon[data-flight="rest"] .bird {
-      animation: float-hawk 4s ease-in-out infinite;
+    .home-icon.is-flying:not(.steering) .bird {
+      animation: todo-depth 1.55s ease-in-out;
     }
-    .home-icon[data-flight="hover"] .bird {
-      animation: hover-hawk 2.4s ease-in-out infinite;
+    .home-icon.is-flying[data-flight="hover"]:not(.steering) .bird {
+      animation-duration: 1.35s;
     }
-    .home-icon[data-flight="hover"] .flap {
-      animation: lift 0.8s ease-in-out infinite;
+    .home-icon.is-flying[data-flight="dash"]:not(.steering) .bird {
+      animation: todo-orbit 1.65s ease-in-out;
     }
-    .home-icon[data-flight="dash"] .bird {
-      animation: dash-hawk 1.6s ease-in-out infinite;
-    }
-    .home-icon[data-flight="dash"] .flap {
-      animation: lift 0.4s ease-in-out infinite;
-    }
-    .home-icon[data-flight="dash"]::before {
-      content: "";
-      position: absolute;
-      width: 12px;
-      height: 2px;
-      border-radius: 2px;
-      background: #fff9;
-      box-shadow:
-        4px -6px #ffffff66,
-        3px 6px #ffffff66;
-      animation: wake 1.6s ease-in-out infinite;
-      pointer-events: none;
-    }
-    .home-icon.steering::before {
-      display: none;
+    .home-icon.is-flying:not(.steering) .flap {
+      animation: lift 0.43s ease-in-out 3;
     }
   }
-  @keyframes float-hawk {
-    0%,
-    100% {
-      transform: translate(-3px, 1px) rotate(-3deg);
+  @keyframes todo-depth {
+    24% {
+      transform: translate(-8px, -7px) rotate(-10deg) scale(.76);
+      opacity: .83;
     }
-    50% {
-      transform: translate(3px, -2px) rotate(3deg);
+    63% {
+      transform: translate(5px, 4px) rotate(7deg) scale(1.10);
+    }
+    100% {
+      transform: none;
     }
   }
-  @keyframes hover-hawk {
-    0%,
+  @keyframes todo-orbit {
+    17% {
+      transform: translate(-12px, 0) rotate(-17deg) scale(.88);
+    }
+    36% {
+      transform: translate(-6px, -13px) rotate(-10deg) scale(.69);
+      opacity: .81;
+    }
+    55% {
+      transform: translate(9px, -8px) rotate(11deg) scale(.78);
+      opacity: .91;
+    }
+    73% {
+      transform: translate(10px, 6px) rotate(14deg) scale(.98);
+    }
+    87% {
+      transform: translate(-2px, 6px) rotate(-6deg) scale(1.10);
+    }
     100% {
-      transform: translate(-7px, 0) rotate(-5deg);
-    }
-    25%,
-    75% {
-      transform: translateY(-3px);
-    }
-    50% {
-      transform: translate(7px, 0) rotate(5deg);
-    }
-  }
-  @keyframes dash-hawk {
-    0%,
-    100% {
-      transform: translate(-13px, 1px) rotate(-7deg);
-    }
-    12% {
-      transform: translate(-11px, 0) rotate(11deg);
-    }
-    32% {
-      transform: translate(8px, -2px) rotate(9deg);
-    }
-    50% {
-      transform: translate(13px, 1px) rotate(7deg);
-    }
-    62% {
-      transform: translate(11px, 0) rotate(-11deg);
-    }
-    82% {
-      transform: translate(-8px, -2px) rotate(-9deg);
-    }
-  }
-  @keyframes wake {
-    0%,
-    12%,
-    48% {
-      opacity: 0;
-      transform: translateX(-28px);
-    }
-    28% {
-      opacity: 1;
-      transform: translateX(-34px);
-    }
-    50%,
-    62%,
-    98%,
-    100% {
-      opacity: 0;
-      transform: translateX(28px) scaleX(-1);
-    }
-    78% {
-      opacity: 1;
-      transform: translateX(34px) scaleX(-1);
+      transform: none;
     }
   }
   .title {

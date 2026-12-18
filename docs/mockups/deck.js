@@ -13,9 +13,35 @@ function setupTodoHawk(icon) {
   }
   icon.append(bird);
 
+  // Fly once when the inbox changes pace, or when someone approaches the
+  // control. Keep the rail, count and label still and do not run an idle loop.
+  const link = icon.closest("a");
+  const fly = () => {
+    if (!phone.matches || reducedMotion.matches || !icon.dataset.flight ||
+        icon.classList.contains("steering") || icon.classList.contains("is-flying")) return;
+    icon.classList.add("is-flying");
+  };
+  const stopFlight = () => icon.classList.remove("is-flying");
+  bird.addEventListener("animationend", (event) => {
+    if (event.target === bird) stopFlight();
+  });
+  link.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse") fly();
+  });
+  link.addEventListener("focus", fly);
+  reducedMotion.addEventListener("change", stopFlight);
+  phone.addEventListener("change", stopFlight);
+  let previousFlight;
+  new MutationObserver(() => {
+    const next = icon.dataset.flight;
+    if (next === previousFlight) return;
+    previousFlight = next;
+    fly();
+  }).observe(icon, { attributes: true, attributeFilter: ["data-flight"] });
+
   // Keep a tap on the link distinct from steering the bird.
   let startX, dragged;
-  icon.closest("a").draggable = false;
+  link.draggable = false;
   icon.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     icon.setPointerCapture(event.pointerId);
@@ -26,6 +52,8 @@ function setupTodoHawk(icon) {
     if (!icon.hasPointerCapture(event.pointerId)) return;
     if (!dragged && Math.abs(event.clientX - startX) < 6) return;
     dragged = true;
+    if (reducedMotion.matches) return;
+    stopFlight();
     const rect = icon.getBoundingClientRect();
     const offset = event.clientX - rect.left - rect.width / 2;
     icon.style.setProperty(
@@ -42,6 +70,8 @@ function setupTodoHawk(icon) {
     if (dragged && event.detail) {
       event.preventDefault();
       event.stopPropagation();
+    } else {
+      fly();
     }
   };
 }
