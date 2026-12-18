@@ -34,7 +34,7 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    d1Databases: ["DB", "UPGRADE"],
+    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -413,6 +413,9 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
   const both = await runs();
   assert.equal(both.length, 2);
   assert.notEqual(both[0].id, both[1].id);
+  const firstNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[0].id)).first<number>("number");
+  const nextNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[1].id)).first<number>("number");
+  assert.ok(firstNumber && nextNumber && nextNumber > firstNumber);
 });
 
 test("D1 の確認済みユーザーの通知を配信し、同じイベントの重複登録を拒否する", async () => {
@@ -643,4 +646,53 @@ test("D1 で認証方式を選択して一般ユーザーを発行する", async
   assert.ok(await query("SELECT id FROM account WHERE user_id=?", b.id).first());
   await assert.rejects(change(appDb, admin, { ...mail, email: password.loginId }, "d1"), {status: 409});
   await assert.rejects(change(appDb, admin, { ...password, loginId: mail.email }, "d1"), {status: 409});
+});
+
+test("D1 board-local task numbers backfill consistently and survive concurrency and deletion", async () => {
+  const previous = await mf.getD1Database("NUMBER_UPGRADE");
+  const dir = new URL("../../drizzle/", import.meta.url);
+  const migration = (await readdir(dir)).find((name) => name.endsWith("_task_numbers.sql"))!;
+  const index = Number(migration.slice(0, 4));
+  await migrate(previous, 0, index - 1);
+  const owner = "numbers-owner";
+  const other = "numbers-other";
+  const firstBoard = "numbers-board";
+  const otherBoard = "numbers-board-two";
+  const firstAgent = "numbers-ai";
+  const otherAgent = "numbers-ai-two";
+  const exec = (statement: string, ...args: (string | number)[]) => previous.prepare(statement).bind(...args).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES (?,?,'numbers@tests.example',0,0),(?,?,'numbers-other@tests.example',0,0)", owner, owner, other, other);
+  await exec("INSERT INTO board VALUES (?,?,0),(?,?,0)", firstBoard, owner, otherBoard, other);
+  await exec("INSERT INTO agent (id,board_id,name,created_at) VALUES (?,?,'AI',0),(?,?,'AI',0)", firstAgent, firstBoard, otherAgent, otherBoard);
+  const insert = (id: string, boardId: string, agentId: string, at: number) => exec(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES (?,?,?,'Task','',?)", id, boardId, agentId, at,
+  );
+  for (const [id, stamp] of [["num-tie-b", 200], ["num-tie-a", 200], ["num-first", 100]] as const)
+    await insert(id, firstBoard, firstAgent, stamp);
+  await insert("num-other", otherBoard, otherAgent, 300);
+  await migrate(previous, index, index);
+  const rows = () => previous.prepare("SELECT task_id, number FROM task_number WHERE board_id=? ORDER BY number").bind(firstBoard).all();
+  assert.deepEqual((await rows()).results, [
+    { task_id: "num-first", number: 1 }, { task_id: "num-tie-a", number: 2 }, { task_id: "num-tie-b", number: 3 },
+  ]);
+  const numbered = createAppDatabase(previous);
+  const human = { userId: owner, boardId: firstBoard };
+  const ai = { agentId: firstAgent, boardId: firstBoard };
+  const webInput = { title: "Web", requestId: "293f94a0-4f70-4400-97bf-444dd83d2fc9" };
+  const [first, again, agentTask] = await Promise.all([
+    saveRequest(numbered, human, webInput),
+    saveRequest(numbered, human, webInput),
+    writeTask(numbered, ai, { title: "MCP" }),
+  ]);
+  assert.equal(first.id, again.id);
+  assert.equal(Object.hasOwn(agentTask, "number"), false);
+  assert.deepEqual((await rows()).results.map(({ number }) => number), [1, 2, 3, 4, 5]);
+  await exec("DELETE FROM task WHERE id='num-tie-b'");
+  const last = await previous.prepare("SELECT task_id FROM task_number WHERE board_id=? AND number=5").bind(firstBoard).first<string>("task_id");
+  await exec("DELETE FROM task WHERE id=?", last!);
+  await insert("num-next", firstBoard, firstAgent, 10);
+  assert.deepEqual((await rows()).results.at(-1), { task_id: "num-next", number: 6 });
+  assert.equal(await previous.prepare("SELECT number FROM task_number WHERE task_id='num-other'").first("number"), 1);
+  assert.ok((await boardSnapshot(numbered, human)).tasks.some((task) => task.id === "num-next" && task.number === 6));
+  await assert.rejects(exec("UPDATE task_number SET number=8 WHERE task_id='num-next'"), /immutable task number/);
 });

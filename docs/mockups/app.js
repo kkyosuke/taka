@@ -10,6 +10,9 @@ const avatar = (a) =>
   `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
 const statusTag = (k) =>
   `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
+const taskCode = (row) => Number.isSafeInteger(row.number) && row.number > 0
+  ? "#" + row.number
+  : "TK-" + (row.shortId ?? row.id);
 const link = (r, page) => `#${page}/${r.id}`;
 const tabs = (selector, labels, selected, choose) => {
   const el = $(selector);
@@ -179,7 +182,8 @@ function renderBoard() {
       (!agent ||
         (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || "none" : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
-      [
+      (/^#\d+$/.test(q) ? taskCode(r) === q : [
+        taskCode(r),
         `TK-${r.id}`,
         r.raw?.title ?? r.title,
         r.raw?.description,
@@ -189,7 +193,7 @@ function renderBoard() {
       ]
         .join(" ")
         .toLowerCase()
-        .includes(q),
+        .includes(q)),
   );
   const k = order[stateFilter];
   const isPastCompletion = (r) =>
@@ -237,9 +241,9 @@ function renderBoard() {
   const taskSnippet = (r) =>
     `<div class="task-list-message task-message${r.k === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
-    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) =>
-    assignmentCard(r, `<article class="row task-list-card">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
+    assignmentCard(r, `<article class="row task-list-card">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
   const activeColumns = k === -1
     ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
     : [k];

@@ -147,6 +147,7 @@ window.takaBoard = (() => {
               : t.message || t.description;
       const row = {
         id: t.id,
+        number: t.number,
         shortId: escapeHtml(t.id.slice(0, 8)),
         raw: t,
         title: escapeHtml(t.title),
@@ -546,7 +547,7 @@ window.takaBoard = (() => {
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
         ${p.description ? `<div class="schedule-description task-message">${escapeHtml(p.description)}</div>` : ""}
         <div class="runs">
-        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>TK-${run.shortId}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
+        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })
         .join("") ||
       `<div class="empty">${plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;

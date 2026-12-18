@@ -34,7 +34,7 @@ async function openTask(row, origin) {
   const same = detailIsOpen() && dialog.dataset.task === row.id;
   let preserveBackFocus = false;
   const back =
-    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code">TK-${row.shortId}</span></div>`;
+    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code task-number">${taskCode(row)}</span></div>`;
   dialog.dataset.task = row.id;
   if (!same) {
     dialog.innerHTML = `<div class="w-max w-inner">
