@@ -1060,6 +1060,7 @@ taka-install {
 .assignment-dialog p { overflow-wrap: anywhere; }
 .assignment-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
 
+.duplicate-picker h2 { margin: 0 0 .5rem; font-size: 1rem; }
 .duplicate-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .duplicate-picker button {
   min-height: 2.25rem;
