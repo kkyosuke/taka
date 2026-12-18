@@ -34,7 +34,7 @@ async function openTask(row, origin) {
   const same = detailIsOpen() && dialog.dataset.task === row.id;
   let preserveBackFocus = false;
   const back =
-    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code">TK-${row.shortId}</span></div>`;
+    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code task-number">${taskCode(row)}</span></div>`;
   dialog.dataset.task = row.id;
   if (!same) {
     dialog.innerHTML = `<div class="w-max w-inner">
@@ -106,6 +106,7 @@ async function openTask(row, origin) {
       ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
+      ${followupSection(task)}
       ${duplicateSection(task.duplicateGroup)}
       ${attachmentSection()}
     </div>`;
@@ -114,6 +115,7 @@ async function openTask(row, origin) {
     bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
     bindAttachments(task);
+    bindFollowups(task);
     bindDrafts(dialog);
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
@@ -134,21 +136,38 @@ const duplicateStatus = {
   cancelled: "中止",
 };
 
+const detailUtilityIcons = {
+  group: "M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01",
+  file: "M6 3h8l4 4v14H6z M14 3v5h4",
+  image: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 5 M15 9h.01",
+  plus: "M12 5v14M5 12h14",
+};
+
+function detailUtilityHeader(id, title, glyph, count, action) {
+  return `<div class="detail-utility-head">
+    <span class="detail-utility-icon" aria-hidden="true">${icon(detailUtilityIcons[glyph])}</span>
+    <h2 id="${id}">${title}</h2><span class="detail-utility-count">${count}</span>
+    ${action}
+  </div>`;
+}
+
 function duplicateSection(group) {
   if (!group) return "";
-  const relatedLink = (t) =>
-    `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span> <small>${duplicateStatus[t.status]}</small></a>`;
-  return `<section class="task-duplicates" aria-labelledby="duplicate-heading">
-    <h2 id="duplicate-heading">同じ作業のまとめ</h2>
-    ${group.representative ? `<p><b>代表タスク</b> ${relatedLink(group.representative)}</p>` :
-      group.representativeId ? '<p>代表タスクは表示できません。</p>' : ""}
-    ${group.members.length ? `<p><b>まとまっているタスク</b></p><ul>${group.members.map((member) =>
-      `<li>${relatedLink(member)} <button type="button" data-duplicate-detach="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.title)}のまとめを解除">解除</button></li>`
+  const relatedLink = (t, representative = false) =>
+    `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span><small>${representative ? "代表タスク · " : ""}${duplicateStatus[t.status]}</small></a>`;
+  const count = group.members.length + Number(Boolean(group.representativeId));
+  const select = group.representativeId ? "代表タスクを変更" : "同じ作業のタスクをまとめる";
+  const action = !group.members.length
+    ? `<button class="detail-utility-action" type="button" data-duplicate-select aria-label="${select}">${group.representativeId ? "変更" : "まとめる"}</button>` : "";
+  return `<section class="task-duplicates detail-utility" aria-labelledby="duplicate-heading">
+    ${detailUtilityHeader("duplicate-heading", "同じ作業のまとめ", "group", count + "件", action)}
+    ${group.representative ? `<ul class="detail-utility-list"><li>${relatedLink(group.representative, true)} <button class="detail-utility-quiet" type="button" data-duplicate-detach aria-label="まとめを解除">解除</button></li></ul>` :
+      group.representativeId ? '<p class="detail-utility-muted">代表タスクは表示できません。</p><button class="detail-utility-quiet" type="button" data-duplicate-detach>まとめを解除</button>' : ""}
+    ${group.members.length ? `<ul class="detail-utility-list" aria-label="まとまっているタスク">${group.members.map((member) =>
+      `<li>${relatedLink(member)} <button class="detail-utility-quiet" type="button" data-duplicate-detach="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.title)}のまとめを解除">解除</button></li>`
     ).join("")}</ul>` : ""}
-    <div class="duplicate-actions">
-      ${!group.members.length ? `<button type="button" data-duplicate-select>${group.representativeId ? "代表タスクを変更" : "同じ作業のタスクをまとめる"}</button>` : ""}
-      ${group.representativeId ? '<button type="button" data-duplicate-detach>まとめを解除</button>' : ""}
-    </div><p role="alert" hidden></p>
+    ${count === 0 ? '<p class="detail-utility-muted">まとまっているタスクはありません。</p>' : ""}
+    <p role="alert" hidden></p>
   </section>`;
 }
 
@@ -195,7 +214,7 @@ function openDuplicatePicker(task, save, opener) {
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
   picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部を入力" autofocus>
+    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" autofocus>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
@@ -208,9 +227,10 @@ function openDuplicatePicker(task, save, opener) {
   const selectCandidates = () => {
     const query = input.value.trim().toLocaleLowerCase();
     const prev = target.value;
+    const exactNumber = isTaskNumberQuery(query);
     target.replaceChildren(new Option("代表タスクを選択", ""), ...candidates
-      .filter((r) => r.raw.title.toLocaleLowerCase().includes(query))
-      .map((r) => new Option(`${r.raw.title} · ${duplicateStatus[r.raw.status]}`, r.id)));
+      .filter((r) => exactNumber ? taskCode(r) === query : r.raw.title.toLocaleLowerCase().includes(query))
+      .map((r) => new Option(`${r.raw.title} · ${taskCode(r)} · ${duplicateStatus[r.raw.status]}`, r.id)));
     if ([...target.options].some((o) => o.value === prev)) target.value = prev;
     submit.disabled = !target.value;
   };
@@ -239,6 +259,75 @@ function openDuplicatePicker(task, save, opener) {
   selectCandidates();
   document.body.append(picker);
   picker.showModal();
+}
+
+function followupSection(task) {
+  if (!task.followupSource && !task.followupProposals?.length) return "";
+  const source = task.followupSource;
+  return `<section class="followup-section" aria-labelledby="followup-heading">
+    <h2 id="followup-heading">${source && !task.followupProposals.length ? "提案元" : "フォローアップの提案"}</h2>
+    ${source ? `<p>提案元のタスク：<a href="${escapeHtml(link(source, "tasks"))}">${escapeHtml(source.title)}</a></p>` : ""}
+    ${task.followupProposals.map(followupCard).join("")}
+  </section>`;
+}
+
+function followupCard(proposal) {
+  const status = proposal.decision === "approve" ? "作成済み" :
+    proposal.decision === "reject" ? "却下済み" : "未承認";
+  return `<article class="followup-card" data-followup-id="${escapeHtml(proposal.id)}">
+    <p class="followup-meta">${escapeHtml(proposal.agentName)} の提案 · <span tabindex="-1">${status}</span></p>
+    <h3>${escapeHtml(proposal.title)}</h3>
+    <dl><div><dt>作業内容</dt><dd>${escapeHtml(proposal.description)}</dd></div>
+    <div><dt>提案理由</dt><dd>${escapeHtml(proposal.reason)}</dd></div></dl>
+    ${proposal.createdTaskId ? `<a href="${escapeHtml(link({ id: proposal.createdTaskId }, "tasks"))}">作成したタスクを開く →</a>` : ""}
+    ${proposal.decision ? "" : `<p class="followup-meta">${proposal.canApprove ? "承認すると、未着手・担当なしで作成します。" : "元タスクが中止されたか、提案した AI が無効なため作成できません。"}</p>
+    <div class="task-buttons">
+      ${proposal.canApprove ? '<button type="button" data-followup-decision="approve">承認して作成</button>' : ""}
+      <button type="button" data-followup-decision="reject">却下</button>
+    </div><p role="alert" hidden></p>`}
+  </article>`;
+}
+
+function bindFollowups(task) {
+  const section = dialog.querySelector(".followup-section");
+  if (!section) return;
+  section.onclick = async (event) => {
+    const button = event.target.closest("button[data-followup-decision]");
+    const card = button?.closest("[data-followup-id]");
+    if (!card || card.dataset.sending) return;
+    const proposal = task.followupProposals.find(({ id }) => id === card.dataset.followupId);
+    if (!proposal || proposal.decision) return;
+    card.dataset.sending = "true";
+    const buttons = card.querySelectorAll("button");
+    buttons.forEach((element) => { element.disabled = true; });
+    const errorText = card.querySelector('[role="alert"]');
+    errorText.hidden = true;
+    try {
+      const response = await liveBoard.api(
+        task.id + "/followups/" + proposal.id + "/decision",
+        "POST", { decision: button.dataset.followupDecision },
+      );
+      Object.assign(proposal, response);
+      if (card.isConnected) {
+        const shouldFocus = card.contains(document.activeElement) || document.activeElement === document.body;
+        card.outerHTML = followupCard(proposal);
+        if (shouldFocus) {
+          const updated = [...section.querySelectorAll("[data-followup-id]")]
+            .find((element) => element.dataset.followupId === proposal.id);
+          updated?.querySelector(".followup-meta span")?.focus({ preventScroll: true });
+        }
+      }
+      // The #tasks link uses the board cache. Sync before it is needed.
+      if (proposal.createdTaskId) await liveBoard.sync();
+    } catch (error) {
+      if (!card.isConnected) return;
+      errorText.textContent = error.message;
+      errorText.hidden = false;
+      buttons.forEach((element) => { element.disabled = false; });
+      delete card.dataset.sending;
+      if (document.activeElement === document.body) button.focus({ preventScroll: true });
+    }
+  };
 }
 
 function taskLinks(task) {
@@ -307,14 +396,21 @@ function bindTaskActions(task) {
 }
 
 function attachmentSection() {
-  return `<section class="task-attachments" aria-labelledby="task-attachments-heading">
-    <h2 id="task-attachments-heading">添付ファイル</h2>
-    <form><label>ファイルを選ぶ <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm"></label>
-      <button type="submit">添付する</button></form>
-    <p class="attachment-hint">PNG・JPEG・静的 HTML（最大 512 KiB）</p>
-    <p class="attachment-status" role="status">添付ファイルを読み込んでいます…</p>
+  return `<section class="task-attachments detail-utility" aria-labelledby="task-attachments-heading">
+    <form>
+      ${detailUtilityHeader("task-attachments-heading", "添付ファイル", "file", "—",
+        `<label class="detail-utility-action attachment-choose">
+          <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm" aria-label="ファイルを選ぶ">
+          <span>${icon(detailUtilityIcons.plus)} ファイルを選ぶ</span>
+        </label>`)}
+      <div class="attachment-selection" hidden>
+        <span class="attachment-filename"></span><button class="detail-utility-action" type="submit">添付する</button>
+      </div>
+      <p class="detail-utility-muted attachment-hint">PNG・JPEG・静的 HTML · 最大 512 KiB</p>
+    </form>
+    <p class="detail-utility-muted attachment-status" role="status">添付ファイルを読み込んでいます…</p>
     <p class="attachment-error" role="alert" hidden></p>
-    <ul></ul><button type="button" data-attachments-more hidden>添付ファイルをもっと表示</button>
+    <ul class="detail-utility-list"></ul><button class="detail-utility-quiet" type="button" data-attachments-more hidden>添付ファイルをもっと表示</button>
     <div class="attachment-preview"></div>
   </section>`;
 }
@@ -327,6 +423,18 @@ function bindAttachments(task) {
   const form = section.querySelector("form");
   const input = section.querySelector("input");
   const submit = form.querySelector("button");
+  const selection = section.querySelector(".attachment-selection");
+  const filename = selection.querySelector(".attachment-filename");
+  const count = section.querySelector(".detail-utility-count");
+  const syncSelection = () => {
+    const file = input.files?.[0];
+    filename.textContent = file?.name || "";
+    selection.hidden = !file;
+  };
+  input.onchange = syncSelection;
+  const updateCount = () => {
+    count.textContent = list.childElementCount + (cursor ? "件以上" : "件");
+  };
   const more = section.querySelector("[data-attachments-more]");
   const preview = section.querySelector(".attachment-preview");
   const status = section.querySelector(".attachment-status");
@@ -349,7 +457,9 @@ function bindAttachments(task) {
     const row = document.createElement("li");
     const open = document.createElement("button");
     open.type = "button";
-    open.textContent = file.name;
+    open.className = "detail-utility-file";
+    open.innerHTML = `<span aria-hidden="true">${icon(detailUtilityIcons[file.media === "text/html" ? "file" : "image"])}</span><span class="attachment-filename"></span><span class="attachment-view-label">表示</span>`;
+    open.querySelector(".attachment-filename").textContent = file.name;
     open.setAttribute("aria-label", file.name + " をプレビュー");
     open.onclick = () => {
       const element = document.createElement(file.media === "text/html" ? "iframe" : "img");
@@ -363,6 +473,7 @@ function bindAttachments(task) {
       element.src = path;
       const close = document.createElement("button");
       close.type = "button";
+      close.className = "detail-utility-quiet";
       close.textContent = "プレビューを閉じる";
       close.onclick = () => {
         preview.replaceChildren();
@@ -375,6 +486,7 @@ function bindAttachments(task) {
     };
     const remove = document.createElement("button");
     remove.type = "button";
+    remove.className = "detail-utility-quiet";
     remove.textContent = "削除";
     remove.setAttribute("aria-label", file.name + " を削除");
     remove.onclick = async () => {
@@ -386,6 +498,7 @@ function bindAttachments(task) {
         if (!section.isConnected) return;
         if (preview.dataset.file === file.id) preview.replaceChildren();
         row.remove();
+        updateCount();
         status.textContent = "添付ファイルを削除しました。";
         input.focus();
       } catch (error) {
@@ -408,6 +521,7 @@ function bindAttachments(task) {
       const rows = attachments.filter((file) => !ids.has(file.id)).map(item);
       list.append(...rows);
       cursor = next;
+      updateCount();
       more.hidden = !next;
       status.textContent = list.childElementCount ? "" : "添付ファイルはありません。";
     } catch (error) {
@@ -441,12 +555,15 @@ function bindAttachments(task) {
       if (![...list.children].some((row) => row.dataset.file === stored.id))
         list.prepend(item(stored));
       form.reset();
+      syncSelection();
+      updateCount();
       status.textContent = "ファイルを添付しました。";
     } catch (error) {
       fail(error);
     } finally {
       submit.disabled = false;
       input.disabled = false;
+      if (selection.hidden && section.isConnected) input.focus({ preventScroll: true });
     }
   };
   void load();

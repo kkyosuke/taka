@@ -4,6 +4,7 @@ import { agentClient, login, registerAgent } from "./task-client";
 test("スマホの鷹を動かし、返信件数に応じて飛び方を切り替える", async ({
   page,
 }) => {
+  await page.addInitScript(() => { Math.random = () => 0; });
   // Start the demo just above the busy threshold. Reply through the real form.
   await page.route("**/demo/data.js", async (route) => {
     const response = await route.fetch();
@@ -22,8 +23,19 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   await expect(icon).toHaveAttribute("data-flight", "dash");
   await expect(badge).toHaveText("3");
   const box = (await icon.boundingBox())!;
-  expect(box.width).toBeGreaterThan(box.height * 1.5);
-  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.width).toBeCloseTo(box.height, 0);
+  expect(box.height).toBeGreaterThanOrEqual(64);
+  const nav = page.getByRole("navigation", { name: "メイン" });
+  const label = page.locator("nav .home-label");
+  const labelBox = (await label.boundingBox())!;
+  const badgeBox = (await badge.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual((await nav.boundingBox())!.y - 13);
+  expect(labelBox.y).toBeGreaterThanOrEqual(box.y + box.height);
+  await expect(bird).toHaveCSS("animation-name", "todo-orbit");
+  await expect(bird).toHaveCSS("animation-iteration-count", "1");
+  await expect(bird).toHaveCSS("animation-name", "none");
+  expect(await label.boundingBox()).toEqual(labelBox);
+  expect(await badge.boundingBox()).toEqual(badgeBox);
   const x = box.x + box.width / 2,
     y = box.y + box.height / 2;
   await page.mouse.move(x, y);
@@ -38,7 +50,7 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   await expect(page).toHaveURL(/#tasks$/);
   await icon.click();
   await expect(page).toHaveURL(/#todo$/);
-  await expect(bird).toHaveCSS("animation-name", "dash-hawk");
+  await expect(bird).toHaveCSS("animation-name", "todo-swoop");
   await expect(page.locator("#nav-feathers")).toHaveCount(1);
   await expect(page.locator("#feathers")).toHaveCount(1);
   await page.getByRole("button", { name: "スキップ" }).click();
@@ -48,12 +60,15 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
     await form.getByRole("textbox").fill("確認しました");
     await form.getByRole("button", { name: "送信" }).click();
     await expect(badge).toHaveText(String(remaining));
-    await expect(bird).toHaveCSS(
-      "animation-name",
-      remaining ? "hover-hawk" : "float-hawk",
-    );
+    if (remaining === 2) await expect(icon).toHaveAttribute("data-flight", "hover");
+    if (remaining === 0) await expect(icon).toHaveAttribute("data-flight", "rest");
   }
   await expect(badge).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(icon).toBeVisible();
+  const phoneBox = (await icon.boundingBox())!;
+  expect(phoneBox.width).toBeCloseTo(phoneBox.height, 0);
+  expect(phoneBox.y).toBeGreaterThanOrEqual((await nav.boundingBox())!.y - 13);
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(
     await icon.evaluate((el) => el.getAnimations({ subtree: true }).length),
@@ -61,6 +76,92 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(icon).toBeHidden();
   await expect(page.locator("nav .home > svg")).toBeVisible();
+});
+
+
+test("通常のハヤテがガラス球の内側で奥から手前へ時計回りに一周する", async ({ page }) => {
+  await page.addInitScript(() => { Math.random = () => .99; });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/demo/preview.html#tasks");
+  const icon = page.locator("nav .home-icon");
+  const bird = icon.locator(".bird");
+  await expect(icon).toHaveAttribute("data-flight", "hover");
+  await expect(bird).toHaveCSS("animation-name", "none");
+  await page.evaluate(() => { Math.random = () => 0; });
+  await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: /^Todo/ }).press("Enter");
+  await expect(page).toHaveURL(/#todo$/);
+  await expect(bird).toHaveCSS("animation-name", "todo-orbit");
+  const samples = await bird.evaluate((element) => {
+    const a = element.getAnimations()[0];
+    const duration = Number(a.effect!.getComputedTiming().duration);
+    a.pause();
+    const orb = element.parentElement!.getBoundingClientRect();
+    return [0, .12, .32, .52, .72, .92, .99999].map((p) => {
+      a.currentTime = duration * p;
+      const r = element.getBoundingClientRect();
+      return {
+        x: r.left + r.width / 2 - orb.left - orb.width / 2,
+        y: r.top + r.height / 2 - orb.top - orb.height / 2,
+        height: r.height,
+      };
+    });
+  });
+  const [rest, top, right, front, left, upper, returned] = samples;
+  expect(top.y).toBeLessThan(-8);
+  expect(right.x).toBeGreaterThan(8);
+  expect(front.y).toBeGreaterThan(7);
+  expect(left.x).toBeLessThan(-8);
+  expect(upper.y).toBeLessThan(-8);
+  expect(front.height).toBeGreaterThan(top.height + 10);
+  expect(returned.x).toBeCloseTo(rest.x, 1);
+  expect(returned.y).toBeCloseTo(rest.y, 1);
+});
+
+
+test("件数別の候補から選び、同じ動きを連発せず入力中の待機アニメを止める", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => { Math.random = () => 0; });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/demo/preview.html#todo");
+  const icon = page.locator("nav .home-icon");
+  const bird = icon.locator(".bird");
+  await expect(icon).toHaveAttribute("data-flight", "hover");
+  await expect(icon).toHaveAttribute("data-hawk-motion", "orbit");
+  const finish = async () => {
+    await bird.evaluate((node) => node.getAnimations().forEach((a) => a.finish()));
+    await expect(icon).not.toHaveClass(/is-flying/);
+  };
+  await finish();
+  const field = page.locator("#cards textarea");
+  await field.fill("入力中の下書き");
+  await page.clock.runFor(26_000);
+  await expect(bird).toHaveCSS("animation-name", "none");
+  await expect(field).toHaveValue("入力中の下書き");
+  await field.blur();
+  await page.clock.runFor(18_300);
+  await expect(icon).toHaveAttribute("data-hawk-motion", "glide");
+  await expect(icon).toHaveClass(/is-flying/);
+  await finish();
+
+  // Synthetic queue bands, not a production write. A repeated DOM update
+  // for the same band must not start or restart the idle animation.
+  await icon.evaluate((node) => node.setAttribute("data-flight", "rest"));
+  await expect(icon).toHaveAttribute("data-hawk-motion", "bob");
+  await finish();
+  await icon.evaluate((node) => node.setAttribute("data-flight", "rest"));
+  await expect(icon).toHaveAttribute("data-hawk-motion", "bob");
+  await expect(icon).not.toHaveClass(/is-flying/);
+  await page.clock.runFor(18_300);
+  await expect(icon).toHaveAttribute("data-hawk-motion", "look");
+  await finish();
+  await page.evaluate(() => { Math.random = () => .99; });
+  await icon.evaluate((node) => node.setAttribute("data-flight", "dash"));
+  await expect(icon).toHaveAttribute("data-hawk-motion", "orbit");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bird).toHaveCSS("animation-name", "none");
+  await page.clock.runFor(26_000);
+  await expect(icon).not.toHaveClass(/is-flying/);
+  await expect(icon).toHaveAttribute("data-hawk-motion", "orbit");
 });
 
 

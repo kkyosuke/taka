@@ -27,6 +27,7 @@ import {
   taskCandidate,
   priorities,
 } from "../db/schema/task.ts";
+import { taskNumber } from "../db/schema/task-number.ts";
 import type { Actor } from "./identity.ts";
 import { ownPendingReply } from "./inbox.ts";
 import {
@@ -129,6 +130,7 @@ export async function listTasks(
       artifactUrl: taskEvent.artifactUrl,
       ...(includeBoardCompletion
         ? {
+            number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`,
             // The terminal event, not task creation, edits, or state timestamps.
             completedAt: sql<Date | null>`CASE WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt),
           }

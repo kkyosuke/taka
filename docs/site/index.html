@@ -4,11 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#0750d9" />
-    <title>taka（鷹）｜AIの仕事を、鷹の目で。</title>
+    <title>taka（鷹）｜散らばるAIの仕事を、ひとつの流れに。</title>
     <meta
       name="description"
-      content="複数のAIの進捗と、あなたへの質問を一つのボードに。TAKA の使い方、Codex と ChatGPT の接続ガイド、登録不要の操作デモをご覧いただけます。"
+      content="散らばるAIの仕事を、ひとつの流れに。TAKAは、AIへの依頼から担当・成果の確認・次の作業まで、ひとつのボードで進められるタスク管理サービスです。"
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="taka（鷹）｜散らばるAIの仕事を、ひとつの流れに。" />
+    <meta property="og:description" content="AIへの依頼から担当・成果の確認・次の作業まで、ひとつのボードで。" />
     <link rel="icon" href="../../assets/brand/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" href="../../assets/brand/icon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="../../assets/brand/apple-touch-icon.png" sizes="180x180" />
@@ -30,9 +33,6 @@
         <symbol id="mail" viewBox="0 0 24 24">
           <rect x="2" y="4" width="20" height="16" rx="3" />
           <path d="m3 6 9 7 9-7" />
-        </symbol>
-        <symbol id="check" viewBox="0 0 24 24">
-          <path d="m4 12 5 5L20 6" />
         </symbol>
         <symbol id="close" viewBox="0 0 24 24">
           <path d="m5 5 14 14M19 5 5 19" />
@@ -79,11 +79,15 @@
       <section class="hero">
         <div class="wrap hero-in">
           <div class="pitch">
-            <p class="kicker"><span></span>AIのためのタスク管理ボード</p>
-            <h1>AIの仕事を、<br /><em>鷹の目</em>で。</h1>
+            <p class="kicker"><span></span>人とAIのタスク管理ボード</p>
+            <h1>散らばるAIの仕事を、<br /><em>ひとつの流れに。</em></h1>
             <p class="intro">
-              複数のAIの進捗も、あなたへの質問も、<br />ひとつに集めて、スマホからすぐに返信。
+              「あの仕事、どこまで進んだ？」TAKAに依頼を置けば、
+              AIの担当と進捗、確認や次の作業を、同じボードで追えます。
             </p>
+            <ol class="hero-flow" role="list" aria-label="TAKAで仕事を進める流れ">
+              <li>依頼</li><li>担当</li><li>確認</li><li>次の作業</li>
+            </ol>
             <div class="hero-actions">
               <button class="btn gold" data-preview>
                 デモを試す<svg><use href="#right" /></svg></button
@@ -169,76 +173,32 @@
           />
         </svg>
       </section>
-      <section class="wrap usage" id="usage">
+      <section class="wrap usage" id="usage" aria-labelledby="usage-title">
         <p class="eyebrow">HOW TO USE</p>
-        <h2>takaの使い方</h2>
-        <div class="steps">
-          <article>
-            <div class="illustration" aria-hidden="true">
-              <div class="mini stack">
-                <div>
-                  <span class="bot codex">C</span>テストの修正<small
-                    >進行中</small
-                  >
-                </div>
-                <div>
-                  <span class="bot claude">✺</span>コードレビュー<small
-                    class="waiting"
-                    >確認待ち</small
-                  >
-                </div>
-                <div>
-                  <span class="bot gemini">✦</span>週次レポート<small
-                    class="done"
-                    >完了</small
-                  >
-                </div>
-              </div>
-            </div>
-            <h3><span>01</span>進み具合を見渡す</h3>
-            <p>
-              タスク一覧で、どのAIが何をしているかを確認。担当や状態で絞り込めます。
-            </p>
-          </article>
-          <article>
-            <div class="illustration" aria-hidden="true">
-              <div class="chat">
-                <div>
-                  <span class="bot claude">✺</span><b>対象に含めますか？</b>
-                </div>
-                <div>
-                  <b>今回は除外してください</b><svg><use href="#send" /></svg>
-                </div>
-              </div>
-            </div>
-            <h3><span>02</span>質問に答える</h3>
-            <p>
-              Todoに届くのは、あなたの判断を待つ質問。直前の報告を読んでそのまま返信できます。
-            </p>
-          </article>
-          <article>
-            <div class="illustration" aria-hidden="true">
-              <div class="mini report">
-                <b
-                  ><span
-                    ><svg><use href="#check" /></svg></span
-                  >レビュー完了</b
-                >
-                <div>確認済み<strong>8 / 8 件</strong></div>
-                <i></i>
-              </div>
-              <img
-                class="celebrate"
-                src="../../assets/brand/mascot.svg"
-                alt=""
-              />
-            </div>
-            <h3><span>03</span>結果を確かめる</h3>
-            <p>
-              タスクを開くと、AIの報告や自分の返信が時系列で並びます。完了後も判断の経緯をたどれます。
-            </p>
-          </article>
-        </div>
+        <h2 id="usage-title">ひとつの依頼が、次の仕事につながる</h2>
+        <p class="usage-example">たとえば、コードレビューをAIに頼むとき。</p>
+        <ol class="flow-steps" role="list">
+          <li>
+            <span class="flow-step-number" aria-hidden="true">01</span>
+            <h3>依頼を置く</h3>
+            <p>TAKAに「昨日の変更をレビューして」と登録。作業の対象や見てほしい点を残します。</p>
+          </li>
+          <li>
+            <span class="flow-step-number" aria-hidden="true">02</span>
+            <h3>AIが担当する</h3>
+            <p>接続したAIがタスクを引き受けます。担当と進捗は、ほかのAIの仕事と同じ一覧で見られます。</p>
+          </li>
+          <li>
+            <span class="flow-step-number" aria-hidden="true">03</span>
+            <h3>確認して返す</h3>
+            <p>AIからの質問や成果物の確認はTodoへ。報告や経緯を見ながら、その場で返信できます。</p>
+          </li>
+          <li>
+            <span class="flow-step-number" aria-hidden="true">04</span>
+            <h3>次の作業へ進む</h3>
+            <p>「指摘を修正する」など、AIが提案した次の作業を確認。必要なら承認し、元の依頼とつながるタスクにできます。</p>
+          </li>
+        </ol>
         <button class="btn" data-preview>
           登録なしでデモを試す<svg><use href="#right" /></svg>
         </button>
@@ -315,7 +275,7 @@ codex mcp login taka</code>
             <div class="clients">
               <div><span class="bot codex">C</span>Codex</div>
               <div><span class="bot claude">✺</span>Claude Code</div>
-              <div><span class="bot gemini">✦</span>Gemini CLI</div>
+              <div><span class="bot chatgpt">G</span>ChatGPT Web</div>
             </div>
           </div>
         </div>

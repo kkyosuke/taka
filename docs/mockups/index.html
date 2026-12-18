@@ -38,7 +38,7 @@
                 d="M3 14l3-10h12l3 10v6H3zM3 14h5l2 3h4l2-3h5M9 9l2 2 4-4"
               /></svg
             ><span class="home-icon" aria-hidden="true"></span
-            >Todo <b id="badge"></b
+            ><span class="home-label">Todo</span> <b id="badge"></b
           ></a>
           <a href="#schedules"
             ><svg viewBox="0 0 24 24">
@@ -82,6 +82,7 @@
         </div>
         <div class="tabs" id="inbox" role="group" aria-label="返信状況"></div>
         <div id="cards"></div>
+        <div id="todo-empty-status" class="sr-only" role="status"></div>
         <div class="deck-tools">
           <button id="reply-history" hidden></button>
           <span id="position"></span>

@@ -35,6 +35,8 @@ export function migrateDomain(db: DatabaseSync) {
     ["0013_review_decisions", read("0013_review_decisions.sql")],
     ["0014_request_intake", read("0014_request_intake.sql")],
     ["0015_task_attachments", read("0015_task_attachments.sql")],
+    ["0016_followup_proposals", read("0016_followup_proposals.sql")],
+    ["0017_task_numbers", read("0017_task_numbers.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

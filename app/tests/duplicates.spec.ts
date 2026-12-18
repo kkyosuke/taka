@@ -17,7 +17,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   const detail = page.locator("#w02");
   const action = detail.getByRole("button", { name: "同じ作業のタスクをまとめる" });
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
-  const query = picker.getByRole("searchbox", { name: "タスク名で検索" });
+  const query = picker.getByRole("searchbox", { name: "タスク名・番号で検索" });
   const target = picker.getByLabel("代表タスク", { exact: true });
   const submit = picker.getByRole("button", { name: "まとめる", exact: true });
   const open = async () => {
@@ -28,7 +28,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 820 });
     await open();
-    await expect(query).toHaveAttribute("placeholder", "タスク名の一部を入力");
+    await expect(query).toHaveAttribute("placeholder", "タスク名の一部、または #123");
     await expect(query).toHaveCSS("border-top-width", "1px");
     await expect(query).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(query).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
@@ -57,16 +57,20 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   await expect(picker).toHaveCount(0);
   const primaryLink = detail.getByRole("link", { name: /販売前に集計する/ });
   await expect(primaryLink).toBeVisible();
+  await expect(primaryLink).toContainText("代表タスク");
+  await expect(detail.locator(".task-duplicates .detail-utility-count")).toHaveText("1件");
   expect(await api("/" + member.id)).toEqual(before);
   await primaryLink.click();
   await expect(detail.getByRole("heading", { name: "販売前に集計する" })).toBeVisible();
   const memberLink = detail.getByRole("link", { name: /同じ集計に対応中/ });
   await expect(memberLink).toBeVisible();
+  await expect(detail.locator(".task-duplicates .detail-utility-count")).toHaveText("1件");
   await memberLink.click();
   await expect(detail.getByRole("button", { name: "まとめを解除" })).toBeVisible();
   await detail.getByRole("button", { name: "まとめを解除" }).click();
   await expect(action).toBeVisible();
   await expect(primaryLink).toHaveCount(0);
+  await expect(detail.locator(".task-duplicates .detail-utility-count")).toHaveText("0件");
   expect(await api("/" + member.id)).toEqual(before);
   await page.goto("/#tasks");
   await expect(page.getByRole("link", { name: /同じ集計に対応中/ }).filter({ visible: true })).toBeVisible();

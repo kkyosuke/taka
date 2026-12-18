@@ -16,10 +16,18 @@ async function hydrateTodoTaskMessages(container, rows) {
     const card = question.closest(".card");
     const reply = card?.querySelector("[data-todo-reply]");
     const description = card?.querySelector("[data-todo-description]");
+    const previous = card?.querySelector("[data-todo-previous-question]");
+    const previousResponse = card?.querySelector("[data-todo-previous-response]");
+    const reports = (row.reports ?? []).slice(-2);
     return [
       [question, row.questionBody ?? row.raw.message ?? ""],
       ...(reply ? [[reply, row.reply]] : []),
       ...(description ? [[description, row.raw.description]] : []),
+      ...(previous && row.previousReview ? [[previous, row.previousReview.question]] : []),
+      ...(previousResponse && row.previousReview ? [[previousResponse, row.previousReview.body]] : []),
+      ...Array.from(card?.querySelectorAll("[data-todo-report]") ?? [], (node) =>
+        [node, reports[Number(node.dataset.todoReport)]?.[2] ?? ""],
+      ),
     ];
   });
   await hydrateTaskMessageTargets(container, targets);

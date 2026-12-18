@@ -66,8 +66,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(15);
-    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake"]));
+    expect(tools).toHaveLength(16);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task"]));
     const attrs = { name: "開発", color: "#123abc" };
     const permission = "/api/tasks/agents/" + creator.id;
     const setPermission = (manageProjects: boolean) =>
