@@ -128,6 +128,7 @@ async function openTask(row, origin) {
         ${task.intake ? "<div><dt>受付方法</dt><dd>ざっくり依頼</dd></div>" : ""}
         ${task.intakeRoutingReason ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
+        ${task.quickProjectReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>

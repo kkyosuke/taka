@@ -1,0 +1,115 @@
+import { expect, test } from "@playwright/test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { agentClient, login, registerAgent } from "./task-client";
+
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
+
+test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await login(page, "quick-create@example.test");
+  const origin = new URL(page.url()).origin;
+  const headers = { origin };
+  const submit = (path: string, data: object) => page.request.post("/api/tasks/" + path, { headers, data });
+  const project = async (name: string) => {
+    const response = await submit("projects", { name, color: "#2255aa" });
+    expect(response.ok()).toBe(true);
+    return (await response.json()).id as string;
+  };
+  const web = await project("Web");
+  const wrong = await project("別分類");
+  const triage = await registerAgent(page, "受付担当");
+  const api = agentClient(page, triage.token);
+  const past = await api("", { title: "スマホの検索欄を改善", projectId: web }, 201);
+  await api("/" + past.id + "/claim", {});
+  await api("/" + past.id + "/complete", { version: 1, message: "完了" });
+  await page.reload();
+
+  const add = page.getByRole("button", { name: "タスクを追加" });
+  const editor = page.locator("#request-editor");
+  const quick = editor.getByRole("textbox", { name: "やりたいこと" });
+  const title = editor.getByRole("textbox", { name: "タイトル" });
+  const requests: Record<string, unknown>[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && new URL(req.url()).pathname === "/api/tasks/requests") requests.push(req.postDataJSON());
+  });
+  await add.click();
+  await expect(editor.getByRole("heading", { name: "QUICK作成" })).toBeFocused();
+  await expect(quick).not.toBeFocused();
+  await expect(title).toBeHidden();
+  await quick.fill("  ");
+  await editor.getByRole("button", { name: "QUICK登録" }).click();
+  await expect(editor).toBeVisible();
+  expect(requests).toEqual([]);
+  const brief = "スマホの検索を改善したい\n入力後にボタンが画面内に収まるように。";
+  await quick.fill(brief);
+  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await expect(title).toBeVisible();
+  await title.fill("送っていない詳細下書き");
+  await editor.getByLabel("プロジェクト").selectOption(wrong);
+  await editor.getByRole("button", { name: "閉じる" }).click();
+  await add.click();
+  await expect(quick).toHaveValue(brief);
+  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await expect(title).toHaveValue("送っていない詳細下書き");
+  await expect(editor.getByLabel("プロジェクト")).toHaveValue(wrong);
+  await editor.getByRole("button", { name: "QUICK作成に切り替える" }).click();
+  expect(requests).toEqual([]);
+  await editor.getByRole("button", { name: "QUICK登録" }).click();
+  const detail = page.locator("#w02");
+  await expect(detail.getByRole("heading", { name: "スマホの検索を改善したい" })).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ quickText: brief });
+  expect(requests[0]).not.toHaveProperty("projectId");
+  const task_id = new URL(page.url()).hash.split("/")[1];
+
+  const client = new Client({ name: "quick-test-stub", version: "1" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), {
+      requestInit: { headers: { authorization: "Bearer " + triage.token } },
+    }));
+    const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
+    expect((await call("list_intake")).isError).toBe(true);
+    const allowed = await page.request.patch("/api/tasks/agents/" + triage.id, { headers, data: { routeIntake: true } });
+    expect(allowed.ok()).toBe(true);
+    const list = await call("list_intake");
+    expect(list.structuredContent).toMatchObject({
+      requests: [expect.objectContaining({ id: task_id, quickProjectOpen: true, projectId: null, description: brief })],
+      projects: expect.arrayContaining([{ id: web, name: "Web" }, { id: wrong, name: "別分類" }]),
+    });
+    const [entry] = (list.structuredContent as { requests: { assignmentVersion: number; requestVersion: number }[] }).requests;
+    const route = {
+      task_id, reason: "同じ検索の完了実績", project_id: web, project_evidence_task_id: past.id,
+      project_confidence: "high", assignment_version: entry.assignmentVersion, request_version: entry.requestVersion,
+    };
+    expect((await call("route_intake", { ...route, project_confidence: "low" })).isError).toBe(true);
+    expect((await call("route_intake", { ...route, project_id: wrong })).isError).toBe(true);
+    const done = await call("route_intake", route);
+    expect(done.isError).not.toBe(true);
+    expect(done.structuredContent).toMatchObject({
+      status: "pending", assignedAgentId: null, projectId: web, quickProjectReason: route.reason, events: [],
+    });
+    expect((await call("route_intake", route)).isError).toBe(true);
+    const replay = await submit("requests", requests[0]);
+    expect(replay.ok()).toBe(true);
+    expect(await replay.json()).toMatchObject({ id: task_id, projectId: web, description: brief });
+    expect((await submit("requests", { ...requests[0], quickText: "変更した本文" })).status()).toBe(409);
+
+    await page.reload();
+    await expect(detail.getByText(route.reason, { exact: true })).toBeVisible();
+    await detail.getByRole("button", { name: "依頼を編集" }).click();
+    await editor.getByLabel("プロジェクト").selectOption(wrong);
+    await editor.getByRole("button", { name: "変更を保存" }).click();
+    await expect(detail.getByText("別分類", { exact: true })).toBeVisible();
+    await expect(detail.getByText(route.reason, { exact: true })).toHaveCount(0);
+    const current = await call("list_intake");
+    expect(current.structuredContent).toMatchObject({
+      requests: [expect.objectContaining({ id: task_id, projectId: wrong, quickProjectOpen: false })],
+    });
+  } finally { await client.close(); }
+  await page.goto("/#tasks");
+  await page.getByRole("button", { name: "依頼する" }).click();
+  await expect(editor.getByRole("heading", { name: "AI にタスクを依頼" })).toBeVisible();
+  await expect(title).toBeVisible();
+  await expect(editor.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
+});

@@ -90,3 +90,9 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 ### AI の構造化入力
 
 AI が作業報告・確認依頼・再開・完了を保存するときは、従来の本文の代わりに `report: {summary, checks?, links?, details?}` を送れる。タスク作成・更新は `description` の代わりに `brief: {goal, work, done}` を送れる。制限は [MCP の構造化入力](mcp.md#短い作業内容と報告を書く)と同じ。読み取り結果に `structuredReport` / `structuredBrief` を追加する。既存クライアント用に読みやすい `message` / `description` も返す。既存レコードの構造化欄は null。人の返信・承認には AI の `report` を使わない。
+
+### QUICK作成とプロジェクト分類
+
+下部の「追加」は自由文1つの QUICK作成を開く。詳細作成との切替・閉じる操作で、入力中の下書きはこのページ内に残る。一覧の「依頼する」は既存の詳細作成を開く。QUICK送信では所有者のセッションで `POST /api/tasks/requests` に `{requestId, quickText}` を送る。全文は作業内容に保持し、先頭行から短いタイトルを表示する。既存の受付に未着手・未分類で入り、設定済みの担当がいなければそのまま。分類後の完全に同じ再送は同じ依頼を返す。
+
+受付の許可を得たAIは、`list_intake` で既存プロジェクト一覧と `quickProjectOpen` を取得できる。強い根拠がある場合に限り、`route_intake` に `project_id`、同一ボード同一プロジェクトの完了済み `project_evidence_task_id`、`project_confidence: "high"`、確かめた版と理由を渡す。プロジェクトだけ指定でき、担当・着手・成果確認は変えない。不明な依頼は無理に分類しない。通常の詳細依頼と、人が設定した分類はルーターで変更できない。所有者は着手前にプロジェクトを変更・解除でき、受付の未分類をそのまま維持する選択もできる。

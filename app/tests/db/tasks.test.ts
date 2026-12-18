@@ -605,3 +605,67 @@ test("受付の振り分けは専用権限、ボード、最新版、未割当�
   await assert.rejects(listIntake(db, triage.actor), { status: 403 });
   await assert.rejects(routeIntake(db, triage.actor, blocked.id, args), { status: 403 });
 });
+
+test("QUICK project routing preserves a human choice, rejects foreign or incomplete evidence and never claims", async (t) => {
+  const { db, sqlite, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const abroad = await owner("v");
+  const mkAgent = async (who: typeof human, name: string) => {
+    const created = await manage(db, who, ["agents"], "POST", { name });
+    assert.ok("id" in created && created.id);
+    const issued = await manage(db, who, ["agents", created.id, "key"], "POST", {});
+    assert.ok("token" in issued && typeof issued.token === "string");
+    return { id: created.id, actor: await login(issued.token) };
+  };
+  const triager = await mkAgent(human, "窓口");
+  const execution = await mkAgent(human, "担当");
+  const foreign = await mkAgent(abroad, "他所");
+  await manage(db, human, ["agents", triager.id], "PATCH", { routeIntake: true });
+  const primary = await saveProject(db, human, { name: "正しい分類", color: "#122233" });
+  const ownerTag = await saveProject(db, human, { name: "人が選択", color: "#229944" });
+  const foreignTag = await saveProject(db, abroad, { name: "他所", color: "#220000" });
+  const pending = await writeTask(db, execution.actor, { title: "関連しているが未着手", projectId: primary.id });
+  const done = await writeTask(db, execution.actor, { title: "関連の完了", projectId: primary.id });
+  const outside = await writeTask(db, foreign.actor, { title: "他所の完了", projectId: foreignTag.id });
+  for (const [who, id] of [[execution, done.id], [foreign, outside.id]] as const) {
+    await recordEvent(db, who.actor, id, "claim", {});
+    await recordEvent(db, who.actor, id, "complete", { version: 1, message: "完了" });
+  }
+  const create = () => saveRequest(db, human, { quickText: "検索を調整\nスマホで確認する", requestId: crypto.randomUUID() });
+  const quick = await create();
+  const args = { assignmentVersion: 0, requestVersion: quick.requestUpdatedAt!.getTime(), reason: "関連実績",
+    projectId: primary.id, projectEvidenceTaskId: done.id, projectConfidence: "high" };
+  await assert.rejects(routeIntake(db, triager.actor, quick.id, { ...args, projectId: foreignTag.id, projectEvidenceTaskId: outside.id }), { status: 404 });
+  await assert.rejects(routeIntake(db, triager.actor, quick.id, { ...args, projectEvidenceTaskId: pending.id }), { status: 404 });
+  await assert.rejects(routeIntake(db, triager.actor, quick.id, { ...args, projectEvidenceTaskId: outside.id }), { status: 404 });
+  await assert.rejects(routeIntake(db, triager.actor, quick.id, { ...args, projectConfidence: "low" }), { status: 400 });
+  const user = await saveRequest(db, human, { requestVersion: args.requestVersion, projectId: ownerTag.id }, quick.id);
+  await assert.rejects(routeIntake(db, triager.actor, quick.id, args), { status: 409 });
+  await assert.rejects(routeIntake(db, triager.actor, quick.id, { ...args, requestVersion: user.requestUpdatedAt!.getTime() }), { status: 409 });
+  assert.equal((await detail(db, human, quick.id)).projectId, ownerTag.id);
+
+  const none = await create();
+  const unclassified = await saveRequest(db, human, { requestVersion: none.requestUpdatedAt!.getTime(), keepUnclassified: true }, none.id);
+  assert.equal(unclassified.projectId, null);
+  assert.equal(unclassified.quickProjectLocked, true);
+  await assert.rejects(routeIntake(db, triager.actor, none.id, { ...args, requestVersion: unclassified.requestUpdatedAt!.getTime() }), { status: 409 });
+
+  const separate = await create();
+  const tagged = await routeIntake(db, triager.actor, separate.id, { ...args, requestVersion: separate.requestUpdatedAt!.getTime() });
+  assert.equal(tagged.assignedAgentId, null);
+  assert.deepEqual(tagged.events, []);
+  assert.equal(tagged.status, "pending");
+  assert.equal(tagged.projectId, primary.id);
+  assert.equal(tagged.quickProjectReason, "関連実績");
+  const found = (await listIntake(db, triager.actor)).requests.find(({ id }) => id === separate.id);
+  assert.ok(found);
+  assert.equal(found.quickProjectOpen, false);
+  await assert.rejects(routeIntake(db, triager.actor, separate.id, { ...args, requestVersion: found.requestVersion, assignmentVersion: found.assignmentVersion }), { status: 409 });
+  await routeIntake(db, triager.actor, separate.id, {
+    agentId: execution.id, assignmentVersion: found.assignmentVersion, requestVersion: found.requestVersion, reason: "担当のみ",
+  });
+  await recordEvent(db, execution.actor, separate.id, "claim", {});
+  await assert.rejects(writeTask(db, execution.actor, { projectId: ownerTag.id }, separate.id), { status: 403 });
+  assert.equal((await detail(db, human, separate.id)).projectId, primary.id);
+});

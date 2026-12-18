@@ -17,9 +17,10 @@ test.describe("スマホの新規依頼", () => {
       await login(page, `request-focus-${width}@example.test`);
       await page.goto(route);
       const trigger = page.getByRole("button", { name, exact: true });
-      const editor = page.getByRole("dialog", { name: "AI にタスクを依頼" });
+      const isQuick = name === "タスクを追加";
+      const editor = page.getByRole("dialog", { name: isQuick ? "QUICK作成" : "AI にタスクを依頼" });
       const heading = editor.getByRole("heading");
-      const title = editor.getByLabel("タイトル");
+      const title = editor.getByLabel(isQuick ? "やりたいこと" : "タイトル");
 
       await page.evaluate(() => {
         const state = window as Window & { requestEditableFocus?: number };
@@ -59,10 +60,10 @@ test.describe("スマホの新規依頼", () => {
 
       await trigger.tap();
       await expect(heading).toBeFocused();
-      await expect(title).toHaveValue("");
+      await expect(title).toHaveValue(isQuick ? "キーボードを自分で開く" : "");
       await title.tap();
       await title.fill("スマホから依頼を登録");
-      await editor.getByRole("button", { name: "依頼を登録" }).tap();
+      await editor.getByRole("button", { name: isQuick ? "QUICK登録" : "依頼を登録" }).tap();
       await expect(
         page.locator("#w02").getByRole("heading", { name: "スマホから依頼を登録" }),
       ).toBeVisible();
