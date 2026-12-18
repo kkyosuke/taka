@@ -306,7 +306,7 @@ window.takaBoard = (() => {
       unavailable: "引き受け可能なAIがいません。",
     };
     list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
-      <a href="${escapeHtml(link(item, "tasks"))}">${escapeHtml(item.title)}</a>
+      <a href="${escapeHtml(link({ id: item.taskId }, "tasks"))}">${escapeHtml(item.title)}</a>
       <p>${item.kind === "stalled" ? "1時間以上、進捗の報告がありません。" : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}">確認済みにする</button>
     </li>`).join("");
@@ -747,6 +747,7 @@ window.takaBoard = (() => {
   }
 
   function start() {
+    $("#page-todo").tabIndex = -1;
     $("#todo-notices").onclick = acknowledgeNotice;
     document.addEventListener("click", (event) => {
       const button = event.target.closest("[data-assignment]");
