@@ -101,7 +101,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   await expect(page.locator("#w02")).toBeVisible();
   await button("Todoに戻る").click();
   await expect(page.locator("#w02")).not.toBeVisible();
-  await page.getByRole("link", { name: "AIエージェント管理" }).click();
+  await page.getByRole("link", { name: "MCP接続" }).click();
   await page.getByRole("link", { name: /Codex/ }).click();
   await expect(
     page.getByRole("heading", { name: "MCP接続設定" }),
