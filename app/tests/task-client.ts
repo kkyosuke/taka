@@ -36,8 +36,7 @@ export function agentClient(page: Page, token: string) {
   };
 }
 
-export async function authenticate(page: Page, email: string) {
-  await page.goto("/login");
+export async function submitEmailCode(page: Page, email: string) {
   await page.getByLabel("メールアドレス").fill(email);
   await page.getByRole("button", { name: "確認コードを送信" }).click();
   await expect(page.getByLabel("確認コード")).toBeVisible();
@@ -47,6 +46,11 @@ export async function authenticate(page: Page, email: string) {
   expect(to).toBe(email);
   await page.getByLabel("確認コード").fill(otp);
   await page.getByRole("button", { name: "確認して続ける" }).click();
+}
+
+export async function authenticate(page: Page, email: string) {
+  await page.goto("/login");
+  await submitEmailCode(page, email);
   await expect(page).toHaveURL(/\/account$/);
 }
 

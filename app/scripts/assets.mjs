@@ -8,7 +8,13 @@ import {
 } from "node:fs/promises";
 await mkdir("public/brand", { recursive: true });
 await mkdir("public/demo", { recursive: true });
-for (const asset of ["icon.svg", "wordmark.svg", "mascot.svg"]) {
+for (const asset of [
+  "icon.svg",
+  "wordmark.svg",
+  "mascot.svg",
+  "icon-192.png",
+  "icon-512.png",
+]) {
   await copyFile("../assets/brand/" + asset, "public/brand/" + asset);
 }
 // Browsers may request these files at the site root without reading a link tag.
@@ -44,7 +50,11 @@ const board = demo
   .replace("<body>", "<body data-authenticated>")
   .replace(
     "</head>",
-    '<link rel="stylesheet" href="/live/board.css"><link rel="stylesheet" href="/live/board-loading.css"></head>',
+    `<link rel="stylesheet" href="/live/board.css">
+      <link rel="stylesheet" href="/live/board-loading.css">
+      <link rel="manifest" href="/taka.webmanifest">
+      <meta name="apple-mobile-web-app-title" content="TAKA">
+      <script type="module" src="/live/install.js"></script></head>`,
   )
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
@@ -56,7 +66,10 @@ const board = demo
     '<a href="#todo" id="attention"></a>',
     '<div class="request-actions"><a href="#todo" id="attention"></a><button id="new-request" disabled><span aria-hidden="true">＋</span>依頼する</button></div>',
   )
-  .replace(/<small class="demo">デモ<\/small\s*>/, "")
+  .replace(
+    /<small class="demo">デモ<\/small\s*>/,
+    "<taka-install></taka-install>",
+  )
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
     /<select aria-label="担当 AI">[\s\S]*?<\/select>/,

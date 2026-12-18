@@ -60,7 +60,7 @@ async function openTask(row, origin) {
     dialog.setAttribute("aria-labelledby", "w-title");
     dialog.innerHTML = `<div class="w-bar"><div class="w-max">
       <div class="w-brand"><img src="/brand/icon.svg" alt="" width="36"><img src="/brand/wordmark.svg" alt="taka" width="79"></div>
-      ${back}<span class="w-code">TK-${row.shortId}</span>
+      ${back}<taka-install></taka-install><span class="w-code">TK-${row.shortId}</span>
     </div></div>
     <div class="w-max w-inner">
       <div class="w-titlebar"><h1 id="w-title">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>

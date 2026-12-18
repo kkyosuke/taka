@@ -142,8 +142,13 @@ const preferences = (() => {
         .catch(() => {});
     }
   }
-  const heading = (key, back) =>
-    `<a href="#${back}" class="s-back">${glyph("back")}${key === "mcp" ? labels.agents : pages[back]}に戻る</a><h1>${labels[key]}</h1>`;
+  function heading(key, back) {
+    const title = `<h1>${labels[key]}</h1>`;
+    const backLink = `<a href="#${back}" class="s-back">${glyph("back")}${key === "mcp" ? labels.agents : pages[back]}に戻る</a>`;
+    if (key !== "projects") return backLink + title;
+    return backLink + `<div class="s-project-heading">${title}
+      ${add("project", "プロジェクトを追加")}</div>`;
+  }
   function banner(large, small) {
     return `<div class="s-banner"><div><strong>${large}</strong><p>${small}</p></div><img alt="" src="../../assets/brand/mascot.svg"></div>`;
   }
@@ -202,7 +207,7 @@ const preferences = (() => {
   function projectsView() {
     return (
       `<p class="s-lead">プロジェクトはタスクを分類するタグです。すべてのタスクを同じ一覧で確認できます。</p>
-      <div class="s-list">${projects
+      <div class="s-list s-project-list">${projects
         .map(
           (
             p,
@@ -211,7 +216,7 @@ const preferences = (() => {
         <span class="s-tile" style="--accent:${p.color}">${glyph("tag")}</span>
         <strong>${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}</button>`,
         )
-        .join("")}</div>` + add("project", "プロジェクトを追加")
+        .join("")}</div>`
     );
   }
   let saving;
