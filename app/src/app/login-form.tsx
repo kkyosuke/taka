@@ -31,8 +31,8 @@ export default function LoginForm({
       return;
     }
     const hash = location.hash;
-    const notification = /^#(notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(hash);
-    location.replace(notification ? "/" + hash : fallback);
+    const boardLink = /^#(todo|notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(hash);
+    location.replace(boardLink ? "/" + hash : fallback);
   }
 
   async function submit(action: "password" | "passkey" | "send" | "verify") {
