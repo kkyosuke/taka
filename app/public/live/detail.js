@@ -189,7 +189,7 @@ function openDuplicatePicker(task, save, opener) {
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
   picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" autofocus>
+    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部を入力" autofocus>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;

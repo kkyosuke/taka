@@ -1057,3 +1057,18 @@ taka-install {
   min-height: 2.5rem;
   margin: .3rem 0 .75rem;
 }
+.duplicate-picker input[type="search"] {
+  min-height: 44px;
+  padding-inline: .75rem;
+  border: 1px solid var(--muted);
+  border-radius: .5rem;
+  background: var(--tint);
+}
+.duplicate-picker input[type="search"]::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.duplicate-picker input[type="search"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
