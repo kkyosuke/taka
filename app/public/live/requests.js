@@ -104,9 +104,12 @@ function editRequest(projects, task, parentId, createHost) {
     for (const button of modes)
       button.setAttribute("aria-pressed", String((button.dataset.requestMode === "quick") === quickMode));
     form.querySelector("[data-quick-fields]").hidden = !quickMode;
-    form.querySelector("[data-detailed-fields]").hidden = quickMode;
+    const detailed = form.querySelector("[data-detailed-fields]");
+    detailed.hidden = quickMode;
     quickText.disabled = !quickMode;
-    title.disabled = quickMode;
+    // Hidden controls still participate in native validation, including dates.
+    for (const control of detailed.querySelectorAll("input, textarea, select"))
+      control.disabled = quickMode;
     error.hidden = true;
   }
   syncMode();

@@ -126,3 +126,18 @@ test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち
   await expect(desktop.getByRole("textbox", { name: "タイトル" })).toBeFocused();
   await expect(desktop.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
 });
+
+test("詳細作成の期限が不正でもざっくり依頼を送れる", async ({ page }) => {
+  await login(page, "quick-independent@example.test");
+  await page.getByRole("link", { name: "タスクを追加" }).click();
+  const editor = page.locator("#create-editor");
+  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  const date = editor.locator('input[name="dueOn"]');
+  await date.evaluate((field: HTMLInputElement) => { field.value = "10000-01-01"; });
+  expect(await date.evaluate((field: HTMLInputElement) => field.validity.rangeOverflow)).toBe(true);
+  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
+  await editor.getByLabel("やりたいこと").fill("資料の確認");
+  expect(await editor.locator("form").evaluate((form: HTMLFormElement) => form.checkValidity())).toBe(true);
+  await editor.getByRole("button", { name: "依頼を登録" }).click();
+  await expect(page.locator("#w-title")).toHaveText("資料の確認");
+});

@@ -155,7 +155,9 @@ test("タスク一覧はPCで操作を残し、スマホでは依存関係だけ
     } else {
       expect(create).toBeNull();
       await expect(add).toBeVisible();
-      expect(heading.y + heading.height).toBeLessThan(graph.y + 1);
+      expect(center(heading)).toBeCloseTo(center(graph), 0);
+      expect(heading.x + heading.width).toBeLessThan(graph.x);
+      expect(local.height).toBeLessThanOrEqual(48);
     }
     for (const action of create ? [graph, create] : [graph]) {
       expect(action.x).toBeGreaterThanOrEqual(0);

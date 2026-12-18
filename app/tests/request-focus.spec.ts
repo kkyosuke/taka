@@ -74,6 +74,7 @@ test.describe("スマホの新規依頼", () => {
 });
 
 test("PCはタイトルから入力でき、Tab移動とEscapeで開いたボタンへ戻る", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.244" });
   await page.setViewportSize({ width: 1280, height: 850 });
   await login(page, "request-focus-desktop@example.test");
   await page.goto("/#tasks");

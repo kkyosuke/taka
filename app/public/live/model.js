@@ -316,6 +316,13 @@ window.takaBoard = (() => {
       : data ? "新しいお知らせはありません" : "お知らせを読み込んでいます…";
     if (status.textContent !== message) status.textContent = message;
   }
+  function placeTodoNotices(panel) {
+    const anchor = phone.matches ? $("#deck-status") : $("#todo-notice-slot");
+    if (panel.previousElementSibling === anchor) return;
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    anchor.after(panel);
+    focused?.focus({ preventScroll: true });
+  }
   function setNoticeDestination(dedicated) {
     if (dedicated === dedicatedNoticePage()) return;
     const panel = $("#todo-notices");
@@ -323,7 +330,7 @@ window.takaBoard = (() => {
       todoNoticesExpanded = panel.open;
       $("#notice-page-list").append(panel);
     } else {
-      $("#todo-notice-slot").after(panel);
+      placeTodoNotices(panel);
       panel.open = todoNoticesExpanded;
     }
     panel.querySelectorAll("li a").forEach((a) => {
@@ -808,6 +815,10 @@ window.takaBoard = (() => {
     $("#mobile-new-request").hidden = false;
     $("#mobile-notices-link").hidden = false;
     $("#todo-notices").onclick = acknowledgeNotice;
+    placeTodoNotices($("#todo-notices"));
+    phone.addEventListener("change", () => {
+      if (!dedicatedNoticePage()) placeTodoNotices($("#todo-notices"));
+    });
     document.addEventListener("click", (event) => {
       const button = event.target.closest("[data-assignment]");
       if (button) editAssignment(button);

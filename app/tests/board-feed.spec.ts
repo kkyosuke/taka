@@ -192,12 +192,17 @@ test.describe("スマホでのスクロール", () => {
     for (const width of [320, 390, 320]) {
       await page.setViewportSize({ width, height: 780 });
       const contentWidth = (await page.getByRole("main").boundingBox())!.width;
-      for (const row of [mobileSections.first(), mobileRow]) {
-        const bounds = (await row.boundingBox())!;
-        expect(bounds.x).toBe(0);
-        expect(bounds.width).toBe(contentWidth);
-        await expect(row).toHaveCSS("border-radius", "0px");
-      }
+      const gutter = width === 320 ? 10 : 16;
+      const group = mobileSections.first();
+      const bounds = (await group.boundingBox())!;
+      expect(bounds.x).toBe(gutter);
+      expect(bounds.width).toBe(contentWidth - 2 * gutter);
+      await expect(group).toHaveCSS("border-radius", "17px");
+      // Each row fills the group inside its 1px border, without nested gutters.
+      const row = (await mobileRow.boundingBox())!;
+      expect(row.x).toBe(bounds.x + 1);
+      expect(row.width).toBe(bounds.width - 2);
+      await expect(mobileRow).toHaveCSS("border-radius", "0px");
       await expect(mobileRow).toHaveCSS("border-bottom-width", "1px");
     }
     const list = page.locator("#list");
@@ -214,7 +219,7 @@ test.describe("スマホでのスクロール", () => {
     const appended = ongoing.locator(".row").nth(12);
     await expect(appended.getByRole("link").first()).toBeFocused();
     await expect(appended.getByRole("link", { name: "https://example.test/paged" })).toHaveAttribute("target", "_blank");
-    const assignment = appended.locator("..").getByRole("button", { name: /担当をつける/ });
+    const assignment = appended.getByRole("button", { name: /担当をつける.*未着手 13/ });
     await assignment.click();
     const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
     await picker.getByRole("radio", { name: "一覧確認" }).check();

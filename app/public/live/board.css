@@ -1786,7 +1786,6 @@ taka-install {
     flex-direction: column;
   }
   #page-todo #todo-notices {
-    order: 1;
     margin-block: 12px 0;
   }
   #page-todo #todo-compact-status {

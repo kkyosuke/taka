@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
-test.use({ isMobile: true, hasTouch: true });
+test.use({
+  isMobile: true,
+  hasTouch: true,
+  extraHTTPHeaders: { "x-forwarded-for": "192.0.2.243" },
+});
 
 test("初回描画から中央の鷹の左右に同じ余白を確保する", async ({ page }) => {
   await login(page, "mobile-spacing@example.test");
