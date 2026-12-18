@@ -108,6 +108,11 @@ test("長い質問でも返信欄と送信ボタンが見える最小限だけ�
   const main = page.locator("main");
   await expect(reply).toBeVisible();
   await expect(main).toHaveCSS("padding-bottom", "85px");
+  // The long question is now collapsed by default; exercise the long layout.
+  const questionToggle = page.locator("#cards .deck .todo-question-toggle");
+  await expect(questionToggle).toHaveAttribute("aria-expanded", "false");
+  await questionToggle.click();
+  await expect(questionToggle).toHaveAttribute("aria-expanded", "true");
   await page.evaluate(() => window.scrollTo(0, 60));
   await reply.evaluate((field: HTMLTextAreaElement) => field.focus({ preventScroll: true }));
   await page.keyboard.insertText("下書きを残す");
@@ -125,6 +130,7 @@ test("長い質問でも返信欄と送信ボタンが見える最小限だけ�
   await expect.poll(async () => Math.round((await geometry()).gap)).toBe(8);
   expect((await geometry()).top).toBeGreaterThan(0);
   const settled = (await geometry()).scroll;
+  expect(settled).toBeGreaterThanOrEqual(82);
 
   // Simulate the browser's extra motion after initially placing the caret.
   // A new viewport resize corrects only the extra movement.
