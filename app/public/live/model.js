@@ -241,6 +241,24 @@ window.takaBoard = (() => {
       ? '<div class="empty board-load" role="alert">タスクを取得できませんでした。<button type="button" data-board-retry>再読み込み</button></div>'
       : '<div class="empty board-load" role="status">タスクを読み込んでいます…</div>';
   }
+  function showTodoLoading() {
+    const state = data ? "ready" : initialError ? "error" : "loading";
+    const cards = $("#cards");
+    if (cards.dataset.todoState === state) return state !== "ready";
+    cards.dataset.todoState = state;
+    const busy = state === "loading";
+    $("#page-todo").toggleAttribute("data-todo-loading", busy);
+    const status = $("#todo-load-status");
+    status.textContent = busy ? status.dataset.message : "";
+    if (busy) {
+      cards.setAttribute("aria-busy", "true");
+      cards.replaceChildren($("#todo-loading-template").content.cloneNode(true));
+    } else {
+      cards.removeAttribute("aria-busy");
+      if (state === "error") cards.innerHTML = initialPanel();
+    }
+    return state !== "ready";
+  }
   function failure() {
     if (!data) {
       initialError = true;
@@ -667,6 +685,7 @@ window.takaBoard = (() => {
     sync,
     isReady: () => !!data,
     initialPanel,
+    showTodoLoading,
     completedToday(row) {
       const day = Date.parse(data?.today + "T00:00:00+09:00");
       const at = Date.parse(row.raw.completedAt);
