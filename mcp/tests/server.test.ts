@@ -62,7 +62,13 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
       clientInfo: { name: "client", version: "1" },
     },
   });
-  assert.equal((await res.json()).result.protocolVersion, "2025-06-18");
+  const { result: initialization } = await res.json();
+  assert.equal(initialization.protocolVersion, "2025-06-18");
+  assert.match(initialization.instructions, /人と AI の共有タスクボード/);
+  assert.match(initialization.instructions, /claim_task に成功してから作業/);
+  assert.match(initialization.instructions, /report_progress を status=waiting_for_input/);
+  assert.match(initialization.instructions, /人の返信は get_task で読み/);
+  assert.match(initialization.instructions, /明示的な承認があった場合だけ.*complete_task/);
   assert.equal(res.headers.get("mcp-session-id"), null);
   assert.equal(
     (
