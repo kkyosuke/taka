@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import type { TaskDatabase } from "../db/queries.ts";
-import { agent, agentCredential, board, project } from "../db/schema/board.ts";
+import { agent, agentCredential, board } from "../db/schema/board.ts";
+import { saveProject } from "./projects.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import {
   bad,
@@ -115,6 +116,18 @@ export async function manage(
         .returning();
       return created;
     }
+    if (path.length === 2 && method === "PATCH") {
+      fields(input, "manageProjects");
+      if (typeof input.manageProjects !== "boolean") bad();
+      const [updated] = await db
+        .update(agent)
+        .set({ manageProjects: input.manageProjects })
+        .where(
+          and(eq(agent.id, id), eq(agent.boardId, boardId), isNull(agent.disabledAt)),
+        )
+        .returning({ manageProjects: agent.manageProjects });
+      return updated ?? missing();
+    }
     if (
       path.length !== 3 ||
       (action !== "key" && !(action === "oauth" && method === "DELETE")) ||
@@ -165,23 +178,13 @@ export async function manage(
     return { token, expiresAt };
   }
   if (resource === "projects") {
-    fields(input, "name", "color");
-    const attrs = { name: value(input.name, 48), color: value(input.color, 7) };
-    if (!/^#[0-9a-f]{6}$/i.test(attrs.color)) bad();
-    if (path.length === 1 && method === "POST") {
-      const [created] = await db
-        .insert(project)
-        .values({ id: randomUUID(), boardId, createdAt: now, ...attrs })
-        .returning();
-      return created;
-    }
+    if (path.length === 1 && method === "POST")
+      return saveProject(db, actor, input);
     if (path.length === 2 && method === "PATCH") {
-      const [edited] = await db
-        .update(project)
-        .set(attrs)
-        .where(and(eq(project.id, id), eq(project.boardId, boardId)))
-        .returning();
-      return edited ?? missing();
+      // Keep the existing Web API's full name-and-color update contract.
+      value(input.name, 48);
+      value(input.color, 7);
+      return saveProject(db, actor, input, id);
     }
   }
   missing();

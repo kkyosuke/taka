@@ -268,6 +268,10 @@ const preferences = (() => {
         <p class="s-lead">Codex・ChatGPT・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
         <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー">${glyph("copy")}</button></div>
         <p class="s-note" id="copy-status" role="status"></p>
+        <h3>プロジェクトの権限</h3>
+        <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
+          <input type="checkbox" role="switch" data-projects-permission="${i}" ${agent.manageProjects ? "checked" : ""}></label>
+        <p class="s-note" id="project-permission-status" role="status"></p>
         <h3>OAuth</h3>
         <p class="s-note">${agent.oauth ? escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "未接続です。OAuth なら API キーの発行は不要です。"}</p>
         ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-index="${i}">OAuth 接続を解除</button>` : ""}
@@ -437,8 +441,29 @@ const preferences = (() => {
     editor.querySelector("input").value =
       action === "name" ? demoName : project?.name || "";
   }
-  document.addEventListener("change", (e) => {
+  document.addEventListener("change", async (e) => {
     const input = e.target;
+    if (input.matches("[data-projects-permission]")) {
+      const agentId = agents[Number(input.dataset.projectsPermission)]?.id;
+      if (!live || !agentId) return;
+      const status = get("#project-permission-status");
+      const enabled = input.checked;
+      input.disabled = true;
+      status.textContent = "保存中…";
+      try {
+        const result = await liveBoard.api("agents/" + agentId, "PATCH", { manageProjects: enabled });
+        const agent = agents.find((a) => a.id === agentId);
+        if (agent) agent.manageProjects = result.manageProjects;
+        input.checked = result.manageProjects;
+        status.textContent = result.manageProjects ? "許可しました。" : "許可を取り消しました。";
+      } catch {
+        input.checked = !enabled;
+        status.textContent = "保存を確認できませんでした。設定を開き直して確認してください。";
+      } finally {
+        input.disabled = false;
+      }
+      return;
+    }
     if (!input.matches("[data-notice]")) return;
     const item = alerts[input.dataset.notice];
     if (!live) {

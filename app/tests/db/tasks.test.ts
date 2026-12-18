@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
+import { saveProject } from "../../src/server/tasks/projects.ts";
 import {
   detail,
   listTasks,
@@ -16,6 +17,7 @@ import {
   artifact,
   value,
   parseBody,
+  taskErrorStatus,
 } from "../../src/server/tasks/validation.ts";
 
 function fixture() {
@@ -373,4 +375,38 @@ test("人からの依頼は着手前は本人、着手後は担当 AI だけが�
   });
   await assert.rejects(saveRequest(db, human, edit, item.id), { status: 409 });
   assert.equal((await detail(db, human, item.id)).events.length, 2);
+});
+
+test("所有者の明示許可だけで同じボードのタグを保存できる", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const outsider = await owner("v");
+  const ai = await manage(db, human, ["agents"], "POST", { name: "開発AI" });
+  assert.ok("id" in ai);
+  const path = ["agents", ai.id];
+  const issued = await manage(db, human, [...path, "key"], "POST", {});
+  assert.ok("token" in issued && issued.token);
+  const actor = await login(issued.token);
+  const attrs = { name: "営業", color: "#205bda" };
+  const foreign = await saveProject(db, outsider, attrs);
+  await assert.rejects(saveProject(db, actor, attrs), { status: 403 });
+  await assert.rejects(saveProject(db, actor, { name: "修正" }, foreign.id), { status: 403 });
+  const grant = { manageProjects: true };
+  await assert.rejects(manage(db, actor, path, "PATCH", grant), { status: 403 });
+  await assert.rejects(manage(db, outsider, path, "PATCH", grant), { status: 404 });
+  assert.deepEqual(await manage(db, human, path, "PATCH", grant), grant);
+  const local = await saveProject(db, actor, attrs);
+  assert.equal(local.boardId, human.boardId);
+  assert.equal((await saveProject(db, actor, { color: "#123abc" }, local.id)).name, attrs.name);
+  await assert.rejects(saveProject(db, actor, { name: "修正" }, foreign.id), { status: 404 });
+  await assert.rejects(saveProject(db, actor, attrs), (error) => taskErrorStatus(error) === 409);
+  sqlite.prepare("UPDATE project SET archived_at=1 WHERE id=?").run(local.id);
+  await assert.rejects(saveProject(db, actor, { name: "修正" }, local.id), { status: 404 });
+  await manage(db, human, path, "PATCH", { manageProjects: false });
+  await assert.rejects(saveProject(db, actor, attrs), { status: 403 });
+  await assert.rejects(saveProject(db, actor, { name: "修正" }, local.id), { status: 403 });
+  await manage(db, human, path, "PATCH", grant);
+  sqlite.prepare("UPDATE agent SET disabled_at=1 WHERE id=?").run(ai.id);
+  await assert.rejects(saveProject(db, actor, attrs), { status: 403 });
 });
