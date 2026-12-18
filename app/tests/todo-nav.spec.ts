@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
 
 test("スマホの鷹を動かし、返信件数に応じて飛び方を切り替える", async ({
   page,
@@ -60,4 +61,61 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(icon).toBeHidden();
   await expect(page.locator("nav .home > svg")).toBeVisible();
+});
+
+
+test("Todoのスキップ順は画面移動や更新で残り、ページ再読み込みで戻る", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.217" });
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, "todo-skip-queue@example.test");
+  const agent = await registerAgent(page, "スキップの順序確認");
+  const api = agentClient(page, agent.token);
+  const tasks = [];
+  for (const n of [1, 2, 3]) {
+    const task = await api("", { title: `スキップ順 ${n}` }, 201);
+    tasks.push(task.id);
+    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/questions", { version: 1, message: "確認してください" });
+  }
+  await page.reload();
+  const cards = page.locator("#cards");
+  const headings = cards.locator(".cardtitle strong");
+  await expect(headings).toHaveCount(3);
+  const [first, second, third] = await headings.allTextContents();
+  await page.setViewportSize({ width: 320, height: 840 });
+  const current = cards.getByRole("heading", { level: 1 });
+  const skip = cards.getByRole("button", { name: "スキップ" });
+  await expect(current).toHaveText(first);
+  await cards.getByRole("textbox").fill("そのまま残す下書き");
+  await cards.getByRole("radio", { name: "修正依頼" }).check();
+  await skip.focus();
+  await page.keyboard.press("Enter");
+  await expect(current).toHaveText(second);
+  await expect(cards.locator(".cardtitle")).toBeFocused();
+  await skip.click();
+  await expect(current).toHaveText(third);
+  await page.goto("/#tasks");
+  await page.evaluate(() =>
+    (window as unknown as { takaBoard: { sync: (force: boolean) => Promise<boolean> } }).takaBoard.sync(true),
+  );
+  await page.goto("/#todo");
+  await expect(current).toHaveText(third);
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await expect(headings).toHaveText([third, first, second]);
+  await page.setViewportSize({ width: 320, height: 840 });
+
+  await skip.click();
+  await expect(current).toHaveText(first);
+  await expect(cards.getByRole("textbox")).toHaveValue("そのまま残す下書き");
+  await expect(cards.getByRole("radio", { name: "修正依頼" })).toBeChecked();
+  await skip.click();
+  await expect(current).toHaveText(second);
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await expect(headings).toHaveText([second, third, first]);
+  for (const id of tasks) expect((await api("/" + id)).version).toBe(2);
+  await page.reload();
+  await expect(headings).toHaveText([first, second, third]);
+  await page.setViewportSize({ width: 320, height: 840 });
+  await expect(current).toHaveText(first);
 });
