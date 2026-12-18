@@ -60,7 +60,8 @@ p.question,
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-#w02 .mine .task-message {
+#w02 .mine .task-message,
+#cards .mine .task-message {
   margin-top: 4px;
   text-align: left;
   background: #e5efff;
@@ -242,7 +243,8 @@ p.question,
 #cards .deck .question {
   gap: 10px;
 }
-#cards .deck .question p {
+#cards .deck .question p,
+#cards .deck .question .task-message {
   margin-block: auto;
 }
 #cards .deck .question .ask-label {

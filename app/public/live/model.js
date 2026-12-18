@@ -215,6 +215,7 @@ window.takaBoard = (() => {
         questions.push({
           ...row,
           text: escapeHtml(reply.question),
+          questionBody: reply.question,
           time: formatTime(reply.askedAt),
           reply: reply.body,
         });
