@@ -137,6 +137,13 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 
 Web の「依頼する」で登録した通常の単発タスクも `list_tasks` の `claimable_only: true` に含まれる。`requestUpdatedAt` があるタスクは人からの依頼。着手前は依頼者だけが編集できる。`claim_task` の応答で最新の依頼内容を確認してから作業を始める。
 
+## 短い作業内容と報告を書く
+
+- `create_task` / `update_task` の `brief: {goal, work, done}` は、目的（100文字）、作業（160文字）、完了条件（100文字）を各1行で指定する。従来の `description` と同時に送らない。
+- `report_progress` と `complete_task` の `report` は、短い `summary`（120文字）、任意の `checks`（各80文字・最大3件）、`links`（名前40文字の `label` と HTTPS の `url`・最大3件）、`details`（1500コード単位）に分ける。要約・確認項目・リンク名は1行で、結合文字・絵文字も表示上の文字単位で数える。リンク先URLは書き換えない。
+- 例: `{"summary":"スマホの検索欄を修正しました","checks":["Android でボタンが見切れないこと"],"links":[{"label":"差分","url":"https://example.com/pr"}]}`。詳細は必要な場合だけ開けるので、最初に伝えたいことは要約・確認項目・リンクに置く。
+- `report` と従来の `message` / `summary` は併用しない。既存の文章・履歴・上限・承認手順は変えない。
+
 ## ざっくり依頼を振り分ける
 
 1. 人は Web の「依頼する」で「ざっくり依頼」を選ぶ。タイトルだけでも受付に登録できる。通常の依頼の扱いは変わらない。

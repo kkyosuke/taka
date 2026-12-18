@@ -127,6 +127,13 @@
       "when": 1797586153755,
       "tag": "0017_task_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797586985976,
+      "tag": "0018_structured_authoring",
+      "breakpoints": true
     }
   ]
 }

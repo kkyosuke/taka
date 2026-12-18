@@ -1,3 +1,4 @@
+import type { StructuredBrief, StructuredReport } from "@taka/mcp/authoring";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -37,6 +38,7 @@ export const task = sqliteTable(
     retryOf: text("retry_of").references((): AnySQLiteColumn => task.id),
     title: text("title").notNull(),
     description: text("description").notNull(),
+    structuredBrief: text("structured_brief", { mode: "json" }).$type<StructuredBrief>(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     createdBy: text("created_by"),
     assignedAgentId: text("assigned_agent_id").references(() => agent.id),
@@ -129,6 +131,7 @@ export const taskEvent = sqliteTable(
       (): AnySQLiteColumn => taskEvent.id,
     ),
     body: text("body"),
+    structuredReport: text("structured_report", { mode: "json" }).$type<StructuredReport>(),
     reviewDecision: text("review_decision", { enum: ["approve", "request_changes"] }),
     replyOptions: text("reply_options", { mode: "json" }).$type<string[]>(),
     artifactUrl: text("artifact_url"),

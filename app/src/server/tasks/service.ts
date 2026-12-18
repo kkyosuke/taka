@@ -1,3 +1,4 @@
+import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { replyOptionsSchema } from "@taka/mcp/reply-options";
 import { listSchedules } from "../schedules/service.ts";
 import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
@@ -105,6 +106,7 @@ export async function listTasks(
       >`(SELECT r.id FROM task r WHERE r.retry_of=${task.id})`,
       title: task.title,
       description: task.description,
+      structuredBrief: task.structuredBrief,
       createdAt: task.createdAt,
       createdBy: task.createdBy,
       requestUpdatedAt: task.requestUpdatedAt,
@@ -125,6 +127,7 @@ export async function listTasks(
       latestKind: taskState.latestKind,
       latestEventId: taskState.latestEventId,
       message: taskEvent.body,
+      structuredReport: taskEvent.structuredReport,
       replyOptions: taskEvent.replyOptions,
       reviewDecision: taskEvent.reviewDecision,
       artifactUrl: taskEvent.artifactUrl,
@@ -323,7 +326,7 @@ export async function writeTask(
   id?: string,
 ) {
   if (!actor.agentId) forbidden();
-  fields(input, "title", "description", "projectId", ...planFields);
+  fields(input, "title", "description", "brief", "projectId", ...planFields);
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
     const taskId = randomUUID();
@@ -424,6 +427,7 @@ export async function recordEvent(
     input,
     "version",
     ...(kind === "claim" ? [] : ["message"]),
+    ...(!["claim", "reply"].includes(kind) ? ["report"] : []),
     ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
     ...(kind === "question" ? ["replyOptions"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
@@ -451,11 +455,18 @@ export async function recordEvent(
   const decision = input.reviewDecision;
   if (decision !== undefined && decision !== "approve" && decision !== "request_changes")
     bad("確認結果は approve または request_changes を指定してください。");
+  if (input.report !== undefined && input.message !== undefined)
+    bad("message と report はどちらか一方を指定してください。");
+  if (input.report !== undefined && input.artifactUrl !== undefined)
+    bad("report を使う場合は成果物を report.links に入れてください。");
+  const report = reportSchema.optional().safeParse(input.report);
+  if (!report.success) bad("report: " + report.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join(" / "));
   const withoutNote = input.message === undefined ||
     (typeof input.message === "string" && !input.message.trim());
   const decisionLabel = decision === "approve" ? "承認" : "修正依頼";
   const body = kind === "claim"
     ? null
+    : report.data ? reportText(report.data)
     : decision && withoutNote ? decisionLabel : value(input.message, 5000);
   await db.insert(taskEvent).values({
     id: randomUUID(),
@@ -467,6 +478,7 @@ export async function recordEvent(
     userId: actor.userId,
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
     body,
+    structuredReport: report.data,
     replyOptions: options.data,
     reviewDecision: decision,
     artifactUrl: artifact(input.artifactUrl),
@@ -482,8 +494,17 @@ async function taskFields(
 ) {
   const attrs: Partial<typeof task.$inferInsert> = {};
   if ("title" in input || !partial) attrs.title = value(input.title, 160);
-  if ("description" in input || !partial)
+  if (input.brief !== undefined && input.description !== undefined)
+    bad("description と brief はどちらか一方を指定してください。");
+  if (input.brief !== undefined) {
+    const brief = briefSchema.safeParse(input.brief);
+    if (!brief.success) bad("brief: " + brief.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join(" / "));
+    attrs.structuredBrief = brief.data;
+    attrs.description = briefText(brief.data);
+  } else if ("description" in input || !partial) {
     attrs.description = value(input.description ?? "", 10000, true);
+    attrs.structuredBrief = null;
+  }
   if ("projectId" in input) {
     const tag = input.projectId === null ? null : value(input.projectId, 128);
     if (tag) {
@@ -687,6 +708,7 @@ export async function controlTask(
       createdAt: now,
       title: current.title,
       description: current.description,
+      structuredBrief: current.structuredBrief,
       projectId: current.projectId,
       priority: current.priority,
       dueOn: current.dueOn,

@@ -86,3 +86,7 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 一覧・詳細には `childIds`、`blockedBy`、`overdue`、`stalled`、`cancelledAt`、`retryOf`、`retryId` を含む。再実行は元の内容・タグ・優先度・期限・先行タスクを持ち、親が終了済みなら独立したタスクになる。定期予定そのものと既存の子タスクは複製しない。中止は完了とみなさないため、先行タスクを中止した場合は後続の依頼を編集し、先行タスクを差し替える。後続も中止して再実行した場合は元の依存関係が残るため、新しい依頼から差し替えられる。
 
 `GET /board` の AI ごとの `lastSeenAt` は API キーと OAuth の最終通信のうち新しい方。`recentlyActive` は有効な接続と直近5分の通信を表す。停滞は報告や返信から1時間を基準に読み出し時に判定し、アプリ内で案内する。
+
+### AI の構造化入力
+
+AI が作業報告・確認依頼・再開・完了を保存するときは、従来の本文の代わりに `report: {summary, checks?, links?, details?}` を送れる。タスク作成・更新は `description` の代わりに `brief: {goal, work, done}` を送れる。制限は [MCP の構造化入力](mcp.md#短い作業内容と報告を書く)と同じ。読み取り結果に `structuredReport` / `structuredBrief` を追加する。既存クライアント用に読みやすい `message` / `description` も返す。既存レコードの構造化欄は null。人の返信・承認には AI の `report` を使わない。
