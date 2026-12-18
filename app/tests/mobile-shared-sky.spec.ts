@@ -6,6 +6,12 @@ const cloudX = (clouds: Locator) => clouds.evaluate((el) => {
   return matrix === "none" ? 0 : Math.round(new DOMMatrixReadOnly(matrix).m41);
 });
 
+const sunX = (sky: Locator) => sky.evaluate(async (el) => {
+  await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  const style = getComputedStyle(el, "::before");
+  return parseFloat(style.left) + parseFloat(style.translate) + parseFloat(style.width) / 2;
+});
+
 for (const width of [320, 390]) {
   test.describe(`スマホ ${width}px`, () => {
     test.use({
@@ -29,6 +35,7 @@ for (const width of [320, 390]) {
       await api("/" + item.id + "/claim", {});
       await api("/" + item.id + "/questions", { version: 1, message: "確認してください。" });
 
+      await page.clock.setFixedTime(new Date(2026, 0, 15, width === 390 ? 7 : 20));
       await page.goto("/?shared-sky=initial#tasks");
       const sky = page.locator("#mobile-sky");
       const clouds = sky.locator(".mobile-sky__clouds");
@@ -49,9 +56,17 @@ for (const width of [320, 390]) {
       await expect.poll(() => cloudX(clouds)).toBe(0);
       await expect(sky).toHaveCSS("pointer-events", "none");
       await expect(clouds).toHaveCSS("transition-duration", "0.56s");
+      expect(await sky.evaluate((el) => {
+        const sun = getComputedStyle(el, "::before");
+        const cloud = getComputedStyle(el.querySelector(".mobile-sky__clouds")!);
+        return sun.transitionDuration === cloud.transitionDuration &&
+          sun.transitionTimingFunction === cloud.transitionTimingFunction;
+      })).toBe(true);
       await expect(add).toBeEnabled();
       await expect(tasks).toHaveAttribute("aria-current", "page");
       const before = await fixed();
+      await expect(sky).toHaveAttribute("data-light", width === 390 ? "morning" : "night");
+      const tasksSun = await sunX(sky);
       if (width === 390) await page.screenshot({ path: info.outputPath("mobile-shared-sky.png") });
 
       const homeX = Math.round(width * -.28);
@@ -62,6 +77,7 @@ for (const width of [320, 390]) {
       await expect(sky).toHaveAttribute("data-sky-slot", "todo");
       await expect.poll(() => clouds.evaluate((el) => el.getAnimations().map((animation) => animation.playState))).toContain("running");
       await expect.poll(() => cloudX(clouds)).toBe(homeX);
+      const todoSun = await sunX(sky);
       const reply = page.locator("#cards textarea");
       await reply.fill("あとで確認します。");
       await expect(reply).toBeFocused();
@@ -69,9 +85,11 @@ for (const width of [320, 390]) {
       await schedule.tap();
       await expect(sky).toHaveAttribute("data-sky-slot", "schedules");
       await expect.poll(() => cloudX(clouds)).toBe(scheduleX);
+      const scheduleSun = await sunX(sky);
       await notices.tap();
       await expect(sky).toHaveAttribute("data-sky-slot", "notices");
       await expect.poll(() => cloudX(clouds)).toBe(noticeX);
+      const noticesSun = await sunX(sky);
       await expect(page.getByRole("heading", { name: "お知らせ" })).toBeFocused();
       await expect(page.getByText("新しいお知らせはありません")).toBeVisible();
       expect(await fixed()).toEqual(before);
@@ -84,11 +102,19 @@ for (const width of [320, 390]) {
       await expect(add).toHaveAttribute("aria-current", "page");
       await expect(sky).toHaveAttribute("data-sky-slot", "add");
       await expect.poll(() => cloudX(clouds)).toBe(addX);
+      const addSun = await sunX(sky);
+      const positions = [tasksSun, addSun, todoSun, scheduleSun, noticesSun];
+      const step = tasksSun - addSun;
+      expect(step).toBeGreaterThan(0);
+      for (let i = 2; i < positions.length; i++) {
+        expect(positions[i], JSON.stringify(positions)).toBeCloseTo(tasksSun - i * step, 1);
+      }
       await expect(page).toHaveURL(/#create$/);
       await create.getByRole("button", { name: "キャンセル", exact: true }).click();
       await expect(create).toBeHidden();
       await expect(sky).toHaveAttribute("data-sky-slot", "notices");
       await expect.poll(() => cloudX(clouds)).toBe(noticeX);
+      expect(await sunX(sky)).toBeCloseTo(noticesSun);
       expect(page.url()).toBe(from);
       expect(await page.evaluate(() => scrollY)).toBe(scroll);
 
@@ -118,6 +144,7 @@ test("動きを減らす設定、直リンクの読み込みエラー、PCでは
   await expect(sky).toHaveAttribute("data-sky-slot", "schedules");
   await expect(page.locator("#plans").getByRole("alert")).toBeVisible();
   await expect(clouds).toHaveCSS("transition-duration", "0s");
+  expect(await sky.evaluate((el) => getComputedStyle(el, "::before").transitionDuration)).toBe("0s");
   expect(await cloudX(clouds)).toBe(Math.round((await clouds.boundingBox())!.width * -.21));
   await page.getByRole("navigation").getByRole("link", { name: "タスク一覧" }).click();
   await expect(sky).toHaveAttribute("data-sky-slot", "tasks");

@@ -7,19 +7,23 @@
     isolation: isolate;
   }
   #mobile-sky {
-    --sky-offset: -14%;
+    --sky-index: 2; /* Todo */
+    /* Keep the sun clear of the list action and notices title on narrow screens. */
+    --sun-step: clamp(4vw, 25vw - 64px, 7vw);
+    --sky-motion: 560ms cubic-bezier(.2, .65, .25, 1);
     position: fixed;
     z-index: -1;
     inset: 0;
     display: block;
     overflow: hidden;
     pointer-events: none;
-    background: linear-gradient(180deg, #d6eafe 0%, #e8f3fd 58%, #f5faff 100%);
+    --sun: #fff2ab;
+    background: linear-gradient(#9bd5ff, #d2ecff 32%, #eff8ff 94%);
   }
-  #mobile-sky[data-sky-slot="tasks"] { --sky-offset: 0%; }
-  #mobile-sky[data-sky-slot="add"] { --sky-offset: -7%; }
-  #mobile-sky[data-sky-slot="schedules"] { --sky-offset: -21%; }
-  #mobile-sky[data-sky-slot="notices"] { --sky-offset: -28%; }
+  #mobile-sky[data-sky-slot="tasks"] { --sky-index: 0; }
+  #mobile-sky[data-sky-slot="add"] { --sky-index: 1; }
+  #mobile-sky[data-sky-slot="schedules"] { --sky-index: 3; }
+  #mobile-sky[data-sky-slot="notices"] { --sky-index: 4; }
   #mobile-sky .mobile-sky__clouds {
     position: absolute;
     inset: 0 auto auto 0;
@@ -28,26 +32,18 @@
     fill: white;
     stroke: none;
     opacity: .62;
-    transform: translateX(var(--sky-offset));
+    transform: translateX(calc(-7% * var(--sky-index)));
   }
   #mobile-sky:not([data-sky-slot]) .mobile-sky__clouds { visibility: hidden; }
 }
 @media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
-  #mobile-sky[data-sky-ready]::before { transition: translate 560ms ease; }
+  #mobile-sky[data-sky-ready]::before { transition: translate var(--sky-motion); }
   #mobile-sky[data-sky-ready] .mobile-sky__clouds {
-    transition: transform 560ms cubic-bezier(.2, .65, .25, 1);
+    transition: transform var(--sky-motion);
   }
 }
 
 @media (max-width: 800px) {
-  #mobile-sky {
-    --sun-shift: 0vw;
-    --sun: #fff2ab;
-    background: linear-gradient(#9bd5ff, #d2ecff 32%, #eff8ff 94%);
-  }
-  #mobile-sky[data-sky-slot="tasks"], #mobile-sky[data-sky-slot="schedules"] {
-    --sun-shift: -21vw;
-  }
   #mobile-sky[data-light="morning"] {
     background: linear-gradient(#a9ddf6, #ffdfbb 38%, #fff6e5 86%);
   }
@@ -63,8 +59,8 @@
     position: absolute;
     width: 33px;
     height: 33px;
-    left: 76%;
-    translate: var(--sun-shift) 0;
+    left: calc(50% - 16.5px);
+    translate: calc((2 - var(--sky-index)) * var(--sun-step)) 0;
     top: calc(70px + env(safe-area-inset-top));
     border-radius: 50%;
     background: linear-gradient(#fffef2, var(--sun));
