@@ -128,6 +128,30 @@ function children(
   );
 }
 
+// Exact active identity uses the latest revision, not historical active rows.
+function activeDuplicateId(r: Revision) {
+  return sql<string | null>`(
+    SELECT latest.schedule_id
+    FROM schedule AS parent
+    JOIN schedule_revision AS latest ON latest.schedule_id = parent.id
+    WHERE parent.board_id = ${r.boardId}
+      AND latest.project_id IS ${r.projectId}
+      AND latest.title = ${r.title}
+      AND latest.time_zone = ${r.timeZone}
+      AND latest.frequency = ${r.frequency}
+      AND latest.minute = ${r.minute}
+      AND latest.hour IS ${r.hour}
+      AND latest.iso_weekday IS ${r.isoWeekday}
+      AND latest.enabled = 1
+      AND latest.effective_at = (
+        SELECT max(revision.effective_at) FROM schedule_revision AS revision
+        WHERE revision.schedule_id = latest.schedule_id
+      )
+    ORDER BY latest.effective_at, latest.schedule_id
+    LIMIT 1
+  )`;
+}
+
 export async function saveSchedule(
   db: TaskDatabase,
   actor: Actor,
@@ -202,23 +226,57 @@ export async function saveSchedule(
       ? sql`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id})=${input.version} THEN ${now.getTime()} ELSE ${input.version} END`
       : now,
   });
+  const duplicate = activeDuplicateId(revision);
   try {
     if (edit) await db.batch([append, ...slots]);
     else
       await db.batch([
-        db
-          .insert(schedule)
-          .values({ id, boardId, createdBy: agentId, createdAt: now }),
+        db.insert(schedule).values({
+          // A duplicate ID intentionally fails the first INSERT. This check lives
+          // inside the atomic batch so two agents racing cannot both create slots.
+          id: sql`coalesce(${duplicate}, ${id})`,
+          boardId,
+          createdBy: agentId,
+          createdAt: now,
+        }),
         append,
         ...slots,
       ]);
   } catch (error) {
+    const cause =
+      error instanceof Error ? String(error.cause ?? error.message) : "";
+    if (edit && cause.includes("invalid revision order")) conflict();
     if (
-      error instanceof Error &&
-      (error.message.includes("invalid revision order") ||
-        String(error.cause).includes("invalid revision order"))
-    )
+      !edit &&
+      /UNIQUE constraint failed: schedule(?:\.board_id, schedule)?\.id(?:\b|$)/.test(cause)
+    ) {
+      const [match] = await db
+        .select({ id: duplicate })
+        .from(board)
+        .where(eq(board.id, boardId));
+      if (match?.id) {
+        const existing = (await histories(db, { boardId, id: match.id })).get(
+          match.id,
+        );
+        const latest = existing?.revisions.at(-1);
+        // Re-read the committed record without ever overwriting its settings.
+        if (
+          existing &&
+          latest?.enabled &&
+          latest.projectId === revision.projectId &&
+          latest.title === revision.title &&
+          latest.timeZone === revision.timeZone &&
+          latest.frequency === revision.frequency &&
+          latest.minute === revision.minute &&
+          latest.hour === revision.hour &&
+          latest.isoWeekday === revision.isoWeekday
+        ) {
+          return { ...summary(existing, now), duplicate: true as const };
+        }
+      }
+      // An intervening edit/stop may change the match. Do not retry a write here.
       conflict();
+    }
     throw error;
   }
   return summary(history, now);

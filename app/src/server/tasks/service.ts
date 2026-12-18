@@ -192,6 +192,9 @@ export async function listTasks(
   const today = jstDate(now);
   return items.map((item) => ({
     ...item,
+    taskOrigin: item.scheduleId === null
+      ? ("one_off" as const)
+      : ("scheduled_occurrence" as const),
     overdue:
       !!item.dueOn &&
       item.dueOn < today &&

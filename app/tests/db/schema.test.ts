@@ -865,3 +865,20 @@ test("todo notice migration does not replay already-cleared dependencies", async
   await migrate(db, index, index);
   assert.equal(await db.prepare("SELECT count(*) AS count FROM todo_dependency_notice").first("count"), 0);
 });
+
+test("D1 の同じ定期予定を別エージェントが同時登録しても実行回を重複させない", async () => {
+  const now = new Date("2025-01-01T00:00:00+09:00");
+  const input = {
+    title: "D1 並行登録の再送",
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+  } as const;
+  const outcomes = await Promise.all([
+    saveSchedule(appDb, { boardId: "one", agentId: "a" }, input, now),
+    saveSchedule(appDb, { boardId: "one", agentId: "b" }, input, now),
+  ]);
+  assert.equal(outcomes[0].id, outcomes[1].id);
+  assert.equal(outcomes.filter((x) => "duplicate" in x && x.duplicate).length, 1);
+  assert.equal(await query("SELECT count(*) AS n FROM schedule_revision WHERE title=?", input.title).first<number>("n"), 1);
+  assert.equal(await query("SELECT count(*) AS n FROM task WHERE schedule_id=?", outcomes[0].id).first<number>("n"), 1);
+});

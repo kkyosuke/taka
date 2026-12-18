@@ -129,7 +129,7 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 | `claim_task` | `task_id` | 成功した AI が担当になる |
 | `report_progress` | `task_id`、`version`、`status`、`message`、任意の `reply_options` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
 | `complete_task` | `task_id`、`version`、`summary` | 人の承認後に記録する。`artifact_url` は HTTPS の成果物 URL |
-| `create_schedule` | `title`、`time_zone`、`rule` | `description`、`project_id`。登録時に当日の残りの回を作る |
+| `create_schedule` | `title`、`time_zone`、`rule` | `description`、`project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
 | `update_schedule` | `schedule_id`、`version` と変更する項目 | 登録した AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
 
@@ -152,6 +152,10 @@ Web の「依頼する」で登録した通常の単発タスクも `list_tasks`
 4. `route_intake` に `task_id`、`agent_id`、依頼の直近の `assignmentVersion` と `requestVersion`（入力は `assignment_version`、`request_version`）、`reason`（1〜1000文字）を渡す。根拠はたとえば「同プロジェクトの類似修正（タスク ID）の完了実績」。同時編集・割当・中止と競合したら、最新の受付から判断し直す。振り分けは未着手の担当予定を変えるだけで、引き受けや自動起動はしない。所有者はタスク画面から手動で担当を指定・変更・解除できる。
 5. 実行担当は `list_tasks(claimable_only: true)` で割り当てられた依頼を見つけ、`claim_task` の成功後に着手する。元のタイトル・依頼文は変更せず、同じタスクの `report_progress` に詳細化・実装・確認を記録する。担当や作業範囲への同意は、完成した成果への承認ではない。完成後にあらためて確認待ちにし、完成した成果への明示的な承認を得てから既存の完了手順に進む。
 
+### QUICK作成の分類
+
+`list_intake` の `projects` に既存プロジェクトがあり、依頼の `quickProjectOpen` が true のときだけ分類できる。強い根拠がある場合は、`route_intake` に `project_id`、同じボード・同じプロジェクトの完了実績 `project_evidence_task_id`、`project_confidence: "high"` と理由、最新の両方の版を渡す。分類のみなら `agent_id` は省略し、担当予定や着手は変わらない。根拠が弱いなら現在の分類を維持する。人が分類を決めたり、未分類の維持を選んだりした依頼は上書きしない。
+
 ## 子タスクの登録と進捗確認
 
 例として、親のリリース作業の下に検証タスクを作り、実装とテストデータの準備が両方とも完了してから着手する。`create_task` に次の内容を渡す。ID は実際の値に置き換える。
@@ -172,7 +176,9 @@ Web の「依頼する」で登録した通常の単発タスクも `list_tasks`
 
 ## 定期予定を使う例
 
-毎週月曜の朝 9 時にレビューする場合は `create_schedule` に次の引数を渡す。
+TAKA は各回のタスクを用意するが、AI は起動しない。実行回を受け取った AI は今回のタスクを処理する。元の定期予定を複製したり、同じリマインダーや外部ジョブを登録したりしない。この案内は HTTP と stdio の MCP 初期化に加え、`list_tasks`・`get_task`・`claim_task` が返す定期実行回の `scheduledRunGuidance` にも含まれる。構造化データとテキストで同じ値を返し、単発タスクには付けない。
+
+毎週月曜の朝 9 時のレビューを**新規に登録するよう明示的に依頼されたとき**は、先に `list_schedules` で既存予定（有効・停止中）を確認し、新規の予定だけ `create_schedule` に次の引数を渡す。停止中の予定を自動再開したり、登録済みの内容を無断で変更したりしない。
 
 ```json
 {
@@ -183,8 +189,9 @@ Web の「依頼する」で登録した通常の単発タスクも `list_tasks`
 ```
 
 - 毎週は ISO 曜日（月曜 1〜日曜 7）、時（0〜23）、分（0〜59）を指定する。毎日は `{"frequency":"daily","hour":9,"minute":0}`、毎時は `{"frequency":"hourly","minute":0}`。変更時は `rule` 全体を渡す。
+- 同じボードとプロジェクト（未指定も含む）で、整形後の題名・正規化したタイムゾーン・繰り返し条件が全て一致する有効な予定は、並行登録でも増やさない。結果の `duplicate: true` と `id` は既存予定を示し、登録者・説明・設定・実行回は変更しない。違う曜日・時刻・タイムゾーン・プロジェクトの予定は別に登録できる。既回の処理や外部の予定作成まではサーバーから強制できない。
 - `list_schedules` から対象の `id` と `version` を取得し、`update_schedule` に `{"schedule_id":"取得したID","version":1770000000000,"enabled":false}` を渡す。版番号は取得した数値に置き換える。再開は停止後の新しい版番号と `enabled: true` で行う。
-- `list_tasks` に `{"claimable_only":true}` を渡すと、予定時刻を迎えた有効な回と単発の未着手タスクが返る。`scheduleId` と `scheduledAt` を確認し、各回の `id` で `claim_task` を呼ぶ。ほかの AI も引き受けられる。
+- `list_tasks` に `{"claimable_only":true}` を渡すと、予定時刻を迎えた有効な回と単発の未着手タスクが返る。タスク一覧・詳細・引き受け結果の `taskOrigin` は、定期予定から生成された回なら `scheduled_occurrence`、単発なら `one_off`。定期回の `scheduleId` は元の予定、`scheduledAt` はその回の予定時刻。元の `scheduleId` ではなく今回のタスクの `id` で `claim_task` を呼ぶ。
 - 人はボードの「定期タスク」で次回の予定、当日の件数、過去の実行履歴を確認できる。[日次生成の設定と再実行](schedules.md) を参照。
 
 ## 2 つの AI と人でレビューする例
