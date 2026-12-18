@@ -9,14 +9,14 @@ const eventLabels = {
   complete: "完了",
   progress: "進捗報告",
 };
-function eventRow(event, row) {
+function eventRow(event, row, renderMessage) {
   const time = formatTime(event.occurredAt);
-  const body = escapeHtml(event.body);
+  const body = renderMessage(event.body);
   if (event.kind === "reply")
-    return `<div class="mine"><b>あなた　${time}</b><p>${body}</p></div>`;
+    return `<div class="mine"><b>あなた　${time}</b><div class="task-message">${body}</div></div>`;
   return `<div class="w-row">${avatar(row.a)}<div>
   <div class="w-author">${names[row.a]} <time>${time}</time></div>
-  <div class="w-message ${event.kind === "question" ? "w-ask" : ""}"><strong>${eventLabels[event.kind]}</strong>${body}</div></div></div>`;
+  <div class="w-message ${event.kind === "question" ? "w-ask" : ""}"><strong>${eventLabels[event.kind]}</strong><div class="task-message">${body}</div></div></div></div>`;
 }
 let detailRequest = 0;
 async function openTask(row, origin) {
@@ -42,12 +42,25 @@ async function openTask(row, origin) {
       if (!(await liveBoard.sync(true))) throw Error();
       return;
     }
+    let renderMessage = escapeHtml;
+    try {
+      const { createTaskMessageRenderer } = await import("/live/task-message.bundle.js");
+      renderMessage = await createTaskMessageRenderer([
+        task.description,
+        task.message,
+        ...task.events.map((event) => event.body),
+      ]);
+    } catch {
+      // The text remains readable if the optional formatter cannot load.
+    }
+    if (request !== detailRequest || hash !== location.hash || !dialog.open)
+      return;
     document.title = "taka | " + task.title;
     const cancelled = task.status === "cancelled";
     const completed = task.status === "completed";
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
-      ? `<div class="w-caption">結果の要約</div><div class="w-text">${escapeHtml(task.message)}</div>
+      ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${renderMessage(task.message)}</div>
       ${url?.protocol === "https:" ? `<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>` : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
@@ -70,7 +83,7 @@ async function openTask(row, origin) {
           ${task.stalled ? '<p class="stall-note">1時間以上、AI からの進捗報告がありません。</p>' : ""}
           ${result}
           <div class="w-caption">作業内容${waiting ? '<button id="edit-request">依頼を編集</button>' : ""}</div>
-          <div class="w-text">${escapeHtml(task.description) || "説明なし"}</div>
+          <div class="w-text task-message">${renderMessage(task.description) || "説明なし"}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${avatar(row.a)}${names[row.a]}</dd></div>
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
@@ -81,7 +94,7 @@ async function openTask(row, origin) {
         ${taskLinks(task)}
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
-      ${task.events.map((event) => eventRow(event, row)).join("") || `<div class="w-empty">${empty}</div>`}
+      ${task.events.map((event) => eventRow(event, row, renderMessage)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div></div>`;
     const edit = dialog.querySelector("#edit-request");

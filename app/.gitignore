@@ -14,3 +14,5 @@ public/demo/
 next-env.d.ts
 public/site/
 .open-next/
+public/live/task-message.bundle.js
+public/live/task-message.wasm
