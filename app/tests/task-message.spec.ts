@@ -20,7 +20,9 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   const longUrl = "https://example.com/" + "a".repeat(200);
   const progress = "PRを作成しました\n" + oldUrl + "\n" + longUrl;
   await api(id + "/progress", { version: 1, message: progress });
+  const replyOptions = ["確認しました", "[修正](https://example.com/revise)"];
   await api(id + "/questions", {
+    replyOptions,
     version: 2,
     message: '[プルリク](https://example.com/pr) を確認してください\n```jiku\n[[overview #review]] "変更 <img src=x>"\n```',
   });
@@ -31,6 +33,8 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   const feed = dialog.locator(".w-feed");
   await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toBeVisible({ timeout: 25000 });
   await expect(feed.locator(".jiku-fence")).toHaveCount(0);
+  const options = feed.getByRole("group", { name: "担当AIの返信候補" });
+  await expect(options.getByRole("button")).toHaveText(replyOptions);
   await page.reload();
   const links = feed.getByRole("link");
   await expect(links).toHaveCount(3);
@@ -46,6 +50,11 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
       messages.every((node) => node.scrollWidth <= node.clientWidth + 1),
     )).toBe(true);
   }
+  await expect(options.getByRole("button")).toHaveText(replyOptions);
+  await expect(options.getByRole("link")).toHaveCount(0);
+  await options.getByRole("button", { name: replyOptions[0] }).click();
+  await expect(dialog.getByRole("textbox")).toHaveValue(replyOptions[0]);
+  await expect(feed.locator(".jiku-fence .jk-str")).toBeVisible();
   const reply = '確認しました\nhttps://example.com/reply\n<script>alert("blocked")</script> [不可](javascript:alert%281%29)';
   await dialog.getByRole("textbox").fill(reply);
   await dialog.getByRole("button", { name: "返信", exact: true }).click();
