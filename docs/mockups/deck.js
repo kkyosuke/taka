@@ -138,8 +138,8 @@ function todoQuestionText(task) {
   return `<div class="todo-question-preview" data-question-key="${key}">
     <div class="todo-question-excerpt" hidden></div>
     <div class="todo-question-links" hidden></div>
+    <div class="task-message" id="todo-question-${key}" data-todo-question tabindex="-1">${task.text}</div>
     <button type="button" class="todo-question-toggle" aria-controls="todo-question-${key}" aria-expanded="false" hidden>全文を表示</button>
-    <div class="task-message" id="todo-question-${key}" data-todo-question>${task.text}</div>
   </div>`;
 }
 
@@ -269,10 +269,15 @@ function bindTodoQuestions(cards) {
       const key = panel.dataset.questionKey;
       if (expandedTodoQuestions.delete(key)) {
         refresh(message);
-        toggle.scrollIntoView({ block: "nearest" });
+        toggle.focus({ preventScroll: true });
+        panel.scrollIntoView({ block: "nearest", behavior: "instant" });
       } else {
         expandedTodoQuestions.add(key);
         refresh(message);
+        // The disclosure is now below the full text. Start reading at the
+        // message rather than leaving focus and scroll at the card footer.
+        message.focus({ preventScroll: true });
+        message.scrollIntoView({ block: "start", behavior: "instant" });
       }
     };
     todoQuestionObserver?.observe(message);
@@ -291,7 +296,8 @@ function captureTodoQuestionFocus(cards) {
   const key = card.querySelector("[data-question-key]")?.dataset.questionKey;
   const selector = active.matches(".todo-question-toggle")
     ? ".todo-question-toggle"
-    : active.closest("form.reply") ? "form.reply :is(button, input, textarea)" : "";
+    : active.matches("[data-todo-question]") ? "[data-todo-question]"
+      : active.closest("form.reply") ? "form.reply :is(button, input, textarea)" : "";
   if (!key || !selector) return () => {};
   const index = Array.from(card.querySelectorAll(selector)).indexOf(active);
   const selection = active.matches("textarea")

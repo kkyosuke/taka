@@ -43,7 +43,8 @@ async function hydrateTaskMessageTargets(container, targets) {
       node.isConnected &&
       container.contains(node) &&
       !node.closest(".outgoing") &&
-      !node.contains(document.activeElement)
+      // Focusing the message itself is safe: only its children are replaced.
+      (node === document.activeElement || !node.contains(document.activeElement))
     ) {
       const html = render(value);
       if (node.innerHTML !== html) node.innerHTML = html;
