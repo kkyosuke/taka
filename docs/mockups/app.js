@@ -530,6 +530,7 @@ function route() {
     : Object.hasOwn(pages, target)
       ? target
       : "todo";
+  window.takaMobileSky?.route(page);
   const task = !setting && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage);
   $("#sent").hidden = true;

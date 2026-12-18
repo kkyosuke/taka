@@ -1,0 +1,43 @@
+#mobile-sky {
+  display: none;
+}
+@media (max-width: 800px) {
+  /* Make a stack for the background without changing header/nav/card geometry. */
+  body[data-authenticated]:has(> #mobile-sky) {
+    isolation: isolate;
+  }
+  #mobile-sky {
+    --sky-offset: -14%;
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+    pointer-events: none;
+    background: linear-gradient(180deg, #d6eafe 0%, #e8f3fd 58%, #f5faff 100%);
+  }
+  #mobile-sky[data-sky-slot="tasks"] { --sky-offset: 0%; }
+  #mobile-sky[data-sky-slot="add"] { --sky-offset: -7%; }
+  #mobile-sky[data-sky-slot="schedules"] { --sky-offset: -21%; }
+  #mobile-sky[data-sky-slot="notices"] { --sky-offset: -28%; }
+  #mobile-sky .mobile-sky__clouds {
+    position: absolute;
+    inset: 0 auto auto 0;
+    inline-size: 200%;
+    block-size: 100%;
+    fill: white;
+    stroke: none;
+    opacity: .62;
+    transform: translateX(var(--sky-offset));
+  }
+  #mobile-sky:not([data-sky-slot]) .mobile-sky__clouds { visibility: hidden; }
+  /* #101's foreground flight is independent; do not show a second sky. */
+  body:has(> #mobile-sky) .todo-waiting-sky {
+    display: none;
+  }
+}
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  #mobile-sky[data-sky-ready] .mobile-sky__clouds {
+    transition: transform 560ms cubic-bezier(.2, .65, .25, 1);
+  }
+}
