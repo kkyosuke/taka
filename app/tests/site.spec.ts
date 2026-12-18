@@ -156,3 +156,54 @@ test("ログイン中もAIエージェント管理から接続ガイドを開い
   await page.getByRole("banner").getByRole("link", { name: "戻る" }).click();
   await expect(guide).toBeVisible();
 });
+
+test("公開トップでAIの仕事を一つの流れとして案内する", async ({ page }) => {
+  const labels = ["依頼", "担当", "確認", "次の作業"];
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    const hero = page.locator(".hero");
+    const heading = hero.getByRole("heading", { level: 1 });
+    const flow = hero.getByRole("list", { name: "TAKAで仕事を進める流れ" });
+    const demo = hero.getByRole("button", { name: "デモを試す" });
+    await expect(heading).toHaveText(/散らばるAIの仕事を、\s*ひとつの流れに。/);
+    const stages = flow.getByRole("listitem");
+    await expect(stages).toHaveText(labels);
+    expect(
+      await stages.first().evaluate((e) => getComputedStyle(e, "::before").content),
+    ).toBe("none");
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      /依頼から担当・成果の確認・次の作業まで/,
+    );
+    await expect(page.locator("#usage .flow-steps h3")).toHaveText([
+      "依頼を置く",
+      "AIが担当する",
+      "確認して返す",
+      "次の作業へ進む",
+    ]);
+    for (const element of [heading, flow, demo]) {
+      await expect(element).toBeInViewport({ ratio: 1 });
+      const box = (await element.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    const lineFits = await heading.evaluate((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const box = e.getBoundingClientRect();
+      return [...range.getClientRects()].every(
+        (r) => r.left >= box.left - 1 && r.right <= box.right + 1,
+      );
+    });
+    expect(lineFits).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  const hero = page.locator(".hero");
+  await hero.getByRole("button", { name: "デモを試す" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#preview")).toBeVisible();
+  await page.getByRole("button", { name: "閉じる" }).click();
+  await hero.getByRole("link", { name: "AIとつなぐ" }).click();
+  await expect(page).toHaveURL(/#plugins$/);
+});

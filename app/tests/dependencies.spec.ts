@@ -162,3 +162,50 @@ test("タスク一覧はPCで見出しと操作が1行に収まり、スマホ�
     await expect(request).toBeFocused();
   }
 });
+
+
+test("PCでタスク一覧をスクロールしても列の状態と件数が上部に残る", async ({ page }) => {
+  await login(page, "sticky-task-status@example.test");
+  const agent = await registerAgent(page, "列見出しの確認 AI");
+  const api = agentClient(page, agent.token);
+  for (let i = 1; i <= 12; i++)
+    await api("", { title: "スクロール確認 " + i }, 201);
+
+  await page.goto("/#tasks");
+  await page.reload();
+  const first = page.locator("#board .column").first();
+  const heading = first.getByRole("heading", { name: /未着手\s*12/ });
+  const top = page.locator("body > header");
+  const tools = page.locator("#page-tasks .tools");
+  for (const width of [1256, 801]) {
+    await page.setViewportSize({ width, height: 520 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(heading).toBeVisible();
+    const before = (await heading.boundingBox())!;
+    expect(before.y).toBeGreaterThan((await top.boundingBox())!.height);
+    await page.evaluate(() => window.scrollTo(0, 550));
+    const offsetFromTop = async () => {
+      const nav = (await top.boundingBox())!;
+      return Math.abs((await heading.boundingBox())!.y - (nav.y + nav.height));
+    };
+    await expect.poll(offsetFromTop).toBeLessThan(1);
+    expect((await tools.boundingBox())!.y).toBeLessThan(0);
+    await expect(heading).toHaveText(/未着手\s*12/);
+    expect(await first.evaluate((lane) => {
+      const rect = lane.querySelector("h2")!.getBoundingClientRect();
+      return document.elementFromPoint(rect.left + 8, rect.top + 8)?.closest("h2")
+        === lane.querySelector("h2");
+    })).toBe(true);
+
+    // A changed global header height must not cover the lane label.
+    const bar = top.locator(".bar");
+    await bar.evaluate((element: HTMLElement) => element.style.height = "86px");
+    await expect.poll(offsetFromTop).toBeLessThan(1);
+    await bar.evaluate((element: HTMLElement) => element.style.removeProperty("height"));
+    await expect.poll(offsetFromTop).toBeLessThan(1);
+  }
+
+  await page.setViewportSize({ width: 320, height: 650 });
+  await expect(heading).toBeHidden();
+  await expect(page.getByRole("link", { name: /スクロール確認 1$/ })).toBeVisible();
+});

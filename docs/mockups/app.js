@@ -496,6 +496,18 @@ function route() {
     });
   }
 }
+
+const globalHeader = $("body > header");
+const updateTaskBoardHeaderOffset = () => {
+  $("#board").style.setProperty(
+    "--task-board-header-offset",
+    globalHeader.getBoundingClientRect().height + "px",
+  );
+};
+updateTaskBoardHeaderOffset();
+if (typeof ResizeObserver !== "undefined")
+  new ResizeObserver(updateTaskBoardHeaderOffset).observe(globalHeader, { box: "border-box" });
+
 phone.addEventListener("change", renderTodo);
 preferences.init();
 watchTodoKeyboard();

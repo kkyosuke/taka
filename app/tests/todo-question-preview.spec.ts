@@ -39,8 +39,16 @@ test("mobile Todo limits a long question without cutting its links, draft or det
     await field.fill("返信の下書き");
     await toggle.focus();
     await page.keyboard.press("Enter");
-    await expect(close).toBeFocused();
+    await expect(message).toBeFocused();
     await expect(close).toHaveAttribute("aria-expanded", "true");
+    await expect(close).toHaveAttribute("aria-controls", (await message.getAttribute("id"))!);
+    await expect(card.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(1);
+    expect(await message.evaluate((body) => {
+      const footer = body.nextElementSibling;
+      return footer?.textContent === "閉じる" &&
+        body.getBoundingClientRect().top >= 0 &&
+        body.getBoundingClientRect().top < window.innerHeight;
+    })).toBe(true);
     await expect(message).toContainText(ending);
     await page.keyboard.press("Tab");
     const link = card.getByRole("link", { name: "仕様を読む" });
@@ -64,7 +72,21 @@ test("mobile Todo limits a long question without cutting its links, draft or det
     await expect(decision).toBeChecked();
     await close.press("Space");
     await expect(toggle).toBeFocused();
+    await expect(toggle).toBeInViewport();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(message).toBeHidden();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 760 });
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      await expect(message).toBeFocused();
+      await expect(message).toBeInViewport({ ratio: 0.25 });
+      await expect(card.locator("[data-todo-question] + button")).toHaveText("閉じる");
+      await close.press("Enter");
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toBeInViewport();
+      await expect(field).toHaveValue("返信の下書き");
+    }
 
     await card.getByRole("link", { name: /詳細/ }).click();
     await expect(page.locator("#w02")).toContainText(ending);
@@ -103,6 +125,9 @@ test("desktop Todo leaves short links readable and keeps independent previews wi
   expect(Math.abs(rects[0]!.y - rects[1]!.y)).toBeLessThan(6);
   expect(Math.abs(rects[0]!.height - rects[1]!.height)).toBeLessThan(6);
   await a.getByRole("button", open).click();
+  const full = a.locator("[data-todo-question]");
+  await expect(full).toBeFocused();
+  await expect(a.locator("[data-todo-question] + button")).toHaveText("閉じる");
   await expect(a.getByRole("link", { name: "仕様を読む" })).toBeVisible();
   await expect(b.getByRole("button", open)).toBeVisible();
   await expect(b.locator("[data-todo-question]").getByRole("link", { name: "仕様を読む" })).toHaveCount(0);
