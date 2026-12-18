@@ -164,6 +164,52 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 .plan .slots {
   margin-bottom: 12px;
 }
+.todo-empty-card,
+.todo-empty-unavailable {
+  grid-column: 1 / -1;
+  min-block-size: 152px;
+}
+.todo-empty-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: start;
+  gap: clamp(13px, 3vw, 23px);
+  padding: clamp(17px, 3vw, 29px);
+  border: 1px solid #d8e4f6;
+  border-radius: 18px;
+  background: linear-gradient(120deg, #fff 45%, #f1f6ff);
+  box-shadow: 0 3px 9px #15397207;
+}
+.todo-empty-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 46px;
+  block-size: 46px;
+  border: 1px solid #d3e3ff;
+  border-radius: 14px;
+  color: #2b54b8;
+  background: #eaf2ff;
+}
+.todo-empty-card h2 {
+  margin: 0;
+  color: #162a4d;
+  font-size: clamp(18px, 2vw, 23px);
+}
+.todo-empty-card p {
+  margin: 5px 0 1px;
+  color: #455874;
+  line-height: 1.55;
+}
+.todo-empty-card a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: #2049af;
+  font-size: .88rem;
+  font-weight: 600;
+}
+
 .plan .meta {
   justify-content: space-between;
 }
