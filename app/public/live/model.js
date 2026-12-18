@@ -290,7 +290,7 @@ window.takaBoard = (() => {
       return;
     }
     boardRefreshFailed = true;
-    if ($("#cards .todo-empty-card")) renderTodo();
+    if ($("#page-todo[data-todo-compact], #cards .todo-empty-card")) renderTodo();
     const el = $("#load-state");
     el.hidden = false;
     el.innerHTML =

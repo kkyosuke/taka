@@ -101,20 +101,38 @@ function todoEmptyCard(setup) {
     </div>
   </article>`;
 }
-function placeTodoDeckTools(aboveCards) {
+function placeTodoDeckTools(aboveCards, compact = false) {
   const tools = $(".deck-tools");
   const anchor = aboveCards ? $("#cards") : $("#todo-empty-status");
-  if (aboveCards ? tools.nextElementSibling === anchor : tools.previousElementSibling === anchor)
+  const compactActions = compact ? $("#todo-compact-actions") : null;
+  if (compactActions ? tools.parentElement === compactActions
+    : aboveCards ? tools.nextElementSibling === anchor : tools.previousElementSibling === anchor)
     return;
   const focused = tools.contains(document.activeElement) ? document.activeElement : null;
-  if (aboveCards) anchor.before(tools);
+  if (compactActions) compactActions.append(tools);
+  else if (aboveCards) anchor.before(tools);
   else anchor.after(tools);
   focused?.focus({ preventScroll: true });
 }
 
+function setTodoReplyHistory(visible) {
+  const button = $("#reply-history");
+  button.hidden = !visible;
+  button.textContent = answered ? "← Todo に戻る" : "返信履歴";
+  button.onclick = () => {
+    answered = !answered;
+    renderTodo();
+    scrollTo(0, 0);
+  };
+}
+
 function renderTodo() {
+  window.takaTodoFlight?.update();
   if (liveBoard?.showTodoLoading()) {
-    placeTodoDeckTools(phone.matches && $("#page-todo").hasAttribute("data-todo-loading"));
+    const loading = $("#page-todo").hasAttribute("data-todo-loading");
+    const compactLoading = phone.matches && loading;
+    placeTodoDeckTools(false, compactLoading);
+    setTodoReplyHistory(compactLoading || (phone.matches && answered));
     $("#badge").hidden = true;
     $("#attention").hidden = true;
     $("#prompt").innerHTML =
@@ -128,6 +146,14 @@ function renderTodo() {
   const waiting = orderTodoWaiting(questions.filter((r) => r.k === 2 && !r.reply));
   const n = waiting.length;
   const emptyState = liveBoard && !answered && n === 0 ? liveBoard.todoEmptyStatus() : "";
+  const compact = phone.matches && ["ready", "setup"].includes(emptyState);
+  if (liveBoard) {
+    $("#page-todo").toggleAttribute("data-todo-compact", compact);
+    $("#todo-compact-help").textContent = compact && emptyState === "setup"
+      ? "AI と仕事を始めましょう。新しい質問がここに届きます。"
+      : "新しい質問がここに届きます。";
+    $("#todo-compact-setup").hidden = !compact || emptyState !== "setup";
+  }
   const announcement = ["ready", "setup"].includes(emptyState) ? "いま返信が必要なタスクはありません。" : "";
   const emptyStatus = $("#todo-empty-status");
   if (emptyStatus.textContent !== announcement) emptyStatus.textContent = announcement;
@@ -152,14 +178,7 @@ function renderTodo() {
       renderTodo();
     },
   );
-  const historyButton = $("#reply-history");
-  historyButton.hidden = questions.length === n;
-  historyButton.textContent = answered ? "← Todo に戻る" : "返信履歴";
-  historyButton.onclick = () => {
-    answered = !answered;
-    renderTodo();
-    scrollTo(0, 0);
-  };
+  setTodoReplyHistory((phone.matches && answered) || compact || questions.length !== n);
   $("#position").textContent = "";
   $("#position").removeAttribute("aria-label");
   const cards = $("#cards");
@@ -184,7 +203,7 @@ function renderTodo() {
   };
   const mobile = phone.matches && !answered && n > 0;
   $("#page-todo").classList.toggle("single-todo", mobile);
-  placeTodoDeckTools(phone.matches && (mobile || answered));
+  placeTodoDeckTools(phone.matches && (mobile || answered), compact);
   if (mobile) {
     renderDeck(waiting);
     finishCards(waiting.filter((task) => task.id === currentId));
@@ -202,13 +221,13 @@ function renderTodo() {
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
-    (["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")
+    (compact ? "" : ["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")
       : emptyState === "stale" ? '<div class="todo-empty-unavailable"></div>'
       : `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`);
   cards
     .querySelectorAll("[data-todo-reply], .mine p")
     .forEach((p, i) => (p.textContent = visible[i].reply));
-  if (liveBoard && !answered && !n) liveBoard.emptyInbox();
+  if (liveBoard && !compact && !answered && !n) liveBoard.emptyInbox();
   finishCards(visible);
 }
 const aiResumeWait = "ai-resume";
@@ -535,6 +554,7 @@ document.addEventListener("click", (e) => {
   }
 });
 function route() {
+  window.takaTodoFlight?.update();
   let [target, id] = location.hash.slice(1).split("/");
   if (liveBoard && target === "todo-notices") {
     target = "notices";

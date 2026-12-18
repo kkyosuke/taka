@@ -442,9 +442,9 @@ async function advanceCard(deck, action) {
   }
   if (currentPage !== "todo") return;
   if (keyboard && document.activeElement === document.body) {
-    cards
-      .querySelector(".cardtitle, .paused button, .empty a, .todo-empty-card a")
-      ?.focus({ preventScroll: true });
+    const nextFocus = cards.querySelector(".cardtitle, .paused button, .empty a, .todo-empty-card a")
+      ?? $("#page-todo[data-todo-compact] #todo-compact-actions a");
+    nextFocus?.focus({ preventScroll: true });
   }
   $("#deck-status").textContent =
     (sending ? "送信しました。" : "スキップしました。") +

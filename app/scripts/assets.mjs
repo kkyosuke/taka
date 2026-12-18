@@ -71,6 +71,20 @@ const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでい�
 const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
 if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
+const todoCompact = `<div id="todo-compact-status">
+  <div class="todo-compact-banner">
+    <div class="todo-waiting-sky" aria-hidden="true"><i></i><i></i><i></i></div>
+    <img src="/brand/mascot.svg" alt="" width="44" height="44">
+    <div class="todo-compact-copy">
+      <h2>
+        <span class="todo-compact-zero">おつかれさま。 <small>返信待ち 0件</small></span>
+      </h2>
+      <p id="todo-compact-help">新しい質問がここに届きます。</p>
+    </div>
+  </div>
+  <div id="todo-compact-actions"><a href="#tasks">タスク一覧へ →</a></div>
+  <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
+</div>`;
 const board = demo
   .replace(filterSheet, () => `<style data-task-filters>
 ${filterCss}</style>`)
@@ -79,10 +93,12 @@ ${filterCss}</style>`)
     "</head>",
     `<link rel="stylesheet" href="/live/board.css">
       <link rel="stylesheet" href="/live/board-loading.css">
+      <link rel="stylesheet" href="/live/todo-flight.css">
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,
   )
+  .replace('<script src="/demo/app.js">', '<script src="/live/todo-flight.js"></script><script src="/demo/app.js">')
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
@@ -103,6 +119,7 @@ ${filterCss}</style>`)
     '<select aria-label="担当 AI" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
+  .replace('<div class="tabs" id="inbox"', todoCompact + '<div class="tabs" id="inbox"')
   .replace(
     '<div id="cards"></div>',
     `<div id="cards" data-todo-state="loading" aria-busy="true">${todoLoading}</div><div id="todo-load-status" class="sr-only" role="status" aria-atomic="true" data-message="${todoLoadingAnnouncement}">${todoLoadingAnnouncement}</div><template id="todo-loading-template">${todoLoading}</template>`,

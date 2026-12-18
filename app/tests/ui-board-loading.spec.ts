@@ -58,7 +58,10 @@ for (const width of [390, 1366]) {
       await expect(page.getByRole("heading", { name: "定期タスク" })).toBeVisible();
       await expect(page.locator("#plans").getByText("タスクを読み込んでいます…")).toBeVisible();
       await nav.getByRole("link", { name: "Todo" }).click();
-      await expect(page.locator("#cards").getByText("タスクを読み込んでいます…")).toBeVisible();
+      const loadingTodo = width <= 800
+        ? page.locator(".todo-waiting-sky")
+        : page.locator("#cards").getByText("タスクを読み込んでいます…");
+      await expect(loadingTodo).toBeVisible();
       await expect(page.getByText("返信待ちはありません")).toBeHidden();
       await nav.getByRole("link", { name: "タスク一覧" }).click();
       await search.fill("読み込み");
@@ -124,7 +127,7 @@ test("初回取得が完了しても操作中の設定ダイアログを閉じ�
     const confirmation = page.getByRole("dialog", { name: "ログアウトしますか？" });
     await expect(confirmation).toBeVisible();
     release();
-    await expect(page.locator("#cards .setup-agent")).toBeVisible();
+    await expect(page.locator("#todo-compact-setup")).toBeVisible();
     await expect(confirmation).toBeVisible();
   } finally {
     release();
