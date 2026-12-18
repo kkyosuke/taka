@@ -733,6 +733,7 @@ taka-install {
   outline: 2px solid #205bda;
   outline-offset: 2px;
 }
+#w02 .assignment-button { min-height: 2.25rem; }
 .assignment-dialog {
   width: min(30rem, calc(100vw - 2rem));
   box-sizing: border-box;

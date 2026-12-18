@@ -467,7 +467,7 @@ window.takaBoard = (() => {
   function assignmentButton(row) {
     const label = row.raw.assignedAgentName
       ? `担当予定: ${row.raw.assignedAgentName}`
-      : "担当をつける";
+      : "担当未定 · 担当をつける";
     return `<button type="button" class="assignment-button" data-assignment="${escapeHtml(row.id)}" aria-label="${escapeHtml(label)}（${row.title}）">${escapeHtml(label)}</button>`;
   }
   function editAssignment(button) {
