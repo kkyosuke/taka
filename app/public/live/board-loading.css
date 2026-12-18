@@ -31,15 +31,6 @@ html:has(body[data-authenticated]) {
   border-radius: 12px;
   background: white;
 }
-#page-tasks .search select {
-  width: 9em;
-}
-#page-tasks .search:has(#project-filter:not([hidden])) label {
-  min-width: 0;
-}
-#page-tasks .search:has(#project-filter:not([hidden])) select {
-  min-width: 0;
-}
 #page-tasks #attention:empty {
   display: none;
 }

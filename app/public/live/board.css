@@ -121,9 +121,6 @@ p.question,
     margin-left: auto;
   }
 }
-.search select {
-  max-width: 170px;
-}
 .tools {
   flex-wrap: wrap;
 }
@@ -154,19 +151,6 @@ p.question,
   line-height: 1.8;
 }
 @media (max-width: 800px) {
-  .search {
-    flex-wrap: wrap;
-  }
-  .search:has(#project-filter:not([hidden])) label {
-    flex-basis: 100%;
-  }
-  .search select {
-    max-width: 47%;
-  }
-  .search:has(#project-filter:not([hidden])) select {
-    flex: 1;
-    max-width: 100%;
-  }
   #w02 dl {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
