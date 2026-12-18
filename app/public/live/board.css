@@ -774,7 +774,7 @@ taka-install {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.assignment-button:focus-visible, .assignment-dialog :is(button, select):focus-visible {
+.assignment-button:focus-visible, .assignment-dialog button:focus-visible {
   outline: 2px solid #205bda;
   outline-offset: 2px;
 }
@@ -792,6 +792,71 @@ taka-install {
   color: #192d50;
 }
 .assignment-dialog::backdrop { background: #17254266; }
-.assignment-dialog select { width: 100%; margin: .5rem 0 1rem; min-height: 2.65rem; }
+.assignment-choices {
+  margin: .75rem 0 1rem;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.assignment-choices legend {
+  font-weight: 700;
+  margin-bottom: .25rem;
+}
+.assignment-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4rem;
+  padding: .25rem;
+  max-height: min(20rem, 46dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.assignment-choice {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 3rem;
+  padding: .35rem .6rem;
+  border: 1px solid #d7e1f1;
+  border-radius: .55rem;
+  cursor: pointer;
+}
+.assignment-choice:hover,
+.assignment-choice:has(input:checked) {
+  border-color: #90ace5;
+  background: #f0f5ff;
+}
+.assignment-choice:has(input:focus-visible) {
+  outline: 2px solid #205bda;
+  outline-offset: 1px;
+}
+.assignment-choice:has(input:disabled) {
+  opacity: .65;
+  cursor: default;
+}
+.assignment-choice input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #205bda;
+  flex: none;
+}
+.assignment-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.75rem;
+  height: 1.75rem;
+  color: #58729d;
+  border-radius: 50%;
+  background: #eef3fb;
+}
+.assignment-avatar .agent {
+  width: 100%;
+  height: 100%;
+}
+.assignment-choice-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .assignment-dialog p { overflow-wrap: anywhere; }
 .assignment-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }

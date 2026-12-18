@@ -128,7 +128,7 @@ test.describe("スマホでのスクロール", () => {
     const assignment = appended.locator("..").getByRole("button", { name: /担当をつける/ });
     await assignment.click();
     const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
-    await picker.getByLabel("担当予定").selectOption(agent.id);
+    await picker.getByRole("radio", { name: "一覧確認" }).check();
     await picker.getByRole("button", { name: "保存" }).click();
     await expect(picker).toHaveCount(0);
     await expect(list.locator("a.row")).toHaveCount(24);
