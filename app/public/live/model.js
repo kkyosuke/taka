@@ -219,6 +219,7 @@ window.takaBoard = (() => {
           ...row,
           text: escapeHtml(reply.question),
           questionBody: reply.question,
+          questionKey: `${row.id}-reply-${reply.sequence}`,
           time: formatTime(reply.askedAt),
           reply: reply.body,
           reviewDecision: reply.reviewDecision,
@@ -277,7 +278,7 @@ window.takaBoard = (() => {
         sending ||
         $("#request-editor[open]") ||
         document.hidden ||
-        document.activeElement?.matches("textarea") ||
+        document.activeElement?.matches("textarea, #cards [data-todo-question] a") ||
         $("#cards .outgoing") ||
         (currentPage === "settings" &&
           (location.hash !== "#agents" ||
@@ -297,7 +298,7 @@ window.takaBoard = (() => {
         !force &&
         (sending ||
           $("#request-editor[open]") ||
-          document.activeElement?.matches("textarea") ||
+          document.activeElement?.matches("textarea, #cards [data-todo-question] a") ||
           $("#cards .outgoing"))
       )
         return;

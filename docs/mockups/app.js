@@ -127,11 +127,20 @@ function renderTodo() {
     scrollTo(0, 0);
   };
   $("#position").textContent = "";
+  const cards = $("#cards");
+  const restoreFocus = liveBoard ? captureTodoQuestionFocus(cards) : () => {};
+  const finishCards = (visible) => {
+    bindDrafts(cards);
+    if (!liveBoard) return;
+    const remeasure = bindTodoQuestions(cards);
+    restoreFocus();
+    void hydrateTodoTaskMessages(cards, visible).then(remeasure);
+  };
   const mobile = phone.matches && !answered && n > 0;
   $("#page-todo").classList.toggle("single-todo", mobile);
   if (mobile) {
     renderDeck(waiting);
-    bindDrafts($("#cards"));
+    finishCards(waiting.filter((task) => task.id === currentId));
     return;
   }
   const visible = answered ? questions.filter((r) => r.reply) : waiting;
@@ -142,18 +151,16 @@ function renderTodo() {
   <article class="card">
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
   <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
-  ${liveBoard ? `<div class="question task-message" data-todo-question>${r.text}</div>` : `<p class="question">${r.text}</p>`}
+  ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
     `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`;
-  const cards = $("#cards");
   cards
     .querySelectorAll("[data-todo-reply], .mine p")
     .forEach((p, i) => (p.textContent = visible[i].reply));
-  if (liveBoard) void hydrateTodoTaskMessages(cards, visible);
   if (liveBoard && !answered && !n) liveBoard.emptyInbox();
-  bindDrafts($("#cards"));
+  finishCards(visible);
 }
 const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
 const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);

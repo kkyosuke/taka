@@ -299,6 +299,47 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 #cards .deck .question .task-message {
   margin-block: auto;
 }
+.todo-question-preview {
+  position: relative;
+  min-width: 0;
+  text-wrap: wrap;
+}
+.todo-question-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  max-block-size: 4lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.todo-question-preview.is-clipped {
+  overflow: clip;
+}
+.todo-question-preview.is-clipped > [data-todo-question] {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+}
+.todo-question-toggle {
+  display: block;
+  min-height: 44px;
+  padding: 0 8px;
+  margin: 2px 0 -4px;
+  border: 0;
+  background: none;
+  color: #684019;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.todo-question-toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
 #cards .deck .question .ask-label {
   flex-wrap: wrap;
 }
