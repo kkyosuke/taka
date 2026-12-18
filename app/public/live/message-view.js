@@ -29,3 +29,19 @@ async function hydrateTodoTaskMessages(container, rows) {
     }
   }
 }
+
+
+async function hydrateBoardTaskMessages(container) {
+  const targets = [];
+  for (const node of container.querySelectorAll("[data-board-message]:not([data-rendering])")) {
+    const row = findTask(node.dataset.boardMessage);
+    if (!row) continue;
+    node.dataset.rendering = "";
+    targets.push([node, row.messageText]);
+  }
+  if (!targets.length) return;
+  const render = await loadTaskMessageRenderer(targets.map(([, text]) => text));
+  for (const [node, text] of targets) {
+    if (node.isConnected && container.contains(node)) node.innerHTML = render(text);
+  }
+}

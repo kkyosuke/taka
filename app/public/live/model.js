@@ -149,6 +149,7 @@ window.takaBoard = (() => {
         raw: t,
         title: escapeHtml(t.title),
         text: escapeHtml(text),
+        messageText: text,
         a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
         k: [
           "pending",

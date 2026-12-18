@@ -149,3 +149,41 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     finishWasm();
   }
 });
+
+test("一覧の説明と進捗にも安全なリンクを表示し、詳細と別々に開ける", async ({ page }) => {
+  await login(page, "task-list-links@example.test");
+  const agent = await registerAgent(page, "一覧リンク確認");
+  const api = agentClient(page, agent.token);
+  const bare = "https://example.com/board-progress";
+  const labeled = "https://example.com/board-description";
+  await api("", {
+    title: "説明のリンクを確認",
+    description: `[資料を開く](${labeled}) [危険](javascript:alert(1)) <img src=x>`,
+  }, 201);
+  const task = await api("", { title: "進捗のリンクを確認" }, 201);
+  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/progress", {
+    version: 1,
+    message: ["進捗です", bare, "```jiku", '[[overview #progress]] "変更内容"', "```"].join("\n"),
+  });
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto("/?task-list-links=1#tasks");
+    const layout = page.locator(width === 390 ? "#list" : "#board");
+    const progress = layout.locator("article.task-list-card").filter({ hasText: "進捗のリンクを確認" });
+    const description = layout.locator("article.task-list-card").filter({ hasText: "説明のリンクを確認" });
+    await expect(progress.locator(".jiku-fence .jk-str")).toContainText("変更内容");
+    await expect(description.locator(".task-list-message")).toContainText("危険");
+    await expect(description.getByRole("link", { name: "危険" })).toHaveCount(0);
+    await expect(description.locator("img[src=x]")).toHaveCount(0);
+    await expect(layout.locator("a a")).toHaveCount(0);
+    await expectNewTab(page, progress.getByRole("link", { name: bare }), bare);
+    await expectNewTab(page, description.getByRole("link", { name: "資料を開く" }), labeled);
+    await progress.getByRole("link", { name: "進捗のリンクを確認" }).click();
+    const detail = page.locator("#w02");
+    await expect(detail.getByRole("heading", { name: "進捗のリンクを確認" })).toBeVisible();
+    await detail.getByRole("button", { name: "タスク一覧に戻る" }).click();
+    await expect(layout).toBeVisible();
+  }
+});
