@@ -1,3 +1,5 @@
+import { manage } from "../../src/server/tasks/identity.ts";
+import { saveProject } from "../../src/server/tasks/projects.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
   saveSchedule,
@@ -611,4 +613,17 @@ test("D1 で先行タスクと階層を一括検証し、中止・再実行後�
   });
   assert.deepEqual(retry.blockedBy, [before.id]);
   assert.equal((await detail(appDb, actor, child.id)).retryId, retry.id);
+});
+
+test("D1 の既存エージェントには権限を付与せず、同じボードの許可後だけ保存する", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const actor = { boardId: "one", agentId: "a" };
+  const draft = { name: "追加のタグ", color: "#b1c2d3" };
+  await assert.rejects(saveProject(appDb, actor, draft), { status: 403 });
+  await manage(appDb, owner, ["agents", actor.agentId], "PATCH", { manageProjects: true });
+  const tag = await saveProject(appDb, actor, draft);
+  assert.equal(tag.boardId, owner.boardId);
+  assert.equal((await saveProject(appDb, actor, { name: "変更後" }, tag.id)).color, draft.color);
+  await manage(appDb, owner, ["agents", actor.agentId], "PATCH", { manageProjects: false });
+  await assert.rejects(saveProject(appDb, actor, { name: "再変更" }, tag.id), { status: 403 });
 });

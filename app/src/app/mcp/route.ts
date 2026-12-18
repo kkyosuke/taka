@@ -6,6 +6,7 @@ import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
 import { resolveActor } from "@/server/tasks/identity";
+import { saveProject } from "@/server/tasks/projects";
 import {
   detail,
   listProjects,
@@ -61,6 +62,10 @@ async function respond(request: Request) {
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),
       projects: () => listProjects(db, actor),
+      saveProject: async (change, id) => {
+        const tag = await saveProject(db, actor, change, id);
+        return { id: tag.id, name: tag.name, color: tag.color };
+      },
       list: (params) => listTasks(db, actor, params),
       get: (id) => detail(db, actor, id),
       write: (change, id) => writeTask(db, actor, change, id),

@@ -8,6 +8,7 @@ const tasks: TaskOperations = {
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
+  saveProject: async (change, id) => ({ ...change, id: id ?? "new" }),
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
     id,
@@ -78,6 +79,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.deepEqual(result.tools.map((t: { name: string }) => t.name).sort(), [
     "claim_task",
     "complete_task",
+    "create_project",
     "create_schedule",
     "create_task",
     "get_task",
@@ -85,6 +87,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "list_schedules",
     "list_tasks",
     "report_progress",
+    "update_project",
     "update_schedule",
     "update_task",
   ]);
@@ -100,7 +103,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
       {
         readOnlyHint: readOnly,
         destructiveHint:
-          !readOnly && !["create_task", "create_schedule"].includes(name),
+          !readOnly && !["create_task", "create_schedule", "create_project"].includes(name),
         openWorldHint: false,
       },
       name,
@@ -374,4 +377,32 @@ test("計画の親子、期限、優先度、先行タスクを伝え、解除�
       true,
     );
   }
+});
+
+test("プロジェクトツールは作成と部分編集を区別し、入力を厳密に検証する", async () => {
+  const attrs = { name: "  開発  ", color: "#205bda" };
+  assert.deepEqual((await call("create_project", attrs)).structuredContent, {
+    id: "new", name: "開発", color: "#205bda",
+  });
+  assert.deepEqual((await call("update_project", {
+    project_id: "p", color: "#123abc",
+  })).structuredContent, { id: "p", color: "#123abc" });
+  const attempted: object[] = [];
+  const backend = {
+    ...tasks,
+    saveProject: async (change: object) => {
+      attempted.push(change);
+      return {};
+    },
+  };
+  for (const input of [
+    { ...attrs, name: " " }, { ...attrs, name: "鷹".repeat(49) },
+    { ...attrs, name: "a\0b" }, { ...attrs, color: "#fff" },
+    { name: "開発" }, { ...attrs, board_id: "other" },
+  ]) assert.equal((await call("create_project", input, backend)).isError, true);
+  for (const input of [
+    { project_id: "p" }, { project_id: "", name: "開発" },
+    { project_id: "p", name: null }, { project_id: "p", archived_at: null },
+  ]) assert.equal((await call("update_project", input, backend)).isError, true);
+  assert.deepEqual(attempted, []);
 });
