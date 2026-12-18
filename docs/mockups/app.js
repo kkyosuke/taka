@@ -305,13 +305,24 @@ function renderPlans() {
     }
   });
 }
+const dependencyView = createDependencyView($("#page-dependencies"));
+function renderDependencies() {
+  const loading = liveBoard && !liveBoard.isReady() ? liveBoard.initialPanel() : "";
+  dependencyView(rows, Boolean(liveBoard), loading);
+}
 function refresh() {
+  if (currentPage === "dependencies") renderDependencies();
   renderTodo();
   renderBoard();
   renderPlans();
 }
 
-const pages = { todo: "Todo", tasks: "タスク一覧", schedules: "定期タスク" };
+const pages = {
+  todo: "Todo",
+  tasks: "タスク一覧",
+  dependencies: "依存関係",
+  schedules: "定期タスク",
+};
 let currentPage = "";
 let detailReturnScroll = 0;
 function detailIsOpen() {
@@ -392,10 +403,14 @@ function route() {
       .forEach((a) =>
         a.setAttribute(
           "aria-current",
-          a.hash === "#" + page ? "page" : "false",
+          a.hash === "#" + (page === "dependencies" ? "tasks" : page) ? "page" : "false",
         ),
       );
     if (page === "todo") bindDrafts($("#cards"));
+    if (page === "dependencies") {
+      renderDependencies();
+      $("#dependency-heading").focus({ preventScroll: true });
+    }
     scrollTo(0, 0);
   }
   if (task) showDetail(task);
