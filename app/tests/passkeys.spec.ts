@@ -135,7 +135,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
 
   // Email recovery signs back in to the same user, even without a passkey.
   await page.getByLabel("メールアドレス").fill(email);
-  await button("確認コードを送信").click();
+  await button("次へ").click();
   await expect(page.getByLabel("確認コード")).toBeVisible();
   const [, recoveryCode] = (
     await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
@@ -164,7 +164,7 @@ test("登録制限を表示し、確認コードの入力に進まない", async
     await page.goto(path);
     if (path === "/register") await page.getByLabel("名前").fill("新規");
     await page.getByLabel("メールアドレス").fill("other@example.test");
-    await page.getByRole("button", { name: "確認コードを送信" }).click();
+    await page.getByRole("button", { name: path === "/register" ? "確認コードを送信" : "次へ" }).click();
     await expect(page.locator(".login").getByRole("alert")).toHaveText(
       "この環境では新規登録を制限しています。",
     );

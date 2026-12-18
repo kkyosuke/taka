@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { replyOptionsSchema } from "./reply-options.ts";
 import {
   createScheduleSchema,
   updateScheduleSchema,
@@ -32,7 +33,12 @@ export interface TaskOperations {
   record(
     id: string,
     action: EventAction,
-    body: { version: number; message?: string; artifactUrl?: string },
+    body: {
+      version: number;
+      message?: string;
+      replyOptions?: string[];
+      artifactUrl?: string;
+    },
   ): Promise<object>;
   errorStatus(error: unknown): number;
 }
@@ -95,6 +101,7 @@ export function createServer(tasks: TaskOperations) {
         "一覧を見るだけなら list_tasks を使い、状態は変えません。作業する場合は get_task で内容・状態を読み、未着手なら claim_task に成功してから作業します。",
         "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
+        "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
       ].join("\n"),
@@ -298,15 +305,26 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "担当 AI が進捗を報告します。質問・成果の確認依頼は waiting_for_input、人の返信を確認した後の再開は in_progress で報告します。",
-      inputSchema: z.strictObject({
-        task_id: id,
-        version,
-        message,
-        status: z.enum(["in_progress", "waiting_for_input"]),
-      }),
+        "担当 AI が進捗を報告します。質問・成果の確認依頼は waiting_for_input。選択肢があるときは reply_options に人が選べる返信文を指定します。候補を回答と扱わず、人の返信を確認してから in_progress で再開を報告します。",
+      inputSchema: z
+        .strictObject({
+          task_id: id,
+          version,
+          message,
+          status: z.enum(["in_progress", "waiting_for_input"]),
+          reply_options: replyOptionsSchema
+            .optional()
+            .describe(
+              "waiting_for_input 専用。質問に合った人の返信候補を1〜4件、各80文字以内で指定。例「マージしました。」「修正をお願いします。」「却下しました。」",
+            ),
+        })
+        .refine(
+          (input) =>
+            !input.reply_options || input.status === "waiting_for_input",
+          "返信候補は確認待ちのときだけ指定できます。",
+        ),
     },
-    ({ task_id, version, message, status }) =>
+    ({ task_id, version, message, status, reply_options }) =>
       run(async () => {
         const action =
           status === "waiting_for_input"
@@ -314,7 +332,11 @@ export function createServer(tasks: TaskOperations) {
             : (await tasks.get(task_id)).latestKind === "reply"
               ? "resume"
               : "progress";
-        return tasks.record(task_id, action, { version, message });
+        return tasks.record(task_id, action, {
+          version,
+          message,
+          ...(reply_options && { replyOptions: reply_options }),
+        });
       }),
   );
   server.registerTool(

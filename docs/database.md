@@ -48,8 +48,6 @@ erDiagram
     project o|--o{ task : tags
     agent o|--o{ task : creates_once
     schedule_revision o|--o{ task : generates
-    task o|--o{ task : parent
-    task o|--o| task : retry
     task ||--o{ task_event : records
     agent o|--o{ task_event : reports
     user o|--o{ task_event : replies
@@ -66,7 +64,7 @@ erDiagram
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |
 | schedule_revision | 主キーは (schedule_id, effective_at)。有効・停止、タイトル、指示、タグ、タイムゾーン、繰り返し条件を版ごとに保存 |
 | task | 単発の登録元は AI（created_by）かボード所有者（request_id、request_updated_at）のいずれか。定期予定の子なら schedule_id、revision_at、scheduled_at が必須。タイトル・指示・タグは実行時の依頼内容として独立に保持 |
-| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意 |
+| task_event | id が出来事の ID。タスク内で sequence は一意。返信の question_id は質問イベントを参照し一意。質問の reply_options は任意の返信候補の JSON 配列。既存イベントは NULL |
 
 Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後は最新のイベント時刻を使う。
 
@@ -191,8 +189,4 @@ bun run lint
 
 `legal_document(kind, version)` が発行済みの全文を保持し、`legal_acceptance(user_id, kind, version)` がユーザーと各版を関連付ける。[改定手順と同意の仕様](legal.md)を参照。
 
-## タスクの階層・先行関係と中止
-
-[0007](../app/drizzle/0007_task_planning.sql) は既存の task に列を追加する。parent_id は自己参照で、親から子を引く索引を持つ。依存先は1回の書き込みで置換できるよう、dependency_ids に重複のない ID 配列を JSON で保存する。トリガーが同一ボードの参照を検証し、親から子、後続から先行へ再帰 CTE でたどって循環を拒否する。アプリ側で木全体を再帰展開しない。
-
-task_blocker は未完了の依存先を示す。候補検索とイベント追加時にそれぞれ確認する。task_state は cancelled_at があれば中止状態と中止時刻を優先し、元のイベント連番・担当を保持する。再実行は retry_of に元 ID を記録し、一意索引で重複を防ぐ。
+認証方式をまたぐ同一メールの重複は 0009 の式インデックス `user_login_identity_uidx` で防ぐ。パスワード認証専用アカウントは予約ドメインで保持し、通常メール認証の行とは分離する。

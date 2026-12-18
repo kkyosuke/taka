@@ -64,6 +64,20 @@
       "when": 1797562541461,
       "tag": "0008_project_mcp_permission",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797563100000,
+      "tag": "0009_login_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797564585084,
+      "tag": "0010_question_reply_options",
+      "breakpoints": true
     }
   ]
 }

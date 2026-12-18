@@ -61,7 +61,8 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 
 ## 申請期間の自動反映
 
-- PR は検証だけを行う。main への push は検証 → dev 反映と HTTPS 検査 → prd 反映と HTTPS 検査の順。各環境で反映前に main の先頭と照合する。失敗したら後続へ進まない。手動で dev を選んだ場合は prd に連動しない。
+- PR は検証だけを行う。main への push は検証 → dev 反映と HTTPS 検査 → prd 反映と HTTPS 検査の順。同じコミットの dev 反映と HTTPS 検査が実際に成功した場合だけ、自動で prd に進む。手動で dev を選んだ場合は prd に連動しない。
+- 自動・手動とも Pulumi の直前に対象ブランチの先頭と照合する。コミットが一致しなければ **Deployment superseded** と表示し、Pulumi を実行せず正常終了する。dev のスキップから prd に進むことはない。GitHub API の取得失敗・不正な SHA・デプロイの失敗はエラー扱いのまま後続を停止する。
 - 申請が終わったら **Settings → Secrets and variables → Actions → Variables → Repository variables** の `TAKA_AUTO_DEPLOY_PRD` を `false` にする。次回から dev のみ自動反映する。未設定または `true` で自動反映が有効になるので、停止中は削除しない。既に開始した実行は別途確認する。
 - prd の Environment と初回のスタック作成は事前に済ませる。自動実行ではスタックを初期化しない。手動実行は従来どおり main から `prd` の `preview` または `up` を選択できる。
 
@@ -92,7 +93,7 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## リリース
 
-- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば停止する。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
+- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば **Deployment superseded** としてスキップする。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
 - 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1 と Worker とドメインは Pulumi の削除保護付き。
 - prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。

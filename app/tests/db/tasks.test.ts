@@ -23,7 +23,7 @@ import {
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(
-    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES ('u'), ('v')",
+    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'), ('v','v@example.test')",
   );
   migrateDomain(sqlite);
   migrateDomain(sqlite);

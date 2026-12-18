@@ -62,7 +62,7 @@ export default function LoginForm({
           setError("メールアドレスまたはログインIDを確認してください。");
           return;
         }
-        // Do not check whether the ID exists before asking for the password.
+        // Non-email IDs always enter the password step without an account lookup.
         if (!passwordStep) {
           setPasswordStep(true);
           return;
@@ -84,10 +84,18 @@ export default function LoginForm({
         finishLogin("/");
       } else if (action === "send") {
         const result = await client.emailOtp.sendVerificationOtp({
-          email: identifier.trim(),
+          email: identifier.trim().toLowerCase(),
           type: "sign-in",
         });
         if (result.error) {
+          if (result.error.code === "PASSWORD_REQUIRED") {
+            if (registering) {
+              setError("パスワード認証のログインIDです。ログイン画面を開いてください。");
+            } else {
+              setPasswordStep(true);
+            }
+            return;
+          }
           if (result.error.code === "SIGNUP_RESTRICTED") {
             setError("この環境では新規登録を制限しています。");
             return;
@@ -107,7 +115,7 @@ export default function LoginForm({
         setSent(true);
       } else {
         const result = await client.signIn.emailOtp({
-          email: identifier.trim(),
+          email: identifier.trim().toLowerCase(),
           otp,
           name: name.trim() || undefined,
         });
@@ -171,7 +179,7 @@ export default function LoginForm({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(sent ? "verify" : useId ? "password" : "send");
+          void submit(sent ? "verify" : passwordStep || useId ? "password" : "send");
         }}
       >
         {sent ? (
@@ -243,7 +251,7 @@ export default function LoginForm({
             ) : (
               !registering && (
                 <p className="hint">
-                  メールには確認コードを送ります。専用IDの方は次の画面でパスワードを入力してください。
+                  登録された認証方式に応じて、確認コードまたはパスワードの入力に進みます。
                 </p>
               )
             )}
@@ -261,9 +269,9 @@ export default function LoginForm({
               ? "確認して続ける"
               : passwordStep
                 ? "ログイン"
-                : useId
-                  ? "次へ"
-                  : "確認コードを送信"}
+                : registering
+                  ? "確認コードを送信"
+                  : "次へ"}
         </button>
       </form>
       {!sent && (
