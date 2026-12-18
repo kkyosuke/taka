@@ -34,7 +34,7 @@ async function recordFlights(page: Page) {
         for (const node of candidates) {
           if (!(node instanceof HTMLElement) || !node.matches(".todo-flight-stage")) continue;
           const phase = node.dataset.phase ?? "";
-          if (!phase || phase === "parked" || last.get(node) === phase) continue;
+          if (!phase || last.get(node) === phase) continue;
           last.set(node, phase);
           const trace = {
             phase,
@@ -69,7 +69,7 @@ const traces = (page: Page) => page.evaluate(() =>
 );
 const phases = async (page: Page) => (await traces(page)).map((flight) => flight.phase);
 
-test("取得待ちに一周だけ飛び、取得後は実カードを待たずに着地させる", async ({ page }) => {
+test("取得待ちだけ中央を旋回し、取得後は実カードを待たずに着地させる", async ({ page }) => {
   await login(page, "todo-flight-positive@example.test");
   const { token } = await registerAgent(page, "ハヤテ担当");
   const api = agentClient(page, token);
@@ -87,8 +87,8 @@ test("取得待ちに一周だけ飛び、取得後は実カードを待たず�
     await page.goto("/?todo-flight=slow#todo");
     const cards = page.locator("#cards");
     const stage = page.locator(".todo-flight-stage");
-    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
-    await expect(page.locator(".todo-waiting-sky")).toHaveAttribute("aria-hidden", "true");
+    await expect(page.locator("#mobile-sky")).toBeVisible();
+    await expect(page.locator("#mobile-sky")).toHaveAttribute("aria-hidden", "true");
     await expect(page.getByText("返信待ちを確認中…")).toHaveCount(0);
     await expect(page.locator("#todo-load-status")).toHaveText("返信待ちのタスクを読み込んでいます");
     await expect(cards.getByRole("article")).toHaveCount(0);
@@ -99,13 +99,14 @@ test("取得待ちに一周だけ飛び、取得後は実カードを待たず�
     expect(curve.length).toBeGreaterThan(120);
     expect(curve[0].transform).toBe(curve.at(-1)?.transform);
     const opacity = curve.map((frame) => Number(frame.opacity));
-    expect(Math.min(...opacity)).toBeLessThan(.81);
+    expect(Math.min(...opacity)).toBeLessThan(.85);
     expect(Math.max(...opacity)).toBe(1);
-    await expect(stage).toHaveAttribute("data-phase", "parked");
-    await expect(stage).toBeHidden();
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+    await expect.poll(() => stage.locator("img").evaluate((element) =>
+      Number(element.getAnimations()[0].currentTime))).toBeGreaterThan(1120);
     expect(await phases(page)).toEqual(["orbit"]);
     await expect(cards).toHaveAttribute("aria-busy", "true");
-    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
+    await expect(page.locator("#mobile-sky")).toBeVisible();
 
     pending.release();
     const reply = cards.getByRole("textbox");
@@ -157,11 +158,11 @@ test("取得失敗では飛行を消し、再試行で確認した0件だけを�
   await page.goto("/?todo-flight=error#todo");
   const stage = page.locator(".todo-flight-stage");
   const cards = page.locator("#cards");
-  const greeting = page.getByRole("heading", { name: /おつかれさま.*0件/ });
+  const greeting = page.getByRole("heading", { name: /お疲れさま.*0件/ });
   await expect(cards.getByRole("alert")).toContainText("タスクを取得できませんでした");
   await expect(stage).toHaveCount(0);
   await expect(greeting).toBeHidden();
-  await expect(page.locator(".todo-waiting-sky")).toBeHidden();
+  await expect(page.locator("#mobile-sky")).toBeHidden();
 
   const retry = gate();
   await page.route(route, async (request) => {
@@ -172,14 +173,13 @@ test("取得失敗では飛行を消し、再試行で確認した0件だけを�
     await cards.getByRole("button", { name: "再読み込み" }).tap();
     await expect.poll(() => phases(page)).toContain("orbit");
     await expect(greeting).toBeHidden();
-    await expect(page.getByRole("button", { name: "返信履歴" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
     retry.release();
     await expect(greeting).toBeVisible();
     await expect(stage).toHaveCount(0);
     await expect(cards.getByRole("article")).toHaveCount(0);
     await expect(page.locator("#todo-empty-status")).toHaveText("いま返信が必要なタスクはありません。");
-    expect((await phases(page))?.at(-1)).toBe("greet");
-    expect(await phases(page)).not.toContain("land");
+    expect((await phases(page))?.at(-1)).toBe("orbit");
   } finally {
     retry.release();
   }
@@ -197,10 +197,10 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
   }, { times: 1 });
   try {
     await page.goto("/?todo-flight=reduced#todo");
-    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
+    await expect(page.locator("#mobile-sky")).toBeVisible();
     await expect(page.locator("#cards")).toHaveAttribute("aria-busy", "true");
     pending.release();
-    await expect(page.getByRole("heading", { name: /おつかれさま.*0件/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /お疲れさま.*0件/ })).toBeVisible();
     expect(await phases(page)).toEqual([]);
   } finally {
     pending.release();

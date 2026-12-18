@@ -37,13 +37,12 @@ for (const mobile of [true, false]) {
         const skeleton = cards.locator(".todo-skeleton").filter({ visible: true });
         await expect(skeleton).toHaveCount(mobile ? 0 : 2);
         const banner = page.locator(".todo-compact-banner");
+        await expect(banner).toBeHidden();
         if (mobile) {
-          await expect(banner).not.toContainText("返信待ちを確認中…");
-          await expect(banner).toBeVisible();
-          await expect(banner.locator(".todo-waiting-sky")).toHaveAttribute("aria-hidden", "true");
+          await expect(page.locator("#mobile-sky")).toHaveAttribute("aria-hidden", "true");
           await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
-        } else {
-          await expect(banner).toBeHidden();
+          expect(await page.locator("#page-todo").evaluate((el) =>
+            getComputedStyle(el, "::before").backgroundImage)).toContain("/brand/mascot.svg");
         }
         await expect(cards).toHaveAttribute("aria-busy", "true");
         await expect(cards.locator(".todo-loading")).toHaveAttribute("aria-hidden", "true");
@@ -56,7 +55,6 @@ for (const mobile of [true, false]) {
           expect((await position(titles.first())).y).toBe((await position(titles.last())).y);
         }
         const fixed = await Promise.all([position(nav), position(profile)]);
-        const loadingHeight = mobile ? (await banner.boundingBox())!.height : 0;
         await page.screenshot({
           path: test.info().outputPath(mobile ? "todo-loading-android.png" : "todo-loading-desktop.png"),
           animations: "disabled",
@@ -70,7 +68,7 @@ for (const mobile of [true, false]) {
         expect(await Promise.all([position(nav), position(profile)])).toEqual(fixed);
         if (mobile) {
           await expect(banner).toBeHidden();
-          expect((await task.boundingBox())!.height).toBeGreaterThan(loadingHeight * 2);
+          expect((await task.boundingBox())!.height).toBeGreaterThan(300);
           await page.screenshot({ path: test.info().outputPath("todo-active-android.png"), animations: "disabled" });
         }
 
@@ -128,8 +126,8 @@ test("Todoの取得エラーと空状態を読み込みカードと区別し、�
   }, { times: 1 });
   try {
     await cards.getByRole("button", { name: "再読み込み" }).click();
-    await expect(page.locator(".todo-compact-banner")).toBeVisible();
-    await expect(page.locator(".todo-waiting-sky")).toBeVisible();
+    await expect(page.locator(".todo-compact-banner")).toBeHidden();
+    await expect(page.locator("#mobile-sky")).toBeVisible();
     await expect(page.locator("#todo-load-status")).toHaveText("返信待ちのタスクを読み込んでいます");
     await expect(cards.locator(".todo-skeleton").filter({ visible: true })).toHaveCount(0);
     await expect(cards).toHaveAttribute("aria-busy", "true");

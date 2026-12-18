@@ -147,7 +147,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       replyOptions,
     });
     await page.getByRole("button", { name: "送信", exact: true }).click();
-    await expect(page.getByText("返信履歴")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /お疲れさま.*0件/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
     const after = await call(stdio, "get_task", { task_id });
     expect(after).toMatchObject({
       version: 3,

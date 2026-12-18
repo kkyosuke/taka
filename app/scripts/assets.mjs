@@ -90,11 +90,10 @@ if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
-    <div class="todo-waiting-sky" aria-hidden="true"><i></i><i></i><i></i></div>
     <img src="/brand/mascot.svg" alt="" width="44" height="44">
     <div class="todo-compact-copy">
       <h2>
-        <span class="todo-compact-zero">おつかれさま。 <small>返信待ち 0件</small></span>
+        <span class="todo-compact-zero">お疲れさま <small>返信待ち 0件</small></span>
       </h2>
       <p id="todo-compact-help">新しい質問がここに届きます。</p>
     </div>
