@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth, getSession, getTaskDatabase } from "@/lib/auth";
 import Settings from "./settings";
+import { resolveBoardPlan } from "@/server/plans/policy";
 
 export default async function Account() {
   const session = await getSession();
@@ -23,6 +24,7 @@ export default async function Account() {
   return (
     <Settings
       email={session.user.email}
+      plan={resolveBoardPlan()}
       name={session.user.name}
       history={history.map((d) => ({
         ...d,
