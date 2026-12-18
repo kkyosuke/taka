@@ -136,7 +136,7 @@ window.takaBoard = (() => {
       if (!details.has(report.taskId)) details.set(report.taskId, []);
       details
         .get(report.taskId)
-        .push([formatTime(report.at), escapeHtml(report.body)]);
+        .push([formatTime(report.at), escapeHtml(report.body), report.body]);
     }
     rows = tasks.map((t) => {
       const text =
@@ -216,6 +216,9 @@ window.takaBoard = (() => {
       .reverse();
     for (const reply of replies) {
       const row = byId.get(reply.taskId);
+      if (row?.raw.latestKind === "question" && reply.sequence < row.raw.version &&
+          (!row.previousReview || row.previousReview.sequence < reply.sequence))
+        row.previousReview = reply;
       if (row && reply.sequence <= row.raw.version)
         questions.push({
           ...row,
@@ -280,7 +283,7 @@ window.takaBoard = (() => {
         sending ||
         $("#request-editor[open]") ||
         document.hidden ||
-        document.activeElement?.matches("textarea, .review-decision input, #cards [data-todo-question] a") ||
+        document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
         $("#cards .outgoing") ||
         (currentPage === "settings" &&
           (location.hash !== "#agents" ||
@@ -300,7 +303,7 @@ window.takaBoard = (() => {
         !force &&
         (sending ||
           $("#request-editor[open]") ||
-          document.activeElement?.matches("textarea, .review-decision input, #cards [data-todo-question] a") ||
+          document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
           $("#cards .outgoing"))
       )
         return;
@@ -368,9 +371,9 @@ window.takaBoard = (() => {
       field.placeholder = value ? "メモを添える（任意）" : replyPlaceholder;
     };
     for (const [value, text] of Object.entries({
+      request_changes: "修正依頼",
       "": "通常返信",
       approve: "承認",
-      request_changes: "修正依頼",
     })) {
       const label = document.createElement("label");
       const radio = document.createElement("input");
