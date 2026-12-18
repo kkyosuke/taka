@@ -64,7 +64,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
     expect(tools).toHaveLength(13);
-    const attrs = { name: "開発", color: "#205bda" };
+    const attrs = { name: "開発", color: "#123abc" };
     const permission = "/api/tasks/agents/" + creator.id;
     const setPermission = (manageProjects: boolean) =>
       page.request.patch(permission, { headers: { origin: url.origin }, data: { manageProjects } });
@@ -92,7 +92,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await page.goto("/#todo");
 
     expect((await setPermission(false)).status()).toBe(200);
-    expect((await http.callTool({ name: "update_project", arguments: { project_id: tag.id, color: "#123abc" } })).isError).toBe(true);
+    expect((await http.callTool({ name: "update_project", arguments: { project_id: tag.id, color: "#654fed" } })).isError).toBe(true);
 
     const { id: task_id } = await call(http, "create_task", {
       title: "レビュー",
