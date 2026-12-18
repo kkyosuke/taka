@@ -11,6 +11,8 @@ const tasks: TaskOperations = {
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
   saveProject: async (change, id) => ({ ...change, id: id ?? "new" }),
+  listIntake: async (after) => ({ after }),
+  routeIntake: async (id, change) => ({ id, change }),
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
     id,
@@ -73,6 +75,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.match(initialization.instructions, /report_progress を status=waiting_for_input/);
   assert.match(initialization.instructions, /人の返信は get_task で読み/);
   assert.match(initialization.instructions, /明示的な承認があった場合だけ.*complete_task/);
+  assert.match(initialization.instructions, /作業範囲への同意を、完成した成果の承認として使わない/);
   assert.equal(res.headers.get("mcp-session-id"), null);
   assert.equal(
     (
@@ -92,10 +95,12 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "create_schedule",
     "create_task",
     "get_task",
+    "list_intake",
     "list_projects",
     "list_schedules",
     "list_tasks",
     "report_progress",
+    "route_intake",
     "update_project",
     "update_schedule",
     "update_task",
@@ -111,6 +116,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.ok(!progress.inputSchema.required.includes("reply_options"));
   for (const { name, annotations } of result.tools) {
     const readOnly = [
+      "list_intake",
       "list_projects",
       "list_tasks",
       "list_schedules",
@@ -121,7 +127,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
       {
         readOnlyHint: readOnly,
         destructiveHint:
-          !readOnly && !["create_task", "create_schedule", "create_project"].includes(name),
+          !readOnly && !["create_task", "create_schedule", "create_project", "route_intake"].includes(name),
         openWorldHint: false,
       },
       name,
