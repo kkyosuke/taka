@@ -82,7 +82,13 @@ export function createServer(tasks: TaskOperations) {
     }
   }
 
-  const read = { readOnlyHint: true, openWorldHint: false };
+  const read = {
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+  };
+  const create = { ...read, readOnlyHint: false };
+  const update = { ...create, destructiveHint: true };
   server.registerTool(
     "list_projects",
     {
@@ -137,6 +143,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "create_task",
     {
+      annotations: create,
       description:
         "未着手の単発タスクを登録します。登録だけでは担当になりません。",
       inputSchema: z.strictObject({
@@ -153,6 +160,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "update_task",
     {
+      annotations: update,
       description:
         "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。タグ解除は null。完了後は変更不可。",
       inputSchema: z
@@ -182,6 +190,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "claim_task",
     {
+      annotations: update,
       description:
         "未着手のタスクを引き受けます。成功してから作業を開始してください。",
       inputSchema: z.strictObject({ task_id: id }),
@@ -191,6 +200,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "report_progress",
     {
+      annotations: update,
       description:
         "担当 AI が進捗を報告します。質問は waiting_for_input、人の返信を確認した後の再開は in_progress で判断内容を報告します。",
       inputSchema: z.strictObject({
@@ -214,6 +224,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "complete_task",
     {
+      annotations: update,
       description:
         "進行中の作業を完了し、結果の要約と任意の HTTPS 成果物 URL を残します。",
       inputSchema: z.strictObject({
@@ -238,6 +249,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "create_schedule",
     {
+      annotations: create,
       description:
         "毎時・毎日・毎週の定期予定を登録します。最短間隔は1時間。当日分の子タスクを生成し、今後は日次生成します。",
       inputSchema: createScheduleSchema,
@@ -258,6 +270,7 @@ export function createServer(tasks: TaskOperations) {
   server.registerTool(
     "update_schedule",
     {
+      annotations: update,
       description:
         "登録した AI が予定を変更します。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
       inputSchema: updateScheduleSchema,

@@ -189,7 +189,8 @@ const preferences = (() => {
       </a>`,
         )
         .join("")}</div>` +
-      add("agent", "エージェントを追加")
+      add("agent", "エージェントを追加") +
+      (live ? `<a class="s-line" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "")
     );
   }
   function projectsView() {
@@ -241,7 +242,7 @@ const preferences = (() => {
       if (!agent) return agentsView();
       return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
         <h3>Streamable HTTP</h3>
-        <p class="s-lead">Codex・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
+        <p class="s-lead">Codex・ChatGPT・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
         <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー">${glyph("copy")}</button></div>
         <p class="s-note" id="copy-status" role="status"></p>
         <h3>OAuth</h3>

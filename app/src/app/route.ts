@@ -3,10 +3,16 @@ import { renderNews } from "@/server/admin/news";
 import { publicNews } from "@/server/admin/read";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 
-export async function GET() {
-  const page = (await getSession()) ? "board" : "site";
+export async function GET(request: Request) {
+  const session = await getSession();
+  const guide = new URL(request.url).searchParams.get("view") === "plugins";
+  const page = session && !guide ? "board" : "site";
   let html = pages[page];
   if (page === "site") {
+    html = html.replace(
+      "<!-- account-links -->",
+      session ? '<a href="/#agents">戻る</a>' : '<a href="/login">ログイン</a>',
+    );
     const news = renderNews(await publicNews(getTaskDatabase()));
     html = html.replace("<!-- public-news -->", () => news);
   }

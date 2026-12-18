@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "taka": { "type": "http", "url": "https://taka.dev.kyosuke.dev/mcp" }
+    "taka": { "type": "http", "url": "https://taka.kyosuke.dev/mcp" }
   }
 }

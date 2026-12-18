@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { login } from "./task-client";
 import { expectFavicon } from "./favicon";
 
 test("公開サイトからサンプルの Todo と MCP 設定を試せる", async ({ page }) => {
@@ -67,4 +68,79 @@ test("スマホとPCでベータ版チップと見出しを表示し、TAKAに�
     page.getByRole("heading", { name: "TAKAにログイン" }),
   ).toBeVisible();
   await expect(page.getByRole("img", { name: "ハヤテ" })).toBeVisible();
+});
+
+test("プラグインの接続手順をスマホとPCからコピーし、拒否時は手動で選択して再試行できる", async ({
+  page,
+}) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const commands = [
+    "codex plugin marketplace add kkyosuke/taka",
+    "codex plugin add taka@taka",
+    "codex mcp login taka",
+  ].join("\n");
+  const url = "https://taka.kyosuke.dev/mcp";
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    if (width === 320)
+      await page.getByRole("button", { name: "メニューを開く" }).click();
+    await page
+      .getByRole("link", {
+        name: width === 390 ? "AIとつなぐ" : "プラグイン",
+        exact: true,
+      })
+      .click();
+    await expect(page).toHaveURL(/#plugins$/);
+    const guide = page.locator("#plugins");
+    await expect(
+      guide.getByRole("heading", { name: "AIとつなぐ" }),
+    ).toBeInViewport();
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
+    for (const [name, expected] of [
+      ["コマンドをコピー", commands],
+      ["接続URLをコピー", url],
+    ]) {
+      const button = guide.getByRole("button", { name });
+      await button.click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(expected);
+    }
+  }
+  await page.evaluate(() => {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = async () => {
+      navigator.clipboard.writeText = write;
+      throw new Error("denied");
+    };
+  });
+  const copy = page.getByRole("button", { name: "コマンドをコピー" });
+  await copy.click();
+  await expect(
+    page.getByText("上の内容を手動でコピーしてください。"),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(
+    commands,
+  );
+  await copy.click();
+  await expect(page.locator("#plugins [role=status]").first()).toHaveText(
+    "コピーしました。",
+  );
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    commands,
+  );
+});
+
+test("ログイン中もAIエージェント管理から接続ガイドを開いて戻れる", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.93" });
+  await login(page, "guide@example.test");
+  await page.getByText("AI エージェントを登録する").click();
+  const guide = page.getByRole("link", { name: "プラグインの接続ガイド" });
+  await guide.click();
+  await expect(page.locator("#plugins")).toBeInViewport();
+  await page.getByRole("banner").getByRole("link", { name: "戻る" }).click();
+  await expect(guide).toBeVisible();
 });

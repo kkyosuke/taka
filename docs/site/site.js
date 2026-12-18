@@ -59,6 +59,21 @@ for (const box of document.querySelectorAll("dialog")) {
   });
 }
 
+for (const button of document.querySelectorAll("[data-copy]")) {
+  const article = button.closest("article");
+  const code = article.querySelector("code");
+  const result = article.querySelector("[role=status]");
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      result.textContent = "コピーしました。";
+    } catch {
+      window.getSelection()?.selectAllChildren(code);
+      result.textContent = "上の内容を手動でコピーしてください。";
+    }
+  });
+}
+
 const form = document.querySelector("#inquiry form");
 const feedback = form.querySelector("[role=status]");
 const message = form.elements.message;

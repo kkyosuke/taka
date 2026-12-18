@@ -231,7 +231,21 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
       const path = new URL(url).pathname;
       console.log(path);
       if (path === "/mcp") return new Response(null, {status: Number(process.argv[4])});
-      if (path.startsWith("/.well-known")) return new Response(null);
+      const origin = new URL(url).origin;
+      if (path.endsWith("oauth-authorization-server")) return Response.json({
+        issuer: process.argv[3] === "wrong-issuer" ? "https://other.example" : origin,
+        registration_endpoint: origin + "/oauth/register",
+        authorization_response_iss_parameter_supported: true,
+        code_challenge_methods_supported: ["S256"]
+      });
+      if (path.endsWith("oauth-protected-resource/mcp")) return Response.json({
+        resource: origin + (process.argv[3] === "wrong-resource" ? "/other" : "/mcp"),
+        authorization_servers: [origin]
+      });
+      if (path === "/" && process.argv[2] === "prd") {
+        return new Response(process.argv[3] === "old-site" ? "private-detail" :
+          '<section id="plugins">codex plugin add taka@taka ' + origin + '/mcp</section>');
+      }
       if (process.argv[2] !== "dev") return new Response(null, {status:path === "/api/tasks" ? 401 : 200});
       if (process.argv[3] === "unprotected") return new Response(null);
       return Response.json({code:process.argv[3]}, {status:403});
@@ -256,5 +270,12 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   assert.equal(run("dev", "FORBIDDEN").status, 1);
   assert.equal(run("dev", "unprotected").status, 1);
   assert.equal(run("dev", "IP_NOT_ALLOWED", 403).status, 1);
-  assert.equal(run("prd", "OK").status, 0);
+  const prd = run("prd", "OK");
+  assert.equal(prd.status, 0, prd.stderr);
+  for (const issue of ["old-site", "wrong-issuer", "wrong-resource"]) {
+    const failed = run("prd", issue);
+    assert.equal(failed.status, 1, issue);
+    assert.match(failed.stderr, /with plugin configuration/);
+    assert.doesNotMatch(failed.stderr, /private-detail/);
+  }
 });
