@@ -287,8 +287,17 @@ window.takaBoard = (() => {
       setDate();
       lastSnapshot = serialized;
       refresh();
-      if (first) route();
-      else if (
+      if (first) {
+        // The initial route is already visible. Hydrate only data-dependent
+        // settings or a bookmarked detail without closing an active modal.
+        const [target, id] = location.hash.slice(1).split("/");
+        if (currentPage === "settings") {
+          preferences.route(target, id, "");
+        } else if (id && !document.querySelector("dialog[open]")) {
+          const requested = findTask(id);
+          if (requested) showDetail(requested);
+        }
+      } else if (
         location.hash === "#agents" &&
         !document.querySelector("dialog[open]")
       )

@@ -104,3 +104,26 @@ test("初回失敗は表示中のデータ欄だけに出て、定期タスク�
   await expect(plans.getByText(/定期予定はまだありません/)).toBeVisible();
   expect(await spot(title)).toEqual(before);
 });
+
+test("初回取得が完了しても操作中の設定ダイアログを閉じない", async ({ page }) => {
+  await login(page, "board-loading-dialog@example.test");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/tasks/board", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto("/?loading-dialog-test=1");
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    await page.getByRole("dialog", { name: "設定", exact: true })
+      .getByRole("button", { name: "ログアウト" }).click();
+    const confirmation = page.getByRole("dialog", { name: "ログアウトしますか？" });
+    await expect(confirmation).toBeVisible();
+    release();
+    await expect(page.locator("#cards .setup-agent")).toBeVisible();
+    await expect(confirmation).toBeVisible();
+  } finally {
+    release();
+  }
+});
