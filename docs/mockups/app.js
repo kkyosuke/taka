@@ -101,8 +101,20 @@ function todoEmptyCard(setup) {
     </div>
   </article>`;
 }
+function placeTodoDeckTools(aboveCards) {
+  const tools = $(".deck-tools");
+  const anchor = aboveCards ? $("#cards") : $("#todo-empty-status");
+  if (aboveCards ? tools.nextElementSibling === anchor : tools.previousElementSibling === anchor)
+    return;
+  const focused = tools.contains(document.activeElement) ? document.activeElement : null;
+  if (aboveCards) anchor.before(tools);
+  else anchor.after(tools);
+  focused?.focus({ preventScroll: true });
+}
+
 function renderTodo() {
   if (liveBoard?.showTodoLoading()) {
+    placeTodoDeckTools(phone.matches && $("#page-todo").hasAttribute("data-todo-loading"));
     $("#badge").hidden = true;
     $("#attention").hidden = true;
     $("#prompt").innerHTML =
@@ -149,6 +161,7 @@ function renderTodo() {
     scrollTo(0, 0);
   };
   $("#position").textContent = "";
+  $("#position").removeAttribute("aria-label");
   const cards = $("#cards");
   rememberTodoContext(cards);
   const restoreContextFocus = liveBoard ? captureTodoContextFocus(cards) : () => {};
@@ -171,6 +184,7 @@ function renderTodo() {
   };
   const mobile = phone.matches && !answered && n > 0;
   $("#page-todo").classList.toggle("single-todo", mobile);
+  placeTodoDeckTools(phone.matches && (mobile || answered));
   if (mobile) {
     renderDeck(waiting);
     finishCards(waiting.filter((task) => task.id === currentId));
