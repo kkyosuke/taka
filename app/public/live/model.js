@@ -66,6 +66,7 @@ window.takaBoard = (() => {
     lastPlanMarkup = "",
     generation = 0;
   const drafts = new Map();
+  const reviewDrafts = new Map();
   async function api(path, method = "GET", payload) {
     const response = await fetch("/api/tasks/" + path, {
       method,
@@ -220,6 +221,7 @@ window.takaBoard = (() => {
           questionBody: reply.question,
           time: formatTime(reply.askedAt),
           reply: reply.body,
+          reviewDecision: reply.reviewDecision,
         });
     }
   }
@@ -344,7 +346,35 @@ window.takaBoard = (() => {
     // Closing a detail dialog can bind the same Todo form again.
     form.querySelector(".reply-options")?.remove();
     const options = row.raw.replyOptions;
-    if (row.raw.latestKind !== "question" || !options?.length) return;
+    form.querySelector(".review-decision")?.remove();
+    if (row.raw.latestKind !== "question") return;
+    const label = document.createElement("label");
+    label.className = "review-decision";
+    label.append("確認結果");
+    const decision = document.createElement("select");
+    decision.name = "reviewDecision";
+    decision.setAttribute("aria-label", "確認結果");
+    for (const [value, text] of Object.entries({
+      "": "通常返信",
+      approve: "承認",
+      request_changes: "修正依頼",
+    })) decision.add(new Option(text, value));
+    decision.value = reviewDrafts.get(row.raw.latestEventId) || "";
+    const replyPlaceholder = field.dataset.replyPlaceholder ??= field.placeholder;
+    const updateField = () => {
+      field.required = !decision.value;
+      field.placeholder = decision.value ? "メモを添える（任意）" : replyPlaceholder;
+    };
+    decision.onchange = () => {
+      if (decision.value) reviewDrafts.set(row.raw.latestEventId, decision.value);
+      else reviewDrafts.delete(row.raw.latestEventId);
+      updateField();
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    updateField();
+    label.append(decision);
+    form.prepend(label);
+    if (!options?.length) return;
     const group = document.createElement("div");
     group.className = "reply-options";
     group.setAttribute("role", "group");
@@ -375,6 +405,9 @@ window.takaBoard = (() => {
     generation++;
     loading = false;
     const field = form.querySelector("textarea");
+    const decision = form.elements.namedItem("reviewDecision");
+    const reviewDecision = decision?.value;
+    if (decision) decision.disabled = true;
     field.readOnly = true;
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     form.parentElement.querySelector(".reply-error")?.remove();
@@ -384,6 +417,7 @@ window.takaBoard = (() => {
         questionId: row.raw.latestEventId,
         version: row.raw.version,
         message,
+        ...(reviewDecision ? { reviewDecision } : {}),
       });
     } catch (error) {
       const alert = document.createElement("p");
@@ -395,12 +429,14 @@ window.takaBoard = (() => {
           : error.message;
       form.before(alert);
       field.readOnly = false;
+      if (decision) decision.disabled = false;
       form.querySelectorAll("button").forEach((b) => (b.disabled = false));
       sending = false;
       return;
     }
     try {
       drafts.delete(row.raw.latestEventId);
+      reviewDrafts.delete(row.raw.latestEventId);
       const { events, ...summary } = result;
       const reply = events.find((e) => e.questionId === row.raw.latestEventId);
       data.tasks = data.tasks.map((t) => (t.id === row.id ? summary : t));
@@ -409,6 +445,7 @@ window.takaBoard = (() => {
         question: row.raw.message,
         askedAt: row.raw.updatedAt,
         body: reply.body,
+        reviewDecision: reply.reviewDecision,
         sequence: reply.sequence,
       });
       apply(data);

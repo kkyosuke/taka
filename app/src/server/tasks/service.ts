@@ -122,6 +122,7 @@ export async function listTasks(
       latestEventId: taskState.latestEventId,
       message: taskEvent.body,
       replyOptions: taskEvent.replyOptions,
+      reviewDecision: taskEvent.reviewDecision,
       artifactUrl: taskEvent.artifactUrl,
       ...(includeBoardCompletion
         ? {
@@ -250,6 +251,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       question: question.body,
       askedAt: question.occurredAt,
       body: taskEvent.body,
+      reviewDecision: taskEvent.reviewDecision,
       sequence: taskEvent.sequence,
     })
     .from(taskEvent)
@@ -412,7 +414,7 @@ export async function recordEvent(
     input,
     "version",
     ...(kind === "claim" ? [] : ["message"]),
-    ...(kind === "reply" ? ["questionId"] : []),
+    ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
     ...(kind === "question" ? ["replyOptions"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
   );
@@ -434,6 +436,15 @@ export async function recordEvent(
     bad(
       "返信候補は重複しない1行の文章を1〜4件、各80文字以内で指定してください。",
     );
+  const decision = input.reviewDecision;
+  if (decision !== undefined && decision !== "approve" && decision !== "request_changes")
+    bad("確認結果は approve または request_changes を指定してください。");
+  const withoutNote = input.message === undefined ||
+    (typeof input.message === "string" && !input.message.trim());
+  const decisionLabel = decision === "approve" ? "承認" : "修正依頼";
+  const body = kind === "claim"
+    ? null
+    : decision && withoutNote ? decisionLabel : value(input.message, 5000);
   await db.insert(taskEvent).values({
     id: randomUUID(),
     taskId: id,
@@ -443,8 +454,9 @@ export async function recordEvent(
     agentId: actor.agentId,
     userId: actor.userId,
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
-    body: kind === "claim" ? null : value(input.message, 5000),
+    body,
     replyOptions: options.data,
+    reviewDecision: decision,
     artifactUrl: artifact(input.artifactUrl),
   });
   return detail(db, actor, id);
