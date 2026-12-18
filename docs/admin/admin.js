@@ -43,8 +43,9 @@ const main = $("main"),
   modal = $("dialog");
 const hosted = document.body.hasAttribute("data-hosted");
 const store = hosted ? adminLive : demo;
-const canEdit = () => !hosted || store.actor.role !== "viewer";
-const canManage = () => !hosted || store.actor.role === "admin";
+const currentRole = () => store.actor?.role ?? document.body.dataset.role;
+const canEdit = () => !hosted || ["admin", "editor"].includes(currentRole());
+const canManage = () => !hosted || currentRole() === "admin";
 const url = (key) =>
   hosted ? "/admin" + (key === "dashboard" ? "" : "/" + key) : "#" + key;
 const number = (n) => n.toLocaleString("ja-JP");
@@ -111,25 +112,54 @@ function route() {
   else render();
   window.scrollTo(0, 0);
 }
-function render() {
-  const action =
+function listAction() {
+  return (
     page === "announcements" && canEdit()
       ? button("write", icon("plus") + "お知らせを作成", "", "action")
       : page === "operators" && canManage()
         ? button("operator", icon("plus") + "運営者を追加", "", "action")
         : hosted && page === "users" && canManage()
           ? button("createUser", icon("plus") + "アカウントを作成", "", "action")
-          : "";
+          : ""
+  );
+}
+function render() {
   if (page === "dashboard") {
     dashboard();
     return;
   }
-  main.innerHTML = `<div class="titlebar"><div><h1>${pages[page]}</h1><p>${descriptions[page]}</p></div>${action}</div>
+  main.innerHTML = `<div class="titlebar"><div><h1>${pages[page]}</h1><p>${descriptions[page]}</p></div><div class="page-action">${listAction()}</div></div>
  <section><div class="filters">
  <label class="search">${icon("search")}<input type="search" value="${esc(query)}" aria-label="検索" maxlength="128" placeholder="${config[page].search}"></label>
  ${tabs("filter", config[page].types, filter)}
- <div class="count"></div></div><div id="results"></div></section>`;
-  updateTable();
+ <div class="count" role="status"></div></div><div id="results"></div></section>`;
+  if (!hosted) updateTable();
+}
+function syncTabs(name, selected) {
+  main.querySelectorAll(`button[data-${name}]`).forEach((button) => {
+    button.setAttribute("aria-pressed", Number(button.dataset[name]) === selected);
+  });
+}
+function syncFilters() {
+  const input = main.querySelector('input[type="search"]');
+  if (input.value !== query) input.value = query;
+  syncTabs("filter", filter);
+}
+function syncListAction() {
+  $(".page-action").innerHTML = listAction();
+}
+function statusTable(head, failed = false, retry = true) {
+  const status = failed ? "管理情報を取得できませんでした。" : "読み込んでいます…";
+  return table(head, [
+    `<tr><td class="empty" colspan="${head.length}"><span role="${failed ? "alert" : "status"}">${status}</span>${failed && retry ? button("retry", "再読み込み") : ""}</td></tr>`,
+  ]);
+}
+function listStatus(failed = false) {
+  syncFilters();
+  $(".count").textContent = failed ? "取得失敗" : "取得中…";
+  const results = $("#results");
+  results.setAttribute("aria-busy", String(!failed));
+  results.innerHTML = statusTable(config[page].head, failed);
 }
 function showToast(message) {
   clearTimeout(toastTimer);
@@ -159,7 +189,10 @@ const pathFor = (points) =>
 function gradient(id, c) {
   return `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c}" stop-opacity=".19"/><stop offset="1" stop-color="${c}" stop-opacity=".01"/></linearGradient></defs>`;
 }
-function stat(title, k) {
+function stat(title, k, ready = true) {
+  const label = `<div class="stat-label"><span class="tile" style="--tint:${colors[k]}">${icon(["users", "tasks", "agents"][k])}</span>${title}</div>`;
+  if (!ready)
+    return `<div class="stat panel">${label}<strong>—</strong><div class="growth">期間初日比 —</div></div>`;
   const s = series(k),
     low = Math.min(...s),
     high = Math.max(...s);
@@ -175,12 +208,16 @@ function stat(title, k) {
       : (growth < 0 ? "↘ " : growth > 0 ? "↗ " : "") +
         growth.toFixed(1) +
         "%";
-  return `<div class="stat panel"><div class="stat-label"><span class="tile" style="--tint:${colors[k]}">${icon(["users", "tasks", "agents"][k])}</span>${title}</div>
+  return `<div class="stat panel">${label}
  <strong>${number(s.at(-1))}</strong><div class="growth"><b>${delta}</b>期間初日比</div>
  <svg class="spark" viewBox="0 0 116 52" aria-hidden="true" preserveAspectRatio="none">${gradient("g" + k, colors[k])}
  <path d="${d} V52H0Z" fill="url(#g${k})"/><path d="${d}" stroke="${colors[k]}" fill="none" stroke-linejoin="round" stroke-width="2.4"/></svg></div>`;
 }
-function distribution() {
+function distribution(ready = true) {
+  const labels = ["Codex", "Claude Code", "Gemini CLI", "その他"];
+  if (!ready)
+    return `<div class="ring" style="background:#eaf0fa"><div><b>—</b><small>合計</small></div></div>
+ ${labels.map((label, i) => `<div class="legend"><i class="dot" style="color:${colors[i]}"></i>${label}<b>—</b><small>—</small></div>`).join("")}`;
   const total = series(2).at(-1);
   const portions = hosted
     ? store.portions.map((n) => (total ? n / total : 0))
@@ -194,18 +231,18 @@ function distribution() {
     start = stop;
     return seg;
   });
-  return `<section class="panel pad"><h2>AI 接続の内訳</h2><div class="ring" style="background:conic-gradient(${total ? ring.filter(Boolean).join(",") : "#eaf0fa 0% 100%"})"><div><b>${number(total)}</b><small>合計</small></div></div>
- ${["Codex", "Claude Code", "Gemini CLI", "その他"]
+  return `<div class="ring" style="background:conic-gradient(${total ? ring.filter(Boolean).join(",") : "#eaf0fa 0% 100%"})"><div><b>${number(total)}</b><small>合計</small></div></div>
+ ${labels
    .map((label, i) => {
      const value = i === 3 ? remain : Math.round(total * portions[i]);
      remain -= value;
      return `<div class="legend"><i class="dot" style="color:${colors[i]}"></i>${label}<b>${number(value)}</b><small>${Math.round(portions[i] * 100)}%</small></div>`;
    })
-   .join("")}</section>`;
+   .join("")}`;
 }
 function drawChart() {
   const el = $(".plot");
-  if (!el) return;
+  if (!el || (hosted && store.dashboardStatus !== "ready")) return;
   const s = series(metric),
     w = el.clientWidth - 65,
     h = 202,
@@ -269,18 +306,34 @@ function drawChart() {
     marker.setAttribute("opacity", 0);
   };
 }
+const periods = [7, 30, 90];
 function dashboard() {
-  const periods = [7, 30, 90];
-  main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p>${store.date(period - 1)} 〜 ${store.date(0)}</p></div>
- ${tabs(
-   "period",
-   periods.map((d) => "過去" + d + "日"),
-   periods.indexOf(period),
- )}</div>
- <div class="stats">${metrics.map(stat).join("")}</div>
- <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section>${distribution()}</div>
- <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div>${table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))}</section>`;
-  drawChart();
+  main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p class="period-range"></p></div>
+ ${tabs("period", periods.map((d) => "過去" + d + "日"), periods.indexOf(period))}</div>
+ <div class="stats"></div>
+ <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section><section class="panel pad"><h2>AI 接続の内訳</h2><div class="distribution"></div></section></div>
+ <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div><div class="recent-results"></div></section>`;
+  refreshDashboard();
+}
+function refreshDashboard() {
+  const ready = !hosted || store.dashboardStatus === "ready";
+  const failed = hosted && store.dashboardStatus === "error";
+  syncTabs("period", periods.indexOf(period));
+  syncTabs("metric", metric);
+  $(".period-range").textContent = ready ? store.date(period - 1) + " 〜 " + store.date(0) : "—";
+  $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
+  $(".distribution").innerHTML = distribution(ready);
+  $(".recent-results").innerHTML = ready
+    ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
+    : statusTable(config.logs.head, failed, false);
+  if (ready) drawChart();
+  else {
+    const plot = $(".plot");
+    plot.onpointermove = plot.onpointerleave = null;
+    plot.innerHTML = failed
+      ? `<div class="chart-status"><span role="alert">管理情報を取得できませんでした。</span>${button("retry", "再読み込み")}</div>`
+      : '<div class="chart-status" role="status">読み込んでいます…</div>';
+  }
 }
 const config = {
   users: {
@@ -362,6 +415,7 @@ function updateTable() {
  ${first + 4 < pages ? `…<button data-no="${pages}">${pages}</button>` : ""}
  <button aria-label="次のページ" data-no="${pageNo + 1}" ${pageNo === pages ? "disabled" : ""}>${icon("next")}</button></div></div>`
       : "";
+  $("#results").setAttribute("aria-busy", "false");
   $("#results").innerHTML =
     table(
       head,
@@ -719,12 +773,12 @@ document.addEventListener("click", (e) => {
   const d = b.dataset;
   if (d.dismiss !== undefined) modal.close();
   if (d.period !== undefined) {
-    period = [7, 30, 90][+d.period];
-    dashboard();
+    period = periods[+d.period];
+    refreshDashboard();
   }
   if (d.metric !== undefined) {
     metric = +d.metric;
-    dashboard();
+    refreshDashboard();
   }
   if (d.no !== undefined) {
     pageNo = +d.no;
@@ -734,7 +788,7 @@ document.addEventListener("click", (e) => {
   if (d.filter !== undefined) {
     filter = +d.filter;
     pageNo = 1;
-    if (hosted) store.load();
+    if (hosted) store.load(true);
     else render();
   }
   if (!d.action) return;
@@ -746,13 +800,13 @@ document.addEventListener("click", (e) => {
     write,
     preview,
     retry() {
-      store.load();
+      store.load(true);
     },
     clear() {
       query = "";
       filter = 0;
       pageNo = 1;
-      if (hosted) store.load();
+      if (hosted) store.load(true);
       else render();
     },
     reset() {

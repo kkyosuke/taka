@@ -19,13 +19,12 @@ export async function GET(
     redirect(
       "/consent?next=" + encodeURIComponent(new URL(_request.url).pathname),
     );
-  if (
-    !(await identify(
-      getTaskDatabase(),
-      session.user.id,
-      process.env.TAKA_ADMIN_EMAILS,
-    ))
-  ) {
+  const actor = await identify(
+    getTaskDatabase(),
+    session.user.id,
+    process.env.TAKA_ADMIN_EMAILS,
+  );
+  if (!actor) {
     return new Response("この画面を開くには運営権限が必要です。", {
       status: 403,
       headers: {
@@ -34,7 +33,12 @@ export async function GET(
       },
     });
   }
-  const html = pages.admin;
+  // The role only controls the initial display. All API calls still authorize
+  // the current session independently.
+  const html = pages.admin.replace(
+    "<body data-hosted>",
+    `<body data-hosted data-role="${actor.role}">`,
+  );
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
