@@ -9,11 +9,15 @@ const eventLabels = {
   complete: "完了",
   progress: "進捗報告",
 };
+function reviewDecisionBadge(value) {
+  const label = value === "approve" ? "承認" : value === "request_changes" ? "修正依頼" : "";
+  return label ? ` <span class="review-badge">${label}</span>` : "";
+}
 function eventRow(event, row, renderMessage) {
   const time = formatTime(event.occurredAt);
   const body = renderMessage(event.body);
   if (event.kind === "reply")
-    return `<div class="mine"><b>あなた　${time}</b><div class="task-message">${body}</div></div>`;
+    return `<div class="mine"><b>あなた　${time}${reviewDecisionBadge(event.reviewDecision)}</b><div class="task-message">${body}</div></div>`;
   return `<div class="w-row">${avatar(row.a)}<div>
   <div class="w-author">${names[row.a]} <time>${time}</time></div>
   <div class="w-message ${event.kind === "question" ? "w-ask" : ""}"><strong>${eventLabels[event.kind]}</strong><div class="task-message">${body}</div></div></div></div>`;

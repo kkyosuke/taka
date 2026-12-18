@@ -860,3 +860,37 @@ taka-install {
 }
 .assignment-dialog p { overflow-wrap: anywhere; }
 .assignment-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
+
+
+.reply:has(.review-decision) { flex-wrap: wrap; }
+.review-decision {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.review-decision select {
+  min-height: 36px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.review-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  border-radius: 6px;
+  padding: 2px 6px;
+  background: var(--tint);
+  color: var(--blue);
+}
+.deck .reply:has(.review-decision) {
+  grid-template-rows: auto minmax(44px, 1fr) auto;
+  row-gap: 8px;
+}
+.deck .reply:has(.review-decision):has(.reply-options) {
+  grid-template-rows: auto auto minmax(44px, 1fr) auto;
+}
