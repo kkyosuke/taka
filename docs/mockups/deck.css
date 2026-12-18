@@ -62,9 +62,13 @@
     min-height: 44px;
     font-size: 13px;
   }
-  .deck-tools:has(#reply-history[hidden]):has(#position:empty),
+  #page-todo:not([data-todo-loading]) .deck-tools:has(#reply-history[hidden]):has(#position:empty),
   #position:empty {
     display: none;
+  }
+  #page-todo[data-todo-loading] .deck-tools {
+    /* Reserve the active deck's toolbar height without a false count. */
+    visibility: hidden;
   }
   #reply-history {
     margin-inline-start: auto;
