@@ -65,8 +65,8 @@ const board = demo
     '<script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
-    '<a href="#todo" id="attention"></a>',
-    '<div class="request-actions"><a href="#todo" id="attention"></a><button id="new-request" disabled><span aria-hidden="true">＋</span>依頼する</button></div>',
+    '<!-- live-request-action -->',
+    '<button id="new-request" type="button" disabled><span aria-hidden="true">＋</span>依頼する</button>',
   )
   .replace(
     /<small class="demo">デモ<\/small\s*>/,
