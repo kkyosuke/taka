@@ -123,7 +123,20 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
       requestInit: { headers },
     }),
   );
-  expect((await client.listTools()).tools).toHaveLength(11);
+  expect((await client.listTools()).tools).toHaveLength(13);
+  const createProject = () => client.callTool({ name: "create_project", arguments: { name: "OAuth", color: "#205bda" } });
+  expect((await createProject()).isError).toBe(true);
+  await page.goto("/#mcp/" + agent.id);
+  const permission = page.getByRole("switch", { name: /プロジェクトの作成・編集を許可/ });
+  await expect(permission).not.toBeChecked();
+  await permission.check();
+  await expect(page.getByText("許可しました。", { exact: true })).toBeVisible();
+  expect((await createProject()).structuredContent).toMatchObject({ name: "OAuth", color: "#205bda" });
+  await page.reload();
+  await expect(permission).toBeChecked();
+  await permission.uncheck();
+  await expect(page.getByText("許可を取り消しました。", { exact: true })).toBeVisible();
+  expect((await createProject()).isError).toBe(true);
   expect(
     (await client.callTool({ name: "list_tasks", arguments: {} })).isError,
   ).toBeFalsy();

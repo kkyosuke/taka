@@ -53,6 +53,9 @@ export const agent = sqliteTable(
     name: text("name").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
+    manageProjects: integer("manage_projects", { mode: "boolean" })
+      .notNull()
+      .default(false),
   },
   (t) => [
     uniqueIndex("agent_board_id_uidx").on(t.boardId, t.id),
