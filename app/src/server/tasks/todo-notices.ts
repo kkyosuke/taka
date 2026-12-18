@@ -6,6 +6,7 @@ import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import type { Actor } from "./identity.ts";
 import { bad, fields, forbidden, value, type Input } from "./validation.ts";
+import { dependencyEligibility } from "./dependency-readiness.ts";
 import { HOUR } from "../schedules/clock.ts";
 
 const expiry = 7 * 24 * HOUR;
@@ -57,10 +58,7 @@ export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date)
     }] : []),
     ...releases.map(({ taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, activeReservation, hasAgent, assignee, candidate }) => ({
       taskId, eventId, title, at, kind: "dependency" as const, assignee,
-      eligibility: scheduledAt && scheduledAt > now ? "scheduled"
-        : intake && !assignedAgentId ? "intake"
-          : !candidate || (assignedAgentId ? !activeReservation : !hasAgent) ? "unavailable"
-            : activeReservation ? "reserved" : "available",
+      eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, activeReservation, hasAgent, candidate }, now),
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.taskId.localeCompare(b.taskId)).slice(0, maxNotices);
 }

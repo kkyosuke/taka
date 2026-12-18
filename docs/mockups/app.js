@@ -378,7 +378,7 @@ function renderPlans() {
 const dependencyView = createDependencyView($("#page-dependencies"));
 function renderDependencies() {
   const loading = liveBoard && !liveBoard.isReady() ? liveBoard.initialPanel() : "";
-  dependencyView(rows, Boolean(liveBoard), loading);
+  dependencyView(rows, Boolean(liveBoard), loading, liveBoard?.readyPrerequisites());
 }
 function refresh() {
   if (currentPage === "dependencies") renderDependencies();

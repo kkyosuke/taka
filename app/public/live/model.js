@@ -803,6 +803,7 @@ window.takaBoard = (() => {
     start,
     send,
     emptyInbox,
+    readyPrerequisites: () => data?.readyPrerequisites ?? [],
     todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
     bindReplyOptions,
     renderRuns,
