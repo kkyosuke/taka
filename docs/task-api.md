@@ -51,6 +51,7 @@ unset TAKA_API_KEY
 | PATCH /requests/:id | 人 | タスク ID を指定。`requestVersion`（詳細の `requestUpdatedAt` を `Date.parse` したミリ秒）と変更する項目。タグ解除は null。着手後・版の競合は 409 |
 | POST （ルート） | AI | `title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。201 で詳細を返す |
 | PATCH /:id | AI | 上記のうち変更する項目。タグ解除は null。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
+| PATCH /:id/duplicates | 人 | `{ "representativeId": "...", "version": 0 }` で代表を指定。解除は `null`。現在の版は所有者の詳細レスポンス `duplicateGroup.version` で確認。着手・履歴・親子とは独立。 |
 | PATCH /:id/assignment | 人 | 未着手タスクに `agentId` と一覧・詳細の `assignmentVersion` を指定。null で解除。指定は引き受けを代行しない。 |
 | POST /:id/claim | AI | `{}` で未着手の仕事を引き受ける。実行予定のあるタスクは予定時刻以降のみ |
 | POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問。質問には任意で `replyOptions` を指定できる |

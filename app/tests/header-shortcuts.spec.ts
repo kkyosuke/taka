@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, registerAgent } from "./task-client";
+import { agentClient, login, registerAgent } from "./task-client";
 
 for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const) {
   test.describe(`ヘッダー ${width}px`, () => {
@@ -44,6 +44,61 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       await home.locator(".brand-mascot").click();
       await expect(page).toHaveURL(/#todo$/);
       await expect(robot).toHaveAttribute("aria-current", "false");
+    });
+
+    test("タスク詳細の直リンクでも同じヘッダーから一覧・MCP・設定・Todoへ移動できる", async ({ page }) => {
+      await login(page, `detail-header-${width}@example.test`);
+      const { token } = await registerAgent(page, "詳細表示確認");
+      const api = agentClient(page, token);
+      const task = await api("", { title: "共通ヘッダーの詳細" }, 201);
+      const hash = "#tasks/" + task.id;
+      await page.goto("/" + hash);
+      const header = page.getByRole("banner");
+      const originalHeader = await header.elementHandle();
+      const detail = page.getByRole("region", { name: task.title });
+      const list = header.getByRole("link", { name: "タスク一覧", exact: true });
+      const home = header.getByRole("link", { name: "taka ホーム" });
+      const robot = header.getByRole("link", { name: "MCP接続" });
+      const profile = header.getByRole("button", { name: "設定を開く" });
+      await expect(detail).toBeVisible();
+      await expect(header).toHaveCount(1);
+      expect(await header.evaluate((node) => getComputedStyle(node).position)).toBe("sticky");
+      await expect(page.locator("#w02 .w-bar")).toHaveCount(0);
+      await expect(page.locator("#page-tasks")).toBeHidden();
+      await expect(list).toHaveAttribute("aria-current", "page");
+      for (const control of [list, home, robot, profile]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await control.click({ trial: true });
+      }
+      expect(await page.locator("#w02").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(width);
+
+      await profile.click();
+      const menu = page.getByRole("dialog", { name: "設定", exact: true });
+      await expect(menu).toBeVisible();
+      await menu.getByRole("link", { name: "通知設定" }).click();
+      await expect(page).toHaveURL(/#notifications$/);
+      await expect(detail).toBeHidden();
+      await page.goBack();
+      await expect(detail).toBeVisible();
+
+      await robot.click();
+      await expect(page).toHaveURL(/#agents$/);
+      await expect(robot).toHaveAttribute("aria-current", "page");
+      await page.goBack();
+      await expect(detail).toBeVisible();
+      await expect(list).toHaveAttribute("aria-current", "page");
+
+      await detail.getByRole("button", { name: "タスク一覧に戻る" }).click();
+      await expect(page).toHaveURL(/#tasks$/);
+      await expect(detail).toBeHidden();
+      await expect(page.locator("#page-tasks")).toBeVisible();
+      expect(await header.evaluate((node, original) => node === original, originalHeader)).toBe(true);
+      await page.goto("/" + hash);
+      await expect(detail).toBeVisible();
+      await home.locator(".brand-mascot").click();
+      await expect(page).toHaveURL(/#todo$/);
+      await expect(detail).toBeHidden();
+      await expect(page.locator("#page-todo")).toBeVisible();
     });
   });
 }
