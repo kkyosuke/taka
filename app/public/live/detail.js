@@ -120,6 +120,8 @@ async function openTask(row, origin) {
           ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
+    // Keep the FileList and any in-flight upload across same-task refreshes.
+    const upload = same && dialog.querySelector(".task-attachments:has(.attachment-selection:not([hidden]))");
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}
       ${titleBar(escapeHtml(task.title))}
@@ -159,7 +161,8 @@ async function openTask(row, origin) {
     bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
     bindWork(dialog, task);
-    bindAttachments(task);
+    if (upload) dialog.querySelector(".task-attachments").replaceWith(upload);
+    else bindAttachments(task);
     bindFollowups(task);
     bindDrafts(dialog);
   } catch {

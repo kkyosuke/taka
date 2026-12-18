@@ -1,6 +1,7 @@
+import type { AttachmentBucket } from "@/server/attachments/storage";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { cloudflareMailer } from "@/server/cloudflare-mail";
-import type { D1Database, SendEmail } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket, SendEmail } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
 import { createAppDatabase, createAuthAdapter } from "@/server/db";
 import images from "../../.generated/email-images.json";
@@ -10,6 +11,7 @@ import { authSettings } from "./auth-settings";
 declare global {
   interface CloudflareEnv {
     DB: D1Database;
+    ATTACHMENTS: R2Bucket;
     EMAIL: SendEmail;
     TAKA_EMAIL_FROM: string;
     TAKA_SIGNUP_POLICY?: string;
@@ -43,4 +45,10 @@ export function getAuth() {
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     database: createAuthAdapter(db),
   });
+}
+
+export function getAttachmentBucket(): AttachmentBucket {
+  const { ATTACHMENTS } = getCloudflareContext().env;
+  if (!ATTACHMENTS) throw Error("R2 binding ATTACHMENTS is required");
+  return ATTACHMENTS;
 }

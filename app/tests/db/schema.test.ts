@@ -34,7 +34,8 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE"],
+    r2Buckets: ["ATTACHMENTS"],
+    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -917,6 +918,7 @@ test("D1 では分解の承認を一括確定し、一時停止・引き継ぎ�
     decideWork(appDb, owner, id, proposal.id, { ...decision, decision: "reject" }),
     refused,
   );
+  const bucket = await mf.getR2Bucket("ATTACHMENTS");
   const file = await submitArtifact(
     appDb,
     a,
@@ -924,12 +926,13 @@ test("D1 では分解の承認を一括確定し、一時停止・引き継ぎ�
     1,
     "見本.html",
     Buffer.from("<b>確認</b>").toString("base64"),
+    bucket,
   );
   assert.equal((await listAttachments(appDb, a, id, null)).attachments[0].submittedBy, "a");
-  await assert.rejects(readAttachment(appDb, b, id, file.id), refused);
-  await assert.rejects(deleteAttachment(appDb, a, id, file.id), refused);
+  await assert.rejects(readAttachment(appDb, b, id, file.id, bucket), refused);
+  await assert.rejects(deleteAttachment(appDb, a, id, file.id, bucket), refused);
   await shareAttachment(appDb, owner, id, file.id, false);
-  await assert.rejects(readAttachment(appDb, a, id, file.id), refused);
+  await assert.rejects(readAttachment(appDb, a, id, file.id, bucket), refused);
   await shareAttachment(appDb, owner, id, file.id, true);
   const progress = await recordEvent(appDb, a, id, "progress", {
     version: 1,
@@ -949,15 +952,15 @@ test("D1 では分解の承認を一括確定し、一時停止・引き継ぎ�
     refused,
   );
   await assert.rejects(writeTask(appDb, a, { title: "編集中" }, id), refused);
-  await assert.rejects(submitArtifact(appDb, a, id, 3, "停止.html", "YQ=="), refused);
+  await assert.rejects(submitArtifact(appDb, a, id, 3, "停止.html", "YQ==", bucket), refused);
   await changeWork(appDb, owner, id, { version: 3, kind: "restart" });
   await assert.rejects(recordEvent(appDb, a, id, "progress", { version: 2, message: "旧版" }), refused);
   const handoff = { kind: "handoff", version: 4, note: "実装をお願いします", targetId: "b" };
   await assert.rejects(changeWork(appDb, owner, id, { ...handoff, targetId: "c" }), refused);
   await assert.rejects(changeWork(appDb, owner, id, { ...handoff, targetId: "a" }), refused);
   await changeWork(appDb, owner, id, handoff);
-  await assert.rejects(readAttachment(appDb, a, id, file.id), refused);
-  assert.equal((await readAttachment(appDb, b, id, file.id)).media, "text/html");
+  await assert.rejects(readAttachment(appDb, a, id, file.id, bucket), refused);
+  assert.equal((await readAttachment(appDb, b, id, file.id, bucket)).media, "text/html");
   await assert.rejects(
     recordEvent(appDb, a, id, "progress", { version: 5, message: "旧担当" }),
     refused,
@@ -1055,4 +1058,146 @@ test("D1 では提案判断を待った時間を停滞に含めず、回答後�
     (await recordEvent(appDb, worker, replied, "resume", { version: 3, message: "再開" })).resumeOverdue,
     false,
   );
+});
+
+test("D1 0021 の既存添付を R2 で照合してから移行し、競合・読み戻し失敗・削除を再試行する", async () => {
+  const { maintainAttachments, stageObject } = await import("../../src/server/attachments/storage.ts");
+  const { readAttachment, deleteAttachment, shareAttachment } =
+    await import("../../src/server/attachments/service.ts");
+  const binding = await mf.getD1Database("FILE_UPGRADE");
+  const db = createAppDatabase(binding);
+  const bucket = await mf.getR2Bucket("ATTACHMENTS");
+  const owner = { boardId: "board", userId: "owner" };
+  const agent = { boardId: "board", agentId: "agent" };
+  const run = (sql: string, ...values: (string | number)[]) =>
+    binding
+      .prepare(sql)
+      .bind(...values)
+      .run();
+  const id = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const body = Buffer.from("<h1>集計</h1>");
+  const row = () =>
+    binding
+      .prepare("SELECT * FROM task_attachment WHERE id=?")
+      .bind(id)
+      .first<{
+        object_key: string | null;
+        preview: string | null;
+        sha256: string | null;
+        shared: number;
+        submitted_by: string;
+        submitted_at: number;
+      }>();
+  await migrate(binding, 0, 21);
+  await run(
+    "INSERT INTO user(id,name,email,created_at,updated_at) VALUES('owner','A','owner@example.test',0,0)",
+  );
+  await run("INSERT INTO board(id,owner_id,created_at) VALUES('board','owner',0)");
+  await run("INSERT INTO agent(id,board_id,name,created_at) VALUES('agent','board','A',0)");
+  await run(
+    "INSERT INTO task(id,board_id,title,description,created_by,created_at) VALUES('t','board','資料','','agent',0)",
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,agent_id,occurred_at) VALUES('e','t',1,'claim','agent',0)",
+  );
+  await run(
+    "INSERT INTO task_attachment(id,board_id,task_id,name,media,size,preview,shared,submitted_by,submitted_at) VALUES(?,'board','t','集計.html','text/html',?,?,1,'agent',23)",
+    id,
+    body.length,
+    body.toString("base64"),
+  );
+  await run(
+    "INSERT INTO task_attachment(id,board_id,task_id,name,media,size,preview) VALUES(?,'board','t','個人.html','text/html',?,?)",
+    other,
+    body.length,
+    body.toString("base64"),
+  );
+  await migrate(binding, 22, 22);
+  assert.equal((await row())?.preview, body.toString("base64"));
+  const read = async () => Buffer.from((await readAttachment(db, agent, "t", id, bucket)).bytes);
+  assert.deepEqual(await read(), body);
+  await assert.rejects(readAttachment(db, agent, "t", other, bucket), { status: 404 });
+  const now = Date.now();
+  const corrupt = {
+    put: async (key: string, bytes: Uint8Array) => bucket.put(key, new Uint8Array(bytes.length)),
+    get: bucket.get.bind(bucket),
+    delete: bucket.delete.bind(bucket),
+  };
+  assert.deepEqual(await maintainAttachments(db, corrupt, now), {
+    migrated: 0,
+    remaining: 2,
+    removed: 0,
+    failed: 2,
+  });
+  assert.equal((await row())?.object_key, null);
+  assert.deepEqual(await read(), body);
+  assert.equal((await maintainAttachments(db, bucket, now + 1)).migrated, 0);
+  const again = now + 15 * 60_000;
+  const concurrent = await Promise.all([
+    maintainAttachments(db, bucket, again),
+    maintainAttachments(db, bucket, again),
+  ]);
+  assert.equal(concurrent[0].migrated + concurrent[1].migrated, 2);
+  const result = (await row())!;
+  assert.equal(result.preview, null);
+  assert.equal(result.shared, 1);
+  assert.equal(result.submitted_by, "agent");
+  assert.equal(result.submitted_at, 23);
+  assert.equal(result.sha256?.length, 64);
+  assert.deepEqual(await read(), body);
+  await assert.rejects(readAttachment(db, agent, "t", other, bucket), { status: 404 });
+  const key = result.object_key!;
+  assert.deepEqual(Buffer.from(await (await bucket.get(key))!.arrayBuffer()), body);
+  // Revoking access during an in-flight R2 read takes effect before returning bytes.
+  await assert.rejects(
+    readAttachment(db, agent, "t", id, {
+      ...corrupt,
+      get: async (key) => {
+        const found = await bucket.get(key);
+        await shareAttachment(db, owner, "t", id, false);
+        return found;
+      },
+    }),
+    { status: 404 },
+  );
+  await bucket.put(key, new Uint8Array(body.length));
+  await assert.rejects(readAttachment(db, owner, "t", id, bucket), { status: 503 });
+  await bucket.put(key, body);
+  const failingDelete = {
+    ...corrupt,
+    delete: async () => {
+      throw Error("R2 unavailable");
+    },
+  };
+  await deleteAttachment(db, owner, "t", id, failingDelete);
+  await assert.rejects(readAttachment(db, owner, "t", id, bucket), { status: 404 });
+  assert.ok(await bucket.head(key));
+  assert.equal((await maintainAttachments(db, failingDelete, again)).failed, 1);
+  assert.equal((await maintainAttachments(db, bucket, again + 1)).removed, 0);
+  assert.equal((await maintainAttachments(db, bucket, again + 15 * 60_000)).removed, 1);
+  assert.equal(await bucket.head(key), null);
+  // Simulate a process stopping between PUT and publishing metadata.
+  const abandoned = await stageObject(db, bucket, body);
+  assert.equal((await maintainAttachments(db, bucket, again + 16 * 60_000)).removed, 0);
+  const tomorrow = Date.now() + 25 * 3600000;
+  assert.deepEqual(await maintainAttachments(db, bucket, tomorrow), {
+    migrated: 0,
+    remaining: 0,
+    removed: 3,
+    failed: 0,
+  });
+  assert.equal(await bucket.head(abandoned.key), null);
+  assert.deepEqual(Buffer.from((await readAttachment(db, owner, "t", other, bucket)).bytes), body);
+  await assert.rejects(
+    run(
+      "INSERT INTO task_attachment(id,board_id,task_id,name,media,size,object_key,sha256) VALUES(?,'board','t','late.html','text/html',?,?,?)",
+      id,
+      body.length,
+      abandoned.key,
+      abandoned.sha256,
+    ),
+    /missing attachment reservation/,
+  );
+  assert.equal((await maintainAttachments(db, bucket, tomorrow)).removed, 0);
 });

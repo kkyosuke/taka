@@ -21,9 +21,10 @@ export default {
       .toISOString()
       .slice(0, 10);
     const notifications = controller.cron === "* * * * *";
-    if (!notifications && controller.cron !== "0 15 * * *")
+    const attachments = controller.cron === "*/5 * * * *";
+    if (!notifications && !attachments && controller.cron !== "0 15 * * *")
       throw Error("Unknown cron trigger");
-    const endpoint = notifications
+    const endpoint = attachments ? "/api/internal/attachments" : notifications
       ? "/api/internal/notifications"
       : "/api/internal/schedules";
     const send = env.WEB ? env.WEB.fetch.bind(env.WEB) : fetch;
@@ -34,10 +35,21 @@ export default {
         "Content-Type": "application/json",
         Authorization: "Bearer " + env.TAKA_CRON_SECRET,
       },
-      body: notifications ? undefined : JSON.stringify({ date }),
+      body: notifications || attachments ? undefined : JSON.stringify({ date }),
     });
     if (!response.ok)
       throw Error(endpoint + " failed (" + response.status + ")");
+    if (attachments) {
+      const counts = (await response.json()) as Record<string, number>;
+      if (!["migrated", "removed", "failed", "remaining"].every(
+        (key) => Number.isSafeInteger(counts[key]) && counts[key] >= 0,
+      )) throw Error("Unexpected attachment response");
+      const { migrated, removed, remaining, failed } = counts;
+      if (migrated || removed || remaining || failed)
+        console.log("Attachment maintenance", { migrated, removed, remaining, failed });
+      if (failed) throw Error("Attachment maintenance failed: " + failed);
+      return;
+    }
     if (notifications) {
       const counts = (await response.json()) as Record<string, number>;
       if (

@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { localAttachments } from "../../src/server/attachments/local.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -66,10 +70,13 @@ test("別ボードの添付を参照・保存・削除できず、上限は追�
   const taskId = task.id;
   const report = "<h1>報告</h1>";
   const size = prepareAttachment(Buffer.from(report), "text/html").length;
+  const root = mkdtempSync(join(tmpdir(), "taka-files-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bucket = localAttachments(root);
   const plan = resolveBoardPlan(size);
   const attempts = await Promise.allSettled([
-    saveAttachment(db, owner, taskId, htmlRequest(report), plan),
-    saveAttachment(db, owner, taskId, htmlRequest(report), plan),
+    saveAttachment(db, owner, taskId, htmlRequest(report), bucket, plan),
+    saveAttachment(db, owner, taskId, htmlRequest(report), bucket, plan),
   ]);
   const done = attempts.find((x) => x.status === "fulfilled");
   assert.ok(done && done.status === "fulfilled");
@@ -78,12 +85,12 @@ test("別ボードの添付を参照・保存・削除できず、上限は追�
   assert.equal(stored.size, size);
   const { attachments } = await listAttachments(db, owner, taskId, null);
   assert.deepEqual(attachments, [stored]);
-  assert.match(Buffer.from((await readAttachment(db, owner, taskId, stored.id)).bytes).toString(), /<h1>報告<\/h1>/);
+  assert.match(Buffer.from((await readAttachment(db, owner, taskId, stored.id, bucket)).bytes).toString(), /<h1>報告<\/h1>/);
   await assert.rejects(listAttachments(db, other, taskId, null), { status: 404 });
-  await assert.rejects(saveAttachment(db, other, taskId, htmlRequest(report)), { status: 404 });
-  await assert.rejects(readAttachment(db, other, taskId, stored.id), { status: 404 });
-  await assert.rejects(deleteAttachment(db, other, taskId, stored.id), { status: 404 });
-  await deleteAttachment(db, owner, taskId, stored.id);
-  await assert.rejects(readAttachment(db, owner, taskId, stored.id), { status: 404 });
-  await saveAttachment(db, owner, taskId, htmlRequest(report), plan);
+  await assert.rejects(saveAttachment(db, other, taskId, htmlRequest(report), bucket), { status: 404 });
+  await assert.rejects(readAttachment(db, other, taskId, stored.id, bucket), { status: 404 });
+  await assert.rejects(deleteAttachment(db, other, taskId, stored.id, bucket), { status: 404 });
+  await deleteAttachment(db, owner, taskId, stored.id, bucket);
+  await assert.rejects(readAttachment(db, owner, taskId, stored.id, bucket), { status: 404 });
+  await saveAttachment(db, owner, taskId, htmlRequest(report), bucket, plan);
 });

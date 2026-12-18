@@ -35,6 +35,8 @@ try {
     }
   }
   check("config", [
+    ['"taka-attachments-" + stack', '"taka-attachments-prd"'],
+    ['env.R2_STATE_BUCKET &&', 'false &&'],
     ['signupPolicy:\n      stack === "dev"', 'signupPolicy:\n      stack === "prd"'],
     ['stack !== "prd"', "false"],
     ["auth === cron", "false"],

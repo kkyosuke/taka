@@ -83,14 +83,16 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     await detail.getByRole("button", { name: "一時停止", exact: true }).click();
     await expect(detail.getByText("作業を再開", { exact: true })).toBeVisible();
     expect(await call(1, "get_task", {})).toMatchObject({ paused: true });
-    await detail.getByText("作業を再開", { exact: true }).click();
-    await expect(detail.getByText("一時停止", { exact: true }).last()).toBeVisible();
     const file = detail.getByLabel("ファイルを選ぶ");
     await file.setInputFiles({
       name: "資料.html",
       mimeType: "text/html",
       buffer: Buffer.from("<h1>依頼仕様</h1>"),
     });
+    // A refresh of the same task must not discard the selected file.
+    await detail.getByText("作業を再開", { exact: true }).click();
+    await expect(detail.getByRole("button", { name: "一時停止", exact: true })).toBeVisible();
+    await expect(detail.locator(".attachment-selection")).toContainText("資料.html");
     await detail.getByText("添付する", { exact: true }).click();
     const share = detail.getByRole("button", { name: "資料.html を担当 AI に共有" });
     await expect(share).toHaveAttribute("aria-pressed", "false");
