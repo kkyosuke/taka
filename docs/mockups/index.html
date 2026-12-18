@@ -25,13 +25,16 @@
           <img src="../../assets/brand/wordmark.svg" width="79" alt="" />
         </a>
         <nav aria-label="メイン">
-          <a href="#tasks"
+          <a href="#tasks" aria-label="タスク一覧"
             ><svg viewBox="0 0 24 24">
               <path
                 d="M3 5l2 2 3-4M3 12l2 2 3-4M3 19l2 2 3-4M12 5h9M12 12h9M12 19h9"
               /></svg
-            >タスク一覧</a
+            ><span class="nav-full-label">タスク一覧</span><span class="nav-short-label" aria-hidden="true">一覧</span></a
           >
+          <button class="mobile-board-nav" id="mobile-new-request" type="button" aria-label="タスクを追加" hidden disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>追加</span>
+          </button>
           <a class="home" href="#todo"
             ><svg viewBox="0 0 24 24">
               <path
@@ -40,13 +43,17 @@
             ><span class="home-icon" aria-hidden="true"></span
             ><span class="home-label">Todo</span> <b id="badge"></b
           ></a>
-          <a href="#schedules"
+          <a href="#schedules" aria-label="定期タスク"
             ><svg viewBox="0 0 24 24">
               <path
                 d="M21 10A9 9 0 0 0 4 8l-1 2m0-6v6h6M3 14a9 9 0 0 0 17 2l1-2m0 6v-6h-6M12 8v4l3 1"
               /></svg
-            >定期タスク</a
+            ><span class="nav-full-label">定期タスク</span><span class="nav-short-label" aria-hidden="true">定期</span></a
           >
+          <a class="mobile-board-nav" href="#notices" id="mobile-notices-link" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20h4"/></svg>
+            <span>お知らせ</span><b id="mobile-notice-count" hidden></b>
+          </a>
         </nav>
         <div class="header-actions">
           <small class="demo">デモ</small>
@@ -81,6 +88,7 @@
           <div id="prompt"></div>
         </div>
         <div class="tabs" id="inbox" role="group" aria-label="返信状況"></div>
+        <span id="todo-notice-slot" hidden></span>
         <details id="todo-notices" hidden>
           <summary>タスクのお知らせ <b>0</b></summary>
           <ul></ul>
@@ -89,10 +97,16 @@
         <div id="cards"></div>
         <div id="todo-empty-status" class="sr-only" role="status"></div>
         <div class="deck-tools">
+          <span id="position" role="group"></span>
           <button id="reply-history" hidden></button>
-          <span id="position"></span>
         </div>
         <div class="sr-only" role="status" id="deck-status"></div>
+      </section>
+      <section id="page-notices" aria-labelledby="notice-heading" hidden>
+        <div class="title"><h1 id="notice-heading" tabindex="-1">お知らせ</h1></div>
+        <p class="s-lead">先行タスクの完了や、進行中のタスクの停滞をお知らせします。</p>
+        <p id="notice-page-status" class="empty" role="status" hidden></p>
+        <div id="notice-page-list"></div>
       </section>
       <section id="page-tasks" hidden>
         <div class="task-list-header">
@@ -130,6 +144,10 @@
                 <option>Gemini CLI</option>
                 <option>担当未定</option>
               </select>
+            </div>
+            <div class="task-filter-bar__active" hidden>
+              <ul aria-label="適用中の絞り込み"></ul>
+              <button type="button" aria-label="検索と絞り込みを解除">解除</button>
             </div>
           </div>
         </div>

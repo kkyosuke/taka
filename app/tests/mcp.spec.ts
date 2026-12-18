@@ -339,8 +339,10 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       rule: { minute: 30, iso_weekday: 1, frequency: "weekly", hour: 9 },
       time_zone: "Japan",
     })).toMatchObject({ id: plan.id, duplicate: true, description: "", createdBy: creator.id });
-    expect(await call(stdio, "create_task", { title: "独立した棚卸し作業" }))
-      .toMatchObject({ taskOrigin: "one_off", scheduleId: null, scheduledAt: null });
+    const oneOff = await call(stdio, "create_task", { title: "独立した棚卸し作業" });
+    expect(oneOff).toMatchObject({ taskOrigin: "one_off", scheduleId: null, scheduledAt: null });
+    expect(await call(stdio, "get_task", { task_id: oneOff.id }))
+      .not.toHaveProperty("scheduledRunGuidance");
     const edit = {
       schedule_id: plan.id,
       version: plan.version,
@@ -374,7 +376,12 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       claimable_only: true,
       q: "稼働チェック",
     });
-    const occurrence = (tasks as { id: string; scheduledAt: string }[]).sort(
+    const occurrences = tasks as {
+      id: string;
+      scheduledAt: string;
+      scheduledRunGuidance: string;
+    }[];
+    const occurrence = occurrences.sort(
       (a, b) => a.scheduledAt.localeCompare(b.scheduledAt),
     )[0];
     const task_id = occurrence.id;
@@ -384,9 +391,21 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       scheduledAt: occurrence.scheduledAt,
     };
     expect(occurrence).toMatchObject(origin);
-    expect(await call(stdio, "get_task", { task_id })).toMatchObject(origin);
+    const note = occurrence.scheduledRunGuidance;
+    expect(note).toContain("TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません");
+    expect(note).toContain("今回の実行回だけを処理");
+    expect(note).toContain("定期予定・リマインダー・外部ジョブを新規登録してはいけません");
+    expect(stdio.getInstructions()).toContain(note);
+    const stdioList = await call(stdio, "list_tasks", { claimable_only: true, q: "稼働チェック" });
+    expect(stdioList.tasks).toEqual(
+      expect.arrayContaining([occurrence]),
+    );
+    for (const transport of [client, stdio]) {
+      expect(await call(transport, "get_task", { task_id }))
+        .toMatchObject({ ...origin, scheduledRunGuidance: note });
+    }
     expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
-      ...origin, id: task_id, agentId: worker.id,
+      ...origin, id: task_id, agentId: worker.id, scheduledRunGuidance: note,
     });
     await page.goto("/#schedules");
     await page.reload();

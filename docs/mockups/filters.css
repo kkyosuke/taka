@@ -121,3 +121,48 @@
     background-image: none;
   }
 }
+
+.task-filter-bar__active {
+  display: none;
+}
+@media (max-width: 800px) {
+  .task-filter-bar {
+    flex-wrap: wrap;
+  }
+  .task-filter-bar__active {
+    grid-column: 1 / -1;
+    flex: 0 0 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .task-filter-bar__active ul {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    padding: 0;
+    margin: 0 auto 0 0;
+    list-style: none;
+  }
+  .task-filter-bar__active li {
+    min-width: 0;
+    padding: 2px 7px;
+    overflow: hidden;
+    color: var(--ink);
+    background: var(--tint);
+    border-radius: 999px;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .task-filter-bar__active button {
+    flex: none;
+    min-height: 44px;
+    min-width: 44px;
+    color: var(--blue);
+    text-decoration: underline;
+    text-underline-offset: .16em;
+  }
+}

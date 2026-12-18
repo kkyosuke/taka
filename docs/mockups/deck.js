@@ -363,6 +363,9 @@ function renderDeck(waiting) {
   const task = waiting[index];
   currentId = task.id;
   const questionId = todoQueueKey(task);
+  const position = $("#position");
+  position.textContent = `${index + 1} / ${waiting.length}`;
+  position.setAttribute("aria-label", `返信待ち ${waiting.length}件中 ${index + 1}件目`);
   if (waiting.length === 1 && pausedId === questionId) {
     cards.innerHTML = `<div class="paused card"><img width="86" src="../../assets/brand/mascot.svg" alt=""><strong>最後の1件をスキップしました</strong><p>返信待ちに残っています。</p><button>もう一度表示</button></div>`;
     cards.querySelector("button").onclick = () => {
@@ -371,7 +374,6 @@ function renderDeck(waiting) {
     };
     return;
   }
-  $("#position").textContent = `${index + 1} / ${waiting.length}`;
   const plan = plans.find(({ runs }) => runs.includes(task));
   cards.innerHTML = `
   <div class="deck">

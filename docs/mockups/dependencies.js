@@ -101,8 +101,29 @@ function createDependencyView(root) {
     contents.replaceChildren(element("p", "dependency-empty", message));
   }
 
-  function render(source, authenticated, loadingMarkup = "") {
-    lastSource = { source, authenticated, loadingMarkup };
+  function readySummary(entries, tasks) {
+    const section = element("section", "dependency-ready");
+    const title = element("h2", "", "今進められる先行タスク");
+    title.id = "dependency-ready-heading";
+    section.setAttribute("aria-labelledby", title.id);
+    section.append(title);
+    if (!entries.length) {
+      section.append(element("p", "", "今すぐ着手できる先行タスクはありません。"));
+      return section;
+    }
+    const list = element("ul");
+    for (const { id, count, assignee } of entries) {
+      const item = element("li");
+      const label = `先行待ちの後続 ${count}件${assignee ? " · 担当予定：" + assignee : ""}`;
+      item.append(card(tasks.get(id), "ready", label));
+      list.append(item);
+    }
+    section.append(list);
+    return section;
+  }
+
+  function render(source, authenticated, loadingMarkup = "", candidates = []) {
+    lastSource = { source, authenticated, loadingMarkup, candidates };
     if (loadingMarkup) {
       filter.hidden = true;
       if (lastView !== loadingMarkup) contents.innerHTML = loadingMarkup;
@@ -115,7 +136,8 @@ function createDependencyView(root) {
     const waiting = dependents.filter(onHold);
     filter.hidden = dependents.length === 0;
 
-    const key = JSON.stringify([blockedOnly, [...ids].map((id) => {
+    const ready = candidates.filter(({ id }) => tasks.has(id) && ids.has(id));
+    const key = JSON.stringify([blockedOnly, ready, [...ids].map((id) => {
       const task = tasks.get(id);
       return task ? [id, task.title, task.state, task.deps, [...task.blocked]] : [id];
     })]);
@@ -128,6 +150,7 @@ function createDependencyView(root) {
 
     const focused = contents.contains(document.activeElement)
       ? document.activeElement.getAttribute("href") : null;
+    const focusGroup = document.activeElement?.closest(".dependency-ready") ? ".dependency-ready a" : ".dependency-stage a";
     const stats = element("dl", "dependency-stats");
     for (const [name, count] of [
       ["関連タスク", [...ids].filter((id) => tasks.has(id)).length],
@@ -146,6 +169,7 @@ function createDependencyView(root) {
       groups.get(layer).push(task);
     }
     const fragment = document.createDocumentFragment();
+    if (authenticated) fragment.append(readySummary(ready, tasks));
     fragment.append(stats);
     if (!groups.size)
       fragment.append(element("p", "dependency-empty", "先行待ちのタスクはありません。"));
@@ -161,12 +185,13 @@ function createDependencyView(root) {
     }
     contents.replaceChildren(fragment);
     if (focused)
-      [...contents.querySelectorAll("a")].find((link) => link.getAttribute("href") === focused)?.focus({ preventScroll: true });
+      ([...contents.querySelectorAll(focusGroup)].find((link) => link.getAttribute("href") === focused)
+        ?? [...contents.querySelectorAll("a")].find((link) => link.getAttribute("href") === focused))?.focus({ preventScroll: true });
   }
 
   filter.addEventListener("click", () => {
     filter.setAttribute("aria-pressed", String(filter.getAttribute("aria-pressed") !== "true"));
-    if (lastSource) render(lastSource.source, lastSource.authenticated, lastSource.loadingMarkup);
+    if (lastSource) render(lastSource.source, lastSource.authenticated, lastSource.loadingMarkup, lastSource.candidates);
   });
   return render;
 }
