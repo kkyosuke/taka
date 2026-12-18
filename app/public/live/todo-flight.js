@@ -28,16 +28,24 @@ window.takaTodoFlight = (() => {
   let queued = false;
   let phase = "";
   let waitingFlight = false;
-  let stage, bird, motion;
+  let stage, bird, faces, motion;
   function ensureBird() {
     if (stage) return;
     stage = document.createElement("div");
     stage.className = "todo-flight-stage";
     stage.setAttribute("aria-hidden", "true");
-    bird = new Image(birdSize, birdSize);
+    bird = document.createElement("div");
     bird.className = "todo-flight-bird";
-    bird.src = "/brand/mascot.svg";
-    bird.alt = "";
+    faces = ["right", "left", "front"].map((side) => {
+      const image = new Image(birdSize, birdSize);
+      image.className = "todo-flight-face";
+      image.dataset.facing = side;
+      image.src = side === "front" ? "/brand/mascot.svg" : "/brand/hayate-profile.svg";
+      image.alt = "";
+      image.draggable = false;
+      bird.append(image);
+      return image;
+    });
     stage.append(bird);
     todo.append(stage);
   }
@@ -45,10 +53,11 @@ window.takaTodoFlight = (() => {
     const previous = motion;
     motion = undefined;
     previous?.animation.cancel();
+    previous?.faces.forEach((animation) => animation.cancel());
     stage?.remove();
-    stage = bird = undefined;
+    stage = bird = faces = undefined;
   }
-  function animate(kind, path, duration) {
+  function animate(kind, path, duration, facing) {
     ensureBird();
     const previous = motion;
     // Approximate the analytic curve at 120 Hz. WAAPI interpolates poses
@@ -68,8 +77,16 @@ window.takaTodoFlight = (() => {
     });
     animation.id = `todo-flight-${kind}`;
     animation.currentTime = 0;
-    motion = { path, duration, animation };
+    const faceAnimations = faces.map((image, index) => {
+      const flight = image.animate(times.map((time) => ({
+        ...facing(time)[index], offset: time / duration,
+      })), { duration, fill: "both", iterations: kind === "orbit" ? Infinity : 1 });
+      flight.currentTime = 0;
+      return flight;
+    });
+    motion = { path, duration, animation, faces: faceAnimations };
     previous?.animation.cancel();
+    previous?.faces.forEach((flight) => flight.cancel());
     stage.dataset.phase = kind;
     animation.finished.then(() => {
       if (motion?.animation === animation) clearFlight();
@@ -91,7 +108,22 @@ window.takaTodoFlight = (() => {
       return pose(x + radius * Math.cos(u), y + radius * Math.sin(u),
         .84 + .07 * depth, 8 * Math.cos(u), .92 + .08 * depth);
     };
-    animate("orbit", arc, duration);
+    const orientation = (t) => {
+      const u = 2 * Math.PI * (t % duration) / duration - Math.PI / 2;
+      const horizontal = -Math.sin(u), vertical = Math.cos(u);
+      // Near a vertical tangent, swap between two shallow three-quarter
+      // profiles rather than snapping or rotating the mascot upside down.
+      const handing = clamp((horizontal + .36) / .72, 0, 1);
+      const weight = handing * handing * (3 - 2 * handing);
+      const width = .80 + .20 * Math.abs(horizontal);
+      const bank = 22 * vertical;
+      return [
+        { opacity: weight, transform: `rotate(${bank}deg) scaleX(${width})` },
+        { opacity: 1 - weight, transform: `rotate(${-bank}deg) scaleX(${-width})` },
+        { opacity: 0, transform: "none" },
+      ];
+    };
+    animate("orbit", arc, duration, orientation);
   }
 
   function currentFlight() {
@@ -108,17 +140,32 @@ window.takaTodoFlight = (() => {
     ];
   }
 
-  function land() {
+  function land(state) {
     if (!motion) return clearFlight();
-    const perch = cards.querySelector(".deck:not(.outgoing) .todo-perched-bird")?.getBoundingClientRect();
+    const target = state === "card"
+      ? cards.querySelector(".deck:not(.outgoing) .todo-perched-bird")
+      : todo.querySelector(".todo-compact-banner img");
+    const perch = target?.getBoundingClientRect();
     if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
     const [start, velocity] = currentFlight();
     const [x, y] = center(perch);
     const contact = pose(x, y, perch.width / birdSize);
     const duration = clamp(180 + Math.hypot(x - start[0], y - start[1]) * .36, 240, 400);
-    // The real card is already readable, upright and at its final location.
-    // The static full-size perch is revealed at the exact final frame.
-    animate("land", bridge(start, velocity, contact, quiet, duration), duration);
+    const views = faces.map((image) => {
+      const style = getComputedStyle(image);
+      return { opacity: Number(style.opacity), transform: style.transform };
+    });
+    const orientation = (time) => {
+      const u = clamp((time / duration - .35) / .53, 0, 1);
+      const turn = u * u * (3 - 2 * u);
+      return views.map(({ opacity, transform }, i) => ({
+        opacity: i === 2 ? turn : opacity * (1 - turn), transform,
+      }));
+    };
+    // Neither result is delayed or moved. The front-facing image on the
+    // real card / greeting replaces the flight at the exact final pose.
+    animate(state === "card" ? "land" : "greet",
+      bridge(start, velocity, contact, quiet, duration), duration, orientation);
   }
 
   function render() {
@@ -136,7 +183,7 @@ window.takaTodoFlight = (() => {
       waitingFlight = true;
       startOrbit();
     } else {
-      if (next === "card" && waitingFlight) land();
+      if ((next === "card" || next === "zero") && waitingFlight) land(next);
       else clearFlight();
       waitingFlight = false;
     }

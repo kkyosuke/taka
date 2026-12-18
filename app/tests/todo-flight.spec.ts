@@ -40,7 +40,7 @@ async function recordFlights(page: Page) {
             phase,
             hidden: node.getAttribute("aria-hidden"),
             hitTesting: getComputedStyle(node).pointerEvents,
-            frames: (node.querySelector("img")?.getAnimations()
+            frames: (node.querySelector(".todo-flight-bird")?.getAnimations()
               .find((animation) => animation.id === "todo-flight-" + phase)?.effect as KeyframeEffect)
               ?.getKeyframes() ?? [],
             viewport: [] as number[][],
@@ -100,9 +100,9 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
     expect(curve[0].transform).toBe(curve.at(-1)?.transform);
     const opacity = curve.map((frame) => Number(frame.opacity));
     expect(Math.min(...opacity)).toBeLessThan(.85);
-    expect(Math.max(...opacity)).toBe(1);
+    expect(Math.max(...opacity)).toBeCloseTo(1, 3);
     await expect(stage).toHaveAttribute("data-phase", "orbit");
-    await expect.poll(() => stage.locator("img").evaluate((element) =>
+    await expect.poll(() => stage.locator(".todo-flight-bird").evaluate((element) =>
       Number(element.getAnimations()[0].currentTime))).toBeGreaterThan(1120);
     expect(await phases(page)).toEqual(["orbit"]);
     await expect(cards).toHaveAttribute("aria-busy", "true");
@@ -162,7 +162,7 @@ test("取得失敗では飛行を消し、再試行で確認した0件だけを�
   await expect(cards.getByRole("alert")).toContainText("タスクを取得できませんでした");
   await expect(stage).toHaveCount(0);
   await expect(greeting).toBeHidden();
-  await expect(page.locator("#mobile-sky")).toBeHidden();
+  await expect(page.locator(".todo-compact-banner")).toBeHidden();
 
   const retry = gate();
   await page.route(route, async (request) => {
@@ -179,7 +179,7 @@ test("取得失敗では飛行を消し、再試行で確認した0件だけを�
     await expect(stage).toHaveCount(0);
     await expect(cards.getByRole("article")).toHaveCount(0);
     await expect(page.locator("#todo-empty-status")).toHaveText("いま返信が必要なタスクはありません。");
-    expect((await phases(page))?.at(-1)).toBe("orbit");
+    expect((await phases(page))?.at(-1)).toBe("greet");
   } finally {
     retry.release();
   }

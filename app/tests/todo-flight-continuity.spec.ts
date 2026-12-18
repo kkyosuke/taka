@@ -32,7 +32,7 @@ for (const { width, height, elapsed, result, octet } of [
       await page.goto("/?todo-central-orbit=1#todo");
       const cards = page.locator("#cards");
       const stage = page.locator(".todo-flight-stage");
-      const bird = stage.locator("img");
+      const bird = stage.locator(".todo-flight-bird");
       const navBird = page.locator(".home-icon .bird");
       await expect(stage).toHaveAttribute("data-phase", "orbit");
       await expect(navBird).toBeVisible();
@@ -40,6 +40,19 @@ for (const { width, height, elapsed, result, octet } of [
       await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
       const navOrb = page.locator(".home-icon");
       const orbBefore = await navOrb.boundingBox();
+      const sides = await bird.evaluate((flock) => {
+        const images = Array.from(flock.querySelectorAll("img"));
+        return {
+          source: images.map((image) => image.getAttribute("src")),
+          eyes: images.map((image) => {
+            const effect = image.getAnimations()[0].effect as KeyframeEffect;
+            const keys = effect.getKeyframes();
+            return [Number(keys[0].opacity), Number(keys[Math.floor(keys.length / 2)].opacity)];
+          }),
+        };
+      });
+      expect(sides.source).toEqual(["/brand/hayate-profile.svg", "/brand/hayate-profile.svg", "/brand/mascot.svg"]);
+      expect(sides.eyes).toEqual([[1, 0], [0, 1], [0, 0]]);
 
       const geometry = await bird.evaluate((element) => {
         const animation = element.getAnimations()[0];
@@ -100,55 +113,54 @@ for (const { width, height, elapsed, result, octet } of [
       }, elapsed);
       await page.evaluate(() => window.visualViewport?.dispatchEvent(new Event("resize")));
       await expect(stage).toHaveAttribute("data-phase", "orbit");
-      if (result === "card") {
-        // Observe the exact next native animation, not the outgoing effect
-        // briefly listed by Chromium during a compositing style flush.
-        await page.evaluate((reference) => {
-          const state = window as typeof window & { todoMeasuredSplice?: Promise<Splice> };
-          const original = Element.prototype.animate;
-          state.todoMeasuredSplice = new Promise<Splice>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              Element.prototype.animate = original;
-              reject(new Error("Missing incoming bird animation"));
-            }, 2500);
-            Element.prototype.animate = function (frames, options) {
-              const incoming = original.call(this, frames, options);
-              if (!this.matches(".todo-flight-bird")) return incoming;
-              Element.prototype.animate = original;
-              clearTimeout(timer);
-              const effect = incoming.effect as KeyframeEffect;
-              const sampled = effect.getKeyframes();
-              const read = (entry: ComputedKeyframe) => {
-                const m = new DOMMatrixReadOnly(String(entry.transform));
-                return [m.e, m.f, Math.hypot(m.a, m.b), Math.atan2(m.b, m.a) * 180 / Math.PI, Number(entry.opacity)];
-              };
-              const a = read(sampled[0]), b = read(sampled[1]);
-              const step = Number(effect.getTiming().duration) * sampled[1].computedOffset!;
-              resolve({ sameBird: this === reference.element, pose: a, speed: a.map((v, i) => (b[i] - v) / step) });
-              return incoming;
+      // Observe the exact next native animation, not the outgoing effect
+      // briefly listed by Chromium during a compositing style flush.
+      await page.evaluate((reference) => {
+        const state = window as typeof window & { todoMeasuredSplice?: Promise<Splice> };
+        const original = Element.prototype.animate;
+        state.todoMeasuredSplice = new Promise<Splice>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            Element.prototype.animate = original;
+            reject(new Error("Missing incoming bird animation"));
+          }, 2500);
+          Element.prototype.animate = function (frames, options) {
+            const incoming = original.call(this, frames, options);
+            if (!this.matches(".todo-flight-bird")) return incoming;
+            Element.prototype.animate = original;
+            clearTimeout(timer);
+            const effect = incoming.effect as KeyframeEffect;
+            const sampled = effect.getKeyframes();
+            const read = (entry: ComputedKeyframe) => {
+              const m = new DOMMatrixReadOnly(String(entry.transform));
+              return [m.e, m.f, Math.hypot(m.a, m.b), Math.atan2(m.b, m.a) * 180 / Math.PI, Number(entry.opacity)];
             };
-          });
-        }, handoff);
-      }
+            const a = read(sampled[0]), b = read(sampled[1]);
+            const step = Number(effect.getTiming().duration) * sampled[1].computedOffset!;
+            resolve({ sameBird: this === reference.element, pose: a, speed: a.map((v, i) => (b[i] - v) / step) });
+            return incoming;
+          };
+        });
+      }, handoff);
+
       release();
       await expect(cards).not.toHaveAttribute("aria-busy", "true");
       if (result === "zero") {
         await expect(page.getByRole("heading", { name: /お疲れさま.*0件/ })).toBeVisible();
-        await expect(stage).toHaveCount(0);
         await expect(cards.getByRole("article")).toHaveCount(0);
       } else {
-        const card = cards.getByRole("article");
-        await expect(card.getByRole("heading", { name: "すぐ読める実カード" })).toBeVisible();
-        const joined = await page.evaluate(() => (
-          window as typeof window & { todoMeasuredSplice: Promise<Splice> }
-        ).todoMeasuredSplice);
-        expect(joined.sameBird).toBe(true);
-        const { oldPose, oldVelocity } = await handoff.evaluate(({ oldPose, oldVelocity }) => ({ oldPose, oldVelocity }));
-        for (const [i, previous] of oldPose.entries()) expect(joined.pose[i]).toBeCloseTo(previous, 3);
-        expect(Math.hypot(joined.speed[0] - oldVelocity[0], joined.speed[1] - oldVelocity[1])).toBeLessThan(.11);
-        await expect(stage).toHaveCount(0);
-        await expect(card.locator(".todo-perched-bird")).toBeVisible();
+        await expect(cards.getByRole("article").getByRole("heading", { name: "すぐ読める実カード" })).toBeVisible();
       }
+      const joined = await page.evaluate(() => (
+        window as typeof window & { todoMeasuredSplice: Promise<Splice> }
+      ).todoMeasuredSplice);
+      expect(joined.sameBird).toBe(true);
+      const { oldPose, oldVelocity } = await handoff.evaluate(({ oldPose, oldVelocity }) => ({ oldPose, oldVelocity }));
+      for (const [i, previous] of oldPose.entries()) expect(joined.pose[i]).toBeCloseTo(previous, 3);
+      expect(Math.hypot(joined.speed[0] - oldVelocity[0], joined.speed[1] - oldVelocity[1])).toBeLessThan(.11);
+      await expect(stage).toHaveCount(0);
+      const resting = page.locator(result === "zero" ? ".todo-compact-banner img" : ".todo-perched-bird");
+      await expect(resting).toBeVisible();
+      await expect(resting).toHaveAttribute("src", "/brand/mascot.svg");
       await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
       expect(await navOrb.boundingBox()).toEqual(orbBefore);
     } finally {

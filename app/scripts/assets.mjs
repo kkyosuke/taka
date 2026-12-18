@@ -14,6 +14,7 @@ for (const asset of [
   "icon.svg",
   "wordmark.svg",
   "mascot.svg",
+  "hayate-profile.svg",
   "icon-192.png",
   "icon-512.png",
 ]) {
