@@ -30,6 +30,10 @@ test("表示中の候補だけを重複なしで数え、実際に着手でき�
     { id: "due", count: 1, assignee: null },
   ]);
   assert.deepEqual(readyPrerequisites(tasks, [], now), []);
+  for (const excluded of ["future", "intake", "disabled", "completed", "cancelled", "working", "blocked", "missing"]) {
+    const inputs = tasks.filter(({ id }) => id === excluded || id === "child");
+    assert.deepEqual(readyPrerequisites(inputs, [{ id: "active", name: "担当AI" }], now), [], excluded);
+  }
   assert.deepEqual(readyPrerequisites(tasks, [{ id: "active", name: "担当AI" }], new Date(now.getTime() - 1)).map(({ id }) => id), [
     "free", "reserved", "next-candidate",
   ]);
