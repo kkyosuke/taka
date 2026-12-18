@@ -55,7 +55,7 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
     await shot("edit");
     await btn("依頼を登録").click();
     await expect(d.getByRole("heading", { name: "実装する" })).toBeVisible();
-    await expect(d).toContainText("先行待ち 1件");
+    await expect(d).toContainText("先行タスク待ち 1件");
     await expect(d).toContainText("優先度 緊急");
     await expect(d).toContainText("2028/04/30");
     await expect(d.getByRole("link", { name: /新機能/ })).toBeVisible();

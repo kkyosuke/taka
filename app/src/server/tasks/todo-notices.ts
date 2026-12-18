@@ -1,0 +1,83 @@
+import { and, desc, eq, gte, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import { agent } from "../db/schema/board.ts";
+import { task, taskCandidate, taskState } from "../db/schema/task.ts";
+import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
+import type { TaskDatabase } from "../db/queries.ts";
+import type { Actor } from "./identity.ts";
+import { bad, fields, forbidden, value, type Input } from "./validation.ts";
+import { HOUR } from "../schedules/clock.ts";
+
+const expiry = 7 * 24 * HOUR;
+const maxNotices = 30;
+type Key = { kind: "stalled" | "dependency"; taskId: string; eventId: string };
+
+function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
+  const from = new Date(now.getTime() - expiry);
+  const noAck = (taskId: typeof task.id | typeof dependencyNotice.taskId, eventId: typeof taskState.latestEventId | typeof dependencyNotice.eventId, kind: Key["kind"]) =>
+    notExists(db.select({ id: todoNoticeRead.taskId }).from(todoNoticeRead).where(and(
+      eq(todoNoticeRead.boardId, boardId), eq(todoNoticeRead.kind, kind),
+      eq(todoNoticeRead.taskId, taskId), eq(todoNoticeRead.eventId, eventId),
+    )));
+  const stalled = db.select({
+    taskId: task.id, eventId: taskState.latestEventId, title: task.title, at: taskState.updatedAt,
+  }).from(taskState).innerJoin(task, eq(task.id, taskState.taskId))
+    .where(and(eq(taskState.boardId, boardId), eq(taskState.status, "in_progress"), isNotNull(taskState.latestEventId),
+      gte(taskState.updatedAt, new Date(from.getTime() - HOUR)), lte(taskState.updatedAt, new Date(now.getTime() - HOUR)),
+      key ? and(eq(task.id, key.taskId), eq(taskState.latestEventId, key.eventId)) : noAck(task.id, taskState.latestEventId, "stalled")))
+    .orderBy(desc(taskState.updatedAt), task.id).limit(key ? 1 : maxNotices);
+  const reservation = alias(agent, "todo_reservation");
+  const dependencies = db.select({
+    taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
+    scheduledAt: task.scheduledAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
+    activeReservation: reservation.id, assignee: reservation.name,
+    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`,
+    candidate: taskCandidate.taskId,
+  }).from(dependencyNotice).innerJoin(task, and(eq(task.id, dependencyNotice.taskId), eq(task.boardId, dependencyNotice.boardId)))
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+    .leftJoin(reservation, and(eq(reservation.id, task.assignedAgentId), eq(reservation.boardId, task.boardId), isNull(reservation.disabledAt)))
+    .where(and(eq(dependencyNotice.boardId, boardId), eq(taskState.status, "pending"),
+      gte(dependencyNotice.at, from), lte(dependencyNotice.at, now),
+      sql`NOT EXISTS (SELECT 1 FROM task_blocker b WHERE b.task_id = ${task.id})`,
+      // Withdrawn scheduled occurrences aren't visible in the task list.
+      or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
+      key ? and(eq(task.id, key.taskId), eq(dependencyNotice.eventId, key.eventId)) : noAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency")))
+    .orderBy(desc(dependencyNotice.at), task.id).limit(key ? 1 : maxNotices);
+  return { stalled, dependencies };
+}
+
+export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date) {
+  if (!actor.userId) forbidden();
+  const { stalled, dependencies } = queries(db, actor.boardId, now);
+  const [stalls, releases] = await Promise.all([stalled, dependencies]);
+  return [
+    ...stalls.flatMap(({ eventId, at, ...item }) => eventId ? [{
+      ...item, eventId, kind: "stalled" as const, at: new Date(at.getTime() + HOUR),
+    }] : []),
+    ...releases.map(({ taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, activeReservation, hasAgent, assignee, candidate }) => ({
+      taskId, eventId, title, at, kind: "dependency" as const, assignee,
+      eligibility: scheduledAt && scheduledAt > now ? "scheduled"
+        : intake && !assignedAgentId ? "intake"
+          : !candidate || (assignedAgentId ? !activeReservation : !hasAgent) ? "unavailable"
+            : activeReservation ? "reserved" : "available",
+    })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.taskId.localeCompare(b.taskId)).slice(0, maxNotices);
+}
+
+export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: Input, now = new Date()) {
+  if (!actor.userId) forbidden();
+  fields(input, "kind", "taskId", "eventId");
+  const { kind } = input;
+  if (kind !== "dependency" && kind !== "stalled") bad();
+  const taskId = value(input.taskId, 128);
+  const eventId = value(input.eventId, 128);
+  const { dependencies, stalled } = queries(db, actor.boardId, now, { taskId, eventId, kind });
+  const current = kind === "dependency" ? await dependencies : await stalled;
+  // A notice may be stale or already resolved by the time the owner clicks.
+  // Treat that as an idempotent dismissal; no cross-board information leaks.
+  if (current.length) {
+    await db.insert(todoNoticeRead).values({ boardId: actor.boardId, kind, taskId, eventId }).onConflictDoNothing();
+  }
+  return { read: true };
+}

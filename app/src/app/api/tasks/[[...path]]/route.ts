@@ -3,6 +3,7 @@ import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
+import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
 import { decideFollowup, followupDetail } from "@/server/tasks/followups";
 import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
 import {
@@ -71,6 +72,8 @@ async function respond(request: Request, context: Context) {
         );
       missing();
     }
+    if (id === "todo-notices" && path.length === 1 && method === "POST")
+      return json(await markTodoNoticeRead(db, actor, await parseBody(request)));
     if (id === "notifications" && path.length === 1) {
       if (method === "GET") return json(await preferences(db, actor));
       if (method === "PATCH")

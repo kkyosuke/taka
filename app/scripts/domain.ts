@@ -38,6 +38,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0016_followup_proposals", read("0016_followup_proposals.sql")],
     ["0017_task_numbers", read("0017_task_numbers.sql")],
     ["0018_structured_authoring", read("0018_structured_authoring.sql")],
+    ["0019_todo_notices", read("0019_todo_notices.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

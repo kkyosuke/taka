@@ -28,7 +28,7 @@ function planLabels(t, full = false) {
     labels.push('<span class="plan-label late">停滞中</span>');
   if (t.blockedBy.length && t.status === "pending")
     labels.push(
-      `<span class="plan-label">先行待ち ${t.blockedBy.length}件</span>`,
+      `<span class="plan-label">先行タスク待ち ${t.blockedBy.length}件</span>`,
     );
   if (!full && t.parentId)
     labels.push('<span class="plan-label">サブタスク</span>');
@@ -292,6 +292,67 @@ window.takaBoard = (() => {
     el.innerHTML =
       'タスクを更新できませんでした。<button type="button" data-board-retry>再読み込み</button>';
   }
+  let notices = [];
+  let latestNoticeProjection = "";
+  const acknowledgedThisSession = new Set();
+  const noticeKey = (n) => [n.kind, n.taskId, n.eventId].join(":");
+  function renderNotices(items) {
+    items = items.filter((item) => !acknowledgedThisSession.has(noticeKey(item)));
+    const projection = JSON.stringify(items);
+    if (projection === latestNoticeProjection) return;
+    latestNoticeProjection = projection;
+    notices = items;
+    const panel = $("#todo-notices");
+    const list = panel.querySelector("ul");
+    const focused = document.activeElement;
+    const focusedKey = list.contains(focused) && focused.closest("li")?.dataset.noticeKey;
+    const focusedKind = focused?.matches("a") ? "a" : "button";
+    panel.hidden = items.length === 0;
+    if (panel.hidden) panel.open = false;
+    panel.querySelector("summary b").textContent = items.length;
+    const labels = {
+      available: "引き受け候補になりました。",
+      reserved: "担当予定のAIが引き受けられます。",
+      scheduled: "実行予定の時刻を待っています。",
+      intake: "担当の振り分けを待っています。",
+      unavailable: "引き受け可能なAIがいません。",
+    };
+    list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
+      <a href="${escapeHtml(link({ id: item.taskId }, "tasks"))}">${escapeHtml(item.title)}</a>
+      <p>${item.kind === "stalled" ? "1時間以上、進捗の報告がありません。" : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
+      <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}">確認済みにする</button>
+    </li>`).join("");
+    if (focusedKey) {
+      const replacement = [...list.children].find((li) => li.dataset.noticeKey === focusedKey)?.querySelector(focusedKind);
+      (replacement || (panel.hidden ? $("#page-todo") : panel.querySelector("summary"))).focus({ preventScroll: true });
+    }
+  }
+  async function acknowledgeNotice(event) {
+    const button = event.target.closest("button[data-todo-read]");
+    if (!button || button.disabled) return;
+    const notice = notices[Number(button.dataset.todoRead)];
+    if (!notice) return;
+    const { taskId, eventId, kind } = notice;
+    const alert = $("#todo-notices [role=alert]");
+    alert.hidden = true;
+    button.disabled = true;
+    try {
+      await api("todo-notices", "POST", { taskId, eventId, kind });
+      const hadFocus = document.activeElement === button || document.activeElement === document.body;
+      // A poll that started before the POST may still carry the old unread row.
+      acknowledgedThisSession.add(noticeKey(notice));
+      renderNotices(notices);
+      if (hadFocus && document.activeElement === document.body) {
+        const panel = $("#todo-notices");
+        (panel.hidden ? $("#page-todo") : panel.querySelector("summary")).focus({ preventScroll: true });
+      }
+      void sync();
+    } catch (error) {
+      button.disabled = false;
+      alert.textContent = error.message;
+      alert.hidden = false;
+    }
+  }
   async function sync(force = false) {
     if (
       !force &&
@@ -323,7 +384,9 @@ window.takaBoard = (() => {
           $("#cards .outgoing"))
       )
         return;
-      const serialized = JSON.stringify(snapshot);
+      const { todoNotices = [], ...snapshotContent } = snapshot;
+      renderNotices(todoNotices);
+      const serialized = JSON.stringify(snapshotContent);
       $("#load-state").hidden = true;
       const recovered = boardRefreshFailed;
       boardRefreshFailed = false;
@@ -333,7 +396,7 @@ window.takaBoard = (() => {
       }
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
-      apply(snapshot);
+      apply(snapshotContent);
       setDate();
       lastSnapshot = serialized;
       refresh();
@@ -696,6 +759,8 @@ window.takaBoard = (() => {
   }
 
   function start() {
+    $("#page-todo").tabIndex = -1;
+    $("#todo-notices").onclick = acknowledgeNotice;
     document.addEventListener("click", (event) => {
       const button = event.target.closest("[data-assignment]");
       if (button) editAssignment(button);

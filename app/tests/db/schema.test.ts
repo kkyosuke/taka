@@ -34,7 +34,7 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE"],
+    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -751,4 +751,117 @@ test("D1 board-local task numbers backfill consistently and survive concurrency 
   assert.equal(await previous.prepare("SELECT number FROM task_number WHERE task_id='num-other'").first("number"), 1);
   assert.ok((await boardSnapshot(numbered, human)).tasks.some((task) => task.id === "num-next" && task.number === 6));
   await assert.rejects(exec("UPDATE task_number SET number=8 WHERE task_id='num-next'"), /immutable task number/);
+});
+
+test("D1 Todo notices fire once on real last completion and active-work episodes, not edits or replies", async () => {
+  const { listTodoNotices, markTodoNoticeRead } = await import("../../src/server/tasks/todo-notices.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const foreign = { boardId: "two", userId: "v" };
+  const worker = { boardId: "one", agentId: "a" };
+  const base = Date.now() - 20_000;
+  const hour = 3_600_000;
+  const first = "notice-first";
+  const second = "notice-second";
+  const next = "notice-next";
+  const intake = "notice-intake";
+  const slot = "notice-scheduled";
+  const seed = (id: string, deps: string[] = [], routed = false) => run(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at,dependency_ids,intake) VALUES (?,'one','a',?,'',?,?,?)", id, id, base, JSON.stringify(deps), Number(routed),
+  );
+  const event = (id: string, taskId: string, sequence: number, kind: string, at: number) => run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES (?,?,?,?,?,'a',?)",
+    id, taskId, sequence, kind, at, kind === "claim" ? null : "報告",
+  );
+  const notices = (at = base + 1000) => listTodoNotices(appDb, owner, new Date(at));
+  const linkage = async (id: string, at?: number) => (await notices(at)).filter((n) => n.taskId === id);
+  const expectEligibility = async (id: string, mode: string, at?: number) => {
+    const matches = await linkage(id, at);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].kind, "dependency");
+    assert.equal(matches[0].kind === "dependency" && matches[0].eligibility, mode);
+    return matches[0];
+  };
+  await seed(first);
+  await seed(second);
+  await seed(next, [first, second]);
+  await seed(intake, [second], true);
+  await run("INSERT INTO schedule(id,board_id,created_by,created_at) VALUES('notice-s','one','a',?)", base);
+  await run("INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute) VALUES('notice-s',?,'one','a',1,'予定','','Asia/Tokyo','hourly',0)", base);
+  await run("INSERT INTO task(id,board_id,title,description,created_at,schedule_id,revision_at,scheduled_at,dependency_ids) VALUES (?,'one','予定','',?,'notice-s',?,?,?)", slot, base, base, base + hour, JSON.stringify([second]));
+  await event("notice-a-claim", first, 1, "claim", base + 1);
+  await event("notice-b-claim", second, 1, "claim", base + 2);
+  await event("notice-a-done", first, 2, "complete", base + 3);
+  assert.deepEqual(await linkage(next), []);
+  await event("notice-b-done", second, 2, "complete", base + 4);
+  assert.deepEqual((await linkage(next)).map((n) => n.eventId), ["notice-b-done"]);
+  const released = await expectEligibility(next, "available");
+  await expectEligibility(intake, "intake");
+  await expectEligibility(slot, "scheduled");
+  await expectEligibility(slot, "available", base + hour);
+  const { assignTask } = await import("../../src/server/tasks/service.ts");
+  await assignTask(appDb, owner, intake, { agentId: "b", assignmentVersion: 0 });
+  await expectEligibility(intake, "reserved");
+  await run("UPDATE agent SET disabled_at=? WHERE id='b'", base + 6);
+  await expectEligibility(intake, "unavailable");
+  await run("UPDATE agent SET disabled_at=NULL WHERE id='b'");
+  const key = { kind: released.kind, taskId: released.taskId, eventId: released.eventId };
+  await assert.rejects(markTodoNoticeRead(appDb, worker, key, new Date(base + 1000)), { status: 403 });
+  await markTodoNoticeRead(appDb, foreign, key, new Date(base + 1000));
+  assert.equal((await linkage(next)).length, 1);
+  await Promise.all([markTodoNoticeRead(appDb, owner, key, new Date(base + 1000)), markTodoNoticeRead(appDb, owner, key, new Date(base + 1000))]);
+  assert.deepEqual(await linkage(next), []);
+  assert.deepEqual(await linkage(slot, base + 8 * 24 * hour), []);
+
+  // Cancellation is not completion. Repointing the link to already-completed work is not a notice.
+  await seed("notice-cancel");
+  await seed("notice-blocked", ["notice-cancel"]);
+  await controlTask(appDb, owner, "notice-cancel", "cancel", { version: 0 });
+  assert.deepEqual(await linkage("notice-blocked", Date.now()), []);
+  assert.deepEqual((await detail(appDb, owner, "notice-blocked")).blockedBy, ["notice-cancel"]);
+  await run("UPDATE task SET dependency_ids=? WHERE id='notice-blocked'", JSON.stringify([second]));
+  assert.deepEqual(await linkage("notice-blocked"), []);
+  // A truly new dependency episode can fire again, even after the old one was seen.
+  await seed("notice-new-blocker");
+  await run("UPDATE task SET dependency_ids=? WHERE id=?", JSON.stringify(["notice-new-blocker"]), next);
+  await event("notice-new-claim", "notice-new-blocker", 1, "claim", base + 7);
+  await event("notice-new-done", "notice-new-blocker", 2, "complete", base + 8);
+  assert.deepEqual((await linkage(next)).map((n) => n.eventId), ["notice-new-done"]);
+  await run("UPDATE task SET dependency_ids='[]' WHERE id=?", next);
+  assert.deepEqual(await linkage(next), []);
+
+  const stalled = "notice-stalled";
+  await seed(stalled);
+  await event("notice-stall-claim", stalled, 1, "claim", base + 9);
+  assert.deepEqual(await linkage(stalled, base + 9 + hour - 1), []);
+  const [warning] = await linkage(stalled, base + 9 + hour);
+  assert.equal(warning.kind, "stalled");
+  await markTodoNoticeRead(appDb, owner, { kind: warning.kind, taskId: warning.taskId, eventId: warning.eventId }, new Date(base + 9 + hour));
+  assert.deepEqual(await linkage(stalled, base + 9 + hour), []);
+  await event("notice-stall-progress", stalled, 2, "progress", base + 10);
+  assert.equal((await linkage(stalled, base + 10 + hour))[0].eventId, "notice-stall-progress");
+  await event("notice-stall-question", stalled, 3, "question", base + 11);
+  assert.deepEqual(await linkage(stalled, base + 11 + hour), []);
+  await run("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,user_id,question_id,body) VALUES('notice-stall-reply',?,4,'reply',?,'u','notice-stall-question','返信')", stalled, base + 12);
+  assert.deepEqual(await linkage(stalled, base + 12 + hour), []);
+  await event("notice-stall-resume", stalled, 5, "resume", base + 13);
+  assert.equal((await linkage(stalled, base + 13 + hour))[0].eventId, "notice-stall-resume");
+  assert.deepEqual(await linkage(stalled, base + 13 + 8 * 24 * hour), []);
+});
+
+test("todo notice migration does not replay already-cleared dependencies", async () => {
+  const db = await mf.getD1Database("NOTICE_UPGRADE");
+  const dir = new URL("../../drizzle/", import.meta.url);
+  const file = (await readdir(dir)).find((name) => name.endsWith("_todo_notices.sql"))!;
+  const index = Number(file.slice(0, 4));
+  await migrate(db, 0, index - 1);
+  const seed = (sql: string) => db.prepare(sql).run();
+  await seed("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','upgrade-notice@example.test',0,0)");
+  await seed("INSERT INTO board VALUES ('b','u',0)");
+  await seed("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','AI',0)");
+  await seed("INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES ('history','b','a','既存','',0)");
+  await seed(`INSERT INTO task(id,board_id,created_by,title,description,created_at,dependency_ids) VALUES ('future','b','a','後続','',0,'["history"]')`);
+  await seed("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('claim','history',1,'claim',10,'a')");
+  await seed("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES ('done','history',2,'complete',11,'a','完了')");
+  await migrate(db, index, index);
+  assert.equal(await db.prepare("SELECT count(*) AS count FROM todo_dependency_notice").first("count"), 0);
 });

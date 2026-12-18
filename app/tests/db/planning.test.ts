@@ -221,12 +221,12 @@ test("中止は本人のみ。質問、進捗、再実行の重複と履歴の�
   await assert.rejects(claim(one.id), conflict);
   assert.deepEqual(await ready(), []);
 });
-test("停滞は進行中とAI再開待ちの1時間以上。人の返信待ちや終了済みは除外", () => {
+test("停滞は1時間以上進行中の場合のみ。質問、再開待ち、終了済みは除外", () => {
   const check = (status: string, latestKind: string, ms = 3600000) =>
     isStalled({ status, latestKind, updatedAt: new Date(0) }, new Date(ms));
   assert.ok(check("in_progress", "claim"));
   assert.ok(!check("in_progress", "claim", 3599999));
-  assert.ok(check("waiting_for_input", "reply"));
+  assert.ok(!check("waiting_for_input", "reply"));
   assert.ok(!check("waiting_for_input", "question"));
   assert.ok(!check("cancelled", "reply"));
   assert.ok(!check("completed", "complete"));
