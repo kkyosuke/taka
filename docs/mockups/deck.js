@@ -147,3 +147,39 @@ async function advanceCard(deck, action) {
     (sending ? "送信しました。" : "スキップしました。") +
     ($("#cards h1, #cards strong")?.textContent || "返信待ちはありません。");
 }
+
+// Soft keyboards typically shrink only the visual viewport, but WebViews
+// can resize the layout viewport too. Keep the normal height per width.
+function watchTodoKeyboard() {
+  const viewport = window.visualViewport;
+  const touch = matchMedia("(any-pointer: coarse)");
+  const todo = $("#page-todo");
+  const heights = new Map();
+  let open = false;
+  const update = () => {
+    const { clientWidth: width, clientHeight: layoutHeight } =
+      document.documentElement;
+    const height = viewport?.height ?? layoutHeight;
+    const atNormalScale = Math.abs((viewport?.scale ?? 1) - 1) < 0.02;
+    if (!touch.matches || !phone.matches || !atNormalScale) {
+      open = false;
+      document.body.classList.remove("todo-keyboard-open");
+      return;
+    }
+
+    const editing = !todo.hidden && todo.contains(document.activeElement) &&
+      document.activeElement.matches("textarea:not(:read-only)");
+    const normal = Math.max(heights.get(width) ?? 0, layoutHeight);
+    if (normal > (heights.get(width) ?? 0)) heights.set(width, normal);
+    // Address-bar motion is much smaller than a docked software keyboard.
+    const minimumDrop = Math.max(120, Math.min(180, normal * 0.22));
+    open = !todo.hidden && (editing || open) && normal - height >= minimumDrop;
+    document.body.classList.toggle("todo-keyboard-open", open);
+  };
+  viewport?.addEventListener("resize", update);
+  window.addEventListener("resize", update);
+  window.addEventListener("hashchange", update);
+  document.addEventListener("focusin", update);
+  document.addEventListener("focusout", () => queueMicrotask(update));
+  update();
+}

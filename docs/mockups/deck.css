@@ -6,6 +6,10 @@
   clip-path: inset(50%);
 }
 @media (max-width: 800px) {
+  body.todo-keyboard-open:has(#page-todo:not([hidden])) nav[aria-label="メイン"] {
+    visibility: hidden;
+    pointer-events: none;
+  }
   body:has(#page-todo:not([hidden])) {
     overflow-x: clip;
   }
