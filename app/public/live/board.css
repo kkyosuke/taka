@@ -794,9 +794,6 @@ body:has(#request-editor[open]) {
   padding-left: 16px;
   font-size: 14px;
 }
-#board:not(.single) .column:nth-child(5) {
-  grid-column: 1/-1;
-}
 #settings-content .s-banner > div {
   max-width: calc(100% - 112px);
 }
