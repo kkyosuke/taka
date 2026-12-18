@@ -38,7 +38,7 @@ export function agentClient(page: Page, token: string) {
 
 export async function submitEmailCode(page: Page, email: string) {
   await page.getByLabel("メールアドレス").fill(email);
-  await page.getByRole("button", { name: "確認コードを送信" }).click();
+  await page.getByRole("button", { name: "次へ" }).click();
   await expect(page.getByLabel("確認コード")).toBeVisible();
   const [to, otp] = (
     await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
