@@ -24,8 +24,13 @@ test("管理者が審査用IDを作成し、スマホで再試行、PCでOAuth�
     await expect(title).toHaveText("アカウント設定");
   }
   await page.goto("/admin/users");
-  await page.getByRole("button", { name: "ユーザーを作成" }).click();
+  await page
+    .getByRole("button", { name: "アカウントを作成", exact: true })
+    .click();
   const form = page.getByRole("dialog");
+  await expect(
+    form.getByRole("heading", { name: "アカウントを作成", exact: true }),
+  ).toBeVisible();
   await form.getByLabel("ログインID").fill(id);
   await form.getByLabel("パスワード").fill(password);
   await form.getByRole("button", { name: "ID・パスワードで作成" }).click();

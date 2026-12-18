@@ -118,7 +118,7 @@ function render() {
       : page === "operators" && canManage()
         ? button("operator", icon("plus") + "運営者を追加", "", "action")
         : hosted && page === "users" && canManage()
-          ? button("createUser", icon("plus") + "ユーザーを作成", "", "action")
+          ? button("createUser", icon("plus") + "アカウントを作成", "", "action")
           : "";
   if (page === "dashboard") {
     dashboard();
@@ -427,8 +427,8 @@ const confirmButton = (text, style = "action") =>
 function createUser() {
   if (!hosted || !canManage()) return;
   openDialog(
-    "ユーザーを作成",
-    `<div class="inset">ID・パスワードでログインする一般ユーザーです。専用のボードが作られます。メール認証とパスキーは使えません。</div>
+    "アカウントを作成",
+    `<div class="inset">審査用の一般アカウントです。ID・パスワードでログインします。専用のボードが作られます。メール認証とパスキーは使えません。</div>
     <label>ログインID<input name="loginId" autocomplete="off" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{2,63}" placeholder="例　review-user"></label>
     <p>英数字で始まる3〜64文字。英数字と - _ が使えます。大文字・小文字は区別しません。</p>
     <label>表示名（任意）<input name="name" maxlength="64" placeholder="省略時はログインID"></label>
@@ -441,7 +441,7 @@ function createUser() {
         loginId: data.get("loginId"),
         name: data.get("name"),
         password: data.get("password"),
-      }, "ユーザーを作成しました。", true);
+      }, "アカウントを作成しました。", true);
     },
   );
   const form = modal.querySelector("form");
