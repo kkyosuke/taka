@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { agentClient, authenticate, confirmPolicies, registerAgent } from "./task-client";
 
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.214" } });
+
 test("未ログイン時は表示せず、同意済みアカウントが現在のプランを確認できる", async ({ page }) => {
   await page.goto("/account");
   await expect(page).toHaveURL(/\/login$/);
