@@ -14,6 +14,8 @@ import { user } from "./auth.ts";
 import { agent, board, project } from "./board.ts";
 import { schedule, scheduleRevision } from "./schedule.ts";
 
+export const priorities = ["urgent", "high", "normal", "low"] as const;
+
 export const task = sqliteTable(
   "task",
   {
@@ -22,6 +24,17 @@ export const task = sqliteTable(
       .notNull()
       .references(() => board.id),
     projectId: text("project_id"),
+    priority: text("priority", { enum: priorities })
+      .notNull()
+      .default("normal"),
+    dueOn: text("due_on"),
+    parentId: text("parent_id").references((): AnySQLiteColumn => task.id),
+    dependencyIds: text("dependency_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    cancelledAt: integer("cancelled_at", { mode: "timestamp_ms" }),
+    retryOf: text("retry_of").references((): AnySQLiteColumn => task.id),
     title: text("title").notNull(),
     description: text("description").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -53,6 +66,8 @@ export const task = sqliteTable(
         scheduleRevision.effectiveAt,
       ],
     }),
+    index("task_parent_idx").on(t.parentId),
+    uniqueIndex("task_retry_uidx").on(t.retryOf),
     uniqueIndex("task_request_uidx").on(t.boardId, t.requestId),
     uniqueIndex("task_occurrence_uidx").on(t.scheduleId, t.scheduledAt),
     index("task_board_time_idx").on(t.boardId, t.createdAt),
@@ -84,6 +99,7 @@ const statuses = [
   "in_progress",
   "waiting_for_input",
   "completed",
+  "cancelled",
 ] as const;
 
 // The first event fixes the assignee. Every write supplies the next sequence number.
@@ -147,13 +163,14 @@ export const taskState = sqliteView("task_state", {
 }).as(sql`
   SELECT t.id AS task_id, t.board_id, first.agent_id AS assignee_id,
     CASE
+      WHEN t.cancelled_at IS NOT NULL THEN 'cancelled'
       WHEN last.id IS NULL THEN 'pending'
       WHEN last.kind IN ('question','reply') THEN 'waiting_for_input'
       WHEN last.kind = 'complete' THEN 'completed'
       ELSE 'in_progress'
     END AS status,
     coalesce(last.sequence, 0) AS version, last.id AS latest_event_id,
-    last.kind AS latest_kind, coalesce(last.occurred_at, t.request_updated_at, t.created_at) AS updated_at
+    last.kind AS latest_kind, coalesce(t.cancelled_at, last.occurred_at, t.request_updated_at, t.created_at) AS updated_at
   FROM task t
   LEFT JOIN task_event first ON first.task_id = t.id AND first.sequence = 1
   LEFT JOIN task_event last ON last.task_id = t.id AND last.sequence = (
@@ -170,7 +187,7 @@ export const taskCandidate = sqliteView("task_candidate", {
 }).as(sql`
   SELECT t.id AS task_id, t.board_id, t.scheduled_at
   FROM task t
-  WHERE NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
+  WHERE t.cancelled_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)
     AND (t.schedule_id IS NULL OR (
       (SELECT enabled FROM schedule_revision r WHERE r.schedule_id=t.schedule_id
         ORDER BY effective_at DESC LIMIT 1) = 1

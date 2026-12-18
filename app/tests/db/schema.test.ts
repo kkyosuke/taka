@@ -1,9 +1,11 @@
+import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
   saveSchedule,
   generateDay,
 } from "../../src/server/schedules/service.ts";
 import {
   boardSnapshot,
+  controlTask,
   recordEvent,
   writeTask,
   saveRequest,
@@ -517,7 +519,7 @@ test("D1 で運営権限、監査と停止処理を一括確定し、古い版�
   );
 });
 
-test("既存の D1 を 0004 に移行して履歴・通知・制約を保ち、Web 依頼を引き受ける", async () => {
+test("既存の D1 を最新版に移行して履歴・通知・制約を保ち、Web 依頼を引き受ける", async () => {
   const upgrade = await mf.getD1Database("UPGRADE");
   await migrate(upgrade, 0, 3);
   await upgrade.batch(
@@ -530,12 +532,14 @@ test("既存の D1 を 0004 に移行して履歴・通知・制約を保ち、W
       "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES ('second','old',2,'question',2,'agent','対象は？')",
     ].map((s) => upgrade.prepare(s)),
   );
-  await migrate(upgrade, 4, 4);
+  await migrate(upgrade, 4, Infinity);
   const database = createAppDatabase(upgrade);
   const human = { userId: "owner", boardId: "board" };
   const ai = { agentId: "agent", boardId: "board" };
   const existing = await detail(database, human, "old");
   assert.equal(existing.title, "既存");
+  assert.equal(existing.priority, "normal");
+  assert.deepEqual(existing.dependencyIds, []);
   assert.equal(existing.requestUpdatedAt, null);
   assert.equal(existing.events.length, 2);
   assert.equal(
@@ -577,4 +581,34 @@ test("既存の D1 を 0004 に移行して履歴・通知・制約を保ち、W
     ),
     { status: 409 },
   );
+});
+
+test("D1 で先行タスクと階層を一括検証し、中止・再実行後も履歴を保持", async () => {
+  const actor = { boardId: "one", agentId: "a" };
+  const owner = { boardId: "one", userId: "u" };
+  const parent = await writeTask(appDb, actor, { title: "親" });
+  const before = await writeTask(appDb, actor, { title: "先行" });
+  const child = await writeTask(appDb, actor, {
+    title: "子",
+    parentId: parent.id,
+    dependencyIds: [before.id],
+  });
+  assert.deepEqual(child.blockedBy, [before.id]);
+  await assert.rejects(
+    writeTask(appDb, actor, { dependencyIds: [parent.id] }, before.id),
+    (e) => taskErrorStatus(e) === 400,
+  );
+  await assert.rejects(
+    append(child.id, 1, "claim", "a", { time: Date.now() }),
+    /invalid task transition/,
+  );
+  const stopped = await controlTask(appDb, owner, child.id, "cancel", {
+    version: 0,
+  });
+  assert.equal(stopped.status, "cancelled");
+  const retry = await controlTask(appDb, owner, child.id, "retry", {
+    version: 0,
+  });
+  assert.deepEqual(retry.blockedBy, [before.id]);
+  assert.equal((await detail(appDb, actor, child.id)).retryId, retry.id);
 });

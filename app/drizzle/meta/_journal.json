@@ -50,6 +50,13 @@
       "when": 1797555603368,
       "tag": "0006_legal_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797559843251,
+      "tag": "0007_task_planning",
+      "breakpoints": true
     }
   ]
 }

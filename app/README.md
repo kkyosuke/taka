@@ -47,6 +47,14 @@ bun run test:e2e
 
 既存の Chromium を使う場合は `CHROMIUM_PATH` に実行ファイルのパスを指定する。テストは専用 DB と localhost の仮想認証器を使い、外部にメールを配信しない。
 
+## タスク計画と稼働状況
+
+既存のローカル環境は `bun run db:migrate` で 0007 を適用する。[計画と進捗の仕様](../docs/task-api.md#計画と進捗)と [MCP 操作例](../docs/mcp.md#子タスクの登録と進捗確認)を参照。
+
+- `node --test tests/db/planning.test.ts` で依存関係、深い階層、競合、停滞判定と再実行を検証する。
+- `bun run test:e2e planning.spec.ts` でスマホからの依頼、AI の着手、PC での中止・再実行と停滞の解消を確認する。
+- `node tests/planning-mutations.mjs` は一時コピーでサービス、DB トリガー、通知の判定を一つずつ変更する。MCP は `bun run --cwd ../mcp test:mutation` で検証する。
+
 ## 通知設定
 
 右上のアイコンから「通知設定」でメールの種類を選ぶ。[配信の設定・ローカルでの確認手順](../docs/notifications.md) を参照。既存環境でも `bun run db:migrate` で配信テーブルとトリガーを追加する。

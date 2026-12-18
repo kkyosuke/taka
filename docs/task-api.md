@@ -44,7 +44,7 @@ unset TAKA_API_KEY
 
 | メソッドとパス | 利用者 | 引数と結果 |
 | --- | --- | --- |
-| GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`q`（タイトル・説明・最新本文）、`claimable_only=true` を組み合わせられる |
+| GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`parentId`、`priority`、`q`（タイトル・説明・最新本文）、`claimable_only=true` を組み合わせられる |
 | GET /projects | 両方 | `{projects: [...]}`。有効なタグの ID、名前、色 |
 | GET /:id | 両方 | タスクと古い順の `events` |
 | POST /requests | 人 | `requestId`（フォームごとに発行した小文字の UUID v4）、`title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。同じボード・同じ ID・同じ内容の再送も元のタスク詳細を 201 で返す。内容が異なれば 409 |
@@ -55,6 +55,8 @@ unset TAKA_API_KEY
 | POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問 |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。完了時は任意の `artifactUrl`（HTTPS）が使える |
+| POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
+| POST /:id/retry | 人 | `version` を照合し、中止・完了後に未着手の単発依頼を1件作る。再送すると同じ依頼を返す |
 | GET /notifications | 人 | [通知設定](notifications.md) を種類ごとの真偽値で取得 |
 | PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で 1 項目を保存 |
 | GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告、定期予定一覧と日本時間の対象日 |
@@ -62,8 +64,16 @@ unset TAKA_API_KEY
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
 
-Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依頼時刻になる。AI 登録分と定期予定の子では `requestUpdatedAt` は null。依頼の編集では履歴の `version` を進めない。更新成功時はタスクの詳細を返す。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`。報告などのイベントを追加するたびに `version` が 0 から 1 ずつ増える。本文は空白のみ不可、5,000 字まで。時刻は UTC で返し、画面では日本時間で表示する。
+Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依頼時刻になる。AI 登録分と定期予定の子では `requestUpdatedAt` は null。依頼の編集では履歴の `version` を進めない。更新成功時はタスクの詳細を返す。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled`。報告などのイベントを追加するたびに `version` が 0 から 1 ずつ増える。本文は空白のみ不可、5,000 字まで。時刻は UTC で返し、画面では日本時間で表示する。
 
 エラーは `{error: "..."}`。入力不備は 400、未認証・無効なキーは 401、権限不足は 403、別ボードや存在しない対象は 404、競合・不正な状態遷移は 409。通信切断や競合時は詳細を再取得し、最新の版、質問 ID と履歴を確認してから再試行する。
 
 同じタスクを [MCP サーバー](mcp.md) からも操作できる。定期予定は MCP で管理する。[子タスクの日次生成](schedules.md) には専用の認証が必要。タスク API 自体は AI を起動しない。
+
+## 計画と進捗
+
+人と AI の登録・編集には `priority`（`urgent` / `high` / `normal` / `low`）、`dueOn`（日本時間 YYYY-MM-DD）、`parentId`、`dependencyIds`（ID の配列）を追加できる。親と期限の解除は null、先行タスクの解除は空配列。変更権限は既存の依頼と同じで、着手後は親・先行タスクを変更できない。無効なリンクや循環は 400。
+
+一覧・詳細には `childIds`、`blockedBy`、`overdue`、`stalled`、`cancelledAt`、`retryOf`、`retryId` を含む。再実行は元の内容・タグ・優先度・期限・先行タスクを持ち、親が終了済みなら独立したタスクになる。定期予定そのものと既存の子タスクは複製しない。中止は完了とみなさないため、先行タスクを中止した場合は後続の依頼を編集し、先行タスクを差し替える。後続も中止して再実行した場合は元の依存関係が残るため、新しい依頼から差し替えられる。
+
+`GET /board` の AI ごとの `lastSeenAt` は API キーと OAuth の最終通信のうち新しい方。`recentlyActive` は有効な接続と直近5分の通信を表す。停滞は報告や返信から1時間を基準に読み出し時に判定し、アプリ内で案内する。

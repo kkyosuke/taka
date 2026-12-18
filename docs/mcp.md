@@ -99,9 +99,9 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 | ツール | 必須の引数 | 任意の引数・用途 |
 | --- | --- | --- |
 | `list_projects` | なし | 有効なタグの ID・名前・色 |
-| `list_tasks` | なし | `status`、`agent_id`、`project_id`、`q`、`claimable_only` で検索 |
+| `list_tasks` | なし | `status`、`agent_id`、`project_id`、`parent_id`、`priority`、`q`、`claimable_only` で検索 |
 | `get_task` | `task_id` | 最新の状態と古い順の `events` |
-| `create_task` | `title` | `description`、`project_id`。未着手で登録 |
+| `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
 | `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
 | `claim_task` | `task_id` | 成功した AI が担当になる |
 | `report_progress` | `task_id`、`version`、`status`、`message` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問 |
@@ -110,9 +110,27 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
 | `update_schedule` | `schedule_id`、`version` と変更する項目 | 登録した AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
 
-結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed` の 4 種類。
+結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled` の 5 種類。
 
 Web の「依頼する」で登録した単発タスクも `list_tasks` の `claimable_only: true` に含まれる。`requestUpdatedAt` があるタスクは人からの依頼。着手前は依頼者だけが編集できる。`claim_task` の応答で最新の依頼内容を確認してから作業を始める。
+
+## 子タスクの登録と進捗確認
+
+例として、親のリリース作業の下に検証タスクを作り、実装とテストデータの準備が両方とも完了してから着手する。`create_task` に次の内容を渡す。ID は実際の値に置き換える。
+
+```json
+{
+  "title": "リリース前の動作確認",
+  "priority": "high",
+  "due_on": "2028-04-30",
+  "parent_id": "release",
+  "dependency_ids": ["implementation", "test-data"]
+}
+```
+
+- `list_tasks` の `parent_id` で直下の子を取得できる。`get_task` の `parentId`、`childIds`、`dependencyIds` と未完了の `blockedBy` を使って関連先をたどる。子の着手に親の完了は不要。未完了の子が残っている間、親は完了できない。
+- `update_task` で期限・親を解除するには該当項目に null、先行タスクを全解除するには空配列を指定する。親・先行タスクの変更は未着手時に限る。優先度は `urgent`、`high`、`normal`、`low` の順。
+- 常時稼働する AI は作業中の `get_task` や候補の `list_tasks` を定期的に実行すると、TAKA が最終通信を記録する。通信だけでは進捗にはならない。作業の節目や外部操作の前に最新の状態を確認し、`cancelled` なら処理を止める。中止・再実行は人の操作。再実行先は別 ID なので改めて引き受ける。
 
 ## 定期予定を使う例
 

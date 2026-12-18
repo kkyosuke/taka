@@ -12,6 +12,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["計画", "change.parentId = values.parent_id", "change.parentId=null"],
+  [
+    "計画",
+    "change.dependencyIds = values.dependency_ids",
+    "change.dependencyIds=[]",
+  ],
+  ["計画", "change.dueOn = values.due_on", "change.dueOn=null"],
+  ["計画", "change.priority = values.priority", 'change.priority="low"'],
   ["定期", ".max(59)", ".max(60)"],
   ["定期", ".max(23)", ".max(24)"],
   ["定期", ".max(7)", ".max(8)"],

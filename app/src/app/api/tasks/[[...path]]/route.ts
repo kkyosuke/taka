@@ -5,6 +5,7 @@ import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
 import {
   boardSnapshot,
+  controlTask,
   detail,
   listProjects,
   listTasks,
@@ -95,12 +96,26 @@ async function respond(request: Request, context: Context) {
       return json(await writeTask(db, actor, input), 201);
     if (method === "PATCH" && path.length === 1)
       return json(await writeTask(db, actor, input, id));
+    if (
+      method === "POST" &&
+      path.length === 2 &&
+      (action === "cancel" || action === "retry")
+    )
+      return json(await controlTask(db, actor, id, action, input));
     if (method === "POST" && path.length === 2)
       return json(await recordEvent(db, actor, id, action, input));
     missing();
   } catch (error) {
     if (error instanceof TaskError)
       return json({ error: error.message }, error.status);
+    if (taskErrorStatus(error) === 400)
+      return json(
+        {
+          error:
+            "親・先行タスクを確認してください。循環する関係や無効なタスクは指定できません。",
+        },
+        400,
+      );
     if (taskErrorStatus(error) === 409)
       return json(
         { error: "操作が競合したか、現在の状態では実行できません。" },

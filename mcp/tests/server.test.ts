@@ -323,3 +323,55 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
     true,
   );
 });
+
+test("計画の親子、期限、優先度、先行タスクを伝え、解除と省略を区別する", async () => {
+  const plan = {
+    priority: "urgent",
+    due_on: "2028-02-29",
+    parent_id: "parent",
+    dependency_ids: ["a", "b"],
+  };
+  assert.deepEqual(
+    (await call("create_task", { title: "child", ...plan })).structuredContent
+      .change,
+    {
+      title: "child",
+      projectId: null,
+      priority: "urgent",
+      dueOn: "2028-02-29",
+      parentId: "parent",
+      dependencyIds: ["a", "b"],
+    },
+  );
+  assert.deepEqual(
+    (
+      await call("update_task", {
+        task_id: "a",
+        due_on: null,
+        parent_id: null,
+        dependency_ids: [],
+      })
+    ).structuredContent.change,
+    { dueOn: null, parentId: null, dependencyIds: [] },
+  );
+  assert.deepEqual(
+    (
+      await call("list_tasks", {
+        status: "cancelled",
+        priority: "high",
+        parent_id: "parent",
+      })
+    ).structuredContent.tasks,
+    [{ status: "cancelled", priority: "high", parentId: "parent" }],
+  );
+  for (const input of [
+    { priority: "immediate" },
+    { due_on: "2027-02-29" },
+    { dependency_ids: [""] },
+  ]) {
+    assert.equal(
+      (await call("create_task", { title: "a", ...input })).isError,
+      true,
+    );
+  }
+});

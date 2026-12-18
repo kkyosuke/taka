@@ -13,6 +13,10 @@ type Change = {
   title?: string;
   description?: string;
   projectId?: string | null;
+  priority?: "urgent" | "high" | "normal" | "low";
+  dueOn?: string | null;
+  parentId?: string | null;
+  dependencyIds?: string[];
 };
 type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 
@@ -33,6 +37,37 @@ export interface TaskOperations {
 }
 
 const id = z.string().trim().min(1).max(128);
+const priority = z.enum(["urgent", "high", "normal", "low"]);
+const planning = {
+  priority: priority.optional(),
+  due_on: z.iso
+    .date()
+    .nullable()
+    .optional()
+    .describe("日本時間の期限日 YYYY-MM-DD。null で解除"),
+  parent_id: id
+    .nullable()
+    .optional()
+    .describe("親タスク ID。null でルートへ移動"),
+  dependency_ids: z
+    .array(id)
+    .optional()
+    .describe("完了を待つ先行タスクの ID 一覧。空配列で解除"),
+};
+function plan(values: {
+  priority?: Change["priority"];
+  due_on?: string | null;
+  parent_id?: string | null;
+  dependency_ids?: string[];
+}) {
+  const change: Change = {};
+  if (values.priority !== undefined) change.priority = values.priority;
+  if (values.due_on !== undefined) change.dueOn = values.due_on;
+  if (values.parent_id !== undefined) change.parentId = values.parent_id;
+  if (values.dependency_ids !== undefined)
+    change.dependencyIds = values.dependency_ids;
+  return change;
+}
 const title = z.string().max(160).trim().min(1);
 const description = z.string().max(10000);
 const version = z
@@ -42,10 +77,10 @@ const version = z
   .describe("直前に読んだタスクの version。競合時は get_task で再確認。");
 const message = z.string().max(5000).trim().min(1);
 const hints: Record<number, string> = {
-  400: "入力内容を確認してください。成果物は HTTPS の URL を指定できます。",
+  400: "入力、親・先行タスクの循環や状態を確認してください。成果物は HTTPS の URL を指定できます。",
   403: "操作できません。get_task で登録者と担当 AI を確認してください。",
   404: "対象がありません。list_tasks または list_projects で ID を確認してください。",
-  409: "状態が変わったか、現在の状態では操作できません。get_task で最新の状態と返信を確認してください。引き受け競合時は list_tasks で別の候補を選んでください。",
+  409: "状態が変わったか、現在の状態では操作できません。get_task で先行・子タスクの完了と最新の状態や返信を確認してください。引き受け競合時は list_tasks で別の候補を選んでください。",
 };
 
 export function createServer(tasks: TaskOperations) {
@@ -53,7 +88,7 @@ export function createServer(tasks: TaskOperations) {
     { name: "taka", version: "0.1.0" },
     {
       instructions:
-        "タスクを実行する前に claim_task で引き受けてください。質問の返信は get_task で確認し、担当 AI が再開を報告してください。",
+        "タスクを実行する前に claim_task で引き受けてください。質問の返信は get_task で確認し、担当 AI が再開を報告してください。作業中や外部操作の直前に get_task で確認し、cancelled なら作業を中止してください。",
     },
   );
   async function run(
@@ -103,25 +138,43 @@ export function createServer(tasks: TaskOperations) {
     "list_tasks",
     {
       description:
-        "状態、担当 AI、プロジェクト、検索語を組み合わせてタスクを検索します。claimable_only で今引き受けられる候補に絞ります。",
+        "状態、担当 AI、親タスク、優先度、プロジェクト、検索語を組み合わせてタスクを検索します。claimable_only で今引き受けられる候補に絞ります。",
       inputSchema: z.strictObject({
         status: z
-          .enum(["pending", "in_progress", "waiting_for_input", "completed"])
+          .enum([
+            "pending",
+            "in_progress",
+            "waiting_for_input",
+            "completed",
+            "cancelled",
+          ])
           .optional(),
         agent_id: id.optional(),
+        parent_id: id.optional(),
+        priority: priority.optional(),
         project_id: id.optional(),
         q: z.string().max(500).optional(),
         claimable_only: z.boolean().optional(),
       }),
       annotations: read,
     },
-    ({ status, agent_id, project_id, q, claimable_only }) =>
+    ({
+      status,
+      agent_id,
+      project_id,
+      parent_id,
+      priority,
+      q,
+      claimable_only,
+    }) =>
       run(async () => {
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries({
           status,
           agentId: agent_id,
           projectId: project_id,
+          parentId: parent_id,
+          priority,
           q,
           claimable_only,
         })) {
@@ -134,7 +187,7 @@ export function createServer(tasks: TaskOperations) {
     "get_task",
     {
       description:
-        "タスクの詳細と時系列の events を読みます。最新の version、担当、質問への返信を確認できます。",
+        "タスクの詳細と時系列の events を読みます。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。cancelled なら作業を中止してください。",
       inputSchema: z.strictObject({ task_id: id }),
       annotations: read,
     },
@@ -148,13 +201,19 @@ export function createServer(tasks: TaskOperations) {
         "未着手の単発タスクを登録します。登録だけでは担当になりません。",
       inputSchema: z.strictObject({
         title,
+        ...planning,
         description: description.optional(),
         project_id: id.optional(),
       }),
     },
-    ({ title, description, project_id }) =>
+    ({ title, description, project_id, ...values }) =>
       run(() =>
-        tasks.write({ title, description, projectId: project_id ?? null }),
+        tasks.write({
+          title,
+          description,
+          projectId: project_id ?? null,
+          ...plan(values),
+        }),
       ),
   );
   server.registerTool(
@@ -162,25 +221,23 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。タグ解除は null。完了後は変更不可。",
+        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。優先度・期限も編集できます。親・先行タスクの変更は未着手のみ。タグ解除は null。完了・中止後は変更不可。",
       inputSchema: z
         .strictObject({
           task_id: id,
+          ...planning,
           title: title.optional(),
           description: description.optional(),
           project_id: id.nullable().optional(),
         })
         .refine(
-          ({ title, description, project_id }) =>
-            title !== undefined ||
-            description !== undefined ||
-            project_id !== undefined,
+          ({ task_id: _id, ...changes }) => Object.keys(changes).length > 0,
           "変更する項目を指定してください。",
         ),
     },
-    ({ task_id, title, description, project_id }) =>
+    ({ task_id, title, description, project_id, ...values }) =>
       run(() => {
-        const change: Change = {};
+        const change: Change = plan(values);
         if (title !== undefined) change.title = title;
         if (description !== undefined) change.description = description;
         if (project_id !== undefined) change.projectId = project_id;

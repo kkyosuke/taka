@@ -4,7 +4,36 @@ const states = [
   ["進行中", "#d8e8ff", "#145bce"],
   ["確認待ち", "#ffeab0", "#944900"],
   ["完了", "#cceee4", "#078362"],
+  ["中止", "#ececf1", "#69667b"],
 ];
+const priorityLabels = {
+  urgent: "緊急",
+  high: "高",
+  normal: "通常",
+  low: "低",
+};
+function planLabels(t, full = false) {
+  const labels = [];
+  if (full || t.priority !== "normal")
+    labels.push(
+      `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,
+    );
+  if (t.dueOn)
+    labels.push(
+      `<span class="plan-label ${t.overdue ? "late" : ""}">${t.overdue ? "期限超過" : "期限"} ${escapeHtml(t.dueOn.replaceAll("-", "/"))}</span>`,
+    );
+  if (full && t.stalled)
+    labels.push('<span class="plan-label late">停滞中</span>');
+  if (t.blockedBy.length && t.status === "pending")
+    labels.push(
+      `<span class="plan-label">先行待ち ${t.blockedBy.length}件</span>`,
+    );
+  if (!full && t.parentId)
+    labels.push('<span class="plan-label">サブタスク</span>');
+  if (!full && t.childIds.length)
+    labels.push(`<span class="plan-label">子 ${t.childIds.length}件</span>`);
+  return labels.join("");
+}
 const names = ["担当未定"],
   colors = ["#8392a8"],
   plans = [];
@@ -47,7 +76,8 @@ window.takaBoard = (() => {
       throw Error("再ログインしてください。");
     }
     const json = await response.json();
-    if (json.code === "CONSENT_REQUIRED") location.replace("/consent" + location.hash);
+    if (json.code === "CONSENT_REQUIRED")
+      location.replace("/consent" + location.hash);
     if (!response.ok) throw Error(json.error || "操作に失敗しました。");
     return json;
   }
@@ -81,6 +111,18 @@ window.takaBoard = (() => {
     ]);
     $("#project-filter").hidden = !projects.length;
     preferences.update(agents, projects, tasks);
+    const stalled = tasks.filter((t) => t.stalled);
+    const notice = $("#stall-alert");
+    notice.hidden = !stalled.length;
+    if (stalled.length) {
+      const count = stalled.length;
+      notice.querySelector("span").textContent =
+        `停滞 ${count > 99 ? "99+" : count} 件`;
+      notice.title = `AI の進捗が1時間以上ないタスク ${count} 件を確認する`;
+      notice.setAttribute("aria-label", notice.title);
+      notice.href =
+        stalled.length === 1 ? link(stalled[0], "tasks") : "#agents";
+    }
     $("#new-request").disabled = false;
     $("#new-request").onclick = () => editRequest(projects);
     const details = new Map();
@@ -92,11 +134,13 @@ window.takaBoard = (() => {
     }
     rows = tasks.map((t) => {
       const text =
-        t.latestKind === "reply"
-          ? "返信済み · AI の再開待ち"
-          : t.latestKind === "claim"
-            ? "作業を開始しました"
-            : t.message || t.description;
+        t.status === "cancelled"
+          ? "中止しました"
+          : t.latestKind === "reply"
+            ? "返信済み · AI の再開待ち"
+            : t.latestKind === "claim"
+              ? "作業を開始しました"
+              : t.message || t.description;
       const row = {
         id: t.id,
         shortId: escapeHtml(t.id.slice(0, 8)),
@@ -104,9 +148,14 @@ window.takaBoard = (() => {
         title: escapeHtml(t.title),
         text: escapeHtml(text),
         a: agentIndexes.get(t.agentId) || 0,
-        k: ["pending", "in_progress", "waiting_for_input", "completed"].indexOf(
-          t.status,
-        ),
+        k: [
+          "pending",
+          "in_progress",
+          "waiting_for_input",
+          "completed",
+          "cancelled",
+        ].indexOf(t.status),
+        labels: planLabels(t),
         tag: t.projectName
           ? `<span class="project-label">${escapeHtml(t.projectName)}</span>`
           : "",
@@ -155,7 +204,9 @@ window.takaBoard = (() => {
       });
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
-    questions = rows.filter((r) => r.raw.latestKind === "question").reverse();
+    questions = rows
+      .filter((r) => r.k === 2 && r.raw.latestKind === "question")
+      .reverse();
     for (const reply of replies) {
       const row = byId.get(reply.taskId);
       if (row && reply.sequence <= row.raw.version)
@@ -191,7 +242,9 @@ window.takaBoard = (() => {
         document.hidden ||
         document.activeElement?.matches("textarea") ||
         $("#cards .outgoing") ||
-        currentPage === "settings")
+        (currentPage === "settings" &&
+          (location.hash !== "#agents" ||
+            document.querySelector("dialog[open]"))))
     )
       return;
     const ticket = ++generation;
@@ -216,10 +269,19 @@ window.takaBoard = (() => {
       lastSnapshot = serialized;
       refresh();
       if (first) route();
+      else if (
+        location.hash === "#agents" &&
+        !document.querySelector("dialog[open]")
+      )
+        preferences.route("agents", null, "");
       else if (active) {
         const fresh = findTask(active.id);
         if (!fresh) goBack();
-        else if (JSON.stringify(active.raw) !== JSON.stringify(fresh.raw))
+        else if (
+          JSON.stringify(active.raw) !== JSON.stringify(fresh.raw) ||
+          fresh.raw.childIds.length ||
+          fresh.raw.dependencyIds.length
+        )
           showDetail(fresh);
       }
       return true;
@@ -370,6 +432,13 @@ window.takaBoard = (() => {
       '<div class="empty"><a class="setup-agent" href="#agents">AI エージェントを登録する →</a></div>';
   }
   function start() {
+    const notice = document.createElement("a");
+    notice.id = "stall-alert";
+    notice.hidden = true;
+    notice.innerHTML =
+      icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2") +
+      "<span></span>";
+    $("#page-tasks h1").after(notice);
     $("#project-filter").onchange = renderBoard;
     sync(true);
     setInterval(() => sync(), 15000);
@@ -385,8 +454,8 @@ window.takaBoard = (() => {
     send,
     emptyInbox,
     renderRuns,
-    edit(task) {
-      editRequest(data.projects, task);
+    edit(task, parentId) {
+      editRequest(data.projects, task, parentId);
     },
     initial(index) {
       const name = data?.agents[index - 1]?.name;
