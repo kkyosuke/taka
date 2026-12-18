@@ -88,8 +88,8 @@ test("デプロイ直前の照合: 一致のみ反映し、古い実行は成功
     `#!/bin/bash
 set -eu
 [[ "$1" == api && "$2" == repos/example/taka/git/ref/heads/feature/test ]]
-[[ "$3" == --jq && "$4" == 'select(.object.type == "commit") | .object.sha | strings' ]]
-printf '%s\n' "$RESPONSE"
+[[ "$3" == --jq && "$4" == 'select(.object.type == "commit" and (.object.sha | type) == "string") | [.ref, .object.sha] | @tsv' ]]
+printf '%s\t%s\n' "$RESPONSE_REF" "$RESPONSE"
 if [[ "$FAIL_API" == 1 ]]; then echo private-api-detail >&2; exit 4; fi
 `,
     { mode: 0o700 },
@@ -102,6 +102,7 @@ exit "$RELEASE_STATUS"`,
   const [head, release] = flow.jobs.deploy.steps.slice(-2);
   function run({
     response = current,
+    responseRef = "refs/heads/feature/test",
     requested = current,
     failApi = false,
     action = "up",
@@ -117,6 +118,7 @@ exit "$RELEASE_STATUS"`,
       GITHUB_REF_NAME: "feature/test",
       GITHUB_SHA: requested,
       RESPONSE: response,
+      RESPONSE_REF: responseRef,
       FAIL_API: failApi ? "1" : "0",
       ACTION: action,
       TARGET: stack,
@@ -177,6 +179,7 @@ exit "$RELEASE_STATUS"`,
     { response: "0".repeat(40) },
     { response: current + "\nextra" },
     { requested: "malformed" },
+    { responseRef: "refs/heads/feature/wrong" },
   ]) {
     const failed = run(options);
     assert.equal(failed.checked.status, 1, JSON.stringify(options));

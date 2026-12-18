@@ -10,11 +10,13 @@ valid_sha() {
 }
 
 valid_sha "${GITHUB_SHA:-}" || fail "Invalid workflow commit SHA. Pulumi will not run."
-if ! head=$(gh api "repos/${GITHUB_REPOSITORY:?}/git/ref/heads/${GITHUB_REF_NAME:?}" \
-  --jq 'select(.object.type == "commit") | .object.sha | strings' 2>/dev/null); then
+if ! response=$(gh api "repos/${GITHUB_REPOSITORY:?}/git/ref/heads/${GITHUB_REF_NAME:?}" \
+  --jq 'select(.object.type == "commit" and (.object.sha | type) == "string") | [.ref, .object.sha] | @tsv' 2>/dev/null); then
   fail "Cannot read the current branch head from GitHub. Pulumi will not run."
 fi
-valid_sha "$head" || fail "GitHub did not return a valid branch head SHA. Pulumi will not run."
+head=${response#*$'\t'}
+[[ "$response" == "refs/heads/$GITHUB_REF_NAME"$'\t'"$head" ]] && valid_sha "$head" ||
+  fail "GitHub did not return a valid SHA for the requested branch. Pulumi will not run."
 
 if [[ "$head" == "$GITHUB_SHA" ]]; then
   printf 'current=true\n' >> "${GITHUB_OUTPUT:?}"
