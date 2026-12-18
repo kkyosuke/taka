@@ -1,4 +1,6 @@
 // Share the reviewed UI and artwork without committing generated copies.
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   copyFile,
   mkdir,
@@ -51,6 +53,7 @@ const board = demo
   .replace(
     "</head>",
     `<link rel="stylesheet" href="/live/board.css">
+      <link rel="stylesheet" href="/live/board-loading.css">
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,
@@ -72,11 +75,15 @@ const board = demo
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
     /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
-    '<select aria-label="担当 AI"></select><select id="project-filter" aria-label="プロジェクト"></select>',
+    '<select aria-label="担当 AI" disabled><option>すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option>全プロジェクト</option></select>',
   )
   .replace(
-    "<main>",
-    '<main><div id="load-state" role="status">タスクを読み込んでいます…</div>',
+    '<div id="cards"></div>',
+    '<div id="cards"><div class="empty board-load" role="status">タスクを読み込んでいます…</div></div>',
+  )
+  .replace(
+    "</main>",
+    '</main><div id="load-state" role="alert" hidden></div>',
   );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
@@ -132,4 +139,19 @@ await writeFile(
     mascot: await readFile(brand + "mascot.png", "base64"),
     wordmark: await readFile(brand + "wordmark.png", "base64"),
   }),
+);
+
+// The authenticated detail lazy-loads this same-origin bundle and, only for
+// Jiku fences, the engine shipped by the pinned official package.
+execFileSync("bun", [
+  "build",
+  "src/ui/task-message.ts",
+  "--target=browser",
+  "--format=esm",
+  "--minify",
+  "--outfile=public/live/task-message.bundle.js",
+]);
+await copyFile(
+  fileURLToPath(import.meta.resolve("@jiku-lang/jiku/wasm/jiku_wasm.wasm")),
+  "public/live/task-message.wasm",
 );

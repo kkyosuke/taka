@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 const files = {
   service: "src/server/tasks/service.ts",
   sql: "drizzle/0007_task_planning.sql",
-  options: "drizzle/0009_question_reply_options.sql",
+  options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [

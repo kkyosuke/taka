@@ -13,19 +13,16 @@ const statusTag = (k) =>
 const link = (r, page) => `#${page}/${r.id}`;
 const tabs = (selector, labels, selected, choose) => {
   const el = $(selector);
-  el.innerHTML = labels
-    .map(
-      (label, i) =>
-        `<button aria-pressed="${selected === i}">${label}</button>`,
-    )
-    .join("");
-  Array.from(el.children).forEach(
-    (btn, i) =>
-      (btn.onclick = () => {
-        choose(i);
-        el.children[i].focus({ preventScroll: true });
-      }),
-  );
+  labels.forEach((label, i) => {
+    const btn = el.children[i] ?? el.appendChild(document.createElement("button"));
+    if (btn.innerHTML !== label) btn.innerHTML = label;
+    btn.setAttribute("aria-pressed", String(selected === i));
+    btn.onclick = () => {
+      choose(i);
+      el.children[i]?.focus({ preventScroll: true });
+    };
+  });
+  while (el.children.length > labels.length) el.lastElementChild.remove();
 };
 const dialog = $("#w02");
 let answered = false,
@@ -87,6 +84,18 @@ function bindDrafts(container) {
   });
 }
 function renderTodo() {
+  if (liveBoard && !liveBoard.isReady()) {
+    $("#badge").hidden = true;
+    $("#attention").hidden = true;
+    $("#prompt").innerHTML =
+      "<strong>返信待ちのタスク</strong><small>AI からの質問にここで返信できます。</small>";
+    tabs("#inbox", ["返信待ち <b>–</b>", "返信済み <b>–</b>"], Number(answered), (i) => {
+      answered = !!i;
+      renderTodo();
+    });
+    $("#cards").innerHTML = liveBoard.initialPanel();
+    return;
+  }
   const waiting = questions.filter((r) => r.k === 2 && !r.reply);
   const n = waiting.length;
   $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
@@ -144,9 +153,10 @@ function renderTodo() {
   bindDrafts($("#cards"));
 }
 const order = liveBoard ? [-1, 2, 1, 0, 3, 4] : [-1, 2, 1, 0, 3];
+const taskFilterBar = createTaskFilterBar($(".task-filter-bar"), renderBoard);
 function renderBoard() {
-  const q = $("input").value.trim().toLowerCase();
-  const agent = $("select").value;
+  const pending = liveBoard && !liveBoard.isReady();
+  const { query: q, agent } = taskFilterBar.read();
   const matches = rows.filter(
     (r) =>
       (!agent ||
@@ -170,7 +180,7 @@ function renderBoard() {
     order.map(
       (k) =>
         (k === -1 ? "すべて" : states[k][0]) +
-        (k === 2 ? ` <b>${group(2).length}</b>` : ""),
+        (k === 2 ? ` <b>${pending ? "–" : group(2).length}</b>` : ""),
     ),
     stateFilter,
     (i) => {
@@ -179,12 +189,17 @@ function renderBoard() {
     },
   );
   const k = order[stateFilter];
+  $("#board").classList.toggle("single", k !== -1);
+  if (pending) {
+    $("#board").innerHTML = liveBoard.initialPanel();
+    $("#list").innerHTML = liveBoard.initialPanel();
+    return;
+  }
   const latest = (r) => r.resumed || r.text;
   const stallTag = '<span class="tag stalled-marker" title="進行中 · 1時間以上進捗なし">停滞中</span>';
   const due = (r) =>
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
-  $("#board").classList.toggle("single", k !== -1);
   $("#board").innerHTML = (k === -1 ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) : [k])
     .map((i) => {
       const items = group(i);
@@ -213,7 +228,6 @@ function renderBoard() {
       )
       .join("") || '<div class="empty">該当するタスクはありません</div>';
 }
-$("input").oninput = $("select").onchange = renderBoard;
 function renderPlans() {
   if (liveBoard) return liveBoard.renderRuns();
   $("#overview").innerHTML =
@@ -339,7 +353,7 @@ function route() {
     scrollTo(0, 0);
   }
   if (task) showDetail(task);
-  else if (liveBoard && target === "tasks" && id) {
+  else if (liveBoard?.isReady() && target === "tasks" && id) {
     // A mail link can arrive in a tab whose last snapshot predates the task.
     const destination = location.hash;
     liveBoard.sync(true).then((loaded) => {

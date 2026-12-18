@@ -630,3 +630,17 @@ test("D1 の既存エージェントには権限を付与せず、同じボー�
   await manage(appDb, owner, ["agents", actor.agentId], "PATCH", { manageProjects: false });
   await assert.rejects(saveProject(appDb, actor, { name: "再変更" }, tag.id), { status: 403 });
 });
+test("D1 で認証方式を選択して一般ユーザーを発行する", async () => {
+  const { identify, change } = await import("../../src/server/admin/service.ts");
+  const admin = (await identify(appDb, "v"))!;
+  const mail = {action: "createEmailUser", email: "mail-d1@example.test"};
+  const password = {action: "createPasswordUser", loginId: "review-d1@example.test", password: crypto.randomUUID()};
+  const a = await change(appDb, admin, mail, "d1");
+  const b = await change(appDb, admin, password, "d1");
+  assert.equal((await query("SELECT email FROM user WHERE id=?", a.id).first<{email:string}>())?.email, mail.email);
+  assert.equal((await query("SELECT email FROM user WHERE id=?", b.id).first<{email:string}>())?.email, password.loginId + ".id.taka.invalid");
+  assert.equal(await query("SELECT id FROM account WHERE user_id=?", a.id).first(), null);
+  assert.ok(await query("SELECT id FROM account WHERE user_id=?", b.id).first());
+  await assert.rejects(change(appDb, admin, { ...mail, email: password.loginId }, "d1"), {status: 409});
+  await assert.rejects(change(appDb, admin, { ...password, loginId: mail.email }, "d1"), {status: 409});
+});

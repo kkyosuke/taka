@@ -452,25 +452,46 @@ label.s-line {
   border: 0;
   padding: 0;
   margin: 0;
-  display: flex;
-  justify-content: space-between;
+  min-inline-size: 0;
 }
 #edit-setting legend {
   margin: 0 0 10px;
 }
-#edit-setting input[type="radio"] {
+.s-project-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 8px;
+  padding: 4px;
+}
+.s-project-colors input[type="radio"] {
+  display: grid;
+  place-items: center;
   appearance: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin: 0;
   border: 3px solid white;
   border-radius: 50%;
-  width: 32px;
-  height: 32px;
   background: var(--accent);
+  box-shadow: 0 0 0 1px #becde6;
   cursor: pointer;
-  padding: 0;
-  margin: 2px;
 }
-#edit-setting input[type="radio"]:checked {
-  box-shadow: 0 0 0 2px var(--accent);
+.s-project-colors input[type="radio"]:checked {
+  box-shadow: 0 0 0 2px #14294c;
+}
+.s-project-colors input[type="radio"]:checked::after {
+  content: "";
+  width: 12px;
+  height: 7px;
+  border: solid white;
+  border-width: 0 0 3px 3px;
+  filter: drop-shadow(0 0 2px #14294c);
+  transform: translateY(-1px) rotate(-45deg);
+}
+.s-project-colors input[type="radio"]:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 3px;
 }
 #edit-setting [role="alert"]:not(:empty) {
   margin-top: 15px;

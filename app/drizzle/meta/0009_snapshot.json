@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d287df92-8e6e-4d91-8750-e239075ef9e3",
+  "id": "ba517e88-6fba-44a9-9834-2112ddebd123",
   "prevId": "9c699c14-acc9-44a3-8f3e-ee3e0c44c609",
   "tables": {
     "account": {
@@ -2307,13 +2307,6 @@
         },
         "body": {
           "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "reply_options": {
-          "name": "reply_options",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

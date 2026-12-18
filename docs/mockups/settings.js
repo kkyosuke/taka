@@ -34,19 +34,31 @@ const preferences = (() => {
   };
   const glyph = (name) => icon(paths[name]);
   const palette = [
-    "#205bda",
-    "#8354d6",
-    "#09977d",
-    "#e88719",
-    "#dc4e73",
-    "#56718e",
+    ["#205bda", "青"],
+    ["#8354d6", "紫"],
+    ["#09977d", "緑"],
+    ["#e88719", "オレンジ"],
+    ["#dc4e73", "ピンク"],
+    ["#56718e", "グレー"],
+    ["#38a2d0", "水色"],
+    ["#12677d", "青緑"],
+    ["#173b7a", "紺"],
+    ["#a059b9", "すみれ色"],
+    ["#a62b65", "濃いピンク"],
+    ["#b93a3a", "赤"],
+    ["#d46b52", "コーラル"],
+    ["#915035", "茶色"],
+    ["#d9a217", "黄色"],
+    ["#798020", "オリーブ"],
+    ["#527f3c", "黄緑"],
+    ["#3a474c", "チャコール"],
   ];
   const projects = live
     ? []
     : [
-        { name: "taka", color: palette[0], ids: [123, 125, 120, 122] },
-        { name: "クライアント A", color: palette[1], ids: [124, 126, 128] },
-        { name: "個人", color: palette[2], ids: [121, 119] },
+        { name: "taka", color: palette[0][0], ids: [123, 125, 120, 122] },
+        { name: "クライアント A", color: palette[1][0], ids: [124, 126, 128] },
+        { name: "個人", color: palette[2][0], ids: [121, 119] },
       ];
   const agents = live
     ? []
@@ -351,6 +363,22 @@ const preferences = (() => {
     };
     editor.showModal();
   }
+  function projectColors(current) {
+    const selected = /^#[0-9a-f]{6}$/i.test(current) ? current : palette[0][0];
+    const normalized = selected.toLowerCase();
+    const colors = palette.some(([value]) => value === normalized)
+      ? palette.map(([value, name]) => [
+          value === normalized ? selected : value,
+          name,
+        ])
+      : [...palette, [selected, `現在の色 (${selected})`]];
+    return `<fieldset><legend>タグの色</legend><div class="s-project-colors">${colors
+      .map(
+        ([value, name]) =>
+          `<input aria-label="${name}" title="${name}" style="--accent:${value}" type="radio" value="${value}" name="color" ${value === selected ? "checked" : ""}>`,
+      )
+      .join("")}</div></fieldset>`;
+  }
   function edit(action, i) {
     const project = projects[i];
     const isTag = action === "project";
@@ -369,16 +397,7 @@ const preferences = (() => {
       name: "名前",
       project: "プロジェクト名",
     }[action];
-    const colorChoices = palette.map((color, i) => [
-      color,
-      ["青", "紫", "緑", "オレンジ", "ピンク", "グレー"][i],
-    ]);
-    const currentColor = project?.color || palette[0];
-    if (/^#[0-9a-f]{6}$/i.test(currentColor) && !palette.includes(currentColor))
-      colorChoices.unshift([currentColor, "現在の色"]);
-    const colors = isTag
-      ? `<fieldset><legend>タグの色</legend>${colorChoices.map(([color, label]) => `<input aria-label="${label}" style="--accent:${color}" type="radio" value="${color}" name="color" ${currentColor === color ? "checked" : ""}>`).join("")}</fieldset>`
-      : "";
+    const colors = isTag ? projectColors(project?.color) : "";
     modal(
       title,
       `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,

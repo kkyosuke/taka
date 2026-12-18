@@ -26,7 +26,7 @@ function setup(t: TestContext) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   sqlite.exec(
-    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES('u'),('v')",
+    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES('u','u@example.test'),('v','v@example.test')",
   );
   migrateDomain(sqlite);
   sqlite.exec(

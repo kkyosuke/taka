@@ -20,20 +20,23 @@
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.30",
+    "@jiku-lang/jiku": "2.6.0",
     "@js-temporal/polyfill": "0.5.1",
+    "@opennextjs/cloudflare": "1.21.1",
     "@taka/mcp": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",
+    "markdown-it": "15.1.0",
     "next": "16.5.3",
     "react": "19",
     "react-dom": "19",
-    "server-only": "^0.0.1",
-    "@opennextjs/cloudflare": "1.21.1"
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261207.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "^1.66.0",
+    "@types/markdown-it": "14.1.2",
     "@types/node": "24",
     "@types/react": "19",
     "@types/react-dom": "19",
