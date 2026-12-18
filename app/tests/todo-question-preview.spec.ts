@@ -26,12 +26,12 @@ test("mobile Todo limits a long question without cutting its links, draft or det
     const message = card.locator("[data-todo-question]");
     const excerpt = card.locator(".todo-question-excerpt");
     const field = card.getByRole("textbox");
-    const decision = card.getByRole("combobox", { name: "確認結果" });
+    const decision = card.getByRole("group", { name: "確認結果" }).getByRole("radio", { name: "修正依頼" });
     await expect(excerpt).toContainText(sample);
     await expect(message).toBeHidden();
     await expect(card.getByRole("link", { name: "仕様を読む" })).toHaveCount(0);
     expect(await excerpt.evaluate((node) => node.getBoundingClientRect().height <= 4 * parseFloat(getComputedStyle(node).lineHeight) + 1)).toBeTruthy();
-    await decision.selectOption("request_changes");
+    await decision.check();
     await field.fill("返信の下書き");
     await toggle.focus();
     await page.keyboard.press("Enter");
@@ -57,7 +57,7 @@ test("mobile Todo limits a long question without cutting its links, draft or det
     await expect(close).toBeFocused();
     await expect(close).toHaveAttribute("aria-expanded", "true");
     await expect(field).toHaveValue("返信の下書き");
-    await expect(decision).toHaveValue("request_changes");
+    await expect(decision).toBeChecked();
     await close.press("Space");
     await expect(toggle).toBeFocused();
     await expect(message).toBeHidden();
