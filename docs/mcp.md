@@ -109,6 +109,12 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 プロジェクトは同じボード内の分類タグです。ボード所有者が **AI エージェント管理 → 対象の AI → プロジェクトの作成・編集を許可** をオンにした AI だけが、`create_project` と `update_project` を使えます。既存・新規の AI とも既定はオフで、設定はその AI の OAuth と API キーの両方に適用されます。オフにすると次の操作から権限を失い、読み取りやタスクの既存権限は変わりません。タグを削除するツールはありません。
 
+## 自分宛ての返信を確認する
+
+MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pending_replies: true | false }` が JSON 本文と `structuredContent` の両方に入ります。接続した AI 本人が担当するボード内で、人の返信が最新かつ再開報告前のタスクが一件でもあれば `true` です。この情報に返信本文やタスク ID は含みません。応答の既存フィールドは変わりません。追加の確認ができなかった場合は `agent_inbox` を省略します（未確認）。
+
+`list_tasks` の `awaiting_agent_only: true` は該当タスクだけを返します。他の `agent_id` を渡しても本人以外の結果にはなりません。内容を `get_task` で読み、再開するときに `report_progress` を `status: "in_progress"` で記録してください。このフラグは通知・AI起動や、人による承認を意味しません。
+
 ## ツール一覧
 
 | ツール | 必須の引数 | 任意の引数・用途 |
@@ -116,7 +122,7 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 | `list_projects` | なし | 有効なタグの ID・名前・色 |
 | `create_project` | `name`（48字まで）、`color`（`#RRGGBB`） | 同じボード内でタグを新規作成 |
 | `update_project` | `project_id`、`name` または `color` のいずれか | 指定した項目のみ編集。ID は `list_projects` で確認 |
-| `list_tasks` | なし | `status`、`agent_id`、`project_id`、`parent_id`、`priority`、`q`、`claimable_only` で検索 |
+| `list_tasks` | なし | `status`、`agent_id`、`project_id`、`parent_id`、`priority`、`q`、`claimable_only`、`awaiting_agent_only` で検索 |
 | `get_task` | `task_id` | 最新の状態と古い順の `events` |
 | `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
 | `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |

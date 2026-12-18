@@ -28,6 +28,7 @@ import {
   priorities,
 } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
+import { ownPendingReply } from "./inbox.ts";
 import {
   artifact,
   bad,
@@ -60,6 +61,9 @@ export async function listTasks(
   const tag = params.get("projectId");
   const search = params.get("q")?.trim();
   const claimable = params.get("claimable_only");
+  const awaiting = params.get("awaiting_agent_only");
+  if (awaiting !== null && awaiting !== "true" && awaiting !== "false") bad();
+  if (awaiting === "true" && !actor.agentId) forbidden();
   if (status && !statusNames.some((s) => s === status)) bad();
   if (claimable !== null && claimable !== "true" && claimable !== "false")
     bad();
@@ -144,6 +148,7 @@ export async function listTasks(
           sql`${taskCandidate.taskId} IS NOT NULL`,
         ),
         claimable === "true" ? eligible : undefined,
+        awaiting === "true" ? ownPendingReply(actor) : undefined,
         status
           ? eq(taskState.status, status as (typeof statusNames)[number])
           : undefined,

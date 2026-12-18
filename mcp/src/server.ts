@@ -23,6 +23,7 @@ type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 
 // The host binds these operations to a single verified agent for one HTTP request.
 export interface TaskOperations {
+  hasPendingReplies(): Promise<boolean>;
   projects(): Promise<object[]>;
   saveProject(change: { name?: string; color?: string }, id?: string): Promise<object>;
   schedules(enabled?: boolean): Promise<object[]>;
@@ -103,6 +104,7 @@ export function createServer(tasks: TaskOperations) {
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
         "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
+        "成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
       ].join("\n"),
     },
@@ -112,7 +114,18 @@ export function createServer(tasks: TaskOperations) {
     kind: "task" | "schedule" | "project" = "task",
   ): Promise<CallToolResult> {
     try {
-      const text = JSON.stringify(await operation());
+      const result = await operation();
+      // This is a read-only signal, not part of the operation. In particular,
+      // never turn a committed write into a retryable failure if it is unavailable.
+      let inbox: { has_pending_replies: boolean } | undefined;
+      try {
+        inbox = { has_pending_replies: await tasks.hasPendingReplies() };
+      } catch {
+        // Absence means unknown; do not return a misleading false.
+      }
+      const text = JSON.stringify(
+        inbox ? { ...result, agent_inbox: inbox } : result,
+      );
       // Dates and optional fields must have identical JSON values in both representations.
       return {
         content: [{ type: "text", text }],
@@ -184,7 +197,7 @@ export function createServer(tasks: TaskOperations) {
     "list_tasks",
     {
       description:
-        "状態、担当 AI、親タスク、優先度、プロジェクト、検索語を組み合わせてタスクを検索します。claimable_only で今引き受けられる候補に絞ります。",
+        "状態、担当 AI、親タスク、優先度、プロジェクト、検索語を組み合わせてタスクを検索します。claimable_only で着手候補、awaiting_agent_only で自分宛てに人の返信が来て再開報告を待っているタスクに絞ります。",
       inputSchema: z.strictObject({
         status: z
           .enum([
@@ -201,6 +214,7 @@ export function createServer(tasks: TaskOperations) {
         project_id: id.optional(),
         q: z.string().max(500).optional(),
         claimable_only: z.boolean().optional(),
+        awaiting_agent_only: z.boolean().optional(),
       }),
       annotations: read,
     },
@@ -212,6 +226,7 @@ export function createServer(tasks: TaskOperations) {
       priority,
       q,
       claimable_only,
+      awaiting_agent_only,
     }) =>
       run(async () => {
         const params = new URLSearchParams();
@@ -223,6 +238,7 @@ export function createServer(tasks: TaskOperations) {
           priority,
           q,
           claimable_only,
+          awaiting_agent_only,
         })) {
           if (value !== undefined) params.set(key, String(value));
         }

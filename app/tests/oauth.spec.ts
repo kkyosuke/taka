@@ -137,9 +137,10 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   await permission.uncheck();
   await expect(page.getByText("許可を取り消しました。", { exact: true })).toBeVisible();
   expect((await createProject()).isError).toBe(true);
-  expect(
-    (await client.callTool({ name: "list_tasks", arguments: {} })).isError,
-  ).toBeFalsy();
+  const inbox = await client.callTool({ name: "list_tasks", arguments: { awaiting_agent_only: true } });
+  expect(inbox.isError).toBeFalsy();
+  expect(inbox.structuredContent).toEqual({ tasks: [], agent_inbox: { has_pending_replies: false } });
+  expect(inbox.content).toEqual([{ type: "text", text: JSON.stringify(inbox.structuredContent) }]);
   await client.close();
   await page.goto("/#mcp/" + agent.id);
   page.once("dialog", (d) => d.accept());

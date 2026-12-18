@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { resolve } from "node:path";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agentClient, login, registerAgent } from "./task-client";
@@ -81,16 +83,46 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
     reviewDecision: "request_changes",
   });
   const client = new Client({ name: "review-reader", version: "1" });
+  const stdio = new Client({ name: "review-stdio", version: "1" });
+  const url = new URL("/mcp", page.url());
+  async function call(connection: Client, name: string, args: Record<string, unknown>) {
+    const result = await connection.callTool({ name, arguments: args });
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: JSON.stringify(result.structuredContent) }]);
+    return result.structuredContent;
+  }
   try {
-    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", page.url()), {
+    await client.connect(new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { authorization: "Bearer " + agent.token } },
     }));
-    const result = await client.callTool({ name: "get_task", arguments: { task_id: task.id } });
-    expect(result.isError).not.toBe(true);
-    const history = result.structuredContent as { events: Array<{ kind: string; reviewDecision: string | null }> };
-    expect(history.events.filter((event) => event.kind === "reply").map((event) => event.reviewDecision))
-      .toEqual([null, "approve", "request_changes"]);
+    await stdio.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [resolve("../mcp/src/stdio.ts")],
+      env: { TAKA_MCP_URL: url.href, TAKA_API_KEY: agent.token },
+    }));
+    for (const connection of [client, stdio]) {
+      expect(await call(connection, "list_tasks", { awaiting_agent_only: true })).toMatchObject({
+        tasks: [{ id: task.id, latestKind: "reply" }],
+        agent_inbox: { has_pending_replies: true },
+      });
+      const history = await call(connection, "get_task", { task_id: task.id }) as {
+        status: string;
+        events: Array<{ kind: string; reviewDecision: string | null }>;
+      };
+      expect(history).toMatchObject({
+        status: "waiting_for_input",
+        agent_inbox: { has_pending_replies: true },
+      });
+      expect(history.events.filter((event) => event.kind === "reply").map((event) => event.reviewDecision))
+        .toEqual([null, "approve", "request_changes"]);
+    }
+    expect(await call(stdio, "report_progress", {
+      task_id: task.id, version: 9, status: "in_progress", message: "修正依頼を確認し再開",
+    })).toMatchObject({ status: "in_progress", agent_inbox: { has_pending_replies: false } });
+    expect(await call(client, "list_tasks", { awaiting_agent_only: true })).toEqual({
+      tasks: [], agent_inbox: { has_pending_replies: false },
+    });
   } finally {
-    await client.close();
+    await Promise.all([client.close(), stdio.close()]);
   }
 });

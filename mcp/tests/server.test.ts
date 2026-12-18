@@ -4,7 +4,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { handleMcp, type TaskOperations } from "../src/server.ts";
 
+const emptyInbox = { agent_inbox: { has_pending_replies: false } };
 const tasks: TaskOperations = {
+  hasPendingReplies: async () => false,
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
@@ -142,6 +144,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
 test("担当、タグ、状態、検索語、着手可否を同時に指定できる", async () => {
   assert.deepEqual((await call("list_projects", {})).structuredContent, {
     projects: [{ id: "p" }],
+    ...emptyInbox,
   });
   assert.equal(
     (await call("list_projects", { board_id: "other" })).isError,
@@ -153,6 +156,7 @@ test("担当、タグ、状態、検索語、着手可否を同時に指定で�
     status: "pending",
     q: "A & B",
     claimable_only: true,
+    awaiting_agent_only: true,
   };
   assert.deepEqual((await call("list_tasks", args)).structuredContent.tasks, [
     {
@@ -161,6 +165,7 @@ test("担当、タグ、状態、検索語、着手可否を同時に指定で�
       status: "pending",
       q: "A & B",
       claimable_only: "true",
+      awaiting_agent_only: "true",
     },
   ]);
   assert.deepEqual((await call("list_tasks", {})).structuredContent.tasks, [
@@ -176,7 +181,7 @@ test("登録と編集で省略・タグ解除・境界値を区別する", async
   assert.deepEqual(
     (await call("update_task", { task_id: "a", description: "" }))
       .structuredContent,
-    { id: "a", change: { description: "" } },
+    { id: "a", change: { description: "" }, ...emptyInbox },
   );
   assert.deepEqual(
     (await call("update_task", { task_id: "a", project_id: null }))
@@ -199,7 +204,7 @@ test("登録と編集で省略・タグ解除・境界値を区別する", async
 test("引き受け、進捗、質問、返信後の再開、完了に版と本文を渡す", async () => {
   assert.deepEqual(
     (await call("claim_task", { task_id: "a" })).structuredContent,
-    { id: "a", action: "claim", version: 0 },
+    { id: "a", action: "claim", version: 0, ...emptyInbox },
   );
   const args = {
     task_id: "a",
@@ -218,6 +223,7 @@ test("引き受け、進捗、質問、返信後の再開、完了に版と本�
       action,
       version: 2,
       message: "確認",
+      ...emptyInbox,
     });
   }
   for (const patch of [
@@ -244,6 +250,7 @@ test("引き受け、進捗、質問、返信後の再開、完了に版と本�
     version: 4,
     message: "完了",
     artifactUrl: done.artifact_url,
+    ...emptyInbox,
   });
   assert.equal(
     (
@@ -306,7 +313,7 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
   };
   assert.deepEqual(
     (await call("create_schedule", create)).structuredContent,
-    create,
+    { ...create, ...emptyInbox },
   );
   for (const rule of [
     { frequency: "hourly", minute: 0, interval: 30 },
@@ -325,11 +332,11 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
     const update = { schedule_id: "s", version: 12, enabled };
     assert.deepEqual(
       (await call("update_schedule", update)).structuredContent,
-      update,
+      { ...update, ...emptyInbox },
     );
     assert.deepEqual(
       (await call("list_schedules", { enabled })).structuredContent,
-      { schedules: [{ enabled }] },
+      { schedules: [{ enabled }], ...emptyInbox },
     );
   }
   assert.equal(
@@ -398,11 +405,11 @@ test("計画の親子、期限、優先度、先行タスクを伝え、解除�
 test("プロジェクトツールは作成と部分編集を区別し、入力を厳密に検証する", async () => {
   const attrs = { name: "  開発  ", color: "#205bda" };
   assert.deepEqual((await call("create_project", attrs)).structuredContent, {
-    id: "new", name: "開発", color: "#205bda",
+    id: "new", name: "開発", color: "#205bda", ...emptyInbox,
   });
   assert.deepEqual((await call("update_project", {
     project_id: "p", color: "#123abc",
-  })).structuredContent, { id: "p", color: "#123abc" });
+  })).structuredContent, { id: "p", color: "#123abc", ...emptyInbox });
   const attempted: object[] = [];
   const backend = {
     ...tasks,
@@ -446,6 +453,7 @@ test("返信候補は確認待ちの質問でのみ指定できる", async () =>
     version: 2,
     message: args.message,
     replyOptions: options,
+    ...emptyInbox,
   });
   for (const reply_options of [
     null,
@@ -474,4 +482,29 @@ test("返信候補は確認待ちの質問でのみ指定できる", async () =>
     ).isError,
     true,
   );
+});
+
+test("全MCP成功応答の inbox を表示し、追加の確認失敗後も確定した書き込みの結果を返す", async () => {
+  let receipts = 0;
+  let lookups = 0;
+  const backend = {
+    ...tasks,
+    write: async () => { receipts++; return { id: "saved", version: 0 }; },
+    hasPendingReplies: async () => { lookups++; return true; },
+  };
+  const text = { agent_inbox: { has_pending_replies: true } };
+  assert.deepEqual((await call("list_projects", {}, backend)).structuredContent, { projects: [{ id: "p" }], ...text });
+  assert.deepEqual((await call("create_task", { title: "確認" }, backend)).structuredContent, { id: "saved", version: 0, ...text });
+  assert.equal((await call("create_task", { title: "" }, backend)).isError, true);
+  assert.equal(lookups, 2);
+  const broken = {
+    ...backend,
+    hasPendingReplies: async () => { throw Error("private DB error"); },
+  };
+  const saved = await call("create_task", { title: "確認" }, broken);
+  assert.equal(receipts, 2);
+  assert.equal(saved.isError, undefined);
+  assert.deepEqual(saved.structuredContent, { id: "saved", version: 0 });
+  assert.doesNotMatch(JSON.stringify(saved), /private DB error/);
+  assert.equal((await call("list_tasks", { awaiting_agent_only: "true" }, backend)).isError, true);
 });

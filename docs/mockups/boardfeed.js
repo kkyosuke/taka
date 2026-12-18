@@ -22,12 +22,13 @@ function createBoardFeed() {
           ? `<div class="board-more"><button type="button" data-board-more="${id}">もっと表示</button></div>`
           : "");
     },
-    activate() {
+    activate(onAppend) {
       function append(button, focus) {
         if (!button.isConnected) return;
         const feed = feeds.get(button.dataset.boardMore);
         if (!feed) return;
         const tail = button.parentElement;
+        const surface = tail.closest("#board, #list");
         const next = Math.min(feed.limit + batch, feed.rows.length);
         const previous = tail.previousElementSibling;
         tail.insertAdjacentHTML(
@@ -45,6 +46,7 @@ function createBoardFeed() {
         observer?.unobserve(button);
         if (next === feed.rows.length) tail.remove();
         else observer?.observe(button);
+        onAppend?.(surface);
       }
 
       if (typeof IntersectionObserver === "function") {

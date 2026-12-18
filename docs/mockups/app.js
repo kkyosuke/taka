@@ -144,7 +144,7 @@ function renderTodo() {
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
   <div class="author">${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question task-message" data-todo-question>${r.text}</div>` : `<p class="question">${r.text}</p>`}
-  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : composer(r)}</article>`,
+  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
     `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`;
@@ -193,7 +193,7 @@ function renderBoard() {
   const visible = k !== -1 ? matches
     : showPastCompletions ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
   const group = (state) => visible.filter((r) => state === -1 || r.k === state);
-  boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k, showPastCompletions]));
+  boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
   tabs(
     "#filters",
     order.map(
@@ -219,17 +219,21 @@ function renderBoard() {
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
   const empty = '<div class="empty">該当するタスクはありません</div>';
-  const heading = (i, count) =>
-    `<h2 style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${count}</b></h2>`;
+  const heading = (i, count, id = "") =>
+    `<h2${id ? ` id="${id}"` : ""} style="--pale:${states[i][1]};--dark:${states[i][2]}"><i></i>${states[i][0]}<b>${count}</b></h2>`;
   const historyButton = pastCompletions.length
     ? `<button type="button" data-board-history aria-expanded="${showPastCompletions}">${showPastCompletions ? "本日分のみ表示" : "過去分を表示"}</button>`
     : "";
-  const historyHeading = (count, mobile = false) =>
-    `<div class="board-history${mobile ? " board-history-mobile" : ""}">${heading(3, count)}${historyButton}</div>`;
+  const historyHeading = (count) =>
+    `<div class="board-history">${heading(3, count)}${historyButton}</div>`;
+  const taskTitle = (r) =>
+    `<a class="task-list-detail" href="${link(r, "tasks")}"><strong>${r.title}</strong></a>`;
+  const taskSnippet = (r) =>
+    `<div class="task-list-message task-message${r.k === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
-    assignmentCard(r, `<a class="card" href="${link(r, "tasks")}">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div><strong>${r.title}</strong><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></a>`);
+    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta">TK-${r.shortId ?? r.id}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) =>
-    assignmentCard(r, `<a class="row" href="${link(r, "tasks")}">${avatar(r.a)}<div><div class="author"><strong>${r.title}</strong><time>${time(r)}</time></div><p class="${r.k === 2 ? "question" : ""}">${latest(r)}</p><div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></a>`);
+    assignmentCard(r, `<article class="row task-list-card">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta">${r.raw?.stalled ? stallTag : statusTag(r.k)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
   const activeColumns = k === -1
     ? (liveBoard && group(4).length ? [0, 1, 2, 3, 4] : [0, 1, 2, 3])
     : [k];
@@ -238,17 +242,38 @@ function renderBoard() {
     const title = i === 3 && k === -1 && liveBoard
       ? historyHeading(items.length)
       : heading(i, items.length);
-    return `<div class="column">${title}<div class="stack">${boardFeed.render(`lane-${i}`, items, boardCard, empty)}</div></div>`;
+    return `<div class="column">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showPastCompletions : ""}`, items, boardCard, empty)}</div></div>`;
   }).join("");
   const mobileItems = group(k).sort(
     (a, b) =>
       Number(b.k === 2) - Number(a.k === 2) ||
       (liveBoard ? 0 /* preserve server priority and deadline order */ : time(b).localeCompare(time(a))),
   );
-  $("#list").innerHTML =
-    (k === -1 && liveBoard ? historyHeading(group(3).length, true) : "") +
-    boardFeed.render("mobile", mobileItems, mobileCard, empty);
-  boardFeed.activate();
+  if (k === -1 && liveBoard) {
+    const ongoing = mobileItems.filter((r) => r.k !== 3);
+    const completed = group(3);
+    const completedEmpty = '<div class="empty">表示できる完了タスクはありません</div>';
+    // Keep an independent feed and paging limit for each group. Toggling
+    // completion history must not collapse the non-completed tasks.
+    $("#list").innerHTML =
+      (ongoing.length
+        ? `<section class="mobile-task-group" aria-labelledby="mobile-open-heading">
+          <div class="mobile-task-group-header"><h2 id="mobile-open-heading" class="mobile-open-heading">完了以外<b>${ongoing.length}</b></h2></div>
+          ${boardFeed.render("mobile-open", ongoing, mobileCard, empty)}
+        </section>`
+        : "") +
+      `<section class="mobile-task-group" aria-labelledby="mobile-completed-heading">
+        <div class="board-history mobile-task-group-header">${heading(3, completed.length, "mobile-completed-heading")}${historyButton}</div>
+        ${boardFeed.render("mobile-completed-" + showPastCompletions, completed, mobileCard, completedEmpty)}
+      </section>`;
+  } else {
+    $("#list").innerHTML = boardFeed.render("mobile", mobileItems, mobileCard, empty);
+  }
+  boardFeed.activate(liveBoard ? hydrateBoardTaskMessages : undefined);
+  if (liveBoard) {
+    hydrateBoardTaskMessages($("#board"));
+    hydrateBoardTaskMessages($("#list"));
+  }
 
   for (const button of document.querySelectorAll("[data-board-history]")) {
     button.addEventListener("click", () => {
@@ -348,7 +373,13 @@ dialog.oncancel = (e) => {
   goBack();
 };
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("a");
+  let a = e.target.closest("a");
+  if (!a && e.button === 0 && !e.target.closest("button, input, select, textarea")) {
+    const card = e.target.closest(".task-list-card");
+    const selection = window.getSelection();
+    if (card && (selection?.isCollapsed !== false || !card.contains(selection.anchorNode)))
+      a = card.querySelector(".task-list-detail");
+  }
   if (
     !a ||
     !a.getAttribute("href")?.startsWith("#") ||
@@ -427,6 +458,7 @@ function route() {
 }
 phone.addEventListener("change", renderTodo);
 preferences.init();
+watchTodoKeyboard();
 window.onpopstate = route;
 if (liveBoard) liveBoard.start();
 else {

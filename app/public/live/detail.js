@@ -1,6 +1,8 @@
 function taskProgress(row) {
   const info = row.raw.description;
-  return info ? `<p class="instructions">${escapeHtml(info)}</p>` : "";
+  return info
+    ? `<div class="instructions task-message" data-todo-description>${escapeHtml(info)}</div>`
+    : "";
 }
 const eventLabels = {
   claim: "作業を開始しました",
