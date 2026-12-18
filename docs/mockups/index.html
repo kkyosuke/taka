@@ -71,7 +71,7 @@
       </div>
     </header>
     <main>
-      <section id="page-todo">
+      <section id="page-todo" tabindex="-1">
         <div class="title">
           <h1>Todo</h1>
           <time>6月16日（月）</time>
@@ -81,6 +81,11 @@
           <div id="prompt"></div>
         </div>
         <div class="tabs" id="inbox" role="group" aria-label="返信状況"></div>
+        <details id="todo-notices" hidden>
+          <summary>タスクのお知らせ <b>0</b></summary>
+          <ul></ul>
+          <p role="alert" hidden></p>
+        </details>
         <div id="cards"></div>
         <div id="todo-empty-status" class="sr-only" role="status"></div>
         <div class="deck-tools">

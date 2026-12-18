@@ -30,6 +30,7 @@ import {
 } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import type { Actor } from "./identity.ts";
+import { listTodoNotices } from "./todo-notices.ts";
 import { ownPendingReply } from "./inbox.ts";
 import {
   artifact,
@@ -201,8 +202,7 @@ export function isStalled(
   now: Date,
 ) {
   return (
-    (item.status === "in_progress" ||
-      (item.status === "waiting_for_input" && item.latestKind === "reply")) &&
+    item.status === "in_progress" &&
     now.getTime() - item.updatedAt.getTime() >= HOUR
   );
 }
@@ -313,6 +313,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     replies,
     reports,
     schedules,
+    todoNotices: await listTodoNotices(db, actor, now),
     today: jstDate(now),
   };
 }

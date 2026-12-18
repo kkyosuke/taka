@@ -1348,3 +1348,42 @@ taka-install {
   display: inline-block;
   padding-block: .15rem;
 }
+
+#todo-notices {
+  margin: 0 0 .65rem;
+  border: 1px solid #d4e2f8;
+  border-radius: 14px;
+  padding-inline: clamp(12px, 2.3vw, 22px);
+  background: #f5f9ff;
+  color: #243a62;
+}
+#todo-notices summary {
+  cursor: pointer;
+  padding-block: .75rem;
+  font-weight: 650;
+}
+#todo-notices summary b {
+  margin-inline-start: .35rem;
+}
+#todo-notices ul {
+  list-style: none;
+  margin: 0 0 .6rem;
+  padding: 0;
+}
+#todo-notices li {
+  padding-block: .55rem;
+  border-top: 1px solid #d4e2f8;
+  overflow-wrap: anywhere;
+}
+#todo-notices li a {
+  color: #2449b6;
+  font-weight: 650;
+}
+#todo-notices li p {
+  margin: .2rem 0;
+  font-size: .88rem;
+}
+#todo-notices li button {
+  min-height: 44px;
+  padding-inline: .6rem;
+}
