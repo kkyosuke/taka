@@ -290,7 +290,7 @@ export function createServer(tasks: TaskOperations) {
     "get_task",
     {
       description:
-        "タスクの詳細と時系列の events を読みます。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。cancelled なら作業を中止してください。",
+        "タスクの詳細と時系列の events を読みます。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。null は通常返信で、自由記述を構造化された判定と混同しないでください。cancelled なら作業を中止してください。",
       inputSchema: z.strictObject({ task_id: id }),
       annotations: read,
     },

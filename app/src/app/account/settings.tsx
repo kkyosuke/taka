@@ -4,15 +4,17 @@ import { useRouter } from "next/navigation";
 import { client } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
 import KeyIcon from "../key-icon";
+import type { BoardPlan } from "@/server/plans/policy";
 
 type Props = {
   history: { kind: string; version: number; acceptedAt: string }[];
   email: string;
   name: string;
+  plan: BoardPlan;
   keys: { id: string; name: string; date: string }[];
 };
 
-export default function Settings({ email, name, keys, history }: Props) {
+export default function Settings({ email, name, keys, history, plan }: Props) {
   const id = loginId(email);
   const router = useRouter();
   // Avoid offering actions before the form has hydrated.
@@ -63,6 +65,17 @@ export default function Settings({ email, name, keys, history }: Props) {
         <h1>アカウント設定</h1>
         <a href="/">Todo を開く →</a>
       </div>
+      <section className="account-section" aria-labelledby="board-plan-heading">
+        <h2 id="board-plan-heading">ボードのプラン</h2>
+        <p>現在のプラン：無料</p>
+        <p>すべての機能を無料で利用できます。プランで異なるのはボード全体の添付ファイル保存容量だけです。</p>
+        <p>
+          保存容量の上限：
+          {plan.attachmentStorageLimitBytes === null
+            ? "未設定"
+            : plan.attachmentStorageLimitBytes.toLocaleString("ja-JP") + " バイト"}
+        </p>
+      </section>
       {!id && <section className="account-section">
         <h2>
           <KeyIcon />

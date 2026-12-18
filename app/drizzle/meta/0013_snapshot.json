@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8fdfbccf-4300-49d2-a546-5d259c66ba2b",
+  "id": "9392e038-8465-444d-9a84-74bc4fd5e27f",
   "prevId": "2c25c973-0df7-48b2-9dac-7f29333f4e53",
   "tables": {
     "account": {
@@ -557,14 +557,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "route_intake": {
-          "name": "route_intake",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "manage_projects": {
           "name": "manage_projects",
@@ -2085,21 +2077,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "intake": {
-          "name": "intake",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "intake_routing_reason": {
-          "name": "intake_routing_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "request_updated_at": {
           "name": "request_updated_at",
           "type": "integer",
@@ -2394,6 +2371,13 @@
         },
         "body": {
           "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "review_decision": {
+          "name": "review_decision",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
