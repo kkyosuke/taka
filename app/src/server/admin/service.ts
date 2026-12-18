@@ -135,10 +135,11 @@ export async function change(
   schema: "local" | "d1" = "local",
 ) {
   const { action } = input;
+  const creating = action === "createPasswordUser" || action === "createEmailUser";
   const staffing = action === "add" || action === "role" || action === "remove";
   if (
     actor.role === "viewer" ||
-    ((staffing || action === "createPasswordUser") && actor.role !== "admin")
+    ((staffing || creating) && actor.role !== "admin")
   )
     forbidden();
   const now = new Date();
@@ -152,7 +153,7 @@ export async function change(
       sql`EXISTS(SELECT 1 FROM operator WHERE user_id=${actor.id} AND role=${actor.role}) AND (${condition})`,
     );
   try {
-    if (action === "createPasswordUser") {
+    if (creating) {
       const id = randomUUID();
       const inserts = await credentials(db, schema, id, now, input);
       await db.batch([log("user.create", "user", id, sql`1`), ...inserts]);
@@ -333,8 +334,8 @@ export async function change(
   } catch (error) {
     if (isConflict(error)) {
       if (
-        action === "createPasswordUser" &&
-        /UNIQUE constraint failed: user\.email/.test(
+        creating &&
+        /UNIQUE constraint failed: (?:user\.email|index ['"]?user_login_identity_uidx)/.test(
           String(error) + String(error.cause),
         )
       )

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { loginId } from "./login-id.ts";
+import { emailAddress, loginAddress, loginId } from "./login-id.ts";
 import {
   APIError,
   createAuthMiddleware,
@@ -87,6 +87,18 @@ export function authSettings(
           return;
         }
         if (loginId(address) !== undefined) throw restricted();
+        // The real email never belongs to a password-only account. When its
+        // login ID is entered, show the password step instead of sending mail.
+        const emailId = emailAddress(address);
+        const passwordAddress = emailId && loginAddress(emailId);
+        if (passwordAddress && await ctx.context.internalAdapter.findUserByEmail(passwordAddress)) {
+          if (ctx.path === "/email-otp/send-verification-otp" && ctx.body.type === "sign-in")
+            throw new APIError("FORBIDDEN", {
+              code: "PASSWORD_REQUIRED",
+              message: "Password login only",
+            });
+          throw restricted();
+        }
         if (
           ctx.path === "/passkey/generate-register-options" ||
           ctx.path === "/passkey/verify-registration"

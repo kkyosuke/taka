@@ -857,3 +857,7 @@ textarea {
   color: var(--muted);
   font-size: 14px;
 }
+
+.modal-body [data-account-fields] { display: grid; gap: 8px; margin-bottom: 16px; }
+.modal-body [data-account-fields] label { margin: 0; }
+.modal-body [data-account-fields] p { font-size: 12px; color: #51637f; margin: 0; line-height: 1.6; }

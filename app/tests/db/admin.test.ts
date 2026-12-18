@@ -378,7 +378,7 @@ test("管理者だけがIDを払い出せる。重複・権限変更・書込み
   for (const invalid of [
     { loginId: "ab" },
     { loginId: "_bad" },
-    { loginId: "a@b.co" },
+    { loginId: "a@b" },
     { loginId: "a".repeat(65) },
     { password: "a".repeat(14) },
     { password: "a".repeat(129) },
@@ -431,4 +431,40 @@ test("管理者だけがIDを払い出せる。重複・権限変更・書込み
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM account").get()?.n, 1);
   sqlite.exec("UPDATE operator SET role='admin' WHERE user_id='admin'");
   await change(db, admin, other);
+});
+
+test("管理者がメール認証またはメール形式のパスワードIDを発行し、認証方式の重複を拒否する", async (t) => {
+  const { db, sqlite, count, query } = fixture(t);
+  sqlite.exec(`
+    CREATE UNIQUE INDEX user_email ON user(email);
+    ALTER TABLE user ADD COLUMN updatedAt TEXT;
+    CREATE TABLE account(id TEXT PRIMARY KEY,userId TEXT,providerId TEXT,accountId TEXT,password TEXT,createdAt TEXT,updatedAt TEXT);
+  `);
+  const admin = (await identify(db, "admin", seed))!;
+  await change(db, admin, add);
+  const editor = (await identify(db, "editor"))!;
+  const email = { action: "createEmailUser", email: "Mail@Example.Test", name: "メール利用者" };
+  const pass = { action: "createPasswordUser", loginId: "Review@Example.Test", password: crypto.randomUUID() };
+  const before = count();
+  await assert.rejects(change(db, editor, email), { status: 403 });
+  await assert.rejects(change(db, { ...editor, role: "viewer" }, email), { status: 403 });
+  await assert.rejects(change(db, admin, { ...email, email: "bad@example" }), { status: 400 });
+  await assert.rejects(change(db, admin, { ...email, password: "not-allowed" }), { status: 400 });
+  assert.equal(count(), before);
+  const mail = await change(db, admin, email);
+  const password = await change(db, admin, pass);
+  const row = (id: string) => sqlite.prepare("SELECT email,emailVerified FROM user WHERE id=?").get(id);
+  assert.equal(row(mail.id)?.email, "mail@example.test");
+  assert.equal(row(mail.id)?.emailVerified, 0);
+  assert.equal(row(password.id)?.email, "review@example.test.id.taka.invalid");
+  assert.equal(row(password.id)?.emailVerified, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM account WHERE userId=?").get(mail.id)?.n, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM account WHERE userId=?").get(password.id)?.n, 1);
+  assert.equal(await identify(db, mail.id, "mail@example.test"), undefined);
+  await assert.rejects(change(db, admin, { ...pass, loginId: "mail@example.test" }), { status: 409 });
+  await assert.rejects(change(db, admin, { ...email, email: "REVIEW@example.test" }), { status: 409 });
+  await assert.rejects(change(db, admin, { ...email, email: "u@example.test" }), { status: 409 });
+  assert.equal(count(), Number(before) + 2);
+  assert.match(JSON.stringify(await query("section=users&q=review@example.test")), /ログインID　review@example.test/);
+  assert.doesNotMatch(JSON.stringify(await query("section=users&q=review@example.test")), /id\.taka\.invalid/);
 });

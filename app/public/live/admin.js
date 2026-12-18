@@ -32,7 +32,7 @@ const adminLive = (() => {
           .replace("T", " ")
       : "未アクセス";
   const labels = {
-    "user.create": "ID・パスワードのユーザーを作成",
+    "user.create": "ユーザーアカウントを作成",
     "user.suspend": "ユーザーの利用を停止",
     "user.restore": "ユーザーの利用を再開",
     "operator.bootstrap": "初期管理者を登録",
