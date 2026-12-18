@@ -44,6 +44,7 @@ function bindDrafts(container) {
     if (!task) return;
     const field = form.querySelector("textarea");
     field.value = task.draft || "";
+    liveBoard?.bindReplyOptions(form, task, field);
     field.oninput = () => {
       task.draft = field.value;
       form.querySelector("button[type=submit]").disabled = !task.draft.trim();

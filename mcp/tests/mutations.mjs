@@ -39,9 +39,11 @@ const cases = [
   ["引き受け", "{ version: 0 }", "{ version: 1 }"],
   [
     "引き受け",
-    'status === "waiting_for_input"',
-    'status !== "waiting_for_input"',
+    '  status === "waiting_for_input"',
+    '  status !== "waiting_for_input"',
   ],
+  ["返信候補", "replyOptions: reply_options", "replyOptions: []"],
+  ["返信候補", "!input.reply_options ||", "true ||"],
   ["引き受け", 'latestKind === "reply"', 'latestKind !== "reply"'],
   ["引き受け", "message: summary", "message: task_id"],
   ["引き受け", "/^https$/", "/^https?$/"],

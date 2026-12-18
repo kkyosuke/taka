@@ -425,7 +425,9 @@ test("D1 の確認済みユーザーの通知を配信し、同じイベント�
   const q = await recordEvent(appDb, actor, task.id, "questions", {
     version: 1,
     message: "対象は？",
+    replyOptions: ["全件", "先月分"],
   });
+  assert.deepEqual(q.replyOptions, ["全件", "先月分"]);
   await assert.rejects(
     run(
       "INSERT INTO notification_delivery(id,user_id,topic,event_id,next_attempt_at) VALUES('dup','v','question',?,0)",
@@ -544,6 +546,7 @@ test("既存の D1 を最新版に移行して履歴・通知・制約を保ち�
   assert.deepEqual(existing.dependencyIds, []);
   assert.equal(existing.requestUpdatedAt, null);
   assert.equal(existing.events.length, 2);
+  assert.equal(existing.replyOptions, null);
   assert.equal(
     await upgrade
       .prepare("SELECT event_id FROM notification_delivery")

@@ -271,3 +271,78 @@ test("先行タスクも中止された依頼を再実行しても、依存関�
   );
   assert.deepEqual(await ready(), [retry.id]);
 });
+
+test("担当 AI の返信候補は質問に紐付き、次の質問や自由回答には混入しない", async (t) => {
+  const { db, sqlite, create, claim } = setup(t);
+  const { id } = await create();
+  await claim(id);
+  const ask = { version: 1, message: "確認してください。" };
+  const replyOptions = ["マージしました。", "却下しました。"];
+  for (const invalidValue of [
+    null,
+    [],
+    [""],
+    ["あ", " あ "],
+    ["1", "2", "3", "4", "5"],
+  ]) {
+    await assert.rejects(
+      recordEvent(db, ai, id, "questions", {
+        ...ask,
+        replyOptions: invalidValue,
+      }),
+      invalid,
+    );
+  }
+  await assert.rejects(
+    recordEvent(db, ai, id, "progress", { ...ask, replyOptions }),
+    invalid,
+  );
+  await assert.rejects(
+    recordEvent(db, { ...ai, agentId: "not-assigned" }, id, "questions", {
+      ...ask,
+      replyOptions,
+    }),
+    (e: unknown) => taskErrorStatus(e) === 403,
+  );
+  const raw = sqlite.prepare(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body,reply_options) VALUES('ev',?,2,?,?,'a','確認',?)",
+  );
+  assert.throws(
+    () => raw.run(id, "progress", Date.now(), '["はい"]'),
+    /invalid reply options/,
+  );
+  assert.throws(
+    () => raw.run(id, "question", Date.now(), "[3]"),
+    /invalid reply options/,
+  );
+  const question = await recordEvent(db, ai, id, "questions", {
+    ...ask,
+    replyOptions,
+  });
+  assert.deepEqual(question.events.at(-1)?.replyOptions, replyOptions);
+  assert.deepEqual(
+    (await boardSnapshot(db, human)).tasks[0].replyOptions,
+    replyOptions,
+  );
+  const answer = {
+    version: 2,
+    questionId: question.latestEventId,
+    message: "保留します。",
+  };
+  await assert.rejects(
+    recordEvent(db, human, id, "replies", { ...answer, replyOptions }),
+    invalid,
+  );
+  const sent = await recordEvent(db, human, id, "replies", answer);
+  assert.equal(sent.replyOptions, null);
+  await recordEvent(db, ai, id, "resume", {
+    version: 3,
+    message: "了解しました。",
+  });
+  const next = await recordEvent(db, ai, id, "questions", {
+    version: 4,
+    message: "いつ再開しますか？",
+  });
+  assert.equal(next.replyOptions, null);
+  assert.deepEqual(next.events[1].replyOptions, replyOptions);
+});

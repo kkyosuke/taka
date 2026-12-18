@@ -91,6 +91,15 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "update_schedule",
     "update_task",
   ]);
+  const progress = result.tools.find(
+    (t: { name: string }) => t.name === "report_progress",
+  );
+  const options = progress.inputSchema.properties.reply_options;
+  assert.equal(options.type, "array");
+  assert.equal(options.items.maxLength, 80);
+  assert.equal(options.minItems, 1);
+  assert.equal(options.maxItems, 4);
+  assert.ok(!progress.inputSchema.required.includes("reply_options"));
   for (const { name, annotations } of result.tools) {
     const readOnly = [
       "list_projects",
@@ -405,4 +414,57 @@ test("プロジェクトツールは作成と部分編集を区別し、入力�
     { project_id: "p", name: null }, { project_id: "p", archived_at: null },
   ]) assert.equal((await call("update_project", input, backend)).isError, true);
   assert.deepEqual(attempted, []);
+});
+
+test("返信候補は確認待ちの質問でのみ指定できる", async () => {
+  const args = {
+    task_id: "a",
+    message: "PRの確認をお願いします。",
+    version: 2,
+    status: "waiting_for_input",
+  };
+  const options = [
+    "マージしました。",
+    "却下しました。",
+    "修正してください。",
+    "あ".repeat(80),
+  ];
+  const result = await call("report_progress", {
+    ...args,
+    reply_options: options,
+  });
+  assert.deepEqual(result.structuredContent, {
+    id: "a",
+    action: "questions",
+    version: 2,
+    message: args.message,
+    replyOptions: options,
+  });
+  for (const reply_options of [
+    null,
+    "はい",
+    [],
+    [" "],
+    [42],
+    ["はい", " はい "],
+    ["a\nb"],
+    ["a\u0000b"],
+    ["あ".repeat(81)],
+    [...options, "5"],
+  ]) {
+    assert.equal(
+      (await call("report_progress", { ...args, reply_options })).isError,
+      true,
+    );
+  }
+  assert.equal(
+    (
+      await call("report_progress", {
+        ...args,
+        status: "in_progress",
+        reply_options: options,
+      })
+    ).isError,
+    true,
+  );
 });

@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { replyOptionsSchema } from "./reply-options.ts";
 import {
   createScheduleSchema,
   updateScheduleSchema,
@@ -23,7 +24,10 @@ type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 // The host binds these operations to a single verified agent for one HTTP request.
 export interface TaskOperations {
   projects(): Promise<object[]>;
-  saveProject(change: { name?: string; color?: string }, id?: string): Promise<object>;
+  saveProject(
+    change: { name?: string; color?: string },
+    id?: string,
+  ): Promise<object>;
   schedules(enabled?: boolean): Promise<object[]>;
   saveSchedule(change: ScheduleChange): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
@@ -32,7 +36,12 @@ export interface TaskOperations {
   record(
     id: string,
     action: EventAction,
-    body: { version: number; message?: string; artifactUrl?: string },
+    body: {
+      version: number;
+      message?: string;
+      replyOptions?: string[];
+      artifactUrl?: string;
+    },
   ): Promise<object>;
   errorStatus(error: unknown): number;
 }
@@ -292,15 +301,26 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "担当 AI が進捗を報告します。質問は waiting_for_input、人の返信を確認した後の再開は in_progress で判断内容を報告します。",
-      inputSchema: z.strictObject({
-        task_id: id,
-        version,
-        message,
-        status: z.enum(["in_progress", "waiting_for_input"]),
-      }),
+        "担当 AI が進捗を報告します。質問は waiting_for_input。選択肢があるときは reply_options に人が選べる返信文を指定します。候補を回答と扱わず、人の返信を確認してから in_progress で再開を報告します。",
+      inputSchema: z
+        .strictObject({
+          task_id: id,
+          version,
+          message,
+          status: z.enum(["in_progress", "waiting_for_input"]),
+          reply_options: replyOptionsSchema
+            .optional()
+            .describe(
+              "waiting_for_input 専用。質問に合った人の返信候補を1〜4件、各80文字以内で指定。例「マージしました。」「修正をお願いします。」「却下しました。」",
+            ),
+        })
+        .refine(
+          (input) =>
+            !input.reply_options || input.status === "waiting_for_input",
+          "返信候補は確認待ちのときだけ指定できます。",
+        ),
     },
-    ({ task_id, version, message, status }) =>
+    ({ task_id, version, message, status, reply_options }) =>
       run(async () => {
         const action =
           status === "waiting_for_input"
@@ -308,7 +328,11 @@ export function createServer(tasks: TaskOperations) {
             : (await tasks.get(task_id)).latestKind === "reply"
               ? "resume"
               : "progress";
-        return tasks.record(task_id, action, { version, message });
+        return tasks.record(task_id, action, {
+          version,
+          message,
+          ...(reply_options && { replyOptions: reply_options }),
+        });
       }),
   );
   server.registerTool(
