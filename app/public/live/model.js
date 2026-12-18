@@ -149,7 +149,7 @@ window.takaBoard = (() => {
         raw: t,
         title: escapeHtml(t.title),
         text: escapeHtml(text),
-        a: agentIndexes.get(t.agentId) || 0,
+        a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
         k: [
           "pending",
           "in_progress",
@@ -464,7 +464,74 @@ window.takaBoard = (() => {
     $("#cards").innerHTML =
       '<div class="empty"><a class="setup-agent" href="#agents">AI エージェントを登録する →</a></div>';
   }
+  function assignmentButton(row) {
+    const label = row.raw.assignedAgentName
+      ? `担当予定: ${row.raw.assignedAgentName}`
+      : "担当をつける";
+    return `<button type="button" class="assignment-button" data-assignment="${escapeHtml(row.id)}" aria-label="${escapeHtml(label)}（${row.title}）">${escapeHtml(label)}</button>`;
+  }
+  function editAssignment(button) {
+    const row = findTask(button.dataset.assignment);
+    if (row?.raw.status !== "pending") return;
+    const box = document.createElement("dialog");
+    box.className = "assignment-dialog";
+    box.setAttribute("aria-labelledby", "assignment-title");
+    box.innerHTML = `<form><h2 id="assignment-title">担当 AI を選ぶ</h2>
+      <p>${row.title}</p><p>指定した AI が引き受けるまでは未着手のままです。</p>
+      <label for="assignment-agent">担当予定</label><select id="assignment-agent" autofocus></select>
+      <p role="alert" hidden></p>
+      <div class="assignment-actions"><button type="button" data-dismiss>キャンセル</button><button type="submit">保存</button></div></form>`;
+    const form = box.querySelector("form");
+    const combo = box.querySelector("select");
+    const alert = box.querySelector('[role="alert"]');
+    const cancel = box.querySelector("[data-dismiss]");
+    const save = box.querySelector('[type="submit"]');
+    const surface = button.closest("#board, #list, #w02");
+    const current = row.raw.assignedAgentId;
+    combo.add(new Option("担当未定", ""));
+    for (const a of data.agents) combo.add(new Option(a.name, a.id));
+    if (current && !data.agents.some(a => a.id === current)) {
+      combo.add(new Option(`${row.raw.assignedAgentName || "担当予定"}（利用停止）`, current, true, true));
+      combo.options[combo.options.length - 1].disabled = true;
+    }
+    combo.value = current || "";
+    cancel.onclick = () => box.close();
+    box.addEventListener("close", () => {
+      box.remove();
+      const replacement = surface?.querySelector(`[data-assignment="${CSS.escape(row.id)}"]`);
+      (replacement ?? (button.isConnected ? button : surface?.querySelector("a, button")))?.focus();
+    }, { once: true });
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const target = combo.value || null;
+      if (target === current) return box.close();
+      save.disabled = cancel.disabled = combo.disabled = true;
+      alert.hidden = true;
+      try {
+        await api(row.id + "/assignment", "PATCH", {
+          agentId: target,
+          assignmentVersion: row.raw.assignmentVersion,
+        });
+        if (!(await sync(true))) return location.reload();
+        box.close();
+      } catch (error) {
+        await sync(true);
+        alert.textContent = error.message + " 閉じて最新の担当を確認してください。";
+        alert.hidden = false;
+        cancel.disabled = false;
+        cancel.focus();
+      }
+    };
+    document.body.append(box);
+    box.showModal();
+  }
+
   function start() {
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-assignment]");
+      if (button) editAssignment(button);
+    });
     const notice = document.createElement("a");
     notice.id = "stall-alert";
     notice.hidden = true;
@@ -487,6 +554,7 @@ window.takaBoard = (() => {
   }
   return {
     api,
+    assignmentButton,
     sync,
     isReady: () => !!data,
     initialPanel,
