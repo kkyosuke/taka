@@ -80,6 +80,8 @@ p.question,
 .task-message .jiku-fence {
   margin: 0.25rem 0;
   padding: 0.75rem;
+  max-inline-size: 100%;
+  overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: #fff;
@@ -165,6 +167,13 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 .plan .meta {
   justify-content: space-between;
 }
+.plan .schedule-description {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
 .plan .runs p {
   padding: 14px 18px;
   white-space: pre-wrap;
@@ -192,6 +201,9 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   margin-left: auto;
 }
 @media (max-width: 480px) {
+  .plan .schedule-description {
+    padding-inline: 12px;
+  }
   .plan .runs a {
     padding-inline: 12px;
     gap: 8px;

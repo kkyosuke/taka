@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.188" } });
@@ -92,7 +94,10 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
   await login(page, "todo-message@example.test");
   const agent = await registerAgent(page, "Todo 表示テスト");
   const api = agentClient(page, agent.token);
-  const task = await api("", { title: "Todo のリンク確認" }, 201);
+  const task = await api("", {
+    title: "Todo のリンク確認",
+    description: "下調べ\n[作業資料](https://example.com/work)",
+  }, 201);
   const id = "/" + task.id;
   await api(id + "/claim", {});
   const bare = "https://example.com/todo/" + "long".repeat(26);
@@ -123,6 +128,8 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     await expect(field).toBeFocused();
     finishWasm();
     await expect(body.locator(".jiku-fence .jk-str")).toContainText("確認の流れ");
+    await expect(cards.locator(".instructions").getByRole("link", { name: "作業資料" }))
+      .toHaveAttribute("href", "https://example.com/work");
     await expect(field).toBeFocused();
     await expect(field).toHaveValue(answer);
     await expect(body.locator("img[src=x]")).toHaveCount(0);
@@ -147,5 +154,97 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     expect(events.find((e: { kind: string }) => e.kind === "reply").body).toBe(answer);
   } finally {
     finishWasm();
+  }
+});
+
+test("定期タスクの作業内容をスマホで展開し、入力はプレーンテキストのままにする", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.190" });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await login(page, "schedule-message@example.test");
+  const agent = await registerAgent(page, "作業内容表示テスト");
+  const client = new Client({ name: "schedule-message", version: "1" });
+  const plainUrl = "https://example.com/detail/" + "x".repeat(180);
+  const description = [
+    "1. 成果物を確認する",
+    "  2. 変更前の画面と比べる",
+    plainUrl,
+    "[仕様](https://example.com/requirements)",
+    '<img src=x> [不可](javascript:alert%281%29)',
+    '```jiku',
+    '[[overview #reader]] "定期作業の説明"',
+    '[scenario] "' + "長い表示".repeat(45) + '"',
+    '```',
+    "確認結果を報告してください。",
+  ].join("\n");
+  let releaseWasm!: () => void;
+  const wasmGate = new Promise<void>((resolve) => { releaseWasm = resolve; });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("/mcp", page.url()), {
+        requestInit: { headers: { authorization: "Bearer " + agent.token } },
+      }),
+    );
+    const plan = await client.callTool({
+      name: "create_schedule",
+      arguments: {
+        title: "読みやすい定期作業",
+        description,
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "hourly", minute: 0 },
+      },
+    });
+    expect(plan.isError).toBeFalsy();
+    const { id } = plan.structuredContent as { id: string };
+    await page.route("**/task-message.wasm", async (route) => {
+      await wasmGate;
+      await route.continue();
+    });
+    await page.goto("/?schedule-text-test=1#schedules");
+    const card = page.locator("#plan-" + id);
+    const summary = card.locator("summary");
+    await summary.focus();
+    await summary.press("Enter");
+    const work = card.locator(".schedule-description");
+    await expect(work).toBeVisible();
+    expect(await work.textContent()).toContain("確認する\n  2.");
+    await summary.evaluate((node) => node.setAttribute("data-test-original", "true"));
+    releaseWasm();
+
+    await expect(work.locator(".jiku-fence .jk-str").first()).toContainText("定期作業の説明");
+    await expect(summary).toBeFocused();
+    await expect(summary).toHaveAttribute("data-test-original", "true");
+    await expect(card).toHaveAttribute("open", "");
+    await page.evaluate(() =>
+      (window as typeof window & {
+        takaBoard: { sync(force: boolean): Promise<unknown> };
+      }).takaBoard.sync(true),
+    );
+    await expect(summary).toBeFocused();
+    await expect(summary).toHaveAttribute("data-test-original", "true");
+    await expect(work.getByRole("link")).toHaveCount(2);
+    await expect(work.locator("img, script")).toHaveCount(0);
+    expect(await work.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await expectNewTab(page, work.getByRole("link", { name: "仕様" }), "https://example.com/requirements");
+    const saved = await client.callTool({ name: "list_schedules", arguments: {} });
+    expect(saved.structuredContent).toMatchObject({ schedules: [{ id, description }] });
+
+    await page.locator("nav").getByRole("link", { name: "タスク一覧" }).click();
+    await page.getByRole("button", { name: "依頼する" }).click();
+    const editor = page.locator("#request-editor");
+    await editor.getByLabel("タイトル").fill("手入力の作業内容");
+    const input = editor.getByLabel("作業内容");
+    await input.fill(description);
+    await expect(input).toHaveValue(description);
+    await expect(editor.locator(".jiku-fence, a[href*='requirements']")).toHaveCount(0);
+    await editor.getByRole("button", { name: "依頼を登録" }).click();
+    const detail = page.locator("#w02");
+    await expect(detail.locator(".w-summary .jiku-fence .jk-str").first()).toContainText("定期作業の説明");
+    await expect(detail.getByRole("link", { name: "仕様" })).toHaveAttribute("target", "_blank");
+    await detail.getByRole("button", { name: "依頼を編集" }).click();
+    await expect(input).toHaveValue(description);
+  } finally {
+    releaseWasm();
+    await client.close();
   }
 });
