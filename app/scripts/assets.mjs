@@ -62,7 +62,7 @@ const board = demo
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
-    '<script src="/live/requests.js"></script><script src="/live/detail.js">',
+    '<script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
     '<a href="#todo" id="attention"></a>',

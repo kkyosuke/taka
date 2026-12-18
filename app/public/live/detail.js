@@ -43,17 +43,11 @@ async function openTask(row, origin) {
       if (!(await liveBoard.sync(true))) throw Error();
       return;
     }
-    let renderMessage = escapeHtml;
-    try {
-      const { createTaskMessageRenderer } = await import("/live/task-message.bundle.js");
-      renderMessage = await createTaskMessageRenderer([
-        task.description,
-        task.message,
-        ...task.events.map((event) => event.body),
-      ]);
-    } catch {
-      // The text remains readable if the optional formatter cannot load.
-    }
+    const renderMessage = await loadTaskMessageRenderer([
+      task.description,
+      task.message,
+      ...task.events.map((event) => event.body),
+    ]);
     if (request !== detailRequest || hash !== location.hash || !dialog.open)
       return;
     document.title = "taka | " + task.title;

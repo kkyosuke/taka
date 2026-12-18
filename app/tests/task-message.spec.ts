@@ -1,7 +1,25 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.188" } });
+async function expectNewTab(page: Page, link: Locator, url: string) {
+  const current = page.url();
+  await page.context().route(url, (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: "<title>テスト用リンク先</title>" }),
+  );
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const [opened] = await Promise.all([
+    page.context().waitForEvent("page"),
+    link.click(),
+  ]);
+  await expect(opened).toHaveURL(url);
+  await expect(opened).toHaveTitle("テスト用リンク先");
+  expect(await opened.evaluate(() => window.opener === null && document.referrer === "")).toBe(true);
+  await opened.close();
+  expect(page.url()).toBe(current);
+}
+
 
 test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表示する", async ({ page }) => {
   const errors: string[] = [];
@@ -39,7 +57,8 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   const links = feed.getByRole("link");
   await expect(links).toHaveCount(3);
   await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toHaveAttribute("href", oldUrl);
-  await expect(feed.getByRole("link", { name: "プルリク" })).toHaveAttribute("rel", "noopener noreferrer");
+  await expectNewTab(page, feed.getByRole("link", { name: oldUrl, exact: true }), oldUrl);
+  await expectNewTab(page, feed.getByRole("link", { name: "プルリク" }), "https://example.com/pr");
   await expect(feed.locator(".jiku-fence .jk-str")).toContainText("変更 <img src=x>");
   await expect(feed.locator('img[src="x"]')).toHaveCount(0);
   await expect(dialog.getByRole("link", { name: "https://example.com/description" })).toBeVisible();
@@ -64,4 +83,68 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   await expect(mine.locator("script")).toHaveCount(0);
   expect((await api(id)).events.find((event: { kind: string }) => event.kind === "progress").body).toBe(progress);
   expect(errors).toEqual([]);
+});
+
+
+test("Todoの確認と返信の本文を共通表示し、安全なリンクを別タブで開く", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await login(page, "todo-message@example.test");
+  const agent = await registerAgent(page, "Todo 表示テスト");
+  const api = agentClient(page, agent.token);
+  const task = await api("", { title: "Todo のリンク確認" }, 201);
+  const id = "/" + task.id;
+  await api(id + "/claim", {});
+  const bare = "https://example.com/todo/" + "long".repeat(26);
+  const question = [
+    bare,
+    "[設計資料](https://example.com/todo-spec)",
+    '<img src=x> [不可](javascript:alert%281%29) [認証](https://user@unsafe.example)',
+    '```jiku',
+    '[[overview #todo]] "確認の流れ"',
+    '```',
+  ].join("\n");
+  await api(id + "/questions", { version: 1, message: question });
+
+  let finishWasm!: () => void;
+  const wasmGate = new Promise<void>((resolve) => { finishWasm = resolve; });
+  try {
+    await page.route("**/task-message.wasm", async (route) => {
+      await wasmGate;
+      await route.continue();
+    });
+    await page.reload();
+    const cards = page.locator("#cards");
+    const body = cards.locator(".question");
+    const field = cards.getByRole("textbox");
+    const answer = "リンクを確認しました。\n[返信の成果物](https://example.com/todo-reply)";
+    await expect(body).toContainText(bare);
+    await field.fill(answer);
+    await expect(field).toBeFocused();
+    finishWasm();
+    await expect(body.locator(".jiku-fence .jk-str")).toContainText("確認の流れ");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(answer);
+    await expect(body.locator("img[src=x]")).toHaveCount(0);
+    await expect(body.getByRole("link")).toHaveCount(2);
+    expect(await body.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await expectNewTab(page, body.getByRole("link", { name: bare }), bare);
+
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await expect(field).toHaveValue(answer);
+    await expectNewTab(page, body.getByRole("link", { name: "設計資料" }), "https://example.com/todo-spec");
+    await cards.getByRole("link", { name: /詳細/ }).click();
+    await expect(page.locator("#w02")).toBeVisible();
+    await page.locator("#w02").getByRole("button", { name: "Todoに戻る" }).click();
+    await expect(field).toHaveValue(answer);
+    await cards.getByRole("button", { name: "返信", exact: true }).click();
+    await page.getByRole("button", { name: "返信済み 1", exact: true }).click();
+    await expect(body.locator(".jiku-fence")).toBeVisible();
+    const reply = cards.locator(".mine");
+    await expectNewTab(page, reply.getByRole("link", { name: "返信の成果物" }), "https://example.com/todo-reply");
+    const events = (await api(id)).events;
+    expect(events.find((e: { kind: string }) => e.kind === "question").body).toBe(question);
+    expect(events.find((e: { kind: string }) => e.kind === "reply").body).toBe(answer);
+  } finally {
+    finishWasm();
+  }
 });
