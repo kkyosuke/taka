@@ -75,7 +75,9 @@ async function openTask(row, origin) {
     const empty =
       task.blockedBy.length && !cancelled
         ? "先行タスクの完了を待っています。"
-        : waiting
+        : waiting && task.intake && !task.assignedAgentId
+          ? "受付中です。担当 AI の振り分けを待っています。"
+          : waiting
           ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
@@ -91,6 +93,8 @@ async function openTask(row, origin) {
           <div class="w-text task-message">${renderMessage(task.description) || "説明なし"}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
+        ${task.intake ? "<div><dt>受付方法</dt><dd>ざっくり依頼</dd></div>" : ""}
+        ${task.intakeRoutingReason ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
@@ -191,7 +195,7 @@ function openDuplicatePicker(task, save, opener) {
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
   picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" autofocus>
+    <label for="duplicate-query">タスク名で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部を入力" autofocus>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;

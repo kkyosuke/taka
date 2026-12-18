@@ -1,107 +1,9 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7ac428db-95e7-456c-960c-1bfc5f75f8b6",
+  "id": "b9a75ce3-190f-4413-a1e9-c7f84a1b1fb7",
   "prevId": "9392e038-8465-444d-9a84-74bc4fd5e27f",
   "tables": {
-    "task_attachment": {
-      "name": "task_attachment",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "board_id": {
-          "name": "board_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "media": {
-          "name": "media",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "size": {
-          "name": "size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "preview": {
-          "name": "preview",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "task_attachment_board_task_id_idx": {
-          "name": "task_attachment_board_task_id_idx",
-          "columns": [
-            "board_id",
-            "task_id",
-            "id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "task_attachment_board_id_task_id_task_board_id_id_fk": {
-          "name": "task_attachment_board_id_task_id_task_board_id_id_fk",
-          "tableFrom": "task_attachment",
-          "tableTo": "task",
-          "columnsFrom": [
-            "board_id",
-            "task_id"
-          ],
-          "columnsTo": [
-            "board_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "task_attachment_name": {
-          "name": "task_attachment_name",
-          "value": "length(trim(\"task_attachment\".\"name\")) BETWEEN 1 AND 160"
-        },
-        "task_attachment_media": {
-          "name": "task_attachment_media",
-          "value": "\"task_attachment\".\"media\" IN ('image/png', 'image/jpeg', 'text/html')"
-        },
-        "task_attachment_size": {
-          "name": "task_attachment_size",
-          "value": "\"task_attachment\".\"size\" BETWEEN 1 AND 524288 AND length(\"task_attachment\".\"preview\") = ((\"task_attachment\".\"size\" + 2) / 3) * 4"
-        }
-      }
-    },
     "account": {
       "name": "account",
       "columns": {
@@ -655,6 +557,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "route_intake": {
+          "name": "route_intake",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "manage_projects": {
           "name": "manage_projects",
@@ -2175,6 +2085,21 @@
           "notNull": false,
           "autoincrement": false
         },
+        "intake": {
+          "name": "intake",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "intake_routing_reason": {
+          "name": "intake_routing_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "request_updated_at": {
           "name": "request_updated_at",
           "type": "integer",
@@ -2240,14 +2165,6 @@
           "columns": [
             "schedule_id",
             "scheduled_at"
-          ],
-          "isUnique": true
-        },
-        "task_board_id_uidx": {
-          "name": "task_board_id_uidx",
-          "columns": [
-            "board_id",
-            "id"
           ],
           "isUnique": true
         },

@@ -117,16 +117,27 @@ export async function manage(
       return created;
     }
     if (path.length === 2 && method === "PATCH") {
-      fields(input, "manageProjects");
-      if (typeof input.manageProjects !== "boolean") bad();
+      fields(input, "manageProjects", "routeIntake");
+      const changes: { manageProjects?: boolean; routeIntake?: boolean } = {};
+      for (const key of ["manageProjects", "routeIntake"] as const) {
+        if (!Object.hasOwn(input, key)) continue;
+        const enabled = input[key];
+        if (typeof enabled !== "boolean") bad();
+        changes[key] = enabled;
+      }
+      if (!Object.keys(changes).length) bad();
       const [updated] = await db
         .update(agent)
-        .set({ manageProjects: input.manageProjects })
+        .set(changes)
         .where(
           and(eq(agent.id, id), eq(agent.boardId, boardId), isNull(agent.disabledAt)),
         )
-        .returning({ manageProjects: agent.manageProjects });
-      return updated ?? missing();
+        .returning({ manageProjects: agent.manageProjects, routeIntake: agent.routeIntake });
+      if (!updated) missing();
+      return {
+        ...("manageProjects" in changes ? { manageProjects: updated.manageProjects } : {}),
+        ...("routeIntake" in changes ? { routeIntake: updated.routeIntake } : {}),
+      };
     }
     if (
       path.length !== 3 ||

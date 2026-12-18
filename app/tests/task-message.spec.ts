@@ -133,12 +133,17 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     await expect(field).toBeFocused();
     await expect(field).toHaveValue(answer);
     await expect(body.locator("img[src=x]")).toHaveCount(0);
+    await body.getByRole("button", { name: "全文を表示" }).click();
     await expect(body.getByRole("link")).toHaveCount(2);
     expect(await body.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await expectNewTab(page, body.getByRole("link", { name: bare }), bare);
 
+    await field.focus();
+    await field.evaluate((textarea: HTMLTextAreaElement) => textarea.setSelectionRange(2, 5));
     await page.setViewportSize({ width: 1280, height: 850 });
     await expect(field).toHaveValue(answer);
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((textarea: HTMLTextAreaElement) => [textarea.selectionStart, textarea.selectionEnd])).toEqual([2, 5]);
     await expectNewTab(page, body.getByRole("link", { name: "設計資料" }), "https://example.com/todo-spec");
     await cards.getByRole("link", { name: /詳細/ }).click();
     await expect(page.locator("#w02")).toBeVisible();
@@ -146,6 +151,7 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     await expect(field).toHaveValue(answer);
     await cards.getByRole("button", { name: "返信", exact: true }).click();
     await page.getByRole("button", { name: "返信済み 1", exact: true }).click();
+    await body.getByRole("button", { name: "全文を表示" }).click();
     await expect(body.locator(".jiku-fence")).toBeVisible();
     const reply = cards.locator(".mine");
     await expectNewTab(page, reply.getByRole("link", { name: "返信の成果物" }), "https://example.com/todo-reply");

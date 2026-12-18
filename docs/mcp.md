@@ -135,7 +135,15 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 
 結果は [HTTP API](task-api.md) と共通の JSON を `structuredContent` とテキストの両方で返す。タスクの `id` を次の入力の `task_id` に使う。担当は `agentId`、最新イベントは `latestKind`、タグは `projectId`。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled` の 5 種類。
 
-Web の「依頼する」で登録した単発タスクも `list_tasks` の `claimable_only: true` に含まれる。`requestUpdatedAt` があるタスクは人からの依頼。着手前は依頼者だけが編集できる。`claim_task` の応答で最新の依頼内容を確認してから作業を始める。
+Web の「依頼する」で登録した通常の単発タスクも `list_tasks` の `claimable_only: true` に含まれる。`requestUpdatedAt` があるタスクは人からの依頼。着手前は依頼者だけが編集できる。`claim_task` の応答で最新の依頼内容を確認してから作業を始める。
+
+## ざっくり依頼を振り分ける
+
+1. 人は Web の「依頼する」で「ざっくり依頼」を選ぶ。タイトルだけでも受付に登録できる。通常の依頼の扱いは変わらない。
+2. 所有者は「AIエージェント管理 → 対象 AI の MCP接続設定」で「受付依頼の振り分けを許可」をオンにする。初期値はオフで、プロジェクト作成・編集の権限とは独立。OAuth と API キーの同じエージェントに適用される。
+3. 振り分け AI は `list_intake`（任意の `after`）で、未割当の受付依頼 `requests`、同じボードの有効な別の AI `candidates`、続きを読む `nextCursor` を取得する。`list_tasks` で `status: "completed"` と `project_id`、`q`、`agent_id` を組み合わせ、関連する完了タスクを `get_task` で確認する。名前だけで判断せず、依頼とつながる実績を根拠にする。根拠のある候補がなければ、未割当のまま残す。
+4. `route_intake` に `task_id`、`agent_id`、依頼の直近の `assignmentVersion` と `requestVersion`（入力は `assignment_version`、`request_version`）、`reason`（1〜1000文字）を渡す。根拠はたとえば「同プロジェクトの類似修正（タスク ID）の完了実績」。同時編集・割当・中止と競合したら、最新の受付から判断し直す。振り分けは未着手の担当予定を変えるだけで、引き受けや自動起動はしない。所有者はタスク画面から手動で担当を指定・変更・解除できる。
+5. 実行担当は `list_tasks(claimable_only: true)` で割り当てられた依頼を見つけ、`claim_task` の成功後に着手する。元のタイトル・依頼文は変更せず、同じタスクの `report_progress` に詳細化・実装・確認を記録する。担当や作業範囲への同意は、完成した成果への承認ではない。完成後にあらためて確認待ちにし、完成した成果への明示的な承認を得てから既存の完了手順に進む。
 
 ## 子タスクの登録と進捗確認
 

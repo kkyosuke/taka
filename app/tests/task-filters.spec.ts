@@ -27,6 +27,8 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   const assignee = page.getByRole("combobox", { name: "担当 AI" });
   const project = page.getByRole("combobox", { name: "プロジェクト" });
+  const toggle = page.getByRole("button", { name: /絞り込み/ });
+  await toggle.click();
   await expect(
     project.locator("option").filter({ hasText: "長いプロジェクト名" }),
   ).toHaveCount(1);
@@ -34,6 +36,22 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
 
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 840 });
+    const mobile = width <= 650;
+    if (mobile) {
+      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+      await expect(assignee).toBeHidden();
+      await expect(project).toBeHidden();
+      const toolbar = page.getByRole("group", { name: "タスクの検索と絞り込み" });
+      expect((await toolbar.boundingBox())!.height).toBe(44);
+      expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await search.boundingBox())!.y).toBeLessThan((await toggle.boundingBox())!.y + 44);
+      await search.focus();
+      await page.keyboard.press("Tab");
+      await expect(toggle).toBeFocused();
+      await page.keyboard.press("Enter");
+    } else {
+      await expect(toggle).toBeHidden();
+    }
     const boxes = await Promise.all(
       [search, assignee, project].map((field) => field.boundingBox()),
     );
@@ -61,7 +79,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
       expect(layout.trailingPadding).toBeGreaterThanOrEqual(28);
       expect(layout.available).toBeGreaterThanOrEqual(layout.labelWidth - 1);
     }
-    if (width <= 390) {
+    if (mobile) {
       expect(queryBox.y + queryBox.height).toBeLessThan(assigneeBox.y);
       expect(queryBox.width).toBeGreaterThan(assigneeBox.width);
     } else {
@@ -70,6 +88,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     }
     await search.focus();
     await page.keyboard.press("Tab");
+    if (mobile) await page.keyboard.press("Tab");
     await expect(assignee).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(project).toBeFocused();
@@ -81,6 +100,18 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     await expect(
       page.getByRole("link", { name: /レビュー タグなし|レビュー 未担当|別の作業/ }),
     ).toHaveCount(0);
+    if (mobile) {
+      await expect(toggle).toContainText("2");
+      await project.focus();
+      await page.keyboard.press("Escape");
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(toggle).toBeFocused();
+      await expect(assignee).toBeHidden();
+      await expect(taskLinks).toBeVisible();
+      await toggle.click();
+      await expect(assignee).toHaveValue(agent.id);
+      await expect(project).toHaveValue(projectId);
+    }
     await search.fill("");
     await assignee.selectOption("");
     await project.selectOption("");
