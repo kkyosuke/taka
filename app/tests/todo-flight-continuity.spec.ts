@@ -3,6 +3,8 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ hasTouch: true, isMobile: true });
 
+type Splice = { sameBird: boolean; pose: number[]; speed: number[] };
+
 for (const { width, elapsed, result, octet } of [
   { width: 320, elapsed: 100, result: "zero", octet: 234 },
   { width: 390, elapsed: 630, result: "card", octet: 235 },
@@ -31,7 +33,7 @@ for (const { width, elapsed, result, octet } of [
         animation.pause();
         animation.currentTime = at;
       });
-      observe.observe(document, { childList: true, subtree: true });
+      observe.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-phase"] });
     }, elapsed);
 
     let release!: () => void;
@@ -113,33 +115,40 @@ for (const { width, elapsed, result, octet } of [
       await expect(stage).toHaveAttribute("data-phase", "orbit");
       expect(await bird.evaluate((node) => getComputedStyle(node).transform)).toBe(orbit.pose);
 
-      // The new animation's first sample is captured before it can advance.
-      const splice = page.evaluate(async (reference) => {
-        const bird = reference.element;
-        const stage = bird.parentElement!;
-        return new Promise<{ sameBird: boolean; pose: number[]; speed: number[] }>((resolve) => {
-          const watch = new MutationObserver(() => {
-            if (!["greet", "land"].includes(stage.dataset.phase ?? "")) return;
-            watch.disconnect();
-            const active = stage.querySelector("img")!;
-            const effect = active.getAnimations().find((animation) =>
-              animation.id === "todo-flight-" + stage.dataset.phase)!.effect as KeyframeEffect;
-            const frames = effect.getKeyframes();
+      // Observe the next call to native WAAPI synchronously. A style flush
+      // can expose the outgoing effect in getAnimations() during handoff.
+      await page.evaluate((reference) => {
+        const state = window as typeof window & { todoMeasuredSplice?: Promise<Splice> };
+        const original = Element.prototype.animate;
+        state.todoMeasuredSplice = new Promise<Splice>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            Element.prototype.animate = original;
+            reject(new Error("Missing incoming bird animation"));
+          }, 2500);
+          Element.prototype.animate = function (frames, options) {
+            const incoming = original.call(this, frames, options);
+            if (!this.matches(".todo-flight-bird")) return incoming;
+            Element.prototype.animate = original;
+            clearTimeout(timer);
+            const effect = incoming.effect as KeyframeEffect;
+            const sampled = effect.getKeyframes();
             const read = (entry: ComputedKeyframe) => {
               const m = new DOMMatrixReadOnly(String(entry.transform));
               return [m.e, m.f, Math.hypot(m.a, m.b), Math.atan2(m.b, m.a) * 180 / Math.PI, Number(entry.opacity)];
             };
-            const a = read(frames[0]), b = read(frames[1]);
-            const step = Number(effect.getTiming().duration) * frames[1].computedOffset!;
-            resolve({ sameBird: active === bird, pose: a, speed: a.map((v, i) => (b[i] - v) / step) });
-          });
-          watch.observe(stage, { attributes: true, attributeFilter: ["data-phase"] });
+            const a = read(sampled[0]), b = read(sampled[1]);
+            const step = Number(effect.getTiming().duration) * sampled[1].computedOffset!;
+            resolve({ sameBird: this === reference.element, pose: a, speed: a.map((v, i) => (b[i] - v) / step) });
+            return incoming;
+          };
         });
       }, handoff);
       release();
       const expectedHeading = result === "zero" ? /おつかれさま.*0件/ : "すぐ読める実カード";
       await expect(page.getByRole("heading", { name: expectedHeading })).toBeVisible();
-      const joined = await splice;
+      const joined = await page.evaluate(() => (
+        window as typeof window & { todoMeasuredSplice: Promise<Splice> }
+      ).todoMeasuredSplice);
       expect(joined.sameBird).toBe(true);
       const { oldPose, oldVelocity } = await handoff.evaluate(({ oldPose, oldVelocity }) => ({ oldPose, oldVelocity }));
       for (const [i, previous] of oldPose.entries()) expect(joined.pose[i]).toBeCloseTo(previous, 3);

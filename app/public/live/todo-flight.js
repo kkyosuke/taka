@@ -58,7 +58,6 @@ window.takaTodoFlight = (() => {
   function animate(kind, path, duration, rim) {
     ensureBird();
     const previous = motion;
-    stage.dataset.phase = kind;
     // Approximate the analytic curve at 120 Hz. WAAPI interpolates poses
     // between dense samples on the compositor; no per-frame DOM reads/writes.
     const count = Math.ceil(duration / (1000 / 120));
@@ -67,7 +66,8 @@ window.takaTodoFlight = (() => {
     // refresh rates between compositor samples.
     if (kind !== "orbit") times.splice(1, 0, 2);
     const frames = times.map((time) => frame(path(time), time / duration));
-    const animation = bird.animate(frames, { duration, fill: "both", id: `todo-flight-${kind}` });
+    const animation = bird.animate(frames, { duration, fill: "both" });
+    animation.id = `todo-flight-${kind}`;
     animation.currentTime = 0;
     let edgeMotion, slide;
     if (rim) {
@@ -102,6 +102,7 @@ window.takaTodoFlight = (() => {
     }
     motion = { path, duration, animation, edgeMotion, slide };
     previous?.animation.cancel();
+    stage.dataset.phase = kind;
     animation.finished.then(() => {
       if (motion?.animation !== animation) return;
       motion = undefined;
