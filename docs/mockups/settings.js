@@ -194,7 +194,12 @@ const preferences = (() => {
       return `<a class="agent-work" href="#tasks/${task.id}"><span>${escape(task.title)}</span><b class="${task.stalled?"late":""}">${label} ›</b></a>`;
     }).join("");
   }
-  function agentsView() {
+  function agentTasks(item, counts, expanded) {
+    return `<details class="s-agent-tasks" data-agent-work="${item.id}" ${expanded ? "open" : ""}>
+      <summary><span class="sr-only">${escape(item.name)}のタスク: </span>${counts}${arrow}</summary>
+      ${workLinks(item.work)}</details>`;
+  }
+  function agentsView(expanded = new Set()) {
     const connected = agents.filter((a) => a.active || a.oauth).length;
     return (
       banner(
@@ -202,18 +207,21 @@ const preferences = (() => {
         live ? "直近5分の通信を集計。最終通信は日本時間です。" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
-        .map(
-          (item, i) => `
+        .map((item, i) => {
+          const counts = live
+            ? `進行中 ${item.work.filter((t) => t.status === "in_progress").length}・確認待ち ${item.work.filter((t) => t.status === "waiting_for_input").length}`
+            : "";
+          return `
       <a class="s-line" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
-        <div><strong>${escape(item.name)}</strong><small>${live?"最終通信":"最終接続"}　${item.last}</small>
-          ${live?`<small>${item.oauth?"OAuth　":""}${item.active?"API キー　":""}進行中 ${item.work.filter(t=>t.status==="in_progress").length}・確認待ち ${item.work.filter(t=>t.status==="waiting_for_input").length}</small>`:""}</div>
-        <span class="s-state ${(live?item.recentlyActive:item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active||item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
-      </a>${live?workLinks(item.work):""}`,
-        )
+        <div><strong>${escape(item.name)}</strong><small>${live ? "最終通信" : "最終接続"}　${item.last}</small>
+          ${live && (item.oauth || item.active || !item.work.length) ? `<small>${item.oauth ? "OAuth　" : ""}${item.active ? "API キー　" : ""}${item.work.length ? "" : counts}</small>` : ""}</div>
+        <span class="s-state ${(live ? item.recentlyActive : item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active || item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
+      </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
+        })
         .join("")}</div>` +
       add("agent", "エージェントを追加") +
-      (live ? `<a class="s-line" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "")
+      (live ? `<a class="s-line s-guide-link" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "")
     );
   }
   function projectsView() {
@@ -297,10 +305,39 @@ const preferences = (() => {
     ${passkey ? `<div class="s-line"><span class="s-tile">${glyph("key")}</span><strong>${escape(passkey)}</strong><button class="s-danger" data-action="remove-key">削除</button></div>` : add("key", "パスキーを登録")}
     <p class="s-note">このプレビューでは端末にパスキーを保存しません。</p>`;
   }
-  function show(key, i = 0) {
+  function agentViewState() {
+    const expanded = new Set(
+      Array.from(
+        content.querySelectorAll("[data-agent-work][open]"),
+        (group) => group.dataset.agentWork,
+      ),
+    );
+    const active = document.activeElement;
+    return {
+      expanded,
+      href: content.contains(active) ? active.getAttribute("href") : null,
+      agentId: active?.closest("[data-agent-work]")?.dataset.agentWork,
+      addFocused: content.contains(active) && active.matches('[data-action="agent"]'),
+    };
+  }
+  function restoreAgentFocus({ href, agentId, addFocused }) {
+    const byHref = (value) =>
+      Array.from(content.querySelectorAll("a[href]")).find(
+        (link) => link.getAttribute("href") === value,
+      );
+    const summary = agentId
+      ? content.querySelector(`[data-agent-work="${CSS.escape(agentId)}"] summary`)
+      : null;
+    const target = byHref(href) || summary ||
+      (agentId ? byHref("#mcp/" + agentId) : null) ||
+      (addFocused ? content.querySelector('[data-action="agent"]') : null);
+    target?.focus({ preventScroll: true });
+  }
+  function show(key, i = 0, refreshing = false) {
+    const agentState = refreshing ? agentViewState() : null;
     const views = {
       projects: projectsView,
-      agents: agentsView,
+      agents: () => agentsView(agentState?.expanded),
       notifications: live
         ? () =>
             '<div id="notices"><p role="status">通知設定を読み込んでいます…</p></div>'
@@ -313,6 +350,7 @@ const preferences = (() => {
     );
     content.innerHTML =
       heading(key, key === "mcp" ? "agents" : origin) + views[key]();
+    if (agentState) restoreAgentFocus(agentState);
     if (live && key === "notifications") loadNotices();
   }
   function route(key, id, previous) {
@@ -327,6 +365,7 @@ const preferences = (() => {
       location.replace("/account");
       return;
     }
+    const refreshing = live && key === "agents" && previous === "";
     show(
       key,
       live
@@ -334,8 +373,9 @@ const preferences = (() => {
         : agents[Number(id)]
           ? Number(id)
           : 0,
+      refreshing,
     );
-    scrollTo(0, 0);
+    if (!refreshing) scrollTo(0, 0);
   }
   function modal(title, html, submit, callback) {
     editor.innerHTML = `<form><div class="s-top"><h2 id="edit-title">${title}</h2><button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button></div>

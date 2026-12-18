@@ -77,6 +77,7 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
     await page.goto("/#agents");
     await page.reload();
     await expect(page.locator("#settings-content")).toContainText("通信あり");
+    await page.locator(".s-agent-tasks summary").click();
     await expect(page.locator(".agent-work")).toContainText("実装する");
     await shot("agents");
     await page.locator(".agent-work").click();
@@ -132,6 +133,7 @@ test("AIの通信だけでは停滞は解消せず、進捗を報告すると解
   await page.locator("#stall-alert").click();
   await expect(page.locator("#w02")).toContainText("1時間以上");
   await page.goto("/#agents");
+  await page.locator(".s-agent-tasks summary").click();
   await expect(page.locator(".agent-work")).toContainText("停滞中");
   expect(
     (await api("/slow-work/progress", { version: 1, message: "確認中" }))
