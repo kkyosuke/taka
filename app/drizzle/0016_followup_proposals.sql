@@ -30,6 +30,7 @@ CREATE TABLE `followup_proposal` (
 CREATE UNIQUE INDEX `followup_pending_uidx` ON `followup_proposal` (`source_id`) WHERE "followup_proposal"."decision" IS NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX `followup_created_task_uidx` ON `followup_proposal` (`created_task_id`);--> statement-breakpoint
 CREATE INDEX `followup_source_idx` ON `followup_proposal` (`board_id`,`source_id`,`created_at`);
+
 --> statement-breakpoint
 CREATE TRIGGER followup_proposal_insert BEFORE INSERT ON followup_proposal
 BEGIN

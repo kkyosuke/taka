@@ -193,7 +193,7 @@ test("停滞の発生・件数変更・解消で一覧の操作位置が動か�
       page.evaluate(() =>
         Array.from(
           document.querySelectorAll(
-            "#page-tasks h1, #attention, #new-request, .tools input, .tools select, #filters button, #list .row, #board .card",
+            "#page-tasks h1, #attention, .dependency-entry, #new-request, .tools input, .tools select, #filters button, #list .row, #board .card",
           ),
           (el) => el.getBoundingClientRect().toJSON(),
         ),

@@ -46,6 +46,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     page.screenshot({
       path: test.info().outputPath("request-" + name + ".png"),
     });
+  await button("絞り込み").click();
   await page
     .getByLabel("プロジェクト", { exact: true })
     .selectOption(projectId);

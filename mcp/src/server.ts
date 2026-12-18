@@ -29,6 +29,10 @@ export interface TaskOperations {
   schedules(enabled?: boolean): Promise<object[]>;
   saveSchedule(change: ScheduleChange): Promise<object>;
   list(params: URLSearchParams): Promise<object[]>;
+  listIntake(after?: string): Promise<object>;
+  routeIntake(id: string, change: {
+    agentId: string; reason: string; assignmentVersion: number; requestVersion: number;
+  }): Promise<object>;
   get(id: string): Promise<{ latestKind: string | null }>;
   proposeFollowup(id: string, draft: { title: string; description: string; reason: string }): Promise<object>;
   write(change: Change, id?: string): Promise<object>;
@@ -108,12 +112,14 @@ export function createServer(tasks: TaskOperations) {
         "次の作業を人に提案する場合は propose_followup_task を使います。提案はタスクを作らず、ボード所有者が元タスクで明示的に承認した場合だけ未着手タスクが作成されます。通常返信・成果の承認・候補選択は提案の承認ではありません。",
         "成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
+        "所有者から受付の振り分けを許可された AI は list_intake で未振り分けの依頼と担当候補を読みます。list_tasks で status=completed と project_id、q、agent_id を使って関連実績を調べ、必要に応じ get_task で根拠を確認し、候補に説得力のある根拠がある場合だけ route_intake に理由を記録してください。根拠がないときは未割当のまま残します。",
+        "振り分けは担当予定にするだけで、自動起動・引き受け・成果承認ではありません。実行担当は list_tasks の claimable_only で発見し、claim_task 後に元の依頼を保持したまま、report_progress で具体化・実装・確認を記録します。受付や作業範囲への同意を、完成した成果の承認として使わないでください。",
       ].join("\n"),
     },
   );
   async function run(
     operation: () => Promise<object>,
-    kind: "task" | "schedule" | "project" = "task",
+    kind: "task" | "schedule" | "project" | "intake" = "task",
   ): Promise<CallToolResult> {
     try {
       const result = await operation();
@@ -143,6 +149,13 @@ export function createServer(tasks: TaskOperations) {
           status === 400
             ? "時刻・曜日・IANA タイムゾーン・タグを確認してください。"
             : "list_schedules で予定の ID、登録者、最新の version を確認してください。変更は登録した AI のみ可能です。タグの ID は list_projects で確認できます。";
+      }
+      if (kind === "intake") {
+        text = {
+          403: "ボード所有者が、この AI に受付依頼の振り分けを許可する必要があります。",
+          404: "このボードに対象がありません。list_intake で確認してください。",
+          409: "依頼、担当または権限が変わりました。list_intake で再確認してください。",
+        }[status] ?? text;
       }
       if (kind === "project") {
         text = {
@@ -194,6 +207,34 @@ export function createServer(tasks: TaskOperations) {
       }).refine(({ name, color }) => name !== undefined || color !== undefined, "変更する項目を指定してください。"),
     },
     ({ project_id, ...change }) => run(() => tasks.saveProject(change, project_id), "project"),
+  );
+  server.registerTool(
+    "list_intake",
+    {
+      description: "所有者が許可した振り分け AI が、未割当の受付依頼と同じボードの有効な担当候補を読みます。次のページは nextCursor を after に指定します。",
+      inputSchema: z.strictObject({ after: id.optional() }),
+      annotations: read,
+    },
+    ({ after }) => run(() => tasks.listIntake(after), "intake"),
+  );
+  server.registerTool(
+    "route_intake",
+    {
+      description: "関連する完了実績などの根拠がある場合のみ、未割当の受付依頼に担当を予約します。着手も成果の承認も行いません。",
+      inputSchema: z.strictObject({
+        task_id: id,
+        agent_id: id,
+        assignment_version: z.number().int().nonnegative(),
+        request_version: z.number().int().nonnegative(),
+        reason: z.string().trim().min(1).max(1000),
+      }),
+      annotations: create,
+    },
+    ({ task_id, agent_id, assignment_version, request_version, reason }) =>
+      run(() => tasks.routeIntake(task_id, {
+        agentId: agent_id, assignmentVersion: assignment_version,
+        requestVersion: request_version, reason,
+      }), "intake"),
   );
   server.registerTool(
     "propose_followup_task",
@@ -299,7 +340,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。優先度・期限も編集できます。親・先行タスクの変更は未着手のみ。タグ解除は null。完了・中止後は変更不可。",
+        "未着手なら登録した AI、着手後は担当 AI がタイトル・作業内容・タグを編集します。ざっくり依頼の元のタイトル・作業内容は変更できません。優先度・期限も編集できます。親・先行タスクの変更は未着手のみ。タグ解除は null。完了・中止後は変更不可。",
       inputSchema: z
         .strictObject({
           task_id: id,

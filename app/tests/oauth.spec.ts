@@ -124,8 +124,8 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     }),
   );
   const tools = (await client.listTools()).tools;
-  expect(tools).toHaveLength(14);
-  expect(tools.map(({ name }) => name)).toContain("propose_followup_task");
+  expect(tools).toHaveLength(16);
+  expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task"]));
   const createProject = () => client.callTool({ name: "create_project", arguments: { name: "OAuth", color: "#205bda" } });
   expect((await createProject()).isError).toBe(true);
   await page.goto("/#mcp/" + agent.id);

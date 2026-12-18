@@ -20,6 +20,7 @@ function editRequest(projects, task, parentId) {
       <label>親タスク<select name="parentId"><option value="">なし</option></select></label>
       <fieldset><legend>先行タスク</legend><small>選んだすべてのタスクが完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
     </details>
+    ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">ざっくり依頼（担当 AI の振り分けを待つ）</option></select></label>` : ""}
     <p>AI が MCP で引き受けるまで、依頼内容を変更できます。</p>
     <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
@@ -116,7 +117,7 @@ function editRequest(projects, task, parentId) {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
-        : await liveBoard.api("requests", "POST", { ...payload, requestId });
+        : await liveBoard.api("requests", "POST", { ...payload, requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       const loaded = await liveBoard.sync(true);
       if (!editor.open) return;
       editor.close();

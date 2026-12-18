@@ -14,6 +14,8 @@ const priorityLabels = {
 };
 function planLabels(t, full = false) {
   const labels = [];
+  if (t.intake && t.status === "pending" && !t.assignedAgentId)
+    labels.push('<span class="plan-label">受付中</span>');
   if (full || t.priority !== "normal")
     labels.push(
       `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,
@@ -219,6 +221,7 @@ window.takaBoard = (() => {
           ...row,
           text: escapeHtml(reply.question),
           questionBody: reply.question,
+          questionKey: `${row.id}-reply-${reply.sequence}`,
           time: formatTime(reply.askedAt),
           reply: reply.body,
           reviewDecision: reply.reviewDecision,
@@ -241,6 +244,24 @@ window.takaBoard = (() => {
       ? '<div class="empty board-load" role="alert">タスクを取得できませんでした。<button type="button" data-board-retry>再読み込み</button></div>'
       : '<div class="empty board-load" role="status">タスクを読み込んでいます…</div>';
   }
+  function showTodoLoading() {
+    const state = data ? "ready" : initialError ? "error" : "loading";
+    const cards = $("#cards");
+    if (cards.dataset.todoState === state) return state !== "ready";
+    cards.dataset.todoState = state;
+    const busy = state === "loading";
+    $("#page-todo").toggleAttribute("data-todo-loading", busy);
+    const status = $("#todo-load-status");
+    status.textContent = busy ? status.dataset.message : "";
+    if (busy) {
+      cards.setAttribute("aria-busy", "true");
+      cards.replaceChildren($("#todo-loading-template").content.cloneNode(true));
+    } else {
+      cards.removeAttribute("aria-busy");
+      if (state === "error") cards.innerHTML = initialPanel();
+    }
+    return state !== "ready";
+  }
   function failure() {
     if (!data) {
       initialError = true;
@@ -259,7 +280,7 @@ window.takaBoard = (() => {
         sending ||
         $("#request-editor[open]") ||
         document.hidden ||
-        document.activeElement?.matches("textarea") ||
+        document.activeElement?.matches("textarea, .review-decision input, #cards [data-todo-question] a") ||
         $("#cards .outgoing") ||
         (currentPage === "settings" &&
           (location.hash !== "#agents" ||
@@ -279,7 +300,7 @@ window.takaBoard = (() => {
         !force &&
         (sending ||
           $("#request-editor[open]") ||
-          document.activeElement?.matches("textarea") ||
+          document.activeElement?.matches("textarea, .review-decision input, #cards [data-todo-question] a") ||
           $("#cards .outgoing"))
       )
         return;
@@ -328,34 +349,50 @@ window.takaBoard = (() => {
     // Closing a detail dialog can bind the same Todo form again.
     form.querySelector(".reply-options")?.remove();
     const options = row.raw.replyOptions;
-    form.querySelector(".review-decision")?.remove();
+    const previous = form.querySelector(".review-decision");
+    const focused = previous?.contains(document.activeElement)
+      ? document.activeElement.value : null;
+    previous?.remove();
     if (row.raw.latestKind !== "question") return;
-    const label = document.createElement("label");
-    label.className = "review-decision";
-    label.append("確認結果");
-    const decision = document.createElement("select");
-    decision.name = "reviewDecision";
-    decision.setAttribute("aria-label", "確認結果");
+    const choices = document.createElement("fieldset");
+    choices.className = "review-decision";
+    choices.disabled = field.readOnly;
+    const legend = document.createElement("legend");
+    legend.textContent = "確認結果";
+    const buttons = document.createElement("div");
+    buttons.className = "review-decision__choices";
+    const selected = reviewDrafts.get(row.raw.latestEventId) || "";
+    const replyPlaceholder = field.dataset.replyPlaceholder ??= field.placeholder;
+    const updateField = (value) => {
+      field.required = !value;
+      field.placeholder = value ? "メモを添える（任意）" : replyPlaceholder;
+    };
     for (const [value, text] of Object.entries({
       "": "通常返信",
       approve: "承認",
       request_changes: "修正依頼",
-    })) decision.add(new Option(text, value));
-    decision.value = reviewDrafts.get(row.raw.latestEventId) || "";
-    const replyPlaceholder = field.dataset.replyPlaceholder ??= field.placeholder;
-    const updateField = () => {
-      field.required = !decision.value;
-      field.placeholder = decision.value ? "メモを添える（任意）" : replyPlaceholder;
-    };
-    decision.onchange = () => {
-      if (decision.value) reviewDrafts.set(row.raw.latestEventId, decision.value);
-      else reviewDrafts.delete(row.raw.latestEventId);
-      updateField();
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    updateField();
-    label.append(decision);
-    form.prepend(label);
+    })) {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "reviewDecision";
+      radio.value = value;
+      radio.checked = value === selected;
+      radio.onchange = () => {
+        if (value) reviewDrafts.set(row.raw.latestEventId, value);
+        else reviewDrafts.delete(row.raw.latestEventId);
+        updateField(value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      label.append(radio, text);
+      buttons.append(label);
+    }
+    updateField(selected);
+    choices.append(legend, buttons);
+    form.prepend(choices);
+    if (focused !== null)
+      Array.from(form.elements.namedItem("reviewDecision"))
+        .find((radio) => radio.value === focused)?.focus({ preventScroll: true });
     if (!options?.length) return;
     const group = document.createElement("div");
     group.className = "reply-options";
@@ -387,9 +424,9 @@ window.takaBoard = (() => {
     generation++;
     loading = false;
     const field = form.querySelector("textarea");
-    const decision = form.elements.namedItem("reviewDecision");
-    const reviewDecision = decision?.value;
-    if (decision) decision.disabled = true;
+    const reviewDecision = form.elements.namedItem("reviewDecision")?.value;
+    const choices = form.querySelector(".review-decision");
+    if (choices) choices.disabled = true;
     field.readOnly = true;
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     form.parentElement.querySelector(".reply-error")?.remove();
@@ -411,7 +448,7 @@ window.takaBoard = (() => {
           : error.message;
       form.before(alert);
       field.readOnly = false;
-      if (decision) decision.disabled = false;
+      if (choices) choices.disabled = false;
       form.querySelectorAll("button").forEach((b) => (b.disabled = false));
       sending = false;
       return;
@@ -667,6 +704,7 @@ window.takaBoard = (() => {
     sync,
     isReady: () => !!data,
     initialPanel,
+    showTodoLoading,
     completedToday(row) {
       const day = Date.parse(data?.today + "T00:00:00+09:00");
       const at = Date.parse(row.raw.completedAt);

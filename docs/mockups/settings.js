@@ -280,6 +280,10 @@ const preferences = (() => {
         <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
           <input type="checkbox" role="switch" data-projects-permission="${i}" ${agent.manageProjects ? "checked" : ""}></label>
         <p class="s-note" id="project-permission-status" role="status"></p>
+        <h3>依頼の振り分け</h3>
+        <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
+          <input type="checkbox" role="switch" data-intake-permission="${i}" ${agent.routeIntake ? "checked" : ""}></label>
+        <p class="s-note" id="intake-permission-status" role="status"></p>
         <h3>OAuth</h3>
         <p class="s-note">${agent.oauth ? escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "未接続です。OAuth なら API キーの発行は不要です。"}</p>
         ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-index="${i}">OAuth 接続を解除</button>` : ""}
@@ -483,19 +487,21 @@ const preferences = (() => {
   }
   document.addEventListener("change", async (e) => {
     const input = e.target;
-    if (input.matches("[data-projects-permission]")) {
-      const agentId = agents[Number(input.dataset.projectsPermission)]?.id;
+    if (input.matches("[data-projects-permission], [data-intake-permission]")) {
+      const intake = input.hasAttribute("data-intake-permission");
+      const key = intake ? "routeIntake" : "manageProjects";
+      const agentId = agents[Number(intake ? input.dataset.intakePermission : input.dataset.projectsPermission)]?.id;
       if (!live || !agentId) return;
-      const status = get("#project-permission-status");
+      const status = get(intake ? "#intake-permission-status" : "#project-permission-status");
       const enabled = input.checked;
       input.disabled = true;
       status.textContent = "保存中…";
       try {
-        const result = await liveBoard.api("agents/" + agentId, "PATCH", { manageProjects: enabled });
+        const result = await liveBoard.api("agents/" + agentId, "PATCH", { [key]: enabled });
         const agent = agents.find((a) => a.id === agentId);
-        if (agent) agent.manageProjects = result.manageProjects;
-        input.checked = result.manageProjects;
-        status.textContent = result.manageProjects ? "許可しました。" : "許可を取り消しました。";
+        if (agent) agent[key] = result[key];
+        input.checked = result[key];
+        status.textContent = result[key] ? "許可しました。" : "許可を取り消しました。";
       } catch {
         input.checked = !enabled;
         status.textContent = "保存を確認できませんでした。設定を開き直して確認してください。";

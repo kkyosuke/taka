@@ -74,6 +74,7 @@ export async function listTasks(
   const eligible = and(
     sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id=${task.id})`,
     sql`${taskCandidate.taskId} IS NOT NULL`,
+    or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
     or(isNull(task.scheduledAt), lte(task.scheduledAt, new Date())),
     actor.agentId
       ? or(isNull(task.assignedAgentId), eq(task.assignedAgentId, actor.agentId))
@@ -106,6 +107,8 @@ export async function listTasks(
       createdAt: task.createdAt,
       createdBy: task.createdBy,
       requestUpdatedAt: task.requestUpdatedAt,
+      intake: task.intake,
+      intakeRoutingReason: task.intakeRoutingReason,
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
       projectId: task.projectId,
@@ -229,6 +232,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       id: agent.id,
       name: agent.name,
       manageProjects: agent.manageProjects,
+      routeIntake: agent.routeIntake,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: mcpGrant.expiresAt,
       oauthUsedAt: mcpGrant.lastUsedAt,
@@ -336,6 +340,9 @@ export async function writeTask(
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
   if ((current.agentId ?? current.createdBy) !== actor.agentId) forbidden();
+  // Scope and findings belong in progress reports; preserve the human's brief.
+  if (current.intake && ("title" in attrs || "description" in attrs))
+    forbidden();
   if (current.status === "completed" || current.status === "cancelled")
     conflict();
   if (
@@ -380,6 +387,7 @@ export async function assignTask(
   if (eligibleAgent && !(await eligibleAgent).length) missing();
   const [updated] = await db.update(task).set({
     assignedAgentId: target,
+    intakeRoutingReason: sql`CASE WHEN ${task.assignedAgentId} IS ${target} THEN ${task.intakeRoutingReason} ELSE NULL END`,
     assignmentVersion: sql`${task.assignmentVersion} + 1`,
   }).where(and(
     eq(task.id, id), eq(task.boardId, actor.boardId),
@@ -422,6 +430,8 @@ export async function recordEvent(
   if (!current) missing();
   if (current.status === "cancelled")
     throw new TaskError(409, "このタスクは中止されました。");
+  if (kind === "claim" && current.intake && current.status === "pending" && !current.assignedAgentId)
+    throw new TaskError(409, "受付中です。先に担当 AI を指定してください。");
   if (kind === "claim" && current.assignedAgentId && current.assignedAgentId !== actor.agentId)
     throw new TaskError(409, "別の AI が担当に指定されています。");
   if (kind === "claim" && current.blockedBy.length)
@@ -526,10 +536,12 @@ export async function saveRequest(
     "description",
     "projectId",
     ...planFields,
-    id ? "requestVersion" : "requestId",
+    ...(id ? ["requestVersion"] : ["requestId", "intake"]),
   );
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
+    if ("intake" in input && typeof input.intake !== "boolean") bad();
+    const intake = input.intake === true;
     const requestId = value(input.requestId, 36);
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
@@ -544,6 +556,7 @@ export async function saveRequest(
         id: randomUUID(),
         boardId,
         requestId,
+        intake,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,
@@ -560,6 +573,7 @@ export async function saveRequest(
     if (
       !saved ||
       saved.title !== attrs.title ||
+      saved.intake !== intake ||
       saved.description !== attrs.description ||
       saved.projectId !== (attrs.projectId ?? null) ||
       saved.priority !== (attrs.priority ?? "normal") ||

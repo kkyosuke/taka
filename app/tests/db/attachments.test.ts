@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { encode } from "@jimp/jpeg-js";
+import { PNG } from "pngjs";
+import { migrateDomain } from "../../scripts/domain.ts";
+import { localDatabase } from "../../src/server/db/local.ts";
+import { resolveActor } from "../../src/server/tasks/identity.ts";
+import { saveRequest } from "../../src/server/tasks/service.ts";
+import { MAX_ATTACHMENT_BYTES, prepareAttachment, readAttachmentBody } from "../../src/server/attachments/content.ts";
+import { deleteAttachment, listAttachments, readAttachment, saveAttachment } from "../../src/server/attachments/service.ts";
+import { resolveBoardPlan } from "../../src/server/plans/policy.ts";
+
+function htmlRequest(text: string) {
+  return new Request("https://taka.example.test", {
+    method: "POST",
+    headers: { "x-attachment-name": "report.html", "content-type": "text/html" },
+    body: text,
+  });
+}
+
+test("静的 HTML のテキスト・表は保持し、能動的内容と外部リソースは出力しない", () => {
+  const result = prepareAttachment(Buffer.from(
+    '<meta http-equiv="refresh" content="1"><h1>報告 &amp; 概要</h1><script>nonstatic</script><table><tr><td>5</td></tr></table>' +
+    '<a href="https://example.test">リンクの文字</a><p onclick="nonstatic()">本文</p>' +
+    '<img src="https://example.test/image"><svg><text>foreign</text></svg><form><input></form><style>custom-css</style>',
+  ), "text/html").toString();
+  assert.match(result, /<h1>報告 &amp; 概要<\/h1>/);
+  assert.match(result, /<td>5<\/td>/);
+  assert.match(result, /リンクの文字<p>本文<\/p>/);
+  assert.doesNotMatch(result, /nonstatic|https:\/\/|foreign|custom-css|<script|<form|<svg|http-equiv|<img/);
+  assert.throws(() => prepareAttachment(Buffer.from([255]), "text/html"), { status: 415 });
+});
+
+test("PNG/JPEG を復号して再エンコードし、偽装・破損・巨大な画像を拒否する", () => {
+  const png = new PNG({ width: 1, height: 1 });
+  png.data.fill(255);
+  const pngBytes = PNG.sync.write(png);
+  const jpeg = Buffer.from(encode({ width: 1, height: 1, data: png.data }, 80).data);
+  assert.equal(PNG.sync.read(prepareAttachment(pngBytes, "image/png")).width, 1);
+  assert.throws(() => prepareAttachment(Buffer.concat([pngBytes, Buffer.from("extra")]), "image/png"), { status: 415 });
+  assert.equal(prepareAttachment(jpeg, "image/jpeg")[0], 255);
+  const oversized = Buffer.from(pngBytes);
+  oversized.writeUInt32BE(2049, 16);
+  for (const bytes of [oversized, pngBytes.subarray(0, 34), Buffer.from("<svg/>"), jpeg])
+    assert.throws(() => prepareAttachment(bytes, "image/png"), { status: 415 });
+  assert.throws(() => prepareAttachment(jpeg.subarray(0, 20), "image/jpeg"), { status: 415 });
+});
+
+test("Content-Length に頼らず実際のアップロードサイズを制限する", async () => {
+  await assert.rejects(readAttachmentBody(new Request("https://test.invalid", {
+    method: "POST",
+    body: Buffer.alloc(MAX_ATTACHMENT_BYTES + 1),
+  })), { status: 413 });
+});
+
+test("別ボードの添付を参照・保存・削除できず、上限は追加だけに適用する", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'), ('v','v@example.test')");
+  migrateDomain(sqlite);
+  const db = localDatabase(sqlite);
+  const owner = await resolveActor(db, null, async () => "u");
+  const other = await resolveActor(db, null, async () => "v");
+  const task = await saveRequest(db, owner, { title: "Synthetic attachment", requestId: crypto.randomUUID() });
+  const taskId = task.id;
+  const report = "<h1>報告</h1>";
+  const size = prepareAttachment(Buffer.from(report), "text/html").length;
+  const plan = resolveBoardPlan(size);
+  const attempts = await Promise.allSettled([
+    saveAttachment(db, owner, taskId, htmlRequest(report), plan),
+    saveAttachment(db, owner, taskId, htmlRequest(report), plan),
+  ]);
+  const done = attempts.find((x) => x.status === "fulfilled");
+  assert.ok(done && done.status === "fulfilled");
+  assert.equal(attempts.filter((x) => x.status === "fulfilled").length, 1);
+  const stored = done.value;
+  assert.equal(stored.size, size);
+  const { attachments } = await listAttachments(db, owner, taskId, null);
+  assert.deepEqual(attachments, [stored]);
+  assert.match(Buffer.from((await readAttachment(db, owner, taskId, stored.id)).bytes).toString(), /<h1>報告<\/h1>/);
+  await assert.rejects(listAttachments(db, other, taskId, null), { status: 404 });
+  await assert.rejects(saveAttachment(db, other, taskId, htmlRequest(report)), { status: 404 });
+  await assert.rejects(readAttachment(db, other, taskId, stored.id), { status: 404 });
+  await assert.rejects(deleteAttachment(db, other, taskId, stored.id), { status: 404 });
+  await deleteAttachment(db, owner, taskId, stored.id);
+  await assert.rejects(readAttachment(db, owner, taskId, stored.id), { status: 404 });
+  await saveAttachment(db, owner, taskId, htmlRequest(report), plan);
+});

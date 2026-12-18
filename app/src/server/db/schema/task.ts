@@ -47,6 +47,8 @@ export const task = sqliteTable(
     duplicateVersion: integer("duplicate_version").notNull().default(0),
     // A web request belongs to the board's immutable owner.
     requestId: text("request_id"),
+    intake: integer("intake", { mode: "boolean" }).notNull().default(false),
+    intakeRoutingReason: text("intake_routing_reason"),
     requestUpdatedAt: integer("request_updated_at", { mode: "timestamp_ms" }),
     scheduleId: text("schedule_id"),
     revisionAt: integer("revision_at", { mode: "timestamp_ms" }),
@@ -77,6 +79,7 @@ export const task = sqliteTable(
     uniqueIndex("task_retry_uidx").on(t.retryOf),
     uniqueIndex("task_request_uidx").on(t.boardId, t.requestId),
     uniqueIndex("task_occurrence_uidx").on(t.scheduleId, t.scheduledAt),
+    uniqueIndex("task_board_id_uidx").on(t.boardId, t.id),
     index("task_board_time_idx").on(t.boardId, t.createdAt),
     index("task_project_idx").on(t.boardId, t.projectId),
     index("task_due_idx").on(t.boardId, t.scheduledAt),
