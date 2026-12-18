@@ -7,9 +7,13 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "five-nav@example.test");
   const ownerOrigin = new URL(page.url()).origin;
-  await page.request.patch("/api/tasks/notifications", {
-    headers: { origin: ownerOrigin }, data: { topic: "completion", enabled: false },
-  });
+  // Keep this board's synthetic messages out of the shared mail-dispatch test.
+  for (const topic of ["question", "completion"]) {
+    const quiet = await page.request.patch("/api/tasks/notifications", {
+      headers: { origin: ownerOrigin }, data: { topic, enabled: false },
+    });
+    expect(quiet.ok()).toBe(true);
+  }
   const api = agentClient(page, (await registerAgent(page, "五つのナビ")).token);
   const prep = await api("", { title: "最後の準備" }, 201);
   const first = await api("", { title: "準備完了のお知らせ1", dependencyIds: [prep.id] }, 201);
