@@ -156,7 +156,33 @@ function watchTodoKeyboard() {
   const todo = $("#page-todo");
   const heights = new Map();
   let open = false;
-  const update = () => {
+  let editor = null;
+  let beforeFocus = 0;
+  let resizeFrame = 0;
+  const isReply = (field) =>
+    !todo.hidden && field instanceof HTMLTextAreaElement && todo.contains(field) &&
+    field.matches(".deck form.reply textarea:not(:read-only)");
+  const rememberFocus = (field) => {
+    if (editor === field) return;
+    editor = field;
+    beforeFocus = window.scrollY;
+  };
+  function fitReply(field) {
+    if (!open || field !== document.activeElement || !isReply(field)) return;
+    const send = field.form?.querySelector('button[type="submit"]');
+    if (!send) return;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + (viewport?.height ?? document.documentElement.clientHeight);
+    const margin = 8;
+    const overlap = send.getBoundingClientRect().bottom + margin - bottom;
+    // Move by the missing pixels only. Do not sacrifice the input or undo
+    // scrolling the person had already done before entering the field.
+    const shift = overlap > 0
+      ? Math.min(overlap, Math.max(0, field.getBoundingClientRect().top - top - margin))
+      : -Math.min(-overlap, Math.max(0, window.scrollY - beforeFocus));
+    if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: "instant" });
+  }
+  const update = (event) => {
     const { clientWidth: width, clientHeight: layoutHeight } =
       document.documentElement;
     const height = viewport?.height ?? layoutHeight;
@@ -167,15 +193,29 @@ function watchTodoKeyboard() {
       return;
     }
 
-    const editing = !todo.hidden && todo.contains(document.activeElement) &&
-      document.activeElement.matches("textarea:not(:read-only)");
+    const field = document.activeElement;
+    const editing = isReply(field);
+    if (editing) rememberFocus(field);
+    else editor = null;
     const normal = Math.max(heights.get(width) ?? 0, layoutHeight);
     if (normal > (heights.get(width) ?? 0)) heights.set(width, normal);
     // Address-bar motion is much smaller than a docked software keyboard.
     const minimumDrop = Math.max(120, Math.min(180, normal * 0.22));
+    const wasOpen = open;
     open = !todo.hidden && (editing || open) && normal - height >= minimumDrop;
     document.body.classList.toggle("todo-keyboard-open", open);
+    if (wasOpen && !open && editing) beforeFocus = window.scrollY;
+    if (open && editing && (!wasOpen || event?.type === "resize")) {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => fitReply(field));
+    }
   };
+  document.addEventListener("pointerdown", ({ target }) => {
+    if (!open && isReply(target)) {
+      editor = target;
+      beforeFocus = window.scrollY;
+    }
+  });
   viewport?.addEventListener("resize", update);
   window.addEventListener("resize", update);
   window.addEventListener("hashchange", update);
