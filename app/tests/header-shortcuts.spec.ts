@@ -24,7 +24,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       // Click the actual bird, not just the wordmark. It must stay in the signed-in app.
       await home.locator(".brand-mascot").click();
       await expect(page).toHaveURL(/#todo$/);
-      await expect(page.getByText("返信待ちはありません")).toBeVisible();
+      await expect(page.getByText(width <= 800 ? "返信待ち 0件" : "返信待ちはありません")).toBeVisible();
 
       await robot.focus();
       await page.keyboard.press("Tab");
