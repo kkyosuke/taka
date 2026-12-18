@@ -108,6 +108,8 @@ export function createServer(tasks: TaskOperations) {
       instructions: [
         "TAKA は人と AI の共有タスクボードです。人が依頼・回答・成果の確認を行い、担当 AI が引き受け・作業・進捗・成果を記録します。TAKA が接続だけで AI を起動するわけではありません。",
         "一覧を見るだけなら list_tasks を使い、状態は変えません。作業する場合は get_task で内容・状態を読み、未着手なら claim_task に成功してから作業します。",
+        "TAKA の定期予定は指定時刻の各回をタスクとして用意しますが、AI を自動起動しません。taskOrigin=scheduled_occurrence は既存の定期予定から生成された実行回です。scheduleId は元の予定、scheduledAt は実行予定時刻、id は今回のタスクです。予定時刻が来た回を list_tasks の claimable_only で見つけて、その id を claim_task で引き受けます。",
+        "定期予定の実行回を処理するとき、同じ定期予定・リマインダー・外部ジョブを新規登録してはいけません。定期予定を新規作成する明示的な依頼がある場合だけ、先に list_schedules で重複や停止中の予定を調べます。create_schedule が duplicate=true を返したら、既存の id を使い、新規登録・更新されたと報告しません。",
         "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
         "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
@@ -258,7 +260,7 @@ export function createServer(tasks: TaskOperations) {
     "list_tasks",
     {
       description:
-        "状態、担当 AI、親タスク、優先度、プロジェクト、検索語を組み合わせてタスクを検索します。claimable_only で着手候補、awaiting_agent_only で自分宛てに人の返信が来て再開報告を待っているタスクに絞ります。",
+        "状態、担当 AI、親タスク、優先度、プロジェクト、検索語を組み合わせてタスクを検索します。claimable_only で着手候補、awaiting_agent_only で自分宛てに人の返信が来て再開報告を待っているタスクに絞ります。taskOrigin=scheduled_occurrence は定期予定の実行回です。元の予定を登録し直さず、着手できる回の id を引き受けます。",
       inputSchema: z.strictObject({
         status: z
           .enum([
@@ -310,7 +312,7 @@ export function createServer(tasks: TaskOperations) {
     "get_task",
     {
       description:
-        "タスクの詳細と時系列の events を読みます。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。null は通常返信で、自由記述を構造化された判定と混同しないでください。cancelled なら作業を中止してください。",
+        "タスクの詳細と時系列の events を読みます。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。null は通常返信で、自由記述を構造化された判定と混同しないでください。cancelled なら作業を中止してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。",
       inputSchema: z.strictObject({ task_id: id }),
       annotations: read,
     },
@@ -376,7 +378,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "未着手のタスクを引き受けます。成功してから作業を開始してください。",
+        "未着手のタスクを引き受けます。定期予定は scheduleId ではなく、時刻を迎えた実行回の id を指定してください。成功してから作業し、定期予定やリマインダーを作り直しません。",
       inputSchema: z.strictObject({ task_id: id }),
     },
     ({ task_id }) => run(() => tasks.record(task_id, "claim", { version: 0 })),
@@ -454,7 +456,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: create,
       description:
-        "毎時・毎日・毎週の定期予定を登録します。最短間隔は1時間。当日分の子タスクを生成し、今後は日次生成します。",
+        "新規登録を明示的に依頼された毎時・毎日・毎週の予定を登録します。先に list_schedules で既存予定を調べます。同じ有効な予定は duplicate=true と既存 id を返します。定期予定の実行回を処理するためには呼びません。",
       inputSchema: createScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),
@@ -463,7 +465,7 @@ export function createServer(tasks: TaskOperations) {
     "list_schedules",
     {
       description:
-        "定期予定と次回の予定日時を取得します。enabled で有効・停止中を絞り込みます。",
+        "定期予定と次回の予定日時を取得します。enabled で有効・停止中を絞り込みます。新規登録の前にこの一覧で既存の予定を調べてください。",
       inputSchema: z.strictObject({ enabled: z.boolean().optional() }),
       annotations: read,
     },

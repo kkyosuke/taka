@@ -291,6 +291,8 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
   const creator = await registerAgent(page, "Codex");
   const url = new URL("/mcp", page.url());
   const client = new Client({ name: "schedules", version: "1" });
+  const stdio = new Client({ name: "schedule-executor", version: "1" });
+  const worker = await registerAgent(page, "Schedule runner");
   const authorization = "Bearer " + creator.token;
   await client.connect(
     new StreamableHTTPClientTransport(url, {
@@ -298,6 +300,19 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }),
   );
   try {
+    await stdio.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [resolve("../mcp/src/stdio.ts")],
+      env: { TAKA_MCP_URL: url.href, TAKA_API_KEY: worker.token },
+    }));
+    expect(client.getInstructions()).toContain("taskOrigin=scheduled_occurrence");
+    expect(client.getInstructions()).toContain("外部ジョブを新規登録してはいけません");
+    expect(stdio.getInstructions()).toBe(client.getInstructions());
+    const tools = (await stdio.listTools()).tools;
+    for (const name of ["list_tasks", "get_task", "claim_task", "create_schedule"]) {
+      expect(tools.find((tool) => tool.name === name)?.description)
+        .toMatch(/実行回/);
+    }
     // Simulate a plan active before midnight so the job has a full day to fill.
     const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
     const then = Date.now() - 2 * 86400000;
@@ -318,6 +333,14 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       time_zone: "Asia/Tokyo",
     });
     expect(plan.enabled).toBe(true);
+    expect(await call(stdio, "create_schedule", {
+      title: "週次の振り返り",
+      description: "この再登録で説明は上書きされない",
+      rule: { minute: 30, iso_weekday: 1, frequency: "weekly", hour: 9 },
+      time_zone: "Japan",
+    })).toMatchObject({ id: plan.id, duplicate: true, description: "", createdBy: creator.id });
+    expect(await call(stdio, "create_task", { title: "独立した棚卸し作業" }))
+      .toMatchObject({ taskOrigin: "one_off", scheduleId: null, scheduledAt: null });
     const edit = {
       schedule_id: plan.id,
       version: plan.version,
@@ -351,10 +374,20 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       claimable_only: true,
       q: "稼働チェック",
     });
-    const task_id = (tasks as { id: string; scheduledAt: string }[]).sort(
+    const occurrence = (tasks as { id: string; scheduledAt: string }[]).sort(
       (a, b) => a.scheduledAt.localeCompare(b.scheduledAt),
-    )[0].id;
-    await call(client, "claim_task", { task_id });
+    )[0];
+    const task_id = occurrence.id;
+    const origin = {
+      taskOrigin: "scheduled_occurrence",
+      scheduleId: "check",
+      scheduledAt: occurrence.scheduledAt,
+    };
+    expect(occurrence).toMatchObject(origin);
+    expect(await call(stdio, "get_task", { task_id })).toMatchObject(origin);
+    expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
+      ...origin, id: task_id, agentId: worker.id,
+    });
     await page.goto("/#schedules");
     await page.reload();
     const check = page.locator("#plan-check");
@@ -388,6 +421,6 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await check.locator(".runs a").filter({ hasText: "進行中" }).click();
     await expect(page.locator("#w02")).toContainText(task_id);
   } finally {
-    await client.close();
+    await Promise.all([client.close(), stdio.close()]);
   }
 });
