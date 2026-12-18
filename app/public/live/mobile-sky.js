@@ -1,6 +1,15 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   if (!sky) return;
+  function updateLight() {
+    const hour = new Date().getHours();
+    sky.dataset.light = hour < 5 || hour >= 19 ? "night"
+      : hour < 9 ? "morning" : hour < 16 ? "day" : "evening";
+  }
+  updateLight();
+  setInterval(updateLight, 60000);
+  document.addEventListener("visibilitychange", updateLight);
+
   let slot;
   function paint() {
     sky.dataset.skySlot = slot || "todo";

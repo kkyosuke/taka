@@ -742,8 +742,11 @@ body:has(#request-editor[open]) {
   background: #ffebea;
   color: #b32823;
 }
+.task-actions:not(:has(button)) { display: none; }
 .task-actions {
-  border-top: 1px solid var(--line);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
   padding: 14px 18px;
   font-size: 14px;
 }
@@ -1470,15 +1473,29 @@ taka-install {
 .request-composer :is([data-detailed-fields], [data-quick-fields])[hidden] {
   display: none;
 }
-.request-composer .request-mode-toggle {
-  justify-self: start;
+.request-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  background: #edf3fc;
+  border-radius: 14px;
+}
+.request-modes button {
   min-height: 44px;
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--blue);
   font-weight: 700;
+  color: var(--muted);
+  border-radius: 10px;
+}
+.request-modes button[aria-pressed="true"] {
+  color: var(--blue);
+  background: white;
+  box-shadow: 0 1px 5px #173d7420;
+}
+.request-plan {
+  display: grid;
+  gap: 12px;
+  border-block: 1px solid var(--line);
+  padding-block: 14px;
 }
 
 #page-create {
@@ -1504,4 +1521,316 @@ taka-install {
   #page-create {
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
+}
+
+@media (max-width: 800px) {
+  body[data-authenticated] main { margin-top: 10px; }
+  /* Balance visible gaps around the 64px orb and 23px line icons.
+     Giving the center 30px extra adds 18.75px between icon centers. */
+  body[data-authenticated] nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr calc(20% + 30px) 1fr 1fr;
+    margin: 0;
+    box-shadow: 0 -4px 18px #1637680a;
+  }
+  /* Keep both slots in the grid before the board handlers attach. */
+  body[data-authenticated] nav .mobile-board-nav[hidden] {
+    display: flex !important;
+    visibility: hidden;
+  }
+  body[data-authenticated] nav > :is(a, button):not(.home) {
+    justify-content: flex-end;
+    height: 70px;
+    padding-block-end: 6px;
+    line-height: 15px;
+    gap: 5px;
+    background: transparent;
+  }
+  nav > a:not(.home)[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 28px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+    background: currentColor;
+  }
+  body[data-authenticated] nav .home { height: 70px; }
+  nav .home .home-label { inset-block-end: 6px; }
+  nav #mobile-notice-count {
+    top: 13px;
+  }
+  #mobile-new-request svg {
+    border: 1.8px solid currentColor;
+    border-radius: 7px;
+  }
+
+  #list .mobile-task-group-header {
+    min-height: 36px;
+    padding-block: 0;
+  }
+  #list .mobile-task-group-header h2 {
+    min-height: 36px;
+    font-size: 14px;
+  }
+  #list .row {
+    padding-block: 11px;
+    gap: 9px;
+  }
+  #list .row .agent {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  #list .row .task-list-message {
+    margin: 3px 0 6px;
+    line-height: 1.55;
+  }
+  #list .row .question {
+    padding: 6px 9px;
+    border-radius: 9px;
+  }
+  #page-tasks #attention {
+    display: none;
+  }
+  #page-tasks h1, #page-schedules h1, #page-notices h1,
+  #settings-content h1, .dependency-header h1 {
+    font-size: 20px;
+    line-height: 1.4;
+  }
+  #page-tasks .task-list-actions {
+    gap: 6px;
+  }
+  .dependency-entry {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  #page-schedules #overview {
+    padding: 10px 12px;
+    background: #ffffffeb;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  #overview img {
+    width: 44px;
+    height: 48px;
+    object-fit: contain;
+  }
+  #overview strong {
+    font-size: 14px;
+  }
+  #plans > .empty, #page-notices .empty, #settings-content .s-list {
+    background: #ffffffed;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px;
+  }
+  #settings-content .s-list {
+    padding: 0 12px;
+  }
+  #settings-content .s-line {
+    padding-block: 12px;
+    min-height: 64px;
+  }
+  #settings-content .s-line:last-child {
+    border-bottom: 0;
+  }
+  #settings-content .s-banner {
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  #settings-content h1 {
+    margin-bottom: 12px;
+  }
+
+  .deck h1 {
+    font-size: clamp(19px, 5.2vw, 23px);
+  }
+  #cards .deck .author {
+    margin-bottom: 8px;
+  }
+  #cards .deck .question {
+    border-radius: 14px;
+    background: #fff5d6;
+  }
+}
+
+/* Leave space for the asynchronous stalled-task indicator even at 99+. */
+@media (min-width: 320px) and (max-width: 800px) {
+  .task-list-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .task-list-actions {
+    margin: 0;
+  }
+  #page-tasks .title {
+    gap: 4px;
+  }
+  #stall-alert {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  #stall-alert svg {
+    display: none;
+  }
+}
+
+.initials:empty {
+  background:
+    radial-gradient(circle at 50% 37%, #567eb6 15%, transparent 17%),
+    radial-gradient(ellipse 30% 26% at 50% 84%, #567eb6 94%, transparent 99%) #e6eeff;
+}
+#profile, .brand, nav a { border-radius: 12px; }
+@media (max-width: 800px) {
+  /* Route headings receive programmatic focus for screen readers. Interactive
+     elements retain the keyboard focus indicator from the shared sheet. */
+  main :is(h1, h2, h3)[tabindex="-1"]:focus {
+    outline: none;
+  }
+  body[data-authenticated] nav a:focus-visible {
+    outline-offset: -4px;
+  }
+  #list {
+    margin-inline: 0;
+    background: transparent;
+    border: none;
+  }
+  #list .mobile-task-group {
+    background: #ffffffed;
+    border: 1px solid #fff;
+    border-radius: 17px;
+    box-shadow: 0 4px 12px #18335c0a;
+  }
+  #list .mobile-task-group-header {
+    background: #f6faffb8;
+    border-radius: 16px 16px 0 0;
+  }
+  #list .row, #list .mobile-task-group-header {
+    padding-inline: 12px;
+  }
+  #list .row:last-child {
+    border-radius: 0 0 16px 16px;
+  }
+  #list .row .author {
+    gap: 6px;
+  }
+  #list .row .assignment-button {
+    color: var(--blue);
+    background: transparent;
+    min-height: 44px;
+    border: 0;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 650;
+    margin-bottom: -6px;
+  }
+  #list .assignment-button::after { content: " ›"; }
+  #list .task-list-message:empty { display: none; }
+  #list .row .meta {
+    font-size: 12px;
+  }
+  #page-tasks .tools {
+    margin-bottom: 12px;
+  }
+  #create-heading {
+    font-size: 21px;
+    line-height: 44px;
+  }
+  #create-editor form, #cards .deck .card {
+    border: 1px solid #ffffffeb;
+    border-radius: 21px;
+    box-shadow: 0 8px 26px #163b7412, 0 1px 3px #163b740b;
+  }
+  #create-editor form {
+    padding: 16px;
+    gap: 12px;
+  }
+  #create-editor [data-quick-fields] textarea {
+    min-height: clamp(130px, 22svh, 220px);
+    line-height: 1.65;
+  }
+  #create-editor footer { padding-bottom: 0; }
+  #create-editor footer button { flex: 1; }
+  #cards .deck .review-decision__choices {
+    padding: 3px;
+    border-radius: 14px;
+    gap: 2px;
+    background: #f5f8fd;
+  }
+  #cards .review-decision__choices label {
+    border: 0;
+    background: var(--choice-soft);
+    color: var(--choice-ink);
+  }
+  #cards .review-decision__choices label:has(input:checked) {
+    background: var(--choice-active);
+    box-shadow: inset 0 0 0 2px currentColor;
+
+  }
+  #cards .deck .reply textarea {
+    background: #f8fafe;
+    border-radius: 14px;
+  }
+  #cards .deck .reply textarea:focus {
+    background: white;
+    outline: 2px solid #3578df;
+    outline-offset: -2px;
+  }
+  #cards .deck .agent { border-radius: 50%; }
+  /* Keep the reply at the top even when new notices arrive. */
+  #page-todo:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+  }
+  #page-todo #todo-notices {
+    order: 1;
+    margin-block: 12px 0;
+  }
+  #page-todo #todo-compact-status {
+    padding-top: 48px;
+  }
+  #page-todo .todo-compact-banner {
+    background: #ffffffed;
+    box-shadow: 0 6px 20px #1539720c;
+  }
+  #page-todo #cards .deck .card {
+    min-height: min(var(--height), 610px);
+  }
+  #cards .deck .reply {
+    margin-top: 12px;
+  }
+  #w02 .detail-labels { margin-bottom: 7px; }
+  #w02 .w-grid { padding-bottom: 0; }
+  #w02 .w-info .related { padding: 0 14px; }
+  #w02 .task-actions { margin-top: 14px; padding: 8px 12px; }
+  #w02 .w-feed .reply {
+    background: white;
+    padding: 14px;
+    margin-inline: 0;
+    border-radius: 16px;
+    gap: 10px;
+  }
+  #w02 .reply textarea { font-size: 16px; }
+  #w02 .detail-labels:has(> .normal:only-child) { display: none; }
+  #cards .todo-context { border-top: 1px solid var(--line); margin-top: 12px; }
+  #cards .todo-context summary { width: 100%; }
+  #cards .todo-context summary::after { content: "＋"; float: right; }
+  #cards .todo-context[open] summary::after { content: "−"; }
+  #cards .deck .reply-options { margin-top: 4px; }
+  #w02 .w-titlebar { align-items: flex-start; }
+  #w-title { min-width: 0; overflow-wrap: anywhere; }
+  #w02 .w-titlebar .tag { flex: none; margin-top: 3px; }
+  #page-notices #todo-notices {
+    background: white;
+    padding: 2px 14px;
+    border-radius: 16px;
+  }
+}
+@media (max-width: 370px) {
+  #create-editor form { padding-inline: 12px; gap: 10px; }
+  #list .row { gap: 6px; padding-inline: 8px; }
+  #list .row .agent { width: 25px; height: 25px; font-size: 14px; }
 }

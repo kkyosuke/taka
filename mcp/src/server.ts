@@ -134,7 +134,7 @@ export function createServer(tasks: TaskOperations) {
         "成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
         "所有者から受付の振り分けを許可された AI は list_intake で未振り分けの依頼と担当候補を読みます。list_tasks で status=completed と project_id、q、agent_id を使って関連実績を調べ、必要に応じ get_task で根拠を確認し、候補に説得力のある根拠がある場合だけ route_intake に理由を記録してください。根拠がないときは未割当のまま残します。",
-        "QUICK作成で quickProjectOpen が true の受付は、list_intake の既存プロジェクトに分類できます。関連する同じプロジェクトの完了タスクを確認し、強い根拠がある場合のみ route_intake に project_id、project_evidence_task_id、project_confidence=high と理由を指定します。不明なら変えず、人の分類を上書きしません。",
+        "ざっくり依頼で quickProjectOpen が true の受付は、list_intake の既存プロジェクトに分類できます。関連する同じプロジェクトの完了タスクを確認し、強い根拠がある場合のみ route_intake に project_id、project_evidence_task_id、project_confidence=high と理由を指定します。不明なら変えず、人の分類を上書きしません。",
         "振り分けは担当予定にするだけで、自動起動・引き受け・成果承認ではありません。実行担当は list_tasks の claimable_only で発見し、claim_task 後に元の依頼を保持したまま、report_progress で具体化・実装・確認を記録します。受付や作業範囲への同意を、完成した成果の承認として使わないでください。",
         "新しい作業報告には report（例: {\"summary\":\"モバイルの表示を修正しました\",\"checks\":[\"Android で確認\"],\"links\":[{\"label\":\"差分\",\"url\":\"https://example.com/pr\"}]}）を使えます。要約120文字、確認とリンク各3件まで。補足は details に入れます。従来の文章入力と同時には指定しません。",
       ].join("\n"),

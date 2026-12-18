@@ -101,7 +101,7 @@ const preferences = (() => {
       .forEach(
         (el) =>
           (el.textContent =
-            Array.from(name.trim()).slice(0, 2).join("").toUpperCase() || "T"),
+            Array.from(name.trim()).slice(0, 2).join("").toUpperCase() || ""),
       );
   }
   function list(current) {
@@ -145,7 +145,7 @@ const preferences = (() => {
       if (e.target.closest("a,button")) menu.close();
     });
     if (live) {
-      identity("ユーザー", "");
+
       fetch("/api/auth/get-session")
         .then((r) => r.json())
         .then((s) => {

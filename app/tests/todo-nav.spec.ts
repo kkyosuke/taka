@@ -35,6 +35,9 @@ test("スマホの鷹を動かし、返信件数に応じて飛び方を切り�
   expect(labelBox.y - (box.y + box.height)).toBeGreaterThanOrEqual(3);
   await expect(label).toHaveCSS("font-size", "13px");
   await expect(icon).toHaveCSS("outline-width", "1px");
+  await expect(icon).toHaveCSS("background-image", "none");
+  await expect(icon).toHaveCSS("box-shadow", "none");
+  expect(await icon.evaluate(el => getComputedStyle(el, "::after").content)).toBe("none");
   await expect(bird).toHaveCSS("animation-name", "todo-orbit");
   await expect(bird).toHaveCSS("animation-iteration-count", "1");
   await expect(bird).toHaveCSS("animation-name", "none");

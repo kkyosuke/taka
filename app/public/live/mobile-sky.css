@@ -33,7 +33,63 @@
   #mobile-sky:not([data-sky-slot]) .mobile-sky__clouds { visibility: hidden; }
 }
 @media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  #mobile-sky[data-sky-ready]::before { transition: translate 560ms ease; }
   #mobile-sky[data-sky-ready] .mobile-sky__clouds {
     transition: transform 560ms cubic-bezier(.2, .65, .25, 1);
+  }
+}
+
+@media (max-width: 800px) {
+  #mobile-sky {
+    --sun-shift: 0vw;
+    --sun: #fff2ab;
+    background: linear-gradient(#9bd5ff, #d2ecff 32%, #eff8ff 94%);
+  }
+  #mobile-sky[data-sky-slot="tasks"], #mobile-sky[data-sky-slot="schedules"] {
+    --sun-shift: -21vw;
+  }
+  #mobile-sky[data-light="morning"] {
+    background: linear-gradient(#a9ddf6, #ffdfbb 38%, #fff6e5 86%);
+  }
+  #mobile-sky[data-light="evening"] {
+    --sun: #ffda87;
+    background: linear-gradient(#b1adeb, #ffc3ae 36%, #ffebce 76%, #fff3e9);
+  }
+  #mobile-sky[data-light="night"] {
+    background: linear-gradient(#5362a4, #a4b6e5 145px, #d4def6 55%, #edf0fd);
+  }
+  #mobile-sky::before {
+    content: "";
+    position: absolute;
+    width: 33px;
+    height: 33px;
+    left: 76%;
+    translate: var(--sun-shift) 0;
+    top: calc(70px + env(safe-area-inset-top));
+    border-radius: 50%;
+    background: linear-gradient(#fffef2, var(--sun));
+    box-shadow: 0 0 0 6px #fff9ce42, 0 0 28px 12px #fff5ba99;
+  }
+  #mobile-sky[data-light="night"]::before {
+    background: transparent;
+    box-shadow: inset -9px -5px #ffefac;
+    transform: rotate(24deg);
+  }
+  #mobile-sky[data-light="night"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle, white 1px, transparent 1.6px) 0 0 / 111px 79px,
+      radial-gradient(circle, white 1.4px, transparent 2px) 12px 9px / 157px 103px,
+      radial-gradient(circle, #fff8c7 1px, transparent 1.6px) 7px 29px / 73px 59px;
+    mask-image: linear-gradient(black 25%, transparent 78%);
+  }
+  #mobile-sky[data-light="night"] .mobile-sky__clouds { opacity: .38; }
+  #mobile-sky[data-light="night"] ~ main :is(.s-back, .w-return, .w-task-code, #reply-history, #page-schedules .title time) {
+    color: #112953;
+  }
+  #mobile-sky[data-light="night"] ~ main :is(.s-lead, .dependency-header p) {
+    color: #24375c;
   }
 }

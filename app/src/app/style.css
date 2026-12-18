@@ -320,7 +320,7 @@ main:has(.legal-document) {
   margin: 20px 0 32px;
   padding: 14px 18px;
   background: #f3f7fe;
-  border-left: 4px solid #ffca0b;
+  border-radius: 12px;
 }
 .legal-document h2 {
   margin-top: 30px;
@@ -380,4 +380,20 @@ main:has(.legal-document) {
 }
 .legal-form .error {
   margin: 0 0 12px;
+}
+
+@media (max-width: 530px) {
+  .account-section {
+    padding-block: 16px;
+  }
+  .account-section h2 {
+    font-size: 17px;
+    margin-bottom: 5px;
+  }
+  .legal-item {
+    padding-block: 10px;
+  }
+  .login, .legal-form {
+    padding: 18px;
+  }
 }

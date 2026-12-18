@@ -381,8 +381,21 @@ function renderBoard() {
     `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
     assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
-  const mobileCard = (r) =>
-    assignmentCard(r, `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">${avatar(r.a)}<div><div class="author">${taskTitle(r)}<time>${time(r)}</time></div>${taskSnippet(r)}<div class="meta"><span class="task-number">${taskCode(r)}</span> ${r.raw?.stalled ? stallTag : boardStatusTag(r)} ${r.raw?.status === "pending" ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div></div></article>`);
+  const mobileCard = (r) => {
+    const assign = liveBoard && r.raw.status === "pending";
+    return `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
+      ${avatar(r.a)}<div>
+        <div class="author">${taskTitle(r)}</div>
+        ${taskSnippet(r)}
+        <div class="meta"><span class="task-number">${taskCode(r)}</span>
+          ${r.raw?.stalled ? stallTag : boardStatusTag(r)}
+          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}
+          <time>${time(r)}</time>
+        </div>
+        ${assign ? liveBoard.assignmentButton(r) : ""}
+      </div>
+    </article>`;
+  };
   const activeColumns = k === -1 ? [0, 1, 2, 3] : [k];
   if (k === -1 && liveBoard) {
     if (group(aiResumeWait).length) activeColumns.push(aiResumeWait);

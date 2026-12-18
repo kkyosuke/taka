@@ -16,18 +16,21 @@ function editRequest(projects, task, parentId, createHost) {
     editor.setAttribute("aria-labelledby", "request-heading");
   }
   editor.innerHTML = `<form>
-    <header><img src="/brand/icon.svg" width="40" height="40" alt="">
-      <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : fromMobileAdd ? "QUICK作成" : "AI にタスクを依頼"}</h2>
-      ${createHost ? "" : `<button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>`}
-    </header>
-    ${fromMobileAdd ? `<button type="button" class="request-mode-toggle" data-request-mode>詳細作成に切り替える</button>
+    ${fromMobileAdd ? `<div class="request-modes" role="group" aria-label="作成方法">
+      <button type="button" data-request-mode="quick" aria-label="ざっくり依頼に切り替える">ざっくり依頼</button>
+      <button type="button" data-request-mode="detailed" aria-label="詳細作成に切り替える">詳細作成</button>
+    </div>
     <div data-quick-fields>
       <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-      <p>内容だけで登録できます。プロジェクトが判断できないときは未分類のままです。</p>
-    </div>` : ""}
+      <p>内容だけで登録できます。AI が判断できないときは未分類で登録します。</p>
+    </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
+      <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
+      <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
+    </header>`}
     <div data-detailed-fields ${fromMobileAdd ? "hidden" : ""}>
     <label>タイトル<input required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
+    ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
     <label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
       ? '<label><input type="checkbox" name="keepUnclassified">未分類のままにする（AIで分類しない）</label>' : ""}
@@ -35,12 +38,13 @@ function editRequest(projects, task, parentId, createHost) {
       <label>優先度<select name="priority"></select></label>
       <label>期限 <small>日本時間</small><input type="date" name="dueOn" max="9999-12-31"></label>
     </div>
+    ${fromMobileAdd ? "</div>" : ""}
     <details class="task-links" ${parentId || task?.parentId || task?.dependencyIds.length ? "open" : ""}>
       <summary>親タスク・先行タスク</summary>
       <label>親タスク<select name="parentId"><option value="">なし</option></select></label>
       <fieldset><legend>先行タスク</legend><small>選んだすべてのタスクが完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
     </details>
-    ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">ざっくり依頼（担当 AI の振り分けを待つ）</option></select></label>` : ""}
+    ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>AI が MCP で引き受けるまで、依頼内容を変更できます。</p>
     </div>
     <p role="alert" hidden></p>
@@ -52,8 +56,7 @@ function editRequest(projects, task, parentId, createHost) {
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const quickText = form.elements.quickText;
-  const modeToggle = form.querySelector("[data-request-mode]");
-  const heading = form.querySelector("h2");
+  const modes = form.querySelectorAll("[data-request-mode]");
   const error = form.querySelector('[role="alert"]');
   const requestId = task ? null : crypto.randomUUID();
   title.value = task?.title ?? draft?.detailed?.title ?? "";
@@ -96,22 +99,20 @@ function editRequest(projects, task, parentId, createHost) {
     prerequisites.textContent = "選択できるタスクはありません";
   form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
-  const submitButton = form.querySelector('button[type="submit"]');
   function syncMode() {
     if (!draft) return;
-    heading.textContent = quickMode ? "QUICK作成" : "詳細作成";
-    modeToggle.textContent = quickMode ? "詳細作成に切り替える" : "QUICK作成に切り替える";
+    for (const button of modes)
+      button.setAttribute("aria-pressed", String((button.dataset.requestMode === "quick") === quickMode));
     form.querySelector("[data-quick-fields]").hidden = !quickMode;
     form.querySelector("[data-detailed-fields]").hidden = quickMode;
     quickText.disabled = !quickMode;
     title.disabled = quickMode;
-    submitButton.textContent = quickMode ? "QUICK登録" : "依頼を登録";
     error.hidden = true;
   }
   syncMode();
-  if (modeToggle) modeToggle.onclick = () => {
-    if (form.inert) return;
-    quickMode = !quickMode;
+  for (const button of modes) button.onclick = () => {
+    if (form.inert || button.getAttribute("aria-pressed") === "true") return;
+    quickMode = button.dataset.requestMode === "quick";
     syncMode();
   };
   const choice = form.elements.keepUnclassified;

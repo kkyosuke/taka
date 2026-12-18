@@ -63,10 +63,12 @@ async function openTask(row, origin) {
   let preserveBackFocus = false;
   const back =
     `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code task-number">${taskCode(row)}</span></div>`;
+  const titleBar = (title) =>
+    `<div class="w-titlebar"><h1 id="w-title" tabindex="-1">${title}</h1>${statusTag(row.k)}</div>`;
   dialog.dataset.task = row.id;
   if (!same) {
     dialog.innerHTML = `<div class="w-max w-inner">
-      ${back}<div class="w-titlebar"><h1 id="w-title" tabindex="-1">${row.title}</h1></div>
+      ${back}${titleBar(row.title)}
       <p class="empty" role="status">履歴を読み込んでいます…</p></div>`;
     dialog.hidden = false;
     scrollTo(0, 0);
@@ -114,7 +116,7 @@ async function openTask(row, origin) {
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}
-      <div class="w-titlebar"><h1 id="w-title" tabindex="-1">${escapeHtml(task.title)}</h1>${statusTag(row.k)}</div>
+      ${titleBar(escapeHtml(task.title))}
       ${currentQuestion ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">
@@ -125,7 +127,7 @@ async function openTask(row, origin) {
           <div class="w-text task-message">${structuredBriefHtml(task.structuredBrief, task.description, renderMessage)}</div>
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
-        ${task.intake ? "<div><dt>受付方法</dt><dd>ざっくり依頼</dd></div>" : ""}
+        ${task.intake ? `<div><dt>受付方法</dt><dd>${task.quickRequest ? "ざっくり依頼" : "AI に担当の振り分けを依頼"}</dd></div>` : ""}
         ${task.intakeRoutingReason ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.quickProjectReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
@@ -139,6 +141,7 @@ async function openTask(row, origin) {
       ${task.events.map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || `<div class="w-empty">${empty}</div>`}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
+      ${taskControls(task)}
       ${followupSection(task)}
       ${duplicateSection(task.duplicateGroup)}
       ${attachmentSection()}
@@ -154,7 +157,7 @@ async function openTask(row, origin) {
     if (request !== detailRequest || hash !== location.hash) return;
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     dialog.innerHTML = `<div class="w-max w-inner">${back}
-      <div class="w-titlebar"><h1 id="w-title" tabindex="-1">${row.title}</h1></div>
+      ${titleBar(row.title)}
       <p class="empty" role="alert">履歴を取得できませんでした。</p></div>`;
   }
   if (document.activeElement === document.body && (preserveBackFocus || !same))
@@ -376,14 +379,19 @@ function taskLinks(task) {
       })
       .join("")}</div>`;
   }
-  const closed = ["completed", "cancelled"].includes(task.status);
-  return `<section class="task-actions">
+  return `
     ${section("親タスク", task.parentId ? [task.parentId] : [])}
     ${section("先行タスク", task.dependencyIds)}
     ${section("サブタスク", task.childIds)}
     ${section("再実行元", task.retryOf ? [task.retryOf] : [])}
     ${section("再実行先", task.retryId ? [task.retryId] : [])}
     ${task.cancelledAt ? `<p>中止日時　${formatTime(task.cancelledAt)}（日本時間）</p>` : ""}
+  `;
+}
+
+function taskControls(task) {
+  const closed = ["completed", "cancelled"].includes(task.status);
+  return `<section class="task-actions" aria-label="タスクの管理">
     <div class="task-buttons">
     ${
       closed

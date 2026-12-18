@@ -5,7 +5,7 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
 
-test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
+test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "quick-create@example.test");
   const origin = new URL(page.url()).origin;
@@ -40,15 +40,17 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
   await expect(add).toHaveAttribute("aria-current", "page");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(quick).not.toBeFocused();
+  await expect(editor.locator('[data-request-mode="quick"]')).toHaveAttribute("aria-pressed", "true");
   await expect(title).toBeHidden();
   await quick.fill("  ");
-  await editor.getByRole("button", { name: "QUICK登録" }).click();
+  await editor.getByRole("button", { name: "依頼を登録" }).click();
   await expect(editor).toBeVisible();
   expect(requests).toEqual([]);
   const brief = "スマホの検索を改善したい\n入力後にボタンが画面内に収まるように。";
   await quick.fill(brief);
   await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(title).toBeVisible();
+  await expect(editor.locator('[data-request-mode="detailed"]')).toHaveAttribute("aria-pressed", "true");
   await title.fill("送っていない詳細下書き");
   await editor.getByLabel("プロジェクト").selectOption(wrong);
   await page.goBack();
@@ -59,9 +61,9 @@ test("320pxの追加はQUICK。下書きと詳細モードを保ち、権限の�
   await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(title).toHaveValue("送っていない詳細下書き");
   await expect(editor.getByLabel("プロジェクト")).toHaveValue(wrong);
-  await editor.getByRole("button", { name: "QUICK作成に切り替える" }).click();
+  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
   expect(requests).toEqual([]);
-  await editor.getByRole("button", { name: "QUICK登録" }).click();
+  await editor.getByRole("button", { name: "依頼を登録" }).click();
   const detail = page.locator("#w02");
   await expect(detail.getByRole("heading", { name: "スマホの検索を改善したい" })).toBeVisible();
   expect(requests).toHaveLength(1);

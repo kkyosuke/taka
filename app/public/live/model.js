@@ -547,7 +547,7 @@ window.takaBoard = (() => {
       };
       group.append(button);
     }
-    form.prepend(group);
+    field.before(group);
   }
 
   async function send(form, row, message, deck) {
