@@ -14,6 +14,8 @@ const priorityLabels = {
 };
 function planLabels(t, full = false) {
   const labels = [];
+  if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
+  if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
   if (t.intake && t.status === "pending" && !t.assignedAgentId)
     labels.push('<span class="plan-label">受付中</span>');
   if (full || t.priority !== "normal")
@@ -126,7 +128,7 @@ window.takaBoard = (() => {
       const count = stalled.length;
       notice.querySelector("span").textContent =
         `停滞 ${count > 99 ? "99+" : count} 件`;
-      notice.title = `AI の進捗が1時間以上ないタスク ${count} 件を確認する`;
+      notice.title = stalled.some(t => Date.parse(t.stallAt) - Date.parse(t.updatedAt) < 3600000) ? `AI の報告が遅れているタスク ${count} 件を確認する` : `AI の進捗が1時間以上ないタスク ${count} 件を確認する`;
       notice.setAttribute("aria-label", notice.title);
       notice.href =
         stalled.length === 1 ? link(stalled[0], "tasks") : "#agents";
@@ -144,6 +146,9 @@ window.takaBoard = (() => {
       const text =
         t.status === "cancelled"
           ? "中止しました"
+          : t.paused ? "作業を一時停止しました"
+          : t.controlKind === "handoff" ? "担当を引き継ぎました"
+          : t.controlKind === "restart" ? "作業を再開できます"
           : t.latestKind === "reply"
             ? "返信済み · AI の再開待ち"
             : t.latestKind === "claim"
@@ -370,7 +375,7 @@ window.takaBoard = (() => {
     };
     list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
       <a href="${escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"))}">${escapeHtml(item.title)}</a>
-      <p>${item.kind === "stalled" ? "1時間以上、進捗の報告がありません。" : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
+      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}">確認済みにする</button>
     </li>`).join("");
     if (focusedKey) {
@@ -409,7 +414,7 @@ window.takaBoard = (() => {
       !force &&
       (loading ||
         sending ||
-        $("#request-editor[open]") ||
+        $("#request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
         document.hidden ||
         document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
         $("#cards .outgoing") ||
@@ -430,7 +435,7 @@ window.takaBoard = (() => {
       if (
         !force &&
         (sending ||
-          $("#request-editor[open]") ||
+          $("#request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
           document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
           $("#cards .outgoing"))
       )
@@ -845,6 +850,11 @@ window.takaBoard = (() => {
   }
   return {
     api,
+    agentIndex: id => (data?.agents.findIndex(a => a.id === id) ?? -1) + 1,
+    agentName: id => {
+      const agent = data?.agents.find(a => a.id === id);
+      return agent ? escapeHtml(agent.name) : "";
+    },
     assignmentButton,
     sync,
     isReady: () => !!data,

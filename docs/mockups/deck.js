@@ -391,6 +391,7 @@ function renderDeck(waiting) {
         <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
         ${liveBoard ? todoQuestionText(task) : `<p>${task.text}</p>`}
       </div>
+      ${liveBoard ? artifactButton(task.raw) : ""}
       ${todoDownstream(task)}
       <form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>

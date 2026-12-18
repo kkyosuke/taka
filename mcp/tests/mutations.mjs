@@ -12,6 +12,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["連携", ".min(2).max(10)", ".min(1).max(10)"],
+  ["連携", ".min(2).max(10)", ".min(2).max(11)"],
+  ["連携", "targetId: target_id", "targetId: task_id"],
+  ["連携", "nextUpdateMinutes: next_update_minutes", "nextUpdateMinutes: 0"],
+  ["連携", ".min(5).max(60)", ".min(4).max(60)"],
+  ["連携", "x.data_base64 === undefined &&", "true &&"],
+  ["連携", "if (image) result.content.push(image);", ""],
+  ["連携", "length > 768 * 1024", "length > 128 * 1024"],
   ["計画", "change.parentId = values.parent_id", "change.parentId=null"],
   [
     "計画",

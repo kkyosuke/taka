@@ -66,8 +66,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(16);
-    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task"]));
+    expect(tools).toHaveLength(21);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
     const attrs = { name: "開発", color: "#123abc" };
     const permission = "/api/tasks/agents/" + creator.id;
     const setPermission = (manageProjects: boolean) =>
@@ -206,8 +206,9 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       summary: "全件確認完了",
       artifact_url: "https://example.org/review",
     });
-    expect(result).toMatchObject(emptyInbox);
-    expect(await call(http, "get_task", { task_id })).toEqual(result);
+    expect(result).toMatchObject({ ...emptyInbox, isAssignee: true });
+    // The creator can see the same history, but is not the assigned worker.
+    expect(await call(http, "get_task", { task_id })).toEqual({ ...result, isAssignee: false });
     await page.goto("/#tasks/" + task_id);
     await page.reload();
     await expect(page.locator("#w02")).toContainText("全件確認完了");

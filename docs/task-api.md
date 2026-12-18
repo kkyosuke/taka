@@ -85,7 +85,7 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 
 一覧・詳細には `childIds`、`blockedBy`、`overdue`、`stalled`、`cancelledAt`、`retryOf`、`retryId` を含む。再実行は元の内容・タグ・優先度・期限・先行タスクを持ち、親が終了済みなら独立したタスクになる。定期予定そのものと既存の子タスクは複製しない。中止は完了とみなさないため、先行タスクを中止した場合は後続の依頼を編集し、先行タスクを差し替える。後続も中止して再実行した場合は元の依存関係が残るため、新しい依頼から差し替えられる。
 
-`GET /board` の AI ごとの `lastSeenAt` は API キーと OAuth の最終通信のうち新しい方。`recentlyActive` は有効な接続と直近5分の通信を表す。停滞は報告や返信から1時間を基準に読み出し時に判定し、アプリ内で案内する。
+`GET /board` の AI ごとの `lastSeenAt` は API キーと OAuth の最終通信のうち新しい方。`recentlyActive` は有効な接続と直近5分の通信を表す。停滞は進行中の報告予定（既定1時間）を基準に読み出し時に判定し、アプリ内で案内する。
 
 ### AI の構造化入力
 
@@ -96,3 +96,16 @@ AI が作業報告・確認依頼・再開・完了を保存するときは、�
 下部の「追加」は自由文1つの「ざっくり依頼」を開く。詳細作成との切替・閉じる操作で、入力中の下書きはこのページ内に残る。PC一覧の「依頼する」は既存の詳細作成を開く。ざっくり依頼送信では所有者のセッションで `POST /api/tasks/requests` に `{requestId, quickText}` を送る。全文は作業内容に保持し、先頭行から短いタイトルを表示する。既存の受付に未着手・未分類で入り、設定済みの担当がいなければそのまま。分類後の完全に同じ再送は同じ依頼を返す。
 
 受付の許可を得たAIは、`list_intake` で既存プロジェクト一覧と `quickProjectOpen` を取得できる。強い根拠がある場合に限り、`route_intake` に `project_id`、同一ボード同一プロジェクトの完了済み `project_evidence_task_id`、`project_confidence: "high"`、確かめた版と理由を渡す。プロジェクトだけ指定でき、担当・着手・成果確認は変えない。不明な依頼は無理に分類しない。通常の詳細依頼と、人が設定した分類はルーターで変更できない。所有者は着手前にプロジェクトを変更・解除でき、受付の未分類をそのまま維持する選択もできる。
+
+## 作業の制御・提案・テンプレート
+
+以下の書き込みは所有者のセッションと同一オリジンを要求する。タスク詳細の `version` は AI の報告と所有者の制御履歴の共通連番。再取得時は `events` に加えて `controls` と `proposals` を確認する。
+
+| /api/tasks 以下 | 動作 |
+| --- | --- |
+| POST /:id/work | `{version,kind}`。進行中は `pause` で一時停止、`restart` で解除。`handoff` は `targetId` と `note` が必須。進行中または回答済みの再開待ちで利用可能 |
+| POST /:id/proposals/:proposalId/decision | `{version,decision}`。approve または reject。同じ判断の再送は作成や担当変更を繰り返さない |
+| PATCH /:id/attachments/:fileId | `{shared: true}` で現在および将来の担当 AI に共有。false で共有終了。GET /:id/attachments?artifacts=1 は AI 提出物を新しい順に取得 |
+| GET /templates、POST /templates、DELETE /templates/:id | 作成方法別テンプレートの一覧、保存、削除。保存内容は name、quick、title、description、priority、projectId |
+
+担当 AI は `GET /?mine_only=true` で自身の担当に絞れ、`isAssignee` で担当変更を検知できる。返信後に1時間以上再開がない場合は `resumeOverdue` を返す。進捗・返信後の再開には `nextUpdateMinutes` を指定できる。添付の HTTP ルートは引き続き利用者専用。担当 AI は [MCP](mcp.md) を利用する。

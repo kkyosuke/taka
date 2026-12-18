@@ -1,9 +1,9 @@
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { accepted, consentRequired } from "@/server/legal";
 import { resolveActor } from "@/server/tasks/identity";
-import { forbidden, missing, TaskError } from "@/server/tasks/validation";
+import { forbidden, missing, parseBody, TaskError } from "@/server/tasks/validation";
 import { previewHeaders } from "@/server/attachments/content";
-import { deleteAttachment, listAttachments, readAttachment, saveAttachment } from "@/server/attachments/service";
+import { deleteAttachment, listAttachments, readAttachment, saveAttachment, shareAttachment } from "@/server/attachments/service";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string; file?: string[] }> };
@@ -26,9 +26,11 @@ async function handle(request: Request, context: Context) {
     const { id, file = [] } = await context.params;
 
     if (file.length === 0 && request.method === "GET")
-      return json(await listAttachments(db, actor, id, new URL(request.url).searchParams.get("cursor")));
+      return json(await listAttachments(db, actor, id, new URL(request.url).searchParams.get("cursor"), new URL(request.url).searchParams.has("artifacts")));
     if (file.length === 0 && request.method === "POST")
       return json(await saveAttachment(db, actor, id, request), 201);
+    if (file.length === 1 && request.method === "PATCH")
+      return json(await shareAttachment(db, actor, id, file[0], (await parseBody(request)).shared));
     if (file.length === 1 && request.method === "DELETE") {
       await deleteAttachment(db, actor, id, file[0]);
       return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
@@ -47,4 +49,4 @@ async function handle(request: Request, context: Context) {
     return json({ error: "添付ファイルを処理できませんでした。" }, 500);
   }
 }
-export { handle as GET, handle as POST, handle as DELETE };
+export { handle as GET, handle as POST, handle as DELETE, handle as PATCH };

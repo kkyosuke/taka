@@ -1,3 +1,4 @@
+import { workDetail } from "./collaboration.ts";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { replyOptionsSchema } from "@taka/mcp/reply-options";
 import { listSchedules } from "../schedules/service.ts";
@@ -65,6 +66,9 @@ export async function listTasks(
   const tag = params.get("projectId");
   const search = params.get("q")?.trim();
   const claimable = params.get("claimable_only");
+  const mine = params.get("mine_only");
+  if (mine !== null && mine !== "true" && mine !== "false") bad();
+  if (mine === "true" && !actor.agentId) forbidden();
   const awaiting = params.get("awaiting_agent_only");
   if (awaiting !== null && awaiting !== "true" && awaiting !== "false") bad();
   if (awaiting === "true" && !actor.agentId) forbidden();
@@ -123,6 +127,14 @@ export async function listTasks(
       projectName: project.name,
       status: taskState.status,
       version: taskState.version,
+      paused: taskState.paused,
+      controlKind: taskState.controlKind,
+      stallAt: taskState.stallAt,
+      pendingProposal: sql<number>`EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`.mapWith(Boolean),
+      ...(actor.userId ? {
+        pendingFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean),
+        artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL)`,
+      } : {}),
       updatedAt: taskState.updatedAt,
       agentId: taskState.assigneeId,
       assignedAgentId: sql<string | null>`CASE WHEN ${taskState.status} = 'pending' THEN ${task.assignedAgentId} END`,
@@ -161,6 +173,7 @@ export async function listTasks(
           sql`${taskCandidate.taskId} IS NOT NULL`,
         ),
         claimable === "true" ? eligible : undefined,
+        mine === "true" && actor.agentId ? eq(taskState.assigneeId, actor.agentId) : undefined,
         awaiting === "true" ? ownPendingReply(actor) : undefined,
         status
           ? eq(taskState.status, status as (typeof statusNames)[number])
@@ -192,6 +205,9 @@ export async function listTasks(
   const today = jstDate(now);
   return items.map((item) => ({
     ...item,
+    ...(actor.agentId ? { isAssignee: item.agentId === actor.agentId } : {}),
+    resumeOverdue: item.status === "waiting_for_input" && item.latestKind === "reply" &&
+      !item.pendingProposal && now.getTime() >= item.updatedAt.getTime() + HOUR,
     taskOrigin: item.scheduleId === null
       ? ("one_off" as const)
       : ("scheduled_occurrence" as const),
@@ -205,12 +221,12 @@ export async function listTasks(
 }
 
 export function isStalled(
-  item: { status: string; latestKind: string | null; updatedAt: Date },
+  item: { status: string; latestKind: string | null; updatedAt: Date; pendingProposal?: boolean; paused?: boolean; stallAt?: Date | null },
   now: Date,
 ) {
   return (
     item.status === "in_progress" &&
-    now.getTime() - item.updatedAt.getTime() >= HOUR
+    !item.pendingProposal && !item.paused && now.getTime() >= (item.stallAt?.getTime() ?? item.updatedAt.getTime() + HOUR)
   );
 }
 
@@ -223,7 +239,7 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     .from(taskEvent)
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  return { ...item, events };
+  return { ...item, events, ...await workDetail(db, actor, item) };
 }
 
 export function listProjects(db: TaskDatabase, { boardId }: Actor) {
@@ -353,6 +369,7 @@ export async function writeTask(
   if (!Object.keys(attrs).length) bad();
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
+  if (current.paused) conflict();
   if ((current.agentId ?? current.createdBy) !== actor.agentId) forbidden();
   // Scope and findings belong in progress reports; preserve the human's brief.
   if (current.intake && ("title" in attrs || "description" in attrs))
@@ -442,9 +459,11 @@ export async function recordEvent(
     ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
     ...(kind === "question" ? ["replyOptions"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
+    ...(kind === "progress" || kind === "resume" ? ["nextUpdateMinutes"] : []),
   );
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
+  if (current.paused) throw new TaskError(409, "一時停止中です。");
   if (current.status === "cancelled")
     throw new TaskError(409, "このタスクは中止されました。");
   if (kind === "claim" && current.intake && current.status === "pending" && !current.assignedAgentId)
@@ -479,7 +498,10 @@ export async function recordEvent(
     ? null
     : report.data ? reportText(report.data)
     : decision && withoutNote ? decisionLabel : value(input.message, 5000);
+  const minutes = input.nextUpdateMinutes;
+  if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
   await db.insert(taskEvent).values({
+    nextUpdateMinutes: minutes,
     id: randomUUID(),
     taskId: id,
     sequence: current.version + 1,
