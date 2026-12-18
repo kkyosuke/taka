@@ -508,23 +508,46 @@ window.takaBoard = (() => {
     box.setAttribute("aria-labelledby", "assignment-title");
     box.innerHTML = `<form><h2 id="assignment-title">担当 AI を選ぶ</h2>
       <p>${row.title}</p><p>指定した AI が引き受けるまでは未着手のままです。</p>
-      <label for="assignment-agent">担当予定</label><select id="assignment-agent" autofocus></select>
+      <fieldset class="assignment-choices"><legend>担当予定</legend><div class="assignment-options"></div></fieldset>
       <p role="alert" hidden></p>
       <div class="assignment-actions"><button type="button" data-dismiss>キャンセル</button><button type="submit">保存</button></div></form>`;
     const form = box.querySelector("form");
-    const combo = box.querySelector("select");
+    const choices = box.querySelector("fieldset");
+    const options = box.querySelector(".assignment-options");
     const alert = box.querySelector('[role="alert"]');
     const cancel = box.querySelector("[data-dismiss]");
     const save = box.querySelector('[type="submit"]');
     const surface = button.closest("#board, #list, #w02");
     const current = row.raw.assignedAgentId;
-    combo.add(new Option("担当未定", ""));
-    for (const a of data.agents) combo.add(new Option(a.name, a.id));
-    if (current && !data.agents.some(a => a.id === current)) {
-      combo.add(new Option(`${row.raw.assignedAgentName || "担当予定"}（利用停止）`, current, true, true));
-      combo.options[combo.options.length - 1].disabled = true;
+    const addChoice = (id, name, index, unavailable = false) => {
+      const expected = (current || "") === id;
+      const choice = document.createElement("label");
+      choice.className = "assignment-choice";
+      const control = document.createElement("input");
+      control.type = "radio";
+      control.name = "agent";
+      control.value = id;
+      control.checked = expected;
+      control.disabled = unavailable;
+      if (expected) (unavailable ? cancel : control).autofocus = true;
+      const badge = document.createElement("span");
+      badge.className = "assignment-avatar";
+      badge.setAttribute("aria-hidden", "true");
+      if (index) badge.innerHTML = avatar(index);
+      else badge.textContent = "—";
+      const title = document.createElement("span");
+      title.className = "assignment-choice-name";
+      title.textContent = name;
+      choice.append(control, badge, title);
+      options.append(choice);
+    };
+    addChoice("", "担当未定", 0);
+    for (const [i, agent] of data.agents.entries()) {
+      addChoice(agent.id, agent.name, i + 1);
     }
-    combo.value = current || "";
+    if (current && !data.agents.some((agent) => agent.id === current)) {
+      addChoice(current, `${row.raw.assignedAgentName || "担当予定"}（利用停止）`, 0, true);
+    }
     cancel.onclick = () => box.close();
     box.addEventListener("close", () => {
       box.remove();
@@ -534,9 +557,9 @@ window.takaBoard = (() => {
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (save.disabled) return;
-      const target = combo.value || null;
+      const target = options.querySelector("input:checked")?.value || null;
       if (target === current) return box.close();
-      save.disabled = cancel.disabled = combo.disabled = true;
+      save.disabled = cancel.disabled = choices.disabled = true;
       alert.hidden = true;
       try {
         await api(row.id + "/assignment", "PATCH", {
