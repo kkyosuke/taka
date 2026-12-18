@@ -8,6 +8,14 @@ const day = 86_400_000;
 
 async function seed(page: Page, name: string, withBoundary = false) {
   await login(page, `board-feed-${name}@example.test`);
+  if (withBoundary) {
+    // Completion fixtures must not enqueue email for the shared E2E dispatcher.
+    const preference = await page.request.patch("/api/tasks/notifications", {
+      headers: { origin: new URL(page.url()).origin },
+      data: { topic: "completion", enabled: false },
+    });
+    expect(preference.status()).toBe(200);
+  }
   const agent = await registerAgent(page, "一覧確認");
   const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
   try {
