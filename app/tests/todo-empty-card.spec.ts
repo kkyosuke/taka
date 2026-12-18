@@ -39,6 +39,14 @@ for (const width of [320, 1280]) {
       delay.release();
     }
 
+    await page.route("**/api/tasks/board", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("#load-state")).toContainText("タスクを更新できませんでした");
+    await expect(empty).toHaveCount(0);
+    await page.locator("#load-state").getByRole("button", { name: "再読み込み" }).click();
+    await expect(empty).toBeVisible();
+    await expect(page.locator("#load-state")).toBeHidden();
+
     const origin = new URL(page.url()).origin;
     const quiet = await page.request.patch("/api/tasks/notifications", {
       headers: { origin }, data: { topic: "question", enabled: false },
