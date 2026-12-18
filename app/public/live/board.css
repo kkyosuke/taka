@@ -900,3 +900,47 @@ taka-install {
 }
 .assignment-dialog p { overflow-wrap: anywhere; }
 .assignment-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
+
+.task-duplicates {
+  margin: 1rem 0;
+  border: 1px solid #d8e3f2;
+  border-radius: .7rem;
+  padding: .8rem;
+  overflow-wrap: anywhere;
+}
+.task-duplicates h2, .duplicate-picker h2 { margin: 0 0 .5rem; font-size: 1rem; }
+.task-duplicates ul { margin: .4rem 0; padding-inline-start: 1.25rem; }
+.task-duplicates li + li { margin-top: .25rem; }
+.task-duplicates a { color: #205bda; }
+.duplicate-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.task-duplicates button, .duplicate-picker button {
+  min-height: 2.25rem;
+  background: #eef4ff;
+  border: 1px solid #b6c8e9;
+  color: #173a7a;
+  border-radius: .5rem;
+  padding: .35rem .65rem;
+  font: inherit;
+  cursor: pointer;
+}
+.task-duplicates button:disabled, .duplicate-picker button:disabled { opacity: .55; cursor: default; }
+.task-duplicates [role="alert"], .duplicate-picker [role="alert"] { color: #a52436; }
+.duplicate-picker {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.25rem;
+  border: 1px solid #c6d5ee;
+  border-radius: .8rem;
+  color: #192d50;
+  background: #fff;
+}
+.duplicate-picker::backdrop { background: #17254266; }
+.duplicate-picker :is(input, select) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.5rem;
+  margin: .3rem 0 .75rem;
+}

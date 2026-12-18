@@ -1,3 +1,4 @@
+import { duplicateGroup, saveDuplicate } from "../../src/server/tasks/duplicates.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -462,4 +463,52 @@ test("担当の予約は未着手を維持し、所有者と同じボードの�
     current = await recordEvent(db, a.actor, item.id, "claim", {});
   assert.equal(current.status, "in_progress");
   await assert.rejects(assignTask(db, human, item.id, { assignmentVersion: current.assignmentVersion, agentId: null }), { status: 409 });
+});
+
+test("重複グループは所有者だけが変更し、履歴を保ち、別ボード・連鎖・競合を拒否する", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const other = await owner("v");
+  const ai = await manage(db, human, ["agents"], "POST", { name: "AI" });
+  assert.ok("id" in ai);
+  const key = await manage(db, human, ["agents", ai.id, "key"], "POST", {});
+  assert.ok("token" in key && key.token);
+  const actor = await login(key.token);
+  const make = (who: typeof human, title: string) => saveRequest(db, who, { requestId: crypto.randomUUID(), title });
+  const [a, b, c, foreign] = await Promise.all([
+    make(human, "代表A"), make(human, "対応中B"), make(human, "代表C"), make(other, "別ボード"),
+  ]);
+  await recordEvent(db, actor, b.id, "claim", {});
+  const before = await detail(db, human, b.id);
+  const groupInput = { representativeId: a.id, version: 0 };
+  await assert.rejects(saveDuplicate(db, actor, b.id, groupInput), { status: 403 });
+  await assert.rejects(duplicateGroup(db, actor, b.id), { status: 403 });
+  await assert.rejects(saveDuplicate(db, other, b.id, groupInput), { status: 404 });
+  await assert.rejects(saveDuplicate(db, human, b.id, { ...groupInput, representativeId: foreign.id }), { status: 404 });
+  await assert.rejects(saveDuplicate(db, human, b.id, { ...groupInput, representativeId: b.id }), { status: 400 });
+
+  assert.equal((await saveDuplicate(db, human, b.id, groupInput)).representativeId, a.id);
+  assert.deepEqual(await detail(db, human, b.id), before);
+  const parent = await duplicateGroup(db, human, a.id);
+  assert.deepEqual(parent.members.map((m) => [m.id, m.status]), [[b.id, "in_progress"]]);
+  await assert.rejects(saveDuplicate(db, human, c.id, { representativeId: b.id, version: 0 }), { status: 409 });
+  await assert.rejects(saveDuplicate(db, human, a.id, { representativeId: c.id, version: 0 }), { status: 409 });
+  await assert.rejects(saveDuplicate(db, human, b.id, groupInput), { status: 409 });
+  assert.throws(
+    () => sqlite.prepare("UPDATE task SET duplicate_of=? WHERE id=?").run(foreign.id, c.id),
+    /invalid duplicate group/,
+  );
+  const result = await Promise.allSettled([
+    saveDuplicate(db, human, b.id, { representativeId: null, version: 1 }),
+    saveDuplicate(db, human, b.id, { representativeId: c.id, version: 1 }),
+  ]);
+  assert.equal(result.filter((item) => item.status === "fulfilled").length, 1);
+  const after = await duplicateGroup(db, human, b.id);
+  assert.equal(after.version, 2);
+  if (after.representativeId)
+    await saveDuplicate(db, human, b.id, { representativeId: null, version: 2 });
+  assert.deepEqual((await duplicateGroup(db, human, a.id)).members, []);
+  assert.deepEqual((await duplicateGroup(db, human, c.id)).members, []);
+  assert.deepEqual(await detail(db, human, b.id), before);
 });
