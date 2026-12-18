@@ -20,7 +20,7 @@ test("公開サイトからサンプルの Todo と MCP 設定を試せる", asy
   const contact = "https://kyosuke.dev/about#contact";
   await expect(
     page.getByRole("link", { name: "お問い合わせフォーム" }),
-  ).toHaveAttribute("href", contact);
+  ).toHaveAttribute("href", "https://kyosuke.dev/about?service=taka#contact");
   await page.getByRole("link", { name: "利用規約" }).click();
   await expect(page).toHaveURL(/\/terms$/);
   await expect(
@@ -206,4 +206,49 @@ test("公開トップでAIの仕事を一つの流れとして案内する", asy
   await page.getByRole("button", { name: "閉じる" }).click();
   await hero.getByRole("link", { name: "AIとつなぐ" }).click();
   await expect(page).toHaveURL(/#plugins$/);
+});
+
+test("公開トップで別サイトへの遷移を案内し、TAKAを指定して問い合わせる", async ({
+  page,
+}) => {
+  const url = "https://kyosuke.dev/about?service=taka#contact";
+  const note = "※ 別サイト（kyosuke.dev）のお問い合わせフォームへ移動します。";
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    const section = page.locator("#contact");
+    const cta = section.getByRole("link", { name: "お問い合わせフォーム" });
+    const annotation = section.getByText(note, { exact: true });
+    await cta.scrollIntoViewIfNeeded();
+    await expect(annotation).toBeVisible();
+    await expect(cta).toHaveAccessibleDescription(note);
+    await expect(cta).toHaveAttribute("href", url);
+    expect(await cta.getAttribute("target")).toBeNull();
+    const button = (await cta.boundingBox())!;
+    const footnote = (await annotation.boundingBox())!;
+    expect(footnote.y).toBeGreaterThanOrEqual(button.y + button.height);
+    expect(footnote.x).toBeGreaterThanOrEqual(0);
+    expect(footnote.x + footnote.width).toBeLessThanOrEqual(width);
+    const fits = await annotation.evaluate((e) => {
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      const box = e.getBoundingClientRect();
+      return [...text.getClientRects()].every((r) => r.left >= box.left - 1 && r.right <= box.right + 1);
+    });
+    expect(fits).toBe(true);
+    if (width < 990) {
+      await page.getByRole("button", { name: "メニューを開く" }).click();
+    }
+    for (const region of ["navigation", "contentinfo"] as const) {
+      await expect(
+        page.getByRole(region).getByRole("link", { name: "お問い合わせ", exact: true }),
+      ).toHaveAttribute("href", url);
+    }
+  }
+  // Check the actual navigation without contacting or submitting to the external website.
+  await page.route("https://kyosuke.dev/about?service=taka", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: '<main id="contact">Contact fixture</main>' }),
+  );
+  await page.getByRole("link", { name: "お問い合わせフォーム" }).click();
+  await expect(page).toHaveURL(url);
 });

@@ -57,7 +57,7 @@
         <nav id="nav" aria-label="サイトメニュー">
           <a href="#usage">使い方</a><a href="#plugins">プラグイン</a>
           <a href="#mcp">MCP接続ガイド</a
-          ><a href="#news">お知らせ</a><a href="https://kyosuke.dev/about#contact">お問い合わせ</a>
+          ><a href="#news">お知らせ</a><a href="https://kyosuke.dev/about?service=taka#contact">お問い合わせ</a>
         </nav>
         <div class="actions">
           <!-- account-links -->
@@ -311,11 +311,18 @@ codex mcp login taka</code>
           <p class="eyebrow">CONTACT</p>
           <h2>お問い合わせ</h2>
           <p>使い方のご質問や機能のご要望はこちらから。</p>
-          <a class="btn gold" href="https://kyosuke.dev/about#contact">
+          <a
+            class="btn gold"
+            href="https://kyosuke.dev/about?service=taka#contact"
+            aria-describedby="contact-external-note"
+          >
             <svg><use href="#mail" /></svg>お問い合わせフォーム<svg>
               <use href="#right" />
             </svg>
           </a>
+          <p class="contact-note" id="contact-external-note">
+            ※ 別サイト（kyosuke.dev）のお問い合わせフォームへ移動します。
+          </p>
         </div>
       </section>
     </main>
@@ -330,7 +337,7 @@ codex mcp login taka</code>
         <div>
           <a href="https://taka.kyosuke.dev/terms">利用規約</a>
           <a href="https://taka.kyosuke.dev/privacy">プライバシーポリシー</a>
-          <a href="https://kyosuke.dev/about#contact">お問い合わせ</a>
+          <a href="https://kyosuke.dev/about?service=taka#contact">お問い合わせ</a>
         </div>
         <small>© taka</small>
       </div>
