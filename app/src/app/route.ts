@@ -7,7 +7,10 @@ import { getSession, getTaskDatabase } from "@/lib/auth";
 
 export async function GET(request: Request) {
   const session = await getSession();
-  const guide = new URL(request.url).searchParams.get("view") === "plugins";
+  const { searchParams } = new URL(request.url);
+  if (!session && searchParams.get("launch") === "home")
+    redirect("/login#todo");
+  const guide = searchParams.get("view") === "plugins";
   const page = session && !guide ? "board" : "site";
   if (
     session &&
