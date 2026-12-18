@@ -129,9 +129,16 @@ h2 b {
   background: #e7edf7;
 }
 nav b,
-#filters button:nth-child(2) b {
+.tabs .review-wait-count--human {
   background: #ffcf31;
   color: #553700;
+}
+.tabs .review-wait-count--ai {
+  background: #eee7ff;
+  color: #5a3696;
+}
+#filters button[aria-pressed="true"] b {
+  color: inherit;
 }
 .demo {
   font-size: 12px;
@@ -397,7 +404,11 @@ input {
   display: grid;
   gap: 13px;
 }
-.single .stack {
+#board:not(.single) .column:is([data-board-stage="ai-resume"], [data-board-stage="4"]) {
+  grid-column: 1 / -1;
+}
+.single .stack,
+.column[data-board-stage="ai-resume"] .stack {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 h2 {
@@ -565,7 +576,8 @@ summary::-webkit-details-marker {
 }
 @media (max-width: 1080px) {
   #board,
-  .single .stack {
+  .single .stack,
+  .column[data-board-stage="ai-resume"] .stack {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .tools {
@@ -967,6 +979,13 @@ nav .nav-short-label {
   .tools .tabs {
     width: 100%;
   }
+  #filters {
+    flex-wrap: wrap;
+  }
+  #filters button {
+    flex: 1 0 auto;
+    padding-inline: 6px;
+  }
   input {
     width: 100%;
     font-size: 16px;
@@ -1126,7 +1145,8 @@ nav .nav-short-label {
   display: flex;
   justify-content: center;
 }
-.single .board-more {
+.single .board-more,
+.column[data-board-stage="ai-resume"] .board-more {
   grid-column: 1 / -1;
 }
 
