@@ -8,10 +8,10 @@ for (const { width, elapsed, result, octet } of [
   { width: 390, elapsed: 630, result: "card", octet: 235 },
   { width: 412, elapsed: 1140, result: "card", octet: 236 },
 ]) {
-  test(`${width}px: ${elapsed}msの軌道を保ち、${result} に継ぎ目なく着地する`, async ({ page }) => {
+  test(`${width}px: ${elapsed}msの軌道を保ち、${result} に継ぎ目なく着地する`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 820 });
     await page.setExtraHTTPHeaders({ "x-forwarded-for": `192.0.2.${octet}` });
-    await login(page, `todo-continuity-${width}@example.test`);
+    await login(page, `todo-continuity-${width}-${info.repeatEachIndex}@example.test`);
     if (result === "card") {
       const { token } = await registerAgent(page, "連続軌道");
       const api = agentClient(page, token);
@@ -19,6 +19,20 @@ for (const { width, elapsed, result, octet } of [
       await api(`/${id}/claim`, {});
       await api(`/${id}/questions`, { version: 1, message: "進めてよいですか？" });
     }
+
+    // Pin the compositor clock on the very first painted orbit, even when
+    // the browser test runner or login is slow. The app itself stays intact.
+    await page.addInitScript((at) => {
+      const observe = new MutationObserver(() => {
+        const bird = document.querySelector(".todo-flight-stage[data-phase=orbit] img");
+        const animation = bird?.getAnimations()[0];
+        if (!animation) return;
+        observe.disconnect();
+        animation.pause();
+        animation.currentTime = at;
+      });
+      observe.observe(document, { childList: true, subtree: true });
+    }, elapsed);
 
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -32,10 +46,11 @@ for (const { width, elapsed, result, octet } of [
       const bird = stage.locator("img");
       await expect(stage).toHaveAttribute("data-phase", "orbit");
 
-      const orbit = await bird.evaluate((element, elapsed) => {
+      const orbit = await bird.evaluate(async (element, elapsed) => {
         const flight = element.getAnimations()[0];
         const keyframes = (flight.effect as KeyframeEffect).getKeyframes();
         flight.pause();
+        await flight.ready;
         flight.currentTime = elapsed;
         const live = getComputedStyle(element);
         const angles = keyframes.map((entry) =>
@@ -107,7 +122,8 @@ for (const { width, elapsed, result, octet } of [
             if (!["greet", "land"].includes(stage.dataset.phase ?? "")) return;
             watch.disconnect();
             const active = stage.querySelector("img")!;
-            const effect = active.getAnimations()[0].effect as KeyframeEffect;
+            const effect = active.getAnimations().find((animation) =>
+              animation.id === "todo-flight-" + stage.dataset.phase)!.effect as KeyframeEffect;
             const frames = effect.getKeyframes();
             const read = (entry: ComputedKeyframe) => {
               const m = new DOMMatrixReadOnly(String(entry.transform));

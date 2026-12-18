@@ -40,7 +40,8 @@ async function recordFlights(page: Page) {
             phase,
             hidden: node.getAttribute("aria-hidden"),
             hitTesting: getComputedStyle(node).pointerEvents,
-            frames: (node.querySelector("img")?.getAnimations()[0]?.effect as KeyframeEffect)
+            frames: (node.querySelector("img")?.getAnimations()
+              .find((animation) => animation.id === "todo-flight-" + phase)?.effect as KeyframeEffect)
               ?.getKeyframes() ?? [],
             viewport: [] as number[][],
           };

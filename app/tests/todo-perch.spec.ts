@@ -37,7 +37,8 @@ for (const { width, height, motion, octet } of [
             const observe = new MutationObserver(() => {
               if (stage.dataset.phase !== "land") return;
               observe.disconnect();
-              const effect = stage.querySelector("img")!.getAnimations()[0].effect as KeyframeEffect;
+              const effect = stage.querySelector("img")!.getAnimations()
+                .find((animation) => animation.id === "todo-flight-land")!.effect as KeyframeEffect;
               const finish = effect.getKeyframes().at(-1)!;
               const m = new DOMMatrixReadOnly(String(finish.transform));
               resolve({ x: m.e, y: m.f, scale: m.a, opacity: Number(finish.opacity) });

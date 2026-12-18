@@ -67,7 +67,7 @@ window.takaTodoFlight = (() => {
     // refresh rates between compositor samples.
     if (kind !== "orbit") times.splice(1, 0, 2);
     const frames = times.map((time) => frame(path(time), time / duration));
-    const animation = bird.animate(frames, { duration, fill: "both" });
+    const animation = bird.animate(frames, { duration, fill: "both", id: `todo-flight-${kind}` });
     animation.currentTime = 0;
     let edgeMotion, slide;
     if (rim) {
