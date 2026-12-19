@@ -1,5 +1,19 @@
 // The draft stays outside the periodically refreshed board and task detail.
 let mobileCreationDraft;
+
+// Match saveRequest's trimming and dependency ordering. Keep unknown outcomes
+// with this draft only, even if the user edits a field and later restores it.
+function requestIdFor(attempts, payload) {
+  const key = JSON.stringify({
+    ...payload,
+    title: payload.title.trim(),
+    description: payload.description.trim(),
+    dependencyIds: [...payload.dependencyIds].sort(),
+  });
+  if (!attempts.has(key)) attempts.set(key, crypto.randomUUID());
+  return attempts.get(key);
+}
+
 // Read on submission so a preference change in another tab takes effect.
 function quickRoutingPreference() {
   const boardId = liveBoard.boardId();
@@ -19,7 +33,7 @@ function editRequest(projects, task, parentId, createHost) {
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
-    detailedId: crypto.randomUUID(),
+    attempts: new Map(),
   }) : null;
   let savedOnce = false;
   const editor = createHost ?? document.createElement("dialog");
@@ -63,7 +77,7 @@ function editRequest(projects, task, parentId, createHost) {
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const error = form.querySelector('[role="alert"]');
-  const requestId = task ? null : crypto.randomUUID();
+  const attempts = draft?.attempts ?? new Map();
   title.value = task?.title ?? draft?.detailed?.title ?? "";
   description.value = task?.description ?? draft?.detailed?.description ?? "";
   for (const project of projects)
@@ -190,15 +204,15 @@ function editRequest(projects, task, parentId, createHost) {
     };
     try {
       const attachment = await drawing?.prepare();
-      const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
+      if (assignee?.value) payload.assignedAgentId = assignee.value;
+      if (form.elements.intake?.value) payload.intake = true;
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", {
-            ...assignment, ...payload, requestId: draft?.detailedId ?? requestId,
-            ...(form.elements.intake?.value ? { intake: true } : {}),
+            ...payload, requestId: requestIdFor(attempts, payload),
           });
       savedOnce = true;
       if (attachment) {
@@ -207,9 +221,9 @@ function editRequest(projects, task, parentId, createHost) {
       }
       if (draft) {
         delete draft.detailed;
-        draft.detailedId = crypto.randomUUID();
+        attempts.clear();
       }
-      const loaded = await liveBoard.sync(true);
+      const loaded = await liveBoard.syncAfterSave();
       if (createHost) {
         if (currentPage !== "create" || !form.isConnected) {
           editor.replaceChildren();
@@ -217,14 +231,13 @@ function editRequest(projects, task, parentId, createHost) {
           return;
         }
         form.inert = false;
-        history.replaceState({}, "", link(saved, "tasks"));
+        history.replaceState({}, "", loaded ? link(saved, "tasks") : "#tasks");
         route();
-        if (!loaded) location.reload();
         return;
       }
       if (!editor.open) return;
       editor.close();
-      if (!task) {
+      if (!task && loaded) {
         history.pushState(
           parentId ? {} : { from: "tasks" },
           "",
@@ -232,12 +245,12 @@ function editRequest(projects, task, parentId, createHost) {
         );
         route();
       }
-      if (!loaded) location.reload();
     } catch (cause) {
       form.inert = false;
       error.textContent =
         cause instanceof TypeError
-          ? "通信に失敗しました。接続を確認してもう一度お試しください。"
+          ? task ? "通信に失敗しました。接続を確認してもう一度お試しください。"
+            : "通信に失敗しました。同じ内容で再送できます。内容を変更すると別の依頼になります。"
           : cause.message;
       error.hidden = false;
     }

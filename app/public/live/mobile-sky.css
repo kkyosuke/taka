@@ -46,7 +46,10 @@
 @media (max-width: 800px) {
   /* Both the board and the question dialog inherit the current sky. */
   body:has(> #mobile-sky) {
-    --board-sky: linear-gradient(#9bd5ff, #d2ecff 32%, #eff8ff 94%);
+    --board-sky: var(--rest-sky, linear-gradient(#9bd5ff, #d2ecff 32%, #eff8ff 94%));
+  }
+  body:has(#page-todo[data-todo-compact]:not([hidden], [data-todo-loading])) {
+    --rest-sky: var(--world-daylight);
   }
   body:has(> #mobile-sky[data-light="morning"]) {
     --board-sky: linear-gradient(#a9ddf6, #ffdfbb 38%, #fff6e5 86%);
