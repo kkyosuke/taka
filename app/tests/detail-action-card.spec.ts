@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
-test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.243" } });
+// Keep the test login separate from the mobile-optics rate-limit bucket.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.199" } });
 
 test("スマホのタスク操作はまとまったカード。停止・添付・まとめ・PCへの切替は従来どおり", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
