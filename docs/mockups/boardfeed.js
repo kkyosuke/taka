@@ -1,3 +1,17 @@
+// Put the newly revealed completions ahead of today's rows, before paging.
+// Key each divider by its first row so it also appears at a page boundary.
+function boardHistoryView(current, history, expanded) {
+  const periods = new Map();
+  if (!expanded || !history.length) return { visible: current, periods };
+  const past = history.filter((row) => row.k === 3);
+  const today = current.filter((row) => row.k === 3);
+  if (past.length) {
+    periods.set(past[0], `過去分 ${past.length}件`);
+    if (today.length) periods.set(today[0], `本日分 ${today.length}件`);
+  }
+  return { visible: [...history, ...current], periods };
+}
+
 // Progressively reveal rows already in the board snapshot. Each lane and the
 // mobile list keep their own limit; changing filters starts a new result set.
 function createBoardFeed() {
@@ -39,7 +53,8 @@ function createBoardFeed() {
         limits.set(button.dataset.boardMore, next);
         if (focus) {
           // Pending rows can include a sibling assignment action inside a wrapper.
-          const item = previous?.nextElementSibling;
+          let item = previous?.nextElementSibling;
+          if (item?.matches(".board-period")) item = item.nextElementSibling;
           const link = item?.matches("a[href]") ? item : item?.querySelector("a[href]");
           link?.focus({ preventScroll: true });
         }
@@ -56,7 +71,8 @@ function createBoardFeed() {
         }, { rootMargin: "160px 0px" });
       }
       for (const button of document.querySelectorAll("#board [data-board-more], #list [data-board-more]")) {
-        button.addEventListener("click", () => append(button, true));
+        // History toggles keep the other groups and their buttons mounted.
+        button.onclick = () => append(button, true);
         observer?.observe(button);
       }
     },
