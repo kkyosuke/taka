@@ -722,8 +722,9 @@ test("プロジェクト設定は本人が編集し、AIには作業指示のみ
   const {sqlite, db, owner} = fixture();
   t.after(() => sqlite.close());
   const human = await owner("u");
-  const defaults = {instructions:"日本語で報告", repository:"team/site"};
+  const defaults = {instructions:"日本語で報告"};
   const fields = {name:"制作",color:"#123456",defaults};
+  await assert.rejects(saveProject(db,human,{...fields,defaults:{repository:"team/site"}}),{status:400});
   const project = await saveProject(db,human,fields);
   sqlite.prepare("INSERT INTO agent(id,board_id,name,created_at,manage_projects) VALUES('a',?,'担当',0,1)").run(human.boardId);
   const agent = {boardId:human.boardId,agentId:"a"};
