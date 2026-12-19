@@ -54,6 +54,7 @@ test("管理画面で定期処理と返信後の再開待ちを確認できる",
   const panel=page.locator(".operations");
   await expect(panel).toContainText("通知配信");
   await expect(panel).toContainText("返信後1時間以上");
+  await expect(page.locator(".service-alerts .checked")).toContainText("監視の最終確認");
   for(const width of [390,1280]) {
     await page.setViewportSize({width,height:900});
     await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
@@ -134,4 +135,37 @@ test("相談と担当振り分けの概算を単価から別々に試算する",
   }
   await page.getByLabel(/入力単価/).fill("-1");
   await expect(panel.locator("output").first()).toContainText("入力してください");
+});
+
+test("通知処理と独立して異常と復旧を表示し、監視取得失敗は不明にする",async ({page})=>{
+  await operator(page,195);
+  let phase=0;
+  await page.route("**/api/admin?section=alerts",async route=>{
+    if (phase===2) return route.fulfill({status:503,json:{}});
+    const response=await route.fetch();
+    const json=await response.json();
+    expect(json.data.jobs).toHaveLength(3);
+    const now=json.data.at;
+    json.data.incidents=[{operation:"tasks.ask",opened:now-300000,
+      reason:"AI_UPSTREAM_429",total:20,errors:5,recovered:phase?now:null},
+      {operation:"notifications",opened:now-300000,
+       reason:"JOB_OVERDUE",total:null,errors:null,recovered:phase?now:null}];
+    await route.fulfill({response,json});
+  });
+  await page.goto("/admin");
+  const panel=page.locator(".service-alerts");
+  await expect(panel.locator(".issue")).toHaveCount(2);
+  await expect(panel).toContainText("5xx 5 件 ／ 20 件");
+  await expect(panel).toContainText("通知配信");
+  await capture(page,"alerts");
+  await page.setViewportSize({width:1280,height:860});
+  await capture(page,"warnings");
+  phase=1;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel.locator(".resolved")).toHaveCount(2);
+  await expect(panel.locator(".issue")).toHaveCount(0);
+  await capture(page,"recovery");
+  phase=2;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel).toContainText("状態は不明");
 });

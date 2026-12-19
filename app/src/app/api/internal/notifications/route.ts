@@ -1,3 +1,4 @@
+import { scheduledCheck } from "@/server/alerts";
 import { purgeStats } from "@/server/metrics";
 import { observeJob } from "@/server/health";
 import { purgeDiagnostics } from "@/server/diagnostics";
@@ -43,5 +44,7 @@ export async function POST(request: Request) {
       { error: "通知処理の設定と DB を確認してください。" },
       { status: 500 },
     );
+  } finally {
+    await scheduledCheck(getTaskDatabase);
   }
 }

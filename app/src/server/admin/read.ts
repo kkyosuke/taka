@@ -1,3 +1,4 @@
+import { checkAlerts } from "../alerts.ts";
 import { metrics, performanceSummary } from "../metrics.ts";
 import { statsDay as jstDay } from "../stats-day.ts";
 import { health } from "../health.ts";
@@ -138,6 +139,7 @@ export async function dashboard(db: TaskDatabase, now = new Date(), period=30) {
 const size = 8;
 export async function readPage(db: TaskDatabase, params: URLSearchParams, admin = false) {
   const section = params.get("section") ?? "dashboard";
+  if (section === "alerts") return checkAlerts(db);
   if (section === "dashboard") {
     const period=Number(params.get("period"));
     return dashboard(db,new Date(),[7,30,90].includes(period)?period:30);

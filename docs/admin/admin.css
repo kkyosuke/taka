@@ -969,3 +969,10 @@ textarea {
 .unit-prices { display:flex; flex-wrap:wrap; gap:12px; font-size:13px; }
 .unit-prices input { display:block; max-width:100%; width:180px; padding:9px; margin-top:5px; border:1px solid #b7c6de; border-radius:8px; }
 .measured output { color:var(--green); font-weight:700; }
+.service-alerts { font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+.service-alerts .checked { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.service-alerts .issue,.service-alerts .resolved { padding:14px 18px; margin-bottom:12px; background:#fff1ed; border-left:4px solid #c74933; border-radius:8px; }
+.service-alerts .resolved { background:#e3f8f1; border-color:var(--green); }
+.service-alerts strong { color:#a82f1d; font-size:16px; margin-right:16px; }
+.service-alerts .resolved strong { color:#00674e; }
+.service-alerts span { display:inline-block; font-size:13px; }
