@@ -9,18 +9,30 @@ import { pathToFileURL } from "node:url";
 const reviewed = "add0cafa5036544c83ac7ad5e3c6cb2b76a2bc51";
 const sqlDir = "app/drizzle/";
 const skip = /^(?:[\s;]+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
-const additive = /^(?:CREATE\s+(?:(?:UNIQUE\s+)?INDEX|TABLE|VIEW)\s|ALTER\s+TABLE\s+(?:\w+|`\w+`|"\w+"|\[\w+\])\s+ADD\s)/i;
+const create = /^CREATE\s+(?:(?:UNIQUE\s+)?INDEX|TABLE|VIEW)\s/i;
+const addColumn = /^ALTER\s+TABLE\s+(\w+|`\w+`|"\w+"|\[\w+\])\s+ADD\s/i;
 
 export function applyAdditions(db, source) {
   let sql = source.replace(skip, "");
   if (!sql || sql.includes("\0")) throw Error("Empty or invalid migration");
   while (sql) {
     // SQLite finds statement boundaries, including semicolons inside literals.
-    if (!additive.test(sql)) throw Error("Non-additive SQL needs a separate migration review");
+    const column = addColumn.exec(sql);
+    if (!column && !create.test(sql)) throw Error("Non-additive SQL needs a separate migration review");
     const statement = db.prepare(sql);
     const size = statement.sourceSQL.length;
     if (size === 0) throw Error("Invalid statement");
     statement.run();
+    if (column) {
+      // On an empty table SQLite may accept ADD ... NOT NULL without a default.
+      // Existing rows and old Worker inserts cannot satisfy such a column.
+      const table = column[1].replace(/[^\w]/g, "");
+      const field = db.prepare(
+        'SELECT "notnull", dflt_value FROM pragma_table_xinfo(?) ORDER BY cid DESC LIMIT 1',
+      ).get(table);
+      if (!field || (field.notnull && (field.dflt_value == null || /^null$/i.test(field.dflt_value))))
+        throw Error("A required column needs a non-null default");
+    }
     sql = sql.slice(size).replace(skip, "");
   }
 }

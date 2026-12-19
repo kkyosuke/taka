@@ -28,6 +28,15 @@ test("SQLite の文境界で追加型だけを許可し、コメント後の破�
   assert.equal(db.prepare("SELECT count(*) AS n FROM task").get().n, 1);
 });
 
+test("空の検証 DB でも既存行が満たせない必須列を拒否する", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE existing(id INTEGER PRIMARY KEY)");
+  applyAdditions(db, 'ALTER TABLE "existing" ADD COLUMN ok TEXT NOT NULL DEFAULT \'ready\';');
+  assert.throws(() => applyAdditions(db, "ALTER TABLE existing ADD missing TEXT NOT NULL"));
+  assert.throws(() => applyAdditions(db, "ALTER TABLE existing ADD invalid TEXT NOT NULL DEFAULT NULL"));
+});
+
 test("PR・preview・中断では通知しない。未設定で本番を有効にしない", () => {
   const jobs = parse(readFileSync("../.github/workflows/ci.yml", "utf8")).jobs;
   const alert = jobs.release_failure;

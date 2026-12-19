@@ -28,7 +28,7 @@ API は新規依頼に自動振り分けを許可していて、明示された 
 
 1. 対象環境の既存 `CLOUDFLARE_API_TOKEN` に、対象アカウントの **AI Gateway Edit**（API 名は `AI Gateway Write`）を許可する。GitHub Actions の `GEMINI_API_KEY` を利用する。リポジトリと環境に同名の Secret がある場合は環境側が優先される。追加のトークン発行、Gateway 名やモデル名の変数登録は不要。
 2. **CI and Cloudflare** で対象の `dev` または `prd` を選び、`preview`、差分確認後に `up` を実行する。Pulumi が環境別に認証必須の `taka-intake-dev` と `taka-intake-prd` を作成する。ログ、Logpush、キャッシュ、統合課金への切り替えを無効にし、毎分5回に制限する。鍵があるときだけ Web Worker に `AI`、`INTAKE_GATEWAY`、Worker Secret の `GEMINI_API_KEY` を渡す。ビルドや Cron には鍵を渡さない。Pulumi は Secret とバインディングを暗号化して state に保存する。
-3. 同じワークフローを同じ対象環境で `action=gateway-check` にして手動実行する。prd は反映も疎通確認も main 限定。追加のデプロイは行わない。環境ごとの既存の Cron 鍵から、環境・用途・送信先・時刻を限定した署名を作成する。Worker は60秒以内の署名だけを受け付け、固定の合成例1件で確認する。任意入力や実ボードは使わず、合成例の問い合わせにも利用料金が発生し得る。
+3. 同じワークフローを同じ対象環境で `action=gateway-check` にして手動実行する。dev・prd とも反映と疎通確認は main 限定。追加のデプロイは行わない。環境ごとの既存の Cron 鍵から、環境・用途・送信先・時刻を限定した署名を作成する。Worker は60秒以内の署名だけを受け付け、固定の合成例1件で確認する。任意入力や実ボードは使わず、合成例の問い合わせにも利用料金が発生し得る。
 4. 成功時は HTTP 204。401 は署名、404 は反映先、503 は Worker の鍵、502 は Gateway・プロバイダー・利用制限・応答形式を確認する。エラー本文や資格情報を Actions に出力しない。
 
 [Workers の AI バインディング](https://developers.cloudflare.com/ai-gateway/usage/universal/#workers-binding-example)から `AI.gateway(INTAKE_GATEWAY).run(...)` で Google AI Studio の `gemini-flash-lite-latest` を呼ぶ。Google のキーはプロバイダー用の `x-goog-api-key` にだけ渡す。8秒で打ち切り、応答は16 KiB まで。
