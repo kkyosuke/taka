@@ -7,11 +7,12 @@ window.takaSettings = (() => {
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
   let origin, motion;
   function heading(back, title, section) {
-    const nested = back === "agents";
+    const backLabel = back === "agents" ? "AIエージェント管理に戻る" :
+      back === "account" ? "アカウント設定に戻る" : "元の画面に戻る";
     const display = section === "display";
     return `<div class="settings-scene${display ? " settings-display-scene" : ""}">
-      <a class="settings-up" href="#${back}" aria-label="${nested ? "AIエージェント管理に戻る" : "元の画面に戻る"}">
-        ${icon("M5 15l7-7 7 7")}${nested ? "一覧に戻る" : "戻る"}
+      <a class="settings-up" href="#${back}" aria-label="${backLabel}">
+        ${icon("M5 15l7-7 7 7")}${back === "agents" ? "一覧に戻る" : "戻る"}
       </a>
       <div class="s-page-heading">${title}</div>
       <div class="settings-land" aria-hidden="true">
@@ -25,12 +26,17 @@ window.takaSettings = (() => {
   }
   function back() {
     const target = content.querySelector(".settings-up").hash;
-    const fromAgents = target === "#agents" && history.state?.from === "settings";
-    if (history.state?.settingsEntry || fromAgents) history.back();
+    const nested = (target === "#agents" || target === "#account") && history.state?.from === "settings";
+    if (history.state?.settingsEntry || nested) history.back();
+    else if (target === "#account") location.replace(target);
     else location.hash = target;
   }
   function navigate(link, route) {
-    if (link.matches(".settings-up")) {
+    if (link.matches(".account-support")) {
+      openBoardLink(link.hash);
+      return true;
+    }
+    if (link.matches(".settings-up") || (location.hash === "#support" && link.hash === "#account")) {
       back();
       return true;
     }
@@ -117,7 +123,7 @@ window.takaSettings = (() => {
     draw(begin);
   }
   function before(target, previous) {
-    const entering = sections.has(target) || target === "mcp";
+    const entering = sections.has(target) || target === "mcp" || target === "support";
     const leaving = previous === "settings" && !!content.querySelector(".settings-scene");
     if (!entering && !leaving) {
       finish();

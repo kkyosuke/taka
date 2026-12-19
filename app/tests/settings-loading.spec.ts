@@ -67,14 +67,16 @@ test("アカウントとメール通知は設定画面の枠を保ち、遅い�
   await page.setViewportSize({ width: 1280, height: 900 });
   await setup(page, "settings-loading-switch");
   const notices = gate(), account = gate();
+  // Keep both routes installed. Expiring the last one while the other is
+  // paused can make Playwright resume the pending request before release().
   await page.route("**/api/tasks/notifications", async route => {
     await notices.wait;
     await route.continue();
-  }, { times: 1 });
+  });
   await page.route("**/api/account/settings", async route => {
     await account.wait;
     await route.continue();
-  }, { times: 1 });
+  });
   const main = page.locator("#settings-content");
   try {
     await page.goto("/?settings-fetch#notifications");
@@ -88,8 +90,11 @@ test("アカウントとメール通知は設定画面の枠を保ち、遅い�
     await expect(main.locator("[data-settings-pending=account]")).toBeVisible();
     await expect(main.getByRole("heading", { name: "アカウント設定", exact: true })).toBeVisible();
     await expect(main.getByRole("link", { name: "元の画面に戻る" })).toBeVisible();
+    const notificationResponse = page.waitForResponse("**/api/tasks/notifications");
     notices.release();
+    expect((await notificationResponse).ok()).toBe(true);
     await expect(main.locator("#email-preferences")).toHaveCount(0);
+    await expect(main.locator("[data-settings-pending=account]")).toBeVisible();
     await capture(page, "settings-account-wait");
     account.release();
     await expect(main.locator(".profile-editor")).toBeVisible();
