@@ -903,9 +903,6 @@ body:has(#request-editor[open]) {
   padding-left: 16px;
   font-size: 14px;
 }
-#settings-content .s-banner > div {
-  max-width: calc(100% - 112px);
-}
 .request-composer footer {
   position: sticky;
   bottom: 0;
@@ -1857,25 +1854,15 @@ taka-install {
   #overview strong {
     font-size: 14px;
   }
-  #plans > .empty, #page-notices .empty, #settings-content .s-list {
+  #plans > .empty, #page-notices .empty {
     background: #ffffffed;
     border: 1px solid var(--line);
     border-radius: 16px;
     padding: 16px;
   }
-  #settings-content .s-list {
-    padding: 0 12px;
-  }
   #settings-content .s-line {
     padding-block: 12px;
     min-height: 64px;
-  }
-  #settings-content .s-line:last-child {
-    border-bottom: 0;
-  }
-  #settings-content .s-banner {
-    padding: 12px 14px;
-    margin-bottom: 10px;
   }
   #settings-content h1 {
     margin-bottom: 12px;

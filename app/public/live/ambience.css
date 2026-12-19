@@ -104,10 +104,19 @@
     & #settings-content > :is(.s-line,details), & #settings-content #notices {
       color:var(--bright); border-color:var(--edge);
     }
-    & #settings-content > .s-line:is(a,label):hover { background:#23395b; }
-    & #settings-content :is(.s-code,.s-list) { --accent:var(--blue); color:var(--ink); }
-    & #settings-content .s-tile { color:var(--accent); }
-    & #settings-content .s-danger { color:#ffb2a7; }
+    & #settings-content .s-line:is(a,label,button):hover { background:#23395b; color:var(--bright); }
+    & #settings-content .s-code { color:var(--ink); }
+    & #settings-content .s-list { --muted:var(--soft); --line:var(--edge); color:var(--bright); }
+    & #settings-content .s-tile { --accent:var(--blue); }
+    & #settings-content :is(.s-state,.s-line > svg:last-child) { color:var(--soft); }
+    & #settings-content .s-list .s-state.online { color:#78eac0; }
+    & #settings-content :is(.s-list-heading small,.device-push:not([data-enabled=true]) h3 small) {
+      background:#294672; color:var(--bright);
+    }
+    & #settings-content :is(.agent-work,.s-agent-tasks summary:is(:hover,:focus-visible),.s-guide-link strong) {
+      color:var(--accent);
+    }
+    & #settings-content :is(.s-danger,.agent-work .late) { color:#ffb2a7; }
     & #settings-content h1 { text-shadow:0 1px 3px #0b1b37; }
     & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
     & #settings-content > :is(.s-guide,.s-guide-link), & #cards .task-message a,

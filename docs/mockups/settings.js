@@ -94,14 +94,14 @@ const preferences = (() => {
       );
   }
   function list(current) {
+    const trailing = current ? arrow : "";
     return (
-      ["projects", "agents", "notifications", "account"]
+      ["projects", "agents", "notifications", "account", ...(live ? ["display"] : [])]
         .map(
           (key) =>
-            `<a href="#${key}" ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${arrow}</a>`,
+            `<a href="#${key}" ${key === "display" ? "data-display" : ""} ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${trailing}</a>`,
         )
         .join("") +
-      (live ? `<a href="#display" data-display ${current === "display" ? 'aria-current="page"' : ""}>${glyph("display")}表示と振動${arrow}</a>` : "") +
       `<button data-action="logout">${glyph("logout")}ログアウト</button>`
     );
   }
@@ -145,22 +145,24 @@ const preferences = (() => {
   }
   function heading(key, back) {
     const title = `<h1>${labels[key]}</h1>`;
+    if (live && window.takaSettings)
+      return window.takaSettings.heading(back, title);
     const returnTo = (key === "mcp" ? labels.agents : pages[back]) + "に戻る";
     const backLink = `<a href="#${back}" class="s-back icon-button" title="${returnTo}" aria-label="${returnTo}">${glyph("back")}</a>`;
-    const action = key === "projects" ? add("project", "プロジェクトを追加")
-      : key === "agents" ? add("agent", "エージェントを追加") : "";
-    if (live && key !== "mcp" && window.takaSettings)
-      return window.takaSettings.heading(back, title, action);
-    return `<div class="s-page-heading">${backLink}${title}${action}</div>`;
+    return `<div class="s-page-heading">${backLink}${title}</div>`;
   }
-  function banner(large, small) {
-    return `<div class="s-banner"><div><strong>${large}</strong><p>${small}</p></div><img alt="" src="../../assets/brand/mascot.svg"></div>`;
+  let loaded = !live;
+  function listHeading(kind, name, count, description) {
+    const label = name + "を追加";
+    const summary = count ? description : name + "はまだありません。";
+    return `<div class="s-list-heading">
+      <h2>${name}一覧 <small>${loaded ? count : "…"}</small></h2>
+      <button class="s-primary" type="button" data-action="${kind}" aria-label="${label}" title="${label}" ${kind === "project" && !loaded ? "disabled" : ""}>${glyph("plus")}追加</button>
+      <p class="s-note">${loaded ? summary : "読み込み中…"}</p>
+    </div>`;
   }
-  let projectsLoaded = !live;
-  const add = (kind, text) =>
-    `<button class="s-primary icon-button" data-action="${kind}" aria-label="${text}" title="${text}" ${kind === "project" && !projectsLoaded ? "disabled" : ""}>${glyph("plus")}</button>`;
   function update(items, tags, tasks) {
-    projectsLoaded = true;
+    loaded = true;
     agents.splice(
       0,
       agents.length,
@@ -201,11 +203,10 @@ const preferences = (() => {
     return `<time datetime="${escape(iso)}" title="${full}">${sameDay ? full.slice(-5) : full}</time>`;
   }
   function agentsView(expanded = new Set()) {
-    const connected = agents.filter((a) => a.active || a.oauth).length;
     return (
-      banner(
-        live ? `<b>${agents.filter(a=>a.recentlyActive).length}</b> / ${agents.length} 通信あり` : `<b>${connected}</b> / ${agents.length} 接続中`,
-        live ? "直近5分の通信状況 · 日本時間" : "AI エージェントの接続状況",
+      listHeading("agent", "エージェント", agents.length,
+        live ? `直近5分に通信あり ${agents.filter(a => a.recentlyActive).length}件 · 日本時間`
+          : `接続中 ${agents.filter(a => a.active).length}件`,
       ) +
       `<div class="s-list">${agents
         .map((item, i) => {
@@ -228,8 +229,8 @@ const preferences = (() => {
   }
   function projectsView() {
     return (
-      `<p class="s-lead">プロジェクトはタスクを分類するタグです。すべてのタスクを同じ一覧で確認できます。</p>
-      <div class="s-list s-project-list">${projects
+      listHeading("project", "プロジェクト", projects.length, "タスクを分類するタグとして使えます。") +
+      `<div class="s-list s-project-list">${projects
         .map(
           (
             p,
@@ -272,7 +273,7 @@ const preferences = (() => {
   function mcpView(i) {
     const agent = agents[i];
     if (live) {
-      if (!agent) return agentsView();
+      if (!agent) return `<p class="s-note" role="status">${loaded ? "エージェントが見つかりません。" : "読み込み中…"}</p>`;
       return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
         <h3>Streamable HTTP</h3>
         <p class="s-lead">Codex・ChatGPT・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
@@ -514,8 +515,8 @@ const preferences = (() => {
             body,
           );
           await liveBoard.sync(true);
-          show(isTag ? "projects" : "agents");
-          if (!isTag) location.hash = "mcp/" + result.id;
+          if (isTag) show("projects");
+          else openBoardLink("#mcp/" + result.id);
           return;
         }
         if (isTag) {

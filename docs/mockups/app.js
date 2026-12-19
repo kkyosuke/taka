@@ -563,6 +563,10 @@ function goBack() {
   if (history.state?.from === currentPage) history.back();
   else location.replace("#" + currentPage);
 }
+function openBoardLink(hash) {
+  history.pushState({ from: currentPage }, "", hash);
+  route();
+}
 dialog.oncancel = (e) => {
   e.preventDefault();
   goBack();
@@ -609,8 +613,7 @@ document.addEventListener("click", (e) => {
     if (a.closest(".todo-downstream"))
       restoreTodoDownstreamFocus = captureTodoDownstreamFocus($("#cards"), a);
     e.preventDefault();
-    history.pushState({ from: currentPage }, "", a.hash);
-    route();
+    openBoardLink(a.hash);
   }
 });
 function route() {

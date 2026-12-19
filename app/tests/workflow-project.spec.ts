@@ -14,6 +14,7 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   const add = page.getByRole("button",{name:"プロジェクトを追加"});
   try {
     await expect(add).toBeDisabled();
+    await expect(page.locator(".s-list-heading")).toContainText("読み込み中");
   } finally {
     board.resolve();
   }
