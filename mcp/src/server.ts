@@ -27,6 +27,7 @@ type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 // The host binds these operations to a single verified agent for one HTTP request.
 export interface TaskOperations {
   hasPendingReplies(): Promise<boolean>;
+  inbox?(): Promise<{ has_pending_replies:boolean; pending_replies?:number; assigned_ready?:number; in_progress?:number; paused?:number }>;
   projects(): Promise<object[]>;
   saveProject(change: { name?: string; color?: string }, id?: string): Promise<object>;
   schedules(enabled?: boolean): Promise<object[]>;
@@ -150,7 +151,7 @@ export function createServer(tasks: TaskOperations) {
         "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
         "次の作業を人に提案する場合は propose_followup_task を使います。提案はタスクを作らず、ボード所有者が元タスクで明示的に承認した場合だけ未着手タスクが作成されます。通常返信・成果の承認・候補選択は提案の承認ではありません。",
-        "成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
+        "agent_inbox の assigned_ready は着手可能な担当予定、in_progress は進行中、paused は停止中、pending_replies は人からの返信の件数です。0件の数値は省略します。成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
         "所有者から受付の振り分けを許可された AI は list_intake で未振り分けの依頼と担当候補を読みます。list_tasks で status=completed と project_id、q、agent_id を使って関連実績を調べ、必要に応じ get_task で根拠を確認し、候補に説得力のある根拠がある場合だけ route_intake に理由を記録してください。根拠がないときは未割当のまま残します。",
         "ざっくり依頼で quickProjectOpen が true の受付は、list_intake の既存プロジェクトに分類できます。関連する同じプロジェクトの完了タスクを確認し、強い根拠がある場合のみ route_intake に project_id、project_evidence_task_id、project_confidence=high と理由を指定します。不明なら変えず、人の分類を上書きしません。",
@@ -172,7 +173,7 @@ export function createServer(tasks: TaskOperations) {
       // never turn a committed write into a retryable failure if it is unavailable.
       let inbox: { has_pending_replies: boolean } | undefined;
       try {
-        inbox = { has_pending_replies: await tasks.hasPendingReplies() };
+        inbox = tasks.inbox ? await tasks.inbox() : { has_pending_replies: await tasks.hasPendingReplies() };
       } catch {
         // Absence means unknown; do not return a misleading false.
       }
@@ -289,7 +290,7 @@ export function createServer(tasks: TaskOperations) {
       }), "intake"),
   );
   server.registerTool("list_attachments", {
-    annotations: read, description: "担当タスクで共有された添付・成果物を取得します。続きは cursor を渡してください。",
+    annotations: read, description: "担当タスクで共有された添付・成果物を取得します。画像の annotations は元画像の幅、高さと左上原点の円の中心 x,y、半径 radius（px）。続きは cursor を渡してください。",
     inputSchema: z.strictObject({ task_id: id, cursor: id.optional() }),
   }, ({ task_id, cursor }) => run(() => tasks.attachments(task_id, cursor)));
   server.registerTool("get_attachment", {
@@ -400,11 +401,14 @@ export function createServer(tasks: TaskOperations) {
     {
       description:
         "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。",
-      inputSchema: z.strictObject({ task_id: id }),
+      inputSchema: z.strictObject({
+        task_id: id.optional(),
+        task_number: z.number().int().positive().safe().optional().describe("ボード内のタスク番号。task_idとどちらか一方。"),
+      }).refine(v => (v.task_id === undefined) !== (v.task_number === undefined)),
       annotations: read,
     },
-    ({ task_id }) =>
-      run(async () => withScheduledRunGuidance(await tasks.get(task_id))),
+    ({ task_id, task_number }) =>
+      run(async () => withScheduledRunGuidance(await tasks.get(task_id ?? "#" + task_number))),
   );
   server.registerTool(
     "create_task",

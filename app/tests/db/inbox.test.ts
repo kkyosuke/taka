@@ -4,8 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
-import { hasPendingReplies } from "../../src/server/tasks/inbox.ts";
-import { controlTask, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
+import { recordPatrol, agentInbox, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
+import { searchHistory, controlTask, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
 test("自分宛ての未再開返信だけを読み出し、同じボードや他ボードへ漏らさない", async (t) => {
   const sqlite = new DatabaseSync(":memory:");
@@ -24,6 +24,11 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
     return resolveActor(db, "Bearer " + key.token, async () => undefined);
   }
   const assignee = await connect(human, "担当");
+  const last = () => sqlite.prepare("select last_patrol_at as at from agent where id=?").get(assignee.agentId!)?.at;
+  await recordPatrol(db,assignee,new URLSearchParams("assigned_only=false"));
+  assert.equal(last(),null);
+  await recordPatrol(db,assignee,new URLSearchParams("assigned_only=true"));
+  assert.equal(typeof last(),"number");
   const peer = await connect(human, "別担当");
   const foreign = await connect(other, "別ボード");
   const note = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "回答待ち" });
@@ -40,6 +45,8 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
     sqlite.prepare("SELECT agent_id, last_used_at FROM agent_credential ORDER BY agent_id").all(),
   ];
   const before = snapshots();
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:true,pending_replies:1});
+  assert.deepEqual(await agentInbox(db, peer), {has_pending_replies:false});
   assert.equal(await hasPendingReplies(db, assignee), true);
   assert.equal(await hasPendingReplies(db, peer), false);
   assert.equal(await hasPendingReplies(db, foreign), false);
@@ -62,6 +69,13 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
 
   // Cancellation preserves the reply as the latest historical event, but
   // neither indicates actionable work nor returns an inbox task.
+  assert.deepEqual(await searchHistory(db,human,{q:"ここだけの返答"}),[note.id]);
+  assert.deepEqual(await searchHistory(db,other,{q:"ここだけの返答"}),[]);
+  await assert.rejects(searchHistory(db,peer,{q:"対象"}),{status:403});
+  const reserved = await saveRequest(db,human,{title:"指定",assignedAgentId:assignee.agentId,requestId:crypto.randomUUID()});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,assigned_ready:1});
+  await recordEvent(db,assignee,reserved.id,"claim",{});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,in_progress:1});
   const cancelled = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "中止" });
   await recordEvent(db, assignee, cancelled.id, "claim", {});
   const q = await recordEvent(db, assignee, cancelled.id, "questions", { version: 1, message: "対象は？" });

@@ -27,9 +27,11 @@ function geminiStatus(t) {
 }
 function planLabels(t, full = false) {
   const labels = [];
+  const reason = waitingReason(t);
+  if (reason && (full || !t.stalled)) labels.push(`<span class="plan-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}${full ? " · " + escapeHtml(reason[1]) : ""}</span>`);
   if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
   if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
-  if (t.intake && t.status === "pending" && !t.assignedAgentId)
+  if (!reason && t.intake && t.status === "pending" && !t.assignedAgentId)
     labels.push(`<span class="plan-label">${t.hayate === "classifying" ? "分類中" : t.hayate === "manual" ? "担当待ち" : "受付中"}</span>`);
   if (!full && t.status === "pending" && t.hayateDecision && !["off", "waiting"].includes(t.hayateDecision.gemini))
     labels.push(`<span class="plan-label">${geminiStatus(t)}</span>`);
@@ -43,14 +45,12 @@ function planLabels(t, full = false) {
     );
   if (full && t.stalled)
     labels.push('<span class="plan-label late">停滞中</span>');
-  if (t.blockedBy.length && t.status === "pending")
-    labels.push(
-      `<span class="plan-label">先行タスク待ち ${t.blockedBy.length}件</span>`,
-    );
   if (!full && t.parentId)
     labels.push('<span class="plan-label">サブタスク</span>');
-  if (!full && t.childIds.length)
-    labels.push(`<span class="plan-label">子 ${t.childIds.length}件</span>`);
+  if (t.childIds.length) {
+    const progress = liveBoard.progress(t.id);
+    if (progress) labels.push(progressChart(progress));
+  }
   return labels.join("");
 }
 const names = ["担当未定"],
@@ -112,7 +112,41 @@ window.takaBoard = (() => {
   }
   let downstreamByTask = new Map();
 
+  let historyQuery = "", historyMatches = new Set(), searchTimer, searchGeneration = 0;
+  function searchConversation(query) {
+    if (historyQuery === query) return historyMatches;
+    clearTimeout(searchTimer);
+    const ticket = ++searchGeneration;
+    historyQuery = query;
+    historyMatches = new Set();
+    const field = $(".task-filter-bar input[type=search]");
+    field.maxLength = 500;
+    field.title = "過去の会話も検索します";
+    field.removeAttribute("aria-busy");
+    if (query) {
+      field.setAttribute("aria-busy","true");
+      searchTimer = setTimeout(async () => {
+        try {
+          const ids = await api("search","POST",{q:query});
+          if (ticket !== searchGeneration) return;
+          historyMatches = new Set(ids);
+          renderBoard();
+        } catch {
+          if (ticket === searchGeneration) {
+            field.title = "会話検索に失敗しました。もう一度入力してください";
+            field.placeholder = field.title;
+          }
+        } finally {
+          if (ticket === searchGeneration) field.removeAttribute("aria-busy");
+        }
+      },250);
+    }
+    return historyMatches;
+  }
+  let progress = new Map();
   function apply(snapshot) {
+    historyQuery = null;
+    progress = childProgress(snapshot.tasks);
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
     names.length = colors.length = 1;
@@ -330,12 +364,14 @@ window.takaBoard = (() => {
     panel.hidden = !count;
     if (!count && !dedicated) panel.open = false;
     if (dedicated) panel.open = true;
+    showMorning(data, showNoticePresence);
+    const unread = count + ($("#morning-report").hidden ? 0 : 1);
     const badge = $("#mobile-notice-count");
-    badge.hidden = !count;
-    badge.textContent = count > 99 ? "99+" : count;
-    $("#mobile-notices-link").setAttribute("aria-label", count ? `お知らせ 未確認 ${count}件` : "お知らせ");
+    badge.hidden = !unread;
+    badge.textContent = unread > 99 ? "99+" : unread;
+    $("#mobile-notices-link").setAttribute("aria-label", unread ? `お知らせ 未確認 ${unread}件` : "お知らせ");
     const status = $("#notice-page-status");
-    status.hidden = !dedicated || !!count;
+    status.hidden = !dedicated || !!unread;
     const message = initialError ? "お知らせを取得できませんでした"
       : data ? "新しいお知らせはありません" : "お知らせを読み込んでいます…";
     if (status.textContent !== message) status.textContent = message;
@@ -700,6 +736,7 @@ window.takaBoard = (() => {
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
+    scheduleTimeline(today);
     const count = (k) => today.filter((r) => r.k === k).length;
     $("#overview").innerHTML =
       `<img src="/brand/mascot.svg" alt=""><div><strong>今日の実行状況${pending ? "" : `　<b>${count(3)}</b> / ${today.length} 件完了`}</strong><small>${pending ? "実行件数を確認中" : `進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}`}</small></div>`;
@@ -909,6 +946,8 @@ window.takaBoard = (() => {
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,
+    searchConversation,
+    progress: id => progress.get(id),
     availableAgents: () => data?.agents ?? [],
     snoozed: () => data?.snoozed ?? [],
     geminiBoardId: () => data?.geminiBoardId,

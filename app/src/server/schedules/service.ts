@@ -66,6 +66,7 @@ function summary({ createdBy, revisions }: History, now: Date) {
     description: r.description,
     structuredBrief: r.structuredBrief,
     projectId: r.projectId,
+    ...(r.workflow && {workflow:r.workflow}),
     timeZone: r.timeZone,
     rule: {
       frequency: r.frequency,
@@ -211,11 +212,21 @@ export async function saveSchedule(
     structuredBrief = brief.data;
     description = briefText(brief.data);
   }
+  if (input.workflow) {
+    for (const prerequisite of new Set(input.workflow.depends_on)) {
+      const [found] = await db.select({id:task.id}).from(task).where(and(
+        eq(task.id,prerequisite),eq(task.boardId,boardId),isNull(task.scheduleId),
+        isNull(task.cancelledAt), isNull(task.parentId),
+      ));
+      if (!found) bad("同じボードの中止されていない通常の親タスクを指定してください。");
+    }
+  }
   const rule = input.rule;
   const revision: Revision = {
     scheduleId: id,
     boardId,
     changedBy: agentId,
+    workflow: input.workflow ?? prior?.workflow ?? null,
     effectiveAt: now,
     projectId,
     enabled: edit ? (input.enabled ?? prior!.enabled) : true,

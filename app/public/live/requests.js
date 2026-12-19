@@ -85,9 +85,18 @@ function editRequest(projects, task, parentId, createHost) {
   form.elements.dueOn.value = task?.dueOn ?? draft?.detailed?.dueOn ?? "";
   if (form.elements.intake) form.elements.intake.value = draft?.detailed?.intake ?? "";
   const assignee = form.elements.assignedAgentId;
+  let manualAssignee = draft?.detailed?.manualAssignee ?? false;
   if (assignee) {
     for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
     assignee.value = draft?.detailed?.agentId ?? "";
+    assignee.addEventListener("change", () => { manualAssignee = true; });
+    function suggestAgent() {
+      if (quickMode || manualAssignee || form.elements.intake?.value) return;
+      const id = projects.find(p => p.id === projectId.value)?.defaults?.agentId;
+      assignee.value = liveBoard.availableAgents().some(a => a.id === id) ? id : "";
+      assignee.onchange();
+    }
+    projectId.addEventListener("change", suggestAgent);
     assignee.onchange = () => {
       if (assignee.value && form.elements.intake) form.elements.intake.value = "";
     };
@@ -95,6 +104,7 @@ function editRequest(projects, task, parentId, createHost) {
       if (form.elements.intake.value) { assignee.value = ""; assignee.onchange(); }
     };
     assignee.onchange();
+    suggestAgent();
   }
   const prerequisites = form.querySelector(".prerequisites");
   for (const { raw: t } of rows) {
@@ -137,6 +147,7 @@ function editRequest(projects, task, parentId, createHost) {
   for (const button of modes) button.onclick = () => {
     if (form.inert || button.getAttribute("aria-pressed") === "true") return;
     quickMode = button.dataset.requestMode === "quick";
+    projectId.dispatchEvent(new Event("change"));
     syncMode();
   };
   const choice = form.elements.keepUnclassified;
@@ -156,6 +167,7 @@ function editRequest(projects, task, parentId, createHost) {
   for (const field of [quickText, description]) {
     if (field) enableVoice(field, field.closest("label").parentElement, true);
   }
+  const drawing = task ? null : attachDrawing(form);
   if (createHost) {
     editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
   } else {
@@ -173,7 +185,7 @@ function editRequest(projects, task, parentId, createHost) {
   function rememberDraft() {
       draft.quickText = quickText.value;
       draft.detailed = {
-        agentId: assignee.value,
+        agentId: assignee.value, manualAssignee,
         title: title.value, description: description.value, projectId: projectId.value,
         dueOn: form.elements.dueOn.value, priority: form.elements.priority.value,
         parentId: form.elements.parentId.value, intake: form.elements.intake?.value,
@@ -207,6 +219,7 @@ function editRequest(projects, task, parentId, createHost) {
         : { projectId: projectId.value || null }),
     };
     try {
+      const attachment = quickMode ? undefined : await drawing?.prepare();
       const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
@@ -217,6 +230,10 @@ function editRequest(projects, task, parentId, createHost) {
             ? { quickText: quickText.value, requestId: draft.quickId, ...geminiPermission() }
             : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
+      if (attachment) {
+        try { await attachment(saved.id); }
+        catch (error) { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
+      }
       if (draft) {
         // Keep the *other* mode's unsent draft; reset only the submitted mode.
         if (quickMode) { draft.quickText = ""; draft.quickId = crypto.randomUUID(); }

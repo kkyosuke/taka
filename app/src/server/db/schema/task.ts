@@ -35,6 +35,7 @@ export const task = sqliteTable(
       .notNull()
       .default("normal"),
     dueOn: text("due_on"),
+    flowStep: integer("flow_step"),
     parentId: text("parent_id").references((): AnySQLiteColumn => task.id),
     dependencyIds: text("dependency_ids", { mode: "json" })
       .$type<string[]>()
@@ -87,6 +88,7 @@ export const task = sqliteTable(
         scheduleRevision.effectiveAt,
       ],
     }),
+    uniqueIndex("task_flow_step_uidx").on(t.parentId,t.flowStep),
     index("task_parent_idx").on(t.parentId),
     index("task_duplicate_idx").on(t.boardId, t.duplicateOf),
     uniqueIndex("task_retry_uidx").on(t.retryOf),

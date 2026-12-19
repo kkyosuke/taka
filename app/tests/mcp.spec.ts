@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { login, registerAgent } from "./task-client";
 
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
-const pendingInbox = { agent_inbox: { has_pending_replies: true } };
+const pendingInbox = { agent_inbox: { has_pending_replies: true, pending_replies: 1 } };
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.43" } });
 
@@ -89,7 +89,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await page.goto("/#projects");
     await page.reload();
     await page.getByRole("button", { name: /設計/ }).click();
-    await expect(page.getByRole("radio", { name: "現在の色" })).toBeChecked();
+    await expect(page.getByLabel("その他の色")).toHaveValue(attrs.color);
     await page.getByLabel("プロジェクト名").fill("設計レビュー");
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("button", { name: /設計レビュー/ })).toBeVisible();
@@ -107,8 +107,11 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       q: "レビュー",
     });
     expect(tasks).toMatchObject([{ id: task_id, version: 0 }]);
+    expect(await call(stdio, "get_task", { task_number:1 })).toMatchObject({id:task_id, version:0});
+    expect(await call(http, "get_task", { task_id:"#1" })).toMatchObject({id:task_id});
     expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
       agentId: worker.id,
+      agent_inbox: { in_progress: 1 },
       version: 1,
     });
     expect(

@@ -201,7 +201,9 @@ export async function listTasks(
           : undefined,
         tag ? eq(task.projectId, tag) : undefined,
         search
-          ? sql`instr(lower(${task.title} || ' ' || ${task.description} || ' ' || coalesce(${taskEvent.body},'')),lower(${search})) > 0`
+          ? sql`(instr(lower(${task.title} || ' ' || ${task.description}),lower(${search})) > 0 or exists (
+              select 1 from task_event history where history.task_id = ${task.id}
+              and instr(lower(history.body),lower(${search})) > 0))`
           : undefined,
       ),
     )
@@ -245,6 +247,14 @@ export function isStalled(
 }
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
+  if (actor.agentId && /^#[1-9][0-9]*$/.test(id)) {
+    const number = Number(id.slice(1));
+    if (!Number.isSafeInteger(number)) bad();
+    const [found] = await db.select({id:taskNumber.taskId}).from(taskNumber)
+      .where(and(eq(taskNumber.boardId, actor.boardId), eq(taskNumber.number, number)));
+    if (!found) missing();
+    id = found.id;
+  }
   const [item] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!item) missing();
   // A concurrent event belongs to the next version, not this snapshot.
@@ -253,15 +263,30 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     .from(taskEvent)
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  return { ...item, events, ...await workDetail(db, actor, item) };
+  const [prefs] = item.projectId ? await db.select({ defaults: project.defaults }).from(project)
+    .where(and(eq(project.boardId, actor.boardId), eq(project.id, item.projectId))) : [];
+  const defaults = prefs?.defaults;
+  return { ...item, events, ...await workDetail(db, actor, item),
+    ...(defaults ? {projectGuidance: {instructions: defaults.instructions}} : {}) };
+
 }
 
-export function listProjects(db: TaskDatabase, { boardId }: Actor) {
+export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
   return db
-    .select({ id: project.id, name: project.name, color: project.color })
+    .select({ id: project.id, name: project.name, color: project.color, ...(userId ? {defaults:project.defaults} : {}) })
     .from(project)
     .where(and(eq(project.boardId, boardId), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
+}
+
+export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input) {
+  if (!actor.userId) forbidden();
+  fields(input,"q");
+  const q = value(input.q,500);
+  const matches = await db.select({id:task.id}).from(task)
+    .innerJoin(taskEvent,eq(taskEvent.taskId,task.id))
+    .where(and(eq(task.boardId,actor.boardId),sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
+  return [...new Set(matches.map(row => row.id))];
 }
 
 export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
@@ -294,6 +319,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       name: agent.name,
       manageProjects: agent.manageProjects,
       routeIntake: agent.routeIntake,
+      lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: mcpGrant.expiresAt,
       oauthUsedAt: mcpGrant.lastUsedAt,
@@ -347,6 +373,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
+    boardId,
     snoozed: await db.select({ questionId: snooze.questionId, until: snooze.until })
       .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
       .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),

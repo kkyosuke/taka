@@ -26,6 +26,9 @@ export const taskAttachment = sqliteTable(
     preview: text("preview"),
     objectKey: text("object_key"),
     sha256: text("sha256"),
+    annotations: text("annotations", { mode: "json" }).$type<{
+      width:number; height:number; circles: {x:number; y:number; radius:number}[];
+    }>(),
     migrateAfter: integer("migrate_after").notNull().default(0),
   },
   (a) => [

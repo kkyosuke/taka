@@ -41,7 +41,8 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await page.goto("/#tasks");
   await page.getByRole("button", { name: "依頼する", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "AI にタスクを依頼" });
-  await dialog.getByLabel("担当 AI").selectOption(agent.id);
-  await expect(dialog.getByLabel("担当 AI")).toHaveValue(agent.id);
+  const desktopAssignee = dialog.getByRole("combobox", { name: /担当 AI/ });
+  await desktopAssignee.selectOption(agent.id);
+  await expect(desktopAssignee).toHaveValue(agent.id);
   await capture(page, "assignment-desktop");
 });

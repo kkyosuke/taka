@@ -32,7 +32,10 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
   const summary = details.locator("summary");
   const task = page.getByRole("link", { name: /確認が必要なタスク.*返信待ち/ });
   await expect(card).toContainText('担当 AI "A"');
-  await expect(empty).toContainText("進行中 0・確認待ち 0");
+  await expect(empty).toContainText("待機 AI");
+  await expect(empty).toContainText("担当巡回 未確認");
+  await expect(empty).not.toContainText(/進行中 0|確認待ち 0/);
+  await expect(page.locator(`[data-agent-work="${quiet.id}"]`)).toHaveCount(0);
   await expect(page.locator(".s-agent-tasks")).toHaveCount(1);
   await expect(summary).toHaveAccessibleName(/担当 AI "A".*進行中 0・確認待ち 1/);
   await expect(task).toBeHidden();
