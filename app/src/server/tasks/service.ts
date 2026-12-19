@@ -201,7 +201,9 @@ export async function listTasks(
           : undefined,
         tag ? eq(task.projectId, tag) : undefined,
         search
-          ? sql`instr(lower(${task.title} || ' ' || ${task.description} || ' ' || coalesce(${taskEvent.body},'')),lower(${search})) > 0`
+          ? sql`(instr(lower(${task.title} || ' ' || ${task.description}),lower(${search})) > 0 or exists (
+              select 1 from task_event history where history.task_id = ${task.id}
+              and instr(lower(history.body),lower(${search})) > 0))`
           : undefined,
       ),
     )
@@ -275,6 +277,16 @@ export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
     .from(project)
     .where(and(eq(project.boardId, boardId), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
+}
+
+export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input) {
+  if (!actor.userId) forbidden();
+  fields(input,"q");
+  const q = value(input.q,500);
+  const matches = await db.select({id:task.id}).from(task)
+    .innerJoin(taskEvent,eq(taskEvent.taskId,task.id))
+    .where(and(eq(task.boardId,actor.boardId),sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
+  return [...new Set(matches.map(row => row.id))];
 }
 
 export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
