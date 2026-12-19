@@ -191,65 +191,6 @@ html:has(body[data-authenticated]) {
     display: none;
   }
   #page-todo[data-todo-compact]:not([data-todo-loading]) > #todo-compact-status {
-    display: block;
-  }
-  .todo-compact-banner {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr);
-    align-items: center;
-    gap: 10px;
-    min-block-size: 86px;
-    padding: 10px 12px;
-    border: 1px solid #d5e5fc;
-    border-radius: 16px;
-    background: #e9f2ff;
-    color: #17365f;
-  }
-  .todo-compact-banner img {
-    display: block;
-    object-fit: contain;
-  }
-  .todo-compact-copy h2 {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    font-size: 15px;
-    line-height: 1.4;
-  }
-  .todo-compact-zero {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 7px;
   }
-  .todo-compact-zero small {
-    font-size: 13px;
-    color: #365780;
-    white-space: nowrap;
-  }
-  .todo-compact-copy p {
-    margin: 5px 0 0;
-    color: #3d5d82;
-    font-size: 13px;
-    line-height: 1.45;
-  }
-  #todo-compact-actions {
-    display: flex;
-    min-block-size: 44px;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    margin-block-start: 4px;
-  }
-  #todo-compact-actions a,
-  #todo-compact-setup {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: 44px;
-    padding-inline: 8px;
-    color: var(--blue);
-    font-size: 13px;
-    font-weight: 650;
-  }
-
 }

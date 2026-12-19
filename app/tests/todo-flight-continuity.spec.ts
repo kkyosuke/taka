@@ -158,9 +158,13 @@ for (const { width, height, elapsed, result, octet } of [
       for (const [i, previous] of oldPose.entries()) expect(joined.pose[i]).toBeCloseTo(previous, 3);
       expect(Math.hypot(joined.speed[0] - oldVelocity[0], joined.speed[1] - oldVelocity[1])).toBeLessThan(.11);
       await expect(stage).toHaveCount(0);
-      const resting = page.locator(result === "zero" ? ".todo-compact-banner img" : ".todo-perched-bird");
+      const resting = page.locator(result === "zero" ? "#todo-greeting-replay" : ".todo-perched-bird");
       await expect(resting).toBeVisible();
-      await expect(resting).toHaveAttribute("src", "/brand/mascot.svg");
+      if (result === "zero") {
+        await expect(resting.locator(".hayate-wave")).toHaveCSS("animation-name", "hayate-wave");
+      } else {
+        await expect(resting).toHaveAttribute("src", "/brand/mascot.svg");
+      }
       await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
       expect(await navOrb.boundingBox()).toEqual(orbBefore);
     } finally {

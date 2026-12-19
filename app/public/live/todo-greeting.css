@@ -1,0 +1,235 @@
+@media (max-width: 800px) {
+  #todo-compact-status {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100svh - 64px - env(safe-area-inset-top) - var(--todo-nav-clearance));
+    padding: 52px 0 24px;
+    text-align: center;
+    color: #163568;
+    isolation: isolate;
+  }
+  #page-todo:has(:is(#work-queue, #todo-notices):not([hidden])) #todo-compact-status {
+    min-height: auto;
+  }
+  .hayate-bubble {
+    position: relative;
+    width: fit-content;
+    margin: auto;
+    transform-origin: 50% calc(100% + 13px);
+  }
+  .todo-compact-banner h2 {
+    margin: 0;
+    padding: 0 27px 0 30px;
+    min-height: 61px;
+    background: white;
+    border: 0;
+    border-radius: 27px;
+    filter: drop-shadow(0 5px 8px #265db115);
+    font-size: 23px;
+    letter-spacing: .05em;
+    color: #133c84;
+  }
+  .todo-compact-banner h2::after {
+    content: "";
+    position: absolute;
+    top: calc(100% - 1px);
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 18px;
+    background: white;
+    clip-path: path("M0 0Q5 0 11 8L15 14Q18 18 21 14L25 8Q31 0 36 0Z");
+  }
+  .hayate-rays {
+    position: absolute;
+    right: -21px;
+    top: -22px;
+    width: 36px;
+    height: 34px;
+    stroke: #ffba00;
+    stroke-width: 4.7;
+    transform-origin: 5px 35px;
+  }
+  .hayate-scene {
+    position: relative;
+    width: min(300px, 100%);
+    height: 235px;
+    margin: 6px auto 0;
+  }
+  .todo-compact-banner {
+    width: min(100%, 340px);
+  }
+  .hayate-cloud, .hayate-scene::after {
+    position: absolute;
+    left: 50%;
+    translate: -50% 0;
+    pointer-events: none;
+  }
+  .hayate-cloud {
+    width: 210px;
+    height: 55px;
+    bottom: 12px;
+    fill: #ffffffd6;
+    stroke: none;
+  }
+  .hayate-scene::after {
+    content: "";
+    bottom: 33px;
+    width: 86px;
+    height: 12px;
+    background: #93bef37a;
+    border-radius: 100%;
+    filter: blur(3px);
+  }
+  .hayate-sparks i {
+    position: absolute;
+    width: 21px;
+    height: 24px;
+    background: white;
+    clip-path: polygon(50% 0, 64% 35%, 100% 50%, 64% 64%, 50% 100%, 35% 64%, 0 50%, 35% 35%);
+  }
+  .hayate-sparks i:nth-child(1) { top: 60px; left: 44px; background: #ffbf13; }
+  .hayate-sparks i:nth-child(2) { top: 87px; left: 35px; width: 11px; animation-delay: -1.7s; }
+  .hayate-sparks i:nth-child(3) { top: 35px; right: 49px; width: 13px; animation-delay: -.7s; }
+  .hayate-sparks i:nth-child(4) { top: 132px; right: 31px; width: 18px; background: #ffbf13; animation-delay: -1.2s; }
+  .hayate-sparks i:nth-child(5) { top: 147px; left: 58px; width: 15px; animation-delay: -2.2s; }
+
+  /* The square replay button is also the exact landing box for the flight. */
+  #todo-greeting-replay {
+    position: relative;
+    top: 37px;
+    width: 144px;
+    height: 144px;
+    border-radius: 50%;
+    touch-action: manipulation;
+  }
+  #todo-greeting-replay:disabled { cursor: default; opacity: 1; }
+  #todo-greeting-replay :is(span, svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  #todo-greeting-replay svg {
+    stroke: none;
+    stroke-linecap: initial;
+    stroke-linejoin: initial;
+    fill: initial;
+  }
+  .hayate-wave, .hayate-flap { transform-origin: 1057px 500px; }
+  .hayate-nod { transform-origin: 1198px 448px; }
+  .hayate-thrust, .hayate-feet { transform-box: fill-box; transform-origin: 50% 0; }
+
+  #todo-greeting-count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  #todo-greeting-count svg { stroke: none; }
+  #todo-greeting-count strong {
+    color: #124dc3;
+    font: bold 24px/1.2 Arial, sans-serif;
+    margin-inline: 3px;
+  }
+  #todo-compact-help {
+    color: #415f84;
+    margin: 8px auto 0;
+    font-size: 14px;
+    text-wrap: balance;
+  }
+  #todo-compact-actions {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    margin-top: 21px;
+  }
+  #todo-compact-actions a {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 45px;
+    padding-inline: 21px;
+    color: #114ec4;
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: 23px;
+  }
+  #todo-compact-actions a:first-child {
+    background: #fffffff2;
+    box-shadow: 0 3px 12px #1b65c412;
+  }
+  #todo-compact-actions svg { width: 17px; height: 17px; }
+}
+@media (max-width: 800px) and (max-height: 680px) {
+  #todo-compact-status { padding: 40px 0 8px; }
+  .todo-compact-banner h2 { min-height: 49px; font-size: 20px; }
+  .hayate-scene { height: 192px; }
+  #todo-greeting-replay { top: 30px; width: 116px; height: 116px; }
+  .hayate-cloud { bottom: 0; }
+  .hayate-scene::after { bottom: 21px; }
+  #todo-compact-actions { margin-top: 12px; }
+}
+
+/* Start at the front-facing flight pose and let the bird move inside a stable tap target. */
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  #page-todo:not(:has(.todo-flight-stage)) .todo-compact-banner {
+    & .hayate-bubble { animation: hayate-hello 6s ease-in-out infinite; }
+    & .hayate-rays { animation: hayate-rays 6s ease-in-out infinite; }
+    & .hayate-drift { animation: hayate-drift 6s ease-in-out infinite; }
+    & .hayate-lift { animation: hayate-lift 3s ease-in-out infinite; }
+    & .hayate-wave { animation: hayate-wave 6s ease-in-out infinite; }
+    & .hayate-flap { animation: hayate-flap 3s ease-in-out infinite; }
+    & .hayate-nod { animation: hayate-nod 6s ease-in-out infinite; }
+    & .hayate-feet { animation: hayate-feet 3s ease-in-out infinite; }
+    & .hayate-thrust { animation: hayate-thrust 1s ease-in-out infinite; }
+    & .hayate-scene::after { animation: hayate-shadow 3s ease-in-out infinite; }
+    & .hayate-sparks i {
+      animation-name: hayate-glint;
+      animation-duration: 3s;
+      animation-iteration-count: infinite;
+    }
+  }
+}
+@keyframes hayate-drift {
+  25% { transform: translateX(-6px) rotate(-2deg); }
+  75% { transform: translateX(6px) rotate(2deg); }
+}
+@keyframes hayate-lift { 50% { transform: translateY(-18px); } }
+@keyframes hayate-flap { 48% { transform: rotate(36deg); } }
+@keyframes hayate-wave {
+  12% { transform: rotate(91deg); }
+  18% { transform: rotate(45deg); }
+  25% { transform: rotate(97deg); }
+  32% { transform: rotate(41deg); }
+  39% { transform: rotate(84deg); }
+  51% { transform: rotate(10deg); }
+  74% { transform: rotate(37deg); }
+}
+@keyframes hayate-nod {
+  18%, 31% { transform: rotate(-8deg); }
+  45% { transform: none; }
+  57% { transform: translateY(26px) rotate(5deg); }
+  70% { transform: rotate(1deg); }
+}
+@keyframes hayate-feet { 35% { transform: translateY(20px); } }
+@keyframes hayate-thrust { 50% { transform: scaleY(.56); opacity: .53; } }
+@keyframes hayate-hello {
+  16% { transform: translateY(-2px) scale(1.04); }
+  23% { transform: translateY(1px) scale(.995); }
+  32%, 74% { transform: translateY(-2px); }
+  52% { transform: translateY(2px) scale(.99); }
+}
+@keyframes hayate-rays {
+  0%, 6%, 48%, 100% { transform: scale(.35); opacity: 0; }
+  13%, 26%, 40% { transform: scale(1.06); opacity: 1; }
+  20%, 33% { transform: scale(.88); opacity: 1; }
+}
+@keyframes hayate-glint {
+  0%, 100% { transform: scale(.42) rotate(-13deg); opacity: .28; }
+  48% { transform: scale(1.1) rotate(10deg); opacity: 1; }
+}
+@keyframes hayate-shadow { 50% { transform: scaleX(.7); opacity: .48; } }

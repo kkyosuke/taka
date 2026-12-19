@@ -206,3 +206,43 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
     pending.release();
   }
 });
+
+test("0件のハヤテは吹き出しの下で浮かび、タップとキーボードで翼を振り直せる", async ({ page }) => {
+  await login(page, "todo-greeting@example.test");
+  await registerAgent(page, "ハヤテ確認");
+  await page.goto("/?greeting#todo");
+  const greeting = page.locator(".todo-compact-banner");
+  const bird = greeting.getByRole("button", { name: "ハヤテにもう一度手を振ってもらう" });
+  await expect(bird).toBeVisible();
+  await expect(greeting.getByRole("heading")).toHaveText("お疲れさま！");
+  await expect(greeting).toContainText("返信待ち 0件");
+  const link = page.getByRole("link", { name: "タスク一覧へ" });
+  const nav = page.getByRole("navigation", { name: "メイン" });
+  for (const [width, height] of [[320, 568], [390, 784]]) {
+    await page.setViewportSize({ width, height });
+    const box = (await bird.boundingBox())!;
+    const bubble = (await greeting.getByRole("heading").boundingBox())!;
+    const action = (await link.boundingBox())!;
+    expect(bubble.y + bubble.height).toBeLessThan(box.y);
+    expect(box.y + box.height).toBeLessThan(action.y);
+    expect(action.y + action.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: test.info().outputPath("greeting-" + width + ".png") });
+  }
+  const wave = bird.locator(".hayate-wave");
+  await expect(wave).toHaveCSS("animation-name", "hayate-wave");
+  await expect(bird.locator(".hayate-lift")).toHaveCSS("animation-name", "hayate-lift");
+  const before = await link.boundingBox();
+  for (const replay of [() => bird.tap(), () => bird.press("Enter")]) {
+    await wave.evaluate(el => { el.getAnimations()[0].currentTime = 4000; });
+    await replay();
+    expect(await wave.evaluate(el => Number(el.getAnimations()[0].currentTime))).toBeLessThan(1500);
+    expect(await link.boundingBox()).toEqual(before);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bird).toBeDisabled();
+  expect(await greeting.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await link.click();
+  await expect(page).toHaveURL(/#tasks$/);
+  await expect(greeting).toBeHidden();
+});
