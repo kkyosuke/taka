@@ -143,8 +143,15 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
       if (name === "tasks") {
         const mobile = width <= 800;
         const add = page.getByRole(mobile ? "link" : "button", {name: mobile ? "タスクを追加" : "依頼する", exact:true});
-        await add.press("Enter");
+        // Desktop creation is disabled until the real board has hydrated.
+        // Keyboard dispatch alone doesn't wait for a disabled trigger to become actionable.
+        await expect(add).toBeVisible();
+        await expect(add).toBeEnabled();
+        await add.focus();
+        await expect(add).toBeFocused();
+        await page.keyboard.press("Enter");
         const editor = page.locator(mobile ? "#create-editor" : "#request-editor");
+        await expect(editor).toBeVisible();
         await expect(editor.getByRole("button", {name:"音声入力"})).toBeVisible();
         await checkLayout(page, "create", width);
         if (mobile) {
@@ -152,6 +159,7 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
             await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
           }
           await expect(editor.getByRole("textbox", { name: /作業内容/ })).toBeVisible();
+          await expect(editor.getByRole("button", {name:"音声入力"})).toBeVisible();
           await checkLayout(page, "create-detailed", width);
         } else await page.keyboard.press("Escape");
       }
