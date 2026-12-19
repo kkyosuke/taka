@@ -1651,8 +1651,8 @@ taka-install {
     margin-bottom: 12px;
   }
 
-  .deck h1 {
-    font-size: clamp(19px, 5.2vw, 23px);
+  #page-todo #cards .deck h1 {
+    font-size: clamp(17px, 4.8vw, 21px);
   }
   #cards .deck .author {
     margin-bottom: 8px;
@@ -1660,6 +1660,9 @@ taka-install {
   #cards .deck .question {
     border-radius: 14px;
     background: #fff5d6;
+  }
+  #page-todo #cards .deck .question {
+    font-size: clamp(15px, 4vw, 17px);
   }
 }
 
@@ -1696,6 +1699,11 @@ taka-install {
      elements retain the keyboard focus indicator from the shared sheet. */
   main :is(h1, h2, h3)[tabindex="-1"]:focus {
     outline: none;
+  }
+  /* The mobile bottom tabs keep their selected and keyboard-focus styles;
+     suppress only the native WebKit tap overlay on these targets. */
+  body[data-authenticated] > header nav :is(a, button) {
+    -webkit-tap-highlight-color: transparent;
   }
   body[data-authenticated] nav a:focus-visible {
     outline-offset: -4px;
