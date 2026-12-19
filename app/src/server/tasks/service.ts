@@ -23,10 +23,12 @@ import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
-import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
+import { jstDate, dayStart } from "../schedules/clock.ts";
 import { listSchedules } from "../schedules/service.ts";
 import { workDetail } from "./collaboration.ts";
 import { readyPrerequisites } from "./dependency-readiness.ts";
+import { pendingProposal, isStalled, resumeOverdue } from "./activity.ts";
+export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
 import type { Actor } from "./identity.ts";
 import { ownPendingReply } from "./inbox.ts";
@@ -111,7 +113,7 @@ export async function listTasks(
       paused: taskState.paused,
       controlKind: taskState.controlKind,
       stallAt: taskState.stallAt,
-      pendingProposal: sql<number>`EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`.mapWith(Boolean),
+      pendingProposal,
       ...(actor.userId ? {
         hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
@@ -198,8 +200,7 @@ export async function listTasks(
       isAssignee: item.agentId === actor.agentId,
       isAssignedToMe: item.assignedAgentId === actor.agentId,
     } : {}),
-    resumeOverdue: item.status === "waiting_for_input" && item.latestKind === "reply" &&
-      !item.pendingProposal && now.getTime() >= item.updatedAt.getTime() + HOUR,
+    resumeOverdue: resumeOverdue(item, now),
     taskOrigin: item.scheduleId === null
       ? ("one_off" as const)
       : ("scheduled_occurrence" as const),
@@ -212,15 +213,7 @@ export async function listTasks(
   }));
 }
 
-export function isStalled(
-  item: { status: string; latestKind: string | null; updatedAt: Date; pendingProposal?: boolean; paused?: boolean; stallAt?: Date | null },
-  now: Date,
-) {
-  return (
-    item.status === "in_progress" &&
-    !item.pendingProposal && !item.paused && now.getTime() >= (item.stallAt?.getTime() ?? item.updatedAt.getTime() + HOUR)
-  );
-}
+
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
   if (actor.agentId && /^#[1-9][0-9]*$/.test(id)) {

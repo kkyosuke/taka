@@ -1,0 +1,75 @@
+import { and, count, eq, inArray, lte, sql } from "drizzle-orm";
+import type { TaskDatabase } from "./db/queries.ts";
+import { notificationDelivery as mail, pushSubscription as push } from "./db/schema/operations.ts";
+import { heartbeat as beats } from "./db/schema/telemetry.ts";
+import { taskState as state } from "./db/schema/task.ts";
+import { DAY, HOUR } from "./schedules/clock.ts";
+import { isStalled, pendingProposal, resumeOverdue } from "./tasks/activity.ts";
+
+type Job = typeof beats.$inferSelect["job"];
+const minute = 60000;
+const limits = { notifications: 5 * minute, attachments: 15 * minute, schedules: DAY + 15 * minute };
+const midnight = (now:number) => Math.floor((now + 9 * HOUR) / DAY) * DAY - 9 * HOUR;
+
+export async function recordJob(db:TaskDatabase, job:Job, processed:number, failures:number,
+  { more=false, continuation=false, now=Date.now() }={}) {
+  // Only a complete, uninterrupted sweep may advance the success timestamp.
+  const success = !more && !failures && !continuation ? now : null;
+  const continuing = sql`${beats.pending} AND ${beats.seen}>=${midnight(now)}`;
+  const errors = continuation
+    ? sql`${failures} + CASE WHEN ${continuing} THEN ${beats.failures} ELSE 1 END`
+    : sql`${failures}`;
+  await db.insert(beats).values({ job, seen:now, success, processed,
+    failures: failures + Number(continuation), pending:more })
+    .onConflictDoUpdate({
+      target:beats.job,
+      set: {
+        seen:now, pending:more, failures:errors,
+        processed:continuation ? sql`${processed} + CASE WHEN ${continuing} THEN ${beats.processed} ELSE 0 END` : processed,
+        success:more ? beats.success : sql`CASE WHEN ${errors}=0 THEN ${now} ELSE ${beats.success} END`,
+      },
+      setWhere:lte(beats.seen,now),
+    });
+}
+
+export async function observeJob(database:()=>TaskDatabase, job:Job, processed:number, failures:number,
+  pages?: { more:boolean; continuation:boolean }) {
+  try { await recordJob(database(),job,processed,failures,pages); }
+  catch { console.error("Job observation failed",job); }
+}
+
+export async function jobHealth(db:TaskDatabase, now=Date.now()) {
+  const rows = await db.select().from(beats);
+  return (Object.keys(limits) as Job[]).map(job=>{
+    const row=rows.find(r=>r.job===job);
+    if (!row) return {job,status:"unknown" as const,success:null,seen:null,processed:null,failures:null};
+    // A late run yesterday must not mask a missed JST midnight.
+    const limit = limits[job];
+    const delayed = job==="schedules" ?
+      now >= midnight(now)+15*minute && (row.seen < midnight(now) || row.pending) :
+      now - row.seen >= limit;
+    const status = delayed ? "delayed" : row.failures ? "failed" : row.pending ? "running" : "ok";
+    return {...row,status};
+  });
+}
+
+export async function health(db:TaskDatabase, now=new Date()) {
+  const cutoff = now.getTime()-limits.notifications;
+  const [jobs,active,[emails],[web]] = await Promise.all([
+    jobHealth(db,now.getTime()),
+    db.select({status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
+      paused:state.paused, stallAt:state.stallAt, pendingProposal})
+      .from(state).where(inArray(state.status,["in_progress","waiting_for_input"])),
+    db.select({n:count()}).from(mail).where(and(eq(mail.status,"pending"),lte(mail.nextAttemptAt,new Date(cutoff)))),
+    db.select({n:count()}).from(push).where(and(sql`${push.eventId} IS NOT NULL`,lte(push.nextAt,cutoff))),
+  ]);
+  let waiting=0, stalled=0, longestMs=0;
+  for (const item of active) {
+    if (isStalled(item,now)) stalled++;
+    if (resumeOverdue(item,now)) {
+      waiting++;
+      longestMs=Math.max(longestMs,now.getTime()-item.updatedAt.getTime());
+    }
+  }
+  return {jobs,waiting,stalled,longestMs,mail:emails.n,push:web.n};
+}

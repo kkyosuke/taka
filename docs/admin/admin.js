@@ -314,11 +314,24 @@ function drawChart() {
   };
 }
 const periods = [7, 30, 90];
+function jobPanel(h) {
+  const jobs = {notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成"};
+  const labels = {ok:"正常",failed:"失敗あり",delayed:"遅延",unknown:"記録なし",running:"実行中"};
+  return `<section class="panel pad operations"><h2>処理状況</h2>
+    <div class="job-list">${h.jobs.map(j=>`<div><div class="split"><strong>${esc(jobs[j.job])}</strong>
+    <b class="job-${esc(j.status)}">${esc(labels[j.status])}</b></div>
+    <p>最終成功　${esc(j.last)}</p>
+    <p>${j.processed===null?"未計測":"直近の処理 "+j.processed+" 件 ／ 失敗・再試行 "+j.failures+" 件"}</p></div>`).join("")}</div>
+    <div class="health-counts"><span>返信後1時間以上の再開待ち <strong>${h.waiting} 件</strong>${h.waiting?"（最長 "+Math.floor(h.longestMs/60000)+" 分）":""}</span>
+    <span>進捗更新の遅れ <strong>${h.stalled} 件</strong></span>
+    <span>配信予定から5分以上の滞留　メール <strong>${h.mail} 件</strong> ／ プッシュ <strong>${h.push} 件</strong></span></div></section>`;
+}
 function dashboard() {
   main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p class="period-range"></p></div>
  ${tabs("period", periods.map((d) => "過去" + d + "日"), periods.indexOf(period))}</div>
  <div class="stats"></div>
  <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section><section class="panel pad"><h2>AI 接続の内訳</h2><div class="distribution"></div></section></div>
+ <div class="monitor"></div>
  <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div><div class="recent-results"></div></section>`;
   refreshDashboard();
 }
@@ -330,6 +343,7 @@ function refreshDashboard() {
   $(".period-range").textContent = ready ? store.date(period - 1) + " 〜 " + store.date(0) : "—";
   $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
   $(".distribution").innerHTML = distribution(ready);
+  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) : "";
   $(".recent-results").innerHTML = ready
     ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
     : statusTable(config.logs.head, failed, false);

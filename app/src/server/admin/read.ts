@@ -1,3 +1,4 @@
+import { health } from "../health.ts";
 import { diagnostic } from "../db/schema/telemetry.ts";
 import { diagnosticLifetime } from "../diagnostics.ts";
 import { legalDocument, legalAcceptance } from "../db/schema/legal.ts";
@@ -126,6 +127,7 @@ export async function dashboard(db: TaskDatabase, now = new Date()) {
     today,
     series: [cumulative(users), cumulative(tasks), keys],
     portions,
+    health: await health(db, now),
     logs: recent,
   };
 }
