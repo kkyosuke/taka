@@ -292,6 +292,11 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
     ] as const) {
       await profile.click();
       await expect(popup).toBeVisible();
+      const version = popup.locator(".board-version");
+      await expect(version).toBeInViewport({ ratio: 1 });
+      await expect(version).toHaveText(process.env.GITHUB_RUN_NUMBER
+        ? /^バージョン \d{4}\.\d{2}\.\d{2}（ビルド \d+）$/
+        : "バージョン 開発版");
       const links = popup.getByRole("link");
       await expect(links).toHaveCount(5);
       await expect(links.locator("svg:only-child")).toHaveCount(5);
