@@ -15,12 +15,19 @@
 .plan-form .plan-steps li button:last-child { color:#aa3645; background:transparent; }
 .plan-steps [data-step-count] { margin-left:10px; white-space:nowrap; }
 .child-progress { display:inline-flex; gap:6px; align-items:center; color:#224c89; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; }
-.child-progress > span {
-  width:26px; aspect-ratio:1; border-radius:50%;
-  background:conic-gradient(#2058db var(--done),#d8e3f6 0);
-  mask:repeating-conic-gradient(transparent 0 var(--gap),black var(--gap) var(--slice));
+.child-progress-ring {
+  flex:none; display:block; width:26px; aspect-ratio:1; border-radius:50%;
+  --ring-active:#2058db; --ring-empty:#bdcde4;
+  background:conic-gradient(var(--ring-active) var(--done),var(--ring-empty) 0);
+  /* Keep the center transparent and all boundaries visible at 100%. */
+  mask:radial-gradient(farthest-side, transparent calc(100% - 5px), black calc(100% - 4px)),
+    repeating-conic-gradient(from calc(-1 * var(--gap) / 2),transparent 0 var(--gap),black var(--gap) var(--slice));
+  mask-composite:intersect;
 }
-.detail-labels .child-progress > span { width:34px; }
+.detail-labels .child-progress-ring { width:34px; }
+@media (forced-colors: active) {
+  .child-progress-ring { forced-color-adjust:none; --ring-active:Highlight; --ring-empty:GrayText; }
+}
 .agent-summary small.agent-method { display:inline-block; margin:0 0 0 6px; font-size:11px; }
 .s-line.agent-summary { padding-block:10px; min-height:68px; }
 .agent-summary small.agent-times { display:flex; gap:2px 10px; flex-wrap:wrap; font-size:12px; font-variant-numeric:tabular-nums; }
