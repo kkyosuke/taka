@@ -31,10 +31,6 @@
   #mobile-sky[data-light="night"] ~ main #todo-compact-status::before {
     filter: brightness(.64) saturate(.78) hue-rotate(25deg);
   }
-  body:has(#page-todo[data-todo-compact]:not([hidden], [data-todo-loading]))
-    #mobile-sky[data-light="day"]:is([data-weather="off"], [data-weather="clear"]) {
-    background: var(--world-daylight, var(--daylight));
-  }
   #mobile-sky[data-light="night"] ~ main #todo-compact-status::after {
     content: "";
     background: var(--world-light);

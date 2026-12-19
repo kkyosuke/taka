@@ -132,6 +132,13 @@ for (const coast of [false, true]) {
     await expect(burst).toHaveCount(0);
     await expect(greeting).toHaveText(coast ? "ひと休みしよう。" : "お疲れさま！");
     await expect(bird.locator(".hayate-wave")).toHaveCSS("animation-name", coast ? "sea-wings" : "hayate-wave");
+    await expect(page.locator("#todo-companion-picker [data-current]")).toHaveCSS("width", "14px");
     await shot("rest");
+    if (coast) {
+      const sky = await page.locator("#mobile-sky").evaluate(el => getComputedStyle(el).backgroundImage);
+      expect(sky).toContain("rgb(150, 223, 234)");
+      await page.getByRole("button", { name: "ナギに聞く" }).click();
+      await expect(page.locator(".hayate-ask[open] .ask-weather")).toHaveCSS("background-image", sky);
+    }
   });
 }
