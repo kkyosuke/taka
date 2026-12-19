@@ -18,15 +18,15 @@ function morningText(data) {
     <small>昨夜は18時〜翌朝6時（日本時間）</small>`;
 }
 
-function showMorning(data) {
+function showMorning(data, refreshNotices) {
   let panel = $("#morning-report");
   if (!panel) {
     panel = document.createElement("aside");
     panel.id = "morning-report";
-    $("#page-todo").prepend(panel);
+    $("#notice-page-list").prepend(panel);
   }
   panel.hidden = true;
-  if (!data?.boardId || !data.tasks.length || answered) return;
+  if (!data?.boardId || !data.tasks.length) return;
   const start = Date.parse(data.today + "T00:00:00+09:00");
   const hour = (Date.now()-start)/3600000;
   if (hour < 5 || hour >= 12 || !data.tasks.some(t => Date.parse(t.createdAt) < start)) return;
@@ -37,11 +37,12 @@ function showMorning(data) {
   const html = morningText(data);
   if (panel.lastReport === html) return;
   panel.lastReport = html;
-  panel.innerHTML = html + '<button type="button">確認を始める →</button>';
+  panel.innerHTML = html + '<button type="button">確認済みにする</button>';
   panel.querySelector("button").onclick = () => {
     panel.hidden = true;
     panel.dataset.dismissed = data.today;
     try { localStorage.setItem(key, data.today); } catch { /* session only */ }
-    $("#cards .cardtitle")?.focus({ preventScroll:true });
+    refreshNotices();
+    $("#notice-heading").focus({ preventScroll:true });
   };
 }
