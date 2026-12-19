@@ -7,8 +7,10 @@ import {
   unansweredQuestions,
   claimableTasks,
 } from "../../src/server/db/queries.ts";
+import { agentInbox } from "../../src/server/tasks/inbox.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
+  assignTask,
   boardSnapshot,
   controlTask,
   detail,
@@ -46,6 +48,42 @@ function setup(t: TestContext) {
 }
 const invalid = (e: unknown) => taskErrorStatus(e) === 400;
 const conflict = (e: unknown) => taskErrorStatus(e) === 409;
+
+test("未割当の受付依頼は着手候補から外し、担当の指定と解除を一覧と件数に反映する", async (t) => {
+  const { db, sqlite, ready, claim } = setup(t);
+  sqlite.exec("INSERT INTO agent(id,board_id,name,created_at) VALUES('peer','b','別担当',0),('foreign','other','別ボード',0)");
+  const request = (intake: boolean) => saveRequest(db, human, {
+    requestId: crypto.randomUUID(), title: "検証", description: "依頼内容", intake,
+  });
+  const normal = await request(false);
+  const intake = await request(true);
+  const check = async (assigned: boolean) => {
+    const expected = assigned ? [normal.id, intake.id] : [normal.id];
+    const candidates = async (agentId: string) =>
+      (await claimableTasks(db, agentId, new Date())).map(row => row.taskId).sort();
+    assert.deepEqual(await candidates(ai.agentId), expected.sort());
+    assert.deepEqual((await ready()).sort(), expected);
+    assert.deepEqual(await candidates("peer"), [normal.id]);
+    assert.deepEqual(await candidates("foreign"), []);
+    const mine = await listTasks(db, ai, new URLSearchParams("assigned_only=true"));
+    assert.deepEqual(mine.map(row => row.id), assigned ? [intake.id] : []);
+    const inbox = await agentInbox(db, ai);
+    assert.equal("assigned_ready" in inbox ? inbox.assigned_ready : 0, mine.length);
+  };
+  await check(false);
+  await assert.rejects(claim(intake.id), conflict);
+  const assigned = await assignTask(db, human, intake.id, {
+    agentId: ai.agentId, assignmentVersion: intake.assignmentVersion,
+  });
+  await check(true);
+  await assignTask(db, human, intake.id, {
+    agentId: null, assignmentVersion: assigned.assignmentVersion,
+  });
+  await check(false);
+  await assert.rejects(claim(intake.id), conflict);
+  await claim(normal.id);
+  assert.deepEqual(await ready(), []);
+});
 
 test("優先度、期限の昇順、未設定、日付検証、再送時の差分", async (t) => {
   const { db, create, ready } = setup(t);

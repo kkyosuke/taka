@@ -42,6 +42,7 @@ export function unansweredQuestions(db: TaskDatabase, ownerId: string) {
 export function readyCandidate(now: Date) {
   return and(
     isNotNull(taskCandidate.taskId),
+    or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
     sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${task.id})`,
     or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
   );

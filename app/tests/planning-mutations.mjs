@@ -21,6 +21,7 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["queries", "or(eq(task.intake, false), isNotNull(task.assignedAgentId))", "undefined"],
   ["questions", "replyOptions: options.data", "replyOptions: null"],
   ["service", 'kind === "question" ? ["replyOptions",', 'true ? ["replyOptions",'],
   ["filters", 'raw !== "true"', 'false', "task-contracts"],
