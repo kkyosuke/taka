@@ -474,7 +474,7 @@ window.takaBoard = (() => {
     }
   }
   let hayatePoll;
-  async function sync(force = false) {
+  async function sync(force = false, manual = false) {
     if (
       !force &&
       (loading ||
@@ -516,7 +516,7 @@ window.takaBoard = (() => {
       boardRefreshFailed = false;
       if (!force && serialized === lastSnapshot) {
         if (recovered) renderTodo();
-        return;
+        return true;
       }
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
@@ -552,7 +552,10 @@ window.takaBoard = (() => {
       }
       return true;
     } catch {
-      if (ticket === generation) failure();
+      if (ticket === generation) {
+        if (!manual || !data) failure();
+        return false;
+      }
     } finally {
       if (ticket === generation) {
         loading = false;
@@ -955,6 +958,7 @@ window.takaBoard = (() => {
     setDate();
     refresh();
     route();
+    installBoardPullRefresh(() => sync(false, true));
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());
