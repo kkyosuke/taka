@@ -2,6 +2,17 @@ function timelineEntries(runs) {
   return [...runs].sort((a,b) => Date.parse(a.raw.scheduledAt)-Date.parse(b.raw.scheduledAt) || a.number-b.number);
 }
 
+// Group by the displayed minute even when timestamps use different UTC offsets.
+function timelineGroups(runs) {
+  const groups = new Map();
+  for (const run of timelineEntries(runs)) {
+    const minute = Math.floor(Date.parse(run.raw.scheduledAt) / 60_000);
+    if (!groups.has(minute)) groups.set(minute, []);
+    groups.get(minute).push(run);
+  }
+  return [...groups.values()];
+}
+
 // Resolve against the board snapshot. A later schedule edit cannot rename
 // ungenerated steps of a run that has already started.
 function attachRunSteps(rows) {
@@ -47,6 +58,19 @@ function runStops(row) {
       : `<div><small>${label}</small><span>${escapeHtml(fallback)}</span></div>`}</li>`
   ).join("")}</ol>`;
 }
+function timelineSlot(group, index) {
+  const time = formatTime(group[0].raw.scheduledAt).slice(-5);
+  const label = "timeline-time-" + index;
+  return `<section class="timeline-slot" aria-labelledby="${label}">
+    <time id="${label}" datetime="${time}">${time}</time>
+    <div>${group.map(run => `<div class="track-stop">
+      <a href="${link(run,"schedules")}" aria-describedby="${label}">
+        <strong>${run.title}</strong>${statusTag(run.k)}
+      </a>${runStops(run)}
+    </div>`).join("")}</div>
+  </section>`;
+}
+
 function scheduleTimeline(runs) {
   let panel = $("#day-timeline");
   if (!panel) {
@@ -55,10 +79,9 @@ function scheduleTimeline(runs) {
     $("#overview").after(panel);
   }
   panel.hidden = !runs.length;
-  const markup = `<summary>今日のタイムライン　${runs.length}件</summary>
-    <div>${timelineEntries(runs).map(r => `<section class="track-stop" data-stage="${r.k}">
-      <a href="${link(r,"schedules")}"><time>${formatTime(r.raw.scheduledAt).slice(-5)}</time>
-      <strong>${r.title}</strong>${statusTag(r.k)}</a>${runStops(r)}</section>`).join("")}</div>`;
+  const markup = `<summary>${icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2")}
+    今日のタイムライン <span>${runs.length}件</span>${arrow}</summary>
+    <div class="timeline-list">${timelineGroups(runs).map(timelineSlot).join("")}</div>`;
   if (panel.dataset.last !== markup) {
     panel.dataset.last = markup;
     panel.innerHTML = markup;

@@ -133,11 +133,122 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .revision-history p { overflow-wrap:anywhere; white-space:pre-wrap; font-size:14px; padding:10px; border-radius:10px; }
 .revision-history div p { background:#fff4d8; }
 .revision-history div p + p { background:#ecf4ff; }
-#day-timeline { margin:14px 0; background:#ffffffed; border-radius:16px; padding:14px; color:#172f53; }
-#day-timeline summary { font-weight:700; color:#244bbb; cursor:pointer; }
-#day-timeline > div { max-height:44dvh; overflow:auto; }
-#day-timeline a { display:grid; align-items:center; gap:12px; grid-template-columns:auto 1fr auto; font-size:14px; border-top:1px solid #dae6fe; padding:13px 0; overflow-wrap:anywhere; }
-#day-timeline time { font-variant-numeric:tabular-nums; color:#3858bc; }
+#day-timeline {
+  --timeline-accent: var(--accent, #2156c5);
+  --timeline-tint: color-mix(in srgb, var(--timeline-accent) 12%, transparent);
+  --timeline-line: var(--edge, var(--line));
+  margin: 12px 0;
+  background: white;
+  border: 1px solid var(--timeline-line);
+  border-radius: 16px;
+  font-variant-numeric: tabular-nums;
+}
+#day-timeline summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  min-height: 48px;
+  font-weight: 700;
+  border-radius: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+#day-timeline[open] summary { border-radius: 15px 15px 0 0; }
+#day-timeline summary:active { background: var(--timeline-tint); }
+#day-timeline summary svg { color: var(--timeline-accent); width: 18px; height: 18px; }
+#day-timeline summary span {
+  padding: 1px 8px;
+  border-radius: 20px;
+  font-size: 12px;
+  background: var(--timeline-tint);
+  color: var(--timeline-accent);
+}
+#day-timeline summary svg:last-child { margin-left: auto; transform: rotate(90deg); }
+#day-timeline[open] summary svg:last-child { transform: rotate(-90deg); }
+.timeline-list {
+  --marker-y: 14px;
+  max-height: 44dvh;
+  overflow: auto;
+  padding: 0 14px 8px;
+  scroll-padding-top: calc(2 * var(--marker-y));
+}
+.timeline-slot {
+  position: relative;
+  padding-left: 23px;
+}
+.timeline-slot::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  width: 2px;
+  top: var(--marker-y);
+  bottom: calc(-1 * var(--marker-y));
+  background: var(--timeline-line);
+}
+.timeline-slot:last-child::before {
+  bottom: 6px;
+  background: linear-gradient(var(--timeline-line) 65%, transparent);
+}
+.timeline-slot time {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  height: calc(2 * var(--marker-y));
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--timeline-accent);
+  background: var(--surface, white);
+}
+.timeline-slot time::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px var(--timeline-tint);
+}
+.timeline-slot time::after {
+  content: "";
+  flex: 1;
+  margin-left: 12px;
+  height: 1px;
+  background: linear-gradient(to right, var(--timeline-line), transparent);
+}
+.track-stop + .track-stop { border-top: 1px solid var(--timeline-line); }
+.track-stop a, .run-stops li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+.track-stop a:is(:hover, :focus-visible) { color: var(--timeline-accent); }
+.track-stop a:focus-visible { outline-offset: -2px; }
+.track-stop .tag { white-space: nowrap; }
+.run-stops {
+  margin: 0 0 6px 4px;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--timeline-line);
+  list-style: none;
+}
+.run-stops :is(a, li > div) { grid-template-columns: auto minmax(0, 1fr) auto; font-size: 13px; }
+.run-stops small { font-weight: 600; color: var(--soft, var(--muted)); }
+@media (min-width: 801px) {
+  .timeline-list { --marker-y: 22px; scroll-padding-top: 0; }
+  .timeline-slot {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .timeline-slot time::after { display: none; }
+  .timeline-slot + .timeline-slot { border-top: 1px solid var(--timeline-line); }
+}
 #page-schedules .title h1 { margin-right:auto; }
 .plan-form [data-add-step].icon-button { padding:0; }
 .plan-edit, #new-plan, .plan-form button { border:0; background:#eaf1ff; color:#1645ac; padding:10px 16px; min-height:44px; font-weight:700; border-radius:12px; margin:8px 0; }

@@ -9,6 +9,22 @@ test("同時刻では番号順、表示元の配列は変更しない",()=>{
   assert.equal(rows[0].number,3);
 });
 
+test("同じ分の実行回は時差表記が異なっても1枠にまとめ、次の分とは分ける", () => {
+  const group = runInNewContext(readFileSync("public/live/timeline.js", "utf8") + "\ntimelineGroups");
+  const run = (number: number, scheduledAt: string) => ({ number, raw: { scheduledAt } });
+  const rows = [
+    run(3, "2026-12-21T07:01:00+09:00"),
+    run(2, "2026-12-21T07:00:00+09:00"),
+    run(1, "2026-12-20T22:00:00Z"),
+    run(4, "2026-12-21T07:00:59+09:00"),
+  ];
+  const groups = group(rows);
+  assert.equal(groups.length, 2);
+  assert.deepEqual([...groups[0]], [rows[2], rows[1], rows[3]]);
+  assert.deepEqual([...groups[1]], [rows[0]]);
+  assert.equal(group([]).length, 0);
+});
+
 test("明示的な先行と前回待ちを区別し、同じ親の工程だけを番号で対応付ける", () => {
   const attach = runInNewContext(readFileSync("public/live/timeline.js","utf8")+"\nattachRunSteps");
   const run = {id:"today",raw:{blockedBy:["external","previous"],runWorkflow:{
