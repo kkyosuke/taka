@@ -40,6 +40,7 @@ function editRequest(projects, task, parentId, createHost) {
     <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
     <label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>
+    ${task ? "" : `<label>担当 AI <small>任意</small><select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
       ? '<label><input type="checkbox" name="keepUnclassified">未分類のままにする（AIで分類しない）</label>' : ""}
     <div class="plan-inputs">
@@ -55,7 +56,6 @@ function editRequest(projects, task, parentId, createHost) {
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>AI が MCP で引き受けるまで、依頼内容を変更できます。</p>
     </div>
-    ${task ? "" : `<label>担当 AI（任意）<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
@@ -87,7 +87,7 @@ function editRequest(projects, task, parentId, createHost) {
   const assignee = form.elements.assignedAgentId;
   if (assignee) {
     for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
-    assignee.value = draft?.agentId ?? "";
+    assignee.value = draft?.detailed?.agentId ?? "";
     assignee.onchange = () => {
       if (assignee.value && form.elements.intake) form.elements.intake.value = "";
     };
@@ -171,9 +171,9 @@ function editRequest(projects, task, parentId, createHost) {
     };
   }
   function rememberDraft() {
-      draft.agentId = assignee.value;
       draft.quickText = quickText.value;
       draft.detailed = {
+        agentId: assignee.value,
         title: title.value, description: description.value, projectId: projectId.value,
         dueOn: form.elements.dueOn.value, priority: form.elements.priority.value,
         parentId: form.elements.parentId.value, intake: form.elements.intake?.value,
@@ -214,12 +214,10 @@ function editRequest(projects, task, parentId, createHost) {
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", quickMode
-            ? { ...assignment, quickText: quickText.value, requestId: draft.quickId,
-                ...(assignee.value ? {} : geminiPermission()) }
+            ? { quickText: quickText.value, requestId: draft.quickId, ...geminiPermission() }
             : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (draft) {
-        delete draft.agentId;
         // Keep the *other* mode's unsent draft; reset only the submitted mode.
         if (quickMode) { draft.quickText = ""; draft.quickId = crypto.randomUUID(); }
         else { delete draft.detailed; draft.detailedId = crypto.randomUUID(); }
