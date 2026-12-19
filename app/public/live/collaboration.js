@@ -101,6 +101,22 @@ async function showArtifacts(id) {
   const before = document.createElement("select");
   before.setAttribute("aria-label", "比較元の成果物");
   before.hidden = true;
+  const scrubber = document.createElement("div");
+  scrubber.className = "comparison-slider";
+  scrubber.innerHTML = `<button type="button" data-position="100">変更前</button>
+    <input type="range" min="0" max="100" value="50" aria-label="変更前を表示する割合">
+    <button type="button" data-position="0">変更後</button>`;
+  const range = scrubber.querySelector("input");
+  range.oninput = () => {
+    preview.style.setProperty("--split", range.value + "%");
+    range.setAttribute("aria-valuetext", `変更前 ${range.value}%、変更後 ${100 - range.value}%`);
+  };
+  for (const button of scrubber.querySelectorAll("button")) {
+    button.onclick = () => {
+      range.value = button.dataset.position;
+      range.oninput();
+    };
+  }
   const frame = (file, label) => {
     const block = document.createElement("div");
     const caption = document.createElement("strong");
@@ -117,6 +133,8 @@ async function showArtifacts(id) {
     if (before.value === list.value) before.selectedIndex = list.selectedIndex === 0 ? 1 : 0;
     for (const option of before.options) option.disabled = option.value === list.value;
     preview.replaceChildren(frame(files[before.selectedIndex],"変更前"),frame(file,"変更後"));
+    range.value = "50";
+    range.oninput();
   };
   compare.onclick = () => {
     before.hidden = !before.hidden;
@@ -146,7 +164,7 @@ async function showArtifacts(id) {
         return;
       }
       if (!cursor) {
-        body.replaceChildren(list, more, compare, before, preview);
+        body.replaceChildren(list, more, compare, before, scrubber, preview);
         list.onchange();
       }
       cursor = data.cursor;
