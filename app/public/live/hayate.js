@@ -205,7 +205,7 @@ function openHayate(orb = null) {
     </section>
     <form>
       <label>
-        <input required maxlength="500" aria-label="ハヤテへの質問" enterkeyhint="send" autocomplete="off">
+        <input required maxlength="10000" aria-label="ハヤテへのメッセージ" enterkeyhint="send" autocomplete="off">
       </label>
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
@@ -265,7 +265,7 @@ function openHayate(orb = null) {
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   function syncSubmit() {
-    submit.disabled = composing || !field.value.trim();
+    submit.disabled = field.readOnly || composing || !field.value.trim();
   }
   field.addEventListener("compositionstart", () => {
     composing = true;
@@ -277,9 +277,12 @@ function openHayate(orb = null) {
   });
   let generation = 0;
   let question = "";
+  const quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit });
+  syncSubmit();
   field.oninput = () => {
     generation++;
     question = "";
+    quick.edited();
     syncSubmit();
     if (consent) consent.open = false;
     section.hidden = true;
@@ -287,10 +290,11 @@ function openHayate(orb = null) {
   };
   form.onsubmit = event => {
     event.preventDefault();
-    if (composing) return;
+    if (composing || form.inert || field.readOnly) return;
     question = field.value.trim();
     if (!question) return field.focus();
     generation++;
+    if (quick.offer(question)) { question = ""; return; }
     field.blur();
     section.hidden = false;
     section.scrollTop = 0;
@@ -298,7 +302,7 @@ function openHayate(orb = null) {
     const data = liveBoard.overview();
     if (consent) {
       consent.open = false;
-      consent.hidden = !data;
+      consent.hidden = !data || question.length > 500;
     }
     if (!data) {
       answer.textContent = "ボードを取得できません。時間をおいてもう一度お試しください。";
@@ -310,7 +314,7 @@ function openHayate(orb = null) {
       return;
     }
     const [label, items] = hayateQuery(data, question);
-    if (label === "検索結果" && !items.length && consent) {
+    if (label === "検索結果" && !items.length && consent && !consent.hidden) {
       answer.replaceChildren();
       consent.open = true;
       return;
@@ -320,7 +324,7 @@ function openHayate(orb = null) {
       (items.length ? hayateLinks(items) : "<p>該当するタスクはありません。タスク名や #番号でも探せます。</p>");
   };
   if (send) send.onclick = async () => {
-    if (!question || question !== field.value.trim() || send.disabled) return;
+    if (!question || question.length > 500 || question !== field.value.trim() || send.disabled) return;
     const ticket = ++generation;
     send.disabled = true;
     consent.hidden = true;

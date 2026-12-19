@@ -86,9 +86,9 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
       const previousScroll = await page.evaluate(() => window.scrollY);
       expect(previousScroll).toBeGreaterThan(0);
       await add.click();
-      const quick = page.locator("#page-create").getByLabel("やりたいこと");
-      await expect(quick).not.toBeFocused();
-      await quick.fill("絞り込みを残したまま作成");
+      const title = page.locator("#page-create").getByLabel("タイトル");
+      await expect(title).not.toBeFocused();
+      await title.fill("絞り込みを残したまま作成");
       await page.goBack();
       await expect(active).toContainText("長いプロジェクト名");
       await expect(active).toContainText("進行中");
@@ -96,8 +96,8 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
       await expect(visibleTitle("レビュー 本命")).toBeVisible();
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(previousScroll);
       await page.goForward();
-      await expect(quick).toHaveValue("絞り込みを残したまま作成");
-      await expect(quick).not.toBeFocused();
+      await expect(title).toHaveValue("絞り込みを残したまま作成");
+      await expect(title).not.toBeFocused();
       await page.goBack();
     }
 
