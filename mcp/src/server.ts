@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { briefSchema, reportSchema, type StructuredBrief, type StructuredReport } from "./authoring.ts";
-import { replyOptionsSchema } from "./reply-options.ts";
+import { questionTypeSchema, replyOptionsSchema, validQuestion } from "./reply-options.ts";
 import {
   createScheduleSchema,
   updateScheduleSchema,
@@ -57,6 +57,7 @@ export interface TaskOperations {
       message?: string;
       report?: StructuredReport;
       replyOptions?: string[];
+      questionType?: z.infer<typeof questionTypeSchema>;
       artifactUrl?: string;
       nextUpdateMinutes?: number;
     },
@@ -149,7 +150,7 @@ export function createServer(tasks: TaskOperations) {
         "定期予定を新規作成する明示的な依頼がある場合だけ、先に list_schedules で重複や停止中の予定を調べます。create_schedule が duplicate=true を返したら、既存の id を使い、新規登録・更新されたと報告しません。",
         "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
         "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。成果の確認依頼では review_required=true を必ず指定し、作業中の質問では指定しません。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
-        "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
+        "質問に合わせて question_type を選びます。成果確認は review、実行許可は permission、自由回答は text、方針選択は choice とし、choice の場合だけ reply_options に候補を2〜4件添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
         "次の作業を人に提案する場合は propose_followup_task を使います。提案はタスクを作らず、ボード所有者が元タスクで明示的に承認した場合だけ未着手タスクが作成されます。通常返信・成果の承認・候補選択は提案の承認ではありません。",
         "agent_inbox の assigned_ready は着手可能な担当予定、in_progress は進行中、paused は停止中、pending_replies は人からの返信の件数です。0件の数値は省略します。成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
@@ -401,7 +402,7 @@ export function createServer(tasks: TaskOperations) {
     "get_task",
     {
       description:
-        "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。",
+        "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。実行許可は permissionDecision（allow が許可、deny が拒否）だけで判断します。両方 null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。",
       inputSchema: z.strictObject({
         task_id: id.optional(),
         task_number: z.number().int().positive().safe().optional().describe("ボード内のタスク番号。task_idとどちらか一方。"),
@@ -485,7 +486,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "担当 AI が進捗を報告します。質問・成果の確認依頼は waiting_for_input。選択肢があるときは reply_options に人が選べる返信文を指定します。候補を回答と扱わず、人の返信を確認してから in_progress で再開を報告します。",
+        "担当 AI が進捗を報告します。質問・成果の確認依頼は waiting_for_input。question_type で回答欄を指定し、choice では reply_options に返信候補を指定します。候補を回答と扱わず、人の返信を確認してから in_progress で再開を報告します。",
       inputSchema: z
         .strictObject({
           task_id: id,
@@ -495,6 +496,9 @@ export function createServer(tasks: TaskOperations) {
           status: z.enum(["in_progress", "waiting_for_input"]),
           next_update_minutes: z.number().int().min(5).max(60).optional().describe("進行中のみ。次回の進捗報告までの分数。未指定は60分。"),
           review_required: z.boolean().optional().describe("成果確認の専用指定。成果に対する承認を得て完了する場合は true。作業中の質問には使わない。"),
+          question_type: questionTypeSchema.optional().describe(
+            "waiting_for_input 専用。review は成果の承認・修正依頼、permission は実行の許可・拒否、text は自由回答、choice は方針選択（reply_options 2〜4件必須）。種類指定時は choice だけ候補を指定可能。完了承認が必要なら review_required も true にする。省略時は従来の返信欄。",
+          ),
           reply_options: replyOptionsSchema
             .optional()
             .describe(
@@ -502,6 +506,9 @@ export function createServer(tasks: TaskOperations) {
             ),
         })
         .refine((x) => Boolean(x.message) !== Boolean(x.report), "message または report のどちらか一方を指定してください。")
+        .refine(x => x.question_type === undefined || x.status === "waiting_for_input")
+        .refine(x => validQuestion(x.question_type, x.reply_options, x.review_required),
+          "choice は返信候補2〜4件が必要です。他の種類には候補を指定できません。review_required=true は種類指定時は review 専用です。")
         .refine(x => x.review_required === undefined || x.status === "waiting_for_input")
         .refine(x => x.next_update_minutes === undefined || x.status === "in_progress")
         .refine(
@@ -510,7 +517,7 @@ export function createServer(tasks: TaskOperations) {
           "返信候補は確認待ちのときだけ指定できます。",
         ),
     },
-    ({ task_id, version, message, report, status, reply_options, review_required, next_update_minutes }) =>
+    ({ task_id, version, message, report, status, question_type, reply_options, review_required, next_update_minutes }) =>
       run(async () => {
         const action =
           status === "waiting_for_input"
@@ -522,6 +529,7 @@ export function createServer(tasks: TaskOperations) {
           version,
           ...(report ? { report } : { message }),
           ...(next_update_minutes && { nextUpdateMinutes: next_update_minutes }),
+          ...(question_type && { questionType: question_type }),
           ...(reply_options && { replyOptions: reply_options }),
           ...(review_required !== undefined && { reviewRequired: review_required }),
         });

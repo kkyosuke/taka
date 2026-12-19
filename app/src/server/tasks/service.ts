@@ -2,7 +2,7 @@ import { snooze } from "../db/schema/snooze.ts";
 import { gt } from "drizzle-orm";
 import { workDetail } from "./collaboration.ts";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
-import { replyOptionsSchema } from "@taka/mcp/reply-options";
+import { questionTypeSchema, replyOptionsSchema, validQuestion } from "@taka/mcp/reply-options";
 import { listSchedules } from "../schedules/service.ts";
 import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
 import { randomUUID } from "node:crypto";
@@ -157,7 +157,9 @@ export async function listTasks(
       message: taskEvent.body,
       structuredReport: taskEvent.structuredReport,
       replyOptions: taskEvent.replyOptions,
+      questionType: taskEvent.questionType,
       reviewDecision: taskEvent.reviewDecision,
+      permissionDecision: taskEvent.permissionDecision,
       reviewRequired: taskEvent.reviewRequired,
       artifactUrl: taskEvent.artifactUrl,
       ...(includeBoardCompletion
@@ -348,6 +350,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       askedAt: question.occurredAt,
       body: taskEvent.body,
       reviewDecision: taskEvent.reviewDecision,
+      permissionDecision: taskEvent.permissionDecision,
       reviewRequired: taskEvent.reviewRequired,
       sequence: taskEvent.sequence,
     })
@@ -528,8 +531,8 @@ export async function recordEvent(
     "version",
     ...(kind === "claim" ? ["assignedOnly"] : ["message"]),
     ...(!["claim", "reply"].includes(kind) ? ["report"] : []),
-    ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
-    ...(kind === "question" ? ["replyOptions", "reviewRequired"] : []),
+    ...(kind === "reply" ? ["questionId", "reviewDecision", "permissionDecision"] : []),
+    ...(kind === "question" ? ["replyOptions", "reviewRequired", "questionType"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
     ...(kind === "progress" || kind === "resume" ? ["nextUpdateMinutes"] : []),
   );
@@ -565,7 +568,19 @@ export async function recordEvent(
     bad(
       "返信候補は重複しない1行の文章を1〜4件、各80文字以内で指定してください。",
     );
+  const type = questionTypeSchema.optional().safeParse(input.questionType);
+  if (!type.success || !validQuestion(type.data, options.data, input.reviewRequired === true))
+    bad("質問の種類と返信候補・成果確認の組み合わせを確認してください。");
+  const permission = input.permissionDecision;
+  if (permission !== undefined && permission !== "allow" && permission !== "deny")
+    bad("実行の判断は allow または deny を指定してください。");
   const decision = input.reviewDecision;
+  if (kind === "reply") {
+    if ((current.questionType === "permission") !== (permission !== undefined))
+      bad("実行許可の質問には許可または拒否を選択してください。");
+    if (current.questionType && (current.questionType === "review") !== (decision !== undefined))
+      bad("成果確認の質問には承認または修正依頼を選択してください。");
+  }
   if (decision !== undefined && decision !== "approve" && decision !== "request_changes")
     bad("確認結果は approve または request_changes を指定してください。");
   if (input.report !== undefined && input.message !== undefined)
@@ -576,11 +591,12 @@ export async function recordEvent(
   if (!report.success) bad("report: " + report.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join(" / "));
   const withoutNote = input.message === undefined ||
     (typeof input.message === "string" && !input.message.trim());
-  const decisionLabel = decision === "approve" ? "承認" : "修正依頼";
+  const decisionLabel = permission === "allow" ? "許可" : permission === "deny" ? "拒否"
+    : decision === "approve" ? "承認" : "修正依頼";
   const body = kind === "claim"
     ? null
     : report.data ? reportText(report.data)
-    : decision && withoutNote ? decisionLabel : value(input.message, 5000);
+    : (decision || permission) && withoutNote ? decisionLabel : value(input.message, 5000);
   const minutes = input.nextUpdateMinutes;
   if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
   const artifactUrl = artifact(input.artifactUrl);
@@ -602,6 +618,8 @@ export async function recordEvent(
     structuredReport: reviewed
       ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : report.data,
     reviewRequired: input.reviewRequired === true,
+    questionType: type.data,
+    permissionDecision: permission,
     replyOptions: options.data,
     reviewDecision: decision,
     artifactUrl: reviewed ? null : artifactUrl,

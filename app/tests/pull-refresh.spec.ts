@@ -130,3 +130,73 @@ test("スマホのタスク一覧では上端だけで更新し、検索を保�
   await expect(indicator(page)).toBeHidden();
   expect(attempts).toBe(2);
 });
+
+test("自動取得中の引っ張りは同じリクエストを待ち、未送信の許可判断とメモを保持する", async ({ page }) => {
+  const { api, ask } = await setup(page, "pull-refresh-existing-read");
+  const title = "公開前の許可を確認";
+  const task = await api("", { title }, 201);
+  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/questions", { version: 1, message: "公開しますか？", questionType: "permission" });
+  await page.goto("/?pull=existing#todo");
+  const decision = page.getByRole("radio", { name: "許可", exact: true });
+  const memo = page.getByRole("textbox", { name: title + "への返信" });
+  await decision.check();
+  await memo.fill("まだ送信していないメモ");
+  await memo.blur();
+  await page.evaluate(() => scrollTo(0, 0));
+  await ask("別の返信待ちが到着");
+  await expect(page.locator("#position")).toHaveText("1 / 1");
+
+  let requests = 0, replies = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/replies")) replies++;
+  });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route(boardURL, async route => {
+    requests++;
+    if (requests === 1) await hold;
+    await route.continue();
+  });
+  const pull = await finger(page);
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  try {
+    await expect.poll(() => requests).toBe(1);
+    await pull({ x: 28, y: 95 }, 0, 96);
+    await expect(indicator(page).locator("span")).toHaveText("更新中…");
+    await expect(memo).toHaveValue("まだ送信していないメモ");
+    await expect(decision).toBeChecked();
+    expect(requests).toBe(1);
+  } finally { release(); }
+  await expect(page.locator("#position")).toHaveText(/\/ 2$/);
+  await expect(indicator(page).locator("span")).toHaveText("更新しました");
+  await expect(memo).toHaveValue("まだ送信していないメモ");
+  await expect(decision).toBeChecked();
+  expect(requests).toBe(1);
+  expect(replies).toBe(0);
+
+  // A reply field consciously focused during a request must not be rebuilt.
+  let releaseProtected!: () => void;
+  const protectedRead = new Promise<void>(resolve => { releaseProtected = resolve; });
+  await page.unroute(boardURL);
+  await page.route(boardURL, async route => {
+    requests++;
+    await protectedRead;
+    await route.continue();
+  });
+  await ask("フォーカス中に届いた返信待ち");
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  try {
+    await expect.poll(() => requests).toBe(2);
+    await pull({ x: 28, y: 95 }, 0, 96);
+    await expect(indicator(page).locator("span")).toHaveText("更新中…");
+    await memo.evaluate((el: HTMLTextAreaElement) => el.focus({ preventScroll: true }));
+  } finally { releaseProtected(); }
+  await expect(indicator(page)).toBeHidden();
+  await expect(memo).toBeFocused();
+  await expect(memo).toHaveValue("まだ送信していないメモ");
+  await expect(decision).toBeChecked();
+  await expect(page.locator("#position")).toHaveText(/\/ 2$/);
+  expect(requests).toBe(2);
+  expect(replies).toBe(0);
+});

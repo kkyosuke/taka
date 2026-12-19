@@ -20,3 +20,11 @@ export const replyOptionsSchema = z
     (items) => new Set(items).size === items.length,
     "返信候補が重複しています。",
   );
+
+export const questionTypeSchema = z.enum(["review", "choice", "text", "permission"]);
+
+export function validQuestion(type: string | undefined, options?: string[], reviewRequired?: boolean) {
+  if (type === undefined) return true; // Legacy mixed reply form.
+  if (reviewRequired && type !== "review") return false;
+  return type === "choice" ? (options?.length ?? 0) >= 2 : options === undefined;
+}

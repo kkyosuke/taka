@@ -12,7 +12,8 @@ const eventLabels = {
   progress: "進捗報告",
 };
 function reviewDecisionBadge(value) {
-  const label = value === "approve" ? "承認" : value === "request_changes" ? "修正依頼" : "";
+  const label = value === "allow" ? "許可" : value === "deny" ? "拒否"
+    : value === "approve" ? "承認" : value === "request_changes" ? "修正依頼" : "";
   return label ? ` <span class="review-badge">${label}</span>` : "";
 }
 function structuredReportHtml(report, fallback, renderMessage) {
@@ -43,7 +44,7 @@ function eventRow(event, row, renderMessage, currentQuestion) {
   }
   const body = structuredReportHtml(event.structuredReport, event.body, renderMessage);
   if (event.kind === "reply")
-    return `<div class="mine"><b>あなた　${time}${reviewDecisionBadge(event.reviewDecision)}</b><div class="task-message">${body}</div></div>`;
+    return `<div class="mine"><b>あなた　${time}${reviewDecisionBadge(event.reviewDecision ?? event.permissionDecision)}</b><div class="task-message">${body}</div></div>`;
   const label = currentQuestion
     ? `<h2 id="detail-current-question" tabindex="-1">${eventLabels.question}</h2>`
     : `<strong>${eventLabels[event.kind]}</strong>`;
