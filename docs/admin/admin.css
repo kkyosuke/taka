@@ -952,3 +952,27 @@ textarea {
 .modal-body [data-account-fields] { display: grid; gap: 8px; margin-bottom: 16px; }
 .modal-body [data-account-fields] label { margin: 0; }
 .modal-body [data-account-fields] p { font-size: 12px; color: #51637f; margin: 0; line-height: 1.6; }
+
+.operations { margin-top: 22px; }
+.job-list,.health-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:14px; margin-top:16px; }
+.job-list > div { background:#f5f8fd; border-radius:12px; padding:14px; }
+.job-list p,.health-counts { font-size:13px; line-height:1.7; color:var(--muted); }
+.job-list p { margin:5px 0 0; }
+.health-counts strong { color:var(--navy); white-space:nowrap; }
+.job-ok { color:var(--green); }
+.job-failed,.job-delayed { color:var(--red); }
+.job-unknown { color:var(--muted); }
+.quality { margin-top:22px; }
+.quality p,.quality small { font-size:13px; line-height:1.65; color:var(--muted); }
+.breakdown { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--line); padding:12px 0; line-height:1.6; font-size:14px; overflow-wrap:anywhere; }
+.breakdown b { white-space:nowrap; color:var(--blue); }
+.unit-prices { display:flex; flex-wrap:wrap; gap:12px; font-size:13px; }
+.unit-prices input { display:block; max-width:100%; width:180px; padding:9px; margin-top:5px; border:1px solid #b7c6de; border-radius:8px; }
+.measured output { color:var(--green); font-weight:700; }
+.service-alerts { font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+.service-alerts .checked { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.service-alerts .issue,.service-alerts .resolved { padding:14px 18px; margin-bottom:12px; background:#fff1ed; border-left:4px solid #c74933; border-radius:8px; }
+.service-alerts .resolved { background:#e3f8f1; border-color:var(--green); }
+.service-alerts strong { color:#a82f1d; font-size:16px; margin-right:16px; }
+.service-alerts .resolved strong { color:#00674e; }
+.service-alerts span { display:inline-block; font-size:13px; }

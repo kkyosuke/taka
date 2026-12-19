@@ -16,6 +16,9 @@ function json(data: unknown, status = 200) {
 }
 
 async function handle(request: Request) {
+  return report("admin",await respond(request));
+}
+async function respond(request: Request) {
   try {
     if (request.headers.has("authorization")) forbidden();
     if (
@@ -52,7 +55,7 @@ async function handle(request: Request) {
       error instanceof TaskError
         ? json({ error: error.message }, error.status)
         : json({ error: "管理操作に失敗しました。" }, 500);
-    return report("admin", result);
+    return result;
   }
 }
 export { handle as GET, handle as POST };

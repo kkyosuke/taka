@@ -1,3 +1,4 @@
+import { recordHttp } from "@/server/alerts";
 import "server-only";
 import { getTaskDatabase } from "./auth";
 import type { Diagnostic } from "@/server/diagnostics";
@@ -10,9 +11,16 @@ export async function report(
   response: Response,
   trace?: Diagnostic,
 ) {
+  const finished=Date.now();
+  if (response.status<400 || response.status>=500) {
+    try {
+      await recordHttp(getTaskDatabase(),trace?.operation??source,response.status,
+        trace?.reason??(trace?.stage==="board"?"BOARD_READ_FAILED":undefined));
+    } catch { console.error("TAKA_HTTP_COUNTER_FAILED",source); }
+  }
   if (response.status >= 400) {
     try {
-      const info = trace?.finish(response.status, (hayateEnv() as { TAKA_STAGE?: string }).TAKA_STAGE);
+      const info = trace?.finish(response.status, (hayateEnv() as { TAKA_STAGE?: string }).TAKA_STAGE,finished);
       const id = await recordFailure(getTaskDatabase(), source, response.status, info);
       if (trace) response.headers.set("X-Taka-Trace", id);
     } catch {

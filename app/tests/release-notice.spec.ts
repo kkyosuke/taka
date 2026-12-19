@@ -4,7 +4,7 @@ import { capture, setup } from "./workflow";
 const current = { sequence: 100, revision: "a".repeat(16) };
 const newer = { sequence: 101, revision: "b".repeat(16) };
 
-async function markBoard(page: Page) {
+async function markBoard(page: Page, loaded = () => current) {
   await page.route((url) => url.pathname === "/", async (route) => {
     if (!route.request().isNavigationRequest()) return route.continue();
     const response = await route.fetch();
@@ -12,10 +12,11 @@ async function markBoard(page: Page) {
       .replace(/<meta name="taka-release"[^>]*>/, "")
       .replace('<link rel="stylesheet" href="/live/release-notice.css">', "")
       .replace('<script type="module" src="/live/release-notice.js"></script>', "");
+    const version = loaded();
     await route.fulfill({
       response,
       body: board.replace("</head>", `
-        <meta name="taka-release" content="${current.sequence}:${current.revision}">
+        <meta name="taka-release" content="${version.sequence}:${version.revision}">
         <link rel="stylesheet" href="/live/release-notice.css">
         <script type="module" src="/live/release-notice.js"></script></head>`),
     });
@@ -44,66 +45,78 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
     else await route.fulfill({ json: observed });
   });
   await page.goto("/?test=release#tasks");
-  const notice = page.getByRole("complementary", { name: "バージョン更新" });
-  const launcher = page.getByRole("button", { name: "新しいバージョンがあります" });
+  const notice = page.getByRole("region", { name: "バージョン更新" });
+  const profile = page.getByRole("button", { name: "設定を開く" });
+  const dot = page.locator("#profile[data-release-available]");
+  const entry = page.getByRole("button", { name: "更新する", exact: true });
   const advance = async () => {
     const previous = checks;
     await page.clock.fastForward(5 * 60_000 + 2000);
     await expect.poll(() => checks).toBe(previous + 1);
   };
   await advance();
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
   unreachable = false;
   await advance(); // Same version
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
   observed = { ...newer, sequence: 99 };
   await advance(); // Older edge / rollback
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
   observed = { sequence: 101, revision: "broken" };
   await advance(); // Malformed server response
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
+  const profileBox = await profile.boundingBox();
   observed = newer;
   await advance();
-  await expect(launcher).toBeVisible();
+  await expect(dot).toBeVisible();
+  expect(await profile.boundingBox()).toEqual(profileBox);
   await expect(notice).toBeHidden();
-  await capture(page, "release-launcher-390");
-  await launcher.click();
+  await expect(entry).toBeHidden();
+  await capture(page, "release-account-dot-390");
+  await profile.click();
+  await expect(entry).toBeVisible();
+  await expect(notice).toBeHidden();
+  await capture(page, "release-account-menu-390");
+  await entry.click();
   await expect(notice.getByRole("link", { name: "新しいタブで開く" })).toHaveAttribute("target", "_blank");
   await capture(page, "release-notice-390");
   await page.setViewportSize({ width: 320, height: 800 });
   await page.evaluate(() => document.body.setAttribute("data-installable", ""));
-  const hitbox = await launcher.boundingBox();
+  const hitbox = await entry.boundingBox();
   expect(hitbox?.width).toBeGreaterThanOrEqual(44);
   expect(hitbox?.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await expect(page.getByRole("button", { name: "設定を開く" })).toBeInViewport();
+  await expect(profile).toBeInViewport();
   await expect(notice).toBeInViewport();
   const beforeOffline = checks;
   await page.context().setOffline(true);
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
   await page.clock.fastForward(5 * 60_000 + 2000);
   expect(checks).toBe(beforeOffline);
   await page.context().setOffline(false);
   await page.clock.fastForward(1000);
-  await expect(launcher).toBeVisible();
+  await expect(dot).toBeVisible();
   expect(checks).toBe(beforeOffline + 1);
-  await launcher.click();
+  await expect(entry).toBeVisible();
+  await entry.click();
   await notice.getByRole("button", { name: "あとで" }).click();
+  await expect(entry).toBeHidden();
   await advance();
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
   observed = { sequence: 102, revision: "c".repeat(16) };
   await advance();
-  await expect(launcher).toBeVisible();
+  await expect(dot).toBeVisible();
   observed = newer;
   await advance();
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
 });
 
 test("更新を別タブで開いてもTodoの返信下書きと現在の画面が残る", async ({ page, context }) => {
   await page.setViewportSize({ width: 1366, height: 850 });
   const { ask } = await setup(page, "release-notice-reply");
   await ask("返信内容を確認する");
-  await markBoard(page);
+  let loaded = current;
+  await markBoard(page, () => loaded);
   let observed = current, checks = 0;
   await context.route("**/api/release", (route) => {
     checks++;
@@ -114,18 +127,22 @@ test("更新を別タブで開いてもTodoの返信下書きと現在の画面�
   await page.goto("/?test=release-draft#todo");
   const draft = page.locator("#cards textarea").first();
   await draft.fill("保存していない返信のメモ");
-  const notice = page.getByRole("complementary", { name: "バージョン更新" });
-  const launcher = page.getByRole("button", { name: "新しいバージョンがあります" });
+  const notice = page.getByRole("region", { name: "バージョン更新" });
+  const profile = page.getByRole("button", { name: "設定を開く" });
+  const dot = page.locator("#profile[data-release-available]");
+  const entry = page.getByRole("button", { name: "更新する", exact: true });
   await page.clock.fastForward(2000);
   await expect.poll(() => checks).toBe(1);
-  await expect(launcher).toBeHidden();
+  await expect(dot).toHaveCount(0);
   observed = newer;
   await page.clock.fastForward(5 * 60_000 + 2000);
-  await expect(launcher).toBeVisible();
+  await expect(dot).toBeVisible();
   await expect(draft).toHaveValue("保存していない返信のメモ");
   await expect(draft).toBeFocused();
-  await launcher.click();
+  await profile.click();
+  await entry.click();
   await expect(notice).toBeVisible();
+  await expect(notice.getByText(/未送信の入力/)).toBeFocused();
   await capture(page, "release-notice-1366");
   const popupPromise = page.waitForEvent("popup");
   await notice.getByRole("link", { name: "新しいタブで開く" }).click();
@@ -135,4 +152,14 @@ test("更新を別タブで開いてもTodoの返信下書きと現在の画面�
   await expect(draft).toHaveValue("保存していない返信のメモ");
   await expect(popup.locator("#cards textarea").first()).toHaveValue("");
   await popup.close();
+
+  // Explicitly update in place, retaining the current route (also the PWA entry).
+  loaded = newer;
+  const navigation = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame() });
+  await notice.getByRole("button", { name: "この画面を更新" }).click();
+  await navigation;
+  await expect(page).toHaveURL(/#todo$/);
+  await expect(page.locator('meta[name="taka-release"]')).toHaveAttribute("content", `${newer.sequence}:${newer.revision}`);
+  await expect(dot).toHaveCount(0);
+  await expect(draft).toHaveValue("");
 });

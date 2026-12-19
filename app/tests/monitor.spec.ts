@@ -47,3 +47,125 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
   await expect(page.getByRole("dialog")).not.toContainText("今から何を");
   await capture(page,"diagnosis");
 });
+
+test("管理画面で定期処理と返信後の再開待ちを確認できる",async ({page})=>{
+  await operator(page,192);
+  await page.goto("/admin");
+  const panel=page.locator(".operations");
+  await expect(panel).toContainText("通知配信");
+  await expect(panel).toContainText("返信後1時間以上");
+  await expect(page.locator(".service-alerts .checked")).toContainText("監視の最終確認");
+  for(const width of [390,1280]) {
+    await page.setViewportSize({width,height:900});
+    await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
+    await expect(panel).toBeInViewport();
+    await capture(page,"health-"+width);
+  }
+});
+
+test("端末の改善統計は任意で質問を含まず、閉じたら選択をリセットする",async ({page})=>{
+  await operator(page,193);
+  const samples:Record<string,unknown>[]=[];
+  page.on("request",r=>{if (r.url().endsWith("/api/tasks/signal")) samples.push(r.postDataJSON());});
+  await page.goto("/");
+  const open=page.locator("#ask-hayate");
+  await expect(open).toBeVisible();
+  await page.waitForFunction(() => (window as Window & {takaBoard?:{boardId:()=>string}}).takaBoard?.boardId());
+  await open.click();
+  const dialog=page.locator(".hayate-ask");
+  const ask=async(text:string)=>{
+    await dialog.getByRole("textbox").fill(text);
+    await dialog.getByRole("textbox").press("Enter");
+  };
+  await ask("こんにちは！");
+  await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは");
+  expect(samples).toHaveLength(0);
+  await capture(page,"opt-in");
+  await dialog.locator("[data-enable]").click();
+  await dialog.locator("[data-wrong]").click();
+  await capture(page,"feedback");
+  await dialog.getByRole("button",{name:"使い方",exact:true}).click();
+  await expect(dialog.locator(".intent-rating")).toContainText("ご協力");
+  expect(samples).toMatchObject([{kind:"intent",route:"greeting"},{kind:"feedback",route:"greeting",outcome:"help"}]);
+  for(let i=0;i<5;i++) {
+    const done=page.waitForResponse(r=>r.url().endsWith("/api/tasks/signal"));
+    await ask("架空資料を探して");
+    expect((await (await done).json()).counted).toBe(true);
+  }
+  expect(JSON.stringify(samples)).not.toMatch(/架空資料|こんにちは/);
+  await dialog.locator("[data-stop]").click();
+  await ask("ありがとう");
+  await dialog.locator("[data-enable]").click();
+  await expect.poll(()=>samples.length).toBe(8);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await open.click();
+  await ask("こんにちは！");
+  await expect(dialog.locator("[data-enable]")).toBeVisible();
+  expect(samples).toHaveLength(8);
+  await page.setViewportSize({width:1280,height:840});
+  await page.goto("/admin");
+  const panel=page.locator(".quality:not(.measured)");
+  await expect(panel).toContainText("検索 ／ 0件");
+  await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
+  await capture(page,"quality");
+});
+
+test("相談と担当振り分けの概算を単価から別々に試算する",async ({page})=>{
+  await operator(page,194);
+  await page.route("**/api/admin?section=dashboard*",async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    json.data.performance=["ask","intake"].map((channel,i)=>({
+      channel,version:"gemini-flash-lite-latest / prompt 1",n:12,p50:500,p95:4000,
+      usage:{measured:10,input:100000*(i+1),output:10000},
+    }));
+    await route.fulfill({response,json});
+  });
+  await page.goto("/admin");
+  const panel=page.locator(".measured");
+  await expect(panel).toContainText("使用量不明 2件");
+  await page.getByLabel(/入力単価/).fill("100");
+  await page.getByLabel(/出力単価/).fill("300");
+  await expect(panel.locator("output")).toHaveText(["概算 13 円","概算 23 円"]);
+  for (const width of [390,1280]) {
+    await page.setViewportSize({width,height:950});
+    await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
+    await capture(page,"cost-"+width);
+  }
+  await page.getByLabel(/入力単価/).fill("-1");
+  await expect(panel.locator("output").first()).toContainText("入力してください");
+});
+
+test("通知処理と独立して異常と復旧を表示し、監視取得失敗は不明にする",async ({page})=>{
+  await operator(page,195);
+  let phase=0;
+  await page.route("**/api/admin?section=alerts",async route=>{
+    if (phase===2) return route.fulfill({status:503,json:{}});
+    const response=await route.fetch();
+    const json=await response.json();
+    expect(json.data.jobs).toHaveLength(3);
+    const now=json.data.at;
+    json.data.incidents=[{operation:"tasks.ask",opened:now-300000,
+      reason:"AI_UPSTREAM_429",total:20,errors:5,recovered:phase?now:null},
+      {operation:"notifications",opened:now-300000,
+       reason:"JOB_OVERDUE",total:null,errors:null,recovered:phase?now:null}];
+    await route.fulfill({response,json});
+  });
+  await page.goto("/admin");
+  const panel=page.locator(".service-alerts");
+  await expect(panel.locator(".issue")).toHaveCount(2);
+  await expect(panel).toContainText("5xx 5 件 ／ 20 件");
+  await expect(panel).toContainText("通知配信");
+  await capture(page,"alerts");
+  await page.setViewportSize({width:1280,height:860});
+  await capture(page,"warnings");
+  phase=1;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel.locator(".resolved")).toHaveCount(2);
+  await expect(panel.locator(".issue")).toHaveCount(0);
+  await capture(page,"recovery");
+  phase=2;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel).toContainText("状態は不明");
+});

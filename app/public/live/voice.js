@@ -67,6 +67,7 @@ function enableVoice(field, host, request = false) {
       const text = event.results[event.resultIndex][0].transcript;
       const appended = field.value + text;
       if (field.maxLength >= 0 && appended.length > field.maxLength) return alert("文字数の上限を超えるため追加できません。");
+      if (field.closest(".hayate-ask")) field.dataset.dictated="true";
       field.value = appended;
       field.dispatchEvent(new Event("input", { bubbles: true }));
     };

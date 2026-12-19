@@ -151,14 +151,34 @@ const preferences = (() => {
     const backLink = `<a href="#${back}" class="s-back icon-button" title="${returnTo}" aria-label="${returnTo}">${glyph("back")}</a>`;
     return `<div class="s-page-heading">${backLink}${title}</div>`;
   }
-  let loaded = !live;
+  let loaded = !live, boardFailed = false;
+  function pendingSettings(label, count = 2, kind = "list") {
+    return `<div class="settings-pending" data-settings-pending="${kind}">
+      <span class="sr-only" role="status">${label}を取得しています</span>
+      <div class="s-list settings-placeholder" aria-busy="true">
+        ${Array.from({ length: count }, () =>
+          '<div class="settings-placeholder-line" aria-hidden="true"><i></i><b></b><small></small></div>',
+        ).join("")}
+      </div></div>`;
+  }
+  const boardError = () => '<div class="settings-fetch-error"><p role="alert">設定を取得できませんでした。</p><button type="button" class="s-primary" data-board-retry>再読み込み</button></div>';
+  function boardSettingsState(failed) {
+    if (loaded || boardFailed === failed) return;
+    boardFailed = failed;
+    const [key, id] = location.hash.slice(1).split("/");
+    if (currentPage !== "settings" || !["agents", "projects", "mcp"].includes(key)) return;
+    const refocus = document.activeElement?.matches("#settings-content [data-board-retry]");
+    route(key, id, "");
+    if (refocus) get("#settings-content .settings-up")?.focus({preventScroll:true});
+  }
+  const boardPending = label => boardFailed ? boardError() : pendingSettings(label);
   function listHeading(kind, name, count, description) {
     const label = name + "を追加";
     const summary = count ? description : name + "はまだありません。";
     return `<div class="s-list-heading">
-      <h2>${name}一覧 <small>${loaded ? count : "…"}</small></h2>
+      <h2>${name}一覧 ${loaded ? `<small>${count}</small>` : ""}</h2>
       <button class="s-primary icon-button" type="button" data-action="${kind}" aria-label="${label}" title="${label}" ${kind === "project" && !loaded ? "disabled" : ""}>${glyph("plus")}</button>
-      <p class="s-note">${loaded ? summary : "読み込み中…"}</p>
+      ${loaded ? `<p class="s-note">${summary}</p>` : ""}
     </div>`;
   }
   function update(items, tags, tasks) {
@@ -203,12 +223,13 @@ const preferences = (() => {
     return `<time datetime="${escape(iso)}" title="${full}">${sameDay ? full.slice(-5) : full}</time>`;
   }
   function agentsView(expanded = new Set()) {
+    const guide = live ? `<a class="s-line s-guide-link" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "";
     return (
       listHeading("agent", "エージェント", agents.length,
         live ? `直近5分に通信あり ${agents.filter(a => a.recentlyActive).length}件 · 日本時間`
           : `接続中 ${agents.filter(a => a.active).length}件`,
       ) +
-      `<div class="s-list">${agents
+      (!loaded ? boardPending("AIエージェント") : `<div class="s-list">${agents
         .map((item, i) => {
           const counts = live
             ? `進行中 ${item.work.filter((t) => t.status === "in_progress").length}・確認待ち ${item.work.filter((t) => t.status === "waiting_for_input").length}`
@@ -223,14 +244,13 @@ const preferences = (() => {
         <span class="s-state ${(live ? item.recentlyActive : item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active || item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
         })
-        .join("")}</div>` +
-      (live ? `<a class="s-line s-guide-link" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "")
+        .join("")}</div>`) + guide
     );
   }
   function projectsView() {
     return (
       listHeading("project", "プロジェクト", projects.length, "タスクを分類するタグとして使えます。") +
-      `<div class="s-list s-project-list">${projects
+      (!loaded ? boardPending("プロジェクト") : `<div class="s-list s-project-list">${projects
         .map(
           (
             p,
@@ -239,12 +259,15 @@ const preferences = (() => {
         <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
         <strong>${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}</button>`,
         )
-        .join("")}</div>`
+        .join("")}</div>`)
     );
   }
   let saving;
   async function loadNotices() {
     const panel = get("#email-preferences");
+    if (!panel) return;
+    if (!panel.querySelector("[data-settings-pending]"))
+      panel.innerHTML = pendingSettings("メール通知の設定", 4, "notifications");
     try {
       await saving;
       const settings = await liveBoard.api("notifications");
@@ -252,13 +275,14 @@ const preferences = (() => {
       for (const item of alerts) item[3] = settings[item[4]];
       panel.innerHTML = notificationsView();
     } catch {
+      if (!panel.isConnected) return;
       panel.innerHTML =
-        '<p role="alert">メール通知の設定を読み込めませんでした。</p><button class="s-primary">再読み込み</button>';
+        '<div class="settings-fetch-error"><p role="alert">メール通知の設定を読み込めませんでした。</p><button class="s-primary" type="button">再読み込み</button></div>';
       panel.querySelector("button").onclick = loadNotices;
     }
   }
   function notificationsView() {
-    return `<h3>メール通知</h3>
+    return `${live ? "" : "<h3>メール通知</h3>"}
       <div class="s-list">${alerts
         .map(
           (
@@ -273,7 +297,7 @@ const preferences = (() => {
   function mcpView(i) {
     const agent = agents[i];
     if (live) {
-      if (!agent) return `<p class="s-note" role="status">${loaded ? "エージェントが見つかりません。" : "読み込み中…"}</p>`;
+      if (!agent) return loaded ? '<p class="s-note" role="status">エージェントが見つかりません。</p>' : boardPending("接続設定");
       return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
         <h3>Streamable HTTP</h3>
         <p class="s-lead">Codex・ChatGPT・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
@@ -306,7 +330,7 @@ const preferences = (() => {
     <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
   }
   function accountView() {
-    if (live) return '<div id="account-controls"><p role="status">設定を読み込んでいます…</p></div>';
+    if (live) return `<div id="account-controls">${pendingSettings("アカウント設定", 4, "account")}</div>`;
     return `<h3>プロフィール</h3><div class="s-list">
     <button class="s-line" data-action="name"><span class="s-tile">${glyph("account")}</span><div><strong>${escape(demoName)}</strong><small>kyosuke@example.com</small></div>${glyph("edit")}</button></div>
     <h3>パスキー</h3><p class="s-lead">Face ID、指紋、端末の PIN でログインできます。</p>
@@ -347,7 +371,8 @@ const preferences = (() => {
       const { mount } = await import("/live/account.bundle.js");
       if (host.isConnected) unmountAccount = mount(host, identity);
     } catch {
-      host.innerHTML = '<p role="alert">設定を読み込めませんでした。<a href="/account">アカウント設定を直接開く</a></p>';
+      if (host.isConnected)
+        host.innerHTML = '<div class="settings-fetch-error"><p role="alert">アカウント設定を開けませんでした。</p><a href="/account">アカウント設定を直接開く</a></div>';
     }
   }
   function show(key, i = 0, refreshing = false) {
@@ -357,7 +382,7 @@ const preferences = (() => {
       agents: () => agentsView(agentState?.expanded),
       notifications: live
         ? () =>
-            '<div id="notices"><div id="email-preferences"><p role="status">メール通知を読み込んでいます…</p></div></div>'
+            `<div id="notices"><h3>メール通知</h3><div id="email-preferences">${pendingSettings("メール通知の設定", 4, "notifications")}</div></div>`
         : notificationsView,
       account: accountView,
       display: () => "",
@@ -732,6 +757,7 @@ const preferences = (() => {
   return {
     init,
     update,
+    boardSettingsState,
     route,
     releaseAccount,
     title: (key) => (Object.hasOwn(labels, key) ? labels[key] : ""),

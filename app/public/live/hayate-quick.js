@@ -7,12 +7,12 @@ function hayateTaskIntent(text) {
     /(?:直して|作って|対応して|調べて|確認して)(?:ほしい|ください)?$/.test(value);
 }
 
-function installHayateQuick({ dialog, form, field, section, answer, consent, submit }) {
-  const board = liveBoard.boardId();
+function installHayateQuick({ dialog, form, field, section, answer, consent, submit, board, feedback }) {
   const draft = {};
   let offer;
   let nextAsQuestion;
   function edited() {
+    if (offer) feedback.creation("edit");
     offer = nextAsQuestion = undefined;
     if (draft.attempt?.source !== field.value.trim()) draft.attempt = undefined;
   }
@@ -45,6 +45,7 @@ function installHayateQuick({ dialog, form, field, section, answer, consent, sub
       offer === snapshot && field.value.trim() === snapshot.text;
     continueAsk.onclick = () => {
       if (!current() || draft.pending) return;
+      feedback.creation("switch");
       nextAsQuestion = text;
       form.requestSubmit();
     };
@@ -61,6 +62,7 @@ function installHayateQuick({ dialog, form, field, section, answer, consent, sub
       try {
         const saved = await liveBoard.api("requests", "POST", attempt.payload);
         const stillCurrent = current();
+        if (stillCurrent) feedback.creation("save");
         if (stillCurrent) {
           draft.attempt = undefined;
           field.value = "";
@@ -81,6 +83,7 @@ function installHayateQuick({ dialog, form, field, section, answer, consent, sub
         result.append(heading, detail);
         answer.replaceChildren(result);
       } catch (cause) {
+        if (current()) feedback.creation("error");
         if (current()) status.textContent = cause instanceof TypeError
           ? "通信に失敗しました。接続を確認してもう一度お試しください。" : cause.message;
       } finally {

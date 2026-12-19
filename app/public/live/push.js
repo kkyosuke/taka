@@ -3,6 +3,33 @@ async function disablePush(subscription) {
   return disableDevicePush(subscription);
 }
 
+// These user-facing messages identify the operation, never the push endpoint
+// or the browser/provider's raw error (which may contain device identifiers).
+const pushFailure = {
+  remove: "端末の通知登録を解除できませんでした。接続を確認して、通知設定を開き直してください。",
+  permission: "ブラウザの通知許可を確認できませんでした。サイトの通知設定を確認してください。",
+  replace: "古い通知登録を解除できませんでした。接続を確認して、通知設定を開き直してください。",
+  worker: "ブラウザで通知を準備できませんでした。このページを開き直してお試しください。",
+  subscribe: "ブラウザでプッシュ通知を登録できませんでした。通信を確認して、もう一度お試しください。",
+  save: "ブラウザでの登録はできましたが、TAKAにこの端末を保存できませんでした。もう一度お試しください。",
+};
+
+async function preparePushWorker() {
+  let timeout;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker
+        .register("/push-sw.js", { updateViaCache: "none" })
+        .then(() => navigator.serviceWorker.ready),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error("Push worker preparation timed out")), 10_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function setupPush(panel) {
   const section = document.createElement("section");
   section.className = "device-push";
@@ -85,8 +112,10 @@ async function setupPush(panel) {
     toggle.onclick = async () => {
       toggle.disabled = test.disabled = true;
       note.textContent = "";
+      let stage = "permission";
       try {
         if (enabled || (subscription && (!key || Notification.permission === "denied"))) {
+          stage = "remove";
           await disablePush(subscription);
           subscription = null;
           enabled = false;
@@ -101,15 +130,18 @@ async function setupPush(panel) {
           return;
         }
         if (subscription) {
+          stage = "replace";
           await disablePush(subscription);
           subscription = null;
         }
-        await navigator.serviceWorker.register("/push-sw.js", { updateViaCache: "none" });
-        const worker = await navigator.serviceWorker.ready;
+        stage = "worker";
+        const worker = await preparePushWorker();
+        stage = "subscribe";
         const fresh = await worker.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: key,
         });
+        stage = "save";
         try {
           await liveBoard.api("push", "POST", { endpoint: fresh.endpoint, enabled: true });
         } catch (error) {
@@ -120,9 +152,10 @@ async function setupPush(panel) {
         enabled = true;
         note.textContent = "この端末に返信待ちを通知します。";
       } catch (error) {
-        note.textContent = error.message?.startsWith("通知は5台")
-          ? error.message
-          : "変更を確認できません。通信と通知の許可を確認し、設定を開き直してください。";
+        note.textContent = stage === "save" &&
+          error?.message === "通知は5台までです。ほかの端末の通知をオフにしてください。"
+          ? "通知は5台までです。ほかの端末の通知をオフにしてください。"
+          : pushFailure[stage];
       } finally {
         render();
       }

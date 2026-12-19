@@ -696,3 +696,14 @@ test("get_task accepts a single positive task number", async () => {
   for (const args of [{}, {task_number:0}, {task_number:1.5}, {task_number:3,task_id:"id"}])
     assert.equal((await call("get_task", args)).isError,true);
 });
+
+test("ツール計測はHTTP成功時もisErrorを区別し、計測障害で結果を変えない",async ()=>{
+  const rows:{name:string;failed:boolean}[]=[];
+  const observed:TaskOperations={...tasks,observeTool:async (name,failed)=>{
+    rows.push({name,failed});
+    throw Error("unavailable");
+  }};
+  assert.ok(!(await call("list_projects",{},observed)).isError);
+  assert.equal((await call("list_projects",{},{...observed,projects:async()=>{throw Error("private");}})).isError,true);
+  assert.deepEqual(rows,[{name:"list_projects",failed:false},{name:"list_projects",failed:true}]);
+});

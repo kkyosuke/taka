@@ -88,9 +88,9 @@ const adminLive = (() => {
     logs: log,
   };
   let sequence = 0;
-  async function request(url, payload) {
+  async function request(url, payload, signal) {
     const response = await fetch(url, {
-      cache: "no-store",
+      cache: "no-store", signal,
       ...(payload
         ? {
             method: "POST",
@@ -122,6 +122,7 @@ const adminLive = (() => {
       const target = page;
       const params = new URLSearchParams({
         section: page,
+        period: String(period),
         page: String(pageNo),
         q: query,
         filter: filters[page]?.[filter] || "",
@@ -144,12 +145,18 @@ const adminLive = (() => {
         $(".profile div").innerHTML =
           esc(actor.name) + "<small>" + roleNames[actor.role] + "</small>";
         if (target === "dashboard") {
+          state.performance = data.performance;
+          state.metrics = data.metrics;
+          state.health = data.health && {...data.health, jobs:data.health.jobs.map(j=>({
+            ...j, last:j.success===null ? "記録なし" : date(j.success,true),
+          }))};
           state.today = data.today;
           state.series = data.series;
           state.portions = data.portions;
           state.logs.splice(0, state.logs.length, ...data.logs.map(log));
           state.dashboardStatus = "ready";
           refreshDashboard();
+          void refreshAlerts();
         } else {
           state.total = data[0]?.total ?? 0;
           const rows = config[target].items;
@@ -192,5 +199,33 @@ const adminLive = (() => {
       }
     },
   };
+  let observing=false, previous=new Map();
+  async function refreshAlerts() {
+    if (observing || page!=="dashboard" || state.dashboardStatus!=="ready") return;
+    observing=true;
+    const panel=$(".service-alerts");
+    try {
+      const {data}=await request("/api/admin?section=alerts",undefined,AbortSignal.timeout(12000));
+      if (panel!==$(".service-alerts") || state.dashboardStatus!=="ready") return;
+      const incidents=data.incidents.map(i=>({...i,time:date(i.recovered??i.opened,true)}));
+      const changed=incidents.filter(i=>previous.get(i.operation)!==(i.recovered??i.opened));
+      previous=new Map(incidents.map(i=>[i.operation,i.recovered??i.opened]));
+      renderAlerts({time:date(data.at,true),incidents});
+      if (changed.length) showToast(changed.some(i=>!i.recovered)?"監視で異常を検知しました":"復旧を確認しました");
+      if (data.jobs && state.health && $(".operations")) {
+        const jobs=data.jobs.map(j=>({...j,last:j.success===null?"記録なし":date(j.success,true)}));
+        if (JSON.stringify(jobs)!==JSON.stringify(state.health.jobs)) {
+          state.health.jobs=jobs;
+          const template=document.createElement("template");
+          template.innerHTML=jobPanel(state.health);
+          $(".operations .job-list").replaceChildren(...template.content.querySelector(".job-list").children);
+        }
+      }
+    } catch {
+      if (panel===$(".service-alerts")) renderAlerts(null);
+    } finally { observing=false; }
+  }
+  setInterval(refreshAlerts,60000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden) void refreshAlerts();});
   return state;
 })();

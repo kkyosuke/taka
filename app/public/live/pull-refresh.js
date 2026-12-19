@@ -1,5 +1,7 @@
-// The viewport never bounces. Only a deliberate downward pull from the
-// top of Todo or the task list can ask the board to fetch a fresh snapshot.
+function isPullRefreshPage(page) {
+  return ["todo", "tasks", "schedules", "notices"].includes(page);
+}
+
 function installBoardPullRefresh(refreshBoard) {
   const main = document.querySelector("main");
   const header = document.querySelector("body > header");
@@ -30,7 +32,7 @@ function installBoardPullRefresh(refreshBoard) {
     if (!phone.matches || detailIsOpen() || document.hidden || (window.visualViewport?.scale ?? 1) > 1.02 ||
         document.body.classList.contains("todo-keyboard-open") ||
         document.querySelector("dialog[open]")) return null;
-    if (currentPage !== "tasks" && currentPage !== "todo") return null;
+    if (!isPullRefreshPage(currentPage)) return null;
     return document.getElementById("page-" + currentPage);
   }
 
@@ -144,7 +146,11 @@ function installBoardPullRefresh(refreshBoard) {
   document.addEventListener("touchcancel", cancel, { passive: true, capture: true });
   retry.addEventListener("click", () => void update(surface()));
   phone.addEventListener("change", reset);
-  window.addEventListener("hashchange", reset);
-  window.addEventListener("popstate", reset);
   document.addEventListener("visibilitychange", reset);
+  return {
+    reset,
+    recovered() {
+      if (notice.dataset.state === "error") show();
+    },
+  };
 }

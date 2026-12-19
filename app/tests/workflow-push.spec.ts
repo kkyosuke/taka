@@ -35,6 +35,9 @@ async function browser(page: Page, permission: "default" | "denied" = "default")
         getSubscription: { value: async () => read() },
         subscribe: {
           value: async (options: { applicationServerKey: unknown; userVisibleOnly: boolean }) => {
+            if (sessionStorage.getItem("test-subscribe-failure")) {
+              throw new DOMException("synthetic-sensitive-endpoint", "AbortError");
+            }
             const raw = options.applicationServerKey;
             if (
               !options.userVisibleOnly ||
@@ -156,4 +159,89 @@ test("iPhoneのブラウザではホーム画面からの起動を案内し、�
   await expect(page.locator(".device-push")).toContainText("ホーム画面に追加");
   await expect(page.locator(".device-push button:visible")).toHaveCount(0);
   await capture(page, "push-ios");
+});
+
+
+test("通知をオンにできないとき、ブラウザ登録とTAKA保存の失敗を分けて再試行できる", async ({ page }) => {
+  await setup(page, "push-enablement-errors");
+  let saves = 0;
+  const enablement = (route: import("@playwright/test").Route) => {
+    if (route.request().method() !== "POST" || route.request().postDataJSON().enabled !== true)
+      return route.continue();
+    if (++saves === 1)
+      return route.fulfill({ status: 503, json: { error: "synthetic-sensitive-endpoint" } });
+    return route.continue();
+  };
+  await page.route("**/api/tasks/push", enablement);
+  await browser(page);
+  const enable = page.getByRole("button", { name: "通知をオンにする" });
+  const section = page.locator(".device-push");
+  const status = section.getByRole("status");
+  await page.evaluate(() => sessionStorage.setItem("test-subscribe-failure", "1"));
+  await enable.click();
+  await expect(status).toContainText("ブラウザでプッシュ通知を登録できませんでした");
+  await expect(enable).toBeEnabled();
+  await expect(section.locator("small")).toHaveText("オフ");
+  expect(saves).toBe(0);
+  await expect(section).not.toContainText("synthetic-sensitive-endpoint");
+  await capture(page, "push-browser-enablement-error");
+
+  await page.evaluate(() => sessionStorage.removeItem("test-subscribe-failure"));
+  await enable.click();
+  await expect(status).toContainText("TAKAにこの端末を保存できませんでした");
+  await expect(enable).toBeEnabled();
+  await expect(section.locator("small")).toHaveText("オフ");
+  expect(saves).toBe(1);
+  await expect(section).not.toContainText("synthetic-sensitive-endpoint");
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
+  await capture(page, "push-server-enablement-error");
+
+  await enable.click();
+  await expect(status).toContainText("この端末に返信待ちを通知します");
+  await expect(section.locator("small")).toHaveText("オン");
+  await expect(page.getByRole("button", { name: "テスト通知を送る" })).toBeVisible();
+  expect(saves).toBe(2);
+});
+
+
+test("通知の準備が終わらない端末でも再試行でき、遅れて登録しない", async ({ page }) => {
+  await setup(page, "push-worker-timeout");
+  let saves = 0;
+  await page.route("**/api/tasks/push", (route) => {
+    if (route.request().method() === "POST") saves++;
+    return route.continue();
+  });
+  await browser(page);
+  const enable = page.getByRole("button", { name: "通知をオンにする" });
+  const section = page.locator(".device-push");
+  await expect(enable).toBeEnabled();
+  await page.clock.install();
+  // Do not block actual SW registration, only pause the browser's readiness promise.
+  await page.evaluate(() => {
+    let releaseReady: (() => void) | undefined;
+    const active = navigator.serviceWorker.ready;
+    Object.defineProperty(navigator.serviceWorker, "ready", {
+      get() {
+        document.documentElement.dataset.testPushWaiting = "true";
+        return new Promise<void>((resolve) => {
+          releaseReady = resolve;
+        }).then(() => active);
+      },
+    });
+    document.addEventListener("release-test-worker", () => releaseReady?.(), { once: true });
+  });
+  await enable.click();
+  await expect(page.locator("html")).toHaveAttribute("data-test-push-waiting", "true");
+  await page.clock.runFor(10_100);
+  await expect(section.getByRole("status")).toContainText("ブラウザで通知を準備できませんでした");
+  await expect(enable).toBeEnabled();
+  await expect(section.locator("small")).toHaveText("オフ");
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("release-test-worker"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(saves).toBe(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
 });

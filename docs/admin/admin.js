@@ -314,11 +314,98 @@ function drawChart() {
   };
 }
 const periods = [7, 30, 90];
+function nextCheck(reason) {
+  switch (reason) {
+    case "JOB_OVERDUE": return "定期実行の起動履歴と最終成功時刻を確認";
+    case "JOB_FAILED": return "直近の失敗・再試行件数とジョブの設定を確認";
+    case "AI_NOT_CONFIGURED": return "環境ごとのAI接続設定を確認";
+    case "AI_UPSTREAM_429": return "Gatewayと提供元の利用上限を確認";
+    case "AI_DEADLINE_EXCEEDED":
+    case "AI_TRANSPORT":
+    case "AI_UPSTREAM_HTTP": return "AI通信の所要時間、上流の応答と稼働状況を確認";
+    case "AI_TOOL_REJECTED": return "ツール定義とモデルの版、引数検証を確認";
+    case "AI_INCOMPLETE":
+    case "AI_INVALID_JSON":
+    case "AI_RESPONSE_TOO_LARGE": return "応答の終了理由、サイズ制限と受信処理を確認";
+    case "BOARD_READ_FAILED": return "D1の稼働状況と直近の移行を確認";
+    case "VERSION_CONFLICT": return "再読み込み後の結果を確認";
+    case "ACCESS_DENIED": return "認証と対象操作の権限を確認";
+    default: return "同時刻のシステムログと直近のリリースを確認";
+  }
+}
+function renderAlerts(data) {
+  const el=$(".service-alerts");
+  if (!el) return;
+  if (!data) {
+    el.innerHTML='<div role="alert" class="issue">監視情報を取得できません。次回の確認まで状態は不明です。</div>';
+    return;
+  }
+  const names={notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成","tasks.ask":"相棒の質問",
+    "tasks.requests":"タスク依頼","tasks.board":"ボード取得",tasks:"タスクAPI",auth:"認証",admin:"運営管理",mcp:"MCP"};
+  el.innerHTML=`<div class="checked">監視の最終確認　${esc(data.time)}（日本時間）・1分ごとに確認</div>`+
+    data.incidents.map(i=>`<div class="${i.recovered?"resolved":"issue"}">
+      <strong>${i.recovered?"復旧":"要確認"}　${esc(names[i.operation]||i.operation)}</strong>
+      <span>${esc(i.time)}　${esc(i.reason)}</span>
+      ${i.total===null?"":`<div>検知時の直近5分　5xx ${i.errors} 件 ／ ${i.total} 件</div>`}
+      ${i.recovered?"":`<div>${esc(nextCheck(i.reason))}</div>`}
+    </div>`).join("");
+}
+function performancePanel(rows) {
+  const names={ask:"Gemini 相談",intake:"Gemini 担当振り分け",mcp:"MCP ツール"};
+  const latency=ms=>ms===60000?"12秒超":"≤ "+ms+" ms";
+  return `<section class="panel pad quality measured"><h2>処理時間と概算費用</h2>
+    <p>過去${period}日間の呼び出し。5件以上の区分で、中央値と95パーセンタイルの区間上限を表示します。</p>
+    ${rows.length?rows.map((r,i)=>`<div class="breakdown"><div><strong>${esc(names[r.channel])}</strong>
+      <small>${esc(r.version)}</small><div>中央値 ${latency(r.p50)}　p95 ${latency(r.p95)}</div>
+      ${r.usage?`<div>入力 ${r.usage.input} ・出力 ${r.usage.output} トークン ／ 使用量不明 ${r.n-r.usage.measured}件</div>
+      <output data-cost="${i}">単価未入力</output>`:r.channel==="mcp"?"":"<div>使用量不明または計測5件未満</div>"}</div>
+      <b>${r.n} 件</b></div>`).join(""):"<p>表示できる集計はまだありません。</p>"}
+    ${rows.some(r=>r.usage)?`<p>同一単価で計測できた分のみ試算します。割引・思考トークンなどを除いた参考値です。単価は保存しません。</p>
+    <div class="unit-prices">${["入力","出力"].map((name,i)=>`<label>${name}単価（円／100万トークン）<input type="number" min="0" max="1000000000" step="any" data-price="${i}"></label>`).join("")}</div>`:""}
+    </section>`;
+}
+function updateEstimate() {
+  const [a,b]=Array.from(main.querySelectorAll("[data-price]"),field=>field.validity.valid?field.valueAsNumber:NaN);
+  main.querySelectorAll("[data-cost]").forEach(out=>{
+    const {input,output}=store.performance[+out.dataset.cost].usage;
+    out.textContent=Number.isFinite(a+b)?"概算 "+((input*a+output*b)/1000000).toLocaleString("ja-JP",{maximumFractionDigits:6})+" 円":"単価を入力してください";
+  });
+}
+function qualityPanel(rows) {
+  const sources={intent:"端末の判定",feedback:"意図の回答",ask:"Gemini 相談",intake:"Gemini 担当振り分け",device:"画面幅・入力",create:"作成案の操作",mcp:"MCP ツール"};
+  const names={greeting:"挨拶・お礼",help:"使い方",summary:"集計",create:"作成",ask:"相談",keyword:"自動検索",search:"検索",
+    ai_create:"AI 作成",ai_search:"AI 検索",ai_summary:"AI 集計",shown:"表示",zero:"0件",some:"該当あり",text:"文章回答",
+    ok:"成功",error:"失敗",edit:"編集",save:"登録成功",switch:"質問へ変更",recommend:"推薦",abstain:"推薦なし",failed:"取得失敗",rate_limit:"利用上限",
+    small_voice:"768px未満・音声あり",small_text:"768px未満・文字",large_voice:"768px以上・音声あり",large_text:"768px以上・文字",
+    search_tasks:"検索ツール",show_group:"集計ツール",suggest_task:"作成ツール"};
+  const name=k=>esc(names[k]||k);
+  return `<section class="panel pad quality"><h2>相棒の応答と評価</h2>
+    <p>過去${period}日間。端末の判定と意図の回答は協力者のみ。5件未満の内訳は非表示です。</p>
+    ${rows.length?rows.map(r=>{
+      const [actual,outcome]=r.result.split("/");
+      return `<div class="breakdown"><div><strong>${esc(sources[r.channel])}</strong> <small>${esc(r.version)}</small>
+        <div>${name(actual)}${outcome?(r.channel==="feedback"?" → 希望 ／ ":" ／ ")+name(outcome):""}</div></div><b>${r.n} 件</b></div>`;
+    }).join(""):"<p>表示できる集計はまだありません。</p>"}</section>`;
+}
+function jobPanel(h) {
+  const jobs = {notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成"};
+  const labels = {ok:"正常",failed:"失敗あり",delayed:"遅延",unknown:"記録なし",running:"実行中"};
+  return `<section class="panel pad operations"><h2>処理状況</h2>
+    <div class="job-list">${h.jobs.map(j=>`<div><div class="split"><strong>${esc(jobs[j.job])}</strong>
+    <b class="job-${esc(j.status)}">${esc(labels[j.status])}</b></div>
+    <p>最終成功　${esc(j.last)}</p>
+    <p>${j.processed===null?"未計測":"直近の処理 "+j.processed+" 件 ／ 失敗・再試行 "+j.failures+" 件"}</p></div>`).join("")}</div>
+    <div class="health-counts"><span>返信後1時間以上の再開待ち <strong>${h.waiting} 件</strong>${h.waiting?"（最長 "+Math.floor(h.longestMs/60000)+" 分）":""}</span>
+    <span>進捗更新の遅れ <strong>${h.stalled} 件</strong></span>
+    <span>配信予定から5分以上の滞留　メール <strong>${h.mail} 件</strong> ／ プッシュ <strong>${h.push} 件</strong></span></div></section>`;
+}
 function dashboard() {
   main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p class="period-range"></p></div>
  ${tabs("period", periods.map((d) => "過去" + d + "日"), periods.indexOf(period))}</div>
+ <div class="service-alerts" aria-live="polite"></div>
  <div class="stats"></div>
  <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section><section class="panel pad"><h2>AI 接続の内訳</h2><div class="distribution"></div></section></div>
+ <div class="monitor"></div>
  <section class="recent-logs"><div class="split"><h2>最近のシステムログ</h2><a class="text" href="${url("logs")}" data-page="logs">すべて見る ${icon("next")}</a></div><div class="recent-results"></div></section>`;
   refreshDashboard();
 }
@@ -330,6 +417,7 @@ function refreshDashboard() {
   $(".period-range").textContent = ready ? store.date(period - 1) + " 〜 " + store.date(0) : "—";
   $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
   $(".distribution").innerHTML = distribution(ready);
+  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) + performancePanel(store.performance||[]) + qualityPanel(store.metrics||[]) : "";
   $(".recent-results").innerHTML = ready
     ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
     : statusTable(config.logs.head, failed, false);
@@ -605,7 +693,7 @@ function logDetail(i) {
         const ms = value => value == null ? "未計測" : value + " ms";
         openDialog("障害の詳細", details({
           問い合わせ番号: row.id, 発生日時: l.time, 環境と版: row.environment + " / " + row.release,
-          操作: row.operation, 処理段階: row.stage, 理由: row.reason,
+          操作: row.operation, 処理段階: row.stage, 理由: row.reason, 確認先: nextCheck(row.reason),
           応答: l.code, 上流の応答: row.upstream ?? "記録なし",
           全体: ms(row.elapsed), ボード取得: ms(row.boardMs), AI通信: ms(row.gatewayMs),
         }));
@@ -796,6 +884,7 @@ $("#collapse").onclick = (e) => {
   drawChart();
 };
 main.oninput = (e) => {
+  if (e.target.hasAttribute("data-price")) updateEstimate();
   if (e.target.type === "search") {
     query = e.target.value;
     pageNo = 1;
@@ -817,7 +906,8 @@ document.addEventListener("click", (e) => {
   if (d.dismiss !== undefined) modal.close();
   if (d.period !== undefined) {
     period = periods[+d.period];
-    refreshDashboard();
+    if (hosted) store.load(true);
+    else refreshDashboard();
   }
   if (d.metric !== undefined) {
     metric = +d.metric;

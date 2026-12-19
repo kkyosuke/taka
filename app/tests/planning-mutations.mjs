@@ -12,6 +12,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  localRoute: "public/live/hayate.js",
+  metrics: "src/server/metrics.ts",
+  activity: "src/server/tasks/activity.ts",
+  alerts: "src/server/alerts.ts",
+  health: "src/server/health.ts",
   monitor: "src/server/admin/service.ts",
   diagnostic: "src/server/tasks/ask.ts",
   service: "src/server/tasks/service.ts",
@@ -23,6 +28,13 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["alerts","errors*10>=total","errors*10>total","monitor"],
+  ["alerts","trailing>=3","trailing>=2","monitor"],
+  ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
+  ["localRoute", 'if (!data) return { kind: "loading" };', 'if (!data) return { kind: "ask" };', "hayate"],
+  ["metrics","body.consent!==true","false","monitor"],
+  ["metrics","${n}>=5","${n}>=4","monitor"],
+  ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
   ["diagnostic", "response.status === 429", "false", "monitor"],
   ["queries", "or(eq(task.intake, false), isNotNull(task.assignedAgentId))", "undefined"],
@@ -34,8 +46,8 @@ const cases = [
   ["questions", 'reviewRequired = false', 'reviewRequired = true', "task-contracts"],
   ["options", "NEW.kind <> 'question'", "0"],
   ["options", "type <> 'text'", "0"],
-  ["service", ">= (item.stallAt", "> (item.stallAt"],
-  ["service", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
+  ["activity", ">= (item.stallAt", "> (item.stallAt"],
+  ["activity", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
   ["service", "< 5 * 60_000", "< 10 * 60_000"],
   ["service", "connected &&", "true &&"],
   ["service", "priorities.map(", "[...priorities].reverse().map("],
@@ -74,14 +86,14 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js"])
     cpSync(path, join(dir, path), { recursive: true });
   symlinkSync(
     resolve("../node_modules"),
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications", "task-contracts", "monitor"]);
+  const baseline = run(["planning", "notifications", "task-contracts", "monitor", "hayate"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {

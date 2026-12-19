@@ -2,12 +2,7 @@
 function renderWorkInbox(waiting) {
   const box = $("#work-inbox");
   const pending = rows.filter((r) => r.raw?.pendingProposal || r.raw?.pendingFollowup);
-  const queued = rows.filter(
-    (r) =>
-      !r.raw?.paused &&
-      ((r.raw?.status === "waiting_for_input" && r.raw.latestKind === "reply") ||
-        (r.raw?.status === "in_progress" && ["restart", "handoff"].includes(r.raw.controlKind))),
-  );
+  const queued = rows.filter(r => awaitsAgentResume(r.raw));
   const queue = $("#work-queue");
   queue.hidden = !queued.length;
   const delayed = (r) => r.raw.resumeOverdue || r.raw.stalled;
@@ -291,7 +286,7 @@ function bindWork(root, task, modal) {
         const path = kind ? "/work" : "/proposals/" + card.dataset.proposal + "/decision";
         await liveBoard.api(task.id + path, "POST", input);
         modal?.close();
-        if (!(await liveBoard.sync(true))) location.reload();
+        await liveBoard.syncAfterSave();
       } catch (e) {
         card.inert = false;
         if (restoreToggle && restoreWorkToggleFor === task.id) {
