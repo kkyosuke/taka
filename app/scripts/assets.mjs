@@ -26,7 +26,33 @@ for (const file of rootIcons) {
   await copyFile("../assets/brand/" + file, "public/" + file);
 }
 
+const areas = JSON.parse(await readFile("src/server/forecast-areas.json", "utf8"));
+const displaySettings = `<dialog id="display-settings" aria-labelledby="display-title">
+  <form method="dialog">
+    <header><h2 id="display-title">表示と振動</h2><button value="cancel" aria-label="閉じる">×</button></header>
+    <label>スマホの配色<select name="theme">
+      <option value="auto">時刻に合わせる（19時〜翌5時は夜）</option>
+      <option value="light">ライト</option><option value="dark">ダーク</option>
+    </select></label>
+    <label>空の天気<select name="sky">
+      <option value="off">時刻のみ</option><option value="forecast">地域の予報に合わせる</option>
+      <option value="clear">晴れ</option><option value="cloud">曇り</option>
+      <option value="rain">雨</option><option value="snow">雪</option>
+    </select></label>
+    <div hidden data-district>
+      <label>予報の地域<select name="region">
+        ${areas.map(([code, name]) => `<option value="${code}">${name}</option>`).join("")}
+      </select></label>
+      <small>気象庁の代表地域の予報をもとに今日の空を表示します。位置情報は使用しません。</small>
+      <output aria-live="polite"></output>
+    </div>
+    <label class="vibration"><input type="checkbox" name="haptics">操作時に振動する</label>
+    <small data-vibration></small>
+    <button value="save" class="s-primary">この端末に保存</button>
+  </form>
+</dialog>`;
 const mobileSky = `<div id="mobile-sky" aria-hidden="true">
+  <div class="precipitation"></div>
   <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
     <defs>
       <path id="mobile-sky-cloud" d="M2 63Q2 49 27 46Q39 25 74 29Q93 4 123 4Q164 4 180 24Q207 24 225 43Q247 45 249 56Q257 70 230 73L34 73Q8 72 2 63Z"/>
@@ -179,8 +205,8 @@ ${filterCss}</style>`)
   )
   .replace('<dialog id="w02"></dialog>', "")
   .replace("<body data-authenticated>", () => `<body data-authenticated>
-${mobileSky}`)
-  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"></head>')
+${mobileSky}${displaySettings}`)
+  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
     '<script src="/demo/app.js">',
     '<script src="/live/mobile-sky.js"></script><script src="/demo/app.js">',

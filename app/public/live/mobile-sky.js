@@ -3,7 +3,9 @@
   if (!sky) return;
   function updateLight() {
     const hour = new Date().getHours();
-    sky.dataset.light = hour < 5 || hour >= 19 ? "night"
+    const setting = sky.dataset.theme;
+    sky.dataset.light = setting === "dark" ? "night" : setting === "light" ? "day"
+      : hour < 5 || hour >= 19 ? "night"
       : hour < 9 ? "morning" : hour < 16 ? "day" : "evening";
   }
   updateLight();
@@ -16,6 +18,7 @@
   }
 
   window.takaMobileSky = {
+    updateLight,
     route(page) {
       const mapped = page === "dependencies" ? "tasks" : page === "create" ? "add" : page;
       if (["tasks", "add", "todo", "schedules", "notices"].includes(mapped)) {

@@ -102,6 +102,7 @@ function setupTodoHawk(icon) {
       if (!icon.hasPointerCapture(event.pointerId) || !phone.matches ||
           document.hidden || document.querySelector("dialog[open]")) return;
       dragged = true; // Suppress the link click after a long press.
+      window.takaPulse?.("hold");
       window.openHayate(icon);
     }, 460);
   };
@@ -445,6 +446,7 @@ async function advanceCard(deck, action) {
   const keyboard = deck.querySelector("button:focus-visible");
   deck.inert = true;
   const sending = action === "deliver";
+  if (!sending) window.takaPulse?.("skip");
   const cards = $("#cards");
   window.scrollTo(0, 0);
   // Preserve the launch edge even if the next view has no card toolbar.

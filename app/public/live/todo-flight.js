@@ -209,6 +209,35 @@ window.takaTodoFlight = (() => {
       bridge(start, velocity, contact, quiet, duration), duration, orientation);
   }
 
+  function celebrate() {
+    if (reducedMotion.matches || document.hidden || !todo.hasAttribute("data-todo-compact") ||
+        !$("#badge").hidden || !replay.getClientRects().length) return;
+    // Rotate the live greeting itself so there is only one Hayate.
+    const spin = replay.querySelector("svg").animate([
+      {transform:"translateY(0) rotate(0deg)"},
+      {transform:"translateY(-26px) rotate(180deg)"},
+      {transform:"translateY(0) rotate(360deg)"},
+    ], {duration:740, easing:"ease-in-out"});
+    spin.id = "todo-celebrate";
+    const burst = document.createElement("div");
+    burst.className = "todo-confetti";
+    burst.setAttribute("aria-hidden", "true");
+    replay.parentElement.append(burst);
+    for (let i = 0; i < 24; i++) {
+      const piece = document.createElement("i");
+      burst.append(piece);
+      const x = (i % 2 ? 1 : -1) * (72 + (i * 53) % 88);
+      const y = -45 - (i * 37 % 95);
+      piece.animate([
+        {transform:"translate(0,0) scale(0)"},
+        {transform:`translate(${x*.73}px,${y}px) rotate(150deg)`, opacity:1, offset:.36},
+        {transform:`translate(${x}px,90px) rotate(430deg)`, opacity:0},
+      ], {duration:900, delay:i*7, fill:"both", easing:"ease-in-out"});
+    }
+    Promise.allSettled(burst.getAnimations({subtree:true}).map(a => a.finished))
+      .then(() => burst.remove());
+  }
+
   // The courier has left the viewport with the reply. Sweep back from the
   // same edge, bank past the perch and settle at the real target position.
   function afterCard(sending) {
@@ -241,7 +270,10 @@ window.takaTodoFlight = (() => {
         { opacity: front, transform: "none" },
       ];
     }
-    animate(perch ? "land" : "greet", t => t < 380 ? inbound(t) : settle(t - 380), 690, facing);
+    animate(perch ? "land" : "greet", t => t < 380 ? inbound(t) : settle(t - 380), 690, facing, () => {
+      clearFlight();
+      if (sending && !perch) celebrate();
+    });
   }
 
   // Called before routing hides Todo, while the current bird can still be measured.

@@ -7,7 +7,7 @@ const repeat = icon(
   "M4 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3",
 );
 const avatar = (a) =>
-  `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
+  `<i class="agent" style="background:${colors[a]}" ${liveBoard ? liveBoard.agentLamp(a) : 'aria-hidden="true"'}>${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
 const statusTag = (k) =>
   `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
 const isTaskNumberQuery = (query) => /^#\d+$/.test(query);
@@ -370,7 +370,7 @@ function renderBoard() {
     return;
   }
   const latest = (r) => r.resumed || r.text;
-  const stallTag = '<span class="tag stalled-marker" title="進行中 · 1時間以上進捗なし">停滞中</span>';
+  const stallTag = '<span class="tag stalled-marker" title="担当 AI の最終報告と通信状況を確認してください">停滞中<span class="stall-reason"> · 報告遅れ</span></span>';
   const due = (r) =>
     r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : "";
   const time = (r) => (!liveBoard && r.reply ? "10:30" : r.time);
