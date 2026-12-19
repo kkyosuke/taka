@@ -11,6 +11,13 @@ import {
 import { taskEvent } from "./task.ts";
 import { user } from "./auth.ts";
 
+// The icon is private account presentation, separate from authentication and board files.
+export const profileIcon = sqliteTable("profile_icon", {
+  userId: text("user_id").primaryKey().notNull().references(() => user.id, { onDelete: "cascade" }),
+  revision: text("revision").notNull(),
+  jpeg: text("jpeg").notNull(),
+}, (t) => [check("profile_icon_size", sql`length(${t.jpeg}) BETWEEN 1 AND 65536`)]);
+
 export const notificationTopics = [
   "question",
   "completion",

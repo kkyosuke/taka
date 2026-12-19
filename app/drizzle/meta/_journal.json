@@ -281,6 +281,13 @@
       "when": 1797686204117,
       "tag": "0039_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797720580000,
+      "tag": "0040_profile_icon",
+      "breakpoints": true
     }
   ]
 }

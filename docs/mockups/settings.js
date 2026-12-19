@@ -82,16 +82,30 @@ const preferences = (() => {
     span.textContent = text;
     return span.innerHTML;
   }
-  function identity(name, email) {
+  let iconRevision = document.body.dataset.profileIcon ?? null;
+  function paintProfileIcon() {
+    for (const el of document.querySelectorAll(".initials")) {
+      if (el.querySelector("img")?.dataset.revision === iconRevision) continue;
+      el.querySelector("img")?.remove();
+      if (!iconRevision || !/^[0-9a-f-]{36}$/.test(iconRevision)) continue;
+      const img = document.createElement("img");
+      img.alt = "";
+      img.dataset.revision = iconRevision;
+      img.addEventListener("error", () => img.remove(), { once: true });
+      img.src = "/api/account/profile-icon?v=" + encodeURIComponent(iconRevision);
+      el.append(img);
+    }
+  }
+  function identity(name, email, revision) {
     get("#profile-name").textContent = name;
     get("#profile-email").textContent = email;
-    document
-      .querySelectorAll(".initials")
-      .forEach(
-        (el) =>
-          (el.textContent =
-            Array.from(name.trim()).slice(0, 2).join("").toUpperCase() || ""),
-      );
+    const initials = Array.from(name.trim()).slice(0, 2).join("").toUpperCase();
+    for (const el of document.querySelectorAll(".initials")) {
+      if (el.firstChild?.nodeType === Node.TEXT_NODE) el.firstChild.data = initials;
+      else el.prepend(document.createTextNode(initials));
+    }
+    if (revision !== undefined) iconRevision = revision;
+    if (live) paintProfileIcon();
   }
   function list(current) {
     const trailing = current ? arrow : "";
@@ -135,6 +149,7 @@ const preferences = (() => {
       if (e.target.closest("a,button")) menu.close();
     });
     if (live) {
+      paintProfileIcon();
       fetch("/api/auth/get-session")
         .then((r) => r.json())
         .then((s) => {

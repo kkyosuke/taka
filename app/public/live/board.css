@@ -2365,3 +2365,7 @@ taka-install {
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-hint { display: block; }
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
 }
+
+/* Keep the initials fallback in place without covering the update dot. */
+.initials { position:relative; }
+.initials > img { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; object-fit:cover; }
