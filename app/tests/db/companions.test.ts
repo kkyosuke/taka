@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { accessSync } from "node:fs";
 import { test } from "node:test";
-import { catalog, createCatalog, hayate, nagi, type Companion } from "../../src/ui/companions.ts";
+import { catalog, createCatalog, akane, hayate, nagi, type Companion } from "../../src/ui/companions.ts";
 
 test("相棒の個性を組み替えた3体目も登録・選択・循環できる", () => {
   const visitor: Companion = {
@@ -32,4 +32,13 @@ test("登録された相棒の画像が揃い、飛び出しが狭い画面で�
     assert.ok(takeoff.duration > 0 && Number.isFinite(takeoff.duration));
     for (const width of [320, 390, 800]) assert.ok(Math.abs(takeoff.bend(width)) < width / 2 - 27);
   }
+});
+
+test("本番カタログでアカネがナギの次に選べ、既定値はハヤテのまま", () => {
+  assert.deepEqual(catalog.options.map(({ id }) => id), ["hayate", "nagi", "akane"]);
+  assert.equal(catalog.step(nagi.id, 1), akane);
+  assert.equal(catalog.step(akane.id, 1), hayate);
+  assert.equal(catalog.step(hayate.id, -1), akane);
+  assert.equal(catalog.resolve("akane"), akane);
+  assert.equal(catalog.resolve(), hayate);
 });

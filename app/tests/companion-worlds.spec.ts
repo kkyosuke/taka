@@ -36,7 +36,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await next.press("Enter");
   await expect(next).toBeFocused();
   await expect(picker.getByRole("status")).toHaveText("ナギ");
-  await expect(picker.getByRole("img")).toHaveAccessibleName("全2体のうち2体目");
+  await expect(picker.getByRole("img")).toHaveAccessibleName("全3体のうち2体目");
   await expect(picker.locator("[data-current]")).toHaveCSS("width", "14px");
   await page.getByRole("button", { name: "この端末に保存" }).click();
   await expect(greeting).toHaveAccessibleName(/ひと休みしよう。.*返信待ち 0件/);

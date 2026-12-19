@@ -47,6 +47,20 @@ export const glide: Takeoff = {
   },
 };
 
+export const starlight: Takeoff = {
+  duration: 640,
+  bend: width => -Math.min(62, width * .18),
+  trail(layer, path) {
+    for (let i = 0; i < 9; i++) {
+      const time = this.duration * (.1 + i * .061);
+      const [x, y] = path(time);
+      const side = i % 2 ? 1 : -1;
+      particle(layer, "starlight", [x + side * (10 + i % 3 * 8), y], time, 280,
+        `translate(${side * 12}px,16px) scale(.35)`);
+    }
+  },
+};
+
 function burstPieces(layer: HTMLElement, bubbles: boolean): Animation[] {
   return Array.from({ length: 24 }, (_, i) => {
     const piece = document.createElement("i");
