@@ -430,3 +430,32 @@ main:has(.legal-document) {
     padding: 18px;
   }
 }
+
+.support-panel {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(16px, 4vw, 26px);
+  display: grid;
+  gap: 13px;
+}
+.support-form { display: grid; gap: 7px; }
+.support-form label { font-weight: 600; margin-top: 4px; }
+.support-form textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+  color: var(--ink);
+}
+.support-form button { margin-top: 7px; }
+.support-panel :is(a,input,textarea,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.support-panel a:hover { text-decoration: underline; }
+.support-message { white-space: pre-wrap; color: var(--ink); }
+.support-list { padding: 0; list-style: none; }
+.support-list li { display: grid; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.support-pages { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
