@@ -19,3 +19,15 @@ export const diagnostic = sqliteTable("diagnostic", {
   index("diagnostic_time").on(t.at),
   check("diagnostic_bound", sql`${t.elapsed}>=0 and (${t.upstream} is null or ${t.upstream} between 100 and 599)`),
 ]);
+
+// One row per scheduler, never a record per recipient.
+export const heartbeat = sqliteTable("heartbeat", {
+  job: text("job", { enum: ["notifications","attachments","schedules"] }).primaryKey(),
+  seen: integer("seen").notNull(),
+  success: integer("success"),
+  processed: integer("processed").notNull(),
+  failures: integer("failures").notNull(),
+  pending: integer("pending", { mode:"boolean" }).notNull(),
+}, t => [
+  check("heartbeat_count",sql`${t.processed}>=0 AND ${t.failures}>=0`),
+]);

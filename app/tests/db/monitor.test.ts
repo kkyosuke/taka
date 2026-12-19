@@ -65,3 +65,41 @@ test("上流の障害と応答の検証失敗を区別し、外部本文を保�
     assert.doesNotMatch(JSON.stringify(info),/秘密/);
   }
 });
+
+import { health, jobHealth, recordJob } from "../../src/server/health.ts";
+test("未起動、0件成功、通知5分と添付15分の境界、遅延・失敗・復旧", async t=>{
+  const {db,sqlite}=await fixture(t);
+  const start=Date.parse("2026-01-01T00:00:00+09:00");
+  const jobs=async(minutes:number)=> (await jobHealth(db,start+minutes*60000)).map(j=>j.status);
+  assert.deepEqual(await jobs(0),["unknown","unknown","unknown"]);
+  await recordJob(db,"notifications",0,0,{now:start});
+  await recordJob(db,"attachments",1,0,{now:start});
+  assert.deepEqual(await jobs(4),["ok","ok","unknown"]);
+  assert.deepEqual(await jobs(5),["delayed","ok","unknown"]);
+  assert.deepEqual(await jobs(15),["delayed","delayed","unknown"]);
+  await recordJob(db,"notifications",2,1,{now:start+900000});
+  await recordJob(db,"notifications",0,0,{now:start-1});
+  const [row]=await jobHealth(db,start+900000);
+  assert.equal(row.status,"failed");
+  assert.equal(row.success,start);
+  await recordJob(db,"notifications",0,0,{now:start+960000});
+  assert.equal((await jobs(16))[0],"ok");
+  await assert.rejects(recordJob(db,"notifications",-1,0));
+  sqlite.prepare("INSERT INTO push_subscription(endpoint,user_id,next_at) VALUES('test','a',?)").run(start);
+  assert.equal((await health(db,new Date(start+300000))).push,0);
+});
+
+test("日次は中間ページの失敗を保持し、翌日の未起動を検知", async t=>{
+  const {db}=await fixture(t);
+  const now=Date.parse("2026-01-01T13:00:00+09:00");
+  const today=async(time=now)=>(await jobHealth(db,time))[2];
+  await recordJob(db,"schedules",2,1,{now,more:true});
+  await recordJob(db,"schedules",3,0,{now,continuation:true});
+  assert.equal((await today()).success,null);
+  assert.equal((await today()).processed,5);
+  assert.equal((await today()).status,"failed");
+  await recordJob(db,"schedules",0,0,{now,more:true});
+  await recordJob(db,"schedules",2,0,{now,continuation:true});
+  assert.equal((await today()).success,now);
+  assert.equal((await today(now+(11*60+15)*60000)).status,"delayed");
+});
