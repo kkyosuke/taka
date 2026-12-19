@@ -7,6 +7,7 @@ import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
   generateDay,
   saveSchedule,
+  manageSchedule,
   listSchedules,
 } from "../../src/server/schedules/service.ts";
 import {
@@ -300,6 +301,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     description: "",
     structuredBrief: null,
     workflow: null,
+    ownerEdited: false,
     timeZone: "America/New_York",
     frequency: "daily",
     minute: 30,
@@ -426,4 +428,17 @@ test("定期フローは依存・前回を待ち、次の工程を完了時だ�
   await finish(a.id);
   await claim(b.id);
   assert.equal((await children()).length,2);
+});
+
+test("Webからの予定管理は所有者のみ、他ボードのAIを指定できない",async t=>{
+  const {db,sqlite}=fixture(t);
+  const owner={boardId:"b",userId:"u"};
+  await assert.rejects(manageSchedule(db,actor,{...input,agentId:"a"}),{status:403});
+  await assert.rejects(manageSchedule(db,owner,{...input,agentId:"d"}),{status:404});
+  const plan=await manageSchedule(db,owner,{...input,agentId:"a"});
+  assert.equal(sqlite.prepare("SELECT owner_edited FROM schedule_revision").get()?.owner_edited,1);
+  const patch={schedule_id:plan.id,version:plan.version,enabled:false};
+  await assert.rejects(manageSchedule(db,{boardId:"other",userId:"v"},patch),{status:404});
+  assert.equal((await manageSchedule(db,owner,patch)).enabled,false);
+  await assert.rejects(manageSchedule(db,owner,patch),{status:409});
 });

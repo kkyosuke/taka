@@ -46,6 +46,7 @@ function editRequest(projects, task, parentId, createHost) {
     <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
     <label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>
+    ${task ? "" : `<label>担当 AI <small>任意</small><select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
       ? '<label><input type="checkbox" name="keepUnclassified">未分類のままにする（AIで分類しない）</label>' : ""}
     <div class="plan-inputs">
@@ -61,7 +62,6 @@ function editRequest(projects, task, parentId, createHost) {
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>AI が MCP で引き受けるまで、依頼内容を変更できます。</p>
     </div>
-    ${task ? "" : `<label>担当 AI（任意）<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
@@ -94,32 +94,28 @@ function editRequest(projects, task, parentId, createHost) {
   form.elements.dueOn.value = task?.dueOn ?? draft?.detailed?.dueOn ?? "";
   if (form.elements.intake) form.elements.intake.value = draft?.detailed?.intake ?? "";
   const assignee = form.elements.assignedAgentId;
+  let manualAssignee = draft?.detailed?.manualAssignee ?? false;
   function syncAutoAssignment() {
     if (!autoAssign) return;
-    autoAssign.disabled = !quickMode || Boolean(assignee.value);
-    if (assignee.value) autoAssign.checked = false;
-    autoNote.textContent = assignee.value
-      ? "選んだ担当 AI に割り当てます。"
-      : autoAssign.checked
-        ? "関連する実績をもとにプロジェクトと担当 AI を選びます。外部利用が設定で許可されている場合のみ、分類・匿名の候補番号・実績件数を外部に送信します。"
-        : "プロジェクトと担当 AI は自動で選びません。";
+    autoAssign.disabled = !quickMode;
+    autoNote.textContent = autoAssign.checked
+      ? "関連する実績をもとにプロジェクトと担当 AI を選びます。外部利用が設定で許可されている場合のみ、分類・匿名の候補番号・実績件数を外部に送信します。"
+      : "プロジェクトと担当 AI は自動で選びません。";
   }
   if (autoAssign) autoAssign.onchange = syncAutoAssignment;
   if (assignee) {
     for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
-    assignee.value = draft?.agentId ?? "";
-    let manual = !!draft?.agentId;
-    assignee.addEventListener("change", () => { manual = true; });
+    assignee.value = draft?.detailed?.agentId ?? "";
+    assignee.addEventListener("change", () => { manualAssignee = true; });
     function suggestAgent() {
-      if (manual || form.elements.intake?.value) return;
-      const id = !quickMode && projects.find(p => p.id === projectId.value)?.defaults?.agentId;
+      if (quickMode || manualAssignee || form.elements.intake?.value) return;
+      const id = projects.find(p => p.id === projectId.value)?.defaults?.agentId;
       assignee.value = liveBoard.availableAgents().some(a => a.id === id) ? id : "";
       assignee.onchange();
     }
     projectId.addEventListener("change", suggestAgent);
     assignee.onchange = () => {
       if (assignee.value && form.elements.intake) form.elements.intake.value = "";
-      syncAutoAssignment();
     };
     if (form.elements.intake) form.elements.intake.onchange = () => {
       if (form.elements.intake.value) { assignee.value = ""; assignee.onchange(); }
@@ -205,10 +201,10 @@ function editRequest(projects, task, parentId, createHost) {
     };
   }
   function rememberDraft() {
-      draft.agentId = assignee.value;
       draft.quickText = quickText.value;
       draft.autoAssign = autoAssign.checked;
       draft.detailed = {
+        agentId: assignee.value, manualAssignee,
         title: title.value, description: description.value, projectId: projectId.value,
         dueOn: form.elements.dueOn.value, priority: form.elements.priority.value,
         parentId: form.elements.parentId.value, intake: form.elements.intake?.value,
@@ -242,16 +238,16 @@ function editRequest(projects, task, parentId, createHost) {
         : { projectId: projectId.value || null }),
     };
     try {
-      const attachment = await drawing?.prepare();
+      const attachment = quickMode ? undefined : await drawing?.prepare();
       const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
-      const automatic = quickMode && !assignee.value && autoAssign.checked;
+      const automatic = quickMode && autoAssign.checked;
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", quickMode
-            ? { ...assignment, quickText: quickText.value, requestId: draft.quickId,
+            ? { quickText: quickText.value, requestId: draft.quickId,
                 autoAssign: automatic, ...(automatic ? geminiPermission() : {}) }
             : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
@@ -260,7 +256,6 @@ function editRequest(projects, task, parentId, createHost) {
         catch (error) { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
       }
       if (draft) {
-        delete draft.agentId;
         // Keep the *other* mode's unsent draft; reset only the submitted mode.
         if (quickMode) { draft.quickText = ""; draft.autoAssign = false; draft.quickId = crypto.randomUUID(); }
         else { delete draft.detailed; draft.detailedId = crypto.randomUUID(); }

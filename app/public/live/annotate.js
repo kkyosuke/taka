@@ -10,7 +10,7 @@ function attachDrawing(form) {
       <button type="button">1つ戻す</button><button type="button">画像を外す</button>
       <label><input type="checkbox">画像と座標を現在・引き継ぎ後の担当 AI に共有</label>
     </div><p role="status"></p>`;
-  form.querySelector("footer").before(panel);
+  form.querySelector("[data-detailed-fields]").append(panel);
   const input = panel.querySelector("input");
   const canvas = panel.querySelector("canvas");
   const view = panel.querySelector("div");

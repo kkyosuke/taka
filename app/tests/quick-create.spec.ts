@@ -33,6 +33,8 @@ test("自動の初期値はオフ。オンでだけ保存済みの外部設定�
     await page.getByRole("link", { name: "タスクを追加" }).click();
     await expect(editor.getByRole("textbox")).toHaveCount(1);
     await expect(editor.getByRole("switch", { name: "自動で割り振る" })).not.toBeChecked();
+    await expect(editor.getByRole("checkbox")).toHaveCount(0);
+    await expect(editor.getByRole("combobox")).toHaveCount(0);
     await expect(editor.getByText(/Gemini|テンプレート/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
@@ -58,9 +60,15 @@ test("自動の初期値はオフ。オンでだけ保存済みの外部設定�
   expect(await submit()).not.toHaveProperty("geminiBoardId");
   visibleBoard = boardId;
   await open();
+  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await editor.locator("[name=assignedAgentId]").selectOption(agent.id);
+  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
+  await expect(toggle).toBeEnabled();
   await toggle.check();
   await page.screenshot({ path: test.info().outputPath("switch-on.png"), animations: "disabled" });
-  expect(await submit()).toHaveProperty("geminiBoardId", boardId);
+  const on = await submit();
+  expect(on).toMatchObject({ autoAssign: true, geminiBoardId: boardId });
+  expect(on).not.toHaveProperty("assignedAgentId");
   await expect(page.locator("#w02 .hayate-result")).toContainText("Gemini 利用不可");
   await open();
   await change(false);

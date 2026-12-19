@@ -737,6 +737,7 @@ window.takaBoard = (() => {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
     scheduleTimeline(today);
+    planControls(data);
     const count = (k) => today.filter((r) => r.k === k).length;
     $("#overview").innerHTML =
       `<img src="/brand/mascot.svg" alt=""><div><strong>今日の実行状況${pending ? "" : `　<b>${count(3)}</b> / ${today.length} 件完了`}</strong><small>${pending ? "実行件数を確認中" : `進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}`}</small></div>`;
@@ -777,6 +778,7 @@ window.takaBoard = (() => {
         <span class="hint">${repeat}${p.when}</span>${bar}
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
         ${scheduleBody(p)}
+        <button type="button" class="plan-edit" data-edit-plan="${escapeHtml(p.id)}">予定を編集</button>
         <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })
