@@ -108,6 +108,7 @@ window.takaBoard = (() => {
       location.replace("/consent" + location.hash);
     if (!response.ok) {
       const failure = Error(json.error || "操作に失敗しました。");
+      failure.code = json.code;
       failure.receipt = response.headers.get("X-Taka-Trace");
       throw failure;
     }

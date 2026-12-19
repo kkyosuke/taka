@@ -20,6 +20,8 @@ import {
 } from "../../src/server/db/queries.ts";
 import type { taskEvent } from "../../src/server/db/schema/task.ts";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { configurePush } from "../../src/server/notifications/push.ts";
 import { after, before, test } from "node:test";
 import { readdir, readFile } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -79,6 +81,23 @@ before(async () => {
   await run(
     "INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','one','AI',0),('b','one','AI',0),('c','two','AI',0)",
   );
+});
+
+test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const secret = JSON.stringify(
+    generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ format: "jwk" }),
+  );
+  const endpoint = "https://fcm.googleapis.com/wp/synthetic-d1-push";
+  const save = (i: number) => configurePush(appDb, owner, secret, { endpoint: endpoint + i, enabled: true });
+  try {
+    for (let i = 0; i < 5; i++) assert.deepEqual(await save(i), { enabled: true });
+    assert.deepEqual(await save(0), { enabled: true });
+    assert.deepEqual(await configurePush(appDb, owner, secret, { endpoint: endpoint + 0, check: true }), { enabled: true });
+    await assert.rejects(save(5), { status: 409, code: "PUSH_DEVICE_LIMIT" });
+  } finally {
+    await run("DELETE FROM push_subscription WHERE user_id = ? AND endpoint LIKE ?", owner.userId, endpoint + "%");
+  }
 });
 
 test("D1 上で Better Auth が確認コードを照合しセッションを発行する", async () => {

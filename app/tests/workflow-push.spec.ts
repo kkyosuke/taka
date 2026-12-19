@@ -46,6 +46,7 @@ async function browser(page: Page, permission: "default" | "denied" = "default")
               raw[0] !== 4
             )
               throw Error("invalid subscription options");
+            sessionStorage.setItem("test-subscribe-count", String(1 + Number(sessionStorage.getItem("test-subscribe-count"))));
             sessionStorage.setItem(key, JSON.stringify([...raw]));
             return read();
           },
@@ -135,7 +136,7 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await page.getByRole("button", { name: "ログアウト", exact: true }).click();
   expect((await stopped).ok()).toBe(true);
   await expect(page).toHaveURL(/\/login$/);
-  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).not.toBeNull();
 });
 
 test("端末で通知を拒否した場合もメール通知を操作できる", async ({ page }) => {
@@ -165,11 +166,14 @@ test("iPhoneのブラウザではホーム画面からの起動を案内し、�
 test("通知をオンにできないとき、ブラウザ登録とTAKA保存の失敗を分けて再試行できる", async ({ page }) => {
   await setup(page, "push-enablement-errors");
   let saves = 0;
+  const receipt = "f0000000-0000-4000-8000-000000000000";
   const enablement = (route: import("@playwright/test").Route) => {
     if (route.request().method() !== "POST" || route.request().postDataJSON().enabled !== true)
       return route.continue();
     if (++saves === 1)
-      return route.fulfill({ status: 503, json: { error: "synthetic-sensitive-endpoint" } });
+      return route.fulfill({ status: 503, headers: { "X-Taka-Trace": receipt },
+        json: { code: "PUSH_SAVE_UNAVAILABLE", error: "synthetic-sensitive-endpoint" },
+      });
     return route.continue();
   };
   await page.route("**/api/tasks/push", enablement);
@@ -188,7 +192,8 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
 
   await page.evaluate(() => sessionStorage.removeItem("test-subscribe-failure"));
   await enable.click();
-  await expect(status).toContainText("TAKAにこの端末を保存できませんでした");
+  await expect(status).toContainText("TAKAの端末保存が一時的に利用できません");
+  await expect(status).toContainText("診断ID: " + receipt);
   await expect(enable).toBeEnabled();
   await expect(section.locator("small")).toHaveText("オフ");
   expect(saves).toBe(1);
@@ -201,6 +206,28 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await expect(section.locator("small")).toHaveText("オン");
   await expect(page.getByRole("button", { name: "テスト通知を送る" })).toBeVisible();
   expect(saves).toBe(2);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+});
+
+test("端末の保存後に応答だけ消えても同じ購読でオンを確認する", async ({ page }) => {
+  await setup(page, "push-confirm-lost-response");
+  let writes = 0;
+  await page.route("**/api/tasks/push", async (route) => {
+    if (route.request().method() !== "POST" || route.request().postDataJSON().enabled !== true)
+      return route.continue();
+    writes++;
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort("failed");
+  });
+  await browser(page);
+  const section = page.locator(".device-push");
+  await section.getByRole("button", { name: "通知をオンにする" }).click();
+  await expect(section.locator("small")).toHaveText("オン");
+  expect(writes).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+  await page.reload();
+  await expect(section.locator("small")).toHaveText("オン");
+  expect(writes).toBe(1);
 });
 
 

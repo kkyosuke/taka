@@ -9,6 +9,25 @@ import { accepted } from "../legal.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, value, TaskError, type Input } from "../tasks/validation.ts";
 
+export type PushFailureCode = "PUSH_ENDPOINT_UNSUPPORTED" | "PUSH_DEVICE_LIMIT" |
+  "PUSH_DEVICE_IN_USE" | "PUSH_SAVE_UNAVAILABLE";
+
+export class PushError extends TaskError {
+  readonly code: PushFailureCode;
+  constructor(status: number, message: string, code: PushFailureCode) {
+    super(status, message);
+    this.code = code;
+  }
+}
+
+function hitsDeviceLimit(error: unknown) {
+  // Drizzle and D1 wrap the SQLite abort, sometimes at different depths.
+  for (let level = 0; level < 6 && error instanceof Error; level++, error = error.cause) {
+    if (error.message.includes("push device limit")) return true;
+  }
+  return false;
+}
+
 async function keys(raw: string) {
   try {
     const jwk = JSON.parse(raw);
@@ -39,7 +58,7 @@ function target(raw: unknown) {
     ) ||
     url.pathname.length < 8
   )
-    bad("この通知サービスには対応していません。");
+    throw new PushError(400, "この通知サービスには対応していません。", "PUSH_ENDPOINT_UNSUPPORTED");
   return url;
 }
 
@@ -65,16 +84,17 @@ export async function configurePush(
     return { enabled: false };
   }
   if (input.enabled !== true || !secret) bad();
-  await keys(secret);
   try {
+    await keys(secret);
     await db.insert(sub).values({ endpoint, userId }).onConflictDoNothing();
+    const [row] = await db.select({ id: sub.userId }).from(sub).where(own);
+    if (!row) throw new PushError(403, "この操作は許可されていません。", "PUSH_DEVICE_IN_USE");
   } catch (error) {
-    if (error instanceof Error && String(error.cause ?? error.message).includes("push device limit"))
-      throw new TaskError(409, "通知は5台までです。ほかの端末の通知をオフにしてください。");
-    throw error;
+    if (error instanceof PushError) throw error;
+    if (hitsDeviceLimit(error))
+      throw new PushError(409, "通知は5台までです。ほかの端末の通知をオフにしてください。", "PUSH_DEVICE_LIMIT");
+    throw new PushError(503, "TAKAの端末保存が一時的に利用できません。", "PUSH_SAVE_UNAVAILABLE");
   }
-  const [row] = await db.select({ id: sub.userId }).from(sub).where(own);
-  if (!row) forbidden();
   return { enabled: true };
 }
 
