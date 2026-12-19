@@ -2,7 +2,7 @@
 import { boardVersion } from "./board-version.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { companions, defaultCompanion } from "./companions.mjs";
+import { catalog } from "../src/ui/companions.ts";
 import { deploymentRelease } from "./deployment-release.mjs";
 import {
   copyFile,
@@ -13,14 +13,15 @@ import {
 } from "node:fs/promises";
 await mkdir("public/brand", { recursive: true });
 await mkdir("public/demo", { recursive: true });
-for (const asset of [
-  "icon.svg",
-  "wordmark.svg",
-  ...new Set(companions.flatMap(({ front, profile }) => [front, profile])),
-  "icon-192.png",
-  "icon-512.png",
-]) {
-  await copyFile("../assets/brand/" + asset, "public/brand/" + asset);
+const { options: companions, fallback: defaultCompanion } = catalog;
+for (const asset of new Set([
+  "/brand/icon.svg",
+  "/brand/wordmark.svg",
+  ...companions.flatMap(({ front, profile }) => [front, profile]),
+  "/brand/icon-192.png",
+  "/brand/icon-512.png",
+])) {
+  await copyFile("../assets" + asset, "public" + asset);
 }
 // Browsers may request these files at the site root without reading a link tag.
 const rootIcons = ["favicon.ico", "apple-touch-icon.png"];
@@ -30,12 +31,10 @@ for (const file of rootIcons) {
 
 const areas = JSON.parse(await readFile("src/server/forecast-areas.json", "utf8"));
 const companionArt = await Promise.all(companions.map(async companion => ({
-  ...companion, svg: await readFile("../assets/brand/" + companion.front, "utf8"),
+  ...companion, svg: await readFile("../assets" + companion.front, "utf8"),
 })));
-const companionTemplates = `<div id="companion-artwork" data-default-companion="${defaultCompanion}" hidden>
-  ${companionArt.map(({ id, name, front, profile, courier, svg }) =>
-    `<template data-companion-id="${id}" data-name="${name}" data-front="/brand/${front}"
-      data-profile="/brand/${profile}"${courier ? ` data-courier="${courier}"` : ""}>${svg}</template>`).join("")}
+const companionTemplates = `<div id="companion-artwork" hidden>
+  ${companionArt.map(({ id, svg }) => `<template data-companion-id="${id}">${svg}</template>`).join("")}
 </div>`;
 const displaySettings = `<form id="display-settings" hidden>
     <input type="hidden" name="companion">
@@ -128,22 +127,20 @@ const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
 if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
 // Inline the same mascot used in flight so its wings and head can move independently.
-const defaultArtwork = companionArt.find(({ id }) => id === defaultCompanion);
+const defaultArtwork = companionArt.find(({ id }) => id === defaultCompanion.id);
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
     <div class="hayate-bubble">
-      <h2 id="todo-greeting-text" aria-labelledby="todo-greeting-text todo-greeting-count">お疲れさま！</h2>
+      <h2 id="todo-greeting-text" aria-labelledby="todo-greeting-text todo-greeting-count">${defaultArtwork.greeting}</h2>
       <svg class="hayate-rays" aria-hidden="true" viewBox="0 0 44 40"><path d="M8 18L11 5M17 23L31 10M22 32L38 29"/></svg>
     </div>
     <div class="hayate-scene">
-      <svg class="hayate-cloud" aria-hidden="true" viewBox="0 0 246 64">
-        <path d="M31 56Q4 56 5 45Q6 32 31 31C35 22 43 16 59 18C73 -2 106 -1 119 10C142 -4 172 6 182 21C199 16 215 23 219 34Q240 34 241 45Q242 56 213 56Z"/>
-      </svg>
       <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <button type="button" id="todo-greeting-replay" data-companion-label="{name}にもう一度手を振ってもらう" aria-label="${defaultArtwork.name}にもう一度手を振ってもらう">
         <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.svg}</span></span>
       </button>
     </div>
+    <div id="todo-companion-picker" role="group" aria-label="この端末の相棒を切り替える"></div>
     <div id="todo-greeting-count">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle fill="#1952c6" cx="12" cy="12" r="11"/><path stroke="white" stroke-width="2.4" d="m7 12 3.5 3.5 6.5-7"/></svg>
       <span>返信待ち <strong>0</strong>件</span>
@@ -223,7 +220,7 @@ ${filterCss}</style>`)
   )
   .replace('<dialog id="w02"></dialog>', "")
   .replace("<body data-authenticated>", () => `<body data-authenticated>
-${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.js"></script>`)
+${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.bundle.js"></script>`)
   .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />')
   .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
@@ -305,4 +302,10 @@ await copyFile(
 execFileSync("bun", [
   "build", "src/ui/account.tsx", "--target=browser", "--format=esm",
   "--production", "--minify", "--outfile=public/live/account.bundle.js",
+]);
+
+// Synchronous initial selection before the board and its PWA splash appear.
+execFileSync("bun", [
+  "build", "src/ui/companion.ts", "--target=browser", "--format=iife",
+  "--production", "--minify", "--outfile=public/live/companion.bundle.js",
 ]);
