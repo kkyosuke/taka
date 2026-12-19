@@ -34,7 +34,7 @@ function planLabels(t, full = false) {
     labels.push('<span class="plan-label">サブタスク</span>');
   if (t.childIds.length) {
     const progress = liveBoard.progress(t.id);
-    labels.push(`<span class="plan-label">子 ${t.childIds.length}件${progress ? " · " + progress : ""}</span>`);
+    if (progress) labels.push(progressChart(progress));
   }
   return labels.join("");
 }
@@ -317,12 +317,14 @@ window.takaBoard = (() => {
     panel.hidden = !count;
     if (!count && !dedicated) panel.open = false;
     if (dedicated) panel.open = true;
+    showMorning(data, showNoticePresence);
+    const unread = count + ($("#morning-report").hidden ? 0 : 1);
     const badge = $("#mobile-notice-count");
-    badge.hidden = !count;
-    badge.textContent = count > 99 ? "99+" : count;
-    $("#mobile-notices-link").setAttribute("aria-label", count ? `お知らせ 未確認 ${count}件` : "お知らせ");
+    badge.hidden = !unread;
+    badge.textContent = unread > 99 ? "99+" : unread;
+    $("#mobile-notices-link").setAttribute("aria-label", unread ? `お知らせ 未確認 ${unread}件` : "お知らせ");
     const status = $("#notice-page-status");
-    status.hidden = !dedicated || !!count;
+    status.hidden = !dedicated || !!unread;
     const message = initialError ? "お知らせを取得できませんでした"
       : data ? "新しいお知らせはありません" : "お知らせを読み込んでいます…";
     if (status.textContent !== message) status.textContent = message;
