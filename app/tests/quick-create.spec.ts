@@ -38,9 +38,10 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
     localStorage.setItem("taka:gemini:v1:" + boardId, "yes");
     localStorage.setItem("taka:hayate-routing:v1:other-board", "gemini");
   }, {boardId});
+  let visit = 0;
   const open = async () => {
-    await page.goto("/#tasks");
-    await page.reload();
+    // A fresh document guarantees the latest mocked board availability is read.
+    await page.goto("/?routing-test=" + ++visit + "#tasks");
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await page.getByRole("link", { name: "タスクを追加" }).click();
     await expect(editor.getByRole("textbox")).toHaveCount(1);
