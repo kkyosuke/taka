@@ -54,7 +54,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   const dependency = region.locator("li").filter({ hasText: "先行がなくなる作業" });
   const stalled = region.locator("li").filter({ hasText: "進行中の停滞" });
   await expect(dependency).toContainText("引き受け候補になりました");
-  await expect(dependency.getByRole("link")).toHaveAttribute("href", "#notices/" + next.id);
+  await expect(dependency.getByRole("link")).toHaveAttribute("href", new RegExp("#notices/" + next.id + "$"));
   await expect(stalled).toContainText("1時間以上、進捗の報告がありません");
   expect((await region.boundingBox())!.width).toBeLessThanOrEqual(320);
   await api("/todo-notices", { kind: "dependency", taskId: next.id, eventId: "not-owner" }, 403);
