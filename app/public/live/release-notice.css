@@ -13,54 +13,36 @@
   background: #efa912;
   pointer-events: none;
 }
-#taka-release-item[hidden], #taka-release-notice[hidden] {
-  display: none;
-}
-#taka-release-item {
-  /* The account dialog stays light when the board is in night mode. */
-  --release-ink: #064ac3;
-}
-#taka-release-item .release-menu-entry {
-  min-block-size: 54px;
-  margin: 0;
-  border: 0;
-  border-radius: 10px;
-  color: var(--release-ink);
-  font-weight: 700;
-}
-#taka-release-item .release-menu-entry:is(:hover, :focus-visible) {
-  background: #eff5ff;
-}
-#taka-release-item .release-menu-entry svg {
-  inline-size: 21px;
-  block-size: 21px;
-  flex: none;
-}
 #taka-release-notice {
-  margin: 2px 4px 8px;
-  padding: 8px 10px 3px;
-  border: 1px solid var(--edge, var(--line, #dce5f2));
+  margin: 12px 10px 0;
+  padding: 12px;
+  background: var(--tint);
   border-radius: 12px;
+}
+#taka-release-notice strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--blue);
+}
+#taka-release-warning {
+  margin: 6px 0 10px;
   font-size: 13px;
 }
-#taka-release-notice p { margin: 0; }
 #taka-release-notice .release-notice-actions {
   display: flex;
-  justify-content: flex-start;
-  column-gap: 5px;
+  justify-content: flex-end;
+  gap: 8px;
   flex-wrap: wrap;
 }
-#taka-release-notice :is(a, button) {
-  display: inline-flex;
+#taka-release-notice button {
   width: auto;
   min-block-size: 44px;
   margin: 0;
-  border: 0;
-  border-radius: 8px;
-  padding-inline: 6px;
-  color: var(--release-ink);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
+  padding-inline: 16px;
+  border-radius: 10px;
+  font-size: 14px;
 }
-#taka-release-notice a { text-decoration: underline; }
+#taka-release-notice [data-release-defer]:hover {
+  background: var(--line);
+}
