@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
-import { hasPendingReplies } from "../../src/server/tasks/inbox.ts";
+import { agentInbox, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
 import { controlTask, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
 test("自分宛ての未再開返信だけを読み出し、同じボードや他ボードへ漏らさない", async (t) => {
@@ -40,6 +40,8 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
     sqlite.prepare("SELECT agent_id, last_used_at FROM agent_credential ORDER BY agent_id").all(),
   ];
   const before = snapshots();
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:true,pending_replies:1});
+  assert.deepEqual(await agentInbox(db, peer), {has_pending_replies:false});
   assert.equal(await hasPendingReplies(db, assignee), true);
   assert.equal(await hasPendingReplies(db, peer), false);
   assert.equal(await hasPendingReplies(db, foreign), false);
@@ -62,6 +64,10 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
 
   // Cancellation preserves the reply as the latest historical event, but
   // neither indicates actionable work nor returns an inbox task.
+  const reserved = await saveRequest(db,human,{title:"指定",assignedAgentId:assignee.agentId,requestId:crypto.randomUUID()});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,assigned_ready:1});
+  await recordEvent(db,assignee,reserved.id,"claim",{});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,in_progress:1});
   const cancelled = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "中止" });
   await recordEvent(db, assignee, cancelled.id, "claim", {});
   const q = await recordEvent(db, assignee, cancelled.id, "questions", { version: 1, message: "対象は？" });
