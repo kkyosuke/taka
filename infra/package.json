@@ -16,8 +16,8 @@
   "scripts": {
     "build": "bun build index.ts --target node --format esm --packages external --outfile dist/index.js",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint *.ts *.mjs tests",
-    "test": "node --test tests/*.test.ts",
+    "lint": "oxlint *.ts *.mjs tests ci",
+    "test": "node --test tests/*.test.ts tests/*.test.mjs",
     "test:mutation": "node tests/mutations.mjs"
   }
 }

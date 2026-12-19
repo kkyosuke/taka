@@ -148,3 +148,11 @@ bun run test:e2e
 bun run --cwd app build:worker && bun run --cwd app test:worker
 bash infra/test-preview.sh
 ```
+
+## 公開リポジトリの保護
+
+- PR と main は依存のインストール前に Gitleaks で HEAD の履歴を検査する。標準の検出規則に TAKA の API キー、OAuth トークン、VAPID 秘密鍵、デプロイ設定を加える。検出時は値を伏せて停止する。漏えい時は該当の鍵を失効・再発行し、ログや過去のコミットも調査する。
+- 手元でも GitHub の Settings → Emails から非公開とプライベートメールでの push 禁止を有効にする。表示された noreply アドレスをこのリポジトリの `git config --local user.email` に指定し、信頼した main で `bash infra/ci/setup-hooks.sh` を実行する。既存フックは置換しない。Linux x64 以外では先に Gitleaks 8.30.1 をインストールする。検査規則を更新したら再度セットアップする。
+- コミット前に作成者とコミット実行者の両方、ステージ済みの変更を検査する。過去の履歴や別のクローンには適用されない。画像やログ内の個人情報も公開前に確認する。
+- 管理者は信頼したローカル環境の gh で `node infra/ci/protect.mjs` を実行し、不足時は `node infra/ci/protect.mjs --apply` で適用と再確認を行う。main には PR と最新の verify を要求し、削除・強制 push を禁止する。dev と prd は main に限定し、Secret scanning と Push protection を有効にする。既存の別の保護設定とは自動で置換しない。適用途中に停止した場合は設定を再確認する。管理トークンを Actions に追加しない。
+- ローカル再現は `bash infra/ci/scan.sh history` と `bash infra/ci/test-scan.sh` をフルクローンで実行する。GitHub の Secret scanning は独立した保護機能であり、TAKA 固有の正規表現はリポジトリの検査で扱う。
