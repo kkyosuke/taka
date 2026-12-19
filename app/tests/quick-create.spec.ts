@@ -6,7 +6,7 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
 
-test("Gemini はボードごとに選択を保存し、解除後は依頼に許可を付けない", async ({ page }) => {
+test("ざっくり依頼はテキストだけ。保存済みの Gemini 設定を登録時にボードごとに確認する", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.248" });
   await page.setViewportSize({ width: 320, height: 740 });
   await login(page, "gemini-intake@example.test");
@@ -21,13 +21,19 @@ test("Gemini はボードごとに選択を保存し、解除後は依頼に許�
     await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
   });
   const editor = page.locator("#page-create");
-  const choice = editor.getByRole("checkbox", { name: "Gemini で担当候補を確認する" });
+  const key = "taka:gemini:v1:" + boardId;
+  const change = (enabled: boolean) => page.evaluate(({key, enabled}) => {
+    if (enabled) localStorage.setItem(key, "yes");
+    else localStorage.removeItem(key);
+  }, {key, enabled});
   const open = async () => {
     await page.goto("/#tasks");
     await page.reload();
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await page.getByRole("link", { name: "タスクを追加" }).click();
-    await expect(choice).toBeVisible();
+    await expect(editor.getByRole("textbox")).toHaveCount(1);
+    await expect(editor.getByRole("checkbox")).toHaveCount(0);
+    await expect(editor.getByText(/Gemini|テンプレート/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
   const submit = async () => {
@@ -40,19 +46,18 @@ test("Gemini はボードごとに選択を保存し、解除後は依頼に許�
     return response.request().postDataJSON();
   };
   await open();
-  await expect(choice).not.toBeChecked();
-  await choice.check();
-  expect(await submit()).toHaveProperty("geminiBoardId", boardId);
+  expect(await submit()).not.toHaveProperty("geminiBoardId");
+  await change(true);
   visibleBoard = "other-board";
   await open();
-  await expect(choice).not.toBeChecked();
+  expect(await submit()).not.toHaveProperty("geminiBoardId");
   visibleBoard = boardId;
   await open();
-  await expect(choice).toBeChecked();
-  await choice.uncheck();
-  expect(await submit()).not.toHaveProperty("geminiBoardId");
+  expect(await submit()).toHaveProperty("geminiBoardId", boardId);
+  await expect(page.locator("#w02 .hayate-result")).toContainText("Gemini 利用不可");
   await open();
-  await expect(choice).not.toBeChecked();
+  await change(false);
+  expect(await submit()).not.toHaveProperty("geminiBoardId");
 });
 
 test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
@@ -197,8 +202,11 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
   await login(page, "hayate-board@example.test");
   const ai = await registerAgent(page, "デザイン担当");
   const api = agentClient(page, ai.token);
+  const project = await (await page.request.post("/api/tasks/projects", {
+    headers: { origin: new URL(page.url()).origin }, data: { name: "モバイル開発", color: "#2255aa" },
+  })).json();
   for (const title of ["モバイルの一覧画面を改善", "設定画面のボタン配置"]) {
-    const past = await api("", { title }, 201);
+    const past = await api("", { title, projectId: project.id }, 201);
     await api("/" + past.id + "/claim", {});
     await api("/" + past.id + "/complete", { version: 1, message: "確認済み" });
   }
@@ -213,9 +221,12 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
   expect(initial).toMatchObject({ hayate: "classifying", assignedAgentId: null, status: "pending" });
   const detail = page.locator("#w02");
   await expect(detail.getByRole("button", { name: /担当予定: デザイン担当/ })).toBeVisible();
-  await expect(detail.getByText(/ハヤテが関連する完了実績/)).toBeVisible();
+  await expect(detail.getByText("モバイル開発", { exact: true })).toBeVisible();
+  await expect(detail.locator(".hayate-result")).toContainText("Gemini オフ");
+  await expect(detail.locator(".hayate-result")).toContainText("2件中2件");
   const assigned = await api("/" + initial.id);
-  expect(assigned).toMatchObject({ assignedAgentId: ai.id, status: "pending", events: [] });
+  expect(assigned).toMatchObject({ assignedAgentId: ai.id, projectId: project.id, status: "pending", events: [] });
+  expect(assigned).not.toHaveProperty("hayateDecision");
   await page.goto("/#tasks");
   await page.reload();
   await expect(page.locator("#list").getByRole("button", { name: /担当予定: デザイン担当/ })).toBeVisible();
