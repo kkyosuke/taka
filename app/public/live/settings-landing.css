@@ -332,3 +332,12 @@
 .settings-pending[data-settings-pending=account] .settings-placeholder-line { min-block-size: 58px; }
 .settings-fetch-error { margin-block: 12px; color: var(--bright, var(--ink)); }
 .settings-fetch-error .s-primary { min-block-size: 44px; }
+#settings-menu .board-version {
+  display:block;
+  margin:0 22px 16px;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
