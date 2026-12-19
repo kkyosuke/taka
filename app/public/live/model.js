@@ -1008,6 +1008,7 @@ window.takaBoard = (() => {
     },
     assignmentButton,
     sync,
+    initialRead: () => activeBoardRead?.result,
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,

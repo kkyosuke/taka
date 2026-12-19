@@ -38,6 +38,7 @@ function hayateRoute(data, input, name = "ハヤテ") {
   const help = addressed === q ? q : addressed.replace(/^(?:に|は|の|って)[、,\s]*/, "");
   if (/^(?:何ができ|何が出来|なにができ|使い方|どう使|ヘルプ|help)|タスク.*(?:どうやって|作成方法|作り方|登録方法|追加方法|検索方法|探し方|作成するには|作るには|追加するには|検索するには)/i.test(help))
     return { intent:"help", reply: "「今日の期限」「判断待ち」「朝のレポート」で状況を確認できます。\n「資料を探して」や「#12」でタスクを検索できます。\n「資料を作成して」と頼んで、内容を確認してから「タスクを作成」を押すと登録できます。" };
+  if (!data) return { kind: "loading" };
   if (hayateTopic(addressed) === "morning") return { kind: "morning" };
   const search = q.match(/^(?:検索|探す)[:\s]+(.+)$/) ||
     q.match(/^(.+?)(?:のタスク)?(?:を|で)?(?:探して|検索して|検索)(?:ください)?$/);
@@ -290,7 +291,7 @@ function openHayate(orb = null) {
     </div>
     <section hidden>
       <div class="hayate-answer" aria-live="polite"></div>
-      ${liveBoard.hayateUsesGemini() ? `<details>
+      ${!liveBoard.isReady() || liveBoard.hayateUsesGemini() ? `<details>
         <summary>Gemini に聞く</summary>
         <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
         <button type="button" data-gemini>同意して質問を送る</button>
@@ -320,7 +321,7 @@ function openHayate(orb = null) {
   const submit = form.querySelector("button");
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
-  const consent = section.querySelector("details");
+  let consent = section.querySelector("details");
   const send = section.querySelector("[data-gemini]");
   if (orb) {
     submit.removeAttribute("aria-label");
@@ -367,10 +368,11 @@ function openHayate(orb = null) {
   });
   let generation = 0;
   let question = "";
-  const quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit });
   const history = [];
-  const board = liveBoard.boardId();
-  const feedback = hayateFeedback(dialog,board);
+  let board = liveBoard.boardId();
+  let quick, feedback;
+  // Before the first snapshot, even the availability of Gemini is unknown.
+  if (!board) consent?.remove();
   function remember() {
     const text = answer.innerText.trim();
     if (question && text) {
@@ -389,29 +391,49 @@ function openHayate(orb = null) {
   field.oninput = () => {
     generation++;
     question = "";
-    feedback.clear();
-    quick.edited();
+    feedback?.clear();
+    quick?.edited();
     syncSubmit();
     if (consent) consent.open = false;
     section.hidden = true;
     dialog.classList.remove("has-answer");
   };
-  form.onsubmit = event => {
+  form.onsubmit = async event => {
     event.preventDefault();
     if (composing || form.inert || field.readOnly) return;
     question = field.value.trim();
     if (!question) return field.focus();
-    generation++;
+    const ticket = ++generation;
     field.blur();
     section.hidden = false;
     section.scrollTop = 0;
     dialog.classList.add("has-answer");
-    const data = liveBoard.overview();
     if (consent) consent.hidden = true;
-    if (!data || liveBoard.boardId() !== board) {
+    if (!board && !liveBoard.boardId()) {
+      const local = hayateRoute(null,question,companion.name);
+      if (local.reply) {
+        // Keep pre-board replies local. Don't attach them to a later account.
+        answer.textContent = local.reply;
+        field.value = question = "";
+        syncSubmit();
+        return;
+      }
+      answer.textContent = `${companion.name}が確認しています…`;
+      await liveBoard.initialRead();
+      if (ticket !== generation || !dialog.open) return;
+    }
+    const data = liveBoard.overview();
+    if (!board && data) {
+      board = liveBoard.boardId();
+      if (consent && liveBoard.hayateUsesGemini()) section.append(consent);
+      else consent = null;
+    }
+    if (!board || !data || liveBoard.boardId() !== board) {
       answer.textContent = "ボードを取得できません。画面を開き直してください。";
       return;
     }
+    feedback ??= hayateFeedback(dialog,board);
+    quick ??= installHayateQuick({ dialog, form, field, section, answer, consent, submit });
     feedback.clear();
     const route = hayateRoute(data, question, companion.name);
     const followUp = history.length && consent && /^(?:それ|これ|その件|さっきの|先ほどの|今の話)/.test(question);

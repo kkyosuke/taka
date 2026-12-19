@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  localRoute: "public/live/hayate.js",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
   health: "src/server/health.ts",
@@ -26,6 +27,7 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["localRoute", 'if (!data) return { kind: "loading" };', 'if (!data) return { kind: "ask" };', "hayate"],
   ["metrics","body.consent!==true","false","monitor"],
   ["metrics","${n}>=5","${n}>=4","monitor"],
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
@@ -80,14 +82,14 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js"])
     cpSync(path, join(dir, path), { recursive: true });
   symlinkSync(
     resolve("../node_modules"),
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications", "task-contracts", "monitor"]);
+  const baseline = run(["planning", "notifications", "task-contracts", "monitor", "hayate"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {
