@@ -62,7 +62,6 @@ export async function listTasks(
   const reservedAgent = alias(agent, "reserved_agent");
   const eligible = and(
     readyCandidate(new Date()),
-    or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
     actor.agentId
       ? or(
           assigned ? undefined : isNull(task.assignedAgentId),
