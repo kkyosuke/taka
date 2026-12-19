@@ -11,3 +11,26 @@ function waitingReason(t, now = Date.now()) {
   if (t.status === "in_progress" && t.stalled) return ["報告遅れ","最終報告と担当 AI の通信を確認してください"];
   return null;
 }
+
+// Each level counts its direct children once. A cancelled child no longer blocks completion.
+function childProgress(tasks) {
+  const counts = new Map();
+  for (const {parentId,status} of tasks) {
+    if (!parentId || status === "cancelled") continue;
+    const group = counts.get(parentId) ?? { total:0, done:0 };
+    group.total++;
+    if (status === "completed") group.done++;
+    counts.set(parentId, group);
+  }
+  return counts;
+}
+
+function progressChart({done,total}) {
+  const percent = Math.floor(done * 100 / total);
+  const label = `子タスク ${done}/${total} 完了（${percent}%）`;
+  const gap = total === 1 ? 0 : Math.min(5, 60 / total);
+  return `<span class="child-progress" role="img" aria-label="${label}" title="${label}">
+    <span aria-hidden="true" style="--slice:${360 / total}deg;--gap:${gap}deg;--done:${done * 360 / total}deg"></span>
+    ${done}/${total} 完了 · ${percent}%
+  </span>`;
+}

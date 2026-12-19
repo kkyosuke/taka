@@ -1,3 +1,10 @@
+.child-progress { display:inline-flex; gap:6px; align-items:center; color:#224c89; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; }
+.child-progress > span {
+  width:26px; aspect-ratio:1; border-radius:50%;
+  background:conic-gradient(#2058db var(--done),#d8e3f6 0);
+  mask:repeating-conic-gradient(transparent 0 var(--gap),black var(--gap) var(--slice));
+}
+.detail-labels .child-progress > span { width:34px; }
 .agent-summary small.agent-method { display:inline-block; margin:0 0 0 6px; font-size:11px; }
 .s-line.agent-summary { padding-block:10px; min-height:68px; }
 .agent-summary small.agent-times { display:flex; gap:2px 10px; flex-wrap:wrap; font-size:12px; font-variant-numeric:tabular-nums; }

@@ -47,8 +47,10 @@ function planLabels(t, full = false) {
     labels.push('<span class="plan-label late">停滞中</span>');
   if (!full && t.parentId)
     labels.push('<span class="plan-label">サブタスク</span>');
-  if (!full && t.childIds.length)
-    labels.push(`<span class="plan-label">子 ${t.childIds.length}件</span>`);
+  if (t.childIds.length) {
+    const progress = liveBoard.progress(t.id);
+    if (progress) labels.push(progressChart(progress));
+  }
   return labels.join("");
 }
 const names = ["担当未定"],
@@ -110,7 +112,9 @@ window.takaBoard = (() => {
   }
   let downstreamByTask = new Map();
 
+  let progress = new Map();
   function apply(snapshot) {
+    progress = childProgress(snapshot.tasks);
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
     names.length = colors.length = 1;
@@ -909,6 +913,7 @@ window.takaBoard = (() => {
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,
+    progress: id => progress.get(id),
     availableAgents: () => data?.agents ?? [],
     snoozed: () => data?.snoozed ?? [],
     geminiBoardId: () => data?.geminiBoardId,
