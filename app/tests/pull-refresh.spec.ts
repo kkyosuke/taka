@@ -120,7 +120,7 @@ test("スマホのタスク一覧では上端だけで更新し、検索を保�
   await expect(indicator(page).locator("span")).toHaveText("更新しました");
   expect(attempts).toBe(2);
 
-  await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).tap();
+  await page.locator("#mobile-new-request").tap();
   await pull(start, 0, 97);
   await expect(indicator(page)).toBeHidden();
   expect(attempts).toBe(2);
@@ -199,4 +199,91 @@ test("自動取得中の引っ張りは同じリクエストを待ち、未送�
   await expect(page.locator("#position")).toHaveText(/\/ 2$/);
   expect(requests).toBe(2);
   expect(replies).toBe(0);
+});
+
+test("定期タスク・お知らせでも上端から更新でき、画面と絞り込みを保つ", async ({ page }) => {
+  const { agent, api } = await setup(page, "pull-more-tabs");
+  const task = await api("", { title: "進捗を確認する作業" }, 201);
+  await page.goto("/?pull=tabs#schedules");
+  const active = page.locator("#active").getByRole("button", { name: /^有効/ });
+  await expect(active).toContainText("0");
+  await active.tap();
+  const pull = await finger(page);
+  let reads = 0;
+  await page.route(boardURL, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.schedules = [{ id: "test", createdBy: agent.id, title: "毎朝の集計", enabled: true,
+      timeZone: "Asia/Tokyo", rule: { frequency: "daily", minute: 0, hour: 9 },
+      workflow: { overlap: "parallel", depends_on: [], steps: [] } }];
+    if (++reads === 2) snapshot.todoNotices = [
+      { taskId: task.id, title: task.title, eventId: "event", kind: "stalled", minutes: 60 },
+    ];
+    await route.fulfill({ response, json: snapshot });
+  });
+  for (const tab of ["schedules", "notices"]) {
+    if (tab === "notices") await page.locator('nav a[href="#notices"]').tap();
+    const heading = await page.locator("#page-" + tab + " h1").boundingBox();
+    const bars = await fixedBounds(page);
+    await pull({ x: heading!.x + 6, y: heading!.y + 8 }, 0, 105, async () => {
+      await expect(indicator(page)).toHaveAttribute("data-state", "armed", { timeout: 2000 });
+      await capture(page, "pull-" + tab);
+    });
+    await expect(indicator(page)).toHaveAttribute("data-state", "success");
+    expect(await fixedBounds(page)).toEqual(bars);
+    if (tab === "schedules") {
+      await expect(active).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("#plans")).toContainText("毎朝の集計");
+    } else await expect(page.locator("#todo-notices")).toContainText(task.title);
+  }
+  expect(reads).toBe(2);
+});
+
+test("引いて失敗した表示は再取得成功時と追加画面への移動時に消える", async ({ page }) => {
+  const { api } = await setup(page, "pull-recovered");
+  await api("", { title: "最初の作業" }, 201);
+  await page.goto("/?pull=recovered#tasks");
+  await expect(page.locator("#list")).toContainText("最初の作業");
+  const pull = await finger(page);
+  const failOnce = async () => {
+    await page.route(boardURL, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await pull({ x: 16, y: 95 }, 0, 95);
+    await expect(indicator(page)).toHaveAttribute("data-state", "error");
+  };
+  await failOnce();
+  await capture(page, "pull-error");
+  await api("", { title: "取得成功後の作業" }, 201);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator("#list")).toContainText("取得成功後の作業");
+  await expect(indicator(page)).toBeHidden({ timeout: 2000 });
+  await capture(page, "pull-recovered");
+  // An unchanged snapshot also confirms that connectivity has returned.
+  await failOnce();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(indicator(page)).toBeHidden({ timeout: 2000 });
+  await failOnce();
+  await page.locator("#mobile-new-request").tap();
+  await expect(page.locator("#page-create")).toBeVisible();
+  await expect(indicator(page)).toBeHidden();
+});
+
+test("ボードの応答が止まってもタイムアウトし、再試行できる", async ({ page }) => {
+  const { ask } = await setup(page, "pull-timeout");
+  await ask("再試行時の質問");
+  await page.goto("/?pull=timeout#todo");
+  await expect(page.locator("#cards textarea")).toBeVisible();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route(boardURL, async route => {
+    await hold;
+    await route.abort();
+  }, { times: 1 });
+  const pull = await finger(page);
+  try {
+    await pull({ x: 28, y: 95 }, 0, 96);
+    await expect(indicator(page)).toHaveAttribute("data-state", "loading");
+    await expect(indicator(page)).toHaveAttribute("data-state", "error", { timeout: 18000 });
+    await indicator(page).getByRole("button", { name: "再試行" }).tap();
+    await expect(indicator(page)).toHaveAttribute("data-state", "success");
+  } finally { release(); }
 });
