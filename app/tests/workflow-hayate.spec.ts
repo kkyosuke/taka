@@ -173,3 +173,69 @@ test("Gemini未設定でも挨拶と検索が動き、自由質問には使え�
     if (input === "こんにちは！") await capture(page,"hayate-hello-desktop");
   }
 });
+
+test("初回取得中に開いた質問画面で入力を保ち、取得後に検索・同意・作成案を使える", async ({ page }) => {
+  const { ask } = await setup(page, "ask-before-board");
+  await ask("返信が必要な作業");
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    await hold;
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
+  });
+  let external = 0;
+  await page.route("**/api/tasks/ask", route => {
+    external++;
+    return route.fulfill({ json: { answer: "テスト" } });
+  });
+  await page.goto("/?early#tasks");
+  const dialog = page.locator(".hayate-ask");
+  const input = dialog.getByRole("textbox");
+  const answer = dialog.locator(".hayate-answer");
+  try {
+    await page.locator("#ask-hayate").click();
+    await input.fill("判断待ち");
+    await input.press("Enter");
+    await expect(answer).toContainText("読み込み後");
+    await expect(dialog.locator("[data-gemini]")).toHaveCount(0);
+    await capture(page, "ask-loading");
+  } finally { release(); }
+  await expect(page.locator("#badge")).toHaveText("1");
+  await expect(input).toHaveValue("判断待ち");
+  await input.press("Enter");
+  await expect(answer).toContainText("返信が必要な作業", { timeout: 3000 });
+  await capture(page, "ask-ready");
+  await input.fill("いま何から始める？");
+  await input.press("Enter");
+  await expect(dialog.locator("[data-gemini]")).toBeVisible();
+  expect(external).toBe(0);
+  await input.fill("週末の資料を作成して");
+  await input.press("Enter");
+  await expect(dialog.getByRole("button", { name: "タスクを作成" })).toBeVisible();
+  expect(external).toBe(0);
+});
+
+test("一時停止解除後の再開待ちをTodoと相棒で同じように数える", async ({ page }) => {
+  const { api } = await setup(page, "ask-restart");
+  const { id } = await api("", { title: "再開を待つ依頼" }, 201);
+  const claimed = await api("/" + id + "/claim", {});
+  let version = claimed.version;
+  for (const kind of ["pause", "restart"]) {
+    const result = await page.request.post("/api/tasks/" + id + "/work", {
+      headers: { origin: new URL(page.url()).origin }, data: { kind, version },
+    });
+    expect(result.ok()).toBe(true);
+    version = (await result.json()).version;
+  }
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/?ask-restart#todo");
+  await expect(page.locator("#work-queue summary")).toHaveText(/再開待ち\s*1件/);
+  await page.locator("#ask-hayate").click();
+  const dialog = page.locator(".hayate-ask");
+  await dialog.getByRole("textbox").fill("AIの再開待ち");
+  await dialog.getByRole("button", { name: "質問する" }).click();
+  await expect(dialog.locator(".hayate-answer")).toContainText("再開待ち　1件", { timeout: 3000 });
+  await expect(dialog.getByRole("link")).toContainText("再開を待つ依頼");
+  await capture(page, "ask-restart");
+});

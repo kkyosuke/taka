@@ -16,7 +16,7 @@ function hayateGroups({ tasks, today }) {
     "AIの停滞": tasks.filter(t => t.stalled || t.resumeOverdue),
     "今日の期限": tasks.filter(t => t.dueOn === today && !["cancelled", "completed"].includes(t.status)),
     "今日の完了": completed(start, start + 24 * hour),
-    "AIの再開待ち": tasks.filter(t => t.latestKind === "reply" && t.status === "waiting_for_input"),
+    "AIの再開待ち": tasks.filter(awaitsAgentResume),
   };
 }
 
@@ -230,11 +230,6 @@ function openHayate(orb = null) {
     </div>
     <section hidden>
       <div class="hayate-answer" aria-live="polite"></div>
-      ${liveBoard.hayateUsesGemini() ? `<details>
-        <summary>Gemini に聞く</summary>
-        <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
-        <button type="button" data-gemini>同意して質問を送る</button>
-      </details>` : ""}
     </section>
     <form>
       <label>
@@ -260,8 +255,6 @@ function openHayate(orb = null) {
   const submit = form.querySelector("button");
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
-  const consent = section.querySelector("details");
-  const send = section.querySelector("[data-gemini]");
   if (orb) {
     submit.removeAttribute("aria-label");
     submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
@@ -307,9 +300,23 @@ function openHayate(orb = null) {
   });
   let generation = 0;
   let question = "";
-  const quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit });
   const history = [];
-  const board = liveBoard.boardId();
+  let board = liveBoard.boardId();
+  let quick, consent;
+  // A dialog may open while the first board read is still pending.
+  function bindBoard(data) {
+    board ??= data.boardId;
+    if (data.hayateUsesGemini) {
+      section.insertAdjacentHTML("beforeend", `<details hidden>
+        <summary>Gemini に聞く</summary>
+        <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
+        <button type="button" data-gemini>同意して質問を送る</button>
+      </details>`);
+      consent = section.querySelector("details");
+      consent.querySelector("[data-gemini]").onclick = askGemini;
+    }
+    quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit, board });
+  }
   function remember() {
     const text = answer.innerText.trim();
     if (question && text) {
@@ -328,7 +335,7 @@ function openHayate(orb = null) {
   field.oninput = () => {
     generation++;
     question = "";
-    quick.edited();
+    quick?.edited();
     syncSubmit();
     if (consent) consent.open = false;
     section.hidden = true;
@@ -346,10 +353,15 @@ function openHayate(orb = null) {
     dialog.classList.add("has-answer");
     const data = liveBoard.overview();
     if (consent) consent.hidden = true;
-    if (!data || liveBoard.boardId() !== board) {
-      answer.textContent = "ボードを取得できません。画面を開き直してください。";
+    if (!data) {
+      answer.textContent = "ボードを取得できません。読み込み後にもう一度送信してください。";
       return;
     }
+    if (board && data.boardId !== board) {
+      answer.textContent = "ボードが変わりました。画面を開き直してください。";
+      return;
+    }
+    if (!quick) bindBoard(data);
     const route = hayateRoute(data, question, companion.name);
     const followUp = history.length && consent && /^(?:それ|これ|その件|さっきの|先ほどの|今の話)/.test(question);
     if (route.reply) answer.textContent = route.reply;
@@ -372,7 +384,8 @@ function openHayate(orb = null) {
     }
     remember();
   };
-  if (send) send.onclick = async () => {
+  async function askGemini(event) {
+    const send = event.currentTarget;
     if (!question || question.length > 500 || question !== field.value.trim() || send.disabled ||
         consent.hidden || liveBoard.boardId() !== board) return;
     const ticket = ++generation;
@@ -415,7 +428,7 @@ function openHayate(orb = null) {
         consent.hidden = false;
       }
     } finally { send.disabled = false; }
-  };
+  }
   dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
   function fitViewport() {

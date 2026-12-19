@@ -2,12 +2,7 @@
 function renderWorkInbox(waiting) {
   const box = $("#work-inbox");
   const pending = rows.filter((r) => r.raw?.pendingProposal || r.raw?.pendingFollowup);
-  const queued = rows.filter(
-    (r) =>
-      !r.raw?.paused &&
-      ((r.raw?.status === "waiting_for_input" && r.raw.latestKind === "reply") ||
-        (r.raw?.status === "in_progress" && ["restart", "handoff"].includes(r.raw.controlKind))),
-  );
+  const queued = rows.filter(r => awaitsAgentResume(r.raw));
   const queue = $("#work-queue");
   queue.hidden = !queued.length;
   const delayed = (r) => r.raw.resumeOverdue || r.raw.stalled;
