@@ -35,8 +35,9 @@ try {
     }
   }
   check("config", [
-    ['const gateway = stack === "dev"', 'const gateway = true'],
-    ["gateway && env.GEMINI_API_KEY", "env.GEMINI_API_KEY"],
+    ['"taka-intake-" + stack', '"taka-intake-dev"'],
+    ['const geminiApiKey = env.GEMINI_API_KEY', 'const geminiApiKey = stack === "dev" && env.GEMINI_API_KEY'],
+    ["rateLimitingLimit: 5", "rateLimitingLimit: 50"],
     ["{16,512}", "{15,512}"],
     ["authentication: true", "authentication: false"],
     ["byokOnly: true", "byokOnly: false"],

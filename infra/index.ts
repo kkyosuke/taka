@@ -32,10 +32,8 @@ export const attachmentBucketName = attachments.name;
 export const databaseId = db.id;
 export const url = origin;
 
-// Removing the key removes the active dev bindings and preserves the gateway.
-const gateway = cfg.gateway
-  ? new cf.AiGateway("intake-gateway", cfg.gateway, { protect: true })
-  : undefined;
+// Removing the key disables the binding without deleting the stack's gateway.
+const gateway = new cf.AiGateway("intake-gateway", cfg.gateway, { protect: true });
 
 function worker(baseName: string) {
   const name = baseName + cfg.workerSuffix;
@@ -149,7 +147,7 @@ const live = deploy("web", web, {
     { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
     { type: "plain_text", name: "TAKA_SIGNUP_POLICY", text: cfg.signupPolicy },
     { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
-    ...(gateway && cfg.geminiApiKey
+    ...(cfg.geminiApiKey
       ? [
           { type: "ai", name: "AI" },
           { type: "plain_text", name: "INTAKE_GATEWAY", text: gateway.aiGatewayId },

@@ -14,7 +14,7 @@ on:
         options: [dev, prd]
       action:
         type: choice
-        description: 差分確認・反映・Gemini 疎通確認（dev 限定）
+        description: 差分確認・反映・Gemini 疎通確認（prd は main 限定）
         required: true
         default: preview
         options: [preview, up, gateway-check]
@@ -66,8 +66,9 @@ jobs:
   gateway_check:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' &&
-      inputs.target == 'dev' && github.ref_type == 'branch'
-    environment: dev
+      ((inputs.target == 'dev' && github.ref_type == 'branch') ||
+       (inputs.target == 'prd' && github.ref == 'refs/heads/main'))
+    environment: ${{ inputs.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -76,6 +77,7 @@ jobs:
       - name: Check Gemini through AI Gateway with one synthetic example
         run: node app/scripts/check-intake-gateway.ts
         env:
+          TAKA_STAGE: ${{ inputs.target }}
           CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
 
@@ -129,8 +131,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
-          GEMINI_API_KEY: ${{ env.TARGET == 'dev' && secrets.GEMINI_API_KEY || '' }}
           TAKA_VAPID_JWK: ${{ secrets.TAKA_VAPID_JWK }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}
