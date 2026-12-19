@@ -204,7 +204,7 @@ const preferences = (() => {
     return (
       banner(
         live ? `<b>${agents.filter(a=>a.recentlyActive).length}</b> / ${agents.length} 通信あり` : `<b>${connected}</b> / ${agents.length} 接続中`,
-        live ? "直近5分の通信を集計。最終通信は日本時間です。" : "AI エージェントの接続状況",
+        live ? "直近5分の通信を集計。担当巡回は自分宛ての依頼・返信・作業を検索した最終時刻です（日本時間）。" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
         .map((item, i) => {
@@ -215,6 +215,7 @@ const preferences = (() => {
       <a class="s-line" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
         <div><strong>${escape(item.name)}</strong><small>${live ? "最終通信" : "最終接続"}　${item.last}</small>
+          ${live ? `<small>担当巡回　${item.lastPatrolAt ? formatTime(item.lastPatrolAt) : "未確認"}</small>` : ""}
           ${live && (item.oauth || item.active || !item.work.length) ? `<small>${item.oauth ? "OAuth　" : ""}${item.active ? "API キー　" : ""}${item.work.length ? "" : counts}</small>` : ""}</div>
         <span class="s-state ${(live ? item.recentlyActive : item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active || item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
