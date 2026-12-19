@@ -163,3 +163,52 @@ test("更新を別タブで開いてもTodoの返信下書きと現在の画面�
   await expect(dot).toHaveCount(0);
   await expect(draft).toHaveValue("");
 });
+
+for (const mode of ["display-mode", "ios-standalone"] as const) {
+  test(`単独起動 (${mode}) では別タブを案内せず、保留または同じ画面を更新できる`, async ({ page, context }) => {
+    await setup(page, `release-${mode}`);
+    await page.addInitScript((mode) => {
+      if (mode === "ios-standalone") {
+        Object.defineProperty(navigator, "standalone", { value: true });
+      } else {
+        const matchMedia = window.matchMedia.bind(window);
+        window.matchMedia = (query) => matchMedia(query === "(display-mode: standalone)" ? "all" : query);
+      }
+    }, mode);
+    let loaded = current;
+    await markBoard(page, () => loaded);
+    let observed = newer;
+    await context.route("**/api/release", (route) => route.fulfill({ json: observed }));
+    await page.clock.install();
+    await page.goto("/?test=pwa-release#tasks");
+    await expect(page.getByRole("heading", { name: "タスク一覧" })).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(page.locator("#profile[data-release-available]")).toBeVisible();
+    const profile = page.getByRole("button", { name: "設定を開く" });
+    const entry = page.getByRole("button", { name: "更新する", exact: true });
+    const panel = page.getByRole("region", { name: "バージョン更新" });
+    await profile.click();
+    await entry.click();
+    await expect(panel.getByText(/未送信の入力/)).toBeFocused();
+    await expect(panel.locator("a")).toBeHidden();
+    await expect(panel.getByRole("button", { name: "この画面を更新" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "アプリを更新" })).toBeVisible();
+    if (mode === "display-mode") await capture(page, "release-standalone-390");
+    await panel.getByRole("button", { name: "あとで" }).click();
+    await expect(entry).toBeHidden();
+    await expect(page).toHaveURL(/#tasks$/);
+    await expect(page.locator('meta[name="taka-release"]')).toHaveAttribute("content", `${current.sequence}:${current.revision}`);
+    observed = { sequence: 102, revision: "c".repeat(16) };
+    await page.clock.fastForward(302000);
+    await expect(entry).toBeVisible();
+    await entry.click();
+    loaded = observed;
+    await Promise.all([
+      page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame() }),
+      panel.getByRole("button", { name: "アプリを更新" }).click(),
+    ]);
+    await expect(page).toHaveURL(/#tasks$/);
+    await expect(page.locator('meta[name="taka-release"]')).toHaveAttribute("content", `${loaded.sequence}:${loaded.revision}`);
+    expect(context.pages()).toHaveLength(1);
+  });
+}

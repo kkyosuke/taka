@@ -43,6 +43,17 @@ function install() {
   const entry = item.querySelector(".release-menu-entry");
   const panel = item.querySelector("#taka-release-notice");
   const open = panel.querySelector("a");
+  const standalone = window.matchMedia("(display-mode: standalone)");
+  const reload = panel.querySelector("[data-release-reload]");
+  function updateDisplayMode() {
+    // Match TAKA's manifest. Safari on iOS also exposes a standalone flag.
+    const inApp = standalone.matches || navigator.standalone === true;
+    if (inApp && document.activeElement === open) reload.focus();
+    open.hidden = inApp;
+    reload.textContent = inApp ? "アプリを更新" : "この画面を更新";
+  }
+  updateDisplayMode();
+  standalone.addEventListener?.("change", updateDisplayMode);
   const status = document.createElement("p");
   status.className = "sr-only";
   status.id = "taka-release-status";
@@ -90,7 +101,7 @@ function install() {
     postponed = latest?.revision;
     hide();
   });
-  panel.querySelector("[data-release-reload]").addEventListener("click", () => location.reload());
+  reload.addEventListener("click", () => location.reload());
   open.addEventListener("click", openHere);
   window.addEventListener("hashchange", openHere);
   window.addEventListener("popstate", openHere);
