@@ -1,1 +1,0 @@
-ALTER TABLE `schedule_revision` ADD `structured_brief` text;

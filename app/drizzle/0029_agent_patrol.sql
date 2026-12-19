@@ -1,1 +1,0 @@
-ALTER TABLE `agent` ADD `last_patrol_at` integer;

@@ -1,1 +1,0 @@
-ALTER TABLE `task` ADD `hayate_decision` text;

@@ -1,1 +1,0 @@
-ALTER TABLE `task_attachment` ADD `annotations` text;

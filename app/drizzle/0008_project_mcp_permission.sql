@@ -1,1 +1,0 @@
-ALTER TABLE `agent` ADD `manage_projects` integer DEFAULT false NOT NULL;
