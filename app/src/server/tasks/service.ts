@@ -351,6 +351,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
+    boardId,
     snoozed: await db.select({ questionId: snooze.questionId, until: snooze.until })
       .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
       .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),

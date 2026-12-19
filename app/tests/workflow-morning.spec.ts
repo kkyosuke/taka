@@ -1,0 +1,25 @@
+import { test, expect } from "@playwright/test";
+import { setup, capture } from "./workflow";
+
+test("朝の報告から判断待ちの内訳を確認し、その日は閉じたまま", async ({page}) => {
+  const {ask} = await setup(page,"dawn");
+  await ask("イベントの会場を確認");
+  await page.clock.setFixedTime(new Date("2026-12-21T07:30:00+09:00"));
+  await page.route("**/api/tasks/board", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.today = "2026-12-21";
+    data.tasks[0].createdAt = "2026-12-19T10:00Z";
+    await route.fulfill({response,json:data});
+  });
+  await page.reload();
+  const panel = page.locator("#morning-report");
+  await expect(panel).toContainText("判断が必要");
+  await panel.locator("summary").first().click();
+  await expect(panel.locator("a")).toContainText("イベントの会場を確認");
+  await capture(page,"morning");
+  await panel.locator("button").click();
+  await page.reload();
+  await expect(page.locator("#cards h1")).toBeVisible();
+  await expect(panel).toBeHidden();
+});

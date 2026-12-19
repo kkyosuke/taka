@@ -141,6 +141,7 @@ function renderTodo() {
     });
     return;
   }
+  if (liveBoard) showMorning(liveBoard.overview());
   const openQuestions = questions.filter((r) => r.k === 2 && !r.reply);
   const waiting = orderTodoWaiting(liveBoard ? showLater(openQuestions) : openQuestions);
   const n = waiting.length;
