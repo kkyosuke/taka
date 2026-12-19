@@ -357,6 +357,7 @@ main:has(.legal-document) {
 .legal-item p {
   margin-top: 6px;
 }
+.routing-preference label,
 .legal-item label {
   display: flex;
   align-items: center;
@@ -364,6 +365,7 @@ main:has(.legal-document) {
   min-height: 46px;
   cursor: pointer;
 }
+.routing-preference input,
 .legal-item input {
   width: 21px;
   height: 21px;
