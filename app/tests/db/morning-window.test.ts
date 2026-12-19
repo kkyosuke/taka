@@ -13,6 +13,7 @@ test("朝のレポートは日本時間の5時から正午未満。利用開始�
   const now = new Date("2026-12-20T19:59:59Z");
   let dismissed = "";
   const show = runInNewContext(
+    readFileSync("public/live/queue.js","utf8") + "\n" +
     readFileSync("public/live/hayate.js","utf8") + "\n" +
     readFileSync("public/live/morning.js","utf8") + "\nshowMorning",
     {

@@ -1016,7 +1016,6 @@ window.takaBoard = (() => {
     initialRead: () => activeBoardRead?.result,
     syncAfterSave,
     isReady: () => !!data,
-    hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,
     searchConversation,
     progress: id => progress.get(id),

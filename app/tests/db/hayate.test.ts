@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
-const query = runInNewContext(readFileSync("public/live/hayate.js", "utf8") + "\n(data, input) => hayateRoute(data, input).items ?? []");
+const source = ["queue", "hayate"].map(name => readFileSync(`public/live/${name}.js`, "utf8")).join("\n");
+const query = runInNewContext(source + "\n(data, input) => hayateRoute(data, input).items ?? []");
 test("昨夜はJST18時以上6時未満、回答後は人の判断に含めない", () => {
   const data = { today: "2026-12-21", tasks: [
     { status: "completed", completedAt: "2026-12-20T09:00Z", number: 12 },
@@ -17,7 +18,7 @@ test("昨夜はJST18時以上6時未満、回答後は人の判断に含めな�
 });
 
 test("モバイルの挨拶は、停滞を重複表示せず、期限とねぎらいは残す",()=>{
-  const mood=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateReaction");
+  const mood=runInNewContext(source+"\nhayateReaction");
   const today="2026-12-20", done={status:"completed",completedAt:"2026-12-20T00:00Z"};
   assert.equal(mood({today,tasks:[done]})[0],"celebrate");
   assert.equal(mood({today,tasks:[done,{dueOn:today}]})[0],"watch");
@@ -28,7 +29,7 @@ test("モバイルの挨拶は、停滞を重複表示せず、期限とねぎ�
 });
 
 test("文字でも音声でも朝のレポートを呼び出せる",()=>{
-  const topic=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateTopic");
+  const topic=runInNewContext(source+"\nhayateTopic");
   assert.equal(topic("朝のレポートを見せて"),"morning");
   assert.equal(topic("おはよう！"),"morning");
   assert.equal(topic("今日のハイライト"),"tasks");
@@ -36,7 +37,7 @@ test("文字でも音声でも朝のレポートを呼び出せる",()=>{
 });
 
 test("挨拶・使い方・検索・自由質問を分け、日付の違う集計を混ぜない", () => {
-  const route = runInNewContext(readFileSync("public/live/hayate.js", "utf8") + "\nhayateRoute");
+  const route = runInNewContext(source + "\nhayateRoute");
   const data = { today:"2026-12-31", tasks:[
     {title:"期限の確認", number:1, dueOn:"2027-01-01"},
     {title:"公開", number:2, status:"completed", completedAt:"2026-12-30T14:59Z"},
@@ -61,4 +62,17 @@ test("挨拶・使い方・検索・自由質問を分け、日付の違う集�
   assert.equal(route(data,"#999").items.length,0);
   for (const q of ["どれから始める？","来週の期限は？","それを詳しく","なぜ止まったの？"])
     assert.equal(route(data,q).kind,"ask");
+});
+
+test("再開待ちは返信・引き継ぎ・停止解除を含み、一時停止中と再開後を含まない", () => {
+  const tasks = [
+    { status: "waiting_for_input", latestKind: "reply" },
+    { status: "in_progress", controlKind: "handoff" },
+    { status: "in_progress", controlKind: "restart" },
+    { status: "in_progress", controlKind: "restart", paused: true },
+    { status: "waiting_for_input", latestKind: "question" },
+    { status: "in_progress", latestKind: "resume" },
+    { status: "completed", controlKind: "restart" },
+  ];
+  assert.deepEqual(query({ today: "2026-12-19", tasks }, "再開待ち"), tasks.slice(0, 3));
 });
