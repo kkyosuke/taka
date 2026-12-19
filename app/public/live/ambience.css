@@ -118,7 +118,15 @@
     & #page-notices #todo-notices a { color:var(--accent); }
     & #cards .mine .task-message, & #cards .mine .task-message a { color:var(--ink); }
     & nav .home, & nav a[aria-current=page] { background:transparent; }
-    & #cards .deck .question .ask-label, & #cards .ask-label time { color:#ffda88; }
+    & #cards {
+      & .cardtitle .project-label { background:#233f6b; }
+      & .question :is(.ask-label, .ask-label time, .todo-question-toggle) { color:#ffda88; }
+      & :is(.todo-context,.todo-downstream) { --line:var(--edge); }
+      & :is(.todo-context summary,.todo-downstream a,.reports time) { color:var(--accent); }
+      & .todo-context, & .reports li { color:var(--soft); }
+      & .todo-context strong { color:var(--bright); }
+    }
+    & :is(#cards,#w02) .jiku-fence { color:var(--ink); }
     & #plans :is(.meta span:last-child, .plan-title svg, .schedule-description, .runs small),
     & #plans .runs time, & #plans .plan-agent small { color:var(--soft); }
     & #list .meta :is(time,.due), & #cards .due { color:var(--soft); }
@@ -178,7 +186,6 @@
       & :is(.reply textarea,.work-card textarea,.work-card select) {
         background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
       }
-      & .jiku-fence { color:var(--ink); }
       & .review-decision__choices label {
         --choice-ink:var(--soft); --choice-soft:#172c4c; --choice-active:#304c73; --choice-edge:#526e92;
       }
