@@ -1,0 +1,270 @@
+import { expect, test, type Page } from "@playwright/test";
+import { setup, capture } from "./workflow";
+import { authenticate, confirmPolicies } from "./task-client";
+
+const center = "#todo-greeting-replay .hayate-lift svg";
+const card = ".deck:not(.outgoing) .todo-perched-bird";
+const orb = "nav .home-icon .bird";
+const menu = "#settings-menu";
+const traveler = ".settings-traveler";
+const up = ".settings-up";
+
+async function trip(page: Page, source: string, name: string) {
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await expect(page.locator(source)).toBeVisible();
+  await capture(page, name + "-before");
+  await page.locator("#profile").click();
+  const link = page.locator(menu + ' a[href="#account"]');
+  await expect(link).toBeVisible();
+  // Compare geometry in the very same frame: the empty-state bird floats.
+  const start = await link.evaluate((a: HTMLAnchorElement, selector) => {
+    const box = document.querySelector(selector)!.getBoundingClientRect();
+    a.click();
+    const flight = document
+      .querySelector(".settings-traveler")!
+      .getBoundingClientRect();
+    return {
+      x: flight.left + flight.width / 2 - box.left - box.width / 2,
+      y: flight.top + flight.height / 2 - box.top - box.height / 2,
+      size: flight.height - box.height,
+      birds: document.querySelectorAll(".settings-traveler").length,
+      opacity: getComputedStyle(document.querySelector(".settings-hayate")!)
+        .opacity,
+    };
+  }, source);
+  for (const n of [start.x, start.y, start.size])
+    expect(Math.abs(n)).toBeLessThan(2);
+  expect(start.birds).toBe(1);
+  expect(start.opacity).toBe("0");
+  await expect(page.locator(traveler)).toHaveCount(0);
+  await expect(page.locator(".settings-hayate")).toBeVisible();
+  await expect(page.locator(orb)).toBeHidden();
+  await expect(page.locator(".profile-editor")).toBeVisible();
+  await capture(page, name + "-landed");
+  await page.locator(up).click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-settings-flight",
+    "out",
+  );
+  await expect(
+    page.locator(source === center ? "#todo-greeting-replay" : source),
+  ).toHaveCSS("opacity", "0");
+  const navigationAboveSheet = await page.evaluate(() => {
+    const z = (selector: string) =>
+      Number(getComputedStyle(document.querySelector(selector)!).zIndex);
+    return z("body > header") > z(".settings-departure");
+  });
+  expect(navigationAboveSheet).toBe(true);
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await expect(link).toBeFocused();
+  await expect(page.locator(traveler + ", .settings-departure")).toHaveCount(0);
+  await expect(page.locator(source)).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
+test("中央とカード上のハヤテから着地し、元のTodoとメニューに戻る", async ({
+  page,
+}) => {
+  const { ask } = await setup(page, "meadow");
+  await page.goto("/?landing#todo");
+  await expect(page.locator(center)).toBeVisible();
+  await expect(page.locator("#cards")).toHaveAttribute(
+    "data-todo-state",
+    "ready",
+  );
+  await trip(page, center, "center");
+  await ask("イベントのお知らせを確認");
+  await page.reload();
+  await expect(page.locator(card)).toBeVisible();
+  await trip(page, card, "card");
+  await page.locator('nav a[href="#tasks"]').click();
+  await trip(page, orb, "orb");
+  await expect(page).toHaveURL(/#tasks$/);
+});
+
+test("動きを減らしても設定を行き来でき、プロフィール変更を反映してPCでも使える", async ({
+  page,
+}) => {
+  await setup(page, "maple");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?landing#tasks");
+  // Observe even a transient flight. Waiting for a count of zero alone also
+  // succeeds when an unwanted animation has simply run to completion.
+  await page.evaluate(() => {
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const el of record.addedNodes)
+          if (el instanceof Element && el.matches(".settings-traveler"))
+            document.body.dataset.unexpectedFlight = "yes";
+    }).observe(document.body, { childList: true });
+  });
+  for (const key of [
+    "projects",
+    "agents",
+    "notifications",
+    "display",
+    "account",
+  ]) {
+    if (key === "projects") await page.locator("#profile").click();
+    await page.locator(menu + ' a[href="#' + key + '"]').click();
+    await expect(page.locator(".settings-hayate")).toBeVisible();
+    expect(
+      await page.locator("body").getAttribute("data-unexpected-flight"),
+    ).toBeNull();
+    if (key === "agents")
+      await expect(page.locator(".agent-summary").first()).toBeVisible();
+    if (key === "notifications")
+      await expect(page.locator("#notices input").first()).toBeVisible();
+    if (key === "account") break;
+    await capture(page, key + "-mobile");
+    await page.locator(up).click();
+    await expect(page.locator(menu)).toBeVisible();
+  }
+  const profile = page.locator(".profile-editor");
+  await profile.locator("summary").click();
+  await profile.getByLabel("名前").fill("青空");
+  await profile.getByRole("button", { name: "名前を保存" }).click();
+  await expect(profile.locator("strong")).toHaveText("青空");
+  await expect(page.locator("#profile-name")).toHaveText("青空");
+  await expect(profile.getByRole("status")).toHaveText("名前を保存しました。");
+  await capture(page, "profile");
+  await profile.locator("summary").click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await capture(page, "compact");
+  const routing = page
+    .locator("#account-controls summary")
+    .filter({ hasText: "ざっくり依頼" });
+  await routing.click();
+  const toggle = page.getByRole("switch", {
+    name: "ハヤテに自動で割り振ってもらう",
+  });
+  await toggle.check();
+  await expect(routing).toContainText("オン");
+  await routing.click();
+  await page
+    .locator("#account-controls summary")
+    .filter({ hasText: "同意履歴" })
+    .click();
+  await expect(page.locator(".account-history a")).toHaveCount(2);
+  await page.locator(".account-history a").last().scrollIntoViewIfNeeded();
+  await expect(page.locator(up)).toBeInViewport();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator("#page-settings aside")).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 0));
+  await capture(page, "account-desktop");
+  await page.goBack();
+  await expect(page).toHaveURL(/#tasks$/);
+  await expect(page.locator(menu)).toBeHidden();
+});
+
+test("アカウント取得は本人の同意後だけ許可し、通信失敗時に再試行できる", async ({
+  page,
+}) => {
+  const endpoint = "/api/account/settings";
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.246" });
+  expect((await page.request.get(endpoint)).status()).toBe(401);
+  await authenticate(page, "clouds@example.test");
+  expect((await page.request.get(endpoint)).status()).toBe(403);
+  await confirmPolicies(page);
+  expect(
+    (
+      await page.request.get(endpoint, {
+        headers: { Authorization: "Bearer test" },
+      })
+    ).status(),
+  ).toBe(401);
+  const response = await page.request.get(endpoint);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expect(Object.keys(await response.json()).sort()).toEqual([
+    "boardId",
+    "email",
+    "history",
+    "keys",
+    "name",
+    "plan",
+  ]);
+  await page.route("**" + endpoint, (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })),
+  );
+  await page.goto("/#account");
+  await page.getByRole("button", { name: "再読み込み" }).click();
+  await expect(page.locator(".profile-editor")).toContainText(
+    "clouds@example.test",
+  );
+  await capture(page, "account-night");
+  await page.locator(up).click();
+  await expect(page.locator(menu)).toBeVisible();
+});
+
+test("設定中に取得が終わったTodoへ戻ると新しいカードに着く", async ({
+  page,
+}) => {
+  const { ask } = await setup(page, "meadow-arrival");
+  await ask("今朝届いた確認");
+  let release!: () => void;
+  const hold = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route(
+    "**/api/tasks/board",
+    async (route) => {
+      await hold;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.goto("/?loading#todo");
+    await expect(page.locator("#page-todo")).toHaveAttribute(
+      "data-todo-loading",
+      "",
+    );
+    await page.locator("#profile").click();
+    await page.locator(menu + ' a[href="#account"]').click();
+    await expect(page.locator(".profile-editor")).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.locator(card)).toHaveCount(1);
+  await expect(page.locator(traveler)).toHaveCount(0);
+  await page.evaluate(() => {
+    // Read the final translation before the animated layer is discarded.
+    new MutationObserver((records, observer) => {
+      for (const entry of records)
+        for (const node of entry.removedNodes) {
+          if (
+            !(node instanceof HTMLElement) ||
+            !node.matches(".settings-traveler")
+          )
+            continue;
+          const xy = node.style.transform.match(
+            /translate3d\(([\d.]+)px,\s*([\d.]+)px/,
+          );
+          document.body.dataset.lastLanding = xy?.slice(1, 3).join(",") ?? "";
+          observer.disconnect();
+        }
+    }).observe(document.body, { childList: true });
+  });
+  await page.locator(up).click();
+  await expect(page.locator(menu)).toBeVisible();
+  await expect(page.locator(card)).toBeVisible();
+  const delta = await page.locator(card).evaluate((el) => {
+    const [x, y] = document.body.dataset.lastLanding!.split(",").map(Number);
+    const box = el.getBoundingClientRect();
+    return Math.hypot(
+      x - box.left - box.width / 2,
+      y - box.top - box.height / 2,
+    );
+  });
+  expect(delta).toBeLessThan(8);
+  await expect(
+    page.locator("#account-controls, .settings-traveler, .todo-flight-stage"),
+  ).toHaveCount(0);
+});

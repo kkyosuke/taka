@@ -114,6 +114,8 @@ function animateHayate(dialog, orb, returning = false, originRect = null) {
 
 // Measure the rendered boundary, including a bird still landing on Todo.
 function todoHayateOrigin(dialog = null) {
+  const landed = document.querySelector("#page-settings:not([hidden]) .settings-hayate");
+  if (landed && phone.matches) return landed.getBoundingClientRect();
   const todo = document.querySelector("#page-todo:not([hidden])");
   if (!todo || !phone.matches || detailIsOpen()) return null;
   // Our dialog hides the background bird for the entire trip. Remove only
@@ -180,8 +182,9 @@ function returnTodoHayate(dialog, flight) {
 }
 
 function openHayate(orb = null) {
-  const fromTodo = !!orb && !!document.querySelector("#page-todo:not([hidden])") && !detailIsOpen();
-  const origin = fromTodo ? todoHayateOrigin() : null;
+  const fromScene = !!orb && !detailIsOpen() &&
+    !!document.querySelector("#page-todo:not([hidden]), #page-settings:not([hidden]) .settings-hayate");
+  const origin = fromScene ? todoHayateOrigin() : null;
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-ask";
   dialog.setAttribute("aria-labelledby", "hayate-heading");
@@ -213,7 +216,7 @@ function openHayate(orb = null) {
     </form>`;
   if (orb) {
     dialog.classList.add("from-orb");
-    if (fromTodo) dialog.dataset.todoOrigin = "";
+    if (fromScene) dialog.dataset.todoOrigin = "";
     const sky = dialog.querySelector(".ask-sky");
     // Reuse the inline greeting artwork without sharing its SVG IDs.
     const bird = document.querySelector("#todo-greeting-replay .hayate-lift svg").cloneNode(true);
@@ -245,7 +248,7 @@ function openHayate(orb = null) {
     returning = true;
     generation++;
     form.inert = section.inert = true;
-    if (fromTodo) {
+    if (fromScene) {
       field.blur();
       flight = returnTodoHayate(dialog, flight);
     } else if (flight.length) {

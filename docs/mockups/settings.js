@@ -6,7 +6,9 @@ const preferences = (() => {
     editor = get("#edit-setting"),
     content = get("#settings-content");
   const live = document.body.hasAttribute("data-authenticated");
+  const displayForm = get("#display-settings");
   const labels = {
+    ...(live ? {display: "表示と振動"} : {}),
     projects: "プロジェクト管理",
     agents: "AIエージェント管理",
     notifications: "通知設定",
@@ -96,10 +98,10 @@ const preferences = (() => {
       ["projects", "agents", "notifications", "account"]
         .map(
           (key) =>
-            `<a href="${key === "account" && live ? "/account" : "#" + key}" ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${arrow}</a>`,
+            `<a href="#${key}" ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${arrow}</a>`,
         )
         .join("") +
-      (live ? `<button type="button" data-display>${glyph("display")}表示と振動${arrow}</button>` : "") +
+      (live ? `<a href="#display" data-display ${current === "display" ? 'aria-current="page"' : ""}>${glyph("display")}表示と振動${arrow}</a>` : "") +
       `<button data-action="logout">${glyph("logout")}ログアウト</button>`
     );
   }
@@ -133,7 +135,6 @@ const preferences = (() => {
       if (e.target.closest("a,button")) menu.close();
     });
     if (live) {
-
       fetch("/api/auth/get-session")
         .then((r) => r.json())
         .then((s) => {
@@ -148,6 +149,8 @@ const preferences = (() => {
     const backLink = `<a href="#${back}" class="s-back icon-button" title="${returnTo}" aria-label="${returnTo}">${glyph("back")}</a>`;
     const action = key === "projects" ? add("project", "プロジェクトを追加")
       : key === "agents" ? add("agent", "エージェントを追加") : "";
+    if (live && key !== "mcp" && window.takaSettings)
+      return window.takaSettings.heading(back, title, action);
     return `<div class="s-page-heading">${backLink}${title}${action}</div>`;
   }
   function banner(large, small) {
@@ -303,6 +306,7 @@ const preferences = (() => {
     <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
   }
   function accountView() {
+    if (live) return '<div id="account-controls"><p role="status">設定を読み込んでいます…</p></div>';
     return `<h3>プロフィール</h3><div class="s-list">
     <button class="s-line" data-action="name"><span class="s-tile">${glyph("account")}</span><div><strong>${escape(demoName)}</strong><small>kyosuke@example.com</small></div>${glyph("edit")}</button></div>
     <h3>パスキー</h3><p class="s-lead">Face ID、指紋、端末の PIN でログインできます。</p>
@@ -337,6 +341,15 @@ const preferences = (() => {
       (addFocused ? content.querySelector('[data-action="agent"]') : null);
     target?.focus({ preventScroll: true });
   }
+  let unmountAccount;
+  async function loadAccount(host) {
+    try {
+      const { mount } = await import("/live/account.bundle.js");
+      if (host.isConnected) unmountAccount = mount(host, identity);
+    } catch {
+      host.innerHTML = '<p role="alert">設定を読み込めませんでした。<a href="/account">アカウント設定を直接開く</a></p>';
+    }
+  }
   function show(key, i = 0, refreshing = false) {
     const agentState = refreshing ? agentViewState() : null;
     const views = {
@@ -347,6 +360,7 @@ const preferences = (() => {
             '<div id="notices"><p role="status">通知設定を読み込んでいます…</p></div>'
         : notificationsView,
       account: accountView,
+      display: () => "",
       mcp: () => mcpView(i),
     };
     get("#page-settings .preferences-list").innerHTML = list(
@@ -354,10 +368,23 @@ const preferences = (() => {
     );
     content.innerHTML =
       heading(key, key === "mcp" ? "agents" : origin) + views[key]();
+    if (key === "display") {
+      content.append(displayForm);
+      displayForm.dispatchEvent(new Event("display-settings"));
+    }
     if (agentState) restoreAgentFocus(agentState);
     if (live && key === "notifications") loadNotices();
+    if (live && key === "account") loadAccount(get("#account-controls"));
+  }
+  function releaseAccount() {
+    unmountAccount?.();
+    unmountAccount = undefined;
+    get("#account-controls")?.remove();
   }
   function route(key, id, previous) {
+    const host = get("#account-controls");
+    if (host && key !== "account" && document.body.dataset.settingsFlight !== "out")
+      releaseAccount();
     if (previous) {
       menu.close();
       editor.close();
@@ -365,10 +392,8 @@ const preferences = (() => {
     if (live) get("#key-result")?.replaceChildren();
     if (!Object.hasOwn(labels, key)) return;
     if (previous && previous !== "settings") origin = previous;
-    if (key === "account" && live) {
-      location.replace("/account");
-      return;
-    }
+    if (host && key === "account") return;
+    if (!previous && key === "display" && content.contains(displayForm)) return;
     const refreshing = live && key === "agents" && previous === "";
     show(
       key,
@@ -702,6 +727,7 @@ const preferences = (() => {
     init,
     update,
     route,
+    releaseAccount,
     title: (key) => (Object.hasOwn(labels, key) ? labels[key] : ""),
   };
 })();
