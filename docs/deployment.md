@@ -26,11 +26,11 @@ flowchart LR
 
 ## 環境の選択
 
-dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディングと鍵を設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check` を手動で選択する。prd は main 限定。疎通確認では以下のデプロイ処理は実行されない。
+dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディングと鍵を設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check` を手動で選択する。dev・prd とも main 限定。疎通確認では以下のデプロイ処理は実行されない。
 
 | GitHub Environment・Pulumi スタック | Web | Cron | D1 | 手動実行の対象 |
 | --- | --- | --- | --- | --- |
-| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | リポジトリのブランチ |
+| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | main |
 | `prd` | `taka-web` | `taka-schedules` | `taka-prd` | `main` のみ |
 
 図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず、ローカルで両スタックをプレビューする。main の検証が成功すると dev に自動反映する。申請準備期間は dev の HTTPS 検査に成功した同じコミットを prd にも自動反映する。
@@ -81,9 +81,9 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 
 ## 申請期間の自動反映
 
-- PR は検証だけを行う。main への push は検証 → dev 反映と HTTPS 検査 → prd 反映と HTTPS 検査の順。同じコミットの dev 反映と HTTPS 検査が実際に成功した場合だけ、自動で prd に進む。手動で dev を選んだ場合は prd に連動しない。
+- PR は検証だけを行う。main への push は検証 → dev 反映と HTTPS 検査 → prd 反映と HTTPS 検査の順。リポジトリ変数 `TAKA_AUTO_DEPLOY_PRD=true` を明示し、同じコミットの dev 反映と HTTPS 検査が実際に成功した場合だけ、自動で prd に進む。手動で dev を選んだ場合は prd に連動しない。
 - 自動・手動とも Pulumi の直前に対象ブランチの先頭と照合する。コミットが一致しなければ **Deployment superseded** と表示し、Pulumi を実行せず正常終了する。dev のスキップから prd に進むことはない。GitHub API の取得失敗・不正な SHA・デプロイの失敗はエラー扱いのまま後続を停止する。
-- 申請が終わったら **Settings → Secrets and variables → Actions → Variables → Repository variables** の `TAKA_AUTO_DEPLOY_PRD` を `false` にする。次回から dev のみ自動反映する。未設定または `true` で自動反映が有効になるので、停止中は削除しない。既に開始した実行は別途確認する。
+- 申請が終わったら **Settings → Secrets and variables → Actions → Variables → Repository variables** の `TAKA_AUTO_DEPLOY_PRD` を `false` にする。次回から dev のみ自動反映する。自動反映はリポジトリ変数が `true` の場合だけ有効。未設定・削除・それ以外の値は手動のみとなる。既に開始した実行は別途確認する。
 - prd の Environment と初回のスタック作成は事前に済ませる。自動実行ではスタックを初期化しない。手動実行は従来どおり main から `prd` の `preview` または `up` を選択できる。
 
 ## 初回準備
@@ -92,7 +92,7 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
 3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage** の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
 4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
-5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は信頼できるブランチ、`prd` は `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
+5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` と `prd` は `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
 
 | 種別 | 名前 | 値 |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## リリース
 
-- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば **Deployment superseded** としてスキップする。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
+- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間に自動反映を明示的に有効にした場合はその成功後に prd へも反映する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば **Deployment superseded** としてスキップする。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** で `main` と `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
 - 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 と添付用 R2 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1、添付用 R2、Worker、ドメインは Pulumi の削除保護付き。
 - prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
@@ -180,3 +180,12 @@ Worker と Pulumi の検証後に、配布対象の Web Worker・静的ファイ
 取得時は GitHub のダイジェストとアーカイブの SHA-256 を検査し、復元後はビルド番号とコミット先頭16桁を照合する。不一致では Pulumi と D1 適用に進まない。保存期間は3日間。期限切れ時は必要な最新の実行全体をやり直す。
 
 反映後は prd の `/api/release`、dev は公開済みの MCP メタデータに付く `X-TAKA-Release` でビルドを照合する。値は実行番号とコミット先頭16桁。dev の `/api/release` は IP 制限を維持し、許可外からの拒否も確認する。前の版が返り続ける場合は失敗として扱う。
+
+## 本番反映の安全設定と通知
+
+**切り替え前に確認すること**　申請中も本番の自動反映を続ける場合は、先に GitHub のリポジトリ変数 `TAKA_AUTO_DEPLOY_PRD` を `true` にする。未設定なら手動反映に切り替わる。dev・prd の手動操作と Gateway 疎通は main を選ぶ。環境自体のブランチ制限も別途設定する。
+
+- D1 は適用済みの SQL を書き換えず連番で追加する。CI はフルクローンで比較元の履歴と照合し、0039 までのレビュー済みスキーマから SQLite のメモリ DB で再現する。手元の確認は `MIGRATION_BASE=$(git rev-parse origin/main) node infra/ci/migrations.mjs` をコミット後に実行する。
+- 自動通過する新規 SQL はテーブル・インデックス・ビュー作成と列追加に限定する。既存行に対する制約、既存 Worker との互換性、空き容量は別途レビューする。削除・改名・データ更新・トリガー変更などを含む場合は自動反映を止め、復旧時点と復旧手順を確認し、独立した移行計画をレビューする。基準コミットの更新にはレビュー済みの移行結果が必要。検査を無効化して通さない。
+- main の push または手動 up で検証・反映に失敗した場合、Actions に失敗工程と実行リンクを記録する。GitHub の通知設定で Actions 失敗通知を有効にする。PR・手動 preview・キャンセル・先頭変更によるスキップは外部通知の対象外。
+- Slack への通知は任意。運用チャンネルの Incoming Webhook をリポジトリ Secret `TAKA_DEPLOY_ALERT_WEBHOOK` に設定する。許可先は `hooks.slack.com` のみでリダイレクトは拒否する。未登録時は外部送信しない。通知には工程と実行リンクだけを載せ、応答本文やログは出さない。

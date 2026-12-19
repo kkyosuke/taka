@@ -14,7 +14,7 @@ on:
         options: [dev, prd]
       action:
         type: choice
-        description: 差分確認・反映・Gemini 疎通確認（prd は main 限定）
+        description: 差分確認・反映・Gemini 疎通確認（dev・prd とも main 限定）
         required: true
         default: preview
         options: [preview, up, gateway-check]
@@ -51,6 +51,15 @@ jobs:
           export PATH="$RUNNER_TEMP/taka-tools:$PATH"
           bash infra/ci/scan.sh history
           bash infra/ci/test-scan.sh
+      - &node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Check D1 migrations against reviewed schema and previous revision
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: node infra/ci/migrations.mjs
 
   checks:
     needs: credentials
@@ -61,11 +70,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - &node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24.22.3
-          package-manager-cache: false
+      - *node
       - &bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -144,7 +149,7 @@ jobs:
       - id: bundle
         run: bash infra/ci/bundle.sh pack
       - id: upload
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ github.run_id }}-${{ github.run_attempt }}
@@ -168,8 +173,7 @@ jobs:
   gateway_check:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' &&
-      ((inputs.target == 'dev' && github.ref_type == 'branch') ||
-       (inputs.target == 'prd' && github.ref == 'refs/heads/main'))
+      github.ref == 'refs/heads/main' && (inputs.target == 'dev' || inputs.target == 'prd')
     environment: ${{ inputs.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -185,11 +189,11 @@ jobs:
 
   release_head:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' &&
-       (inputs.action == 'preview' || inputs.action == 'up') &&
-       ((inputs.target == 'dev' && github.ref_type == 'branch') ||
-        (inputs.target == 'prd' && github.ref == 'refs/heads/main')))
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.action == 'preview' || inputs.action == 'up') &&
+        (inputs.target == 'dev' || inputs.target == 'prd')))
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -265,13 +269,13 @@ jobs:
           WHITELIST_IPS: ${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}
           TAKA_EMAIL_FROM: ${{ vars.TAKA_EMAIL_FROM }}
 
-  # Temporary during submission. Repository variable TAKA_AUTO_DEPLOY_PRD=false restores manual-only production.
+  # Temporary, explicit repository opt-in during submission.
   deploy_prd:
     needs: [deploy, worker]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' &&
-      (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')
+      vars.TAKA_AUTO_DEPLOY_PRD == 'true'
     environment: prd
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -281,3 +285,24 @@ jobs:
     env:
       TARGET: prd
     steps: *release-steps
+
+  release_failure:
+    needs: [verify, release_head, deploy, deploy_prd]
+    if: >-
+      failure() && !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.action == 'up')) &&
+      contains(needs.*.result, 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - *checkout
+      - *node
+      - name: Report the failed stage without logs or request data
+        run: node infra/ci/notify.mjs
+        env:
+          FAILED_JOB: >-
+            ${{ needs.verify.result == 'failure' && 'verify' ||
+                needs.release_head.result == 'failure' && 'release_head' ||
+                (needs.deploy_prd.result == 'failure' || inputs.target == 'prd') && 'prd' || 'dev' }}
+          TAKA_DEPLOY_ALERT_WEBHOOK: ${{ secrets.TAKA_DEPLOY_ALERT_WEBHOOK }}

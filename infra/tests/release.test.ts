@@ -23,7 +23,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
     release_head.if.trim().replace(/\s+/g, " "),
-    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
+    "github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && (inputs.target == 'dev' || inputs.target == 'prd')))",
   );
   assert.deepEqual(flow.on.push.branches, ["main"]);
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
@@ -44,7 +44,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.deepEqual(prod.needs, ["deploy", "worker"]);
   assert.equal(
     prod.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')",
+    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && vars.TAKA_AUTO_DEPLOY_PRD == 'true'",
   );
   assert.equal(prod.environment, "prd");
   assert.equal(prod.env.TARGET, "prd");
@@ -102,12 +102,12 @@ test("4分割の全検証を集約し、PR の旧実行だけを取り消す", (
     assert.equal(status, result === "success" ? 0 : 1);
   }
 });
-test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
+test("Gemini 疎通は手動かつ main に限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
   assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
   assert.equal(others.credentials.if, "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'");
   assert.equal(check.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))");
+    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && github.ref == 'refs/heads/main' && (inputs.target == 'dev' || inputs.target == 'prd')");
   assert.equal(check.environment, "${{ inputs.target }}");
   assert.equal(check.steps.length, 3);
   assert.deepEqual(check.steps.slice(0, 2), others.deploy.steps.slice(0, 2));

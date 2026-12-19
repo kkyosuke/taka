@@ -9,7 +9,7 @@ import { parse } from "yaml";
 test("検査した実行の ID とハッシュだけを dev と prd へ渡す", () => {
   const jobs = parse(readFileSync("../.github/workflows/ci.yml", "utf8")).jobs;
   const upload = jobs.worker.steps.find(s => s.id === "upload");
-  assert.equal(upload.if, "github.event_name != 'pull_request'");
+  assert.equal(upload.if, "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'");
   assert.equal(upload.with.path, "${{ runner.temp }}/taka-bundle/release.tar.gz");
   assert.equal(jobs.worker.outputs.artifact, "${{ steps.upload.outputs.artifact-id }}");
   for (const job of [jobs.deploy, jobs.deploy_prd]) {
