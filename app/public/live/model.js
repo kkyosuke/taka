@@ -347,7 +347,7 @@ window.takaBoard = (() => {
     return state !== "ready";
   }
   let boardRefreshFailed = false;
-  function failure() {
+  function failure(saved = false) {
     if (!data) {
       initialError = true;
       refresh();
@@ -359,7 +359,8 @@ window.takaBoard = (() => {
     const el = $("#load-state");
     el.hidden = false;
     el.innerHTML =
-      'タスクを更新できませんでした。<button type="button" data-board-retry>再読み込み</button>';
+      (saved ? "保存しました。表示を更新できませんでした。" : "タスクを更新できませんでした。") +
+      '<button type="button" data-board-retry>再読み込み</button>';
   }
   let notices = [];
   let latestNoticeProjection = "";
@@ -475,7 +476,11 @@ window.takaBoard = (() => {
     }
   }
   let hayatePoll, activeBoardRead;
-  async function sync(force = false, manual = false) {
+  function syncAfterSave() {
+    // A successful write must never be retried or discard another form's draft.
+    return sync(true, { saved: true });
+  }
+  async function sync(force = false, { manual = false, saved = false } = {}) {
     if (loading && !force) {
       // A deliberate pull joins the same request as polling or window focus.
       // Its result still goes through the original editing/sending guards.
@@ -495,7 +500,7 @@ window.takaBoard = (() => {
             document.querySelector("dialog[open]"))))
     )
       return;
-    const read = { manual };
+    const read = { manual, saved };
     activeBoardRead = read;
     read.result = fetchSnapshot(force, read);
     return read.result;
@@ -566,7 +571,7 @@ window.takaBoard = (() => {
       return true;
     } catch {
       if (ticket === generation) {
-        if (!read.manual || !data) failure();
+        if (read.saved || !read.manual || !data) failure(read.saved);
         return false;
       }
     } finally {
@@ -947,7 +952,7 @@ window.takaBoard = (() => {
           agentId: target,
           assignmentVersion: row.raw.assignmentVersion,
         });
-        if (!(await sync(true))) return location.reload();
+        await syncAfterSave();
         box.close();
       } catch (error) {
         await sync(true);
@@ -987,7 +992,7 @@ window.takaBoard = (() => {
     setDate();
     refresh();
     route();
-    installBoardPullRefresh(() => sync(false, true));
+    installBoardPullRefresh(() => sync(false, { manual: true }));
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());
@@ -1004,6 +1009,7 @@ window.takaBoard = (() => {
     },
     assignmentButton,
     sync,
+    syncAfterSave,
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,
