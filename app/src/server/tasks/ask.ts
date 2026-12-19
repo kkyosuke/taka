@@ -1,3 +1,4 @@
+import { Diagnostic } from "../diagnostics.ts";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { taskEvent } from "../db/schema/task.ts";
@@ -46,15 +47,18 @@ function conversation(raw: unknown) {
   });
 }
 
-export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env: IntakeEnv) {
+export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env: IntakeEnv, trace = new Diagnostic("tasks")) {
   if (!actor.userId) forbidden();
   fields(input, "question", "consent", "history");
   if (input.consent !== true) bad();
   const question = value(input.question, 500);
   const history = conversation(input.history);
   const { AI, GEMINI_API_KEY, INTAKE_GATEWAY } = env;
-  if (!hayateAvailable(env) || !GEMINI_API_KEY || !AI || !INTAKE_GATEWAY)
+  if (!hayateAvailable(env) || !GEMINI_API_KEY || !AI || !INTAKE_GATEWAY) {
+    trace.reason = "AI_NOT_CONFIGURED";
     throw new TaskError(503, "自由質問は未設定です。");
+  }
+  trace.enter("board");
   const items = (await listTasks(db, actor, new URLSearchParams(), undefined, true))
     .sort((a,b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, 20);
   const tasks = [];
@@ -68,8 +72,9 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       updatedAt: t.updatedAt, description: t.description?.slice(0, 800),
       messages: messages.reverse().map(m => ({ kind: m.kind, text: m.body?.slice(0, 400) })) });
   }
+  trace.enter("gateway");
+  const signal = AbortSignal.timeout(12000);
   try {
-    const signal = AbortSignal.timeout(12000);
     const response = await AI.gateway(INTAKE_GATEWAY).run({
       provider: "google-ai-studio",
       endpoint: "v1beta/models/gemini-flash-lite-latest:generateContent",
@@ -84,16 +89,24 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       gateway: { collectLog: false, skipCache: true, retries: { maxAttempts: 1 }, requestTimeoutMs: 12000 },
       extraHeaders: { "cf-aig-collect-log-payload": "false" }, signal,
     });
-    const result = await boundedJson(response) as { candidates?: { finishReason?: string; content?: { parts?: Part[] } }[] };
+    trace.upstream = response.status || undefined;
+    trace.enter("decode");
+    if (!response.ok) trace.reason = response.status === 429 ? "AI_UPSTREAM_429" : "AI_UPSTREAM_HTTP";
+    const result = await boundedJson(response, () => { trace.reason = "AI_RESPONSE_TOO_LARGE"; }) as { candidates?: { finishReason?: string; content?: { parts?: Part[] } }[] };
     const candidate = result?.candidates?.[0];
+    trace.reason ??= "AI_INCOMPLETE";
     if (candidate?.finishReason === "STOP") {
       const parts = candidate.content?.parts?.filter(p => !p.thought) ?? [];
       const calls = parts.flatMap(p => p.functionCall ? [p.functionCall] : []);
       const tool = calls.length === 1 && readTool(calls[0]);
-      if (tool) return tool;
+      if (tool) { trace.reason = undefined; return tool; }
+      if (calls.length) { trace.enter("tool"); trace.reason = "AI_TOOL_REJECTED"; }
       const answer = parts.map(p => typeof p.text === "string" ? p.text : "").join("").trim();
-      if (!calls.length && answer) return { answer };
+      if (!calls.length && answer) { trace.reason = undefined; return { answer }; }
     }
-  } catch { /* Never log prompts or provider errors. */ }
+  } catch {
+    trace.reason = signal.aborted ? "AI_DEADLINE_EXCEEDED" :
+      trace.stage === "gateway" ? "AI_TRANSPORT" : "AI_INVALID_JSON";
+  }
   throw new TaskError(502, "回答を取得できませんでした。");
 }

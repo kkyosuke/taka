@@ -6,6 +6,7 @@ import * as board from "./schema/board.ts";
 import * as schedule from "./schema/schedule.ts";
 import * as task from "./schema/task.ts";
 import { mcpGrant } from "./schema/oauth.ts";
+import * as telemetry from "./schema/telemetry.ts";
 import * as operations from "./schema/operations.ts";
 import * as legal from "./schema/legal.ts";
 
@@ -16,6 +17,7 @@ export const appSchema = {
   ...schedule,
   ...task,
   ...operations,
+  ...telemetry,
   ...legal,
 };
 

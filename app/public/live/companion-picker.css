@@ -4,7 +4,7 @@
 #settings-content .settings-display-scene h1 { flex: 0 1 auto; }
 .companion-picker {
   left: calc(100% - min(20%, 86px));
-  color: #164996;
+  color: var(--world-accent);
 }
 @media (max-width: 800px) {
   .companion-picker { left: min(80%, 100% - 84px); }
@@ -14,10 +14,7 @@
   height: 100%;
   transform: none;
 }
-.companion-picker button {
-  position: absolute;
-  top: 44%;
-  transform: translateY(-50%);
+button[data-companion-step] {
   display: grid;
   place-items: center;
   inline-size: 44px;
@@ -28,9 +25,14 @@
   background: transparent;
   cursor: pointer;
 }
+.companion-picker button {
+  position: absolute;
+  top: 44%;
+  transform: translateY(-50%);
+}
 .companion-picker [data-companion-step="-1"] { right: 100%; }
 .companion-picker [data-companion-step="1"] { left: 100%; }
-.companion-picker button svg {
+button[data-companion-step] svg {
   box-sizing: content-box;
   width: 16px;
   height: 16px;
@@ -40,22 +42,33 @@
   background: #ffffffde;
   box-shadow: 0 2px 6px #163c7426;
 }
-.companion-picker button:is(:hover,:focus-visible) svg { background: white; }
-.companion-picker button:active svg { background: #d4eaff; }
+button[data-companion-step]:is(:hover,:focus-visible) svg { background: white; }
+button[data-companion-step]:active svg { background: #d4eaff; }
 .companion-preview {
-  position: absolute;
-  top: 86%;
-  left: 50%;
-  transform: translateX(-50%);
   display: grid;
   justify-items: center;
   gap: 5px;
   width: max-content;
-  color: #173b79;
-  font-size: 12px;
   line-height: 18px;
   font-weight: 700;
 }
+.companion-picker .companion-preview {
+  position: absolute;
+  top: 86%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #173b79;
+  font-size: 12px;
+}
+#todo-companion-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+#todo-companion-picker button { color: var(--world-accent); }
+#todo-companion-picker .companion-preview { width: 54px; font-size: 16px; }
 #settings-content .companion-preview [role="status"] {
   padding: 0 8px;
   border-radius: 12px;
@@ -72,16 +85,17 @@
 }
 .companion-dots [data-current] {
   width: 14px;
-  background: #164dca;
+  background: var(--world-accent);
   box-shadow: 0 0 0 1px #fffe;
 }
 @media (prefers-reduced-motion: no-preference) {
   .companion-dots i { transition: width 160ms ease, background 160ms ease; }
 }
 @media (max-width: 800px) {
-  #mobile-sky[data-light=night] ~ main .companion-picker {
+  #mobile-sky[data-light=night] ~ main :is(.companion-picker, #todo-companion-picker) {
     color: #eef6ff;
-    & button svg, & .companion-preview [role="status"] {
+    & button { color: inherit; }
+    & button svg, &.companion-picker .companion-preview [role="status"] {
       background: #132d58f2;
       box-shadow: 0 0 0 1px #d5ecff66;
     }

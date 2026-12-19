@@ -1,11 +1,46 @@
 # 鷹の相棒を追加する
 
-画面にキャラクター固有の条件分岐は追加しない。 `app/scripts/companions.mjs` が設定の選択肢、配布する画像、ボードで使うSVGの共通台帳。
+[Companion インターフェースと登録一覧](../app/src/ui/companions.ts) は、ビルド時の素材の配布と、ブラウザの表示で共用する。画面側でキャラクターのIDや名前による条件分岐を増やさず、相棒の定義を追加・交換する。
 
-1. `assets/brand/` に透過SVGを2つ置く。 `front` は正面（Todoの着地、設定、オーブの表示、質問）、 `profile` は右向きの飛行用（左向きは同じ画像を反転）。追加画像にスクリプト、外部参照、固有の画面表示を入れない。
-2. 台帳に重複しない `id`、表示名 `name`、 `front` と `profile` のファイル名を1件追加する。オーブとカード運搬に別の既存SVGがある場合だけ、内部テンプレート `courier` を指定する。省略時は同じ正面を使う。既存端末の既定値を意図せず変えない。
-3. SVGの翼・頭・脚には、動かしたい場合に共通のアニメーション用フック `.hayate-flap`、 `.hayate-wave`、 `.hayate-nod`、 `.hayate-feet` を使う。座標系が異なる翼の支点は素材側で指定する。鳥の出し入れや軌道は素材ではなく既存画面が受け持つ。
+## 既存の演出で3体目を追加する例
 
-ボードは `takaCompanion.current` で同じ形の `{id, name, front, profile}` を受け取る。インラインSVGは `clone(role)` を通してID参照を複製ごとに分離する。静止画像やラベルの部分更新は `data-companion-image`、 `data-companion-label` 等に任せる。OSのランチャーアイコン、ログイン画面、TAKAのサービスロゴ、タスクを振り分ける機能名は選択対象ではない。
+1. `assets/brand/` に正面と右向きの透過SVGを置く。スクリプトや外部参照を含めない。
+2. `app/src/ui/companions.ts` で `Companion` を定義し、末尾の `catalog` に登録する。以下は海辺で待機し、飛び出しとお祝いにはハヤテの演出を使う例。
 
-「表示と振動」では草原の相棒の両側に小さな矢印を置く。左右のボタンは台帳の順に切り替え、先頭・末尾で循環する。候補数と現在位置を示すドットも同じ台帳から作り、プレビューは `clone("front", id)` で表示する。保存は同じブラウザの `taka.display.v1`。未保存の選択は表示に反映しない。未知・廃止済みのIDは既定のハヤテに戻る。
+```ts
+const sora: Companion = {
+  id: "sora", name: "ソラ",
+  front: "/brand/sora.svg", profile: "/brand/sora-profile.svg",
+  greeting: "ひと息つこう！", cheer: "ありがとう！",
+  scene: nagi.scene, orb: nagi.orb, idle: "sway",
+  takeoff: hayate.takeoff, celebrate: hayate.celebrate,
+};
+
+export const catalog = createCatalog([hayate, nagi, sora], hayate.id);
+```
+
+3. `bun run dev` を再起動する。設定とTodoの選択肢、ドット、飛行、オーブ、カード、質問の画像と名前が同じ定義から決まる。
+
+`id` は保存済みの選択を引き継ぐキー。英小文字で始め、英小文字・数字・ハイフンを使う。衣装変更など同じ相棒の差し替えではIDを保つ。廃止したIDは別の相棒に使い回さない。未設定・廃止済みなら `createCatalog` の第2引数の相棒に戻る。重複や既定値の欠落はビルド時にエラーになる。
+
+## 素材と演出
+
+| 項目 | 用途 |
+| --- | --- |
+| `front` / `profile` | 正面は着地・設定・オーブ・質問で共用する。横向きは右向きを基準に、左へ飛ぶときに反転する。 |
+| `courier` | オーブとカード運搬専用の既存SVGテンプレートID。省略時は正面を使う。 |
+| `greeting` / `cheer` | 返信待ち0件の挨拶と、最後の返信成功時の短いお祝い。 |
+| `scene` | `app/public/live/` に置く風景SVGと文字・アクセントの色。設定の背景は同じSVGに `#settings` を付けて読み込む。必要なら `:target` でタイトルや相棒を避ける。任意の `daylight` は晴れ・時刻のみの昼の空、`nightLight` は夜の灯り。 |
+| `orb` | 背景色、下側を流れる層、きらめく層。相棒が戻ってきたら背景の位置を保ったまま止める。 |
+| `idle` | `wave` は羽ばたき、`sway` はゆったりした揺れ。 |
+| `takeoff` / `celebrate` | [飛び出しとお祝い](../app/src/ui/companion-effects.ts) はそれぞれ独立して指定できる。独自の演出は `Takeoff` と `Celebrate` で実装する。 |
+
+翼・頭・脚の共通フックは `.hayate-flap`、`.hayate-wave`、`.hayate-nod`、`.hayate-feet`。支点が異なる場合は素材側で指定する。インラインSVGは `takaCompanion.clone(role)` がID参照を複製ごとに分離する。
+
+動く背景には `prefers-reduced-motion: no-preference` を指定する。埋め込みSVGまで端末の設定が伝わらない場合に備え、`#still` と `#settings-still` の指定でも静止させる。飛び出しの装飾は渡されたレイヤーに置き、お祝いは着地した本人のSVGを動かして再生したアニメーションをすべて返す。表示条件、着地先、途中離脱時の後始末はTodo側が受け持つ。
+
+## 選択と検証
+
+- 「表示と振動」は相棒と景色をプレビューし、「この端末に保存」で反映する。スマホの返信待ち0件画面では左右の矢印で相棒だけを即時保存する。保存先は同じブラウザの `taka.display.v1`。ロゴ、認証、AIの割り振りには影響しない。
+- `cd app && node --test tests/db/companions.test.ts` で素材、登録、選択、廃止されたIDの扱いを確認する。
+- `bun run --cwd app test:e2e companion-picker.spec.ts companion-worlds.spec.ts` で保存・キャンセル、昼夜の表示、飛行、最後の返信、動きを減らす設定を確認する。候補数・順序や新キャラ固有の期待値をテストにも追加する。
