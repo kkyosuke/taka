@@ -11,3 +11,11 @@
 #todo-later button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:10px 0; color:#2448ba; }
 #todo-later span { text-align:left; max-width:64%; overflow-wrap:anywhere; }
 #todo-later small { display:block; color:#536789; }
+.reply .review-decision { position:relative; }
+body .reply .review-decision .voice-button, body .request-composer form .voice-button {
+  font-size:12px; font-weight:700; background:#edf3ff; color:#2349bd; border:0; border-radius:10px;
+  min-height:30px; height:30px; width:auto; padding:4px 10px; justify-self:end; margin-left:auto;
+}
+body .reply .review-decision .voice-button { position:absolute; right:0; bottom:calc(100% + 2px); }
+body .reply .review-decision legend { margin-bottom:10px; }
+body .reply .review-decision .voice-active,body .request-composer form .voice-active { color:#fff; background:#b63721; }

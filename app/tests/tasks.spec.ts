@@ -128,7 +128,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.locator("#board .card").click();
   await expect(page.locator("#w02")).toContainText("除外します");
   await page.locator("#w02 textarea").fill("お願いします");
-  await page.locator("#w02 .reply button").click();
+  await page.locator("#w02 .reply button[type=submit]").click();
   await expect(page.locator("#w02 .awaiting")).toBeVisible();
   await api(id + "/resume", { version: 7, message: "公開しました" });
   await api(
