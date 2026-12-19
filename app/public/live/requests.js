@@ -132,6 +132,9 @@ function editRequest(projects, task, parentId, createHost) {
   form
     .querySelectorAll('button[type="button"]:not([data-request-mode])')
     .forEach((b) => (b.onclick = cancel));
+  for (const field of [quickText, description]) {
+    if (field) enableVoice(field, field.closest("label").parentElement, true);
+  }
   if (!task && !parentId) {
     bindTemplates(form, () => quickMode, item => {
       if (item.quick) {

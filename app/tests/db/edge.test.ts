@@ -146,3 +146,10 @@ test("prd は種類・IP ごとに制限し、超過した要求を処理せず�
     assert.doesNotMatch(await res.text(), /private/);
   }
 });
+
+test("マイクはボードの同一オリジンのみ許可", async () => {
+  for (const path of ["/", "/admin", "/login"]) {
+    const response = await handleWebRequest(request(path), { TAKA_STAGE:"dev", WHITELIST_IPS:"192.0.2.1" }, next);
+    assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/" ? "(self)" : "()"}, geolocation=()`);
+  }
+});

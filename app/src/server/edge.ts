@@ -90,6 +90,6 @@ export async function handleWebRequest(
   headers.set("Strict-Transport-Security", "max-age=31536000");
   if (headers.get("Referrer-Policy") !== "no-referrer")
     headers.set("Referrer-Policy", "same-origin");
-  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.set("Permissions-Policy", `camera=(), microphone=${path === "/" ? "(self)" : "()"}, geolocation=()`);
   return response;
 }

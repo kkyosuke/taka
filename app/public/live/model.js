@@ -419,7 +419,7 @@ window.takaBoard = (() => {
       !force &&
       (loading ||
         sending ||
-        $("#request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
+        $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
         document.hidden ||
         document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
         $("#cards .outgoing") ||
@@ -440,7 +440,7 @@ window.takaBoard = (() => {
       if (
         !force &&
         (sending ||
-          $("#request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
+          $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
           document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
           $("#cards .outgoing"))
       )
@@ -542,6 +542,7 @@ window.takaBoard = (() => {
     updateField(selected);
     choices.append(legend, buttons);
     form.prepend(choices);
+    enableVoice(field, choices);
     if (focused !== null)
       Array.from(form.elements.namedItem("reviewDecision"))
         .find((radio) => radio.value === focused)?.focus({ preventScroll: true });
