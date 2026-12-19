@@ -16,24 +16,27 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
     headers: { origin: baseURL!, authorization: "Bearer " + agent.token }, data: {},
   })).status()).toBe(403);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/account");
-  await page.screenshot({ path: test.info().outputPath("support-account-390.png"), fullPage: true });
+  if (process.env.TAKA_SUPPORT_SCREENSHOTS) await page.screenshot({ path: test.info().outputPath("support-account-390.png"), fullPage: true });
   await page.getByRole("link", { name: /サポートに問い合わせ/ }).click();
   const title = "一覧画面の表示について";
   const body = "サンプルの問い合わせです。\n記号 <見本> と改行を確認します。";
   await page.getByLabel("件名").fill(title);
   await page.getByLabel("お問い合わせ内容").fill(body);
-  await page.screenshot({ path: test.info().outputPath("support-form-390.png"), fullPage: true });
+  if (process.env.TAKA_SUPPORT_SCREENSHOTS) await page.screenshot({ path: test.info().outputPath("support-form-390.png"), fullPage: true });
   const route = "**/api/support";
   await page.route(route, async (request) => {
-    expect((await request.fetch()).status()).toBe(200);
-    await request.abort("failed");
+    const submission = request.request().postDataJSON();
+    const saved = await page.request.post("/api/support", {
+      headers: { origin: baseURL! }, data: submission,
+    });
+    expect(saved.status(), await saved.text()).toBe(200);
+    await request.fulfill({ status: 503, json: { error: "送信を確認できませんでした" } });
   }, { times: 1 });
   await page.getByRole("button", { name: "問い合わせを送信" }).click();
-  await expect(page.getByRole("alert")).toContainText("送信を確認できませんでした");
+  await expect(page.locator(".support-form").getByRole("alert")).toContainText("送信を確認できませんでした");
   await expect(page.getByLabel("お問い合わせ内容")).toHaveValue(body);
   await page.getByRole("button", { name: "問い合わせを送信" }).click();
-  await expect(page.getByRole("status")).toContainText("受け付けました");
+  await expect(page.locator(".support-form").getByRole("status")).toContainText("受け付けました");
   await expect(page.getByLabel("件名")).toBeEmpty();
   expect((await page.request.get("/admin/support")).status()).toBe(404);
   const operator = await browser.newPage({ baseURL, viewport: { width: 1280, height: 850 },
@@ -46,11 +49,11 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
     await expect(operator.getByRole("heading", { name: "お問い合わせ管理" })).toBeVisible();
     await expect(operator.getByRole("link", { name: title })).toHaveCount(1);
     await expect(operator.locator(".support-list")).not.toContainText("サンプルの問い合わせです。");
-    await operator.screenshot({ path: test.info().outputPath("support-inbox-1280.png"), fullPage: true });
+    if (process.env.TAKA_SUPPORT_SCREENSHOTS) await operator.screenshot({ path: test.info().outputPath("support-inbox-1280.png"), fullPage: true });
     await operator.getByRole("link", { name: title }).click();
     await expect(operator.locator(".support-message")).toHaveText(body);
     await expect(operator.getByText(/送信者：.*support-synthetic@example.test/)).toBeVisible();
-    await operator.screenshot({ path: test.info().outputPath("support-detail-1280.png"), fullPage: true });
+    if (process.env.TAKA_SUPPORT_SCREENSHOTS) await operator.screenshot({ path: test.info().outputPath("support-detail-1280.png"), fullPage: true });
     expect((await page.request.get(operator.url())).status()).toBe(404);
     // A global platform editor still cannot read private support.
     const editor = await browser.newPage({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.240" } });
