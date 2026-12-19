@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="728" height="832" viewBox="840 24 728 832">
+  <title>ナギの正面</title>
+  <defs>
+    <g id="wing" stroke="#12264d" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M453 636c-4 72-50 124-91 124-28 0-46-17-52-36-50 15-81-15-82-54 0-30 22-55 50-60z" fill="#a9e1cf"/>
+      <path d="M398 663c-27 26-58 51-88 61 6 19 24 36 52 36 41 0 87-52 91-124z" fill="#8ed0c0"/>
+      <path d="M484 625c-67-50-157-67-218-59-54 6-88 22-88 45 0 29 25 53 54 53 32 0 71-17 115-38 14 30 43 44 73 42 26-2 48-12 64-25z" fill="#fcf8ef"/>
+    </g>
+  </defs>
+  <g transform="translate(700 -81) scale(.9)" stroke="#12264d" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path class="hayate-thrust" d="M418 876c-43 2-71-17-102-34-23-13-48-21-76-16 26-16 55-13 83 1 36 19 61 35 102 35zm-23 22c-46 13-76-6-121-39 36 4 65 39 121 39zm277-14c25-23 51-25 87-30 27-4 47-13 65-28-16 30-39 40-68 41-30 2-54 2-84 17zm17 20c21-13 46-7 64-7 20 0 37-3 50-10-23 23-46 23-67 20-16-2-30-5-47-3z" fill="#56a69c" stroke="none"/>
+    <path d="M466 590c-44 42-55 113-29 160 18 37 67 60 119 58 76 2 131-46 138-112 3-36-7-73-31-101z" fill="#fcf8ef"/>
+    <path d="M457 657c31 11 73 66 72 91-1 17-6 34-16 53-48-10-78-37-85-77-2-21 9-50 29-67zm233 11c8 55-12 98-66 127 30-28 47-64 66-127z" fill="#a9e1cf" stroke-width="8"/>
+    <use class="hayate-flap" style="transform-origin:454px 650px" href="#wing"/>
+    <g transform="translate(1118 6) scale(-1 1)"><use class="hayate-wave" style="transform-origin:454px 650px" href="#wing"/></g>
+    <path d="M508 585c-14 43-32 89-71 125 40-3 80-48 96-105z" fill="#fcf8ef" stroke-width="7"/>
+    <path d="M548 641c29 44 83 43 108 0 8 38-21 70-55 70s-60-30-53-70z" fill="#ffe589" stroke-width="7"/>
+    <path class="hayate-feet" d="M503 785c-25-11-37 6-39 27-6 25 13 37 29 26 12 27 38 18 48-1 11-24-1-40-16-42zm88 13c-20 5-24 21-19 38 7 21 27 27 41 9 20 7 32-14 30-33-2-21-15-31-31-20z" fill="#ffe589"/>
+    <path d="M493 838c8-6 12-17 16-26m104 33c4-9 2-22-1-32" fill="none" stroke-width="7"/>
+    <g class="hayate-nod">
+      <path d="M334 380c19-75 75-132 156-158 81-28 161-17 226 30 55 38 84 83 97 145 18 68 12 117-30 154-49 44-135 62-221 63-91 2-181-21-224-68-35-37-33-106-4-166z" fill="#fcf8ef"/>
+      <path d="M493 225c27 24 45 55 61 94m140-84c-25 30-39 58-50 90" fill="none" stroke-width="7"/>
+      <path d="M551 322c29-14 64-14 94 0l-14 43c-7 8-18 14-29 17-13-2-24-8-32-17z" fill="#ffe589" stroke-width="7"/>
+      <path d="M394 424c20-52 67-72 116-73 41-2 66 12 91 30 22-17 48-35 86-30 60 7 98 57 99 118 0 52-30 78-75 79-42 1-76-13-111-18-40 6-76 20-120 19-58-1-96-26-95-77 0-17 3-33 9-48z" fill="#12264d" stroke="none"/>
+      <path d="M417 155c-40 44-46 88-15 121 35 41 105 54 170 42-60 55-148 75-218 53-56-17-73-59-51-107 20-42 65-86 114-109z" fill="#a9e1cf"/>
+      <path d="M337 381c-24 3-44 41-42 84 1 45 20 78 50 78 14 0 27-33 29-76 1-42-11-84-37-86zm471 2c19 1 36 36 38 78 1 40-19 74-44 82-10-13-16-51-15-82 1-37 8-58 21-78z" fill="#fcf8ef" stroke-width="8"/>
+      <ellipse cx="321" cy="462" rx="24" ry="54" fill="#a9e1cf" stroke="#ffe589" stroke-width="7"/>
+      <ellipse cx="321" cy="462" rx="20" ry="50" fill="none" stroke-width="5"/>
+      <ellipse cx="824" cy="462" rx="16" ry="53" fill="#a9e1cf" stroke="#ffe589" stroke-width="7"/>
+      <ellipse cx="825" cy="462" rx="12" ry="48" fill="none" stroke-width="5"/>
+      <path d="M442 470c25-42 75-43 102 0m108 0c24-43 71-43 94 0" fill="none" stroke="#fcf8ef" stroke-width="16"/>
+      <ellipse cx="438" cy="512" rx="30" ry="17" fill="#a9e1cf" stroke="none"/>
+      <ellipse cx="745" cy="512" rx="26" ry="17" fill="#a9e1cf" stroke="none"/>
+      <path d="M555 531c10-23 29-37 48-37 18 0 33 12 41 34-10 16-24 29-37 42-21-12-37-26-52-39z" fill="#ffe589" stroke-width="9"/>
+    </g>
+  </g>
+</svg>

@@ -4,8 +4,7 @@ window.takaSettings = (() => {
   const menu = document.querySelector("#settings-menu");
   const content = document.querySelector("#settings-content");
   const profile = document.querySelector("#profile");
-  const artwork = document.querySelector("#todo-greeting-replay .hayate-lift svg")
-    .outerHTML.replaceAll("wing", "settings-wing");
+  const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
   let origin, returnToMenu, motion;
   function heading(back, title, action) {
@@ -16,7 +15,7 @@ window.takaSettings = (() => {
       <div class="s-page-heading">${title}${action}</div>
       <div class="settings-land" aria-hidden="true">
         <div class="settings-hills"></div>
-        <div class="settings-hayate">${artwork}<i>✦</i><i>✦</i></div>
+        <div class="settings-hayate"><span data-companion-art="front">${artwork()}</span><i>✦</i><i>✦</i></div>
       </div>
     </div>`;
   }
@@ -75,7 +74,8 @@ window.takaSettings = (() => {
     const bird = document.createElement("div");
     bird.className = "settings-traveler";
     bird.setAttribute("aria-hidden", "true");
-    bird.innerHTML = artwork.replaceAll("settings-wing", "travel-wing");
+    bird.dataset.companionArt = "front";
+    bird.append(window.takaCompanion.clone());
     document.body.append(bird);
     const duration = entering ? 810 : 650;
     // The outgoing settings page is inert and remains painted until its slide

@@ -205,6 +205,8 @@ test("取得失敗では飛行を消し、再試行で確認した0件だけを�
 
 
 test("モーションの低減時は雲だけを表示し、0件に切り替えても飛行しない", async ({ page }) => {
+  // Give this scenario a separate login bucket when run with the picker suite.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.201" });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await login(page, "todo-flight-reduced@example.test");
   await recordFlights(page);

@@ -1,6 +1,7 @@
 // Share the reviewed UI and artwork without committing generated copies.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { companions, defaultCompanion } from "./companions.mjs";
 import {
   copyFile,
   mkdir,
@@ -13,8 +14,7 @@ await mkdir("public/demo", { recursive: true });
 for (const asset of [
   "icon.svg",
   "wordmark.svg",
-  "mascot.svg",
-  "hayate-profile.svg",
+  ...new Set(companions.flatMap(({ front, profile }) => [front, profile])),
   "icon-192.png",
   "icon-512.png",
 ]) {
@@ -27,7 +27,22 @@ for (const file of rootIcons) {
 }
 
 const areas = JSON.parse(await readFile("src/server/forecast-areas.json", "utf8"));
+const companionArt = await Promise.all(companions.map(async companion => ({
+  ...companion, svg: await readFile("../assets/brand/" + companion.front, "utf8"),
+})));
+const companionTemplates = `<div id="companion-artwork" data-default-companion="${defaultCompanion}" hidden>
+  ${companionArt.map(({ id, name, front, profile, courier, svg }) =>
+    `<template data-companion-id="${id}" data-name="${name}" data-front="/brand/${front}"
+      data-profile="/brand/${profile}"${courier ? ` data-courier="${courier}"` : ""}>${svg}</template>`).join("")}
+</div>`;
+const companionChoices = `<fieldset class="companion-picker"><legend>相棒キャラクター</legend>
+  <div class="companion-picker-options">${companions.map(({ id, name, front }) =>
+    `<label><input type="radio" name="companion" value="${id}"${id === defaultCompanion ? " checked" : ""}>
+      <span class="companion-choice"><img src="/brand/${front}" alt=""><span>${name}</span></span>
+    </label>`).join("")}</div>
+</fieldset>`;
 const displaySettings = `<form id="display-settings" hidden>
+    ${companionChoices}
     <label>スマホの配色<select name="theme">
       <option value="auto">時刻に合わせる（19時〜翌5時は夜）</option>
       <option value="light">ライト</option><option value="dark">ダーク</option>
@@ -117,7 +132,7 @@ const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
 if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
 // Inline the same mascot used in flight so its wings and head can move independently.
-const hayate = await readFile("../assets/brand/mascot.svg", "utf8");
+const defaultArtwork = companionArt.find(({ id }) => id === defaultCompanion);
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
     <div class="hayate-bubble">
@@ -129,8 +144,8 @@ const todoCompact = `<div id="todo-compact-status">
         <path d="M31 56Q4 56 5 45Q6 32 31 31C35 22 43 16 59 18C73 -2 106 -1 119 10C142 -4 172 6 182 21C199 16 215 23 219 34Q240 34 241 45Q242 56 213 56Z"/>
       </svg>
       <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <button type="button" id="todo-greeting-replay" aria-label="ハヤテにもう一度手を振ってもらう">
-        <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift">${hayate}</span></span>
+      <button type="button" id="todo-greeting-replay" data-companion-label="{name}にもう一度手を振ってもらう" aria-label="${defaultArtwork.name}にもう一度手を振ってもらう">
+        <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.svg}</span></span>
       </button>
     </div>
     <div id="todo-greeting-count">
@@ -161,6 +176,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/hayate.css">
       <script src="/live/hayate-quick.js" defer></script>
       <link rel="stylesheet" href="/live/settings-landing.css">
+      <link rel="stylesheet" href="/live/companion-picker.css">
       <script src="/live/hayate.js" defer></script>
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="theme-color" content="#ffffff">
@@ -205,7 +221,8 @@ ${filterCss}</style>`)
   )
   .replace('<dialog id="w02"></dialog>', "")
   .replace("<body data-authenticated>", () => `<body data-authenticated>
-${mobileSky}${displaySettings}`)
+${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.js"></script>`)
+  .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />')
   .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
     '<script src="/demo/app.js">',

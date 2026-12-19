@@ -2,12 +2,13 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics} = form.elements;
+  const {theme, region, haptics, companion} = form.elements;
   const weather = form.elements.sky;
   const output = form.querySelector("output");
-  const key = "taka.display.v1";
+  const character = window.takaCompanion;
+  const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
-  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true};
+  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -66,6 +67,7 @@
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
+    companion.value = preferences.companion;
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
       ? "このブラウザは振動に対応していません。"
@@ -78,7 +80,11 @@
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
-    preferences = {theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked};
+    preferences = {
+      theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
+      companion:character.normalize(companion.value),
+    };
+    character.choose(preferences.companion);
     try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     refresh();

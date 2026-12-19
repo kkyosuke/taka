@@ -70,6 +70,7 @@
   stroke:none;
   overflow:visible;
 }
+.settings-hayate > [data-companion-art] { display: contents; }
 :is(.settings-hayate,.settings-traveler) use { transform-origin:1057px 500px; transform:rotate(var(--wing)); }
 :is(.settings-hayate,.settings-traveler) .hayate-thrust { opacity:var(--thrust); }
 #settings-content:has(.settings-scene) .s-banner img { display:none; }
