@@ -4,6 +4,7 @@ window.takaTodoFlight = (() => {
   const todo = document.querySelector("#page-todo");
   const cards = document.querySelector("#cards");
   const nav = document.querySelector("nav");
+  const orb = nav.querySelector(".home-icon");
   const header = document.querySelector("body > header");
   const replay = todo.querySelector("#todo-greeting-replay");
   function syncReplay() {
@@ -38,7 +39,7 @@ window.takaTodoFlight = (() => {
 
   let queued = false;
   let phase = "";
-  let waitingFlight = false;
+  let inTodo = false;
   let stage, bird, faces, motion;
   function ensureBird() {
     if (stage) return;
@@ -68,7 +69,7 @@ window.takaTodoFlight = (() => {
     stage?.remove();
     stage = bird = faces = undefined;
   }
-  function animate(kind, path, duration, facing) {
+  function animate(kind, path, duration, facing, finished = clearFlight) {
     ensureBird();
     const previous = motion;
     // Approximate the analytic curve at 120 Hz. WAAPI interpolates poses
@@ -100,11 +101,28 @@ window.takaTodoFlight = (() => {
     previous?.faces.forEach((flight) => flight.cancel());
     stage.dataset.phase = kind;
     animation.finished.then(() => {
-      if (motion?.animation === animation) clearFlight();
+      if (motion?.animation === animation) finished();
     }, () => {});
   }
 
-  function startOrbit() {
+  // The orb stays fixed. Bend the flight to one side with zero extra
+  // velocity at both ends so the next animation can pick up the tangent.
+  function swoop(from, to, duration, bend, endSpeed = quiet) {
+    const travel = bridge(from, quiet, to, endSpeed, duration);
+    return (t) => {
+      const point = travel(t);
+      const u = clamp(t / duration, 0, 1);
+      point[0] += bend * Math.sin(Math.PI * u) ** 2;
+      point[3] += 16 * Math.sin(2 * Math.PI * u) ** 3;
+      return point;
+    };
+  }
+  const homePose = () => pose(...center(orb.getBoundingClientRect()), orb.querySelector(".bird").clientHeight / birdSize);
+  const forward = (weight = 1) => [1 - weight, 0, weight].map((opacity) => ({
+    opacity, transform: "none",
+  }));
+
+  function launch() {
     const top = header.getBoundingClientRect().bottom;
     const bottom = nav.getBoundingClientRect().top || innerHeight;
     const [x] = center(todo.getBoundingClientRect());
@@ -112,7 +130,6 @@ window.takaTodoFlight = (() => {
     const radius = clamp((bottom - top) * .14, 12, 36);
     const duration = 1120;
     // A true centered loop, with identical first/last poses and tangents.
-    // There is no flight from or back to the navigation icon.
     const arc = (t) => {
       const u = 2 * Math.PI * (t % duration) / duration - Math.PI / 2;
       const depth = Math.sin(u);
@@ -134,12 +151,17 @@ window.takaTodoFlight = (() => {
         { opacity: 0, transform: "none" },
       ];
     };
-    animate("orbit", arc, duration, orientation);
+    const takeoff = 540;
+    const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
+    const path = swoop(homePose(), arc(0), takeoff, -Math.min(82, innerWidth * .21), velocity);
+    animate("launch", path, takeoff, (t) => forward(clamp(3 - 4 * t / takeoff, 0, 1)),
+      () => animate("orbit", arc, duration, orientation));
   }
 
   function currentFlight() {
     const { animation, path, duration } = motion;
-    const t = (Number(animation.currentTime) || 0) % duration;
+    const elapsed = Number(animation.currentTime) || 0;
+    const t = stage.dataset.phase === "orbit" ? elapsed % duration : Math.min(elapsed, duration);
     // Read the browser's exact interpolated pose once at the splice, not the
     // nearby analytic sample. The new animation starts on the same sprite.
     const computed = getComputedStyle(bird);
@@ -151,16 +173,24 @@ window.takaTodoFlight = (() => {
     ];
   }
 
-  function land(state) {
-    if (!motion) return clearFlight();
-    const target = state === "card"
+  function destination(state) {
+    return state === "card"
       ? cards.querySelector(".deck:not(.outgoing) .todo-perched-bird")
       : replay;
-    const perch = target?.getBoundingClientRect();
+  }
+
+  function land(state) {
+    const perch = destination(state)?.getBoundingClientRect();
     if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
-    const [start, velocity] = currentFlight();
     const [x, y] = center(perch);
     const contact = pose(x, y, perch.width / birdSize);
+    const kind = state === "card" ? "land" : "greet";
+    if (!motion) {
+      // A tab switch can already have data. Skip the loading loop.
+      const path = swoop(homePose(), contact, 540, -Math.min(92, innerWidth * .24));
+      return animate(kind, path, 540, () => forward());
+    }
+    const [start, velocity] = currentFlight();
     const duration = clamp(180 + Math.hypot(x - start[0], y - start[1]) * .36, 240, 400);
     const views = faces.map((image) => {
       const style = getComputedStyle(image);
@@ -175,29 +205,44 @@ window.takaTodoFlight = (() => {
     };
     // Neither result is delayed or moved. The front-facing image on the
     // real card / greeting replaces the flight at the exact final pose.
-    animate(state === "card" ? "land" : "greet",
+    animate(kind,
       bridge(start, velocity, contact, quiet, duration), duration, orientation);
   }
 
+  // Called before routing hides Todo, while the current bird can still be measured.
+  function leave() {
+    if (!inTodo || !phone.matches || reducedMotion.matches || document.hidden || detailIsOpen()) return;
+    // Editing a reply stops the flight, but the perched bird is still there.
+    const resting = todo.hasAttribute("data-todo-compact")
+      ? replay.querySelector(".hayate-lift") : destination("card");
+    const rect = resting?.getBoundingClientRect();
+    const from = motion ? currentFlight()[0] : rect?.width && pose(...center(rect), rect.width / birdSize);
+    clearFlight();
+    phase = "";
+    if (!from || from[1] < 0 || from[1] > innerHeight) return;
+    const path = swoop(from, homePose(), 480, Math.min(90, innerWidth * .23));
+    animate("return", path, 480, () => forward());
+    document.body.append(stage);
+  }
+
   function render() {
-    const active = document.activeElement;
-    const allowed = phone.matches && !reducedMotion.matches && !todo.hidden &&
-      !answered && !detailIsOpen() && !document.hidden &&
+    const entering = !inTodo && !todo.hidden;
+    inTodo = !todo.hidden;
+    const enabled = phone.matches && !reducedMotion.matches && !document.hidden;
+    if (!inTodo && enabled && stage?.dataset.phase === "return") return;
+    if (stage?.dataset.phase === "return") clearFlight();
+    const allowed = enabled && inTodo && !answered && !detailIsOpen() &&
       !document.querySelector("dialog[open]") &&
-      !cards.contains(active) && !document.body.classList.contains("todo-keyboard-open");
+      !cards.contains(document.activeElement) && !document.body.classList.contains("todo-keyboard-open");
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"
       : cards.querySelector(".deck:not(.outgoing) article.card") ? "card"
       : todo.hasAttribute("data-todo-compact") ? "zero" : "";
     if (phase === next) return;
+    const arriving = entering || (phase === "loading" && motion);
     phase = next;
-    if (next === "loading") {
-      waitingFlight = true;
-      startOrbit();
-    } else {
-      if ((next === "card" || next === "zero") && waitingFlight) land(next);
-      else clearFlight();
-      waitingFlight = false;
-    }
+    if (next === "loading") launch();
+    else if (next && arriving) land(next);
+    else clearFlight();
   }
   function update() {
     if (queued) return;
@@ -207,20 +252,16 @@ window.takaTodoFlight = (() => {
       render();
     });
   }
-  function stopForInput() {
-    clearFlight();
-    waitingFlight = false;
-  }
   document.addEventListener("focusin", (event) => {
-    if (cards.contains(event.target) || event.target.closest("dialog")) stopForInput();
+    if (cards.contains(event.target) || event.target.closest("dialog")) clearFlight();
   });
   document.addEventListener("pointerdown", (event) => {
-    if (cards.contains(event.target) || event.target.closest("dialog")) stopForInput();
+    if (cards.contains(event.target) || event.target.closest("dialog")) clearFlight();
   }, { capture: true });
   // Android's toolbar changes the visual viewport mid-flight. The fixed
   // layer and all path coordinates are in the layout viewport; do not cancel
   // a flight on a toolbar resize. Actual focus/navigation gets priority.
   for (const event of [reducedMotion, phone]) event.addEventListener("change", update);
   document.addEventListener("visibilitychange", update);
-  return { update };
+  return { update, leave };
 })();

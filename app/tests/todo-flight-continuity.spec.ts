@@ -10,7 +10,7 @@ for (const { width, height, elapsed, result, octet } of [
   { width: 390, height: 820, elapsed: 2630, result: "card", octet: 235 },
   { width: 412, height: 820, elapsed: 630, result: "card", octet: 236 },
 ]) {
-  test(`${width}px: 中央から円を描き、結果が見えたら ${result} へ切り替わる`, async ({ page }) => {
+  test(`${width}px: オーブを出て中央で円を描き、結果が見えたら ${result} へ切り替わる`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
     await page.setExtraHTTPHeaders({ "x-forwarded-for": `192.0.2.${octet}` });
     await login(page, `todo-central-orbit-${width}@example.test`);
@@ -35,7 +35,7 @@ for (const { width, height, elapsed, result, octet } of [
       const bird = stage.locator(".todo-flight-bird");
       const navBird = page.locator(".home-icon .bird");
       await expect(stage).toHaveAttribute("data-phase", "orbit");
-      await expect(navBird).toBeVisible();
+      await expect(navBird).toBeHidden();
       await expect(cards).toHaveAttribute("aria-busy", "true");
       await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
       const navOrb = page.locator(".home-icon");

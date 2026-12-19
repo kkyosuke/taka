@@ -12,8 +12,30 @@
     background: url("/brand/mascot.svg") center / contain no-repeat;
     pointer-events: none;
   }
-  body:has(#page-todo[data-todo-loading]:not([hidden]), #page-todo .todo-flight-stage) .home-icon .bird {
-    animation: none;
+  nav .home .home-icon {
+    inline-size: 76px;
+    inset-block-start: -30px;
+    outline: 2px solid white;
+    background: radial-gradient(ellipse at 50% 108%, #6dbdff, #266cf1 55%, #114ac7 91%);
+    box-shadow: 0 4px 13px #164faa38, inset 0 2px 4px #fff4;
+  }
+  nav .home-icon .bird { height: 49px; }
+  nav .home #badge { top: -31px; left: calc(50% + 20px); }
+  body:has(#page-todo:not([hidden]), .todo-flight-stage[data-phase="return"]) .home-icon {
+    cursor: pointer;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: url("/live/todo-orb.svg") center / contain no-repeat;
+    }
+    & .bird {
+      visibility: hidden;
+      animation: none;
+    }
+  }
+  html:has(#page-todo:not([hidden])) {
+    --todo-nav-clearance: calc(105px + env(safe-area-inset-bottom));
   }
   .todo-flight-stage {
     position: fixed;

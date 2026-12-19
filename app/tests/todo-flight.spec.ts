@@ -92,8 +92,20 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
     await expect(page.getByText("返信待ちを確認中…")).toHaveCount(0);
     await expect(page.locator("#todo-load-status")).toHaveText("返信待ちのタスクを読み込んでいます");
     await expect(cards.getByRole("article")).toHaveCount(0);
-    await expect.poll(() => phases(page)).toEqual(["orbit"]);
-    const [{ hidden, hitTesting, frames: curve, viewport: [restingViewport] }] = await traces(page);
+    await expect.poll(() => phases(page)).toEqual(["launch", "orbit"]);
+    const [takeoff, { hidden, hitTesting, frames: curve, viewport: [restingViewport] }] = await traces(page);
+    const orb = page.locator(".home-icon");
+    const box = (await orb.boundingBox())!;
+    expect(box.width).toBe(76);
+    expect(box.height).toBe(box.width);
+    const endpoints = await page.evaluate((frames) => frames.map((frame) => {
+      const matrix = new DOMMatrixReadOnly(String(frame.transform));
+      return [matrix.m41, matrix.m42];
+    }), [takeoff.frames[0], takeoff.frames.at(-1)!, curve[0]]);
+    expect(endpoints[0][0]).toBeCloseTo(box.x + box.width / 2, 1);
+    expect(endpoints[0][1]).toBeCloseTo(box.y + box.height / 2, 1);
+    expect(endpoints[1]).toEqual(endpoints[2]);
+    await expect(orb.locator(".bird")).toBeHidden();
     expect(hidden).toBe("true");
     expect(hitTesting).toBe("none");
     expect(curve.length).toBeGreaterThan(120);
@@ -104,14 +116,14 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
     await expect(stage).toHaveAttribute("data-phase", "orbit");
     await expect.poll(() => stage.locator(".todo-flight-bird").evaluate((element) =>
       Number(element.getAnimations()[0].currentTime))).toBeGreaterThan(1120);
-    expect(await phases(page)).toEqual(["orbit"]);
+    expect(await phases(page)).toEqual(["launch", "orbit"]);
     await expect(cards).toHaveAttribute("aria-busy", "true");
     await expect(page.locator("#mobile-sky")).toBeVisible();
 
     pending.release();
     const reply = cards.getByRole("textbox");
     await expect(cards.getByRole("heading", { name: "すぐ確認できる質問" })).toBeVisible();
-    await expect.poll(() => phases(page)).toEqual(["orbit", "land"]);
+    await expect.poll(() => phases(page)).toEqual(["launch", "orbit", "land"]);
     await expect(page.locator("#position")).toHaveText("1 / 1");
     const landing = (await traces(page)).find((flight) => flight.phase === "land")!;
     expect(landing.viewport.length).toBeGreaterThan(0);
@@ -131,19 +143,25 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
     await refresh;
     await expect(reply).toHaveValue("書きかけの返信");
     await expect(reply).toBeFocused();
-    expect(await phases(page)).toEqual(["orbit", "land"]);
+    expect(await phases(page)).toEqual(["launch", "orbit", "land"]);
 
-    await page.getByRole("navigation").getByRole("link", { name: "タスク一覧" }).tap();
-    await page.getByRole("navigation").getByRole("link", { name: /Todo/ }).tap();
-    await expect(reply).toHaveValue("書きかけの返信");
+    const nav = page.getByRole("navigation");
+    await nav.getByRole("link", { name: "タスク一覧" }).tap();
     await expect(stage).toHaveCount(0);
-    expect(await phases(page)).toEqual(["orbit", "land"]);
+    await expect(orb.locator(".bird")).toBeVisible();
+    await nav.getByRole("link", { name: /Todo/ }).tap();
+    await expect(reply).toHaveValue("書きかけの返信");
+    await expect(orb.locator(".bird")).toBeHidden();
+    await expect(stage).toHaveCount(0);
+    expect(await phases(page)).toEqual(["launch", "orbit", "land", "return", "land"]);
+    expect(await orb.boundingBox()).toEqual(box);
 
     // Fast responses are not delayed by the decorative orbit.
     await page.goto("/?todo-flight=fast#todo");
     await expect(cards.getByRole("heading", { name: "すぐ確認できる質問" })).toBeVisible();
     await expect(cards).not.toHaveAttribute("aria-busy", "true");
-    await expect.poll(() => phases(page)).toEqual(["orbit", "land"]);
+    await expect.poll(async () => (await phases(page)).at(-1)).toBe("land");
+    expect((await phases(page))[0]).toBe("launch");
   } finally {
     pending.release();
   }
@@ -201,6 +219,9 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
     await expect(page.locator("#cards")).toHaveAttribute("aria-busy", "true");
     pending.release();
     await expect(page.getByRole("heading", { name: /お疲れさま.*0件/ })).toBeVisible();
+    await expect(page.locator(".home-icon .bird")).toBeHidden();
+    await page.locator("nav a[href='#tasks']").tap();
+    await expect(page.locator(".home-icon .bird")).toBeVisible();
     expect(await phases(page)).toEqual([]);
   } finally {
     pending.release();
@@ -211,14 +232,19 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.245" });
   await login(page, "todo-greeting@example.test");
   await registerAgent(page, "ハヤテ確認");
-  await page.goto("/?greeting#todo");
+  await recordFlights(page);
+  await page.goto("/?greeting#tasks");
+  const orb = page.locator(".home-icon");
+  await expect(orb.locator(".bird")).toBeVisible();
+  await expect(page.locator("#board .board-load")).toHaveCount(0);
+  await orb.tap();
   const greeting = page.locator(".todo-compact-banner");
   const bird = greeting.getByRole("button", { name: "ハヤテにもう一度手を振ってもらう" });
   await expect(bird).toBeVisible();
+  await expect(orb.locator(".bird")).toBeHidden();
   await expect(greeting.getByRole("heading")).toHaveText("お疲れさま！");
   await expect(greeting).toContainText("返信待ち 0件");
   const link = page.getByRole("link", { name: "タスク一覧へ" });
-  const nav = page.getByRole("navigation", { name: "メイン" });
   for (const [width, height] of [[320, 568], [390, 784]]) {
     await page.setViewportSize({ width, height });
     const box = (await bird.boundingBox())!;
@@ -226,7 +252,7 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
     const action = (await link.boundingBox())!;
     expect(bubble.y + bubble.height).toBeLessThan(box.y);
     expect(box.y + box.height).toBeLessThan(action.y);
-    expect(action.y + action.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+    expect(action.y + action.height).toBeLessThan((await orb.boundingBox())!.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: test.info().outputPath("greeting-" + width + ".png") });
   }
@@ -240,6 +266,19 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
     expect(await wave.evaluate(el => Number(el.getAnimations()[0].currentTime))).toBeLessThan(1500);
     expect(await link.boundingBox()).toEqual(before);
   }
+  await link.click();
+  await expect(orb.locator(".bird")).toBeVisible();
+  const home = (await orb.boundingBox())!;
+  const flight = (await traces(page)).find(({ phase }) => phase === "return")!;
+  const [x, y] = await page.evaluate(frame => {
+    const m = new DOMMatrixReadOnly(String(frame.transform));
+    return [m.e, m.f];
+  }, flight.frames.at(-1)!);
+  expect(x).toBeCloseTo(home.x + home.width / 2, 1);
+  expect(y).toBeCloseTo(home.y + home.height / 2, 1);
+  await orb.tap();
+  await expect(bird).toBeVisible();
+  expect((await phases(page)).slice(-2)).toEqual(["return", "greet"]);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(bird).toBeDisabled();
   expect(await greeting.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
