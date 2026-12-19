@@ -29,38 +29,30 @@ HTTP と stdio の初期指示、空でない一覧とタスク詳細の `boardG
 
 ## Codex・Claude Code のプラグインと ChatGPT 連携
 
-[両クライアント共通のプラグイン](../plugins/taka) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/?view=plugins#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
+[両クライアント共通のプラグイン](https://github.com/kkyosuke/taka-plugin) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/?view=plugins#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
 
 ### Codex CLI
 
 GitHub からインストールする場合は次のコマンドを使う。クラウド環境へのリポジトリ配置だけでは MCP 接続は作成されない。[掲載原稿と公開前の確認事項](plugin-submission.md) も参照。
 
 ```sh
-codex plugin marketplace add kkyosuke/taka
+codex plugin marketplace add kkyosuke/taka-plugin
 codex plugin add taka@taka
 codex mcp login taka
 ```
 
-以前の dev 版を GitHub から導入済みの場合は、`codex mcp logout taka` で旧接続を解除し、`codex plugin marketplace upgrade taka` で配布元を更新する。プラグインを再インストールし、`codex mcp list` で本番 URL を確認してから再認証する。dev のデータは移行されない。
-
-ローカルの変更を試す場合はリポジトリのルートで次のコマンドを使う。
-
-```sh
-codex plugin marketplace add .
-codex plugin add taka@taka
-codex mcp login taka
-```
+既に旧配布元の `taka` を登録している場合は、[配布元の切り替え](https://github.com/kkyosuke/taka-plugin#readme) を先に行う。接続先を dev から切り替える場合は `codex mcp logout taka` で旧接続を解除し、再インストール後に `codex mcp list` で本番 URL を確認してから再認証する。dev のデータは移行されない。
 
 ### Claude Code
 
-同じリポジトリのルートで実行し、Claude Code の `/mcp` で taka を選んで認証する。プラグイン経由のサーバー名は `plugin:taka:taka` と表示されることがある。
-
 ```sh
-claude plugin marketplace add "$PWD"
+claude plugin marketplace add kkyosuke/taka-plugin
 claude plugin install taka@taka
 ```
 
-両方ともインストール後にクライアントを再起動し、鷹のタスク一覧の取得を依頼する。手動設定の同名サーバーがあれば、重複しないよう先に構成を確認する。ローカルの開発サーバーへ接続する場合は `.mcp.json` の URL を自分の環境に合わせる。
+Claude Code の `/mcp` で taka を選んで認証する。プラグイン経由のサーバー名は `plugin:taka:taka` と表示されることがある。
+
+両方ともインストール後にクライアントを再起動し、鷹のタスク一覧の取得を依頼する。手動設定の同名サーバーがあれば、重複しないよう先に構成を確認する。ローカルの配布物を試す場合は `taka-plugin` を別途取得し、そのルートでマーケットプレイスの追加先を `"$PWD"` に置き換える。
 
 ### ChatGPT
 
