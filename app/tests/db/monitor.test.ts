@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { migrateDomain } from "../../scripts/domain.ts";
+import { localDatabase } from "../../src/server/db/local.ts";
+import { change, identify, recordFailure } from "../../src/server/admin/service.ts";
+import { readPage } from "../../src/server/admin/read.ts";
+import { resolveActor } from "../../src/server/tasks/identity.ts";
+import { askBoard } from "../../src/server/tasks/ask.ts";
+import { Diagnostic, diagnosticLifetime, purgeDiagnostics } from "../../src/server/diagnostics.ts";
+
+async function fixture(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,name TEXT,emailVerified INTEGER,createdAt TEXT); CREATE TABLE session(userId TEXT); INSERT INTO user VALUES('a','a@example.test','test',1,'2026-01-01')");
+  migrateDomain(sqlite);
+  migrateDomain(sqlite);
+  const db = localDatabase(sqlite);
+  const admin = (await identify(db, "a", "a@example.test"))!;
+  const human = await resolveActor(db, null, async () => "a");
+  return { db, sqlite, admin, human };
+}
+
+test("問い合わせ番号と障害詳細の検索・監査・期限・秘密の除外", async t => {
+  const { db, admin, sqlite, human } = await fixture(t);
+  const trace = new Diagnostic("tasks");
+  trace.operation = "tasks.ask";
+  const input = {question:"秘密",consent:true};
+  await assert.rejects(askBoard(db,human,input,{},trace),{status:503});
+  const info = trace.finish(503, "dev");
+  const id = await recordFailure(db,"tasks",503,info);
+  const query = (q:string, allowed=true) => readPage(db,new URLSearchParams({ section:"logs",q }),allowed);
+  assert.match(JSON.stringify(await query(id)),/tasks.503/);
+  assert.match(JSON.stringify(await query("AI_NOT_CONFIGURED")),/tasks.503/);
+  assert.deepEqual(await query("AI_NOT_CONFIGURED",false),[]);
+  const payload = {action:"diagnose",id};
+  await assert.rejects(change(db,{...admin,role:"editor"},payload),{status:403});
+  const row = await change(db,admin,payload);
+  assert.equal("reason" in row && row.reason,"AI_NOT_CONFIGURED");
+  assert.doesNotMatch(JSON.stringify(row), /秘密/);
+  assert.match(JSON.stringify(await query("diagnostic.read")),/diagnostic.read/);
+  await assert.rejects(recordFailure(db,"tasks",503,{...info,elapsed:-1}));
+  await purgeDiagnostics(db,info.at+diagnosticLifetime-1);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM diagnostic").get()?.n,1);
+  await purgeDiagnostics(db,info.at+diagnosticLifetime);
+  await assert.rejects(change(db,admin,payload),{status:404});
+  assert.match(JSON.stringify(await query(id)),/tasks.503/);
+});
+
+test("上流の障害と応答の検証失敗を区別し、外部本文を保存しない", async t => {
+  const { db, human } = await fixture(t);
+  for (const [status,body,expected] of [
+    [429,"秘密","AI_UPSTREAM_429"], [503,"秘密","AI_UPSTREAM_HTTP"],
+    [200,"秘密","AI_INVALID_JSON"],[200,"x".repeat(16385),"AI_RESPONSE_TOO_LARGE"],
+    [200,'{}',"AI_INCOMPLETE"],
+    [200,JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{functionCall:{name:"秘密"}}]}}]}),"AI_TOOL_REJECTED"],
+  ] as const) {
+    const trace=new Diagnostic("tasks");
+    const env={TAKA_STAGE:"dev",GEMINI_API_KEY:"秘密",INTAKE_GATEWAY:"taka-intake-dev",
+      AI:{gateway:()=>({run:async()=>new Response(body,{status})})}};
+    await assert.rejects(askBoard(db,human,{question:"秘密",consent:true},env,trace),{status:502});
+    const info=trace.finish(502);
+    assert.equal(info.reason,expected);
+    assert.equal(info.upstream,status);
+    assert.doesNotMatch(JSON.stringify(info),/秘密/);
+  }
+});

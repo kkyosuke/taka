@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="settings" viewBox="0 420 360 216" preserveAspectRatio="none">
+<style>
+  :is(#settings, #settings-still):target .landmark { transform: translate(157px, 525px) scale(.65, 1); }
+  :is(#settings, #settings-still):target .islet { display: block; }
+  /* Embedded SVGs do not always inherit the page's motion preference. */
+  :is(#still, #settings-still):target * { animation: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .boat { animation: rock 4s ease-in-out infinite alternate; }
+    .foam, .foam2 { animation: tide 2.2s ease-in-out infinite alternate; }
+    .foam2 { animation-delay: -1s; }
+    .glints { animation: shimmer 1.8s ease-in-out infinite alternate; }
+  }
+  @keyframes rock {
+    from { transform: translate(68px, 553px) rotate(-4deg); }
+    to { transform: translate(84px, 557px) rotate(4deg); }
+  }
+  @keyframes tide { from { transform: translateY(-3px); } to { transform: translateY(3px); } }
+  @keyframes shimmer { from { opacity: .22; } to { opacity: .85; } }
+</style>
+<defs>
+<linearGradient id="surf" x2="0" y2="1"><stop stop-color="#47b6c6"/><stop offset=".32" stop-color="#55d3d6"/><stop offset="1" stop-color="#9ef0db"/></linearGradient>
+<g id="rock"><path d="M-14 0l1-12 7-4 13 2 7 14Z" fill="#367996"/><path d="M-12-11l7-6 13 4 1 4Z" fill="#75aabc"/></g>
+<g id="shrub"><path d="M-17 0Q-17-10-10-9Q-6-23 4-15Q10-13 9-9Q19-12 20 0Z" fill="#279b89"/><path d="M-13-6Q-8-12-5-11Q-2-19 4-15L9-10Q-3-11-13-6" fill="#71c897"/></g>
+</defs>
+<g id="still"><g id="settings-still">
+<path d="M0 507Q29 492 71 519T165 534Q216 541 252 513Q298 478 367 495V577H0Z" fill="#a6dfe0"/>
+<path d="M-1 517Q40 516 63 532T158 545Q185 541 211 534T264 527L360 523V577H0Z" fill="#7ecacb"/>
+<path d="M0 533Q25 522 56 538T121 550L0 567Z" fill="#56b3b7"/>
+<path d="M0 548H360V646H0Z" fill="url(#surf)"/>
+<path d="M0 549H245M0 557H74M173 558H298M22 580H174" stroke="#bbf7ed" stroke-width="2" stroke-linecap="round"/>
+<g class="boat" transform="translate(76 555)"><path d="M-20-4H21L13 1H-14Z" fill="#26729a"/><path d="M0-5V-47" stroke="#26729a" stroke-width="1.4"/><path d="M-2-42V-7H-18Q-15-25-2-42" fill="#fff"/><path d="M2-34L18-8H2Z" fill="#fff6d5"/><path d="M0-47l-10 3 10 3Z" fill="#fb9474"/><path d="M-16 3h38" stroke="#d8fffa" stroke-width="2" stroke-linecap="round"/></g>
+<path d="M212 550L233 538Q292 500 360 508V561L302 566L281 550Z" fill="#428f9c"/>
+<path d="M215 549Q235 521 291 515T360 504V527Q326 536 247 543Z" fill="#62c099"/>
+<path class="islet" display="none" fill="#397f91" d="M128 557L142 543H172L186 557Z"/>
+<g class="landmark" transform="translate(293 499)">
+<path fill="#fffdf1" d="M-15 26l6-65H9L15 26Z"/><path fill="#f27965" d="M-10-27H10L11.4-12H-11.4ZM-12 0H12L13.5 14H-13.5Z"/>
+<path d="M4-36H9L15 26H9Z" fill="#347393" opacity=".24"/>
+<path d="M-7-38V-52H7V-38Z" fill="#ffe57a" stroke="#205774" stroke-width="2.5"/>
+<path fill="#205774" d="M-11-52L0-61L11-52Z"/><path d="M0-58V-65M-12-37H12M-3 24v-7h5v7m-2-28v-4" stroke="#205774" stroke-linecap="round" stroke-width="3"/>
+<circle cy="-45" r="4" fill="#fffdd9"/>
+<path d="M-9-44H-15M9-44H15" stroke="#ffb851" stroke-width="2" stroke-linecap="round"/>
+</g>
+<use href="#shrub" transform="translate(266 532)"/><use href="#shrub" transform="translate(328 523) scale(1.6)"/><use href="#shrub" transform="translate(350 538) scale(1.4)"/>
+<path fill="#337d93" d="M287 561L297 542 318 531 331 545 360 539V568Z"/>
+<use href="#rock" transform="translate(255 554) scale(.8)"/><use href="#rock" transform="translate(350 567) scale(1.5)"/>
+<path d="M211 551h31m20 4h26m2 10q46-3 70 4" fill="none" stroke="#d4fcf4" stroke-width="3" stroke-linecap="round"/>
+<path class="glints" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" d="M20 563h13m20 10h5m21-10h4m16 10h9m31-8h14m24 10h7m24-14h6m12 12h3m26-7h10m28 8h16m22 7h6M44 585h5m29 4h14m19-7h5m14 8h5m19-9h8m27 10h4m22-8h8m27 9h4m20-10h6m15 13h14"/>
+<path fill="#ffdf9e" d="M0 591Q106 632 218 619Q268 614 360 634V650H0Z"/>
+<path fill="#ffefc2" d="M0 589Q101 628 220 616Q270 611 360 634L360 644Q298 621 218 628Q106 642 0 606Z"/>
+<path class="foam" d="M-10 584Q74 622 178 617T381 635" stroke="#fff" stroke-width="6" fill="none"/>
+<path class="foam2" d="M-8 570Q50 600 139 602M162 602Q243 596 281 605M310 610L367 619" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".78" fill="none"/>
+<use href="#rock" transform="translate(12 604) scale(1.65)"/><use href="#rock" transform="translate(34 609) scale(.95)"/>
+<path d="M67 622l3-2 4 2m221 7q8-6 11 1m-203-1 5-1" stroke-linecap="round" stroke="#e4b573" stroke-width="3" fill="none"/>
+</g></g>
+</svg>

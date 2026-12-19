@@ -65,3 +65,18 @@ POST の `version` は GET の各時刻を `Date.parse` でミリ秒に変換し
 ## ユーザー別の同意履歴
 
 「ユーザー管理」でユーザーを検索し、「詳細」で最新版への同意状況と文書ごとの版・同意日時を確認できる。運営者による代理同意や過去の同意の編集はできない。[改定手順と同意の仕様](legal.md)を参照。
+
+## 問い合わせ番号での調査
+
+利用者からは質問の本文や鍵を受け取らず「番号をコピー」で取得できる番号を受け取る。システムログの検索欄はログIDと日本時間の日付（YYYY-MM-DD）に対応する。管理者は処理名・環境・版・理由でも絞り込める。詳細から「障害の詳細を開く」を押すと閲覧を監査して診断を表示する。診断は14日経過時に非表示となり、毎分の通知処理が期限切れの診断だけを消す。タスクAPIの応答ヘッダーは X-Taka-Trace。保存失敗時には番号を返さない。
+
+| 理由 | 最初に確認すること |
+|---|---|
+| AI_NOT_CONFIGURED | 環境別の鍵・AI・Gatewayの設定有無 |
+| AI_UPSTREAM_429 / AI_UPSTREAM_HTTP | 上流のステータスと利用制限。429のみでは発生元を断定しない |
+| AI_DEADLINE_EXCEEDED / AI_TRANSPORT | アプリ側の期限、上流通信、区間別の所要時間 |
+| AI_INVALID_JSON / AI_RESPONSE_TOO_LARGE / AI_INCOMPLETE | 受信形式、サイズ上限と回答終了条件 |
+| AI_TOOL_REJECTED | 許可ツールと引数・呼び出し数を合成入力で検証 |
+| BOARD_READ_FAILED | D1の状態とリリース版 |
+| ACCESS_DENIED / REQUEST_REJECTED / VERSION_CONFLICT | 認証・入力形式・再取得時の版 |
+| UNCLASSIFIED | 同じ版・処理段階の事象を照合して分類を追加 |
