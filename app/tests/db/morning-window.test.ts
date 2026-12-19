@@ -1,3 +1,4 @@
+import { hayateGroups } from "../../src/shared/hayate-groups.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,6 +18,7 @@ test("朝のレポートは日本時間の5時から正午未満。利用開始�
     readFileSync("public/live/hayate.js","utf8") + "\n" +
     readFileSync("public/live/morning.js","utf8") + "\nshowMorning",
     {
+      hayateGroups,
       $: () => panel,
       Date: class extends Date { static now() { return now.getTime(); } },
       localStorage: { getItem: () => dismissed },

@@ -1,5 +1,8 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { setup } from "./workflow";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ isMobile: true, hasTouch: true, reducedMotion: "reduce" });
 
@@ -103,6 +106,7 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     expect(await layout()).toEqual(baseline);
     await field.fill("今日の判断待ち");
     await field.press("Enter");
+    await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("資料の仕上がり確認");
     await dialog.getByRole("button", { name: "閉じる" }).tap();
     await expect(dialog).toHaveCount(0);

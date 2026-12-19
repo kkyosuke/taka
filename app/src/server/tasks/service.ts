@@ -643,7 +643,8 @@ export async function saveRequest(
   const autoAssign = quick && input.autoAssign !== false && input.assignedAgentId == null;
   const useGemini = autoAssign && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign");
+    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign", "sourceBoardId");
+    if ("sourceBoardId" in input && input.sourceBoardId !== boardId) forbidden();
     if ("autoAssign" in input && typeof input.autoAssign !== "boolean") bad();
     if (useGemini && input.geminiBoardId !== boardId) bad();
     const text = value(input.quickText, 10000);

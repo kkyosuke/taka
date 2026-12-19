@@ -1,7 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { authenticate, registerAgent, confirmPolicies } from "./task-client";
+import { capture } from "./workflow";
+
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
+test("第2版でハヤテの利用と送信内容を公開し、第1版も引き続き閲覧できる", async ({ page }) => {
+  await page.goto("/terms?v=2");
+  await expect(page.getByRole("heading", { name: /「ハヤテに聞く」の利用/ })).toBeVisible();
+  await expect(page.getByText(/規約への同意だけで会話が送信されることはありません/)).toBeVisible();
+  await page.goto("/privacy?v=2");
+  await expect(page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ })).toBeVisible();
+  await expect(page.getByText(/添付ファイル自体は送りません/)).toBeVisible();
+  await page.goto("/privacy?v=1");
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ })).toHaveCount(0);
+});
+
 test("同意前のアクセス拒否、片方の改定、旧版、再同意後の復帰", async ({
   page,
 }) => {
@@ -9,6 +23,10 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   expect((await api.get("/api/legal")).status()).toBe(401);
   expect((await api.get("/privacy?v=0")).status()).toBe(404);
   await authenticate(page, "legal@example.test");
+  await expect(page.getByRole("heading", { name: "ご利用前の確認" })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(page.getByRole("checkbox").first()).toBeEnabled();
+  await capture(page, "legal-new-390");
   const origin = new URL(page.url()).origin;
   const get = async () => (await api.get("/api/legal")).json();
   const { subject, documents } = await get();
@@ -51,6 +69,12 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   }
   expect(await send(data)).toBe(409);
   expect((await ai()).status()).toBe(403);
+  const ask = await api.post("/api/tasks/ask", {
+    headers: { origin },
+    data: { question: "今日の予定は？", consent: true },
+  });
+  expect(ask.status()).toBe(403);
+  expect((await ask.json()).code).toBe("CONSENT_REQUIRED");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/#tasks");
   await expect(
@@ -86,6 +110,8 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
     fullPage: true,
   });
   await expect(page.getByText("同意済み")).toBeVisible();
+  await expect(page.getByRole("checkbox")).toBeEnabled();
+  await capture(page, "legal-one-1280");
   await page.getByRole("checkbox").check();
   await page.route("**/api/legal", (route) => route.abort(), { times: 1 });
   const accept = page.getByRole("button", { name: "同意して続ける" });

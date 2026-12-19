@@ -181,7 +181,7 @@ ${filterCss}</style>`)
       <script type="module" src="/live/install.js"></script></head>`,
   )
   .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/demo/app.js">')
-  .replace("/demo/data.js", "/live/model.js")
+  .replace('<script src="/demo/data.js">', '<script src="/live/board.bundle.js"></script><script src="/live/model.js">')
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
@@ -306,4 +306,9 @@ execFileSync("bun", [
 execFileSync("bun", [
   "build", "src/ui/companion.ts", "--target=browser", "--format=iife",
   "--production", "--minify", "--outfile=public/live/companion.bundle.js",
+]);
+
+execFileSync("bun", [
+  "build", "src/ui/board.ts", "--target=browser", "--format=iife",
+  "--production", "--minify", "--outfile=public/live/board.bundle.js",
 ]);

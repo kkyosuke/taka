@@ -15,7 +15,7 @@ function fixture(t: TestContext) {
   );
   migrateDomain(sqlite);
   sqlite.exec(
-    "INSERT INTO board VALUES ('b','u',0),('c','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0); INSERT INTO legal_acceptance SELECT 'u',kind,version,123 FROM legal_document",
+    "INSERT INTO board VALUES ('b','u',0),('c','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0); INSERT INTO legal_acceptance SELECT 'u',kind,max(version),123 FROM legal_document GROUP BY kind",
   );
   const db = localDatabase(sqlite),
     owner = { boardId: "b", userId: "u" },
@@ -185,10 +185,10 @@ test("再試行は2回まで。新しい質問と重複起動を区別し、配�
   await ask();
   assert.equal((await flush(11)).retry, 1);
   sqlite.exec(
-    "INSERT INTO legal_document VALUES ('privacy',2,'2026-12-20','改定','プライバシー改定')",
+    "INSERT INTO legal_document SELECT 'privacy',max(version)+1,'2026-12-20','改定','プライバシー改定' FROM legal_document WHERE kind='privacy'",
   );
   assert.equal((await flush(12)).skipped, 1);
-  sqlite.exec("INSERT INTO legal_acceptance VALUES ('u','privacy',2,234)");
+  sqlite.exec("INSERT INTO legal_acceptance SELECT 'u','privacy',max(version),234 FROM legal_document WHERE kind='privacy'");
   await ask();
   sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
   assert.equal((await flush(13)).skipped, 1);

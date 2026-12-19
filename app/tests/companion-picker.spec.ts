@@ -1,3 +1,4 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { login } from "./task-client";
 import { capture, setup } from "./workflow";
@@ -122,6 +123,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({
     companion: "nagi", theme: "dark",
   })));
+  await stubHayate(page);
   const { ask } = await setup(page, "companion-nagi-surfaces");
   await ask("相棒表示を確認");
   await page.goto("/?companion-test#todo");
@@ -134,6 +136,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/nagi.svg");
   await dialog.getByRole("textbox").fill("こんにちは！");
   await dialog.getByRole("textbox").press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！ナギです");
   await dialog.getByRole("button", { name: "閉じる" }).click();
 
