@@ -139,7 +139,6 @@ const todoCompact = `<div id="todo-compact-status">
         <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.svg}</span></span>
       </button>
     </div>
-    <div id="todo-companion-picker" role="group" aria-label="この端末の相棒を切り替える"></div>
     <div id="todo-greeting-count">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle fill="#1952c6" cx="12" cy="12" r="11"/><path stroke="white" stroke-width="2.4" d="m7 12 3.5 3.5 6.5-7"/></svg>
       <span>返信待ち <strong>0</strong>件</span>
