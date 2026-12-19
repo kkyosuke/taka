@@ -28,15 +28,17 @@ function hayateSearch(data, input) {
     : [t.title, t.projectName, t.agentName, t.assignedAgentName].some(s => s?.normalize("NFKC").toLowerCase().includes(q)));
 }
 
-function hayateRoute(data, input) {
+function hayateRoute(data, input, name = "ハヤテ") {
   const q = input.normalize("NFKC").trim().replace(/[。.!?、〜~\s]+$/u, "");
-  if (/^(?:ハヤテ[、,\s]*)?(こんにちは|こんばんは|やあ|はじめまして|お疲れさま(?:です)?|お疲れ様(?:です)?|hello|hi)$/i.test(q))
-    return { reply: (q.includes("こんばんは") ? "こんばんは" : "こんにちは") + "！ハヤテです。今日は何をお手伝いしましょうか？「今日の期限」や「判断待ち」もすぐに確認できますよ。" };
-  if (/^(?:どうも|ハヤテ[、,\s]*)?(?:ありがとう(?:ございます|ございました)?|助かった|助かりました|サンキュー|thanks)$/i.test(q))
+  const addressed = q.startsWith(name) ? q.slice(name.length).replace(/^[、,\s]*/, "") : q;
+  if (/^(こんにちは|こんばんは|やあ|はじめまして|お疲れさま(?:です)?|お疲れ様(?:です)?|hello|hi)$/i.test(addressed))
+    return { reply: (q.includes("こんばんは") ? "こんばんは" : "こんにちは") + "！" + name + "です。今日は何をお手伝いしましょうか？「今日の期限」や「判断待ち」もすぐに確認できますよ。" };
+  if (/^(?:どうも)?(?:ありがとう(?:ございます|ございました)?|助かった|助かりました|サンキュー|thanks)$/i.test(addressed))
     return { reply: "どういたしまして！また気軽に声をかけてくださいね。" };
-  if (/^(?:ハヤテ(?:に|は|の|って)?[、,\s]*)?(?:何ができ|何が出来|なにができ|使い方|どう使|ヘルプ|help)|タスク.*(?:どうやって|作成方法|作り方|登録方法|追加方法|検索方法|探し方|作成するには|作るには|追加するには|検索するには)/i.test(q))
+  const help = addressed === q ? q : addressed.replace(/^(?:に|は|の|って)[、,\s]*/, "");
+  if (/^(?:何ができ|何が出来|なにができ|使い方|どう使|ヘルプ|help)|タスク.*(?:どうやって|作成方法|作り方|登録方法|追加方法|検索方法|探し方|作成するには|作るには|追加するには|検索するには)/i.test(help))
     return { reply: "「今日の期限」「判断待ち」「朝のレポート」で状況を確認できます。\n「資料を探して」や「#12」でタスクを検索できます。\n「資料を作成して」と頼んで、内容を確認してから「タスクを作成」を押すと登録できます。" };
-  if (hayateTopic(q) === "morning") return { kind: "morning" };
+  if (hayateTopic(addressed) === "morning") return { kind: "morning" };
   const search = q.match(/^(?:検索|探す)[:\s]+(.+)$/) ||
     q.match(/^(.+?)(?:のタスク)?(?:を|で)?(?:探して|検索して|検索)(?:ください)?$/);
   if (search || /^#\d+$/.test(q)) return { label: "検索結果", items: hayateSearch(data, (search?.[1] ?? q).replace(/^「(.+)」$/, "$1")) };
@@ -66,7 +68,7 @@ function hayateLinks(items) {
 
 function hayateTopic(text) {
   const q = text.normalize("NFKC").trim();
-  if (/^(?:ハヤテ[、, ]*)?おはよう(?:ございます)?[！!。 ]*$|^(朝の(レポート|まとめ|報告)|モーニングレポート)(?:を?(?:見せて|教えて|お願い|表示して)(?:ください)?)?[。!?]*$/.test(q)) return "morning";
+  if (/^おはよう(?:ございます)?[！!。 ]*$|^(朝の(レポート|まとめ|報告)|モーニングレポート)(?:を?(?:見せて|教えて|お願い|表示して)(?:ください)?)?[。!?]*$/.test(q)) return "morning";
   return "tasks";
 }
 
@@ -345,7 +347,7 @@ function openHayate(orb = null) {
       answer.textContent = "ボードを取得できません。画面を開き直してください。";
       return;
     }
-    const route = hayateRoute(data, question);
+    const route = hayateRoute(data, question, companion.name);
     const followUp = history.length && consent && /^(?:それ|これ|その件|さっきの|先ほどの|今の話)/.test(question);
     if (route.reply) answer.textContent = route.reply;
     else if (route.kind === "morning") answer.innerHTML = morningText(data);

@@ -44,7 +44,9 @@ test("挨拶・使い方・検索・自由質問を分け、日付の違う集�
     {number:4, status:"completed", completedAt:"2026-12-30T15:00Z"},
     {number:5, status:"completed", completedAt:"2026-12-29T14:59Z"},
   ] };
-  assert.match(route(data,"こんにちは！").reply, /こんにちは/);
+  assert.match(route(data,"こんにちは！","ハヤテ").reply, /こんにちは！ハヤテです/);
+  assert.match(route(data,"ナギ、こんにちは！","ナギ").reply, /こんにちは！ナギです/);
+  assert.match(route(data,"ナギの使い方は？","ナギ").reply, /タスク/);
   assert.match(route(data,"ありがとう。").reply, /どういたしまして/);
   assert.match(route(data,"何ができるの？").reply, /タスク/);
   assert.match(route(data,"タスクの作成方法は？").reply, /タスクを作成/);

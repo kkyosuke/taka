@@ -119,7 +119,7 @@ test("会話中だけ文脈を共有し、ツールで検索・集計・作成�
   const confirm = dialog.locator("[data-gemini]");
   await page.locator("#ask-hayate").click();
   await submit("こんにちは！");
-  await expect(answer).toContainText("こんにちは");
+  await expect(answer).toContainText("こんにちは！ハヤテです");
   await expect(field).toHaveValue("");
   await expect(confirm).toBeHidden();
   await capture(page,"hayate-hello");
@@ -128,6 +128,7 @@ test("会話中だけ文脈を共有し、ツールで検索・集計・作成�
   await submit("何ができるの？");
   await expect(answer).toContainText("タスクを作成");
   await submit("先ほどの資料はどこ？");
+  await capture(page,"hayate-consent");
   expect(calls).toHaveLength(0);
   await confirm.click();
   await expect(answer).toContainText("公開資料");
@@ -140,6 +141,7 @@ test("会話中だけ文脈を共有し、ツールで検索・集計・作成�
   await submit("それを校正するタスクを作成して");
   await confirm.click();
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("公開資料を校正する");
+  await capture(page,"hayate-proposal");
   expect(writes).toBe(0);
   await dialog.getByRole("button",{name:"閉じる"}).click();
   await expect(dialog).toHaveCount(0);

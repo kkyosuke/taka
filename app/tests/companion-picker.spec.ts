@@ -124,6 +124,9 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   const dialog = page.getByRole("dialog", { name: "ナギに聞く" });
   await expect(dialog.getByRole("textbox", { name: "ナギへのメッセージ" })).not.toBeFocused();
   await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/nagi.svg");
+  await dialog.getByRole("textbox").fill("こんにちは！");
+  await dialog.getByRole("textbox").press("Enter");
+  await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！ナギです");
   await dialog.getByRole("button", { name: "閉じる" }).click();
 
   const marks = await page.locator("body [data-companion-id] [id]").evaluateAll(nodes => nodes.map(n => n.id));
