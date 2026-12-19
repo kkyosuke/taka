@@ -1,0 +1,36 @@
+.pwa-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #243958;
+  font: 600 14px / 1.4 system-ui, sans-serif;
+  animation: startup-failsafe 180ms 1650ms forwards;
+}
+.pwa-startup[hidden] { display: none; }
+.pwa-startup[data-startup-running] { animation: none; }
+.pwa-startup-wash {
+  position: absolute;
+  inset: 0;
+  background: #f5f8fd;
+}
+.pwa-startup-content {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+}
+.pwa-startup-content img { width: 88px; height: 88px; object-fit: contain; }
+.pwa-startup-target { opacity: 0 !important; }
+@keyframes startup-failsafe { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  .pwa-startup { animation-duration: 1ms; }
+}
+
+@media (max-width: 800px) {
+  body:has(.pwa-startup:not([hidden])) #page-todo[data-todo-loading]::before {
+    visibility: hidden;
+  }
+}

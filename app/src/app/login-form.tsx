@@ -3,13 +3,16 @@ import { useEffect, useState } from "react";
 import { client } from "@/lib/client";
 import { loginAddress } from "@/lib/login-id";
 import KeyIcon from "./key-icon";
+import PwaStartup from "./pwa-startup";
 
 export default function LoginForm({
   registering,
   oauth = false,
+  startup = false,
 }: {
   registering: boolean;
   oauth?: boolean;
+  startup?: boolean;
 }) {
   // Keep pre-hydration input from being lost when React takes over the form.
   const [ready, setReady] = useState(false);
@@ -28,6 +31,10 @@ export default function LoginForm({
   function finishLogin(fallback: string) {
     if (oauth) {
       location.reload();
+      return;
+    }
+    if (startup) {
+      location.replace("/?launch=home#todo");
       return;
     }
     const hash = location.hash;
@@ -141,6 +148,7 @@ export default function LoginForm({
   }
   return (
     <section className="panel login">
+      {startup && <PwaStartup />}
       <div className="sky">
         <img width="86" src="/brand/mascot.svg" alt="ハヤテ" />
       </div>
@@ -319,7 +327,7 @@ export default function LoginForm({
           </button>
         </div>
       ) : oauth ? null : (
-        <a className="link" href={registering ? "/login" : "/register"}>
+        <a className="link" href={(registering ? "/login" : "/register") + (startup ? "?launch=home#todo" : "")}>
           {registering ? "ログインに戻る" : "新規登録はこちら"}
         </a>
       )}

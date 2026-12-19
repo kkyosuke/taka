@@ -7,16 +7,17 @@ export const metadata = { title: "ご利用前の確認 | TAKA" };
 export default async function Consent({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; launch?: string }>;
 }) {
+  const { next, launch } = await searchParams;
+  const startup = !next && launch === "home";
   const session = await getSession();
-  if (!session) redirect("/login");
-  const { next } = await searchParams;
+  if (!session) redirect(startup ? "/login?launch=home#todo" : "/login");
   const resume =
     typeof next === "string" &&
     /^\/admin(?:\/(?:users|announcements|operators|logs))?$/.test(next)
       ? next
-      : "/";
+      : startup ? "/?launch=home" : "/";
   const documents = await consentStatus(getTaskDatabase(), session.user.id);
   if (documents.every((d) => d.acceptedAt)) redirect(resume);
   return (
@@ -25,6 +26,7 @@ export default async function Consent({
       subject={session.user.id}
       email={session.user.email}
       resume={resume}
+      startup={startup}
     />
   );
 }
