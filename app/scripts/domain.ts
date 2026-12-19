@@ -50,7 +50,8 @@ export function migrateDomain(db: DatabaseSync) {
     ["0028_image_marks", read("0028_image_marks.sql")],
     ["0029_agent_patrol", read("0029_agent_patrol.sql")],
     ["0030_schedule_flow", read("0030_schedule_flow.sql")],
-    ["0031_completion_review", read("0031_completion_review.sql")],
+    ["0031_schedule_owner", read("0031_schedule_owner.sql")],
+    ["0032_completion_review", read("0032_completion_review.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

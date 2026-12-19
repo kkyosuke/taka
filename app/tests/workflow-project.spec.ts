@@ -40,4 +40,8 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   await expect(select).toHaveValue(agent.id);
   await select.selectOption("");
   await expect(select).toHaveValue("");
+  await page.locator('[data-request-mode="quick"]').click();
+  await expect(select).toBeHidden();
+  await page.locator('[data-request-mode="detailed"]').click();
+  await expect(select).toHaveValue("");
 });

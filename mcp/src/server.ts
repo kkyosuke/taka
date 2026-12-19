@@ -11,6 +11,7 @@ import {
   type ScheduleChange,
 } from "./schedules.ts";
 export type { ScheduleChange };
+export { createScheduleSchema, updateScheduleSchema };
 
 type Change = {
   title?: string;

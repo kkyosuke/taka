@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText } from "@taka/mcp/authoring";
-import type { ScheduleChange } from "@taka/mcp";
+import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
@@ -166,9 +166,11 @@ export async function saveSchedule(
   actor: Actor,
   input: ScheduleChange,
   now = new Date(),
+  ownerAgent?: string,
 ) {
-  if (!actor.agentId) forbidden();
-  const { boardId, agentId } = actor;
+  if (!actor.agentId && !ownerAgent) forbidden();
+  const { boardId } = actor;
+  const agentId = actor.agentId ?? ownerAgent!;
   const edit = "schedule_id" in input;
   const id = edit ? input.schedule_id : randomUUID();
   const history = edit
@@ -226,6 +228,7 @@ export async function saveSchedule(
     scheduleId: id,
     boardId,
     changedBy: agentId,
+    ownerEdited: Boolean(actor.userId),
     workflow: input.workflow ?? prior?.workflow ?? null,
     effectiveAt: now,
     projectId,
@@ -327,4 +330,22 @@ export async function generateDay(
     }
   }
   return { date, written };
+}
+
+export async function manageSchedule(db: TaskDatabase, actor: Actor, body: Record<string,unknown>) {
+  if (!actor.userId) forbidden();
+  const { agentId, ...fields } = body;
+  const parsed = ("schedule_id" in fields ? updateScheduleSchema : createScheduleSchema).safeParse(fields);
+  if (!parsed.success) bad("予定、目的、作業、完了条件と工程の入力を確認してください。");
+  const input = parsed.data;
+  if ("schedule_id" in input) {
+    const current = (await histories(db,{boardId:actor.boardId,id:input.schedule_id})).get(input.schedule_id);
+    if (!current) missing();
+    return saveSchedule(db,actor,input,new Date(),current.createdBy);
+  }
+  const [selected] = await db.select({id:agent.id}).from(agent).where(and(
+    eq(agent.boardId,actor.boardId),eq(agent.id,value(agentId,128)),isNull(agent.disabledAt),
+  ));
+  if (!selected) missing();
+  return saveSchedule(db,actor,input,new Date(),selected.id);
 }

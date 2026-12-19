@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "18373be0-4380-4477-8651-771200e1b6df",
+  "id": "f989055f-0b5f-4043-8283-f14c39497b71",
   "prevId": "33c63136-e8cd-4635-9f9c-0612aac0faa3",
   "tables": {
     "attachment_cleanup": {
@@ -2584,6 +2584,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "owner_edited": {
+          "name": "owner_edited",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
         "enabled": {
           "name": "enabled",
           "type": "integer",
@@ -3415,14 +3423,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "review_required": {
-          "name": "review_required",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "review_decision": {
           "name": "review_decision",
