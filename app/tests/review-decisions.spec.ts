@@ -152,7 +152,7 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
       task_id: task.id, version: 9, status: "in_progress", message: "修正依頼を確認し再開",
     })).toMatchObject({ status: "in_progress", agent_inbox: { has_pending_replies: false } });
     expect(await call(client, "list_tasks", { awaiting_agent_only: true })).toEqual({
-      tasks: [], agent_inbox: { has_pending_replies: false },
+      tasks: [], agent_inbox: { has_pending_replies: false, in_progress: 1 },
     });
   } finally {
     await Promise.all([client.close(), stdio.close()]);
