@@ -24,3 +24,11 @@ test("ねぎらいよりも今日の期限と停滞への注意を優先する",
   assert.match(mood({today,tasks:[done,{dueOn:today},{stalled:true}]})[1],/進み具合/);
   assert.equal(mood({today,tasks:[]})[0],"rest");
 });
+
+test("文字でも音声でも朝のレポートを呼び出せる",()=>{
+  const topic=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateTopic");
+  assert.equal(topic("朝のレポートを見せて"),"morning");
+  assert.equal(topic("おはよう！"),"morning");
+  assert.equal(topic("今日のハイライト"),"tasks");
+  assert.equal(topic("判断待ちは？"),"tasks");
+});
