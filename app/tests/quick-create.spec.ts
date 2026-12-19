@@ -1,9 +1,59 @@
 import { expect, test } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
+
+test("Gemini はボードごとに選択を保存し、解除後は依頼に許可を付けない", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.248" });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await login(page, "gemini-intake@example.test");
+  const agent = await registerAgent(page, "表示担当");
+  const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite", { readOnly: true });
+  const boardId = db.prepare("SELECT board_id FROM agent WHERE id=?").get(agent.id)!.board_id;
+  db.close();
+  // The local server has no provider. Simulate only the availability flag.
+  let visibleBoard = boardId;
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
+  });
+  const editor = page.locator("#page-create");
+  const choice = editor.getByRole("checkbox", { name: "Gemini で担当候補を確認する" });
+  const open = async () => {
+    await page.goto("/#tasks");
+    await page.reload();
+    await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
+    await page.getByRole("link", { name: "タスクを追加" }).click();
+    await expect(choice).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  };
+  const submit = async () => {
+    await editor.getByRole("textbox", { name: "やりたいこと" }).fill("画面の確認");
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
+    await editor.getByRole("button", { name: "依頼を登録" }).click();
+    const response = await saved;
+    expect(response.status()).toBe(201);
+    await expect(page.locator("#w02")).toBeVisible();
+    return response.request().postDataJSON();
+  };
+  await open();
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+  expect(await submit()).toHaveProperty("geminiBoardId", boardId);
+  visibleBoard = "other-board";
+  await open();
+  await expect(choice).not.toBeChecked();
+  visibleBoard = boardId;
+  await open();
+  await expect(choice).toBeChecked();
+  await choice.uncheck();
+  expect(await submit()).not.toHaveProperty("geminiBoardId");
+  await open();
+  await expect(choice).not.toBeChecked();
+});
 
 test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
