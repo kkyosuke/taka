@@ -27,8 +27,8 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
   max-width:none;
   max-height:none;
   color:#143568;
-  background:radial-gradient(ellipse 76% 40% at 50% 43%,#fff9,transparent),
-    linear-gradient(165deg,#b6dfff,#d9efff 48%,#f5faff 100%);
+  background:none;
+  isolation:isolate;
   overflow:hidden;
 }
 .hayate-ask[open] { display:flex; flex-direction:column; align-items:center; }
@@ -153,22 +153,21 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-ask.from-orb {
   inset:var(--ask-top,0) 0 auto; height:var(--ask-height,100dvh);
-  width:100%; margin:0; border-radius:0; background:none;
+  width:100%; margin:0; border-radius:0;
   padding:env(safe-area-inset-top) 18px max(32px,env(safe-area-inset-bottom));
-  isolation:isolate;
 }
 .from-orb::backdrop { background:transparent; backdrop-filter:none; }
 .ask-weather {
   position:absolute; inset:0; z-index:-1;
-  background:radial-gradient(ellipse 75% 47% at 50% 40%,#ffffffbc,transparent 85%),
-    linear-gradient(174deg,#80c8ff,#b5e4ff 32%,#e0f4ff 70%,#f4fbff 95%);
+  background:var(--board-sky,radial-gradient(ellipse 76% 40% at 50% 43%,#fff9,transparent),
+    linear-gradient(165deg,#b6dfff,#d9efff 48%,#f5faff 100%));
 }
 .ask-trail {
   position:absolute; opacity:0; left:50%; bottom:12%; height:34%; width:3px;
   background:linear-gradient(transparent,white); border-radius:100%;
   box-shadow:35px -32px 2px white,-48px 6px 1px white,82px 68px 2px white,-92px 85px 1px white;
 }
-.ask-weather::after {
+.from-orb .ask-weather::after {
   content:""; position:absolute; inset:auto 0 -5%; height:25%;
   background:url("/live/todo-orb-clouds.svg") center bottom/100% 210% no-repeat;
   filter:brightness(1.2);
