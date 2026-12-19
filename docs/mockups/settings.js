@@ -150,9 +150,11 @@ const preferences = (() => {
   function banner(large, small) {
     return `<div class="s-banner"><div><strong>${large}</strong><p>${small}</p></div><img alt="" src="../../assets/brand/mascot.svg"></div>`;
   }
+  let projectsLoaded = !live;
   const add = (kind, text) =>
-    `<button class="s-primary" data-action="${kind}">${glyph("plus")}${text}</button>`;
+    `<button class="s-primary" data-action="${kind}" ${kind === "project" && !projectsLoaded ? "disabled" : ""}>${glyph("plus")}${text}</button>`;
   function update(items, tags, tasks) {
+    projectsLoaded = true;
     agents.splice(
       0,
       agents.length,
