@@ -27,6 +27,7 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
   ["localRoute", 'if (!data) return { kind: "loading" };', 'if (!data) return { kind: "ask" };', "hayate"],
   ["metrics","body.consent!==true","false","monitor"],
   ["metrics","${n}>=5","${n}>=4","monitor"],

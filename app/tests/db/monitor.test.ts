@@ -104,7 +104,8 @@ test("日次は中間ページの失敗を保持し、翌日の未起動を検�
   assert.equal((await today(now+(11*60+15)*60000)).status,"delayed");
 });
 
-import { metrics, purgeStats, signal, readSignal, usageOf } from "../../src/server/metrics.ts";
+import { usageOf } from "../../src/server/ai-usage.ts";
+import { metrics, purgeStats, signal, readSignal } from "../../src/server/metrics.ts";
 test("改善統計は同意・形式・量を検証し、重複と少数内訳と識別子を除く",async t=>{
   const {db,sqlite}=await fixture(t);
   const now=Date.parse("2026-01-02T00:00:00+09:00");
@@ -152,4 +153,39 @@ test("Geminiの採用ツール、拒否、トークン不明、計測失敗時�
   assert.equal(rows[0].output,3);
   sqlite.exec("DROP TABLE daily_stat");
   assert.deepEqual(await ask("search_tasks"),{tool:"search_tasks",value:"secret"});
+});
+
+import { sampleServer, performanceSummary } from "../../src/server/metrics.ts";
+import { workerAdvisor } from "../../src/server/intake-runner/gemini-gateway.ts";
+test("速度の区間、トークン取得の母数、JSTの集計期間と振り分けの分離",async t=>{
+  const {db}=await fixture(t);
+  const now=Date.parse("2026-01-07T00:00:00+09:00");
+  const usage={input:50,output:10};
+  for(const elapsed of [100,100,100,250,501]) await sampleServer(db,{channel:"ask",result:"text/STOP",elapsed,usage},now);
+  await sampleServer(db,{channel:"ask",result:"AI_UPSTREAM_429/OTHER",elapsed:200},now);
+  await sampleServer(db,{channel:"ask",result:"text/STOP",elapsed:10000,usage},now-6*86400000-1);
+  const [ask]=await performanceSummary(db,now,7);
+  assert.equal(ask.n,6);
+  assert.equal(ask.p50,100);
+  assert.equal(ask.p95,1000);
+  assert.deepEqual(ask.usage,{input:250,output:50,measured:5});
+  assert.equal((await performanceSummary(db,now,30))[0].p95,12000);
+  const advisor=workerAdvisor({TAKA_STAGE:"dev",INTAKE_GATEWAY:"taka-intake-dev",GEMINI_API_KEY:"a".repeat(24),
+    AI:{gateway:()=>({run:async()=>Response.json({
+      usageMetadata:{promptTokenCount:5,candidatesTokenCount:2},
+      candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({candidate:"c1",reason:"related_completions"})}]}}]
+    })})}},sample=>sampleServer(db,{channel:"intake",...sample},now));
+  for(let i=0;i<5;i++) await advisor!({topics:["interface"],candidates:[{alias:"c1",relatedCompletions:2}]});
+  const rows=await performanceSummary(db,now,7);
+  assert.equal(rows.find(r=>r.channel==="intake")?.usage?.input,25);
+  assert.equal((await metrics(db,now,7)).find(r=>r.channel==="intake")?.result,"recommend/STOP");
+});
+test("作成案の再送を除き、編集と登録成功を同じ案で別々に計測",async t=>{
+  const {db}=await fixture(t);
+  const create={consent:true,kind:"create",nonce:crypto.randomUUID(),route:"create",outcome:"save"};
+  await assert.rejects(signal(db,"a",{...create,route:"search"}),{status:400});
+  await assert.rejects(signal(db,"a",{...create,device:"private"}),{status:400});
+  assert.equal(await signal(db,"a",create),true);
+  assert.equal(await signal(db,"a",create),false);
+  assert.equal(await signal(db,"a",{...create,outcome:"edit"}),true);
 });

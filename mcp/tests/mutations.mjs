@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["ツール計測","failed=result.isError===true","failed=false"],
   ["連携", ".min(2).max(10)", ".min(1).max(10)"],
   ["連携", ".min(2).max(10)", ".min(2).max(11)"],
   ["連携", "targetId: target_id", "targetId: task_id"],

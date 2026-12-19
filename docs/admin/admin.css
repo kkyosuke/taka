@@ -966,3 +966,6 @@ textarea {
 .quality p,.quality small { font-size:13px; line-height:1.65; color:var(--muted); }
 .breakdown { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--line); padding:12px 0; line-height:1.6; font-size:14px; overflow-wrap:anywhere; }
 .breakdown b { white-space:nowrap; color:var(--blue); }
+.unit-prices { display:flex; flex-wrap:wrap; gap:12px; font-size:13px; }
+.unit-prices input { display:block; max-width:100%; width:180px; padding:9px; margin-top:5px; border:1px solid #b7c6de; border-radius:8px; }
+.measured output { color:var(--green); font-weight:700; }

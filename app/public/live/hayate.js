@@ -218,11 +218,12 @@ function hayateFeedback(dialog, board) {
   function emit(kind,outcome) {
     if (!enabled || !current || !dialog.open || liveBoard.boardId()!==board) return;
     const {route,nonce}=current;
-    return liveBoard.api("signal","POST",{consent:true,nonce,route,outcome,kind}).catch(()=>null);
+    const device=kind==="intent"?current.device:undefined;
+    return liveBoard.api("signal","POST",{consent:true,nonce,route,outcome,kind,device}).catch(()=>null);
   }
   function render() {
     root.innerHTML=enabled ? `<button type="button" data-stop>改善用の送信を停止</button>
-      <div class="intent-rating"></div>` : `<small>この画面を閉じるまで、表示中と以降の判定・検索件数の区分・任意の評価を送ります。本文は含まず、90日間集計します。</small>
+      <div class="intent-rating"></div>` : `<small>この画面を閉じるまで、表示中と以降の判定・検索件数の区分・作成操作・画面幅区分・音声入力の有無・任意の評価を送ります。本文は含まず、90日間集計します。</small>
       <button type="button" data-enable>応答の改善に協力する（任意）</button>`;
     if (!enabled) {
       root.querySelector("button").onclick=()=>{ enabled=true; count(); render(); };
@@ -257,9 +258,16 @@ function hayateFeedback(dialog, board) {
     void emit("intent",current.outcome);
   }
   return {
+    creation(action) {
+      if (!enabled || !current || !["create","ai_create"].includes(current.route)) return;
+      void emit("create",action);
+    },
     clear(){ root.hidden=true; current=undefined; },
     show(route,items){
-      current={route,nonce:crypto.randomUUID(),outcome:items ? (items.length?"some":"zero") : "shown"};
+      const field=dialog.querySelector("form input");
+      const device=(innerWidth<768?"small":"large")+"_"+(field.dataset.dictated?"voice":"text");
+      delete field.dataset.dictated;
+      current={route,device,nonce:crypto.randomUUID(),outcome:items ? (items.length?"some":"zero") : "shown"};
       count();
       render();
       root.hidden=false;
@@ -391,8 +399,9 @@ function openHayate(orb = null) {
   field.oninput = () => {
     generation++;
     question = "";
-    feedback?.clear();
+    if (!field.value) delete field.dataset.dictated;
     quick?.edited();
+    feedback?.clear();
     syncSubmit();
     if (consent) consent.open = false;
     section.hidden = true;
@@ -433,7 +442,7 @@ function openHayate(orb = null) {
       return;
     }
     feedback ??= hayateFeedback(dialog,board);
-    quick ??= installHayateQuick({ dialog, form, field, section, answer, consent, submit });
+    quick ??= installHayateQuick({ dialog, form, field, section, answer, consent, submit, feedback });
     feedback.clear();
     const route = hayateRoute(data, question, companion.name);
     const followUp = history.length && consent && /^(?:それ|これ|その件|さっきの|先ほどの|今の話)/.test(question);

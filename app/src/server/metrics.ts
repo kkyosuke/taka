@@ -5,8 +5,10 @@ import { daily, signalReceipt } from "./db/schema/telemetry.ts";
 import { bad, fields, forbidden, type Input } from "./tasks/validation.ts";
 import { statsDay } from "./stats-day.ts";
 
-export const gatewayModel = "gemini-flash-lite-latest";
-const versions = {ask:gatewayModel+" / prompt 1 / tools 1", intent:"rules 1", feedback:"rules 1"};
+import { gatewayModel } from "./ai-usage.ts";
+const versions = {
+  intake:gatewayModel+" / prompt 1 / schema 1", mcp:"tools 1", create:"rules 1", device:"rules 1",
+  ask:gatewayModel+" / prompt 1 / tools 1", intent:"rules 1", feedback:"rules 1"};
 type Channel = keyof typeof versions;
 type Usage = { input:number; output:number };
 type Sample = { channel:Channel; result:string; elapsed?:number; usage?:Usage };
@@ -29,43 +31,37 @@ export async function sampleServer(db:TaskDatabase, sample:Sample, now=Date.now(
   catch { console.error("Aggregate write failed",sample.channel); }
 }
 
-// Extract only two bounded numeric fields and an allowlisted finish code.
-export function usageOf(raw:unknown) {
-  const data = (raw as {usageMetadata?:Record<string,unknown>})?.usageMetadata;
-  const tokens = (v:unknown):v is number=>typeof v==="number" && Number.isSafeInteger(v) && v>=0 && v<=10000000;
-  const input=data?.promptTokenCount, output=data?.candidatesTokenCount;
-  return tokens(input) && tokens(output) ? {input,output} : undefined;
-}
-export function finishOf(raw:unknown) {
-  return raw==="STOP" || raw==="MAX_TOKENS" || raw==="SAFETY" ? raw : "OTHER";
-}
-
 const routes = ["greeting","help","summary","create","ask","search","keyword","ai_search","ai_summary","ai_create"];
 const intents = ["greeting","help","summary","create","ask","search"];
 const digest = (key:string)=>createHash("sha256").update(key).digest("hex");
 
 export async function signal(db:TaskDatabase,user:string|undefined,body:Input,now=Date.now()) {
   if (!user || body.consent!==true) forbidden();
-  fields(body,"consent","nonce","route","outcome","kind");
+  fields(body,"consent","nonce","route","outcome","kind","device");
   const {nonce,route,outcome,kind}=body;
   if (typeof nonce!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(nonce) ||
       typeof route!=="string" || !routes.includes(route) || typeof outcome!=="string") bad();
   if (kind==="intent") {
     const search=["keyword","search","ai_search"].includes(route);
     if (search ? !["zero","some"].includes(outcome) : outcome!=="shown") bad();
+    if (body.device!==undefined && (typeof body.device!=="string" || !/^(small|large)_(voice|text)$/.test(body.device))) bad();
+  } else if (kind==="create") {
+    if (!["create","ai_create"].includes(route) || !["edit","switch","save","error"].includes(outcome)) bad();
   } else if (kind==="feedback") {
     if (!intents.includes(outcome)) bad();
   } else bad();
 
+  if (kind!=="intent" && body.device!==undefined) bad();
   const window=digest(user+"-"+Math.floor(now/60000));
   // D1 batches are atomic. A repeated nonce or a full quota rolls back the counter too.
   try {
     await db.batch([
       db.insert(signalReceipt).values({
-        digest:digest(kind+"-"+nonce), window, expires:now+3600000,
+        digest:digest(kind+"-"+(kind==="create"?outcome:"")+"-"+nonce), window, expires:now+3600000,
         ordinal:sql`(SELECT count(*)+1 FROM signal_receipt WHERE "window"=${window})`,
       }),
       increment(db,{channel:kind,result:route+"/"+outcome},now),
+      ...(typeof body.device==="string" ? [increment(db,{channel:"device",result:body.device},now)] : []),
     ]);
     return true;
   } catch (error) {
@@ -109,4 +105,34 @@ export async function readSignal(request:Request) {
     return body as Input;
   } catch { bad(); }
   finally { void reader.cancel().catch(()=>undefined); }
+}
+
+// Reduce the histogram before returning it. Never publish small per-band cells.
+export async function performanceSummary(db:TaskDatabase, now:number, period:number) {
+  const day=statsDay(now);
+  const rows=await db.select({
+    channel:daily.channel,version:daily.version,band:daily.band,n:sql<number>`sum(${daily.n})`,
+    measured:sql<number>`sum(${daily.measured})`,input:sql<number>`sum(${daily.input})`,
+    output:sql<number>`sum(${daily.output})`,
+  }).from(daily).where(and(gte(daily.day,day-period+1),lte(daily.day,day),sql`${daily.band}>0`))
+    .groupBy(daily.channel,daily.version,daily.band).orderBy(daily.band);
+  const groups=new Map<string,typeof rows>();
+  for(const row of rows){
+    const key=row.channel+" "+row.version;
+    const group=groups.get(key)??[];
+    group.push(row);
+    groups.set(key,group);
+  }
+  return [...groups.values()].flatMap(group=>{
+    const sum=(key:"n"|"input"|"output"|"measured")=>group.reduce((s,r)=>s+r[key],0);
+    const n=sum("n");
+    if (n<5) return [];
+    function percentile(p:number){
+      let target=Math.ceil(n*p);
+      for (const row of group) if ((target-=row.n)<=0) return row.band;
+    }
+    const measured=sum("measured");
+    const usage=measured>=5 ? {measured,input:sum("input"),output:sum("output")} : null;
+    return [{channel:group[0].channel,version:group[0].version,n,p50:percentile(.5),p95:percentile(.95),usage}];
+  });
 }

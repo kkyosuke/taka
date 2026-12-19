@@ -1,4 +1,5 @@
-import { routingTopics, type IntakeAdvisor } from "./routing.ts";
+import { finishOf, gatewayModel, usageOf, type AdviceObserver } from "../ai-usage.ts";
+import { isRoutingDecision, routingTopics, type IntakeAdvisor } from "./routing.ts";
 
 type GatewayConfig = Readonly<{ model: string; geminiApiKey: string }>;
 export type GatewayRun = (request: {
@@ -20,13 +21,13 @@ export type IntakeEnv = {
 };
 
 // Keep the request-scoped binding on the Worker. No CF token or direct fetch.
-export function workerAdvisor(env: IntakeEnv): IntakeAdvisor | undefined {
+export function workerAdvisor(env: IntakeEnv, observe?: AdviceObserver): IntakeAdvisor | undefined {
   if ((env.TAKA_STAGE !== "dev" && env.TAKA_STAGE !== "prd") || !env.GEMINI_API_KEY) return undefined;
   const { AI, INTAKE_GATEWAY, GEMINI_API_KEY } = env;
   if (!AI || INTAKE_GATEWAY !== `taka-intake-${env.TAKA_STAGE}`) return async () => undefined;
   return createGeminiGatewayAdvisor(
-    { model: "gemini-flash-lite-latest", geminiApiKey: GEMINI_API_KEY },
-    (request, options) => AI.gateway(INTAKE_GATEWAY).run(request, options),
+    { model: gatewayModel, geminiApiKey: GEMINI_API_KEY },
+    (request, options) => AI.gateway(INTAKE_GATEWAY).run(request, options), observe,
   );
 }
 
@@ -66,11 +67,13 @@ function readGeminiDecision(value: unknown): unknown {
   return JSON.parse(parts[0].text);
 }
 
-export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayRun): IntakeAdvisor {
+export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayRun, observe?: AdviceObserver): IntakeAdvisor {
   const { model, geminiApiKey } = config;
   if (!/^gemini-[a-z0-9.-]{1,70}$/.test(model) || !token.test(geminiApiKey))
     throw new Error("Invalid intake advisor configuration");
   return async (summary) => {
+    let started:number|undefined;
+    let usage, finish="OTHER", outcome="failed";
     try {
       // Rebuild from validated primitives even if JS supplies extra fields or
       // caller-owned objects. Never serialize the input object itself.
@@ -100,6 +103,7 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayR
         },
       };
       const signal = AbortSignal.timeout(8_000);
+      started=Date.now();
       const response = send({
         provider: "google-ai-studio",
         endpoint: `v1beta/models/${model}:generateContent`,
@@ -110,13 +114,26 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayR
         extraHeaders: { "cf-aig-collect-log-payload": "false" },
         signal,
       });
-      return await Promise.race([
-        response.then(boundedJson).then(readGeminiDecision),
+      const raw = await Promise.race([
+        response.then(r=>{
+          if (r.status===429) outcome="rate_limit";
+          return boundedJson(r);
+        }),
         new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true })),
       ]);
+      usage=usageOf(raw);
+      finish=finishOf((raw as {candidates?:{finishReason?:unknown}[]})?.candidates?.[0]?.finishReason);
+      const decision=readGeminiDecision(raw);
+      if (isRoutingDecision(decision)) outcome=decision.candidate==="abstain"?"abstain":"recommend";
+      return decision;
     } catch {
       // Do not surface provider errors, headers or returned content in logs.
       return undefined;
+    } finally {
+      if (observe && started!==undefined) {
+        try { await observe({result:outcome+"/"+finish,elapsed:Date.now()-started,usage}); }
+        catch { /* A measurement failure must not change the decision. */ }
+      }
     }
   };
 }

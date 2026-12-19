@@ -25,8 +25,8 @@ declare global {
 export const authSchema = "d1" as const;
 
 export function hayateEnv() { return getCloudflareContext().env; }
-export function intakeAdvisor() {
-  return workerAdvisor(getCloudflareContext().env);
+export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserver) {
+  return workerAdvisor(getCloudflareContext().env,observe);
 }
 
 // Do not keep request-bound Workers bindings on globalThis.

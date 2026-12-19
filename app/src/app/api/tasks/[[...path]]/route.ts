@@ -1,4 +1,4 @@
-import { readSignal, signal } from "@/server/metrics";
+import { readSignal, sampleServer, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
 import { configurePush, testPush } from "@/server/notifications/push";
@@ -105,7 +105,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "requests") {
       if (method === "POST" && path.length === 1) {
         const saved = await saveRequest(db, actor, await parseBody(request), undefined, (taskId, useGemini) => {
-          const advisor = useGemini ? intakeAdvisor() : undefined;
+          const advisor = useGemini ? intakeAdvisor(sample=>sampleServer(db,{channel:"intake",...sample})) : undefined;
           after(() => runHayate(db, actor, taskId, advisor));
         });
         return json(saved, 201);
