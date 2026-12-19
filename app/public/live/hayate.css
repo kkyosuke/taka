@@ -59,7 +59,7 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
   position:absolute; width:min(100%,400px); height:min(48dvh,88%);
   object-fit:contain; filter:drop-shadow(0 15px 10px #2063b51c);
 }
-.ask-sky::before,.ask-sky::after {
+.ask-sky::before,.ask-sky::after,.ask-sparks::before,.ask-sparks::after {
   content:""; position:absolute; width:246px; height:64px; z-index:-1;
   background:#ffffffb8;
   clip-path:path("M31 56Q4 56 5 45Q6 32 31 31C35 22 43 16 59 18C73 -2 106 -1 119 10C142 -4 172 6 182 21C199 16 215 23 219 34Q240 34 241 45Q242 56 213 56Z");
@@ -131,3 +131,82 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 }
 @keyframes ask-hover { 50% { translate:0 -10px; } }
 @keyframes ask-spark { to { opacity:.45; scale:.7; } }
+
+/* Only the phone orb launches the full-bleed sky. The header keeps its
+   compact dialog, including the keyboard-accessible alternative to holding. */
+nav .home-icon { -webkit-touch-callout:none; }
+nav .home-icon .ask-ring {
+  display:none; position:absolute; inset:0; width:100%; height:100%;
+  pointer-events:none; stroke:#ffca07; stroke-width:4; transform:rotate(-90deg);
+}
+nav .home-icon.asking .ask-ring { display:block; }
+@media (max-width:800px) {
+  body:has(.from-orb[open]) .home-icon { --orb-motion:running; }
+  body:has(.from-orb[open]) :is(.home-icon .bird, .todo-perched-bird, .todo-flight-stage,
+      #todo-greeting-replay, #cards .hawk, #cards .paused img) {
+    visibility:hidden;
+  }
+  body:has(.from-orb[open]) #page-todo[data-todo-loading]::before { visibility:hidden; }
+}
+.hayate-ask.from-orb {
+  inset:var(--ask-top,0) 0 auto; height:var(--ask-height,100dvh);
+  width:100%; margin:0; border-radius:0; background:none;
+  padding:env(safe-area-inset-top) 18px max(32px,env(safe-area-inset-bottom));
+  isolation:isolate;
+}
+.from-orb::backdrop { background:transparent; backdrop-filter:none; }
+.ask-weather {
+  position:absolute; inset:0; z-index:-1;
+  background:radial-gradient(ellipse 75% 47% at 50% 40%,#ffffffbc,transparent 85%),
+    linear-gradient(174deg,#80c8ff,#b5e4ff 32%,#e0f4ff 70%,#f4fbff 95%);
+}
+.ask-trail {
+  position:absolute; opacity:0; left:50%; bottom:12%; height:34%; width:3px;
+  background:linear-gradient(transparent,white); border-radius:100%;
+  box-shadow:35px -32px 2px white,-48px 6px 1px white,82px 68px 2px white,-92px 85px 1px white;
+}
+.ask-weather::after {
+  content:""; position:absolute; inset:auto 0 -5%; height:25%;
+  background:url("/live/todo-orb-clouds.svg") center bottom/100% 210% no-repeat;
+  filter:brightness(1.2);
+}
+.from-orb .ask-sky { overflow:visible; max-width:440px; }
+.from-orb .ask-sky::before,.from-orb .ask-sky::after { display:none; }
+.ask-sparks {
+  position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(ellipse closest-side,#418ad433,transparent) center 90% / 48% 5% no-repeat;
+}
+.ask-sparks i:nth-child(5) { left:66%; top:9%; width:13px; }
+.ask-sparks i:nth-child(6) { left:82%; top:85%; width:18px; background:#ffbf13; }
+.ask-sparks::before { top:2%; right:66%; }
+.ask-sparks::after { bottom:17%; left:82%; }
+.from-orb .ask-bird {
+  position:absolute; width:auto; height:min(49dvh,88%,90vw); aspect-ratio:728/832;
+  overflow:visible; pointer-events:none; fill:initial; stroke:none;
+  filter:drop-shadow(0 10px 7px #275fac1a);
+}
+.from-orb .ask-bird use { transform:rotate(6deg); }
+.from-orb.has-answer .ask-bird { max-height:30dvh; }
+.from-orb.has-answer .ask-sparks { display:none; }
+.from-orb form { max-width:540px; }
+.from-orb form [type=submit] {
+  display:flex; gap:5px; justify-content:center; padding:0 16px; border-radius:25px;
+  font-size:14px; font-weight:bold; background:linear-gradient(150deg,#1666ef,#0643bd);
+}
+.from-orb form [type=submit] svg { width:18px; height:18px; }
+.from-orb form [type=submit]:disabled { opacity:1; cursor:default; }
+@media (min-height:600px) {
+  .from-orb:not(.has-answer) form { margin-bottom:16dvh; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  nav .asking .ask-ring circle { animation:ask-hold .46s linear both; }
+  nav .home-icon.asking .bird { animation:ask-crouch .46s ease-in both; }
+  .from-orb:not(.has-answer) .ask-bird { animation:ask-hover 3s ease-in-out infinite; }
+  .from-orb .ask-bird use { animation:ask-flap 2s ease-in-out infinite; }
+  .from-orb .hayate-nod { animation:ask-nod 3.4s ease-in-out infinite; }
+  .from-orb .hayate-thrust { animation:hayate-thrust 1s ease-in-out infinite; }
+}
+@keyframes ask-hold { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
+@keyframes ask-crouch { to { transform:translateY(6px) scale(.84); } }
+@keyframes ask-nod { 50% { transform:rotate(2.7deg); } }
+@keyframes ask-flap { 50% { transform:rotate(14deg); } }
