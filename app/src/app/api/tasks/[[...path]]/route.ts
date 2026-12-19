@@ -75,8 +75,8 @@ async function respond(request: Request, context: Context) {
     }
     if (id === "requests") {
       if (method === "POST" && path.length === 1) {
-        const saved = await saveRequest(db, actor, await parseBody(request), undefined, (taskId) => {
-          const advisor = intakeAdvisor();
+        const saved = await saveRequest(db, actor, await parseBody(request), undefined, (taskId, useGemini) => {
+          const advisor = useGemini ? intakeAdvisor() : undefined;
           after(() => runHayate(db, actor, taskId, advisor));
         });
         return json(saved, 201);
@@ -103,7 +103,11 @@ async function respond(request: Request, context: Context) {
       if (path.length === 1 && id === "projects")
         return json({ projects: await listProjects(db, actor) });
       if (path.length === 1) {
-        if (id === "board") return json({ ...await boardSnapshot(db, actor), hayateUsesGemini: Boolean(intakeAdvisor()) });
+        if (id === "board") return json({
+          ...await boardSnapshot(db, actor),
+          geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
+          hayateUsesGemini: (hayateEnv() as {TAKA_STAGE?:string}).TAKA_STAGE==="dev" && Boolean(intakeAdvisor()),
+        });
         const record = await detail(db, actor, id);
         return json(actor.userId
           ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id),
