@@ -28,6 +28,7 @@ test("朝の報告から判断待ちの内訳を確認し、その日は閉じ�
   await expect(badge).toHaveText(String(unread - 1));
   await page.reload();
   await expect(page.locator("#notice-heading")).toBeVisible();
-  await expect(page.locator("#load-state")).toBeHidden();
+  await expect(page.locator("#notice-page-status")).toHaveText("新しいお知らせはありません");
+  await page.unrouteAll({behavior:"wait"});
   await expect(panel).toBeHidden();
 });
