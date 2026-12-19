@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { accessSync } from "node:fs";
+import { test } from "node:test";
+import { catalog, createCatalog, hayate, nagi, type Companion } from "../../src/ui/companions.ts";
+
+test("相棒の個性を組み替えた3体目も登録・選択・循環できる", () => {
+  const visitor: Companion = {
+    ...nagi, id: "visitor", name: "テスト", greeting: "こんにちは！",
+    orb: hayate.orb, celebrate: hayate.celebrate,
+  };
+  const list = createCatalog([hayate, nagi, visitor], visitor.id);
+  assert.equal(list.step(nagi.id, 1), visitor);
+  assert.equal(list.step(visitor.id, 1), hayate);
+  assert.equal(list.step(hayate.id, -1), visitor);
+  assert.equal(list.resolve("retired"), visitor);
+  assert.equal(list.resolve().takeoff, nagi.takeoff);
+  assert.equal(list.resolve().celebrate, hayate.celebrate);
+  assert.equal(createCatalog([nagi], nagi.id).step("retired", -1), nagi);
+});
+
+test("不正なID・重複・未登録の既定値はビルド前に検出する", () => {
+  assert.throws(() => createCatalog([{ ...hayate, id: 'a"]' }], 'a"]'));
+  assert.throws(() => createCatalog([hayate, hayate], hayate.id));
+  assert.throws(() => createCatalog([nagi], hayate.id));
+  assert.throws(() => createCatalog([], ""));
+});
+
+test("登録された相棒の画像が揃い、飛び出しが狭い画面でも画面内に収まる", () => {
+  for (const { front, profile, scene, orb, takeoff } of catalog.options) {
+    for (const file of [front, profile]) accessSync("../assets" + file);
+    for (const file of [scene.landscape, orb.horizon, orb.highlights]) accessSync("public" + file);
+    assert.ok(takeoff.duration > 0 && Number.isFinite(takeoff.duration));
+    for (const width of [320, 390, 800]) assert.ok(Math.abs(takeoff.bend(width)) < width / 2 - 27);
+  }
+});

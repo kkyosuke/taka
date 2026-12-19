@@ -291,7 +291,7 @@ function bindWork(root, task, modal) {
         const path = kind ? "/work" : "/proposals/" + card.dataset.proposal + "/decision";
         await liveBoard.api(task.id + path, "POST", input);
         modal?.close();
-        if (!(await liveBoard.sync(true))) location.reload();
+        await liveBoard.syncAfterSave();
       } catch (e) {
         card.inert = false;
         if (restoreToggle && restoreWorkToggleFor === task.id) {

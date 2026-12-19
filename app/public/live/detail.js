@@ -501,13 +501,12 @@ function bindTaskActions(task) {
       const saved = await liveBoard.api(task.id + "/" + command, "POST", {
         version: task.version,
       });
-      const loaded = await liveBoard.sync(true);
+      const loaded = await liveBoard.syncAfterSave();
       if (dialog.dataset.task !== task.id || !detailIsOpen()) return;
-      if (command === "retry") {
+      if (loaded && command === "retry") {
         history.pushState({}, "", link(saved, "tasks"));
-        if (loaded) route();
+        route();
       }
-      if (!loaded) location.reload();
     } catch (error) {
       actions.inert = false;
       const message = actions.querySelector('[role="alert"]');
