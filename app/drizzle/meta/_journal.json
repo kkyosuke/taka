@@ -253,6 +253,13 @@
       "when": 1797681410757,
       "tag": "0035_question_type",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797684666803,
+      "tag": "0036_diagnostics",
+      "breakpoints": true
     }
   ]
 }

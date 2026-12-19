@@ -1,13 +1,39 @@
 @media (max-width: 800px) {
   #todo-compact-status {
+    position: relative;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: calc(100svh - 64px - env(safe-area-inset-top) - var(--todo-nav-clearance));
-    padding: 52px 0 24px;
+    min-height: calc(100dvh - 67px - env(safe-area-inset-top) - var(--todo-nav-clearance));
+    padding: 48px 0 clamp(48px, 100svh - 620px, 20svh);
     text-align: center;
-    color: #163568;
+    color: var(--world-ink);
     isolation: isolate;
+  }
+  /* Scroll with the empty state on short screens. No scenery behind live cards. */
+  #todo-compact-status::before, #todo-compact-status::after {
+    position: absolute;
+    z-index: -1;
+    bottom: -44px;
+    left: 50%;
+    translate: -50% 0;
+    width: 100vw;
+    height: clamp(118px, 100svh - 510px, min(30svh, 320px));
+    pointer-events: none;
+  }
+  #todo-compact-status::before {
+    content: "";
+    background: var(--landscape) center bottom / 100% 100% no-repeat;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #todo-compact-status::before { background-image: var(--landscape-still); }
+  }
+  #mobile-sky[data-light="night"] ~ main #todo-compact-status::before {
+    filter: brightness(.64) saturate(.78) hue-rotate(25deg);
+  }
+  #mobile-sky[data-light="night"] ~ main #todo-compact-status::after {
+    content: "";
+    background: var(--world-light);
   }
   /* On mobile, the task list and Notices tab own these secondary panels. */
   #page-todo :is(#work-queue, #todo-notices) { display: none; }
@@ -20,14 +46,16 @@
   .todo-compact-banner h2 {
     margin: 0;
     padding: 0 27px 0 30px;
-    min-height: 61px;
+    min-height: 56px;
+    min-width: 190px;
+    justify-content: center;
     background: white;
     border: 0;
     border-radius: 27px;
     filter: drop-shadow(0 5px 8px #265db115);
-    font-size: calc(23px * var(--taka-text-scale, 1));
+    font-size: calc(21px * var(--taka-text-scale, 1));
     letter-spacing: .05em;
-    color: #133c84;
+    color: var(--world-ink);
   }
   .todo-compact-banner h2::after {
     content: "";
@@ -52,31 +80,22 @@
   .hayate-scene {
     position: relative;
     width: min(300px, 100%);
-    height: 235px;
+    height: 212px;
     margin: 6px auto 0;
   }
   .todo-compact-banner {
     width: min(100%, 340px);
   }
-  .hayate-cloud, .hayate-scene::after {
+  .hayate-scene::after {
+    content: "";
     position: absolute;
     left: 50%;
     translate: -50% 0;
     pointer-events: none;
-  }
-  .hayate-cloud {
-    width: 210px;
-    height: 55px;
-    bottom: 12px;
-    fill: #ffffffd6;
-    stroke: none;
-  }
-  .hayate-scene::after {
-    content: "";
-    bottom: 33px;
+    bottom: 8px;
     width: 86px;
     height: 12px;
-    background: #93bef37a;
+    background: color-mix(in srgb, var(--world-accent) 18%, transparent);
     border-radius: 100%;
     filter: blur(3px);
   }
@@ -96,9 +115,9 @@
   /* The square replay button is also the exact landing box for the flight. */
   #todo-greeting-replay {
     position: relative;
-    top: 37px;
-    width: 144px;
-    height: 144px;
+    top: 30px;
+    width: 156px;
+    height: 156px;
     border-radius: 50%;
     touch-action: manipulation;
   }
@@ -129,8 +148,9 @@
     font-weight: 700;
   }
   #todo-greeting-count svg { stroke: none; }
+  #todo-greeting-count circle { fill: var(--world-accent); }
   #todo-greeting-count strong {
-    color: #124dc3;
+    color: var(--world-accent);
     font: bold 24px/1.2 Arial, sans-serif;
     margin-inline: 3px;
   }
@@ -144,7 +164,7 @@
     display: grid;
     justify-items: center;
     gap: 4px;
-    margin-top: 21px;
+    margin-top: 12px;
   }
   #todo-compact-actions a {
     display: inline-flex;
@@ -156,21 +176,26 @@
     font-size: calc(14px * var(--taka-text-scale, 1));
     font-weight: 700;
     border-radius: 23px;
-  }
-  #todo-compact-actions a:first-child {
     background: #fffffff2;
     box-shadow: 0 3px 12px #1b65c412;
   }
   #todo-compact-actions svg { width: 17px; height: 17px; }
 }
-@media (max-width: 800px) and (max-height: 680px) {
-  #todo-compact-status { padding: 40px 0 8px; }
-  .todo-compact-banner h2 { min-height: 49px; font-size: calc(20px * var(--taka-text-scale, 1)); }
-  .hayate-scene { height: 180px; }
-  #todo-greeting-replay { top: 30px; width: 116px; height: 116px; }
-  .hayate-cloud { bottom: 0; }
-  .hayate-scene::after { bottom: 21px; }
-  #todo-compact-actions { margin-top: 12px; }
+@media (max-width: 800px) and (max-height: 740px) {
+  #todo-compact-status { padding: 44px 0 65px; }
+  .todo-compact-banner h2 { min-height: 49px; font-size: calc(19px * var(--taka-text-scale, 1)); }
+  .hayate-scene { height: 176px; }
+  #todo-greeting-replay { top: 23px; width: 128px; height: 128px; }
+  #todo-compact-actions { margin-top: 8px; }
+}
+@media (max-width: 800px) and (max-height: 640px) {
+  #todo-compact-status { padding: 22px 0 21px; }
+  .hayate-scene { height: 133px; }
+  .hayate-scene::after { bottom: 2px; }
+  #todo-greeting-replay { top: 19px; width: 99px; height: 99px; }
+  #todo-companion-picker { margin-bottom: 0; }
+  #todo-compact-help { margin-top: 2px; font-size: calc(13px * var(--taka-text-scale, 1)); }
+  #todo-compact-actions { margin-top: 6px; }
 }
 
 /* Start at the front-facing flight pose and let the bird move inside a stable tap target. */
@@ -258,4 +283,48 @@
 @keyframes hayate-look {
   30%,55% {transform:rotate(-10deg)}
   72% {transform:rotate(5deg)}
+}
+
+@media (max-width:800px) {
+  [data-companion-idle="sway"] {
+    & .hayate-nod { transform-box: fill-box; transform-origin: center; }
+    & .todo-compact-banner .hayate-thrust, & .hayate-rays path { display: none; }
+    & .hayate-rays {
+      background: radial-gradient(circle at 9px 26px, #61e0d7aa 4px, white 5px 6px, transparent 7px),
+                  radial-gradient(circle at 23px 10px, #61e0d7aa 2px, white 3px 4px, transparent 5px);
+    }
+  }
+  #page-todo :is([data-companion-idle="sway"] .hayate-sparks i, .todo-confetti i.bubble, .todo-trail i.bubble) {
+    width: 14px;
+    height: 14px;
+    clip-path: none;
+    background: radial-gradient(circle at 30% 26%, white 1px, transparent 2px), #66e7e466;
+    border: 1.5px solid white;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px #027c8b44;
+    &:nth-child(3n) { scale: .7; }
+    &:nth-child(4n) { scale: 1.3; }
+  }
+}
+@media (max-width:800px) and (prefers-reduced-motion:no-preference) {
+  [data-companion-idle="sway"] #page-todo:not(:has(.todo-flight-stage, .outgoing)) .todo-compact-banner {
+    & .hayate-drift { animation: sea-sway 6s ease-in-out infinite; }
+    & .hayate-lift, & .hayate-scene::after { animation-duration: 4.8s; }
+    & .hayate-flap, & .hayate-wave { animation: sea-wings 3.2s ease-in-out infinite; }
+    & .hayate-sparks i {
+      top: 75%;
+      animation-name: sea-bubble;
+      animation-duration: 4s;
+    }
+  }
+}
+@keyframes sea-sway {
+  25% { transform: translateX(-7px) rotate(-4deg); }
+  75% { transform: translateX(7px) rotate(4deg); }
+}
+@keyframes sea-wings { 50% { transform: rotate(18deg); } }
+@keyframes sea-bubble {
+  0% { transform: scale(.6); opacity: 0; }
+  40% { opacity: 1; }
+  100% { transform: translate(9px,-130px); opacity: 0; }
 }
