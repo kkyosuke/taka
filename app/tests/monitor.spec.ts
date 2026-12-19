@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authenticate, confirmPolicies } from "./task-client";
+import { authenticate } from "./task-client";
 import { capture } from "./workflow";
 
 async function operator(page:Page, ip:number) {
@@ -7,7 +7,12 @@ async function operator(page:Page, ip:number) {
   await authenticate(page,"operator@example.test");
   const title=page.getByRole("heading",{level:1});
   await expect(title).toHaveText(/アカウント設定|ご利用前の確認|改定内容のご確認/);
-  if ((await title.textContent()) !== "アカウント設定") await confirmPolicies(page);
+  if ((await title.textContent()) !== "アカウント設定") {
+    // A previous legal revision can require consent to only one document.
+    for (const box of await page.getByRole("checkbox").all()) await box.check();
+    await page.getByRole("button",{name:"同意して続ける"}).click();
+    await expect(title).toHaveText("アカウント設定");
+  }
 }
 
 test("質問失敗時の番号で障害を調査し、会話本文をログに残さない",async ({page})=>{
