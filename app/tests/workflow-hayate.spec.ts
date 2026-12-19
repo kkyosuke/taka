@@ -53,7 +53,8 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   await expect(dialog.locator(".hayate-answer")).toContainText("判断待ち　1件");
   await capture(page,"ask-reply");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await dialog.locator("a").click();
+  await expect(dialog.locator(".hayate-chat-history a").filter({ hasText:"週末のイベント告知を確認" })).toHaveCount(1);
+  await dialog.locator(".hayate-answer a").click();
   await expect(page).toHaveURL(new RegExp(id + "$"));
   expect(sent).toHaveLength(1);
 });

@@ -53,8 +53,10 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
     await page.screenshot({ path: info.outputPath("hayate-chat-320.png") });
   }
   await page.setViewportSize({ width: 320, height: 410 });
-  const composer = (await input.boundingBox())!;
-  expect(composer.y + composer.height).toBeLessThan(410);
+  await expect.poll(async () => {
+    const composer = (await input.boundingBox())!;
+    return composer.y + composer.height;
+  }).toBeLessThan(410);
   await dialog.getByRole("button", { name:"閉じる" }).click();
   await expect(dialog).toHaveCount(0);
   await page.emulateMedia({ reducedMotion:"reduce" });
