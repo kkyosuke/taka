@@ -176,3 +176,12 @@ export const connectionHistory = sqliteTable(
     check("connection_duration", sql`${t.endedAt} > ${t.startedAt}`),
   ],
 );
+
+// No notification payload or client encryption keys are stored.
+export const pushSubscription = sqliteTable("push_subscription",{
+  endpoint:text("endpoint").primaryKey(),
+  userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"}),
+  eventId:text("event_id").references(()=>taskEvent.id,{onDelete:"set null"}),
+  nextAt:integer("next_at"),
+  attempts:integer("attempts").notNull().default(0),
+},t=>[index("push_user_idx").on(t.userId),index("push_due_idx").on(t.nextAt)]);

@@ -131,6 +131,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          TAKA_VAPID_JWK: ${{ secrets.TAKA_VAPID_JWK }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}

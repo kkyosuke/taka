@@ -1,3 +1,5 @@
+import { deliverPush } from "@/server/notifications/push";
+import { pushSecret } from "@/lib/runtime";
 import { getTaskDatabase, authSchema } from "@/lib/auth";
 import { rejectCron } from "@/server/cron";
 import { deliverPending } from "@/server/notifications/delivery";
@@ -14,6 +16,8 @@ export async function POST(request: Request) {
       authSchema,
       send: notificationMailer(),
     });
+    const secret=pushSecret();
+    if (secret) await deliverPush(db,secret,new URL(process.env.BETTER_AUTH_URL!).origin);
     return Response.json(counts);
   } catch {
     return Response.json(
