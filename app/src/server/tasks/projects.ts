@@ -26,7 +26,7 @@ export async function saveProject(
     if (!actor.userId) forbidden();
     if (!input.defaults || typeof input.defaults !== "object" || Array.isArray(input.defaults)) bad();
     const options = input.defaults as Input;
-    fields(options, "agentId", "repository", "instructions", "icon");
+    fields(options, "agentId", "instructions", "icon");
     const agentId = options.agentId ? value(options.agentId, 128) : null;
     if (agentId) {
       const [active] = await db.select({ id:agent.id }).from(agent).where(and(
@@ -41,7 +41,7 @@ export async function saveProject(
       if (bytes.length < 24 || bytes.readUInt32BE(16) > 64 || bytes.readUInt32BE(20) > 64) bad();
       icon = "data:image/png;base64," + prepareAttachment(bytes, "image/png").toString("base64");
     }
-    attrs.defaults = { agentId, icon, repository: value(options.repository ?? "", 160, true),
+    attrs.defaults = { agentId, icon,
       instructions: value(options.instructions ?? "", 1200, true) };
   }
   const output = { id:project.id, name:project.name, color:project.color, boardId:project.boardId,
