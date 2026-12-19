@@ -164,3 +164,11 @@ bash infra/test-preview.sh
 - 必須チェックは従来どおり `verify`。上流の失敗・キャンセル・スキップを成功扱いしない。Gemini 単独疎通の経路は独立している。
 - 特定の分割を再現する例は `bun run test:e2e --shard=2/4`。全体の確認には従来の分割指定なしのコマンドを使う。
 - 環境ジョブ開始前にも対象ブランチの先頭を照合し、古い実行の準備を省く。環境の排他待ち中に先頭が変更される可能性があるため、反映直前にも確認する。
+
+## E2E 失敗時の調査
+
+失敗した分割ごとに Actions の Artifacts に `e2e-実行回-分割番号` を3日間保存する。公開される `report.json` は件数、失敗したテストファイル・行、時間、失敗区分のみに絞る。Playwright がレポートを生成できなければ `reportUnavailable` を記録する。
+
+- 詳細が必要な場合は管理端末で age 1.4.0 の `age-keygen -o taka-e2e.key` をリポジトリの外で実行する。`age-keygen -y taka-e2e.key` の公開鍵1行を GitHub Actions のリポジトリ変数 `TAKA_E2E_RECIPIENT` に設定する。秘密鍵は管理端末に保管し GitHub へ登録しない。
+- 設定時に失敗したテストのスクリーンショットと Trace、詳細 JSON をまとめて暗号化する。公開鍵なしでは画像・Trace を収集しない。暗号化に失敗しても平文の詳細をアップロードしない。
+- 管理端末でダウンロードしたファイルを空のディレクトリで `age -d -i /安全な場所/taka-e2e.key details.tar.gz.age | tar xzf -` で展開し、`node_modules/.bin/playwright show-trace <trace.zip のパス>` で調査する。検証用データを使い、復号した画像・通信記録を PR に転載しない。

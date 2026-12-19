@@ -103,7 +103,25 @@ jobs:
       - *bun
       - *install
       - run: node_modules/.bin/playwright install --with-deps chromium
-      - run: bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - id: browser
+        env:
+          TAKA_E2E_CAPTURE: ${{ vars.TAKA_E2E_RECIPIENT != '' }}
+        run: bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Prepare failure diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        env:
+          TAKA_E2E_RECIPIENT: ${{ vars.TAKA_E2E_RECIPIENT }}
+        run: bash infra/ci/e2e-failure.sh
+      - name: Save redacted report and encrypted diagnostics
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/taka-diagnostics/report.json
+            ${{ runner.temp }}/taka-diagnostics/details.tar.gz.age
+          if-no-files-found: error
+          retention-days: 3
 
   worker:
     needs: credentials
