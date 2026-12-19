@@ -307,6 +307,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       name: agent.name,
       manageProjects: agent.manageProjects,
       routeIntake: agent.routeIntake,
+      lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: mcpGrant.expiresAt,
       oauthUsedAt: mcpGrant.lastUsedAt,

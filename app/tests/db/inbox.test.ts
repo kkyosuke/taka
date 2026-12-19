@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
-import { agentInbox, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
+import { recordPatrol, agentInbox, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
 import { controlTask, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
 test("自分宛ての未再開返信だけを読み出し、同じボードや他ボードへ漏らさない", async (t) => {
@@ -24,6 +24,11 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
     return resolveActor(db, "Bearer " + key.token, async () => undefined);
   }
   const assignee = await connect(human, "担当");
+  const last = () => sqlite.prepare("select last_patrol_at as at from agent where id=?").get(assignee.agentId!)?.at;
+  await recordPatrol(db,assignee,new URLSearchParams("assigned_only=false"));
+  assert.equal(last(),null);
+  await recordPatrol(db,assignee,new URLSearchParams("assigned_only=true"));
+  assert.equal(typeof last(),"number");
   const peer = await connect(human, "別担当");
   const foreign = await connect(other, "別ボード");
   const note = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "回答待ち" });

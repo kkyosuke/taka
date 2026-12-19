@@ -187,12 +187,19 @@ const preferences = (() => {
       <summary><span class="sr-only">${escape(item.name)}のタスク: </span>${counts}${arrow}</summary>
       ${workLinks(item.work)}</details>`;
   }
+  function compactTime(iso, empty) {
+    if (!iso) return empty;
+    const full = formatTime(iso);
+    const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0,10);
+    const sameDay = new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0,10) === today;
+    return `<time datetime="${escape(iso)}" title="${full}">${sameDay ? full.slice(-5) : full}</time>`;
+  }
   function agentsView(expanded = new Set()) {
     const connected = agents.filter((a) => a.active || a.oauth).length;
     return (
       banner(
         live ? `<b>${agents.filter(a=>a.recentlyActive).length}</b> / ${agents.length} 通信あり` : `<b>${connected}</b> / ${agents.length} 接続中`,
-        live ? "直近5分の通信を集計。最終通信は日本時間です。" : "AI エージェントの接続状況",
+        live ? "直近5分の通信状況 · 日本時間" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
         .map((item, i) => {
@@ -200,10 +207,12 @@ const preferences = (() => {
             ? `進行中 ${item.work.filter((t) => t.status === "in_progress").length}・確認待ち ${item.work.filter((t) => t.status === "waiting_for_input").length}`
             : "";
           return `
-      <a class="s-line" href="#mcp/${live ? item.id : i}">
+      <a class="s-line agent-summary" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
-        <div><strong>${escape(item.name)}</strong><small>${live ? "最終通信" : "最終接続"}　${item.last}</small>
-          ${live && (item.oauth || item.active || !item.work.length) ? `<small>${item.oauth ? "OAuth　" : ""}${item.active ? "API キー　" : ""}${item.work.length ? "" : counts}</small>` : ""}</div>
+        <div><strong>${escape(item.name)}</strong>${live && (item.oauth || item.active) ? `<small class="agent-method">${[item.oauth && "OAuth", item.active && "API キー"].filter(Boolean).join(" ・ ")}</small>` : ""}
+          ${live ? `<small class="agent-times"><span>最終通信 ${compactTime(item.lastSeenAt,"未使用")}</span>
+            <span title="自分宛ての依頼・返信・作業を検索した最終時刻">担当巡回 ${compactTime(item.lastPatrolAt,"未確認")}</span></small>`
+            : `<small>最終接続　${item.last}</small>`}</div>
         <span class="s-state ${(live ? item.recentlyActive : item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active || item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
         })
