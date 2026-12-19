@@ -2,6 +2,12 @@ function isPullRefreshPage(page) {
   return ["todo", "tasks", "schedules", "notices"].includes(page);
 }
 
+// Start close to the finger, then add resistance without a hard stop.
+function pullDistance(dy, start = 0) {
+  const limit = 120;
+  return limit - (limit - start) * Math.exp(-Math.max(0, dy) / limit);
+}
+
 function installBoardPullRefresh(refreshBoard) {
   const main = document.querySelector("main");
   const header = document.querySelector("body > header");
@@ -26,7 +32,27 @@ function installBoardPullRefresh(refreshBoard) {
   // A touch beginning on controls (including buttons inside cards) remains
   // a native gesture. Never steal from a focused input or nested scroller.
   const controls = "a, button, input, textarea, select, label, summary, [contenteditable], [role=slider]";
-  let gesture, inFlight = false, hideTimer, generation = 0;
+  let gesture, inFlight = false, hideTimer, generation = 0, rebound;
+
+  // An interrupted rebound can be picked up at its current position.
+  const offset = () => parseFloat(getComputedStyle(main).top) || 0;
+
+  // Relative positioning leaves the fixed Todo flight layer in viewport coordinates.
+  function shift(distance, immediate = false) {
+    if (reducedMotion.matches) distance = 0;
+    const top = distance ? distance + "px" : "";
+    if (main.style.top === top) return;
+    const from = immediate || reducedMotion.matches ? distance : offset();
+    rebound?.cancel();
+    main.style.position = distance ? "relative" : "";
+    main.style.top = top;
+    if (from !== distance) {
+      rebound = main.animate([
+        { position: "relative", top: from + "px" },
+        { position: "relative", top: distance + "px" },
+      ], { duration: 420, easing: "cubic-bezier(.22, 1.6, .42, 1)" });
+    }
+  }
 
   function surface() {
     if (!phone.matches || detailIsOpen() || document.hidden || (window.visualViewport?.scale ?? 1) > 1.02 ||
@@ -39,6 +65,7 @@ function installBoardPullRefresh(refreshBoard) {
   function show(state) {
     clearTimeout(hideTimer);
     if (!state) {
+      shift(0);
       notice.hidden = true;
       status.textContent = "";
       announcement.textContent = "";
@@ -47,7 +74,6 @@ function installBoardPullRefresh(refreshBoard) {
       return;
     }
     notice.style.setProperty("--pull-header-bottom", header.getBoundingClientRect().bottom + "px");
-    notice.dataset.surface = currentPage;
     notice.hidden = false;
     if (notice.dataset.state !== state) {
       notice.dataset.state = state;
@@ -55,6 +81,7 @@ function installBoardPullRefresh(refreshBoard) {
       announcement.textContent = ["loading", "success", "error"].includes(state) ? messages[state] : "";
     }
     retry.hidden = state !== "error";
+    if (state !== "pulling" && state !== "armed") shift(notice.offsetHeight + 10);
     if (state === "success") hideTimer = setTimeout(() => show(), 1200);
   }
 
@@ -67,8 +94,10 @@ function installBoardPullRefresh(refreshBoard) {
     if (notice.dataset.state === "pulling" || notice.dataset.state === "armed") show();
   }
   function reset() {
-    cancel();
+    stopTracking();
     generation++;
+    shift(0, true);
+    rebound?.cancel();
     show();
   }
 
@@ -104,11 +133,17 @@ function installBoardPullRefresh(refreshBoard) {
     if (dy < 8 || dy <= dx * 1.2) {
       if (gesture.state) {
         gesture.state = "";
+        gesture.start = undefined;
         show();
       }
       return;
     }
     const state = dy >= threshold ? "armed" : "pulling";
+    if (!reducedMotion.matches) {
+      gesture.start ??= Math.max(0, offset());
+      shift(pullDistance(dy, gesture.start), true);
+      if (state === "pulling") notice.style.setProperty("--pull-progress", dy / threshold);
+    }
     if (gesture.state !== state) {
       gesture.state = state;
       show(state);
@@ -139,13 +174,16 @@ function installBoardPullRefresh(refreshBoard) {
     if (!release) return;
     const dy = release.clientY - gesture.clientY;
     const dx = Math.abs(release.clientX - gesture.clientX);
-    cancel();
     if (state === "armed" && dy >= threshold && dy > dx * 1.2 &&
-        surface() === board && scrollY <= 1) void update(board);
+        surface() === board && scrollY <= 1) {
+      stopTracking();
+      void update(board);
+    } else cancel();
   }, { capture: true, passive: true });
   document.addEventListener("touchcancel", cancel, { passive: true, capture: true });
   retry.addEventListener("click", () => void update(surface()));
   phone.addEventListener("change", reset);
+  reducedMotion.addEventListener("change", reset);
   document.addEventListener("visibilitychange", reset);
   return {
     reset,

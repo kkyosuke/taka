@@ -6,7 +6,7 @@
   }
 }
 
-/* The refresh signal floats below the fixed header without shifting the page. */
+/* Keep one anchor for all four pages while the content moves beneath it. */
 #board-pull-refresh { display: none; }
 #board-pull-announcement {
   position: absolute;
@@ -38,11 +38,6 @@
     font-size: 13px;
     font-weight: 650;
   }
-  #board-pull-refresh[data-surface=todo] {
-    inset-inline-start: auto;
-    inset-inline-end: 10px;
-    translate: none;
-  }
   #board-pull-refresh i {
     inline-size: 15px;
     text-align: center;
@@ -72,6 +67,11 @@
     cursor: pointer;
   }
   @media (prefers-reduced-motion: no-preference) {
+    #board-pull-refresh[data-state=pulling] {
+      transform-origin: center top;
+      scale: var(--pull-progress, 1);
+      opacity: var(--pull-progress, 1);
+    }
     #board-pull-refresh[data-state=loading] i { animation: board-pull-spin .7s linear infinite; }
   }
 }
