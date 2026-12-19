@@ -52,8 +52,14 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
       })
     ).status(),
   ).toBe(401);
-  // Drain earlier scenarios in this isolated Playwright database.
-  await dispatch();
+  // Each dispatch handles at most five jobs from the shared E2E database.
+  await expect
+    .poll(async () => {
+      const { sent, skipped, retry, failed } = await dispatch();
+      expect({ retry, failed }).toEqual({ retry: 0, failed: 0 });
+      return sent + skipped;
+    })
+    .toBe(0);
   await page.locator("#profile").click();
   await page.getByRole("link", { name: "通知設定" }).click();
   const toggle = (name: string) =>

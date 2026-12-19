@@ -734,3 +734,68 @@ test("プロジェクト設定は本人が編集し、AIには作業指示のみ
   const row = await saveRequest(db,human,{title:"確認",projectId:project.id,requestId:crypto.randomUUID()});
   assert.deepEqual((await detail(db,agent,row.id)).projectGuidance,defaults);
 });
+
+test("明示された成果確認は現在の所有者の承認だけを使い、承認済みの成果を一度だけ完了する", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const foreign = await owner("v");
+  const registered = await manage(db, human, ["agents"], "POST", { name: "確認担当" });
+  assert.ok("id" in registered);
+  const key = await manage(db, human, ["agents", registered.id, "key"], "POST", {});
+  assert.ok("token" in key && key.token);
+  const ai = await login(key.token);
+  const { id } = await writeTask(db, ai, { title: "成果確認" });
+  const { id: next } = await writeTask(db, ai, { title: "後続", dependencyIds: [id] });
+  const post = async (action: string, input: Record<string, unknown>, actor = ai) =>
+    recordEvent(db, actor, id, action, { version: (await detail(db, ai, id)).version, ...input });
+  await post("claim", {});
+  const question = (message: string, reviewRequired = true) => post("questions", { message, reviewRequired });
+  const reply = (questionId: string, reviewDecision?: string) =>
+    post("replies", { questionId, reviewDecision, message: "確認しました" }, human);
+  const resume = () => post("resume", { message: "確認後に再開" });
+  const complete = (version?: number) => post("complete", {
+    message: "完了を記録", artifactUrl: "https://example.test/new",
+    ...(version === undefined ? {} : { version }),
+  });
+  const refused = async () => {
+    await assert.rejects(complete(), { status: 409 });
+    assert.deepEqual((await detail(db, ai, next)).blockedBy, [id]);
+    assert.equal((await detail(db, ai, id)).events.filter((e) => e.kind === "complete").length, 0);
+  };
+  const first = await question("初稿");
+  assert.ok(first.latestEventId && first.reviewRequired);
+  await assert.rejects(post("replies", { questionId: first.latestEventId, reviewDecision: "approve" }, foreign), { status: 404 });
+  await reply(first.latestEventId);
+  await resume();
+  await refused();
+
+  const second = await question("修正前の成果");
+  await reply(second.latestEventId!, "request_changes");
+  await resume();
+  await refused();
+
+  const third = await question("以前の成果");
+  await reply(third.latestEventId!, "approve");
+  await resume();
+  await post("progress", { message: "その後に成果を更新" });
+  await refused();
+
+  const scope = await question("別の範囲を確認", false);
+  await reply(scope.latestEventId!, "approve");
+  await resume();
+  await refused();
+
+  const report = { summary: "現在の成果", checks: ["動作を確認"], links: [{ label: "成果", url: "https://example.test/reviewed" }] };
+  const final = await post("questions", { reviewRequired: true, report });
+  await reply(final.latestEventId!, "approve");
+  const { version } = await resume();
+  const outcomes = await Promise.allSettled([complete(version), complete(version)]);
+  assert.equal(outcomes.filter((o) => o.status === "fulfilled").length, 1);
+  const finished = await detail(db, ai, id);
+  assert.equal(finished.status, "completed");
+  assert.deepEqual(finished.structuredReport, final.structuredReport);
+  assert.equal(finished.artifactUrl, null);
+  assert.equal(finished.events.filter((e) => e.kind === "complete").length, 1);
+  assert.deepEqual((await detail(db, ai, next)).blockedBy, []);
+});

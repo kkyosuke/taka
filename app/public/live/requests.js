@@ -1,13 +1,18 @@
 // The draft stays outside the periodically refreshed board and task detail.
 let mobileCreationDraft;
 // Read on submission so a preference change in another tab takes effect.
-function geminiPermission() {
-  const geminiBoardId = liveBoard.geminiBoardId();
+function quickRoutingPreference() {
+  const boardId = liveBoard.boardId();
   try {
-    if (geminiBoardId && localStorage.getItem("taka:gemini:v1:" + geminiBoardId) === "yes")
-      return { geminiBoardId };
-  } catch { /* Browser storage unavailable. Use local history only. */ }
-  return {};
+    const mode = boardId && localStorage.getItem("taka:hayate-routing:v1:" + boardId);
+    if (mode === "local" || mode === "gemini") {
+      return { autoAssign: true,
+        ...(mode === "gemini" && liveBoard.geminiBoardId() === boardId
+          ? { geminiBoardId: boardId } : {}),
+      };
+    }
+  } catch { /* No consent can be read. Do not route. */ }
+  return { autoAssign: false };
 }
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
@@ -31,12 +36,6 @@ function editRequest(projects, task, parentId, createHost) {
     </div>
     <div data-quick-fields>
       <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-      <label class="auto-assignment">
-        <span>自動で割り振る</span>
-        <input type="checkbox" role="switch" name="autoAssign" aria-describedby="auto-assignment-note">
-        <span class="switch-state" aria-hidden="true"><span>オフ</span><span>オン</span></span>
-      </label>
-      <small id="auto-assignment-note"></small>
     </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
@@ -71,9 +70,6 @@ function editRequest(projects, task, parentId, createHost) {
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const quickText = form.elements.quickText;
-  const autoAssign = form.elements.autoAssign;
-  const autoNote = form.querySelector("#auto-assignment-note");
-  if (autoAssign) autoAssign.checked = draft.autoAssign === true;
   const modes = form.querySelectorAll("[data-request-mode]");
   const error = form.querySelector('[role="alert"]');
   const requestId = task ? null : crypto.randomUUID();
@@ -95,14 +91,6 @@ function editRequest(projects, task, parentId, createHost) {
   if (form.elements.intake) form.elements.intake.value = draft?.detailed?.intake ?? "";
   const assignee = form.elements.assignedAgentId;
   let manualAssignee = draft?.detailed?.manualAssignee ?? false;
-  function syncAutoAssignment() {
-    if (!autoAssign) return;
-    autoAssign.disabled = !quickMode;
-    autoNote.textContent = autoAssign.checked
-      ? "関連する実績をもとにプロジェクトと担当 AI を選びます。外部利用が設定で許可されている場合のみ、分類・匿名の候補番号・実績件数を外部に送信します。"
-      : "プロジェクトと担当 AI は自動で選びません。";
-  }
-  if (autoAssign) autoAssign.onchange = syncAutoAssignment;
   if (assignee) {
     for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
     assignee.value = draft?.detailed?.agentId ?? "";
@@ -155,7 +143,6 @@ function editRequest(projects, task, parentId, createHost) {
     const detailed = form.querySelector("[data-detailed-fields]");
     detailed.hidden = quickMode;
     quickText.disabled = !quickMode;
-    syncAutoAssignment();
     // Hidden controls still participate in native validation, including dates.
     for (const control of detailed.querySelectorAll("input, textarea, select"))
       control.disabled = quickMode;
@@ -202,7 +189,6 @@ function editRequest(projects, task, parentId, createHost) {
   }
   function rememberDraft() {
       draft.quickText = quickText.value;
-      draft.autoAssign = autoAssign.checked;
       draft.detailed = {
         agentId: assignee.value, manualAssignee,
         title: title.value, description: description.value, projectId: projectId.value,
@@ -240,15 +226,13 @@ function editRequest(projects, task, parentId, createHost) {
     try {
       const attachment = quickMode ? undefined : await drawing?.prepare();
       const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
-      const automatic = quickMode && autoAssign.checked;
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", quickMode
-            ? { quickText: quickText.value, requestId: draft.quickId,
-                autoAssign: automatic, ...(automatic ? geminiPermission() : {}) }
+            ? { quickText: quickText.value, requestId: draft.quickId, ...quickRoutingPreference() }
             : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (attachment) {
@@ -257,7 +241,7 @@ function editRequest(projects, task, parentId, createHost) {
       }
       if (draft) {
         // Keep the *other* mode's unsent draft; reset only the submitted mode.
-        if (quickMode) { draft.quickText = ""; draft.autoAssign = false; draft.quickId = crypto.randomUUID(); }
+        if (quickMode) { draft.quickText = ""; draft.quickId = crypto.randomUUID(); }
         else { delete draft.detailed; draft.detailedId = crypto.randomUUID(); }
       }
       const loaded = await liveBoard.sync(true);

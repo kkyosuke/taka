@@ -1,4 +1,4 @@
-// A read-only view over the signed-in board. No prompts leave this page.
+// Local answers use the signed-in board. Only explicit confirmation sends a question to Gemini.
 function hayateGroups({ tasks, today }) {
   const start = Date.parse(today + "T00:00:00+09:00");
   const hour = 3600000;
@@ -41,70 +41,248 @@ function hayateLinks(items) {
     <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
 }
 
-function openHayate() {
+function hayateTopic(text) {
+  const q = text.normalize("NFKC").trim();
+  if (/朝の(レポート|まとめ|報告)|モーニングレポート|おはよう/.test(q)) return "morning";
+  return "tasks";
+}
+
+// Measure only the two endpoints. The orb stays put while the same flight
+// runs in reverse on dismissal, even after an answer resized the mascot.
+function animateHayate(dialog, orb, returning = false) {
+  const bird = dialog.querySelector(".ask-bird");
+  if (!bird || reducedMotion.matches || !phone.matches) return [];
+  const home = orb.getBoundingClientRect();
+  const end = bird.getBoundingClientRect();
+  if (!home.width || !end.height) return [];
+  const x = home.left + home.width / 2;
+  const y = home.top + home.height / 2;
+  const dx = x - end.left - end.width / 2;
+  const dy = y - end.top - end.height / 2;
+  const scale = orb.querySelector(".bird").clientHeight / end.height;
+  const speed = returning ? .55 : 1;
+  const total = 1020;
+  const animations = [];
+  function play(target, frames, start, duration) {
+    animations.push(target.animate(frames, {
+      duration: duration * speed,
+      delay: (returning ? total - start - duration : start) * speed,
+      direction: returning ? "reverse" : "normal",
+      easing: "ease-in-out",
+      fill: "both",
+    }));
+  }
+  const lift = (target, delay, distance) => play(target, [
+    { opacity: 0, transform: `translateY(${distance}px) scale(.95)` },
+    { opacity: 1, transform: "none" },
+  ], delay, 320);
+  const pose = (offset, progress, bend, zoom, angle) => ({
+    offset,
+    transform: `translate(${dx * progress + bend}px, ${dy * progress}px) rotate(${angle}deg) scale(${zoom})`,
+  });
+  play(bird, [
+    pose(0, 1, 0, scale, 0),
+    pose(.28, .43, 22, .36, 10),
+    pose(.63, -.045, -6, .84, -5),
+    pose(.83, -.04, -2, 1.03, -2),
+    pose(1, 0, 0, 1, 0),
+  ], 0, 760);
+  for (const wing of bird.querySelectorAll("use")) {
+    play(wing, [0, 46, 29, 15, 6].map(angle => ({transform: `rotate(${angle}deg)`})), 0, 760);
+  }
+  const sky = dialog.querySelector(".ask-weather");
+  const bounds = sky.getBoundingClientRect();
+  const origin = `at ${x - bounds.left}px ${y - bounds.top}px`;
+  play(sky, [
+    { clipPath: `circle(0px ${origin})` },
+    { clipPath: `circle(${Math.hypot(bounds.width, bounds.height)}px ${origin})` },
+  ], 0, 540);
+  lift(dialog.querySelector("header"), 365, -14);
+  lift(dialog.querySelector(".ask-sparks"), 340, 38);
+  lift(dialog.querySelector("form"), 520, 36);
+  lift(dialog.querySelector(".voice-button"), 610, 14);
+  lift(dialog.querySelector("[type=submit]"), 700, 14);
+  if (returning) lift(dialog.querySelector("section"), 700, 14);
+  else play(dialog.querySelector(".ask-trail"), [
+    { opacity: 0, transform: "translateY(60%) scale(.3)" },
+    { opacity: .94, transform: "translateY(10%) scale(.75)" },
+    { opacity: 0, transform: "translateY(-45%) scale(1)" },
+  ], 25, 500);
+  return animations;
+}
+
+function openHayate(orb = null) {
   const dialog = document.createElement("dialog");
-  dialog.className = "hayate-panel";
+  dialog.className = "hayate-ask";
   dialog.setAttribute("aria-labelledby", "hayate-heading");
-  dialog.innerHTML = `<div class="hayate-top"><img src="/brand/icon.svg" alt="" width="36">
-    <h2 id="hayate-heading">ハヤテに聞く</h2><button type="button" aria-label="閉じる" autofocus>×</button></div>
-    <p>定番の質問はこの画面だけで集計します。</p>
-    <div class="hayate-choices"><button type="button" data-morning>朝のレポート</button></div>
-    <form><input required maxlength="500" aria-label="ハヤテへの質問" placeholder="例　止まっている仕事は？"><button>検索</button></form>
-    ${liveBoard.hayateUsesGemini() ? `<details><summary>Gemini に自由に質問する</summary>
-      <p>上の質問と、更新順に最大20件のタスクの基本情報・説明・直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。機密情報にご注意ください。添付ファイルは含みません。</p>
-      <button type="button" data-gemini>同意して質問を送る</button></details>` : ""}
-    <div class="hayate-answer" aria-live="polite"></div>`;
+  dialog.innerHTML = `<header>
+      <h2 id="hayate-heading">ハヤテに聞く</h2>
+      <button type="button" aria-label="閉じる" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+      </button>
+    </header>
+    <div class="ask-sky" aria-hidden="true">
+      <i></i><i></i><i></i><i></i>
+      <img src="/brand/mascot.svg" alt="">
+    </div>
+    <section hidden>
+      <div class="hayate-answer" aria-live="polite"></div>
+      ${liveBoard.hayateUsesGemini() ? `<details>
+        <summary>Gemini に聞く</summary>
+        <p>この質問と、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
+        <button type="button" data-gemini>同意して質問を送る</button>
+      </details>` : ""}
+    </section>
+    <form>
+      <label>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12Z"/></svg>
+        <input required maxlength="500" aria-label="ハヤテへの質問" enterkeyhint="send" autocomplete="off">
+      </label>
+      <button type="submit" aria-label="質問する" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+      </button>
+    </form>`;
+  if (orb) {
+    dialog.classList.add("from-orb");
+    const sky = dialog.querySelector(".ask-sky");
+    // Reuse the inline greeting artwork without sharing its SVG IDs.
+    const bird = document.querySelector("#todo-greeting-replay .hayate-lift svg").cloneNode(true);
+    bird.classList.add("ask-bird");
+    bird.querySelector("#wing").id = "ask-wing";
+    for (const wing of bird.querySelectorAll("use")) wing.setAttribute("href", "#ask-wing");
+    sky.innerHTML = `<div class="ask-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>`;
+    sky.append(bird);
+    dialog.insertAdjacentHTML("afterbegin", '<div aria-hidden="true" class="ask-weather"><div class="ask-trail"></div></div>');
+  }
   document.body.append(dialog);
-  dialog.querySelector("button").onclick = () => dialog.close();
-  const field = dialog.querySelector("input");
-  const answer = dialog.querySelector(".hayate-answer");
+  const form = dialog.querySelector("form");
+  const field = form.querySelector("input");
+  const submit = form.querySelector("button");
+  const section = dialog.querySelector("section");
+  const answer = section.querySelector(".hayate-answer");
+  const consent = section.querySelector("details");
+  const send = section.querySelector("[data-gemini]");
+  if (orb) {
+    submit.hidden = false;
+    submit.disabled = true;
+    submit.removeAttribute("aria-label");
+    submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
+  }
+  const close = () => dialog.close();
+  let flight = [];
+  let returning = false;
+  function dismiss() {
+    if (returning) return;
+    if (!orb || reducedMotion.matches) return close();
+    returning = true;
+    generation++;
+    form.inert = section.inert = true;
+    if (flight.length) {
+      for (const animation of flight) animation.reverse();
+    } else {
+      flight = animateHayate(dialog, orb, true);
+    }
+    Promise.allSettled(flight.map(a => a.finished)).then(close);
+  }
+  dialog.querySelector("header button").onclick = dismiss;
+  dialog.oncancel = event => {
+    event.preventDefault();
+    dismiss();
+  };
+  enableVoice(field, form);
   let generation = 0;
-  dialog.querySelector("[data-morning]").onclick = () => {
+  let question = "";
+  field.oninput = () => {
     generation++;
-    const snapshot = liveBoard.overview();
-    if (snapshot) answer.innerHTML = morningText(snapshot);
+    question = "";
+    if (orb) submit.disabled = !field.value.trim();
+    else submit.hidden = !field.value.trim();
+    if (consent) consent.open = false;
+    section.hidden = true;
+    dialog.classList.remove("has-answer");
   };
-  const send = dialog.querySelector("[data-gemini]");
-  if (send) send.onclick = async () => {
-    if (!field.value.trim()) return field.focus();
-    const ticket = ++generation;
-    send.disabled = true;
-    answer.textContent = "ハヤテが確認しています…";
-    try {
-      const result = await liveBoard.api("ask", "POST", { question: field.value, consent: true });
-      if (ticket === generation) answer.textContent = result.answer;
-    } catch {
-      if (ticket === generation) answer.textContent = "回答を取得できませんでした。定番の質問や検索をお試しください。";
-    } finally { send.disabled = false; }
-  };
-  function ask(q) {
+  form.onsubmit = event => {
+    event.preventDefault();
+    question = field.value.trim();
+    if (!question) return field.focus();
     generation++;
+    field.blur();
+    section.hidden = false;
+    section.scrollTop = 0;
+    dialog.classList.add("has-answer");
     const data = liveBoard.overview();
+    if (consent) {
+      consent.open = false;
+      consent.hidden = !data;
+    }
     if (!data) {
       answer.textContent = "ボードを取得できません。時間をおいてもう一度お試しください。";
       return;
     }
-    const [label, items] = hayateQuery(data, q);
+    const topic = hayateTopic(question);
+    if (topic === "morning") {
+      answer.innerHTML = morningText(data);
+      return;
+    }
+    const [label, items] = hayateQuery(data, question);
+    if (label === "検索結果" && !items.length && consent) {
+      answer.replaceChildren();
+      consent.open = true;
+      return;
+    }
     answer.innerHTML = `<h3>${label}　${items.length}件</h3>` +
       (label === "昨夜の完了" ? "<small>昨日18時〜今日6時（日本時間）</small>" : "") +
-      (items.length ? hayateLinks(items) : "<p>該当するタスクはありません。質問ボタンやタスク名、#番号でも探せます。</p>");
-    for (const button of dialog.querySelectorAll(".hayate-choices button"))
-      button.setAttribute("aria-pressed", String(button.textContent === label));
-  }
-  const data = liveBoard.overview();
-  if (data) for (const key of Object.keys(hayateGroups(data))) {
-    const button = document.createElement("button");
-    button.textContent = key;
-    button.onclick = () => { field.value = ""; ask(key); };
-    dialog.querySelector(".hayate-choices").append(button);
-  }
-  dialog.querySelector("form").onsubmit = e => { e.preventDefault(); ask(field.value); };
-  const close = () => dialog.close();
+      (items.length ? hayateLinks(items) : "<p>該当するタスクはありません。タスク名や #番号でも探せます。</p>");
+  };
+  if (send) send.onclick = async () => {
+    if (!question || question !== field.value.trim() || send.disabled) return;
+    const ticket = ++generation;
+    send.disabled = true;
+    consent.hidden = true;
+    section.scrollTop = 0;
+    answer.textContent = "ハヤテが確認しています…";
+    try {
+      const result = await liveBoard.api("ask", "POST", { question, consent: true });
+      if (ticket === generation) answer.textContent = result.answer;
+    } catch {
+      if (ticket === generation) {
+        answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
+        consent.hidden = false;
+      }
+    } finally { send.disabled = false; }
+  };
   dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
+  // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
+  function fitViewport() {
+    dialog.style.setProperty("--ask-height", window.visualViewport.height+"px");
+    dialog.style.setProperty("--ask-top", window.visualViewport.offsetTop+"px");
+  }
+  if (window.visualViewport) {
+    fitViewport();
+    window.visualViewport.addEventListener("resize", fitViewport);
+    window.visualViewport.addEventListener("scroll", fitViewport);
+  }
   window.addEventListener("hashchange", close);
-  dialog.onclose = () => { window.removeEventListener("hashchange", close); dialog.remove(); };
-  ask("判断待ち");
+  dialog.onclose = () => {
+    generation++;
+    window.visualViewport?.removeEventListener("resize", fitViewport);
+    window.visualViewport?.removeEventListener("scroll", fitViewport);
+    window.removeEventListener("hashchange", close);
+    dialog.remove();
+  };
   dialog.showModal();
+  if (orb) {
+    flight = animateHayate(dialog, orb);
+    if (flight.length) {
+      form.inert = true;
+      Promise.allSettled(flight.map(a => a.finished)).then(() => {
+        if (returning) return;
+        for (const animation of flight) animation.cancel();
+        flight = [];
+        form.inert = false;
+      });
+    }
+  }
 }
 
 if (typeof document !== "undefined") {
@@ -113,6 +291,22 @@ if (typeof document !== "undefined") {
   ask.setAttribute("aria-label", "ハヤテに聞く");
   ask.title = "ハヤテに聞く";
   ask.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 19H4l1-4A9 8 0 1 1 8 19Z"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2L12 12v1m0 2v1"/></svg>`;
-  ask.onclick = openHayate;
+  ask.onclick = () => openHayate();
+  const orb = document.querySelector("nav .home-icon");
+  orb.title = "長押しでハヤテに聞く";
+  orb.insertAdjacentHTML("beforeend", `<svg class="ask-ring" viewBox="0 0 76 76">
+    <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
+  </svg>`);
   document.querySelector(".header-actions .mcp-link").before(ask);
+}
+
+function hayateReaction(data) {
+  const groups = hayateGroups(data);
+  const stalled = groups["AIの停滞"].length;
+  const due = groups["今日の期限"].length;
+  const done = groups["今日の完了"].length;
+  if (stalled) return ["watch",`進み具合が気になる仕事が${stalled}件あります。`];
+  if (due) return ["watch",`今日が期限の仕事が${due}件あります。`];
+  if (done) return ["celebrate",`今日はもう${done}件、完了しました！`];
+  return ["rest","新しい質問がここに届きます。"];
 }

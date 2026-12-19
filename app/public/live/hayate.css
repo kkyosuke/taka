@@ -1,18 +1,212 @@
 #ask-hayate { color:var(--blue); width:44px; height:44px; display:grid; place-items:center; }
 .hayate-panel { width:min(460px,94vw); padding:20px; border:0; border-radius:23px; color:#182e53; margin:auto; max-height:86dvh; box-shadow:0 20px 80px #0d246542; }
 .hayate-panel::backdrop { background:#10244f55; backdrop-filter:blur(4px); }
-.hayate-top,.hayate-panel form,.hayate-choices { display:flex; gap:8px; align-items:center; }
+.hayate-top,.hayate-choices { display:flex; gap:8px; align-items:center; }
 .hayate-top h2 { margin:0 auto 0 4px; font-size:19px; }
 .hayate-top button { font-size:22px; }
 .hayate-panel p,.hayate-panel small { color:#536789; font-size:13px; line-height:1.7; margin:12px 0; }
 .hayate-choices { flex-wrap:wrap; margin:14px 0; }
 .hayate-panel button { min-height:42px; padding:7px 12px; background:#eef4ff; color:#2448ba; border-radius:14px; font-weight:bold; }
-.hayate-panel button[aria-pressed=true],.hayate-panel form button { background:#244ac5; color:white; }
-.hayate-panel input { min-width:0; flex:1; padding:10px; font-size:16px; border:1px solid #bfcef3; border-radius:12px; }
 .hayate-answer h3 { margin:20px 0 8px; font-size:16px; }
 .hayate-answer a { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; padding:14px 0; border-top:1px solid #e1e9fa; overflow-wrap:anywhere; }
 .hayate-answer span { color:#3154b4; font-size:13px; }
 @media(max-width:370px) { .header-actions {gap:0} #ask-hayate {width:36px} }
-.hayate-panel details { margin:14px 0; font-size:14px; color:#2448ba; }
-.hayate-panel summary { cursor:pointer; font-weight:bold; }
 .hayate-answer { margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
+
+/* The sky fills the phone. On desktop the same layout sits in a centered dialog. */
+body:has(.hayate-ask[open]) { overflow:hidden; }
+@media (max-width:600px) {
+  html:has(body[data-authenticated] .hayate-ask[open]) { scrollbar-gutter:auto; }
+}
+.hayate-ask {
+  position:fixed;
+  inset:var(--ask-top,0) 0 auto;
+  margin:0 auto;
+  border:0;
+  padding:env(safe-area-inset-top) 20px max(32px,env(safe-area-inset-bottom));
+  width:100%;
+  height:var(--ask-height,100dvh);
+  max-width:none;
+  max-height:none;
+  color:#143568;
+  background:radial-gradient(ellipse 76% 40% at 50% 43%,#fff9,transparent),
+    linear-gradient(165deg,#b6dfff,#d9efff 48%,#f5faff 100%);
+  overflow:hidden;
+}
+.hayate-ask[open] { display:flex; flex-direction:column; align-items:center; }
+.hayate-ask::backdrop { background:#0e285e66; backdrop-filter:blur(9px); }
+.hayate-ask header {
+  position:relative; display:grid; place-items:center; width:100%; height:72px;
+  flex-shrink:0; background:none; border:none; box-shadow:none; padding:0;
+}
+.hayate-ask h2 { font-size:18px; letter-spacing:.05em; margin:0; }
+.hayate-ask button {
+  height:48px; min-width:48px; padding:0; border-radius:50%; display:grid;
+  place-items:center; color:white; background:#1b4ac6; border:none;
+}
+.hayate-ask button[hidden] { display:none; }
+.hayate-ask header button {
+  position:absolute; right:0; width:44px; min-width:44px; height:44px;
+  background:#ffffffb0; color:#183f79;
+}
+.hayate-ask svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.hayate-ask header svg { width:20px; }
+.ask-sky {
+  position:relative; display:grid; width:100%; flex:1; min-height:0;
+  place-items:center; isolation:isolate; margin-bottom:4vh; overflow:clip; overflow-clip-margin:20px;
+}
+.ask-sky img {
+  position:absolute; width:min(100%,400px); height:min(48dvh,88%);
+  object-fit:contain; filter:drop-shadow(0 15px 10px #2063b51c);
+}
+.ask-sky::before,.ask-sky::after,.ask-sparks::before,.ask-sparks::after {
+  content:""; position:absolute; width:246px; height:64px; z-index:-1;
+  background:#ffffffb8;
+  clip-path:path("M31 56Q4 56 5 45Q6 32 31 31C35 22 43 16 59 18C73 -2 106 -1 119 10C142 -4 172 6 182 21C199 16 215 23 219 34Q240 34 241 45Q242 56 213 56Z");
+}
+.ask-sky::before { top:4%; right:73%; }
+.ask-sky::after { bottom:6%; left:71%; scale:1.2; }
+.ask-sky i {
+  position:absolute; width:24px; aspect-ratio:1; background:#fff;
+  clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%);
+}
+.ask-sky i:nth-child(1) { top:28%; left:4%; background:#ffbd00; }
+.ask-sky i:nth-child(2) { top:22%; right:6%; width:33px; }
+.ask-sky i:nth-child(3) { bottom:17%; left:15%; width:33px; }
+.ask-sky i:nth-child(4) { top:40%; right:3%; background:#ffc100; width:18px; }
+.hayate-ask form {
+  width:100%; display:flex; align-items:center; gap:6px; padding:8px;
+  border-radius:32px; background:white; box-shadow:0 8px 28px #194e9b17,0 0 0 1px #b8d7f4;
+  margin-bottom:4vh; z-index:1;
+}
+.hayate-ask form:focus-within { outline:2px solid #356ee7; }
+.hayate-ask label { display:flex; align-items:center; flex:1; min-width:0; padding-left:12px; gap:8px; }
+.hayate-ask label svg { color:#5a7bab; width:21px; flex-shrink:0; }
+.hayate-ask input {
+  width:100%; min-width:0; padding:0; margin:0; border:none; outline:none;
+  background:transparent; height:46px; font-size:17px; color:inherit;
+}
+.hayate-ask .voice-button { font-size:0; order:1; }
+.hayate-ask .voice-button::before {
+  content:""; width:26px; height:26px; background:currentColor;
+  mask:center/contain no-repeat url("/live/ask-mic.svg");
+}
+.hayate-ask form button[type=submit] { order:2; }
+.hayate-ask form button[type=submit]:not([hidden]) + .voice-button:not(.voice-active) { background:#edf4ff; color:#1b4ac6; }
+.hayate-ask form .voice-button.voice-active { background:#c3333f; color:white; }
+.hayate-ask .voice-active::before { mask:none; width:16px; height:16px; border-radius:3px; }
+.hayate-ask.has-answer .ask-sky { margin-bottom:10px; }
+.hayate-ask.has-answer .ask-sky img { max-height:30dvh; }
+.hayate-ask.has-answer .ask-sky i,.hayate-ask.has-answer .ask-sky::before,.hayate-ask.has-answer .ask-sky::after { display:none; }
+.hayate-ask section:not([hidden]) {
+  flex:0 1 auto; max-height:58%; width:100%; overflow:auto; background:#fffffff2;
+  border-radius:23px; padding:18px; margin-bottom:18px; overscroll-behavior:contain;
+}
+.hayate-ask .hayate-answer { margin:0; line-height:1.7; font-size:15px; white-space:normal; }
+.hayate-ask .hayate-answer:not(:has(*)) { white-space:pre-line; }
+.hayate-ask .hayate-answer h3 { margin-top:0; }
+.hayate-ask .hayate-answer a { font-size:14px; }
+.hayate-ask summary { font-weight:700; cursor:pointer; color:#2046ac; padding:10px 0; }
+.hayate-ask details p { font-size:14px; line-height:1.7; color:#435b7e; }
+.hayate-ask [data-gemini] { width:100%; border-radius:14px; font-weight:700; }
+.hayate-ask.has-answer form { margin-bottom:0; }
+@media (min-width:601px) {
+  .ask-sky { overflow-clip-margin:30px; }
+  .hayate-ask {
+    width:min(520px,94vw); height:min(780px,92dvh); margin:auto;
+    inset:0; border-radius:32px; padding:4px 30px 30px;
+  }
+}
+@media (max-height:540px) {
+  .hayate-ask { padding-bottom:12px; }
+  .hayate-ask form,.ask-sky { margin-bottom:0; }
+  .hayate-ask header { height:52px; }
+  .hayate-ask.has-answer .ask-sky { display:none; }
+  .hayate-ask section:not([hidden]) { flex:1; max-height:none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ask-sky img { animation:ask-hover 3.6s ease-in-out infinite; }
+  .ask-sky i { animation:ask-spark 2.8s ease-in-out infinite alternate; }
+  .ask-sky i:nth-child(even) { animation-delay:-1.8s; }
+}
+@keyframes ask-hover { 50% { translate:0 -10px; } }
+@keyframes ask-spark { to { opacity:.45; scale:.7; } }
+
+/* Only the phone orb launches the full-bleed sky. The header keeps its
+   compact dialog, including the keyboard-accessible alternative to holding. */
+nav .home-icon { -webkit-touch-callout:none; }
+nav .home-icon .ask-ring {
+  display:none; position:absolute; inset:0; width:100%; height:100%;
+  pointer-events:none; stroke:#ffca07; stroke-width:4; transform:rotate(-90deg);
+}
+nav .home-icon.asking .ask-ring { display:block; }
+@media (max-width:800px) {
+  body:has(.from-orb[open]) .home-icon { --orb-motion:running; }
+  body:has(.from-orb[open]) :is(.home-icon .bird, .todo-perched-bird, .todo-flight-stage,
+      #todo-greeting-replay, #cards .hawk, #cards .paused img) {
+    visibility:hidden;
+  }
+  body:has(.from-orb[open]) #page-todo[data-todo-loading]::before { visibility:hidden; }
+}
+.hayate-ask.from-orb {
+  inset:var(--ask-top,0) 0 auto; height:var(--ask-height,100dvh);
+  width:100%; margin:0; border-radius:0; background:none;
+  padding:env(safe-area-inset-top) 18px max(32px,env(safe-area-inset-bottom));
+  isolation:isolate;
+}
+.from-orb::backdrop { background:transparent; backdrop-filter:none; }
+.ask-weather {
+  position:absolute; inset:0; z-index:-1;
+  background:radial-gradient(ellipse 75% 47% at 50% 40%,#ffffffbc,transparent 85%),
+    linear-gradient(174deg,#80c8ff,#b5e4ff 32%,#e0f4ff 70%,#f4fbff 95%);
+}
+.ask-trail {
+  position:absolute; opacity:0; left:50%; bottom:12%; height:34%; width:3px;
+  background:linear-gradient(transparent,white); border-radius:100%;
+  box-shadow:35px -32px 2px white,-48px 6px 1px white,82px 68px 2px white,-92px 85px 1px white;
+}
+.ask-weather::after {
+  content:""; position:absolute; inset:auto 0 -5%; height:25%;
+  background:url("/live/todo-orb-clouds.svg") center bottom/100% 210% no-repeat;
+  filter:brightness(1.2);
+}
+.from-orb .ask-sky { overflow:visible; max-width:440px; }
+.from-orb .ask-sky::before,.from-orb .ask-sky::after { display:none; }
+.ask-sparks {
+  position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(ellipse closest-side,#418ad433,transparent) center 90% / 48% 5% no-repeat;
+}
+.ask-sparks i:nth-child(5) { left:66%; top:9%; width:13px; }
+.ask-sparks i:nth-child(6) { left:82%; top:85%; width:18px; background:#ffbf13; }
+.ask-sparks::before { top:2%; right:66%; }
+.ask-sparks::after { bottom:17%; left:82%; }
+.from-orb .ask-bird {
+  position:absolute; width:auto; height:min(49dvh,88%,90vw); aspect-ratio:728/832;
+  overflow:visible; pointer-events:none; fill:initial; stroke:none;
+  filter:drop-shadow(0 10px 7px #275fac1a);
+}
+.from-orb .ask-bird use { transform:rotate(6deg); }
+.from-orb.has-answer .ask-bird { max-height:30dvh; }
+.from-orb.has-answer .ask-sparks { display:none; }
+.from-orb form { max-width:540px; }
+.from-orb form [type=submit] {
+  display:flex; gap:5px; justify-content:center; padding:0 16px; border-radius:25px;
+  font-size:14px; font-weight:bold; background:linear-gradient(150deg,#1666ef,#0643bd);
+}
+.from-orb form [type=submit] svg { width:18px; height:18px; }
+.from-orb form [type=submit]:disabled { opacity:1; cursor:default; }
+@media (min-height:600px) {
+  .from-orb:not(.has-answer) form { margin-bottom:16dvh; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  nav .asking .ask-ring circle { animation:ask-hold .46s linear both; }
+  nav .home-icon.asking .bird { animation:ask-crouch .46s ease-in both; }
+  .from-orb:not(.has-answer) .ask-bird { animation:ask-hover 3s ease-in-out infinite; }
+  .from-orb .ask-bird use { animation:ask-flap 2s ease-in-out infinite; }
+  .from-orb .hayate-nod { animation:ask-nod 3.4s ease-in-out infinite; }
+  .from-orb .hayate-thrust { animation:hayate-thrust 1s ease-in-out infinite; }
+}
+@keyframes ask-hold { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
+@keyframes ask-crouch { to { transform:translateY(6px) scale(.84); } }
+@keyframes ask-nod { 50% { transform:rotate(2.7deg); } }
+@keyframes ask-flap { 50% { transform:rotate(14deg); } }

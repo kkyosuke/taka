@@ -67,6 +67,7 @@ export function taskErrorStatus(error: unknown): number {
   if (cause.includes("invalid task link") || cause.includes("cyclic task link"))
     return 400;
   return cause.includes("invalid task transition") ||
+    cause.includes("result review required") ||
     cause.includes("invalid duplicate group") ||
     cause.includes("invalid followup proposal") ||
     cause.includes("UNIQUE constraint failed")

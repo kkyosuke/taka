@@ -35,7 +35,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE"],
+    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -425,6 +425,77 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
   const firstNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[0].id)).first<number>("number");
   const nextNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[1].id)).first<number>("number");
   assert.ok(firstNumber && nextNumber && nextNumber > firstNumber);
+});
+
+test("D1 schedule sweep isolates failed batches across boards and resumes bounded pages", async () => {
+  const binding = await mf.getD1Database("SCHEDULE_SWEEP");
+  await migrate(binding, 0, Infinity);
+  const sweep = createAppDatabase(binding);
+  const exec = (statement: string, ...args: (string | number | null)[]) =>
+    binding.prepare(statement).bind(...args).run();
+  const date = "2025-02-05";
+  const start = Date.parse(date + "T00:00:00+09:00");
+  for (const suffix of ["one", "two", "restricted"]) {
+    await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES (?,?,?,0,0)", suffix, suffix, suffix + "@sweep.example");
+    await exec("INSERT INTO board(id,owner_id,created_at) VALUES (?,?,0)", suffix, suffix);
+    await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES (?,?,?,0)", suffix, suffix, suffix);
+  }
+  await exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('restricted','suspended',1)");
+  const ids = Array.from({ length: 18 }, (_, i) => "schedule-" + String(i).padStart(2, "0"));
+  for (const [index, id] of [...ids, "stopped", "unavailable"].entries()) {
+    const owner = index === 0 ? "one" : id === "unavailable" ? "restricted" : "two";
+    await exec("INSERT INTO schedule(id,board_id,created_by,created_at) VALUES (?,?,?,0)", id, owner, owner);
+    await exec(`INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,hour,iso_weekday)
+      VALUES (?,0,?,?,?,?,'synthetic body','Asia/Tokyo',?,0,?,NULL)`,
+      id, owner, owner, id === "stopped" ? 0 : 1, id,
+      index === 0 ? "hourly" : "daily", index === 0 ? null : 0);
+  }
+  await exec(`CREATE TRIGGER simulate_schedule_write_failure BEFORE INSERT ON task
+    WHEN NEW.schedule_id='schedule-00' AND NEW.scheduled_at > ${start}
+    BEGIN SELECT RAISE(ABORT, 'private simulated database incident'); END`);
+  const first = await generateDay(sweep, date, new Date(start));
+  assert.deepEqual(first, { date, written: 15, failed: 1, nextCursor: ids[15] });
+  const read = async () => (await binding.prepare(
+    "SELECT id,board_id,schedule_id,scheduled_at FROM task ORDER BY schedule_id,scheduled_at",
+  ).all()).results;
+  const one = await read();
+  assert.equal(one.length, 15);
+  assert.ok(one.every((row) => row.board_id === "two" && row.scheduled_at === start));
+  assert.deepEqual(await generateDay(sweep, date, new Date(start), first.nextCursor!), {
+    date, written: 2, failed: 0, nextCursor: null,
+  });
+  const good = await read();
+  assert.deepEqual(good.map((row) => row.schedule_id), ids.slice(1));
+  await exec("DROP TRIGGER simulate_schedule_write_failure");
+  const retry = await generateDay(sweep, date, new Date(start));
+  assert.deepEqual(retry, { date, written: 24, failed: 0, nextCursor: ids[15] });
+  assert.deepEqual(await generateDay(sweep, date, new Date(start), retry.nextCursor!), {
+    date, written: 0, failed: 0, nextCursor: null,
+  });
+  const all = await read();
+  assert.deepEqual(all.slice(24), good);
+  assert.equal(all[0].scheduled_at, start);
+  assert.equal(all[23].scheduled_at, start + 23 * 3600000);
+
+  // Suspend after the first schedule's history has been read but before its
+  // atomic slot writes. That board must not acquire tasks for the second day.
+  let suspended = false;
+  const beforeBatch: typeof sweep.batch = async (batch) => {
+    if (!suspended) {
+      suspended = true;
+      await exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('one','suspended',?)", start);
+    }
+    return sweep.batch(batch);
+  };
+  const duringSuspension = await generateDay({
+    select: sweep.select.bind(sweep),
+    insert: sweep.insert.bind(sweep),
+    batch: beforeBatch,
+  } as typeof sweep, "2025-02-06", new Date(start + 86400000));
+  assert.deepEqual(duringSuspension, { date: "2025-02-06", written: 15, failed: 1, nextCursor: ids[15] });
+  const secondDay = (await read()).filter((row) => Number(row.scheduled_at) >= start + 86400000);
+  assert.equal(secondDay.length, 15);
+  assert.ok(secondDay.every((row) => row.board_id === "two"));
 });
 
 test("D1 の確認済みユーザーの通知を配信し、同じイベントの重複登録を拒否する", async () => {

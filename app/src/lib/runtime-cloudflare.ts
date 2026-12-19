@@ -15,6 +15,7 @@ declare global {
     ATTACHMENTS: R2Bucket;
     EMAIL: SendEmail;
     TAKA_EMAIL_FROM: string;
+    TAKA_VAPID_JWK?: string;
     TAKA_SIGNUP_POLICY?: string;
   }
 }
@@ -58,3 +59,4 @@ export function getAttachmentBucket(): AttachmentBucket {
   if (!ATTACHMENTS) throw Error("R2 binding ATTACHMENTS is required");
   return ATTACHMENTS;
 }
+export function pushSecret() { return getCloudflareContext().env.TAKA_VAPID_JWK; }

@@ -158,3 +158,44 @@ test("添付の移行と削除は専用の起動で認証し、不正な件数�
   counts.failed = -1;
   await assert.rejects(run(), /Unexpected/);
 });
+
+test("定期生成は部分失敗を飛ばして後続ページを処理した後、失敗件数を返す", async () => {
+  const event = { cron: "0 15 * * *", scheduledTime: Date.parse("2025-12-31T15:00Z") } as Parameters<typeof worker.scheduled>[0];
+  const date = "2026-01-01";
+  const seen: unknown[] = [];
+  await assert.rejects(worker.scheduled(event, {
+    ...env,
+    WEB: {
+      async fetch(_url, init) {
+        const body = JSON.parse(init!.body as string);
+        seen.push(body);
+        return body.cursor === undefined
+          ? globalThis.Response.json({ date, written: 2, failed: 1, nextCursor: "cursor-a" }, { status: 503 })
+          : globalThis.Response.json({ date, written: 3 });
+      },
+    },
+  }), /^Error: Schedule generation failed for 1 schedule\(s\)$/);
+  assert.deepEqual(seen, [{ date }, { date, cursor: "cursor-a" }]);
+});
+
+test("定期生成は不正・逆行する進捗を拒否し、1回の起動を32ページに制限する", async () => {
+  const event = { cron: "0 15 * * *", scheduledTime: Date.parse("2025-12-31T15:00Z") } as Parameters<typeof worker.scheduled>[0];
+  const date = "2026-01-01";
+  for (const mode of ["repeated", "bounded", "invalid"] as const) {
+    let pages = 0;
+    const run = worker.scheduled(event, {
+      ...env,
+      WEB: {
+        async fetch() {
+          pages++;
+          return globalThis.Response.json({
+            date, written: 1, failed: 0,
+            nextCursor: mode === "invalid" ? "/" : mode === "repeated" ? "same" : "cursor-" + String(pages).padStart(2, "0"),
+          }, { status: 503 });
+        },
+      },
+    });
+    await assert.rejects(run, mode === "bounded" ? /page limit/ : /Unexpected/);
+    assert.equal(pages, mode === "bounded" ? 32 : mode === "repeated" ? 2 : 1);
+  }
+});

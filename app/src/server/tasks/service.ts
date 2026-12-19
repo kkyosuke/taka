@@ -158,6 +158,7 @@ export async function listTasks(
       structuredReport: taskEvent.structuredReport,
       replyOptions: taskEvent.replyOptions,
       reviewDecision: taskEvent.reviewDecision,
+      reviewRequired: taskEvent.reviewRequired,
       artifactUrl: taskEvent.artifactUrl,
       ...(includeBoardCompletion
         ? {
@@ -343,6 +344,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       askedAt: question.occurredAt,
       body: taskEvent.body,
       reviewDecision: taskEvent.reviewDecision,
+      reviewRequired: taskEvent.reviewRequired,
       sequence: taskEvent.sequence,
     })
     .from(taskEvent)
@@ -522,7 +524,7 @@ export async function recordEvent(
     ...(kind === "claim" ? ["assignedOnly"] : ["message"]),
     ...(!["claim", "reply"].includes(kind) ? ["report"] : []),
     ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
-    ...(kind === "question" ? ["replyOptions"] : []),
+    ...(kind === "question" ? ["replyOptions", "reviewRequired"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
     ...(kind === "progress" || kind === "resume" ? ["nextUpdateMinutes"] : []),
   );
@@ -545,6 +547,14 @@ export async function recordEvent(
   const version = kind === "claim" ? (input.version ?? 0) : input.version;
   if (!Number.isSafeInteger(version)) bad("version を指定してください。");
   if (version !== current.version) conflict();
+  if (input.reviewRequired !== undefined && typeof input.reviewRequired !== "boolean")
+    bad("reviewRequired は true または false を指定してください。");
+  const approvedResult = sql`SELECT question_id FROM completion_review WHERE task_id = ${id} AND version = ${current.version}`;
+  const reviewed = kind === "complete" && await db.select({ id: taskEvent.id }).from(taskEvent)
+    .where(and(eq(taskEvent.taskId, id), eq(taskEvent.reviewRequired, true))).limit(1).then((rows) => rows.length > 0);
+  if (reviewed && !(await db.select({ id: taskEvent.id }).from(taskEvent)
+      .where(sql`${taskEvent.id} = (${approvedResult})`).limit(1)).length)
+    throw new TaskError(409, "現在の成果を確認依頼し、所有者の承認後に再開してください。");
   const options = replyOptionsSchema.optional().safeParse(input.replyOptions);
   if (!options.success)
     bad(
@@ -568,6 +578,7 @@ export async function recordEvent(
     : decision && withoutNote ? decisionLabel : value(input.message, 5000);
   const minutes = input.nextUpdateMinutes;
   if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
+  const artifactUrl = artifact(input.artifactUrl);
   await db.insert(taskEvent).values({
     nextUpdateMinutes: minutes,
     id: randomUUID(),
@@ -582,11 +593,13 @@ export async function recordEvent(
       : actor.agentId,
     userId: actor.userId,
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
-    body,
-    structuredReport: report.data,
+    body: reviewed ? sql`(SELECT body FROM task_event WHERE id = (${approvedResult}))` : body,
+    structuredReport: reviewed
+      ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : report.data,
+    reviewRequired: input.reviewRequired === true,
     replyOptions: options.data,
     reviewDecision: decision,
-    artifactUrl: artifact(input.artifactUrl),
+    artifactUrl: reviewed ? null : artifactUrl,
   });
   return detail(db, actor, id);
 }

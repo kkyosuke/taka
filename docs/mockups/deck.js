@@ -73,18 +73,43 @@ function setupTodoHawk(icon) {
     attributes: true, attributeFilter: ["class"],
   });
 
-  // Keep a tap on the link distinct from steering the bird.
-  let startX, dragged;
+  // Only the authenticated board has the question dialog. Share the
+  // existing pointer capture so steering and asking are mutually exclusive.
+  let startX, startY, dragged, hold;
+  function cancelHold() {
+    clearTimeout(hold);
+    icon.classList.remove("asking");
+  }
+  icon.addEventListener("pointerup", cancelHold);
+  icon.addEventListener("pointercancel", cancelHold);
+  icon.addEventListener("contextmenu", event => {
+    if (window.openHayate && phone.matches) event.preventDefault();
+  });
+  window.addEventListener("hashchange", cancelHold);
+  document.addEventListener("visibilitychange", cancelHold);
   link.draggable = false;
   icon.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     icon.setPointerCapture(event.pointerId);
     startX = event.clientX;
+    startY = event.clientY;
     dragged = false;
+    if (!window.openHayate || !phone.matches) return;
+    stopFlight();
+    icon.classList.add("asking");
+    hold = setTimeout(() => {
+      cancelHold();
+      if (!icon.hasPointerCapture(event.pointerId) || !phone.matches ||
+          document.hidden || document.querySelector("dialog[open]")) return;
+      dragged = true; // Suppress the link click after a long press.
+      window.openHayate(icon);
+    }, 460);
   };
   icon.onpointermove = (event) => {
     if (!icon.hasPointerCapture(event.pointerId)) return;
+    if (Math.abs(event.clientY - startY) > 12) cancelHold();
     if (!dragged && Math.abs(event.clientX - startX) < 6) return;
+    cancelHold();
     dragged = true;
     if (reducedMotion.matches) return;
     stopFlight();
@@ -97,6 +122,7 @@ function setupTodoHawk(icon) {
     icon.classList.add("steering");
   };
   icon.onlostpointercapture = () => {
+    cancelHold();
     icon.classList.remove("steering");
     icon.style.removeProperty("--steer");
     reschedule();
