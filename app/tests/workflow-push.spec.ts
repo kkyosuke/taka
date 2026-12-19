@@ -136,7 +136,7 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await page.getByRole("button", { name: "ログアウト", exact: true }).click();
   expect((await stopped).ok()).toBe(true);
   await expect(page).toHaveURL(/\/login$/);
-  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).not.toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
 });
 
 test("端末で通知を拒否した場合もメール通知を操作できる", async ({ page }) => {
@@ -198,7 +198,8 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await expect(section.locator("small")).toHaveText("オフ");
   expect(saves).toBe(1);
   await expect(section).not.toContainText("synthetic-sensitive-endpoint");
-  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
+  const savedBrowserKey = await page.evaluate(() => sessionStorage.getItem("test-device-key"));
+  expect(savedBrowserKey).not.toBeNull();
   await capture(page, "push-server-enablement-error");
 
   await enable.click();
@@ -206,6 +207,7 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await expect(section.locator("small")).toHaveText("オン");
   await expect(page.getByRole("button", { name: "テスト通知を送る" })).toBeVisible();
   expect(saves).toBe(2);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBe(savedBrowserKey);
   expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
 });
 
