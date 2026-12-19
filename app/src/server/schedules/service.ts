@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText } from "@taka/mcp/authoring";
 import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -20,11 +20,12 @@ import {
 } from "./clock.ts";
 
 type History = { createdBy: string; revisions: Revision[] };
+const sweepPageSize = 16;
 
-// Only the internal daily job enumerates all boards. Skip suspended owners.
+// Only the internal daily job may look up a schedule without a board filter.
 async function histories(
   db: TaskDatabase,
-  scope: { boardId: string; id?: string } | { before: Date },
+  scope: { boardId: string; id?: string } | { before: Date; id: string },
 ) {
   const rows = await db
     .select({ createdBy: schedule.createdBy, revision: scheduleRevision })
@@ -36,7 +37,7 @@ async function histories(
       and(
         isNull(userRestriction.userId),
         "before" in scope
-          ? lt(scheduleRevision.effectiveAt, scope.before)
+          ? and(eq(schedule.id, scope.id), lt(scheduleRevision.effectiveAt, scope.before))
           : and(
               eq(schedule.boardId, scope.boardId),
               scope.id ? eq(schedule.id, scope.id) : undefined,
@@ -97,12 +98,18 @@ function children(
   start: number,
   end: number,
   now: Date,
+  sweeping = false,
 ) {
   return occurrences(revisions, start, end).map(({ at, revision: r }) =>
     db
       .insert(task)
       .values({
-        id: randomUUID(),
+        // If suspension raced the read, fail this schedule atomically instead
+        // of materializing slots for an unavailable board.
+        id: sweeping ? sql`CASE WHEN NOT EXISTS (
+          SELECT 1 FROM user_restriction x JOIN board b ON b.owner_id = x.user_id
+          WHERE b.id = ${r.boardId}
+        ) THEN ${randomUUID()} END` : randomUUID(),
         boardId: r.boardId,
         // Only new slots inherit the creator. Revisions must preserve the
         // owner's per-run reassignment or explicit release, including null.
@@ -317,19 +324,57 @@ export async function generateDay(
   db: TaskDatabase,
   date: string,
   now = new Date(),
+  cursor?: string,
 ) {
   const start = dayStart(date);
   const end = start + DAY;
-  const groups = await histories(db, { before: new Date(end) });
+  const before = new Date(end);
+  // Keyset paging doesn't preload every tenant's revision history, and a
+  // failed schedule still consumes one position. IDs are immutable.
+  const page = await db
+    .select({ id: schedule.id })
+    .from(schedule)
+    .innerJoin(board, eq(board.id, schedule.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(and(
+      isNull(userRestriction.userId),
+      lt(schedule.createdAt, before),
+      cursor === undefined ? undefined : gt(schedule.id, cursor),
+      // Ignore schedules disabled for the entire target day, while still
+      // retrying older days according to their historical revisions.
+      sql`(
+        (SELECT prior.enabled FROM schedule_revision prior
+          WHERE prior.schedule_id = ${schedule.id} AND prior.effective_at <= ${start}
+          ORDER BY prior.effective_at DESC LIMIT 1) = 1
+        OR EXISTS (
+          SELECT 1 FROM schedule_revision r
+          WHERE r.schedule_id = ${schedule.id} AND r.enabled = 1
+            AND r.effective_at > ${start} AND r.effective_at < ${end}
+        )
+      )`,
+    ))
+    .orderBy(asc(schedule.id))
+    .limit(sweepPageSize + 1);
+  const items = page.slice(0, sweepPageSize);
   let written = 0;
-  for (const history of groups.values()) {
-    const [first, ...rest] = children(db, history, start, end, now);
-    if (first) {
-      const results = await db.batch([first, ...rest]);
-      for (const changes of results) written += changes.length;
+  let failed = 0;
+  for (const { id } of items) {
+    try {
+      const history = (await histories(db, { before, id })).get(id);
+      if (!history) continue;
+      const [first, ...rest] = children(db, history, start, end, now, true);
+      if (first) {
+        const results = await db.batch([first, ...rest]);
+        for (const changes of results) written += changes.length;
+      }
+    } catch {
+      // Do not leak schedule titles, task text, IDs or database errors. The
+      // aggregate failure is surfaced after unrelated schedules are attempted.
+      failed++;
     }
   }
-  return { date, written };
+  const nextCursor = page.length > sweepPageSize ? items.at(-1)!.id : null;
+  return { date, written, failed, nextCursor };
 }
 
 export async function manageSchedule(db: TaskDatabase, actor: Actor, body: Record<string,unknown>) {

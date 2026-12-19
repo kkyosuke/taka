@@ -155,6 +155,7 @@ const live = deploy("web", web, {
         ]
       : []),
     secret("BETTER_AUTH_SECRET", cfg.auth),
+    ...(process.env.TAKA_VAPID_JWK ? [secret("TAKA_VAPID_JWK", process.env.TAKA_VAPID_JWK)] : []),
     secret("TAKA_CRON_SECRET", cfg.cron),
     {
       type: "send_email",

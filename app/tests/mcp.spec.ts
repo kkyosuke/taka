@@ -217,6 +217,12 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await expect(page.locator("#w02")).toContainText("全件確認完了");
     await expect(page.locator("#w02")).toContainText("全件お願いします");
     await expect(page.locator("#w02")).toContainText(String(task_id));
+    // The suite shares one mail queue; this scenario does not test notification delivery.
+    const muteCompletion = await page.request.patch("/api/tasks/notifications", {
+      headers: { origin: url.origin },
+      data: { topic: "completion", enabled: false },
+    });
+    expect(muteCompletion.status()).toBe(200);
     const gated = await call(http, "create_task", { title: "確認必須の成果" });
     await call(http, "claim_task", { task_id: gated.id });
     const review = await call(http, "report_progress", {

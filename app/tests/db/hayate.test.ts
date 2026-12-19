@@ -15,3 +15,20 @@ test("昨夜はJST18時以上6時未満、回答後は人の判断に含めな�
   assert.deepEqual(query(data, "＃１")[1], [data.tasks[2]]);
   assert.equal(query(data, " ")[1].length, 0);
 });
+
+test("ねぎらいよりも今日の期限と停滞への注意を優先する",()=>{
+  const mood=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateReaction");
+  const today="2026-12-20", done={status:"completed",completedAt:"2026-12-20T00:00Z"};
+  assert.equal(mood({today,tasks:[done]})[0],"celebrate");
+  assert.equal(mood({today,tasks:[done,{dueOn:today}]})[0],"watch");
+  assert.match(mood({today,tasks:[done,{dueOn:today},{stalled:true}]})[1],/進み具合/);
+  assert.equal(mood({today,tasks:[]})[0],"rest");
+});
+
+test("文字でも音声でも朝のレポートを呼び出せる",()=>{
+  const topic=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateTopic");
+  assert.equal(topic("朝のレポートを見せて"),"morning");
+  assert.equal(topic("おはよう！"),"morning");
+  assert.equal(topic("今日のハイライト"),"tasks");
+  assert.equal(topic("判断待ちは？"),"tasks");
+});
