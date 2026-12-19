@@ -266,7 +266,7 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     .where(and(eq(project.boardId, actor.boardId), eq(project.id, item.projectId))) : [];
   const defaults = prefs?.defaults;
   return { ...item, events, ...await workDetail(db, actor, item),
-    ...(defaults ? {projectGuidance: {repository: defaults.repository, instructions: defaults.instructions}} : {}) };
+    ...(defaults ? {projectGuidance: {instructions: defaults.instructions}} : {}) };
 
 }
 
