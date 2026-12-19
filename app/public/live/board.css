@@ -1563,8 +1563,11 @@ taka-install {
   /* Balance visible gaps around the 76px orb and 23px line icons.
      Giving the center 30px extra adds 18.75px between icon centers. */
   body[data-authenticated] nav {
+    --mobile-nav-center: calc(20% + 30px);
+    --mobile-nav-side: calc((100% - var(--mobile-nav-center)) / 4);
+    --mobile-nav-orb-top: -30px;
     display: grid;
-    grid-template-columns: 1fr 1fr calc(20% + 30px) 1fr 1fr;
+    grid-template-columns: 1fr 1fr var(--mobile-nav-center) 1fr 1fr;
     margin: 0;
     box-shadow: 0 -4px 18px #1637680a;
   }
@@ -1581,14 +1584,45 @@ taka-install {
     gap: 5px;
     background: transparent;
   }
-  nav > a:not(.home)[aria-current="page"]::before {
+  /* One decorative marker, following aria-current without rebuilding the nav.
+     Percentage centers stay tied to the unequal grid tracks on resize. With
+     no selected tab left is auto, so deep links never animate in from a slot. */
+  body[data-authenticated] nav::before {
     content: "";
     position: absolute;
-    top: 0;
+    top: var(--mobile-nav-marker-top, 0px);
+    left: var(--mobile-nav-marker-x, auto);
+    translate: -50% 0;
     width: 28px;
     height: 3px;
-    border-radius: 0 0 4px 4px;
-    background: currentColor;
+    border-radius: 999px;
+    background: var(--accent, var(--blue));
+    visibility: hidden;
+    pointer-events: none;
+  }
+  body[data-authenticated] nav:has(> a[aria-current="page"])::before {
+    visibility: visible;
+  }
+  body[data-authenticated] nav:has(> a[href="#tasks"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(var(--mobile-nav-side) / 2);
+  }
+  body[data-authenticated] nav:has(> a[href="#create"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(var(--mobile-nav-side) * 1.5);
+  }
+  body[data-authenticated] nav:has(> a.home[aria-current="page"]) {
+    --mobile-nav-marker-x: 50%;
+    --mobile-nav-marker-top: calc(var(--mobile-nav-orb-top) - 6px);
+  }
+  body[data-authenticated] nav:has(> a[href="#schedules"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(100% - var(--mobile-nav-side) * 1.5);
+  }
+  body[data-authenticated] nav:has(> a[href="#notices"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(100% - var(--mobile-nav-side) / 2);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-authenticated] nav::before {
+      transition: left 260ms cubic-bezier(.25,.76,.28,1), top 260ms cubic-bezier(.25,.76,.28,1);
+    }
   }
   body[data-authenticated] nav .home { height: 70px; }
   nav .home .home-label { inset-block-end: 6px; }
