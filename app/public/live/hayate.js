@@ -16,7 +16,7 @@ function hayateGroups({ tasks, today }) {
     "AIの停滞": tasks.filter(t => t.stalled || t.resumeOverdue),
     "今日の期限": tasks.filter(t => t.dueOn === today && !["cancelled", "completed"].includes(t.status)),
     "今日の完了": completed(start, start + 24 * hour),
-    "AIの再開待ち": tasks.filter(t => t.latestKind === "reply" && t.status === "waiting_for_input"),
+    "AIの再開待ち": tasks.filter(awaitsAgentResume),
   };
 }
 
@@ -291,11 +291,6 @@ function openHayate(orb = null) {
     </div>
     <section hidden>
       <div class="hayate-answer" aria-live="polite"></div>
-      ${!liveBoard.isReady() || liveBoard.hayateUsesGemini() ? `<details>
-        <summary>Gemini に聞く</summary>
-        <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
-        <button type="button" data-gemini>同意して質問を送る</button>
-      </details>` : ""}
     </section>
     <form>
       <label>
@@ -321,8 +316,6 @@ function openHayate(orb = null) {
   const submit = form.querySelector("button");
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
-  let consent = section.querySelector("details");
-  const send = section.querySelector("[data-gemini]");
   if (orb) {
     submit.removeAttribute("aria-label");
     submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
@@ -370,9 +363,22 @@ function openHayate(orb = null) {
   let question = "";
   const history = [];
   let board = liveBoard.boardId();
-  let quick, feedback;
-  // Before the first snapshot, even the availability of Gemini is unknown.
-  if (!board) consent?.remove();
+  let quick, consent, feedback;
+  // A dialog may open while the first board read is still pending.
+  function bindBoard(data) {
+    board ??= data.boardId;
+    if (data.hayateUsesGemini) {
+      section.insertAdjacentHTML("beforeend", `<details hidden>
+        <summary>Gemini に聞く</summary>
+        <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
+        <button type="button" data-gemini>同意して質問を送る</button>
+      </details>`);
+      consent = section.querySelector("details");
+      consent.querySelector("[data-gemini]").onclick = askGemini;
+    }
+    feedback = hayateFeedback(dialog, board);
+    quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit, board });
+  }
   function remember() {
     const text = answer.innerText.trim();
     if (question && text) {
@@ -409,8 +415,9 @@ function openHayate(orb = null) {
     section.scrollTop = 0;
     dialog.classList.add("has-answer");
     if (consent) consent.hidden = true;
-    if (!board && !liveBoard.boardId()) {
-      const local = hayateRoute(null,question,companion.name);
+    const loading = !board && !liveBoard.boardId();
+    if (loading) {
+      const local = hayateRoute(null, question, companion.name);
       if (local.reply) {
         // Keep pre-board replies local. Don't attach them to a later account.
         answer.textContent = local.reply;
@@ -418,22 +425,20 @@ function openHayate(orb = null) {
         syncSubmit();
         return;
       }
-      answer.textContent = `${companion.name}が確認しています…`;
+      answer.textContent = "ボードの読み込み後に回答します。";
       await liveBoard.initialRead();
       if (ticket !== generation || !dialog.open) return;
     }
     const data = liveBoard.overview();
-    if (!board && data) {
-      board = liveBoard.boardId();
-      if (consent && liveBoard.hayateUsesGemini()) section.append(consent);
-      else consent = null;
-    }
-    if (!board || !data || liveBoard.boardId() !== board) {
-      answer.textContent = "ボードを取得できません。画面を開き直してください。";
+    if (!data) {
+      answer.textContent = "ボードを取得できません。読み込み後にもう一度送信してください。";
       return;
     }
-    feedback ??= hayateFeedback(dialog,board);
-    quick ??= installHayateQuick({ dialog, form, field, section, answer, consent, submit });
+    if (board && data.boardId !== board) {
+      answer.textContent = "ボードが変わりました。画面を開き直してください。";
+      return;
+    }
+    if (!quick) bindBoard(data);
     feedback.clear();
     const route = hayateRoute(data, question, companion.name);
     const followUp = history.length && consent && /^(?:それ|これ|その件|さっきの|先ほどの|今の話)/.test(question);
@@ -458,9 +463,11 @@ function openHayate(orb = null) {
     }
     if (route.label==="検索結果") feedback.show(route.kind==="keyword"?"keyword":"search",route.items);
     else feedback.show(route.intent??"summary");
-    remember();
+    // Keep a pending input editable. Never carry a pre-board question into Gemini history.
+    if (!loading) remember();
   };
-  if (send) send.onclick = async () => {
+  async function askGemini(event) {
+    const send = event.currentTarget;
     if (!question || question.length > 500 || question !== field.value.trim() || send.disabled ||
         consent.hidden || liveBoard.boardId() !== board) return;
     const ticket = ++generation;
@@ -512,7 +519,7 @@ function openHayate(orb = null) {
         consent.hidden = false;
       }
     } finally { send.disabled = false; }
-  };
+  }
   dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
   function fitViewport() {
