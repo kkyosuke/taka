@@ -167,8 +167,11 @@ test("PCの完了の下線は件数や履歴ボタンの有無にかかわらず
   await openBoard();
   await expect(history).toBeVisible();
   await expectFullLine();
+  const button = column.locator("[data-board-history]");
+  const position = await button.boundingBox();
   await history.press("Enter");
   await expect(column.getByRole("button", { name: "本日分のみ表示" })).toBeFocused();
+  expect(await button.boundingBox()).toEqual(position);
   await expect(column.locator("h2 b")).toHaveText("2");
   await expectFullLine();
 });
@@ -304,11 +307,22 @@ test("スマホで今日の完了がなくても過去分を開閉でき、空�
   const past = list.getByRole("button", { name: "過去分を表示" });
   await expect(past).toBeVisible();
   await expect(done).toHaveCount(0);
+  // Finish infinite scrolling above the history row before measuring its position.
+  const openRows = list.getByRole("region", { name: /^未着手/ }).locator(".row");
+  for (const count of [24, 28]) {
+    await past.scrollIntoViewIfNeeded();
+    await expect(openRows.nth(count - 1)).toBeAttached();
+  }
+  await past.scrollIntoViewIfNeeded();
+  await expect(past).toBeInViewport();
+  const position = await past.boundingBox();
   await past.click();
   await expect(done.locator(".row")).toHaveCount(4);
   const todayOnly = done.getByRole("button", { name: "本日分のみ表示" });
   await expect(todayOnly).toBeFocused();
+  expect(await todayOnly.boundingBox()).toEqual(position);
   await todayOnly.click();
+  expect(await past.boundingBox()).toEqual(position);
   await expect(done).toHaveCount(0);
   await expect(past).toBeFocused();
 });

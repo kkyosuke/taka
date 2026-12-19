@@ -1079,6 +1079,10 @@ nav .nav-short-label {
   justify-content: space-between;
   gap: 6px;
 }
+.board-history button {
+  flex: 0 0 calc(7em + 16px);
+  white-space: nowrap;
+}
 .board-history button,
 .board-more button {
   min-height: 44px;
@@ -1098,6 +1102,10 @@ nav .nav-short-label {
     padding: 4px 16px;
     border-bottom: 1px solid var(--line);
     background: #f5f8fd;
+  }
+  #list .mobile-task-group-header:only-child {
+    border-radius: inherit;
+    border-bottom: 0;
   }
   .mobile-task-group-header h2 {
     min-height: 44px;
