@@ -15,6 +15,10 @@ test("直下の子だけで進捗を計算し、中止と孫は分母から外�
   const progress = runInNewContext(readFileSync("public/live/reasons.js","utf8")+"\nchildProgress");
   const counts = progress([{parentId:1,status:"completed"},{parentId:1,status:"pending"},
     {parentId:1,status:"cancelled"},{parentId:2,status:"completed"}]);
-  assert.equal(counts.get(1),"1/2 完了（50%）");
-  assert.equal(counts.get(2),"1/1 完了（100%）");
+  const chart = runInNewContext(readFileSync("public/live/reasons.js","utf8")+"\nprogressChart");
+  assert.match(chart(counts.get(1)),/1\/2 完了（50%）/);
+  assert.match(chart(counts.get(2)),/1\/1 完了（100%）/);
+  assert.match(chart({done:1,total:3}),/--slice:120deg;--gap:5deg;--done:120deg/);
+  assert.match(chart({done:0,total:1}),/--gap:0deg;--done:0deg/);
+  assert.equal(progress([{parentId:1,status:"cancelled"}]).size,0);
 });
