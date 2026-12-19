@@ -608,14 +608,17 @@ export async function saveRequest(
   const { boardId } = actor;
   const quick = !id && Object.hasOwn(input, "quickText");
   const useGemini = quick && Object.hasOwn(input, "geminiBoardId");
+  // Calls from older clients keep their local routing behavior. The new UI sends an explicit choice.
+  const autoAssign = quick && input.autoAssign !== false;
   if (quick) {
-    fields(input, "quickText", "requestId", "geminiBoardId");
-    if (useGemini && input.geminiBoardId !== boardId) bad();
+    fields(input, "quickText", "requestId", "geminiBoardId", "autoAssign");
+    if ("autoAssign" in input && typeof input.autoAssign !== "boolean") bad();
+    if (useGemini && (!autoAssign || input.geminiBoardId !== boardId)) bad();
     const text = value(input.quickText, 10000);
     // Preserve the full brief; use only the first line as a readable title.
     const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
       .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-    input = { requestId: input.requestId, title, description: text, intake: true };
+    input = { requestId: input.requestId, title, description: text, intake: autoAssign };
   }
   fields(
     input,
@@ -645,7 +648,7 @@ export async function saveRequest(
         requestId,
         intake,
         quickRequest: quick,
-        hayateUntil: quick && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
+        hayateUntil: autoAssign && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,
@@ -655,7 +658,7 @@ export async function saveRequest(
       .onConflictDoNothing({ target: [task.boardId, task.requestId] })
       .returning({ id: task.id });
     if (created) {
-      if (quick) onQuickCreated?.(created.id, useGemini);
+      if (autoAssign) onQuickCreated?.(created.id, useGemini);
       return detail(db, actor, created.id);
     }
     const [saved] = await db

@@ -3,6 +3,7 @@ let mobileCreationDraft;
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
   const geminiBoardId = fromMobileAdd && liveBoard.geminiBoardId();
+  const quickBoardId = fromMobileAdd && liveBoard.quickBoardId();
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
@@ -23,12 +24,13 @@ function editRequest(projects, task, parentId, createHost) {
     </div>
     <div data-quick-fields>
       <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-      <p>ハヤテが完了実績から担当 AI を選びます。担当はあとから変更できます。</p>
-      ${geminiBoardId ? `<label class="gemini-choice">
-        <input type="checkbox" name="useGemini" autocomplete="off" aria-describedby="gemini-note">
-        <span>Gemini で担当候補を確認する</span>
+      <label class="auto-assignment">
+        <span>自動で割り振る</span>
+        <input type="checkbox" role="switch" name="autoAssign" autocomplete="off" aria-describedby="auto-assignment-note${geminiBoardId ? " auto-assignment-provider" : ""}">
+        <span class="switch-state" aria-hidden="true"><span>オフ</span><span>オン</span></span>
       </label>
-      <small id="gemini-note">分類・匿名の候補番号・実績件数だけを送ります。この端末でボードごとに選択を保存します。</small>` : ""}
+      <small id="auto-assignment-note">オンなら実績をもとに担当候補を選びます。オフなら担当未設定で登録します。</small>
+      ${geminiBoardId ? '<small id="auto-assignment-provider">オンにすると、分類・匿名の候補番号・実績件数を Gemini に送ります。依頼本文は送りません。</small>' : ""}
     </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
@@ -62,14 +64,15 @@ function editRequest(projects, task, parentId, createHost) {
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const quickText = form.elements.quickText;
-  const useGemini = form.elements.useGemini;
-  if (useGemini) {
-    const key = "taka:gemini:v1:" + geminiBoardId;
-    try { useGemini.checked = localStorage.getItem(key) === "yes"; }
-    catch { useGemini.checked = false; }
-    useGemini.onchange = () => {
+  const autoAssign = form.elements.autoAssign;
+  if (autoAssign && quickBoardId) {
+    // A local-only choice must not opt into a newly configured external provider.
+    const key = "taka:auto-assign:v1:" + (geminiBoardId ? "external:" : "local:") + quickBoardId;
+    try { autoAssign.checked = localStorage.getItem(key) === "yes"; }
+    catch { autoAssign.checked = false; }
+    autoAssign.onchange = () => {
       try {
-        if (useGemini.checked) localStorage.setItem(key, "yes");
+        if (autoAssign.checked) localStorage.setItem(key, "yes");
         else localStorage.removeItem(key);
       } catch { /* With storage disabled the choice applies to this form only. */ }
     };
@@ -221,7 +224,8 @@ function editRequest(projects, task, parentId, createHost) {
           })
         : await liveBoard.api("requests", "POST", quickMode
             ? { quickText: quickText.value, requestId: draft.quickId,
-                ...(useGemini?.checked ? { geminiBoardId } : {}) }
+                autoAssign: autoAssign.checked,
+                ...(autoAssign.checked && geminiBoardId ? { geminiBoardId } : {}) }
             : { ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (draft) {

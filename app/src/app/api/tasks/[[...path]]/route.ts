@@ -105,7 +105,8 @@ async function respond(request: Request, context: Context) {
       if (path.length === 1) {
         if (id === "board") return json({
           ...await boardSnapshot(db, actor),
-          geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
+          quickBoardId: actor.userId ? actor.boardId : undefined,
+          geminiBoardId: actor.userId && intakeAdvisor() ? actor.boardId : undefined,
           hayateUsesGemini: (hayateEnv() as {TAKA_STAGE?:string}).TAKA_STAGE==="dev" && Boolean(intakeAdvisor()),
         });
         const record = await detail(db, actor, id);

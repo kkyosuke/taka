@@ -320,6 +320,30 @@ test("Gemini consent applies only to a newly inserted quick request on this boar
   assert.deepEqual(approvals, [false, true, false]);
 });
 
+test("explicit auto-assignment off keeps a quick request out of routing and an old retry cannot turn it on", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
+  await f.completed(); await f.completed();
+  const data = { requestId: crypto.randomUUID(), quickText: "画面修正", autoAssign: false };
+  const starts: string[] = [];
+  const create = (input: Record<string, unknown>) => saveRequest(f.db, f.owner, input, undefined,
+    (id) => starts.push(id));
+  const saved = await create(data);
+  assert.equal(saved.hayate, null);
+  assert.equal(saved.intake, false);
+  assert.equal(saved.assignedAgentId, null);
+  assert.equal(saved.quickRequest, true);
+  assert.equal((await create(data)).id, saved.id);
+  assert.deepEqual((await listIntake(f.db, f.triage)).requests, []);
+  assert.deepEqual(starts, []);
+  await assert.rejects(create({ ...data, autoAssign: "false" }), { status: 400 });
+  await assert.rejects(create({ ...data, geminiBoardId: f.owner.boardId }), { status: 400 });
+  await assert.rejects(create({ ...data, autoAssign: true }), { status: 409 });
+  assert.deepEqual(starts, []);
+  const on = await create({ ...data, requestId: crypto.randomUUID(), autoAssign: true });
+  assert.equal(on.hayate, "classifying");
+  assert.deepEqual(starts, [on.id]);
+});
+
 test("only a new quick request starts Hayate, then only the selected AI can claim it", async (t) => {
   const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
   await f.completed(); await f.completed();

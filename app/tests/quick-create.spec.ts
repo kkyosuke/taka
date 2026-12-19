@@ -6,7 +6,7 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
 
-test("Gemini はボードごとに選択を保存し、解除後は依頼に許可を付けない", async ({ page }) => {
+test("自動割り振りの選択はボードと送信先ごとに保存する", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.248" });
   await page.setViewportSize({ width: 320, height: 740 });
   await login(page, "gemini-intake@example.test");
@@ -16,12 +16,14 @@ test("Gemini はボードごとに選択を保存し、解除後は依頼に許�
   db.close();
   // The local server has no provider. Simulate only the availability flag.
   let visibleBoard = boardId;
+  let providerConfigured = true;
   await page.route("**/api/tasks/board", async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
+    await route.fulfill({ response, json: { ...await response.json(), quickBoardId: visibleBoard,
+      geminiBoardId: providerConfigured ? visibleBoard : undefined } });
   });
   const editor = page.locator("#page-create");
-  const choice = editor.getByRole("checkbox", { name: "Gemini で担当候補を確認する" });
+  const choice = editor.getByRole("switch", { name: "自動で割り振る" });
   const open = async () => {
     await page.goto("/#tasks");
     await page.reload();
@@ -39,18 +41,32 @@ test("Gemini はボードごとに選択を保存し、解除後は依頼に許�
     await expect(page.locator("#w02")).toBeVisible();
     return response.request().postDataJSON();
   };
+  providerConfigured = false;
   await open();
   await expect(choice).not.toBeChecked();
-  await choice.check();
-  expect(await submit()).toHaveProperty("geminiBoardId", boardId);
+  await choice.focus();
+  await page.keyboard.press("Space");
+  await expect(choice).toBeChecked();
+  expect(await submit()).toMatchObject({ autoAssign: true });
+  providerConfigured = true;
+  await open();
+  await expect(choice).not.toBeChecked();
+  await expect(editor.locator("#auto-assignment-provider")).toContainText("依頼本文は送りません");
+  const evidenceDir = process.env.TAKA_QUICK_TOGGLE_SCREENSHOTS;
+  if (evidenceDir) await editor.screenshot({ path: evidenceDir + "/off.png", animations: "disabled" });
+  await choice.click();
+  if (evidenceDir) await editor.screenshot({ path: evidenceDir + "/on.png", animations: "disabled" });
+  expect(await submit()).toMatchObject({ geminiBoardId: boardId, autoAssign: true });
   visibleBoard = "other-board";
   await open();
   await expect(choice).not.toBeChecked();
   visibleBoard = boardId;
   await open();
   await expect(choice).toBeChecked();
-  await choice.uncheck();
-  expect(await submit()).not.toHaveProperty("geminiBoardId");
+  await choice.click();
+  const disabled = await submit();
+  expect(disabled).toMatchObject({ autoAssign: false });
+  expect(disabled).not.toHaveProperty("geminiBoardId");
   await open();
   await expect(choice).not.toBeChecked();
 });
@@ -113,6 +129,7 @@ test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち
   await expect(editor.getByLabel("プロジェクト")).toHaveValue(wrong);
   await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
   expect(requests).toEqual([]);
+  await editor.getByRole("switch", { name: "自動で割り振る" }).click();
   await editor.getByRole("button", { name: "依頼を登録" }).click();
   const detail = page.locator("#w02");
   await expect(detail.getByRole("heading", { name: "スマホの検索を改善したい" })).toBeVisible();
@@ -206,6 +223,15 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
   await page.getByRole("link", { name: "タスクを追加" }).click();
   const editor = page.locator("#page-create");
   const title = "スマホの検索画面を見直したい";
+  const choice = editor.getByRole("switch", { name: "自動で割り振る" });
+  await expect(choice).not.toBeChecked();
+  await editor.getByRole("textbox", { name: "やりたいこと" }).fill(title);
+  const offResponse = page.waitForResponse((r) => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
+  await editor.getByRole("button", { name: "依頼を登録" }).click();
+  const off = await (await offResponse).json();
+  expect(off).toMatchObject({ hayate: null, assignedAgentId: null, status: "pending", intake: false });
+  await page.getByRole("link", { name: "タスクを追加" }).click();
+  await choice.click();
   await editor.getByRole("textbox", { name: "やりたいこと" }).fill(title);
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
   await editor.getByRole("button", { name: "依頼を登録" }).click();
