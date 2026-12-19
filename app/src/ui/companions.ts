@@ -1,4 +1,4 @@
-import { breeze, glide, spin, spreadWings, type Takeoff, type Celebrate } from "./companion-effects.ts";
+import { breeze, glide, spin, spreadWings, starlight, type Takeoff, type Celebrate } from "./companion-effects.ts";
 
 type Illustration = `/brand/${string}.svg`;
 type Scenery = `/live/${string}.svg`;
@@ -57,6 +57,20 @@ export const nagi: Companion = {
   idle: "sway", takeoff: glide, celebrate: spreadWings,
 };
 
+export const akane: Companion = {
+  id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg",
+  greeting: "ひと息つこう！", cheer: "きらっと完了！",
+  scene: {
+    landscape: "/live/settings-hills.svg", accent: "#aa275f", ink: "#772145",
+    daylight: "linear-gradient(#ffa9ca, #ffd7d9 55%, #fff1d6)",
+  },
+  orb: {
+    background: "radial-gradient(ellipse at 50% 108%, #ffb2ba, #d74985 56%, #87326a 92%)",
+    horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
+  },
+  idle: "wave", takeoff: starlight, celebrate: spin,
+};
+
 export function createCatalog(characters: readonly Companion[], defaultId: string) {
   const options = Object.freeze([...characters]);
   const entries = new Map(options.map(item => [item.id, item]));
@@ -72,4 +86,4 @@ export function createCatalog(characters: readonly Companion[], defaultId: strin
   return { options, fallback, resolve, step };
 }
 
-export const catalog = createCatalog([hayate, nagi], hayate.id);
+export const catalog = createCatalog([hayate, nagi, akane], hayate.id);
