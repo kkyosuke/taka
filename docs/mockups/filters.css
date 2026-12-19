@@ -226,14 +226,3 @@
   color: white;
   background: var(--blue);
 }
-.mobile-completed-history {
-  display: grid;
-  justify-items: center;
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.mobile-completed-history button {
-  min-height: 44px;
-  color: var(--blue);
-  text-decoration: underline;
-}

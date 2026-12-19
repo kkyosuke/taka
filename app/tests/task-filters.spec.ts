@@ -153,3 +153,62 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   await page.locator("#filters").getByRole("button", { name: "進行中", exact: true }).click();
   await expect(page.locator("#board .task-list-detail")).toHaveText("レビュー 本命");
 });
+
+test("中止済みタスクは過去分の表示か中止の絞り込みで確認でき、開閉ボタンは移動しない", async ({ page }) => {
+  await login(page, "cancelled-filter@example.test");
+  const agent = await registerAgent(page, "一覧確認");
+  const api = agentClient(page, agent.token);
+  const cancelled = await api("", { title: "調査 旧案" }, 201);
+  await api("", { title: "調査 新案" }, 201);
+  const result = await page.request.post("/api/tasks/" + cancelled.id + "/cancel", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { version: 0 },
+  });
+  expect(result.status()).toBe(200);
+  await page.goto("/?cancelled-filter#tasks");
+  const search = page.getByRole("searchbox", { name: "タスクを検索" });
+  const tabs = page.locator("#filters");
+  for (const mobile of [true, false]) {
+    await page.setViewportSize({ width: mobile ? 390 : 1280, height: 844 });
+    const list = page.locator(mobile ? "#list" : "#board");
+    const titles = list.locator(".task-list-detail");
+    const heading = list.getByRole("heading", { name: /^中止/ });
+    await expect(titles).toHaveText(["調査 新案"]);
+    await expect(heading).toHaveCount(0);
+    const toggle = list.locator("[data-board-history]");
+    await expect(toggle).toHaveText("過去分を表示");
+    const position = await toggle.boundingBox();
+    await toggle.click();
+    await expect(heading.locator("b")).toHaveText("1");
+    await expect(titles).toHaveText(["調査 新案", "調査 旧案"]);
+    await expect(toggle).toHaveText("本日分のみ表示");
+    await expect(toggle).toBeFocused();
+    expect(await toggle.boundingBox()).toEqual(position);
+    await toggle.click();
+    await expect(heading).toHaveCount(0);
+    expect(await toggle.boundingBox()).toEqual(position);
+    await search.fill("調査");
+    await expect(titles).toHaveText(["調査 新案"]);
+    await search.fill("#1");
+    await expect(titles).toHaveCount(0);
+    if (mobile) {
+      await page.getByRole("button", { name: /^絞り込み/ }).click();
+      const sheet = page.getByRole("dialog", { name: "絞り込み" });
+      await sheet.getByLabel("ステータス").selectOption({ label: "中止" });
+      await sheet.getByRole("button", { name: "適用" }).click();
+    } else {
+      await tabs.getByRole("button", { name: "中止" }).click();
+    }
+    await expect(titles).toHaveText(["調査 旧案"]);
+    await search.clear();
+    await expect(heading.locator("b")).toHaveText("1");
+    await expect(titles).toHaveText(["調査 旧案"]);
+    if (mobile) {
+      await page.getByRole("button", { name: "検索と絞り込みを解除" }).click();
+    } else {
+      await tabs.getByRole("button", { name: "すべて" }).click();
+    }
+    await expect(titles).toHaveText(["調査 新案"]);
+    await expect(heading).toHaveCount(0);
+  }
+});

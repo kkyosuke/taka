@@ -246,7 +246,7 @@ const taskFilterBar = createTaskFilterBar(
   renderBoard,
 );
 const boardFeed = createBoardFeed();
-let showPastCompletions = false;
+let showHistory = false;
 function assignmentCard(row, html) {
   if (!liveBoard || row.raw.status !== "pending") return html;
   return `<div class="assignment-wrap">${html}<div class="assignment-footer">${liveBoard.assignmentButton(row)}</div></div>`;
@@ -326,12 +326,15 @@ function renderBoard() {
         .includes(q)),
   );
   const k = order[stateFilter];
-  const isPastCompletion = (r) =>
-    liveBoard && r.k === 3 && !liveBoard.completedToday(r);
-  const pastCompletions = matches.filter(isPastCompletion);
-  const todayAndOpen = matches.filter((r) => !isPastCompletion(r));
-  const visible = k !== -1 ? matches
-    : showPastCompletions || exactNumber ? [...todayAndOpen, ...pastCompletions] : todayAndOpen;
+  // A number lookup can reveal an older completion. Cancelled tasks still
+  // require an explicit history or status selection.
+  const current = [], historyRows = [];
+  for (const row of matches) {
+    const historical = k === -1 && liveBoard && (row.k === 4 ||
+      (row.k === 3 && !exactNumber && !liveBoard.completedToday(row)));
+    (historical ? historyRows : current).push(row);
+  }
+  const visible = showHistory ? [...current, ...historyRows] : current;
   const group = (stage) => visible.filter((r) => stage === -1 || boardStage(r) === stage);
   boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
   tabs(
@@ -372,8 +375,8 @@ function renderBoard() {
     const [label, pale, dark] = boardPresentation(stage);
     return `<span class="tag" style="background:${pale};color:${dark}">${label}</span>`;
   };
-  const historyButton = !exactNumber && pastCompletions.length
-    ? `<button type="button" data-board-history aria-expanded="${showPastCompletions}">${showPastCompletions ? "本日分のみ表示" : "過去分を表示"}</button>`
+  const historyButton = historyRows.length
+    ? `<button type="button" data-board-history aria-expanded="${showHistory}">${showHistory ? "本日分のみ表示" : "過去分を表示"}</button>`
     : "";
   const historyHeading = (count) =>
     `<div class="board-history">${heading(3, count)}${historyButton}</div>`;
@@ -408,26 +411,29 @@ function renderBoard() {
     const title = i === 3 && k === -1 && liveBoard
       ? historyHeading(items.length)
       : heading(i, items.length);
-    return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showPastCompletions : ""}`, items, boardCard, empty)}</div></div>`;
+    return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showHistory : ""}`, items, boardCard, empty)}</div></div>`;
   }).join("");
-  // Each visible mobile status has its own paging limit. Past completions
-  // are opt-in in the unfiltered view, including when there are none today.
+  // Anchor the toggle to the first visible history group, even when there
+  // are only cancellations. A collapsed history gets the same header geometry.
+  const historyStage = group(3).length ? 3 : 4;
   const mobileStages = k === -1 ? order.slice(1) : [k];
   const mobileRows = mobileStages.map((stage) => {
     const items = group(stage);
     if (!items.length) return "";
     const id = "mobile-stage-" + stage;
-    const history = stage === 3 && k === -1 ? historyButton : "";
-    const feed = "mobile-" + stage + (history ? "-" + showPastCompletions : "");
+    const history = stage === historyStage ? historyButton : "";
+    const feed = "mobile-" + stage + (history ? "-" + showHistory : "");
     return `<section class="mobile-task-group" aria-labelledby="${id}">
       <div class="board-history mobile-task-group-header">${heading(stage, items.length, id)}${history}</div>
       ${boardFeed.render(feed, items, mobileCard, empty)}
     </section>`;
   });
-  const onlyPast = k === -1 && !group(3).length && historyButton;
-  list.innerHTML = (mobileRows.join("") || (onlyPast
-    ? '<div class="empty">表示できる本日のタスクはありません</div>' : empty)) +
-    (onlyPast ? `<div class="mobile-completed-history">${historyButton}</div>` : "");
+  if (historyButton && !group(historyStage).length) {
+    mobileRows.push(`<div class="mobile-task-group">
+      <div class="board-history mobile-task-group-header"><strong>履歴</strong>${historyButton}</div>
+    </div>`);
+  }
+  list.innerHTML = mobileRows.join("") || empty;
   boardFeed.activate(prepareBoardMessages);
   if (liveBoard) void prepareBoardMessages($("#board"));
   void prepareBoardMessages(list, restoreFocus);
@@ -435,7 +441,7 @@ function renderBoard() {
   for (const button of document.querySelectorAll("[data-board-history]")) {
     button.addEventListener("click", () => {
       const container = button.closest("#list, #board");
-      showPastCompletions = !showPastCompletions;
+      showHistory = !showHistory;
       renderBoard();
       container.querySelector("[data-board-history]")?.focus({ preventScroll: true });
     });
