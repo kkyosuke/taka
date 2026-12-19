@@ -82,15 +82,84 @@
     pointer-events: none;
     z-index: 1;
   }
-  /* Re-show the full mascot at exactly the flying mascot's last pose.
-     The old clipped patrol bird is only used for the send-off animation. */
-  body[data-authenticated] #page-todo .deck:not(.deliver) .hawk,
+  /* On phones Hayate lives in the orb or in the scene, never both. */
+  #overview > img, #settings-content .s-banner > img { display: none; }
+  #page-todo:has(.outgoing) :is(#todo-compact-status, .paused img),
+  #page-todo:has(.todo-flight-stage[data-phase="paused"]) .paused img,
+  #page-todo .deck:not(.outgoing) .hawk,
   #page-todo:has(.todo-flight-stage[data-phase="land"]) .todo-perched-bird,
-  #cards:has(.deliver.outgoing) .todo-perched-bird,
-  .outgoing .todo-perched-bird {
+  #cards:has(.outgoing) .todo-perched-bird {
     visibility: hidden;
   }
-  body[data-authenticated] #page-todo .deck:not(.deliver) .hawk {
-    animation: none;
+  #page-todo .deck:not(.outgoing) .hawk { animation: none; }
+  /* Keep the rotated paper from enlarging the phone's layout viewport. */
+  main:has(#page-todo .outgoing) { overflow-x: clip; }
+  #page-todo .outgoing { top: var(--card-top); }
+  #page-todo .outgoing .hawk {
+    height: 48px;
+    transform-origin: 50% 90%;
   }
+}
+
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  /* The feet stay pinned to the paper as the wings open. */
+  #page-todo .deliver .hawk {
+    animation: take-hold var(--trip) both;
+  }
+  #page-todo .skip-card { --trip: 760ms; }
+  #page-todo .skip-card .hawk { animation: spring-kick var(--trip) both; }
+  #page-todo .skip-card .flap { animation: lift .26s ease-in-out 3; }
+  #page-todo .skip-card .bird > .foot { animation: strike var(--trip) both; }
+  #page-todo .skip-card .card { animation: kicked-away var(--trip) both; }
+  #page-todo .skip-card .hawk::after {
+    content: "";
+    position: absolute;
+    left: 10%;
+    top: 79%;
+    width: 32px;
+    height: 32px;
+    background: #ffbf00;
+    clip-path: polygon(5% 6%, 44% 28%, 68% 0, 66% 34%, 100% 37%, 73% 57%, 95% 92%, 53% 74%, 32% 99%, 29% 65%, 0 62%, 20% 43%);
+    animation: kick-flash var(--trip) both;
+  }
+  #cards:has(.deliver.outgoing) .deck:not(.outgoing) {
+    animation: next-card var(--trip) both;
+  }
+  #cards:has(.skip-card.outgoing) .deck:not(.outgoing) {
+    animation: next-card 760ms both;
+  }
+}
+@keyframes take-hold {
+  0% { transform: translate(-50%, 10%); }
+  24% { transform: translate(-50%, 15%) scale(1.85); }
+  36% { transform: translate(-50%, 22%) scale(1.74,1.62); }
+  51%, 100% { transform: translate(-50%, 11%) scale(1.85); }
+}
+@keyframes spring-kick {
+  0%, 100% { transform: translate(-50%, 10%); }
+  19% { transform: translate(-15%, -6%) rotate(14deg) scale(1.17); }
+  32% { transform: translate(-42%, 10%) rotate(-22deg) scale(1.32); }
+  52% { transform: translate(30%, -9%) rotate(12deg) scale(1.16); }
+  85% { transform: translate(-55%, 14%) scale(1.06,.92); }
+}
+@keyframes strike {
+  0%, 60% { transform: none; }
+  19% { transform: translate(32px, -26px) rotate(-28deg); }
+  32%, 40% { transform: translate(-25px, -6px) rotate(49deg) scale(1.35,1.72); }
+}
+@keyframes kick-flash {
+  0%, 27% { opacity: 0; transform: scale(.1); }
+  33% { opacity: 1; transform: scale(.68); }
+  48%, 100% { opacity: 0; transform: translate(-28px, 8px) scale(1.4); }
+}
+@keyframes kicked-away {
+  0%, 28% { transform: none; }
+  34% { transform: translate(-2%, 5px) rotate(-2deg) scale(1,.98); animation-timing-function: ease-in; }
+  91%, 100% { transform: translate(-135vw, 24vh) rotate(-33deg) scale(.72); }
+}
+@keyframes next-card {
+  0%, 32% { transform: translate(5%, 22px) rotate(2deg) scale(.9); opacity: 0; }
+  62% { opacity: 1; }
+  85% { transform: translate(-1%, -3px) rotate(-.5deg) scale(1.005); }
+  100% { transform: none; opacity: 1; }
 }

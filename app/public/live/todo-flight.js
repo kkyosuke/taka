@@ -209,6 +209,41 @@ window.takaTodoFlight = (() => {
       bridge(start, velocity, contact, quiet, duration), duration, orientation);
   }
 
+  // The courier has left the viewport with the reply. Sweep back from the
+  // same edge, bank past the perch and settle at the real target position.
+  function afterCard(sending) {
+    if (!phone.matches || reducedMotion.matches || document.hidden || todo.hidden ||
+        detailIsOpen() || motion || document.querySelector("dialog[open]")) return;
+    const perch = destination("card");
+    const paused = cards.querySelector(".paused img");
+    if (!sending && !paused) return; // The kick lands on the new card itself.
+    const rect = (perch || paused || replay).getBoundingClientRect();
+    if (!rect.width || rect.bottom < 0 || rect.top > innerHeight) return;
+    const [x, y] = center(rect);
+    const contact = pose(x, y, rect.width / birdSize);
+    const top = header.getBoundingClientRect().bottom + 37;
+    if (paused) {
+      animate("paused", swoop(pose(x, top), contact, 340, 38), 340, () => forward());
+      return;
+    }
+
+    // Return below the greeting so the message stays readable.
+    const start = pose(innerWidth + 42, y + 58, 1.18, 10);
+    const turn = pose(x - Math.min(48, innerWidth * .12), Math.max(top, y - 18), 1.24, -12);
+    const speed = [0, .23, 0, .08, 0];
+    const inbound = bridge(start, [-.64, -.36, 0, 0, 0], turn, speed, 380);
+    const settle = bridge(turn, speed, contact, quiet, 310);
+    function facing(t) {
+      const front = clamp((t - 230) / 50, 0, 1);
+      return [
+        { opacity: 0, transform: "none" },
+        { opacity: 1 - front, transform: "scaleX(-1)" },
+        { opacity: front, transform: "none" },
+      ];
+    }
+    animate(perch ? "land" : "greet", t => t < 380 ? inbound(t) : settle(t - 380), 690, facing);
+  }
+
   // Called before routing hides Todo, while the current bird can still be measured.
   function leave() {
     if (!inTodo || !phone.matches || reducedMotion.matches || document.hidden || detailIsOpen()) return;
@@ -263,5 +298,5 @@ window.takaTodoFlight = (() => {
   // a flight on a toolbar resize. Actual focus/navigation gets priority.
   for (const event of [reducedMotion, phone]) event.addEventListener("change", update);
   document.addEventListener("visibilitychange", update);
-  return { update, leave };
+  return { update, leave, afterCard };
 })();
