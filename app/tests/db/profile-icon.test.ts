@@ -4,14 +4,13 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { encode } from "@jimp/jpeg-js";
 import { localDatabase } from "../../src/server/db/local.ts";
-import type { AppDatabase } from "../../src/server/db/index.ts";
 import { getProfileIcon, getProfileIconRevision, removeProfileIcon, saveProfileIcon } from "../../src/server/profile-icon.ts";
 
 test("プロフィール画像は所有者単位で置換・解除され、不正形式や大きさは保存されない", async () => {
   using sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES('owner'),('other');");
   sql.exec(readFileSync(new URL("../../drizzle/0040_profile_icon.sql", import.meta.url), "utf8"));
-  const db = localDatabase(sql) as unknown as AppDatabase;
+  const db = localDatabase(sql);
   const image = (size: number, color: number) =>
     new Uint8Array(encode({ data: Buffer.alloc(size * size * 4, color), width: size, height: size }, 85).data);
   const body = (bytes: Uint8Array<ArrayBuffer>) => new Request("http://local.test/", { method: "POST", body: bytes });

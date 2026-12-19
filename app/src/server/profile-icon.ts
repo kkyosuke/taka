@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { eq } from "drizzle-orm";
-import type { AppDatabase } from "./db/index.ts";
+import type { TaskDatabase } from "./db/queries.ts";
 import { profileIcon } from "./db/schema/operations.ts";
 import { jpegDimensions, prepareAttachment, readAttachmentBody } from "./attachments/content.ts";
 import { TaskError } from "./tasks/validation.ts";
@@ -8,18 +8,18 @@ import { TaskError } from "./tasks/validation.ts";
 export const PROFILE_ICON_MAX_BYTES = 48 * 1024;
 export const profileIconRevision = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-export async function getProfileIconRevision(db: AppDatabase, userId: string) {
+export async function getProfileIconRevision(db: TaskDatabase, userId: string) {
   const [row] = await db.select({ revision: profileIcon.revision }).from(profileIcon)
     .where(eq(profileIcon.userId, userId)).limit(1);
   return row?.revision ?? null;
 }
 
-export async function getProfileIcon(db: AppDatabase, userId: string, revision: string) {
+export async function getProfileIcon(db: TaskDatabase, userId: string, revision: string) {
   const [row] = await db.select().from(profileIcon).where(eq(profileIcon.userId, userId)).limit(1);
   return row?.revision === revision ? Buffer.from(row.jpeg, "base64") : null;
 }
 
-export async function saveProfileIcon(db: AppDatabase, userId: string, request: Request) {
+export async function saveProfileIcon(db: TaskDatabase, userId: string, request: Request) {
   const bytes = await readAttachmentBody(request, PROFILE_ICON_MAX_BYTES, () => {
     throw new TaskError(413, "アイコン画像を小さくしてもう一度お試しください。");
   });
@@ -40,6 +40,6 @@ export async function saveProfileIcon(db: AppDatabase, userId: string, request: 
   return revision;
 }
 
-export async function removeProfileIcon(db: AppDatabase, userId: string) {
+export async function removeProfileIcon(db: TaskDatabase, userId: string) {
   await db.delete(profileIcon).where(eq(profileIcon.userId, userId));
 }
