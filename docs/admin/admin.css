@@ -962,3 +962,7 @@ textarea {
 .job-ok { color:var(--green); }
 .job-failed,.job-delayed { color:var(--red); }
 .job-unknown { color:var(--muted); }
+.quality { margin-top:22px; }
+.quality p,.quality small { font-size:13px; line-height:1.65; color:var(--muted); }
+.breakdown { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--line); padding:12px 0; line-height:1.6; font-size:14px; overflow-wrap:anywhere; }
+.breakdown b { white-space:nowrap; color:var(--blue); }

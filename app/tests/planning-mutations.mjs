@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
   health: "src/server/health.ts",
   monitor: "src/server/admin/service.ts",
@@ -25,6 +26,8 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["metrics","body.consent!==true","false","monitor"],
+  ["metrics","${n}>=5","${n}>=4","monitor"],
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
   ["diagnostic", "response.status === 429", "false", "monitor"],

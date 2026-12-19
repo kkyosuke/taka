@@ -314,6 +314,20 @@ function drawChart() {
   };
 }
 const periods = [7, 30, 90];
+function qualityPanel(rows) {
+  const sources={intent:"端末の判定",feedback:"意図の回答",ask:"Gemini 相談"};
+  const names={greeting:"挨拶・お礼",help:"使い方",summary:"集計",create:"作成",ask:"相談",keyword:"自動検索",search:"検索",
+    ai_create:"AI 作成",ai_search:"AI 検索",ai_summary:"AI 集計",shown:"表示",zero:"0件",some:"該当あり",text:"文章回答",
+    search_tasks:"検索ツール",show_group:"集計ツール",suggest_task:"作成ツール"};
+  const name=k=>esc(names[k]||k);
+  return `<section class="panel pad quality"><h2>相棒の応答と評価</h2>
+    <p>過去${period}日間。端末の判定と意図の回答は協力者のみ。5件未満の内訳は非表示です。</p>
+    ${rows.length?rows.map(r=>{
+      const [actual,outcome]=r.result.split("/");
+      return `<div class="breakdown"><div><strong>${esc(sources[r.channel])}</strong> <small>${esc(r.version)}</small>
+        <div>${name(actual)}${r.channel==="feedback"?" → 希望 ／ ":" ／ "}${name(outcome)}</div></div><b>${r.n} 件</b></div>`;
+    }).join(""):"<p>表示できる集計はまだありません。</p>"}</section>`;
+}
 function jobPanel(h) {
   const jobs = {notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成"};
   const labels = {ok:"正常",failed:"失敗あり",delayed:"遅延",unknown:"記録なし",running:"実行中"};
@@ -343,7 +357,7 @@ function refreshDashboard() {
   $(".period-range").textContent = ready ? store.date(period - 1) + " 〜 " + store.date(0) : "—";
   $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
   $(".distribution").innerHTML = distribution(ready);
-  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) : "";
+  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) + qualityPanel(store.metrics||[]) : "";
   $(".recent-results").innerHTML = ready
     ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
     : statusTable(config.logs.head, failed, false);
@@ -831,7 +845,8 @@ document.addEventListener("click", (e) => {
   if (d.dismiss !== undefined) modal.close();
   if (d.period !== undefined) {
     period = periods[+d.period];
-    refreshDashboard();
+    if (hosted) store.load(true);
+    else refreshDashboard();
   }
   if (d.metric !== undefined) {
     metric = +d.metric;
