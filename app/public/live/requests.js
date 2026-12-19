@@ -5,9 +5,9 @@ function quickRoutingPreference() {
   const boardId = liveBoard.boardId();
   try {
     const mode = boardId && localStorage.getItem("taka:hayate-routing:v1:" + boardId);
-    if (mode === "local" || mode === "gemini") {
+    if (mode === "gemini") {
       return { autoAssign: true,
-        ...(mode === "gemini" && liveBoard.geminiBoardId() === boardId
+        ...(liveBoard.geminiBoardId() === boardId
           ? { geminiBoardId: boardId } : {}),
       };
     }

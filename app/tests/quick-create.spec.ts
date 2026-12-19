@@ -19,7 +19,7 @@ async function enableRouting(page: import("@playwright/test").Page) {
   await page.goto("/#tasks");
 }
 
-test("アカウントで初期オフ、オンは鷹内だけ。新しい同一ボードの外部許可は別に読む", async ({ page }) => {
+test("アカウントの一つのスイッチで自動振り分けと同一ボードの外部許可を切り替える", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.248" });
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "hayate-setting@example.test");
@@ -28,7 +28,7 @@ test("アカウントで初期オフ、オンは鷹内だけ。新しい同一�
   const boardId = db.prepare("SELECT board_id FROM agent WHERE id=?").get(agent.id)!.board_id;
   db.close();
   // Simulate feature availability only. The local server never calls a provider.
-  let visibleBoard = boardId;
+  let visibleBoard: typeof boardId | undefined = boardId;
   await page.route("**/api/tasks/board", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
@@ -39,9 +39,10 @@ test("アカウントで初期オフ、オンは鷹内だけ。新しい同一�
     localStorage.setItem("taka:gemini:v1:" + boardId, "yes");
     localStorage.setItem("taka:hayate-routing:v1:other-board", "gemini");
   }, {boardId});
+  let visit = 0;
   const open = async () => {
-    await page.goto("/#tasks");
-    await page.reload();
+    // A fresh document guarantees the latest mocked board availability is read.
+    await page.goto("/?routing-test=" + ++visit + "#tasks");
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await openHayate(page);
     await expect(dialog.getByRole("textbox")).toHaveCount(1);
@@ -62,6 +63,9 @@ test("アカウントで初期オフ、オンは鷹内だけ。新しい同一�
   const card = page.getByRole("region", {name: "ざっくり依頼の振り分け"});
   await expect(routingToggle(page)).toBeEnabled();
   await expect(routingToggle(page)).not.toBeChecked();
+  await expect(card.getByRole("switch")).toHaveCount(1);
+  await expect(card.getByRole("checkbox")).toHaveCount(0);
+  await expect(card).toContainText("依頼本文や名前は送りません");
   await card.screenshot({ path: test.info().outputPath("account-off.png"), animations: "disabled" });
   await open();
   await page.screenshot({ path: test.info().outputPath("quick-text.png"), animations: "disabled" });
@@ -70,34 +74,42 @@ test("アカウントで初期オフ、オンは鷹内だけ。新しい同一�
   expect(off.payload).not.toHaveProperty("geminiBoardId");
   expect(off.task).toMatchObject({ hayate: null, projectId: null, assignedAgentId: null });
 
+  await page.evaluate((key) => localStorage.setItem(key, "local"), key);
+  await open();
+  expect((await submit()).payload).toMatchObject({ autoAssign: false });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/account");
+  await expect(routingToggle(page)).not.toBeChecked();
   await expect(routingToggle(page)).toBeEnabled();
   await routingToggle(page).press("Space");
   await expect(routingToggle(page)).toBeChecked();
   await page.reload();
   await expect(routingToggle(page)).toBeChecked();
   await card.screenshot({ path: test.info().outputPath("account-on.png"), animations: "disabled" });
+  visibleBoard = undefined;
   await open();
   const on = await submit();
   expect(on.payload).toHaveProperty("autoAssign", true);
   expect(on.payload).not.toHaveProperty("geminiBoardId");
 
-  // Stand in for explicit v1 Hayate-mode consent from a configured account tab.
+  // A different board cannot use the same consent.
   visibleBoard = "other-board";
   await open();
-  await page.evaluate((key) => localStorage.setItem(key, "gemini"), key);
   expect((await submit()).payload).not.toHaveProperty("geminiBoardId");
   visibleBoard = boardId;
   await open();
   expect((await submit()).payload).toMatchObject({ autoAssign: true, geminiBoardId: boardId });
   await expect(page.locator("#w02 .hayate-result")).toContainText("Gemini 利用不可");
 
+  await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto("/account");
   await expect(routingToggle(page)).toBeChecked();
+  // Previous dual opt-in uses this same saved value, unlike previous local-only.
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe("gemini");
   await routingToggle(page).uncheck();
   await expect(routingToggle(page)).not.toBeChecked();
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
+  await page.setViewportSize({ width: 390, height: 844 });
   await open();
   const disabled = await submit();
   expect(disabled.payload).toHaveProperty("autoAssign", false);

@@ -53,6 +53,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0031_schedule_owner", read("0031_schedule_owner.sql")],
     ["0032_web_push", read("0032_web_push.sql")],
     ["0033_completion_review", read("0033_completion_review.sql")],
+    ["0034_support_inquiry", read("0034_support_inquiry.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

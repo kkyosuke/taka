@@ -205,10 +205,9 @@ function openHayate(orb = null) {
     </section>
     <form>
       <label>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12Z"/></svg>
         <input required maxlength="10000" aria-label="ハヤテへのメッセージ" enterkeyhint="send" autocomplete="off">
       </label>
-      <button type="submit" aria-label="質問する" hidden>
+      <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
     </form>`;
@@ -234,8 +233,6 @@ function openHayate(orb = null) {
   const consent = section.querySelector("details");
   const send = section.querySelector("[data-gemini]");
   if (orb) {
-    submit.hidden = false;
-    submit.disabled = true;
     submit.removeAttribute("aria-label");
     submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
   }
@@ -264,22 +261,36 @@ function openHayate(orb = null) {
     dismiss();
   };
   enableVoice(field, form);
+  submit.before(form.querySelector(".voice-button"));
+  // Do not consume the native Enter key while the IME confirms a candidate.
+  let composing = false;
+  function syncSubmit() {
+    submit.disabled = field.readOnly || composing || !field.value.trim();
+  }
+  field.addEventListener("compositionstart", () => {
+    composing = true;
+    syncSubmit();
+  });
+  field.addEventListener("compositionend", () => {
+    composing = false;
+    syncSubmit();
+  });
   let generation = 0;
   let question = "";
   const quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit });
+  syncSubmit();
   field.oninput = () => {
     generation++;
     question = "";
     quick.edited();
-    if (orb) submit.disabled = !field.value.trim();
-    else submit.hidden = !field.value.trim();
+    syncSubmit();
     if (consent) consent.open = false;
     section.hidden = true;
     dialog.classList.remove("has-answer");
   };
   form.onsubmit = event => {
     event.preventDefault();
-    if (form.inert || field.readOnly) return;
+    if (composing || form.inert || field.readOnly) return;
     question = field.value.trim();
     if (!question) return field.focus();
     generation++;
