@@ -64,3 +64,4 @@
   cursor: pointer;
 }
 #taka-release-notice a { text-decoration: underline; }
+#taka-release-notice a[hidden] { display: none; }
