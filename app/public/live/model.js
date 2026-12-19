@@ -116,27 +116,51 @@ window.takaBoard = (() => {
   }
   let downstreamByTask = new Map();
 
-  let historyQuery = "", historyMatches = new Set(), searchTimer, searchGeneration = 0;
+  let historyQuery = null, historyScope = null, historyMatches = new Set(), searchTimer, searchGeneration = 0;
+  function invalidateConversationSearch() {
+    clearTimeout(searchTimer);
+    ++searchGeneration;
+    historyQuery = null;
+    historyScope = null;
+    historyMatches = new Set();
+  }
+  function sameConversationScope(snapshot) {
+    // Conversation events are append-only. Heartbeats and other board metadata
+    // do not change event history. Keep the previous scope independent of the
+    // mutable board data (e.g. an immediate local reply).
+    return historyScope && snapshot.boardId === historyScope.boardId
+      && snapshot.tasks.length === historyScope.tasks.size
+      && snapshot.tasks.every((task) => {
+        const previous = historyScope.tasks.get(task.id);
+        return previous && task.version === previous.version
+          && task.latestEventId === previous.latestEventId;
+      });
+  }
   function searchConversation(query) {
     if (historyQuery === query) return historyMatches;
-    clearTimeout(searchTimer);
-    const ticket = ++searchGeneration;
-    historyQuery = query;
-    historyMatches = new Set();
+    invalidateConversationSearch();
+    const ticket = searchGeneration;
     const field = $(".task-filter-bar input[type=search]");
     field.maxLength = 500;
     field.title = "過去の会話も検索します";
     field.removeAttribute("aria-busy");
-    if (query) {
+    if (!query) historyQuery = query;
+    if (query && data?.boardId) {
+      historyQuery = query;
+      historyScope = {
+        boardId: data.boardId,
+        tasks: new Map(data.tasks.map(({ id, version, latestEventId }) => [id, { version, latestEventId }])),
+      };
       field.setAttribute("aria-busy","true");
       searchTimer = setTimeout(async () => {
         try {
           const ids = await api("search","POST",{q:query});
           if (ticket !== searchGeneration) return;
-          historyMatches = new Set(ids);
+          historyMatches = new Set(ids.filter((id) => historyScope.tasks.has(id)));
           renderBoard();
         } catch {
           if (ticket === searchGeneration) {
+            historyScope = null;
             field.title = "会話検索に失敗しました。もう一度入力してください";
             field.placeholder = field.title;
           }
@@ -149,7 +173,7 @@ window.takaBoard = (() => {
   }
   let progress = new Map();
   function apply(snapshot) {
-    historyQuery = null;
+    if (historyQuery && !sameConversationScope(snapshot)) invalidateConversationSearch();
     progress = childProgress(snapshot.tasks);
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
