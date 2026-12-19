@@ -725,6 +725,7 @@ test("プロジェクト設定は本人が編集し、AIには作業指示のみ
   const defaults = {instructions:"日本語で報告", repository:"team/site"};
   const fields = {name:"制作",color:"#123456",defaults};
   const project = await saveProject(db,human,fields);
+  sqlite.prepare("INSERT INTO agent(id,board_id,name,created_at,manage_projects) VALUES('a',?,'担当',0,1)").run(human.boardId);
   const agent = {boardId:human.boardId,agentId:"a"};
   await assert.rejects(saveProject(db,agent,fields,project.id),{status:403});
   await assert.rejects(saveProject(db,human,{...fields,defaults:{icon:"data:text/html,test"}}), {status:400});
