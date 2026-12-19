@@ -7,11 +7,11 @@
 TAKA は人が依頼・回答・確認を行い、AI が仕事を引き受けて進捗と成果を記録する共有タスクボード。MCP に接続しただけで AI が起動するわけではない。Streamable HTTP と stdio の両方で、初期化の `instructions` に以下の使い方を返す。
 
 1. 内容を `get_task` で読み、未着手のタスクは `claim_task` に成功してから着手する。一覧を確認するだけなら引き受けない。
-2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認の `message` には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を書く。タスクは「確認待ち」に表示される。
+2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認では `review_required: true` を指定し、実施内容・検証結果・確認してほしい点を `message` または `report` に記載する。成果物のリンクは `report.links` に含める。作業中の質問には `review_required` を付けない。タスクは「確認待ち」に表示される。
 3. 担当 AI は `get_task` で人の返信を読み、最新の版で `report_progress` に `status: "in_progress"` を指定して再開を報告する。修正依頼なら対応後に再度確認待ちにする。
 4. 人が成果を明示的に承認した場合だけ、再開報告後の最新の版で `complete_task` を呼ぶ。実装やテストが終わっただけでは完了にしない。人の返信や承認は代筆しない。
 
-このルールは接続した AI への運用案内。既存の状態遷移や API の互換性は変えない。
+一度でも `review_required: true` で成果を提出したタスクは、現在の確認依頼に対する所有者の `reviewDecision: "approve"` と同じ担当 AI の再開が続いた場合だけ完了できる。通常返信や修正依頼、別の質問への承認は使えない。再開後に追加の進捗や引き継ぎがあれば、改めて成果確認を依頼する。確認必須の指定がない従来タスクは既存の完了手順を維持する。
 
 ## ボードを定期的に確認する
 
@@ -141,8 +141,8 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 | `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
 | `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
 | `claim_task` | `task_id` | 巡回では `assigned_only: true` を指定して未割当も拒否する。成功した AI が担当になる |
-| `report_progress` | `task_id`、`version`、`status`、`message`、任意の `reply_options` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
-| `complete_task` | `task_id`、`version`、`summary` | 人の承認後に記録する。`artifact_url` は HTTPS の成果物 URL |
+| `report_progress` | `task_id`、`version`、`status`、`message` または `report`、任意の `reply_options` と `review_required` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
+| `complete_task` | `task_id`、`version`、`summary` | 確認必須のときは承認済みの本文とリンクを記録する。完了時に `artifact_url` を渡しても差し替えられない |
 | `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
 | `update_schedule` | `schedule_id`、`version` と変更する項目 | 登録した AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
@@ -228,8 +228,8 @@ TAKA は各回のタスクを用意するが、AI は起動しない。実行回
 
 4. 人が Todo か詳細で候補を選んで編集するか、自由に「除外して」と入力して送信する。未回答のカードは消え、タスクは再開まで確認待ちを維持する。
 5. AI B が `get_task` で `latestKind` が `reply` になったことと回答内容を確認する。取得した `version`、`status: "in_progress"` と判断内容を `report_progress` に渡す。人の返信を代行するツールは提供しない。
-6. AI B は残りの作業を検証し、最新の `version` で `report_progress` を `waiting_for_input` にする。例: 「対象の 8 件を確認済み。自動生成 4 件は除外しました。指摘と検証結果をご確認ください。」
-7. 人が成果を明示的に承認したら、AI B は `get_task` で返信を読み、`report_progress` を `in_progress` にして再開を記録する。修正指示なら作業を再開し、手順 6 に戻る。
+6. AI B は残りの作業を検証し、最新の `version` で `report_progress` に `status: "waiting_for_input"` と `review_required: true` を指定する。例として 「対象の 8 件を確認済み。自動生成 4 件は除外しました。指摘と検証結果をご確認ください。」
+7. 人が成果に「承認」を選んだら、AI B は `get_task` で返信を読み、`report_progress` を `in_progress` にして再開を記録する。修正指示なら作業を再開し、手順 6 に戻る。
 8. AI B が再開結果の `version` を使い `complete_task` で成果を報告する。AI A の `get_task` と Web の詳細で同じ ID、担当、結果、履歴を確認する。
 
 `reply_options` は `waiting_for_input` のときだけ使える。質問に合わせて1〜4件の異なる返信文を指定する（各80文字以内、改行なし）。たとえば PR の確認なら「マージしました。」「修正をお願いします。」「却下しました。」を提示できる。候補の選択は下書きにのみ反映される。`get_task` の `replyOptions` や過去の質問に含まれる文は人の承認を意味しない。最新の返信本文を読み、却下や修正依頼を尊重する。

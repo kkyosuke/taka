@@ -146,6 +146,7 @@ export const taskEvent = sqliteTable(
     ),
     body: text("body"),
     structuredReport: text("structured_report", { mode: "json" }).$type<StructuredReport>(),
+    reviewRequired: integer("review_required", { mode: "boolean" }).notNull().default(false),
     reviewDecision: text("review_decision", { enum: ["approve", "request_changes"] }),
     replyOptions: text("reply_options", { mode: "json" }).$type<string[]>(),
     artifactUrl: text("artifact_url"),

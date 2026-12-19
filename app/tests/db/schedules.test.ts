@@ -422,7 +422,28 @@ test("定期フローは依存・前回を待ち、次の工程を完了時だ�
   assert.deepEqual((await children()).map(x=>x.title),["集計"]);
   const first = (await children())[0];
   await claim(first.id);
-  await finish(first.id);
+  const human = { boardId: "b", userId: "u" } as const;
+  const submit = async (version: number, message: string) =>
+    recordEvent(db, actor, first.id, "questions", { version, message, reviewRequired: true });
+  const resume = (version: number) =>
+    recordEvent(db, actor, first.id, "resume", { version, message: "確認後に再開" });
+  const complete = (version: number) =>
+    recordEvent(db, actor, first.id, "complete", { version, message: "集計完了" });
+  const firstReview = await submit(1, "集計の初稿");
+  await recordEvent(db, human, first.id, "replies", {
+    version: 2, questionId: firstReview.latestEventId, message: "受け取りました",
+  });
+  await resume(3);
+  await assert.rejects(complete(4), { status: 409 });
+  assert.deepEqual((await children()).map(x=>x.title), ["集計"]);
+  const result = await submit(4, "確定した集計");
+  await recordEvent(db, human, first.id, "replies", {
+    version: 5, questionId: result.latestEventId, reviewDecision: "approve",
+  });
+  await resume(6);
+  const completions = await Promise.allSettled([complete(7), complete(7)]);
+  assert.equal(completions.filter(x=>x.status==="fulfilled").length, 1);
+  assert.equal((await children()).filter(x=>x.title==="報告").length, 1);
   const second = (await children()).find(x=>x.title==="報告")!;
   await assert.rejects(finish(a.id));
   await claim(second.id);

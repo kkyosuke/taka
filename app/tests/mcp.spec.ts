@@ -217,6 +217,30 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await expect(page.locator("#w02")).toContainText("全件確認完了");
     await expect(page.locator("#w02")).toContainText("全件お願いします");
     await expect(page.locator("#w02")).toContainText(String(task_id));
+    // The suite shares one mail queue; this scenario does not test notification delivery.
+    const muteCompletion = await page.request.patch("/api/tasks/notifications", {
+      headers: { origin: url.origin },
+      data: { topic: "completion", enabled: false },
+    });
+    expect(muteCompletion.status()).toBe(200);
+    const gated = await call(http, "create_task", { title: "確認必須の成果" });
+    await call(http, "claim_task", { task_id: gated.id });
+    const review = await call(http, "report_progress", {
+      task_id: gated.id, version: 1, status: "waiting_for_input", review_required: true,
+      report: { summary: "人に提示した成果", links: [{ label: "成果物", url: "https://example.org/approved" }] },
+    });
+    expect(review).toMatchObject({ reviewRequired: true, version: 2 });
+    const ownerReply = await page.request.post("/api/tasks/" + gated.id + "/replies", {
+      headers: { origin: url.origin },
+      data: { version: 2, questionId: review.latestEventId, reviewDecision: "approve" },
+    });
+    expect(ownerReply.status()).toBe(200);
+    await call(http, "report_progress", {
+      task_id: gated.id, version: 3, status: "in_progress", message: "確認後に再開",
+    });
+    expect(await call(http, "complete_task", {
+      task_id: gated.id, version: 4, summary: "完了を記録",
+    })).toMatchObject({ status: "completed", structuredReport: review.structuredReport });
     const race = await call(http, "create_task", { title: "同時引き受け" });
     const claims = await Promise.all(
       [http, stdio].map((client) =>

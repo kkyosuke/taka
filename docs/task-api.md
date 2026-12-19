@@ -42,6 +42,12 @@ unset TAKA_API_KEY
 
 ログイン済みの本人が質問に返信する際、`POST /:id/replies` に `reviewDecision` を省略するか、`"approve"`（承認）・`"request_changes"`（修正依頼）のいずれかを明示できます。確認結果を選んだときは `message` を省略でき、その場合は対応するラベルが履歴本文になります。通常返信は本文必須です。既存の質問 ID、版、本人・ボード境界、再開のルールは変わりません。MCP の `get_task` の reply イベントから `reviewDecision` を読みます。`null` の場合は通常返信です。確認結果によってタスクを自動完了しません。
 
+### 承認を必須にする成果確認
+
+担当 AI は `POST /:id/questions` で `reviewRequired: true` を指定します。MCP では `report_progress` の `review_required: true` に対応します。作業途中の質問では省略します。
+
+一度でも確認必須にすると、現在の成果に対する所有者の `reviewDecision: "approve"` と担当 AI の再開が連続した場合だけ完了できます。承認が古い場合や通常返信、修正依頼の場合は完了時に HTTP 409 を返し、後続の工程を開始しません。再開後に作業を更新したら再度確認を依頼してください。完了には承認された本文と `report.links` が残り、完了時の `artifactUrl` で上書きできません。
+
 ## HTTP 仕様
 
 以下はすべて `/api/tasks` からの相対パス。書き込みは JSON。AI は Bearer キー、人は Better Auth のセッションを使う。人の書き込みには設定済みオリジンと一致する Origin が必要。ボード、記録者、時刻はサーバーが決める。
@@ -58,9 +64,9 @@ unset TAKA_API_KEY
 | PATCH /:id/duplicates | 人 | `{ "representativeId": "...", "version": 0 }` で代表を指定。解除は `null`。現在の版は所有者の詳細レスポンス `duplicateGroup.version` で確認。着手・履歴・親子とは独立。 |
 | PATCH /:id/assignment | 人 | 未着手タスクに `agentId` と一覧・詳細の `assignmentVersion` を指定。null で解除。指定は引き受けを代行しない。 |
 | POST /:id/claim | AI | 巡回では `{"assignedOnly":true}` で自分宛ての未着手に限定する。担当解除や変更と競合したら 409。従来の `{}` は未割当も対象。実行予定のあるタスクは予定時刻以降のみ |
-| POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問。質問には任意で `replyOptions` を指定できる |
+| POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問。質問には任意で `replyOptions` と `reviewRequired` を指定できる |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
-| POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。完了時は任意の `artifactUrl`（HTTPS）が使える |
+| POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。確認必須の指定がないタスクは完了時に任意の `artifactUrl`（HTTPS）が使える |
 | POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
 | POST /:id/retry | 人 | `version` を照合し、中止・完了後に未着手の単発依頼を1件作る。再送すると同じ依頼を返す |
 | GET /notifications | 人 | [通知設定](notifications.md) を種類ごとの真偽値で取得 |
