@@ -43,6 +43,9 @@ export const scheduleRevision = sqliteTable(
     title: text("title").notNull(),
     description: text("description").notNull(),
     structuredBrief: text("structured_brief", { mode: "json" }).$type<StructuredBrief>(),
+    workflow: text("workflow", {mode:"json"}).$type<{
+      overlap:"parallel"|"serial"; depends_on:string[]; steps:string[];
+    }>(),
     timeZone: text("time_zone").notNull(),
     frequency: text("frequency", {
       enum: ["hourly", "daily", "weekly"],

@@ -299,6 +299,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     title: "X",
     description: "",
     structuredBrief: null,
+    workflow: null,
     timeZone: "America/New_York",
     frequency: "daily",
     minute: 30,
@@ -397,4 +398,32 @@ test("旧本文の時刻変更と、構造化後の実行回引き継ぎ", async
   assert.equal((await detail(db, actor, past.id)).structuredBrief, null);
   await generateDay(db, "2025-02-04");
   assert.deepEqual((await detail(db, actor, (await find(24.5)).id)).structuredBrief, input.brief);
+});
+
+test("定期フローは依存・前回を待ち、次の工程を完了時だけ作る", async t => {
+  const {db,tasks} = fixture(t);
+  const request = await saveRequest(db,{boardId:"b",userId:"u"},{title:"先行", requestId:crypto.randomUUID()});
+  const workflow = {overlap:"serial" as const,depends_on:[request.id],steps:["集計","報告"]};
+  await assert.rejects(saveSchedule(db,{boardId:"other",agentId:"d"},{...input,workflow},at(21.5)),{status:400});
+  await saveSchedule(db,actor,{...input,workflow},at(21.5));
+  const [a,b] = (await tasks()).filter(x=>x.scheduleId).sort((x,y)=>+x.scheduledAt! - +y.scheduledAt!);
+  const claim = (id:string)=>recordEvent(db,actor,id,"claim",{});
+  const finish = (id:string)=>recordEvent(db,actor,id,"complete",{version:1,message:"完了"});
+  await assert.rejects(claim(a.id),{status:409});
+  await claim(request.id);
+  await finish(request.id);
+  await assert.rejects(claim(b.id),{status:409});
+  await claim(a.id);
+  const children = async () => (await tasks()).filter(x=>x.parentId===a.id);
+  assert.deepEqual((await children()).map(x=>x.title),["集計"]);
+  const first = (await children())[0];
+  await claim(first.id);
+  await finish(first.id);
+  const second = (await children()).find(x=>x.title==="報告")!;
+  await assert.rejects(finish(a.id));
+  await claim(second.id);
+  await finish(second.id);
+  await finish(a.id);
+  await claim(b.id);
+  assert.equal((await children()).length,2);
 });
