@@ -5,6 +5,17 @@ window.takaTodoFlight = (() => {
   const cards = document.querySelector("#cards");
   const nav = document.querySelector("nav");
   const header = document.querySelector("body > header");
+  const replay = todo.querySelector("#todo-greeting-replay");
+  function syncReplay() {
+    replay.disabled = reducedMotion.matches;
+  }
+  syncReplay();
+  reducedMotion.addEventListener("change", syncReplay);
+  replay.addEventListener("click", () => {
+    for (const animation of replay.closest(".todo-compact-banner").getAnimations({ subtree: true })) {
+      animation.currentTime = 0;
+    }
+  });
   const birdSize = 54;
   const quiet = [0, 0, 0, 0, 0];
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -144,7 +155,7 @@ window.takaTodoFlight = (() => {
     if (!motion) return clearFlight();
     const target = state === "card"
       ? cards.querySelector(".deck:not(.outgoing) .todo-perched-bird")
-      : todo.querySelector(".todo-compact-banner img");
+      : replay;
     const perch = target?.getBoundingClientRect();
     if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
     const [start, velocity] = currentFlight();

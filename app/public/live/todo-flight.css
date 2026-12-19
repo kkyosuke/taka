@@ -39,7 +39,7 @@
     opacity: 0;
     will-change: transform, opacity;
   }
-  #page-todo:has(.todo-flight-stage[data-phase="greet"]) .todo-compact-banner img {
+  #page-todo:has(.todo-flight-stage[data-phase="greet"]) #todo-greeting-replay {
     visibility: hidden;
   }
   /* The sticky app chrome covers the card as it scrolls beneath it. */

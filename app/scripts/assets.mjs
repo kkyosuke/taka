@@ -93,18 +93,33 @@ const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでい�
 const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
 if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
+// Inline the same mascot used in flight so its wings and head can move independently.
+const hayate = await readFile("../assets/brand/mascot.svg", "utf8");
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
-    <img src="/brand/mascot.svg" alt="" width="44" height="44">
-    <div class="todo-compact-copy">
-      <h2>
-        <span class="todo-compact-zero">お疲れさま <small>返信待ち 0件</small></span>
-      </h2>
-      <p id="todo-compact-help">新しい質問がここに届きます。</p>
+    <div class="hayate-bubble">
+      <h2 id="todo-greeting-text" aria-labelledby="todo-greeting-text todo-greeting-count">お疲れさま！</h2>
+      <svg class="hayate-rays" aria-hidden="true" viewBox="0 0 44 40"><path d="M8 18L11 5M17 23L31 10M22 32L38 29"/></svg>
     </div>
+    <div class="hayate-scene">
+      <svg class="hayate-cloud" aria-hidden="true" viewBox="0 0 246 64">
+        <path d="M31 56Q4 56 5 45Q6 32 31 31C35 22 43 16 59 18C73 -2 106 -1 119 10C142 -4 172 6 182 21C199 16 215 23 219 34Q240 34 241 45Q242 56 213 56Z"/>
+      </svg>
+      <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <button type="button" id="todo-greeting-replay" aria-label="ハヤテにもう一度手を振ってもらう">
+        <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift">${hayate}</span></span>
+      </button>
+    </div>
+    <div id="todo-greeting-count">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle fill="#1952c6" cx="12" cy="12" r="11"/><path stroke="white" stroke-width="2.4" d="m7 12 3.5 3.5 6.5-7"/></svg>
+      <span>返信待ち <strong>0</strong>件</span>
+    </div>
+    <p id="todo-compact-help">新しい質問がここに届きます。</p>
   </div>
-  <div id="todo-compact-actions"><a href="#tasks">タスク一覧へ →</a></div>
-  <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
+  <div id="todo-compact-actions">
+    <a href="#tasks">タスク一覧へ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12H20M13 5l7 7-7 7"/></svg></a>
+    <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
+  </div>
 </div>`;
 const board = demo
   .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
@@ -118,6 +133,7 @@ ${filterCss}</style>`)
     `<link rel="stylesheet" href="/live/board.css">
       <link rel="stylesheet" href="/live/board-loading.css">
       <link rel="stylesheet" href="/live/todo-flight.css">
+      <link rel="stylesheet" href="/live/todo-greeting.css">
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,

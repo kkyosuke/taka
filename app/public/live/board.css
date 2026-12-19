@@ -1788,13 +1788,6 @@ taka-install {
   #page-todo #todo-notices {
     margin-block: 12px 0;
   }
-  #page-todo #todo-compact-status {
-    padding-top: 48px;
-  }
-  #page-todo .todo-compact-banner {
-    background: #ffffffed;
-    box-shadow: 0 6px 20px #1539720c;
-  }
   #page-todo #cards .deck .card {
     min-height: min(var(--height), 610px);
   }
