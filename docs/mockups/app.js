@@ -317,7 +317,7 @@ async function prepareBoardMessages(surface, restoreFocus) {
   }
 }
 
-function renderBoard() {
+function renderBoard({ historyOnly = false } = {}) {
   const list = $("#list");
   const focusedMobileMessage = document.activeElement?.closest("#list .mobile-task-message");
   const restoreFocus = focusedMobileMessage ? {
@@ -355,7 +355,7 @@ function renderBoard() {
       (row.k === 3 && !exactNumber && !liveBoard.completedToday(row)));
     (historical ? historyRows : current).push(row);
   }
-  const visible = showHistory ? [...current, ...historyRows] : current;
+  const { visible, periods } = boardHistoryView(current, historyRows, showHistory);
   const group = (stage) => visible.filter((r) => stage === -1 || boardStage(r) === stage);
   boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
   tabs(
@@ -408,11 +408,12 @@ function renderBoard() {
     : avatar(r.a);
   const taskSnippet = (r) =>
     `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
+  const period = (r) => periods.has(r) ? `<div class="board-period">${periods.get(r)}</div>` : "";
   const boardCard = (r) =>
-    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    period(r) + assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) => {
     const assign = liveBoard && r.raw.status === "pending";
-    return `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
+    return `${period(r)}<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
       ${taskAvatar(r)}<div>
         <div class="author">${taskTitle(r)}</div>
         ${taskSnippet(r)}
@@ -430,34 +431,48 @@ function renderBoard() {
     if (group(aiResumeWait).length) activeColumns.push(aiResumeWait);
     if (group(4).length) activeColumns.push(4);
   }
-  $("#board").innerHTML = activeColumns.map((i) => {
+  function renderGroups(container, stages, markup) {
+    // Re-register every feed, but keep formatted messages above the toggle
+    // in place. Replacing them flashes raw text and shifts the tapped button.
+    const sections = new Map(stages.map((stage) => [stage, markup(stage)]));
+    if (!historyOnly) {
+      container.innerHTML = [...sections.values()].join("") || empty;
+      return;
+    }
+    for (const stage of [3, 4]) {
+      const previous = container.querySelector(`[data-board-stage="${stage}"]`);
+      const html = sections.get(stage) || "";
+      if (previous) previous.outerHTML = html;
+      else if (html) container.insertAdjacentHTML("beforeend", html);
+    }
+  }
+  renderGroups($("#board"), activeColumns, (i) => {
     const items = group(i);
     const title = i === 3 && k === -1 && liveBoard
       ? historyHeading(items.length)
       : heading(i, items.length);
     return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showHistory : ""}`, items, boardCard, empty)}</div></div>`;
-  }).join("");
+  });
   // Anchor the toggle to the first visible history group, even when there
   // are only cancellations. A collapsed history gets the same header geometry.
   const historyStage = group(3).length ? 3 : 4;
   const mobileStages = k === -1 ? order.slice(1) : [k];
-  const mobileRows = mobileStages.map((stage) => {
+  renderGroups(list, mobileStages, (stage) => {
     const items = group(stage);
+    if (stage === 3 && historyButton && !group(historyStage).length) {
+      return `<div class="mobile-task-group" data-board-stage="3">
+        <div class="board-history mobile-task-group-header"><strong>履歴</strong>${historyButton}</div>
+      </div>`;
+    }
     if (!items.length) return "";
     const id = "mobile-stage-" + stage;
     const history = stage === historyStage ? historyButton : "";
     const feed = "mobile-" + stage + (history ? "-" + showHistory : "");
-    return `<section class="mobile-task-group" aria-labelledby="${id}">
+    return `<section class="mobile-task-group" data-board-stage="${stage}" aria-labelledby="${id}">
       <div class="board-history mobile-task-group-header">${heading(stage, items.length, id)}${history}</div>
       ${boardFeed.render(feed, items, mobileCard, empty)}
     </section>`;
   });
-  if (historyButton && !group(historyStage).length) {
-    mobileRows.push(`<div class="mobile-task-group">
-      <div class="board-history mobile-task-group-header"><strong>履歴</strong>${historyButton}</div>
-    </div>`);
-  }
-  list.innerHTML = mobileRows.join("") || empty;
   boardFeed.activate(prepareBoardMessages);
   if (liveBoard) void prepareBoardMessages($("#board"));
   void prepareBoardMessages(list, restoreFocus);
@@ -466,7 +481,7 @@ function renderBoard() {
     button.addEventListener("click", () => {
       const container = button.closest("#list, #board");
       showHistory = !showHistory;
-      renderBoard();
+      renderBoard({ historyOnly: true });
       container.querySelector("[data-board-history]")?.focus({ preventScroll: true });
     });
   }
