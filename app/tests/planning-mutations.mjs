@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  legal: "src/server/legal.ts",
   groups: "src/shared/hayate-groups.ts",
   tools: "src/server/tasks/hayate-tools.ts",
   metrics: "src/server/metrics.ts",
@@ -29,6 +30,8 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["legal", "lt(prior.version, d.version)", "eq(prior.version, d.version)", "legal"],
+  ["legal", "input[row.kind] !== row.version", "false", "legal"],
   ["alerts","errors*10>=total","errors*10>total","monitor"],
   ["alerts","trailing>=3","trailing>=2","monitor"],
   ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
@@ -99,7 +102,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
+  const baseline = run(["legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {

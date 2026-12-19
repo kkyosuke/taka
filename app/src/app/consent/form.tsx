@@ -25,7 +25,7 @@ export default function ConsentForm({
   const [stale, setStale] = useState(false);
   useEffect(() => setBusy(false), []);
   const pending = documents.filter((d) => !d.acceptedAt);
-  const update = pending.some((d) => d.version > 1);
+  const update = pending.some((d) => d.previouslyAccepted);
   async function submit() {
     if (busy || stale || pending.length !== confirmed.length) return;
     setBusy(true);

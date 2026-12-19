@@ -1,3 +1,10 @@
+import {
+  accept,
+  accepted,
+  consentHistory,
+  consentStatus,
+  document as legalDocument,
+} from "../../src/server/legal.ts";
 import { manage } from "../../src/server/tasks/identity.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
@@ -36,7 +43,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP"],
+    d1Databases: ["DB", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -79,6 +86,51 @@ before(async () => {
   await run(
     "INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','one','AI',0),('b','one','AI',0),('c','two','AI',0)",
   );
+});
+
+test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、本人の再同意後に復帰する", async () => {
+  const previous = await mf.getD1Database("LEGAL_UPGRADE");
+  await migrate(previous, 0, 39);
+  await previous.prepare(
+    "INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('owner','A','owner@example.test',0,0)",
+  ).run();
+  await previous.prepare(
+    "INSERT INTO board(id,owner_id,created_at) VALUES ('legacy','owner',0)",
+  ).run();
+  const legal = createAppDatabase(previous);
+  const first = { subject: "owner", terms: 1, privacy: 1, confirmed: ["terms", "privacy"] };
+  await accept(legal, "owner", first);
+  const history = await consentHistory(legal, "owner");
+  const before = await Promise.all([
+    legalDocument(legal, "terms"),
+    legalDocument(legal, "privacy"),
+  ]);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+
+  await migrate(previous, 40, 40);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  const pending = await consentStatus(legal, "owner");
+  assert.deepEqual(
+    pending.map((d) => [d.kind, d.version, d.previouslyAccepted, d.acceptedAt]),
+    [["terms", 2, true, null], ["privacy", 2, true, null]],
+  );
+  for (const original of before) {
+    assert.deepEqual(await legalDocument(legal, original.kind, 1), original);
+    const revised = await legalDocument(legal, original.kind);
+    assert.match(revised.body, /「ハヤテに聞く」/);
+    assert.match(revised.summary, /Gemini|Google/);
+  }
+  const revised = { ...first, terms: 2, privacy: 2 };
+  await assert.rejects(accept(legal, "owner", first), { status: 409 });
+  await assert.rejects(accept(legal, "owner", { ...revised, confirmed: ["terms"] }), { status: 400 });
+  assert.deepEqual(await consentHistory(legal, "owner"), history);
+  await accept(legal, "owner", revised);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  const after = await consentHistory(legal, "owner");
+  assert.equal(after.length, 4);
+  assert.deepEqual(after.filter((record) => record.version === 1), history);
 });
 
 test("D1 上で Better Auth が確認コードを照合しセッションを発行する", async () => {
