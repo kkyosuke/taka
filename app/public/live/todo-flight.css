@@ -9,7 +9,7 @@
     width: 54px;
     height: 54px;
     transform: translate(-50%, -50%);
-    background: url("/brand/mascot.svg") center / contain no-repeat;
+    background: var(--companion-front, url("/brand/mascot.svg")) center / contain no-repeat;
     pointer-events: none;
   }
   nav .home .home-icon {

@@ -9,12 +9,12 @@ const menu = "#settings-menu";
 const traveler = ".settings-traveler";
 const up = ".settings-up";
 
-async function trip(page: Page, source: string, name: string) {
+async function trip(page: Page, source: string, name: string, section = "account") {
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
   await expect(page.locator(source)).toBeVisible();
   await capture(page, name + "-before");
   await page.locator("#profile").click();
-  const link = page.locator(menu + ' a[href="#account"]');
+  const link = page.locator(menu + ` a[href="#${section}"]`);
   await expect(link).toBeVisible();
   // Compare geometry in the very same frame: the empty-state bird floats.
   const start = await link.evaluate((a: HTMLAnchorElement, selector) => {
@@ -28,7 +28,7 @@ async function trip(page: Page, source: string, name: string) {
       y: flight.top + flight.height / 2 - box.top - box.height / 2,
       size: flight.height - box.height,
       birds: document.querySelectorAll(".settings-traveler").length,
-      opacity: getComputedStyle(document.querySelector(".settings-hayate")!)
+      opacity: getComputedStyle(document.querySelector("[data-settings-companion-anchor]")!)
         .opacity,
     };
   }, source);
@@ -37,9 +37,9 @@ async function trip(page: Page, source: string, name: string) {
   expect(start.birds).toBe(1);
   expect(start.opacity).toBe("0");
   await expect(page.locator(traveler)).toHaveCount(0);
-  await expect(page.locator(".settings-hayate")).toBeVisible();
+  await expect(page.locator("[data-settings-companion-anchor]")).toBeVisible();
   await expect(page.locator(orb)).toBeHidden();
-  await expect(page.locator(".profile-editor")).toBeVisible();
+  await expect(page.locator(section === "display" ? ".companion-picker" : ".profile-editor")).toBeVisible();
   await capture(page, name + "-landed");
   await page.locator(up).click();
   await expect(page.locator("body")).toHaveAttribute(
@@ -80,6 +80,7 @@ test("中央とカード上のハヤテから着地し、メニューを開か�
   await trip(page, card, "card");
   await page.locator('nav a[href="#tasks"]').click();
   await trip(page, orb, "orb");
+  await trip(page, orb, "display-arrows", "display");
   await expect(page).toHaveURL(/#tasks$/);
 });
 
@@ -108,7 +109,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
   ]) {
     await page.locator("#profile").click();
     await page.locator(menu + ' a[href="#' + key + '"]').click();
-    await expect(page.locator(".settings-hayate")).toBeVisible();
+    await expect(page.locator("[data-settings-companion-anchor]")).toBeVisible();
     expect(
       await page.locator("body").getAttribute("data-unexpected-flight"),
     ).toBeNull();

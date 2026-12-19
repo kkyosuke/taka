@@ -146,7 +146,7 @@ const preferences = (() => {
   function heading(key, back) {
     const title = `<h1>${labels[key]}</h1>`;
     if (live && window.takaSettings)
-      return window.takaSettings.heading(back, title);
+      return window.takaSettings.heading(back, title, key);
     const returnTo = (key === "mcp" ? labels.agents : pages[back]) + "に戻る";
     const backLink = `<a href="#${back}" class="s-back icon-button" title="${returnTo}" aria-label="${returnTo}">${glyph("back")}</a>`;
     return `<div class="s-page-heading">${backLink}${title}</div>`;

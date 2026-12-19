@@ -69,6 +69,7 @@
   stroke:none;
   overflow:visible;
 }
+.settings-hayate > [data-companion-art] { display: contents; }
 :is(.settings-hayate,.settings-traveler) use { transform-origin:1057px 500px; transform:rotate(var(--wing)); }
 :is(.settings-hayate,.settings-traveler) .hayate-thrust { opacity:var(--thrust); }
 #account-controls {
@@ -267,10 +268,10 @@
     & #account-controls :is(.account-exit,.remove,.error) { color:#ffb3a9; }
   }
   /* Hidden for painting, still measurable for a moving return target. */
-  body[data-settings-flight] :is(.settings-hayate,.home-icon .bird,.todo-perched-bird,.todo-flight-stage,
+  body[data-settings-flight] :is([data-settings-companion-anchor],.home-icon .bird,.todo-perched-bird,.todo-flight-stage,
       #todo-greeting-replay,#cards .paused img),
   body[data-settings-flight] #page-todo[data-todo-loading]::before { opacity:0 !important; }
-  body:has(.from-orb[open]) :is(.settings-hayate,.settings-traveler) { visibility:hidden; }
+  body:has(.from-orb[open]) :is([data-settings-companion-anchor],.settings-traveler) { visibility:hidden; }
 }
 @media (max-height:540px) and (max-width:800px) {
   .settings-scene { position:relative; top:auto; margin-bottom:8px; }

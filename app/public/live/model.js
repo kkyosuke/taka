@@ -760,7 +760,7 @@ window.takaBoard = (() => {
     planControls(data);
     const count = (k) => today.filter((r) => r.k === k).length;
     $("#overview").innerHTML =
-      `<img src="/brand/mascot.svg" alt=""><div><strong>今日の実行状況${pending ? "" : `　<b>${count(3)}</b> / ${today.length} 件完了`}</strong><small>${pending ? "実行件数を確認中" : `進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}`}</small></div>`;
+      `<img src="${window.takaCompanion.current.front}" data-companion-image="front" alt=""><div><strong>今日の実行状況${pending ? "" : `　<b>${count(3)}</b> / ${today.length} 件完了`}</strong><small>${pending ? "実行件数を確認中" : `進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}`}</small></div>`;
     const matches = (p, i) => i === 0 || p.enabled === (i === 1);
     tabs(
       "#active",
