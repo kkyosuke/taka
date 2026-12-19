@@ -41,7 +41,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     "${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}",
   );
   const prod = flow.jobs.deploy_prd;
-  assert.equal(prod.needs, "deploy");
+  assert.deepEqual(prod.needs, ["deploy", "worker"]);
   assert.equal(
     prod.if.trim().replace(/\s+/g, " "),
     "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')",
@@ -69,7 +69,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   ]);
   assert.equal(deploy.concurrency.group, "taka-" + target);
   assert.equal(release_head.needs, "verify");
-  assert.equal(deploy.needs, "release_head");
+  assert.deepEqual(deploy.needs, ["release_head", "worker"]);
   assert.equal(deploy.if, "needs.release_head.outputs.current == 'true'");
   assert.deepEqual(release_head.steps.at(-1), head);
   assert.equal(release_head.outputs.current, "${{ steps.head.outputs.current }}");
@@ -438,7 +438,9 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
       if (path.endsWith("oauth-protected-resource/mcp")) return Response.json({
         resource: origin + (process.argv[3] === "wrong-resource" ? "/other" : "/mcp"),
         authorization_servers: [origin]
-      });
+      }, { headers: { "X-TAKA-Release": process.argv[5] === "stale" ? "18:old" : "19:aaaaaaaaaaaaaaaa" } });
+      if (path === "/api/release" && process.argv[2] === "prd")
+        return Response.json({ sequence: process.argv[5] === "stale" ? 18 : 19, revision: "aaaaaaaaaaaaaaaa" });
       if (path === "/" && process.argv[2] === "prd") {
         return new Response(process.argv[3] === "old-site" ? "private-detail" :
           '<section id="plugins">codex plugin add taka@taka ' + origin + '/mcp</section>');
@@ -449,13 +451,14 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
     };
     await import("./smoke.mjs");
   `;
-  function run(stack: string, code: string, mcp = 401) {
+  function run(stack: string, code: string, mcp = 401, version = "current") {
     return spawnSync(
       process.execPath,
-      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp)],
+      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp), version],
       {
         encoding: "utf8",
-        env: { CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org" },
+        env: { CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org", GITHUB_ACTIONS: "true",
+          GITHUB_SHA: "a".repeat(40), GITHUB_RUN_NUMBER: "19" },
         timeout: 5000,
       },
     );
@@ -467,6 +470,12 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   assert.equal(run("dev", "FORBIDDEN").status, 1);
   assert.equal(run("dev", "unprotected").status, 1);
   assert.equal(run("dev", "IP_NOT_ALLOWED", 403).status, 1);
+  assert.match(dev.stdout, /api\/release/);
+  for (const stack of ["dev", "prd"]) {
+    const stale = run(stack, "IP_NOT_ALLOWED", 401, "stale");
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /current deployment version/);
+  }
   const prd = run("prd", "OK");
   assert.equal(prd.status, 0, prd.stderr);
   for (const issue of ["old-site", "wrong-issuer", "wrong-resource"]) {

@@ -1,5 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 
+import { deploymentRelease } from "../app/scripts/deployment-release.mjs";
+
+const expectedBuild = deploymentRelease(process.env);
+if (process.env.GITHUB_ACTIONS === "true" && !expectedBuild) throw Error("Invalid deployment metadata");
 const origin = "https://" + process.env.CLOUDFLARE_CUSTOM_DOMAIN;
 const dev = process.argv[2] === "dev";
 const prd = process.argv[2] === "prd";
@@ -23,7 +27,14 @@ async function oauthServer(response) {
   );
 }
 
+async function version(response) {
+  const current = await response.json();
+  return current.sequence === expectedBuild.sequence && current.revision === expectedBuild.revision;
+}
+
 async function oauthResource(response) {
+  if (dev && expectedBuild && response.headers.get("X-TAKA-Release") !==
+      expectedBuild.sequence + ":" + expectedBuild.revision) return false;
   const metadata = await response.json();
   return (
     metadata.resource === origin + "/mcp" &&
@@ -38,8 +49,9 @@ const checks = [
   ["/brand/icon.svg", dev ? 403 : 200],
   ["/api/tasks", dev ? 403 : 401],
   ["/.well-known/oauth-authorization-server", 200, prd && oauthServer],
-  ["/.well-known/oauth-protected-resource/mcp", 200, prd && oauthResource],
+  ["/.well-known/oauth-protected-resource/mcp", 200, oauthResource],
   ["/mcp", 401],
+  ...(expectedBuild ? [["/api/release", dev ? 403 : 200, prd && version]] : []),
 ];
 for (const [path, expected, validate] of checks) {
   for (let i = 0; ; i++) {
@@ -60,7 +72,9 @@ for (const [path, expected, validate] of checks) {
       const actual = response?.status ?? "network error";
       const reason = denied
         ? " IP_NOT_ALLOWED"
-        : validate
+        : validate === version || (dev && validate === oauthResource)
+          ? " with current deployment version"
+          : validate
           ? " with plugin configuration"
           : "";
       console.error(

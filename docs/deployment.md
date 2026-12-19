@@ -172,3 +172,11 @@ bash infra/test-preview.sh
 - 詳細が必要な場合は管理端末で age 1.4.0 の `age-keygen -o taka-e2e.key` をリポジトリの外で実行する。`age-keygen -y taka-e2e.key` の公開鍵1行を GitHub Actions のリポジトリ変数 `TAKA_E2E_RECIPIENT` に設定する。秘密鍵は管理端末に保管し GitHub へ登録しない。
 - 設定時に失敗したテストのスクリーンショットと Trace、詳細 JSON をまとめて暗号化する。公開鍵なしでは画像・Trace を収集しない。暗号化に失敗しても平文の詳細をアップロードしない。
 - 管理端末でダウンロードしたファイルを空のディレクトリで `age -d -i /安全な場所/taka-e2e.key details.tar.gz.age | tar xzf -` で展開し、`node_modules/.bin/playwright show-trace <trace.zip のパス>` で調査する。検証用データを使い、復号した画像・通信記録を PR に転載しない。
+
+## 同一ビルドの反映と公開確認
+
+Worker と Pulumi の検証後に、配布対象の Web Worker・静的ファイル・Cron・Pulumi プログラム・リリース情報だけをアーカイブする。PR はパッケージ作成まで試す。push と手動実行では同じ実行の artifact ID と SHA-256 を dev・prd で共用する。各環境のバインディングや秘密は反映時に設定する。
+
+取得時は GitHub のダイジェストとアーカイブの SHA-256 を検査し、復元後はビルド番号とコミット先頭16桁を照合する。不一致では Pulumi と D1 適用に進まない。保存期間は3日間。期限切れ時は必要な最新の実行全体をやり直す。
+
+反映後は prd の `/api/release`、dev は公開済みの MCP メタデータに付く `X-TAKA-Release` でビルドを照合する。値は実行番号とコミット先頭16桁。dev の `/api/release` は IP 制限を維持し、許可外からの拒否も確認する。前の版が返り続ける場合は失敗として扱う。
