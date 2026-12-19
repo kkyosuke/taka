@@ -94,13 +94,13 @@
     pointer-events: none;
     z-index: 1;
   }
-  /* On phones Hayate lives in the orb or in the scene, never both. */
+  /* On phones the companion lives in the orb or in the scene, never both. */
   #overview > img { display: none; }
   #page-todo:has(.outgoing) :is(#todo-compact-status, .paused img),
   #page-todo:has(.todo-flight-stage[data-phase="paused"]) .paused img,
   #page-todo .deck:not(.outgoing) .hawk,
   #page-todo:has(.todo-flight-stage[data-phase="land"]) .todo-perched-bird,
-  #cards:has(.outgoing) .todo-perched-bird {
+  #cards:has(.outgoing) .deck:not(.deliver.outgoing) .todo-perched-bird {
     visibility: hidden;
   }
   #page-todo .deck:not(.outgoing) .hawk { animation: none; }
@@ -124,9 +124,23 @@
   body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
     --orb-motion: paused;
   }
-  /* The feet stay pinned to the paper as the wings open. */
-  #page-todo .deliver .hawk {
+  /* Keep the visible front artwork inside the paper through the pickup.
+     Two separate mascots or grip tracks would break the contact point. */
+  body[data-authenticated] #page-todo #cards { --mobile-carry-trip: 1000ms; }
+  body[data-authenticated] #page-todo .deliver.outgoing { --trip: var(--mobile-carry-trip); }
+  body:not([data-authenticated]) #page-todo .deliver .hawk {
     animation: take-hold var(--trip) both;
+  }
+  body[data-authenticated] #page-todo .deliver .hawk { display: none; }
+  body[data-authenticated] #page-todo .deliver .parcel {
+    animation: carry-side-mobile var(--trip) both, carry-rise-mobile var(--trip) both;
+  }
+  body[data-authenticated] #page-todo .deliver .card {
+    animation: gather-mobile var(--trip) both;
+  }
+  body[data-authenticated] #page-todo .deliver .todo-perched-bird {
+    transform-origin: 50% 81%;
+    animation: clutch-mobile var(--trip) both;
   }
   #page-todo .skip-card { --trip: 760ms; }
   #page-todo .skip-card .hawk { animation: spring-kick var(--trip) both; }
@@ -145,7 +159,7 @@
     animation: kick-flash var(--trip) both;
   }
   #cards:has(.deliver.outgoing) .deck:not(.outgoing) {
-    animation: next-card var(--trip) both;
+    animation: next-card var(--mobile-carry-trip, var(--trip)) both;
   }
   #cards:has(.skip-card.outgoing) .deck:not(.outgoing) {
     animation: next-card 760ms both;
@@ -159,6 +173,39 @@
   from { transform: translateY(1px); opacity: .95; }
   55% { opacity: .62; }
   to { transform: translateY(-2px); opacity: 1; }
+}
+/* Both axes start at rest after the crouch. Gain more speed sideways
+   than upwards, so the bird clears the right edge before the sticky header. */
+@keyframes carry-side-mobile {
+  0%, 22% { translate: 0 0; animation-timing-function: cubic-bezier(.40,0,.68,.92); }
+  100% { translate: 113vw 0; }
+}
+@keyframes carry-rise-mobile {
+  0% {
+    transform: translateY(var(--carry-start, 0px)) rotate(0deg);
+    animation-timing-function: cubic-bezier(.25,0,.64,1);
+  }
+  22% {
+    transform: translateY(calc(var(--carry-start, 0px) + 7px)) rotate(0deg);
+    animation-timing-function: cubic-bezier(.62,0,.88,.28);
+  }
+  100% { transform: translateY(calc(var(--carry-start, 0px) - 43svh)) rotate(-13deg); }
+}
+@keyframes gather-mobile {
+  from {
+    transform: scale(1);
+    animation-timing-function: cubic-bezier(.25,0,.64,1);
+  }
+  22% {
+    transform: scale(.84,.79);
+    animation-timing-function: cubic-bezier(.36,0,.76,.45);
+  }
+  to { transform: scale(.34,.32); }
+}
+@keyframes clutch-mobile {
+  0%, 100% { transform: translateX(-50%) scaleY(1); }
+  22% { transform: translateX(-50%) scaleY(.94); }
+  40% { transform: translateX(-50%) scaleY(1.06); }
 }
 @keyframes take-hold {
   0% { transform: translate(-50%, 10%); }

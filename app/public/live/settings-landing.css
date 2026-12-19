@@ -303,3 +303,13 @@
 .device-push button[hidden], .device-push .s-note:empty { display:none; }
 .device-push .s-note { margin-top:8px; }
 #notices .s-list { margin-top:10px; }
+
+#settings-menu .board-version {
+  display:block;
+  margin:0 22px 16px;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
