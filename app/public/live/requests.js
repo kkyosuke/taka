@@ -167,6 +167,7 @@ function editRequest(projects, task, parentId, createHost) {
   for (const field of [quickText, description]) {
     if (field) enableVoice(field, field.closest("label").parentElement, true);
   }
+  const drawing = task ? null : attachDrawing(form);
   if (createHost) {
     editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
   } else {
@@ -218,6 +219,7 @@ function editRequest(projects, task, parentId, createHost) {
         : { projectId: projectId.value || null }),
     };
     try {
+      const attachment = await drawing?.prepare();
       const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
@@ -229,6 +231,10 @@ function editRequest(projects, task, parentId, createHost) {
                 ...(assignee.value ? {} : geminiPermission()) }
             : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
+      if (attachment) {
+        try { await attachment(saved.id); }
+        catch (error) { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
+      }
       if (draft) {
         delete draft.agentId;
         // Keep the *other* mode's unsent draft; reset only the submitted mode.

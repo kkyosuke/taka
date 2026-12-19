@@ -1122,7 +1122,7 @@ test("D1 0021 の既存添付を R2 で照合してから移行し、競合・�
     body.length,
     body.toString("base64"),
   );
-  await migrate(binding, 22, 22);
+  await migrate(binding, 22, 28);
   assert.equal((await row())?.preview, body.toString("base64"));
   const read = async () => Buffer.from((await readAttachment(db, agent, "t", id, bucket)).bytes);
   assert.deepEqual(await read(), body);

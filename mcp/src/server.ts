@@ -289,7 +289,7 @@ export function createServer(tasks: TaskOperations) {
       }), "intake"),
   );
   server.registerTool("list_attachments", {
-    annotations: read, description: "担当タスクで共有された添付・成果物を取得します。続きは cursor を渡してください。",
+    annotations: read, description: "担当タスクで共有された添付・成果物を取得します。画像の annotations は元画像の幅、高さと左上原点の円の中心 x,y、半径 radius（px）。続きは cursor を渡してください。",
     inputSchema: z.strictObject({ task_id: id, cursor: id.optional() }),
   }, ({ task_id, cursor }) => run(() => tasks.attachments(task_id, cursor)));
   server.registerTool("get_attachment", {

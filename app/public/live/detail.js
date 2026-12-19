@@ -547,6 +547,13 @@ function bindAttachments(task) {
       };
       preview.dataset.file = file.id;
       preview.replaceChildren(close, element);
+      if (file.annotations) {
+        const note = document.createElement("p");
+        const {width, height, circles} = file.annotations;
+        note.textContent = `元画像 ${width}×${height}px・左上基準 ` + circles.map((c,i) =>
+          `${i+1}番 (${c.x}, ${c.y}) 半径${c.radius}px`).join(" / ");
+        preview.append(note);
+      }
       close.focus({ preventScroll: true });
       preview.scrollIntoView({ block: "nearest" });
     };

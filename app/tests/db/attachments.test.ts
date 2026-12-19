@@ -94,3 +94,12 @@ test("別ボードの添付を参照・保存・削除できず、上限は追�
   await assert.rejects(readAttachment(db, owner, taskId, stored.id, bucket), { status: 404 });
   await saveAttachment(db, owner, taskId, htmlRequest(report), bucket, plan);
 });
+
+test("スクショの座標は左上を含み右端以降と半径0を拒否する", async () => {
+  const { imageMarks } = await import("../../src/server/attachments/service.ts");
+  const marks = (x:number, radius=2) => imageMarks(JSON.stringify({width:20,height:30,circles:[{x,y:0,radius}]}));
+  assert.equal(marks(0)?.circles[0].x,0);
+  assert.throws(()=>marks(20),{status:400});
+  assert.throws(()=>marks(1,0),{status:400});
+  assert.throws(()=>imageMarks("null"),{status:400});
+});
