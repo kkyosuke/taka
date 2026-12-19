@@ -108,6 +108,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   await routingToggle(page).uncheck();
   await expect(routingToggle(page)).not.toBeChecked();
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
+  await page.setViewportSize({ width: 390, height: 844 });
   await open();
   const disabled = await submit();
   expect(disabled.payload).toHaveProperty("autoAssign", false);
