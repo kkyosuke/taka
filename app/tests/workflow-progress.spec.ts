@@ -18,6 +18,13 @@ test("親の一覧から詳細に進んでも子の進捗がわかる", async ({
   await capture(page,"progress");
   await page.getByRole("link",{name:"新メニューの公開"}).click();
   await expect(page.locator(".detail-labels")).toContainText("1/3 完了");
+  await page.clock.setFixedTime(new Date(2026, 11, 19, 21));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  const detail = page.locator("#w02 .child-progress");
+  await expect(detail.locator("[data-child-stage=completed]")).toHaveCSS("color", "rgb(112, 220, 182)");
+  await expect(detail.locator("[data-child-stage=pending]")).toHaveCSS("color", "rgb(189, 205, 228)");
+  await capture(page,"progress-night");
 });
 
 test("子タスク数で外周を分け、1件や全件完了でも中心を塗らない", async ({ page }) => {

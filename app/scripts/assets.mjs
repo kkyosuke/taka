@@ -176,7 +176,7 @@ ${filterCss}</style>`)
   )
   .replace(
     '<!-- live-request-action -->',
-    '<button id="new-request" type="button" disabled><span aria-hidden="true">＋</span>依頼する</button>',
+    '<button id="new-request" type="button" class="icon-button" aria-label="依頼する" title="依頼する" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>',
   )
   .replace(
     /<small class="demo">デモ<\/small\s*>/,

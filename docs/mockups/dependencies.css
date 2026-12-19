@@ -62,8 +62,17 @@
   gap: 14px;
   margin-bottom: 18px;
 }
+.dependency-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.dependency-title .dependency-back {
+  padding: 0;
+}
 .dependency-header h1 {
-  margin: 9px 0 4px;
+  margin: 0;
 }
 .dependency-header p {
   color: var(--muted);

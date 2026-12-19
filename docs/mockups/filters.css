@@ -76,6 +76,8 @@
   .task-filter-bar .task-filter-bar__toggle {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    min-width: 44px;
     gap: 4px;
     padding-inline: 8px;
     color: var(--blue);
@@ -87,7 +89,7 @@
     background: var(--tint);
   }
   .task-filter-bar__toggle svg {
-    width: 16px;
+    width: 20px;
     flex: none;
   }
   .task-filter-bar__count {

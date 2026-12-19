@@ -41,7 +41,7 @@
 .detail-labels .child-progress { flex-basis:100%; gap:8px; font-size:14px; }
 .detail-labels .child-progress-ring { width:34px; }
 @media (max-width:800px) {
-  body:has(> #mobile-sky[data-light=night]) #list .child-progress {
+  body:has(> #mobile-sky[data-light=night]) :is(#list,#w02) .child-progress {
     color:var(--bright); --child-completed:#70dcb6; --child-in_progress:#a1c8ff;
     --child-waiting_for_input:#ffcf8e; --child-ai_resume:#dbc2ff; --child-pending:#bdcde4;
   }
@@ -70,14 +70,25 @@
 #todo-later button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:10px 0; color:#2448ba; }
 #todo-later span { text-align:left; max-width:64%; overflow-wrap:anywhere; }
 #todo-later small { display:block; color:#536789; }
-.reply .review-decision { position:relative; }
-body .reply .review-decision .voice-button, body .request-composer form .voice-button {
-  font-size:12px; font-weight:700; background:#edf3ff; color:#2349bd; border:0; border-radius:10px;
-  min-height:30px; height:30px; width:auto; padding:4px 10px; justify-self:end; margin-left:auto;
+.voice-field {
+  display:grid;
+  align-items:center;
+  grid-template-columns:minmax(0,1fr) auto;
 }
-body .reply .review-decision .voice-button { position:absolute; right:0; bottom:calc(100% + 2px); }
-body .reply .review-decision legend { margin-bottom:10px; }
+.voice-field textarea { grid-column:1 / -1; grid-row:2; }
+.voice-field .voice-button { grid-area:1 / 2; }
+body .reply .review-decision .voice-button, body .request-composer form .voice-button {
+  background:transparent; color:#2349bd; border:0; border-radius:10px;
+  width:44px; height:44px; min-height:44px; padding:0;
+}
+.reply .review-decision:has(.voice-button) legend {
+  float:left; width:calc(100% - 48px); min-height:44px;
+  display:flex; align-items:center;
+}
+.reply .review-decision .voice-button { float:right; margin:0 0 4px; }
+.reply .review-decision__choices { clear:both; }
 body .reply .review-decision .voice-active,body .request-composer form .voice-active { color:#fff; background:#b63721; }
+.voice-button.voice-active svg { fill:currentColor; }
 #edit-setting { max-height:90dvh; overflow:auto; }
 #edit-setting :is(select,textarea,input[type=file]) { width:100%; font:inherit; font-size:16px; border:1px solid #cadaf7; background:white; border-radius:10px; padding:9px; }
 #edit-setting small { color:#536789; }
@@ -127,8 +138,13 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 #day-timeline > div { max-height:44dvh; overflow:auto; }
 #day-timeline a { display:grid; align-items:center; gap:12px; grid-template-columns:auto 1fr auto; font-size:14px; border-top:1px solid #dae6fe; padding:13px 0; overflow-wrap:anywhere; }
 #day-timeline time { font-variant-numeric:tabular-nums; color:#3858bc; }
-.plan-edit,.plan-form button { border:0; background:#eaf1ff; color:#1645ac; padding:10px 16px; min-height:44px; font-weight:700; border-radius:12px; margin:8px 0; }
+#page-schedules .title h1 { margin-right:auto; }
+.plan-form [data-add-step].icon-button { padding:0; }
+.plan-edit, #new-plan, .plan-form button { border:0; background:#eaf1ff; color:#1645ac; padding:10px 16px; min-height:44px; font-weight:700; border-radius:12px; margin:8px 0; }
+#new-plan, .plan-edit.icon-button { margin:0; padding:0; }
+.plan-edit.icon-button { background:transparent; }
 #new-plan,.plan-form button { background:#1749be; color:white; }
+#new-plan:disabled { opacity:.5; cursor:default; }
 .plan-form { display:grid; gap:12px; padding:2px; color:#152e5b; }
 .plan-form label:not([hidden]) { display:grid; gap:5px; min-width:0; font-weight:650; font-size:14px; }
 .plan-form :is(input,select,textarea) { width:100%; min-width:0; max-width:100%; padding:9px; border:1px solid #cad8f4; border-radius:10px; background:white; font-family:inherit; font-size:16px; color:inherit; min-height:44px; }

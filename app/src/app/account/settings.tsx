@@ -113,9 +113,13 @@ export default function Settings({ email, name, keys, history, plan, boardId }: 
   }
   return (
     <>
-      <div className="row">
+      <div className="row account-heading">
+        <a href="/" title="Todo を開く" aria-label="Todo を開く">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5m6-6-6 6 6 6" />
+          </svg>
+        </a>
         <h1>アカウント設定</h1>
-        <a href="/">Todo を開く →</a>
       </div>
       <section className="account-section" aria-labelledby="account-support-heading">
         <h2 id="account-support-heading">サポート</h2>
@@ -248,14 +252,13 @@ export default function Settings({ email, name, keys, history, plan, boardId }: 
       <section className="account-section">
         <h2>同意履歴</h2>
         <p>同意日時は日本時間です。</p>
-        <ul>
+        <ul className="account-history">
           {history.map((d) => (
             <li key={d.kind + d.version}>
               <a href={`/${d.kind}?v=${d.version}`}>
-                {d.kind === "terms" ? "利用規約" : "プライバシーポリシー"} 第
-                {d.version}版
+                <span>{d.kind === "terms" ? "利用規約" : "プライバシーポリシー"} 第{d.version}版</span>
+                <small>{d.acceptedAt}</small>
               </a>
-              <small>{d.acceptedAt}</small>
             </li>
           ))}
         </ul>

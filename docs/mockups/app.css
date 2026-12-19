@@ -40,6 +40,26 @@ textarea {
   padding: 0;
   min-width: 0;
 }
+.icon-button,
+.reply button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 12px;
+}
+.icon-button svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.icon-button:enabled:hover,
+a.icon-button:hover {
+  filter: brightness(.94);
+}
 a:focus-visible,
 button:focus-visible,
 summary:focus-visible,

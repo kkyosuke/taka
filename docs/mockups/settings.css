@@ -238,15 +238,7 @@ body:has(#settings-menu[open], #edit-setting[open]) {
   font-size: 17px;
 }
 .s-back {
-  font-size: 14px;
-  font-weight: 600;
-  gap: 4px;
   color: var(--blue);
-  width: fit-content;
-  min-height: 38px;
-}
-.s-back svg {
-  width: 16px;
 }
 .s-banner {
   background:
@@ -372,21 +364,22 @@ body:has(#settings-menu[open], #edit-setting[open]) {
   margin-top: 22px;
   padding: 8px;
 }
-.s-project-heading {
+.s-page-heading {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  margin: 6px 0 16px;
+  gap: 8px;
+  margin-bottom: 16px;
 }
-#settings-content .s-project-heading h1,
-.s-project-heading .s-primary {
+#settings-content .s-page-heading h1 {
+  flex: 1;
   margin: 0;
+  overflow-wrap: anywhere;
 }
-.s-project-heading .s-primary {
-  width: auto;
-  padding-inline: 14px;
+.s-page-heading .icon-button {
+  margin: 0;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
 }
 .s-project-list .s-line {
   border-radius: 12px;
@@ -595,9 +588,6 @@ body:has(#page-settings:not([hidden])) {
   }
   .s-banner:before {
     right: calc(7% + 78px);
-  }
-  .s-back {
-    min-height: 40px;
   }
 }
 @media (max-width: 365px) {

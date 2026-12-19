@@ -504,7 +504,7 @@ h2 {
 }
 .plugin-clients article {
   display: grid;
-  grid-template-rows: auto 1fr auto auto auto;
+  grid-template-rows: auto 1fr auto auto;
   min-width: 0;
   gap: 10px;
 }
@@ -526,24 +526,30 @@ h2 {
   color: var(--muted);
   font-size: 15px;
 }
-.plugin-clients code {
+.plugin-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  background: var(--sky);
+  border-radius: 12px;
+  padding: 6px 6px 6px 14px;
+  min-height: 104px;
+}
+.plugin-code code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--sky);
-  padding: 16px;
-  border-radius: 12px;
   font: 14px/1.75 ui-monospace, monospace;
   user-select: all;
-  align-content: center;
-  min-height: calc(3 * 1.75em + 32px);
 }
-.plugin-clients .btn.small {
-  min-height: 44px;
-  padding-inline: 21px;
-  font-size: 14px;
-  justify-self: start;
-  margin-top: 6px;
+.plugin-code button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--blue);
+  border-radius: 10px;
 }
+.plugin-code button:hover { background: #dbeaff; }
 .plugin-clients [role="status"] {
   min-height: 1.85em;
 }
@@ -551,11 +557,8 @@ h2 {
   margin-top: 14px;
 }
 @media (max-width: 875px) {
-  .plugin-clients code {
-    min-height: 0;
-    font-size: 13px;
-    padding: 12px;
-  }
+  .plugin-code { min-height: 0; }
+  .plugin-code code { font-size: 13px; }
 }
 #mcp {
   background: linear-gradient(120deg, #f0f6ff, #eaf5ff);

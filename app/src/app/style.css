@@ -86,9 +86,37 @@ p strong {
 body:has(.account-section) {
   background: white;
 }
+.row.account-heading {
+  justify-content: flex-start;
+}
+.account-heading a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+}
 .account-section {
   padding: 22px 0;
   border-bottom: 1px solid var(--line);
+}
+.account-history li {
+  display: block;
+  padding: 0;
+}
+.account-history a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-height: 44px;
+  padding-block: 6px;
+}
+.account-history small {
+  color: var(--muted);
+  font-weight: normal;
 }
 .login {
   max-width: 434px;
