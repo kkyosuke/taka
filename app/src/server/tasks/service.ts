@@ -282,7 +282,12 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const { boardId } = actor;
   const question = alias(taskEvent, "question");
   const tasks = await listTasks(db, actor, new URLSearchParams(), undefined, true);
-  const agents = await db
+  // These projections don't depend on each other. Batch them to pay the
+  // Worker→D1 request overhead once, without caching authenticated data.
+  // D1 batch rows are keyed by SQL column names, so give joined columns
+  // with the same physical name distinct aliases and keep their decoders.
+  const now = new Date();
+  const boardAgents = db
     .select({
       id: agent.id,
       name: agent.name,
@@ -290,8 +295,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       routeIntake: agent.routeIntake,
       lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,
-      oauthExpiresAt: mcpGrant.expiresAt,
-      oauthUsedAt: mcpGrant.lastUsedAt,
+      oauthExpiresAt: sql`${mcpGrant.expiresAt}`.mapWith(mcpGrant.expiresAt).as("oauth_expires_at"),
+      oauthUsedAt: sql`${mcpGrant.lastUsedAt}`.mapWith(mcpGrant.lastUsedAt).as("oauth_last_used_at"),
       lastUsedAt: agentCredential.lastUsedAt,
       expiresAt: agentCredential.expiresAt,
       revokedAt: agentCredential.revokedAt,
@@ -304,11 +309,11 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .leftJoin(agentCredential, eq(agentCredential.id, agent.id))
     .where(and(eq(agent.boardId, boardId), isNull(agent.disabledAt)))
     .orderBy(asc(agent.createdAt), asc(agent.id));
-  const projects = await listProjects(db, actor);
-  const replies = await db
+  const boardProjects = listProjects(db, actor);
+  const boardReplies = db
     .select({
       taskId: taskEvent.taskId,
-      question: question.body,
+      question: sql`${question.body}`.mapWith(question.body).as("question_body"),
       askedAt: question.occurredAt,
       body: taskEvent.body,
       reviewDecision: taskEvent.reviewDecision,
@@ -321,7 +326,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .innerJoin(question, eq(question.id, taskEvent.questionId))
     .where(and(eq(task.boardId, boardId), eq(taskEvent.kind, "reply")))
     .orderBy(desc(taskEvent.occurredAt));
-  const reports = await db
+  const boardReports = db
     .select({
       taskId: taskEvent.taskId,
       at: taskEvent.occurredAt,
@@ -340,15 +345,18 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       ),
     )
     .orderBy(asc(taskEvent.sequence));
-  const now = new Date();
+  const boardSnoozed = db.select({ questionId: snooze.questionId, until: snooze.until })
+    .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
+    .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),
+      eq(taskState.status, "waiting_for_input"), gt(snooze.until, now)));
+  const [agents, projects, replies, reports, snoozed] = await db.batch([
+    boardAgents, boardProjects, boardReplies, boardReports, boardSnoozed,
+  ]);
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
     boardId,
-    snoozed: await db.select({ questionId: snooze.questionId, until: snooze.until })
-      .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
-      .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),
-        eq(taskState.status, "waiting_for_input"), gt(snooze.until, now))),
+    snoozed,
     readyPrerequisites: readyPrerequisites(tasks, agents, now),
     agents: agents.map((a) => {
       const lastSeenAt = [a.lastUsedAt, a.oauthUsedAt].reduce<Date | null>(

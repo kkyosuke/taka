@@ -478,12 +478,18 @@ window.takaBoard = (() => {
       alert.hidden = false;
     }
   }
-  let hayatePoll;
-  async function sync(force = false) {
+  let hayatePoll, activeBoardRead;
+  async function sync(force = false, manual = false) {
+    if (loading && !force) {
+      // A deliberate pull joins the same request as polling or window focus.
+      // Its result still goes through the original editing/sending guards.
+      if (!manual || !activeBoardRead) return;
+      activeBoardRead.manual = true;
+      return activeBoardRead.result;
+    }
     if (
       !force &&
-      (loading ||
-        sending ||
+      (sending ||
         $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
         document.hidden ||
         document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
@@ -493,6 +499,12 @@ window.takaBoard = (() => {
             document.querySelector("dialog[open]"))))
     )
       return;
+    const read = { manual };
+    activeBoardRead = read;
+    read.result = fetchSnapshot(force, read);
+    return read.result;
+  }
+  async function fetchSnapshot(force, read) {
     const ticket = ++generation;
     loading = true;
     if (!data && initialError) {
@@ -521,7 +533,7 @@ window.takaBoard = (() => {
       boardRefreshFailed = false;
       if (!force && serialized === lastSnapshot) {
         if (recovered) renderTodo();
-        return;
+        return true;
       }
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
@@ -557,10 +569,14 @@ window.takaBoard = (() => {
       }
       return true;
     } catch {
-      if (ticket === generation) failure();
+      if (ticket === generation) {
+        if (!read.manual || !data) failure();
+        return false;
+      }
     } finally {
       if (ticket === generation) {
         loading = false;
+        activeBoardRead = null;
         window.takaPwaStartup?.ready?.();
       }
     }
@@ -975,6 +991,7 @@ window.takaBoard = (() => {
     setDate();
     refresh();
     route();
+    installBoardPullRefresh(() => sync(false, true));
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());
