@@ -1,5 +1,4 @@
 /* Settings sit on the same board. Only the foreground scrolls past the sky. */
-#settings-menu [data-last] { background:#e9f1ff; color:var(--blue); }
 .settings-scene {
   position:relative;
   isolation:isolate;
@@ -34,7 +33,7 @@
   background:url(/live/settings-hills.svg) center bottom / 100% 100% no-repeat;
   mask-image:linear-gradient(90deg,transparent,black 18%);
 }
-.settings-hayate {
+.settings-hayate, .companion-picker {
   --wing:34deg;
   --thrust:0;
   position:absolute;
@@ -73,7 +72,6 @@
 .settings-hayate > [data-companion-art] { display: contents; }
 :is(.settings-hayate,.settings-traveler) use { transform-origin:1057px 500px; transform:rotate(var(--wing)); }
 :is(.settings-hayate,.settings-traveler) .hayate-thrust { opacity:var(--thrust); }
-#settings-content:has(.settings-scene) .s-banner img { display:none; }
 #account-controls {
   --account-accent:var(--accent,var(--blue));
   color:var(--bright,var(--ink));
@@ -173,12 +171,9 @@
     & .bird { visibility:hidden; }
   }
   html:has(#page-settings:is(:not([hidden]),.settings-departure) .settings-scene) {
-    --scene-height:clamp(145px,min(30dvh,61vw),245px);
+    --scene-height:clamp(86px,min(22dvh,50vw),190px);
     --settings-clearance:calc(110px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
     scroll-padding-block:calc(var(--board-header-offset) + var(--scene-height) + 4px) var(--settings-clearance);
-  }
-  html:has(#settings-content #display-settings) {
-    --scene-height:clamp(145px,min(100dvh - 655px,53vw),224px);
   }
   body:has(#page-settings:not([hidden]) .settings-scene) main {
     padding-bottom:var(--settings-clearance);
@@ -201,7 +196,7 @@
     z-index:2;
     top:var(--board-header-offset);
     margin:0 -5.556% 12px;
-    height:var(--scene-height,clamp(145px,min(30dvh,61vw),245px));
+    height:var(--scene-height);
     border-radius:0;
     background:linear-gradient(#a6dcff,#e6f6ff 80%);
   }
@@ -228,11 +223,13 @@
     opacity:.65;
   }
   .settings-hills { border-radius:0; mask-image:none; }
-  .settings-hayate { height:min(47%,25vw); top:71%; }
+  @media (max-height:680px) {
+    .settings-hills { mask-image:linear-gradient(90deg,transparent 40%,black 72%); }
+  }
+  .settings-hayate, .companion-picker { height:min(47%,25vw); top:71%; }
   .settings-up { margin:3px 0 0 calc(5% - 6px); font-size:14px; }
-  .settings-scene .s-page-heading { margin:0 0 0 5%; width:91%; min-height:40px; }
+  .settings-scene .s-page-heading { margin:0 0 0 5%; width:91%; }
   #settings-content .settings-scene h1 { max-width:70%; font-size:clamp(18px,5.45vw,23px); }
-  .settings-scene .s-primary { position:absolute; top:4px; right:4%; }
   /* The board can already lay out the return target behind this inert page. */
   #page-settings[hidden].settings-departure {
     display:block !important;
@@ -277,13 +274,13 @@
   body:has(.from-orb[open]) :is([data-settings-companion-anchor],.settings-traveler) { visibility:hidden; }
 }
 @media (max-height:540px) and (max-width:800px) {
-  .settings-scene { position:relative; top:auto; }
+  .settings-scene { position:relative; top:auto; margin-bottom:8px; }
   html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
 }
 
 /* Device and email opt-ins are independent. */
 .device-push { padding-block: 4px 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
-.device-push h3 { display:flex; align-items:center; gap:10px; margin:0; }
+#notices .device-push h3 { display:flex; align-items:center; gap:10px; margin:0; }
 .device-push h3 small {
   padding: 3px 9px;
   color:#425575;

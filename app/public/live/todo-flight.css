@@ -95,7 +95,7 @@
     z-index: 1;
   }
   /* On phones Hayate lives in the orb or in the scene, never both. */
-  #overview > img, #settings-content .s-banner > img { display: none; }
+  #overview > img { display: none; }
   #page-todo:has(.outgoing) :is(#todo-compact-status, .paused img),
   #page-todo:has(.todo-flight-stage[data-phase="paused"]) .paused img,
   #page-todo .deck:not(.outgoing) .hawk,

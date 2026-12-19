@@ -19,7 +19,7 @@ async function checkLayout(page: Page, name: string, width: number) {
       if (width < 44 || height < 44) issues.push(label + " " + width + "x" + height);
     }
     for (const el of document.querySelectorAll<HTMLElement>(
-      ".s-page-heading, .plan-tools, .dependency-title, .voice-field, .plugin-code, .account-heading, .account-history a, #page-schedules .title",
+      ".s-page-heading, .s-list-heading, .plan-tools, .dependency-title, .voice-field, .plugin-code, .account-heading, .account-history a, #page-schedules .title",
     )) {
       if (!el.offsetWidth) continue;
       const rect = el.getBoundingClientRect();
@@ -42,7 +42,9 @@ async function checkLayout(page: Page, name: string, width: number) {
         return .2126 * r + .7152 * g + .0722 * b;
       };
       for (const label of document.querySelectorAll<HTMLElement>(
-        "#settings-content > .s-line strong, #settings-content > .s-line small, #settings-content .s-back, .s-lead, #settings-content .s-note, #page-schedules .title time",
+        `#settings-content > .s-line :is(strong,small), #settings-content :is(.s-back,.settings-up,.s-note),
+         #settings-content .s-list-heading h2, #settings-content .s-list :is(strong,small,.s-state),
+         .s-lead, #page-schedules .title time`,
       )) {
         if (!label.offsetWidth || !label.offsetHeight) continue;
         const color = getComputedStyle(label).color.match(/\d+/g)!.slice(0,3).map(Number);

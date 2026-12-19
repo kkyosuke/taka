@@ -1,60 +1,58 @@
 // Loaded only on the authenticated board. Keep the menu origin separate from
 // currentPage: a detail, a draft and a tab can all have different URLs.
 window.takaSettings = (() => {
-  const menu = document.querySelector("#settings-menu");
   const content = document.querySelector("#settings-content");
   const profile = document.querySelector("#profile");
   const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
-  let origin, returnToMenu, motion;
-  function heading(back, title, action, section) {
-    const display = section === "display";
-    const {front} = window.takaCompanion.current;
-    const picker = `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
+  let origin, motion;
+  function companionPicker() {
+    const { options } = window.takaCompanion;
+    return `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
       <button type="button" data-companion-step="-1" aria-label="前のキャラクター">${icon("M15 6l-6 6 6 6")}</button>
+      <div class="settings-hayate" data-settings-companion-anchor aria-hidden="true">${artwork()}<i>✦</i><i>✦</i></div>
       <div class="companion-preview">
-        <img data-settings-companion-anchor src="${front}" alt="" width="52" height="56">
         <span role="status"></span>
+        <span class="companion-dots" role="img">${options.map(() => "<i></i>").join("")}</span>
       </div>
       <button type="button" data-companion-step="1" aria-label="次のキャラクター">${icon("M9 6l6 6-6 6")}</button>
     </div>`;
+  }
+  function heading(back, title, section) {
+    const nested = back === "agents";
+    const display = section === "display";
     return `<div class="settings-scene${display ? " settings-display-scene" : ""}">
-      <a class="settings-up" href="#${back}" aria-label="設定メニューに戻る">
-        ${icon("M5 15l7-7 7 7")}設定メニュー
+      <a class="settings-up" href="#${back}" aria-label="${nested ? "AIエージェント管理に戻る" : "元の画面に戻る"}">
+        ${icon("M5 15l7-7 7 7")}${nested ? "一覧に戻る" : "戻る"}
       </a>
-      <div class="s-page-heading">${title}${action}${display ? picker : ""}</div>
+      <div class="s-page-heading">${title}</div>
       <div class="settings-land" aria-hidden="true">
         <div class="settings-hills"></div>
         ${display ? "" : `<div class="settings-hayate" data-settings-companion-anchor><span data-companion-art="front">${artwork()}</span><i>✦</i><i>✦</i></div>`}
       </div>
+      ${display ? companionPicker() : ""}
     </div>`;
   }
   function back() {
-    if (history.state?.settingsEntry) history.back();
-    else location.hash = content.querySelector(".settings-up").hash;
+    const target = content.querySelector(".settings-up").hash;
+    const fromAgents = target === "#agents" && history.state?.from === "settings";
+    if (history.state?.settingsEntry || fromAgents) history.back();
+    else location.hash = target;
   }
   function navigate(link, route) {
     if (link.matches(".settings-up")) {
-      returnToMenu = location.hash;
       back();
       return true;
     }
-    if (!sections.has(link.hash.slice(1)) || !link.closest(".preferences-list")) return false;
+    if (!sections.has(link.hash.slice(1)) || !link.closest(".preferences-list, .mcp-link")) return false;
     if (!sections.has(location.hash.slice(1))) {
-      origin = { hash: location.hash, y: scrollY };
+      origin = { hash: location.hash, y: scrollY, opener: link.matches(".mcp-link") ? link : profile };
       history.pushState({ settingsEntry: true }, "", link.hash);
     } else {
       history.replaceState(history.state, "", link.hash);
     }
     route();
     return true;
-  }
-  function reopen(hash) {
-    if (!hash || document.querySelector("dialog[open]")) return;
-    const selected = Array.from(menu.querySelectorAll("a")).find(a => a.hash === hash);
-    for (const link of menu.querySelectorAll("a")) link.toggleAttribute("data-last", link === selected);
-    profile.click();
-    selected?.focus({ preventScroll: true });
   }
   // Keep the hero where it is while scrolling long forms. If Todo changed
   // while settings were open, always measure its new bird, not a saved point.
@@ -80,7 +78,7 @@ window.takaSettings = (() => {
     delete document.body.dataset.settingsFlight;
     window.takaTodoFlight.update();
   }
-  function fly(start, entering, menuHash, scroll) {
+  function fly(start, entering, scroll) {
     const bird = document.createElement("div");
     bird.className = "settings-traveler";
     bird.setAttribute("aria-hidden", "true");
@@ -124,15 +122,12 @@ window.takaSettings = (() => {
       bird.style.setProperty("--wing", (34 * ground + arc * (24 + Math.sin(p * 7 * Math.PI) * 20)) + "deg");
       bird.style.setProperty("--thrust", 1 - ground);
       if (p < 1) motion.frame = requestAnimationFrame(draw);
-      else {
-        finish();
-        reopen(menuHash);
-      }
+      else finish();
     }
     draw(begin);
   }
   function before(target, previous) {
-    const entering = sections.has(target);
+    const entering = sections.has(target) || target === "mcp";
     const leaving = previous === "settings" && !!content.querySelector(".settings-scene");
     if (!entering && !leaving) {
       finish();
@@ -141,16 +136,17 @@ window.takaSettings = (() => {
     const scroll = scrollY;
     const start = motion?.bird.getBoundingClientRect() || destination();
     finish();
-    const menuHash = returnToMenu;
-    returnToMenu = null;
-    const animate = previous && entering !== leaving && target !== "mcp" && phone.matches &&
+    const animate = previous && entering !== leaving && phone.matches &&
       !reducedMotion.matches && !document.hidden && start.height;
     if (animate) document.body.dataset.settingsFlight = entering ? "in" : "out";
     return () => {
-      if (leaving && origin?.hash === location.hash) scrollTo(0, origin.y);
+      if (leaving && origin?.hash === location.hash) {
+        scrollTo(0, origin.y);
+        if (!entering && (document.activeElement === document.body || content.contains(document.activeElement)))
+          origin.opener.focus({ preventScroll: true });
+      }
       if (entering && previous) content.querySelector(".settings-up")?.focus({preventScroll:true});
-      if (animate) fly(start, entering, menuHash, scroll);
-      else reopen(menuHash);
+      if (animate) fly(start, entering, scroll);
     };
   }
   for (const media of [phone, reducedMotion]) media.addEventListener("change", finish);
