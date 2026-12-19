@@ -134,6 +134,8 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/board-loading.css">
       <link rel="stylesheet" href="/live/todo-flight.css">
       <link rel="stylesheet" href="/live/todo-greeting.css">
+      <link rel="stylesheet" href="/live/hayate.css">
+      <script src="/live/hayate.js" defer></script>
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,

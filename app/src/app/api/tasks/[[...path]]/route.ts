@@ -1,6 +1,7 @@
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
-import { intakeAdvisor } from "@/lib/runtime";
+import { askBoard } from "@/server/tasks/ask";
+import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
 import { accepted, consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
@@ -64,6 +65,8 @@ async function respond(request: Request, context: Context) {
       return consentRequired();
     const { path = [] } = await context.params;
     const [id, action] = path;
+    if (id === "ask" && path.length === 1 && method === "POST")
+      return json(await askBoard(db, actor, await parseBody(request), hayateEnv()));
     if (id === "templates") {
       if (path.length === 1 && method === "GET") return json(await templates(db, actor));
       if (path.length === 1 && method === "POST") return json(await templates(db, actor, await parseBody(request)), 201);
@@ -103,6 +106,7 @@ async function respond(request: Request, context: Context) {
         if (id === "board") return json({
           ...await boardSnapshot(db, actor),
           geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
+          hayateUsesGemini: (hayateEnv() as {TAKA_STAGE?:string}).TAKA_STAGE==="dev" && Boolean(intakeAdvisor()),
         });
         const record = await detail(db, actor, id);
         return json(actor.userId

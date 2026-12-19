@@ -673,3 +673,25 @@ test("QUICK project routing preserves a human choice, rejects foreign or incompl
   await assert.rejects(writeTask(db, execution.actor, { projectId: ownerTag.id }, separate.id), { status: 403 });
   assert.equal((await detail(db, human, separate.id)).projectId, primary.id);
 });
+
+test("ハヤテの自由質問は本人の同意とdev設定が必要で、別ボードの情報を含めない", async (t) => {
+  const { askBoard } = await import("../../src/server/tasks/ask.ts");
+  const { sqlite, db, owner } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  for (const [actor, title] of [[human, "対象の文章"], [await owner("v"), "別の秘密"]] as const)
+    await saveRequest(db, actor, { requestId: crypto.randomUUID(), title });
+  const input = { question: "今日の予定は？", consent: true };
+  let payload = "";
+  const env = { TAKA_STAGE:"dev", GEMINI_API_KEY:"test", INTAKE_GATEWAY:"taka-intake-dev",
+    AI: { gateway: () => ({ run: async (request: unknown) => {
+      payload = JSON.stringify(request);
+      return Response.json({ candidates: [{ finishReason:"STOP", content: { parts: [{ text:"回答" }] } }] });
+    } }) } };
+  await assert.rejects(askBoard(db, human, { ...input, consent:false }, env), {status:400});
+  await assert.rejects(askBoard(db, human, input, {}), {status:503});
+  assert.equal(payload, "");
+  assert.deepEqual(await askBoard(db, human, input, env), {answer:"回答"});
+  assert.match(payload, /対象の文章/);
+  assert.doesNotMatch(payload, /別の秘密/);
+});
