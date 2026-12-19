@@ -49,7 +49,11 @@ test("Todoの返信中だけソフトキーボードに合わせて下部ナビ�
   await visual(300);
   await expect(nav).toBeVisible();
   await visual(0);
+  const orbMotion = () => nav.locator(".home-icon").evaluate(orb =>
+    ["::before", "::after"].map(layer => getComputedStyle(orb, layer).animationPlayState));
+  expect(await orbMotion()).toEqual(["running", "running"]);
   await reply.fill("入力途中の下書き");
+  expect(await orbMotion()).toEqual(["paused", "paused"]);
   await expect(reply).toBeFocused();
   await expect(nav).toBeVisible();
 
