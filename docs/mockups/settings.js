@@ -38,20 +38,6 @@ const preferences = (() => {
     ["#8354d6", "紫"],
     ["#09977d", "緑"],
     ["#e88719", "オレンジ"],
-    ["#dc4e73", "ピンク"],
-    ["#56718e", "グレー"],
-    ["#38a2d0", "水色"],
-    ["#12677d", "青緑"],
-    ["#173b7a", "紺"],
-    ["#a059b9", "すみれ色"],
-    ["#a62b65", "濃いピンク"],
-    ["#b93a3a", "赤"],
-    ["#d46b52", "コーラル"],
-    ["#915035", "茶色"],
-    ["#d9a217", "黄色"],
-    ["#798020", "オリーブ"],
-    ["#527f3c", "黄緑"],
-    ["#3a474c", "チャコール"],
   ];
   const projects = live
     ? []
@@ -409,19 +395,17 @@ const preferences = (() => {
   }
   function projectColors(current) {
     const selected = /^#[0-9a-f]{6}$/i.test(current) ? current : palette[0][0];
-    const normalized = selected.toLowerCase();
-    const colors = palette.some(([value]) => value === normalized)
-      ? palette.map(([value, name]) => [
-          value === normalized ? selected : value,
-          name,
-        ])
-      : [...palette, [selected, `現在の色 (${selected})`]];
-    return `<fieldset><legend>タグの色</legend><div class="s-project-colors">${colors
-      .map(
-        ([value, name]) =>
-          `<input aria-label="${name}" title="${name}" style="--accent:${value}" type="radio" value="${value}" name="color" ${value === selected ? "checked" : ""}>`,
-      )
-      .join("")}</div></fieldset>`;
+    const color = selected.toLowerCase();
+    const custom = !palette.some(([value]) => value === color);
+    return `<fieldset><legend>タグの色</legend><div class="s-project-colors">
+      ${palette.map(([value,name]) =>
+        `<input aria-label="${name}" title="${name}" style="--accent:${value}" type="radio" value="${value}" name="color" ${value === color ? "checked" : ""}>`
+      ).join("")}
+      <label class="project-picker" title="その他の色">
+        <input type="color" name="customColor" aria-label="その他の色" value="${color}">
+        <span aria-hidden="true" style="--accent:${color}">${custom ? "✓" : "+"}</span>
+      </label>
+    </div></fieldset>`;
   }
   function edit(action, i) {
     const project = projects[i];
@@ -443,20 +427,23 @@ const preferences = (() => {
     }[action];
     const defaults = project?.defaults;
     const colors = isTag ? projectColors(project?.color) + (live ? `
-      <label>アイコン<input name="icon" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="project-upload">
+        <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
+        <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
+        <input name="icon" type="file" accept="image/png,image/jpeg,image/webp">
+      </label>
       ${defaults?.icon ? '<label><input type="checkbox" name="removeIcon">アイコンを削除</label>' : ""}
       <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
       ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
-      <label>リポジトリ<input name="repository" maxlength="160" placeholder="例　team/app" value="${escape(defaults?.repository || "")}"></label>
       <label>作業・レビューのルール<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
-      <small>リポジトリとルールはAIがタスク詳細から参照できます。秘密情報を含めないでください。</small>` : "") : "";
+      <small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
     modal(
       title,
       `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,
       project || action === "name" ? "保存" : "追加",
       async (name, data) => {
         if (live && (isTag || action === "agent")) {
-          const body = isTag ? { name, color: data.get("color") } : { name };
+          const body = isTag ? { name, color: data.get("color") || data.get("customColor") } : { name };
           if (isTag) {
             let icon = data.has("removeIcon") ? null : defaults?.icon ?? null;
             const file = data.get("icon");
@@ -472,7 +459,7 @@ const preferences = (() => {
               icon = canvas.toDataURL();
             }
             body.defaults = {icon, agentId:data.get("defaultAgent") || null,
-              repository:data.get("repository"), instructions:data.get("instructions")};
+              instructions:data.get("instructions")};
           }
           const path = isTag
             ? "projects" + (project ? "/" + project.id : "")
@@ -490,7 +477,7 @@ const preferences = (() => {
         if (isTag) {
           if (projects.some((p) => p !== project && p.name === name))
             return "同じ名前のプロジェクトがあります。";
-          const attrs = { name, color: data.get("color") };
+          const attrs = { name, color: data.get("color") || data.get("customColor") };
           if (project) Object.assign(project, attrs);
           else projects.push({ ...attrs, ids: [] });
           show("projects");
@@ -507,6 +494,39 @@ const preferences = (() => {
         }
       },
     );
+    if (isTag) {
+      const picker = editor.querySelector("[name=customColor]");
+      const mark = picker.nextElementSibling;
+      const radios = editor.querySelectorAll("[name=color]");
+      picker.oninput = () => {
+        for (const radio of radios) radio.checked = false;
+        mark.style.setProperty("--accent",picker.value);
+        mark.textContent = "✓";
+      };
+      for (const radio of radios) radio.onchange = () => {
+        mark.textContent = "+";
+        picker.value = radio.value;
+      };
+      const file = editor.querySelector("[name=icon]");
+      if (file) {
+        const tile = editor.querySelector(".project-upload .s-tile");
+        const initial = tile.innerHTML;
+        file.onchange = () => {
+          const image = file.files[0];
+          tile.innerHTML = initial;
+          if (!image || image.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(image.type)) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (file.files[0] !== image) return;
+            const img = new Image();
+            img.alt = "選択したアイコン";
+            img.src = reader.result;
+            tile.replaceChildren(img);
+          };
+          reader.readAsDataURL(image);
+        };
+      }
+    }
     editor.querySelector("input").value =
       action === "name" ? demoName : project?.name || "";
   }
