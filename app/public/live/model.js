@@ -894,6 +894,7 @@ window.takaBoard = (() => {
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,
+    availableAgents: () => data?.agents ?? [],
     snoozed: () => data?.snoozed ?? [],
     initialPanel,
     showTodoLoading,

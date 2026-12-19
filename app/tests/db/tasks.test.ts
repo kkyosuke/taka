@@ -703,3 +703,17 @@ test("ハヤテの自由質問は本人の同意とdev設定が必要で、別�
   assert.match(payload, /対象の文章/);
   assert.doesNotMatch(payload, /別の秘密/);
 });
+
+test("依頼時の担当指定は同一ボードに限り、振り分け処理を起動しない", async t => {
+  const {sqlite, db, owner} = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const target = await manage(db, human, ["agents"], "POST", {name:"担当"});
+  assert.ok("id" in target);
+  const input = { requestId:crypto.randomUUID(), quickText:"予定の確認", assignedAgentId:target.id };
+  await assert.rejects(saveRequest(db, await owner("v"), input), {status:400});
+  const result = await saveRequest(db, human, input, undefined, () => assert.fail("自動振り分け"));
+  assert.equal(result.assignedAgentId, target.id);
+  assert.equal((await saveRequest(db, human, input)).id, result.id);
+  await assert.rejects(saveRequest(db, human, {requestId:crypto.randomUUID(),title:"相談",intake:true,assignedAgentId:target.id}), {status:400});
+});
