@@ -73,22 +73,24 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
-test("Gemini 疎通確認は dev の手動実行に限定し、デプロイと秘密情報を分離する", () => {
+test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
   assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
   assert.equal(others.verify.if, "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'");
   assert.equal(check.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && inputs.target == 'dev' && github.ref_type == 'branch'");
-  assert.equal(check.environment, "dev");
+    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))");
+  assert.equal(check.environment, "${{ inputs.target }}");
   assert.equal(check.steps.length, 3);
   assert.deepEqual(check.steps.slice(0, 2), others.verify.steps.slice(0, 2));
   assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
   assert.deepEqual(check.steps[2].env, {
+    TAKA_STAGE: "${{ inputs.target }}",
     CLOUDFLARE_CUSTOM_DOMAIN: "${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}",
     TAKA_CRON_SECRET: "${{ secrets.TAKA_CRON_SECRET }}",
   });
   assert.doesNotMatch(JSON.stringify([others.verify, flow.env, check]), /CF_AIG_TOKEN|GEMINI_API_KEY|CLOUDFLARE_API_TOKEN|PULUMI|R2_SECRET/);
-  assert.equal(others.deploy.steps.at(-1).env.GEMINI_API_KEY, "${{ env.TARGET == 'dev' && secrets.GEMINI_API_KEY || '' }}");
+  for (const job of [others.deploy, others.deploy_prd])
+    assert.equal(job.steps.at(-1).env.GEMINI_API_KEY, "${{ secrets.GEMINI_API_KEY }}");
 });
 test("デプロイ直前の照合: 一致のみ反映し、古い実行は成功のままスキップする", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-release-head-"));
