@@ -1,0 +1,1 @@
+ALTER TABLE `schedule_revision` ADD `owner_edited` integer DEFAULT false NOT NULL;

@@ -38,6 +38,7 @@ export const scheduleRevision = sqliteTable(
     effectiveAt: integer("effective_at", { mode: "timestamp_ms" }).notNull(),
     boardId: text("board_id").notNull(),
     changedBy: text("changed_by").notNull(),
+    ownerEdited: integer("owner_edited",{mode:"boolean"}).notNull().default(false),
     enabled: integer("enabled", { mode: "boolean" }).notNull(),
     projectId: text("project_id"),
     title: text("title").notNull(),
