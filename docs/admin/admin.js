@@ -753,7 +753,10 @@ $("nav").innerHTML =
       ([key, label]) =>
         `${key === "operators" ? "<hr><small>管理設定</small>" : ""}<a data-page="${key}" aria-label="${label}" title="${label}">${icon(key)}<span>${label}</span></a>`,
     )
-    .join("");
+    .join("") +
+  (document.body.dataset.role === "admin"
+    ? `<a href="/admin/support" aria-label="お問い合わせ" title="お問い合わせ">${icon("next")}<span>お問い合わせ</span></a>`
+    : "");
 $("#divider").innerHTML = icon("next");
 $("#collapse").innerHTML = icon("collapse");
 $("#collapse").onclick = (e) => {
