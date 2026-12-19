@@ -104,8 +104,34 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   expect(samples).toHaveLength(8);
   await page.setViewportSize({width:1280,height:840});
   await page.goto("/admin");
-  const panel=page.locator(".quality");
+  const panel=page.locator(".quality:not(.measured)");
   await expect(panel).toContainText("検索 ／ 0件");
   await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
   await capture(page,"quality");
+});
+
+test("相談と担当振り分けの概算を単価から別々に試算する",async ({page})=>{
+  await operator(page,194);
+  await page.route("**/api/admin?section=dashboard*",async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    json.data.performance=["ask","intake"].map((channel,i)=>({
+      channel,version:"gemini-flash-lite-latest / prompt 1",n:12,p50:500,p95:4000,
+      usage:{measured:10,input:100000*(i+1),output:10000},
+    }));
+    await route.fulfill({response,json});
+  });
+  await page.goto("/admin");
+  const panel=page.locator(".measured");
+  await expect(panel).toContainText("使用量不明 2件");
+  await page.getByLabel(/入力単価/).fill("100");
+  await page.getByLabel(/出力単価/).fill("300");
+  await expect(panel.locator("output")).toHaveText(["概算 13 円","概算 23 円"]);
+  for (const width of [390,1280]) {
+    await page.setViewportSize({width,height:950});
+    await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
+    await capture(page,"cost-"+width);
+  }
+  await page.getByLabel(/入力単価/).fill("-1");
+  await expect(panel.locator("output").first()).toContainText("入力してください");
 });

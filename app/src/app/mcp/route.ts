@@ -1,3 +1,4 @@
+import { sampleServer } from "@/server/metrics";
 import { getAttachmentBucket } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
 import { listAttachments, readAttachment, submitArtifact } from "@/server/attachments/service";
@@ -66,6 +67,7 @@ async function respond(request: Request) {
     if (!(await accepted(db, { boardId: actor.boardId })))
       return consentRequired();
     return await handleMcp(request, {
+      observeTool: (name, failed, elapsed) => sampleServer(db,{channel:"mcp",result:name+(failed?"/error":"/ok"),elapsed}),
       inbox: () => agentInbox(db, actor),
       hasPendingReplies: () => hasPendingReplies(db, actor),
       schedules: (enabled) => listSchedules(db, actor, enabled),

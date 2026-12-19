@@ -314,10 +314,33 @@ function drawChart() {
   };
 }
 const periods = [7, 30, 90];
+function performancePanel(rows) {
+  const names={ask:"Gemini 相談",intake:"Gemini 担当振り分け",mcp:"MCP ツール"};
+  const latency=ms=>ms===60000?"12秒超":"≤ "+ms+" ms";
+  return `<section class="panel pad quality measured"><h2>処理時間と概算費用</h2>
+    <p>過去${period}日間の呼び出し。5件以上の区分で、中央値と95パーセンタイルの区間上限を表示します。</p>
+    ${rows.length?rows.map((r,i)=>`<div class="breakdown"><div><strong>${esc(names[r.channel])}</strong>
+      <small>${esc(r.version)}</small><div>中央値 ${latency(r.p50)}　p95 ${latency(r.p95)}</div>
+      ${r.usage?`<div>入力 ${r.usage.input} ・出力 ${r.usage.output} トークン ／ 使用量不明 ${r.n-r.usage.measured}件</div>
+      <output data-cost="${i}">単価未入力</output>`:r.channel==="mcp"?"":"<div>使用量不明または計測5件未満</div>"}</div>
+      <b>${r.n} 件</b></div>`).join(""):"<p>表示できる集計はまだありません。</p>"}
+    ${rows.some(r=>r.usage)?`<p>同一単価で計測できた分のみ試算します。割引・思考トークンなどを除いた参考値です。単価は保存しません。</p>
+    <div class="unit-prices">${["入力","出力"].map((name,i)=>`<label>${name}単価（円／100万トークン）<input type="number" min="0" max="1000000000" step="any" data-price="${i}"></label>`).join("")}</div>`:""}
+    </section>`;
+}
+function updateEstimate() {
+  const [a,b]=Array.from(main.querySelectorAll("[data-price]"),field=>field.validity.valid?field.valueAsNumber:NaN);
+  main.querySelectorAll("[data-cost]").forEach(out=>{
+    const {input,output}=store.performance[+out.dataset.cost].usage;
+    out.textContent=Number.isFinite(a+b)?"概算 "+((input*a+output*b)/1000000).toLocaleString("ja-JP",{maximumFractionDigits:6})+" 円":"単価を入力してください";
+  });
+}
 function qualityPanel(rows) {
-  const sources={intent:"端末の判定",feedback:"意図の回答",ask:"Gemini 相談"};
+  const sources={intent:"端末の判定",feedback:"意図の回答",ask:"Gemini 相談",intake:"Gemini 担当振り分け",device:"画面幅・入力",create:"作成案の操作",mcp:"MCP ツール"};
   const names={greeting:"挨拶・お礼",help:"使い方",summary:"集計",create:"作成",ask:"相談",keyword:"自動検索",search:"検索",
     ai_create:"AI 作成",ai_search:"AI 検索",ai_summary:"AI 集計",shown:"表示",zero:"0件",some:"該当あり",text:"文章回答",
+    ok:"成功",error:"失敗",edit:"編集",save:"登録成功",switch:"質問へ変更",recommend:"推薦",abstain:"推薦なし",failed:"取得失敗",rate_limit:"利用上限",
+    small_voice:"768px未満・音声あり",small_text:"768px未満・文字",large_voice:"768px以上・音声あり",large_text:"768px以上・文字",
     search_tasks:"検索ツール",show_group:"集計ツール",suggest_task:"作成ツール"};
   const name=k=>esc(names[k]||k);
   return `<section class="panel pad quality"><h2>相棒の応答と評価</h2>
@@ -325,7 +348,7 @@ function qualityPanel(rows) {
     ${rows.length?rows.map(r=>{
       const [actual,outcome]=r.result.split("/");
       return `<div class="breakdown"><div><strong>${esc(sources[r.channel])}</strong> <small>${esc(r.version)}</small>
-        <div>${name(actual)}${r.channel==="feedback"?" → 希望 ／ ":" ／ "}${name(outcome)}</div></div><b>${r.n} 件</b></div>`;
+        <div>${name(actual)}${outcome?(r.channel==="feedback"?" → 希望 ／ ":" ／ ")+name(outcome):""}</div></div><b>${r.n} 件</b></div>`;
     }).join(""):"<p>表示できる集計はまだありません。</p>"}</section>`;
 }
 function jobPanel(h) {
@@ -357,7 +380,7 @@ function refreshDashboard() {
   $(".period-range").textContent = ready ? store.date(period - 1) + " 〜 " + store.date(0) : "—";
   $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
   $(".distribution").innerHTML = distribution(ready);
-  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) + qualityPanel(store.metrics||[]) : "";
+  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) + performancePanel(store.performance||[]) + qualityPanel(store.metrics||[]) : "";
   $(".recent-results").innerHTML = ready
     ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
     : statusTable(config.logs.head, failed, false);
@@ -824,6 +847,7 @@ $("#collapse").onclick = (e) => {
   drawChart();
 };
 main.oninput = (e) => {
+  if (e.target.hasAttribute("data-price")) updateEstimate();
   if (e.target.type === "search") {
     query = e.target.value;
     pageNo = 1;

@@ -1,4 +1,4 @@
-import { metrics } from "../metrics.ts";
+import { metrics, performanceSummary } from "../metrics.ts";
 import { statsDay as jstDay } from "../stats-day.ts";
 import { health } from "../health.ts";
 import { diagnostic } from "../db/schema/telemetry.ts";
@@ -129,6 +129,7 @@ export async function dashboard(db: TaskDatabase, now = new Date(), period=30) {
     series: [cumulative(users), cumulative(tasks), keys],
     portions,
     health: await health(db, now),
+    performance: await performanceSummary(db, now.getTime(), period),
     metrics: await metrics(db,now.getTime(),period),
     logs: recent,
   };
