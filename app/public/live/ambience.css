@@ -82,6 +82,10 @@
   #mobile-sky[data-light=night] { background:linear-gradient(#0a1434,#162d58 61%,#223e68); }
   #mobile-sky[data-light=night] .mobile-sky__clouds { opacity:.085; }
   #mobile-sky[data-light=night] .precipitation { opacity:.5; }
+  /* Settings keeps the previous tab's sky. The moon can sit behind its heading. */
+  body:has(#page-settings:not([hidden])) > #mobile-sky[data-light=night] {
+    &::before, &::after, & .precipitation { opacity:.18; }
+  }
 
   body:has(> #mobile-sky[data-light=night]) {
     --surface:#182a4a;
@@ -98,13 +102,26 @@
       color:var(--bright);
     }
     & #create-editor footer { background:transparent; border-color:var(--edge); }
+    & #plans .plan-edit, & #create-editor .voice-button:not(.voice-active),
+    & :is(#w02,#cards) .review-decision .voice-button:not(.voice-active) { color:var(--accent); }
     & #plans .runs { background:#10213d; }
     & #plans .runs a:hover, & .tabs button[aria-pressed=false]:hover { background:#23395b; }
     & #plans :is(.schedule-description,.runs a) { border-color:var(--edge); }
-    & #w02 :is(.w-return,.w-task-code,#w-title), & #settings-content :is(.s-lead,.s-back,h1,h3),
+    & #w02 :is(.w-return,#w-title), & #settings-content :is(.s-back,h1,h3),
     & #plans .schedule-brief dd, & #plans .runs p, & #list > .empty,
     & #page-dependencies .dependency-header :is(h1,p), & #cards .mobile-task-excerpt { color:var(--bright); }
-    & #settings-content > :is(.s-guide,.s-note,.s-guide-link), & #cards .task-message a,
+    & :is(#settings-content,#page-notices) :is(.s-note,.s-lead,[role=status]),
+    & #settings-content > .s-line small { color:var(--soft); }
+    & #settings-content > :is(.s-line,details), & #settings-content #notices {
+      color:var(--bright); border-color:var(--edge);
+    }
+    & #settings-content > .s-line:is(a,label):hover { background:#23395b; }
+    & #settings-content :is(.s-code,.s-list) { --accent:var(--blue); color:var(--ink); }
+    & #settings-content .s-tile { color:var(--accent); }
+    & #settings-content .s-danger { color:#ffb2a7; }
+    & #settings-content h1 { text-shadow:0 1px 3px #0b1b37; }
+    & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
+    & #settings-content > :is(.s-guide,.s-guide-link), & #cards .task-message a,
     & #list .task-message a, & #plans .task-message a, & #list .mobile-task-message summary,
     & #cards .reply-error { color:var(--accent); }
     & #page-notices :is(#todo-notices,.empty), & #plans > .empty {
@@ -136,6 +153,55 @@
     & #display-settings select, & .task-filter-bar__query, & .task-filter-bar__query input {
       background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
     }
+    & #w02 {
+      --line:var(--edge);
+      & .w-context .w-task-code { background:#10213ddd; color:var(--soft); }
+      & :is(.w-info,.w-feed,.detail-action-card,.task-actions,.detail-utility,.work-card) {
+        background:var(--surface); border-color:var(--edge); color:var(--bright);
+      }
+      & :is(.w-caption,.w-heading,.w-author,.empty,.awaiting) { color:var(--bright); }
+      & :is(.w-empty,.wait-hint,.w-heading small,.w-author time,dt,.detail-utility-muted,
+            .detail-utility-quiet,.work-card p,.detail-utility-list small) { color:var(--soft); }
+      & :is(.w-heading,.w-caption) h2 svg, & :is(.w-summary,.w-empty,.related,.detail-utility) a,
+      & :is(.mine b,.detail-utility-file,.work-card summary,.task-message a) {
+        color:var(--accent);
+      }
+      & :is(dl,.detail-utility-list li) { border-color:var(--edge); }
+      & :is(.w-message strong,.hayate-result span) { color:var(--soft); }
+      & .w-message:not(.w-ask) { background:#10213d; }
+      & .w-ask { background:#483922; color:#fff0c7; }
+      & .w-ask :is(strong,#detail-current-question,a) { color:#ffe49f; }
+      & #detail-current-question:focus { outline-color:#ffdc80; }
+      & :is(.hayate-result,.attachment-selection,.mine .task-message,.detail-utility-count,.plan-label.normal) {
+        background:#213b62; color:var(--bright);
+      }
+      & #w-title { text-shadow:0 1px 3px #0b1b37; }
+      & #edit-request { color:var(--accent); }
+      & .detail-action-card > section,
+      & .detail-action-card :is(.detail-utility-head,.task-buttons,.work-buttons) :is(button,.attachment-choose,.detail-utility-icon) {
+        background:transparent;
+      }
+      & .detail-action-card .attachment-rules summary { color:var(--soft); }
+      & .detail-action-card .work-status[data-paused] { color:#ffcc90; }
+      & :is(.assignment-button,.detail-utility-action,.detail-utility-icon,
+            .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label) {
+        background:#233f6b; color:var(--accent);
+      }
+      & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:#ffb2a7; }
+      & :is(.reply textarea,.work-card textarea,.work-card select) {
+        background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
+      }
+      & .jiku-fence { color:var(--ink); }
+      & .review-decision__choices label {
+        --choice-ink:var(--soft); --choice-soft:#172c4c; --choice-active:#304c73; --choice-edge:#526e92;
+      }
+      & .review-decision__choices label:has([value="request_changes"]) {
+        --choice-ink:#ffcc90; --choice-soft:#392d25; --choice-active:#5a3e25; --choice-edge:#8a6643;
+      }
+      & .review-decision__choices label:has([value="approve"]) {
+        --choice-ink:#9eebcd; --choice-soft:#163739; --choice-active:#1a5248; --choice-edge:#41736b;
+      }
+    }
     & main :is(input, textarea)::placeholder { color:#90a6c8; }
     & [data-mood=watch] #todo-compact-help { background:#423825; }
   }
@@ -151,10 +217,13 @@
 @keyframes snowfall { to { background-position:0 132px,16px 108px; } }
 @keyframes rainfall { to { mask-position:0 270px,24px 306px; } }
 
-#plans .plan-edit { margin:6px 16px 14px; }
+#plans .plan-tools {
+  display:flex; align-items:center; gap:8px; padding:0 16px 10px;
+}
+#plans .plan-edit { margin-left:auto; }
 .plan-agent {
-  display:grid; grid-template-columns:auto 1fr; gap:1px 11px;
-  align-items:center; margin:0 16px 12px; font-size:13px;
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:1px 11px;
+  align-items:center; font-size:13px; overflow-wrap:anywhere; min-width:0;
 }
 .plan-agent .agent { grid-row:span 2; }
 .plan-agent small { font-size:12px; color:var(--muted); }

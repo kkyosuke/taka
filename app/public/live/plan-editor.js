@@ -1,11 +1,19 @@
 function planControls(data) {
-  if (!data || $("#new-plan")) return;
+  // Keep the date and heading in place during the first fetch and retries.
+  const current = $("#new-plan");
+  if (current) {
+    current.disabled = !data;
+    return;
+  }
   const add = document.createElement("button");
   add.id = "new-plan";
-  add.textContent = "＋ 定期予定を追加";
-  add.className = "plan-edit";
+  add.disabled = !data;
+  add.title = "定期予定を追加";
+  add.setAttribute("aria-label", add.title);
+  add.innerHTML = actionIcons.add;
+  add.className = "icon-button";
   add.onclick = () => editPlan();
-  $("#overview").before(add);
+  $("#page-schedules > .title").append(add);
   $("#plans").addEventListener("click", event => {
     const id = event.target.closest("[data-edit-plan]")?.dataset.editPlan;
     if (id) editPlan(liveBoard.overview()?.schedules.find(p=>p.id===id));
@@ -50,7 +58,7 @@ function editPlan(plan) {
       <legend>子タスクの実行順（任意）</legend>
       <small>担当AIが引き受けると最初の子タスクを作り、完了するたびに次を作ります。左の点をドラッグして並べ替えられます。</small>
       <ol></ol>
-      <button type="button" data-add-step>＋ 子タスクを追加</button>
+      <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
       <small data-step-count aria-live="polite"></small>
     </fieldset>
     <p role="alert"></p><button type="submit">保存する</button></form>`;

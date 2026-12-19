@@ -13,7 +13,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await login(page, "tasks@example.test");
   await expect(page.locator(".home-icon")).toHaveAttribute("data-flight", "rest");
   await page.getByText("AI エージェントを登録する").click();
-  await page.getByText("エージェントを追加").click();
+  await page.getByRole("button", { name: "エージェントを追加" }).click();
   await page.getByLabel("エージェント名").fill("Codex");
   await page.getByRole("button", { name: "追加", exact: true }).click();
   await expect(

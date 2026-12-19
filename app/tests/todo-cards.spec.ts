@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.217" } });
@@ -55,6 +56,7 @@ test("Todoの2列表示でカードの高さと返信位置を揃え、送信エ
     .locator("#cards")
     .screenshot({ path: test.info().outputPath("todo-row.png") });
   await checkRow();
+  await capture(page, "todo-answered-desktop");
   await page.setViewportSize({ width: 801, height: 900 });
   const card = cards.filter({ hasText: "別タブ" });
   const draft = "確認しました。\nありがとうございました。";
@@ -64,8 +66,12 @@ test("Todoの2列表示でカードの高さと返信位置を揃え、送信エ
     times: 1,
   });
   const send = card.getByRole("button", { name: "返信", exact: true });
+  await expect(send).toHaveAttribute("title", "返信");
+  await expect(send).toHaveText("");
+  await expect(send.locator("svg")).toBeVisible();
   await send.click();
   await expect(card.getByRole("alert")).toBeVisible();
+  await capture(page, "todo-failure");
   await expect(card.getByRole("textbox")).toHaveValue(draft);
   await checkRow();
   await send.click();

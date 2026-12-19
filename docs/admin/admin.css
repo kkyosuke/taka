@@ -19,7 +19,6 @@ body {
     "Hiragino Sans",
     "Noto Sans CJK JP",
     sans-serif;
-  min-width: 990px;
   font-variant-numeric: tabular-nums;
 }
 button,
@@ -393,6 +392,7 @@ textarea {
   background: #003da9;
 }
 .action.danger {
+  color: white;
   background: #c2373d;
   border-color: #c2373d;
 }
@@ -539,6 +539,21 @@ td:last-child,
 th:last-child {
   text-align: right;
 }
+.table-scroll {
+  overflow-x: auto;
+}
+td:has(.row-action) {
+  padding-block: 4px;
+}
+.row-action {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--blue);
+  border-radius: 10px;
+}
+.row-action:hover { background: #edf4ff; }
 td:last-child button,
 td:last-child .text {
   margin-left: auto;
@@ -795,6 +810,82 @@ textarea {
   .sky {
     margin-inline: 10px;
   }
+}
+@media (max-width: 989px) {
+  body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "brand user exit" "nav nav nav" "main main main";
+    align-items: center;
+  }
+  aside, .workspace { display: contents; }
+  .brand, .fold .brand { grid-area: brand; min-height: 52px; padding: 0 10px; }
+  .fold .brand img + img, .fold .brand span { display: inline; }
+  .sky, .fold .sky {
+    grid-area: exit;
+    display: block;
+    background: none;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    color: var(--blue);
+  }
+  .sky :is(a,button) { display: grid; align-items: center; min-height: 44px; padding: 0 10px; }
+  .sky > :not(a,button), .sky::before, .sky::after, nav hr, nav small,
+  .workspace > header > :not(.profile) { display: none; }
+  header { grid-area: user; height: auto; padding: 0; border: 0; }
+  .profile { min-width: 0; font-size: 12px; }
+  .profile div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  nav { grid-area: nav; display: flex; padding: 0 8px 6px; border-bottom: 1px solid var(--line); }
+  nav a { flex: 1; justify-content: center; height: 44px; margin: 0; padding: 0; }
+  nav span { display: none; }
+  main { grid-area: main; padding: 16px 14px; margin: 0; min-width: 0; }
+  h1 { font-size: 21px; }
+  .titlebar, .split, .pager, .pager .row, .tabs, .dialog-buttons { flex-wrap: wrap; }
+  .titlebar, .filters { gap: 10px; margin-bottom: 16px; }
+  .graphs { grid-template-columns: minmax(0, 1fr); }
+  .stat { padding: 12px; }
+  .spark { display: none; }
+  .search { flex: 1 1 230px; min-width: 0; }
+  .tabs button, .action, .plain, .modal-head button { min-height: 44px; }
+  .modal-head button { min-width: 44px; }
+  .modal-head, .modal-body, .dialog-buttons { padding: 12px; }
+  .table-scroll { container-type: inline-size; }
+  .table-scroll table { min-width: 700px; }
+  .table-scroll .empty { padding: 36px 16px; }
+  .table-scroll .empty > div {
+    position: sticky;
+    left: 16px;
+    max-width: calc(100cqi - 32px);
+  }
+  .table-scroll th:last-child,
+  .table-scroll td:last-child:not(.empty) {
+    position: sticky;
+    right: 0;
+    background: var(--column-bg, white);
+  }
+  .table-scroll th:last-child { --column-bg: #f4f7fc; }
+  /* Separate the pinned action from cells sliding underneath it. */
+  .table-scroll :is(th, td):last-child:not(.empty)::before {
+    content: "";
+    position: absolute;
+    inset: 0 100% 0 auto;
+    width: 16px;
+    border-right: 1px solid var(--line);
+    background: linear-gradient(to right, transparent, var(--column-bg, white));
+    pointer-events: none;
+  }
+  .empty button { min-height: 44px; }
+  .pager .row { gap: 4px; }
+}
+@media (max-width: 580px) {
+  .brand img + img, .fold .brand img + img, .profile .avatar { display: none; }
+  .stats { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .stat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; }
+  .stat strong { margin: 0 0 0 auto; font-size: 20px; }
+  .stat .growth { margin: 0; }
+  .split { gap: 6px; }
+  .search { flex-basis: 100%; }
 }
 @media (max-height: 745px) {
   .sky img,

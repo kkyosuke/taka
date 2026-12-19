@@ -2,11 +2,30 @@ let activeDictation;
 function enableVoice(field, host, request = false) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "voice-button";
-  button.textContent = "音声入力";
-  button.title = "音声はブラウザの認識サービスで処理されます";
-  if (request) field.closest("label").after(button);
-  else host.append(button);
+  // The full-screen Hayate dialog draws both states with its own CSS mask.
+  const inlineIcon = !host.closest(".hayate-ask");
+  button.className = inlineIcon ? "voice-button icon-button" : "voice-button";
+  function setRecording(recording) {
+    if (inlineIcon) button.innerHTML = recording ? actionIcons.stop : actionIcons.mic;
+    button.setAttribute("aria-label", recording ? "停止" : "音声入力");
+    button.title = recording ? "音声入力を停止" : "音声入力（ブラウザの認識サービスを使用）";
+    button.classList.toggle("voice-active", recording);
+  }
+  setRecording(false);
+  if (request) {
+    // Keep the button outside the label so a tap cannot also focus the textarea.
+    const label = field.closest("label");
+    const group = document.createElement("div");
+    group.className = "voice-field";
+    field.id ||= host.closest(".request-composer").id + "-" + field.name;
+    label.htmlFor = field.id;
+    label.before(group);
+    group.append(label, field, button);
+  } else {
+    const legend = host.querySelector("legend");
+    if (legend) legend.after(button);
+    else host.append(button);
+  }
   button.onclick = () => {
     if (field.readOnly || field.disabled) return;
     if (button.classList.contains("voice-active")) return activeDictation?.stop();
@@ -17,8 +36,7 @@ function enableVoice(field, host, request = false) {
     const recognition = new Recognition();
     activeDictation = recognition;
     recognition.lang = "ja-JP";
-    button.textContent = "停止";
-    button.classList.add("voice-active");
+    setRecording(true);
     const abort = () => {
       if (activeDictation !== recognition) return;
       recognition.onresult = null;
@@ -26,8 +44,7 @@ function enableVoice(field, host, request = false) {
       finish();
     };
     function finish() {
-      button.textContent = "音声入力";
-      button.classList.remove("voice-active");
+      setRecording(false);
       if (activeDictation === recognition) activeDictation = null;
       window.removeEventListener("hashchange", abort);
       field.form?.removeEventListener("submit", abort);

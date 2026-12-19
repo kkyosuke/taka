@@ -72,7 +72,7 @@ function workDialog(title) {
   const box = document.createElement("dialog");
   box.className = "work-dialog";
   box.setAttribute("aria-label", title);
-  box.innerHTML = `<header><h2>${escapeHtml(title)}</h2><button class="detail-utility-quiet" type="button">閉じる</button></header>
+  box.innerHTML = `<header><h2>${escapeHtml(title)}</h2><button class="detail-utility-quiet icon-button" type="button" aria-label="閉じる" title="閉じる">${actionIcons.close}</button></header>
     <div class="work-body" role="status">読み込み中…</div>`;
   box.querySelector("button").onclick = () => box.close();
   box.onclose = () => box.remove();

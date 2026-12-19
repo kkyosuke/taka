@@ -124,7 +124,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     await expect(preview.frameLocator("iframe").getByRole("heading")).toHaveText("完成しました");
     await expect(preview.frameLocator("iframe").locator("script")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("preview.png") });
-    await preview.getByText("閉じる").click();
+    await preview.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(page.locator("#cards textarea")).toHaveValue("文字を大きく");
     await page.locator("#cards").getByRole("button", { name: "送信" }).click();
     await expect(page.locator("#cards textarea")).toHaveCount(0);

@@ -83,10 +83,12 @@ async function openTask(row, origin) {
   const hash = location.hash;
   const same = detailIsOpen() && dialog.dataset.task === row.id;
   let preserveBackFocus = false;
-  const back =
-    `<div class="w-context"><button type="button" class="w-return" aria-label="${origin}に戻る">← ${origin}に戻る</button><span class="w-task-code task-number">${taskCode(row)}</span></div>`;
+  const back = `<div class="w-context">
+    <button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>
+    <span class="w-task-code task-number">${taskCode(row)}</span>${statusTag(row.k)}
+  </div>`;
   const titleBar = (title) =>
-    `<div class="w-titlebar"><h1 id="w-title" tabindex="-1">${title}</h1>${statusTag(row.k)}</div>`;
+    `<div class="w-titlebar"><h1 id="w-title" tabindex="-1">${title}</h1></div>`;
   dialog.dataset.task = row.id;
   if (!same) {
     dialog.innerHTML = `<div class="w-max w-inner">
@@ -129,6 +131,22 @@ async function openTask(row, origin) {
       ${url?.protocol === "https:" ? `<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>` : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
+    const description = structuredBriefHtml(task.structuredBrief, task.description, renderMessage);
+    // When the first line is also the entire request, the title already shows it.
+    // Keep the rendered body for links, structured content and multiline requests.
+    const titleOnly = waiting && task.description === task.title && !description.includes("<");
+    const pencil = waiting
+      ? `<button type="button" class="icon-button" id="edit-request" aria-label="依頼を編集" title="依頼を編集">${actionIcons.edit}</button>`
+      : "";
+    const tags = `<div class="detail-labels">${planLabels(task, true)}</div>`;
+    const requestBody = titleOnly
+      ? `<div class="w-compact">${tags}${pencil}</div>`
+      : `<div class="w-caption">
+          <h2>${icon("M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h4")}作業内容</h2>
+          ${pencil}
+        </div>
+        <div class="w-text task-message">${description}</div>
+        ${tags}`;
     const empty =
       task.blockedBy.length && !cancelled
         ? "先行タスクの完了を待っています。"
@@ -139,7 +157,7 @@ async function openTask(row, origin) {
         : waiting && task.intake && !task.assignedAgentId
           ? "受付中です。担当 AI の振り分けを待っています。"
           : waiting
-          ? 'AI の引き受けを待っています。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
+          ? '作業が始まると、ここに進捗が届きます。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     // Keep the FileList and any in-flight upload across same-task refreshes.
@@ -156,11 +174,9 @@ async function openTask(row, origin) {
       ${currentQuestion ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">
-          <div class="detail-labels">${planLabels(task, true)}</div>
           ${task.stalled ? `<p class="stall-note">${Date.parse(task.stallAt) - Date.parse(task.updatedAt) < 3600000 ? "報告予定を過ぎました。" : "1時間以上、AI からの進捗報告がありません。"} 担当の確認や引き継ぎができます。</p>` : ""}
           ${result}
-          <div class="w-caption">作業内容${waiting ? '<button id="edit-request">依頼を編集</button>' : ""}</div>
-          <div class="w-text task-message">${structuredBriefHtml(task.structuredBrief, task.description, renderMessage)}</div>
+          ${requestBody}
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
         ${task.intake ? `<div><dt>受付方法</dt><dd>${task.quickRequest ? "ざっくり依頼" : "AI に担当の振り分けを依頼"}</dd></div>` : ""}
@@ -174,11 +190,12 @@ async function openTask(row, origin) {
         ${hayateSummary(task)}
         ${taskLinks(task)}
       </div>
-      <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
+      <div class="w-activity">
+      <div class="w-feed"><div class="w-heading"><h2>${icon("M3 5v5h5 M3.4 10a9 9 0 1 1 2 8 M12 7v5l3 2")}報告履歴</h2><small>日本時間</small></div>
       ${[...task.events, ...(task.controls || [])].sort((a,b) => a.sequence - b.sequence).map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || `<div class="w-empty">${empty}</div>`}
       ${artifactButton(task)}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
-      </div></div>
+      </div>
       ${workProposals(task)}
       ${followupSection(task)}
       <div class="detail-action-card">
@@ -188,6 +205,7 @@ async function openTask(row, origin) {
         ${duplicateSection(task.duplicateGroup)}
         ${attachmentSection(attachmentHelpOpen)}
       </div>
+      </div></div>
     </div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
@@ -578,7 +596,10 @@ function bindAttachments(task) {
       const close = document.createElement("button");
       close.type = "button";
       close.className = "detail-utility-quiet";
-      close.textContent = "プレビューを閉じる";
+      close.title = "プレビューを閉じる";
+      close.setAttribute("aria-label", close.title);
+      close.innerHTML = actionIcons.close;
+      close.classList.add("icon-button");
       close.onclick = () => {
         preview.replaceChildren();
         open.focus();

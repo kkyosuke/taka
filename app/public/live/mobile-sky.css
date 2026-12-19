@@ -82,10 +82,4 @@
     mask-image: linear-gradient(black 25%, transparent 78%);
   }
   #mobile-sky[data-light="night"] .mobile-sky__clouds { opacity: .38; }
-  #mobile-sky[data-light="night"] ~ main :is(.s-back, .w-return, .w-task-code, #reply-history, #page-schedules .title time) {
-    color: #112953;
-  }
-  #mobile-sky[data-light="night"] ~ main :is(.s-lead, .dependency-header p) {
-    color: #24375c;
-  }
 }
