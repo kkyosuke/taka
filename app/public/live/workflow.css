@@ -74,3 +74,8 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .revision-history p { overflow-wrap:anywhere; white-space:pre-wrap; font-size:14px; padding:10px; border-radius:10px; }
 .revision-history div p { background:#fff4d8; }
 .revision-history div p + p { background:#ecf4ff; }
+#day-timeline { margin:14px 0; background:#ffffffed; border-radius:16px; padding:14px; color:#172f53; }
+#day-timeline summary { font-weight:700; color:#244bbb; cursor:pointer; }
+#day-timeline > div { max-height:44dvh; overflow:auto; }
+#day-timeline a { display:grid; align-items:center; gap:12px; grid-template-columns:auto 1fr auto; font-size:14px; border-top:1px solid #dae6fe; padding:13px 0; overflow-wrap:anywhere; }
+#day-timeline time { font-variant-numeric:tabular-nums; color:#3858bc; }
