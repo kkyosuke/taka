@@ -16,7 +16,7 @@ regex = '''\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\.[a-zA-Z0-9_-]
 [[rules]]
 id = "taka-deploy"
 description = "Deployment credential literal"
-regex = '''(?i)\b(?:BETTER_AUTH_SECRET|TAKA_CRON_SECRET|CLOUDFLARE_API_TOKEN|R2_SECRET_ACCESS_KEY|PULUMI_CONFIG_PASSPHRASE|GEMINI_API_KEY)\b["']?\s*[:=]\s*["']?([a-zA-Z0-9_/+.=-]{24,})'''
+regex = '''(?i)\b(?:BETTER_AUTH_SECRET|TAKA_CRON_SECRET|TAKA_RELEASE_KEY|CLOUDFLARE_API_TOKEN|R2_SECRET_ACCESS_KEY|PULUMI_CONFIG_PASSPHRASE|GEMINI_API_KEY)\b["']?\s*[:=]\s*["']?([a-zA-Z0-9_/+.=-]{24,})'''
 secretGroup = 1
 entropy = 3.2
 
