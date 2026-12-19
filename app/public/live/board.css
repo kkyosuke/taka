@@ -1694,7 +1694,13 @@ taka-install {
 }
 
 @media (max-width: 800px) {
-  body[data-authenticated] main { margin-top: 10px; }
+  html:has(body[data-authenticated]) {
+    --mobile-nav-extra-gap: 7px;
+  }
+  body[data-authenticated] main {
+    margin-top: 10px;
+    padding-bottom: calc(92px + var(--mobile-nav-extra-gap) + env(safe-area-inset-bottom));
+  }
   /* Balance visible gaps around the 76px orb and 23px line icons.
      Giving the center 30px extra adds 18.75px between icon centers. */
   body[data-authenticated] nav {
@@ -1704,6 +1710,7 @@ taka-install {
     --mobile-nav-orb-size: 76px;
     display: grid;
     grid-template-columns: 1fr 1fr var(--mobile-nav-center) 1fr 1fr;
+    padding-block-end: calc(var(--mobile-nav-extra-gap) + env(safe-area-inset-bottom));
     margin: 0;
     box-shadow: 0 -4px 18px #1637680a;
   }

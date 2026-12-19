@@ -55,7 +55,7 @@ html:has(body[data-authenticated]) {
 }
 @media (max-width: 800px) {
   #load-state {
-    inset-block-end: calc(82px + env(safe-area-inset-bottom));
+    inset-block-end: calc(82px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
   }
 }
 

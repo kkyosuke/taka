@@ -47,7 +47,7 @@
     }
   }
   html:has(#page-todo:not([hidden])) {
-    --todo-nav-clearance: calc(105px + env(safe-area-inset-bottom));
+    --todo-nav-clearance: calc(105px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
   }
   .todo-flight-stage {
     position: fixed;

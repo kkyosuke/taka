@@ -163,6 +163,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/settings-landing.css">
       <script src="/live/hayate.js" defer></script>
       <link rel="manifest" href="/taka.webmanifest">
+      <meta name="theme-color" content="#ffffff">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,
   )

@@ -95,6 +95,9 @@ function setupTodoHawk(icon) {
     startY = event.clientY;
     dragged = false;
     if (!window.openHayate || !phone.matches) return;
+    // A hold opens a modal before touchend. Do not let compatibility mouse
+    // events from that original touch focus whatever is now under the finger.
+    if (event.pointerType === "touch") event.preventDefault();
     stopFlight();
     icon.classList.add("asking");
     hold = setTimeout(() => {
