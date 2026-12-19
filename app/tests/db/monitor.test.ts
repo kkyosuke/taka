@@ -103,3 +103,53 @@ test("日次は中間ページの失敗を保持し、翌日の未起動を検�
   assert.equal((await today()).success,now);
   assert.equal((await today(now+(11*60+15)*60000)).status,"delayed");
 });
+
+import { metrics, purgeStats, signal, readSignal, usageOf } from "../../src/server/metrics.ts";
+test("改善統計は同意・形式・量を検証し、重複と少数内訳と識別子を除く",async t=>{
+  const {db,sqlite}=await fixture(t);
+  const now=Date.parse("2026-01-02T00:00:00+09:00");
+  const sample={nonce:crypto.randomUUID(),route:"greeting",outcome:"shown",kind:"intent",consent:true};
+  const send=(delta:Record<string,unknown>={})=>signal(db,"user-secret",{...sample,...delta},now);
+  await assert.rejects(send({consent:false}),{status:403});
+  await assert.rejects(signal(db,undefined,sample),{status:403});
+  for (const extra of [{question:"非公開"},{route:"非公開"},{outcome:"unknown"},{nonce:"x"},{kind:"ask"}])
+    await assert.rejects(send(extra),{status:400});
+  const body=(s:string)=>readSignal(new Request("https://example.test",{method:"POST",headers:{"content-type":"application/json"},body:s}));
+  await assert.rejects(body(JSON.stringify({x:"x".repeat(512)})),{status:400});
+  assert.deepEqual(await body(JSON.stringify(sample)),sample);
+  assert.equal(await send(),true);
+  assert.equal(await send(),false);
+  for (let n=1;n<4;n++) assert.ok(await send({nonce:crypto.randomUUID()}));
+  assert.deepEqual(await metrics(db,now,30),[]);
+  assert.equal(await send({kind:"feedback",outcome:"help"}),true);
+  for (let n=5;n<60;n++) assert.ok(await send({nonce:crypto.randomUUID()}));
+  assert.equal(await send({nonce:crypto.randomUUID()}),false);
+  const rows=await metrics(db,now,30);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].n,59);
+  assert.doesNotMatch(JSON.stringify(sqlite.prepare("SELECT * FROM signal_receipt").all()),/user-secret|非公開/);
+  await purgeStats(db,now+3600000);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM signal_receipt").get()?.n,0);
+  await purgeStats(db,now+90*86400000);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM daily_stat").get()?.n,0);
+});
+test("Geminiの採用ツール、拒否、トークン不明、計測失敗時の応答維持",async t=>{
+  const {db,human,sqlite}=await fixture(t);
+  const provider=(name:string)=>({TAKA_STAGE:"dev",GEMINI_API_KEY:"鍵",INTAKE_GATEWAY:"taka-intake-dev",
+    AI:{gateway:()=>({run:async()=>Response.json({
+      usageMetadata:{promptTokenCount:12,candidatesTokenCount:3,private:"secret"},
+      candidates:[{finishReason:"STOP",content:{parts:[{functionCall:{name,args:{value:"secret"}}}]}}]
+    })})}});
+  const ask=(name:string)=>askBoard(db,human,{question:"secret",consent:true},provider(name));
+  assert.equal(usageOf({usageMetadata:{promptTokenCount:12}}),undefined);
+  await ask("search_tasks");
+  await assert.rejects(ask("secret"),{status:502});
+  const rows=sqlite.prepare("SELECT * FROM daily_stat").all();
+  assert.match(JSON.stringify(rows),/search_tasks\/STOP/);
+  assert.match(JSON.stringify(rows),/AI_TOOL_REJECTED/);
+  assert.doesNotMatch(JSON.stringify(rows),/secret|鍵/);
+  assert.equal(rows[0].input,12);
+  assert.equal(rows[0].output,3);
+  sqlite.exec("DROP TABLE daily_stat");
+  assert.deepEqual(await ask("search_tasks"),{tool:"search_tasks",value:"secret"});
+});

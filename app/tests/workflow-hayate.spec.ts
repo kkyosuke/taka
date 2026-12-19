@@ -174,6 +174,38 @@ test("Gemini未設定でも挨拶と検索が動き、自由質問には使え�
   }
 });
 
+test("ボードの初回取得中も挨拶を返し、同じ画面で読込後に検索・作成確認できる",async ({page})=>{
+  await setup(page,"early-hayate");
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/tasks/board",async route=>{
+    const response=await route.fetch();
+    await gate;
+    await route.fulfill({response});
+  });
+  try {
+    await page.reload();
+    await page.locator("#ask-hayate").click();
+    const dialog=page.locator(".hayate-ask");
+    const field=dialog.getByRole("textbox");
+    const submit=async (text:string)=>{ await field.fill(text); await field.press("Enter"); };
+    await submit("こんにちは！");
+    await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
+    await capture(page,"early-hello");
+    await submit("使い方");
+    await expect(dialog.locator(".hayate-answer")).toContainText("タスクを検索");
+    await submit("架空資料を探して");
+    await expect(dialog.locator(".hayate-answer")).toContainText("読み込み後");
+    await expect(dialog.locator("[data-gemini]")).toHaveCount(0);
+    release();
+    await expect(dialog.locator(".hayate-answer")).toContainText("検索結果　0件");
+    await expect(field).toHaveValue("架空資料を探して");
+    await submit("資料を作成して");
+    await expect(dialog.locator(".hayate-task-confirm")).toBeVisible();
+    await expect(dialog.locator("[data-gemini]")).toHaveCount(0);
+  } finally { release(); }
+});
+
 test("初回取得中に開いた質問画面で入力を保ち、取得後に検索・同意・作成案を使える", async ({ page }) => {
   const { ask } = await setup(page, "ask-before-board");
   await ask("返信が必要な作業");
@@ -238,4 +270,43 @@ test("一時停止解除後の再開待ちをTodoと相棒で同じように数�
   await expect(dialog.locator(".hayate-answer")).toContainText("再開待ち　1件", { timeout: 3000 });
   await expect(dialog.getByRole("link")).toContainText("再開を待つ依頼");
   await capture(page, "ask-restart");
+});
+
+test("初回取得を待つ間に質問を変更しても古い検索結果や取得前の履歴を引き継がない", async ({ page }) => {
+  const { ask } = await setup(page, "ask-interrupted");
+  await ask("確認待ちの資料");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
+  });
+  const sent: unknown[] = [];
+  await page.route("**/api/tasks/ask", route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { answer: "テスト回答" } });
+  });
+  const dialog = page.locator(".hayate-ask");
+  const field = dialog.getByRole("textbox");
+  const answer = dialog.locator(".hayate-answer");
+  try {
+    await page.goto("/?editing#tasks");
+    await page.locator("#ask-hayate").click();
+    await field.fill("資料を探して");
+    await field.press("Enter");
+    await expect(answer).toContainText("読み込み後");
+    await field.fill("ありがとう");
+    await field.press("Enter");
+    await expect(answer).toContainText("どういたしまして");
+  } finally { release(); }
+  await expect(page.locator("#badge")).toHaveText("1");
+  await expect(answer).toContainText("どういたしまして");
+  await field.fill("何から始める？");
+  await field.press("Enter");
+  await expect(dialog.locator("[data-gemini]")).toBeVisible();
+  expect(sent).toEqual([]);
+  await dialog.locator("[data-gemini]").click();
+  await expect(answer).toHaveText("テスト回答");
+  expect(sent).toEqual([{ question: "何から始める？", consent: true }]);
 });

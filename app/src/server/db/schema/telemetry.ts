@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { systemLog } from "./operations.ts";
 
 // The error receipt is the existing system log ID. No duplicate request data.
@@ -30,4 +30,32 @@ export const heartbeat = sqliteTable("heartbeat", {
   pending: integer("pending", { mode:"boolean" }).notNull(),
 }, t => [
   check("heartbeat_count",sql`${t.processed}>=0 AND ${t.failures}>=0`),
+]);
+
+// Counts per JST day. Dimensions are enums or server-owned versions.
+export const daily = sqliteTable("daily_stat", {
+  day: integer("day").notNull(),
+  channel: text("channel").notNull(),
+  version: text("version").notNull(),
+  result: text("result").notNull(),
+  band: integer("band").notNull(),
+  n: integer("n").notNull(),
+  measured: integer("measured").notNull().default(0),
+  input: integer("input").notNull().default(0),
+  output: integer("output").notNull().default(0),
+}, t=>[
+  primaryKey({columns:[t.day,t.channel,t.version,t.result,t.band]}),
+  check("daily_count", sql`${t.n}>0 AND ${t.measured} BETWEEN 0 AND ${t.n}`),
+]);
+
+// No result or user ID. A per-minute pseudonym limits writes, the digest rejects duplicates.
+export const signalReceipt = sqliteTable("signal_receipt", {
+  digest:text("digest").primaryKey(),
+  window:text("window").notNull(),
+  expires:integer("expires").notNull(),
+  ordinal:integer("ordinal").notNull(),
+}, t=>[
+  index("signal_expiry").on(t.expires),
+  index("signal_window").on(t.window),
+  check("signal_rate",sql`${t.ordinal} BETWEEN 1 AND 60`),
 ]);

@@ -1,3 +1,4 @@
+import { readSignal, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
 import { configurePush, testPush } from "@/server/notifications/push";
@@ -89,6 +90,10 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
         await parseBody(request), allowPushTest));
     if (id === "schedules" && path.length === 1 && method === "POST")
       return json(await manageSchedule(db,actor,await parseBody(request)));
+    if (id === "signal" && path.length === 1 && method === "POST") {
+      if (!actor.userId) forbidden();
+      return json({counted:await signal(db,actor.userId,await readSignal(request))});
+    }
     if (id === "ask" && path.length === 1 && method === "POST")
       return json(await askBoard(db, actor, await parseBody(request), hayateEnv(), trace));
     if (id === "templates") {

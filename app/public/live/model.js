@@ -1012,6 +1012,7 @@ window.takaBoard = (() => {
     },
     assignmentButton,
     sync,
+    initialRead: () => activeBoardRead?.result,
     syncAfterSave,
     resetPullRefresh: () => pullRefresh?.reset(),
     isReady: () => !!data,
