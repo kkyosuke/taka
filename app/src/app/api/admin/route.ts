@@ -45,7 +45,7 @@ async function handle(request: Request) {
       .where(eq(operator.userId, actor.id));
     return json({
       actor,
-      data: await readPage(db, new URL(request.url).searchParams),
+      data: await readPage(db, new URL(request.url).searchParams, actor.role === "admin"),
     });
   } catch (error) {
     const result =

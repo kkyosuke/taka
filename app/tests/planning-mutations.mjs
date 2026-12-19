@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  monitor: "src/server/admin/service.ts",
+  diagnostic: "src/server/tasks/ask.ts",
   service: "src/server/tasks/service.ts",
   questions: "src/server/tasks/questions.ts",
   filters: "src/server/tasks/filters.ts",
@@ -21,6 +23,8 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
+  ["diagnostic", "response.status === 429", "false", "monitor"],
   ["queries", "or(eq(task.intake, false), isNotNull(task.assignedAgentId))", "undefined"],
   ["questions", "replyOptions: options.data", "replyOptions: null"],
   ["service", 'kind === "question" ? ["replyOptions",', 'true ? ["replyOptions",'],
@@ -77,7 +81,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications", "task-contracts"]);
+  const baseline = run(["planning", "notifications", "task-contracts", "monitor"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {

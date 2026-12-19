@@ -1,3 +1,5 @@
+import { diagnostic } from "../db/schema/telemetry.ts";
+import { diagnosticLifetime, type Diagnostic, type Source } from "../diagnostics.ts";
 import { randomUUID } from "node:crypto";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { integer, sqliteView, text } from "drizzle-orm/sqlite-core";
@@ -135,6 +137,7 @@ export async function change(
   schema: "local" | "d1" = "local",
 ) {
   const { action } = input;
+  if (action === "diagnose" && actor.role !== "admin") forbidden();
   const creating = action === "createPasswordUser" || action === "createEmailUser";
   const staffing = action === "add" || action === "role" || action === "remove";
   if (
@@ -153,6 +156,16 @@ export async function change(
       sql`EXISTS(SELECT 1 FROM operator WHERE user_id=${actor.id} AND role=${actor.role}) AND (${condition})`,
     );
   try {
+    if (action === "diagnose") {
+      fields(input, "action", "id");
+      const id = value(input.id, 36);
+      const [row] = await db.select().from(diagnostic)
+        .where(and(eq(diagnostic.id, id), sql`${diagnostic.at} > ${Date.now() - diagnosticLifetime}`));
+      if (!row) missing();
+      // A revoked operator must not get the data even if the initial lookup succeeded.
+      await log("diagnostic.read", "system_log", id, sql`1`);
+      return row;
+    }
     if (creating) {
       const id = randomUUID();
       const inserts = await credentials(db, schema, id, now, input);
@@ -346,15 +359,15 @@ export async function change(
   }
 }
 
-export function recordFailure(
+export async function recordFailure(
   db: TaskDatabase,
-  source: "auth" | "tasks" | "mcp" | "admin",
+  source: Source,
   status: number,
+  info?: ReturnType<Diagnostic["finish"]>,
 ) {
-  return db
-    .insert(systemLog)
-    .values({
-      id: randomUUID(),
+  const id = randomUUID();
+  const log = db.insert(systemLog).values({
+      id,
       kind:
         source === "auth" || status === 401 || status === 403
           ? "auth_error"
@@ -362,4 +375,7 @@ export function recordFailure(
       code: source + "." + status,
       occurredAt: new Date(),
     });
+  if (info) await db.batch([log, db.insert(diagnostic).values({ ...info, id })]);
+  else await log;
+  return id;
 }

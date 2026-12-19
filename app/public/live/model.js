@@ -104,7 +104,11 @@ window.takaBoard = (() => {
     const json = await response.json();
     if (json.code === "CONSENT_REQUIRED")
       location.replace("/consent" + location.hash);
-    if (!response.ok) throw Error(json.error || "操作に失敗しました。");
+    if (!response.ok) {
+      const failure = Error(json.error || "操作に失敗しました。");
+      failure.receipt = response.headers.get("X-Taka-Trace");
+      throw failure;
+    }
     return json;
   }
   function options(select, choices) {
