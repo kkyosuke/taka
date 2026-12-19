@@ -207,11 +207,10 @@ const preferences = (() => {
           return `
       <a class="s-line agent-summary" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
-        <div><strong>${escape(item.name)}</strong>
+        <div><strong>${escape(item.name)}</strong>${live && (item.oauth || item.active) ? `<small class="agent-method">${[item.oauth && "OAuth", item.active && "API キー"].filter(Boolean).join(" ・ ")}</small>` : ""}
           ${live ? `<small class="agent-times"><span>最終通信 ${compactTime(item.lastSeenAt,"未使用")}</span>
             <span title="自分宛ての依頼・返信・作業を検索した最終時刻">担当巡回 ${compactTime(item.lastPatrolAt,"未確認")}</span></small>`
-            : `<small>最終接続　${item.last}</small>`}
-          ${live && (item.oauth || item.active) ? `<small>${[item.oauth && "OAuth", item.active && "API キー"].filter(Boolean).join(" ・ ")}</small>` : ""}</div>
+            : `<small>最終接続　${item.last}</small>`}</div>
         <span class="s-state ${(live ? item.recentlyActive : item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active || item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
         })
