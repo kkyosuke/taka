@@ -14,13 +14,45 @@
 .plan-steps ol:has(.step-dragging) li::after { display:none; }
 .plan-form .plan-steps li button:last-child { color:#aa3645; background:transparent; }
 .plan-steps [data-step-count] { margin-left:10px; white-space:nowrap; }
-.child-progress { display:inline-flex; gap:6px; align-items:center; color:#224c89; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; }
-.child-progress > span {
-  width:26px; aspect-ratio:1; border-radius:50%;
-  background:conic-gradient(#2058db var(--done),#d8e3f6 0);
-  mask:repeating-conic-gradient(transparent 0 var(--gap),black var(--gap) var(--slice));
+.child-progress {
+  display:inline-flex; gap:7px; align-items:center; max-width:100%; min-width:0;
+  color:#173354; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums;
+  --child-completed:#08775e; --child-in_progress:#2058db; --child-waiting_for_input:#8f4b08;
+  --child-ai_resume:#6a429f; --child-pending:#526683;
 }
-.detail-labels .child-progress > span { width:34px; }
+.child-progress-ring {
+  flex:none; display:block; width:26px; aspect-ratio:1; border-radius:50%;
+  background:conic-gradient(var(--child-colors));
+  /* Keep the center transparent and all boundaries visible at 100%. */
+  mask:radial-gradient(farthest-side, transparent calc(100% - 5px), black calc(100% - 4px)),
+    repeating-conic-gradient(from calc(-1 * var(--gap) / 2),transparent 0 var(--gap),black var(--gap) var(--slice));
+  mask-composite:intersect;
+}
+.child-progress-copy { display:grid; min-width:0; gap:2px; line-height:1.3; }
+.child-progress-total { font-size:1em; font-weight:750; white-space:nowrap; }
+.child-progress-statuses { display:flex; flex-wrap:wrap; gap:2px 8px; font-size:11px; }
+.child-progress-statuses > span { display:inline-flex; gap:3px; align-items:center; white-space:nowrap; }
+.child-progress-statuses > span::before { content:""; flex:none; width:5px; height:5px; border-radius:50%; background:currentColor; }
+.child-progress-statuses [data-child-stage=completed] { color:var(--child-completed); }
+.child-progress-statuses [data-child-stage=in_progress] { color:var(--child-in_progress); }
+.child-progress-statuses [data-child-stage=waiting_for_input] { color:var(--child-waiting_for_input); }
+.child-progress-statuses [data-child-stage=ai_resume] { color:var(--child-ai_resume); }
+.child-progress-statuses [data-child-stage=pending] { color:var(--child-pending); }
+.detail-labels .child-progress { flex-basis:100%; gap:8px; font-size:14px; }
+.detail-labels .child-progress-ring { width:34px; }
+@media (max-width:800px) {
+  body:has(> #mobile-sky[data-light=night]) #list .child-progress {
+    color:var(--bright); --child-completed:#70dcb6; --child-in_progress:#a1c8ff;
+    --child-waiting_for_input:#ffcf8e; --child-ai_resume:#dbc2ff; --child-pending:#bdcde4;
+  }
+}
+@media (forced-colors: active) {
+  .child-progress .child-progress-ring {
+    forced-color-adjust:none;
+    --child-completed:Highlight; --child-in_progress:CanvasText; --child-waiting_for_input:CanvasText;
+    --child-ai_resume:CanvasText; --child-pending:GrayText;
+  }
+}
 .agent-summary small.agent-method { display:inline-block; margin:0 0 0 6px; font-size:11px; }
 .s-line.agent-summary { padding-block:10px; min-height:68px; }
 .agent-summary small.agent-times { display:flex; gap:2px 10px; flex-wrap:wrap; font-size:12px; font-variant-numeric:tabular-nums; }

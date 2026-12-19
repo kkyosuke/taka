@@ -13,24 +13,49 @@ function waitingReason(t, now = Date.now()) {
 }
 
 // Each level counts its direct children once. A cancelled child no longer blocks completion.
+const childProgressStages = [
+  ["completed", "完了"],
+  ["in_progress", "進行中"],
+  ["waiting_for_input", "確認待ち"],
+  ["ai_resume", "AIの再開待ち"],
+  ["pending", "未着手"],
+];
+
 function childProgress(tasks) {
   const counts = new Map();
-  for (const {parentId,status} of tasks) {
+  for (const {parentId, status, latestKind} of tasks) {
     if (!parentId || status === "cancelled") continue;
-    const group = counts.get(parentId) ?? { total:0, done:0 };
+    const group = counts.get(parentId) ?? {
+      total: 0, completed: 0, in_progress: 0, waiting_for_input: 0, ai_resume: 0, pending: 0,
+    };
+    const stage = status === "waiting_for_input" && latestKind === "reply" ? "ai_resume" : status;
+    if (!childProgressStages.some(([key]) => key === stage)) continue;
     group.total++;
-    if (status === "completed") group.done++;
+    group[stage]++;
     counts.set(parentId, group);
   }
   return counts;
 }
 
-function progressChart({done,total}) {
+function progressChart(progress) {
+  const {completed: done, total} = progress;
   const percent = Math.floor(done * 100 / total);
-  const label = `子タスク ${done}/${total} 完了（${percent}%）`;
-  const gap = total === 1 ? 0 : Math.min(5, 60 / total);
-  return `<span class="child-progress" role="img" aria-label="${label}" title="${label}">
-    <span aria-hidden="true" style="--slice:${360 / total}deg;--gap:${gap}deg;--done:${done * 360 / total}deg"></span>
-    ${done}/${total} 完了 · ${percent}%
+  const stages = childProgressStages.filter(([key]) => progress[key] > 0);
+  const breakdown = stages.map(([key, name]) => name + " " + progress[key] + "件").join("、");
+  const label = `子タスク ${done}/${total} 完了（${percent}%）。${breakdown}`;
+  const gap = total === 1 ? 0 : Math.min(12, 100 / total);
+  let start = 0;
+  const colors = stages.map(([key]) => {
+    const end = start + progress[key];
+    const stops = `var(--child-${key}) ${360 * start / total}deg ${360 * end / total}deg`;
+    start = end;
+    return stops;
+  }).join(",");
+  return `<span class="child-progress" role="img" aria-label="${label}">
+    <span class="child-progress-ring" aria-hidden="true" style="--slice:${360 / total}deg;--gap:${gap}deg;--child-colors:${colors}"></span>
+    <span class="child-progress-copy" aria-hidden="true">
+      <span class="child-progress-total">${done}/${total} 完了</span>
+      <span class="child-progress-statuses">${stages.map(([key, name]) => `<span data-child-stage="${key}">${name} ${progress[key]}</span>`).join("")}</span>
+    </span>
   </span>`;
 }
