@@ -13,3 +13,6 @@
 .hayate-answer a { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; padding:14px 0; border-top:1px solid #e1e9fa; overflow-wrap:anywhere; }
 .hayate-answer span { color:#3154b4; font-size:13px; }
 @media(max-width:370px) { .header-actions {gap:0} #ask-hayate {width:36px} }
+.hayate-panel details { margin:14px 0; font-size:14px; color:#2448ba; }
+.hayate-panel summary { cursor:pointer; font-weight:bold; }
+.hayate-answer { margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }

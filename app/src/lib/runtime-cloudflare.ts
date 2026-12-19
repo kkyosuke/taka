@@ -21,6 +21,7 @@ declare global {
 
 export const authSchema = "d1" as const;
 
+export function hayateEnv() { return getCloudflareContext().env; }
 export function intakeAdvisor() {
   return workerAdvisor(getCloudflareContext().env);
 }

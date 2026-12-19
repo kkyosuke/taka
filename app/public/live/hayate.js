@@ -47,15 +47,33 @@ function openHayate() {
   dialog.setAttribute("aria-labelledby", "hayate-heading");
   dialog.innerHTML = `<div class="hayate-top"><img src="/brand/icon.svg" alt="" width="36">
     <h2 id="hayate-heading">ハヤテに聞く</h2><button type="button" aria-label="閉じる" autofocus>×</button></div>
-    <p>今のボードからお答えします。質問は外部に送信しません。</p>
+    <p>定番の質問はこの画面だけで集計します。</p>
     <div class="hayate-choices"></div>
-    <form><input required maxlength="120" aria-label="ハヤテへの質問" placeholder="例　止まっている仕事は？"><button>聞く</button></form>
+    <form><input required maxlength="500" aria-label="ハヤテへの質問" placeholder="例　止まっている仕事は？"><button>検索</button></form>
+    ${liveBoard.hayateUsesGemini() ? `<details><summary>Gemini に自由に質問する</summary>
+      <p>上の質問と、更新順に最大20件のタスクの基本情報・説明・直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。機密情報にご注意ください。添付ファイルは含みません。</p>
+      <button type="button" data-gemini>同意して質問を送る</button></details>` : ""}
     <div class="hayate-answer" aria-live="polite"></div>`;
   document.body.append(dialog);
   dialog.querySelector("button").onclick = () => dialog.close();
   const field = dialog.querySelector("input");
   const answer = dialog.querySelector(".hayate-answer");
+  let generation = 0;
+  const send = dialog.querySelector("[data-gemini]");
+  if (send) send.onclick = async () => {
+    if (!field.value.trim()) return field.focus();
+    const ticket = ++generation;
+    send.disabled = true;
+    answer.textContent = "ハヤテが確認しています…";
+    try {
+      const result = await liveBoard.api("ask", "POST", { question: field.value, consent: true });
+      if (ticket === generation) answer.textContent = result.answer;
+    } catch {
+      if (ticket === generation) answer.textContent = "回答を取得できませんでした。定番の質問や検索をお試しください。";
+    } finally { send.disabled = false; }
+  };
   function ask(q) {
+    generation++;
     const data = liveBoard.overview();
     if (!data) {
       answer.textContent = "ボードを取得できません。時間をおいてもう一度お試しください。";
