@@ -400,11 +400,14 @@ export function createServer(tasks: TaskOperations) {
     {
       description:
         "タスクの詳細と時系列の events を読みます。未着手の isAssignedToMe は自分が担当予定かを示し、着手の可否は list_tasks の assigned_only=true で確認します。子タスクの ID、先行タスク、最新の version、担当、質問への返信を確認できます。人が選択して送信した reply イベントの reviewDecision は approve（承認）または request_changes（修正依頼）です。null は通常返信で、自由記述を構造化された判定と混同しないでください。作業中は isAssignee が false、paused が true、または cancelled なら停止してください。引き継ぎメモは controls、提案の判断は proposals を確認してください。taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt はその回の予定時刻です。実行回には scheduledRunGuidance も返します。",
-      inputSchema: z.strictObject({ task_id: id }),
+      inputSchema: z.strictObject({
+        task_id: id.optional(),
+        task_number: z.number().int().positive().safe().optional().describe("ボード内のタスク番号。task_idとどちらか一方。"),
+      }).refine(v => (v.task_id === undefined) !== (v.task_number === undefined)),
       annotations: read,
     },
-    ({ task_id }) =>
-      run(async () => withScheduledRunGuidance(await tasks.get(task_id))),
+    ({ task_id, task_number }) =>
+      run(async () => withScheduledRunGuidance(await tasks.get(task_id ?? "#" + task_number))),
   );
   server.registerTool(
     "create_task",

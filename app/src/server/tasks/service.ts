@@ -244,6 +244,14 @@ export function isStalled(
 }
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
+  if (actor.agentId && /^#[1-9][0-9]*$/.test(id)) {
+    const number = Number(id.slice(1));
+    if (!Number.isSafeInteger(number)) bad();
+    const [found] = await db.select({id:taskNumber.taskId}).from(taskNumber)
+      .where(and(eq(taskNumber.boardId, actor.boardId), eq(taskNumber.number, number)));
+    if (!found) missing();
+    id = found.id;
+  }
   const [item] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!item) missing();
   // A concurrent event belongs to the next version, not this snapshot.

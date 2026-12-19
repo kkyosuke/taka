@@ -107,6 +107,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       q: "レビュー",
     });
     expect(tasks).toMatchObject([{ id: task_id, version: 0 }]);
+    expect(await call(stdio, "get_task", { task_number:1 })).toMatchObject({id:task_id, version:0});
+    expect(await call(http, "get_task", { task_id:"#1" })).toMatchObject({id:task_id});
     expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
       agentId: worker.id,
       version: 1,
