@@ -31,3 +31,7 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 #morning-report b { color:#224bbb; }
 #morning-report small { font-size:12px; color:#536789; }
 #morning-report button { display:block; margin-top:15px; background:#2449be; color:white; padding:12px 18px; border-radius:12px; font-weight:700; }
+.work-dialog.comparing { width:min(96vw,1080px); max-width:96vw; }
+.comparing .attachment-preview { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr)); }
+.comparing .attachment-preview > div { min-width:0; overflow-wrap:anywhere; }
+.comparing .attachment-preview iframe { height:26dvh; }
