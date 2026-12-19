@@ -1,3 +1,4 @@
+import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
 import { configurePush, testPush } from "@/server/notifications/push";
 import { allowPushTest, pushSecret } from "@/lib/runtime";
@@ -45,10 +46,16 @@ function json(data: unknown, status = 200) {
   });
 }
 async function handle(request: Request, context: Context) {
-  return report("tasks", await respond(request, context));
+  const trace = new Diagnostic("tasks");
+  return report("tasks", await respond(request, context, trace), trace);
 }
-async function respond(request: Request, context: Context) {
+async function respond(request: Request, context: Context, trace: Diagnostic) {
   try {
+    const { path = [] } = await context.params;
+    const [id, action] = path;
+    if (path.length === 1 && (id === "ask" || id === "requests" || id === "board"))
+      trace.operation = `tasks.${id}`;
+    trace.enter("access");
     const method = request.method;
     const authorization = request.headers.get("authorization");
     if (
@@ -69,8 +76,7 @@ async function respond(request: Request, context: Context) {
     );
     if (actor.agentId && !(await accepted(db, { boardId: actor.boardId })))
       return consentRequired();
-    const { path = [] } = await context.params;
-    const [id, action] = path;
+    trace.enter("request");
     if (id === "forecast" && path.length === 2 && method === "GET") {
       if (!actor.userId) forbidden();
       const forecast = await getForecast(action);
@@ -84,7 +90,7 @@ async function respond(request: Request, context: Context) {
     if (id === "schedules" && path.length === 1 && method === "POST")
       return json(await manageSchedule(db,actor,await parseBody(request)));
     if (id === "ask" && path.length === 1 && method === "POST")
-      return json(await askBoard(db, actor, await parseBody(request), hayateEnv()));
+      return json(await askBoard(db, actor, await parseBody(request), hayateEnv(), trace));
     if (id === "templates") {
       if (path.length === 1 && method === "GET") return json(await templates(db, actor));
       if (path.length === 1 && method === "POST") return json(await templates(db, actor, await parseBody(request)), 201);

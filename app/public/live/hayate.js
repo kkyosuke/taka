@@ -408,9 +408,23 @@ function openHayate(orb = null) {
       else if (result.answer) answer.textContent = result.answer;
       else throw new Error();
       remember();
-    } catch {
-      if (ticket === generation) {
+    } catch (error) {
+      if (ticket === generation && dialog.open) {
         answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
+        if (error?.receipt) {
+          const code = document.createElement("small");
+          code.textContent = "お問い合わせ番号　" + error.receipt;
+          const copy = document.createElement("button");
+          copy.type = "button";
+          copy.textContent = "番号をコピー";
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(error.receipt);
+              copy.textContent = "コピーしました";
+            } catch { copy.textContent = "上の番号を選択してください"; }
+          };
+          answer.append(code, copy);
+        }
         consent.hidden = false;
       }
     } finally { send.disabled = false; }

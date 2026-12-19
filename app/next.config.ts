@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   devIndicators: false,
+  env: { TAKA_RELEASE: /^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? "") ?
+    process.env.GITHUB_SHA!.slice(0, 12) : "local" },
   async headers() {
     return [
       {

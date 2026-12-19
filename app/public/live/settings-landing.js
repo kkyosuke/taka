@@ -6,18 +6,6 @@ window.takaSettings = (() => {
   const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
   let origin, motion;
-  function companionPicker() {
-    const { options } = window.takaCompanion;
-    return `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
-      <button type="button" data-companion-step="-1" aria-label="前のキャラクター">${icon("M15 6l-6 6 6 6")}</button>
-      <div class="settings-hayate" data-settings-companion-anchor aria-hidden="true">${artwork()}<i>✦</i><i>✦</i></div>
-      <div class="companion-preview">
-        <span role="status"></span>
-        <span class="companion-dots" role="img">${options.map(() => "<i></i>").join("")}</span>
-      </div>
-      <button type="button" data-companion-step="1" aria-label="次のキャラクター">${icon("M9 6l6 6-6 6")}</button>
-    </div>`;
-  }
   function heading(back, title, section) {
     const nested = back === "agents";
     const display = section === "display";
@@ -30,7 +18,9 @@ window.takaSettings = (() => {
         <div class="settings-hills"></div>
         ${display ? "" : `<div class="settings-hayate" data-settings-companion-anchor><span data-companion-art="front">${artwork()}</span><i>✦</i><i>✦</i></div>`}
       </div>
-      ${display ? companionPicker() : ""}
+      ${display ? `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
+        <div class="settings-hayate" data-settings-companion-anchor aria-hidden="true">${artwork()}<i>✦</i><i>✦</i></div>
+      </div>` : ""}
     </div>`;
   }
   function back() {
