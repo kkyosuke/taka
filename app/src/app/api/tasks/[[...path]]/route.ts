@@ -1,3 +1,4 @@
+import { manageSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
 import { askBoard } from "@/server/tasks/ask";
@@ -67,6 +68,8 @@ async function respond(request: Request, context: Context) {
       return consentRequired();
     const { path = [] } = await context.params;
     const [id, action] = path;
+    if (id === "schedules" && path.length === 1 && method === "POST")
+      return json(await manageSchedule(db,actor,await parseBody(request)));
     if (id === "ask" && path.length === 1 && method === "POST")
       return json(await askBoard(db, actor, await parseBody(request), hayateEnv()));
     if (id === "templates") {
