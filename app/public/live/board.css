@@ -1673,8 +1673,12 @@ taka-install {
   /* Balance visible gaps around the 76px orb and 23px line icons.
      Giving the center 30px extra adds 18.75px between icon centers. */
   body[data-authenticated] nav {
+    --mobile-nav-center: calc(20% + 30px);
+    --mobile-nav-side: calc((100% - var(--mobile-nav-center)) / 4);
+    --mobile-nav-orb-top: -30px;
+    --mobile-nav-orb-size: 76px;
     display: grid;
-    grid-template-columns: 1fr 1fr calc(20% + 30px) 1fr 1fr;
+    grid-template-columns: 1fr 1fr var(--mobile-nav-center) 1fr 1fr;
     margin: 0;
     box-shadow: 0 -4px 18px #1637680a;
   }
@@ -1691,14 +1695,70 @@ taka-install {
     gap: 5px;
     background: transparent;
   }
-  nav > a:not(.home)[aria-current="page"]::before {
+  /* One decorative marker, following aria-current without rebuilding the nav.
+     Percentage centers stay tied to the unequal grid tracks on resize. With
+     no selected tab left is auto, so deep links never animate in from a slot. */
+  body[data-authenticated] nav::before {
     content: "";
     position: absolute;
     top: 0;
+    left: var(--mobile-nav-marker-x, auto);
+    translate: -50% 0;
     width: 28px;
     height: 3px;
-    border-radius: 0 0 4px 4px;
-    background: currentColor;
+    border-radius: 999px;
+    background: var(--accent, var(--blue));
+    visibility: hidden;
+    opacity: var(--mobile-nav-bar-opacity, 1);
+    pointer-events: none;
+  }
+  body[data-authenticated] nav:has(> a[aria-current="page"])::before {
+    visibility: visible;
+  }
+  body[data-authenticated] nav:has(> a[href="#tasks"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(var(--mobile-nav-side) / 2);
+  }
+  body[data-authenticated] nav:has(> a[href="#create"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(var(--mobile-nav-side) * 1.5);
+  }
+  body[data-authenticated] nav:has(> a.home[aria-current="page"]) {
+    --mobile-nav-marker-x: 50%;
+    --mobile-nav-bar-opacity: 0;
+    --mobile-nav-arc-opacity: .88;
+  }
+  body[data-authenticated] nav:has(> a[href="#schedules"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(100% - var(--mobile-nav-side) * 1.5);
+  }
+  body[data-authenticated] nav:has(> a[href="#notices"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(100% - var(--mobile-nav-side) / 2);
+  }
+  /* The center tab has no floating bar. Hand off to a short highlight
+     following the orb's inside upper rim, above its stars but clear of the badge. */
+  body[data-authenticated] nav::after {
+    content: "";
+    position: absolute;
+    top: var(--mobile-nav-orb-top);
+    left: 50%;
+    translate: -50% 0;
+    width: var(--mobile-nav-orb-size);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    box-shadow: inset 0 2px #d5eeff;
+    clip-path: inset(0 26% 89%);
+    opacity: var(--mobile-nav-arc-opacity, 0);
+    pointer-events: none;
+    z-index: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-authenticated] nav::before {
+      transition: left 260ms cubic-bezier(.25,.76,.28,1), opacity 110ms ease 55ms;
+    }
+    body[data-authenticated] nav::after {
+      transition: opacity 110ms ease;
+    }
+    body[data-authenticated] nav:has(> a.home[aria-current="page"])::after {
+      transition-delay: 130ms;
+    }
   }
   body[data-authenticated] nav .home { height: 70px; }
   nav .home .home-label { inset-block-end: 6px; }
