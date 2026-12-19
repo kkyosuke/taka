@@ -282,10 +282,10 @@ export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input) {
   if (!actor.userId) forbidden();
   fields(input,"q");
   const q = value(input.q,500);
-  const matches = await db.selectDistinct({id:task.id}).from(task)
+  const matches = await db.select({id:task.id}).from(task)
     .innerJoin(taskEvent,eq(taskEvent.taskId,task.id))
     .where(and(eq(task.boardId,actor.boardId),sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
-  return matches.map(row => row.id);
+  return [...new Set(matches.map(row => row.id))];
 }
 
 export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
