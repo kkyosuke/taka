@@ -1982,3 +1982,65 @@ taka-install {
   padding: 2px 7px;
   margin-left: 3px;
 }
+
+/* One mobile action card, independent of the report and proposal cards. */
+.detail-action-card { display: contents; }
+.detail-action-heading, .attachment-rules, .attachment-choose .attachment-pick-short { display: none; }
+
+@media (max-width: 800px) {
+  #w02 .detail-action-card {
+    display: block;
+    min-width: 0;
+    margin-block: 12px;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+  }
+  #w02 .detail-action-heading {
+    display: block;
+    margin: 0;
+    padding: 13px 14px 10px;
+    font-size: .95rem;
+  }
+  #w02 .detail-action-card > section {
+    margin: 0;
+    padding: 5px 14px;
+    border: 0;
+    border-top: 1px solid #edf1f7;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #w02 .detail-action-card .task-buttons { gap: 4px 8px; }
+  #w02 .detail-action-card .task-buttons button { padding-inline: 8px; }
+  #w02 .detail-action-card .detail-utility-head {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, auto) max-content minmax(0, 1fr);
+    min-height: 44px;
+    gap: 4px;
+  }
+  #w02 .detail-action-card .detail-utility-head h2 { font-size: .86rem; }
+  #w02 .detail-action-card .detail-utility-head .detail-utility-action {
+    justify-self: end;
+    padding-inline: 8px;
+  }
+  #w02 .detail-action-card .detail-utility-icon { width: 1.5rem; height: 1.5rem; }
+  #w02 .detail-action-card :is(.duplicate-empty, .attachment-empty, .work-pause-hint, .attachment-hint) {
+    display: none;
+  }
+  #w02 .detail-action-card .attachment-pick-full { display: none; }
+  #w02 .detail-action-card .attachment-pick-short { display: flex; white-space: nowrap; }
+  #w02 .detail-action-card .attachment-rules { display: block; }
+  #w02 .detail-action-card .attachment-rules summary {
+    display: list-item;
+    list-style: inside disclosure-closed;
+    padding: 5px 0 7px;
+    color: #526789;
+    font-size: .75rem;
+    cursor: pointer;
+  }
+  #w02 .detail-action-card .attachment-rules[open] summary { list-style-type: disclosure-open; }
+  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-hint { display: block; }
+  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
+}

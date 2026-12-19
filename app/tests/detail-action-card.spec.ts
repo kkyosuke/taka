@@ -1,0 +1,74 @@
+import { expect, test } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.243" } });
+
+test("スマホのタスク操作はまとまったカード。停止・添付・まとめ・PCへの切替は従来どおり", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await login(page, "task-actions-layout@example.test");
+  const agent = await registerAgent(page, "確認担当");
+  const api = agentClient(page, agent.token);
+  const item = await api("", { title: "サンプルの作業" }, 201);
+  await api("/" + item.id + "/claim", {});
+  await page.goto("/#tasks/" + item.id);
+  await page.reload();
+  const card = page.locator(".detail-action-card");
+  const title = card.getByRole("heading", { name: "このタスクでできること" });
+  const pause = card.getByRole("button", { name: "一時停止", exact: true });
+  const restart = card.getByRole("button", { name: "作業を再開" });
+  const cancel = card.getByRole("button", { name: "中止する" });
+  const duplicate = card.getByRole("region", { name: "同じ作業のまとめ" });
+  const attachments = card.getByRole("region", { name: "添付ファイル" });
+  await expect(title).toBeVisible();
+  await expect(pause).toBeVisible();
+  await expect(card.getByRole("button", { name: /サブタスクを追加/ })).toBeVisible();
+  await expect(cancel).toBeVisible();
+  await expect(duplicate.locator(".detail-utility-count")).toHaveText("0件");
+  await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeHidden();
+  await expect(attachments.locator(".detail-utility-count")).toHaveText("0件");
+  await expect(attachments.getByText("添付ファイルはありません。")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const evidence = process.env.TAKA_ACTION_CARD_SCREENSHOTS;
+  if (evidence) {
+    await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await card.screenshot({ path: evidence + "/mobile-320.png", animations: "disabled" });
+  }
+  await duplicate.getByRole("button", { name: "同じ作業のタスクをまとめる" }).click();
+  await expect(page.getByRole("dialog", { name: "代表タスクを選ぶ" })).toBeVisible();
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await cancel.click();
+  await expect(pause).toBeVisible();
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("外部処理は直接停止できません");
+    await dialog.accept();
+  });
+  await pause.click();
+  await expect(restart).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const file = attachments.getByLabel("ファイルを選ぶ");
+  await file.setInputFiles({ name: "検証用メモ.html", mimeType: "text/html", buffer: Buffer.from("<p>合成の資料</p>") });
+  await expect(attachments.locator(".attachment-hint")).toContainText("共有中のファイルは引き継ぎ先の AI も閲覧できます");
+  await expect(attachments.locator(".attachment-hint")).toBeVisible();
+  // The work refresh redraws details but must keep the selected file and handler.
+  await restart.click();
+  await expect(pause).toBeVisible();
+  await expect(attachments.locator(".attachment-selection")).toContainText("検証用メモ.html");
+  await attachments.getByRole("button", { name: "添付する" }).click();
+  await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
+  await expect(attachments.getByRole("button", { name: /検証用メモ.html をプレビュー/ })).toBeVisible();
+  await expect(attachments.getByRole("status")).toHaveText("ファイルを添付しました。");
+  if (evidence) {
+    await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await card.screenshot({ path: evidence + "/mobile-390.png", animations: "disabled" });
+  }
+
+  await page.setViewportSize({ width: 1200, height: 840 });
+  await expect(title).toBeHidden();
+  await expect(card).toHaveCSS("display", "contents");
+  await expect(pause).toBeVisible();
+  await expect(attachments.locator(".attachment-hint")).toBeVisible();
+  await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeVisible();
+});

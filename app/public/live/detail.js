@@ -142,6 +142,7 @@ async function openTask(row, origin) {
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     // Keep the FileList and any in-flight upload across same-task refreshes.
     const upload = same && dialog.querySelector(".task-attachments:has(.attachment-selection:not([hidden]))");
+    const attachmentHelpOpen = same && Boolean(dialog.querySelector(".attachment-rules[open]"));
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}
       ${titleBar(escapeHtml(task.title))}
@@ -172,11 +173,15 @@ async function openTask(row, origin) {
       ${artifactButton(task)}
       ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
       </div></div>
-      ${workSection(task)}
-      ${taskControls(task)}
+      ${workProposals(task)}
       ${followupSection(task)}
-      ${duplicateSection(task.duplicateGroup)}
-      ${attachmentSection()}
+      <div class="detail-action-card">
+        <h2 class="detail-action-heading">このタスクでできること</h2>
+        ${workControls(task)}
+        ${taskControls(task)}
+        ${duplicateSection(task.duplicateGroup)}
+        ${attachmentSection(attachmentHelpOpen)}
+      </div>
     </div>`;
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
@@ -236,7 +241,7 @@ function duplicateSection(group) {
     ${group.members.length ? `<ul class="detail-utility-list" aria-label="まとまっているタスク">${group.members.map((member) =>
       `<li>${relatedLink(member)} <button class="detail-utility-quiet" type="button" data-duplicate-detach="${escapeHtml(member.id)}" aria-label="${escapeHtml(member.title)}のまとめを解除">解除</button></li>`
     ).join("")}</ul>` : ""}
-    ${count === 0 ? '<p class="detail-utility-muted">まとまっているタスクはありません。</p>' : ""}
+    ${count === 0 ? '<p class="detail-utility-muted duplicate-empty">まとまっているタスクはありません。</p>' : ""}
     <p role="alert" hidden></p>
   </section>`;
 }
@@ -470,18 +475,23 @@ function bindTaskActions(task) {
   };
 }
 
-function attachmentSection() {
+function attachmentSection(helpOpen) {
+  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB<br>共有中のファイルは引き継ぎ先の AI も閲覧できます。";
   return `<section class="task-attachments detail-utility" aria-labelledby="task-attachments-heading">
     <form>
       ${detailUtilityHeader("task-attachments-heading", "添付ファイル", "file", "—",
         `<label class="detail-utility-action attachment-choose">
           <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm" aria-label="ファイルを選ぶ">
-          <span>${icon(detailUtilityIcons.plus)} ファイルを選ぶ</span>
+          <span class="attachment-pick-full">${icon(detailUtilityIcons.plus)} ファイルを選ぶ</span>
+          <span class="attachment-pick-short" aria-hidden="true">${icon(detailUtilityIcons.plus)} 選ぶ</span>
         </label>`)}
       <div class="attachment-selection" hidden>
         <span class="attachment-filename"></span><button class="detail-utility-action" type="submit">添付する</button>
       </div>
-      <p class="detail-utility-muted attachment-hint">PNG・JPEG・静的 HTML · 最大 512 KiB<br>共有中のファイルは引き継ぎ先の AI も閲覧できます。</p>
+      <p class="detail-utility-muted attachment-hint">${hint}</p>
+      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式・共有について</summary>
+        <p class="detail-utility-muted">${hint}</p>
+      </details>
     </form>
     <p class="detail-utility-muted attachment-status" role="status">添付ファイルを読み込んでいます…</p>
     <p class="attachment-error" role="alert" hidden></p>
@@ -513,6 +523,10 @@ function bindAttachments(task) {
   const more = section.querySelector("[data-attachments-more]");
   const preview = section.querySelector(".attachment-preview");
   const status = section.querySelector(".attachment-status");
+  const setStatus = (message, empty = false) => {
+    status.classList.toggle("attachment-empty", empty);
+    status.textContent = message;
+  };
   const alert = section.querySelector(".attachment-error");
   let cursor = null;
   let operation = 0;
@@ -573,7 +587,7 @@ function bindAttachments(task) {
         if (preview.dataset.file === file.id) preview.replaceChildren();
         row.remove();
         updateCount();
-        status.textContent = "添付ファイルを削除しました。";
+        setStatus("添付ファイルを削除しました。");
         input.focus();
       } catch (error) {
         fail(error);
@@ -598,7 +612,7 @@ function bindAttachments(task) {
           body: JSON.stringify({ shared: !file.shared }) });
         file.shared = saved.shared;
         update();
-        status.textContent = file.shared ? "現在と引き継ぎ後の担当 AI が閲覧できます。" : "担当 AI への共有を解除しました。";
+        setStatus(file.shared ? "現在と引き継ぎ後の担当 AI が閲覧できます。" : "担当 AI への共有を解除しました。");
       } catch (error) { fail(error); }
       finally { share.disabled = false; }
     };
@@ -619,9 +633,9 @@ function bindAttachments(task) {
       cursor = next;
       updateCount();
       more.hidden = !next;
-      status.textContent = list.childElementCount ? "" : "添付ファイルはありません。";
+      setStatus(list.childElementCount ? "" : "添付ファイルはありません。", !list.childElementCount);
     } catch (error) {
-      status.textContent = "";
+      setStatus("");
       fail(error);
     } finally {
       if (current === operation) more.disabled = false;
@@ -653,7 +667,7 @@ function bindAttachments(task) {
       form.reset();
       syncSelection();
       updateCount();
-      status.textContent = "ファイルを添付しました。";
+      setStatus("ファイルを添付しました。");
     } catch (error) {
       fail(error);
     } finally {
