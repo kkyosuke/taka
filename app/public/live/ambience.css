@@ -1,3 +1,19 @@
+/* Increase text, not the viewport or the size of touch targets. */
+body[data-authenticated] :is(main, #w02, #request-editor, .work-dialog) {
+  font-size: calc(14px * var(--taka-text-scale, 1));
+}
+body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stack strong) {
+  overflow-wrap: anywhere;
+}
+#display-settings .text-size-preview {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.text-size-preview strong { font-size: calc(18px * var(--taka-text-scale, 1)); }
+.text-size-preview p { margin: 2px 0 0; font-size: calc(14px * var(--taka-text-scale, 1)); }
 #display-settings { width:100%; color:var(--bright,var(--ink)); }
 #display-settings label { display:block; margin-top:14px; font-weight:650; }
 #display-settings select {

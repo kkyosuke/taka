@@ -25,7 +25,7 @@
     border: 0;
     border-radius: 27px;
     filter: drop-shadow(0 5px 8px #265db115);
-    font-size: 23px;
+    font-size: calc(23px * var(--taka-text-scale, 1));
     letter-spacing: .05em;
     color: #133c84;
   }
@@ -125,7 +125,7 @@
     align-items: center;
     justify-content: center;
     gap: 7px;
-    font-size: 17px;
+    font-size: calc(17px * var(--taka-text-scale, 1));
     font-weight: 700;
   }
   #todo-greeting-count svg { stroke: none; }
@@ -137,7 +137,7 @@
   #todo-compact-help {
     color: #415f84;
     margin: 8px auto 0;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     text-wrap: balance;
   }
   #todo-compact-actions {
@@ -153,7 +153,7 @@
     min-height: 45px;
     padding-inline: 21px;
     color: #114ec4;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     font-weight: 700;
     border-radius: 23px;
   }
@@ -165,7 +165,7 @@
 }
 @media (max-width: 800px) and (max-height: 680px) {
   #todo-compact-status { padding: 40px 0 8px; }
-  .todo-compact-banner h2 { min-height: 49px; font-size: 20px; }
+  .todo-compact-banner h2 { min-height: 49px; font-size: calc(20px * var(--taka-text-scale, 1)); }
   .hayate-scene { height: 180px; }
   #todo-greeting-replay { top: 30px; width: 116px; height: 116px; }
   .hayate-cloud { bottom: 0; }

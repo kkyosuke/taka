@@ -2,13 +2,19 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion} = form.elements;
+  const {theme, region, haptics, companion, textSize} = form.elements;
   const weather = form.elements.sky;
+  const typePreview = form.querySelector(".text-size-preview");
+  const textScales = new Map(Array.from(textSize.options, option => [option.value, option.dataset.scale]));
+  const defaultTextSize = textSize.value;
+  function setTextScale(node, size) {
+    node.style.setProperty("--taka-text-scale", textScales.get(size) ?? textScales.get(defaultTextSize));
+  }
   const output = form.querySelector("output");
   const character = window.takaCompanion;
   const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
-  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id};
+  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id, textSize:defaultTextSize};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -16,6 +22,7 @@
       if (Array.from(select.options).some(o => o.value === saved?.[select.name]))
         preferences[select.name] = saved[select.name];
     }
+    if (textScales.has(saved?.textSize)) preferences.textSize = saved.textSize;
     if (typeof saved?.haptics === "boolean") preferences.haptics = saved.haptics;
   } catch { /* Private browsing can disable storage. */ }
 
@@ -24,6 +31,7 @@
   let report = "";
   let nextCheck = 0;
   function preview() {
+    setTextScale(typePreview, textSize.value);
     form.querySelector("[data-district]").hidden = weather.value !== "forecast";
     output.textContent = region.value === preferences.region ? report : "";
   }
@@ -86,6 +94,7 @@
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
+    textSize.value = preferences.textSize;
     companion.value = preferences.companion;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
@@ -102,9 +111,10 @@
     event.preventDefault();
     preferences = {
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
-      companion:character.normalize(companion.value),
+      companion:character.normalize(companion.value), textSize:textSize.value,
     };
     character.choose(preferences.companion);
+    setTextScale(document.body, preferences.textSize);
     try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     refresh();
@@ -116,5 +126,6 @@
   }
   setInterval(checkForecast, 60_000);
   document.addEventListener("visibilitychange", checkForecast);
+  setTextScale(document.body, preferences.textSize);
   refresh();
 })();

@@ -37,6 +37,18 @@ const companionTemplates = `<div id="companion-artwork" data-default-companion="
 </div>`;
 const displaySettings = `<form id="display-settings" hidden>
     <input type="hidden" name="companion">
+    <label>文字サイズ<select name="textSize" aria-describedby="text-size-help">
+      <option value="small" data-scale=".94">小さめ</option>
+      <option value="standard" data-scale="1" selected>標準</option>
+      <option value="medium" data-scale="1.08">やや大きめ</option>
+      <option value="large" data-scale="1.16">大きめ</option>
+      <option value="largest" data-scale="1.24">最大</option>
+    </select></label>
+    <small id="text-size-help">保存すると、この端末の Todo やタスク一覧・詳細などの文字に反映します。</small>
+    <div class="text-size-preview" aria-label="文字サイズのプレビュー">
+      <strong>タスクの確認</strong>
+      <p>確認した内容を担当 AI に返信します。</p>
+    </div>
     <label>スマホの配色<select name="theme">
       <option value="auto">時刻に合わせる（19時〜翌5時は夜）</option>
       <option value="light">ライト</option><option value="dark">ダーク</option>
