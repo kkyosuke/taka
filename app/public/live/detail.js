@@ -130,6 +130,7 @@ async function openTask(row, origin) {
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}
       ${titleBar(escapeHtml(task.title))}
+      ${revisionHistory(task.events)}
       ${currentQuestion ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">
@@ -646,4 +647,29 @@ function bindAttachments(task) {
     }
   };
   void load();
+}
+
+function revisionHistory(events) {
+  const rounds = [];
+  const questions = new Map();
+  let active;
+  for (const e of events) {
+    if (active && ["progress","resume","question","complete"].includes(e.kind)) active.result = e;
+    if (e.kind === "question") {
+      questions.set(e.id,e);
+      active = null;
+    }
+    if (e.kind === "reply" && e.reviewDecision === "request_changes") {
+      active = { request:e,question:questions.get(e.questionId) };
+      rounds.push(active);
+    }
+  }
+  if (!rounds.length) return "";
+  return `<details class="revision-history"><summary>修正依頼の履歴　${rounds.length}件</summary>
+    ${rounds.map(({question,request,result},i) => `<section>
+      <strong>${i+1}回目　${formatTime(request.occurredAt)}</strong>
+      <p>${escapeHtml(question?.body)}</p>
+      <div><p><b>修正依頼</b>${escapeHtml(request.body || "メモなし")}</p>
+      <p><b>その後の報告</b>${escapeHtml(result?.body || "報告待ち")}</p></div></section>`).join("")}
+    </details>`;
 }

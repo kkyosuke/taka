@@ -35,3 +35,11 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .comparing .attachment-preview { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr)); }
 .comparing .attachment-preview > div { min-width:0; overflow-wrap:anywhere; }
 .comparing .attachment-preview iframe { height:26dvh; }
+.revision-history { margin:12px 0; background:white; padding:14px; border-radius:16px; }
+.revision-history summary { color:#1e45b3; cursor:pointer; font-weight:bold; }
+.revision-history section { margin-top:15px; }
+.revision-history div { display:grid; gap:6px; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); }
+.revision-history b { display:block; margin-bottom:6px; }
+.revision-history p { overflow-wrap:anywhere; white-space:pre-wrap; font-size:14px; padding:10px; border-radius:10px; }
+.revision-history div p { background:#fff4d8; }
+.revision-history div p + p { background:#ecf4ff; }
