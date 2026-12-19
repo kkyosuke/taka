@@ -1,3 +1,11 @@
+@media (max-width: 800px) {
+  /* Suppress only the viewport's vertical edge effects; keep touch scrolling
+     and horizontal gestures native. */
+  html:has(> body[data-authenticated]) {
+    overscroll-behavior-y: none;
+  }
+}
+
 #load-state,
 .awaiting,
 .reply-error {
