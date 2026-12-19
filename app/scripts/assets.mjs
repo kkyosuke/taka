@@ -135,7 +135,7 @@ const todoCompact = `<div id="todo-compact-status">
     </div>
     <div class="hayate-scene">
       <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <button type="button" id="todo-greeting-replay" data-companion-label="{name}にもう一度手を振ってもらう" aria-label="${defaultArtwork.name}にもう一度手を振ってもらう">
+      <button type="button" id="todo-greeting-replay" data-companion-label="{name}に声をかける" aria-label="${defaultArtwork.name}に声をかける">
         <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.svg}</span></span>
       </button>
     </div>
