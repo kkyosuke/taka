@@ -214,7 +214,11 @@ function openHayate(orb = null) {
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-ask";
   dialog.setAttribute("aria-labelledby", "hayate-heading");
-  dialog.innerHTML = `<header>
+  dialog.innerHTML = `<div aria-hidden="true" class="ask-weather">
+      <div class="precipitation"></div>
+      ${orb ? '<div class="ask-trail"></div>' : ""}
+    </div>
+    <header>
       <h2 id="hayate-heading">${companion.name}に聞く</h2>
       <button type="button" aria-label="閉じる" autofocus>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
@@ -249,7 +253,6 @@ function openHayate(orb = null) {
     bird.classList.add("ask-bird");
     sky.innerHTML = `<div class="ask-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>`;
     sky.append(bird);
-    dialog.insertAdjacentHTML("afterbegin", '<div aria-hidden="true" class="ask-weather"><div class="ask-trail"></div></div>');
   }
   document.body.append(dialog);
   const form = dialog.querySelector("form");
