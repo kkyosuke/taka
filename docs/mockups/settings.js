@@ -157,7 +157,7 @@ const preferences = (() => {
     const summary = count ? description : name + "はまだありません。";
     return `<div class="s-list-heading">
       <h2>${name}一覧 <small>${loaded ? count : "…"}</small></h2>
-      <button class="s-primary" type="button" data-action="${kind}" aria-label="${label}" title="${label}" ${kind === "project" && !loaded ? "disabled" : ""}>${glyph("plus")}追加</button>
+      <button class="s-primary icon-button" type="button" data-action="${kind}" aria-label="${label}" title="${label}" ${kind === "project" && !loaded ? "disabled" : ""}>${glyph("plus")}</button>
       <p class="s-note">${loaded ? summary : "読み込み中…"}</p>
     </div>`;
   }

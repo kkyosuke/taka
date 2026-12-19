@@ -301,13 +301,15 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       );
       const add = settings.getByRole("button", { name: label + "を追加" });
       await expect(add).toBeEnabled();
-      await expect(add).toHaveText("追加");
+      await expect(add).toHaveText("");
+      await expect(add.locator("svg")).toBeVisible();
+      await expect(add).toHaveAttribute("title", label + "を追加");
       const title = settings.getByRole("heading", { level: 2 });
       await expect(title).toHaveText(label + "一覧 " + count);
       await expect(add).toBeInViewport({ ratio: 1 });
       const box = (await add.boundingBox())!;
       const heading = (await title.boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box).toMatchObject({ width: 44, height: 44 });
       expect(box.x).toBeGreaterThan(heading.x + heading.width);
       const centerOffset = box.y + box.height / 2 - (heading.y + heading.height / 2);
       expect(Math.abs(centerOffset)).toBeLessThan(2);
