@@ -147,7 +147,7 @@ export function createServer(tasks: TaskOperations) {
         "taskOrigin=scheduled_occurrence は定期予定の実行回です。scheduleId は元の予定、scheduledAt は実行予定時刻、id は今回のタスクです。通常の仕事と同じく、巡回では未着手の isAssignedToMe が true の場合だけ引き受けてください。",
         "定期予定を新規作成する明示的な依頼がある場合だけ、先に list_schedules で重複や停止中の予定を調べます。create_schedule が duplicate=true を返したら、既存の id を使い、新規登録・更新されたと報告しません。",
         "作業中や外部操作の直前に get_task で再確認し、cancelled なら作業を中止します。変更には直前に読んだ最新の version を使います。",
-        "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
+        "質問があるときや作業が終わって人に確認を依頼するときは、report_progress を status=waiting_for_input で呼び、確認待ちにします。成果の確認依頼では review_required=true を必ず指定し、作業中の質問では指定しません。確認依頼の message には実施内容、検証結果、成果物の URL（あれば）、確認してほしい点を記載してください。",
         "選択肢があるときは reply_options に人が選べる返信候補を添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
         "次の作業を人に提案する場合は propose_followup_task を使います。提案はタスクを作らず、ボード所有者が元タスクで明示的に承認した場合だけ未着手タスクが作成されます。通常返信・成果の承認・候補選択は提案の承認ではありません。",
@@ -493,6 +493,7 @@ export function createServer(tasks: TaskOperations) {
           report: reportSchema.optional(),
           status: z.enum(["in_progress", "waiting_for_input"]),
           next_update_minutes: z.number().int().min(5).max(60).optional().describe("進行中のみ。次回の進捗報告までの分数。未指定は60分。"),
+          review_required: z.boolean().optional().describe("成果確認の専用指定。成果に対する承認を得て完了する場合は true。作業中の質問には使わない。"),
           reply_options: replyOptionsSchema
             .optional()
             .describe(
@@ -500,6 +501,7 @@ export function createServer(tasks: TaskOperations) {
             ),
         })
         .refine((x) => Boolean(x.message) !== Boolean(x.report), "message または report のどちらか一方を指定してください。")
+        .refine(x => x.review_required === undefined || x.status === "waiting_for_input")
         .refine(x => x.next_update_minutes === undefined || x.status === "in_progress")
         .refine(
           (input) =>
@@ -507,7 +509,7 @@ export function createServer(tasks: TaskOperations) {
           "返信候補は確認待ちのときだけ指定できます。",
         ),
     },
-    ({ task_id, version, message, report, status, reply_options, next_update_minutes }) =>
+    ({ task_id, version, message, report, status, reply_options, review_required, next_update_minutes }) =>
       run(async () => {
         const action =
           status === "waiting_for_input"
@@ -520,6 +522,7 @@ export function createServer(tasks: TaskOperations) {
           ...(report ? { report } : { message }),
           ...(next_update_minutes && { nextUpdateMinutes: next_update_minutes }),
           ...(reply_options && { replyOptions: reply_options }),
+          ...(review_required !== undefined && { reviewRequired: review_required }),
         });
       }),
   );
@@ -528,7 +531,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "成果に対する人の明示的な承認を get_task で確認し、再開を報告した後に完了を記録します。結果の要約と任意の HTTPS 成果物 URL を残します。",
+        "成果に対する人の明示的な承認を get_task で確認し、再開を報告した後に完了を記録します。確認必須のタスクでは承認された成果の本文とリンクが完了記録になります。確認不要のタスクでは結果の要約と任意の HTTPS 成果物 URL を残します。",
       inputSchema: z.strictObject({
         task_id: id,
         version,
