@@ -72,14 +72,17 @@ test("現在の確認と短いリンクを先に表示し、前回の確認と�
     await expect(contextToggle).toHaveText("前回の確認・経緯");
     const choices = card.getByRole("group", { name: "確認結果" }).locator("label");
     await expect(choices).toHaveText(["修正依頼", "通常返信", "承認"]);
-    const styles = await choices.evaluateAll((labels) => labels.map((label) => ({
-      width: label.getBoundingClientRect().width,
-      color: getComputedStyle(label).backgroundColor,
-      marker: getComputedStyle(label.querySelector("input")!).opacity,
-    })));
-    expect(Math.max(...styles.map((choice) => choice.width)) - Math.min(...styles.map((choice) => choice.width))).toBeLessThan(1);
-    expect(new Set(styles.map((choice) => choice.color)).size).toBe(3);
-    expect(styles.every((choice) => choice.marker === "0")).toBe(true);
+    // A responsive rerender may replace the labels between frames.
+    await expect(async () => {
+      const styles = await choices.evaluateAll((labels) => labels.map((label) => ({
+        width: label.getBoundingClientRect().width,
+        color: getComputedStyle(label).backgroundColor,
+        marker: getComputedStyle(label.querySelector("input")!).opacity,
+      })));
+      expect(Math.max(...styles.map((choice) => choice.width)) - Math.min(...styles.map((choice) => choice.width))).toBeLessThan(1);
+      expect(new Set(styles.map((choice) => choice.color)).size).toBe(3);
+      expect(styles.every((choice) => choice.marker === "0")).toBe(true);
+    }).toPass({timeout:4000});
     expect(await card.evaluate((el) => {
       const following = Node.DOCUMENT_POSITION_FOLLOWING;
       return Boolean(
