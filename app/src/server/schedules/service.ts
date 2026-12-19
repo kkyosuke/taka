@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText } from "@taka/mcp/authoring";
-import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp";
+import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp/schedules";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";

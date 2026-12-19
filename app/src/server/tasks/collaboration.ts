@@ -3,7 +3,8 @@ import { and, asc, desc, eq, exists, isNull, lte, ne, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
 import { proposal, template, workChange } from "../db/schema/collaboration.ts";
-import { priorities, taskState } from "../db/schema/task.ts";
+import { priorities } from "@taka/mcp/task-values";
+import { taskState } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
 import { bad, conflict, fields, forbidden, missing, value, type Input } from "./validation.ts";
 

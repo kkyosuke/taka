@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { id, title } from "./fields.ts";
 import { briefSchema } from "./authoring.ts";
 
 const minute = z.number().int().min(0).max(59);
@@ -13,14 +14,13 @@ const rule = z.discriminatedUnion("frequency", [
     iso_weekday: z.number().int().min(1).max(7).describe("月曜=1、日曜=7"),
   }),
 ]);
-const id = z.string().trim().min(1).max(128);
 const workflow = z.strictObject({
   overlap: z.enum(["parallel","serial"]).describe("serial は前回の終了まで着手しない"),
   depends_on: z.array(id).max(10).describe("完了を待つ通常タスクのID"),
   steps: z.array(z.string().trim().min(1).max(160)).max(20).describe("順番に作成する子タスクのタイトル"),
 });
 export const createScheduleSchema = z.strictObject({
-  title: z.string().max(160).trim().min(1),
+  title,
   brief: briefSchema,
   workflow: workflow.optional(),
   project_id: id.nullable().optional(),

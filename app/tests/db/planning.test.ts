@@ -335,6 +335,11 @@ test("担当 AI の返信候補は質問に紐付き、次の質問や自由回�
   );
   const sent = await recordEvent(db, human, id, "replies", answer);
   assert.equal(sent.replyOptions, null);
+  t.mock.timers.enable({ apis: ["Date"], now: sent.updatedAt.getTime() + 3_599_999 });
+  assert.equal((await detail(db, ai, id)).resumeOverdue, false);
+  t.mock.timers.tick(1);
+  assert.equal((await detail(db, ai, id)).resumeOverdue, true);
+  t.mock.timers.reset();
   await recordEvent(db, ai, id, "resume", {
     version: 3,
     message: "了解しました。",
