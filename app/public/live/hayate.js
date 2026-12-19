@@ -41,6 +41,30 @@ function hayateLinks(items) {
     <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
 }
 
+function todayHighlights(data) {
+  const start = Date.parse(data.today + "T00:00:00+09:00");
+  const changed = data.tasks.filter(t => Date.parse(t.updatedAt) >= start &&
+    Date.parse(t.updatedAt) < start + 86400000).sort((a,b) => Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
+  const projects = new Map();
+  for (const task of changed) {
+    const key = task.projectId || "";
+    if (!projects.has(key)) projects.set(key, []);
+    projects.get(key).push(task);
+  }
+  return projects;
+}
+
+function highlightsView(data) {
+  const groups = todayHighlights(data);
+  if (!groups.size) return "<p>今日更新されたタスクはありません。</p>";
+  return "<h3>今日のハイライト</h3>" + [...groups.values()].map(tasks => {
+    const done = tasks.filter(t => t.status === "completed").length;
+    return `<h4>${escapeHtml(tasks[0].projectName || "タグなし")}　更新${tasks.length}件・完了${done}件</h4>` +
+      tasks.map(t => `<a href="${link(t,"tasks")}"><span>${formatTime(t.updatedAt).slice(-5)}</span>
+      <strong>${escapeHtml(t.title)}</strong><span>${escapeHtml(t.latestKind === "reply" ? "再開待ち" : states[findTask(t.id).k][0])}</span></a>`).join("");
+  }).join("");
+}
+
 function openHayate() {
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-panel";
@@ -48,7 +72,7 @@ function openHayate() {
   dialog.innerHTML = `<div class="hayate-top"><img src="/brand/icon.svg" alt="" width="36">
     <h2 id="hayate-heading">ハヤテに聞く</h2><button type="button" aria-label="閉じる" autofocus>×</button></div>
     <p>定番の質問はこの画面だけで集計します。</p>
-    <div class="hayate-choices"><button type="button" data-morning>朝のレポート</button></div>
+    <div class="hayate-choices"><button type="button" data-highlights>今日のハイライト</button><button type="button" data-morning>朝のレポート</button></div>
     <form><input required maxlength="500" aria-label="ハヤテへの質問" placeholder="例　止まっている仕事は？"><button>検索</button></form>
     ${liveBoard.hayateUsesGemini() ? `<details><summary>Gemini に自由に質問する</summary>
       <p>上の質問と、更新順に最大20件のタスクの基本情報・説明・直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。機密情報にご注意ください。添付ファイルは含みません。</p>
@@ -63,6 +87,15 @@ function openHayate() {
     generation++;
     const snapshot = liveBoard.overview();
     if (snapshot) answer.innerHTML = morningText(snapshot);
+    for (const b of dialog.querySelectorAll(".hayate-choices button"))
+      b.setAttribute("aria-pressed", String(b.hasAttribute("data-morning")));
+  };
+  dialog.querySelector("[data-highlights]").onclick = () => {
+    generation++;
+    const data = liveBoard.overview();
+    if (data) answer.innerHTML = highlightsView(data);
+    for (const b of dialog.querySelectorAll(".hayate-choices button"))
+      b.setAttribute("aria-pressed", String(b.hasAttribute("data-highlights")));
   };
   const send = dialog.querySelector("[data-gemini]");
   if (send) send.onclick = async () => {
