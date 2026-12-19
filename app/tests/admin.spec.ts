@@ -34,12 +34,27 @@ test("運営の全画面で表だけが横スクロールし、狭い画面で�
       await link.click();
       await expect(link).toHaveAttribute("aria-current", "page");
       await expect(page.locator("tbody tr").first()).toBeVisible();
-      const scrolling = await page.locator(".table-scroll").evaluate(el => ({
+      const tableScroll = page.locator(".table-scroll");
+      const geometry = () => tableScroll.evaluate(el => ({
         page: document.documentElement.scrollWidth,
-        insideTable: el.scrollWidth > el.clientWidth,
+        container: el.clientWidth,
+        contents: el.scrollWidth,
       }));
-      expect.soft(scrolling.page, name + " " + width).toBeLessThanOrEqual(width);
-      if (width < 700) expect(scrolling.insideTable).toBe(true);
+      const location = name + " at " + width + "px";
+      await expect.poll(async () => (await geometry()).page, { message: location + " page width" }).toBeLessThanOrEqual(width);
+      if (width < 700) {
+        await expect.poll(async () => {
+          const { container, contents } = await geometry();
+          return contents - container;
+        }, { message: location + " table scroll range" }).toBeGreaterThan(0);
+        const scrolled = await tableScroll.evaluate(el => {
+          el.scrollLeft = el.scrollWidth;
+          const offset = el.scrollLeft;
+          el.scrollLeft = 0;
+          return offset;
+        });
+        expect(scrolled, location + " horizontal table offset").toBeGreaterThan(0);
+      }
       if (width !== 820 && width !== 1024) await capture(page, "admin-" + name + "-" + width);
       if (["users", "logs", "announcements"].includes(name)) {
         const action = page.locator(".row-action").first();
