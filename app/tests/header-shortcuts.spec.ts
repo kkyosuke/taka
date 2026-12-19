@@ -5,7 +5,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
   test.describe(`ヘッダー ${width}px`, () => {
     test.use({ viewport: { width, height: 850 }, extraHTTPHeaders: { "x-forwarded-for": ip } });
 
-    test("鷹はTodo、ロボットはMCP接続へ進み、設定も使える", async ({ page }) => {
+    test("ロゴはTodo、ロボットはMCP接続へ進み、設定も使える", async ({ page }) => {
       await login(page, `header-shortcuts-${width}@example.test`);
       const agent = await registerAgent(page, "端末接続確認");
       await page.goto("/?header-shortcuts=1#tasks");
@@ -21,8 +21,9 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       expect(middle!.width).toBeGreaterThanOrEqual(44);
       expect(middle!.height).toBeGreaterThanOrEqual(44);
 
-      // Click the actual bird, not just the wordmark. It must stay in the signed-in app.
-      await home.locator(".brand-mascot").click();
+      await expect(home.locator(".brand-icon")).toHaveAttribute("src", "/brand/icon.svg");
+      await expect(home.locator('img[src="/brand/wordmark.svg"]')).toBeVisible();
+      await home.locator(".brand-icon").click();
       await expect(page).toHaveURL(/#todo$/);
       await expect(page.getByText(width <= 800 ? "返信待ち 0件" : "返信待ちはありません")).toBeVisible();
 
@@ -41,7 +42,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       await page.getByRole("link", { name: /端末接続確認/ }).click();
       await expect(page).toHaveURL(new RegExp("#mcp/" + agent.id + "$"));
       await expect(page.getByRole("heading", { name: "MCP接続設定" })).toBeVisible();
-      await home.locator(".brand-mascot").click();
+      await home.locator('img[src="/brand/wordmark.svg"]').click();
       await expect(page).toHaveURL(/#todo$/);
       await expect(robot).toHaveAttribute("aria-current", "false");
     });
@@ -95,7 +96,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       expect(await header.evaluate((node, original) => node === original, originalHeader)).toBe(true);
       await page.goto("/" + hash);
       await expect(detail).toBeVisible();
-      await home.locator(".brand-mascot").click();
+      await home.locator(".brand-icon").click();
       await expect(page).toHaveURL(/#todo$/);
       await expect(detail).toBeHidden();
       await expect(page.locator("#page-todo")).toBeVisible();

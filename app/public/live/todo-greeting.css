@@ -176,7 +176,7 @@
 
 /* Start at the front-facing flight pose and let the bird move inside a stable tap target. */
 @media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
-  #page-todo:not(:has(.todo-flight-stage)) .todo-compact-banner {
+  #page-todo:not(:has(.todo-flight-stage, .outgoing)) .todo-compact-banner {
     & .hayate-bubble { animation: hayate-hello 6s ease-in-out infinite; }
     & .hayate-rays { animation: hayate-rays 6s ease-in-out infinite; }
     & .hayate-drift { animation: hayate-drift 6s ease-in-out infinite; }
