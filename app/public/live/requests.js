@@ -55,6 +55,7 @@ function editRequest(projects, task, parentId, createHost) {
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>AI が MCP で引き受けるまで、依頼内容を変更できます。</p>
     </div>
+    ${task ? "" : `<label>担当 AI（任意）<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
       <button type="submit">${task ? "変更を保存" : "依頼を登録"}</button>
@@ -83,6 +84,18 @@ function editRequest(projects, task, parentId, createHost) {
   form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
   form.elements.dueOn.value = task?.dueOn ?? draft?.detailed?.dueOn ?? "";
   if (form.elements.intake) form.elements.intake.value = draft?.detailed?.intake ?? "";
+  const assignee = form.elements.assignedAgentId;
+  if (assignee) {
+    for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
+    assignee.value = draft?.agentId ?? "";
+    assignee.onchange = () => {
+      if (assignee.value && form.elements.intake) form.elements.intake.value = "";
+    };
+    if (form.elements.intake) form.elements.intake.onchange = () => {
+      if (form.elements.intake.value) { assignee.value = ""; assignee.onchange(); }
+    };
+    assignee.onchange();
+  }
   const prerequisites = form.querySelector(".prerequisites");
   for (const { raw: t } of rows) {
     if (t.id === task?.id || (t.scheduleId && t.status === "pending")) continue;
@@ -158,6 +171,7 @@ function editRequest(projects, task, parentId, createHost) {
     };
   }
   function rememberDraft() {
+      draft.agentId = assignee.value;
       draft.quickText = quickText.value;
       draft.detailed = {
         title: title.value, description: description.value, projectId: projectId.value,
@@ -193,17 +207,19 @@ function editRequest(projects, task, parentId, createHost) {
         : { projectId: projectId.value || null }),
     };
     try {
+      const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", quickMode
-            ? { quickText: quickText.value, requestId: draft.quickId,
-                ...geminiPermission() }
-            : { ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
+            ? { ...assignment, quickText: quickText.value, requestId: draft.quickId,
+                ...(assignee.value ? {} : geminiPermission()) }
+            : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (draft) {
+        delete draft.agentId;
         // Keep the *other* mode's unsent draft; reset only the submitted mode.
         if (quickMode) { draft.quickText = ""; draft.quickId = crypto.randomUUID(); }
         else { delete draft.detailed; draft.detailedId = crypto.randomUUID(); }

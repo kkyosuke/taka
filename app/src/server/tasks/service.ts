@@ -635,13 +635,13 @@ export async function saveRequest(
   const quick = !id && Object.hasOwn(input, "quickText");
   const useGemini = quick && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "requestId", "geminiBoardId");
+    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId");
     if (useGemini && input.geminiBoardId !== boardId) bad();
     const text = value(input.quickText, 10000);
     // Preserve the full brief; use only the first line as a readable title.
     const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
       .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-    input = { requestId: input.requestId, title, description: text, intake: true };
+    input = { requestId: input.requestId, title, description: text, intake: true, assignedAgentId: input.assignedAgentId };
   }
   fields(
     input,
@@ -649,11 +649,19 @@ export async function saveRequest(
     "description",
     "projectId",
     ...planFields,
-    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake"]),
+    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake", "assignedAgentId"]),
   );
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
     if ("intake" in input && typeof input.intake !== "boolean") bad();
+    const assignedAgentId = input.assignedAgentId == null ? null : value(input.assignedAgentId, 128);
+    if (assignedAgentId) {
+      if (!quick && input.intake) bad("受付方法と担当のどちらかを指定してください。");
+      const [available] = await db.select({ id: agent.id }).from(agent).where(and(
+        eq(agent.boardId, boardId), eq(agent.id, assignedAgentId), isNull(agent.disabledAt),
+      ));
+      if (!available) bad("有効な担当 AI を選択してください。");
+    }
     const intake = input.intake === true;
     const requestId = value(input.requestId, 36);
     if (
@@ -671,8 +679,9 @@ export async function saveRequest(
         requestId,
         intake,
         quickRequest: quick,
-        hayateUntil: quick && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
-        hayateDecision: quick && onQuickCreated
+        assignedAgentId,
+        hayateUntil: quick && !assignedAgentId && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
+        hayateDecision: quick && !assignedAgentId && onQuickCreated
           ? { gemini: useGemini ? "waiting" : "off", reason: "" }
           : null,
         requestUpdatedAt: now,
@@ -684,7 +693,7 @@ export async function saveRequest(
       .onConflictDoNothing({ target: [task.boardId, task.requestId] })
       .returning({ id: task.id });
     if (created) {
-      if (quick) onQuickCreated?.(created.id, useGemini);
+      if (quick && !assignedAgentId) onQuickCreated?.(created.id, useGemini);
       return detail(db, actor, created.id);
     }
     const [saved] = await db
@@ -696,6 +705,7 @@ export async function saveRequest(
       saved.title !== attrs.title ||
       saved.intake !== intake ||
       saved.quickRequest !== quick ||
+      (assignedAgentId !== null && saved.assignedAgentId !== assignedAgentId) ||
       saved.description !== attrs.description ||
       (!quick && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||
