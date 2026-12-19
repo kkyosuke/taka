@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
+import { briefSchema, briefText } from "@taka/mcp/authoring";
 import type { ScheduleChange } from "@taka/mcp";
 import type { TaskDatabase } from "../db/queries.ts";
-import { board, project } from "../db/schema/board.ts";
+import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
 import { task } from "../db/schema/task.ts";
 import type { Actor } from "../tasks/identity.ts";
-import { conflict, forbidden, missing, value } from "../tasks/validation.ts";
+import { bad, conflict, forbidden, missing, value } from "../tasks/validation.ts";
 import {
   DAY,
   dayStart,
@@ -63,6 +64,7 @@ function summary({ createdBy, revisions }: History, now: Date) {
     enabled: r.enabled,
     title: r.title,
     description: r.description,
+    structuredBrief: r.structuredBrief,
     projectId: r.projectId,
     timeZone: r.timeZone,
     rule: {
@@ -90,7 +92,7 @@ export async function listSchedules(
 
 function children(
   db: TaskDatabase,
-  revisions: Revision[],
+  { createdBy, revisions }: History,
   start: number,
   end: number,
   now: Date,
@@ -101,6 +103,10 @@ function children(
       .values({
         id: randomUUID(),
         boardId: r.boardId,
+        // Only new slots inherit the creator. Revisions must preserve the
+        // owner's per-run reassignment or explicit release, including null.
+        assignedAgentId: sql`(SELECT id FROM ${agent} WHERE id = ${createdBy}
+          AND board_id = ${r.boardId} AND disabled_at IS NULL)`,
         scheduleId: r.scheduleId,
         revisionAt: r.effectiveAt,
         scheduledAt: new Date(at),
@@ -108,6 +114,7 @@ function children(
         projectId: r.projectId,
         title: r.title,
         description: r.description,
+        structuredBrief: r.structuredBrief,
       })
       .onConflictDoUpdate({
         target: [task.scheduleId, task.scheduledAt],
@@ -116,6 +123,7 @@ function children(
           projectId: r.projectId,
           title: r.title,
           description: r.description,
+          structuredBrief: r.structuredBrief,
         },
         // Reuse the original task id only for unstarted slots superseded by a later revision.
         setWhere: and(
@@ -126,6 +134,30 @@ function children(
       })
       .returning({ id: task.id }),
   );
+}
+
+// Exact active identity uses the latest revision, not historical active rows.
+function activeDuplicateId(r: Revision) {
+  return sql<string | null>`(
+    SELECT latest.schedule_id
+    FROM schedule AS parent
+    JOIN schedule_revision AS latest ON latest.schedule_id = parent.id
+    WHERE parent.board_id = ${r.boardId}
+      AND latest.project_id IS ${r.projectId}
+      AND latest.title = ${r.title}
+      AND latest.time_zone = ${r.timeZone}
+      AND latest.frequency = ${r.frequency}
+      AND latest.minute = ${r.minute}
+      AND latest.hour IS ${r.hour}
+      AND latest.iso_weekday IS ${r.isoWeekday}
+      AND latest.enabled = 1
+      AND latest.effective_at = (
+        SELECT max(revision.effective_at) FROM schedule_revision AS revision
+        WHERE revision.schedule_id = latest.schedule_id
+      )
+    ORDER BY latest.effective_at, latest.schedule_id
+    LIMIT 1
+  )`;
 }
 
 export async function saveSchedule(
@@ -167,6 +199,18 @@ export async function saveSchedule(
       );
     if (!found) missing();
   }
+  if ("description" in input)
+    bad("定期予定の本文は description ではなく brief で指定してください。");
+  let structuredBrief = prior?.structuredBrief ?? null;
+  let description = prior?.description ?? "";
+  if (!edit || input.brief !== undefined) {
+    const brief = briefSchema.safeParse(input.brief);
+    if (!brief.success)
+      bad("目的・作業・完了条件を指定してください: " + brief.error.issues.map((issue) =>
+        `${issue.path.join(".")} ${issue.message}`).join(" / "));
+    structuredBrief = brief.data;
+    description = briefText(brief.data);
+  }
   const rule = input.rule;
   const revision: Revision = {
     scheduleId: id,
@@ -176,11 +220,8 @@ export async function saveSchedule(
     projectId,
     enabled: edit ? (input.enabled ?? prior!.enabled) : true,
     title: value(input.title ?? prior?.title, 160),
-    description: value(
-      input.description ?? prior?.description ?? "",
-      10000,
-      true,
-    ),
+    description,
+    structuredBrief,
     timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
     frequency: rule?.frequency ?? prior!.frequency,
     minute: rule?.minute ?? prior!.minute,
@@ -193,7 +234,7 @@ export async function saveSchedule(
   };
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
-  const slots = children(db, history.revisions, now.getTime(), end, now);
+  const slots = children(db, history, now.getTime(), end, now);
   // Recheck the version inside the batch. On mismatch the append-only trigger
   // rejects the old timestamp, rolling back the revision and all its children.
   const append = db.insert(scheduleRevision).values({
@@ -202,23 +243,57 @@ export async function saveSchedule(
       ? sql`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id})=${input.version} THEN ${now.getTime()} ELSE ${input.version} END`
       : now,
   });
+  const duplicate = activeDuplicateId(revision);
   try {
     if (edit) await db.batch([append, ...slots]);
     else
       await db.batch([
-        db
-          .insert(schedule)
-          .values({ id, boardId, createdBy: agentId, createdAt: now }),
+        db.insert(schedule).values({
+          // A duplicate ID intentionally fails the first INSERT. This check lives
+          // inside the atomic batch so two agents racing cannot both create slots.
+          id: sql`coalesce(${duplicate}, ${id})`,
+          boardId,
+          createdBy: agentId,
+          createdAt: now,
+        }),
         append,
         ...slots,
       ]);
   } catch (error) {
+    const cause =
+      error instanceof Error ? String(error.cause ?? error.message) : "";
+    if (edit && cause.includes("invalid revision order")) conflict();
     if (
-      error instanceof Error &&
-      (error.message.includes("invalid revision order") ||
-        String(error.cause).includes("invalid revision order"))
-    )
+      !edit &&
+      /UNIQUE constraint failed: schedule(?:\.board_id, schedule)?\.id(?:\b|$)/.test(cause)
+    ) {
+      const [match] = await db
+        .select({ id: duplicate })
+        .from(board)
+        .where(eq(board.id, boardId));
+      if (match?.id) {
+        const existing = (await histories(db, { boardId, id: match.id })).get(
+          match.id,
+        );
+        const latest = existing?.revisions.at(-1);
+        // Re-read the committed record without ever overwriting its settings.
+        if (
+          existing &&
+          latest?.enabled &&
+          latest.projectId === revision.projectId &&
+          latest.title === revision.title &&
+          latest.timeZone === revision.timeZone &&
+          latest.frequency === revision.frequency &&
+          latest.minute === revision.minute &&
+          latest.hour === revision.hour &&
+          latest.isoWeekday === revision.isoWeekday
+        ) {
+          return { ...summary(existing, now), duplicate: true as const };
+        }
+      }
+      // An intervening edit/stop may change the match. Do not retry a write here.
       conflict();
+    }
     throw error;
   }
   return summary(history, now);
@@ -233,8 +308,8 @@ export async function generateDay(
   const end = start + DAY;
   const groups = await histories(db, { before: new Date(end) });
   let written = 0;
-  for (const { revisions } of groups.values()) {
-    const [first, ...rest] = children(db, revisions, start, end, now);
+  for (const history of groups.values()) {
+    const [first, ...rest] = children(db, history, start, end, now);
     if (first) {
       const results = await db.batch([first, ...rest]);
       for (const changes of results) written += changes.length;

@@ -215,6 +215,10 @@ test("preview は読み取りのみ。D1 の異常で公開を止め、再試行
     join(dir, "pulumi"),
     `#!/bin/bash
 echo "$@" >> "$TRACE"
+if [[ "$1" == up && "$*" == *R2Bucket* && "$RESULT" == 3 ]]; then
+  echo 'error: cloudflare:index/r2Bucket:R2Bucket: 403 Forbidden private-detail' >&2
+  exit 1
+fi
 if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 2 ]]; then
   echo 'error: cloudflare:index/workerVersion:WorkerVersion (web-version): 403 Forbidden private-detail' >&2
   exit 1
@@ -279,6 +283,10 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
       assert.match(annotation ?? "", /Workers.*403.*WorkerVersion/);
       assert.doesNotMatch(annotation ?? "", /private-detail/);
     }
+    if (result === 3) {
+      assert.match(proc.stderr, /::error .*Workers R2 Storage Edit.*403/);
+      assert.doesNotMatch(proc.stderr, /private-detail/);
+    }
     if (database === "invalid") assert.match(proc.stderr, /::error .*D1 ID/);
     assert.deepEqual(readdirSync(join(dir, "app")), ["wrangler.json"]);
     return readFileSync(trace, "utf8").trim().split("\n");
@@ -291,10 +299,12 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
   const db = [
     ...preview,
     up +
-      " --target urn:pulumi:prd::taka::cloudflare:index/d1Database:D1Database::taka-db",
+      " --target urn:pulumi:prd::taka::cloudflare:index/d1Database:D1Database::taka-db" +
+      " --target urn:pulumi:prd::taka::cloudflare:index/r2Bucket:R2Bucket::taka-attachments",
     "stack output databaseId --stack prd",
   ];
   assert.deepEqual(run("preview", true), preview);
+  assert.deepEqual(run("up", false, 3), db.slice(0, -1));
   assert.deepEqual(run("up", false, 0, "invalid"), db);
   assert.deepEqual(run("up", false, 1), [...db, "migrate"]);
   assert.deepEqual(run("up", false, 2), [...db, "migrate", up]);

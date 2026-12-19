@@ -66,8 +66,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(16);
-    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task"]));
+    expect(tools).toHaveLength(21);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
     const attrs = { name: "開発", color: "#123abc" };
     const permission = "/api/tasks/agents/" + creator.id;
     const setPermission = (manageProjects: boolean) =>
@@ -147,7 +147,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       replyOptions,
     });
     await page.getByRole("button", { name: "送信", exact: true }).click();
-    await expect(page.getByText("返信履歴")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /お疲れさま.*0件/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
     const after = await call(stdio, "get_task", { task_id });
     expect(after).toMatchObject({
       version: 3,
@@ -205,8 +206,9 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       summary: "全件確認完了",
       artifact_url: "https://example.org/review",
     });
-    expect(result).toMatchObject(emptyInbox);
-    expect(await call(http, "get_task", { task_id })).toEqual(result);
+    expect(result).toMatchObject({ ...emptyInbox, isAssignee: true });
+    // The creator can see the same history, but is not the assigned worker.
+    expect(await call(http, "get_task", { task_id })).toEqual({ ...result, isAssignee: false });
     await page.goto("/#tasks/" + task_id);
     await page.reload();
     await expect(page.locator("#w02")).toContainText("全件確認完了");
@@ -291,6 +293,8 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
   const creator = await registerAgent(page, "Codex");
   const url = new URL("/mcp", page.url());
   const client = new Client({ name: "schedules", version: "1" });
+  const stdio = new Client({ name: "schedule-executor", version: "1" });
+  const worker = await registerAgent(page, "Schedule runner");
   const authorization = "Bearer " + creator.token;
   await client.connect(
     new StreamableHTTPClientTransport(url, {
@@ -298,6 +302,19 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }),
   );
   try {
+    await stdio.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [resolve("../mcp/src/stdio.ts")],
+      env: { TAKA_MCP_URL: url.href, TAKA_API_KEY: worker.token },
+    }));
+    expect(client.getInstructions()).toContain("taskOrigin=scheduled_occurrence");
+    expect(client.getInstructions()).toContain("外部ジョブを新規登録してはいけません");
+    expect(stdio.getInstructions()).toBe(client.getInstructions());
+    const tools = (await stdio.listTools()).tools;
+    for (const name of ["list_tasks", "get_task", "claim_task", "create_schedule"]) {
+      expect(tools.find((tool) => tool.name === name)?.description)
+        .toMatch(/実行回/);
+    }
     // Simulate a plan active before midnight so the job has a full day to fill.
     const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
     const then = Date.now() - 2 * 86400000;
@@ -314,10 +331,24 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }
     const plan = await call(client, "create_schedule", {
       title: "週次の振り返り",
+      brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
       rule: { frequency: "weekly", hour: 9, minute: 30, iso_weekday: 1 },
       time_zone: "Asia/Tokyo",
     });
     expect(plan.enabled).toBe(true);
+    expect(await call(stdio, "create_schedule", {
+      title: "週次の振り返り",
+      brief: { goal: "再登録", work: "既存の説明は上書きしない", done: "既存IDを返す" },
+      rule: { minute: 30, iso_weekday: 1, frequency: "weekly", hour: 9 },
+      time_zone: "Japan",
+    })).toMatchObject({ id: plan.id, duplicate: true, structuredBrief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" }, createdBy: creator.id });
+    const oneOff = await call(stdio, "create_task", { title: "独立した棚卸し作業" });
+    expect(oneOff).toMatchObject({ taskOrigin: "one_off", scheduleId: null, scheduledAt: null });
+    expect(await call(stdio, "get_task", { task_id: oneOff.id }))
+      .not.toHaveProperty("scheduledRunGuidance");
+    const own = { assigned_only: true };
+    expect((await call(stdio, "list_tasks", { ...own, q: "独立した棚卸し作業" })).tasks).toEqual([]);
+    expect((await stdio.callTool({ name: "claim_task", arguments: { task_id: oneOff.id, ...own } })).isError).toBe(true);
     const edit = {
       schedule_id: plan.id,
       version: plan.version,
@@ -347,14 +378,60 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     expect((await generate("2999-01-01")).status()).toBe(400);
     expect(await (await generate(date)).json()).toEqual({ date, written: 24 });
     expect(await (await generate(date)).json()).toEqual({ date, written: 0 });
-    const { tasks } = await call(client, "list_tasks", {
-      claimable_only: true,
+    const { tasks, boardGuidance } = await call(client, "list_tasks", {
+      ...own,
       q: "稼働チェック",
     });
-    const task_id = (tasks as { id: string; scheduledAt: string }[]).sort(
+    expect(client.getInstructions()).toContain(boardGuidance as string);
+    expect(boardGuidance).toContain("個別の仕事");
+    const occurrences = tasks as {
+      id: string;
+      scheduledAt: string;
+      scheduledRunGuidance: string;
+    }[];
+    const occurrence = occurrences.sort(
       (a, b) => a.scheduledAt.localeCompare(b.scheduledAt),
-    )[0].id;
-    await call(client, "claim_task", { task_id });
+    )[0];
+    const task_id = occurrence.id;
+    const origin = {
+      taskOrigin: "scheduled_occurrence",
+      scheduleId: "check",
+      scheduledAt: occurrence.scheduledAt,
+    };
+    expect(occurrence).toMatchObject({ ...origin, assignedAgentId: creator.id, isAssignedToMe: true });
+    const note = occurrence.scheduledRunGuidance;
+    expect(note).toContain("TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません");
+    expect(note).toContain("今回の実行回だけを処理");
+    expect(note).toContain("定期予定・リマインダー・外部ジョブを新規登録してはいけません");
+    expect(stdio.getInstructions()).toContain(note);
+    expect((await call(stdio, "list_tasks", { claimable_only: true, q: "稼働チェック" })).tasks).toEqual([]);
+    expect((await stdio.callTool({ name: "claim_task", arguments: { task_id } })).isError).toBe(true);
+    await page.goto("/#schedules/" + task_id);
+    await page.reload();
+    const detail = page.locator("#w02");
+    const initial = detail.getByRole("button", { name: /担当予定: Codex/ });
+    await expect(initial).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await initial.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("scheduled-assignment.png"), animations: "disabled" });
+    await initial.click();
+    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    await expect(picker.getByRole("radio", { name: "Codex" })).toBeChecked();
+    await page.screenshot({ path: test.info().outputPath("scheduled-picker.png"), animations: "disabled" });
+    await picker.getByRole("radio", { name: "Schedule runner" }).check();
+    await picker.getByRole("button", { name: "保存" }).click();
+    await expect(detail.getByRole("button", { name: /担当予定: Schedule runner/ })).toBeVisible();
+    expect((await client.callTool({ name: "claim_task", arguments: { task_id, ...own } })).isError).toBe(true);
+    const stdioList = await call(stdio, "list_tasks", { ...own, q: "稼働チェック" });
+    expect(stdioList.tasks).toEqual([{ ...occurrence, assignedAgentId: worker.id,
+      assignedAgentName: "Schedule runner", assignmentVersion: 1 }]);
+    for (const transport of [client, stdio]) {
+      expect(await call(transport, "get_task", { task_id }))
+        .toMatchObject({ ...origin, scheduledRunGuidance: note, boardGuidance, isAssignedToMe: transport === stdio });
+    }
+    expect(await call(stdio, "claim_task", { task_id, ...own })).toMatchObject({
+      ...origin, id: task_id, agentId: worker.id, scheduledRunGuidance: note,
+    });
     await page.goto("/#schedules");
     await page.reload();
     const check = page.locator("#plan-check");
@@ -388,6 +465,6 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await check.locator(".runs a").filter({ hasText: "進行中" }).click();
     await expect(page.locator("#w02")).toContainText(task_id);
   } finally {
-    await client.close();
+    await Promise.all([client.close(), stdio.close()]);
   }
 });

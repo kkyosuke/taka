@@ -518,8 +518,9 @@ h2 {
 .plugin-clients span {
   font-size: 13px;
   color: var(--blue);
-  border-left: 2px solid #ffca0b;
-  padding-left: 12px;
+  border-radius: 8px;
+  background: #edf4ff;
+  padding: 4px 10px;
 }
 #plugins p:not(.eyebrow) {
   color: var(--muted);

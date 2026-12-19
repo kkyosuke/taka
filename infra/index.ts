@@ -21,6 +21,14 @@ const db = new cf.D1Database(
   },
   { protect: true },
 );
+// No public development URL, custom domain or S3 credentials. Only the
+// application Worker receives the private binding for this stack.
+const attachments = new cf.R2Bucket(
+  "taka-attachments",
+  { accountId, name: cfg.attachmentBucket, location: "apac" },
+  { protect: true },
+);
+export const attachmentBucketName = attachments.name;
 export const databaseId = db.id;
 export const url = origin;
 
@@ -117,6 +125,7 @@ const live = deploy("web", web, {
   bindings: [
     { type: "assets", name: app.assets.binding },
     { type: "d1", name: binding.binding, id: db.id },
+    { type: "r2_bucket", name: app.r2_buckets[0].binding, bucketName: attachments.name },
     { type: "plain_text", name: "TAKA_STAGE", text: cfg.stage },
     ...(cfg.stage === "dev"
       ? [secret("WHITELIST_IPS", cfg.whitelist!)]

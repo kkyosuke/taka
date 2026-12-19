@@ -39,6 +39,10 @@ export function migrateDomain(db: DatabaseSync) {
     ["0017_task_numbers", read("0017_task_numbers.sql")],
     ["0018_structured_authoring", read("0018_structured_authoring.sql")],
     ["0019_todo_notices", read("0019_todo_notices.sql")],
+    ["0020_quick_creation", read("0020_quick_creation.sql")],
+    ["0021_collaboration", read("0021_collaboration.sql")],
+    ["0022_r2_attachments", read("0022_r2_attachments.sql")],
+    ["0023_schedule_brief", read("0023_schedule_brief.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -48,7 +52,14 @@ export function migrateDomain(db: DatabaseSync) {
     for (const [name, sql] of steps) {
       if (db.prepare("SELECT 1 FROM taka_migration WHERE name=?").get(name))
         continue;
-      db.exec(sql);
+      // Only rename the new, unreferenced staging table. SQLite otherwise
+      // rewrites unrelated auth views, even with a partial local auth schema.
+      if (name === "0022_r2_attachments") {
+        const prior = db.prepare("PRAGMA legacy_alter_table").get()?.legacy_alter_table;
+        db.exec("PRAGMA legacy_alter_table=ON");
+        try { db.exec(sql); }
+        finally { if (!prior) db.exec("PRAGMA legacy_alter_table=OFF"); }
+      } else db.exec(sql);
       db.prepare("INSERT INTO taka_migration(name) VALUES (?)").run(name);
     }
     db.exec("COMMIT");

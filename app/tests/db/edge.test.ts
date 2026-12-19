@@ -58,6 +58,7 @@ test("許可外でも MCP の認証と内部 Cron の認証処理には到達で
     "/oauth/revoke",
     "/api/internal/schedules",
     "/api/internal/notifications",
+    "/api/internal/attachments",
   ]) {
     assert.equal(
       (await handleWebRequest(request(path, "", "POST"), env, next)).status,

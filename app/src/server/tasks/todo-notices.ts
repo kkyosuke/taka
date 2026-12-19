@@ -21,12 +21,13 @@ function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
       eq(todoNoticeRead.taskId, taskId), eq(todoNoticeRead.eventId, eventId),
     )));
   const stalled = db.select({
-    taskId: task.id, eventId: taskState.latestEventId, title: task.title, at: taskState.updatedAt,
+    taskId: task.id, eventId: taskState.latestEventId, title: task.title, at: taskState.stallAt, minutes: sql<number>`(${taskState.stallAt} - ${taskState.updatedAt}) / 60000`,
   }).from(taskState).innerJoin(task, eq(task.id, taskState.taskId))
     .where(and(eq(taskState.boardId, boardId), eq(taskState.status, "in_progress"), isNotNull(taskState.latestEventId),
-      gte(taskState.updatedAt, new Date(from.getTime() - HOUR)), lte(taskState.updatedAt, new Date(now.getTime() - HOUR)),
+      sql`NOT EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`,
+      eq(taskState.paused, false), gte(taskState.stallAt, from), lte(taskState.stallAt, now),
       key ? and(eq(task.id, key.taskId), eq(taskState.latestEventId, key.eventId)) : noAck(task.id, taskState.latestEventId, "stalled")))
-    .orderBy(desc(taskState.updatedAt), task.id).limit(key ? 1 : maxNotices);
+    .orderBy(desc(taskState.stallAt), task.id).limit(key ? 1 : maxNotices);
   const reservation = alias(agent, "todo_reservation");
   const dependencies = db.select({
     taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
@@ -53,8 +54,8 @@ export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date)
   const { stalled, dependencies } = queries(db, actor.boardId, now);
   const [stalls, releases] = await Promise.all([stalled, dependencies]);
   return [
-    ...stalls.flatMap(({ eventId, at, ...item }) => eventId ? [{
-      ...item, eventId, kind: "stalled" as const, at: new Date(at.getTime() + HOUR),
+    ...stalls.flatMap(({ eventId, at, ...item }) => eventId && at ? [{
+      ...item, eventId, kind: "stalled" as const, at,
     }] : []),
     ...releases.map(({ taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, activeReservation, hasAgent, assignee, candidate }) => ({
       taskId, eventId, title, at, kind: "dependency" as const, assignee,

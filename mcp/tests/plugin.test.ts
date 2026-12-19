@@ -20,6 +20,9 @@ test("配布するプラグインは本番の MCP のみを指定し、認証情
   });
   const skill = read(plugin + "skills/taka/SKILL.md");
   assert.ok(skill.includes(origin + "/mcp"));
+  assert.match(skill, /ボードの巡回/);
+  assert.match(skill, /assigned_only: true/);
+  assert.match(skill, /個別の仕事/);
   for (const path of [
     ".agents/plugins/marketplace.json",
     ".claude-plugin/marketplace.json",

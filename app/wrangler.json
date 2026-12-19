@@ -17,6 +17,9 @@
     { "name": "MCP_LIMIT", "namespace_id": "40103", "simple": { "limit": 600, "period": 60 } }
   ],
   "send_email": [{ "name": "EMAIL" }],
+  "r2_buckets": [
+    { "binding": "ATTACHMENTS", "bucket_name": "taka-attachments-local" }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

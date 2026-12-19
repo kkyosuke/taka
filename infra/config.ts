@@ -50,8 +50,12 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
       )
       .join(",");
   }
+  const attachmentBucket = "taka-attachments-" + stack;
+  if (env.R2_STATE_BUCKET && /^taka-attachments-(dev|prd)$/.test(stateBucket(env.R2_STATE_BUCKET, accountId)))
+    throw Error("R2_STATE_BUCKET must be separate from attachment storage");
   return {
     stage: stack,
+    attachmentBucket,
     whitelist,
     accountId,
     databaseName: "taka-" + stack,

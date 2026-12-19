@@ -9,6 +9,8 @@ flowchart LR
   Domain --> Web[taka-web / OpenNext]
   Web --> Assets[Workers Static Assets]
   Web --> DB[(D1 / taka-prd)]
+  Web -->|ATTACHMENTS| Files[(非公開 R2 / taka-attachments-prd)]
+  Pulumi --> Files
   Web -->|EMAIL| Mail[Cloudflare Email Sending]
   Cron[Cron Triggers] --> Schedule[taka-schedules]
   Schedule -->|Service Binding WEB + 専用鍵| Web
@@ -20,7 +22,7 @@ flowchart LR
   Actions -->|Wrangler SQL| DB
 ```
 
-本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信バインディング、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分。
+本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信バインディング、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分、添付の移行と回収は5分ごと。
 
 ## 環境の選択
 
@@ -33,6 +35,22 @@ flowchart LR
 
 Pulumi の `cloudflare.getZones` がアカウント ID とホスト名から Zone ID を取得する。例えば `taka.dev.example.org` はホスト名全体、`dev.example.org`、`example.org` の順に完全一致を検索する。対象アカウントの有効なゾーン 1 件を確認できない場合は停止する。ゾーンの手入力は不要。該当なし・403 の場合は対象ゾーンの `Zone Read` とトークンのリソース範囲を確認する。複数階層のサブドメインは、対象ホストをカバーするエッジ証明書も確認する。
 
+## 添付と成果物の R2 移行
+
+1. マージ前に dev と prd の各 GitHub Environment の `CLOUDFLARE_API_TOKEN` が、対象アカウントの **Workers R2 Storage → Edit** を持つことを確認する。既存トークンを差し替える場合は D1 や Workers の既存権限も維持する。Pulumi の state 専用キーの権限拡張や、Web 用のアクセスキーの追加は不要。自動本番反映を保留する場合はマージ前にリポジトリ変数 `TAKA_AUTO_DEPLOY_PRD=false` を確認する。
+2. Pulumi が非公開の `taka-attachments-dev` と `taka-attachments-prd` を環境ごとに作成し、各 Web Worker に `ATTACHMENTS` として接続する。既存の同名バケットがある場合は所有者と中身を確認してから取込方針を決める。公開 URL、独自ドメイン、自動削除ルールは設定しない。state バケットとの名前の重複は設定検査で拒否する。
+3. 事前に D1 の復旧可能時点と空き容量を確認する。0022 は既存の添付テーブルを複製して制約を変更する。新しい Web Worker の反映後は新規ファイルを R2 に保存する。旧データの読み出しは移行中も可能。
+4. Cron が5分ごとにサービスバインディング経由で認証付きの `POST /api/internal/attachments` を実行する。1回で最大4件を移行し、最大6件を回収する。サイズ・SHA-256 が一致したデータだけを切り替える。処理中の中断と一時エラーは15分後から再試行する。保存処理が途切れたオブジェクトは24時間後から回収対象になる。
+5. Cron ログの `Attachment maintenance` で `migrated`、`removed`、`failed`、`remaining` を確認する。作業のない回は出力しない。移行完了は該当環境の D1 で次の最初の件数が0になったことと、既存のWeb添付とMCP成果物を開けることで確認する。
+
+```sql
+SELECT count(*) AS remaining FROM task_attachment WHERE object_key IS NULL;
+SELECT staged, count(*) AS pending FROM attachment_cleanup GROUP BY staged;
+PRAGMA foreign_key_check;
+```
+
+継続して失敗する場合は Web の R2 バインディング、対象環境、Cron の接続と認証、D1 と R2 のエラーを確認する。移行を一時停止する場合は添付用の5分間隔のトリガーだけを止める。**R2 への保存開始後は、0021 以前の Worker は R2 のファイルを読めない。** 復旧は R2 対応版で行い、D1 を過去の時点に戻す際は回収処理を止めて R2 側と照合する。D1 の復元では削除済みの R2 オブジェクトは戻らない。
+
 ## 開発環境の新規登録
 
 Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `infra/config.ts` に登録した 1 件の SHA-256 ハッシュと、小文字化したメールアドレスのハッシュを照合する。別名（`+` 付きなど）は許可しない。許可先の更新時は平文をコミットせず、前後の空白や改行を除いた小文字のアドレスからハッシュを再計算する。ハッシュは候補の照合ができるため、本人確認には引き続きメール認証を使う。
@@ -44,7 +62,7 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アドレスをカンマ区切りで設定する。IPv4・IPv6 の完全一致を使い、ワイルドカード・CIDR・空欄は受け付けない。未設定や不正な設定では反映を止める。更新後は dev に再反映する。値はリポジトリやログに書かず、Pulumi の secret として dev Worker にだけ渡す。
 
 - Web、ログイン、管理画面、ブラウザ用 API、OAuth の同意画面、静的ファイルを保護する。Cloudflare の `CF-Connecting-IP` を使用し、`X-Forwarded-For` は使わない。
-- 外部 AI は `/mcp`、OAuth 検出、動的登録・交換・失効にアクセス可能。最初の同意は許可 IP のブラウザで行う。トークンや API キーの検証は継続する。Cron 用の 2 経路は専用鍵で認証する。
+- 外部 AI は `/mcp`、OAuth 検出、動的登録・交換・失効にアクセス可能。最初の同意は許可 IP のブラウザで行う。トークンや API キーの検証は継続する。Cron 用の 3 経路は専用鍵で認証する。
 - 静的ファイルも dev では Worker を先に実行する。許可外の GitHub ランナーからは `403 IP_NOT_ALLOWED` を確認する。ログインの成功を装うための検査用例外は設けない。
 
 ## 本番のレート制限
@@ -70,7 +88,7 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 
 1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。一般ユーザーのメールアドレス宛に送る本番環境には Workers Paid が必要。Workers Free ではアカウントに登録した確認済み宛先に限られる。[送信先の制限](https://developers.cloudflare.com/email-service/platform/limits/)を確認する。
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
-3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts と D1 の編集、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
+3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage** の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
 4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
 5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は信頼できるブランチ、`prd` は `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
 
@@ -94,7 +112,7 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 ## リリース
 
 - PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。手動実行と同じ排他制御を使い、反映前にブランチの先頭が変わっていれば **Deployment superseded** としてスキップする。初回構築や手動の差分確認は次の手順で行う。GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
-- 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1 と Worker とドメインは Pulumi の削除保護付き。
+- 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 と添付用 R2 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1、添付用 R2、Worker、ドメインは Pulumi の削除保護付き。
 - prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
 

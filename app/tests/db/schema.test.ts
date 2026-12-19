@@ -34,7 +34,8 @@ const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE"],
+    r2Buckets: ["ATTACHMENTS"],
+    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -386,6 +387,7 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
     actor,
     {
       title: "朝のレビュー",
+      brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
       time_zone: "Asia/Tokyo",
       rule: { frequency: "daily", hour: 9, minute: 0 },
     },
@@ -413,6 +415,13 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
   const both = await runs();
   assert.equal(both.length, 2);
   assert.notEqual(both[0].id, both[1].id);
+  for (const run of both) {
+    const pending = await detail(appDb, actor, String(run.id));
+    assert.equal(pending.assignedAgentId, actor.agentId);
+    assert.equal(pending.isAssignedToMe, true);
+  }
+  const started = await recordEvent(appDb, actor, String(both[0].id), "claim", { assignedOnly: true });
+  assert.equal(started.isAssignee, true);
   const firstNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[0].id)).first<number>("number");
   const nextNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[1].id)).first<number>("number");
   assert.ok(firstNumber && nextNumber && nextNumber > firstNumber);
@@ -864,4 +873,340 @@ test("todo notice migration does not replay already-cleared dependencies", async
   await seed("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES ('done','history',2,'complete',11,'a','完了')");
   await migrate(db, index, index);
   assert.equal(await db.prepare("SELECT count(*) AS count FROM todo_dependency_notice").first("count"), 0);
+});
+
+test("D1 の同じ定期予定を別エージェントが同時登録しても実行回を重複させない", async () => {
+  const now = new Date("2025-01-01T00:00:00+09:00");
+  const input = {
+    title: "D1 並行登録の再送",
+    brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+  } as const;
+  const outcomes = await Promise.all([
+    saveSchedule(appDb, { boardId: "one", agentId: "a" }, input, now),
+    saveSchedule(appDb, { boardId: "one", agentId: "b" }, input, now),
+  ]);
+  assert.equal(outcomes[0].id, outcomes[1].id);
+  assert.equal(outcomes.filter((x) => "duplicate" in x && x.duplicate).length, 1);
+  assert.equal(await query("SELECT count(*) AS n FROM schedule_revision WHERE title=?", input.title).first<number>("n"), 1);
+  assert.equal(await query("SELECT count(*) AS n FROM task WHERE schedule_id=?", outcomes[0].id).first<number>("n"), 1);
+});
+
+test("D1 では分解の承認を一括確定し、一時停止・引き継ぎ後の旧版や旧担当を拒否する", async () => {
+  const { changeWork, proposeWork, decideWork, templates } =
+    await import("../../src/server/tasks/collaboration.ts");
+  const { submitArtifact, listAttachments, shareAttachment, readAttachment, deleteAttachment } =
+    await import("../../src/server/attachments/service.ts");
+  const { listTodoNotices } = await import("../../src/server/tasks/todo-notices.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const other = { boardId: "two", userId: "v" };
+  const a = { boardId: "one", agentId: "a" };
+  const b = { boardId: "one", agentId: "b" };
+  const { id } = await writeTask(appDb, a, { title: "引き継ぎ確認" });
+  await recordEvent(appDb, a, id, "claim", {});
+  const refused = (e: unknown) => [403, 404, 409].includes(taskErrorStatus(e));
+  const draft = {
+    version: 1,
+    reason: "役割を分ける",
+    steps: ["企画", "制作"].map((title) => ({ title, description: title + "の説明" })),
+  };
+  await assert.rejects(proposeWork(appDb, b, id, draft), refused);
+  await assert.rejects(
+    proposeWork(appDb, a, id, { version: 1, reason: "別ボード", targetId: "c" }),
+    refused,
+  );
+  const proposal = await proposeWork(appDb, a, id, draft);
+  const decision = { version: 1, decision: "approve" };
+  await assert.rejects(decideWork(appDb, a, id, proposal.id, decision), refused);
+  await assert.rejects(decideWork(appDb, other, id, proposal.id, decision), refused);
+  assert.deepEqual((await detail(appDb, a, id)).childIds, []);
+  await Promise.all([1, 2].map(() => decideWork(appDb, owner, id, proposal.id, decision)));
+  assert.equal((await detail(appDb, a, id)).childIds.length, 2);
+  await assert.rejects(
+    decideWork(appDb, owner, id, proposal.id, { ...decision, decision: "reject" }),
+    refused,
+  );
+  const bucket = await mf.getR2Bucket("ATTACHMENTS");
+  const file = await submitArtifact(
+    appDb,
+    a,
+    id,
+    1,
+    "見本.html",
+    Buffer.from("<b>確認</b>").toString("base64"),
+    bucket,
+  );
+  assert.equal((await listAttachments(appDb, a, id, null)).attachments[0].submittedBy, "a");
+  await assert.rejects(readAttachment(appDb, b, id, file.id, bucket), refused);
+  await assert.rejects(deleteAttachment(appDb, a, id, file.id, bucket), refused);
+  await shareAttachment(appDb, owner, id, file.id, false);
+  await assert.rejects(readAttachment(appDb, a, id, file.id, bucket), refused);
+  await shareAttachment(appDb, owner, id, file.id, true);
+  const progress = await recordEvent(appDb, a, id, "progress", {
+    version: 1,
+    message: "更新",
+    nextUpdateMinutes: 5,
+  });
+  const pending = async (delay: number) =>
+    (await listTodoNotices(appDb, owner, new Date(+progress.updatedAt + delay))).find(
+      (n) => n.taskId === id,
+    );
+  assert.equal(await pending(299999), undefined);
+  assert.equal((await pending(300000))?.kind, "stalled");
+  await changeWork(appDb, owner, id, { version: 2, kind: "pause" });
+  assert.equal(await pending(3600001), undefined);
+  await assert.rejects(
+    recordEvent(appDb, a, id, "progress", { version: 3, message: "停止中" }),
+    refused,
+  );
+  await assert.rejects(writeTask(appDb, a, { title: "編集中" }, id), refused);
+  await assert.rejects(submitArtifact(appDb, a, id, 3, "停止.html", "YQ==", bucket), refused);
+  await changeWork(appDb, owner, id, { version: 3, kind: "restart" });
+  await assert.rejects(recordEvent(appDb, a, id, "progress", { version: 2, message: "旧版" }), refused);
+  const handoff = { kind: "handoff", version: 4, note: "実装をお願いします", targetId: "b" };
+  await assert.rejects(changeWork(appDb, owner, id, { ...handoff, targetId: "c" }), refused);
+  await assert.rejects(changeWork(appDb, owner, id, { ...handoff, targetId: "a" }), refused);
+  await changeWork(appDb, owner, id, handoff);
+  await assert.rejects(readAttachment(appDb, a, id, file.id, bucket), refused);
+  assert.equal((await readAttachment(appDb, b, id, file.id, bucket)).media, "text/html");
+  await assert.rejects(
+    recordEvent(appDb, a, id, "progress", { version: 5, message: "旧担当" }),
+    refused,
+  );
+  const current = await recordEvent(appDb, b, id, "progress", { version: 5, message: "引き継ぎました" });
+  assert.equal(current.version, 6);
+  assert.equal(current.controls.at(-1)?.fromId, "a");
+  assert.equal(current.events[0].agentId, "a");
+  const question = await recordEvent(appDb, b, id, "questions", {
+    version: 6,
+    message: "どうしますか？",
+  });
+  await assert.rejects(changeWork(appDb, owner, id, { ...handoff, version: 7, targetId: "a" }), refused);
+  await recordEvent(appDb, owner, id, "replies", {
+    version: 7,
+    questionId: question.latestEventId,
+    message: "進めて",
+  });
+  await changeWork(appDb, owner, id, { ...handoff, version: 8, targetId: "a" });
+  await assert.rejects(recordEvent(appDb, b, id, "resume", { version: 9, message: "旧担当" }), refused);
+  assert.equal(
+    (await recordEvent(appDb, a, id, "resume", { version: 9, message: "確認済み" })).version,
+    10,
+  );
+  const saved = await templates(appDb, owner, {
+    name: "週報",
+    quick: true,
+    description: "週報を書く",
+    priority: "normal",
+  });
+  assert.deepEqual((await templates(appDb, other)).templates, []);
+  await assert.rejects(templates(appDb, a), refused);
+  await assert.rejects(templates(appDb, other, undefined, saved.templates[0].id), refused);
+  assert.deepEqual((await templates(appDb, owner, undefined, saved.templates[0].id)).templates, []);
+});
+
+test("D1 では提案判断を待った時間を停滞に含めず、回答後の長い再開待ちを区別する", async () => {
+  const { proposeWork, decideWork } = await import("../../src/server/tasks/collaboration.ts");
+  const owner = { boardId: "one", userId: "u" };
+  const worker = { boardId: "one", agentId: "a" };
+  const id = "decision-clock";
+  const hour = 3600000;
+  const at = Date.now() - 2 * hour;
+  await run(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES (?,'one','a',?,'',?)",
+    id,
+    id,
+    at,
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('delayed-claim',?,1,'claim',?,'a')",
+    id,
+    at,
+  );
+  const get = () => detail(appDb, owner, id);
+  assert.equal((await get()).stalled, true);
+  const proposal = await proposeWork(appDb, worker, id, {
+    version: 1,
+    reason: "作業の相談",
+    targetId: "b",
+  });
+  assert.equal((await get()).stalled, false);
+  await decideWork(appDb, owner, id, proposal.id, { version: 1, decision: "reject" });
+  const after = await get();
+  assert.equal(after.stalled, false);
+  assert.equal(Number(after.stallAt), Number(after.proposals[0].decidedAt) + hour);
+
+  const replied = "resume-clock";
+  await run(
+    "INSERT INTO task(id,board_id,created_by,title,description,created_at) VALUES (?,'one','a',?,'',?)",
+    replied,
+    replied,
+    at,
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('late-claim',?,1,'claim',?,'a')",
+    replied,
+    at,
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id,body) VALUES ('late-question',?,2,'question',?,'a','確認')",
+    replied,
+    at,
+  );
+  assert.equal((await detail(appDb, owner, replied)).resumeOverdue, false);
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,user_id,question_id,body) VALUES ('late-reply',?,3,'reply',?,'u','late-question','返信')",
+    replied,
+    at,
+  );
+  const waiting = await detail(appDb, owner, replied);
+  assert.equal(waiting.stalled, false);
+  assert.equal(waiting.resumeOverdue, true);
+  assert.equal(
+    (await recordEvent(appDb, worker, replied, "resume", { version: 3, message: "再開" })).resumeOverdue,
+    false,
+  );
+});
+
+test("D1 0021 の既存添付を R2 で照合してから移行し、競合・読み戻し失敗・削除を再試行する", async () => {
+  const { maintainAttachments, stageObject } = await import("../../src/server/attachments/storage.ts");
+  const { readAttachment, deleteAttachment, shareAttachment } =
+    await import("../../src/server/attachments/service.ts");
+  const binding = await mf.getD1Database("FILE_UPGRADE");
+  const db = createAppDatabase(binding);
+  const bucket = await mf.getR2Bucket("ATTACHMENTS");
+  const owner = { boardId: "board", userId: "owner" };
+  const agent = { boardId: "board", agentId: "agent" };
+  const run = (sql: string, ...values: (string | number)[]) =>
+    binding
+      .prepare(sql)
+      .bind(...values)
+      .run();
+  const id = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const body = Buffer.from("<h1>集計</h1>");
+  const row = () =>
+    binding
+      .prepare("SELECT * FROM task_attachment WHERE id=?")
+      .bind(id)
+      .first<{
+        object_key: string | null;
+        preview: string | null;
+        sha256: string | null;
+        shared: number;
+        submitted_by: string;
+        submitted_at: number;
+      }>();
+  await migrate(binding, 0, 21);
+  await run(
+    "INSERT INTO user(id,name,email,created_at,updated_at) VALUES('owner','A','owner@example.test',0,0)",
+  );
+  await run("INSERT INTO board(id,owner_id,created_at) VALUES('board','owner',0)");
+  await run("INSERT INTO agent(id,board_id,name,created_at) VALUES('agent','board','A',0)");
+  await run(
+    "INSERT INTO task(id,board_id,title,description,created_by,created_at) VALUES('t','board','資料','','agent',0)",
+  );
+  await run(
+    "INSERT INTO task_event(id,task_id,sequence,kind,agent_id,occurred_at) VALUES('e','t',1,'claim','agent',0)",
+  );
+  await run(
+    "INSERT INTO task_attachment(id,board_id,task_id,name,media,size,preview,shared,submitted_by,submitted_at) VALUES(?,'board','t','集計.html','text/html',?,?,1,'agent',23)",
+    id,
+    body.length,
+    body.toString("base64"),
+  );
+  await run(
+    "INSERT INTO task_attachment(id,board_id,task_id,name,media,size,preview) VALUES(?,'board','t','個人.html','text/html',?,?)",
+    other,
+    body.length,
+    body.toString("base64"),
+  );
+  await migrate(binding, 22, 22);
+  assert.equal((await row())?.preview, body.toString("base64"));
+  const read = async () => Buffer.from((await readAttachment(db, agent, "t", id, bucket)).bytes);
+  assert.deepEqual(await read(), body);
+  await assert.rejects(readAttachment(db, agent, "t", other, bucket), { status: 404 });
+  const now = Date.now();
+  const corrupt = {
+    put: async (key: string, bytes: Uint8Array) => bucket.put(key, new Uint8Array(bytes.length)),
+    get: bucket.get.bind(bucket),
+    delete: bucket.delete.bind(bucket),
+  };
+  assert.deepEqual(await maintainAttachments(db, corrupt, now), {
+    migrated: 0,
+    remaining: 2,
+    removed: 0,
+    failed: 2,
+  });
+  assert.equal((await row())?.object_key, null);
+  assert.deepEqual(await read(), body);
+  assert.equal((await maintainAttachments(db, bucket, now + 1)).migrated, 0);
+  const again = now + 15 * 60_000;
+  const concurrent = await Promise.all([
+    maintainAttachments(db, bucket, again),
+    maintainAttachments(db, bucket, again),
+  ]);
+  assert.equal(concurrent[0].migrated + concurrent[1].migrated, 2);
+  const result = (await row())!;
+  assert.equal(result.preview, null);
+  assert.equal(result.shared, 1);
+  assert.equal(result.submitted_by, "agent");
+  assert.equal(result.submitted_at, 23);
+  assert.equal(result.sha256?.length, 64);
+  assert.deepEqual(await read(), body);
+  await assert.rejects(readAttachment(db, agent, "t", other, bucket), { status: 404 });
+  const key = result.object_key!;
+  assert.deepEqual(Buffer.from(await (await bucket.get(key))!.arrayBuffer()), body);
+  // Revoking access during an in-flight R2 read takes effect before returning bytes.
+  await assert.rejects(
+    readAttachment(db, agent, "t", id, {
+      ...corrupt,
+      get: async (key) => {
+        const found = await bucket.get(key);
+        await shareAttachment(db, owner, "t", id, false);
+        return found;
+      },
+    }),
+    { status: 404 },
+  );
+  await bucket.put(key, new Uint8Array(body.length));
+  await assert.rejects(readAttachment(db, owner, "t", id, bucket), { status: 503 });
+  await bucket.put(key, body);
+  const failingDelete = {
+    ...corrupt,
+    delete: async () => {
+      throw Error("R2 unavailable");
+    },
+  };
+  await deleteAttachment(db, owner, "t", id, failingDelete);
+  await assert.rejects(readAttachment(db, owner, "t", id, bucket), { status: 404 });
+  assert.ok(await bucket.head(key));
+  assert.equal((await maintainAttachments(db, failingDelete, again)).failed, 1);
+  assert.equal((await maintainAttachments(db, bucket, again + 1)).removed, 0);
+  assert.equal((await maintainAttachments(db, bucket, again + 15 * 60_000)).removed, 1);
+  assert.equal(await bucket.head(key), null);
+  // Simulate a process stopping between PUT and publishing metadata.
+  const abandoned = await stageObject(db, bucket, body);
+  assert.equal((await maintainAttachments(db, bucket, again + 16 * 60_000)).removed, 0);
+  const tomorrow = Date.now() + 25 * 3600000;
+  assert.deepEqual(await maintainAttachments(db, bucket, tomorrow), {
+    migrated: 0,
+    remaining: 0,
+    removed: 3,
+    failed: 0,
+  });
+  assert.equal(await bucket.head(abandoned.key), null);
+  assert.deepEqual(Buffer.from((await readAttachment(db, owner, "t", other, bucket)).bytes), body);
+  await assert.rejects(
+    run(
+      "INSERT INTO task_attachment(id,board_id,task_id,name,media,size,object_key,sha256) VALUES(?,'board','t','late.html','text/html',?,?,?)",
+      id,
+      body.length,
+      abandoned.key,
+      abandoned.sha256,
+    ),
+    /missing attachment reservation/,
+  );
+  assert.equal((await maintainAttachments(db, bucket, tomorrow)).removed, 0);
 });

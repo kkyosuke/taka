@@ -108,9 +108,10 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await expect(page.locator("#cards .deck:not(.outgoing) h1")).toHaveText(
     "次の仕事",
   );
-  await expect(page.getByText("返信履歴")).toBeVisible();
+  await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
   await page.reload();
-  await page.getByText("返信履歴").click();
+  await page.setViewportSize({ width: 1366, height: 920 });
+  await page.getByRole("button", { name: "返信済み 1", exact: true }).click();
   await expect(page.locator("#cards .mine")).toContainText("除外してください");
   const detail = await api(id);
   expect(detail.status).toBe("waiting_for_input");
@@ -121,8 +122,8 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.goto("/#tasks");
   await page.reload();
   await page.getByLabel("タスクを検索").fill("日次");
-  await page
-    .getByLabel("プロジェクト", { exact: true })
+  await page.locator("#task-filter-options")
+    .getByRole("combobox", { name: "プロジェクト", exact: true })
     .selectOption(projectId);
   await page.locator("#board .card").click();
   await expect(page.locator("#w02")).toContainText("除外します");

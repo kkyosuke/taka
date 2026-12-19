@@ -14,6 +14,7 @@ for (const asset of [
   "icon.svg",
   "wordmark.svg",
   "mascot.svg",
+  "hayate-profile.svg",
   "icon-192.png",
   "icon-512.png",
 ]) {
@@ -24,6 +25,27 @@ const rootIcons = ["favicon.ico", "apple-touch-icon.png"];
 for (const file of rootIcons) {
   await copyFile("../assets/brand/" + file, "public/" + file);
 }
+
+const mobileSky = `<div id="mobile-sky" aria-hidden="true">
+  <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
+    <defs>
+      <path id="mobile-sky-cloud" d="M2 63Q2 49 27 46Q39 25 74 29Q93 4 123 4Q164 4 180 24Q207 24 225 43Q247 45 249 56Q257 70 230 73L34 73Q8 72 2 63Z"/>
+      <path id="mobile-sky-wisp" d="M2 28Q2 18 32 17Q39 4 61 4Q95-1 114 14Q137 12 148 21Q166 25 158 36L27 36Q3 36 2 28Z"/>
+    </defs>
+    <use href="#mobile-sky-cloud" transform="translate(-48 97) scale(.84 .6)"/>
+    <use href="#mobile-sky-wisp" transform="translate(225 74) scale(.85 .55)"/>
+    <use href="#mobile-sky-cloud" transform="translate(473 113) scale(.67 .46)"/>
+    <use href="#mobile-sky-wisp" transform="translate(696 81) scale(.91 .66)"/>
+    <use href="#mobile-sky-wisp" transform="translate(34 235) scale(.98 .64)"/>
+    <use href="#mobile-sky-cloud" transform="translate(235 321) scale(1.04 .72)"/>
+    <use href="#mobile-sky-wisp" transform="translate(598 224) scale(1.18 .72)"/>
+    <use href="#mobile-sky-cloud" transform="translate(806 368) scale(1.19 .79)"/>
+    <use href="#mobile-sky-cloud" transform="translate(-108 520) scale(1.02 1)"/>
+    <use href="#mobile-sky-cloud" transform="translate(169 574) scale(1.36 1.02)"/>
+    <use href="#mobile-sky-cloud" transform="translate(589 532) scale(1.24 .97)"/>
+    <use href="#mobile-sky-wisp" transform="translate(892 629) scale(1.2 1)"/>
+  </svg>
+</div>`;
 
 async function readTemplate(path) {
   let html = await readFile(path, "utf8");
@@ -64,21 +86,64 @@ function todoSkeletonCard(withStatus) {
 }
 const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeletonCard(true)}${todoSkeletonCard(false)}</div>`;
 const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
+// The authenticated page is served no-store, but the shared demo stylesheet
+// can be cached independently. Keep the responsive filter shell in the same
+// response as its controls, so a stale/missing asset can't paint native
+// selects before the compact mobile row. Preserve the original cascade slot.
+const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
+if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
+const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
+// Inline the same mascot used in flight so its wings and head can move independently.
+const hayate = await readFile("../assets/brand/mascot.svg", "utf8");
+const todoCompact = `<div id="todo-compact-status">
+  <div class="todo-compact-banner">
+    <div class="hayate-bubble">
+      <h2 id="todo-greeting-text" aria-labelledby="todo-greeting-text todo-greeting-count">お疲れさま！</h2>
+      <svg class="hayate-rays" aria-hidden="true" viewBox="0 0 44 40"><path d="M8 18L11 5M17 23L31 10M22 32L38 29"/></svg>
+    </div>
+    <div class="hayate-scene">
+      <svg class="hayate-cloud" aria-hidden="true" viewBox="0 0 246 64">
+        <path d="M31 56Q4 56 5 45Q6 32 31 31C35 22 43 16 59 18C73 -2 106 -1 119 10C142 -4 172 6 182 21C199 16 215 23 219 34Q240 34 241 45Q242 56 213 56Z"/>
+      </svg>
+      <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <button type="button" id="todo-greeting-replay" aria-label="ハヤテにもう一度手を振ってもらう">
+        <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift">${hayate}</span></span>
+      </button>
+    </div>
+    <div id="todo-greeting-count">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle fill="#1952c6" cx="12" cy="12" r="11"/><path stroke="white" stroke-width="2.4" d="m7 12 3.5 3.5 6.5-7"/></svg>
+      <span>返信待ち <strong>0</strong>件</span>
+    </div>
+    <p id="todo-compact-help">新しい質問がここに届きます。</p>
+  </div>
+  <div id="todo-compact-actions">
+    <a href="#tasks">タスク一覧へ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12H20M13 5l7 7-7 7"/></svg></a>
+    <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
+  </div>
+</div>`;
 const board = demo
+  .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
+  .replace('id="profile-name">Kyosuke', 'id="profile-name">')
+  .replace('id="profile-email">kyosuke@example.com', 'id="profile-email">')
+  .replace(filterSheet, () => `<style data-task-filters>
+${filterCss}</style>`)
   .replace("<body>", "<body data-authenticated>")
   .replace(
     "</head>",
     `<link rel="stylesheet" href="/live/board.css">
       <link rel="stylesheet" href="/live/board-loading.css">
+      <link rel="stylesheet" href="/live/todo-flight.css">
+      <link rel="stylesheet" href="/live/todo-greeting.css">
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,
   )
+  .replace('<script src="/demo/app.js">', '<script src="/live/todo-flight.js"></script><script src="/demo/app.js">')
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
-    '<script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
+    '<script src="/live/collaboration.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
     '<!-- live-request-action -->',
@@ -91,18 +156,32 @@ const board = demo
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
     /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
-    '<select aria-label="担当 AI" disabled><option>すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option>全プロジェクト</option></select>',
+    '<select aria-label="担当 AI" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
+  .replace('<div class="sr-only" role="status" id="deck-status">', '<details id="work-queue" hidden></details><div class="sr-only" role="status" id="deck-status">')
+  .replace('<span id="todo-notice-slot"', '<details id="work-inbox" hidden></details><span id="todo-notice-slot"')
+  .replace('<div class="tabs" id="inbox"', todoCompact + '<div class="tabs" id="inbox"')
   .replace(
     '<div id="cards"></div>',
     `<div id="cards" data-todo-state="loading" aria-busy="true">${todoLoading}</div><div id="todo-load-status" class="sr-only" role="status" aria-atomic="true" data-message="${todoLoadingAnnouncement}">${todoLoadingAnnouncement}</div><template id="todo-loading-template">${todoLoading}</template>`,
   )
   .replace(
     "</main>",
+    '<section id="page-create" aria-labelledby="create-heading" hidden><h1 id="create-heading" tabindex="-1">作成</h1><div id="create-editor" class="request-composer"></div></section></main>',
+  )
+  .replace(
+    "</main>",
     '<div id="w02" role="region" aria-labelledby="w-title" hidden></div></main><div id="load-state" role="alert" hidden></div>',
   )
-  .replace('<dialog id="w02"></dialog>', "");
+  .replace('<dialog id="w02"></dialog>', "")
+  .replace("<body data-authenticated>", () => `<body data-authenticated>
+${mobileSky}`)
+  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"></head>')
+  .replace(
+    '<script src="/demo/app.js">',
+    '<script src="/live/mobile-sky.js"></script><script src="/demo/app.js">',
+  );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 

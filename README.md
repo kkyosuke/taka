@@ -29,7 +29,7 @@
 
 ## 開発ルール
 
-[開発・マージ規則](AGENTS.md) に沿って実装とレビューを行い、単体・結合、E2E、シナリオ、ミューテーションの検証結果を [PR テンプレート](.github/pull_request_template.md) に記録します。すべての条件を満たしてからマージします。
+[開発・マージ規則](AGENTS.md) に沿って実装とレビューを行います。[PR テンプレート](.github/pull_request_template.md) に理由・原因・変更点・実際の検証結果を記録し、画面に影響する変更では最終版のスクリーンショットを添付します。画面に影響しない場合は理由付きで対象外とし、すべての条件を満たしてからマージします。
 
 ## モノレポの構成
 
@@ -46,7 +46,7 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 
 [認証アプリのセットアップ](app/README.md) から、メールの確認コードでの登録、パスキーの追加・削除、ログインを試せます。端末に応じて Face ID、指紋、PIN などで本人確認を行います。
 
-ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信はローカルでは Node.js の SQLite、本番では Cloudflare D1 に保存します。
+ログイン後は [タスク管理 API](docs/task-api.md) で AI が登録したタスクを一覧と詳細で確認し、Todo から質問に返信できます。認証情報、タスク、報告履歴、返信はローカルでは Node.js の SQLite、本番では Cloudflare D1 に保存します。添付と成果物の本体には環境ごとの非公開 R2 を使います。
 
 [ドメインモデル・ER 図と DB 設計](docs/database.md) では、Drizzle ORM と Better Auth を使う Cloudflare D1 向けスキーマを定義しています。[本番へのデプロイ](docs/deployment.md)では OpenNext で Web と MCP を Workers に配置します。[定期タスクの運用手順](docs/schedules.md) に従って Cron Worker と Web に共通の秘密鍵を設定します。
 

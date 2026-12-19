@@ -1,23 +1,66 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { task } from "./task.ts";
 
-export const taskAttachment = sqliteTable("task_attachment", {
-  id: text("id").primaryKey(),
-  boardId: text("board_id").notNull(),
-  taskId: text("task_id").notNull(),
-  name: text("name").notNull(),
-  media: text("media", { enum: ["image/png", "image/jpeg", "text/html"] }).notNull(),
-  size: integer("size").notNull(),
-  // Base64 TEXT is portable across D1 and local SQLite. Size counts preview bytes, not encoding overhead.
-  preview: text("preview").notNull(),
-}, (a) => [
-  foreignKey({
-    columns: [a.boardId, a.taskId],
-    foreignColumns: [task.boardId, task.id],
-  }).onDelete("cascade"),
-  index("task_attachment_board_task_id_idx").on(a.boardId, a.taskId, a.id),
-  check("task_attachment_name", sql`length(trim(${a.name})) BETWEEN 1 AND 160`),
-  check("task_attachment_media", sql`${a.media} IN ('image/png', 'image/jpeg', 'text/html')`),
-  check("task_attachment_size", sql`${a.size} BETWEEN 1 AND 524288 AND length(${a.preview}) = ((${a.size} + 2) / 3) * 4`),
-]);
+export const taskAttachment = sqliteTable(
+  "task_attachment",
+  {
+    id: text("id").primaryKey(),
+    boardId: text("board_id").notNull(),
+    taskId: text("task_id").notNull(),
+    shared: integer("shared", { mode: "boolean" }).notNull().default(false),
+    submittedBy: text("submitted_by"),
+    submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
+    name: text("name").notNull(),
+    media: text("media", { enum: ["image/png", "image/jpeg", "text/html"] }).notNull(),
+    size: integer("size").notNull(),
+    // Inline bytes are retained only until the verified copy has been committed.
+    preview: text("preview"),
+    objectKey: text("object_key"),
+    sha256: text("sha256"),
+    migrateAfter: integer("migrate_after").notNull().default(0),
+  },
+  (a) => [
+    foreignKey({
+      columns: [a.boardId, a.taskId],
+      foreignColumns: [task.boardId, task.id],
+    }).onDelete("cascade"),
+    index("task_attachment_board_task_id_idx").on(a.boardId, a.taskId, a.id),
+    check("task_attachment_name", sql`length(trim(${a.name})) BETWEEN 1 AND 160`),
+    check("task_attachment_media", sql`${a.media} IN ('image/png', 'image/jpeg', 'text/html')`),
+    uniqueIndex("task_attachment_object")
+      .on(a.objectKey)
+      .where(sql`object_key IS NOT NULL`),
+    index("task_attachment_migration")
+      .on(a.migrateAfter, a.id)
+      .where(sql`object_key IS NULL`),
+    check("task_attachment_size", sql`${a.size} BETWEEN 1 AND 524288`),
+    check(
+      "task_attachment_storage",
+      sql`
+    (${a.preview} IS NOT NULL AND length(${a.preview}) = ((${a.size} + 2) / 3) * 4
+      AND ${a.objectKey} IS NULL AND ${a.sha256} IS NULL)
+    OR (${a.preview} IS NULL AND ${a.objectKey} IS NOT NULL AND ${a.objectKey} GLOB 'attachments/?*'
+      AND ${a.sha256} IS NOT NULL AND length(${a.sha256}) = 64)`,
+    ),
+  ],
+);
+
+// A write is collectable until the metadata change atomically adopts it.
+export const attachmentCleanup = sqliteTable(
+  "attachment_cleanup",
+  {
+    key: text("object_key").primaryKey(),
+    staged: integer("staged", { mode: "boolean" }).notNull().default(false),
+    dueAt: integer("due_at").notNull().default(0),
+  },
+  (q) => [index("attachment_cleanup_due").on(q.dueAt)],
+);

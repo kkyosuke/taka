@@ -102,6 +102,80 @@ test.describe("今日の完了と履歴", () => {
   });
 });
 
+test("PCの完了の下線は件数や履歴ボタンの有無にかかわらずカード幅に揃う", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.244" });
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await seed(page, "completed-line", true);
+  let showHistory = false;
+  let keepToday = false;
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.tasks = snapshot.tasks.filter((task: { id: string }) => {
+      if (task.id === "completed-line-completed-1") return showHistory;
+      if (task.id === "completed-line-completed-2") return keepToday;
+      return !task.id.startsWith("completed-line-completed-");
+    });
+    await route.fulfill({ response, json: { ...snapshot, today } });
+  });
+  let openCount = 0;
+  async function openBoard() {
+    await page.goto(`/?completed-line=${++openCount}#tasks`);
+    await expect(page.locator("#board .card").first()).toBeVisible();
+  }
+  const column = page.locator("#board .column").filter({
+    has: page.getByRole("heading", { name: /^完了/ }),
+  });
+  const history = column.getByRole("button", { name: "過去分を表示" });
+  async function expectFullLine() {
+    const heading = column.getByRole("heading", { name: /^完了/ });
+    const lane = await column.locator(".stack").boundingBox();
+    const geometry = await heading.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const block = node.parentElement!.getBoundingClientRect();
+      const line = getComputedStyle(node, "::after");
+      // The original title border is the reference when no pseudo-element exists.
+      return line.content === "none" ? { x: box.x, w: box.width } : {
+        x: block.x + parseFloat(line.left), w: parseFloat(line.width),
+      };
+    });
+    expect(geometry.x).toBeCloseTo(lane!.x, 0);
+    expect(geometry.w).toBeCloseTo(lane!.width, 0);
+    await expect(column.locator(".board-history")).toHaveCSS("position", "sticky");
+  }
+
+  await openBoard();
+  await expect(column.locator("h2 b")).toHaveText("0");
+  await expect(history).toHaveCount(0);
+  await expectFullLine();
+
+  showHistory = true;
+  await openBoard();
+  await expect(column.locator("h2 b")).toHaveText("0");
+  await expect(history).toBeVisible();
+  await expectFullLine();
+
+  showHistory = false;
+  keepToday = true;
+  await openBoard();
+  await expect(column.locator("h2 b")).toHaveText("1");
+  await expect(history).toHaveCount(0);
+  await expectFullLine();
+
+  showHistory = true;
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await openBoard();
+  await expect(history).toBeVisible();
+  await expectFullLine();
+  const button = column.locator("[data-board-history]");
+  const position = await button.boundingBox();
+  await history.press("Enter");
+  await expect(column.getByRole("button", { name: "本日分のみ表示" })).toBeFocused();
+  expect(await button.boundingBox()).toEqual(position);
+  await expect(column.locator("h2 b")).toHaveText("2");
+  await expectFullLine();
+});
+
 test.describe("スマホでのスクロール", () => {
   test.use({ viewport: { width: 320, height: 780 }, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.115" } });
 
@@ -121,16 +195,21 @@ test.describe("スマホでのスクロール", () => {
     for (const width of [320, 390, 320]) {
       await page.setViewportSize({ width, height: 780 });
       const contentWidth = (await page.getByRole("main").boundingBox())!.width;
-      for (const row of [mobileSections.first(), mobileRow]) {
-        const bounds = (await row.boundingBox())!;
-        expect(bounds.x).toBe(0);
-        expect(bounds.width).toBe(contentWidth);
-        await expect(row).toHaveCSS("border-radius", "0px");
-      }
+      const gutter = width === 320 ? 10 : 16;
+      const group = mobileSections.first();
+      const bounds = (await group.boundingBox())!;
+      expect(bounds.x).toBe(gutter);
+      expect(bounds.width).toBe(contentWidth - 2 * gutter);
+      await expect(group).toHaveCSS("border-radius", "17px");
+      // Each row fills the group inside its 1px border, without nested gutters.
+      const row = (await mobileRow.boundingBox())!;
+      expect(row.x).toBe(bounds.x + 1);
+      expect(row.width).toBe(bounds.width - 2);
+      await expect(mobileRow).toHaveCSS("border-radius", "0px");
       await expect(mobileRow).toHaveCSS("border-bottom-width", "1px");
     }
     const list = page.locator("#list");
-    const ongoing = list.getByRole("region", { name: /完了以外/ });
+    const ongoing = list.getByRole("region", { name: /^未着手/ });
     const completed = list.getByRole("region", { name: /^完了\s/ });
     await expect(ongoing.locator(".row")).toHaveCount(12);
     await expect(completed.locator(".row")).toHaveCount(2);
@@ -143,7 +222,7 @@ test.describe("スマホでのスクロール", () => {
     const appended = ongoing.locator(".row").nth(12);
     await expect(appended.getByRole("link").first()).toBeFocused();
     await expect(appended.getByRole("link", { name: "https://example.test/paged" })).toHaveAttribute("target", "_blank");
-    const assignment = appended.locator("..").getByRole("button", { name: /担当をつける/ });
+    const assignment = appended.getByRole("button", { name: /担当をつける.*未着手 13/ });
     await assignment.click();
     const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
     await picker.getByRole("radio", { name: "一覧確認" }).check();
@@ -189,7 +268,7 @@ test.describe("Androidの「すべて」一覧", () => {
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
     await page.goto("/?mobile-groups=1#tasks");
-    const ongoing = page.locator("#list").getByRole("region", { name: /完了以外/ });
+    const ongoing = page.locator("#list").getByRole("region", { name: /^未着手/ });
     const completed = page.locator("#list").getByRole("region", { name: /^完了\s/ });
     await expect(ongoing.getByRole("heading")).toContainText("28");
     await expect(completed.getByRole("heading")).toContainText("2");
@@ -204,8 +283,46 @@ test.describe("Androidの「すべて」一覧", () => {
     await completed.getByRole("button", { name: "過去分を表示" }).tap();
     await expect(completed.getByRole("heading")).toContainText("4");
     await expect(completed).toContainText("境界の直前に完了");
-    await page.locator("#filters").getByRole("button", { name: "完了", exact: true }).tap();
+    await page.getByRole("button", { name: "絞り込み", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "絞り込み" });
+    await sheet.getByRole("combobox", { name: "ステータス" }).selectOption("3");
+    await sheet.getByRole("button", { name: "適用" }).tap();
     await expect(page.locator("#list .row")).toHaveCount(4);
     await expect(page.locator("#list")).not.toContainText("未着手");
   });
+});
+
+
+test("スマホで今日の完了がなくても過去分を開閉でき、空の区分は出さない", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.236" });
+  await seed(page, "mobile-history-only", true);
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), today: "2026-07-18" } });
+  });
+  await page.goto("/?past-only#tasks");
+  const list = page.locator("#list");
+  const done = list.getByRole("region", { name: /^完了/ });
+  const past = list.getByRole("button", { name: "過去分を表示" });
+  await expect(past).toBeVisible();
+  await expect(done).toHaveCount(0);
+  // Finish infinite scrolling above the history row before measuring its position.
+  const openRows = list.getByRole("region", { name: /^未着手/ }).locator(".row");
+  for (const count of [24, 28]) {
+    await past.scrollIntoViewIfNeeded();
+    await expect(openRows.nth(count - 1)).toBeAttached();
+  }
+  await past.scrollIntoViewIfNeeded();
+  await expect(past).toBeInViewport();
+  const position = await past.boundingBox();
+  await past.click();
+  await expect(done.locator(".row")).toHaveCount(4);
+  const todayOnly = done.getByRole("button", { name: "本日分のみ表示" });
+  await expect(todayOnly).toBeFocused();
+  expect(await todayOnly.boundingBox()).toEqual(position);
+  await todayOnly.click();
+  expect(await past.boundingBox()).toEqual(position);
+  await expect(done).toHaveCount(0);
+  await expect(past).toBeFocused();
 });

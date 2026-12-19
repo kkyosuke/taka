@@ -12,6 +12,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["連携", ".min(2).max(10)", ".min(1).max(10)"],
+  ["連携", ".min(2).max(10)", ".min(2).max(11)"],
+  ["連携", "targetId: target_id", "targetId: task_id"],
+  ["連携", "nextUpdateMinutes: next_update_minutes", "nextUpdateMinutes: 0"],
+  ["連携", ".min(5).max(60)", ".min(4).max(60)"],
+  ["連携", "x.data_base64 === undefined &&", "true &&"],
+  ["連携", "if (image) result.content.push(image);", ""],
+  ["連携", "length > 768 * 1024", "length > 128 * 1024"],
   ["計画", "change.parentId = values.parent_id", "change.parentId=null"],
   [
     "計画",
@@ -30,8 +38,11 @@ const cases = [
   ["MCP", "destructiveHint: true", "destructiveHint: false"],
   ["MCP", "128 * 1024", "512 * 1024"],
   ["担当", "          agentId: agent_id,", "          agentId: project_id,"],
-  ["担当", "projectId: project_id", "projectId: agent_id"],
+  ["担当", "          projectId: project_id,", "          projectId: agent_id,"],
   ["担当", "          claimable_only,", "          claimable_only: false,"],
+  ["巡回", "          assigned_only,", "          assigned_only: false,"],
+  ["巡回", "assignedOnly: true", "assignedOnly: false"],
+  ["巡回", "items.length > 0 && { boardGuidance }", "false"],
   ["登録", "max(160)", "max(159)"],
   ["登録", "if (project_id !== undefined)", "if (project_id)"],
   ["登録", "if (description !== undefined)", "if (description)"],

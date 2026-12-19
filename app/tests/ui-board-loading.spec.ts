@@ -51,25 +51,29 @@ for (const width of [390, 1366]) {
       const search = page.getByRole("searchbox", { name: "タスクを検索" });
       const requestButton = page.getByRole("button", { name: "依頼する" });
       await expect(title).toBeVisible();
-      await expect(requestButton).toBeDisabled();
+      if (width <= 800) await expect(requestButton).toBeHidden();
+      else await expect(requestButton).toBeDisabled();
       const results = page.locator(width <= 800 ? "#list" : "#board");
       await expect(results.getByText("タスクを読み込んでいます…")).toBeVisible();
       await nav.getByRole("link", { name: "定期タスク" }).click();
       await expect(page.getByRole("heading", { name: "定期タスク" })).toBeVisible();
       await expect(page.locator("#plans").getByText("タスクを読み込んでいます…")).toBeVisible();
       await nav.getByRole("link", { name: "Todo" }).click();
-      await expect(page.locator("#cards").getByText("タスクを読み込んでいます…")).toBeVisible();
+      const loadingTodo = width <= 800
+        ? page.locator("#mobile-sky")
+        : page.locator("#cards").getByText("タスクを読み込んでいます…");
+      await expect(loadingTodo).toBeVisible();
       await expect(page.getByText("返信待ちはありません")).toBeHidden();
       await nav.getByRole("link", { name: "タスク一覧" }).click();
       await search.fill("読み込み");
       await expect(search).toBeFocused();
-      const fixed = [title, search, requestButton, nav.getByRole("link", { name: "定期タスク" })];
+      const fixed = [title, search, ...(width <= 800 ? [] : [requestButton]), nav.getByRole("link", { name: "定期タスク" })];
       const before = await Promise.all(fixed.map(spot));
       // Exclude any layout change attributed to the preceding key or tab action.
       await page.waitForTimeout(550);
       const start = await page.evaluate(() => performance.now());
       release();
-      await expect(requestButton).toBeEnabled();
+      if (width > 800) await expect(requestButton).toBeEnabled();
       await expect(results.getByText("読み込みの確認")).toBeVisible();
       await expect(search).toHaveValue("読み込み");
       await expect(search).toBeFocused();
@@ -124,7 +128,7 @@ test("初回取得が完了しても操作中の設定ダイアログを閉じ�
     const confirmation = page.getByRole("dialog", { name: "ログアウトしますか？" });
     await expect(confirmation).toBeVisible();
     release();
-    await expect(page.locator("#cards .setup-agent")).toBeVisible();
+    await expect(page.locator("#todo-compact-setup")).toBeVisible();
     await expect(confirmation).toBeVisible();
   } finally {
     release();

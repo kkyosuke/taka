@@ -22,10 +22,10 @@ test("Todoのお知らせは返信と別で、実際の先行完了・進行中�
   await page.goto("/?notifications#todo");
   const region = page.locator("#todo-notices");
   await expect(region).toBeHidden();
-  await expect(page.getByRole("heading", { name: "おつかれさま。" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
   await api("/" + first.id + "/complete", { version: 1, message: "完了" });
   await page.reload();
-  await expect(page.getByRole("heading", { name: "おつかれさま。" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
   await expect(region).toBeHidden();
   await page.goto("/#tasks/" + next.id);
   await expect(page.locator("#w02")).toContainText("先行タスク待ち 1件");
@@ -43,7 +43,15 @@ test("Todoのお知らせは返信と別で、実際の先行完了・進行中�
   await page.goto("/?notices-ready#todo");
   await expect(region.locator("summary")).toHaveText(/タスクのお知らせ\s*2/);
   const summary = region.locator("summary");
+  const afterCards = page.locator("#page-todo #cards ~ #todo-notices");
+  await expect(afterCards).toHaveCount(1);
   await summary.focus();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(page.locator("#page-todo #todo-notices ~ #cards")).toHaveCount(1);
+  await expect(summary).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(afterCards).toHaveCount(1);
+  await expect(summary).toBeFocused();
   await page.keyboard.press("Enter");
   const dependency = region.locator("li").filter({ hasText: "先行がなくなる作業" });
   const stalled = region.locator("li").filter({ hasText: "進行中の停滞" });
@@ -51,7 +59,7 @@ test("Todoのお知らせは返信と別で、実際の先行完了・進行中�
   await expect(dependency.getByRole("link")).toHaveAttribute("href", "#tasks/" + next.id);
   await expect(stalled).toContainText("1時間以上、進捗の報告がありません");
   expect((await region.boundingBox())!.width).toBeLessThanOrEqual(320);
-  await expect(page.getByRole("heading", { name: "おつかれさま。" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
   await api("/todo-notices", { kind: "dependency", taskId: next.id, eventId: "not-owner" }, 403);
 
   const dismiss = dependency.getByRole("button", { name: /確認済みにする/ });
@@ -75,6 +83,6 @@ test("Todoのお知らせは返信と別で、実際の先行完了・進行中�
     await other.close();
   }
   await page.reload();
-  await expect(page.getByRole("heading", { name: "おつかれさま。" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
   await expect(region).toBeHidden();
 });

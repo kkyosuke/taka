@@ -10,6 +10,10 @@ const tasks: TaskOperations = {
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
+  proposeWork: async (id, draft) => ({ id, ...draft }),
+  attachments: async (id, cursor) => ({ id, cursor }),
+  attachment: async () => ({ media: "image/png", data: "AQ==" }),
+  submitArtifact: async (id, version, name, data) => ({ id, version, name, data }),
   proposeFollowup: async (id, draft) => ({ id, ...draft, status: "pending" }),
   saveProject: async (change, id) => ({ ...change, id: id ?? "new" }),
   listIntake: async (after) => ({ after }),
@@ -17,6 +21,7 @@ const tasks: TaskOperations = {
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
     id,
+    taskOrigin: "one_off",
     latestKind: id === "answered" ? "reply" : "progress",
   }),
   write: async (change, id) => ({ id, change }),
@@ -59,6 +64,44 @@ async function call(name: string, args: object, backend = tasks) {
   return result;
 }
 
+test("定期実行回だけは初期化を読まなくても MCP の各ツール出力から実行方法が分かる", async () => {
+  const occurrence = {
+    id: "run",
+    taskOrigin: "scheduled_occurrence",
+    scheduleId: "plan",
+    scheduledAt: new Date("2025-02-03T00:00:00Z"),
+    latestKind: null,
+  };
+  const standalone = { id: "solo", taskOrigin: "one_off", latestKind: null };
+  const backend = {
+    ...tasks,
+    list: async () => [occurrence, standalone],
+    get: async (id: string) => id === "run" ? occurrence : standalone,
+    record: async (id: string) => id === "run" ? occurrence : standalone,
+  };
+  const { structuredContent: list } = await call("list_tasks", {}, backend);
+  const [recurring, single] = list.tasks;
+  const note = recurring.scheduledRunGuidance;
+  assert.match(note, /TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません/);
+  assert.match(note, /今回の実行回だけを処理/);
+  assert.match(note, /定期予定・リマインダー・外部ジョブを新規登録してはいけません/);
+  assert.equal(recurring.scheduleId, occurrence.scheduleId);
+  assert.equal(recurring.scheduledAt, occurrence.scheduledAt.toISOString());
+  assert.deepEqual(single, standalone);
+  for (const tool of ["get_task", "claim_task"]) {
+    assert.equal((await call(tool, { task_id: "run" }, backend)).structuredContent.scheduledRunGuidance, note);
+    assert.equal("scheduledRunGuidance" in (await call(tool, { task_id: "solo" }, backend)).structuredContent, false);
+  }
+  const response = await post({
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+  }, backend);
+  const { result } = await response.json();
+  assert.ok(result.instructions.includes(note));
+  assert.ok(result.instructions.includes(list.boardGuidance));
+  assert.match(result.instructions, /assigned_only=true/);
+});
+
 test("MCP の初期化、ツール一覧、非対応のバージョンと応答形式", async () => {
   const res = await post({
     method: "initialize",
@@ -78,15 +121,11 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.match(initialization.instructions, /明示的な承認があった場合だけ.*complete_task/);
   assert.match(initialization.instructions, /作業範囲への同意を、完成した成果の承認として使わない/);
   assert.equal(res.headers.get("mcp-session-id"), null);
-  assert.equal(
-    (
-      await post({
-        method: "tools/list",
-        params: { q: "x".repeat(128 * 1024) },
-      })
-    ).status,
-    413,
-  );
+  const oversized = await post({
+    method: "tools/list", params: { q: "x".repeat(128 * 1024) },
+  });
+  assert.equal(oversized.status, 413);
+  assert.match(oversized.headers.get("cache-control")!, /no-store/);
   assert.match(res.headers.get("cache-control")!, /no-store/);
   const { result } = await (await post({ method: "tools/list" })).json();
   assert.deepEqual(result.tools.map((t: { name: string }) => t.name).sort(), [
@@ -95,14 +134,19 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "create_project",
     "create_schedule",
     "create_task",
+    "get_attachment",
     "get_task",
+    "list_attachments",
     "list_intake",
     "list_projects",
     "list_schedules",
     "list_tasks",
     "propose_followup_task",
+    "propose_task_plan",
     "report_progress",
+    "request_handoff",
     "route_intake",
+    "submit_artifact",
     "update_project",
     "update_schedule",
     "update_task",
@@ -118,6 +162,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.ok(!progress.inputSchema.required.includes("reply_options"));
   for (const { name, annotations } of result.tools) {
     const readOnly = [
+      "list_attachments", "get_attachment",
       "list_intake",
       "list_projects",
       "list_tasks",
@@ -129,7 +174,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
       {
         readOnlyHint: readOnly,
         destructiveHint:
-          !readOnly && !["create_task", "create_schedule", "create_project", "route_intake", "propose_followup_task"].includes(name),
+          !readOnly && !["create_task", "create_schedule", "create_project", "route_intake", "propose_followup_task", "submit_artifact", "request_handoff", "propose_task_plan"].includes(name),
         openWorldHint: false,
       },
       name,
@@ -179,6 +224,19 @@ test("担当、タグ、状態、検索語、着手可否を同時に指定で�
   assert.deepEqual((await call("list_tasks", {})).structuredContent.tasks, [
     {},
   ]);
+});
+test("巡回は自分宛ての絞り込みと引き受けの条件をサーバーへ渡す", async () => {
+  const own = { assigned_only: true };
+  const list = (await call("list_tasks", own)).structuredContent;
+  assert.deepEqual(list.tasks, [{ assigned_only: "true" }]);
+  assert.match(list.boardGuidance, /巡回/);
+  assert.match(list.boardGuidance, /個別の仕事/);
+  assert.equal((await call("get_task", { task_id: "a" })).structuredContent.boardGuidance, list.boardGuidance);
+  const claim = await call("claim_task", { task_id: "a", ...own });
+  assert.equal(claim.structuredContent.assignedOnly, true);
+  for (const tool of ["list_tasks", "claim_task"]) {
+    assert.equal((await call(tool, { ...(tool === "claim_task" && { task_id: "a" }), assigned_only: "true" })).isError, true);
+  }
 });
 test("登録と編集で省略・タグ解除・境界値を区別する", async () => {
   const title = "鷹".repeat(160);
@@ -316,6 +374,7 @@ test("stdio は外部の平文 URL、認証情報入り URL、不正なキーを
 test("定期予定の最短間隔・週の曜日・停止・再開をツール境界で検証する", async () => {
   const create = {
     title: "review",
+    brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
     time_zone: "Asia/Tokyo",
     rule: { frequency: "hourly", minute: 0 },
   };
@@ -323,6 +382,19 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
     (await call("create_schedule", create)).structuredContent,
     { ...create, ...emptyInbox },
   );
+  const { brief, ...withoutBrief } = create;
+  for (const invalid of [withoutBrief, { ...withoutBrief, description: "自由文" },
+    { ...create, brief: { ...brief, goal: " " } },
+    { ...create, brief: { ...brief, work: "作".repeat(161) } },
+    { ...create, brief: { ...brief, done: "完了\n複数行" } },
+  ]) {
+    assert.equal((await call("create_schedule", invalid)).isError, true);
+  }
+  const edit = { schedule_id: "s", version: 12 };
+  assert.equal((await call("update_schedule", { ...edit, description: "自由文" })).isError, true);
+  assert.equal((await call("update_schedule", { ...edit, brief: { goal: "目的だけ" } })).isError, true);
+  assert.deepEqual((await call("update_schedule", { ...edit, brief })).structuredContent,
+    { ...edit, brief, ...emptyInbox });
   for (const rule of [
     { frequency: "hourly", minute: 0, interval: 30 },
     { frequency: "hourly", minute: 60 },
@@ -537,4 +609,67 @@ test("MCP proposes a follow-up without task creation or an approval operation", 
     assert.equal((await call("propose_followup_task", input, backend)).isError, true);
   assert.equal((await call("approve_followup_task", { id: "proposal" }, backend)).isError, true);
   assert.equal(calls, 1);
+});
+
+test("連携：担当検索と次回予定の境界、計画・引き継ぎの入力を検査する", async () => {
+  const base = { task_id: "source", version: 7 };
+  const plan = {
+    ...base,
+    reason: "分担",
+    steps: [
+      { title: "A", description: "下書き" },
+      { title: "B", description: "校正" },
+    ],
+  };
+  assert.equal(
+    (await call("list_tasks", { mine_only: true })).structuredContent.tasks[0].mine_only,
+    "true",
+  );
+  assert.equal((await call("propose_task_plan", plan)).structuredContent.steps.length, 2);
+  for (const steps of [[plan.steps[0]], Array(11).fill(plan.steps[0])])
+    assert.equal((await call("propose_task_plan", { ...plan, steps })).isError, true);
+  assert.equal(
+    (await call("request_handoff", { ...base, reason: "詳細", target_id: "next" })).structuredContent
+      .targetId,
+    "next",
+  );
+  assert.equal(
+    (await call("request_handoff", { ...base, reason: " ", target_id: "next" })).isError,
+    true,
+  );
+  const progress = { ...base, status: "in_progress", message: "報告" };
+  for (const next_update_minutes of [5, 60])
+    assert.equal(
+      (await call("report_progress", { ...progress, next_update_minutes })).structuredContent
+        .nextUpdateMinutes,
+      next_update_minutes,
+    );
+  for (const next_update_minutes of [4, 61, 5.5])
+    assert.equal((await call("report_progress", { ...progress, next_update_minutes })).isError, true);
+  assert.equal(
+    (await call("report_progress", { ...progress, status: "waiting_for_input", next_update_minutes: 5 }))
+      .isError,
+    true,
+  );
+});
+
+test("連携：画像の返却と成果物だけの大きなリクエストを検査する", async () => {
+  const image = await call("get_attachment", { task_id: "task", attachment_id: "file" });
+  assert.deepEqual(image.content[1], { type: "image", data: "AQ==", mimeType: "image/png" });
+  const base = { task_id: "task", version: 1, name: "report.html" };
+  const html = "x".repeat(140000);
+  const saved = await call("submit_artifact", { ...base, html });
+  assert.equal(saved.structuredContent.data, Buffer.from(html).toString("base64"));
+  assert.equal((await call("submit_artifact", { ...base, html, data_base64: "AQ==" })).isError, true);
+  assert.equal((await call("submit_artifact", { ...base, html, name: "image.png" })).isError, true);
+  assert.equal((await call("submit_artifact", base)).isError, true);
+  assert.equal(
+    (
+      await post({
+        method: "tools/call",
+        params: { name: "submit_artifact", arguments: { ...base, html: "x".repeat(768 * 1024) } },
+      })
+    ).status,
+    413,
+  );
 });

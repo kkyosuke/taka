@@ -14,6 +14,8 @@ const priorityLabels = {
 };
 function planLabels(t, full = false) {
   const labels = [];
+  if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
+  if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
   if (t.intake && t.status === "pending" && !t.assignedAgentId)
     labels.push('<span class="plan-label">受付中</span>');
   if (full || t.priority !== "normal")
@@ -126,16 +128,13 @@ window.takaBoard = (() => {
       const count = stalled.length;
       notice.querySelector("span").textContent =
         `停滞 ${count > 99 ? "99+" : count} 件`;
-      notice.title = `AI の進捗が1時間以上ないタスク ${count} 件を確認する`;
+      notice.title = stalled.some(t => Date.parse(t.stallAt) - Date.parse(t.updatedAt) < 3600000) ? `AI の報告が遅れているタスク ${count} 件を確認する` : `AI の進捗が1時間以上ないタスク ${count} 件を確認する`;
       notice.setAttribute("aria-label", notice.title);
       notice.href =
         stalled.length === 1 ? link(stalled[0], "tasks") : "#agents";
     }
     $("#new-request").disabled = false;
     $("#new-request").onclick = () => editRequest(projects);
-    const mobileRequest = $("#mobile-new-request");
-    mobileRequest.disabled = false;
-    mobileRequest.onclick = $("#new-request").onclick;
     const details = new Map();
     for (const report of reports) {
       if (!details.has(report.taskId)) details.set(report.taskId, []);
@@ -147,6 +146,9 @@ window.takaBoard = (() => {
       const text =
         t.status === "cancelled"
           ? "中止しました"
+          : t.paused ? "作業を一時停止しました"
+          : t.controlKind === "handoff" ? "担当を引き継ぎました"
+          : t.controlKind === "restart" ? "作業を再開できます"
           : t.latestKind === "reply"
             ? "返信済み · AI の再開待ち"
             : t.latestKind === "claim"
@@ -290,7 +292,7 @@ window.takaBoard = (() => {
       return;
     }
     boardRefreshFailed = true;
-    if ($("#cards .todo-empty-card")) renderTodo();
+    if ($("#page-todo[data-todo-compact], #cards .todo-empty-card")) renderTodo();
     const el = $("#load-state");
     el.hidden = false;
     el.innerHTML =
@@ -319,6 +321,13 @@ window.takaBoard = (() => {
       : data ? "新しいお知らせはありません" : "お知らせを読み込んでいます…";
     if (status.textContent !== message) status.textContent = message;
   }
+  function placeTodoNotices(panel) {
+    const anchor = phone.matches ? $("#deck-status") : $("#todo-notice-slot");
+    if (panel.previousElementSibling === anchor) return;
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    anchor.after(panel);
+    focused?.focus({ preventScroll: true });
+  }
   function setNoticeDestination(dedicated) {
     if (dedicated === dedicatedNoticePage()) return;
     const panel = $("#todo-notices");
@@ -326,7 +335,7 @@ window.takaBoard = (() => {
       todoNoticesExpanded = panel.open;
       $("#notice-page-list").append(panel);
     } else {
-      $("#todo-notice-slot").after(panel);
+      placeTodoNotices(panel);
       panel.open = todoNoticesExpanded;
     }
     panel.querySelectorAll("li a").forEach((a) => {
@@ -366,7 +375,7 @@ window.takaBoard = (() => {
     };
     list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
       <a href="${escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"))}">${escapeHtml(item.title)}</a>
-      <p>${item.kind === "stalled" ? "1時間以上、進捗の報告がありません。" : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
+      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}">確認済みにする</button>
     </li>`).join("");
     if (focusedKey) {
@@ -405,7 +414,7 @@ window.takaBoard = (() => {
       !force &&
       (loading ||
         sending ||
-        $("#request-editor[open]") ||
+        $("#request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
         document.hidden ||
         document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
         $("#cards .outgoing") ||
@@ -426,7 +435,7 @@ window.takaBoard = (() => {
       if (
         !force &&
         (sending ||
-          $("#request-editor[open]") ||
+          $("#request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
           document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
           $("#cards .outgoing"))
       )
@@ -550,7 +559,7 @@ window.takaBoard = (() => {
       };
       group.append(button);
     }
-    form.prepend(group);
+    field.before(group);
   }
 
   async function send(form, row, message, deck) {
@@ -639,6 +648,31 @@ window.takaBoard = (() => {
       (timeZone === "Asia/Tokyo" ? "日本時間" : escapeHtml(timeZone))
     );
   }
+  const scheduleBriefFields = [
+    ["goal", "目的"],
+    ["work", "作業"],
+    ["done", "完了条件"],
+  ];
+  function scheduleBody(plan) {
+    if (plan.structuredBrief) {
+      return `<dl class="schedule-description schedule-brief">${scheduleBriefFields.map(([key, label]) =>
+        `<div><dt>${label}</dt><dd class="task-message" data-schedule-brief="${key}">${escapeHtml(plan.structuredBrief[key])}</dd></div>`,
+      ).join("")}</dl>`;
+    }
+    return plan.description
+      ? `<div class="schedule-description task-message">${escapeHtml(plan.description)}</div>`
+      : "";
+  }
+  function scheduleBodyTargets(card, plan) {
+    if (plan.structuredBrief) {
+      return scheduleBriefFields.map(([key]) => [
+        card.querySelector(`[data-schedule-brief="${key}"]`),
+        plan.structuredBrief[key],
+      ]);
+    }
+    const node = card.querySelector(".schedule-description");
+    return node ? [[node, plan.description]] : [];
+  }
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
@@ -681,7 +715,7 @@ window.takaBoard = (() => {
         <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
         <span class="hint">${repeat}${p.when}</span>${bar}
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
-        ${p.description ? `<div class="schedule-description task-message">${escapeHtml(p.description)}</div>` : ""}
+        ${scheduleBody(p)}
         <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })
@@ -690,7 +724,7 @@ window.takaBoard = (() => {
     // An unrelated board update must not replace an expanded plan or its links.
     if (markup === lastPlanMarkup) return;
     lastPlanMarkup = markup;
-    const descriptions = new Map(visible.map((p) => ["plan-" + p.id, p.description]));
+    const plansById = new Map(visible.map((p) => ["plan-" + p.id, p]));
     const opened = new Map(
       Array.from(container.querySelectorAll("details[open]"), (el) => [
         el.id,
@@ -703,13 +737,13 @@ window.takaBoard = (() => {
         el.open = true;
         el.lastElementChild.scrollTop = opened.get(el.id);
       }
-      const node = el.querySelector(".schedule-description");
-      if (!node) continue;
+      const targets = scheduleBodyTargets(el, plansById.get(el.id));
+      if (!targets.length) continue;
       let started = false;
       const renderDescription = () => {
         if (!el.open || started) return;
         started = true;
-        void hydrateTaskMessageTargets(container, [[node, descriptions.get(el.id)]]);
+        void hydrateTaskMessageTargets(container, targets);
       };
       el.addEventListener("toggle", renderDescription);
       renderDescription();
@@ -811,6 +845,10 @@ window.takaBoard = (() => {
     $("#mobile-new-request").hidden = false;
     $("#mobile-notices-link").hidden = false;
     $("#todo-notices").onclick = acknowledgeNotice;
+    placeTodoNotices($("#todo-notices"));
+    phone.addEventListener("change", () => {
+      if (!dedicatedNoticePage()) placeTodoNotices($("#todo-notices"));
+    });
     document.addEventListener("click", (event) => {
       const button = event.target.closest("[data-assignment]");
       if (button) editAssignment(button);
@@ -837,6 +875,11 @@ window.takaBoard = (() => {
   }
   return {
     api,
+    agentIndex: id => (data?.agents.findIndex(a => a.id === id) ?? -1) + 1,
+    agentName: id => {
+      const agent = data?.agents.find(a => a.id === id);
+      return agent ? escapeHtml(agent.name) : "";
+    },
     assignmentButton,
     sync,
     isReady: () => !!data,
@@ -858,6 +901,30 @@ window.takaBoard = (() => {
     todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
     bindReplyOptions,
     renderRuns,
+    renderCreate() {
+      const host = $("#create-editor");
+      if (!host || host.querySelector("form")) return;
+      if (!data) {
+        const markup = initialPanel();
+        if (host.dataset.loading !== markup) {
+          host.dataset.loading = markup;
+          host.innerHTML = markup;
+        }
+        return;
+      }
+      host.replaceChildren();
+      delete host.dataset.loading;
+      editRequest(data.projects, undefined, undefined, host);
+    },
+    unmountCreate() {
+      const host = $("#create-editor");
+      // Leave an in-flight form attached (but hidden with the page) so a Back/
+      // Forward round trip cannot start a second submission with the same draft.
+      if (!host || host.querySelector("form")?.inert) return;
+      host.saveRequestDraft?.();
+      host.replaceChildren();
+      delete host.saveRequestDraft;
+    },
     edit(task, parentId) {
       editRequest(data.projects, task, parentId);
     },

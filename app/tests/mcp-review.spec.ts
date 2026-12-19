@@ -65,7 +65,8 @@ test("両方の MCP 接続に確認待ちの運用を案内し、人の承認後
     await expect(page.locator("#cards .deck")).toContainText(review);
     await page.locator("#cards textarea").fill("成果を確認しました。完了で大丈夫です。");
     await page.getByRole("button", { name: "送信", exact: true }).click();
-    await expect(page.getByText("返信履歴")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /お疲れさま.*0件/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /返信履歴|返信済み/ })).toHaveCount(0);
     const replied = await call(stdio, "get_task", { task_id });
     expect(replied).toMatchObject({
       latestKind: "reply",

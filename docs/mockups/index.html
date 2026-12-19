@@ -32,9 +32,9 @@
               /></svg
             ><span class="nav-full-label">タスク一覧</span><span class="nav-short-label" aria-hidden="true">一覧</span></a
           >
-          <button class="mobile-board-nav" id="mobile-new-request" type="button" aria-label="タスクを追加" hidden disabled>
+          <a class="mobile-board-nav" href="#create" id="mobile-new-request" aria-label="タスクを追加" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>追加</span>
-          </button>
+          </a>
           <a class="home" href="#todo"
             ><svg viewBox="0 0 24 24">
               <path
@@ -132,7 +132,7 @@
                 placeholder="タスクを検索"
                 aria-label="タスクを検索"
             /></label>
-            <button type="button" class="task-filter-bar__toggle" aria-expanded="false" aria-controls="task-filter-options">
+            <button type="button" class="task-filter-bar__toggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="task-filter-sheet">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-6 6h2"/></svg>
               絞り込み<span class="task-filter-bar__count" hidden></span>
             </button>
@@ -145,6 +145,21 @@
                 <option>担当未定</option>
               </select>
             </div>
+            <dialog id="task-filter-sheet" aria-labelledby="task-filter-sheet-title">
+              <form>
+                <h2 id="task-filter-sheet-title" tabindex="-1" autofocus>絞り込み</h2>
+                <div class="task-filter-sheet__fields">
+                  <label>プロジェクト<select data-filter-draft="project"></select></label>
+                  <label>担当 AI<select data-filter-draft="agent"></select></label>
+                  <label>ステータス<select data-filter-draft="stage"></select></label>
+                </div>
+                <footer>
+                  <button type="button" data-filter-reset>リセット</button>
+                  <button type="button" data-filter-cancel>キャンセル</button>
+                  <button type="submit">適用</button>
+                </footer>
+              </form>
+            </dialog>
             <div class="task-filter-bar__active" hidden>
               <ul aria-label="適用中の絞り込み"></ul>
               <button type="button" aria-label="検索と絞り込みを解除">解除</button>

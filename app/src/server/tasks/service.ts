@@ -1,3 +1,4 @@
+import { workDetail } from "./collaboration.ts";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { replyOptionsSchema } from "@taka/mcp/reply-options";
 import { listSchedules } from "../schedules/service.ts";
@@ -65,6 +66,12 @@ export async function listTasks(
   const tag = params.get("projectId");
   const search = params.get("q")?.trim();
   const claimable = params.get("claimable_only");
+  const assigned = params.get("assigned_only");
+  if (assigned !== null && assigned !== "true" && assigned !== "false") bad();
+  if (assigned === "true" && !actor.agentId) forbidden();
+  const mine = params.get("mine_only");
+  if (mine !== null && mine !== "true" && mine !== "false") bad();
+  if (mine === "true" && !actor.agentId) forbidden();
   const awaiting = params.get("awaiting_agent_only");
   if (awaiting !== null && awaiting !== "true" && awaiting !== "false") bad();
   if (awaiting === "true" && !actor.agentId) forbidden();
@@ -81,7 +88,10 @@ export async function listTasks(
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
     or(isNull(task.scheduledAt), lte(task.scheduledAt, new Date())),
     actor.agentId
-      ? or(isNull(task.assignedAgentId), eq(task.assignedAgentId, actor.agentId))
+      ? or(
+          assigned === "true" ? undefined : isNull(task.assignedAgentId),
+          eq(task.assignedAgentId, actor.agentId),
+        )
       : undefined,
   );
   const items = await db
@@ -113,6 +123,9 @@ export async function listTasks(
       createdBy: task.createdBy,
       requestUpdatedAt: task.requestUpdatedAt,
       intake: task.intake,
+      quickRequest: task.quickRequest,
+      quickProjectLocked: task.quickProjectLocked,
+      quickProjectReason: task.quickProjectReason,
       intakeRoutingReason: task.intakeRoutingReason,
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
@@ -120,6 +133,14 @@ export async function listTasks(
       projectName: project.name,
       status: taskState.status,
       version: taskState.version,
+      paused: taskState.paused,
+      controlKind: taskState.controlKind,
+      stallAt: taskState.stallAt,
+      pendingProposal: sql<number>`EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`.mapWith(Boolean),
+      ...(actor.userId ? {
+        pendingFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean),
+        artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL)`,
+      } : {}),
       updatedAt: taskState.updatedAt,
       agentId: taskState.assigneeId,
       assignedAgentId: sql<string | null>`CASE WHEN ${taskState.status} = 'pending' THEN ${task.assignedAgentId} END`,
@@ -157,7 +178,8 @@ export async function listTasks(
           ne(taskState.status, "pending"),
           sql`${taskCandidate.taskId} IS NOT NULL`,
         ),
-        claimable === "true" ? eligible : undefined,
+        assigned === "true" || claimable === "true" ? eligible : undefined,
+        mine === "true" && actor.agentId ? eq(taskState.assigneeId, actor.agentId) : undefined,
         awaiting === "true" ? ownPendingReply(actor) : undefined,
         status
           ? eq(taskState.status, status as (typeof statusNames)[number])
@@ -189,6 +211,15 @@ export async function listTasks(
   const today = jstDate(now);
   return items.map((item) => ({
     ...item,
+    ...(actor.agentId ? {
+      isAssignee: item.agentId === actor.agentId,
+      isAssignedToMe: item.assignedAgentId === actor.agentId,
+    } : {}),
+    resumeOverdue: item.status === "waiting_for_input" && item.latestKind === "reply" &&
+      !item.pendingProposal && now.getTime() >= item.updatedAt.getTime() + HOUR,
+    taskOrigin: item.scheduleId === null
+      ? ("one_off" as const)
+      : ("scheduled_occurrence" as const),
     overdue:
       !!item.dueOn &&
       item.dueOn < today &&
@@ -199,12 +230,12 @@ export async function listTasks(
 }
 
 export function isStalled(
-  item: { status: string; latestKind: string | null; updatedAt: Date },
+  item: { status: string; latestKind: string | null; updatedAt: Date; pendingProposal?: boolean; paused?: boolean; stallAt?: Date | null },
   now: Date,
 ) {
   return (
     item.status === "in_progress" &&
-    now.getTime() - item.updatedAt.getTime() >= HOUR
+    !item.pendingProposal && !item.paused && now.getTime() >= (item.stallAt?.getTime() ?? item.updatedAt.getTime() + HOUR)
   );
 }
 
@@ -217,7 +248,7 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     .from(taskEvent)
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  return { ...item, events };
+  return { ...item, events, ...await workDetail(db, actor, item) };
 }
 
 export function listProjects(db: TaskDatabase, { boardId }: Actor) {
@@ -347,10 +378,13 @@ export async function writeTask(
   if (!Object.keys(attrs).length) bad();
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
+  if (current.paused) conflict();
   if ((current.agentId ?? current.createdBy) !== actor.agentId) forbidden();
   // Scope and findings belong in progress reports; preserve the human's brief.
   if (current.intake && ("title" in attrs || "description" in attrs))
     forbidden();
+  if (current.quickRequest && "projectId" in attrs)
+    throw new TaskError(403, "ざっくり依頼の分類は受付の振り分け、または所有者の依頼編集から変更してください。");
   if (current.status === "completed" || current.status === "cancelled")
     conflict();
   if (
@@ -429,16 +463,21 @@ export async function recordEvent(
   fields(
     input,
     "version",
-    ...(kind === "claim" ? [] : ["message"]),
+    ...(kind === "claim" ? ["assignedOnly"] : ["message"]),
     ...(!["claim", "reply"].includes(kind) ? ["report"] : []),
     ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
     ...(kind === "question" ? ["replyOptions"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
+    ...(kind === "progress" || kind === "resume" ? ["nextUpdateMinutes"] : []),
   );
   const [current] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!current) missing();
+  if (current.paused) throw new TaskError(409, "一時停止中です。");
   if (current.status === "cancelled")
     throw new TaskError(409, "このタスクは中止されました。");
+  if (input.assignedOnly !== undefined && typeof input.assignedOnly !== "boolean") bad();
+  if (input.assignedOnly && !current.isAssignedToMe)
+    throw new TaskError(409, "自分宛ての未着手タスクではありません。担当を確認してください。");
   if (kind === "claim" && current.intake && current.status === "pending" && !current.assignedAgentId)
     throw new TaskError(409, "受付中です。先に担当 AI を指定してください。");
   if (kind === "claim" && current.assignedAgentId && current.assignedAgentId !== actor.agentId)
@@ -471,13 +510,20 @@ export async function recordEvent(
     ? null
     : report.data ? reportText(report.data)
     : decision && withoutNote ? decisionLabel : value(input.message, 5000);
+  const minutes = input.nextUpdateMinutes;
+  if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
   await db.insert(taskEvent).values({
+    nextUpdateMinutes: minutes,
     id: randomUUID(),
     taskId: id,
     sequence: current.version + 1,
     kind,
     occurredAt: new Date(),
-    agentId: actor.agentId,
+    // A release can race the read above. Resolve the same authenticated
+    // agent inside INSERT. A miss yields NULL and validate_task_event aborts.
+    agentId: input.assignedOnly
+      ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${actor.agentId})`
+      : actor.agentId,
     userId: actor.userId,
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
     body,
@@ -556,13 +602,22 @@ export async function saveRequest(
 ) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
+  const quick = !id && Object.hasOwn(input, "quickText");
+  if (quick) {
+    fields(input, "quickText", "requestId");
+    const text = value(input.quickText, 10000);
+    // Preserve the full brief; use only the first line as a readable title.
+    const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
+      .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+    input = { requestId: input.requestId, title, description: text, intake: true };
+  }
   fields(
     input,
     "title",
     "description",
     "projectId",
     ...planFields,
-    ...(id ? ["requestVersion"] : ["requestId", "intake"]),
+    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake"]),
   );
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
@@ -583,6 +638,7 @@ export async function saveRequest(
         boardId,
         requestId,
         intake,
+        quickRequest: quick,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,
@@ -600,8 +656,9 @@ export async function saveRequest(
       !saved ||
       saved.title !== attrs.title ||
       saved.intake !== intake ||
+      saved.quickRequest !== quick ||
       saved.description !== attrs.description ||
-      saved.projectId !== (attrs.projectId ?? null) ||
+      (!quick && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||
       saved.dueOn !== (attrs.dueOn ?? null) ||
       saved.parentId !== (attrs.parentId ?? null) ||
@@ -613,6 +670,16 @@ export async function saveRequest(
         "この依頼はすでに登録されています。タスク一覧で内容を確認してください。",
       );
     return detail(db, actor, saved.id);
+  }
+  if ("keepUnclassified" in input) {
+    if (input.keepUnclassified !== true || ("projectId" in attrs && attrs.projectId !== null)) bad();
+    const current = await detail(db, actor, id);
+    if (!current.quickRequest) bad();
+    attrs.projectId = null;
+  }
+  if ("projectId" in attrs) {
+    // A user selecting or deliberately clearing a tag closes automatic categorization.
+    attrs.quickProjectReason = null;
   }
   const version = input.requestVersion;
   if (
@@ -627,6 +694,9 @@ export async function saveRequest(
     .update(task)
     .set({
       ...attrs,
+      ...("projectId" in attrs ? {
+        quickProjectLocked: sql`CASE WHEN ${task.quickRequest} = 1 THEN 1 ELSE ${task.quickProjectLocked} END`,
+      } : {}),
       requestUpdatedAt: new Date(Math.max(Date.now(), version + 1)),
     })
     .where(

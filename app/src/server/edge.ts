@@ -43,11 +43,12 @@ export async function handleWebRequest(
 ) {
   const path = new URL(request.url).pathname;
   const { method } = request;
-  // These two routes independently require the Cron service's bearer secret.
+  // These routes independently require the Cron service's bearer secret.
   if (
     method === "POST" &&
     (path === "/api/internal/schedules" ||
-      path === "/api/internal/notifications")
+      path === "/api/internal/notifications" ||
+      path === "/api/internal/attachments")
   )
     return next();
 

@@ -26,11 +26,11 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
 
   const nav = page.getByRole("navigation", { name: "メイン" });
   const notice = nav.getByRole("link", { name: /^お知らせ/ });
-  const add = nav.getByRole("button", { name: "タスクを追加" });
+  const add = nav.getByRole("link", { name: "タスクを追加" });
   const deskLabel = nav.getByRole("link", { name: "タスク一覧" });
   const draft = page.locator("#cards textarea");
   const noticeHeading = page.getByRole("heading", { name: "お知らせ", exact: true });
-  const dialog = page.getByRole("dialog", { name: "AI にタスクを依頼" });
+  const create = page.locator("#page-create");
   const badge = nav.locator("#mobile-notice-count");
   const todo = nav.getByRole("link", { name: /^Todo/ });
 
@@ -56,10 +56,12 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
     await expect(destination).toHaveAttribute("aria-current", "page");
     const before = page.url();
     await add.press("Enter");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("textbox", { name: "タイトル" })).toBeFocused();
+    await expect(create).toBeVisible();
+    await expect(create.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
+    await expect(page).toHaveURL(/#create$/);
+    await expect(add).toHaveAttribute("aria-current", "page");
+    await create.getByRole("button", { name: "キャンセル" }).click();
     await expect(page).toHaveURL(before);
-    await dialog.getByRole("button", { name: "キャンセル" }).click();
     await expect(add).toBeFocused();
   }
   await expect(draft).toHaveValue("消えない下書き");

@@ -182,32 +182,15 @@ html:has(body[data-authenticated]) {
     to { opacity: 1; }
   }
 }
+#todo-compact-status {
+  display: none;
+}
 @media (max-width: 800px) {
-  #page-todo[data-todo-loading] .hero {
+  #page-todo:is([data-todo-loading], [data-todo-compact]) > .hero,
+  #page-todo[data-todo-loading] .todo-loading {
     display: none;
   }
-  .todo-loading {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .todo-skeleton + .todo-skeleton {
-    display: none;
-  }
-  .todo-skeleton {
-    min-block-size: var(--height);
-    padding: 15px clamp(16px, 5vw, 25px) 14px;
-    border-radius: 22px;
-  }
-  .todo-skeleton-message {
-    margin-block-start: 9px;
-  }
-  .todo-skeleton-actions .todo-skeleton-fill,
-  .todo-skeleton-actions .todo-skeleton-fill:last-child {
-    inline-size: auto;
-    flex: 1;
-    block-size: 40px;
-    border-radius: 12px;
-  }
-  .todo-skeleton-actions .todo-skeleton-fill:last-child {
-    flex: 1.32;
+  #page-todo[data-todo-compact]:not([data-todo-loading]) > #todo-compact-status {
+    display: flex;
   }
 }

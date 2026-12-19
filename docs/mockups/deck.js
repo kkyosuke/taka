@@ -25,6 +25,7 @@ function setupTodoHawk(icon) {
   const isTodo = () => link.getAttribute("aria-current") === "page";
   const blocked = () =>
     !phone.matches || reducedMotion.matches || document.hidden ||
+    (window.takaTodoFlight && isTodo()) ||
     document.body.classList.contains("todo-keyboard-open") ||
     document.activeElement?.matches(".reply :is(textarea, input, select)") ||
     icon.classList.contains("steering");
@@ -379,6 +380,7 @@ function renderDeck(waiting) {
   <div class="deck">
    <div class="parcel">
     <article class="card">
+      ${liveBoard ? '<img class="todo-perched-bird" src="../../assets/brand/mascot.svg" width="54" height="54" alt="" draggable="false">' : ""}
       <a href="${link(task, "todo")}" class="cardtitle">
         <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>
@@ -390,6 +392,7 @@ function renderDeck(waiting) {
         <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
         ${liveBoard ? todoQuestionText(task) : `<p>${task.text}</p>`}
       </div>
+      ${liveBoard ? artifactButton(task.raw) : ""}
       ${todoDownstream(task)}
       <form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
@@ -442,9 +445,9 @@ async function advanceCard(deck, action) {
   }
   if (currentPage !== "todo") return;
   if (keyboard && document.activeElement === document.body) {
-    cards
-      .querySelector(".cardtitle, .paused button, .empty a, .todo-empty-card a")
-      ?.focus({ preventScroll: true });
+    const nextFocus = cards.querySelector(".cardtitle, .paused button, .empty a, .todo-empty-card a")
+      ?? $("#page-todo[data-todo-compact] #todo-compact-actions a");
+    nextFocus?.focus({ preventScroll: true });
   }
   $("#deck-status").textContent =
     (sending ? "送信しました。" : "スキップしました。") +

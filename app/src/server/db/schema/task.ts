@@ -51,6 +51,9 @@ export const task = sqliteTable(
     requestId: text("request_id"),
     intake: integer("intake", { mode: "boolean" }).notNull().default(false),
     intakeRoutingReason: text("intake_routing_reason"),
+    quickRequest: integer("quick_request", { mode: "boolean" }).notNull().default(false),
+    quickProjectLocked: integer("quick_project_locked", { mode: "boolean" }).notNull().default(false),
+    quickProjectReason: text("quick_project_reason"),
     requestUpdatedAt: integer("request_updated_at", { mode: "timestamp_ms" }),
     scheduleId: text("schedule_id"),
     revisionAt: integer("revision_at", { mode: "timestamp_ms" }),
@@ -114,7 +117,7 @@ const statuses = [
   "cancelled",
 ] as const;
 
-// The first event fixes the assignee. Every write supplies the next sequence number.
+// Claim records the first assignee. Work controls and events share one sequence.
 export const taskEvent = sqliteTable(
   "task_event",
   {
@@ -124,6 +127,7 @@ export const taskEvent = sqliteTable(
       .references(() => task.id),
     sequence: integer("sequence").notNull(),
     kind: text("kind", { enum: kinds }).notNull(),
+    nextUpdateMinutes: integer("next_update_minutes"),
     occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
     agentId: text("agent_id").references(() => agent.id),
     userId: text("user_id").references(() => user.id),
@@ -174,9 +178,17 @@ export const taskState = sqliteView("task_state", {
   version: integer("version").notNull(),
   latestEventId: text("latest_event_id"),
   latestKind: text("latest_kind", { enum: kinds }),
+  paused: integer("paused", { mode: "boolean" }).notNull(),
+  controlKind: text("control_kind"),
+  stallAt: integer("stall_at", { mode: "timestamp_ms" }),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 }).as(sql`
-  SELECT t.id AS task_id, t.board_id, first.agent_id AS assignee_id,
+  SELECT t.id AS task_id, t.board_id, coalesce(w.agent_id, first.agent_id) AS assignee_id,
+    CASE WHEN t.cancelled_at IS NULL AND w.kind = 'pause' THEN 1 ELSE 0 END AS paused,
+    CASE WHEN w.sequence > last.sequence THEN w.kind END AS control_kind,
+    CASE WHEN d.decided_at > max(last.occurred_at,coalesce(w.occurred_at,0)) THEN d.decided_at + 3600000
+      WHEN w.sequence > last.sequence THEN w.occurred_at + 3600000
+      ELSE last.occurred_at + coalesce(last.next_update_minutes,60)*60000 END AS stall_at,
     CASE
       WHEN t.cancelled_at IS NOT NULL THEN 'cancelled'
       WHEN last.id IS NULL THEN 'pending'
@@ -184,9 +196,15 @@ export const taskState = sqliteView("task_state", {
       WHEN last.kind = 'complete' THEN 'completed'
       ELSE 'in_progress'
     END AS status,
-    coalesce(last.sequence, 0) AS version, last.id AS latest_event_id,
-    last.kind AS latest_kind, coalesce(t.cancelled_at, last.occurred_at, t.request_updated_at, t.created_at) AS updated_at
+    max(coalesce(w.sequence,0), coalesce(last.sequence, 0)) AS version, last.id AS latest_event_id,
+    last.kind AS latest_kind, coalesce(t.cancelled_at, max(last.occurred_at,coalesce(w.occurred_at,0),coalesce(d.decided_at,0)), t.request_updated_at, t.created_at) AS updated_at
   FROM task t
+  LEFT JOIN work_proposal d ON d.id=(
+    SELECT id FROM work_proposal WHERE task_id=t.id AND decided_at IS NOT NULL ORDER BY decided_at DESC LIMIT 1
+  )
+  LEFT JOIN work_change w ON w.task_id=t.id AND w.sequence=(
+    SELECT max(sequence) FROM work_change WHERE task_id=t.id
+  )
   LEFT JOIN task_event first ON first.task_id = t.id AND first.sequence = 1
   LEFT JOIN task_event last ON last.task_id = t.id AND last.sequence = (
     SELECT max(sequence) FROM task_event WHERE task_id = t.id

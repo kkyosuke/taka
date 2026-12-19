@@ -13,7 +13,7 @@ async function aboveNav(button: Locator) {
   });
 }
 
-test("スマホTodoでカードより先に位置と履歴を表示し、下部ナビが返信の操作を覆わない", async ({ page }) => {
+test("スマホTodoでカードより先に位置だけを表示し、下部ナビが返信の操作を覆わない", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await login(page, "todo-mobile-queue-controls@example.test");
@@ -46,27 +46,28 @@ test("スマホTodoでカードより先に位置と履歴を表示し、下部�
     await page.evaluate(() => scrollTo(0, 0));
     await expect(position).toHaveText("1 / 3");
     await expect(position).toHaveAttribute("aria-label", "返信待ち 3件中 1件目");
-    await expect(historyButton).toHaveText("返信履歴");
+    await expect(historyButton).toBeHidden();
+    await expect(page.getByRole("button", { name: /返信済み/ })).toHaveCount(0);
     const [queue, card] = await Promise.all([
       page.locator(".deck-tools").boundingBox(), deck.boundingBox(),
     ]);
     expect(queue!.y + queue!.height).toBeLessThanOrEqual(card!.y);
     expect(queue!.y + queue!.height).toBeLessThan(195);
-    await expect(historyButton).toBeInViewport({ ratio: 1 });
   }
-
-  await historyButton.click();
-  await expect(cards).toContainText("返信済みの本文");
-  await expect(position).toBeHidden();
-  await expect(historyButton).toHaveText("← Todo に戻る");
-  await historyButton.click();
-  await expect(position).toHaveText("1 / 3");
   await page.setViewportSize({ width: 1280, height: 850 });
   await expect(page.locator(".deck-tools")).toBeHidden();
-  await expect(page.getByRole("button", { name: "返信済み 1", exact: true })).toBeVisible();
+  const desktopHistory = page.getByRole("button", { name: "返信済み 1", exact: true });
+  await expect(desktopHistory).toBeVisible();
   await expect(cards.locator(":scope > .card")).toHaveCount(3);
+  await desktopHistory.click();
+  await expect(cards).toContainText("返信済みの本文");
 
+  // An answered desktop tab is never exposed or stranded on mobile.
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(cards).not.toContainText("返信済みの本文");
+  await expect(historyButton).toBeHidden();
+  await expect(desktopHistory).toBeHidden();
+  await expect(position).toHaveText("1 / 3");
   const first = await deck.getByRole("heading", { level: 1 }).textContent();
   const reply = deck.getByRole("textbox");
   const skip = deck.getByRole("button", { name: "スキップ" });
