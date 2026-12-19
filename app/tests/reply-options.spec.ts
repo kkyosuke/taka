@@ -206,3 +206,67 @@ test.describe("スマホでは返信候補を選んでも入力欄を開かな�
     expect(replies).toHaveLength(0);
   });
 });
+
+test("質問の種類に合わせてTodoと詳細を切り替え、明示した判断だけを送る", async ({ page }) => {
+  await login(page, "typed-question@example.test");
+  const agent = await registerAgent(page, "担当AI");
+  const api = agentClient(page, agent.token);
+  const { id } = await api("", { title: "案内ページの更新" }, 201);
+  const path = "/" + id;
+  await api(path + "/claim", {});
+  let version = 1;
+  for (const [questionType, message, answer, labels] of [
+    ["choice", "どちらの方針で進めますか？", "写真を使う", []],
+    ["text", "見出しを教えてください。", "春のお知らせ", []],
+    ["permission", "確認用サイトに公開してよいですか？", "拒否", ["拒否", "許可"]],
+    ["review", "成果をご確認ください。", "承認", ["修正依頼", "承認"]],
+  ] as const) {
+    await api(path + "/questions", {
+      version, message, questionType,
+      ...(questionType === "choice" && { replyOptions: [answer, "イラストを使う"] }),
+      reviewRequired: questionType === "review",
+    });
+    version++;
+    await page.reload();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const scope of ["#cards", "#w02"]) {
+        if (scope === "#w02") await page.locator("#cards .cardtitle").first().click();
+        const form = page.locator(scope + " form.reply").first();
+        await expect(form).toBeVisible();
+        await expect(form.locator(".review-decision label")).toHaveText([...labels]);
+        await expect(form.locator(".reply-options button")).toHaveCount(questionType === "choice" ? 2 : 0);
+        await expect(form.locator("button[type=submit]")).toBeDisabled();
+        await form.screenshot({path: test.info().outputPath(questionType + scope.slice(1) + width + ".png")});
+        if (scope === "#w02") await page.locator("#w02 .w-return").click();
+      }
+    }
+    const form = page.locator("#cards form.reply").first();
+    const submit = form.locator("button[type=submit]");
+    if (labels.length) {
+      await form.locator("textarea").fill("補足");
+      await expect(submit).toBeDisabled();
+      await form.locator("textarea").clear();
+      await form.getByRole("radio", {name: answer}).check();
+    } else if (questionType === "choice") {
+      await form.getByRole("button", {name: answer}).click();
+    } else await form.locator("textarea").fill(answer);
+    expect((await api(path)).version).toBe(version);
+    if (questionType === "permission") {
+      await page.route("**/api/tasks/*/replies", route => route.abort(), { times: 1 });
+      await submit.click();
+      await expect(page.locator("#cards [role=alert]")).toBeVisible();
+      await expect(form.getByRole("radio", {name: answer})).toBeChecked();
+    }
+    await submit.click();
+    version++;
+    await expect.poll(async () => (await api(path)).version).toBe(version);
+    expect(await api(path)).toMatchObject({
+      message: answer,
+      permissionDecision: questionType === "permission" ? "deny" : null,
+      reviewDecision: questionType === "review" ? "approve" : null,
+    });
+    await api(path + "/resume", {version, message: "回答を確認しました。"});
+    version++;
+  }
+});

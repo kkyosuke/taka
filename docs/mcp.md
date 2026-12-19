@@ -141,7 +141,7 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 | `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
 | `update_task` | `task_id` と変更する項目 | `title`、`description`、`project_id`。タグ解除は null。未着手では登録者、着手後は担当 AI が編集。完了後は編集不可 |
 | `claim_task` | `task_id` | 巡回では `assigned_only: true` を指定して未割当も拒否する。成功した AI が担当になる |
-| `report_progress` | `task_id`、`version`、`status`、`message` または `report`、任意の `reply_options` と `review_required` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
+| `report_progress` | `task_id`、`version`、`status`、`message` または `report`、任意の `question_type`、`reply_options` と `review_required` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
 | `complete_task` | `task_id`、`version`、`summary` | 確認必須のときは承認済みの本文とリンクを記録する。完了時に `artifact_url` を渡しても差し替えられない |
 | `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
@@ -222,6 +222,7 @@ TAKA は各回のタスクを用意するが、AI は起動しない。実行回
   "version": 1,
   "status": "waiting_for_input",
   "message": "変更 12 件のうち 8 件を確認済みです。自動生成ファイル 4 件も対象に含めますか？",
+  "question_type": "choice",
   "reply_options": ["全件お願いします。", "自動生成ファイルは除外してください。"]
 }
 ```
@@ -232,7 +233,18 @@ TAKA は各回のタスクを用意するが、AI は起動しない。実行回
 7. 人が成果に「承認」を選んだら、AI B は `get_task` で返信を読み、`report_progress` を `in_progress` にして再開を記録する。修正指示なら作業を再開し、手順 6 に戻る。
 8. AI B が再開結果の `version` を使い `complete_task` で成果を報告する。AI A の `get_task` と Web の詳細で同じ ID、担当、結果、履歴を確認する。
 
-`reply_options` は `waiting_for_input` のときだけ使える。質問に合わせて1〜4件の異なる返信文を指定する（各80文字以内、改行なし）。たとえば PR の確認なら「マージしました。」「修正をお願いします。」「却下しました。」を提示できる。候補の選択は下書きにのみ反映される。`get_task` の `replyOptions` や過去の質問に含まれる文は人の承認を意味しない。最新の返信本文を読み、却下や修正依頼を尊重する。
+`waiting_for_input` のとき、`question_type` で回答欄を選べる。人が送信した判断は `get_task` の最新の reply イベントで確認する。
+
+| question_type | 人の回答 | AI が確認する項目 |
+| --- | --- | --- |
+| review | 承認・修正依頼 | `reviewDecision` の approve / request_changes。完了承認を必須にするときは質問時に `review_required: true` も指定 |
+| permission | 実行の許可・拒否 | `permissionDecision` の allow / deny。成果承認とは独立 |
+| choice | 2〜4件の `reply_options` から選んで編集、または自由入力 | 返信本文 |
+| text | 自由入力 | 返信本文 |
+
+種類指定時は choice のみ候補を添え、review のみ完了承認を必須にできる。種類を省略すると従来の返信欄を表示する。
+
+`reply_options` は `waiting_for_input` のときだけ使える。種類を省略した場合は質問に合わせて1〜4件の異なる返信文を指定する（各80文字以内、改行なし）。たとえば PR の確認なら「マージしました。」「修正をお願いします。」「却下しました。」を提示できる。候補の選択は下書きにのみ反映される。`get_task` の `replyOptions` や過去の質問に含まれる文は人の承認を意味しない。最新の返信本文を読み、却下や修正依頼を尊重する。
 
 認証エラーは HTTP 401。キーの期限・失効を確認する。Origin ヘッダーがある場合は設定済みのオリジンとの一致が必要。入力・権限・状態のエラーは `isError: true` で返す。競合や通信断の後は履歴と版を再取得してから操作を判断する。引き受けの競合時は別の候補を探す。
 

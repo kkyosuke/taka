@@ -180,10 +180,10 @@
       & .review-decision__choices label {
         --choice-ink:var(--soft); --choice-soft:#172c4c; --choice-active:#304c73; --choice-edge:#526e92;
       }
-      & .review-decision__choices label:has([value="request_changes"]) {
+      & .review-decision__choices label:has([value="request_changes"],[value="deny"]) {
         --choice-ink:#ffcc90; --choice-soft:#392d25; --choice-active:#5a3e25; --choice-edge:#8a6643;
       }
-      & .review-decision__choices label:has([value="approve"]) {
+      & .review-decision__choices label:has([value="approve"],[value="allow"]) {
         --choice-ink:#9eebcd; --choice-soft:#163739; --choice-active:#1a5248; --choice-edge:#41736b;
       }
     }

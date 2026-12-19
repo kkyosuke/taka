@@ -261,7 +261,7 @@ function todoContext(task) {
     <summary>${prior ? "前回の確認・経緯" : "作業内容・経緯"}</summary>
     <div class="todo-context-content">
       ${prior ? `<section><strong>前回の確認</strong><div class="task-message" data-todo-previous-question>${escapeHtml(prior.question)}</div>
-      <strong>あなたの返信${reviewDecisionBadge(prior.reviewDecision)}</strong><div class="task-message" data-todo-previous-response>${escapeHtml(prior.body)}</div></section>` : ""}
+      <strong>あなたの返信${reviewDecisionBadge(prior.reviewDecision ?? prior.permissionDecision)}</strong><div class="task-message" data-todo-previous-response>${escapeHtml(prior.body)}</div></section>` : ""}
       ${description ? `<section><strong>作業内容</strong>${description}</section>` : ""}
       ${reports.length ? `<section><strong>直近の進捗</strong><ol class="reports">${reports.map(([at, text], index) =>
         `<li><time>${at}</time><div class="task-message" data-todo-report="${index}">${text}</div></li>`).join("")}</ol></section>` : ""}

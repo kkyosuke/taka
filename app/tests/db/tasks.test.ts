@@ -799,3 +799,36 @@ test("明示された成果確認は現在の所有者の承認だけを使い�
   assert.equal(finished.events.filter((e) => e.kind === "complete").length, 1);
   assert.deepEqual((await detail(db, ai, next)).blockedBy, []);
 });
+
+test("質問種別の組み合わせと実行許可を検証し、成果承認と区別する", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const registered = await manage(db, human, ["agents"], "POST", { name: "担当" });
+  assert.ok("id" in registered);
+  const key = await manage(db, human, ["agents", registered.id, "key"], "POST", {});
+  assert.ok("token" in key && key.token);
+  const ai = await login(key.token);
+  const { id } = await writeTask(db, ai, { title: "公開の許可" });
+  await recordEvent(db, ai, id, "claim", {});
+  const ask = (input: object) => recordEvent(db, ai, id, "questions", { version: 1, message: "公開しますか？", ...input });
+  for (const input of [
+    { questionType: "other" }, { questionType: "choice", replyOptions: ["A"] },
+    { questionType: "permission", reviewRequired: true },
+    { questionType: "text", replyOptions: ["A", "B"] },
+  ]) await assert.rejects(ask(input), {status: 400});
+  const q = await ask({questionType: "permission"});
+  const reply = (input: object) => recordEvent(db, human, id, "replies", {
+    questionId: q.latestEventId, version: 2, ...input,
+  });
+  for (const input of [
+    {message: "許可"}, {reviewDecision: "approve"}, {permissionDecision: "approve"},
+    {permissionDecision: "allow", reviewDecision: "approve"},
+  ]) await assert.rejects(reply(input), {status: 400});
+  const result = await reply({permissionDecision: "allow", message: "確認用のみ"});
+  assert.equal(result.permissionDecision, "allow");
+  assert.equal(result.reviewDecision, null);
+  assert.equal(result.events.at(-1)?.body, "確認用のみ");
+  assert.equal(result.events.at(-1)?.permissionDecision, "allow");
+  assert.equal(result.events.at(-2)?.questionType, "permission");
+});

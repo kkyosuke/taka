@@ -308,6 +308,7 @@ window.takaBoard = (() => {
           time: formatTime(reply.askedAt),
           reply: reply.body,
           reviewDecision: reply.reviewDecision,
+          permissionDecision: reply.permissionDecision,
         });
     }
   }
@@ -573,25 +574,37 @@ window.takaBoard = (() => {
     choices.className = "review-decision";
     choices.disabled = field.readOnly;
     const legend = document.createElement("legend");
-    legend.textContent = "確認結果";
+    const type = row.raw.questionType;
+    const modes = {
+      review: ["成果の確認", { request_changes: "修正依頼", approve: "承認" }],
+      permission: ["実行の許可", { deny: "拒否", allow: "許可" }],
+      choice: ["方針を選択・編集", {}],
+      text: ["回答", {}],
+    };
+    const [title, decisions] = modes[type] ?? [
+      "確認結果", { request_changes: "修正依頼", "": "通常返信", approve: "承認" },
+    ];
+    const binary = type === "review" || type === "permission";
+    legend.textContent = title;
     const buttons = document.createElement("div");
     buttons.className = "review-decision__choices";
     const selected = reviewDrafts.get(row.raw.latestEventId) || "";
     const replyPlaceholder = field.dataset.replyPlaceholder ??= field.placeholder;
     const updateField = (value) => {
-      field.required = !value;
-      field.placeholder = value ? "メモを添える（任意）" : replyPlaceholder;
+      field.required = !binary && !value;
+      field.placeholder = binary
+        ? value === "request_changes" ? "修正内容を入力（任意）" : "メモを添える（任意）"
+        : type === "choice" ? "候補を選ぶか、別の回答を入力…"
+        : type === "text" ? "回答を入力…"
+        : value ? "メモを添える（任意）" : replyPlaceholder;
     };
-    for (const [value, text] of Object.entries({
-      request_changes: "修正依頼",
-      "": "通常返信",
-      approve: "承認",
-    })) {
+    for (const [value, text] of Object.entries(decisions)) {
       const label = document.createElement("label");
       const radio = document.createElement("input");
       radio.type = "radio";
       radio.name = "reviewDecision";
       radio.value = value;
+      radio.required = binary;
       radio.checked = value === selected;
       radio.onchange = () => {
         if (value) reviewDrafts.set(row.raw.latestEventId, value);
@@ -603,7 +616,8 @@ window.takaBoard = (() => {
       buttons.append(label);
     }
     updateField(selected);
-    choices.append(legend, buttons);
+    choices.append(legend);
+    if (buttons.childElementCount) choices.append(buttons);
     form.prepend(choices);
     enableVoice(field, choices);
     if (focused !== null)
@@ -639,7 +653,8 @@ window.takaBoard = (() => {
     generation++;
     loading = false;
     const field = form.querySelector("textarea");
-    const reviewDecision = form.elements.namedItem("reviewDecision")?.value;
+    const decision = form.elements.namedItem("reviewDecision")?.value;
+    const decisionKey = row.raw.questionType === "permission" ? "permissionDecision" : "reviewDecision";
     const choices = form.querySelector(".review-decision");
     if (choices) choices.disabled = true;
     field.readOnly = true;
@@ -651,7 +666,7 @@ window.takaBoard = (() => {
         questionId: row.raw.latestEventId,
         version: row.raw.version,
         message,
-        ...(reviewDecision ? { reviewDecision } : {}),
+        ...(decision ? { [decisionKey]: decision } : {}),
       });
     } catch (error) {
       const alert = document.createElement("p");
@@ -684,6 +699,7 @@ window.takaBoard = (() => {
         askedAt: row.raw.updatedAt,
         body: reply.body,
         reviewDecision: reply.reviewDecision,
+        permissionDecision: reply.permissionDecision,
         sequence: reply.sequence,
       });
       apply(data);
