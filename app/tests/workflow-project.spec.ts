@@ -20,6 +20,7 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   await modal.locator("[name=icon]").setInputFiles({name:"star.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
   await modal.locator("[type=submit]").click();
   await expect(page.locator(".s-project-list img")).toBeVisible();
+  await expect(page.locator(".s-project-list img")).toHaveJSProperty("naturalWidth",64);
   await page.locator("#mobile-new-request").click();
   await page.locator('[data-request-mode="detailed"]').click();
   await page.locator("#create-editor [name=projectId]").selectOption({label:"週末のイベント"});
