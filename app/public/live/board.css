@@ -940,14 +940,11 @@ taka-install {
     font-size: 11px;
   }
 }
-/* Leave the install label and all three 44px header controls intact. */
+/* Reserve the install label and all three 44px controls without moving
+   the brand when the optional install prompt appears or is dismissed. */
 @media (max-width: 400px) {
-  body[data-installable]:has(#load-state[hidden]):has(#page-settings[hidden])
-    .bar .brand {
-    gap: 0;
-  }
-  body[data-installable]:has(#load-state[hidden]):has(#page-settings[hidden])
-    .bar .brand img:last-child {
+  .bar .brand { gap: 0; }
+  .bar .brand img:last-child {
     width: clamp(0px, calc(100vw - 348px), 66px);
   }
 }
