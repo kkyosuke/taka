@@ -30,7 +30,7 @@ dev と prd の各デプロイ用トークンにアカウントの **AI Gateway 
 
 | GitHub Environment・Pulumi スタック | Web | Cron | D1 | 手動実行の対象 |
 | --- | --- | --- | --- | --- |
-| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | リポジトリのブランチ |
+| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | main |
 | `prd` | `taka-web` | `taka-schedules` | `taka-prd` | `main` のみ |
 
 図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず、ローカルで両スタックをプレビューする。main の検証が成功すると dev に自動反映する。申請準備期間は dev の HTTPS 検査に成功した同じコミットを prd にも自動反映する。
@@ -87,6 +87,8 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 - prd の Environment と初回のスタック作成は事前に済ませる。自動実行ではスタックを初期化しない。手動実行は従来どおり main から `prd` の `preview` または `up` を選択できる。
 
 ## 初回準備
+
+配布には [リポジトリの Secret](#同一ビルドの反映と公開確認) `TAKA_RELEASE_KEY` が必要。既存環境でもこのワークフローを main に入れる前に一度設定する。
 
 1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。一般ユーザーのメールアドレス宛に送る本番環境には Workers Paid が必要。Workers Free ではアカウントに登録した確認済み宛先に限られる。[送信先の制限](https://developers.cloudflare.com/email-service/platform/limits/)を確認する。
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
@@ -175,8 +177,14 @@ bash infra/test-preview.sh
 
 ## 同一ビルドの反映と公開確認
 
+Next.js はサーバー用の鍵をビルド時に生成する。公開リポジトリでは第三者も配布ファイルを取得できるため、Actions の Artifact に保存するのは GnuPG で暗号化した `release.tar.gz.gpg` だけとする。
+
+- 初回は管理者の端末で `node infra/ci/setup-release-key.mjs --apply` を実行する。リポジトリの Actions Secret `TAKA_RELEASE_KEY` がなければ独立した32バイトの乱数を16進64桁で登録する。値を表示せず、既存の鍵は更新しない。環境別の同名 Secret は作らない。
+- PR では鍵を読み込まず、配布ファイルを保存しない。main からの配布で鍵が未設定、書式不正、暗号化または復号に失敗した場合は処理を止める。変更時は進行中の配布が終わるまで待つ。古い配布物の再利用には変更前の鍵が必要になるため、変更後は検証からやり直す。
+- 手元のインフラテストには GnuPG 2.2.7 以降を使う。テストでは一時的な模擬鍵を生成する。
+
 Worker と Pulumi の検証後に、配布対象の Web Worker・静的ファイル・Cron・Pulumi プログラム・リリース情報だけをアーカイブする。PR はパッケージ作成まで試す。push と手動実行では同じ実行の artifact ID と SHA-256 を dev・prd で共用する。各環境のバインディングや秘密は反映時に設定する。
 
-取得時は GitHub のダイジェストとアーカイブの SHA-256 を検査し、復元後はビルド番号とコミット先頭16桁を照合する。不一致では Pulumi と D1 適用に進まない。保存期間は3日間。期限切れ時は必要な最新の実行全体をやり直す。
+取得時は GitHub のダイジェストと復号したアーカイブの SHA-256 を検査し、復元後はビルド番号とコミット先頭16桁を照合する。不一致では Pulumi と D1 適用に進まない。保存期間は3日間。期限切れ時は必要な最新の実行全体をやり直す。
 
 反映後は prd の `/api/release`、dev は公開済みの MCP メタデータに付く `X-TAKA-Release` でビルドを照合する。値は実行番号とコミット先頭16桁。dev の `/api/release` は IP 制限を維持し、許可外からの拒否も確認する。前の版が返り続ける場合は失敗として扱う。

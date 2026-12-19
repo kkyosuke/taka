@@ -23,7 +23,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
     release_head.if.trim().replace(/\s+/g, " "),
-    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
+    "github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && (inputs.target == 'dev' || inputs.target == 'prd')))",
   );
   assert.deepEqual(flow.on.push.branches, ["main"]);
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
@@ -74,7 +74,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.deepEqual(release_head.steps.at(-1), head);
   assert.equal(release_head.outputs.current, "${{ steps.head.outputs.current }}");
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
-  assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
+  assert.deepEqual(JSON.stringify(deploy.steps.slice(0, -1)).match(/secrets\.\w+/g), ["secrets.TAKA_RELEASE_KEY"]);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
 test("4分割の全検証を集約し、PR の旧実行だけを取り消す", () => {
@@ -83,7 +83,8 @@ test("4分割の全検証を集約し、PR の旧実行だけを取り消す", (
   assert.deepEqual(verify.needs, required);
   assert.equal(verify.if, "always() && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')");
   for (const name of required) {
-    assert.doesNotMatch(JSON.stringify(flow.jobs[name]), /secrets\./);
+    const secrets = JSON.stringify(flow.jobs[name]).match(/secrets\.\w+/g) ?? [];
+    assert.deepEqual(secrets, name === "worker" ? ["secrets.TAKA_RELEASE_KEY"] : []);
     if (name !== "credentials") assert.equal(flow.jobs[name].needs, "credentials");
   }
   assert.deepEqual(e2e.strategy.matrix.shard, [1, 2, 3, 4]);

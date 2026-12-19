@@ -24,7 +24,7 @@ if GIT_COMMITTER_EMAIL=private@example.test scan staged; then exit 1; fi
 grep -q noreply out
 payload=$(printf 'X%.0s' {1..43})
 for token in "taka_$payload" "taka_mcp_$payload" "00000000-0000-4000-b000-000000000000.$payload.$payload" \
-  "\"d\":\"$payload\"" "TAKA_CRON_SECRET=$(openssl rand -hex 24)"; do
+  "\"d\":\"$payload\"" "TAKA_CRON_SECRET=$(openssl rand -hex 24)" "TAKA_RELEASE_KEY=$(openssl rand -hex 32)"; do
   printf '%s\n' "$token" >sample
   git add sample
   reject staged
