@@ -44,15 +44,13 @@ button[data-companion-step] svg {
 }
 button[data-companion-step]:is(:hover,:focus-visible) svg { background: white; }
 button[data-companion-step]:active svg { background: #d4eaff; }
-.companion-preview {
+.companion-picker .companion-preview {
   display: grid;
   justify-items: center;
   gap: 5px;
   width: max-content;
   line-height: 18px;
   font-weight: 700;
-}
-.companion-picker .companion-preview {
   position: absolute;
   top: 86%;
   left: 50%;
@@ -60,15 +58,6 @@ button[data-companion-step]:active svg { background: #d4eaff; }
   color: #173b79;
   font-size: 12px;
 }
-#todo-companion-picker {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 7px;
-}
-#todo-companion-picker button { color: var(--world-accent); }
-#todo-companion-picker .companion-preview { width: 54px; font-size: 16px; }
 #settings-content .companion-preview [role="status"] {
   padding: 0 8px;
   border-radius: 12px;
@@ -92,10 +81,9 @@ button[data-companion-step]:active svg { background: #d4eaff; }
   .companion-dots i { transition: width 160ms ease, background 160ms ease; }
 }
 @media (max-width: 800px) {
-  #mobile-sky[data-light=night] ~ main :is(.companion-picker, #todo-companion-picker) {
+  #mobile-sky[data-light=night] ~ main .companion-picker {
     color: #eef6ff;
-    & button { color: inherit; }
-    & button svg, &.companion-picker .companion-preview [role="status"] {
+    & button svg, & .companion-preview [role="status"] {
       background: #132d58f2;
       box-shadow: 0 0 0 1px #d5ecff66;
     }
