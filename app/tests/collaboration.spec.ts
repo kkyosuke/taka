@@ -81,7 +81,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     const detail = page.locator("#w02");
     page.on("dialog", (d) => d.accept());
     await detail.getByRole("button", { name: "一時停止", exact: true }).click();
-    await expect(detail.getByText("作業を再開", { exact: true })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "作業を再開", exact: true })).toBeVisible();
     expect(await call(1, "get_task", {})).toMatchObject({ paused: true });
     const file = detail.getByLabel("ファイルを選ぶ");
     await file.setInputFiles({
@@ -90,7 +90,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
       buffer: Buffer.from("<h1>依頼仕様</h1>"),
     });
     // A refresh of the same task must not discard the selected file.
-    await detail.getByText("作業を再開", { exact: true }).click();
+    await detail.getByRole("button", { name: "作業を再開", exact: true }).click();
     await expect(detail.getByRole("button", { name: "一時停止", exact: true })).toBeVisible();
     await expect(detail.locator(".attachment-selection")).toContainText("資料.html");
     await detail.getByText("添付する", { exact: true }).click();
