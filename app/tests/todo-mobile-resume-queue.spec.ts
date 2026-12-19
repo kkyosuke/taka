@@ -37,7 +37,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
 
   const todo = page.locator("#page-todo");
   const queue = todo.locator("#work-queue");
-  const notices = todo.locator("#todo-notices");
+  const notices = page.locator("#todo-notices");
   const screenshot = async (state: string) => {
     if (process.env.TAKA_TODO_QUEUE_EVIDENCE)
       await page.screenshot({ path: test.info().outputPath(state + ".png") });
@@ -45,10 +45,11 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   await page.goto("/?queue-empty#todo");
   await expect(todo.locator("#todo-greeting-count")).toHaveText(/返信待ち\s*0件/);
   await expect(todo.getByRole("link", { name: "タスク一覧へ" })).toBeVisible();
-  await expect(notices.locator("summary")).toBeVisible();
+  await expect(notices).toBeHidden();
   await expect(notices).toContainText("進捗の確認が必要な作業");
   await expect(queue.locator("summary")).toHaveText(/AI の再開待ち\s*1件/);
   await expect(queue).toBeHidden();
+  await expect(todo.getByText("進み具合が気になる仕事", { exact: false })).toHaveCount(0);
   await screenshot("todo-empty-390");
 
   const human = await api("", { title: "人の確認が必要なサンプル" }, 201);
@@ -58,12 +59,18 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   await expect(todo.locator("#cards textarea")).toBeVisible();
   await expect(page.locator("#badge")).toHaveText("1");
   await expect(queue).toBeHidden();
-  await expect(notices.locator("summary")).toBeVisible();
+  await expect(notices).toBeHidden();
   await expect(notices).toContainText("進捗の確認が必要な作業");
+  await expect(todo.getByText("進み具合が気になる仕事", { exact: false })).toHaveCount(0);
   await screenshot("todo-populated-390");
   await page.setViewportSize({ width: 320, height: 740 });
   await expect(todo.locator("#cards textarea")).toBeVisible();
   await expect(queue).toBeHidden();
+
+  const noticeTab = page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: /お知らせ/ });
+  await expect(noticeTab.locator("#mobile-notice-count")).toHaveText("1");
+  await noticeTab.click();
+  await expect(notices.getByRole("link", { name: "進捗の確認が必要な作業" })).toBeVisible();
 
   await page.goto("/#tasks");
   await expect(page.locator("#stall-alert")).toBeVisible();

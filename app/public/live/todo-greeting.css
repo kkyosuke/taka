@@ -9,11 +9,8 @@
     color: #163568;
     isolation: isolate;
   }
-  /* Mobile Todo is for human replies; AI resume status remains in the task list. */
-  #page-todo #work-queue { display: none; }
-  #page-todo:has(#todo-notices:not([hidden])) #todo-compact-status {
-    min-height: auto;
-  }
+  /* On mobile, the task list and Notices tab own these secondary panels. */
+  #page-todo :is(#work-queue, #todo-notices) { display: none; }
   .hayate-bubble {
     position: relative;
     width: fit-content;
