@@ -64,8 +64,18 @@ test("AIの候補を詳細とTodoで下書きにし、編集後の本文だけ�
   page.on("request", (r) => {
     if (r.url().endsWith(path + "/replies")) replies.push(r.url());
   });
-  await select(0);
+  const keyboardCandidate = detail.getByRole("button", { name: replyOptions[0] });
+  await keyboardCandidate.focus();
+  await keyboardCandidate.press("Enter");
   await expect(field).toHaveValue(replyOptions[0]);
+  await expect(keyboardCandidate).toBeFocused();
+  await expect(field).not.toBeFocused();
+  if (process.env.TAKA_REPLY_PREFILL_SCREENSHOTS) {
+    await detail.locator("form.reply").screenshot({
+      path: process.env.TAKA_REPLY_PREFILL_SCREENSHOTS + "/detail-desktop.png",
+      animations: "disabled",
+    });
+  }
   await select(2);
   await expect(field).toHaveValue(replyOptions[2]);
   expect((await api(path)).version).toBe(2);
@@ -135,4 +145,64 @@ test("小さい画面でも長文とタグを含む候補をテキストとし�
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);
   await expect(todo.locator('button[type="submit"]')).toBeInViewport();
+});
+
+test.describe("スマホでは返信候補を選んでも入力欄を開かない", () => {
+  test.use({ hasTouch: true, isMobile: true, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.162" } });
+
+  test("Todoと詳細のタップは下書きだけを更新し、入力欄へのタップで編集できる", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await login(page, "reply-suggestion-focus@example.test");
+    const agent = await registerAgent(page, "確認担当");
+    const api = agentClient(page, agent.token);
+    const { id } = await api("", { title: "お知らせの文案を確認" }, 201);
+    const path = "/" + id;
+    await api(path + "/claim", {});
+    const drafts = ["この文案で進めてください。", "見出しを少し短くしてください。"];
+    await api(path + "/questions", { version: 1, message: "公開前に文案を確認してください。", replyOptions: drafts });
+    const replies: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith(path + "/replies")) replies.push(request.url());
+    });
+    await page.goto("/#todo");
+    await page.reload();
+
+    const evidence = process.env.TAKA_REPLY_PREFILL_SCREENSHOTS;
+    const check = async (area: string, draft: string, screenshot: string) => {
+      const form = page.locator(area + " form.reply");
+      const field = form.locator("textarea");
+      const candidate = form.getByRole("button", { name: draft, exact: true });
+      const focusCount = () => field.getAttribute("data-focus-events");
+      await field.evaluate((textarea) => {
+        textarea.dataset.focusEvents = "0";
+        textarea.addEventListener("focus", () => {
+          textarea.dataset.focusEvents = String(Number(textarea.dataset.focusEvents) + 1);
+        });
+      });
+      await candidate.scrollIntoViewIfNeeded();
+      const scrollY = await page.evaluate(() => window.scrollY);
+      await candidate.tap();
+      await expect(field).toHaveValue(draft);
+      await expect(field).not.toBeFocused();
+      expect(await focusCount()).toBe("0");
+      expect(Math.abs(await page.evaluate(() => window.scrollY) - scrollY)).toBeLessThanOrEqual(1);
+      await expect(form.getByRole("radio", { name: "修正依頼" })).toBeChecked();
+      await expect(form.getByRole("radio", { name: "承認" })).not.toBeChecked();
+      expect(replies).toHaveLength(0);
+      if (evidence) await form.screenshot({ path: evidence + "/" + screenshot, animations: "disabled" });
+      await field.tap();
+      await expect(field).toBeFocused();
+      expect(await focusCount()).toBe("1");
+      await expect(field).toHaveValue(draft);
+    };
+
+    await page.locator("#cards .review-decision").getByText("修正依頼", { exact: true }).tap();
+    await check("#cards", drafts[0], "todo-320.png");
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.locator("#cards .cardtitle").tap();
+    await expect(page.locator("#w02 form.reply textarea")).toHaveValue(drafts[0]);
+    await check("#w02", drafts[1], "detail-390.png");
+    expect((await api(path)).version).toBe(2);
+    expect(replies).toHaveLength(0);
+  });
 });
