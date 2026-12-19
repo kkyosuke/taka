@@ -10,7 +10,9 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   const modal = page.locator("#edit-setting");
   await modal.locator("[name=name]").fill("週末のイベント");
   await modal.locator("[name=defaultAgent]").selectOption(agent.id);
-  await modal.locator("[name=repository]").fill("team/events");
+  await expect(modal.locator("[name=repository]")).toHaveCount(0);
+  await modal.locator("[name=customColor]").fill("#dc2570");
+  await expect(modal.getByRole("radio",{checked:true})).toHaveCount(0);
   await modal.locator("textarea").fill("公開前にプレビューを共有");
   await capture(page,"project");
   const png = new PNG({width:8,height:8});
@@ -18,6 +20,7 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   await modal.locator("[name=icon]").setInputFiles({name:"star.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
   await modal.locator("[type=submit]").click();
   await expect(page.locator(".s-project-list img")).toBeVisible();
+  await expect(page.locator(".s-project-list img")).toHaveJSProperty("naturalWidth",64);
   await page.locator("#mobile-new-request").click();
   await page.locator('[data-request-mode="detailed"]').click();
   await page.locator("#create-editor [name=projectId]").selectOption({label:"週末のイベント"});

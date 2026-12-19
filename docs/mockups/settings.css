@@ -509,7 +509,7 @@ label.s-line {
 }
 .s-project-colors {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  grid-template-columns: repeat(5, minmax(0,1fr));
   gap: 8px;
   padding: 4px;
 }
@@ -620,3 +620,18 @@ body:has(#page-settings:not([hidden])) {
     font-size: 11px;
   }
 }
+
+.project-picker, .project-upload { position:relative; cursor:pointer; }
+.project-picker { display:grid; width:40px; height:40px; border-radius:50%; padding:3px; background:conic-gradient(#f65b62,#ffce4a,#3ad295,#32a4fd,#8e54ee,#f65b62); }
+.project-picker span { display:grid; place-items:center; background:white; color:#23447d; font-size:20px; border-radius:50%; }
+.s-project-colors:not(:has(:checked)) .project-picker span { background:var(--accent); color:white; text-shadow:0 1px 3px #162f50; }
+.s-project-colors:not(:has(:checked)) .project-picker { background:white; box-shadow:0 0 0 2px #14294c; }
+.project-picker input, .project-upload input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
+.project-picker:focus-within, .project-upload:focus-within { outline:2px solid #1d4ed8; outline-offset:3px; }
+.project-upload { display:flex; align-items:center; gap:12px; color:#224bc1; background:#f2f6ff; border-radius:14px; padding:10px; }
+.project-upload .s-tile { --accent:#2454ca; background:white; }
+.project-upload img { width:40px; height:40px; object-fit:cover; border-radius:10px; }
+.project-upload small { display:block; font-size:12px; font-weight:400; }
+#edit-setting form:has(.project-upload) > label { display:block; margin-top:14px; font-size:14px; }
+#edit-setting form:has(.project-upload) > .project-upload { display:flex; }
+#edit-setting :is(select,textarea) { margin-top:5px; }
