@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent } from "../db/schema/board.ts";
 import { task, taskState } from "../db/schema/task.ts";
@@ -55,20 +55,20 @@ export async function runIntakeOnce(
       const scope = classify(row.title + "\n" + row.description);
       return scope.length ? [{ entry: row, scope }] : [];
     }).slice(0, 3);
-    const candidatesById = new Set(candidates.slice(0, 32).map((item) => item.id));
     async function rankedHistory(entry: (typeof requests)[number], scope: Topic[]) {
-      // Bound cost, read titles only, and never inspect task bodies or human replies.
-      const history = await db.select({ assignee: taskState.assigneeId, title: task.title })
+      // Limit completed tasks, never agents by display-name order. Joining
+      // here also avoids one D1 parameter per agent and checks current access.
+      const history = await db.select({ assignee: agent.id, title: task.title })
         .from(taskState).innerJoin(task, and(eq(task.id, taskState.taskId), eq(task.boardId, taskState.boardId)))
+        .innerJoin(agent, and(eq(agent.id, taskState.assigneeId), eq(agent.boardId, task.boardId)))
         .where(and(
           eq(task.boardId, actor.boardId), eq(taskState.status, "completed"),
           sql`${task.projectId} IS ${entry.projectId}`,
-          inArray(taskState.assigneeId, [...candidatesById]),
+          isNull(agent.disabledAt), ne(agent.id, actor.agentId!),
         )).orderBy(desc(taskState.updatedAt), task.id).limit(120);
       const counts = new Map<string, number>();
       for (const item of history) {
         // A multi-topic request needs evidence covering all of its topics.
-        if (!item.assignee || !candidatesById.has(item.assignee)) continue;
         const previous = new Set(classify(item.title));
         if (scope.every((name) => previous.has(name)))
           counts.set(item.assignee, (counts.get(item.assignee) ?? 0) + 1);
@@ -86,7 +86,7 @@ export async function runIntakeOnce(
     if (!eligible) return "insufficient_evidence";
     const { entry, scope, ranked } = eligible;
     const summary: PrivateRoutingSummary = {
-      topics: scope,
+      topics: [...scope],
       candidates: ranked.map(([, relatedCompletions], index) => ({
         alias: `c${index + 1}`, relatedCompletions,
       })),
@@ -97,13 +97,18 @@ export async function runIntakeOnce(
     const result = await options.advisor(summary);
     if (!isRecommendation(result) || result.candidate !== "c1") return "abstained";
     if (!(await permitted())) return "unavailable";
+    // The recommendation is valid only for the same aliases and evidence.
+    // routeIntake separately guards the request and assignment in the UPDATE.
+    const current = await rankedHistory(entry, scope);
+    if (current.length !== ranked.length || current.some(([id, count], i) =>
+      id !== ranked[i][0] || count !== ranked[i][1])) return "stale_or_unavailable";
     mayHaveWritten = true;
     await routeIntake(db, actor, entry.id, {
       agentId: ranked[0][0],
       assignmentVersion: entry.assignmentVersion,
       requestVersion: entry.requestVersion,
       // Store our own explanation, never arbitrary model text or a private history excerpt.
-      reason: `同じプロジェクトの関連する完了実績（${ranked[0][1]}件）をもとに担当予定を設定しました。`,
+      reason: `${entry.projectId ? "同じプロジェクト" : "プロジェクト未指定のタスク"}の関連する完了実績（${ranked[0][1]}件）をもとに担当予定を設定しました。`,
     });
     return "reserved";
   } catch {
