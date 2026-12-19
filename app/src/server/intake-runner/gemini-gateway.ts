@@ -78,8 +78,8 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayR
       if (!topics.length || topics.length !== summary.topics.length ||
           !summary.candidates.length || summary.candidates.length > 5) return undefined;
       const candidates = summary.candidates.map(({ alias, relatedCompletions }, index) => {
-        if (alias !== `c${index + 1}` || !Number.isInteger(relatedCompletions) ||
-            relatedCompletions < 1 || relatedCompletions > 120) throw new Error("Invalid routing summary");
+        if (alias !== `c${index + 1}` || !Number.isSafeInteger(relatedCompletions) ||
+            relatedCompletions < 1) throw new Error("Invalid routing summary");
         return { alias, relatedCompletions };
       });
       const body = {

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "33c63136-e8cd-4635-9f9c-0612aac0faa3",
-  "prevId": "564eda86-9e16-495f-9334-ead5f233c162",
+  "id": "564eda86-9e16-495f-9334-ead5f233c162",
+  "prevId": "f7562306-7257-4549-8f49-4640258fdce6",
   "tables": {
     "attachment_cleanup": {
       "name": "attachment_cleanup",
@@ -2619,13 +2619,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "workflow": {
-          "name": "workflow",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "time_zone": {
           "name": "time_zone",
           "type": "text",
@@ -2927,13 +2920,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "flow_step": {
-          "name": "flow_step",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "parent_id": {
           "name": "parent_id",
           "type": "text",
@@ -3057,6 +3043,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "hayate_decision": {
+          "name": "hayate_decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "quick_request": {
           "name": "quick_request",
           "type": "integer",
@@ -3110,14 +3103,6 @@
         }
       },
       "indexes": {
-        "task_flow_step_uidx": {
-          "name": "task_flow_step_uidx",
-          "columns": [
-            "parent_id",
-            "flow_step"
-          ],
-          "isUnique": true
-        },
         "task_parent_idx": {
           "name": "task_parent_idx",
           "columns": [
