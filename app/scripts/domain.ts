@@ -46,6 +46,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0024_hayate", read("0024_hayate.sql")],
     ["0025_question_snooze", read("0025_question_snooze.sql")],
     ["0026_project_defaults", read("0026_project_defaults.sql")],
+    ["0027_image_marks", read("0027_image_marks.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {
