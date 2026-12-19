@@ -3,7 +3,7 @@ import { setup, capture } from "./workflow";
 import { PNG } from "pngjs";
 
 test("プロジェクトのアイコンと既定担当を保存し、依頼で解除できる", async ({page}) => {
-  const {agent} = await setup(page,"project-settings");
+  const {agent} = await setup(page,"workflow-project-options");
   await page.goto("/#projects");
   await page.reload();
   await page.getByRole("button",{name:"プロジェクトを追加"}).click();
