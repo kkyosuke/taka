@@ -6,35 +6,46 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
 
-test("ざっくり依頼はテキストだけ。保存済みの Gemini 設定を登録時にボードごとに確認する", async ({ page }) => {
+const routingToggle = (page: import("@playwright/test").Page) =>
+  page.getByRole("switch", { name: "ハヤテに自動で割り振ってもらう" });
+
+async function enableRouting(page: import("@playwright/test").Page) {
+  await page.goto("/account");
+  const toggle = routingToggle(page);
+  await expect(toggle).toBeEnabled();
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+  await page.goto("/#tasks");
+}
+
+test("アカウントで初期オフ、オンは鷹内だけ。新しい同一ボードの外部許可は別に読む", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.248" });
-  await page.setViewportSize({ width: 320, height: 740 });
-  await login(page, "gemini-intake@example.test");
+  await page.setViewportSize({ width: 320, height: 844 });
+  await login(page, "hayate-setting@example.test");
   const agent = await registerAgent(page, "表示担当");
   const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite", { readOnly: true });
   const boardId = db.prepare("SELECT board_id FROM agent WHERE id=?").get(agent.id)!.board_id;
   db.close();
-  // The local server has no provider. Simulate only the availability flag.
+  // Simulate feature availability only. The local server never calls a provider.
   let visibleBoard = boardId;
   await page.route("**/api/tasks/board", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
   });
   const editor = page.locator("#page-create");
-  const key = "taka:gemini:v1:" + boardId;
-  const change = (enabled: boolean) => page.evaluate(({key, enabled}) => {
-    if (enabled) localStorage.setItem(key, "yes");
-    else localStorage.removeItem(key);
-  }, {key, enabled});
+  const key = "taka:hayate-routing:v1:" + boardId;
+  await page.evaluate(({boardId}) => {
+    localStorage.setItem("taka:gemini:v1:" + boardId, "yes");
+    localStorage.setItem("taka:hayate-routing:v1:other-board", "gemini");
+  }, {boardId});
   const open = async () => {
     await page.goto("/#tasks");
     await page.reload();
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await page.getByRole("link", { name: "タスクを追加" }).click();
     await expect(editor.getByRole("textbox")).toHaveCount(1);
-    await expect(editor.getByRole("checkbox")).toHaveCount(0);
-    await expect(editor.getByRole("combobox")).toHaveCount(0);
-    await expect(editor.getByText(/Gemini|テンプレート/)).toHaveCount(0);
+    await expect(editor.getByRole("checkbox").or(editor.getByRole("switch")).or(editor.getByRole("combobox"))).toHaveCount(0);
+    await expect(editor.getByText(/Gemini|自動で割り振る/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
   const submit = async () => {
@@ -44,29 +55,58 @@ test("ざっくり依頼はテキストだけ。保存済みの Gemini 設定を
     const response = await saved;
     expect(response.status()).toBe(201);
     await expect(page.locator("#w02")).toBeVisible();
-    return response.request().postDataJSON();
+    return { payload: response.request().postDataJSON(), task: await response.json() };
   };
+  await page.goto("/account");
+  const card = page.getByRole("region", {name: "ざっくり依頼の振り分け"});
+  await expect(routingToggle(page)).toBeEnabled();
+  await expect(routingToggle(page)).not.toBeChecked();
+  await card.screenshot({ path: test.info().outputPath("account-off.png"), animations: "disabled" });
   await open();
-  expect(await submit()).not.toHaveProperty("geminiBoardId");
-  await change(true);
+  await page.screenshot({ path: test.info().outputPath("quick-text.png"), animations: "disabled" });
+  const off = await submit();
+  expect(off.payload).toHaveProperty("autoAssign", false);
+  expect(off.payload).not.toHaveProperty("geminiBoardId");
+  expect(off.task).toMatchObject({ hayate: null, projectId: null, assignedAgentId: null });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/account");
+  await expect(routingToggle(page)).toBeEnabled();
+  await routingToggle(page).press("Space");
+  await expect(routingToggle(page)).toBeChecked();
+  await page.reload();
+  await expect(routingToggle(page)).toBeChecked();
+  await card.screenshot({ path: test.info().outputPath("account-on.png"), animations: "disabled" });
+  await open();
+  const on = await submit();
+  expect(on.payload).toHaveProperty("autoAssign", true);
+  expect(on.payload).not.toHaveProperty("geminiBoardId");
+
+  // Stand in for explicit v1 Hayate-mode consent from a configured account tab.
   visibleBoard = "other-board";
   await open();
-  expect(await submit()).not.toHaveProperty("geminiBoardId");
+  await page.evaluate((key) => localStorage.setItem(key, "gemini"), key);
+  expect((await submit()).payload).not.toHaveProperty("geminiBoardId");
   visibleBoard = boardId;
   await open();
-  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
-  await editor.locator("[name=assignedAgentId]").selectOption(agent.id);
-  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
-  expect(await submit()).toHaveProperty("geminiBoardId", boardId);
+  expect((await submit()).payload).toMatchObject({ autoAssign: true, geminiBoardId: boardId });
   await expect(page.locator("#w02 .hayate-result")).toContainText("Gemini 利用不可");
+
+  await page.goto("/account");
+  await expect(routingToggle(page)).toBeChecked();
+  await routingToggle(page).uncheck();
+  await expect(routingToggle(page)).not.toBeChecked();
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull();
   await open();
-  await change(false);
-  expect(await submit()).not.toHaveProperty("geminiBoardId");
+  const disabled = await submit();
+  expect(disabled.payload).toHaveProperty("autoAssign", false);
+  expect(disabled.payload).not.toHaveProperty("geminiBoardId");
 });
 
 test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "quick-create@example.test");
+  await enableRouting(page);
   const origin = new URL(page.url()).origin;
   const headers = { origin };
   const submit = (path: string, data: object) => page.request.post("/api/tasks/" + path, { headers, data });
@@ -126,7 +166,7 @@ test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち
   const detail = page.locator("#w02");
   await expect(detail.getByRole("heading", { name: "スマホの検索を改善したい" })).toBeVisible();
   expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({ quickText: brief });
+  expect(requests[0]).toMatchObject({ quickText: brief, autoAssign: true });
   expect(requests[0]).not.toHaveProperty("projectId");
   const task_id = new URL(page.url()).hash.split("/")[1];
 
@@ -204,6 +244,7 @@ test("詳細作成の期限が不正でもざっくり依頼を送れる", async
 test("ハヤテが新しいざっくり依頼だけを分類し、実績のある AI に未着手で渡す", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "hayate-board@example.test");
+  await enableRouting(page);
   const ai = await registerAgent(page, "デザイン担当");
   const api = agentClient(page, ai.token);
   const project = await (await page.request.post("/api/tasks/projects", {

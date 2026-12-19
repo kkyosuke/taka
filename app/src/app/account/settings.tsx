@@ -7,7 +7,8 @@ import KeyIcon from "../key-icon";
 import type { BoardPlan } from "@/server/plans/policy";
 
 type Props = {
-  geminiBoardId?: string;
+  boardId?: string;
+  geminiAvailable: boolean;
   history: { kind: string; version: number; acceptedAt: string }[];
   email: string;
   name: string;
@@ -15,14 +16,23 @@ type Props = {
   keys: { id: string; name: string; date: string }[];
 };
 
-function RoutingPreference({ boardId }: { boardId: string }) {
-  const key = "taka:gemini:v1:" + boardId;
-  const [enabled, setEnabled] = useState<boolean>();
+type RoutingMode = "off" | "local" | "gemini";
+
+function RoutingPreference({ boardId, geminiAvailable }: { boardId: string; geminiAvailable: boolean }) {
+  const key = "taka:hayate-routing:v1:" + boardId;
+  const [mode, setMode] = useState<RoutingMode>();
   const [error, setError] = useState(false);
+  const enabled = mode === "local" || mode === "gemini";
   useEffect(() => {
     function read() {
-      try { setEnabled(localStorage.getItem(key) === "yes"); }
-      catch { setError(true); }
+      try {
+        const value = localStorage.getItem(key);
+        setMode(value === "local" || value === "gemini" ? value : "off");
+        setError(false);
+      } catch {
+        setMode(undefined);
+        setError(true);
+      }
     }
     read();
     window.addEventListener("storage", read);
@@ -32,31 +42,43 @@ function RoutingPreference({ boardId }: { boardId: string }) {
       window.removeEventListener("pageshow", read);
     };
   }, [key]);
+
+  function save(value: RoutingMode) {
+    try {
+      if (value === "off") localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+      setMode(value);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+
   return (
-    <section className="account-section routing-preference">
-      <h2>ざっくり依頼の振り分け</h2>
-      <p>ハヤテがボードの完了実績からプロジェクトと担当 AI を選びます。</p>
+    <section className="account-section routing-preference" aria-labelledby="routing-heading">
+      <h2 id="routing-heading">ざっくり依頼の振り分け</h2>
       <label>
-        <input type="checkbox" autoComplete="off" aria-describedby="gemini-note"
-          checked={enabled === true} disabled={enabled === undefined}
-          onChange={(event) => {
-            const checked = event.currentTarget.checked;
-            try {
-              if (checked) localStorage.setItem(key, "yes");
-              else localStorage.removeItem(key);
-              setEnabled(checked);
-              setError(false);
-            } catch { setError(true); }
-          }} />
-        Gemini で担当候補を確認する
+        <input type="checkbox" role="switch" autoComplete="off" aria-describedby="routing-note"
+          checked={enabled} disabled={mode === undefined}
+          onChange={(event) => save(event.currentTarget.checked ? "local" : "off")} />
+        ハヤテに自動で割り振ってもらう
       </label>
-      <p id="gemini-note">候補が絞れたときだけ、分類・匿名の候補番号・実績件数を送ります。設定はこのブラウザのボードごとに保存されます。</p>
+      <p id="routing-note">オンにすると、ハヤテがボードの完了実績からプロジェクトと担当 AI を選びます。オフなら未分類・未割当のまま登録します。設定はこのブラウザのボードごとに保存します。</p>
+      {enabled && geminiAvailable && <div className="routing-provider">
+        <label>
+          <input type="checkbox" autoComplete="off" aria-describedby="gemini-note"
+            checked={mode === "gemini"}
+            onChange={(event) => save(event.currentTarget.checked ? "gemini" : "local")} />
+          Gemini で担当候補を確認する（任意）
+        </label>
+        <p id="gemini-note">許可した場合に限り、候補が絞れたときに分類・匿名の候補番号・実績件数を Gemini に送ります。依頼本文や名前は送りません。振り分けをオフにすると、この許可も解除します。</p>
+      </div>}
       {error && <p role="alert">設定を保存できません。ブラウザの保存設定を確認してください。</p>}
     </section>
   );
 }
 
-export default function Settings({ email, name, keys, history, plan, geminiBoardId }: Props) {
+export default function Settings({ email, name, keys, history, plan, boardId, geminiAvailable }: Props) {
   const id = loginId(email);
   const router = useRouter();
   // Avoid offering actions before the form has hydrated.
@@ -118,7 +140,7 @@ export default function Settings({ email, name, keys, history, plan, geminiBoard
             : plan.attachmentStorageLimitBytes.toLocaleString("ja-JP") + " バイト"}
         </p>
       </section>
-      {geminiBoardId && <RoutingPreference key={geminiBoardId} boardId={geminiBoardId} />}
+      {boardId && <RoutingPreference key={boardId} boardId={boardId} geminiAvailable={geminiAvailable} />}
       {!id && <section className="account-section">
         <h2>
           <KeyIcon />

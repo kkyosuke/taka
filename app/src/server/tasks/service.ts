@@ -673,15 +673,18 @@ export async function saveRequest(
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const quick = !id && Object.hasOwn(input, "quickText");
-  const useGemini = quick && Object.hasOwn(input, "geminiBoardId");
+  // Legacy QUICK clients omitted the choice and still route automatically.
+  const autoAssign = quick && input.autoAssign !== false && input.assignedAgentId == null;
+  const useGemini = autoAssign && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId");
+    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign");
+    if ("autoAssign" in input && typeof input.autoAssign !== "boolean") bad();
     if (useGemini && input.geminiBoardId !== boardId) bad();
     const text = value(input.quickText, 10000);
     // Preserve the full brief; use only the first line as a readable title.
     const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
       .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-    input = { requestId: input.requestId, title, description: text, intake: true, assignedAgentId: input.assignedAgentId };
+    input = { requestId: input.requestId, title, description: text, intake: autoAssign, assignedAgentId: input.assignedAgentId };
   }
   fields(
     input,
@@ -720,8 +723,8 @@ export async function saveRequest(
         intake,
         quickRequest: quick,
         assignedAgentId,
-        hayateUntil: quick && !assignedAgentId && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
-        hayateDecision: quick && !assignedAgentId && onQuickCreated
+        hayateUntil: autoAssign && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
+        hayateDecision: autoAssign && onQuickCreated
           ? { gemini: useGemini ? "waiting" : "off", reason: "" }
           : null,
         requestUpdatedAt: now,
@@ -733,7 +736,7 @@ export async function saveRequest(
       .onConflictDoNothing({ target: [task.boardId, task.requestId] })
       .returning({ id: task.id });
     if (created) {
-      if (quick && !assignedAgentId) onQuickCreated?.(created.id, useGemini);
+      if (autoAssign) onQuickCreated?.(created.id, useGemini);
       return detail(db, actor, created.id);
     }
     const [saved] = await db

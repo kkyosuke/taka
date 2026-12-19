@@ -1,13 +1,18 @@
 // The draft stays outside the periodically refreshed board and task detail.
 let mobileCreationDraft;
 // Read on submission so a preference change in another tab takes effect.
-function geminiPermission() {
-  const geminiBoardId = liveBoard.geminiBoardId();
+function quickRoutingPreference() {
+  const boardId = liveBoard.boardId();
   try {
-    if (geminiBoardId && localStorage.getItem("taka:gemini:v1:" + geminiBoardId) === "yes")
-      return { geminiBoardId };
-  } catch { /* Browser storage unavailable. Use local history only. */ }
-  return {};
+    const mode = boardId && localStorage.getItem("taka:hayate-routing:v1:" + boardId);
+    if (mode === "local" || mode === "gemini") {
+      return { autoAssign: true,
+        ...(mode === "gemini" && liveBoard.geminiBoardId() === boardId
+          ? { geminiBoardId: boardId } : {}),
+      };
+    }
+  } catch { /* No consent can be read. Do not route. */ }
+  return { autoAssign: false };
 }
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
@@ -227,7 +232,7 @@ function editRequest(projects, task, parentId, createHost) {
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", quickMode
-            ? { quickText: quickText.value, requestId: draft.quickId, ...geminiPermission() }
+            ? { quickText: quickText.value, requestId: draft.quickId, ...quickRoutingPreference() }
             : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (attachment) {
