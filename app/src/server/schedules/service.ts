@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
+import { briefSchema, briefText } from "@taka/mcp/authoring";
 import type { ScheduleChange } from "@taka/mcp";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board, project } from "../db/schema/board.ts";
@@ -7,7 +8,7 @@ import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
 import { task } from "../db/schema/task.ts";
 import type { Actor } from "../tasks/identity.ts";
-import { conflict, forbidden, missing, value } from "../tasks/validation.ts";
+import { bad, conflict, forbidden, missing, value } from "../tasks/validation.ts";
 import {
   DAY,
   dayStart,
@@ -63,6 +64,7 @@ function summary({ createdBy, revisions }: History, now: Date) {
     enabled: r.enabled,
     title: r.title,
     description: r.description,
+    structuredBrief: r.structuredBrief,
     projectId: r.projectId,
     timeZone: r.timeZone,
     rule: {
@@ -108,6 +110,7 @@ function children(
         projectId: r.projectId,
         title: r.title,
         description: r.description,
+        structuredBrief: r.structuredBrief,
       })
       .onConflictDoUpdate({
         target: [task.scheduleId, task.scheduledAt],
@@ -116,6 +119,7 @@ function children(
           projectId: r.projectId,
           title: r.title,
           description: r.description,
+          structuredBrief: r.structuredBrief,
         },
         // Reuse the original task id only for unstarted slots superseded by a later revision.
         setWhere: and(
@@ -191,6 +195,18 @@ export async function saveSchedule(
       );
     if (!found) missing();
   }
+  if ("description" in input)
+    bad("定期予定の本文は description ではなく brief で指定してください。");
+  let structuredBrief = prior?.structuredBrief ?? null;
+  let description = prior?.description ?? "";
+  if (!edit || input.brief !== undefined) {
+    const brief = briefSchema.safeParse(input.brief);
+    if (!brief.success)
+      bad("目的・作業・完了条件を指定してください: " + brief.error.issues.map((issue) =>
+        `${issue.path.join(".")} ${issue.message}`).join(" / "));
+    structuredBrief = brief.data;
+    description = briefText(brief.data);
+  }
   const rule = input.rule;
   const revision: Revision = {
     scheduleId: id,
@@ -200,11 +216,8 @@ export async function saveSchedule(
     projectId,
     enabled: edit ? (input.enabled ?? prior!.enabled) : true,
     title: value(input.title ?? prior?.title, 160),
-    description: value(
-      input.description ?? prior?.description ?? "",
-      10000,
-      true,
-    ),
+    description,
+    structuredBrief,
     timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
     frequency: rule?.frequency ?? prior!.frequency,
     minute: rule?.minute ?? prior!.minute,

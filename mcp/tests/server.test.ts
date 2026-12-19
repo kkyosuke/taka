@@ -358,6 +358,7 @@ test("stdio は外部の平文 URL、認証情報入り URL、不正なキーを
 test("定期予定の最短間隔・週の曜日・停止・再開をツール境界で検証する", async () => {
   const create = {
     title: "review",
+    brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
     time_zone: "Asia/Tokyo",
     rule: { frequency: "hourly", minute: 0 },
   };
@@ -365,6 +366,19 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
     (await call("create_schedule", create)).structuredContent,
     { ...create, ...emptyInbox },
   );
+  const { brief, ...withoutBrief } = create;
+  for (const invalid of [withoutBrief, { ...withoutBrief, description: "自由文" },
+    { ...create, brief: { ...brief, goal: " " } },
+    { ...create, brief: { ...brief, work: "作".repeat(161) } },
+    { ...create, brief: { ...brief, done: "完了\n複数行" } },
+  ]) {
+    assert.equal((await call("create_schedule", invalid)).isError, true);
+  }
+  const edit = { schedule_id: "s", version: 12 };
+  assert.equal((await call("update_schedule", { ...edit, description: "自由文" })).isError, true);
+  assert.equal((await call("update_schedule", { ...edit, brief: { goal: "目的だけ" } })).isError, true);
+  assert.deepEqual((await call("update_schedule", { ...edit, brief })).structuredContent,
+    { ...edit, brief, ...emptyInbox });
   for (const rule of [
     { frequency: "hourly", minute: 0, interval: 30 },
     { frequency: "hourly", minute: 60 },

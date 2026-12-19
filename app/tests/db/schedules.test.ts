@@ -30,6 +30,7 @@ const start = dayStart(day);
 const at = (hour: number) => new Date(start + hour * HOUR);
 const input = {
   title: "定期レビュー",
+  brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
   time_zone: "Asia/Tokyo",
   rule: { frequency: "hourly", minute: 0 },
 } as const;
@@ -81,13 +82,13 @@ test("同じボードの有効な定期予定を並行登録しても1件だけ�
   const now = at(10.25);
   const second = { boardId: "b", agentId: "c" };
   const [first, again] = await Promise.all([
-    saveSchedule(db, actor, { ...input, description: "初回内容" }, now),
-    saveSchedule(db, second, { ...input, time_zone: "Japan", description: "上書きしない" }, now),
+    saveSchedule(db, actor, { ...input, brief: { ...input.brief, work: "初回内容" } }, now),
+    saveSchedule(db, second, { ...input, time_zone: "Japan", brief: { ...input.brief, work: "上書きしない" } }, now),
   ]);
   assert.equal(first.id, again.id);
   assert.equal("duplicate" in again && again.duplicate, true);
   assert.equal(again.createdBy, actor.agentId);
-  assert.equal(again.description, "初回内容");
+  assert.deepEqual(again.structuredBrief, { ...input.brief, work: "初回内容" });
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM schedule").get()?.n, 1);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM schedule_revision").get()?.n, 1);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, 13);
@@ -108,10 +109,10 @@ test("同じボードの有効な定期予定を並行登録しても1件だけ�
   const replacement = await saveSchedule(db, actor, input, at(11));
   assert.notEqual(replacement.id, first.id);
   const edited = await saveSchedule(db, actor, {
-    schedule_id: replacement.id, version: replacement.version, description: "意図した編集",
+    schedule_id: replacement.id, version: replacement.version, brief: { ...input.brief, work: "意図した編集" },
   }, at(11.1));
   assert.equal(edited.id, replacement.id);
-  assert.equal(edited.description, "意図した編集");
+  assert.deepEqual(edited.structuredBrief, { ...input.brief, work: "意図した編集" });
 });
 
 test("停止期間を飛ばし、将来分のID・着手済みの内容・履歴を維持する", async (t) => {
@@ -225,6 +226,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     projectId: null,
     title: "X",
     description: "",
+    structuredBrief: null,
     timeZone: "America/New_York",
     frequency: "daily",
     minute: 30,
@@ -291,4 +293,36 @@ test("日次生成の失敗後に不足分だけを補い、タグのアーカ�
   );
   assert.equal(paused.enabled, false);
   assert.equal((await tasks()).length, 24);
+});
+
+test("旧本文の時刻変更と、構造化後の実行回引き継ぎ", async (t) => {
+  const { sqlite, db, tasks } = fixture(t);
+  const legacy = "元の自由文\n改行も保持";
+  sqlite.prepare("INSERT INTO schedule(id,board_id,created_by,created_at) VALUES ('legacy','b','a',?)").run(at(0).getTime());
+  sqlite.prepare(`INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute)
+    VALUES ('legacy',?,'b','a',1,'旧予定',?,'Asia/Tokyo','hourly',0)`).run(at(0).getTime(), legacy);
+  await generateDay(db, day, at(1));
+  const clock = await saveSchedule(db, actor, {
+    schedule_id: "legacy", version: at(0).getTime(), rule: { frequency: "hourly", minute: 30 },
+  }, at(8));
+  assert.equal(clock.description, legacy);
+  assert.equal(clock.structuredBrief, null);
+  const find = async (hour: number) =>
+    (await tasks()).find((t) => t.scheduledAt?.getTime() === at(hour).getTime())!;
+  const past = await find(7);
+  const future = await find(12.5);
+  assert.equal(future.description, legacy);
+  const edit = { schedule_id: "legacy", version: clock.version };
+  await assert.rejects(saveSchedule(db, actor, { ...edit, description: "自由文の更新" } as unknown as typeof edit, at(9)), { status: 400 });
+  await assert.rejects(saveSchedule(db, actor, { ...edit, brief: { ...input.brief, work: "作".repeat(161) } }, at(9)), { status: 400 });
+  const updated = await saveSchedule(db, actor, { ...edit, brief: input.brief }, at(10));
+  assert.deepEqual(updated.structuredBrief, input.brief);
+  assert.deepEqual((await listSchedules(db, actor))[0].structuredBrief, input.brief);
+  const after = await find(12.5);
+  assert.equal(after.id, future.id);
+  assert.deepEqual((await detail(db, actor, after.id)).structuredBrief, input.brief);
+  assert.equal((await detail(db, actor, past.id)).description, legacy);
+  assert.equal((await detail(db, actor, past.id)).structuredBrief, null);
+  await generateDay(db, "2025-02-04");
+  assert.deepEqual((await detail(db, actor, (await find(24.5)).id)).structuredBrief, input.brief);
 });

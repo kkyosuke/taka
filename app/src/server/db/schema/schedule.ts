@@ -1,3 +1,4 @@
+import type { StructuredBrief } from "@taka/mcp/authoring";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -41,6 +42,7 @@ export const scheduleRevision = sqliteTable(
     projectId: text("project_id"),
     title: text("title").notNull(),
     description: text("description").notNull(),
+    structuredBrief: text("structured_brief", { mode: "json" }).$type<StructuredBrief>(),
     timeZone: text("time_zone").notNull(),
     frequency: text("frequency", {
       enum: ["hourly", "daily", "weekly"],

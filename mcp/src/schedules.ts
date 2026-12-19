@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { briefSchema } from "./authoring.ts";
 
 const minute = z.number().int().min(0).max(59);
 const hour = z.number().int().min(0).max(23);
@@ -15,7 +16,7 @@ const rule = z.discriminatedUnion("frequency", [
 const id = z.string().trim().min(1).max(128);
 export const createScheduleSchema = z.strictObject({
   title: z.string().max(160).trim().min(1),
-  description: z.string().max(10000).optional(),
+  brief: briefSchema,
   project_id: id.nullable().optional(),
   time_zone: z
     .string()

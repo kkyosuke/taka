@@ -331,16 +331,17 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }
     const plan = await call(client, "create_schedule", {
       title: "週次の振り返り",
+      brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
       rule: { frequency: "weekly", hour: 9, minute: 30, iso_weekday: 1 },
       time_zone: "Asia/Tokyo",
     });
     expect(plan.enabled).toBe(true);
     expect(await call(stdio, "create_schedule", {
       title: "週次の振り返り",
-      description: "この再登録で説明は上書きされない",
+      brief: { goal: "再登録", work: "既存の説明は上書きしない", done: "既存IDを返す" },
       rule: { minute: 30, iso_weekday: 1, frequency: "weekly", hour: 9 },
       time_zone: "Japan",
-    })).toMatchObject({ id: plan.id, duplicate: true, description: "", createdBy: creator.id });
+    })).toMatchObject({ id: plan.id, duplicate: true, structuredBrief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" }, createdBy: creator.id });
     const oneOff = await call(stdio, "create_task", { title: "独立した棚卸し作業" });
     expect(oneOff).toMatchObject({ taskOrigin: "one_off", scheduleId: null, scheduledAt: null });
     expect(await call(stdio, "get_task", { task_id: oneOff.id }))
