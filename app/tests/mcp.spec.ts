@@ -89,7 +89,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await page.goto("/#projects");
     await page.reload();
     await page.getByRole("button", { name: /設計/ }).click();
-    await expect(page.getByRole("radio", { name: "現在の色" })).toBeChecked();
+    await expect(page.getByLabel("その他の色")).toHaveValue(attrs.color);
     await page.getByLabel("プロジェクト名").fill("設計レビュー");
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("button", { name: /設計レビュー/ })).toBeVisible();
@@ -320,6 +320,8 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }
     // Simulate a plan active before midnight so the job has a full day to fill.
     const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    // Board polling can briefly hold the writer lock while this fixture is inserted.
+    db.exec("PRAGMA busy_timeout = 5000");
     const then = Date.now() - 2 * 86400000;
     try {
       db.prepare(
