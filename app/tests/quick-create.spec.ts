@@ -33,6 +33,7 @@ test("ざっくり依頼はテキストだけ。保存済みの Gemini 設定を
     await page.getByRole("link", { name: "タスクを追加" }).click();
     await expect(editor.getByRole("textbox")).toHaveCount(1);
     await expect(editor.getByRole("checkbox")).toHaveCount(0);
+    await expect(editor.getByRole("combobox")).toHaveCount(0);
     await expect(editor.getByText(/Gemini|テンプレート/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
@@ -53,6 +54,9 @@ test("ざっくり依頼はテキストだけ。保存済みの Gemini 設定を
   expect(await submit()).not.toHaveProperty("geminiBoardId");
   visibleBoard = boardId;
   await open();
+  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await editor.locator("[name=assignedAgentId]").selectOption(agent.id);
+  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
   expect(await submit()).toHaveProperty("geminiBoardId", boardId);
   await expect(page.locator("#w02 .hayate-result")).toContainText("Gemini 利用不可");
   await open();
