@@ -57,7 +57,7 @@ unset TAKA_API_KEY
 | PATCH /:id | AI | 上記のうち変更する項目。タグ解除は null。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
 | PATCH /:id/duplicates | 人 | `{ "representativeId": "...", "version": 0 }` で代表を指定。解除は `null`。現在の版は所有者の詳細レスポンス `duplicateGroup.version` で確認。着手・履歴・親子とは独立。 |
 | PATCH /:id/assignment | 人 | 未着手タスクに `agentId` と一覧・詳細の `assignmentVersion` を指定。null で解除。指定は引き受けを代行しない。 |
-| POST /:id/claim | AI | `{}` で未着手の仕事を引き受ける。実行予定のあるタスクは予定時刻以降のみ |
+| POST /:id/claim | AI | 巡回では `{"assignedOnly":true}` で自分宛ての未着手に限定する。担当解除や変更と競合したら 409。従来の `{}` は未割当も対象。実行予定のあるタスクは予定時刻以降のみ |
 | POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問。質問には任意で `replyOptions` を指定できる |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。完了時は任意の `artifactUrl`（HTTPS）が使える |
@@ -107,5 +107,7 @@ AI が作業報告・確認依頼・再開・完了を保存するときは、�
 | POST /:id/proposals/:proposalId/decision | `{version,decision}`。approve または reject。同じ判断の再送は作成や担当変更を繰り返さない |
 | PATCH /:id/attachments/:fileId | `{shared: true}` で現在および将来の担当 AI に共有。false で共有終了。GET /:id/attachments?artifacts=1 は AI 提出物を新しい順に取得 |
 | GET /templates、POST /templates、DELETE /templates/:id | 作成方法別テンプレートの一覧、保存、削除。保存内容は name、quick、title、description、priority、projectId |
+
+担当予定の AI は `GET /?assigned_only=true` で自分宛てかつ今着手可能な未着手タスクだけを取得する。手動の担当解除を含めて引き受け時に再検証するには `assignedOnly: true` を送る。AI 向け一覧と詳細の `isAssignedToMe` は自分が担当予定かを示し、予定時刻前でも true になり得る。
 
 担当 AI は `GET /?mine_only=true` で自身の担当に絞れ、`isAssignee` で担当変更を検知できる。返信後に1時間以上再開がない場合は `resumeOverdue` を返す。進捗・返信後の再開には `nextUpdateMinutes` を指定できる。添付の HTTP ルートは引き続き利用者専用。担当 AI は [MCP](mcp.md) を利用する。

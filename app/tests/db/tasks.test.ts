@@ -443,6 +443,10 @@ test("担当の予約は未着手を維持し、所有者と同じボードの�
   await assert.rejects(assignTask(db, human, item.id, change), { status: 409 });
   const filter = new URLSearchParams({ claimable_only: "true" });
   assert.equal((await listTasks(db, a.actor, filter))[0].id, item.id);
+  const polling = new URLSearchParams({ assigned_only: "true" });
+  assert.equal((await listTasks(db, a.actor, polling))[0].isAssignedToMe, true);
+  assert.deepEqual(await listTasks(db, b.actor, polling), []);
+  await assert.rejects(recordEvent(db, a.actor, item.id, "claim", { assignedOnly: "true" }), { status: 400 });
   assert.deepEqual(await listTasks(db, b.actor, filter), []);
   await assert.rejects(recordEvent(db, b.actor, item.id, "claim", {}), { status: 409 });
   // Enforce the invariant even when a claim was prepared before reservation.
@@ -455,7 +459,7 @@ test("担当の予約は未着手を維持し、所有者と同じボードの�
   const reassigned = await assignTask(db, human, item.id, { assignmentVersion: 1, agentId: b.id });
   assert.equal(reassigned.assignmentVersion, 2);
   const results = await Promise.allSettled([
-    recordEvent(db, b.actor, item.id, "claim", {}),
+    recordEvent(db, b.actor, item.id, "claim", { assignedOnly: true }),
     assignTask(db, human, item.id, { assignmentVersion: 2, agentId: a.id }),
   ]);
   assert.equal(results.filter(r => r.status === "fulfilled").length, 1);

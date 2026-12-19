@@ -346,6 +346,9 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     expect(oneOff).toMatchObject({ taskOrigin: "one_off", scheduleId: null, scheduledAt: null });
     expect(await call(stdio, "get_task", { task_id: oneOff.id }))
       .not.toHaveProperty("scheduledRunGuidance");
+    const own = { assigned_only: true };
+    expect((await call(stdio, "list_tasks", { ...own, q: "独立した棚卸し作業" })).tasks).toEqual([]);
+    expect((await stdio.callTool({ name: "claim_task", arguments: { task_id: oneOff.id, ...own } })).isError).toBe(true);
     const edit = {
       schedule_id: plan.id,
       version: plan.version,
@@ -375,10 +378,12 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     expect((await generate("2999-01-01")).status()).toBe(400);
     expect(await (await generate(date)).json()).toEqual({ date, written: 24 });
     expect(await (await generate(date)).json()).toEqual({ date, written: 0 });
-    const { tasks } = await call(client, "list_tasks", {
-      claimable_only: true,
+    const { tasks, boardGuidance } = await call(client, "list_tasks", {
+      ...own,
       q: "稼働チェック",
     });
+    expect(client.getInstructions()).toContain(boardGuidance as string);
+    expect(boardGuidance).toContain("個別の仕事");
     const occurrences = tasks as {
       id: string;
       scheduledAt: string;
@@ -393,21 +398,38 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       scheduleId: "check",
       scheduledAt: occurrence.scheduledAt,
     };
-    expect(occurrence).toMatchObject(origin);
+    expect(occurrence).toMatchObject({ ...origin, assignedAgentId: creator.id, isAssignedToMe: true });
     const note = occurrence.scheduledRunGuidance;
     expect(note).toContain("TAKA が定期予定から各回のタスクを作りますが、AI は自動起動しません");
     expect(note).toContain("今回の実行回だけを処理");
     expect(note).toContain("定期予定・リマインダー・外部ジョブを新規登録してはいけません");
     expect(stdio.getInstructions()).toContain(note);
-    const stdioList = await call(stdio, "list_tasks", { claimable_only: true, q: "稼働チェック" });
-    expect(stdioList.tasks).toEqual(
-      expect.arrayContaining([occurrence]),
-    );
+    expect((await call(stdio, "list_tasks", { claimable_only: true, q: "稼働チェック" })).tasks).toEqual([]);
+    expect((await stdio.callTool({ name: "claim_task", arguments: { task_id } })).isError).toBe(true);
+    await page.goto("/#schedules/" + task_id);
+    await page.reload();
+    const detail = page.locator("#w02");
+    const initial = detail.getByRole("button", { name: /担当予定: Codex/ });
+    await expect(initial).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await initial.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("scheduled-assignment.png"), animations: "disabled" });
+    await initial.click();
+    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    await expect(picker.getByRole("radio", { name: "Codex" })).toBeChecked();
+    await page.screenshot({ path: test.info().outputPath("scheduled-picker.png"), animations: "disabled" });
+    await picker.getByRole("radio", { name: "Schedule runner" }).check();
+    await picker.getByRole("button", { name: "保存" }).click();
+    await expect(detail.getByRole("button", { name: /担当予定: Schedule runner/ })).toBeVisible();
+    expect((await client.callTool({ name: "claim_task", arguments: { task_id, ...own } })).isError).toBe(true);
+    const stdioList = await call(stdio, "list_tasks", { ...own, q: "稼働チェック" });
+    expect(stdioList.tasks).toEqual([{ ...occurrence, assignedAgentId: worker.id,
+      assignedAgentName: "Schedule runner", assignmentVersion: 1 }]);
     for (const transport of [client, stdio]) {
       expect(await call(transport, "get_task", { task_id }))
-        .toMatchObject({ ...origin, scheduledRunGuidance: note });
+        .toMatchObject({ ...origin, scheduledRunGuidance: note, boardGuidance, isAssignedToMe: transport === stdio });
     }
-    expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
+    expect(await call(stdio, "claim_task", { task_id, ...own })).toMatchObject({
       ...origin, id: task_id, agentId: worker.id, scheduledRunGuidance: note,
     });
     await page.goto("/#schedules");

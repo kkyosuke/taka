@@ -415,6 +415,13 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
   const both = await runs();
   assert.equal(both.length, 2);
   assert.notEqual(both[0].id, both[1].id);
+  for (const run of both) {
+    const pending = await detail(appDb, actor, String(run.id));
+    assert.equal(pending.assignedAgentId, actor.agentId);
+    assert.equal(pending.isAssignedToMe, true);
+  }
+  const started = await recordEvent(appDb, actor, String(both[0].id), "claim", { assignedOnly: true });
+  assert.equal(started.isAssignee, true);
   const firstNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[0].id)).first<number>("number");
   const nextNumber = await query("SELECT number FROM task_number WHERE task_id=?", String(both[1].id)).first<number>("number");
   assert.ok(firstNumber && nextNumber && nextNumber > firstNumber);

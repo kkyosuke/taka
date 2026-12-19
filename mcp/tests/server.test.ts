@@ -21,6 +21,7 @@ const tasks: TaskOperations = {
   list: async (params) => [Object.fromEntries(params)],
   get: async (id) => ({
     id,
+    taskOrigin: "one_off",
     latestKind: id === "answered" ? "reply" : "progress",
   }),
   write: async (change, id) => ({ id, change }),
@@ -97,6 +98,8 @@ test("定期実行回だけは初期化を読まなくても MCP の各ツール
   }, backend);
   const { result } = await response.json();
   assert.ok(result.instructions.includes(note));
+  assert.ok(result.instructions.includes(list.boardGuidance));
+  assert.match(result.instructions, /assigned_only=true/);
 });
 
 test("MCP の初期化、ツール一覧、非対応のバージョンと応答形式", async () => {
@@ -221,6 +224,19 @@ test("担当、タグ、状態、検索語、着手可否を同時に指定で�
   assert.deepEqual((await call("list_tasks", {})).structuredContent.tasks, [
     {},
   ]);
+});
+test("巡回は自分宛ての絞り込みと引き受けの条件をサーバーへ渡す", async () => {
+  const own = { assigned_only: true };
+  const list = (await call("list_tasks", own)).structuredContent;
+  assert.deepEqual(list.tasks, [{ assigned_only: "true" }]);
+  assert.match(list.boardGuidance, /巡回/);
+  assert.match(list.boardGuidance, /個別の仕事/);
+  assert.equal((await call("get_task", { task_id: "a" })).structuredContent.boardGuidance, list.boardGuidance);
+  const claim = await call("claim_task", { task_id: "a", ...own });
+  assert.equal(claim.structuredContent.assignedOnly, true);
+  for (const tool of ["list_tasks", "claim_task"]) {
+    assert.equal((await call(tool, { ...(tool === "claim_task" && { task_id: "a" }), assigned_only: "true" })).isError, true);
+  }
 });
 test("登録と編集で省略・タグ解除・境界値を区別する", async () => {
   const title = "鷹".repeat(160);
