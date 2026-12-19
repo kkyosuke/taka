@@ -1,3 +1,15 @@
+.plan-form .plan-steps { border:0; padding:0; margin:4px 0 0; min-width:0; }
+.plan-steps legend { padding:0; font-size:15px; font-weight:700; }
+.plan-steps > small { font-size:12px; }
+.plan-steps ol { padding:0; margin:8px 0 0; counter-reset:step; }
+.plan-steps li { position:relative; display:flex; align-items:center; gap:2px; padding:5px 0; }
+.plan-steps li::before { content:counter(step); counter-increment:step; display:grid; place-items:center; width:23px; height:23px; margin-right:3px; border-radius:50%; background:#e2ecff; color:#1749be; font-size:12px; font-weight:700; flex:none; }
+.plan-steps li:not(:last-child)::after { content:""; position:absolute; left:11px; top:40px; height:28px; border-left:2px solid #d7e5ff; }
+.plan-form .plan-steps button { color:#2049bb; background:#edf3ff; margin:0; font-size:14px; }
+.plan-steps button:disabled { opacity:.35; }
+.plan-form .plan-steps li button { padding:0; width:clamp(30px,9vw,42px); flex:none; font-size:18px; }
+.plan-form .plan-steps li button:last-child { color:#aa3645; background:transparent; }
+.plan-steps [data-step-count] { margin-left:10px; white-space:nowrap; }
 .child-progress { display:inline-flex; gap:6px; align-items:center; color:#224c89; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; }
 .child-progress > span {
   width:26px; aspect-ratio:1; border-radius:50%;
