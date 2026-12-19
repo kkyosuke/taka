@@ -66,6 +66,9 @@ export async function listTasks(
   const tag = params.get("projectId");
   const search = params.get("q")?.trim();
   const claimable = params.get("claimable_only");
+  const assigned = params.get("assigned_only");
+  if (assigned !== null && assigned !== "true" && assigned !== "false") bad();
+  if (assigned === "true" && !actor.agentId) forbidden();
   const mine = params.get("mine_only");
   if (mine !== null && mine !== "true" && mine !== "false") bad();
   if (mine === "true" && !actor.agentId) forbidden();
@@ -85,7 +88,10 @@ export async function listTasks(
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
     or(isNull(task.scheduledAt), lte(task.scheduledAt, new Date())),
     actor.agentId
-      ? or(isNull(task.assignedAgentId), eq(task.assignedAgentId, actor.agentId))
+      ? or(
+          assigned === "true" ? undefined : isNull(task.assignedAgentId),
+          eq(task.assignedAgentId, actor.agentId),
+        )
       : undefined,
   );
   const items = await db
@@ -172,7 +178,7 @@ export async function listTasks(
           ne(taskState.status, "pending"),
           sql`${taskCandidate.taskId} IS NOT NULL`,
         ),
-        claimable === "true" ? eligible : undefined,
+        assigned === "true" || claimable === "true" ? eligible : undefined,
         mine === "true" && actor.agentId ? eq(taskState.assigneeId, actor.agentId) : undefined,
         awaiting === "true" ? ownPendingReply(actor) : undefined,
         status
@@ -205,7 +211,10 @@ export async function listTasks(
   const today = jstDate(now);
   return items.map((item) => ({
     ...item,
-    ...(actor.agentId ? { isAssignee: item.agentId === actor.agentId } : {}),
+    ...(actor.agentId ? {
+      isAssignee: item.agentId === actor.agentId,
+      isAssignedToMe: item.assignedAgentId === actor.agentId,
+    } : {}),
     resumeOverdue: item.status === "waiting_for_input" && item.latestKind === "reply" &&
       !item.pendingProposal && now.getTime() >= item.updatedAt.getTime() + HOUR,
     taskOrigin: item.scheduleId === null
@@ -454,7 +463,7 @@ export async function recordEvent(
   fields(
     input,
     "version",
-    ...(kind === "claim" ? [] : ["message"]),
+    ...(kind === "claim" ? ["assignedOnly"] : ["message"]),
     ...(!["claim", "reply"].includes(kind) ? ["report"] : []),
     ...(kind === "reply" ? ["questionId", "reviewDecision"] : []),
     ...(kind === "question" ? ["replyOptions"] : []),
@@ -466,6 +475,9 @@ export async function recordEvent(
   if (current.paused) throw new TaskError(409, "一時停止中です。");
   if (current.status === "cancelled")
     throw new TaskError(409, "このタスクは中止されました。");
+  if (input.assignedOnly !== undefined && typeof input.assignedOnly !== "boolean") bad();
+  if (input.assignedOnly && !current.isAssignedToMe)
+    throw new TaskError(409, "自分宛ての未着手タスクではありません。担当を確認してください。");
   if (kind === "claim" && current.intake && current.status === "pending" && !current.assignedAgentId)
     throw new TaskError(409, "受付中です。先に担当 AI を指定してください。");
   if (kind === "claim" && current.assignedAgentId && current.assignedAgentId !== actor.agentId)
@@ -507,7 +519,11 @@ export async function recordEvent(
     sequence: current.version + 1,
     kind,
     occurredAt: new Date(),
-    agentId: actor.agentId,
+    // A release can race the read above. Resolve the same authenticated
+    // agent inside INSERT. A miss yields NULL and validate_task_event aborts.
+    agentId: input.assignedOnly
+      ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${actor.agentId})`
+      : actor.agentId,
     userId: actor.userId,
     questionId: kind === "reply" ? value(input.questionId, 128) : null,
     body,

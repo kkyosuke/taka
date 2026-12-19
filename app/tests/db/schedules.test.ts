@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
+import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
   generateDay,
   saveSchedule,
@@ -18,6 +19,7 @@ import {
   type Revision,
 } from "../../src/server/schedules/clock.ts";
 import {
+  assignTask,
   listTasks,
   saveRequest,
   recordEvent,
@@ -75,6 +77,76 @@ test("10:15 の登録、翌日24回の生成、対象日再処理と所有者制
     "INSERT INTO user_restriction(user_id,kind,since) VALUES('u','suspended',1)",
   );
   assert.equal((await generateDay(db, "2025-02-05")).written, 0);
+});
+
+test("担当巡回は定期各回を登録者に絞り、手動の変更・解除を再生成で上書きしない", async (t) => {
+  const { db, tasks } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const worker = { boardId: "b", agentId: "c" };
+  const poll = (who: typeof actor) => listTasks(db, who, new URLSearchParams("assigned_only=true"));
+  const plan = await saveSchedule(db, actor, input, at(0.5));
+  await generateDay(db, "2025-02-04");
+  const mine = await poll(actor);
+  assert.equal(mine.length, 47);
+  assert.ok(mine.every((row) => row.assignedAgentId === "a" && row.isAssignedToMe && !row.isAssignee));
+  assert.deepEqual(await poll(worker), []);
+  assert.deepEqual(await poll({ boardId: "other", agentId: "d" }), []);
+  await assert.rejects(listTasks(db, owner, new URLSearchParams("assigned_only=true")), { status: 403 });
+  await assert.rejects(listTasks(db, actor, new URLSearchParams("assigned_only=1")), { status: 400 });
+  const [move, clear] = mine.filter((row) => row.scheduledAt! >= at(4) && row.scheduledAt! < at(24));
+  await assignTask(db, owner, move.id, { agentId: "c", assignmentVersion: 0 });
+  await assignTask(db, owner, clear.id, { agentId: null, assignmentVersion: 0 });
+  await saveSchedule(db, actor, { schedule_id: plan.id, version: plan.version, title: "新版" }, at(2));
+  await generateDay(db, day);
+  await generateDay(db, "2025-02-04");
+  assert.equal((await tasks()).find((row) => row.id === clear.id)?.assignedAgentId, null);
+  assert.deepEqual((await poll(worker)).map((row) => row.id), [move.id]);
+  assert.equal((await poll(actor)).length, 45);
+  assert.ok((await listTasks(db, actor, new URLSearchParams("claimable_only=true"))).some((row) => row.id === clear.id));
+  for (const id of [move.id, clear.id]) {
+    await assert.rejects(recordEvent(db, actor, id, "claim", { assignedOnly: true }), { status: 409 });
+  }
+  const started = await recordEvent(db, worker, move.id, "claim", { assignedOnly: true });
+  assert.equal(started.isAssignee, true);
+  assert.deepEqual(await poll(worker), []);
+  assert.equal((await listTasks(db, worker, new URLSearchParams("mine_only=true&status=in_progress")))[0].id, move.id);
+});
+
+test("担当巡回に時刻前の実行回を含めず、停止した登録者には新たに割り当てない", async (t) => {
+  const { sqlite, db, tasks } = fixture(t);
+  const tomorrow = dayStart(jstDate(new Date())) + DAY;
+  await saveSchedule(db, actor, input, new Date(tomorrow + HOUR / 2));
+  const runs = await tasks();
+  assert.equal(runs.length, 23);
+  assert.ok(runs.every((row) => row.isAssignedToMe));
+  assert.deepEqual(await listTasks(db, actor, new URLSearchParams("assigned_only=true")), []);
+  await assert.rejects(recordEvent(db, actor, runs[0].id, "claim", { assignedOnly: true }),
+    (error) => taskErrorStatus(error) === 409);
+  sqlite.prepare("UPDATE agent SET disabled_at=? WHERE id='a'").run(tomorrow + HOUR);
+  const next = jstDate(new Date(tomorrow + DAY));
+  assert.equal((await generateDay(db, next)).written, 24);
+  const fresh = (await tasks()).filter((row) => row.scheduledAt!.getTime() >= tomorrow + DAY);
+  assert.equal(fresh.length, 24);
+  assert.ok(fresh.every((row) => row.assignedAgentId === null));
+});
+
+test("担当巡回の引き受け直前に担当が解除されても開始しない", async (t) => {
+  const { sqlite, db, tasks } = fixture(t);
+  await saveSchedule(db, actor, input, at(0.5));
+  const { id } = (await tasks())[0];
+  // The owner clears the reservation after the service read but before INSERT.
+  const racing = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key === "insert") {
+        sqlite.prepare("UPDATE task SET assigned_agent_id=NULL WHERE id=?").run(id);
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  await assert.rejects(recordEvent(racing, actor, id, "claim", { assignedOnly: true }),
+    (error) => taskErrorStatus(error) === 409);
+  assert.equal((await detail(db, actor, id)).status, "pending");
+  assert.equal((await detail(db, actor, id)).assignedAgentId, null);
 });
 
 test("同じボードの有効な定期予定を並行登録しても1件だけ残す", async (t) => {

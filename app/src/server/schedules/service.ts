@@ -3,7 +3,7 @@ import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText } from "@taka/mcp/authoring";
 import type { ScheduleChange } from "@taka/mcp";
 import type { TaskDatabase } from "../db/queries.ts";
-import { board, project } from "../db/schema/board.ts";
+import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
 import { task } from "../db/schema/task.ts";
@@ -92,7 +92,7 @@ export async function listSchedules(
 
 function children(
   db: TaskDatabase,
-  revisions: Revision[],
+  { createdBy, revisions }: History,
   start: number,
   end: number,
   now: Date,
@@ -103,6 +103,10 @@ function children(
       .values({
         id: randomUUID(),
         boardId: r.boardId,
+        // Only new slots inherit the creator. Revisions must preserve the
+        // owner's per-run reassignment or explicit release, including null.
+        assignedAgentId: sql`(SELECT id FROM ${agent} WHERE id = ${createdBy}
+          AND board_id = ${r.boardId} AND disabled_at IS NULL)`,
         scheduleId: r.scheduleId,
         revisionAt: r.effectiveAt,
         scheduledAt: new Date(at),
@@ -230,7 +234,7 @@ export async function saveSchedule(
   };
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
-  const slots = children(db, history.revisions, now.getTime(), end, now);
+  const slots = children(db, history, now.getTime(), end, now);
   // Recheck the version inside the batch. On mismatch the append-only trigger
   // rejects the old timestamp, rolling back the revision and all its children.
   const append = db.insert(scheduleRevision).values({
@@ -304,8 +308,8 @@ export async function generateDay(
   const end = start + DAY;
   const groups = await histories(db, { before: new Date(end) });
   let written = 0;
-  for (const { revisions } of groups.values()) {
-    const [first, ...rest] = children(db, revisions, start, end, now);
+  for (const history of groups.values()) {
+    const [first, ...rest] = children(db, history, start, end, now);
     if (first) {
       const results = await db.batch([first, ...rest]);
       for (const changes of results) written += changes.length;
