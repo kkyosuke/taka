@@ -251,6 +251,10 @@ function hayateChat(dialog, section, answer) {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
         else node.remove();
       });
+      for (const node of reply.querySelectorAll(".hayate-answer, .hayate-task-confirm, .hayate-task-snapshot, [role=status]")) {
+        node.classList.remove("hayate-answer", "hayate-task-confirm", "hayate-task-snapshot");
+        if (node.getAttribute("role") === "status") node.removeAttribute("role");
+      }
       if (reply.textContent.trim()) turn.append(reply);
       past.append(turn);
     }
