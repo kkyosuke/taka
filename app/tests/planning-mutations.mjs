@@ -26,6 +26,7 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
   ["metrics","body.consent!==true","false","monitor"],
   ["metrics","${n}>=5","${n}>=4","monitor"],
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],

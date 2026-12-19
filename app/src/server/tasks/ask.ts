@@ -1,4 +1,5 @@
-import { finishOf, gatewayModel, sampleServer, usageOf } from "../metrics.ts";
+import { sampleServer } from "../metrics.ts";
+import { finishOf, gatewayModel, usageOf } from "../ai-usage.ts";
 import { Diagnostic } from "../diagnostics.ts";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
