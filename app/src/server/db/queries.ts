@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { agent, board } from "./schema/board.ts";
 import { userRestriction } from "./schema/operations.ts";
@@ -37,6 +37,16 @@ export function unansweredQuestions(db: TaskDatabase, ownerId: string) {
     .orderBy(asc(taskEvent.occurredAt), asc(taskEvent.id));
 }
 
+// The caller joins task_candidate and scopes the board and assignee.
+// Keep the time boundary identical for lists and the agent inbox.
+export function readyCandidate(now: Date) {
+  return and(
+    isNotNull(taskCandidate.taskId),
+    sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${task.id})`,
+    or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+  );
+}
+
 export function claimableTasks(db: TaskDatabase, agentId: string, now: Date) {
   return db
     .select({
@@ -53,12 +63,8 @@ export function claimableTasks(db: TaskDatabase, agentId: string, now: Date) {
         eq(agent.id, agentId),
         or(isNull(task.assignedAgentId), eq(task.assignedAgentId, agentId)),
         isNull(agent.disabledAt),
-        sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${taskCandidate.taskId})`,
         isNull(userRestriction.userId),
-        or(
-          isNull(taskCandidate.scheduledAt),
-          lte(taskCandidate.scheduledAt, now),
-        ),
+        readyCandidate(now),
       ),
     )
     .orderBy(asc(taskCandidate.scheduledAt), asc(taskCandidate.taskId));

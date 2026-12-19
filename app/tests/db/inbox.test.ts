@@ -74,7 +74,15 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
   await assert.rejects(searchHistory(db,peer,{q:"対象"}),{status:403});
   const reserved = await saveRequest(db,human,{title:"指定",assignedAgentId:assignee.agentId,requestId:crypto.randomUUID()});
   assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,assigned_ready:1});
+  const assigned = new URLSearchParams("assigned_only=true");
+  for (const who of [assignee, peer, foreign]) {
+    const ready = await listTasks(db, who, assigned);
+    const counts = await agentInbox(db, who);
+    assert.equal(ready.length, "assigned_ready" in counts ? counts.assigned_ready : 0);
+    assert.deepEqual(ready.map(item => item.id), who === assignee ? [reserved.id] : []);
+  }
   await recordEvent(db,assignee,reserved.id,"claim",{});
+  assert.deepEqual(await listTasks(db, assignee, assigned), []);
   assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,in_progress:1});
   const cancelled = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "中止" });
   await recordEvent(db, assignee, cancelled.id, "claim", {});
