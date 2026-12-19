@@ -25,7 +25,7 @@ function geminiStatus(t) {
     failed: "Gemini 確認失敗",
   }[t.hayateDecision?.gemini] || "Gemini 結果不明";
 }
-function planLabels(t, full = false) {
+function planLabels(t, full = false, today) {
   const labels = [];
   const reason = waitingReason(t);
   if (reason && (full || !t.stalled)) labels.push(`<span class="plan-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}${full ? " · " + escapeHtml(reason[1]) : ""}</span>`);
@@ -39,9 +39,10 @@ function planLabels(t, full = false) {
     labels.push(
       `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,
     );
+  const dueToday = t.dueOn === today && !["completed", "cancelled"].includes(t.status);
   if (t.dueOn)
     labels.push(
-      `<span class="plan-label ${t.overdue ? "late" : ""}">${t.overdue ? "期限超過" : "期限"} ${escapeHtml(t.dueOn.replaceAll("-", "/"))}</span>`,
+      `<span class="plan-label deadline ${t.overdue ? "late" : dueToday ? "today" : ""}">${t.overdue ? "期限超過" : dueToday ? "今日が期限" : "期限"} ${escapeHtml(t.dueOn.replaceAll("-", "/"))}</span>`,
     );
   if (full && t.stalled)
     labels.push('<span class="plan-label late">停滞中</span>');
@@ -150,6 +151,9 @@ window.takaBoard = (() => {
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
     names.length = colors.length = 1;
+    const icons = new Map(projects.filter(p => p.defaults?.icon).map(p => [
+      p.id, `<img width="16" height="16" alt="" src="${escapeHtml(p.defaults.icon)}">`,
+    ]));
     const agentIndexes = new Map();
     for (const a of agents) {
       agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
@@ -222,9 +226,9 @@ window.takaBoard = (() => {
           "completed",
           "cancelled",
         ].indexOf(t.status),
-        labels: planLabels(t),
+        labels: planLabels(t, false, data.today),
         tag: t.projectName
-          ? `<span class="project-label">${escapeHtml(t.projectName)}</span>`
+          ? `<span class="project-label">${icons.get(t.projectId) || ""}${escapeHtml(t.projectName)}</span>`
           : "",
         time: formatTime(t.updatedAt),
         due: t.scheduledAt ? formatTime(t.scheduledAt) : "",
@@ -239,6 +243,7 @@ window.takaBoard = (() => {
       };
       return row;
     });
+    attachRunSteps(rows);
     const day = Date.parse(data.today + "T00:00:00+09:00");
     const grouped = new Map();
     for (const row of rows) {
@@ -264,6 +269,7 @@ window.takaBoard = (() => {
       const tag = tags.get(schedule.projectId);
       plans.push({
         ...schedule,
+        creator: agentIndexes.get(schedule.createdBy),
         when: scheduleText(schedule),
         today,
         runs: [...today, ...past],
@@ -658,11 +664,15 @@ window.takaBoard = (() => {
       return;
     }
     try {
+      window.takaPulse?.("sent");
       drafts.delete(row.raw.latestEventId);
       reviewDrafts.delete(row.raw.latestEventId);
       const { events, ...summary } = result;
       const reply = events.find((e) => e.questionId === row.raw.latestEventId);
-      data.tasks = data.tasks.map((t) => (t.id === row.id ? summary : t));
+      // Reply details omit the board-only occurrence metadata until the next sync.
+      data.tasks = data.tasks.map((t) => t.id === row.id
+        ? {...summary, runWorkflow:t.runWorkflow, flowStep:t.flowStep, number:t.number}
+        : t);
       data.replies.unshift({
         taskId: row.id,
         question: row.raw.message,
@@ -733,6 +743,11 @@ window.takaBoard = (() => {
     const node = card.querySelector(".schedule-description");
     return node ? [[node, plan.description]] : [];
   }
+  function connection(agent) {
+    if (agent.recentlyActive) return {state:"recent", label:"直近5分に通信あり"};
+    if (agent.connected) return {state:"idle", label:"直近5分に通信なし"};
+    return {state:"offline", label:"未接続"};
+  }
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
@@ -777,7 +792,11 @@ window.takaBoard = (() => {
         <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
         <span class="hint">${repeat}${p.when}</span>${bar}
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
+        ${p.creator ? `<a class="plan-agent" href="#mcp/${escapeHtml(p.createdBy)}">${avatar(p.creator)}
+          <span>新規実行の担当 · ${names[p.creator]}</span>
+          <small>${connection(data.agents[p.creator - 1]).label}</small></a>` : ""}
         ${scheduleBody(p)}
+        ${planPreview(p.workflow)}
         <button type="button" class="plan-edit" data-edit-plan="${escapeHtml(p.id)}">予定を編集</button>
         <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
@@ -998,6 +1017,12 @@ window.takaBoard = (() => {
     },
     edit(task, parentId) {
       editRequest(data.projects, task, parentId);
+    },
+    agentLamp(index) {
+      const agent = data?.agents[index - 1];
+      if (!agent) return 'aria-hidden="true"';
+      const {state, label} = connection(agent);
+      return `role="img" data-connection="${state}" aria-label="${label}" title="${label}"`;
     },
     initial(index) {
       const name = data?.agents[index - 1]?.name;

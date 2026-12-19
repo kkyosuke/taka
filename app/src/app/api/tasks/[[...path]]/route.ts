@@ -1,3 +1,4 @@
+import { getForecast } from "@/server/forecast";
 import { configurePush } from "@/server/notifications/push";
 import { pushSecret } from "@/lib/runtime";
 import { manageSchedule } from "@/server/schedules/service";
@@ -70,6 +71,11 @@ async function respond(request: Request, context: Context) {
       return consentRequired();
     const { path = [] } = await context.params;
     const [id, action] = path;
+    if (id === "forecast" && path.length === 2 && method === "GET") {
+      if (!actor.userId) forbidden();
+      const forecast = await getForecast(action);
+      return forecast ? json(forecast) : json({ error: "予報を取得できません" }, 503);
+    }
     if (id === "push" && path.length === 1 && (method==="GET" || method==="POST"))
       return json(await configurePush(db,actor,pushSecret(),method==="POST"?await parseBody(request):undefined));
     if (id === "schedules" && path.length === 1 && method === "POST")

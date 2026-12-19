@@ -32,13 +32,27 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
     expect(box?.height).toBeGreaterThanOrEqual(44);
     expect(box?.width).toBeGreaterThanOrEqual(44);
   }
-  for (const action of [pause, add, cancel, consolidate]) {
+  for (const action of [pause, add, cancel]) {
     await expect(action.locator(".detail-action-label svg")).toBeVisible();
   }
   await expect(cancel.locator(".detail-action-label")).toHaveText("中止");
   expect((await consolidate.boundingBox())?.height).toBe(44);
   await expect(duplicate.getByRole("heading", { name: "同じ作業のまとめ" }).locator(".detail-action-full")).toBeHidden();
-  await expect(attachments.locator(".attachment-pick-short svg")).toBeVisible();
+  for (const section of [duplicate, attachments]) {
+    const row = section.locator(".detail-utility-head");
+    const title = row.getByRole("heading");
+    await expect(title).toHaveCSS("padding-bottom", "0px");
+    await expect(title).toHaveCSS("border-bottom-width", "0px");
+    const centers = await row.locator("h2, .detail-utility-icon, .detail-utility-count, .detail-utility-affordance").evaluateAll(
+      (items) => items.map((item) => {
+        const { y, height } = item.getBoundingClientRect();
+        return y + height / 2;
+      }),
+    );
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    await expect(row.locator(".detail-utility-affordance")).toBeVisible();
+    await expect(row.locator(".detail-utility-affordance")).toHaveText("");
+  }
   await expect(duplicate.locator(".detail-utility-count")).toHaveText("0件");
   await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeHidden();
   await expect(attachments.locator(".detail-utility-count")).toHaveText("0件");
@@ -99,6 +113,8 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   await expect(pause.locator(".detail-action-label")).toBeHidden();
   await expect(add.locator(".detail-action-full")).toBeVisible();
   await expect(attachments.locator(".attachment-pick-full")).toBeVisible();
+  await expect(attachments.locator(".detail-utility-affordance")).toBeHidden();
+  await expect(duplicate.locator(".detail-utility-affordance")).toBeHidden();
   await expect(pause).toBeVisible();
   await expect(attachments.locator(".attachment-hint")).toBeVisible();
   await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeVisible();

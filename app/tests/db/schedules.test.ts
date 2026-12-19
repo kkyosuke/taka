@@ -21,6 +21,7 @@ import {
 } from "../../src/server/schedules/clock.ts";
 import {
   assignTask,
+  boardSnapshot,
   listTasks,
   saveRequest,
   recordEvent,
@@ -423,6 +424,9 @@ test("定期フローは依存・前回を待ち、次の工程を完了時だ�
   const first = (await children())[0];
   await claim(first.id);
   const human = { boardId: "b", userId: "u" } as const;
+  const snapshot = await boardSnapshot(db, human);
+  assert.deepEqual(snapshot.tasks.find(t=>t.id===a.id)?.runWorkflow, workflow);
+  assert.equal(snapshot.tasks.find(t=>t.id===first.id)?.flowStep, 0);
   const submit = async (version: number, message: string) =>
     recordEvent(db, actor, first.id, "questions", { version, message, reviewRequired: true });
   const resume = (version: number) =>

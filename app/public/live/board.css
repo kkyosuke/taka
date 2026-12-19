@@ -1984,8 +1984,10 @@ taka-install {
 }
 
 /* One mobile action card, independent of the report and proposal cards. */
-.detail-action-card { display: contents; }
-.detail-action-heading, .detail-action-label, .attachment-rules, .attachment-choose .attachment-pick-short { display: none; }
+.detail-action-card, .detail-utility-desktop-glyph { display: contents; }
+.detail-action-heading, .detail-action-label, .attachment-rules,
+.detail-utility-affordance, .detail-utility-mobile-glyph,
+.attachment-choose .detail-utility-affordance { display: none; }
 
 @media (max-width: 800px) {
   #w02 .detail-action-card {
@@ -2045,29 +2047,43 @@ taka-install {
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  #w02 .detail-action-card .detail-utility-action:has(.detail-action-trailing) {
-    flex-direction: row-reverse;
-    gap: 4px;
-  }
   #w02 .detail-action-card .detail-utility-head {
     display: grid;
-    grid-template-columns: 1.5rem minmax(0, auto) max-content minmax(max-content, 1fr);
+    grid-template-columns: 1.5rem max-content max-content minmax(44px, 1fr);
     min-height: 44px;
-    gap: 4px;
+    gap: 6px;
   }
-  #w02 .detail-action-card .detail-utility-head h2 { font-size: .86rem; }
+  /* The global board h2 leaves an underline and bottom padding even in this grid. */
+  #w02 .detail-action-card .detail-utility-head h2 {
+    padding: 0;
+    border: 0;
+    font-size: .86rem;
+    line-height: 1.25;
+  }
+  #w02 .detail-action-card .detail-utility-head :is(.detail-utility-affordance, .detail-utility-mobile-glyph) {
+    display: inline-grid;
+    place-items: center;
+  }
+  #w02 .detail-action-card .detail-utility-head .detail-utility-affordance svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
   #w02 .detail-action-card .detail-utility-head .detail-utility-action {
     justify-self: end;
-    padding-inline: 8px;
+    width: 44px;
+    padding: 0;
     background: transparent;
-    white-space: nowrap;
   }
-  #w02 .detail-action-card .detail-utility-icon { width: 1.5rem; height: 1.5rem; }
+  #w02 .detail-action-card .detail-utility-icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    background: transparent;
+  }
+  #w02 .detail-action-card .detail-utility-count { line-height: 1.2; }
   #w02 .detail-action-card :is(.duplicate-empty, .attachment-empty, .work-pause-hint, .attachment-hint) {
     display: none;
   }
-  #w02 .detail-action-card .attachment-pick-full { display: none; }
-  #w02 .detail-action-card .attachment-pick-short { display: flex; white-space: nowrap; }
+  #w02 .detail-action-card :is(.attachment-pick-full, .detail-utility-desktop-glyph) { display: none; }
   #w02 .detail-action-card .attachment-rules { display: block; }
   #w02 .detail-action-card .attachment-rules summary {
     display: list-item;

@@ -232,15 +232,15 @@ const detailUtilityIcons = {
 };
 
 // The same control keeps its handler, accessible name and tab order at both widths.
-function detailActionLabel(glyph, short, full, trailing = false) {
-  const glyphHtml = '<span class="detail-action-label' + (trailing ? ' detail-action-trailing' : '') + '">' + icon(detailUtilityIcons[glyph]);
+function detailActionLabel(glyph, short, full) {
+  const glyphHtml = '<span class="detail-action-label">' + icon(detailUtilityIcons[glyph]);
   if (short === full) return glyphHtml + '</span>' + full;
   return '<span class="detail-action-full">' + full + '</span>' + glyphHtml + '<span>' + short + '</span></span>';
 }
 
-function detailUtilityHeader(id, title, glyph, count, action, short) {
+function detailUtilityHeader(id, title, glyph, count, action, short, mobileGlyph = glyph) {
   return `<div class="detail-utility-head">
-    <span class="detail-utility-icon" aria-hidden="true">${icon(detailUtilityIcons[glyph])}</span>
+    <span class="detail-utility-icon" aria-hidden="true">${mobileGlyph === glyph ? icon(detailUtilityIcons[glyph]) : `<span class="detail-utility-desktop-glyph">${icon(detailUtilityIcons[glyph])}</span><span class="detail-utility-mobile-glyph">${icon(detailUtilityIcons[mobileGlyph])}</span>`}</span>
     <h2 id="${id}"${short ? ' aria-label="' + title + '"' : ""}>${short ? '<span class="detail-action-full">' + title + '</span><span class="detail-action-label" aria-hidden="true">' + short + '</span>' : title}</h2><span class="detail-utility-count">${count}</span>
     ${action}
   </div>`;
@@ -252,8 +252,9 @@ function duplicateSection(group) {
     `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span><small>${representative ? "代表タスク · " : ""}${duplicateStatus[t.status]}</small></a>`;
   const count = group.members.length + Number(Boolean(group.representativeId));
   const select = group.representativeId ? "代表タスクを変更" : "同じ作業のタスクをまとめる";
+  const selectLabel = group.representativeId ? "変更" : "まとめる";
   const action = !group.members.length
-    ? `<button class="detail-utility-action" type="button" data-duplicate-select aria-label="${select}">${detailActionLabel("chevron", group.representativeId ? "変更" : "まとめる", group.representativeId ? "変更" : "まとめる", true)}</button>` : "";
+    ? `<button class="detail-utility-action" type="button" data-duplicate-select aria-label="${select}"><span class="detail-action-full">${selectLabel}</span><span class="detail-utility-affordance">${icon(detailUtilityIcons.chevron)}</span></button>` : "";
   return `<section class="task-duplicates detail-utility" aria-labelledby="duplicate-heading">
     ${detailUtilityHeader("duplicate-heading", "同じ作業のまとめ", "group", count + "件", action, "まとめ")}
     ${group.representative ? `<ul class="detail-utility-list"><li>${relatedLink(group.representative, true)} <button class="detail-utility-quiet" type="button" data-duplicate-detach aria-label="まとめを解除">解除</button></li></ul>` :
@@ -505,8 +506,8 @@ function attachmentSection(helpOpen) {
         `<label class="detail-utility-action attachment-choose">
           <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm" aria-label="ファイルを選ぶ">
           <span class="attachment-pick-full">${icon(detailUtilityIcons.plus)} ファイルを選ぶ</span>
-          <span class="attachment-pick-short" aria-hidden="true">${icon(detailUtilityIcons.clip)} 選ぶ</span>
-        </label>`)}
+          <span class="detail-utility-affordance" aria-hidden="true">${icon(detailUtilityIcons.plus)}</span>
+        </label>`, undefined, "clip")}
       <div class="attachment-selection" hidden>
         <span class="attachment-filename"></span><button class="detail-utility-action" type="submit">添付する</button>
       </div>

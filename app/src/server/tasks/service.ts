@@ -162,6 +162,10 @@ export async function listTasks(
       artifactUrl: taskEvent.artifactUrl,
       ...(includeBoardCompletion
         ? {
+            flowStep: task.flowStep,
+            // Use the revision that generated this occurrence, even after a plan edit.
+            runWorkflow: sql<string | null>`(SELECT r.workflow FROM schedule_revision r
+              WHERE r.schedule_id=${task.scheduleId} AND r.effective_at=${task.revisionAt})`.mapWith(JSON.parse),
             number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`,
             // The terminal event, not task creation, edits, or state timestamps.
             completedAt: sql<Date | null>`CASE WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt),
@@ -392,6 +396,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       return {
         ...a,
         lastSeenAt,
+        connected: Boolean(connected),
         recentlyActive: Boolean(
           connected &&
           lastSeenAt &&
