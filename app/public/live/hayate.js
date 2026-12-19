@@ -114,7 +114,7 @@ function animateHayate(dialog, orb, returning = false, originRect = null) {
 
 // Measure the rendered boundary, including a bird still landing on Todo.
 function todoHayateOrigin(dialog = null) {
-  const landed = document.querySelector("#page-settings:not([hidden]) .settings-hayate");
+  const landed = document.querySelector("#page-settings:not([hidden]) [data-settings-companion-anchor]");
   if (landed && phone.matches) return landed.getBoundingClientRect();
   const todo = document.querySelector("#page-todo:not([hidden])");
   if (!todo || !phone.matches || detailIsOpen()) return null;
@@ -184,7 +184,7 @@ function returnTodoHayate(dialog, flight) {
 function openHayate(orb = null) {
   const companion = window.takaCompanion.current;
   const fromScene = !!orb && !detailIsOpen() &&
-    !!document.querySelector("#page-todo:not([hidden]), #page-settings:not([hidden]) .settings-hayate");
+    !!document.querySelector("#page-todo:not([hidden]), #page-settings:not([hidden]) [data-settings-companion-anchor]");
   const origin = fromScene ? todoHayateOrigin() : null;
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-ask";

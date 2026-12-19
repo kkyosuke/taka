@@ -9,6 +9,11 @@ window.takaCompanion = (() => {
     return [id, { public: Object.freeze({ id, name, front, profile }), courier, template }];
   }));
   const resolve = id => entries.get(id) ?? entries.get(defaultId);
+  const options = Array.from(entries.values(), entry => entry.public);
+  function step(id, direction) {
+    const index = options.indexOf(resolve(id).public);
+    return options[(index + options.length + direction) % options.length];
+  }
   const key = "taka.display.v1";
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key))?.companion; }
@@ -78,5 +83,5 @@ window.takaCompanion = (() => {
   }
   paint();
   document.addEventListener("DOMContentLoaded", paint, { once: true });
-  return Object.freeze({ get current() { return active.public; }, normalize: id => resolve(id).public.id, choose, clone, key });
+  return Object.freeze({ get current() { return active.public; }, normalize: id => resolve(id).public.id, choose, clone, step, key });
 })();

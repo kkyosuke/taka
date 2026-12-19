@@ -1,66 +1,41 @@
-#display-settings .companion-picker {
-  min-inline-size: 0;
-  margin: 14px 0 0;
-  padding: 0;
-  border: 0;
+#settings-content .settings-display-scene .s-page-heading {
+  width: calc(100% - 44px);
 }
-#display-settings .companion-picker legend {
-  padding: 0;
-  font-weight: 650;
+#settings-content .settings-display-scene h1 {
+  flex: 0 1 auto;
 }
-.companion-picker-options {
+.companion-picker {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 6px;
+  grid-template-columns: 44px minmax(46px, 54px) 44px;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  color: #164996;
 }
-#display-settings .companion-picker-options label {
-  position: relative;
-  min-inline-size: 0;
-  margin: 0;
+.companion-picker button {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  color: inherit;
+  background: #f5fbffc9;
+  border: 1px solid #16499636;
+  border-radius: 50%;
   cursor: pointer;
 }
-#display-settings .companion-picker-options input {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
-  z-index: 1;
-  inline-size: 17px;
-  block-size: 17px;
-  margin: 0;
-  accent-color: var(--accent, var(--blue));
-  cursor: pointer;
-}
-.companion-choice {
+.companion-picker button:active { background: #d4eaff; }
+.companion-picker button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.companion-picker button svg { width: 20px; height: 20px; }
+.companion-preview {
   display: grid;
   justify-items: center;
-  align-content: center;
-  gap: 4px;
-  min-block-size: 88px;
-  padding: 9px 8px 6px;
-  border: 1px solid var(--edge, var(--line));
-  border-radius: 12px;
-  color: var(--bright, var(--ink));
-  background: var(--surface, #fff);
+  font-size: 12px;
+  font-weight: 700;
 }
-.companion-choice img {
-  inline-size: 45px;
-  block-size: 45px;
-  object-fit: contain;
-}
-.companion-picker-options input:checked + .companion-choice {
-  border-color: var(--accent, var(--blue));
-  box-shadow: inset 0 0 0 1px var(--accent, var(--blue));
-  background: color-mix(in srgb, var(--accent, var(--blue)) 11%, var(--surface, #fff));
-}
-.companion-picker-options input:focus-visible + .companion-choice {
-  outline: 2px solid var(--accent, var(--blue));
-  outline-offset: 2px;
-}
-@media (forced-colors: active) {
-  .companion-choice { border-color: CanvasText; }
-  .companion-picker-options input:checked + .companion-choice,
-  .companion-picker-options input:focus-visible + .companion-choice {
-    outline: 2px solid Highlight;
-  }
+.companion-preview [role="status"] { color: inherit; }
+#mobile-sky[data-light=night] ~ main .companion-preview { color: #dcecff; }
+.companion-preview img { display: block; object-fit: contain; }
+@media (max-width: 800px) {
+  #settings-content .settings-display-scene .s-page-heading { width: 91%; }
 }

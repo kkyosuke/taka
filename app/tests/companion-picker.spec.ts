@@ -21,36 +21,46 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     const brandImage = await brand.getAttribute("src");
     const ask = (name: string) => header.getByRole("button", {name: name + "に聞く", exact:true});
     const group = page.getByRole("group", {name:"相棒キャラクター"});
-    const hayate = group.getByRole("radio", {name:"ハヤテ"});
-    const nagi = group.getByRole("radio", {name:"ナギ"});
+    const previous = group.getByRole("button", {name:"前のキャラクター"});
+    const next = group.getByRole("button", {name:"次のキャラクター"});
+    const name = group.getByRole("status");
+    const art = group.locator("img");
     const save = page.getByRole("button", {name:"この端末に保存"});
     const orbBird = page.locator("nav .home-icon svg.bird");
     await expect(ask("ハヤテ")).toBeVisible();
     await openDisplay(page);
-    await expect(hayate).toBeChecked();
+    await expect(name).toHaveText("ハヤテ");
     await capture(page, `companion-picker-${width}-hayate`);
-    const cards = await group.locator(".companion-choice").evaluateAll(nodes =>
-      nodes.map(node => {
-        const {left, right, top, width} = node.getBoundingClientRect();
-        return {left, right, top, width};
-      }),
+    const title = page.getByRole("heading", {name:"表示と振動", level:1});
+    const [heading, left, center, right] = await Promise.all(
+      [title, previous, art, next].map(node => node.boundingBox()),
     );
-    expect(cards).toHaveLength(2);
-    expect(cards[0].top).toBeCloseTo(cards[1].top);
-    expect(cards[0].width).toBeCloseTo(cards[1].width, 0);
-    expect(cards[0].right).toBeLessThan(cards[1].left);
-    expect(cards[1].right).toBeLessThanOrEqual(width);
+    expect(heading!.x + heading!.width).toBeLessThanOrEqual(left!.x);
+    expect(left!.x + left!.width).toBeLessThanOrEqual(center!.x);
+    expect(center!.x + center!.width).toBeLessThanOrEqual(right!.x);
+    expect(right!.x + right!.width).toBeLessThanOrEqual(width);
+    expect(Math.abs(center!.y + center!.height / 2 - (heading!.y + heading!.height / 2))).toBeLessThanOrEqual(12);
+    expect(Math.min(left!.width, left!.height, right!.width, right!.height)).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await hayate.focus();
-    await hayate.press("ArrowRight");
-    await expect(nagi).toBeChecked();
+    await previous.focus();
+    await previous.press("Enter");
+    await expect(name).toHaveText("ナギ");
+    await expect(art).toHaveAttribute("src", "/brand/nagi.svg");
+    await expect(previous).toBeFocused();
+    await previous.click();
+    await expect(name).toHaveText("ハヤテ");
+    await next.click();
+    await expect(name).toHaveText("ナギ");
+    await next.click();
+    await expect(name).toHaveText("ハヤテ");
+    await next.click();
     await expect(ask("ハヤテ")).toBeVisible();
     await home.click();
     await expect(page).toHaveURL(/#todo$/);
     await openDisplay(page);
-    await expect(hayate).toBeChecked();
+    await expect(name).toHaveText("ハヤテ");
 
-    await nagi.check();
+    await next.click();
     await save.click();
     await expect(body).toHaveAttribute("data-companion", "nagi");
     await expect(ask("ナギ")).toBeVisible();
@@ -61,9 +71,9 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await page.reload();
     await expect(ask("ナギ")).toBeVisible();
     await openDisplay(page);
-    await expect(nagi).toBeChecked();
+    await expect(name).toHaveText("ナギ");
     await capture(page, `companion-picker-${width}-nagi`);
-    await hayate.check();
+    await previous.click();
     await save.click();
     await expect(ask("ハヤテ")).toBeVisible();
     await expect(brand).toHaveAttribute("src", brandImage!);

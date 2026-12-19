@@ -62,12 +62,28 @@
       navigator.vibrate?.({hold:14, skip:8, sent:[12,45,16]}[kind]);
     } catch { /* Haptics must not interrupt a successful reply. */ }
   };
+  const settings = document.querySelector("#settings-content");
+  function previewCompanion(direction) {
+    const picker = settings.querySelector(".companion-picker");
+    if (!picker) return;
+    const choice = character.step(companion.value, direction);
+    companion.value = choice.id;
+    const image = picker.querySelector("img");
+    const status = picker.querySelector('[role="status"]');
+    if (image.getAttribute("src") !== choice.front) image.setAttribute("src", choice.front);
+    if (status.textContent !== choice.name) status.textContent = choice.name;
+  }
+  settings.addEventListener("click", event => {
+    const button = event.target.closest("button[data-companion-step]");
+    if (button) previewCompanion(Number(button.dataset.companionStep));
+  });
   function showPreferences() {
     theme.value = preferences.theme;
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
     companion.value = preferences.companion;
+    previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
       ? "このブラウザは振動に対応していません。"

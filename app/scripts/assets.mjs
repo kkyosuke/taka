@@ -35,14 +35,8 @@ const companionTemplates = `<div id="companion-artwork" data-default-companion="
     `<template data-companion-id="${id}" data-name="${name}" data-front="/brand/${front}"
       data-profile="/brand/${profile}"${courier ? ` data-courier="${courier}"` : ""}>${svg}</template>`).join("")}
 </div>`;
-const companionChoices = `<fieldset class="companion-picker"><legend>相棒キャラクター</legend>
-  <div class="companion-picker-options">${companions.map(({ id, name, front }) =>
-    `<label><input type="radio" name="companion" value="${id}"${id === defaultCompanion ? " checked" : ""}>
-      <span class="companion-choice"><img src="/brand/${front}" alt=""><span>${name}</span></span>
-    </label>`).join("")}</div>
-</fieldset>`;
 const displaySettings = `<form id="display-settings" hidden>
-    ${companionChoices}
+    <input type="hidden" name="companion">
     <label>スマホの配色<select name="theme">
       <option value="auto">時刻に合わせる（19時〜翌5時は夜）</option>
       <option value="light">ライト</option><option value="dark">ダーク</option>
