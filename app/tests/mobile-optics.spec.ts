@@ -23,7 +23,12 @@ test("初回描画から中央の鷹の左右に同じ余白を確保する", as
     }));
   await page.goto("/?cold#tasks", { waitUntil: "commit" });
   try {
+    // The DOM can have geometry before render-blocking stylesheets have loaded.
+    // Measure the first painted layout while the app script is still gated.
+    await page.waitForFunction(() =>
+      performance.getEntriesByName("first-contentful-paint").length > 0);
     await expect(nav).toBeVisible();
+    await expect(nav.locator(".mobile-board-nav[hidden]")).toHaveCount(2);
     const before = await centers();
     resume();
     await expect(page.locator("#mobile-new-request")).toBeVisible();
