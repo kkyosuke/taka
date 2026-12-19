@@ -462,6 +462,9 @@ async function advanceCard(deck, action) {
   const keyboard = deck.querySelector("button:focus-visible");
   deck.inert = true;
   const sending = action === "deliver";
+  const carryOnPhone = sending && liveBoard && phone.matches && !reducedMotion.matches;
+  // Take the paper from where it was just drawn, even when Send required scrolling.
+  const launchTop = carryOnPhone ? deck.getBoundingClientRect().top : null;
   if (!sending) window.takaPulse?.("skip");
   const cards = $("#cards");
   window.scrollTo(0, 0);
@@ -480,6 +483,8 @@ async function advanceCard(deck, action) {
     deck.classList.add(action, "outgoing");
     if (sending || liveBoard) deck.querySelector(".parcel").prepend(courier);
     cards.append(deck);
+    if (launchTop !== null)
+      deck.style.setProperty("--carry-start", (launchTop - deck.getBoundingClientRect().top) + "px");
     if (next) next.inert = true;
     const target = deck.querySelector(sending ? ".parcel" : "article");
     await Promise.allSettled(target.getAnimations().map((a) => a.finished));

@@ -1103,6 +1103,22 @@ nav .nav-short-label {
   flex: 0 0 calc(7em + 16px);
   white-space: nowrap;
 }
+.board-period {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.board-period::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+#list .board-period {
+  padding: 10px 12px 0;
+}
 .board-history button,
 .board-more button {
   min-height: 44px;

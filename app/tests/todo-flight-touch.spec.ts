@@ -43,7 +43,7 @@ test("着地演出中も実カードは定位置で、すぐタップしてス�
   await expect(page.locator(".paused img")).toBeVisible();
 });
 
-test("1体のハヤテが蹴って次に移り、返信を運んでカードと吹き出しへ戻る", async ({ page }) => {
+test("相棒は1体で、カードを持ち上げてから次のカードや吹き出しへ戻る", async ({ page }, testInfo) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.207" });
   await login(page, "todo-handoff@example.test");
   const { token } = await registerAgent(page, "配達確認");
@@ -99,11 +99,63 @@ test("1体のハヤテが蹴って次に移り、返信を運んでカードと�
   await expect(page.locator("#badge")).toHaveText("2");
 
   for (const target of ["land", "greet"]) {
-    await deck.locator("textarea").fill("進めてください");
-    await deck.locator('button[type="submit"]').tap();
-    await expect(outgoing.locator(".hawk")).toBeVisible();
+    if (target === "greet") {
+      await page.evaluate(() => {
+        (window as Window & { takaCompanion?: { choose(id: string): void } }).takaCompanion?.choose("nagi");
+      });
+    }
+    const input = deck.locator("textarea");
+    const submit = deck.locator('button[type="submit"]');
+    const perched = deck.locator(".todo-perched-bird");
+    await input.fill("進めてください");
+    await submit.scrollIntoViewIfNeeded();
+    const start = (await perched.boundingBox())!;
+    const art = await perched.getAttribute("src");
+    expect(art).toContain(target === "land" ? "mascot.svg" : "nagi.svg");
+    await submit.tap();
+    const carried = outgoing.locator(".todo-perched-bird");
+    await expect(carried).toBeVisible();
+    await expect(carried).toHaveAttribute("src", art!);
+    await expect(outgoing.locator(".hawk")).toBeHidden();
     await expect(birds).toHaveCount(1);
     await expect(greeting).toBeHidden();
+
+    const frame = (time: number) => outgoing.evaluate((el, at) => {
+      for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = at;
+      const bird = el.querySelector(".todo-perched-bird")!.getBoundingClientRect().toJSON();
+      const paper = el.querySelector(".card")!.getBoundingClientRect().toJSON();
+      const duration = el.querySelector(".parcel")!.getAnimations()[0].effect!.getComputedTiming().duration;
+      return { time: at, bird, paper, duration };
+    }, time);
+    const poses = [];
+    for (const time of [0, 100, 204, 220, 236, 500, 690, 875, 1000]) {
+      poses.push(await frame(time));
+      if (process.env.TAKA_CARD_MOTION_EVIDENCE && [0, 220, 500, 690].includes(time)) {
+        await page.screenshot({ path: testInfo.outputPath(target + "-" + time + "ms.png") });
+      }
+    }
+    const [pickup, early, beforeCrouch, crouch, afterCrouch, lift, liftLate, nearExit, exit] = poses;
+    expect(pickup.duration).toBe(1000);
+    expect(pickup.bird.x).toBeCloseTo(start.x, 0);
+    expect(pickup.bird.y).toBeCloseTo(start.y, 0);
+    expect(pickup.bird.width).toBeCloseTo(start.width, 0);
+    expect(Math.abs(early.paper.y - pickup.paper.y)).toBeLessThan(8);
+    expect(Math.abs(crouch.paper.y - beforeCrouch.paper.y)).toBeLessThan(1);
+    expect(Math.abs(afterCrouch.paper.y - crouch.paper.y)).toBeLessThan(1);
+    const center = (rect: DOMRect) => rect.x + rect.width / 2;
+    for (const sample of [lift, liftLate, nearExit]) {
+      expect(center(sample.bird)).toBeGreaterThan(center(crouch.bird));
+      expect(sample.bird.y).toBeLessThan(crouch.bird.y);
+    }
+    const headerBottom = (await page.locator("body > header").boundingBox())!.height;
+    expect(lift.bird.y).toBeGreaterThan(headerBottom - 6);
+    expect(center(liftLate.bird)).toBeGreaterThan(390);
+    expect(exit.paper.x).toBeGreaterThan(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await testInfo.attach(target + "-carry-geometry", {
+      contentType: "application/json",
+      body: Buffer.from(JSON.stringify({ start, poses })),
+    });
     await finish();
     await expect(stage).toHaveAttribute("data-phase", target);
     await expect(birds).toHaveCount(1);
