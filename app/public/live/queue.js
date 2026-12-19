@@ -1,3 +1,12 @@
+// Todo and the companion both include work pending after a handoff or restart.
+// The task list's reply-only lane still reflects the underlying task status.
+function awaitsAgentResume(task) {
+  return !task.paused && (
+    (task.status === "waiting_for_input" && task.latestKind === "reply") ||
+    (task.status === "in_progress" && ["restart", "handoff"].includes(task.controlKind))
+  );
+}
+
 // Rank open questions only. Explicit skips are applied afterwards by the deck.
 function rankQuestions(waiting, downstream, today) {
   const buckets = { urgent: 0, high: 1, normal: 2, low: 3 };

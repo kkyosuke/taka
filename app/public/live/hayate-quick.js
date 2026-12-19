@@ -7,8 +7,7 @@ function hayateTaskIntent(text) {
     /(?:直して|作って|対応して|調べて|確認して)(?:ほしい|ください)?$/.test(value);
 }
 
-function installHayateQuick({ dialog, form, field, section, answer, consent, submit }) {
-  const board = liveBoard.boardId();
+function installHayateQuick({ dialog, form, field, section, answer, consent, submit, board }) {
   const draft = {};
   let offer;
   let nextAsQuestion;
