@@ -7,7 +7,7 @@ test("0件での変更は相棒だけ即時保存し、未保存の表示設定�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "companion-switch");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
-    companion: "retired", theme: "dark", sky: "snow", haptics: false,
+    companion: "retired", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   })));
   await page.goto("/?companion-switch#todo");
   const status = page.locator("#todo-compact-status");
@@ -16,10 +16,12 @@ test("0件での変更は相棒だけ即時保存し、未保存の表示設定�
   const next = picker.getByRole("button", { name: "次のキャラクター" });
   const landscape = () => status.evaluate(el => getComputedStyle(el, "::before").backgroundImage);
   await expect(greeting).toHaveText("お疲れさま！");
+  await expect(greeting).toHaveCSS("font-size", "19.74px");
   expect(await landscape()).toContain("settings-hills.svg#still");
   await page.locator("#profile").click();
   await page.locator("[data-display]:visible").click();
   await page.locator("#display-settings [name=theme]").selectOption("light");
+  await page.locator("#display-settings [name=textSize]").selectOption("largest");
   await page.locator(".companion-picker [data-companion-step='1']").click();
   await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
   await expect(page.locator("body")).toHaveAttribute("data-companion", "hayate");
@@ -33,7 +35,7 @@ test("0件での変更は相棒だけ即時保存し、未保存の表示設定�
   await expect(page.getByRole("button", { name: "ナギに聞く", exact: true })).toBeVisible();
   expect(await landscape()).toContain("settings-coast.svg#still");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("taka.display.v1")!))).toMatchObject({
-    companion: "nagi", theme: "dark", sky: "snow", haptics: false,
+    companion: "nagi", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   });
   await page.reload();
   await expect(greeting).toHaveText("ひと休みしよう。");
