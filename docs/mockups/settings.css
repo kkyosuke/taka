@@ -30,8 +30,9 @@ header {
   flex: none;
   min-height: 44px;
 }
-.brand-mascot {
-  height: 44px;
+.brand-icon {
+  width: 34px;
+  height: 34px;
 }
 .mcp-link {
   color: var(--blue);
@@ -556,8 +557,9 @@ body:has(#page-settings:not([hidden])) {
     height: 53px;
     gap: 4px;
   }
-  .brand-mascot {
-    height: 41px;
+  .brand-icon {
+    width: 30px;
+    height: 30px;
   }
   #settings-menu {
     right: max(12px, calc((100vw - 532px) / 2));

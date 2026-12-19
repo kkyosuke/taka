@@ -2,7 +2,7 @@
 const phone = matchMedia("(max-width: 800px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const courier = document.querySelector("#courier").content.firstElementChild;
-// Reuse the delivery bird, with separate SVG references while both are visible.
+// The orb and the courier need distinct SVG references even when hidden.
 function setupTodoHawk(icon) {
   const bird = courier.querySelector(".bird").cloneNode(true);
   for (const part of bird.querySelectorAll("defs [id]")) {
@@ -421,6 +421,8 @@ async function advanceCard(deck, action) {
   const sending = action === "deliver";
   const cards = $("#cards");
   window.scrollTo(0, 0);
+  // Preserve the launch edge even if the next view has no card toolbar.
+  if (liveBoard) deck.style.setProperty("--card-top", deck.offsetTop + "px");
   // Keep the new card in place underneath the one being carried away.
   if (sending) {
     // Match the talons' position when the user pressed Send.
@@ -432,16 +434,18 @@ async function advanceCard(deck, action) {
   const next = cards.querySelector(".deck");
   if (!reducedMotion.matches) {
     deck.classList.add(action, "outgoing");
-    if (sending) deck.querySelector(".parcel").prepend(courier);
+    if (sending || liveBoard) deck.querySelector(".parcel").prepend(courier);
     cards.append(deck);
     if (next) next.inert = true;
     const target = deck.querySelector(sending ? ".parcel" : "article");
     await Promise.allSettled(target.getAnimations().map((a) => a.finished));
+    const finishedHere = deck.isConnected && currentPage === "todo";
     deck.remove();
     if (next?.isConnected) {
-      if (sending) next.querySelector(".parcel").prepend(courier);
+      if (sending || liveBoard) next.querySelector(".parcel").prepend(courier);
       next.inert = false;
     }
+    if (finishedHere) window.takaTodoFlight?.afterCard(sending);
   }
   if (currentPage !== "todo") return;
   if (keyboard && document.activeElement === document.body) {
