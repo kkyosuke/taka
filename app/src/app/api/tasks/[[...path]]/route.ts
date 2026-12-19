@@ -12,6 +12,7 @@ import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
 import { decideFollowup, followupDetail } from "@/server/tasks/followups";
 import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
 import {
+  snoozeQuestion,
   assignTask,
   boardSnapshot,
   controlTask,
@@ -87,6 +88,8 @@ async function respond(request: Request, context: Context) {
         );
       missing();
     }
+    if (id === "snooze" && path.length === 1 && method === "POST")
+      return json(await snoozeQuestion(db, actor, await parseBody(request)));
     if (id === "todo-notices" && path.length === 1 && method === "POST")
       return json(await markTodoNoticeRead(db, actor, await parseBody(request)));
     if (id === "notifications" && path.length === 1) {

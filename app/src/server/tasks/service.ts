@@ -1,3 +1,5 @@
+import { snooze } from "../db/schema/snooze.ts";
+import { gt } from "drizzle-orm";
 import { workDetail } from "./collaboration.ts";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { replyOptionsSchema } from "@taka/mcp/reply-options";
@@ -261,6 +263,25 @@ export function listProjects(db: TaskDatabase, { boardId }: Actor) {
     .orderBy(asc(project.createdAt));
 }
 
+export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
+  if (!actor.userId) forbidden();
+  fields(input, "questionId", "until");
+  const questionId = value(input.questionId, 128);
+  const until = input.until;
+  if (until !== null && (typeof until !== "number" || !Number.isSafeInteger(until)
+    || until <= Date.now() || until > 253402300799999)) bad();
+  const [current] = await db.select({ id: taskState.taskId }).from(taskState).where(and(
+    eq(taskState.boardId, actor.boardId), eq(taskState.latestKind, "question"),
+    eq(taskState.latestEventId, questionId), eq(taskState.status, "waiting_for_input"),
+  ));
+  if (!current) conflict();
+  // A concurrent reply makes the old question invisible, never hiding its successor.
+  if (until === null) await db.delete(snooze).where(eq(snooze.questionId, questionId));
+  else await db.insert(snooze).values({ questionId, until: new Date(until) })
+    .onConflictDoUpdate({ target: snooze.questionId, set: { until: new Date(until) } });
+  return { questionId, until };
+}
+
 export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
@@ -325,6 +346,10 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
+    snoozed: await db.select({ questionId: snooze.questionId, until: snooze.until })
+      .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
+      .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),
+        eq(taskState.status, "waiting_for_input"), gt(snooze.until, now))),
     readyPrerequisites: readyPrerequisites(tasks, agents, now),
     agents: agents.map((a) => {
       const lastSeenAt = [a.lastUsedAt, a.oauthUsedAt].reduce<Date | null>(

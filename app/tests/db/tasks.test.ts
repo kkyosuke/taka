@@ -15,6 +15,7 @@ import {
   writeTask,
   saveRequest,
   boardSnapshot,
+  snoozeQuestion,
 } from "../../src/server/tasks/service.ts";
 import {
   artifact,
@@ -142,6 +143,12 @@ test("複数の AI が依頼を共有し、人の判断を待ってから作業�
     version: 1,
     message: "全件？",
   });
+  const later = { questionId: q.latestEventId, until: Date.now() + 60000 };
+  await assert.rejects(snoozeQuestion(db, worker, later), { status: 403 });
+  await assert.rejects(snoozeQuestion(db, await owner("v"), later), { status: 409 });
+  await assert.rejects(snoozeQuestion(db, human, { ...later, until: 0 }), { status: 400 });
+  await snoozeQuestion(db, human, later);
+  assert.equal((await boardSnapshot(db, human)).snoozed.length, 1);
   const answer = { questionId: q.latestEventId, version: 2, message: "はい" };
   await assert.rejects(recordEvent(db, worker, id, "replies", answer), {
     status: 403,
@@ -151,6 +158,7 @@ test("複数の AI が依頼を共有し、人の判断を待ってから作業�
     { status: 400 },
   );
   const answered = await recordEvent(db, human, id, "replies", answer);
+  assert.deepEqual((await boardSnapshot(db, human)).snoozed, []);
   assert.equal(answered.status, "waiting_for_input");
   await assert.rejects(recordEvent(db, human, id, "replies", answer), {
     status: 409,
