@@ -183,6 +183,13 @@
       "when": 1797647612112,
       "tag": "0025_question_snooze",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797652796872,
+      "tag": "0026_hayate_decision",
+      "breakpoints": true
     }
   ]
 }

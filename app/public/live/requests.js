@@ -1,8 +1,16 @@
 // The draft stays outside the periodically refreshed board and task detail.
 let mobileCreationDraft;
+// Read on submission so a preference change in another tab takes effect.
+function geminiPermission() {
+  const geminiBoardId = liveBoard.geminiBoardId();
+  try {
+    if (geminiBoardId && localStorage.getItem("taka:gemini:v1:" + geminiBoardId) === "yes")
+      return { geminiBoardId };
+  } catch { /* Browser storage unavailable. Use local history only. */ }
+  return {};
+}
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
-  const geminiBoardId = fromMobileAdd && liveBoard.geminiBoardId();
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
@@ -23,12 +31,6 @@ function editRequest(projects, task, parentId, createHost) {
     </div>
     <div data-quick-fields>
       <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-      <p>ハヤテが完了実績から担当 AI を選びます。担当はあとから変更できます。</p>
-      ${geminiBoardId ? `<label class="gemini-choice">
-        <input type="checkbox" name="useGemini" autocomplete="off" aria-describedby="gemini-note">
-        <span>Gemini で担当候補を確認する</span>
-      </label>
-      <small id="gemini-note">分類・匿名の候補番号・実績件数だけを送ります。この端末でボードごとに選択を保存します。</small>` : ""}
     </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
@@ -62,18 +64,6 @@ function editRequest(projects, task, parentId, createHost) {
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const quickText = form.elements.quickText;
-  const useGemini = form.elements.useGemini;
-  if (useGemini) {
-    const key = "taka:gemini:v1:" + geminiBoardId;
-    try { useGemini.checked = localStorage.getItem(key) === "yes"; }
-    catch { useGemini.checked = false; }
-    useGemini.onchange = () => {
-      try {
-        if (useGemini.checked) localStorage.setItem(key, "yes");
-        else localStorage.removeItem(key);
-      } catch { /* With storage disabled the choice applies to this form only. */ }
-    };
-  }
   const modes = form.querySelectorAll("[data-request-mode]");
   const error = form.querySelector('[role="alert"]');
   const requestId = task ? null : crypto.randomUUID();
@@ -150,20 +140,6 @@ function editRequest(projects, task, parentId, createHost) {
   form
     .querySelectorAll('button[type="button"]:not([data-request-mode])')
     .forEach((b) => (b.onclick = cancel));
-  if (!task && !parentId) {
-    bindTemplates(form, () => quickMode, item => {
-      if (item.quick) {
-        quickText.value = item.description;
-        quickText.setCustomValidity("");
-      } else {
-        title.value = item.title;
-        title.setCustomValidity("");
-        description.value = item.description;
-        form.elements.priority.value = item.priority;
-        projectId.value = item.projectId || "";
-      }
-    });
-  }
   if (createHost) {
     editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
   } else {
@@ -221,7 +197,7 @@ function editRequest(projects, task, parentId, createHost) {
           })
         : await liveBoard.api("requests", "POST", quickMode
             ? { quickText: quickText.value, requestId: draft.quickId,
-                ...(useGemini?.checked ? { geminiBoardId } : {}) }
+                ...geminiPermission() }
             : { ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (draft) {
@@ -263,100 +239,4 @@ function editRequest(projects, task, parentId, createHost) {
     }
   };
   if (!createHost) editor.showModal();
-}
-
-// Templates contain reusable text and classification only. Never copy live
-// deadlines, dependencies, assignees, or the original submission key.
-function bindTemplates(form, isQuick, apply) {
-  const panel = document.createElement("details");
-  panel.className = "request-templates";
-  panel.innerHTML = `<summary>依頼テンプレート</summary>
-    <div data-saved></div>
-    <label>テンプレート名<input maxlength="60" autocomplete="off" placeholder="例　毎週のレビュー"></label>
-    <button type="button" class="detail-utility-action">今の内容を保存</button>
-    <p role="status"></p>`;
-  form.querySelector("footer").before(panel);
-  const list = panel.querySelector("[data-saved]");
-  const input = panel.querySelector("input");
-  const save = panel.querySelector("button");
-  const status = panel.querySelector("[role=status]");
-  let items = [];
-  function render() {
-    const choices = items.filter((item) => item.quick === isQuick());
-    list.replaceChildren();
-    if (!choices.length) list.textContent = "この作成方法のテンプレートはありません。";
-    for (const item of choices) {
-      const line = document.createElement("div");
-      const use = document.createElement("button");
-      use.type = "button";
-      use.className = "detail-utility-action";
-      use.textContent = item.name;
-      use.onclick = () => {
-        if (
-          (isQuick()
-            ? form.elements.quickText.value
-            : form.elements.title.value || form.elements.description.value) &&
-          !confirm("入力中の文章と分類を置き換えますか？ 期限や先行タスクはそのままです。")
-        )
-          return;
-        apply(item);
-        panel.open = false;
-        panel.querySelector("summary").focus();
-      };
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "detail-utility-quiet";
-      remove.textContent = "削除";
-      remove.setAttribute("aria-label", item.name + " を削除");
-      remove.onclick = () => {
-        if (confirm(item.name + " を削除しますか？")) void refresh("DELETE", "/" + item.id);
-      };
-      line.append(use, remove);
-      list.append(line);
-    }
-  }
-  async function refresh(method = "GET", suffix = "", data) {
-    if (save.disabled) return;
-    save.disabled = list.inert = true;
-    status.textContent = "読み込み中…";
-    try {
-      items = (await liveBoard.api("templates" + suffix, method, data)).templates;
-      render();
-      if (method === "POST") input.value = "";
-      status.textContent = method === "POST" ? "保存しました。" : "";
-    } catch (e) {
-      status.textContent = e.message;
-    } finally {
-      save.disabled = list.inert = false;
-    }
-  }
-  input.onkeydown = (event) => {
-    if (event.key === "Enter" && !event.isComposing) {
-      event.preventDefault();
-      save.click();
-    }
-  };
-  save.onclick = () => {
-    const fields = form.elements;
-    const quick = isQuick();
-    if (!input.value.trim() || !(quick ? fields.quickText : fields.title).value.trim()) {
-      status.textContent = "依頼の内容とテンプレート名を入力してください。";
-      return;
-    }
-    void refresh("POST", "", {
-      name: input.value,
-      quick,
-      title: quick ? "" : fields.title.value,
-      description: quick ? fields.quickText.value : fields.description.value,
-      projectId: quick ? null : fields.projectId.value || null,
-      priority: quick ? "normal" : fields.priority.value,
-    });
-  };
-  panel.ontoggle = () => {
-    if (panel.open) void refresh();
-  };
-  for (const button of form.querySelectorAll("[data-request-mode]"))
-    button.addEventListener("click", () => {
-      if (panel.open) render();
-    });
 }
