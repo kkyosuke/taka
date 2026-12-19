@@ -713,54 +713,6 @@ body:has(#request-editor[open]) {
   flex: none;
   accent-color: var(--blue);
 }
-.request-composer .auto-assignment {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.request-composer .auto-assignment input {
-  appearance: none;
-  position: relative;
-  width: 42px;
-  height: 24px;
-  padding: 0;
-  margin-inline-start: auto;
-  border: 1px solid #64748b;
-  border-radius: 99px;
-  background: #64748b;
-  cursor: pointer;
-}
-.auto-assignment input::before {
-  content: "";
-  position: absolute;
-  inset: 3px auto 3px 3px;
-  width: 16px;
-  border-radius: 50%;
-  background: white;
-}
-.auto-assignment input:checked {
-  background: var(--blue);
-  border-color: var(--blue);
-}
-.auto-assignment input:checked::before { left: 21px; }
-.auto-assignment input:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-.switch-state {
-  min-width: 2em;
-  color: var(--muted);
-  font-size: 13px;
-}
-.switch-state > :last-child,
-.auto-assignment input:checked + .switch-state > :first-child { display: none; }
-.auto-assignment input:checked + .switch-state > :last-child { display: inline; color: var(--blue); }
-#auto-assignment-note,
-#auto-assignment-provider { line-height: 1.5; }
-@media (forced-colors: active) {
-  .request-composer .auto-assignment input { appearance: auto; }
-  .auto-assignment input::before { display: none; }
-}
 .row .meta,
 .detail-labels,
 .task-buttons,
@@ -1525,6 +1477,34 @@ taka-install {
   display: grid;
   gap: 8px;
 }
+#w02 .hayate-result {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: #f2f6ff;
+  border-radius: 13px;
+  font-size: 14px;
+  color: #203957;
+}
+#w02 .hayate-result > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#w02 .hayate-result p {
+  margin: 6px 0 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#w02 .hayate-result span {
+  font-size: 12px;
+  font-weight: bold;
+  color: #3d567a;
+}
+#w02 [data-gemini-status="confirmed"] { color: #006849; }
+#w02 [data-gemini-status="checking"] { color: #134fc5; }
+#w02 [data-gemini-status="failed"], #w02 [data-gemini-status="declined"] { color: #8b450a; }
 .request-composer :is([data-detailed-fields], [data-quick-fields])[hidden] {
   display: none;
 }
@@ -1919,14 +1899,14 @@ taka-install {
   line-height: 1.55;
 }
 #work-inbox { margin-block: 0 12px; padding-block: 2px; }
-#work-inbox summary, .work-card summary, .request-templates summary {
+#work-inbox summary, .work-card summary {
   cursor: pointer;
   color: #2151a6;
   font-weight: 650;
   padding-block: 11px;
 }
 #work-inbox b { margin-left: 5px; background: #fff0c6; color: #8e4b06; border-radius: 14px; padding: 2px 8px; }
-#work-inbox > div, .work-buttons, .work-dialog header, .request-templates [data-saved] > div {
+#work-inbox > div, .work-buttons, .work-dialog header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1950,7 +1930,7 @@ taka-install {
 .work-card p { margin: 6px 0; white-space: pre-wrap; font-size: .87rem; }
 .work-card p[role="alert"] { color: #9e2636; }
 .work-card ol { padding-left: 22px; }
-.work-card li p, .work-card h3 + p, .work-buttons + p, .request-templates [data-saved] { color: #506483; font-size: .82rem; }
+.work-card li p, .work-card h3 + p, .work-buttons + p { color: #506483; font-size: .82rem; }
 .work-card label { display: block; font-size: .85rem; font-weight: 600; }
 .work-card :is(select,textarea), .work-dialog select {
   display: block;
@@ -1978,10 +1958,6 @@ taka-install {
   cursor: pointer;
 }
 .attachment-share[aria-pressed="true"] { color: #1751b7; background: #ecf4ff; }
-.request-templates [data-saved] > div { margin-bottom: 6px; }
-.request-templates [data-saved] button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.request-templates input { margin-block: 5px; }
-.request-templates p:empty { display: none; }
 @media (max-width: 800px) {
   #work-inbox:not([hidden]) { margin-top: 12px; }
   .task-attachments .detail-utility-quiet { padding-inline: .35rem; }
@@ -2005,4 +1981,52 @@ taka-install {
   border-radius: 12px;
   padding: 2px 7px;
   margin-left: 3px;
+}
+
+.request-composer .auto-assignment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.request-composer .auto-assignment input {
+  appearance: none;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  margin-inline-start: auto;
+  border: 1px solid #64748b;
+  border-radius: 99px;
+  background: #64748b;
+  cursor: pointer;
+}
+.auto-assignment input::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 16px;
+  border-radius: 50%;
+  background: white;
+}
+.auto-assignment input:checked {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.auto-assignment input:checked::before { left: 21px; }
+.auto-assignment input:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.switch-state {
+  min-width: 2em;
+  color: var(--muted);
+  font-size: 13px;
+}
+.switch-state > :last-child,
+.auto-assignment input:checked + .switch-state > :first-child { display: none; }
+.auto-assignment input:checked + .switch-state > :last-child { display: inline; color: var(--blue); }
+#auto-assignment-note { line-height: 1.5; }
+@media (forced-colors: active) {
+  .request-composer .auto-assignment input { appearance: auto; }
+  .auto-assignment input::before { display: none; }
 }

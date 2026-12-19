@@ -94,9 +94,54 @@ async function showArtifacts(id) {
   more.className = "detail-utility-quiet";
   more.textContent = "さらに読み込む";
   const files = [];
-  list.onchange = () => {
+  const compare = document.createElement("button");
+  compare.className = "detail-utility-action";
+  compare.textContent = "変更前と比較";
+  compare.hidden = true;
+  const before = document.createElement("select");
+  before.setAttribute("aria-label", "比較元の成果物");
+  before.hidden = true;
+  const scrubber = document.createElement("div");
+  scrubber.className = "comparison-slider";
+  scrubber.innerHTML = `<button type="button" data-position="100">変更前</button>
+    <input type="range" min="0" max="100" value="50" aria-label="変更前を表示する割合">
+    <button type="button" data-position="0">変更後</button>`;
+  const range = scrubber.querySelector("input");
+  range.oninput = () => {
+    preview.style.setProperty("--split", range.value + "%");
+    range.setAttribute("aria-valuetext", `変更前 ${range.value}%、変更後 ${100 - range.value}%`);
+  };
+  for (const button of scrubber.querySelectorAll("button")) {
+    button.onclick = () => {
+      range.value = button.dataset.position;
+      range.oninput();
+    };
+  }
+  const frame = (file, label) => {
+    const block = document.createElement("div");
+    const caption = document.createElement("strong");
+    caption.textContent = label + "　" + file.name;
+    block.append(caption,previewElement(file, base + "/" + encodeURIComponent(file.id)));
+    return block;
+  };
+  before.onchange = list.onchange = () => {
     const file = files[list.selectedIndex];
-    preview.replaceChildren(previewElement(file, base + "/" + encodeURIComponent(file.id)));
+    if (before.hidden) {
+      preview.replaceChildren(previewElement(file, base + "/" + encodeURIComponent(file.id)));
+      return;
+    }
+    if (before.value === list.value) before.selectedIndex = list.selectedIndex === 0 ? 1 : 0;
+    for (const option of before.options) option.disabled = option.value === list.value;
+    preview.replaceChildren(frame(files[before.selectedIndex],"変更前"),frame(file,"変更後"));
+    range.value = "50";
+    range.oninput();
+  };
+  compare.onclick = () => {
+    before.hidden = !before.hidden;
+    box.classList.toggle("comparing", !before.hidden);
+    compare.textContent = before.hidden ? "変更前と比較" : "比較を閉じる";
+    if (!before.hidden) before.selectedIndex = Math.min(list.selectedIndex + 1,files.length - 1);
+    list.onchange();
   };
   let cursor;
   async function load() {
@@ -110,14 +155,16 @@ async function showArtifacts(id) {
       if (!box.open) return;
       for (const file of data.attachments) {
         files.push(file);
+        before.add(new Option(file.name + " · " + formatTime(file.submittedAt), file.id));
         list.add(new Option(file.name + " · " + formatTime(file.submittedAt), file.id));
       }
+      compare.hidden = files.length < 2;
       if (!files.length) {
         body.textContent = "成果物は削除されました。";
         return;
       }
       if (!cursor) {
-        body.replaceChildren(list, more, preview);
+        body.replaceChildren(list, more, compare, before, scrubber, preview);
         list.onchange();
       }
       cursor = data.cursor;

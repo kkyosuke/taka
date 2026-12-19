@@ -28,6 +28,9 @@ export const project = sqliteTable(
     name: text("name").notNull(),
     color: text("color").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    defaults: text("defaults", {mode:"json"}).$type<{
+      agentId: string | null; instructions: string; icon: string | null;
+    }>(),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (t) => [
@@ -53,6 +56,7 @@ export const agent = sqliteTable(
     name: text("name").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     disabledAt: integer("disabled_at", { mode: "timestamp_ms" }),
+    lastPatrolAt: integer("last_patrol_at", {mode:"timestamp_ms"}),
     routeIntake: integer("route_intake", { mode: "boolean" }).notNull().default(false),
     manageProjects: integer("manage_projects", { mode: "boolean" })
       .notNull()

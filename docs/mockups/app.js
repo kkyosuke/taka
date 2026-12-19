@@ -141,9 +141,10 @@ function renderTodo() {
     });
     return;
   }
-  const waiting = orderTodoWaiting(questions.filter((r) => r.k === 2 && !r.reply));
+  const openQuestions = questions.filter((r) => r.k === 2 && !r.reply);
+  const waiting = orderTodoWaiting(liveBoard ? showLater(openQuestions) : openQuestions);
   const n = waiting.length;
-  const emptyState = liveBoard && !answered && n === 0 ? liveBoard.todoEmptyStatus() : "";
+  const emptyState = liveBoard && !answered && !openQuestions.length ? liveBoard.todoEmptyStatus() : "";
   const compact = phone.matches && ["ready", "setup"].includes(emptyState);
   if (liveBoard) {
     $("#page-todo").toggleAttribute("data-todo-compact", compact);
@@ -163,6 +164,7 @@ function renderTodo() {
   $("#attention").innerHTML = `返信待ち ${n} 件 ${arrow}`;
   $("#prompt").innerHTML = n
     ? `<strong>返信待ちのタスクが <b>${n}</b> 件あります</strong><small>カードから担当 AI に直接返信できます。</small>`
+    : openQuestions.length ? "<strong>あとで確認する質問があります</strong>"
     : emptyState === "stale"
       ? "<strong>返信待ちを確認できませんでした</strong>"
       : liveBoard
@@ -170,14 +172,14 @@ function renderTodo() {
         : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
   tabs(
     "#inbox",
-    [`返信待ち <b>${n}</b>`, `返信済み <b>${questions.length - n}</b>`],
+    [`返信待ち <b>${n}</b>`, `返信済み <b>${questions.length - openQuestions.length}</b>`],
     Number(answered),
     (i) => {
       answered = !!i;
       renderTodo();
     },
   );
-  setTodoReplyHistory((phone.matches && answered) || compact || questions.length !== n);
+  setTodoReplyHistory((phone.matches && answered) || compact || questions.length !== openQuestions.length);
   $("#position").textContent = "";
   $("#position").removeAttribute("aria-label");
   const cards = $("#cards");
@@ -194,6 +196,7 @@ function renderTodo() {
         card.insertAdjacentHTML("beforeend", `<div class="todo-context-slot">${todoContext(visible[index])}</div>`),
       );
     }
+    if (!answered) bindLater(cards, visible);
     const remeasure = bindTodoQuestions(cards);
     restoreFocus();
     restoreContextFocus();
@@ -222,7 +225,8 @@ function renderTodo() {
       )
       .join("") ||
     (compact ? "" : ["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")
-      : emptyState === "stale" ? '<div class="todo-empty-unavailable"></div>'
+      : !answered && openQuestions.length ? ""
+    : emptyState === "stale" ? '<div class="todo-empty-unavailable"></div>'
       : `<div class="empty">${answered ? "まだ返信したタスクはありません" : '<a href="#tasks">タスク一覧を見る →</a>'}</div>`);
   cards
     .querySelectorAll("[data-todo-reply], .mine p")
@@ -307,12 +311,13 @@ function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
   const exactNumber = isTaskNumberQuery(q);
+  const historyIds = liveBoard?.searchConversation(exactNumber ? "" : q);
   const matches = rows.filter(
     (r) =>
       (!agent ||
         (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none") : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
-      (exactNumber ? taskCode(r) === q : [
+      (exactNumber ? taskCode(r) === q : historyIds?.has(r.id) || [
         taskCode(r),
         `TK-${r.id}`,
         r.raw?.title ?? r.title,
@@ -388,7 +393,7 @@ function renderBoard() {
   const taskSnippet = (r) =>
     `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
-    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) => {
     const assign = liveBoard && r.raw.status === "pending";
     return `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
@@ -397,7 +402,7 @@ function renderBoard() {
         ${taskSnippet(r)}
         <div class="meta"><span class="task-number">${taskCode(r)}</span>
           ${r.raw?.stalled ? stallTag : boardStatusTag(r)}
-          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}
+          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}
           <time>${time(r)}</time>
         </div>
         ${assign ? liveBoard.assignmentButton(r) : ""}

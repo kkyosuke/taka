@@ -12,6 +12,8 @@ import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
 import { decideFollowup, followupDetail } from "@/server/tasks/followups";
 import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
 import {
+  snoozeQuestion,
+  searchHistory,
   assignTask,
   boardSnapshot,
   controlTask,
@@ -87,6 +89,10 @@ async function respond(request: Request, context: Context) {
         );
       missing();
     }
+    if (id === "search" && path.length === 1 && method === "POST")
+      return json(await searchHistory(db,actor,await parseBody(request)));
+    if (id === "snooze" && path.length === 1 && method === "POST")
+      return json(await snoozeQuestion(db, actor, await parseBody(request)));
     if (id === "todo-notices" && path.length === 1 && method === "POST")
       return json(await markTodoNoticeRead(db, actor, await parseBody(request)));
     if (id === "notifications" && path.length === 1) {
@@ -105,8 +111,7 @@ async function respond(request: Request, context: Context) {
       if (path.length === 1) {
         if (id === "board") return json({
           ...await boardSnapshot(db, actor),
-          quickBoardId: actor.userId ? actor.boardId : undefined,
-          geminiBoardId: actor.userId && intakeAdvisor() ? actor.boardId : undefined,
+          geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
           hayateUsesGemini: (hayateEnv() as {TAKA_STAGE?:string}).TAKA_STAGE==="dev" && Boolean(intakeAdvisor()),
         });
         const record = await detail(db, actor, id);

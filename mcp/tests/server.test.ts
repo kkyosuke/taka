@@ -673,3 +673,9 @@ test("連携：画像の返却と成果物だけの大きなリクエストを�
     413,
   );
 });
+
+test("get_task accepts a single positive task number", async () => {
+  assert.equal((await call("get_task", {task_number:103})).structuredContent.id, "#103");
+  for (const args of [{}, {task_number:0}, {task_number:1.5}, {task_number:3,task_id:"id"}])
+    assert.equal((await call("get_task", args)).isError,true);
+});

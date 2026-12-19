@@ -17,6 +17,12 @@ import { schedule, scheduleRevision } from "./schedule.ts";
 
 export const priorities = ["urgent", "high", "normal", "low"] as const;
 
+export type HayateDecision = {
+  reserved?: true;
+  gemini: "off" | "waiting" | "checking" | "skipped" | "confirmed" | "declined" | "failed" | "unavailable";
+  reason: string;
+};
+
 export const task = sqliteTable(
   "task",
   {
@@ -29,6 +35,7 @@ export const task = sqliteTable(
       .notNull()
       .default("normal"),
     dueOn: text("due_on"),
+    flowStep: integer("flow_step"),
     parentId: text("parent_id").references((): AnySQLiteColumn => task.id),
     dependencyIds: text("dependency_ids", { mode: "json" })
       .$type<string[]>()
@@ -52,6 +59,7 @@ export const task = sqliteTable(
     intake: integer("intake", { mode: "boolean" }).notNull().default(false),
     intakeRoutingReason: text("intake_routing_reason"),
     hayateUntil: integer("hayate_until", { mode: "timestamp_ms" }),
+    hayateDecision: text("hayate_decision", { mode: "json" }).$type<HayateDecision>(),
     quickRequest: integer("quick_request", { mode: "boolean" }).notNull().default(false),
     quickProjectLocked: integer("quick_project_locked", { mode: "boolean" }).notNull().default(false),
     quickProjectReason: text("quick_project_reason"),
@@ -80,6 +88,7 @@ export const task = sqliteTable(
         scheduleRevision.effectiveAt,
       ],
     }),
+    uniqueIndex("task_flow_step_uidx").on(t.parentId,t.flowStep),
     index("task_parent_idx").on(t.parentId),
     index("task_duplicate_idx").on(t.boardId, t.duplicateOf),
     uniqueIndex("task_retry_uidx").on(t.retryOf),

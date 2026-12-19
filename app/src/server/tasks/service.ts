@@ -1,3 +1,5 @@
+import { snooze } from "../db/schema/snooze.ts";
+import { gt } from "drizzle-orm";
 import { workDetail } from "./collaboration.ts";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { replyOptionsSchema } from "@taka/mcp/reply-options";
@@ -138,6 +140,7 @@ export async function listTasks(
       stallAt: taskState.stallAt,
       pendingProposal: sql<number>`EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`.mapWith(Boolean),
       ...(actor.userId ? {
+        hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
           AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${Date.now()} THEN 'classifying' ELSE 'manual' END END`,
         pendingFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean),
@@ -198,7 +201,9 @@ export async function listTasks(
           : undefined,
         tag ? eq(task.projectId, tag) : undefined,
         search
-          ? sql`instr(lower(${task.title} || ' ' || ${task.description} || ' ' || coalesce(${taskEvent.body},'')),lower(${search})) > 0`
+          ? sql`(instr(lower(${task.title} || ' ' || ${task.description}),lower(${search})) > 0 or exists (
+              select 1 from task_event history where history.task_id = ${task.id}
+              and instr(lower(history.body),lower(${search})) > 0))`
           : undefined,
       ),
     )
@@ -242,6 +247,14 @@ export function isStalled(
 }
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
+  if (actor.agentId && /^#[1-9][0-9]*$/.test(id)) {
+    const number = Number(id.slice(1));
+    if (!Number.isSafeInteger(number)) bad();
+    const [found] = await db.select({id:taskNumber.taskId}).from(taskNumber)
+      .where(and(eq(taskNumber.boardId, actor.boardId), eq(taskNumber.number, number)));
+    if (!found) missing();
+    id = found.id;
+  }
   const [item] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!item) missing();
   // A concurrent event belongs to the next version, not this snapshot.
@@ -250,15 +263,49 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     .from(taskEvent)
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  return { ...item, events, ...await workDetail(db, actor, item) };
+  const [prefs] = item.projectId ? await db.select({ defaults: project.defaults }).from(project)
+    .where(and(eq(project.boardId, actor.boardId), eq(project.id, item.projectId))) : [];
+  const defaults = prefs?.defaults;
+  return { ...item, events, ...await workDetail(db, actor, item),
+    ...(defaults ? {projectGuidance: {instructions: defaults.instructions}} : {}) };
+
 }
 
-export function listProjects(db: TaskDatabase, { boardId }: Actor) {
+export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
   return db
-    .select({ id: project.id, name: project.name, color: project.color })
+    .select({ id: project.id, name: project.name, color: project.color, ...(userId ? {defaults:project.defaults} : {}) })
     .from(project)
     .where(and(eq(project.boardId, boardId), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
+}
+
+export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input) {
+  if (!actor.userId) forbidden();
+  fields(input,"q");
+  const q = value(input.q,500);
+  const matches = await db.select({id:task.id}).from(task)
+    .innerJoin(taskEvent,eq(taskEvent.taskId,task.id))
+    .where(and(eq(task.boardId,actor.boardId),sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
+  return [...new Set(matches.map(row => row.id))];
+}
+
+export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
+  if (!actor.userId) forbidden();
+  fields(input, "questionId", "until");
+  const questionId = value(input.questionId, 128);
+  const until = input.until;
+  if (until !== null && (typeof until !== "number" || !Number.isSafeInteger(until)
+    || until <= Date.now() || until > 253402300799999)) bad();
+  const [current] = await db.select({ id: taskState.taskId }).from(taskState).where(and(
+    eq(taskState.boardId, actor.boardId), eq(taskState.latestKind, "question"),
+    eq(taskState.latestEventId, questionId), eq(taskState.status, "waiting_for_input"),
+  ));
+  if (!current) conflict();
+  // A concurrent reply makes the old question invisible, never hiding its successor.
+  if (until === null) await db.delete(snooze).where(eq(snooze.questionId, questionId));
+  else await db.insert(snooze).values({ questionId, until: new Date(until) })
+    .onConflictDoUpdate({ target: snooze.questionId, set: { until: new Date(until) } });
+  return { questionId, until };
 }
 
 export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
@@ -272,6 +319,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       name: agent.name,
       manageProjects: agent.manageProjects,
       routeIntake: agent.routeIntake,
+      lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,
       oauthExpiresAt: mcpGrant.expiresAt,
       oauthUsedAt: mcpGrant.lastUsedAt,
@@ -325,6 +373,11 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   const schedules = await listSchedules(db, actor, undefined, now);
   return {
     tasks,
+    boardId,
+    snoozed: await db.select({ questionId: snooze.questionId, until: snooze.until })
+      .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
+      .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),
+        eq(taskState.status, "waiting_for_input"), gt(snooze.until, now))),
     readyPrerequisites: readyPrerequisites(tasks, agents, now),
     agents: agents.map((a) => {
       const lastSeenAt = [a.lastUsedAt, a.oauthUsedAt].reduce<Date | null>(
@@ -607,18 +660,18 @@ export async function saveRequest(
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const quick = !id && Object.hasOwn(input, "quickText");
-  const useGemini = quick && Object.hasOwn(input, "geminiBoardId");
-  // Calls from older clients keep their local routing behavior. The new UI sends an explicit choice.
-  const autoAssign = quick && input.autoAssign !== false;
+  // Legacy QUICK clients omitted the choice and still route automatically.
+  const autoAssign = quick && input.autoAssign !== false && input.assignedAgentId == null;
+  const useGemini = autoAssign && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "requestId", "geminiBoardId", "autoAssign");
+    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign");
     if ("autoAssign" in input && typeof input.autoAssign !== "boolean") bad();
-    if (useGemini && (!autoAssign || input.geminiBoardId !== boardId)) bad();
+    if (useGemini && input.geminiBoardId !== boardId) bad();
     const text = value(input.quickText, 10000);
     // Preserve the full brief; use only the first line as a readable title.
     const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
       .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-    input = { requestId: input.requestId, title, description: text, intake: autoAssign };
+    input = { requestId: input.requestId, title, description: text, intake: autoAssign, assignedAgentId: input.assignedAgentId };
   }
   fields(
     input,
@@ -626,11 +679,19 @@ export async function saveRequest(
     "description",
     "projectId",
     ...planFields,
-    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake"]),
+    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake", "assignedAgentId"]),
   );
   const attrs = await taskFields(db, actor, input, !!id);
   if (!id) {
     if ("intake" in input && typeof input.intake !== "boolean") bad();
+    const assignedAgentId = input.assignedAgentId == null ? null : value(input.assignedAgentId, 128);
+    if (assignedAgentId) {
+      if (!quick && input.intake) bad("受付方法と担当のどちらかを指定してください。");
+      const [available] = await db.select({ id: agent.id }).from(agent).where(and(
+        eq(agent.boardId, boardId), eq(agent.id, assignedAgentId), isNull(agent.disabledAt),
+      ));
+      if (!available) bad("有効な担当 AI を選択してください。");
+    }
     const intake = input.intake === true;
     const requestId = value(input.requestId, 36);
     if (
@@ -648,7 +709,11 @@ export async function saveRequest(
         requestId,
         intake,
         quickRequest: quick,
+        assignedAgentId,
         hayateUntil: autoAssign && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
+        hayateDecision: autoAssign && onQuickCreated
+          ? { gemini: useGemini ? "waiting" : "off", reason: "" }
+          : null,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,
@@ -670,6 +735,7 @@ export async function saveRequest(
       saved.title !== attrs.title ||
       saved.intake !== intake ||
       saved.quickRequest !== quick ||
+      (assignedAgentId !== null && saved.assignedAgentId !== assignedAgentId) ||
       saved.description !== attrs.description ||
       (!quick && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||

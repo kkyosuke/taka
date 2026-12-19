@@ -15,6 +15,7 @@ import {
   writeTask,
   saveRequest,
   boardSnapshot,
+  snoozeQuestion,
 } from "../../src/server/tasks/service.ts";
 import {
   artifact,
@@ -142,6 +143,12 @@ test("複数の AI が依頼を共有し、人の判断を待ってから作業�
     version: 1,
     message: "全件？",
   });
+  const later = { questionId: q.latestEventId, until: Date.now() + 60000 };
+  await assert.rejects(snoozeQuestion(db, worker, later), { status: 403 });
+  await assert.rejects(snoozeQuestion(db, await owner("v"), later), { status: 409 });
+  await assert.rejects(snoozeQuestion(db, human, { ...later, until: 0 }), { status: 400 });
+  await snoozeQuestion(db, human, later);
+  assert.equal((await boardSnapshot(db, human)).snoozed.length, 1);
   const answer = { questionId: q.latestEventId, version: 2, message: "はい" };
   await assert.rejects(recordEvent(db, worker, id, "replies", answer), {
     status: 403,
@@ -151,6 +158,7 @@ test("複数の AI が依頼を共有し、人の判断を待ってから作業�
     { status: 400 },
   );
   const answered = await recordEvent(db, human, id, "replies", answer);
+  assert.deepEqual((await boardSnapshot(db, human)).snoozed, []);
   assert.equal(answered.status, "waiting_for_input");
   await assert.rejects(recordEvent(db, human, id, "replies", answer), {
     status: 409,
@@ -694,4 +702,35 @@ test("ハヤテの自由質問は本人の同意とdev設定が必要で、別�
   assert.deepEqual(await askBoard(db, human, input, env), {answer:"回答"});
   assert.match(payload, /対象の文章/);
   assert.doesNotMatch(payload, /別の秘密/);
+});
+
+test("依頼時の担当指定は同一ボードに限り、振り分け処理を起動しない", async t => {
+  const {sqlite, db, owner} = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const target = await manage(db, human, ["agents"], "POST", {name:"担当"});
+  assert.ok("id" in target);
+  const input = { requestId:crypto.randomUUID(), quickText:"予定の確認", assignedAgentId:target.id };
+  await assert.rejects(saveRequest(db, await owner("v"), input), {status:400});
+  const result = await saveRequest(db, human, input, undefined, () => assert.fail("自動振り分け"));
+  assert.equal(result.assignedAgentId, target.id);
+  assert.equal(sqlite.prepare("SELECT hayate_decision FROM task WHERE id=?").get(result.id)?.hayate_decision, null);
+  assert.equal((await saveRequest(db, human, input)).id, result.id);
+  await assert.rejects(saveRequest(db, human, {requestId:crypto.randomUUID(),title:"相談",intake:true,assignedAgentId:target.id}), {status:400});
+});
+
+test("プロジェクト設定は本人が編集し、AIには作業指示のみを共有", async t => {
+  const {sqlite, db, owner} = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const defaults = {instructions:"日本語で報告"};
+  const fields = {name:"制作",color:"#123456",defaults};
+  await assert.rejects(saveProject(db,human,{...fields,defaults:{repository:"team/site"}}),{status:400});
+  const project = await saveProject(db,human,fields);
+  sqlite.prepare("INSERT INTO agent(id,board_id,name,created_at,manage_projects) VALUES('a',?,'担当',0,1)").run(human.boardId);
+  const agent = {boardId:human.boardId,agentId:"a"};
+  await assert.rejects(saveProject(db,agent,fields,project.id),{status:403});
+  await assert.rejects(saveProject(db,human,{...fields,defaults:{icon:"data:text/html,test"}}), {status:400});
+  const row = await saveRequest(db,human,{title:"確認",projectId:project.id,requestId:crypto.randomUUID()});
+  assert.deepEqual((await detail(db,agent,row.id)).projectGuidance,defaults);
 });

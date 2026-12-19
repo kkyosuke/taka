@@ -133,6 +133,7 @@ ${filterCss}</style>`)
     `<link rel="stylesheet" href="/live/board.css">
       <link rel="stylesheet" href="/live/board-loading.css">
       <link rel="stylesheet" href="/live/todo-flight.css">
+      <link rel="stylesheet" href="/live/workflow.css">
       <link rel="stylesheet" href="/live/todo-greeting.css">
       <link rel="stylesheet" href="/live/hayate.css">
       <script src="/live/hayate.js" defer></script>
@@ -140,7 +141,7 @@ ${filterCss}</style>`)
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <script type="module" src="/live/install.js"></script></head>`,
   )
-  .replace('<script src="/demo/app.js">', '<script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/demo/app.js">')
+  .replace('<script src="/demo/app.js">', '<script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/demo/app.js">')
   .replace("/demo/data.js", "/live/model.js")
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(

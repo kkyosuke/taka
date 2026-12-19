@@ -11,7 +11,23 @@ import { bad, forbidden, missing, TaskError } from "../tasks/validation.ts";
 import { mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
 
 const pageSize = 30;
-const metadata = { id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
+export function imageMarks(raw: string | null) {
+  if (raw === null) return null;
+  if (raw.length > 4096) bad();
+  let data;
+  try { data = JSON.parse(raw); } catch { bad(); }
+  const { width, height, circles } = data ?? {};
+  const inRange = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n < max;
+  if (!inRange(width, 32769) || !width || !inRange(height, 32769) || !height ||
+    !Array.isArray(circles) || circles.length > 20) bad();
+  return { width, height, circles: circles.map(item => {
+    const { x, y, radius } = item ?? {};
+    if (!inRange(x,width) || !inRange(y,height) || !inRange(radius, Math.max(width,height)+1) || !radius) bad();
+    return { x, y, radius };
+  }) };
+}
+
+const metadata = { annotations:files.annotations, id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
 const validAttachmentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // Recheck assignment inside each file operation so handoffs take effect even
@@ -91,6 +107,8 @@ export async function saveAttachment(
   if (contentType !== media)
     throw new TaskError(415, "ファイルの種類と拡張子が一致しません。");
   const bytes = prepareAttachment(await readAttachmentBody(request), media);
+  const marks = imageMarks(request.headers.get("X-Image-Marks"));
+  if (marks && (!actor.userId || media !== "image/jpeg")) bad();
   const size = bytes.length;
   const limit = plan.attachmentStorageLimitBytes;
   const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。");
@@ -113,6 +131,7 @@ export async function saveAttachment(
       preview: sql`NULL`.as("preview"),
       objectKey: sql<string>`${key}`.as("object_key"),
       sha256: sql<string>`${sha256}`.as("sha256"),
+      annotations: sql`${marks ? JSON.stringify(marks) : null}`.as("annotations"),
       migrateAfter: sql`0`.as("migrate_after"),
     }).from(task).where(and(
       eq(task.id, taskId),
