@@ -36,6 +36,8 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
   const id=response.headers()["x-taka-trace"];
   expect(id).toMatch(/^[a-f0-9-]{36}$/);
   await expect(dialog.locator(".hayate-answer")).toContainText(id);
+  await expect(dialog.getByRole("textbox")).toHaveValue("今から何を始めよう？");
+  await expect(dialog.locator(".hayate-thinking")).toHaveCount(0);
   await capture(page,"receipt");
   await page.setViewportSize({width:1280,height:850});
   await page.goto("/admin/logs");
@@ -84,12 +86,35 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは");
   expect(samples).toHaveLength(0);
   await capture(page,"opt-in");
-  await dialog.locator("[data-enable]").click();
-  await dialog.locator("[data-wrong]").click();
+  const votes=dialog.getByRole("group",{name:"回答の評価"});
+  const up=votes.getByRole("button",{name:"いいね"});
+  const down=votes.getByRole("button",{name:"よくないね"});
+  await expect(votes.getByRole("button")).toHaveCount(2);
+  await expect(dialog.locator(".hayate-vote-panel")).toBeHidden();
+  await down.click();
+  await dialog.getByRole("button",{name:"やめる"}).click();
+  expect(samples).toHaveLength(0);
+  await up.click();
+  const send=dialog.getByRole("button",{name:"評価を送る"});
+  await send.click();
+  await expect(votes).toContainText("送信済み");
+  await expect(up).toBeDisabled();
+  expect(samples).toMatchObject([{kind:"feedback",route:"ask",outcome:"positive"}]);
+  await ask("こんにちは！");
+  await down.click();
+  await dialog.getByLabel("本来の目的").selectOption("help");
+  await dialog.getByText("改善用の統計（任意）",{exact:true}).click();
+  await expect(dialog.locator("[data-enable]")).not.toBeChecked();
+  await dialog.locator("[data-enable]").check();
   await capture(page,"feedback");
-  await dialog.getByRole("button",{name:"使い方",exact:true}).click();
-  await expect(dialog.locator(".intent-rating")).toContainText("ご協力");
-  expect(samples).toMatchObject([{kind:"intent",route:"ask"},{kind:"feedback",route:"ask",outcome:"help"}]);
+  expect(samples).toHaveLength(1);
+  await send.click();
+  await expect(votes).toContainText("送信済み");
+  await expect.poll(()=>samples.length).toBe(3);
+  expect(samples).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind:"intent",route:"ask"}),
+    expect.objectContaining({kind:"feedback",route:"ask",outcome:"help"}),
+  ]));
   for(let i=0;i<5;i++) {
     const done=page.waitForResponse(r=>r.url().endsWith("/api/tasks/signal"));
     await ask("架空資料を探して");
@@ -98,14 +123,18 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   expect(JSON.stringify(samples)).not.toMatch(/架空資料|こんにちは/);
   await dialog.locator("[data-stop]").click();
   await ask("ありがとう");
-  await dialog.locator("[data-enable]").click();
-  await expect.poll(()=>samples.length).toBe(8);
+  await down.click();
+  await send.click();
+  await expect(votes).toContainText("送信済み");
+  expect(samples.at(-1)).toMatchObject({kind:"feedback",outcome:"negative"});
+  expect(samples).toHaveLength(9);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await open.click();
   await ask("こんにちは！");
-  await expect(dialog.locator("[data-enable]")).toBeVisible();
-  expect(samples).toHaveLength(8);
+  await expect(up).toBeEnabled();
+  await expect(dialog.locator("[data-stop],[data-enable]")).toHaveCount(0);
+  expect(samples).toHaveLength(9);
   await page.setViewportSize({width:1280,height:840});
   await page.goto("/admin");
   const panel=page.locator(".quality:not(.measured)");

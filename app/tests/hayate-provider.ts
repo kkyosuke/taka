@@ -52,5 +52,5 @@ export async function stubHayate(page: Page, respond: (question:string,name:stri
 
 export async function confirmAsk(dialog: Locator) {
   await dialog.locator("[data-gemini]").click();
-  await expect(dialog.locator(".hayate-answer")).not.toContainText("が確認しています…");
+  await expect(dialog.locator(".hayate-thinking")).toHaveCount(0);
 }

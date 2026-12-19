@@ -1,6 +1,6 @@
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
-import { setup } from "./workflow";
+import { capture, setup } from "./workflow";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -76,4 +76,62 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await expect(pane).toBeVisible();
   await expect(pane.locator(".hayate-chat-history")).toBeEmpty();
   expect(await bird.evaluate(el => el.getAnimations().some(a => a.id === "hayate-chat-shift"))).toBe(false);
+});
+
+test("初回はゆっくり移動し、星と点が回答中だけ動く。視差効果の軽減時は静止", async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,"hayate-thinking");
+  let release!:()=>void;
+  const hold=new Promise<void>(resolve=>{ release=resolve; });
+  await page.route("**/api/tasks/ask",async route=>{
+    await hold;
+    await route.fallback();
+  },{times:1});
+  await page.goto("/?thinking#tasks");
+  const dialog=page.locator(".hayate-ask");
+  const wait=dialog.locator(".hayate-thinking");
+  const votes=dialog.getByRole("group",{name:"回答の評価"});
+  const field=dialog.locator("form input");
+  const enter=async ()=>{
+    await field.fill("何ができるの？");
+    return dialog.evaluate(el=>{
+      el.querySelector("form")!.requestSubmit();
+      return el.getAnimations({subtree:true}).filter(a=>a.id.startsWith("hayate-chat-"))
+        .map(a=>({id:a.id,duration:a.effect?.getTiming().duration}));
+    });
+  };
+  await page.locator("#ask-hayate").click();
+  try {
+    const initial=await enter();
+    expect(initial).toContainEqual({id:"hayate-chat-shift",duration:920});
+    expect(initial).toHaveLength(3);
+    await dialog.locator("[data-gemini]").click();
+    await expect(wait).toHaveText("ハヤテが考えています");
+    await expect(field).toHaveValue("");
+    await expect(dialog.locator("form [type=submit]")).toBeDisabled();
+    await expect(votes).toHaveCount(0);
+    const moving=()=>wait.evaluate(el=>el.getAnimations({subtree:true}).length);
+    await expect.poll(moving).toBeGreaterThanOrEqual(3);
+    await capture(page,"thinking");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await expect.poll(moving).toBe(0);
+    await expect(wait).toBeVisible();
+  } finally { release(); }
+  await expect(wait).toHaveCount(0);
+  await expect(votes).toBeVisible();
+  await expect(votes.getByRole("button")).toHaveCount(2);
+  await expect(dialog.locator(".hayate-vote-panel")).toBeHidden();
+  for(const button of await votes.getByRole("button").all()) {
+    const size=await button.boundingBox();
+    expect(size!.height).toBeGreaterThanOrEqual(44);
+    expect(size!.width).toBeGreaterThanOrEqual(44);
+  }
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  expect(await enter()).toHaveLength(0);
+  await confirmAsk(dialog);
+  await dialog.getByRole("button",{name:"閉じる"}).click();
+  await expect(dialog).toHaveCount(0);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.locator("#ask-hayate").click();
+  expect(await enter()).toHaveLength(0);
 });

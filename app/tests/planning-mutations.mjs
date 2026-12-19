@@ -38,6 +38,7 @@ const cases = [
   ["tools", 'total: matches.length', 'total: page.length', "hayate-tools"],
   ["diagnostic", 'if (input.consent !== true)', 'if (false)', "tasks"],
   ["metrics","body.consent!==true","false","monitor"],
+  ["metrics","!feedbackValues.includes(outcome)","false","monitor"],
   ["metrics","${n}>=5","${n}>=4","monitor"],
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],

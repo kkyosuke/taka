@@ -137,6 +137,48 @@ function returnTodoHayate(dialog, flight) {
     ...wings.map(([node, transform]) => node.animate([{ transform }, { transform: "rotate(0deg)" }], options))];
 }
 
+// Move the same companion from its rendered (object-fit:contain) position.
+// Keep the large pose for the first beat, then let the conversation rise behind it.
+function enterHayateChat(dialog, section, bird) {
+  const form = dialog.querySelector("form");
+  const from = bird.getBoundingClientRect();
+  const inputTop = form.getBoundingClientRect().top;
+  dialog.dataset.conversation = "";
+  dialog.classList.add("has-answer");
+  section.hidden = false;
+  if (reducedMotion.matches) return;
+  const to = bird.getBoundingClientRect();
+  if (!from.width || !from.height || !to.width || !to.height) return;
+  const x = from.left + from.width / 2 - to.left - to.width / 2;
+  const y = from.top + from.height / 2 - to.top - to.height / 2;
+  const scale = Math.min(from.width / to.width, from.height / to.height);
+  const pose = (dx, dy, size, tilt) =>
+    `translate(${dx}px, ${dy}px) scale(${size}) rotate(${tilt}deg)`;
+  bird.animate([
+    { transform:pose(x, y, scale, 0), easing:"ease-in-out" },
+    { transform:pose(x, y - 10, scale, -2), offset:.18, easing:"cubic-bezier(.42,0,.62,1)" },
+    { transform:pose(x * .44, y * .28, 1 + (scale - 1) * .36, -8), offset:.62, easing:"ease-out" },
+    { transform:pose(0, -3, .96, 2), offset:.88, easing:"ease-in-out" },
+    { transform:"none" },
+  ], { id:"hayate-chat-shift", duration:920 });
+  section.animate([
+    { opacity:0, transform:"translateY(24px)" },
+    { opacity:1, transform:"none" },
+  ], { id:"hayate-chat-reveal", delay:320, duration:540, easing:"cubic-bezier(.3,0,.18,1)", fill:"backwards" });
+  form.animate([
+    { transform:`translateY(${inputTop - form.getBoundingClientRect().top}px)` },
+    { transform:"none" },
+  ], { id:"hayate-chat-composer", duration:760, easing:"cubic-bezier(.4,0,.2,1)" });
+}
+
+function showHayateThinking(answer, name) {
+  const status = document.createElement("div");
+  status.className = "hayate-thinking";
+  status.innerHTML = '<i class="thinking-stars" aria-hidden="true"></i><b></b><i class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
+  status.querySelector("b").textContent = name + "が考えています";
+  answer.replaceChildren(status);
+}
+
 // Keep the complete transcript on screen. Only the current card is interactive.
 function hayateChat(dialog, section, answer) {
   const past = section.querySelector(".hayate-chat-history");
@@ -153,21 +195,7 @@ function hayateChat(dialog, section, answer) {
   dialog.addEventListener("close", () => changes.disconnect(), { once: true });
 
   function start(text, retry) {
-    if (!dialog.hasAttribute("data-conversation")) {
-      const from = bird.getBoundingClientRect();
-      dialog.dataset.conversation = "";
-      section.hidden = false;
-      const to = bird.getBoundingClientRect();
-      if (!reducedMotion.matches && from.width && to.width) {
-        const x = from.x + from.width / 2 - (to.x + to.width / 2);
-        const y = from.y + from.height / 2 - (to.y + to.height / 2);
-        const shift = bird.animate([
-          { transform: `translate(${x}px,${y}px) scale(${from.width / to.width})` },
-          { transform: "none" },
-        ], { duration: 340, easing: "cubic-bezier(.2,.78,.26,1)" });
-        shift.id = "hayate-chat-shift";
-      }
-    }
+    if (!dialog.hasAttribute("data-conversation")) enterHayateChat(dialog, section, bird);
     if (prior && !retry) {
       const turn = document.createElement("div");
       turn.className = "hayate-chat-turn";
@@ -206,41 +234,74 @@ function hayateFeedback(dialog, board) {
   let enabled=false;
   let current;
   function emit(kind,outcome) {
-    if (!enabled || !current || !dialog.open || liveBoard.boardId()!==board) return;
+    if ((!enabled && kind!=="feedback") || !current || !dialog.open || liveBoard.boardId()!==board) return;
     const {route,nonce}=current;
     const device=kind==="intent"?current.device:undefined;
     return liveBoard.api("signal","POST",{consent:true,nonce,route,outcome,kind,device}).catch(()=>null);
   }
+  // Voting is per answer. Only the separate, unchecked opt-in enables other signals.
+  const hand = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10H3v11h4zM7 10c3.4-2.5 4.5-5 5-8 2.5 0 3.8 1.7 3.2 4.3L14.5 9H19a2 2 0 0 1 2 2.4l-1.6 7.4A2.8 2.8 0 0 1 16.7 21H7"/></svg>`;
   function render() {
-    root.innerHTML=enabled ? `<button type="button" data-stop>改善用の送信を停止</button>
-      <div class="intent-rating"></div>` : `<small>この画面を閉じるまで、表示中と以降の判定・検索件数の区分・作成操作・画面幅区分・音声入力の有無・任意の評価を送ります。本文は含まず、90日間集計します。</small>
-      <button type="button" data-enable>応答の改善に協力する（任意）</button>`;
-    if (!enabled) {
-      root.querySelector("button").onclick=()=>{ enabled=true; count(); render(); };
-      return;
+    const item=current;
+    root.innerHTML=`<div class="hayate-votes" role="group" aria-label="回答の評価">
+      <button type="button" data-vote="positive" aria-label="いいね" title="いいね">${hand}</button>
+      <button type="button" data-vote="negative" aria-label="よくないね" title="よくないね">${hand}</button>
+      <small class="intent-rating" aria-live="polite"></small>
+      ${enabled ? '<button type="button" data-stop>統計を停止</button>' : ""}
+    </div><div class="hayate-vote-panel" hidden></div>`;
+    const stop=root.querySelector("[data-stop]");
+    if (stop) stop.onclick=()=>{ enabled=false; render(); };
+    const panel=root.querySelector(".hayate-vote-panel");
+    const notice=root.querySelector(".intent-rating");
+    const buttons=root.querySelectorAll("[data-vote]");
+    const choose=vote=>{
+      for (const button of buttons) button.setAttribute("aria-pressed",String(button.dataset.vote===vote));
+    };
+    choose(item.rated);
+    if (item.rated) notice.textContent="送信済み";
+    for (const button of buttons) {
+      button.disabled=!!item.rated || !!item.sending;
+      button.onclick=()=>{
+        if (current!==item || item.rated) return;
+        const vote=button.dataset.vote;
+        if (button.getAttribute("aria-pressed")==="true") return render();
+        choose(vote);
+        panel.hidden=false;
+        panel.innerHTML=`${vote==="negative" ? `<select aria-label="本来の目的">
+          <option value="negative">本来の目的（任意）</option>
+          <option value="greeting">挨拶・お礼</option><option value="help">使い方</option>
+          <option value="summary">集計</option><option value="search">検索</option>
+          <option value="create">作成</option><option value="ask">相談</option>
+        </select>` : ""}
+        <small>評価と回答の種類を送ります。会話の本文は含みません。</small>
+        ${enabled ? "" : `<details><summary>改善用の統計（任意）</summary>
+          <small>この画面を閉じるまで、表示中と以降の判定、検索件数の区分、作成操作、画面幅の区分、音声利用の有無を送り、90日間集計します。</small>
+          <label><input type="checkbox" data-enable>統計も送る</label>
+        </details>`}
+        <div><button type="button" data-rate>評価を送る</button>
+        <button type="button" data-dismiss>やめる</button></div>`;
+        panel.querySelector("[data-dismiss]").onclick=render;
+        panel.querySelector("[data-rate]").onclick=async()=>{
+          if (current!==item || item.sending || item.rated || !panel.isConnected) return;
+          if (panel.querySelector("[data-enable]")?.checked) {
+            enabled=true;
+            count();
+          }
+          item.sending=true;
+          const outcome=panel.querySelector("select")?.value ?? vote;
+          panel.hidden=true;
+          buttons.forEach(b=>{ b.disabled=true; });
+          notice.textContent="送信中…";
+          const result=await emit("feedback",outcome);
+          if (current!==item) return;
+          item.sending=false;
+          if (result?.counted) item.rated=vote;
+          render();
+          if (!item.rated) root.querySelector(".intent-rating").textContent="送信できませんでした";
+        };
+        panel.scrollIntoView({block:"nearest"});
+      };
     }
-    root.querySelector("[data-stop]").onclick=()=>{ enabled=false; render(); };
-    const rating=root.querySelector(".intent-rating");
-    if (current.rated) { rating.textContent="回答済み"; return; }
-    rating.innerHTML='<button type="button" data-right>意図どおり</button><button type="button" data-wrong>意図と違う</button>';
-    const rate=async outcome=>{
-      const item=current;
-      rating.textContent="送信中…";
-      const result=await emit("feedback",outcome);
-      if (current!==item) return;
-      item.rated=!!result?.counted;
-      rating.textContent=item.rated?"ご協力ありがとうございます":"評価を送信できませんでした。";
-    };
-    rating.querySelector("[data-right]").onclick=()=>rate(current.route==="keyword"?"search":current.route.replace(/^ai_/,""));
-    rating.querySelector("[data-wrong]").onclick=()=>{
-      rating.innerHTML="<small>本来の目的を選んでください（任意）</small>";
-      for(const [intent,name] of Object.entries({greeting:"挨拶・お礼",help:"使い方",summary:"集計",search:"検索",create:"作成",ask:"相談"})){
-        const button=document.createElement("button");
-        button.type="button"; button.textContent=name;
-        button.onclick=()=>rate(intent);
-        rating.append(button);
-      }
-    };
   }
   function count() {
     if (!enabled || current.sent) return;
@@ -464,6 +525,7 @@ function openHayate(orb = null) {
     generation++;
     question = "";
     if (!field.value) delete field.dataset.dictated;
+    if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
     quick?.edited();
     feedback?.clear();
     syncSubmit();
@@ -484,7 +546,6 @@ function openHayate(orb = null) {
     const ticket = ++generation;
     field.blur();
     chat.start(question, retry);
-    dialog.classList.add("has-answer");
     if (consent) consent.hidden = true;
     if (!board && !liveBoard.boardId()) {
       answer.textContent = "ボードの読み込み後に送信できます。";
@@ -515,7 +576,9 @@ function openHayate(orb = null) {
     const ticket = ++generation;
     send.disabled = true;
     consent.hidden = true;
-    answer.textContent = `${companion.name}が確認しています…`;
+    field.value = "";
+    syncSubmit();
+    showHayateThinking(answer, companion.name);
     try {
       const result = await liveBoard.api("ask", "POST", {
         question, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus,
@@ -529,10 +592,11 @@ function openHayate(orb = null) {
         history.splice(0, result.memory.consumed);
       }
       history.push(turn);
-      field.value = question = "";
-      syncSubmit();
+      question = "";
     } catch (error) {
       if (ticket === generation && dialog.open) {
+        field.value = question;
+        syncSubmit();
         answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
         if (error?.receipt) {
           const code = document.createElement("small");

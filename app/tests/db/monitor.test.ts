@@ -180,6 +180,18 @@ test("速度の区間、トークン取得の母数、JSTの集計期間と振�
   assert.equal(rows.find(r=>r.channel==="intake")?.usage?.input,25);
   assert.equal((await metrics(db,now,7)).find(r=>r.channel==="intake")?.result,"recommend/STOP");
 });
+test("単独評価は自動収集と分離し、同じ回答での二重投票と未知の評価を拒む",async t=>{
+  const {db,sqlite}=await fixture(t);
+  const sample={kind:"feedback",route:"ask",outcome:"positive",nonce:crypto.randomUUID(),consent:true};
+  await assert.rejects(signal(db,"a",{...sample,consent:false}),{status:403});
+  await assert.rejects(signal(db,"a",{...sample,outcome:"unknown"}),{status:400});
+  assert.equal(await signal(db,"a",sample),true);
+  assert.equal(await signal(db,"a",{...sample,outcome:"negative"}),false);
+  assert.equal(await signal(db,"a",{...sample,outcome:"negative",nonce:crypto.randomUUID()}),true);
+  const rows=sqlite.prepare("SELECT channel,result FROM daily_stat ORDER BY result").all();
+  assert.deepEqual(rows.map(row=>[row.channel,row.result]),[["feedback","ask/negative"],["feedback","ask/positive"]]);
+});
+
 test("作成案の再送を除き、編集と登録成功を同じ案で別々に計測",async t=>{
   const {db}=await fixture(t);
   const create={consent:true,kind:"create",nonce:crypto.randomUUID(),route:"create",outcome:"save"};

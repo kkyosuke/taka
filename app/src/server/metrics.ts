@@ -8,7 +8,7 @@ import { statsDay } from "./stats-day.ts";
 import { gatewayModel } from "./ai-usage.ts";
 const versions = {
   intake:gatewayModel+" / prompt 1 / schema 1", mcp:"tools 1", create:"rules 1", device:"rules 1",
-  ask:gatewayModel+" / prompt 2 / tools 2", intent:"AI 2", feedback:"rules 1"};
+  ask:gatewayModel+" / prompt 2 / tools 2", intent:"AI 2", feedback:"votes 2"};
 type Channel = keyof typeof versions;
 type Usage = { input:number; output:number };
 type Sample = { channel:Channel; result:string; elapsed?:number; usage?:Usage };
@@ -32,7 +32,7 @@ export async function sampleServer(db:TaskDatabase, sample:Sample, now=Date.now(
 }
 
 const routes = ["greeting","help","summary","create","ask","search","keyword","ai_search","ai_summary","ai_create"];
-const intents = ["greeting","help","summary","create","ask","search"];
+const feedbackValues = ["positive","negative","greeting","help","summary","create","ask","search"];
 const digest = (key:string)=>createHash("sha256").update(key).digest("hex");
 
 export async function signal(db:TaskDatabase,user:string|undefined,body:Input,now=Date.now()) {
@@ -48,7 +48,7 @@ export async function signal(db:TaskDatabase,user:string|undefined,body:Input,no
   } else if (kind==="create") {
     if (!["create","ai_create"].includes(route) || !["edit","switch","cancel","save","error"].includes(outcome)) bad();
   } else if (kind==="feedback") {
-    if (!intents.includes(outcome)) bad();
+    if (!feedbackValues.includes(outcome)) bad();
   } else bad();
 
   if (kind!=="intent" && body.device!==undefined) bad();
