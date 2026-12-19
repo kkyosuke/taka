@@ -1,6 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
+// Use the full browser's notification service. In the default headless shell
+// getNotifications() returned [] even after the worker received the push.
+test.use({ channel: "chromium" });
+
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
 
 async function browser(page: Page, permission: "default" | "denied" = "default") {
