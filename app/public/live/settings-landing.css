@@ -33,7 +33,7 @@
   background:url(/live/settings-hills.svg) center bottom / 100% 100% no-repeat;
   mask-image:linear-gradient(90deg,transparent,black 18%);
 }
-.settings-hayate {
+.settings-hayate, .companion-picker {
   --wing:34deg;
   --thrust:0;
   position:absolute;
@@ -226,7 +226,7 @@
   @media (max-height:680px) {
     .settings-hills { mask-image:linear-gradient(90deg,transparent 40%,black 72%); }
   }
-  .settings-hayate { height:min(47%,25vw); top:71%; }
+  .settings-hayate, .companion-picker { height:min(47%,25vw); top:71%; }
   .settings-up { margin:3px 0 0 calc(5% - 6px); font-size:14px; }
   .settings-scene .s-page-heading { margin:0 0 0 5%; width:91%; }
   #settings-content .settings-scene h1 { max-width:70%; font-size:clamp(18px,5.45vw,23px); }

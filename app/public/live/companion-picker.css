@@ -1,41 +1,91 @@
-#settings-content .settings-display-scene .s-page-heading {
-  width: calc(100% - 44px);
-}
-#settings-content .settings-display-scene h1 {
-  flex: 0 1 auto;
-}
+/* Keep the same landing point as the other settings. Leave room for the
+   right-hand touch target on narrow screens and the caption below the bird. */
+.settings-display-scene { min-height: 116px; }
+#settings-content .settings-display-scene h1 { flex: 0 1 auto; }
 .companion-picker {
-  display: grid;
-  grid-template-columns: 44px minmax(46px, 54px) 44px;
-  align-items: center;
-  gap: 2px;
-  flex: none;
+  left: calc(100% - min(20%, 86px));
   color: #164996;
 }
+@media (max-width: 800px) {
+  .companion-picker { left: min(80%, 100% - 84px); }
+}
+.companion-picker .settings-hayate {
+  inset: 0;
+  height: 100%;
+  transform: none;
+}
 .companion-picker button {
+  position: absolute;
+  top: 44%;
+  transform: translateY(-50%);
   display: grid;
   place-items: center;
   inline-size: 44px;
   block-size: 44px;
   padding: 0;
-  color: inherit;
-  background: #f5fbffc9;
-  border: 1px solid #16499636;
   border-radius: 50%;
+  color: inherit;
+  background: transparent;
   cursor: pointer;
 }
-.companion-picker button:active { background: #d4eaff; }
-.companion-picker button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.companion-picker button svg { width: 20px; height: 20px; }
+.companion-picker [data-companion-step="-1"] { right: 100%; }
+.companion-picker [data-companion-step="1"] { left: 100%; }
+.companion-picker button svg {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 5px;
+  stroke-width: 2.5;
+  border-radius: 50%;
+  background: #ffffffde;
+  box-shadow: 0 2px 6px #163c7426;
+}
+.companion-picker button:is(:hover,:focus-visible) svg { background: white; }
+.companion-picker button:active svg { background: #d4eaff; }
 .companion-preview {
+  position: absolute;
+  top: 86%;
+  left: 50%;
+  transform: translateX(-50%);
   display: grid;
   justify-items: center;
+  gap: 5px;
+  width: max-content;
+  color: #173b79;
   font-size: 12px;
+  line-height: 18px;
   font-weight: 700;
 }
-.companion-preview [role="status"] { color: inherit; }
-#mobile-sky[data-light=night] ~ main .companion-preview { color: #dcecff; }
-.companion-preview img { display: block; object-fit: contain; }
+#settings-content .companion-preview [role="status"] {
+  padding: 0 8px;
+  border-radius: 12px;
+  background: #fffffff2;
+  color: inherit;
+}
+.companion-dots { display: flex; justify-content: center; gap: 5px; }
+.companion-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 6px;
+  background: #ffffffd9;
+  box-shadow: 0 0 0 1px #18366c66;
+}
+.companion-dots [data-current] {
+  width: 14px;
+  background: #164dca;
+  box-shadow: 0 0 0 1px #fffe;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .companion-dots i { transition: width 160ms ease, background 160ms ease; }
+}
 @media (max-width: 800px) {
-  #settings-content .settings-display-scene .s-page-heading { width: 91%; }
+  #mobile-sky[data-light=night] ~ main .companion-picker {
+    color: #eef6ff;
+    & button svg, & .companion-preview [role="status"] {
+      background: #132d58f2;
+      box-shadow: 0 0 0 1px #d5ecff66;
+    }
+    & button:is(:hover,:focus-visible) svg { background: #234b8b; }
+    & .companion-dots [data-current] { background: #ffce21; box-shadow: 0 0 0 1px #704c00; }
+  }
 }

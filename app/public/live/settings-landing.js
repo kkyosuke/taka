@@ -6,27 +6,31 @@ window.takaSettings = (() => {
   const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
   let origin, motion;
-  function heading(back, title, section) {
-    const nested = back === "agents";
-    const display = section === "display";
-    const {front} = window.takaCompanion.current;
-    const picker = `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
+  function companionPicker() {
+    const { options } = window.takaCompanion;
+    return `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
       <button type="button" data-companion-step="-1" aria-label="前のキャラクター">${icon("M15 6l-6 6 6 6")}</button>
+      <div class="settings-hayate" data-settings-companion-anchor aria-hidden="true">${artwork()}<i>✦</i><i>✦</i></div>
       <div class="companion-preview">
-        <img data-settings-companion-anchor src="${front}" alt="" width="52" height="56">
         <span role="status"></span>
+        <span class="companion-dots" role="img">${options.map(() => "<i></i>").join("")}</span>
       </div>
       <button type="button" data-companion-step="1" aria-label="次のキャラクター">${icon("M9 6l6 6-6 6")}</button>
     </div>`;
+  }
+  function heading(back, title, section) {
+    const nested = back === "agents";
+    const display = section === "display";
     return `<div class="settings-scene${display ? " settings-display-scene" : ""}">
       <a class="settings-up" href="#${back}" aria-label="${nested ? "AIエージェント管理に戻る" : "元の画面に戻る"}">
         ${icon("M5 15l7-7 7 7")}${nested ? "一覧に戻る" : "戻る"}
       </a>
-      <div class="s-page-heading">${title}${display ? picker : ""}</div>
+      <div class="s-page-heading">${title}</div>
       <div class="settings-land" aria-hidden="true">
         <div class="settings-hills"></div>
         ${display ? "" : `<div class="settings-hayate" data-settings-companion-anchor><span data-companion-art="front">${artwork()}</span><i>✦</i><i>✦</i></div>`}
       </div>
+      ${display ? companionPicker() : ""}
     </div>`;
   }
   function back() {
