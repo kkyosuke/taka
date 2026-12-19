@@ -1,5 +1,6 @@
 import type { AttachmentBucket } from "@/server/attachments/storage";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { workerAdvisor, type IntakeEnv } from "@/server/intake-runner/gemini-gateway";
 import { cloudflareMailer } from "@/server/cloudflare-mail";
 import type { D1Database, R2Bucket, SendEmail } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
@@ -9,7 +10,7 @@ import { verificationEmail } from "@/server/verification-email";
 import { authSettings } from "./auth-settings";
 
 declare global {
-  interface CloudflareEnv {
+  interface CloudflareEnv extends IntakeEnv {
     DB: D1Database;
     ATTACHMENTS: R2Bucket;
     EMAIL: SendEmail;
@@ -19,6 +20,10 @@ declare global {
 }
 
 export const authSchema = "d1" as const;
+
+export function intakeAdvisor() {
+  return workerAdvisor(getCloudflareContext().env);
+}
 
 // Do not keep request-bound Workers bindings on globalThis.
 export function getTaskDatabase() {

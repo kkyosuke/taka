@@ -1,4 +1,7 @@
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
+import { after } from "next/server";
+import { intakeAdvisor } from "@/lib/runtime";
+import { runHayate } from "@/server/intake-runner/runner";
 import { accepted, consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
@@ -68,11 +71,13 @@ async function respond(request: Request, context: Context) {
       missing();
     }
     if (id === "requests") {
-      if (method === "POST" && path.length === 1)
-        return json(
-          await saveRequest(db, actor, await parseBody(request)),
-          201,
-        );
+      if (method === "POST" && path.length === 1) {
+        const saved = await saveRequest(db, actor, await parseBody(request), undefined, (taskId, useGemini) => {
+          const advisor = useGemini ? intakeAdvisor() : undefined;
+          after(() => runHayate(db, actor, taskId, advisor));
+        });
+        return json(saved, 201);
+      }
       if (method === "PATCH" && path.length === 2)
         return json(
           await saveRequest(db, actor, await parseBody(request), action),
@@ -95,7 +100,10 @@ async function respond(request: Request, context: Context) {
       if (path.length === 1 && id === "projects")
         return json({ projects: await listProjects(db, actor) });
       if (path.length === 1) {
-        if (id === "board") return json(await boardSnapshot(db, actor));
+        if (id === "board") return json({
+          ...await boardSnapshot(db, actor),
+          geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
+        });
         const record = await detail(db, actor, id);
         return json(actor.userId
           ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id),

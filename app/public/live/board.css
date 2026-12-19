@@ -698,6 +698,7 @@ body:has(#request-editor[open]) {
   margin-top: 6px;
   font-size: 14px;
 }
+.request-composer .gemini-choice,
 .request-composer .prerequisites label {
   display: flex;
   align-items: center;
@@ -712,6 +713,13 @@ body:has(#request-editor[open]) {
   margin: 0;
   flex: none;
   accent-color: var(--blue);
+}
+.request-composer .gemini-choice {
+  font-weight: 650;
+  margin-bottom: -6px;
+}
+.request-composer #gemini-note {
+  line-height: 1.5;
 }
 .row .meta,
 .detail-labels,

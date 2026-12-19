@@ -18,6 +18,7 @@ function triager(db: TaskDatabase, actor: Actor) {
 function unassignedIntake(boardId: string) {
   return and(
     eq(task.boardId, boardId), eq(task.intake, true), isNotNull(task.requestUpdatedAt),
+    or(isNull(task.hayateUntil), sql`${task.hayateUntil} <= ${Date.now()}`),
     isNull(task.assignedAgentId), isNull(task.cancelledAt),
     sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
   );
@@ -94,6 +95,7 @@ export async function routeIntake(db: TaskDatabase, actor: Actor, id: string, in
     .where(and(eq(task.id, id), eq(task.boardId, actor.boardId)));
   if (!local) missing();
   const [saved] = await db.update(task).set({
+    hayateUntil: null,
     ...(target ? { assignedAgentId: target, intakeRoutingReason: reason } : {}),
     ...(projectId ? {
       projectId, quickProjectLocked: true, quickProjectReason: reason,

@@ -154,6 +154,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     assert.equal((await res.json()).code, "IP_NOT_ALLOWED");
   }
   await check("/mcp", 401, outside);
+  await check("/api/internal/intake-gateway-check", 401, { ...outside, method: "POST" });
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
   await check("/brand/icon.svg", 200);
@@ -207,6 +208,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
 
 test("prd で認証の上限に達したら 429 を返し、通常の Web と MCP は維持する", async (t) => {
   const { check } = await worker(t, "open");
+  await check("/api/internal/intake-gateway-check", 401, { method: "POST" });
   // A GET exercises the auth bucket without creating clients or sending mail.
   const responses = await Promise.all(
     Array.from({ length: 31 }, () => check("/oauth/authorize", [200, 429])),

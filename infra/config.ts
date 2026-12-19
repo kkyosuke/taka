@@ -51,10 +51,30 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
       .join(",");
   }
   const attachmentBucket = "taka-attachments-" + stack;
+  const gateway = {
+    accountId,
+    aiGatewayId: "taka-intake-" + stack,
+    authentication: true,
+    byokOnly: true,
+    multiproviderEnabled: false,
+    collectLogs: false,
+    logpush: false,
+    cacheTtl: 0,
+    cacheInvalidateOnUpdate: true,
+    retryMaxAttempts: 1,
+    rateLimitingInterval: 60,
+    rateLimitingLimit: 5,
+    rateLimitingTechnique: "fixed",
+  };
+  const geminiApiKey = env.GEMINI_API_KEY
+    ? required("GEMINI_API_KEY", /^[A-Za-z0-9._~-]{16,512}$/)
+    : undefined;
   if (env.R2_STATE_BUCKET && /^taka-attachments-(dev|prd)$/.test(stateBucket(env.R2_STATE_BUCKET, accountId)))
     throw Error("R2_STATE_BUCKET must be separate from attachment storage");
   return {
     stage: stack,
+    gateway,
+    geminiApiKey,
     attachmentBucket,
     whitelist,
     accountId,

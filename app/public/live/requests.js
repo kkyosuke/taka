@@ -2,6 +2,7 @@
 let mobileCreationDraft;
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
+  const geminiBoardId = fromMobileAdd && liveBoard.geminiBoardId();
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
@@ -22,7 +23,12 @@ function editRequest(projects, task, parentId, createHost) {
     </div>
     <div data-quick-fields>
       <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-      <p>内容だけで登録できます。AI が判断できないときは未分類で登録します。</p>
+      <p>ハヤテが完了実績から担当 AI を選びます。担当はあとから変更できます。</p>
+      ${geminiBoardId ? `<label class="gemini-choice">
+        <input type="checkbox" name="useGemini" autocomplete="off" aria-describedby="gemini-note">
+        <span>Gemini で担当候補を確認する</span>
+      </label>
+      <small id="gemini-note">分類・匿名の候補番号・実績件数だけを送ります。この端末でボードごとに選択を保存します。</small>` : ""}
     </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
@@ -56,6 +62,18 @@ function editRequest(projects, task, parentId, createHost) {
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
   const quickText = form.elements.quickText;
+  const useGemini = form.elements.useGemini;
+  if (useGemini) {
+    const key = "taka:gemini:v1:" + geminiBoardId;
+    try { useGemini.checked = localStorage.getItem(key) === "yes"; }
+    catch { useGemini.checked = false; }
+    useGemini.onchange = () => {
+      try {
+        if (useGemini.checked) localStorage.setItem(key, "yes");
+        else localStorage.removeItem(key);
+      } catch { /* With storage disabled the choice applies to this form only. */ }
+    };
+  }
   const modes = form.querySelectorAll("[data-request-mode]");
   const error = form.querySelector('[role="alert"]');
   const requestId = task ? null : crypto.randomUUID();
@@ -202,7 +220,8 @@ function editRequest(projects, task, parentId, createHost) {
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
         : await liveBoard.api("requests", "POST", quickMode
-            ? { quickText: quickText.value, requestId: draft.quickId }
+            ? { quickText: quickText.value, requestId: draft.quickId,
+                ...(useGemini?.checked ? { geminiBoardId } : {}) }
             : { ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
       savedOnce = true;
       if (draft) {

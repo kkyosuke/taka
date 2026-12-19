@@ -17,7 +17,7 @@ function planLabels(t, full = false) {
   if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
   if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
   if (t.intake && t.status === "pending" && !t.assignedAgentId)
-    labels.push('<span class="plan-label">受付中</span>');
+    labels.push(`<span class="plan-label">${t.hayate === "classifying" ? "分類中" : t.hayate === "manual" ? "担当待ち" : "受付中"}</span>`);
   if (full || t.priority !== "normal")
     labels.push(
       `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,
@@ -111,6 +111,7 @@ window.takaBoard = (() => {
     options($(".search select"), [
       ["", "すべての担当"],
       ...agents.map((a) => [a.id, a.name]),
+      ...(tasks.some((t) => t.hayate === "classifying") ? [["hayate", "ハヤテ（分類中）"]] : []),
       ["none", "担当未定"],
     ]);
     options($("#project-filter"), [
@@ -153,7 +154,9 @@ window.takaBoard = (() => {
             ? "返信済み · AI の再開待ち"
             : t.latestKind === "claim"
               ? "作業を開始しました"
-              : t.message || t.description;
+          : t.quickRequest && t.status === "pending" && t.description === t.title
+            ? ""
+            : t.message || t.description;
       const row = {
         id: t.id,
         number: t.number,
@@ -409,6 +412,7 @@ window.takaBoard = (() => {
       alert.hidden = false;
     }
   }
+  let hayatePoll;
   async function sync(force = false) {
     if (
       !force &&
@@ -441,6 +445,9 @@ window.takaBoard = (() => {
       )
         return;
       const { todoNotices = [], ...snapshotContent } = snapshot;
+      clearTimeout(hayatePoll);
+      if (snapshot.tasks.some((task) => task.hayate === "classifying"))
+        hayatePoll = setTimeout(() => sync(), 2000);
       renderNotices(todoNotices);
       const serialized = JSON.stringify(snapshotContent);
       $("#load-state").hidden = true;
@@ -755,7 +762,7 @@ window.takaBoard = (() => {
       "<strong>AI と仕事を始めましょう</strong><small>エージェントを登録すると、AI からの質問にここで返信できます。</small>";
   }
   function assignmentButton(row) {
-    const label = row.raw.assignedAgentName
+    const label = row.raw.hayate === "classifying" ? "ハヤテ · 担当を選ぶ" : row.raw.assignedAgentName
       ? `担当予定: ${row.raw.assignedAgentName}`
       : "担当未定 · 担当をつける";
     return `<button type="button" class="assignment-button" data-assignment="${escapeHtml(row.id)}" aria-label="${escapeHtml(label)}（${row.title}）">${escapeHtml(label)}</button>`;
@@ -818,7 +825,7 @@ window.takaBoard = (() => {
       event.preventDefault();
       if (save.disabled) return;
       const target = options.querySelector("input:checked")?.value || null;
-      if (target === current) return box.close();
+      if (target === current && row.raw.hayate !== "classifying") return box.close();
       save.disabled = cancel.disabled = choices.disabled = true;
       alert.hidden = true;
       try {
@@ -883,6 +890,7 @@ window.takaBoard = (() => {
     assignmentButton,
     sync,
     isReady: () => !!data,
+    geminiBoardId: () => data?.geminiBoardId,
     initialPanel,
     showTodoLoading,
     downstreamTasks(id) {

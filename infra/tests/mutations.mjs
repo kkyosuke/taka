@@ -35,6 +35,15 @@ try {
     }
   }
   check("config", [
+    ['"taka-intake-" + stack', '"taka-intake-dev"'],
+    ['const geminiApiKey = env.GEMINI_API_KEY', 'const geminiApiKey = stack === "dev" && env.GEMINI_API_KEY'],
+    ["rateLimitingLimit: 5", "rateLimitingLimit: 50"],
+    ["{16,512}", "{15,512}"],
+    ["authentication: true", "authentication: false"],
+    ["byokOnly: true", "byokOnly: false"],
+    ["collectLogs: false", "collectLogs: true"],
+    ["cacheTtl: 0", "cacheTtl: 60"],
+    ["retryMaxAttempts: 1", "retryMaxAttempts: 2"],
     ['"taka-attachments-" + stack', '"taka-attachments-prd"'],
     ['env.R2_STATE_BUCKET &&', 'false &&'],
     ['signupPolicy:\n      stack === "dev"', 'signupPolicy:\n      stack === "prd"'],
