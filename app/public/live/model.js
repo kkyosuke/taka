@@ -15,7 +15,7 @@ const priorityLabels = {
 function planLabels(t, full = false) {
   const labels = [];
   const reason = waitingReason(t);
-  if (reason) labels.push(`<span class="plan-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}${full ? " · " + escapeHtml(reason[1]) : ""}</span>`);
+  if (reason && (full || !t.stalled)) labels.push(`<span class="plan-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}${full ? " · " + escapeHtml(reason[1]) : ""}</span>`);
   if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
   if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
   if (!reason && t.intake && t.status === "pending" && !t.assignedAgentId)
