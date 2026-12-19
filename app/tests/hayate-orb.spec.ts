@@ -254,3 +254,52 @@ test("返信0件でも上から往復し、見切れた位置や動きを減ら�
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+test.describe("質問画面の空", () => {
+  test.use({ timezoneId: "UTC" });
+  test("ヘッダーから開いた空は入力を保って朝・昼・夕・夜に切り替わる", async ({ page }) => {
+    const { ask } = await setup(page, "ask-sky");
+    await ask("週末のお知らせを準備する");
+    await page.goto("/?ask-sky#tasks");
+    await page.locator("#ask-hayate").tap();
+    const dialog = page.locator(".hayate-ask");
+    const field = dialog.getByRole("textbox");
+    await field.fill("判断待ち");
+    const sky = page.locator("#mobile-sky");
+    for (const [hour, light] of [[5,"morning"], [9,"day"], [18,"evening"], [19,"night"]] as const) {
+      await page.clock.setFixedTime(new Date(Date.UTC(2026, 4, 1, hour)));
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect(sky).toHaveAttribute("data-light", light);
+      await expect(dialog.locator(".ask-weather")).toHaveCSS("background-image",
+        await sky.evaluate(el => getComputedStyle(el).backgroundImage));
+      await expect(field).toHaveValue("判断待ち");
+      if (light === "evening") await page.screenshot({path:test.info().outputPath("evening.png"), animations:"disabled"});
+    }
+    await dialog.getByRole("button", { name:"質問する" }).tap();
+    await expect(dialog.locator(".hayate-answer")).toContainText("週末のお知らせを準備する");
+    const surface = await page.evaluate(() => getComputedStyle(document.querySelector("body > header")!).backgroundColor);
+    for (const selector of ["form", "section"]) {
+      await expect(dialog.locator(selector)).toHaveCSS("background-color", surface);
+    }
+    await page.screenshot({path:test.info().outputPath("night.png"), animations:"disabled"});
+  });
+
+  test("オーブ長押しでも昼のダーク設定と雨を引き継ぐ", async ({ page }) => {
+    await setup(page, "orb-sky");
+    await page.clock.setFixedTime(new Date(Date.UTC(2026, 4, 1, 12)));
+    await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark", sky:"rain"})));
+    await page.goto("/?orb-sky#tasks");
+    const sky = page.locator("#mobile-sky");
+    await expect(sky).toHaveAttribute("data-light", "night");
+    await expect(sky).toHaveAttribute("data-weather", "rain");
+    await pressOrb(page);
+    const weather = page.locator(".hayate-ask .ask-weather");
+    await expect(weather).toHaveCSS("background-image", await sky.evaluate(el => getComputedStyle(el).backgroundImage));
+    const stars = await sky.evaluate(el => getComputedStyle(el, "::after").opacity);
+    expect(await weather.evaluate(el => getComputedStyle(el, "::before").opacity)).toBe(stars);
+    await expect(weather.locator(".precipitation")).not.toHaveCSS("background-image", "none");
+    await expect(weather.locator(".precipitation")).toHaveCSS("background-image",
+      await sky.locator(".precipitation").evaluate(el => getComputedStyle(el).backgroundImage));
+    await page.screenshot({path:test.info().outputPath("rain.png"), animations:"disabled"});
+  });
+});
