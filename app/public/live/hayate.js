@@ -48,7 +48,7 @@ function openHayate() {
   dialog.innerHTML = `<div class="hayate-top"><img src="/brand/icon.svg" alt="" width="36">
     <h2 id="hayate-heading">ハヤテに聞く</h2><button type="button" aria-label="閉じる" autofocus>×</button></div>
     <p>定番の質問はこの画面だけで集計します。</p>
-    <div class="hayate-choices"></div>
+    <div class="hayate-choices"><button type="button" data-morning>朝のレポート</button></div>
     <form><input required maxlength="500" aria-label="ハヤテへの質問" placeholder="例　止まっている仕事は？"><button>検索</button></form>
     ${liveBoard.hayateUsesGemini() ? `<details><summary>Gemini に自由に質問する</summary>
       <p>上の質問と、更新順に最大20件のタスクの基本情報・説明・直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。機密情報にご注意ください。添付ファイルは含みません。</p>
@@ -59,6 +59,11 @@ function openHayate() {
   const field = dialog.querySelector("input");
   const answer = dialog.querySelector(".hayate-answer");
   let generation = 0;
+  dialog.querySelector("[data-morning]").onclick = () => {
+    generation++;
+    const snapshot = liveBoard.overview();
+    if (snapshot) answer.innerHTML = morningText(snapshot);
+  };
   const send = dialog.querySelector("[data-gemini]");
   if (send) send.onclick = async () => {
     if (!field.value.trim()) return field.focus();
