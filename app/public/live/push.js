@@ -1,56 +1,152 @@
+async function disablePush(subscription) {
+  const { disableDevicePush } = await import("/live/push-device.js");
+  return disableDevicePush(subscription);
+}
+
 async function setupPush(panel) {
   const section = document.createElement("section");
-  section.innerHTML = `<h3>端末への通知</h3>
-    <p class="s-lead">AIから質問が届いたら、この端末でお知らせします。質問の内容は表示しません。</p>
-    <button class="s-primary" type="button" disabled>通知をオンにする</button>
+  section.className = "device-push";
+  section.innerHTML = `<h3>プッシュ通知 <small>確認中</small></h3>
+    <p class="s-lead">AIから質問が届いたら、この端末に通知します。質問の内容は表示しません。</p>
+    <div class="push-actions">
+      <button class="s-primary" type="button" disabled>通知をオンにする</button>
+      <button class="s-primary" type="button" data-push-test hidden>テスト通知を送る</button>
+    </div>
     <p role="status" class="s-note"></p>`;
   panel.prepend(section);
-  const button=section.querySelector("button"), note=section.querySelector("[role=status]");
-  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
-    note.textContent="対応ブラウザをお使いください。iPhoneではホーム画面に追加してから開いてください。";
+  const [toggle, test] = section.querySelectorAll("button");
+  const note = section.querySelector("[role=status]");
+  const badge = section.querySelector("small");
+  const ios =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installed =
+    navigator.standalone ||
+    matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+  function explain(label, message) {
+    badge.textContent = label;
+    toggle.hidden = true;
+    note.textContent = message;
+  }
+  if (ios && !installed) {
+    explain(
+      "追加が必要",
+      "Safariの共有から「ホーム画面に追加」を選び、追加したTAKAを開いてください。iOS・iPadOS 16.4以降に対応しています。",
+    );
+    return;
+  }
+  if (
+    !isSecureContext ||
+    !("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)
+  ) {
+    explain("非対応", "プッシュ通知に対応したブラウザで開いてください。");
     return;
   }
   try {
-    const {publicKey}=await liveBoard.api("push");
-    if (!publicKey) {
-      note.textContent="この環境ではまだ利用できません。";
+    const { publicKey } = await liveBoard.api("push");
+    let subscription = await (
+      await navigator.serviceWorker.getRegistration("/")
+    )?.pushManager.getSubscription();
+    if (!publicKey && !subscription) {
+      explain("準備中", "この環境ではまだ利用できません。");
       return;
     }
-    let subscription=await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
+    const key =
+      publicKey &&
+      Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const current = subscription?.options?.applicationServerKey;
+    const matches =
+      key &&
+      (!current ||
+        (current.byteLength === key.length &&
+          new Uint8Array(current).every((byte, i) => byte === key[i])));
+    // Permission belongs to the browser. Only the signed-in owner's registered
+    // endpoint can be shown as enabled. Checking never opts a new owner in.
+    let enabled = !!(
+      subscription &&
+      matches &&
+      Notification.permission === "granted" &&
+      (await liveBoard.api("push", "POST", { endpoint: subscription.endpoint, check: true })).enabled
+    );
     function render() {
-      button.disabled=false;
-      button.textContent=subscription?"通知をオフにする":"通知をオンにする";
+      const blocked = Notification.permission === "denied";
+      const remove = enabled || (subscription && (!key || blocked));
+      badge.textContent = enabled ? "オン" : blocked ? "許可が必要" : "オフ";
+      section.dataset.enabled = String(enabled);
+      toggle.disabled = false;
+      toggle.hidden = !remove && (blocked || !key);
+      toggle.textContent = remove ? "通知をオフにする" : "通知をオンにする";
+      test.hidden = !enabled;
+      test.disabled = false;
+      if (blocked)
+        note.textContent = "端末またはブラウザの設定でTAKAの通知を許可し、画面を開き直してください。";
     }
     render();
-    button.onclick=async () => {
-      button.disabled=true;
+    toggle.onclick = async () => {
+      toggle.disabled = test.disabled = true;
+      note.textContent = "";
       try {
+        if (enabled || (subscription && (!key || Notification.permission === "denied"))) {
+          await disablePush(subscription);
+          subscription = null;
+          enabled = false;
+          note.textContent = "この端末の通知を解除しました。";
+          return;
+        }
+        if (
+          Notification.permission !== "granted" &&
+          (await Notification.requestPermission()) !== "granted"
+        ) {
+          note.textContent = "通知を許可すると、この端末で受け取れます。";
+          return;
+        }
         if (subscription) {
           await disablePush(subscription);
-          subscription=null;
-          note.textContent="この端末の通知を解除しました。";
-        } else {
-          if (await Notification.requestPermission()!=="granted") {
-            note.textContent="ブラウザの設定で通知を許可してください。";
-            return;
-          }
-          await navigator.serviceWorker.register("/push-sw.js");
-          const worker=await navigator.serviceWorker.ready;
-          const fresh=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
-          try { await liveBoard.api("push","POST",{endpoint:fresh.endpoint,enabled:true}); }
-          catch (error) { await fresh.unsubscribe(); throw error; }
-          subscription=fresh;
-          note.textContent="この端末に返信待ちを通知します。";
+          subscription = null;
         }
-      } catch { note.textContent="変更できませんでした。通知権限と接続を確認してください。"; }
-      finally { render(); }
+        await navigator.serviceWorker.register("/push-sw.js", { updateViaCache: "none" });
+        const worker = await navigator.serviceWorker.ready;
+        const fresh = await worker.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        try {
+          await liveBoard.api("push", "POST", { endpoint: fresh.endpoint, enabled: true });
+        } catch (error) {
+          await fresh.unsubscribe().catch(() => {});
+          throw error;
+        }
+        subscription = fresh;
+        enabled = true;
+        note.textContent = "この端末に返信待ちを通知します。";
+      } catch (error) {
+        note.textContent = error.message?.startsWith("通知は5台")
+          ? error.message
+          : "変更を確認できません。通信と通知の許可を確認し、設定を開き直してください。";
+      } finally {
+        render();
+      }
     };
-  } catch { note.textContent="端末の通知設定を取得できませんでした。"; }
-}
-
-async function disablePush(current) {
-  const subscription=current ?? await (await navigator.serviceWorker?.getRegistration("/"))?.pushManager.getSubscription();
-  if (!subscription) return;
-  await subscription.unsubscribe();
-  await liveBoard.api("push","POST",{endpoint:subscription.endpoint,enabled:false});
+    test.onclick = async () => {
+      toggle.disabled = test.disabled = true;
+      note.textContent = "テスト通知を送信中…";
+      try {
+        const result = await liveBoard.api("push/test", "POST", { endpoint: subscription.endpoint });
+        if (!result.enabled) {
+          enabled = false;
+          note.textContent = "登録が失効しました。もう一度通知をオンにしてください。";
+        } else {
+          note.textContent = "配信サービスが受け付けました。この端末の通知を確認してください。";
+        }
+      } catch (error) {
+        note.textContent = error.message?.startsWith("1分")
+          ? error.message
+          : "通知を送れませんでした。接続を確認して再度お試しください。";
+      } finally {
+        render();
+      }
+    };
+  } catch {
+    explain("取得失敗", "端末の通知設定を取得できませんでした。画面を開き直してください。");
+  }
 }

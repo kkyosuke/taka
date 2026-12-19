@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
 const baseURL = "http://localhost:3142";
@@ -29,6 +29,9 @@ export default defineConfig({
       TAKA_LOCAL_MAIL: "1",
       TAKA_DATA_DIR: dataDir,
       TAKA_CRON_SECRET: cronSecret,
+      TAKA_VAPID_JWK: JSON.stringify(generateKeyPairSync("ec", {
+        namedCurve: "prime256v1",
+      }).privateKey.export({ format: "jwk" })),
       TAKA_ADMIN_EMAILS: "operator@example.test",
     },
   },

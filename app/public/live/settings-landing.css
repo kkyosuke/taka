@@ -279,3 +279,29 @@
   .settings-scene { position:relative; top:auto; }
   html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
 }
+
+/* Device and email opt-ins are independent. */
+.device-push { padding-block: 4px 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+.device-push h3 { display:flex; align-items:center; gap:10px; margin:0; }
+.device-push h3 small {
+  padding: 3px 9px;
+  color:#425575;
+  background:#eaf0fb;
+  border-radius:99px;
+  font-size:12px;
+  line-height:1.5;
+}
+.device-push[data-enabled=true] h3 small { color:#066348; background:#d9f7ed; }
+.device-push .s-lead { font-size:14px; margin:8px 0 0; }
+.device-push .push-actions { display:flex; flex-wrap:wrap; column-gap:10px; }
+.device-push .s-primary {
+  flex:1 0 140px;
+  margin-top:12px;
+  font-size:14px;
+  min-height:44px;
+  border-radius:11px;
+}
+.device-push[data-enabled=true] button:first-child { background:#ebf1fd; color:#1649b7; }
+.device-push button[hidden], .device-push .s-note:empty { display:none; }
+.device-push .s-note { margin-top:8px; }
+#notices .s-list { margin-top:10px; }

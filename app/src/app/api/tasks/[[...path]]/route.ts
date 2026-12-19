@@ -1,6 +1,6 @@
 import { getForecast } from "@/server/forecast";
-import { configurePush } from "@/server/notifications/push";
-import { pushSecret } from "@/lib/runtime";
+import { configurePush, testPush } from "@/server/notifications/push";
+import { allowPushTest, pushSecret } from "@/lib/runtime";
 import { manageSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
@@ -78,6 +78,9 @@ async function respond(request: Request, context: Context) {
     }
     if (id === "push" && path.length === 1 && (method==="GET" || method==="POST"))
       return json(await configurePush(db,actor,pushSecret(),method==="POST"?await parseBody(request):undefined));
+    if (id === "push" && path.length === 2 && action === "test" && method === "POST")
+      return json(await testPush(db, actor, pushSecret(), new URL(process.env.BETTER_AUTH_URL!).origin,
+        await parseBody(request), allowPushTest));
     if (id === "schedules" && path.length === 1 && method === "POST")
       return json(await manageSchedule(db,actor,await parseBody(request)));
     if (id === "ask" && path.length === 1 && method === "POST")

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { client } from "@/lib/client";
+import { client, signOut } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
 import KeyIcon from "../key-icon";
 import type { accountData } from "./data";
@@ -425,7 +425,7 @@ export default function AccountContent({
         <button
           className="link"
           disabled={busy}
-          onClick={() => run(() => client.signOut(), "")}
+          onClick={() => run(signOut, "")}
         >
           ログアウト
         </button>

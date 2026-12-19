@@ -1,9 +1,8 @@
 import { deliverPush } from "@/server/notifications/push";
-import { pushSecret } from "@/lib/runtime";
+import { notificationMailer, pushSecret } from "@/lib/runtime";
 import { getTaskDatabase, authSchema } from "@/lib/auth";
 import { rejectCron } from "@/server/cron";
 import { deliverPending } from "@/server/notifications/delivery";
-import { notificationMailer } from "@/lib/runtime";
 
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -11,13 +10,26 @@ export async function POST(request: Request) {
   if (rejected) return rejected;
   try {
     const db = getTaskDatabase();
-    const counts = await deliverPending(db, {
-      origin: new URL(process.env.BETTER_AUTH_URL!).origin,
-      authSchema,
-      send: notificationMailer(),
-    });
-    const secret=pushSecret();
-    if (secret) await deliverPush(db,secret,new URL(process.env.BETTER_AUTH_URL!).origin);
+    const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
+    // An unavailable mail binding must not prevent Web Push, or vice versa.
+    // Wait for both queues before returning to the scheduler.
+    const results = await Promise.allSettled([
+      (async () => deliverPending(db, { origin, authSchema, send: notificationMailer() }))(),
+      (async () => {
+        const secret = pushSecret();
+        if (secret) return deliverPush(db, secret, origin);
+      })(),
+    ]);
+    const counts = { sent: 0, skipped: 0, retry: 0, failed: 0 };
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      if (result.value) {
+        counts.sent += result.value.sent;
+        counts.skipped += result.value.skipped;
+        counts.retry += result.value.retry;
+        counts.failed += result.value.failed;
+      }
+    }
     return Response.json(counts);
   } catch {
     return Response.json(

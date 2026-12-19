@@ -243,22 +243,21 @@ const preferences = (() => {
   }
   let saving;
   async function loadNotices() {
-    const panel = get("#notices");
+    const panel = get("#email-preferences");
     try {
       await saving;
       const settings = await liveBoard.api("notifications");
       if (!panel.isConnected) return;
       for (const item of alerts) item[3] = settings[item[4]];
       panel.innerHTML = notificationsView();
-      void setupPush(panel);
     } catch {
       panel.innerHTML =
-        '<p role="alert">通知設定を読み込めませんでした。</p><button class="s-primary">再読み込み</button>';
+        '<p role="alert">メール通知の設定を読み込めませんでした。</p><button class="s-primary">再読み込み</button>';
       panel.querySelector("button").onclick = loadNotices;
     }
   }
   function notificationsView() {
-    return `<p class="s-lead">メールで受け取りたい通知を選んでください。</p>
+    return `<h3>メール通知</h3>
       <div class="s-list">${alerts
         .map(
           (
@@ -357,7 +356,7 @@ const preferences = (() => {
       agents: () => agentsView(agentState?.expanded),
       notifications: live
         ? () =>
-            '<div id="notices"><p role="status">通知設定を読み込んでいます…</p></div>'
+            '<div id="notices"><div id="email-preferences"><p role="status">メール通知を読み込んでいます…</p></div></div>'
         : notificationsView,
       account: accountView,
       display: () => "",
@@ -373,7 +372,10 @@ const preferences = (() => {
       displayForm.dispatchEvent(new Event("display-settings"));
     }
     if (agentState) restoreAgentFocus(agentState);
-    if (live && key === "notifications") loadNotices();
+    if (live && key === "notifications") {
+      void setupPush(get("#notices"));
+      void loadNotices();
+    }
     if (live && key === "account") loadAccount(get("#account-controls"));
   }
   function releaseAccount() {
@@ -394,6 +396,9 @@ const preferences = (() => {
     if (previous && previous !== "settings") origin = previous;
     if (host && key === "account") return;
     if (!previous && key === "display" && content.contains(displayForm)) return;
+    // Notifications load independently. A late board snapshot must not replace
+    // the controls while the browser is asking for permission.
+    if (!previous && key === "notifications" && get("#notices")) return;
     const refreshing = live && key === "agents" && previous === "";
     show(
       key,

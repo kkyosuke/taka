@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { jwtVerify } from "jose";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import { PNG } from "pngjs";
 
 test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコンが含まれる", () => {
   const asset = (name) => readFileSync(".open-next/assets/" + name);
+  assert.deepEqual(asset("push-sw.js"), readFileSync("public/push-sw.js"));
   assert.deepEqual(
     asset("brand/icon.svg"),
     readFileSync("../assets/brand/icon.svg"),
@@ -50,6 +52,8 @@ async function worker(t, signupPolicy, stage = "prd") {
     assert.fail("Expected " + count + " local emails");
   }
   const secret = "c".repeat(32);
+  const vapid = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const pushes = [];
   const mf = new Miniflare({
     ...convertV4MiniflareOptions({
       email: {
@@ -86,8 +90,13 @@ async function worker(t, signupPolicy, stage = "prd") {
         BETTER_AUTH_SECRET: crypto.randomUUID(),
         TAKA_CRON_SECRET: secret,
         TAKA_EMAIL_FROM: from,
+        TAKA_VAPID_JWK: JSON.stringify(vapid.privateKey.export({format:"jwk"})),
       },
-      outboundService: async () => {
+      outboundService: async (req) => {
+        if (req.url === "https://web.push.apple.com/test-device") {
+          pushes.push({ auth: req.headers.get("authorization"), body: await req.text(), method: req.method });
+          return new Response(null, {status:201});
+        }
         throw Error("External network disabled");
       },
     }),
@@ -127,7 +136,7 @@ async function worker(t, signupPolicy, stage = "prd") {
       },
       body: JSON.stringify(data),
     });
-  return { origin, secret, check, db, post, received, bucket: await mf.getR2Bucket("ATTACHMENTS") };
+  return { origin, secret, check, db, post, received, pushes, vapid, bucket: await mf.getR2Bucket("ATTACHMENTS") };
 }
 
 test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザーのログインは維持する", async (t) => {
@@ -158,6 +167,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
   await check("/brand/icon.svg", 200);
+  assert.match((await check("/push-sw.js", 200)).headers.get("content-type"), /javascript/);
   const send = (email, status) =>
     post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);
   const denied = await send(other, 403);
@@ -235,7 +245,7 @@ test("登録設定が欠けた Worker は新規登録を拒否する", async (t)
 
 test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", async (t) => {
   const email = "user@example.org";
-  const { origin, secret, check, db, post, received, bucket } = await worker(t, "open");
+  const { origin, secret, check, db, post, received, bucket, pushes, vapid } = await worker(t, "open");
   await check("/", 200);
   const login = await check("/login", 200);
   assert.equal(login.headers.get("x-content-type-options"), "nosniff");
@@ -454,6 +464,44 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     body: new URLSearchParams({ client_id, token: access_token }).toString(),
   });
   await check("/mcp", 401, mcp);
+  // Use the real compiled Worker and D1. Only the external push service is replaced.
+  const endpoint = "https://web.push.apple.com/test-device";
+  const pushPath = "/api/tasks/push";
+  const config = await (await check(pushPath, 200, {headers:{cookie}})).json();
+  assert.deepEqual(Object.keys(config), ["publicKey"]);
+  assert.equal(Buffer.from(config.publicKey, "base64url").length, 65);
+  const ownerPost = (path, body, status=200) => check("/api/tasks/"+path, status, {
+    method:"POST", headers:{cookie,origin,"content-type":"application/json"}, body:JSON.stringify(body),
+  });
+  await ownerPost("push", {endpoint,enabled:true});
+  const actor = await (await ownerPost("agents",{name:"Push test"})).json();
+  const {token} = await (await ownerPost("agents/"+actor.id+"/key",{})).json();
+  const report = (action, body) => check("/api/tasks/"+createdTask+"/"+action, 200, {
+    method:"POST", headers:{authorization:"Bearer "+token,"content-type":"application/json"}, body:JSON.stringify(body),
+  });
+  await report("claim",{});
+  await report("questions",{version:1,message:"通知に含めない質問"});
+  await check("/api/tasks/notifications",200,{
+    method:"PATCH",headers:{cookie,origin,"content-type":"application/json"},
+    body:JSON.stringify({topic:"question",enabled:false}),
+  });
+  // Testing the subscription must not consume the queued notification.
+  for (let i=0;i<3;i++) await ownerPost("push/test",{endpoint});
+  await ownerPost("push/test",{endpoint},429);
+  assert.equal(pushes.length,3);
+  assert.deepEqual(await dispatch(), {sent:1,skipped:1,retry:0,failed:0});
+  assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
+  assert.equal(pushes.length,4);
+  for (const push of pushes) {
+    assert.equal(push.method,"POST");
+    assert.equal(push.body,"");
+    const [,jwt, key] = /^vapid t=([^,]+), k=(.+)$/.exec(push.auth);
+    assert.equal(key,config.publicKey);
+    const {payload} = await jwtVerify(jwt, vapid.publicKey, {
+      audience:"https://web.push.apple.com", subject:origin, algorithms:["ES256"],
+    });
+    assert.deepEqual(Object.keys(payload).sort(),["aud","exp","sub"]);
+  }
 });
 
 test("D1 に管理者が作成したIDでログインでき、公開登録とメール認証は使えない", async (t) => {

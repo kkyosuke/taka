@@ -74,7 +74,9 @@ for (const width of [320, 390, 1366]) {
       if (width === 390) {
         await profile.tap();
         await page.locator("[data-display]:visible").tap();
-        const display = page.getByRole("dialog", { name: "表示と振動" });
+        await expect(page).toHaveURL(/#display$/);
+        const display = page.getByRole("main");
+        await expect(display.getByRole("heading", { name: "表示と振動", level: 1 })).toBeVisible();
         await display.getByLabel("スマホの配色").selectOption("dark");
         await display.getByRole("button", { name: "この端末に保存" }).tap();
         await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");

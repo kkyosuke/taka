@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { loginId } from "@/lib/login-id";
-import { client } from "@/lib/client";
+import { signOut } from "@/lib/client";
 import PwaStartup from "../pwa-startup";
 import type { consentStatus, Kind } from "@/server/legal";
 
@@ -138,7 +138,7 @@ export default function ConsentForm({
         onClick={async () => {
           setBusy(true);
           try {
-            const res = await client.signOut();
+            const res = await signOut();
             if (!res.error) {
               location.replace(startup ? "/login?launch=home#todo" : "/login");
               return;
