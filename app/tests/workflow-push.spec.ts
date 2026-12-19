@@ -202,3 +202,46 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await expect(page.getByRole("button", { name: "テスト通知を送る" })).toBeVisible();
   expect(saves).toBe(2);
 });
+
+
+test("通知の準備が終わらない端末でも再試行でき、遅れて登録しない", async ({ page }) => {
+  await setup(page, "push-worker-timeout");
+  let saves = 0;
+  await page.route("**/api/tasks/push", (route) => {
+    if (route.request().method() === "POST") saves++;
+    return route.continue();
+  });
+  await browser(page);
+  const enable = page.getByRole("button", { name: "通知をオンにする" });
+  const section = page.locator(".device-push");
+  await expect(enable).toBeEnabled();
+  await page.clock.install();
+  // Do not block actual SW registration, only pause the browser's readiness promise.
+  await page.evaluate(() => {
+    let releaseReady: (() => void) | undefined;
+    const active = navigator.serviceWorker.ready;
+    Object.defineProperty(navigator.serviceWorker, "ready", {
+      get() {
+        document.documentElement.dataset.testPushWaiting = "true";
+        return new Promise<void>((resolve) => {
+          releaseReady = resolve;
+        }).then(() => active);
+      },
+    });
+    document.addEventListener("release-test-worker", () => releaseReady?.(), { once: true });
+  });
+  await enable.click();
+  await expect(page.locator("html")).toHaveAttribute("data-test-push-waiting", "true");
+  await page.clock.runFor(10_100);
+  await expect(section.getByRole("status")).toContainText("ブラウザで通知を準備できませんでした");
+  await expect(enable).toBeEnabled();
+  await expect(section.locator("small")).toHaveText("オフ");
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("release-test-worker"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(saves).toBe(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
+});

@@ -14,6 +14,22 @@ const pushFailure = {
   save: "ブラウザでの登録はできましたが、TAKAにこの端末を保存できませんでした。もう一度お試しください。",
 };
 
+async function preparePushWorker() {
+  let timeout;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker
+        .register("/push-sw.js", { updateViaCache: "none" })
+        .then(() => navigator.serviceWorker.ready),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error("Push worker preparation timed out")), 10_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function setupPush(panel) {
   const section = document.createElement("section");
   section.className = "device-push";
@@ -119,8 +135,7 @@ async function setupPush(panel) {
           subscription = null;
         }
         stage = "worker";
-        await navigator.serviceWorker.register("/push-sw.js", { updateViaCache: "none" });
-        const worker = await navigator.serviceWorker.ready;
+        const worker = await preparePushWorker();
         stage = "subscribe";
         const fresh = await worker.pushManager.subscribe({
           userVisibleOnly: true,
