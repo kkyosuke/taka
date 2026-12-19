@@ -1,0 +1,202 @@
+import { expect, test, type Page } from "@playwright/test";
+import { capture, setup } from "./workflow";
+
+test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+
+const indicator = (page: Page) => page.locator("#board-pull-refresh");
+const boardURL = "**/api/tasks/board";
+async function finger(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  return async (from: { x: number; y: number }, dx: number, dy: number, during?: () => Promise<void>,
+      finish: "touchEnd" | "touchCancel" = "touchEnd") => {
+    const send = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: { x:number; y:number }[] = []) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [from]);
+    try {
+      for (let i = 1; i <= 8; i++)
+        await send("touchMove", [{ x: from.x + dx * i / 8, y: from.y + dy * i / 8 }]);
+      await during?.();
+    } finally {
+      await send(finish);
+    }
+  };
+}
+const fixedBounds = (page: Page) => page.evaluate(() => {
+  return [document.querySelector("body > header")!.getBoundingClientRect().top,
+    document.querySelector('nav[aria-label="メイン"]')!.getBoundingClientRect().bottom];
+});
+
+test("Todoを上端から引いて更新し、固定バー・返信下書きを保つ。失敗から再試行できる", async ({ page }) => {
+  const { ask } = await setup(page, "pull-refresh-todo");
+  await ask("下書きを残す");
+  await page.goto("/?pull=todo#todo");
+  const draft = page.getByRole("textbox", { name: "下書きを残すへの返信" });
+  await expect(draft).toBeVisible();
+  await draft.fill("送信していない下書き");
+  await draft.blur();
+  await page.evaluate(() => scrollTo(0, 0));
+  const guard = await fixedBounds(page);
+  const pull = await finger(page);
+  const token = "same-page-test";
+  await page.evaluate(value => document.body.dataset.samePage = value, token);
+
+  // The new question exists on the server but is not yet in the current board.
+  await ask("新しい返信待ち");
+  await expect(page.locator("#position")).toHaveText("1 / 1");
+  let attempts = 0;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route(boardURL, async route => {
+    attempts++;
+    if (attempts === 1) {
+      await hold;
+      await route.fulfill({ status: 503, json: { error: "test" } });
+    } else await route.continue();
+  });
+  const start = { x: 28, y: 95 };
+  try {
+    await pull(start, 0, 96, async () => {
+      await expect(indicator(page).locator("span")).toHaveText("離すと更新");
+      expect(attempts).toBe(0);
+      expect(await fixedBounds(page)).toEqual(guard);
+      await capture(page, "pull-todo-armed");
+    });
+    await expect(indicator(page).locator("span")).toHaveText("更新中…");
+    await expect(page.getByRole("heading", { name: "下書きを残す" })).toBeVisible();
+    await expect(draft).toHaveValue("送信していない下書き");
+    await capture(page, "pull-todo-loading");
+    await pull(start, 0, 96);
+    expect(attempts).toBe(1);
+  } finally { release(); }
+  await expect(indicator(page).locator("span")).toHaveText("更新できませんでした");
+  await expect(draft).toHaveValue("送信していない下書き");
+  await indicator(page).getByRole("button", { name: "再試行" }).tap();
+  await expect(page.locator("#position")).toHaveText(/\/ 2$/);
+  await expect(indicator(page).locator("span")).toHaveText("更新しました");
+  await expect(draft).toHaveValue("送信していない下書き");
+  expect(attempts).toBe(2);
+  expect(await fixedBounds(page)).toEqual(guard);
+  await expect(page.locator("body")).toHaveAttribute("data-same-page", token);
+});
+
+test("スマホのタスク一覧では上端だけで更新し、検索を保持する。横・短い引き・別画面・PCでは更新しない", async ({ page }) => {
+  const { api } = await setup(page, "pull-refresh-list");
+  for (let i = 0; i < 10; i++) await api("", { title: "画面テスト " + i }, 201);
+  await page.goto("/?pull=list#tasks");
+  await expect(page.getByRole("link", { name: "画面テスト 0", exact: true })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "タスクを検索" });
+  await search.fill("画面テスト");
+  await search.blur();
+  const pull = await finger(page);
+  let attempts = 0;
+  await page.route(boardURL, async route => { attempts++; await route.continue(); });
+  const start = { x: 16, y: 95 };
+  await pull(start, 0, 29);
+  await pull(start, 100, 25);
+  await pull(start, 0, 90, undefined, "touchCancel");
+  await expect(indicator(page)).toBeHidden();
+  await page.evaluate(() => scrollTo(0, 440));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(100);
+  await pull({ x: 24, y: 230 }, 0, 85);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(1);
+  await expect(indicator(page)).toBeHidden();
+  expect(attempts).toBe(0);
+
+  await page.evaluate(() => scrollTo(0, 0));
+  await api("", { title: "画面テスト 更新後の項目" }, 201);
+  await api("", { title: "検索に入れない項目" }, 201);
+  await expect(page.getByRole("link", { name: "画面テスト 更新後の項目" })).toHaveCount(0);
+  await pull(start, 0, 97, async () => {
+    await expect(indicator(page).locator("span")).toHaveText("離すと更新");
+    await capture(page, "pull-list-armed");
+  });
+  await expect(page.getByRole("link", { name: "画面テスト 更新後の項目" })).toBeVisible();
+  await expect(search).toHaveValue("画面テスト");
+  await expect(page.getByRole("link", { name: "検索に入れない項目" })).toHaveCount(0);
+  expect(attempts).toBe(1);
+  // The same unchanged snapshot is also a successful refresh, not a failure.
+  await page.setViewportSize({ width: 320, height: 844 });
+  await pull(start, 0, 97);
+  await expect(indicator(page).locator("span")).toHaveText("更新しました");
+  expect(attempts).toBe(2);
+
+  await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).tap();
+  await pull(start, 0, 97);
+  await expect(indicator(page)).toBeHidden();
+  expect(attempts).toBe(2);
+  await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "タスク一覧" }).tap();
+  await page.setViewportSize({width: 1280, height: 820});
+  await pull({ x: 22, y: 112 }, 0, 97);
+  await expect(indicator(page)).toBeHidden();
+  expect(attempts).toBe(2);
+});
+
+test("自動取得中の引っ張りは同じリクエストを待ち、未送信の許可判断とメモを保持する", async ({ page }) => {
+  const { api, ask } = await setup(page, "pull-refresh-existing-read");
+  const title = "公開前の許可を確認";
+  const task = await api("", { title }, 201);
+  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/questions", { version: 1, message: "公開しますか？", questionType: "permission" });
+  await page.goto("/?pull=existing#todo");
+  const decision = page.getByRole("radio", { name: "許可", exact: true });
+  const memo = page.getByRole("textbox", { name: title + "への返信" });
+  await decision.check();
+  await memo.fill("まだ送信していないメモ");
+  await memo.blur();
+  await page.evaluate(() => scrollTo(0, 0));
+  await ask("別の返信待ちが到着");
+  await expect(page.locator("#position")).toHaveText("1 / 1");
+
+  let requests = 0, replies = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/replies")) replies++;
+  });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route(boardURL, async route => {
+    requests++;
+    if (requests === 1) await hold;
+    await route.continue();
+  });
+  const pull = await finger(page);
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  try {
+    await expect.poll(() => requests).toBe(1);
+    await pull({ x: 28, y: 95 }, 0, 96);
+    await expect(indicator(page).locator("span")).toHaveText("更新中…");
+    await expect(memo).toHaveValue("まだ送信していないメモ");
+    await expect(decision).toBeChecked();
+    expect(requests).toBe(1);
+  } finally { release(); }
+  await expect(page.locator("#position")).toHaveText(/\/ 2$/);
+  await expect(indicator(page).locator("span")).toHaveText("更新しました");
+  await expect(memo).toHaveValue("まだ送信していないメモ");
+  await expect(decision).toBeChecked();
+  expect(requests).toBe(1);
+  expect(replies).toBe(0);
+
+  // A reply field consciously focused during a request must not be rebuilt.
+  let releaseProtected!: () => void;
+  const protectedRead = new Promise<void>(resolve => { releaseProtected = resolve; });
+  await page.unroute(boardURL);
+  await page.route(boardURL, async route => {
+    requests++;
+    await protectedRead;
+    await route.continue();
+  });
+  await ask("フォーカス中に届いた返信待ち");
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  try {
+    await expect.poll(() => requests).toBe(2);
+    await pull({ x: 28, y: 95 }, 0, 96);
+    await expect(indicator(page).locator("span")).toHaveText("更新中…");
+    await memo.evaluate((el: HTMLTextAreaElement) => el.focus({ preventScroll: true }));
+  } finally { releaseProtected(); }
+  await expect(indicator(page)).toBeHidden();
+  await expect(memo).toBeFocused();
+  await expect(memo).toHaveValue("まだ送信していないメモ");
+  await expect(decision).toBeChecked();
+  await expect(page.locator("#position")).toHaveText(/\/ 2$/);
+  expect(requests).toBe(2);
+  expect(replies).toBe(0);
+});
