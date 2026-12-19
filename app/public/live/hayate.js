@@ -47,7 +47,71 @@ function hayateTopic(text) {
   return "tasks";
 }
 
-function openHayate() {
+// Measure only the two endpoints. The orb stays put while the same flight
+// runs in reverse on dismissal, even after an answer resized the mascot.
+function animateHayate(dialog, orb, returning = false) {
+  const bird = dialog.querySelector(".ask-bird");
+  if (!bird || reducedMotion.matches || !phone.matches) return [];
+  const home = orb.getBoundingClientRect();
+  const end = bird.getBoundingClientRect();
+  if (!home.width || !end.height) return [];
+  const x = home.left + home.width / 2;
+  const y = home.top + home.height / 2;
+  const dx = x - end.left - end.width / 2;
+  const dy = y - end.top - end.height / 2;
+  const scale = orb.querySelector(".bird").clientHeight / end.height;
+  const speed = returning ? .55 : 1;
+  const total = 1020;
+  const animations = [];
+  function play(target, frames, start, duration) {
+    animations.push(target.animate(frames, {
+      duration: duration * speed,
+      delay: (returning ? total - start - duration : start) * speed,
+      direction: returning ? "reverse" : "normal",
+      easing: "ease-in-out",
+      fill: "both",
+    }));
+  }
+  const lift = (target, delay, distance) => play(target, [
+    { opacity: 0, transform: `translateY(${distance}px) scale(.95)` },
+    { opacity: 1, transform: "none" },
+  ], delay, 320);
+  const pose = (offset, progress, bend, zoom, angle) => ({
+    offset,
+    transform: `translate(${dx * progress + bend}px, ${dy * progress}px) rotate(${angle}deg) scale(${zoom})`,
+  });
+  play(bird, [
+    pose(0, 1, 0, scale, 0),
+    pose(.28, .43, 22, .36, 10),
+    pose(.63, -.045, -6, .84, -5),
+    pose(.83, -.04, -2, 1.03, -2),
+    pose(1, 0, 0, 1, 0),
+  ], 0, 760);
+  for (const wing of bird.querySelectorAll("use")) {
+    play(wing, [0, 46, 29, 15, 6].map(angle => ({transform: `rotate(${angle}deg)`})), 0, 760);
+  }
+  const sky = dialog.querySelector(".ask-weather");
+  const bounds = sky.getBoundingClientRect();
+  const origin = `at ${x - bounds.left}px ${y - bounds.top}px`;
+  play(sky, [
+    { clipPath: `circle(0px ${origin})` },
+    { clipPath: `circle(${Math.hypot(bounds.width, bounds.height)}px ${origin})` },
+  ], 0, 540);
+  lift(dialog.querySelector("header"), 365, -14);
+  lift(dialog.querySelector(".ask-sparks"), 340, 38);
+  lift(dialog.querySelector("form"), 520, 36);
+  lift(dialog.querySelector(".voice-button"), 610, 14);
+  lift(dialog.querySelector("[type=submit]"), 700, 14);
+  if (returning) lift(dialog.querySelector("section"), 700, 14);
+  else play(dialog.querySelector(".ask-trail"), [
+    { opacity: 0, transform: "translateY(60%) scale(.3)" },
+    { opacity: .94, transform: "translateY(10%) scale(.75)" },
+    { opacity: 0, transform: "translateY(-45%) scale(1)" },
+  ], 25, 500);
+  return animations;
+}
+
+function openHayate(orb = null) {
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-ask";
   dialog.setAttribute("aria-labelledby", "hayate-heading");
@@ -78,6 +142,18 @@ function openHayate() {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
     </form>`;
+  if (orb) {
+    dialog.classList.add("from-orb");
+    const sky = dialog.querySelector(".ask-sky");
+    // Reuse the inline greeting artwork without sharing its SVG IDs.
+    const bird = document.querySelector("#todo-greeting-replay .hayate-lift svg").cloneNode(true);
+    bird.classList.add("ask-bird");
+    bird.querySelector("#wing").id = "ask-wing";
+    for (const wing of bird.querySelectorAll("use")) wing.setAttribute("href", "#ask-wing");
+    sky.innerHTML = `<div class="ask-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>`;
+    sky.append(bird);
+    dialog.insertAdjacentHTML("afterbegin", '<div aria-hidden="true" class="ask-weather"><div class="ask-trail"></div></div>');
+  }
   document.body.append(dialog);
   const form = dialog.querySelector("form");
   const field = form.querySelector("input");
@@ -86,15 +162,41 @@ function openHayate() {
   const answer = section.querySelector(".hayate-answer");
   const consent = section.querySelector("details");
   const send = section.querySelector("[data-gemini]");
+  if (orb) {
+    submit.hidden = false;
+    submit.disabled = true;
+    submit.removeAttribute("aria-label");
+    submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
+  }
   const close = () => dialog.close();
-  dialog.querySelector("header button").onclick = close;
+  let flight = [];
+  let returning = false;
+  function dismiss() {
+    if (returning) return;
+    if (!orb || reducedMotion.matches) return close();
+    returning = true;
+    generation++;
+    form.inert = section.inert = true;
+    if (flight.length) {
+      for (const animation of flight) animation.reverse();
+    } else {
+      flight = animateHayate(dialog, orb, true);
+    }
+    Promise.allSettled(flight.map(a => a.finished)).then(close);
+  }
+  dialog.querySelector("header button").onclick = dismiss;
+  dialog.oncancel = event => {
+    event.preventDefault();
+    dismiss();
+  };
   enableVoice(field, form);
   let generation = 0;
   let question = "";
   field.oninput = () => {
     generation++;
     question = "";
-    submit.hidden = !field.value.trim();
+    if (orb) submit.disabled = !field.value.trim();
+    else submit.hidden = !field.value.trim();
     if (consent) consent.open = false;
     section.hidden = true;
     dialog.classList.remove("has-answer");
@@ -169,6 +271,18 @@ function openHayate() {
     dialog.remove();
   };
   dialog.showModal();
+  if (orb) {
+    flight = animateHayate(dialog, orb);
+    if (flight.length) {
+      form.inert = true;
+      Promise.allSettled(flight.map(a => a.finished)).then(() => {
+        if (returning) return;
+        for (const animation of flight) animation.cancel();
+        flight = [];
+        form.inert = false;
+      });
+    }
+  }
 }
 
 if (typeof document !== "undefined") {
@@ -177,7 +291,12 @@ if (typeof document !== "undefined") {
   ask.setAttribute("aria-label", "ハヤテに聞く");
   ask.title = "ハヤテに聞く";
   ask.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 19H4l1-4A9 8 0 1 1 8 19Z"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2L12 12v1m0 2v1"/></svg>`;
-  ask.onclick = openHayate;
+  ask.onclick = () => openHayate();
+  const orb = document.querySelector("nav .home-icon");
+  orb.title = "長押しでハヤテに聞く";
+  orb.insertAdjacentHTML("beforeend", `<svg class="ask-ring" viewBox="0 0 76 76">
+    <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
+  </svg>`);
   document.querySelector(".header-actions .mcp-link").before(ask);
 }
 
