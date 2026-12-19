@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { client, signOut } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
 import KeyIcon from "../key-icon";
+import AccountHeading from "./heading";
 import type { accountData } from "./data";
 
 export type AccountData = Awaited<ReturnType<typeof accountData>>;
@@ -261,24 +262,7 @@ export default function AccountContent({
         </details>
       ) : (
         <>
-          <div className="row account-heading">
-            <a href="/" title="Todo を開く" aria-label="Todo を開く">
-              <svg
-                viewBox="0 0 24 24"
-                width="20"
-                height="20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M19 12H5m6-6-6 6 6 6" />
-              </svg>
-            </a>
-            <h1>アカウント設定</h1>
-          </div>
+          <AccountHeading href="/" back="Todo を開く" title="アカウント設定" />
           <section
             className="account-section"
             aria-labelledby="account-support-heading"
@@ -409,7 +393,7 @@ export default function AccountContent({
       </Group>
       {compact ? (
         <>
-          <a className="account-support" href="/account/support?from=board">
+          <a className="account-support" href="#support">
             <SymbolIcon icon="support" />
             サポートに問い合わせ
             <SymbolIcon icon="arrow" />

@@ -8,7 +8,7 @@ const preferences = (() => {
   const live = document.body.hasAttribute("data-authenticated");
   const displayForm = get("#display-settings");
   const labels = {
-    ...(live ? {display: "表示と振動"} : {}),
+    ...(live ? {display: "表示と振動", support: "サポートに問い合わせ"} : {}),
     projects: "プロジェクト管理",
     agents: "AIエージェント管理",
     notifications: "通知設定",
@@ -329,8 +329,11 @@ const preferences = (() => {
     <p class="s-note" role="status" id="copy-status">接続手順のデモ用 URL です。</p>
     <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
   }
-  function accountView() {
-    if (live) return `<div id="account-controls">${pendingSettings("アカウント設定", 4, "account")}</div>`;
+  function accountTitle(key) {
+    return key === "support" ? "お問い合わせフォーム" : labels.account;
+  }
+  function accountView(key) {
+    if (live) return `<div id="account-controls" data-view="${key}">${pendingSettings(accountTitle(key), 4, "account")}</div>`;
     return `<h3>プロフィール</h3><div class="s-list">
     <button class="s-line" data-action="name"><span class="s-tile">${glyph("account")}</span><div><strong>${escape(demoName)}</strong><small>kyosuke@example.com</small></div>${glyph("edit")}</button></div>
     <h3>パスキー</h3><p class="s-lead">Face ID、指紋、端末の PIN でログインできます。</p>
@@ -371,8 +374,11 @@ const preferences = (() => {
       const { mount } = await import("/live/account.bundle.js");
       if (host.isConnected) unmountAccount = mount(host, identity);
     } catch {
-      if (host.isConnected)
-        host.innerHTML = '<div class="settings-fetch-error"><p role="alert">アカウント設定を開けませんでした。</p><a href="/account">アカウント設定を直接開く</a></div>';
+      if (host.isConnected) {
+        const support = host.dataset.view === "support";
+        const title = accountTitle(host.dataset.view);
+        host.innerHTML = `<div class="settings-fetch-error"><p role="alert">${title}を開けませんでした。</p><a href="${support ? "/account/support" : "/account"}">${title}を直接開く</a></div>`;
+      }
     }
   }
   function show(key, i = 0, refreshing = false) {
@@ -384,15 +390,14 @@ const preferences = (() => {
         ? () =>
             `<div id="notices"><h3>メール通知</h3><div id="email-preferences">${pendingSettings("メール通知の設定", 4, "notifications")}</div></div>`
         : notificationsView,
-      account: accountView,
+      account: () => accountView(key),
+      support: () => accountView(key),
       display: () => "",
       mcp: () => mcpView(i),
     };
-    get("#page-settings .preferences-list").innerHTML = list(
-      key === "mcp" ? "agents" : key,
-    );
-    content.innerHTML =
-      heading(key, key === "mcp" ? "agents" : origin) + views[key]();
+    const parent = key === "mcp" ? "agents" : key === "support" ? "account" : null;
+    get("#page-settings .preferences-list").innerHTML = list(parent ?? key);
+    content.innerHTML = heading(key, parent ?? origin) + views[key]();
     if (key === "display") {
       content.append(displayForm);
       displayForm.dispatchEvent(new Event("display-settings"));
@@ -402,7 +407,8 @@ const preferences = (() => {
       void setupPush(get("#notices"));
       void loadNotices();
     }
-    if (live && key === "account") loadAccount(get("#account-controls"));
+    const host = get("#account-controls");
+    if (live && host) loadAccount(host);
   }
   function releaseAccount() {
     unmountAccount?.();
@@ -411,7 +417,7 @@ const preferences = (() => {
   }
   function route(key, id, previous) {
     const host = get("#account-controls");
-    if (host && key !== "account" && document.body.dataset.settingsFlight !== "out")
+    if (host && key !== host.dataset.view && document.body.dataset.settingsFlight !== "out")
       releaseAccount();
     if (previous) {
       menu.close();
@@ -420,7 +426,7 @@ const preferences = (() => {
     if (live) get("#key-result")?.replaceChildren();
     if (!Object.hasOwn(labels, key)) return;
     if (previous && previous !== "settings") origin = previous;
-    if (host && key === "account") return;
+    if (host && key === host.dataset.view) return;
     if (!previous && key === "display" && content.contains(displayForm)) return;
     // Notifications load independently. A late board snapshot must not replace
     // the controls while the browser is asking for permission.
@@ -437,7 +443,7 @@ const preferences = (() => {
     );
     if (!refreshing) scrollTo(0, 0);
   }
-  function modal(title, html, submit, callback) {
+  function modal(title, html, submit, callback, focusName = false) {
     editor.innerHTML = `<form><div class="s-top"><h2 id="edit-title">${title}</h2><button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button></div>
     ${html}<p role="alert" class="s-danger"></p><button class="s-primary" type="submit">${submit}</button></form>`;
     editor.querySelector("form").onsubmit = async (e) => {
@@ -461,6 +467,8 @@ const preferences = (() => {
         button.disabled = false;
       }
     };
+    // Choose the initial target before showModal to avoid briefly raising the keyboard.
+    editor.querySelector(focusName ? "[name=name]" : "[data-action=close]").autofocus = true;
     editor.showModal();
   }
   function projectColors(current) {
@@ -507,9 +515,10 @@ const preferences = (() => {
       ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
       <label>作業・レビューのルール<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
       <small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
+    const reviewFirst = isTag && project && (phone.matches || matchMedia("(pointer: coarse)").matches);
     modal(
       title,
-      `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,
+      `<label>${label}<input name="name" maxlength="48" required></label>${colors}`,
       project || action === "name" ? "保存" : "追加",
       async (name, data) => {
         if (live && (isTag || action === "agent")) {
@@ -563,6 +572,7 @@ const preferences = (() => {
           show("account");
         }
       },
+      !reviewFirst,
     );
     if (isTag) {
       const picker = editor.querySelector("[name=customColor]");
