@@ -81,7 +81,9 @@ test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと�
     "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))");
   assert.equal(check.environment, "${{ inputs.target }}");
   assert.equal(check.steps.length, 3);
-  assert.deepEqual(check.steps.slice(0, 2), others.verify.steps.slice(0, 2));
+  assert.deepEqual(check.steps.slice(0, 2), others.deploy.steps.slice(0, 2));
+  assert.equal(others.verify.steps[0].with["fetch-depth"], 0);
+  assert.match(others.verify.steps[1].run, /scan.sh history/);
   assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
   assert.deepEqual(check.steps[2].env, {
     TAKA_STAGE: "${{ inputs.target }}",

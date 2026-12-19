@@ -1,0 +1,26 @@
+title = "TAKA"
+[extend]
+useDefault = true
+
+[[rules]]
+id = "taka-access"
+description = "TAKA API or MCP OAuth access token"
+regex = '''\btaka_(?:mcp_)?[a-zA-Z0-9_-]{43}(?:[^a-zA-Z0-9_-]|$)'''
+keywords = ["taka_"]
+
+[[rules]]
+id = "taka-refresh"
+description = "TAKA OAuth refresh token"
+regex = '''\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\.[a-zA-Z0-9_-]{43}\.[a-zA-Z0-9_-]{43}(?:[^a-zA-Z0-9_-]|$)'''
+
+[[rules]]
+id = "taka-deploy"
+description = "Deployment credential literal"
+regex = '''(?i)\b(?:BETTER_AUTH_SECRET|TAKA_CRON_SECRET|CLOUDFLARE_API_TOKEN|R2_SECRET_ACCESS_KEY|PULUMI_CONFIG_PASSPHRASE|GEMINI_API_KEY)\b["']?\s*[:=]\s*["']?([a-zA-Z0-9_/+.=-]{24,})'''
+secretGroup = 1
+entropy = 3.2
+
+[[rules]]
+id = "taka-vapid-private"
+description = "Web Push private JWK"
+regex = '''["']d["']\s*:\s*["'][a-zA-Z0-9_-]{43}["']'''
