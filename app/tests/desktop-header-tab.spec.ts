@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { login } from "./task-client";
 
-test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.243" }, hasTouch: true });
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.253" }, hasTouch: true });
 
 test("PC の選択タブは直線で示し、キーボードフォーカスとモバイルを保つ", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
