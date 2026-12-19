@@ -207,6 +207,63 @@ function returnTodoHayate(dialog, flight) {
     ...wings.map(([node, transform]) => node.animate([{ transform }, { transform: "rotate(0deg)" }], options))];
 }
 
+// The rendered conversation is local to this dialog. Provider history uses
+// the existing separate capped text buffer, never these UI nodes.
+function hayateChat(dialog, section, answer) {
+  const past = section.querySelector(".hayate-chat-history");
+  const prompt = section.querySelector(".hayate-chat-prompt");
+  const bird = dialog.querySelector(".ask-sky :is(img, .ask-bird)");
+  let prior = "";
+  let follow = true;
+  const bottom = () => { section.scrollTop = section.scrollHeight; };
+  section.addEventListener("scroll", () => {
+    follow = section.scrollHeight - section.clientHeight - section.scrollTop < 36;
+  }, { passive: true });
+  const changes = new MutationObserver(() => { if (follow) bottom(); });
+  changes.observe(answer, { childList: true, subtree: true, characterData: true });
+  dialog.addEventListener("close", () => changes.disconnect(), { once: true });
+
+  function start(text, retry) {
+    if (!dialog.hasAttribute("data-conversation")) {
+      const from = bird.getBoundingClientRect();
+      dialog.dataset.conversation = "";
+      section.hidden = false;
+      const to = bird.getBoundingClientRect();
+      if (!reducedMotion.matches && from.width && to.width) {
+        const x = from.x + from.width / 2 - (to.x + to.width / 2);
+        const y = from.y + from.height / 2 - (to.y + to.height / 2);
+        const shift = bird.animate([
+          { transform: `translate(${x}px,${y}px) scale(${from.width / to.width})` },
+          { transform: "none" },
+        ], { duration: 340, easing: "cubic-bezier(.2,.78,.26,1)" });
+        shift.id = "hayate-chat-shift";
+      }
+    }
+    if (prior && !retry && (prior !== text || !answer.querySelector(".hayate-task-confirm"))) {
+      const turn = document.createElement("div");
+      turn.className = "hayate-chat-turn";
+      turn.append(prompt.cloneNode(true));
+      const reply = answer.cloneNode(true);
+      reply.className = "hayate-chat-reply";
+      reply.removeAttribute("aria-live");
+      // History keeps readable text/links, not stale approval or retry actions.
+      reply.querySelectorAll("button, input, textarea, select, [hidden], [id]").forEach(node => {
+        if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
+        else node.remove();
+      });
+      if (reply.textContent.trim()) turn.append(reply);
+      past.append(turn);
+    }
+    answer.replaceChildren();
+    prompt.textContent = text;
+    prior = text;
+    delete section.dataset.editing;
+    follow = true;
+    bottom();
+  }
+  return { start };
+}
+
 // Exists only inside this dialog. Never send the question, response or a task ID.
 function hayateFeedback(dialog, board) {
   const root=document.createElement("div");
@@ -297,7 +354,9 @@ function openHayate(orb = null) {
       <i></i><i></i><i></i><i></i>
       <img src="${companion.front}" alt="">
     </div>
-    <section hidden>
+    <section hidden tabindex="0" aria-label="会話の履歴">
+      <div class="hayate-chat-history"></div>
+      <p class="hayate-chat-prompt"></p>
       <div class="hayate-answer" aria-live="polite"></div>
     </section>
     <form>
@@ -324,6 +383,7 @@ function openHayate(orb = null) {
   const submit = form.querySelector("button");
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
+  const chat = hayateChat(dialog, section, answer);
   if (orb) {
     submit.removeAttribute("aria-label");
     submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
@@ -339,7 +399,8 @@ function openHayate(orb = null) {
     form.inert = section.inert = true;
     if (fromScene) {
       field.blur();
-      flight = returnTodoHayate(dialog, flight);
+      const shift = dialog.querySelector(".ask-bird").getAnimations().filter(a => a.id === "hayate-chat-shift");
+      flight = returnTodoHayate(dialog, [...flight, ...shift]);
     } else if (flight.length) {
       for (const animation of flight) animation.reverse();
     } else {
@@ -410,18 +471,22 @@ function openHayate(orb = null) {
     feedback?.clear();
     syncSubmit();
     if (consent) consent.open = false;
-    section.hidden = true;
-    dialog.classList.remove("has-answer");
+    if (dialog.hasAttribute("data-conversation")) section.dataset.editing = "";
+    else {
+      section.hidden = true;
+      dialog.classList.remove("has-answer");
+    }
   };
   form.onsubmit = async event => {
     event.preventDefault();
     if (composing || form.inert || field.readOnly) return;
-    question = field.value.trim();
-    if (!question) return field.focus();
+    const text = field.value.trim();
+    if (!text) return field.focus();
+    const retry = text === question;
+    question = text;
     const ticket = ++generation;
     field.blur();
-    section.hidden = false;
-    section.scrollTop = 0;
+    chat.start(question, retry);
     dialog.classList.add("has-answer");
     if (consent) consent.hidden = true;
     const loading = !board && !liveBoard.boardId();
