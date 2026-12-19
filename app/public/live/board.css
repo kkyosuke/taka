@@ -945,7 +945,16 @@ taka-install {
 @media (max-width: 400px) {
   .bar .brand { gap: 0; }
   .bar .brand img:last-child {
-    width: clamp(0px, calc(100vw - 348px), 66px);
+    width: clamp(36px, calc(100vw - 348px), 66px);
+  }
+}
+@media (max-width: 360px) {
+  .bar { column-gap: 2px; }
+  taka-install button:first-child {
+    display:block;
+    inline-size:48px;
+    padding-inline:2px;
+    text-wrap:balance;
   }
 }
 .install-guide {
