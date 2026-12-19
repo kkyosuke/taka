@@ -621,7 +621,6 @@ window.takaBoard = (() => {
         ) return;
         field.value = text;
         field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.focus({ preventScroll: true });
       };
       group.append(button);
     }
