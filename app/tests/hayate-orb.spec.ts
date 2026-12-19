@@ -110,3 +110,147 @@ test("離陸はオーブの中心から始まり、入力欄の後に送信ボ�
   await expect(form).not.toHaveAttribute("inert");
   await expect(form.locator("[type=submit]")).toHaveCSS("opacity","1");
 });
+
+test("Todoの長押しは上の1体から始まり、飛行途中のEscでも元へ戻る", async ({ page }) => {
+  const { ask } = await setup(page, "orb-upper-origin");
+  const quiet = await page.request.patch("/api/tasks/notifications", {
+    headers: { origin: new URL(page.url()).origin },
+    data: { topic: "question", enabled: false },
+  });
+  expect(quiet.ok()).toBe(true);
+  await ask("確認用のサンプル");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?orb-upper#todo");
+  const source = page.locator(".deck:not(.outgoing) .todo-perched-bird");
+  await expect(source).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  const box = (await source.boundingBox())!;
+  const dialog = page.locator(".hayate-ask");
+  const clone = dialog.locator(".ask-bird");
+  const orb = page.locator("nav .home-icon .bird");
+  const seek = (id: string, ms: number) => dialog.evaluate((el, time) => {
+    for (const animation of el.getAnimations({ subtree: true })) {
+      if (animation.id === time.id) animation.currentTime = time.ms;
+    }
+  }, { id, ms });
+  const allSeek = (ms: number) => dialog.evaluate((el, time) => {
+    for (const a of el.getAnimations({ subtree: true })) if (!(a instanceof CSSAnimation)) a.currentTime = time;
+  }, ms);
+  const boxNear = (a: {x: number; y: number; width: number; height: number} | null, b: typeof box) => {
+    expect(a).not.toBeNull();
+    expect(a!.x + a!.width / 2).toBeCloseTo(b.x + b.width / 2, 0);
+    expect(a!.y + a!.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
+    expect(Math.abs(a!.height - b.height)).toBeLessThan(2);
+  };
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const effect = animate.call(this, frames, options);
+      if (this.closest(".from-orb")) effect.pause();
+      return effect;
+    };
+  });
+  const shot = async (name: string) => {
+    if (process.env.TAKA_HAYATE_EVIDENCE) {
+      await page.screenshot({ path: test.info().outputPath(name + ".png") });
+    }
+  };
+  await shot("todo-hayate-perched");
+  await pressOrb(page);
+  await allSeek(0);
+  boxNear(await clone.boundingBox(), box);
+  await expect(orb).toBeHidden();
+  await expect(source).toBeHidden();
+  await allSeek(360);
+  const midway = (await clone.boundingBox())!;
+  expect(midway.y).toBeGreaterThan(box.y);
+  expect(midway.height).toBeGreaterThan(box.height);
+  await shot("todo-hayate-outward");
+  await page.keyboard.press("Escape");
+  await seek("hayate-ask-return", 0);
+  boxNear(await clone.boundingBox(), midway);
+  await seek("hayate-ask-return", 300);
+  await shot("todo-hayate-return");
+  await seek("hayate-ask-return", 460);
+  boxNear(await clone.boundingBox(), box);
+  await dialog.evaluate(el => el.getAnimations({ subtree: true }).forEach(a => {
+    if (!(a instanceof CSSAnimation)) a.finish();
+  }));
+  await expect(dialog).toHaveCount(0);
+  await expect(source).toBeVisible();
+  await expect(orb).toBeHidden();
+
+  // Opening again after a viewport change uses the newly laid-out endpoint.
+  await page.setViewportSize({ width: 320, height: 720 });
+  const narrow = (await source.boundingBox())!;
+  await pressOrb(page);
+  await seek("hayate-ask-flight", 0);
+  boxNear(await clone.boundingBox(), narrow);
+  await page.evaluate(() => { location.hash = "#tasks"; });
+  await expect(dialog).toHaveCount(0);
+  await expect(orb).toBeVisible();
+});
+
+test("返信0件でも上から往復し、見切れた位置や動きを減らす設定では無理に戻らない", async ({ page }) => {
+  await setup(page, "orb-upper-empty");
+  await page.goto("/?orb-empty#todo");
+  const source = page.locator("#todo-greeting-replay .hayate-lift svg");
+  const dialog = page.locator(".hayate-ask");
+  const orb = page.locator("nav .home-icon");
+  await expect(source).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const effect = animate.call(this, frames, options);
+      if (this.closest(".from-orb")) effect.pause();
+      return effect;
+    };
+  });
+  const seek = (id: string, ms: number) => dialog.evaluate((el, position) => {
+    const animation = el.getAnimations({ subtree: true }).find(a => a.id === position.id)!;
+    animation.currentTime = position.ms;
+    return animation.effect?.getTiming().duration;
+  }, { id, ms });
+  const finish = () => dialog.evaluate(el => el.getAnimations({ subtree: true }).forEach(a => {
+    if (!(a instanceof CSSAnimation)) a.finish();
+  }));
+  const center = (node: HTMLElement | SVGElement) => {
+    const box = node.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const expectAt = async (target: typeof source) => {
+    const endpoint = await target.evaluate(center);
+    const actual = await dialog.locator(".ask-bird").evaluate(center);
+    expect(Math.abs(actual[0] - endpoint[0])).toBeLessThan(2);
+    expect(Math.abs(actual[1] - endpoint[1])).toBeLessThan(2);
+  };
+
+  await pressOrb(page);
+  await expect(source).toBeHidden();
+  await seek("hayate-ask-flight", 0);
+  await expectAt(source);
+  await finish();
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await seek("hayate-ask-return", 460);
+  await expectAt(source);
+  await finish();
+  await expect(dialog).toHaveCount(0);
+  await expect(source).toBeVisible();
+
+  // Simulate a scrolled-off bird while preserving the actual hold interaction.
+  await source.evaluate(el => { (el as SVGElement).style.translate = "0 -200vh"; });
+  await pressOrb(page);
+  await seek("hayate-ask-flight", 0);
+  await expectAt(orb);
+  await page.keyboard.press("Escape");
+  expect(await seek("hayate-ask-return", 0)).toBe(160);
+  await finish();
+  await expect(dialog).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pressOrb(page);
+  expect(await dialog.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});

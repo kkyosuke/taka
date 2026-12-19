@@ -47,19 +47,19 @@ function hayateTopic(text) {
   return "tasks";
 }
 
-// Measure only the two endpoints. The orb stays put while the same flight
-// runs in reverse on dismissal, even after an answer resized the mascot.
-function animateHayate(dialog, orb, returning = false) {
+// The ordinary orb path stays reversible. Todo supplies the currently
+// rendered scene position and measures again for its separate return path.
+function animateHayate(dialog, orb, returning = false, originRect = null) {
   const bird = dialog.querySelector(".ask-bird");
   if (!bird || reducedMotion.matches || !phone.matches) return [];
-  const home = orb.getBoundingClientRect();
+  const home = originRect ?? orb.getBoundingClientRect();
   const end = bird.getBoundingClientRect();
   if (!home.width || !end.height) return [];
   const x = home.left + home.width / 2;
   const y = home.top + home.height / 2;
   const dx = x - end.left - end.width / 2;
   const dy = y - end.top - end.height / 2;
-  const scale = orb.querySelector(".bird").clientHeight / end.height;
+  const scale = (originRect?.height ?? orb.querySelector(".bird").clientHeight) / end.height;
   const speed = returning ? .55 : 1;
   const total = 1020;
   const animations = [];
@@ -87,6 +87,7 @@ function animateHayate(dialog, orb, returning = false) {
     pose(.83, -.04, -2, 1.03, -2),
     pose(1, 0, 0, 1, 0),
   ], 0, 760);
+  animations[0].id = "hayate-ask-flight";
   for (const wing of bird.querySelectorAll("use")) {
     play(wing, [0, 46, 29, 15, 6].map(angle => ({transform: `rotate(${angle}deg)`})), 0, 760);
   }
@@ -111,7 +112,76 @@ function animateHayate(dialog, orb, returning = false) {
   return animations;
 }
 
+// Measure the rendered boundary, including a bird still landing on Todo.
+function todoHayateOrigin(dialog = null) {
+  const todo = document.querySelector("#page-todo:not([hidden])");
+  if (!todo || !phone.matches || detailIsOpen()) return null;
+  // Our dialog hides the background bird for the entire trip. Remove only
+  // that override during this synchronous layout read; no second bird paints.
+  if (dialog) dialog.dataset.geometryProbe = "";
+  try {
+    const viewport = window.visualViewport;
+    const top = Math.max(
+      viewport?.offsetTop ?? 0,
+      document.querySelector("body > header").getBoundingClientRect().bottom,
+    );
+    const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight);
+    const left = viewport?.offsetLeft ?? 0;
+    const right = left + (viewport?.width ?? innerWidth);
+    for (const selector of [
+      ".todo-flight-bird", ".deck:not(.outgoing) .todo-perched-bird",
+      "#todo-greeting-replay .hayate-lift svg", "#cards .paused img",
+    ]) {
+      const bird = todo.querySelector(selector);
+      if (!bird || getComputedStyle(bird).visibility !== "visible") continue;
+      const bounds = bird.getBoundingClientRect();
+      if (bounds.width && bounds.height && bounds.top >= top - 1 &&
+          bounds.bottom <= bottom && bounds.left >= left && bounds.right <= right)
+        return bounds;
+    }
+    return null;
+  } finally {
+    if (dialog) delete dialog.dataset.geometryProbe;
+  }
+}
+
+function returnTodoHayate(dialog, flight) {
+  const bird = dialog.querySelector(".ask-bird");
+  const current = getComputedStyle(bird).transform;
+  const accents = [...dialog.querySelectorAll("header, form, section:not([hidden]), .ask-weather, .ask-sparks")].map(node => {
+    const style = getComputedStyle(node);
+    return [node, { opacity: style.opacity, transform: style.transform, clipPath: style.clipPath }];
+  });
+  const wings = [...bird.querySelectorAll("use")].map(node => [node, getComputedStyle(node).transform]);
+  flight.forEach(animation => animation.cancel());
+  const home = todoHayateOrigin(dialog);
+  const base = bird.getBoundingClientRect();
+  const travel = home && base.height > 0;
+  // Closing the keyboard can resize the dialog during the flight. Anchor this
+  // composited bird to its measured viewport box rather than the sky layout.
+  if (base.height > 0) Object.assign(bird.style, {
+    position: "fixed", left: base.left + "px", top: base.top + "px",
+    width: base.width + "px", height: base.height + "px", maxHeight: "none",
+  });
+  const options = { duration: travel ? 460 : 160, easing: "ease-in-out", fill: "both" };
+  const frames = [{ transform: current, opacity: 1 }];
+  if (travel) {
+    const x = home.left + home.width / 2 - base.left - base.width / 2;
+    const y = home.top + home.height / 2 - base.top - base.height / 2;
+    frames.push({ transform: `translate(${x}px, ${y}px) scale(${home.height / base.height})`, opacity: 1 });
+  } else {
+    frames.push({ transform: current, opacity: 0 });
+  }
+  const animation = bird.animate(frames, options);
+  animation.id = "hayate-ask-return";
+  return [animation, ...accents.map(([node, style]) =>
+    node.animate([style, { ...style, opacity: 0 }], options)),
+    ...wings.map(([node, transform]) => node.animate([{ transform }, { transform: "rotate(0deg)" }], options))];
+}
+
 function openHayate(orb = null) {
+  const fromTodo = !!orb && !!document.querySelector("#page-todo:not([hidden])") && !detailIsOpen();
+  const origin = fromTodo ? todoHayateOrigin() : null;
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-ask";
   dialog.setAttribute("aria-labelledby", "hayate-heading");
@@ -144,6 +214,7 @@ function openHayate(orb = null) {
     </form>`;
   if (orb) {
     dialog.classList.add("from-orb");
+    if (fromTodo) dialog.dataset.todoOrigin = "";
     const sky = dialog.querySelector(".ask-sky");
     // Reuse the inline greeting artwork without sharing its SVG IDs.
     const bird = document.querySelector("#todo-greeting-replay .hayate-lift svg").cloneNode(true);
@@ -177,7 +248,10 @@ function openHayate(orb = null) {
     returning = true;
     generation++;
     form.inert = section.inert = true;
-    if (flight.length) {
+    if (fromTodo) {
+      field.blur();
+      flight = returnTodoHayate(dialog, flight);
+    } else if (flight.length) {
       for (const animation of flight) animation.reverse();
     } else {
       flight = animateHayate(dialog, orb, true);
@@ -268,11 +342,12 @@ function openHayate(orb = null) {
     window.visualViewport?.removeEventListener("resize", fitViewport);
     window.visualViewport?.removeEventListener("scroll", fitViewport);
     window.removeEventListener("hashchange", close);
+    flight.forEach(animation => animation.cancel());
     dialog.remove();
   };
   dialog.showModal();
   if (orb) {
-    flight = animateHayate(dialog, orb);
+    flight = animateHayate(dialog, orb, false, origin);
     if (flight.length) {
       form.inert = true;
       Promise.allSettled(flight.map(a => a.finished)).then(() => {
