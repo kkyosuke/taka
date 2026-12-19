@@ -11,7 +11,7 @@ import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
 import { resolveActor } from "@/server/tasks/identity";
 import { listIntake, routeIntake } from "@/server/tasks/intake";
-import { hasPendingReplies } from "@/server/tasks/inbox";
+import { agentInbox, hasPendingReplies } from "@/server/tasks/inbox";
 import { proposeFollowup } from "@/server/tasks/followups";
 import { saveProject } from "@/server/tasks/projects";
 import {
@@ -66,6 +66,7 @@ async function respond(request: Request) {
     if (!(await accepted(db, { boardId: actor.boardId })))
       return consentRequired();
     return await handleMcp(request, {
+      inbox: () => agentInbox(db, actor),
       hasPendingReplies: () => hasPendingReplies(db, actor),
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),

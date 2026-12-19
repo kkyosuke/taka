@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { login, registerAgent } from "./task-client";
 
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
-const pendingInbox = { agent_inbox: { has_pending_replies: true } };
+const pendingInbox = { agent_inbox: { has_pending_replies: true, pending_replies: 1 } };
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.43" } });
 
@@ -111,6 +111,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     expect(await call(http, "get_task", { task_id:"#1" })).toMatchObject({id:task_id});
     expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
       agentId: worker.id,
+      agent_inbox: { in_progress: 1 },
       version: 1,
     });
     expect(
