@@ -1,8 +1,15 @@
-import { routingTopics, type IntakeAdvisor } from "./runner.ts";
+import { routingTopics, type IntakeAdvisor } from "./routing.ts";
 
-type GatewayConfig = Readonly<{ accountId: string; gatewayId: string; model: string; gatewayToken: string }>;
+type GatewayConfig = Readonly<{
+  accountId: string;
+  gatewayId: string;
+  model: string;
+  gatewayToken: string;
+  geminiApiKey: string;
+}>;
 type Transport = (request: Request) => Promise<Response>;
 const maxResponseBytes = 16_384;
+const token = /^[A-Za-z0-9._~-]{16,512}$/;
 
 async function boundedJson(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) {
@@ -40,11 +47,12 @@ function readGeminiDecision(value: unknown): unknown {
 // Requires configuration and a transport from an approved caller. This module
 // is not wired into the app, Worker or cron, and never calls global fetch.
 export function createGeminiGatewayAdvisor(config: GatewayConfig, send: Transport): IntakeAdvisor {
-  const { accountId, gatewayId, model, gatewayToken } = config;
+  const { accountId, gatewayId, model, gatewayToken, geminiApiKey } = config;
   if (!/^[a-f0-9]{32}$/i.test(accountId) || !/^[a-zA-Z0-9_-]{1,64}$/.test(gatewayId) ||
-      !/^gemini-[a-z0-9.-]{1,70}$/.test(model) || !/^[A-Za-z0-9._~-]{16,512}$/.test(gatewayToken))
+      !/^gemini-[a-z0-9.-]{1,70}$/.test(model) || !token.test(gatewayToken) ||
+      !token.test(geminiApiKey) || gatewayToken === geminiApiKey)
     throw new Error("Invalid intake advisor configuration");
-  const url = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/google-ai-studio/v1/models/${model}:generateContent`;
+  const url = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/google-ai-studio/v1beta/models/${model}:generateContent`;
   return async (summary) => {
     try {
       // Rebuild from validated primitives even if JS supplies extra fields or
@@ -62,7 +70,7 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: Transpor
         contents: [{ role: "user", parts: [{ text: JSON.stringify({ topics, candidates }) }] }],
         generationConfig: {
           candidateCount: 1,
-          maxOutputTokens: 256,
+          maxOutputTokens: 1024,
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",
@@ -82,6 +90,7 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: Transpor
         headers: {
           "content-type": "application/json",
           "cf-aig-authorization": "Bearer " + gatewayToken,
+          "x-goog-api-key": geminiApiKey,
           "cf-aig-collect-log": "false",
           "cf-aig-collect-log-payload": "false",
           "cf-aig-skip-cache": "true",

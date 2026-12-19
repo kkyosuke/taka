@@ -5,27 +5,9 @@ import { task, taskState } from "../db/schema/task.ts";
 import { accepted } from "../legal.ts";
 import { activeAgent, type Actor } from "../tasks/identity.ts";
 import { listIntake, routeIntake } from "../tasks/intake.ts";
+import { classify, isRoutingDecision, type IntakeAdvisor, type PrivateRoutingSummary, type Topic } from "./routing.ts";
 
-const topics = {
-  interface: /画面|表示|レイアウト|ボタン|モバイル|操作性|\b(?:frontend|ui|ux|layout|css)\b/iu,
-  testing: /テスト|検証|回帰|\b(?:test|e2e|playwright)\b/iu,
-  integration: /連携|認証|ウェブフック|\b(?:api|oauth|mcp|webhook)\b/iu,
-  data: /集計|データベース|移行|保存|\b(?:database|sql|migration|analytics)\b/iu,
-  documentation: /手順書|説明文|ドキュメント|\b(?:docs|documentation|readme)\b/iu,
-} as const;
-type Topic = keyof typeof topics;
-export const routingTopics: readonly Topic[] = Object.freeze(Object.keys(topics) as Topic[]);
-export type PrivateRoutingSummary = Readonly<{
-  topics: readonly Topic[];
-  candidates: readonly { alias: string; relatedCompletions: number }[];
-}>;
-export type IntakeAdvisor = (summary: PrivateRoutingSummary) => Promise<unknown>;
 type Outcome = "disabled" | "unavailable" | "insufficient_evidence" | "abstained" | "stale_or_unavailable" | "reserved";
-
-function classify(raw: string): Topic[] {
-  const text = raw.normalize("NFKC");
-  return routingTopics.filter((key) => topics[key].test(text));
-}
 
 // One bounded manual invocation only. No entry point, environment lookup,
 // global fetch, polling, background startup, or automatic retries.
@@ -95,7 +77,7 @@ export async function runIntakeOnce(
     // Model output can veto, but cannot broaden the locally checked evidence.
     if (!(await permitted())) return "unavailable";
     const result = await options.advisor(summary);
-    if (!isRecommendation(result) || result.candidate !== "c1") return "abstained";
+    if (!isRoutingDecision(result) || result.candidate !== "c1") return "abstained";
     if (!(await permitted())) return "unavailable";
     // The recommendation is valid only for the same aliases and evidence.
     // routeIntake separately guards the request and assignment in the UPDATE.
@@ -116,11 +98,4 @@ export async function runIntakeOnce(
     // A write receipt may be lost; callers must check TAKA and never auto-retry.
     return mayHaveWritten ? "stale_or_unavailable" : "unavailable";
   }
-}
-
-function isRecommendation(value: unknown): value is { candidate: string; reason: "related_completions" } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const result = value as Record<string, unknown>;
-  return Object.keys(result).length === 2 && Object.hasOwn(result, "candidate") && Object.hasOwn(result, "reason") &&
-    typeof result.candidate === "string" && /^c[1-5]$/.test(result.candidate) && result.reason === "related_completions";
 }

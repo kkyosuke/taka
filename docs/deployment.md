@@ -26,6 +26,8 @@ flowchart LR
 
 ## 環境の選択
 
+Gemini の接続だけを試す場合は [dev の疎通確認手順](intake-runner.md#dev-で-gemini-の疎通を確認する) に沿って、手動実行で `target=dev` と `action=gateway-check` を選択する。以下のデプロイ処理は実行されない。
+
 | GitHub Environment・Pulumi スタック | Web | Cron | D1 | 手動実行の対象 |
 | --- | --- | --- | --- | --- |
 | `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | リポジトリのブランチ |

@@ -14,10 +14,10 @@ on:
         options: [dev, prd]
       action:
         type: choice
-        description: 差分確認または反映
+        description: 差分確認・反映・Gemini 疎通確認（dev 限定）
         required: true
         default: preview
-        options: [preview, up]
+        options: [preview, up, gateway-check]
       create_stack:
         type: boolean
         description: 初回のみ R2 に対象スタックを作成
@@ -32,6 +32,7 @@ env:
 
 jobs:
   verify:
+    if: github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -62,10 +63,30 @@ jobs:
         run: bash infra/install-cli.sh
       - run: bash infra/test-preview.sh
 
+  gateway_check:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' &&
+      inputs.target == 'dev' && github.ref_type == 'branch'
+    environment: dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - *checkout
+      - *node
+      - name: Check Gemini through AI Gateway with one synthetic example
+        run: node app/scripts/check-intake-gateway.ts
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_AI_GATEWAY_ID: ${{ vars.CF_AI_GATEWAY_ID }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          CF_AIG_TOKEN: ${{ secrets.CF_AIG_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
   deploy:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' &&
+       (inputs.action == 'preview' || inputs.action == 'up') &&
        ((inputs.target == 'dev' && github.ref_type == 'branch') ||
         (inputs.target == 'prd' && github.ref == 'refs/heads/main')))
     needs: verify

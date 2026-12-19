@@ -23,7 +23,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
     deploy.if.trim().replace(/\s+/g, " "),
-    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
+    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
   );
   assert.deepEqual(flow.on.push.branches, ["main"]);
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
@@ -72,6 +72,26 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
+});
+test("Gemini 疎通確認は dev の手動実行に限定し、デプロイと秘密情報を分離する", () => {
+  const { gateway_check: check, ...others } = flow.jobs;
+  assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
+  assert.equal(others.verify.if, "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'");
+  assert.equal(check.if.trim().replace(/\s+/g, " "),
+    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && inputs.target == 'dev' && github.ref_type == 'branch'");
+  assert.equal(check.environment, "dev");
+  assert.equal(check.steps.length, 3);
+  assert.deepEqual(check.steps.slice(0, 2), others.verify.steps.slice(0, 2));
+  assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
+  assert.deepEqual(check.steps[2].env, {
+    CLOUDFLARE_ACCOUNT_ID: "${{ vars.CLOUDFLARE_ACCOUNT_ID }}",
+    CF_AI_GATEWAY_ID: "${{ vars.CF_AI_GATEWAY_ID }}",
+    GEMINI_MODEL: "${{ vars.GEMINI_MODEL }}",
+    CF_AIG_TOKEN: "${{ secrets.CF_AIG_TOKEN }}",
+    GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}",
+  });
+  assert.doesNotMatch(JSON.stringify([others, flow.env]), /CF_AIG_TOKEN|GEMINI_API_KEY/);
+  assert.doesNotMatch(JSON.stringify(check), /CLOUDFLARE_API_TOKEN|PULUMI|R2_SECRET|TAKA_CRON_SECRET/);
 });
 test("デプロイ直前の照合: 一致のみ反映し、古い実行は成功のままスキップする", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-release-head-"));

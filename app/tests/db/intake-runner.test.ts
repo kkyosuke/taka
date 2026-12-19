@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { spawnSync } from "node:child_process";
+import { checkIntakeGateway } from "../../scripts/check-intake-gateway.ts";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { accept, consentStatus } from "../../src/server/legal.ts";
@@ -8,7 +10,8 @@ import { manage, activeAgent, resolveActor } from "../../src/server/tasks/identi
 import { detail, listTasks, recordEvent, saveRequest, writeTask } from "../../src/server/tasks/service.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import { createGeminiGatewayAdvisor } from "../../src/server/intake-runner/gemini-gateway.ts";
-import { runIntakeOnce, type PrivateRoutingSummary } from "../../src/server/intake-runner/runner.ts";
+import { runIntakeOnce } from "../../src/server/intake-runner/runner.ts";
+import type { PrivateRoutingSummary } from "../../src/server/intake-runner/routing.ts";
 
 async function fixture() {
   const sqlite = new DatabaseSync(":memory:");
@@ -45,7 +48,14 @@ async function fixture() {
 }
 
 const recommend = { candidate: "c1", reason: "related_completions" };
-const config = { accountId: "a".repeat(32), gatewayId: "mock-only", model: "gemini-example", gatewayToken: "synthetic-test-token" };
+const config = {
+  accountId: "a".repeat(32), gatewayId: "mock-only", model: "gemini-example",
+  gatewayToken: "synthetic-test-token", geminiApiKey: "synthetic-gemini-key",
+};
+const env = {
+  CLOUDFLARE_ACCOUNT_ID: config.accountId, CF_AI_GATEWAY_ID: config.gatewayId,
+  CF_AIG_TOKEN: config.gatewayToken, GEMINI_API_KEY: config.geminiApiKey,
+};
 const model = (decision: unknown, finishReason = "STOP") =>
   Response.json({ candidates: [{ finishReason, content: { parts: [{ text: JSON.stringify(decision) }] } }] });
 
@@ -59,14 +69,14 @@ test("default off; real board reads and atomic reservation with only synthetic m
   let calls = 0;
   const advisor = createGeminiGatewayAdvisor(config, async (outbound) => {
     calls++;
-    assert.equal(outbound.url, "https://gateway.ai.cloudflare.com/v1/" + config.accountId + "/mock-only/google-ai-studio/v1/models/gemini-example:generateContent");
+    assert.equal(outbound.url, "https://gateway.ai.cloudflare.com/v1/" + config.accountId + "/mock-only/google-ai-studio/v1beta/models/gemini-example:generateContent");
     assert.equal(outbound.headers.get("cf-aig-authorization"), "Bearer synthetic-test-token");
     assert.equal(outbound.headers.get("cf-aig-collect-log"), "false");
     assert.equal(outbound.headers.get("cf-aig-collect-log-payload"), "false");
     assert.equal(outbound.headers.get("cf-aig-skip-cache"), "true");
     assert.equal(outbound.headers.get("cf-aig-max-attempts"), "1");
     assert.equal(outbound.redirect, "error");
-    assert.equal(outbound.headers.get("x-goog-api-key"), null);
+    assert.equal(outbound.headers.get("x-goog-api-key"), config.geminiApiKey);
     const body = await outbound.json() as { contents: { parts: { text: string }[] }[]; generationConfig: { responseMimeType: string }; tools?: unknown };
     assert.equal(body.generationConfig.responseMimeType, "application/json");
     assert.equal(body.tools, undefined);
@@ -202,6 +212,64 @@ test("no route on weak evidence, model injection, stale reservations or permissi
   const saved = await detail(f.db, f.owner, request.id);
   assert.equal(saved.assignedAgentId, null);
   assert.deepEqual(saved.events, []);
+});
+
+test("manual check sends one fixed example and uses the two credentials only in their headers", async () => {
+  for (const [decision, modelName] of [
+    [recommend, ""],
+    [{ candidate: "abstain", reason: "insufficient_evidence" }, "gemini-example"],
+  ] as const) {
+    const sent: Request[] = [];
+    const result = await checkIntakeGateway({ ...env, GEMINI_MODEL: modelName, TASK: "private" }, async (request) => {
+      sent.push(request);
+      return model(decision);
+    });
+    assert.equal(result.ok, true);
+    assert.equal(sent.length, 1);
+    const [request] = sent;
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, `https://gateway.ai.cloudflare.com/v1/${config.accountId}/mock-only/google-ai-studio/v1beta/models/${modelName || "gemini-flash-lite-latest"}:generateContent`);
+    assert.equal(request.headers.get("cf-aig-authorization"), "Bearer " + env.CF_AIG_TOKEN);
+    assert.equal(request.headers.get("x-goog-api-key"), env.GEMINI_API_KEY);
+    request.headers.delete("cf-aig-authorization");
+    request.headers.delete("x-goog-api-key");
+    const body = await request.text();
+    assert.doesNotMatch(JSON.stringify([...request.headers]) + body + result.message, /synthetic-test-token|synthetic-gemini-key|private/);
+    assert.deepEqual(JSON.parse(JSON.parse(body).contents[0].parts[0].text), {
+      topics: ["interface"], candidates: [{ alias: "c1", relatedCompletions: 2 }],
+    });
+  }
+});
+
+test("manual check rejects missing or invalid credentials before sending and redacts errors", async () => {
+  let calls = 0;
+  const fail = async () => { calls++; throw Error(env.GEMINI_API_KEY); };
+  for (const key of Object.keys(env)) {
+    assert.deepEqual(await checkIntakeGateway({ ...env, [key]: "" }, fail), { ok: false, message: "Missing configuration: " + key });
+  }
+  for (const override of [
+    { GEMINI_API_KEY: env.CF_AIG_TOKEN }, { GEMINI_API_KEY: "invalid\n" + env.GEMINI_API_KEY },
+    { CF_AIG_TOKEN: "x" }, { GEMINI_MODEL: "gemini-evil?key=" }, { CF_AI_GATEWAY_ID: "../" },
+  ]) {
+    assert.deepEqual(await checkIntakeGateway({ ...env, ...override }, fail), { ok: false, message: "Invalid gateway configuration." });
+  }
+  assert.equal(calls, 0);
+  const run = spawnSync(process.execPath, ["scripts/check-intake-gateway.ts"], {
+    env: { NODE_ENV: "test", GEMINI_API_KEY: env.GEMINI_API_KEY }, encoding: "utf8",
+  });
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout.trim(), "Missing configuration: CLOUDFLARE_ACCOUNT_ID, CF_AI_GATEWAY_ID, CF_AIG_TOKEN");
+  assert.doesNotMatch(run.stderr, /synthetic-gemini-key/);
+  assert.deepEqual(await checkIntakeGateway(env, fail), { ok: false, message: "Gateway connection failed or timed out." });
+  assert.equal(calls, 1);
+  for (const response of [
+    new Response(env.CF_AIG_TOKEN, { status: 403 }), model({ ...recommend, candidate: "c2" }),
+    model({ ...recommend, candidate: "abstain" }), model({ ...recommend, extra: env.GEMINI_API_KEY }),
+  ]) {
+    assert.deepEqual(await checkIntakeGateway(env, async () => response), {
+      ok: false, message: `Invalid gateway response (HTTP ${response.status}).`,
+    });
+  }
 });
 
 test("Gemini adapter fails closed for malformed, blocked, oversized or non-success response", async () => {
