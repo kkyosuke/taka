@@ -890,7 +890,7 @@ window.takaBoard = (() => {
     assignmentButton,
     sync,
     isReady: () => !!data,
-    hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
+    geminiBoardId: () => data?.geminiBoardId,
     initialPanel,
     showTodoLoading,
     downstreamTasks(id) {
