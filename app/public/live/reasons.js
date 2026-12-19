@@ -1,0 +1,13 @@
+function waitingReason(t, now = Date.now()) {
+  if (t.status === "pending") {
+    if (t.blockedBy.length) return ["先行タスク待ち", `先行${t.blockedBy.length}件の完了が必要です`];
+    if (Date.parse(t.scheduledAt) > now) return ["開始時刻待ち","予定時刻になると着手できます"];
+    if (t.hayate === "classifying") return null;
+    if (!t.assignedAgentId) return t.intake ? ["担当待ち","担当 AI を指定できます"] : null;
+    return ["引き受け待ち","指定した AI の次の巡回をお待ちください"];
+  }
+  if (t.status === "waiting_for_input" && t.latestKind === "reply" && t.resumeOverdue)
+    return ["再開が遅れています","担当 AI の巡回状況を確認してください"];
+  if (t.status === "in_progress" && t.stalled) return ["報告遅れ","最終報告と担当 AI の通信を確認してください"];
+  return null;
+}
