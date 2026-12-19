@@ -21,9 +21,9 @@ export type IntakeEnv = {
 
 // Keep the request-scoped binding on the Worker. No CF token or direct fetch.
 export function workerAdvisor(env: IntakeEnv): IntakeAdvisor | undefined {
-  if (env.TAKA_STAGE !== "dev" || !env.GEMINI_API_KEY) return undefined;
+  if ((env.TAKA_STAGE !== "dev" && env.TAKA_STAGE !== "prd") || !env.GEMINI_API_KEY) return undefined;
   const { AI, INTAKE_GATEWAY, GEMINI_API_KEY } = env;
-  if (!AI || INTAKE_GATEWAY !== "taka-intake-dev") return async () => undefined;
+  if (!AI || INTAKE_GATEWAY !== `taka-intake-${env.TAKA_STAGE}`) return async () => undefined;
   return createGeminiGatewayAdvisor(
     { model: "gemini-flash-lite-latest", geminiApiKey: GEMINI_API_KEY },
     (request, options) => AI.gateway(INTAKE_GATEWAY).run(request, options),

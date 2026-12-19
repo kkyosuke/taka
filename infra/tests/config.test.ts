@@ -76,7 +76,7 @@ test("dev と prd は別の Worker と D1 を使う。送信元はドメイン�
       assert.throws(() => deployment({ ...env, R2_STATE_BUCKET: bucket }, "prd"), /must be separate/);
   }
 });
-test("AI Gateway は dev のみ作成し、鍵の削除後も保持する", () => {
+test("AI Gateway は dev と prd で分離し、鍵の削除後も保持する", () => {
   const input = { ...env, WHITELIST_IPS: "192.0.2.1", GEMINI_API_KEY: "test-only-gemini-key" };
   const dev = deployment(input, "dev");
   assert.deepEqual(dev.gateway, {
@@ -90,11 +90,14 @@ test("AI Gateway は dev のみ作成し、鍵の削除後も保持する", () =
   assert.deepEqual(paused.gateway, dev.gateway);
   assert.equal(paused.geminiApiKey, undefined);
   const prd = deployment(input, "prd");
-  assert.equal(prd.gateway, undefined);
-  assert.equal(prd.geminiApiKey, undefined);
+  assert.deepEqual(prd.gateway, { ...dev.gateway, aiGatewayId: "taka-intake-prd" });
+  assert.equal(prd.geminiApiKey, input.GEMINI_API_KEY);
+  assert.deepEqual(deployment(env, "prd").gateway, prd.gateway);
+  assert.equal(deployment(env, "prd").geminiApiKey, undefined);
   for (const value of ["bad\nkey", "x".repeat(15), "a".repeat(513)]) {
-    assert.throws(() => deployment({ ...input, GEMINI_API_KEY: value }, "dev"),
-      /^Error: Missing or invalid GEMINI_API_KEY$/);
+    for (const stage of ["prd", "dev"])
+      assert.throws(() => deployment({ ...input, GEMINI_API_KEY: value }, stage),
+        /^Error: Missing or invalid GEMINI_API_KEY$/);
   }
 });
 test("R2 は同一アカウントのバケット URL、またはバケット名に限定する", () => {
