@@ -233,7 +233,7 @@ const preferences = (() => {
             p,
             i,
           ) => `<button class="s-line" data-action="project" data-index="${i}">
-        <span class="s-tile" style="--accent:${p.color}">${glyph("tag")}</span>
+        <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
         <strong>${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}</button>`,
         )
         .join("")}</div>`
@@ -441,7 +441,15 @@ const preferences = (() => {
       name: "名前",
       project: "プロジェクト名",
     }[action];
-    const colors = isTag ? projectColors(project?.color) : "";
+    const defaults = project?.defaults;
+    const colors = isTag ? projectColors(project?.color) + (live ? `
+      <label>アイコン<input name="icon" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      ${defaults?.icon ? '<label><input type="checkbox" name="removeIcon">アイコンを削除</label>' : ""}
+      <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
+      ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
+      <label>リポジトリ<input name="repository" maxlength="160" placeholder="例　team/app" value="${escape(defaults?.repository || "")}"></label>
+      <label>作業・レビューのルール<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
+      <small>リポジトリとルールはAIがタスク詳細から参照できます。秘密情報を含めないでください。</small>` : "") : "";
     modal(
       title,
       `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,
@@ -449,6 +457,23 @@ const preferences = (() => {
       async (name, data) => {
         if (live && (isTag || action === "agent")) {
           const body = isTag ? { name, color: data.get("color") } : { name };
+          if (isTag) {
+            let icon = data.has("removeIcon") ? null : defaults?.icon ?? null;
+            const file = data.get("icon");
+            if (file?.size) {
+              if (file.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(file.type))
+                return "8MB以下のPNG、JPEG、WebPを選んでください。";
+              const bitmap = await createImageBitmap(file);
+              const canvas = document.createElement("canvas");
+              canvas.width = canvas.height = 64;
+              const side = Math.min(bitmap.width, bitmap.height);
+              canvas.getContext("2d").drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side, 0, 0, 64, 64);
+              bitmap.close();
+              icon = canvas.toDataURL();
+            }
+            body.defaults = {icon, agentId:data.get("defaultAgent") || null,
+              repository:data.get("repository"), instructions:data.get("instructions")};
+          }
           const path = isTag
             ? "projects" + (project ? "/" + project.id : "")
             : "agents";

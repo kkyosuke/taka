@@ -717,3 +717,17 @@ test("依頼時の担当指定は同一ボードに限り、振り分け処理�
   assert.equal((await saveRequest(db, human, input)).id, result.id);
   await assert.rejects(saveRequest(db, human, {requestId:crypto.randomUUID(),title:"相談",intake:true,assignedAgentId:target.id}), {status:400});
 });
+
+test("プロジェクト設定は本人が編集し、AIには作業指示のみを共有", async t => {
+  const {sqlite, db, owner} = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const defaults = {instructions:"日本語で報告", repository:"team/site"};
+  const fields = {name:"制作",color:"#123456",defaults};
+  const project = await saveProject(db,human,fields);
+  const agent = {boardId:human.boardId,agentId:"a"};
+  await assert.rejects(saveProject(db,agent,fields,project.id),{status:403});
+  await assert.rejects(saveProject(db,human,{...fields,defaults:{icon:"data:text/html,test"}}), {status:400});
+  const row = await saveRequest(db,human,{title:"確認",projectId:project.id,requestId:crypto.randomUUID()});
+  assert.deepEqual((await detail(db,agent,row.id)).projectGuidance,defaults);
+});

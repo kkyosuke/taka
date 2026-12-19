@@ -335,7 +335,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
 
 test("日次生成の失敗後に不足分だけを補い、タグのアーカイブ後も停止できる", async (t) => {
   const { sqlite, db, tasks } = fixture(t);
-  sqlite.exec("INSERT INTO project VALUES('p','b','運用','#123456',0,NULL)");
+  sqlite.exec("INSERT INTO project(id,board_id,name,color,created_at,archived_at) VALUES('p','b','運用','#123456',0,NULL)");
   const p = await saveSchedule(
     db,
     actor,

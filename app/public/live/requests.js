@@ -80,6 +80,15 @@ function editRequest(projects, task, parentId, createHost) {
   if (assignee) {
     for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
     assignee.value = draft?.agentId ?? "";
+    let manual = !!draft?.agentId;
+    assignee.addEventListener("change", () => { manual = true; });
+    function suggestAgent() {
+      if (manual || form.elements.intake?.value) return;
+      const id = !quickMode && projects.find(p => p.id === projectId.value)?.defaults?.agentId;
+      assignee.value = liveBoard.availableAgents().some(a => a.id === id) ? id : "";
+      assignee.onchange();
+    }
+    projectId.addEventListener("change", suggestAgent);
     assignee.onchange = () => {
       if (assignee.value && form.elements.intake) form.elements.intake.value = "";
       const note = form.querySelector("[data-quick-fields] p");
@@ -89,6 +98,7 @@ function editRequest(projects, task, parentId, createHost) {
       if (form.elements.intake.value) { assignee.value = ""; assignee.onchange(); }
     };
     assignee.onchange();
+    suggestAgent();
   }
   const prerequisites = form.querySelector(".prerequisites");
   for (const { raw: t } of rows) {
@@ -131,6 +141,7 @@ function editRequest(projects, task, parentId, createHost) {
   for (const button of modes) button.onclick = () => {
     if (form.inert || button.getAttribute("aria-pressed") === "true") return;
     quickMode = button.dataset.requestMode === "quick";
+    projectId.dispatchEvent(new Event("change"));
     syncMode();
   };
   const choice = form.elements.keepUnclassified;
@@ -161,6 +172,7 @@ function editRequest(projects, task, parentId, createHost) {
         description.value = item.description;
         form.elements.priority.value = item.priority;
         projectId.value = item.projectId || "";
+        projectId.dispatchEvent(new Event("change"));
       }
     });
   }
