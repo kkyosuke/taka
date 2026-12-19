@@ -27,9 +27,7 @@ for (const file of rootIcons) {
 }
 
 const areas = JSON.parse(await readFile("src/server/forecast-areas.json", "utf8"));
-const displaySettings = `<dialog id="display-settings" aria-labelledby="display-title">
-  <form method="dialog">
-    <header><h2 id="display-title">表示と振動</h2><button value="cancel" aria-label="閉じる">×</button></header>
+const displaySettings = `<form id="display-settings" hidden>
     <label>スマホの配色<select name="theme">
       <option value="auto">時刻に合わせる（19時〜翌5時は夜）</option>
       <option value="light">ライト</option><option value="dark">ダーク</option>
@@ -49,8 +47,7 @@ const displaySettings = `<dialog id="display-settings" aria-labelledby="display-
     <label class="vibration"><input type="checkbox" name="haptics">操作時に振動する</label>
     <small data-vibration></small>
     <button value="save" class="s-primary">この端末に保存</button>
-  </form>
-</dialog>`;
+</form>`;
 const mobileSky = `<div id="mobile-sky" aria-hidden="true">
   <div class="precipitation"></div>
   <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
@@ -163,6 +160,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/todo-greeting.css">
       <link rel="stylesheet" href="/live/hayate.css">
       <script src="/live/hayate-quick.js" defer></script>
+      <link rel="stylesheet" href="/live/settings-landing.css">
       <script src="/live/hayate.js" defer></script>
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
@@ -210,7 +208,7 @@ ${mobileSky}${displaySettings}`)
   .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
     '<script src="/demo/app.js">',
-    '<script src="/live/mobile-sky.js"></script><script src="/demo/app.js">',
+    '<script src="/live/mobile-sky.js"></script><script src="/live/settings-landing.js"></script><script src="/demo/app.js">',
   );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
@@ -282,3 +280,8 @@ await copyFile(
   fileURLToPath(import.meta.resolve("@jiku-lang/jiku/wasm/jiku_wasm.wasm")),
   "public/live/task-message.wasm",
 );
+
+execFileSync("bun", [
+  "build", "src/ui/account.tsx", "--target=browser", "--format=esm",
+  "--production", "--minify", "--outfile=public/live/account.bundle.js",
+]);

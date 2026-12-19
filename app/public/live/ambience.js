@@ -1,11 +1,10 @@
 // Visual and tactile preferences belong to this browser. Never request GPS.
 (() => {
   const sky = document.querySelector("#mobile-sky");
-  const panel = document.querySelector("#display-settings");
-  const form = panel.querySelector("form");
+  const form = document.querySelector("#display-settings");
   const {theme, region, haptics} = form.elements;
   const weather = form.elements.sky;
-  const output = panel.querySelector("output");
+  const output = form.querySelector("output");
   const key = "taka.display.v1";
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
   const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true};
@@ -24,7 +23,7 @@
   let report = "";
   let nextCheck = 0;
   function preview() {
-    panel.querySelector("[data-district]").hidden = weather.value !== "forecast";
+    form.querySelector("[data-district]").hidden = weather.value !== "forecast";
     output.textContent = region.value === preferences.region ? report : "";
   }
   async function refresh() {
@@ -54,7 +53,7 @@
       sky.dataset.weather = "off";
       report = "予報を取得できないため、時刻に合わせた空です。";
     }
-    if (panel.open) preview();
+    if (form.isConnected) preview();
   }
   window.takaPulse = kind => {
     if (!preferences.haptics || reducedMotion.matches || !mobile.matches || document.hidden) return;
@@ -62,26 +61,28 @@
       navigator.vibrate?.({hold:14, skip:8, sent:[12,45,16]}[kind]);
     } catch { /* Haptics must not interrupt a successful reply. */ }
   };
-  document.addEventListener("click", event => {
-    if (!event.target.closest("[data-display]")) return;
+  function showPreferences() {
     theme.value = preferences.theme;
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
     haptics.disabled = !navigator.vibrate;
-    panel.querySelector("[data-vibration]").textContent = !navigator.vibrate
+    form.querySelector("[data-vibration]").textContent = !navigator.vibrate
       ? "このブラウザは振動に対応していません。"
       : "長押し・スキップ・返信時に振動します。動きを減らす設定では停止します。";
     preview();
-    panel.showModal();
-  });
+    form.hidden = false;
+  }
+  form.addEventListener("display-settings", showPreferences);
+  if (form.closest("#settings-content")) showPreferences();
   form.onchange = preview;
   form.onsubmit = event => {
-    if (event.submitter?.value !== "save") return;
+    event.preventDefault();
     preferences = {theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked};
     try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     refresh();
+    window.takaSettings.back();
   };
   mobile.addEventListener("change", refresh);
   function checkForecast() {

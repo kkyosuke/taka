@@ -16,3 +16,4 @@ public/site/
 .open-next/
 public/live/task-message.bundle.js
 public/live/task-message.wasm
+public/live/account.bundle.js

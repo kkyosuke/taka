@@ -1,12 +1,9 @@
-import { consentStatus, consentHistory } from "@/server/legal";
+import { consentStatus } from "@/server/legal";
 import ConsentForm from "../consent/form";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getAuth, getSession, getTaskDatabase } from "@/lib/auth";
+import { getSession, getTaskDatabase } from "@/lib/auth";
 import Settings from "./settings";
-import { resolveBoardPlan } from "@/server/plans/policy";
-import { resolveActor } from "@/server/tasks/identity";
-import { TaskError } from "@/server/tasks/validation";
+import { accountData } from "./data";
 
 export default async function Account() {
   const session = await getSession();
@@ -21,34 +18,5 @@ export default async function Account() {
         subject={session.user.id}
       />
     );
-  const history = await consentHistory(db, session.user.id);
-  const keys = await getAuth().api.listPasskeys({ headers: await headers() });
-  let boardId: string | undefined;
-  try {
-    boardId = (await resolveActor(db, null, async () => session.user.id)).boardId;
-  } catch (error) {
-    // A board restriction must not block access to account security settings.
-    if (!(error instanceof TaskError && error.status === 403)) throw error;
-  }
-  return (
-    <Settings
-      boardId={boardId}
-      email={session.user.email}
-      plan={resolveBoardPlan()}
-      name={session.user.name}
-      history={history.map((d) => ({
-        ...d,
-        acceptedAt: d.acceptedAt.toLocaleString("ja-JP", {
-          timeZone: "Asia/Tokyo",
-        }),
-      }))}
-      keys={keys.map(({ id, name, createdAt }) => ({
-        id,
-        name: name || "パスキー",
-        date: new Date(createdAt).toLocaleDateString("ja-JP", {
-          timeZone: "Asia/Tokyo",
-        }),
-      }))}
-    />
-  );
+  return <Settings {...await accountData(session.user)} />;
 }

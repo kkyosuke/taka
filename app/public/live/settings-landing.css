@@ -1,0 +1,281 @@
+/* Settings sit on the same board. Only the foreground scrolls past the sky. */
+#settings-menu [data-last] { background:#e9f1ff; color:var(--blue); }
+.settings-scene {
+  position:relative;
+  isolation:isolate;
+  height:156px;
+  border-radius:18px;
+  background:linear-gradient(120deg,#e4f4ff,#a8dcff);
+  margin-bottom:16px;
+}
+.settings-scene .s-page-heading { margin:2px 0 0 22px; width:62%; }
+.settings-up {
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  gap:6px;
+  padding-inline:6px;
+  margin:6px 0 0 14px;
+  font-weight:650;
+  color:#164996;
+}
+.settings-up svg { stroke-width:2.4; }
+.settings-land {
+  position:absolute;
+  inset:0 0 0 auto;
+  width:min(100%,430px);
+  z-index:-1;
+  pointer-events:none;
+}
+.settings-hills {
+  position:absolute;
+  inset:47% 0 0;
+  border-bottom-right-radius:18px;
+  background:url(/live/settings-hills.svg) center bottom / 100% 100% no-repeat;
+  mask-image:linear-gradient(90deg,transparent,black 18%);
+}
+.settings-hayate {
+  --wing:34deg;
+  --thrust:0;
+  position:absolute;
+  height:55%;
+  aspect-ratio:728/832;
+  left:80%;
+  top:68%;
+  transform:translate(-50%,-81%);
+}
+.settings-hayate::before {
+  position:absolute;
+  content:"";
+  background:#22694e42;
+  inset:77% 9% 13%;
+  border-radius:50%;
+}
+.settings-hayate i { position:absolute; font:18px/1 Arial,sans-serif; color:#ffb400; left:-6%; top:31%; }
+.settings-hayate i+i { font-size:14px; left:93%; top:10%; }
+.settings-traveler {
+  position:fixed;
+  inset:0 auto auto 0;
+  z-index:100;
+  height:100px;
+  width:87.5px;
+  pointer-events:none;
+}
+:is(.settings-hayate,.settings-traveler) svg {
+  position:relative;
+  display:block;
+  height:100%;
+  width:100%;
+  fill:initial;
+  stroke:none;
+  overflow:visible;
+}
+:is(.settings-hayate,.settings-traveler) use { transform-origin:1057px 500px; transform:rotate(var(--wing)); }
+:is(.settings-hayate,.settings-traveler) .hayate-thrust { opacity:var(--thrust); }
+#settings-content:has(.settings-scene) .s-banner img { display:none; }
+#account-controls {
+  --account-accent:var(--accent,var(--blue));
+  color:var(--bright,var(--ink));
+  font-size:15px;
+}
+#account-controls :is(summary,.account-support,.account-exit) {
+  display:flex;
+  align-items:center;
+  min-height:58px;
+  list-style:none;
+  gap:12px;
+  font-weight:650;
+  width:100%;
+}
+#account-controls .account-group, #account-controls .account-support {
+  border-bottom:1px solid var(--edge,var(--line));
+}
+#account-controls summary { padding:8px 0; }
+#account-controls summary > small { white-space:nowrap; }
+#account-controls summary > span { min-width:0; }
+#account-controls .account-fields :is(.error,.notice) { margin-top:8px; }
+#account-controls summary::-webkit-details-marker { display:none; }
+#account-controls :is(summary,.account-support) svg { color:var(--account-accent); }
+#account-controls :is(summary,.account-support) svg:last-child {
+  color:var(--soft,var(--muted));
+  width:16px;
+}
+#account-controls .account-support svg:last-child, #account-controls summary>small { margin-left:auto; }
+#account-controls .account-group:not(.profile-editor)[open] summary svg:last-child { transform:rotate(90deg); }
+#account-controls .profile-editor summary { min-height:86px; padding:12px 0; }
+#account-controls .account-avatar {
+  background:#0d4bca;
+  color:white;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  flex:none;
+  border-radius:50%;
+}
+#account-controls .profile-editor summary svg:last-child {
+  margin-left:auto;
+  width:21px;
+  color:var(--account-accent);
+}
+#account-controls small { display:block; color:var(--soft,var(--muted)); font-weight:400; font-size:13px; }
+#account-controls .account-fields { font-size:14px; padding:0 0 16px; line-height:1.7; }
+#account-controls .account-fields p { margin:4px 0; }
+#account-controls ul { list-style:none; padding:0; margin:4px 0; }
+#account-controls :is(.row,.account-history a) {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  min-height:44px;
+  gap:2px 12px;
+  padding-block:6px;
+}
+#account-controls :is(button,a) { min-height:44px; }
+#account-controls :is(.account-history a, .notice,[role=alert] a,[role=alert] button) { color:var(--account-accent); }
+#account-controls :is(.account-exit,.remove,.error) { color:#bc3929; }
+#account-controls .remove { padding:0 10px; }
+#account-controls label { font-weight:600; }
+#account-controls form { margin-top:10px; }
+#account-controls form input {
+  display:block;
+  width:100%;
+  min-height:46px;
+  padding:0 12px;
+  border:1px solid #94aed2;
+  border-radius:10px;
+  background:white;
+  color:var(--ink);
+  font-size:16px;
+}
+#account-controls :is(.primary,.secondary) {
+  border-radius:10px;
+  margin-top:12px;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:6px;
+  font-weight:650;
+  width:100%;
+  color:white;
+  background:#1049c5;
+}
+#account-controls button:disabled { opacity:.55; }
+#account-controls .routing-preference label { display:flex; align-items:center; gap:12px; min-height:44px; }
+#account-controls .routing-preference input { width:22px; height:22px; accent-color:var(--blue); flex:none; }
+@media (min-width:801px) {
+  #account-controls .account-exit { display:none; }
+}
+@media (max-width:800px) {
+  body:has(#page-settings:not([hidden]) .settings-scene) .home-icon {
+    --orb-motion:running;
+    & .bird { visibility:hidden; }
+  }
+  html:has(#page-settings:is(:not([hidden]),.settings-departure) .settings-scene) {
+    --scene-height:clamp(145px,min(30dvh,61vw),245px);
+    --settings-clearance:calc(110px + env(safe-area-inset-bottom));
+    scroll-padding-block:calc(var(--board-header-offset) + var(--scene-height) + 4px) var(--settings-clearance);
+  }
+  html:has(#settings-content #display-settings) {
+    --scene-height:clamp(145px,min(100dvh - 655px,53vw),224px);
+  }
+  body:has(#page-settings:not([hidden]) .settings-scene) main {
+    padding-bottom:var(--settings-clearance);
+    margin-top:0;
+    padding-inline:0;
+  }
+  #page-settings:has(.settings-scene) { padding:0; }
+  #settings-content:has(.settings-scene) {
+    padding:0 5% 24px;
+    max-width:none;
+    min-height:calc(100dvh - var(--board-header-offset) - var(--settings-clearance));
+    background:var(--surface,white);
+  }
+  @media (max-width:360px) {
+    #account-controls summary { gap:8px; }
+    #account-controls .account-group:not(.profile-editor) summary { font-size:14px; }
+  }
+  .settings-scene {
+    position:sticky;
+    z-index:2;
+    top:var(--board-header-offset);
+    margin:0 -5.556% 12px;
+    height:var(--scene-height,clamp(145px,min(30dvh,61vw),245px));
+    border-radius:0;
+    background:linear-gradient(#a6dcff,#e6f6ff 80%);
+  }
+  .settings-scene::before {
+    content:"";
+    position:absolute;
+    top:12%; left:55%;
+    width:clamp(23px,7vw,30px);
+    aspect-ratio:1;
+    border-radius:50%;
+    background:linear-gradient(#fffef3,#fff1a2);
+    box-shadow:0 0 0 6px #fff9ce42,0 0 28px 12px #fff5ba99;
+    z-index:-1;
+  }
+  .settings-land { width:100%; overflow:hidden; }
+  .settings-land::before {
+    content:"";
+    position:absolute;
+    width:30%; height:22%;
+    top:25%; left:39%;
+    background:radial-gradient(ellipse 35% 95% at 50% 100%,white 98%,transparent),
+      radial-gradient(ellipse 28% 58% at 28% 100%,white 98%,transparent),
+      radial-gradient(ellipse 28% 48% at 72% 100%,white 98%,transparent);
+    opacity:.65;
+  }
+  .settings-hills { border-radius:0; mask-image:none; }
+  .settings-hayate { height:min(47%,25vw); top:71%; }
+  .settings-up { margin:3px 0 0 calc(5% - 6px); font-size:14px; }
+  .settings-scene .s-page-heading { margin:0 0 0 5%; width:91%; min-height:40px; }
+  #settings-content .settings-scene h1 { max-width:70%; font-size:clamp(18px,5.45vw,23px); }
+  .settings-scene .s-primary { position:absolute; top:4px; right:4%; }
+  /* The board can already lay out the return target behind this inert page. */
+  #page-settings[hidden].settings-departure {
+    display:block !important;
+    position:fixed;
+    z-index:2;
+    inset:var(--board-header-offset) 0 0;
+    max-width:560px;
+    overflow:hidden;
+    background:var(--surface,white);
+    pointer-events:none;
+  }
+  /* Todo lowers its header one layer to allow the normal flight over the orb. */
+  body:has(#page-todo:not([hidden])) #page-settings.settings-departure { z-index:1; }
+  #page-settings.settings-departure .settings-scene { top:0; }
+  body[data-settings-flight=in] #mobile-sky::before,
+  body[data-settings-flight=out] .settings-scene::before { visibility:hidden; }
+  body[data-settings-flight] .settings-scene { overflow:clip; }
+  body[data-settings-flight=in] main { overflow:clip; }
+  body[data-settings-flight] #page-settings { overflow-anchor:none; }
+  #settings-content:has(#account-controls) .settings-scene { margin-bottom:0; }
+  #account-controls :is(summary,.account-support,.account-exit) { min-height:clamp(48px,6.7dvh,58px); }
+  #account-controls .profile-editor summary { min-height:78px; }
+  body:not([data-settings-flight]):has(#page-settings:not([hidden]) .settings-scene) main { background:var(--surface,white); }
+  #account-controls :is(summary,a,button) { scroll-margin-block:4px; }
+  #mobile-sky[data-light=morning] ~ main .settings-scene { background:linear-gradient(#a5dbef,#fff1cf); }
+  #mobile-sky[data-light=evening] ~ main .settings-scene { background:linear-gradient(#b9b1de,#ffceb0); }
+  #mobile-sky:is([data-weather=cloud],[data-weather=rain],[data-weather=snow]) ~ main .settings-scene::before {
+    opacity:.22;
+  }
+  #mobile-sky[data-light=night] ~ main {
+    & .settings-scene { background:linear-gradient(#0a1434,#233f66); }
+    & .settings-scene::before { background:none; box-shadow:inset -8px -6px #fff1ad; }
+    & .settings-land::before { opacity:.12; }
+    & .settings-hills { filter:brightness(.65) saturate(.76) hue-rotate(25deg); }
+    & .settings-up { color:var(--accent); }
+    & #account-controls :is(.account-exit,.remove,.error) { color:#ffb3a9; }
+  }
+  /* Hidden for painting, still measurable for a moving return target. */
+  body[data-settings-flight] :is(.settings-hayate,.home-icon .bird,.todo-perched-bird,.todo-flight-stage,
+      #todo-greeting-replay,#cards .paused img),
+  body[data-settings-flight] #page-todo[data-todo-loading]::before { opacity:0 !important; }
+  body:has(.from-orb[open]) :is(.settings-hayate,.settings-traveler) { visibility:hidden; }
+}
+@media (max-height:540px) and (max-width:800px) {
+  .settings-scene { position:relative; top:auto; }
+  html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
+}

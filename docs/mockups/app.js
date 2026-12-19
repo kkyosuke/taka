@@ -584,6 +584,10 @@ document.addEventListener("click", (e) => {
     e.altKey
   )
     return;
+  if (window.takaSettings?.navigate(a, route)) {
+    e.preventDefault();
+    return;
+  }
   if (a.hash === "#todo" && (currentPage !== "todo" || answered)) {
     answered = false;
     renderTodo();
@@ -626,6 +630,7 @@ function route() {
     : Object.hasOwn(pages, target)
       ? target
       : "todo";
+  const landing = window.takaSettings?.before(target, currentPage);
   window.takaMobileSky?.route(page);
   const task = !setting && page !== "create" && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage);
@@ -647,7 +652,7 @@ function route() {
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
-    if (currentPage === "todo") window.takaTodoFlight?.leave();
+    if (currentPage === "todo" && !landing) window.takaTodoFlight?.leave();
     const leftCreate = currentPage === "create";
     if (leftCreate) liveBoard?.unmountCreate();
     if (page !== "tasks") taskFilterBar.close();
@@ -688,6 +693,7 @@ function route() {
       if (loaded && location.hash === destination && fresh) showDetail(fresh);
     });
   }
+  landing?.();
 }
 
 const globalHeader = $("body > header");

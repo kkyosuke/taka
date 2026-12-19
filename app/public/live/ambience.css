@@ -1,19 +1,4 @@
-.preferences-list button[data-display] { margin:0; border:0; color:inherit; }
-.preferences-list [data-display] svg:first-child { color:var(--blue); width:21px; height:21px; }
-.preferences-list [data-display] svg:last-child { margin-left:auto; color:var(--muted); width:16px; }
-#display-settings {
-  width:min(92vw,410px);
-  max-height:90dvh;
-  border:1px solid var(--line);
-  border-radius:22px;
-  padding:20px;
-  color:var(--ink);
-  background:white;
-}
-#display-settings::backdrop { background:#0c1c4099; backdrop-filter:blur(6px); }
-#display-settings header { display:flex; align-items:center; justify-content:space-between; }
-#display-settings h2 { margin:0; font-size:20px; }
-#display-settings button[value=cancel] { width:44px; height:44px; border-radius:50%; font-size:24px; }
+#display-settings { width:100%; color:var(--bright,var(--ink)); }
 #display-settings label { display:block; margin-top:14px; font-weight:650; }
 #display-settings select {
   display:block; width:100%; border-radius:12px; font-weight:400; padding:0 9px;
