@@ -6,6 +6,50 @@ interface Env {
   TAKA_CRON_SECRET: string;
 }
 
+const maxSchedulePages = 32;
+
+const nonnegative = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+async function sweepSchedules(date: string, post: (body: string) => Promise<Response>) {
+  let cursor: string | undefined;
+  let written = 0;
+  let failed = 0;
+  for (let page = 0; page < maxSchedulePages; page++) {
+    const response = await post(JSON.stringify({ date, cursor }));
+    if (!response.ok && response.status !== 503)
+      throw Error("Schedule request failed (" + response.status + ")");
+    const result: unknown = await response.json().catch(() => null);
+    if (typeof result !== "object" || !result)
+      throw Error("Unexpected schedule response (" + response.status + ")");
+    const raw = result as Record<string, unknown>;
+    if (raw.date !== date || !nonnegative(raw.written))
+      throw Error("Unexpected schedule response");
+    // A terminal success keeps the existing wire format. Only a structured
+    // partial result may carry progress past an HTTP error.
+    if (response.ok) {
+      if ("failed" in raw || "nextCursor" in raw)
+        throw Error("Unexpected schedule response");
+      written += raw.written;
+      if (failed) throw Error("Schedule generation failed for " + failed + " schedule(s)");
+      console.log("Generated schedule occurrences", date, written);
+      return;
+    }
+    const next = raw.nextCursor;
+    if (!nonnegative(raw.failed) ||
+        (next !== null && (typeof next !== "string" ||
+          !/^[a-z0-9-]{1,128}$/i.test(next) || (cursor !== undefined && next <= cursor))) ||
+        (next === null && raw.failed === 0))
+      throw Error("Unexpected schedule response (503)");
+    written += raw.written;
+    failed += raw.failed;
+    if (next === null)
+      throw Error("Schedule generation failed for " + failed + " schedule(s)");
+    cursor = next;
+  }
+  throw Error("Schedule generation reached its page limit; retry by target date");
+}
+
 export default {
   async scheduled(controller, env) {
     const origin = new URL(env.TAKA_ORIGIN);
@@ -28,15 +72,17 @@ export default {
       ? "/api/internal/notifications"
       : "/api/internal/schedules";
     const send = env.WEB ? env.WEB.fetch.bind(env.WEB) : fetch;
-    const response = await send(new URL(endpoint, origin), {
+    const post = (body?: string) => send(new URL(endpoint, origin), {
       method: "POST",
       redirect: "manual",
       headers: {
         "Content-Type": "application/json",
         Authorization: "Bearer " + env.TAKA_CRON_SECRET,
       },
-      body: notifications || attachments ? undefined : JSON.stringify({ date }),
+      body,
     });
+    if (!notifications && !attachments) return sweepSchedules(date, post);
+    const response = await post();
     if (!response.ok)
       throw Error(endpoint + " failed (" + response.status + ")");
     if (attachments) {
@@ -64,9 +110,5 @@ export default {
         );
       return;
     }
-    const result = (await response.json()) as { date: string; written: number };
-    if (result.date !== date || !Number.isSafeInteger(result.written))
-      throw Error("Unexpected schedule response");
-    console.log("Generated schedule occurrences", date, result.written);
   },
 } satisfies ExportedHandler<Env>;

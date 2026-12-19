@@ -17,11 +17,20 @@ export async function POST(request: Request) {
   if (rejected) return rejected;
   try {
     const body = await parseBody(request);
-    fields(body, "date");
+    fields(body, "date", "cursor");
     const date = value(body.date, 10);
     const now = new Date();
     if (date > jstDate(now)) bad();
-    return Response.json(await generateDay(getTaskDatabase(), date, now));
+    const cursor = body.cursor === undefined ? undefined : value(body.cursor, 128);
+    if (cursor !== undefined && !/^[a-z0-9-]+$/i.test(cursor)) bad();
+    const result = await generateDay(getTaskDatabase(), date, now, cursor);
+    // Old workers must not report a partial sweep as successful during a rollout.
+    if (result.failed || result.nextCursor !== null)
+      return Response.json(result, {
+        status: 503,
+        headers: { "Cache-Control": "no-store" },
+      });
+    return Response.json({ date, written: result.written });
   } catch (error) {
     if (error instanceof TaskError)
       return Response.json({ error: error.message }, { status: error.status });

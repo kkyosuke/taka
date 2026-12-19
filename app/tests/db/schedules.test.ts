@@ -347,7 +347,9 @@ test("日次生成の失敗後に不足分だけを補い、タグのアーカ�
   sqlite.exec(
     "CREATE TRIGGER stop_batch BEFORE INSERT ON task WHEN NEW.title='別の予定' BEGIN SELECT RAISE(ABORT, 'test failure'); END",
   );
-  await assert.rejects(generateDay(db, "2025-02-04"), /test failure/);
+  assert.deepEqual(await generateDay(db, "2025-02-04"), {
+    date: "2025-02-04", written: 24, failed: 1, nextCursor: null,
+  });
   const first = await tasks();
   assert.equal(first.length, 24);
   assert.ok(first.every((t) => t.projectId === "p"));
