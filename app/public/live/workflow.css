@@ -19,3 +19,7 @@ body .reply .review-decision .voice-button, body .request-composer form .voice-b
 body .reply .review-decision .voice-button { position:absolute; right:0; bottom:calc(100% + 2px); }
 body .reply .review-decision legend { margin-bottom:10px; }
 body .reply .review-decision .voice-active,body .request-composer form .voice-active { color:#fff; background:#b63721; }
+#edit-setting { max-height:90dvh; overflow:auto; }
+#edit-setting :is(select,textarea,input[type=file]) { width:100%; font:inherit; font-size:16px; border:1px solid #cadaf7; background:white; border-radius:10px; padding:9px; }
+#edit-setting small { color:#536789; }
+.s-project-list img { border-radius:10px; }

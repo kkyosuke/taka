@@ -28,6 +28,9 @@ export const project = sqliteTable(
     name: text("name").notNull(),
     color: text("color").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    defaults: text("defaults", {mode:"json"}).$type<{
+      agentId: string | null; instructions: string; icon: string | null;
+    }>(),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (t) => [

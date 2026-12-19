@@ -33,7 +33,7 @@ export async function GET(request: Request) {
       "Cache-Control": "private, no-store",
       // The authenticated detail can compile the pinned, same-origin Jiku WASM only.
       "Content-Security-Policy":
-        (page === "board" ? "script-src 'self' 'wasm-unsafe-eval'; " : "") +
+        (page === "board" ? "script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; " : "") +
         "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     },
   });

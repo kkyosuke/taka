@@ -75,17 +75,17 @@ test("狭い画面で色をキーボードで選択し、作成・編集後の�
   const create = page.getByRole("dialog", { name: "プロジェクトを追加" });
   const palette = create.getByRole("group", { name: "タグの色" });
   const radios = palette.getByRole("radio");
-  await expect(radios).toHaveCount(18);
+  await expect(radios).toHaveCount(4);
   await create.getByRole("textbox", { name: "プロジェクト名" }).fill("配色テスト");
   await page.keyboard.press("Tab");
   const blue = palette.getByRole("radio", { name: "青", exact: true });
   await expect(blue).toBeFocused();
   await expect(blue).toBeChecked();
   await expect(blue).toHaveCSS("outline-style", "solid");
-  for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
-  const lightBlue = palette.getByRole("radio", { name: "水色", exact: true });
-  await expect(lightBlue).toBeFocused();
-  await expect(lightBlue).toBeChecked();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowRight");
+  const green = palette.getByRole("radio", { name: "緑", exact: true });
+  await expect(green).toBeFocused();
+  await expect(green).toBeChecked();
   const bounds = await radios.evaluateAll((inputs) =>
     inputs.map((input) => {
       const { left, right, top } = input.getBoundingClientRect();
@@ -93,7 +93,7 @@ test("狭い画面で色をキーボードで選択し、作成・編集後の�
     }),
   );
   const dialog = (await create.boundingBox())!;
-  expect(new Set(bounds.map(({ top }) => top)).size).toBeGreaterThan(1);
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
   for (const { left, right } of bounds) {
     expect(left).toBeGreaterThan(dialog.x);
     expect(right).toBeLessThan(dialog.x + dialog.width);
@@ -104,25 +104,25 @@ test("狭い画面で色をキーボードで選択し、作成・編集後の�
 
   await page.getByRole("button", { name: /配色テスト/ }).click();
   const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
-  await expect(edit.getByRole("radio", { name: "水色", exact: true })).toBeChecked();
-  await edit.getByRole("radio", { name: "赤", exact: true }).check();
+  await expect(edit.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
+  await edit.getByRole("radio", { name: "紫", exact: true }).check();
   await edit.getByRole("button", { name: "保存" }).click();
   await expect(edit).toBeHidden();
   await page.reload();
   await page.getByRole("button", { name: /配色テスト/ }).click();
-  await expect(edit.getByRole("radio", { name: "赤", exact: true })).toBeChecked();
+  await expect(edit.getByRole("radio", { name: "紫", exact: true })).toBeChecked();
   await edit.getByRole("button", { name: "閉じる" }).click();
 
   await page.getByRole("button", { name: /既存のタグ/ }).click();
   await expect(
-    edit.getByRole("radio", { name: "現在の色 (#123abc)", exact: true }),
-  ).toBeChecked();
+    edit.getByLabel("その他の色"),
+  ).toHaveValue("#123abc");
   await edit.getByRole("textbox", { name: "プロジェクト名" }).fill("既存色を維持");
   await edit.getByRole("button", { name: "保存" }).click();
   await expect(edit).toBeHidden();
   await page.reload();
   await page.getByRole("button", { name: /既存色を維持/ }).click();
   await expect(
-    edit.getByRole("radio", { name: "現在の色 (#123abc)", exact: true }),
-  ).toBeChecked();
+    edit.getByLabel("その他の色"),
+  ).toHaveValue("#123abc");
 });
