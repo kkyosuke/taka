@@ -635,6 +635,8 @@ document.addEventListener("click", (e) => {
   }
 });
 function route() {
+  // This also covers pushState navigation, which emits no popstate event.
+  liveBoard?.resetPullRefresh();
   window.takaTodoFlight?.update();
   let [target, id] = location.hash.slice(1).split("/");
   if (liveBoard && target === "todo-notices") {
