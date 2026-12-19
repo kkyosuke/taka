@@ -26,3 +26,12 @@ test("今日の更新は日本時間の午前0時から翌日未満でプロジ�
   assert.equal(items.get("a").length,1);
   assert.equal(items.size,2);
 });
+
+test("ねぎらいよりも今日の期限と停滞への注意を優先する",()=>{
+  const mood=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateReaction");
+  const today="2026-12-20", done={status:"completed",completedAt:"2026-12-20T00:00Z"};
+  assert.equal(mood({today,tasks:[done]})[0],"celebrate");
+  assert.equal(mood({today,tasks:[done,{dueOn:today}]})[0],"watch");
+  assert.match(mood({today,tasks:[done,{dueOn:today},{stalled:true}]})[1],/進み具合/);
+  assert.equal(mood({today,tasks:[]})[0],"rest");
+});
