@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture, setup } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 
 const current = { sequence: 100, revision: "a".repeat(16) };
 const newer = { sequence: 101, revision: "b".repeat(16) };
@@ -25,6 +26,7 @@ async function markBoard(page: Page, loaded = () => current) {
 
 test("最新版の案内は古い画面や失敗時に出さず、保留と次の新バージョンを区別する", async ({ page }) => {
   await setup(page, "release-notice-prompt");
+  await setDarkMode(page);
   const manifest = await page.request.get("/api/release");
   expect(manifest.ok()).toBe(true);
   expect(manifest.headers()["cache-control"]).toContain("no-store");
@@ -75,9 +77,11 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
   await capture(page, "release-account-dot-390");
   await profile.click();
   await expect(entry).toBeVisible();
+  await readable(entry);
   await expect(notice).toBeHidden();
   await capture(page, "release-account-menu-390");
   await entry.click();
+  await readable(notice.getByRole("link", { name: "新しいタブで開く" }));
   await expect(notice.getByRole("link", { name: "新しいタブで開く" })).toHaveAttribute("target", "_blank");
   await capture(page, "release-notice-390");
   await page.setViewportSize({ width: 320, height: 800 });

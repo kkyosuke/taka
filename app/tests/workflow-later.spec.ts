@@ -1,13 +1,18 @@
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 
 test("長押しのあとでを再読み込みしても維持し、手動で戻せる", async ({ page }) => {
   const { ask } = await setup(page, "later");
   await ask("イベント日程を確認");
+  await setDarkMode(page);
   await page.reload();
   await page.locator("#cards .skip").click({ delay: 700 });
   const dialog = page.getByRole("dialog", { name:"あとで確認" });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS("background-color", "rgb(24, 42, 74)");
+  await readable(dialog.locator("p"));
+  await readable(dialog.getByText("30分後"));
   const anchor = page.locator("#cards .skip");
   const rect = (await dialog.boundingBox())!;
   const gap = (await anchor.boundingBox())!.y - rect.y - rect.height;
@@ -23,6 +28,8 @@ test("長押しのあとでを再読み込みしても維持し、手動で戻�
   await expect(page.locator("#todo-later")).toBeVisible();
   await page.reload();
   await expect(page.locator("#todo-later")).toContainText("あとで確認　1件");
+  await readable(page.locator("#todo-later button"));
+  await capture(page, "later-list");
   await expect(page.locator("#cards h1")).toHaveCount(0);
   await page.locator("#todo-later button").click();
   await expect(page.locator("#cards h1")).toHaveText("イベント日程を確認");

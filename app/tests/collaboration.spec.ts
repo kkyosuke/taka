@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { login, registerAgent, agentClient } from "./task-client";
+import { readable, setDarkMode } from "./contrast";
+import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.208" } });
 
@@ -39,11 +41,16 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
         { title: "レイアウト", description: "スマホ対応" },
       ],
     });
+    await setDarkMode(page);
     await page.goto("/?plan#todo");
     const inbox = page.locator("#work-inbox");
     const modal = page.getByRole("dialog", { name: "提案を確認" });
+    await expect(inbox).toHaveCSS("background-color", "rgb(24, 42, 74)");
     await inbox.getByText("提案を見る").click();
     await expect(modal).toContainText("2工程に分けます");
+    await expect(modal.locator(".work-card")).toHaveCSS("background-color", "rgb(24, 42, 74)");
+    await readable(modal.locator("li p").first());
+    await capture(page, "proposal");
     await expect(modal.locator("li")).toHaveCount(2);
     await expect(modal.locator("script")).toHaveCount(0);
     expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

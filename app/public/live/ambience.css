@@ -79,6 +79,9 @@
     --bright:#f0f5ff;
     --soft:#bfd1ed;
     --accent:#a1c8ff;
+    --field:#0f203d;
+    --field-edge:#546f99;
+    --danger:#ffb2a7;
     --header-shortcut-ink:var(--accent);
     --header-shortcut-tint:#22395b;
     --header-shortcut-active:#294672;
@@ -99,13 +102,14 @@
       & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
     }
     & > header, & nav, & #display-settings, & #cards .deck .card, & #overview,
-    & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form {
+    & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form,
+    & #work-inbox, & #todo-later {
       background:var(--surface);
       border-color:var(--edge);
       color:var(--bright);
     }
     & #create-editor footer { background:transparent; border-color:var(--edge); }
-    & #plans .plan-edit, & #create-editor .voice-button:not(.voice-active),
+    & #plans .plan-edit, & .request-composer .voice-button:not(.voice-active),
     & :is(#w02,#cards) .review-decision .voice-button:not(.voice-active) { color:var(--accent); }
     & #plans .runs { background:#10213d; }
     & #plans .runs a:hover, & .tabs button[aria-pressed=false]:hover { background:#23395b; }
@@ -130,7 +134,7 @@
     & #settings-content :is(.agent-work,.s-agent-tasks summary:is(:hover,:focus-visible),.s-guide-link strong) {
       color:var(--accent);
     }
-    & #settings-content :is(.s-danger,.agent-work .late) { color:#ffb2a7; }
+    & #settings-content :is(.s-danger,.agent-work .late) { color:var(--danger); }
     & #settings-content h1 { text-shadow:0 1px 3px #0b1b37; }
     & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
     & #settings-content > :is(.s-guide,.s-guide-link), & #cards .task-message a,
@@ -170,9 +174,77 @@
     & #todo-greeting-count strong, & #overview strong b, & #list .row .assignment-button,
     & #plans .runs a { color:var(--accent); }
     & #cards .question, & #list .row .question { background:#483922; color:#fff0c7; }
+    /* Dialogs inherit from their DOM parent, even in the browser's top layer.
+       The companion's full-screen dialog paints its own sky above. */
+    & dialog:not(.hayate-ask) {
+      --muted:var(--soft);
+      --line:var(--edge);
+      --tint:var(--header-shortcut-tint);
+      color-scheme:dark;
+      color:var(--bright);
+      background:var(--surface);
+      border-color:var(--edge);
+      &::backdrop { background:#030a1a80; }
+      & :is(button, a, summary, input, select, textarea):focus-visible {
+        outline-color:var(--accent);
+      }
+      & :is([role=alert],.s-danger,[data-remove]) { color:var(--danger); }
+      & :is(small,.detail-utility-quiet,.drawing output,.work-card p:not([role=alert])) { color:var(--soft); }
+      & :is(.work-card,footer) { background:var(--surface); color:var(--bright); border-color:var(--edge); }
+      & :is(.detail-utility-action,.comparison-slider button,.drawing button,.project-upload,
+            .assignment-avatar,.assignment-actions [data-dismiss],[data-duplicate-cancel],footer button[type=button]) {
+        background:var(--tint); color:var(--accent);
+      }
+      & :is(.work-body > a,.drawing summary) { color:var(--accent); }
+    }
+    & #work-inbox > div { border-color:var(--edge); }
+    & #work-inbox b { background:#483922; color:#fff0c7; }
+    & #work-inbox summary, & #todo-later button { color:var(--accent); }
+    & #todo-later small, & taka-install button:last-child { color:var(--soft); }
+    & #work-inbox .detail-utility-action, & #cards :is(.artifact-open,.later-trigger),
+    & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }
+    & .later-popup p { color:var(--soft); }
+    & #settings-menu .identity, & #settings-menu .preferences-list a:is(:hover,[aria-current=page]) {
+      color:var(--bright);
+      background:var(--header-shortcut-active);
+    }
+    & #settings-menu .preferences-list a svg { color:var(--accent); }
+    & #settings-menu [data-action=logout] { color:var(--danger); }
+    & #edit-setting {
+      & .s-top button:hover { background:var(--header-shortcut-active); color:var(--accent); }
+      /* The palette and uploaded icon set --accent to their own color. */
+      & .project-upload .s-tile, & .project-picker span { background:var(--surface); color:var(--bright); }
+      & .s-project-colors input[type=radio] { border-color:var(--surface); box-shadow:0 0 0 1px var(--field-edge); }
+      & .s-project-colors input:checked, & .s-project-colors:not(:has(:checked)) .project-picker { box-shadow:0 0 0 2px var(--bright); }
+      & .s-project-colors:not(:has(:checked)) .project-picker span { background:var(--accent); color:white; }
+      & :is(.project-upload,.project-picker):focus-within, & .s-project-colors input:focus-visible { outline-color:var(--bright); }
+    }
+    & .plan-steps {
+      & [data-add-step], & li::before { color:var(--accent); background:var(--header-shortcut-active); }
+      & li::after { border-color:var(--field-edge); }
+      & .step-handle { color:var(--soft); }
+      & .step-dragging { background:var(--header-shortcut-tint); outline-color:var(--accent); }
+    }
+    & .assignment-choice {
+      border-color:var(--field-edge);
+      &:hover, &:has(input:checked) { background:var(--header-shortcut-active); }
+      &:has(input:checked) { border-color:var(--accent); }
+      &:has(input:focus-visible) { outline-color:var(--accent); }
+    }
+    & .dependency-entry, & .task-filter-bar__toggle, & .task-filter-bar__active li {
+      background:var(--header-shortcut-tint); color:var(--accent); border-color:var(--edge);
+    }
+    & .dependency-entry:hover, & .task-filter-bar__count { background:var(--header-shortcut-active); }
+    & .task-filter-bar__active button { color:var(--accent); }
+    & .request-composer {
+      --muted:var(--soft);
+      & summary { color:var(--accent); }
+      & [role=alert] { color:var(--danger); }
+    }
     & #cards .reply textarea, & #create-editor :is(input,textarea,select),
-    & #display-settings select, & .task-filter-bar__query, & .task-filter-bar__query input {
-      background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
+    & #display-settings select, & .task-filter-bar__query, & .task-filter-bar__query input,
+    & dialog:not(.hayate-ask) :is(input:not([type=radio],[type=checkbox],[type=color],[type=file],[type=range]),select,textarea) {
+      background:var(--field); color:var(--bright); border-color:var(--field-edge); color-scheme:dark;
     }
     & #w02 {
       --line:var(--edge);
@@ -208,9 +280,9 @@
             .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label) {
         background:#233f6b; color:var(--accent);
       }
-      & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:#ffb2a7; }
+      & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:var(--danger); }
       & :is(.reply textarea,.work-card textarea,.work-card select) {
-        background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
+        background:var(--field); color:var(--bright); border-color:var(--field-edge); color-scheme:dark;
       }
       & .review-decision__choices label {
         --choice-ink:var(--soft); --choice-soft:#172c4c; --choice-active:#304c73; --choice-edge:#526e92;
@@ -222,7 +294,7 @@
         --choice-ink:#9eebcd; --choice-soft:#163739; --choice-active:#1a5248; --choice-edge:#41736b;
       }
     }
-    & main :is(input, textarea)::placeholder { color:#90a6c8; }
+    & :is(main,dialog:not(.hayate-ask)) :is(input, textarea)::placeholder { color:#90a6c8; }
     & [data-mood=watch] #todo-compact-help { background:#423825; }
   }
 }
