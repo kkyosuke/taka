@@ -80,7 +80,11 @@ test("ログイン前と同意・設定画面はスマホから PC まで画面�
     if (name === "account") {
       await confirmPolicies(page);
       await expect(page.getByRole("switch").first()).toBeEnabled();
-    } else await expect(page.getByRole("button", { name: "同意して続ける" })).toBeVisible();
+    } else {
+      // Playwright hides the caret during capture. Wait for hydration first.
+      await expect(page.getByRole("checkbox", { name: "利用規約に同意する" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "同意して続ける" })).toBeVisible();
+    }
     for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
       await checkLayout(page, name, width);
