@@ -218,6 +218,13 @@
       "when": 1797649118105,
       "tag": "0030_schedule_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797649287247,
+      "tag": "0031_web_push",
+      "breakpoints": true
     }
   ]
 }

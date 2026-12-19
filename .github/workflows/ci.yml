@@ -130,6 +130,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
           GEMINI_API_KEY: ${{ env.TARGET == 'dev' && secrets.GEMINI_API_KEY || '' }}
+          TAKA_VAPID_JWK: ${{ secrets.TAKA_VAPID_JWK }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}

@@ -50,6 +50,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0028_agent_patrol", read("0028_agent_patrol.sql")],
     ["0029_schedule_flow", read("0029_schedule_flow.sql")],
     ["0030_schedule_owner", read("0030_schedule_owner.sql")],
+    ["0031_web_push", read("0031_web_push.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

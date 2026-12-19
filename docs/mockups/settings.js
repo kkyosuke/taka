@@ -249,6 +249,7 @@ const preferences = (() => {
       if (!panel.isConnected) return;
       for (const item of alerts) item[3] = settings[item[4]];
       panel.innerHTML = notificationsView();
+      void setupPush(panel);
     } catch {
       panel.innerHTML =
         '<p role="alert">通知設定を読み込めませんでした。</p><button class="s-primary">再読み込み</button>';
@@ -647,6 +648,7 @@ const preferences = (() => {
         "ログアウト",
         async () => {
           if (live) {
+            await disablePush().catch(() => {});
             const result = await fetch("/api/auth/sign-out", {
               method: "POST",
               headers: { "Content-Type": "application/json" },

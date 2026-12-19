@@ -29,3 +29,4 @@ export function getTaskDatabase() {
 export function getAttachmentBucket() {
   return localAttachments(process.env.TAKA_DATA_DIR || ".data");
 }
+export function pushSecret() { return process.env.TAKA_VAPID_JWK; }
