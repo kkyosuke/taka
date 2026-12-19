@@ -52,7 +52,10 @@ window.takaTodoFlight = (() => {
       const image = new Image(birdSize, birdSize);
       image.className = "todo-flight-face";
       image.dataset.facing = side;
-      image.src = side === "front" ? "/brand/mascot.svg" : "/brand/hayate-profile.svg";
+      const companion = window.takaCompanion.current;
+      const view = side === "front" ? "front" : "profile";
+      image.dataset.companionImage = view;
+      image.src = companion[view];
       image.alt = "";
       image.draggable = false;
       bird.append(image);

@@ -114,7 +114,7 @@ function animateHayate(dialog, orb, returning = false, originRect = null) {
 
 // Measure the rendered boundary, including a bird still landing on Todo.
 function todoHayateOrigin(dialog = null) {
-  const landed = document.querySelector("#page-settings:not([hidden]) .settings-hayate");
+  const landed = document.querySelector("#page-settings:not([hidden]) [data-settings-companion-anchor]");
   if (landed && phone.matches) return landed.getBoundingClientRect();
   const todo = document.querySelector("#page-todo:not([hidden])");
   if (!todo || !phone.matches || detailIsOpen()) return null;
@@ -182,21 +182,22 @@ function returnTodoHayate(dialog, flight) {
 }
 
 function openHayate(orb = null) {
+  const companion = window.takaCompanion.current;
   const fromScene = !!orb && !detailIsOpen() &&
-    !!document.querySelector("#page-todo:not([hidden]), #page-settings:not([hidden]) .settings-hayate");
+    !!document.querySelector("#page-todo:not([hidden]), #page-settings:not([hidden]) [data-settings-companion-anchor]");
   const origin = fromScene ? todoHayateOrigin() : null;
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-ask";
   dialog.setAttribute("aria-labelledby", "hayate-heading");
   dialog.innerHTML = `<header>
-      <h2 id="hayate-heading">ハヤテに聞く</h2>
+      <h2 id="hayate-heading">${companion.name}に聞く</h2>
       <button type="button" aria-label="閉じる" autofocus>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
       </button>
     </header>
     <div class="ask-sky" aria-hidden="true">
       <i></i><i></i><i></i><i></i>
-      <img src="/brand/mascot.svg" alt="">
+      <img src="${companion.front}" alt="">
     </div>
     <section hidden>
       <div class="hayate-answer" aria-live="polite"></div>
@@ -208,7 +209,7 @@ function openHayate(orb = null) {
     </section>
     <form>
       <label>
-        <input required maxlength="10000" aria-label="ハヤテへのメッセージ" enterkeyhint="send" autocomplete="off">
+        <input required maxlength="10000" aria-label="${companion.name}へのメッセージ" enterkeyhint="send" autocomplete="off">
       </label>
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
@@ -218,11 +219,9 @@ function openHayate(orb = null) {
     dialog.classList.add("from-orb");
     if (fromScene) dialog.dataset.todoOrigin = "";
     const sky = dialog.querySelector(".ask-sky");
-    // Reuse the inline greeting artwork without sharing its SVG IDs.
-    const bird = document.querySelector("#todo-greeting-replay .hayate-lift svg").cloneNode(true);
+    // All surface-specific SVG clones get unique definition IDs.
+    const bird = window.takaCompanion.clone();
     bird.classList.add("ask-bird");
-    bird.querySelector("#wing").id = "ask-wing";
-    for (const wing of bird.querySelectorAll("use")) wing.setAttribute("href", "#ask-wing");
     sky.innerHTML = `<div class="ask-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>`;
     sky.append(bird);
     dialog.insertAdjacentHTML("afterbegin", '<div aria-hidden="true" class="ask-weather"><div class="ask-trail"></div></div>');
@@ -332,7 +331,7 @@ function openHayate(orb = null) {
     send.disabled = true;
     consent.hidden = true;
     section.scrollTop = 0;
-    answer.textContent = "ハヤテが確認しています…";
+    answer.textContent = `${companion.name}が確認しています…`;
     try {
       const result = await liveBoard.api("ask", "POST", { question, consent: true });
       if (ticket === generation) answer.textContent = result.answer;
@@ -383,16 +382,20 @@ if (typeof document !== "undefined") {
   ask.id = "ask-hayate";
   ask.type = "button";
   ask.className = "header-shortcut";
-  ask.setAttribute("aria-label", "ハヤテに聞く");
   ask.setAttribute("aria-haspopup", "dialog");
-  ask.title = "ハヤテに聞く";
+  ask.dataset.companionLabel = "{name}に聞く";
+  ask.dataset.companionTitle = "{name}に聞く";
+  const questionLabel = `${window.takaCompanion.current.name}に聞く`;
+  ask.setAttribute("aria-label", questionLabel);
+  ask.title = questionLabel;
   ask.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="12" cy="12" r="9"/>
     <path d="M9.4 9a2.6 2.6 0 1 1 4.35 1.92c-1.03.9-1.75 1.1-1.75 2.58M12 16.75h.01"/>
   </svg>`;
   ask.onclick = () => openHayate();
   const orb = document.querySelector("nav .home-icon");
-  orb.title = "長押しでハヤテに聞く";
+  orb.dataset.companionTitle = "長押しで{name}に聞く";
+  orb.title = `長押しで${questionLabel}`;
   orb.insertAdjacentHTML("beforeend", `<svg class="ask-ring" viewBox="0 0 76 76">
     <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
   </svg>`);

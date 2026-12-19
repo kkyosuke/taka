@@ -150,7 +150,7 @@ const preferences = (() => {
     const action = key === "projects" ? add("project", "プロジェクトを追加")
       : key === "agents" ? add("agent", "エージェントを追加") : "";
     if (live && key !== "mcp" && window.takaSettings)
-      return window.takaSettings.heading(back, title, action);
+      return window.takaSettings.heading(back, title, action, key);
     return `<div class="s-page-heading">${backLink}${title}${action}</div>`;
   }
   function banner(large, small) {
