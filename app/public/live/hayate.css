@@ -240,3 +240,43 @@ nav .home-icon.asking .ask-ring { display:block; }
 .answer-feedback [data-stop] { background:none; color:#526486; padding-left:0; }
 .intent-rating { display:flex; flex-wrap:wrap; line-height:1.6; }
 .intent-rating small { flex-basis:100%; }
+
+/* A composition stays a composition until an actual send. The same bird
+   shifts into this small header slot; only the conversation pane scrolls. */
+.hayate-ask[data-conversation] {
+  padding-bottom:max(10px,env(safe-area-inset-bottom));
+}
+.hayate-ask[data-conversation] header {
+  height:58px;
+  padding-inline:52px;
+}
+.hayate-ask[data-conversation] .ask-sky {
+  position:absolute; display:grid; top:env(safe-area-inset-top); left:18px;
+  width:50px; height:54px; margin:0; overflow:visible; z-index:2; pointer-events:none;
+}
+.hayate-ask[data-conversation] .ask-sky :is(img,.ask-bird) {
+  width:auto; height:46px; max-height:none; animation:none;
+}
+.hayate-ask[data-conversation] .ask-sky :is(i,.ask-sparks),
+.hayate-ask[data-conversation] .ask-sky::before,
+.hayate-ask[data-conversation] .ask-sky::after { display:none; }
+.hayate-ask[data-conversation] section:not([hidden]) {
+  flex:1 1 0; min-height:0; max-height:none; max-width:540px;
+  padding:12px; margin-bottom:10px; scrollbar-gutter:stable;
+}
+.hayate-ask[data-conversation] form { flex:none; margin-bottom:0; }
+.hayate-ask[data-conversation] .hayate-chat-prompt {
+  width:fit-content; max-width:90%; margin:0 0 12px auto; padding:8px 12px;
+  color:#fff; background:#2454b6; border-radius:14px 14px 4px 14px;
+  white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.hayate-ask[data-conversation] .hayate-chat-turn { margin-bottom:16px; }
+.hayate-ask[data-conversation] :is(.hayate-answer,.hayate-chat-reply):not(:empty) {
+  padding:8px 10px; background:var(--header-shortcut-tint,#eef4ff); border-radius:4px 14px 14px;
+}
+.hayate-ask[data-conversation] section[data-editing] :is(details:has([data-gemini]),.hayate-task-choices) { display:none; }
+.hayate-chat-reply { white-space:pre-line; font-size:15px; line-height:1.7; overflow-wrap:anywhere; }
+.hayate-chat-reply h3 { margin:0; }
+.hayate-chat-reply a { display:block; padding:6px 0; }
+.hayate-ask[data-conversation] :is(.hayate-chat-reply a,.hayate-chat-reply span) { color:var(--accent,#3154b4); }
+.hayate-ask[data-conversation] .answer-feedback { color:var(--soft,#43597a); border-color:var(--edge,#d8e4f6); }
