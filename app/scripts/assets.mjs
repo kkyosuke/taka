@@ -1,9 +1,8 @@
 // Share the reviewed UI and artwork without committing generated copies.
-import { boardVersion } from "./board-version.mjs";
+import { boardRelease } from "./board-version.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { companions, defaultCompanion } from "./companions.mjs";
-import { deploymentRelease } from "./deployment-release.mjs";
 import {
   copyFile,
   mkdir,
@@ -155,10 +154,10 @@ const todoCompact = `<div id="todo-compact-status">
     <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
   </div>
 </div>`;
-const release = deploymentRelease(process.env);
+const { release, version } = boardRelease(process.env);
 const board = demo
   .replace("<!-- board-version -->",
-    `<small class="board-version">バージョン ${boardVersion(process.env.GITHUB_RUN_NUMBER)}</small>`)
+    `<small class="board-version">バージョン ${version}</small>`)
   .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
   .replace('id="profile-name">Kyosuke', 'id="profile-name">')
   .replace('id="profile-email">kyosuke@example.com', 'id="profile-email">')
