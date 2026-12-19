@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 import {
   agentClient,
   login,
@@ -38,6 +40,7 @@ test.describe("iPhone", () => {
       version: 1,
       message: "集計期間は今週でよいですか？",
     });
+    await setDarkMode(page);
     await page.reload();
     await expect(chip(page)).toBeVisible();
     const reply = page.locator("#cards textarea:visible");
@@ -77,10 +80,15 @@ test.describe("iPhone", () => {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: test.info().outputPath("detail.png") });
+    await readable(chip(page));
+    await readable(closeChip(page));
+    await expect(page.locator("taka-install")).toHaveCSS("background-color", "rgb(34, 57, 91)");
     await chip(page).click();
     const guide = page.getByRole("dialog", { name: "ホーム画面に追加" });
     await expect(guide).toContainText("共有");
     await expect(guide).toContainText("「ホーム画面に追加」");
+    await expect(guide).toHaveCSS("background-color", "rgb(24, 42, 74)");
+    await capture(page, "install");
     await page.screenshot({ path: test.info().outputPath("safari.png") });
     await guide.getByRole("button", { name: "閉じる" }).click();
     await expect(page.locator("#w02")).toBeVisible();

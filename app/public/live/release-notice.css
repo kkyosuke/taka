@@ -17,8 +17,7 @@
   display: none;
 }
 #taka-release-item {
-  /* The account dialog stays light when the board is in night mode. */
-  --release-ink: #064ac3;
+  --release-ink: var(--accent, var(--blue, #064ac3));
 }
 #taka-release-item .release-menu-entry {
   min-block-size: 54px;
@@ -29,7 +28,7 @@
   font-weight: 700;
 }
 #taka-release-item .release-menu-entry:is(:hover, :focus-visible) {
-  background: #eff5ff;
+  background: var(--tint, #eff5ff);
 }
 #taka-release-item .release-menu-entry svg {
   inline-size: 21px;

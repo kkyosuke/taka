@@ -733,6 +733,18 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 body:has(#request-editor[open]) {
   overflow: hidden;
 }
+/* Standard board dialogs. The companion has its own full-screen sky. */
+dialog:not(.hayate-ask) {
+  color-scheme: light;
+  background: white;
+  color: var(--ink);
+}
+:is(.work-dialog, #request-editor, #edit-setting) h2 {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  font-size: 1.125rem;
+}
 #request-editor {
   width: min(520px, 100%);
   max-width: none;
@@ -758,9 +770,6 @@ body:has(#request-editor[open]) {
   border: 0;
   padding: 0;
   height: auto;
-}
-.request-composer h2 {
-  font-size: 21px;
 }
 .request-composer header button {
   margin-left: auto;
@@ -1054,11 +1063,11 @@ taka-install {
     display: flex;
     margin-left: auto;
     align-items: center;
-    color: var(--blue);
+    color: var(--header-shortcut-ink, var(--blue));
     font-size: 12px;
     font-weight: 700;
     line-height: 1.3;
-    background: #ecf3ff;
+    background: var(--header-shortcut-tint, #ecf3ff);
     border-radius: 22px;
   }
   .bar .brand {
@@ -1300,7 +1309,7 @@ taka-install {
   border-top: 0;
   border-radius: 0 0 .65rem .65rem;
 }
-.assignment-button, .assignment-actions button {
+.assignment-button {
   padding: .3rem .65rem;
   min-height: 2.5rem;
   max-width: 100%;
@@ -1350,8 +1359,6 @@ taka-install {
   border: 1px solid #c6d5ee;
   border-radius: .8rem;
   padding: 1.25rem;
-  background: #fff;
-  color: #192d50;
 }
 .assignment-dialog::backdrop { background: #17254266; }
 .assignment-choices {
@@ -1421,21 +1428,22 @@ taka-install {
   overflow-wrap: anywhere;
 }
 .assignment-dialog p { overflow-wrap: anywhere; }
-.assignment-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
-
-.duplicate-picker h2 { margin: 0 0 .5rem; font-size: 1rem; }
-.duplicate-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.duplicate-picker button {
-  min-height: 2.25rem;
-  background: #eef4ff;
-  border: 1px solid #b6c8e9;
-  color: #173a7a;
-  border-radius: .5rem;
-  padding: .35rem .65rem;
-  font: inherit;
-  cursor: pointer;
+.assignment-dialog h2, .duplicate-picker h2 { margin: 0 0 .5rem; padding: 0; font-size: 1.125rem; }
+.duplicate-picker form > p { margin-bottom: .65rem; }
+.assignment-actions, .duplicate-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; }
+:is(.assignment-actions, .duplicate-actions) button {
+  min-height: 44px;
+  border-radius: 10px;
+  padding-inline: 14px;
+  font-weight: 650;
+  color: var(--blue);
+  background: var(--tint);
 }
-.duplicate-picker button:disabled { opacity: .55; cursor: default; }
+:is(.assignment-actions, .duplicate-actions) button[type=submit] {
+  color: white;
+  background: var(--blue);
+}
+:is(.assignment-actions, .duplicate-actions) button:disabled { opacity: .55; cursor: default; }
 .duplicate-picker [role="alert"] { color: #a52436; }
 .duplicate-picker {
   box-sizing: border-box;
@@ -1445,8 +1453,6 @@ taka-install {
   padding: 1.25rem;
   border: 1px solid #c6d5ee;
   border-radius: .8rem;
-  color: #192d50;
-  background: #fff;
 }
 .duplicate-picker::backdrop { background: #17254266; }
 .duplicate-picker :is(input, select) {
