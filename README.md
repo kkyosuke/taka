@@ -29,7 +29,7 @@
 
 ## 開発ルール
 
-[開発・マージ規則](AGENTS.md) に沿って実装とレビューを行います。[PR テンプレート](.github/pull_request_template.md) に理由・原因・変更点・実際の検証結果を記録し、画面に影響する変更では最終版のスクリーンショットを添付します。画面に影響しない場合は理由付きで対象外とし、すべての条件を満たしてからマージします。
+[開発・マージ規則](AGENTS.md) に沿い、[共通定義と依存関係の方針](AGENTS.md#共通定義と依存関係の方針) と [再発防止の確認手順](AGENTS.md#再発防止の確認手順) を確認します。[PR テンプレート](.github/pull_request_template.md) に理由・原因・変更点・実際の検証結果を記録し、画面に影響する変更では最終版のスクリーンショットを添付します。画面に影響しない場合は理由付きで対象外とし、すべての条件を満たしてからマージします。
 
 ## モノレポの構成
 
@@ -52,7 +52,7 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 
 セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。[接続ガイド](docs/mcp.md) から [本番プラグイン](https://taka.kyosuke.dev/?view=plugins#plugins)（Codex・Claude Code）と ChatGPT の OAuth の手順を確認できます。従来の API キーも利用できます。
 
-ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。ミューテーションテストは `bun run --cwd mcp test:mutation` と `bun run --cwd infra test:mutation` で実行します。
+ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。アプリ・MCP・インフラのミューテーションテストは [ローカル検証](docs/deployment.md#ローカル検証) を参照してください。
 
 [機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)
 
