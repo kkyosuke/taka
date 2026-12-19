@@ -891,6 +891,7 @@ window.takaBoard = (() => {
     sync,
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
+    overview: () => data && !boardRefreshFailed ? data : null,
     initialPanel,
     showTodoLoading,
     downstreamTasks(id) {

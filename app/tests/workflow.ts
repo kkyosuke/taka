@@ -1,0 +1,22 @@
+import { expect, type Page } from "@playwright/test";
+import { agentClient, login, registerAgent } from "./task-client";
+
+export async function setup(page: Page, name: string) {
+  await login(page, name + "@example.test");
+  const agent = await registerAgent(page, "Codex");
+  const api = agentClient(page, agent.token);
+  const ask = async (title: string, priority = "normal") => {
+    const { id } = await api("", { title, priority }, 201);
+    await api("/" + id + "/claim", {});
+    await api("/" + id + "/questions", { version: 1, message: "この内容で公開してもよいですか？" });
+    return id;
+  };
+  return { ask, api, agent };
+}
+
+export async function capture(page: Page, name: string) {
+  if (process.env.TAKA_SCREENSHOTS) {
+    await expect(page.locator("body")).toBeVisible();
+    await page.screenshot({ path: process.env.TAKA_SCREENSHOTS + "/" + name + ".png", animations: "disabled" });
+  }
+}
