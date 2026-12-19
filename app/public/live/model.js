@@ -27,9 +27,11 @@ function geminiStatus(t) {
 }
 function planLabels(t, full = false) {
   const labels = [];
+  const reason = waitingReason(t);
+  if (reason && (full || !t.stalled)) labels.push(`<span class="plan-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}${full ? " · " + escapeHtml(reason[1]) : ""}</span>`);
   if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
   if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
-  if (t.intake && t.status === "pending" && !t.assignedAgentId)
+  if (!reason && t.intake && t.status === "pending" && !t.assignedAgentId)
     labels.push(`<span class="plan-label">${t.hayate === "classifying" ? "分類中" : t.hayate === "manual" ? "担当待ち" : "受付中"}</span>`);
   if (!full && t.status === "pending" && t.hayateDecision && !["off", "waiting"].includes(t.hayateDecision.gemini))
     labels.push(`<span class="plan-label">${geminiStatus(t)}</span>`);
@@ -43,10 +45,6 @@ function planLabels(t, full = false) {
     );
   if (full && t.stalled)
     labels.push('<span class="plan-label late">停滞中</span>');
-  if (t.blockedBy.length && t.status === "pending")
-    labels.push(
-      `<span class="plan-label">先行タスク待ち ${t.blockedBy.length}件</span>`,
-    );
   if (!full && t.parentId)
     labels.push('<span class="plan-label">サブタスク</span>');
   if (!full && t.childIds.length)
