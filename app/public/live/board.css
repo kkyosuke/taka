@@ -6,6 +6,77 @@
   }
 }
 
+/* The refresh signal floats below the fixed header without shifting the page. */
+#board-pull-refresh { display: none; }
+#board-pull-announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 800px) {
+  #board-pull-refresh:not([hidden]) {
+    position: fixed;
+    z-index: 4;
+    inset-block-start: calc(var(--pull-header-bottom, var(--board-header-offset)) + 8px);
+    inset-inline-start: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-inline-size: calc(100vw - 22px);
+    inline-size: max-content;
+    min-block-size: 36px;
+    padding: 0 11px;
+    border: 1px solid var(--edge, var(--line));
+    border-radius: 20px;
+    background: var(--surface, white);
+    color: var(--bright, var(--ink));
+    box-shadow: 0 3px 12px #162a4d24;
+    pointer-events: none;
+    font-size: 13px;
+    font-weight: 650;
+  }
+  #board-pull-refresh[data-surface=todo] {
+    inset-inline-start: auto;
+    inset-inline-end: 10px;
+    translate: none;
+  }
+  #board-pull-refresh i {
+    inline-size: 15px;
+    text-align: center;
+    color: var(--accent, var(--blue));
+    font-style: normal;
+  }
+  #board-pull-refresh i::before { content: "↓"; }
+  #board-pull-refresh[data-state=armed] i::before { content: "↑"; }
+  #board-pull-refresh[data-state=success] i::before { content: "✓"; }
+  #board-pull-refresh[data-state=error] i::before { content: "!"; }
+  #board-pull-refresh[data-state=loading] i {
+    block-size: 15px;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+  }
+  #board-pull-refresh[data-state=loading] i::before { content: none; }
+  #board-pull-refresh button {
+    border: 0;
+    background: transparent;
+    padding: 0 6px;
+    min-block-size: 44px;
+    pointer-events: auto;
+    color: var(--accent, var(--blue));
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #board-pull-refresh[data-state=loading] i { animation: board-pull-spin .7s linear infinite; }
+  }
+}
+@keyframes board-pull-spin { to { rotate: 360deg; } }
+
 #load-state,
 .awaiting,
 .reply-error {
