@@ -7,8 +7,8 @@
 .hayate-choices { flex-wrap:wrap; margin:14px 0; }
 .hayate-panel button { min-height:42px; padding:7px 12px; background:#eef4ff; color:#2448ba; border-radius:14px; font-weight:bold; }
 .hayate-answer h3 { margin:20px 0 8px; font-size:16px; }
-.hayate-answer a { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; padding:14px 0; border-top:1px solid #e1e9fa; overflow-wrap:anywhere; }
-.hayate-answer span { color:#3154b4; font-size:13px; }
+:is(.hayate-answer,.hayate-chat-reply) a { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; padding:14px 0; border-top:1px solid #e1e9fa; overflow-wrap:anywhere; }
+:is(.hayate-answer,.hayate-chat-reply) span { color:#3154b4; font-size:13px; }
 .hayate-answer { margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
 
 /* The sky fills the phone. On desktop the same layout sits in a centered dialog. */
@@ -108,7 +108,7 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask .hayate-answer { margin:0; line-height:1.7; font-size:15px; white-space:normal; }
 .hayate-ask .hayate-answer:not(:has(*)) { white-space:pre-line; }
 .hayate-ask .hayate-answer h3 { margin-top:0; }
-.hayate-ask .hayate-answer a { font-size:14px; }
+.hayate-ask :is(.hayate-answer,.hayate-chat-reply) a { font-size:14px; }
 .hayate-ask summary { font-weight:700; cursor:pointer; color:#2046ac; padding:10px 0; }
 .hayate-ask details p { font-size:14px; line-height:1.7; color:#435b7e; }
 .hayate-ask [data-gemini] { width:100%; border-radius:14px; font-weight:700; }
@@ -228,6 +228,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-task-choices { display:flex; flex-wrap:wrap; gap:8px; }
 .hayate-ask .hayate-task-choices button {
   min-height:44px; height:auto; flex:1 0 auto; padding:6px 12px; border-radius:14px; font-weight:700;
+  min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere;
 }
 .hayate-ask .hayate-task-choices button + button { background:#eef4ff; color:#17438a; }
 .hayate-ask .hayate-task-choices button:disabled { opacity:.6; }
@@ -277,6 +278,19 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask[data-conversation] section[data-editing] :is(details:has([data-gemini]),.hayate-task-choices) { display:none; }
 .hayate-chat-reply { white-space:pre-line; font-size:15px; line-height:1.7; overflow-wrap:anywhere; }
 .hayate-chat-reply h3 { margin:0; }
-.hayate-chat-reply a { display:block; padding:6px 0; }
+.hayate-chat-reply a { padding:6px 0; border-color:var(--edge,#e1e9fa); }
 .hayate-ask[data-conversation] :is(.hayate-chat-reply a,.hayate-chat-reply span) { color:var(--accent,#3154b4); }
 .hayate-ask[data-conversation] .answer-feedback { color:var(--soft,#43597a); border-color:var(--edge,#d8e4f6); }
+
+.hayate-text { white-space:pre-line; }
+.hayate-text + h3 { margin-top:14px; }
+.hayate-task-confirm textarea {
+  display:block; width:100%; resize:vertical; padding:10px; font:inherit; font-size:16px;
+  color:inherit; border:1px solid var(--accent,#3154b4); border-radius:12px; background:transparent;
+  margin-bottom:12px;
+}
+.hayate-ask .hayate-options button {
+  background:var(--header-shortcut-tint,#eef4ff); color:var(--accent,#17438a);
+  border:1px solid currentColor; text-align:start;
+}
+.hayate-ask .hayate-options { margin-top:12px; }

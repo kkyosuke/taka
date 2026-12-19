@@ -1,3 +1,4 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { authenticate } from "./task-client";
 import { capture } from "./workflow";
@@ -64,6 +65,7 @@ test("管理画面で定期処理と返信後の再開待ちを確認できる",
 });
 
 test("端末の改善統計は任意で質問を含まず、閉じたら選択をリセットする",async ({page})=>{
+  await stubHayate(page);
   await operator(page,193);
   const samples:Record<string,unknown>[]=[];
   page.on("request",r=>{if (r.url().endsWith("/api/tasks/signal")) samples.push(r.postDataJSON());});
@@ -76,6 +78,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   const ask=async(text:string)=>{
     await dialog.getByRole("textbox").fill(text);
     await dialog.getByRole("textbox").press("Enter");
+    await confirmAsk(dialog);
   };
   await ask("こんにちは！");
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは");
@@ -86,7 +89,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   await capture(page,"feedback");
   await dialog.getByRole("button",{name:"使い方",exact:true}).click();
   await expect(dialog.locator(".intent-rating")).toContainText("ご協力");
-  expect(samples).toMatchObject([{kind:"intent",route:"greeting"},{kind:"feedback",route:"greeting",outcome:"help"}]);
+  expect(samples).toMatchObject([{kind:"intent",route:"ask"},{kind:"feedback",route:"ask",outcome:"help"}]);
   for(let i=0;i<5;i++) {
     const done=page.waitForResponse(r=>r.url().endsWith("/api/tasks/signal"));
     await ask("架空資料を探して");

@@ -6,6 +6,7 @@ const states = [
   ["完了", "#cceee4", "#078362"],
   ["中止", "#ececf1", "#69667b"],
 ];
+const statusLabels = Object.fromEntries(taskStatuses.map((status, i) => [status, states[i][0]]));
 const priorityLabels = {
   urgent: "緊急",
   high: "高",
@@ -179,6 +180,7 @@ window.takaBoard = (() => {
   }
   let progress = new Map();
   function apply(snapshot) {
+    if (data && data.boardId !== snapshot.boardId) document.querySelector(".hayate-ask[open]")?.close();
     if (historyQuery && !sameConversationScope(snapshot)) invalidateConversationSearch();
     progress = childProgress(snapshot.tasks);
     data = snapshot;
@@ -252,13 +254,7 @@ window.takaBoard = (() => {
         text: escapeHtml(text),
         messageText: text,
         a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
-        k: [
-          "pending",
-          "in_progress",
-          "waiting_for_input",
-          "completed",
-          "cancelled",
-        ].indexOf(t.status),
+        k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
         tag: t.projectName
           ? `<span class="project-label">${icons.get(t.projectId) || ""}${escapeHtml(t.projectName)}</span>`

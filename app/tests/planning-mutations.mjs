@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
-  localRoute: "public/live/hayate.js",
+  groups: "src/shared/hayate-groups.ts",
+  tools: "src/server/tasks/hayate-tools.ts",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
   alerts: "src/server/alerts.ts",
@@ -31,7 +32,11 @@ const cases = [
   ["alerts","errors*10>=total","errors*10>total","monitor"],
   ["alerts","trailing>=3","trailing>=2","monitor"],
   ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
-  ["localRoute", 'if (!data) return { kind: "loading" };', 'if (!data) return { kind: "ask" };', "hayate"],
+  ["groups", 'start + 6 * hour', 'start + 7 * hour', "hayate"],
+  ["tools", 'actor.boardId, session, q,', 'actor.boardId, q,', "hayate-tools"],
+  ["tools", '[t.id,t.version,t.latestEventId]', '[t.id]', "hayate-tools"],
+  ["tools", 'total: matches.length', 'total: page.length', "hayate-tools"],
+  ["diagnostic", 'if (input.consent !== true)', 'if (false)', "tasks"],
   ["metrics","body.consent!==true","false","monitor"],
   ["metrics","${n}>=5","${n}>=4","monitor"],
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
@@ -93,7 +98,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications", "task-contracts", "monitor", "hayate"]);
+  const baseline = run(["planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {

@@ -375,9 +375,10 @@ function qualityPanel(rows) {
   const sources={intent:"端末の判定",feedback:"意図の回答",ask:"Gemini 相談",intake:"Gemini 担当振り分け",device:"画面幅・入力",create:"作成案の操作",mcp:"MCP ツール"};
   const names={greeting:"挨拶・お礼",help:"使い方",summary:"集計",create:"作成",ask:"相談",keyword:"自動検索",search:"検索",
     ai_create:"AI 作成",ai_search:"AI 検索",ai_summary:"AI 集計",shown:"表示",zero:"0件",some:"該当あり",text:"文章回答",
-    ok:"成功",error:"失敗",edit:"編集",save:"登録成功",switch:"質問へ変更",recommend:"推薦",abstain:"推薦なし",failed:"取得失敗",rate_limit:"利用上限",
+    ok:"成功",error:"失敗",edit:"編集",save:"登録成功",switch:"質問へ変更",cancel:"作成見送り",recommend:"推薦",abstain:"推薦なし",failed:"取得失敗",rate_limit:"利用上限",
     small_voice:"768px未満・音声あり",small_text:"768px未満・文字",large_voice:"768px以上・音声あり",large_text:"768px以上・文字",
-    search_tasks:"検索ツール",show_group:"集計ツール",suggest_task:"作成ツール"};
+    search_tasks:"検索ツール",show_group:"集計ツール",suggest_task:"作成ツール",
+    summarize:"会話の要約",get_task:"詳細取得",aggregate_tasks:"集計ツール",ask_user:"利用者に確認",propose_task:"作成提案"};
   const name=k=>esc(names[k]||k);
   return `<section class="panel pad quality"><h2>相棒の応答と評価</h2>
     <p>過去${period}日間。端末の判定と意図の回答は協力者のみ。5件未満の内訳は非表示です。</p>

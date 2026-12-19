@@ -8,7 +8,7 @@ import { statsDay } from "./stats-day.ts";
 import { gatewayModel } from "./ai-usage.ts";
 const versions = {
   intake:gatewayModel+" / prompt 1 / schema 1", mcp:"tools 1", create:"rules 1", device:"rules 1",
-  ask:gatewayModel+" / prompt 1 / tools 1", intent:"rules 1", feedback:"rules 1"};
+  ask:gatewayModel+" / prompt 2 / tools 2", intent:"AI 2", feedback:"rules 1"};
 type Channel = keyof typeof versions;
 type Usage = { input:number; output:number };
 type Sample = { channel:Channel; result:string; elapsed?:number; usage?:Usage };
@@ -46,7 +46,7 @@ export async function signal(db:TaskDatabase,user:string|undefined,body:Input,no
     if (search ? !["zero","some"].includes(outcome) : outcome!=="shown") bad();
     if (body.device!==undefined && (typeof body.device!=="string" || !/^(small|large)_(voice|text)$/.test(body.device))) bad();
   } else if (kind==="create") {
-    if (!["create","ai_create"].includes(route) || !["edit","switch","save","error"].includes(outcome)) bad();
+    if (!["create","ai_create"].includes(route) || !["edit","switch","cancel","save","error"].includes(outcome)) bad();
   } else if (kind==="feedback") {
     if (!intents.includes(outcome)) bad();
   } else bad();

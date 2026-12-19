@@ -1,10 +1,6 @@
 function morningText(data) {
   const groups = hayateGroups(data);
-  const day = Date.parse(data.today + "T00:00:00+09:00");
-  const scheduled = data.tasks.filter(t => {
-    const at = Date.parse(t.scheduledAt);
-    return at >= day && at < day + 86400000 && t.status !== "cancelled";
-  });
+  const scheduled = groups["今日の定期タスク"];
   function line(label, items, message) {
     return items.length ? `<details><summary>${message}</summary><div class="hayate-answer">${hayateLinks(items)}</div></details>`
       : `<p>${label}はありません。</p>`;

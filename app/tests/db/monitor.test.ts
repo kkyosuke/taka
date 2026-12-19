@@ -139,7 +139,7 @@ test("Geminiの採用ツール、拒否、トークン不明、計測失敗時�
   const provider=(name:string)=>({TAKA_STAGE:"dev",GEMINI_API_KEY:"鍵",INTAKE_GATEWAY:"taka-intake-dev",
     AI:{gateway:()=>({run:async()=>Response.json({
       usageMetadata:{promptTokenCount:12,candidatesTokenCount:3,private:"secret"},
-      candidates:[{finishReason:"STOP",content:{parts:[{functionCall:{name,args:{value:"secret"}}}]}}]
+      candidates:[{finishReason:"STOP",content:{parts:[{functionCall:{name,args:{keyword:"secret"}}}]}}]
     })})}});
   const ask=(name:string)=>askBoard(db,human,{question:"secret",consent:true},provider(name));
   assert.equal(usageOf({usageMetadata:{promptTokenCount:12}}),undefined);
@@ -152,7 +152,7 @@ test("Geminiの採用ツール、拒否、トークン不明、計測失敗時�
   assert.equal(rows[0].input,12);
   assert.equal(rows[0].output,3);
   sqlite.exec("DROP TABLE daily_stat");
-  assert.deepEqual(await ask("search_tasks"),{tool:"search_tasks",value:"secret"});
+  assert.match(JSON.stringify(await ask("search_tasks")), /"total":0/);
 });
 
 import { sampleServer, performanceSummary } from "../../src/server/metrics.ts";
@@ -188,6 +188,9 @@ test("作成案の再送を除き、編集と登録成功を同じ案で別々�
   assert.equal(await signal(db,"a",create),true);
   assert.equal(await signal(db,"a",create),false);
   assert.equal(await signal(db,"a",{...create,outcome:"edit"}),true);
+  const decline = {...create,route:"ai_create",nonce:crypto.randomUUID(),outcome:"cancel"};
+  assert.equal(await signal(db,"a",decline),true);
+  assert.equal(await signal(db,"a",decline),false);
 });
 
 import { checkAlerts, checkTraffic, recordHttp, scheduledCheck } from "../../src/server/alerts.ts";

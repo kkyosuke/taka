@@ -1,76 +1,6 @@
-// Local answers use the signed-in board. Only explicit confirmation sends a question to Gemini.
-function hayateGroups({ tasks, today }) {
-  const start = Date.parse(today + "T00:00:00+09:00");
-  const hour = 3600000;
-  const completed = (from, to) => tasks.filter(t => {
-    const at = Date.parse(t.completedAt);
-    return t.status === "completed" && at >= from && at < to;
-  });
-  const tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
-  return {
-    "昨日の完了": completed(start - 24 * hour, start),
-    "明日の期限": tasks.filter(t => t.dueOn === tomorrow && !["cancelled", "completed"].includes(t.status)),
-    "昨夜の完了": completed(start - 6 * hour, start + 6 * hour),
-    "判断待ち": tasks.filter(t => t.pendingProposal || t.pendingFollowup ||
-      (t.status === "waiting_for_input" && t.latestKind === "question")),
-    "AIの停滞": tasks.filter(t => t.stalled || t.resumeOverdue),
-    "今日の期限": tasks.filter(t => t.dueOn === today && !["cancelled", "completed"].includes(t.status)),
-    "今日の完了": completed(start, start + 24 * hour),
-    "AIの再開待ち": tasks.filter(awaitsAgentResume),
-  };
-}
-
-function hayateSearch(data, input) {
-  const q = input.normalize("NFKC").trim().toLowerCase();
-  if (!q) return [];
-  return data.tasks.filter(t => /^#\d+$/.test(q)
-    ? "#" + t.number === q
-    : [t.title, t.projectName, t.agentName, t.assignedAgentName].some(s => s?.normalize("NFKC").toLowerCase().includes(q)));
-}
-
-function hayateRoute(data, input, name = "ハヤテ") {
-  const q = input.normalize("NFKC").trim().replace(/[。.!?、〜~\s]+$/u, "");
-  const addressed = q.startsWith(name) ? q.slice(name.length).replace(/^[、,\s]*/, "") : q;
-  if (/^(こんにちは|こんばんは|やあ|はじめまして|お疲れさま(?:です)?|お疲れ様(?:です)?|hello|hi)$/i.test(addressed))
-    return { intent:"greeting", reply: (q.includes("こんばんは") ? "こんばんは" : "こんにちは") + "！" + name + "です。今日は何をお手伝いしましょうか？「今日の期限」や「判断待ち」もすぐに確認できますよ。" };
-  if (/^(?:どうも)?(?:ありがとう(?:ございます|ございました)?|助かった|助かりました|サンキュー|thanks)$/i.test(addressed))
-    return { intent:"greeting", reply: "どういたしまして！また気軽に声をかけてくださいね。" };
-  const help = addressed === q ? q : addressed.replace(/^(?:に|は|の|って)[、,\s]*/, "");
-  if (/^(?:何ができ|何が出来|なにができ|使い方|どう使|ヘルプ|help)|タスク.*(?:どうやって|作成方法|作り方|登録方法|追加方法|検索方法|探し方|作成するには|作るには|追加するには|検索するには)/i.test(help))
-    return { intent:"help", reply: "「今日の期限」「判断待ち」「朝のレポート」で状況を確認できます。\n「資料を探して」や「#12」でタスクを検索できます。\n「資料を作成して」と頼んで、内容を確認してから「タスクを作成」を押すと登録できます。" };
-  if (!data) return { kind: "loading" };
-  if (hayateTopic(addressed) === "morning") return { kind: "morning" };
-  const search = q.match(/^(?:検索|探す)[:\s]+(.+)$/) ||
-    q.match(/^(.+?)(?:のタスク)?(?:を|で)?(?:探して|検索して|検索)(?:ください)?$/);
-  if (search || /^#\d+$/.test(q)) return { label: "検索結果", items: hayateSearch(data, (search?.[1] ?? q).replace(/^「(.+)」$/, "$1")) };
-
-  const topic = q.replace(/^(?:こんにちは|こんばんは|おはよう(?:ございます)?)[!\s、,]*/, "")
-    .replace(/(?:タスク|仕事|一覧|は|を|って|が|ある|ありますか|何件|どれ|どうだった|見せて|教えて|ください|した|している|もの|の|\s)+$/, "");
-  const intents = [
-    [/^(昨夜|ゆうべ|昨日の夜|夜間)(の?完了|に?終わった)?$/, "昨夜の完了"],
-    [/^(今日の?)?(判断|確認|返信|質問|承認)(待ち|が必要な)?$/, "判断待ち"],
-    [/^(AIの?)?(止まっている|止まってる|停滞|滞っている|動いていない)$/i, "AIの停滞"],
-    [/^(今日の?)?(期限|締切|締め切り)$/, "今日の期限"],
-    [/^明日の?(期限|締切|締め切り)$/, "明日の期限"],
-    [/^(今日の?)?(完了|終わった)$/, "今日の完了"],
-    [/^昨日の?(完了|終わった)$/, "昨日の完了"],
-    [/^(AIの?)?再開(待ち)?$/i, "AIの再開待ち"],
-  ];
-  const match = intents.find(([pattern]) => pattern.test(topic));
-  if (match) return { label: match[1], items: hayateGroups(data)[match[1]] };
-  const items = hayateSearch(data, input);
-  return items.length ? { kind: "keyword", label: "検索結果", items } : { kind: "ask" };
-}
-
 function hayateLinks(items) {
   return items.map(t => `<a href="${link(t, "tasks")}"><span>#${t.number}</span>
     <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
-}
-
-function hayateTopic(text) {
-  const q = text.normalize("NFKC").trim();
-  if (/^おはよう(?:ございます)?[！!。 ]*$|^(朝の(レポート|まとめ|報告)|モーニングレポート)(?:を?(?:見せて|教えて|お願い|表示して)(?:ください)?)?[。!?]*$/.test(q)) return "morning";
-  return "tasks";
 }
 
 // The ordinary orb path stays reversible. Todo supplies the currently
@@ -207,8 +137,7 @@ function returnTodoHayate(dialog, flight) {
     ...wings.map(([node, transform]) => node.animate([{ transform }, { transform: "rotate(0deg)" }], options))];
 }
 
-// The rendered conversation is local to this dialog. Provider history uses
-// the existing separate capped text buffer, never these UI nodes.
+// Keep the complete transcript on screen. Only the current card is interactive.
 function hayateChat(dialog, section, answer) {
   const past = section.querySelector(".hayate-chat-history");
   const prompt = section.querySelector(".hayate-chat-prompt");
@@ -239,7 +168,7 @@ function hayateChat(dialog, section, answer) {
         shift.id = "hayate-chat-shift";
       }
     }
-    if (prior && !retry && (prior !== text || !answer.querySelector(".hayate-task-confirm"))) {
+    if (prior && !retry) {
       const turn = document.createElement("div");
       turn.className = "hayate-chat-turn";
       turn.append(prompt.cloneNode(true));
@@ -434,7 +363,9 @@ function openHayate(orb = null) {
   });
   let generation = 0;
   let question = "";
+  let summary, focus;
   const history = [];
+  const conversationId = crypto.randomUUID();
   let board = liveBoard.boardId();
   let quick, consent, feedback;
   // A dialog may open while the first board read is still pending.
@@ -443,28 +374,90 @@ function openHayate(orb = null) {
     if (data.hayateUsesGemini) {
       section.insertAdjacentHTML("beforeend", `<details hidden>
         <summary>Gemini に聞く</summary>
-        <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
+        <p>今回の入力とこの画面の会話（長い場合は要約）、必要に応じて検索・集計結果、タスクの説明や直近のやり取りを Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
         <button type="button" data-gemini>同意して質問を送る</button>
       </details>`);
       consent = section.querySelector("details");
       consent.querySelector("[data-gemini]").onclick = askGemini;
     }
     feedback = hayateFeedback(dialog, board);
-    quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit, board, feedback });
+    quick = installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit });
   }
-  function remember() {
-    const text = answer.innerText.trim();
-    if (question && text) {
-      history.push({ question: question.slice(0, 500), answer: text.slice(0, 800) });
-      if (history.length > 3) history.shift();
+  function showResult(result, turn) {
+    answer.replaceChildren();
+    if (result.tool === "propose_task") {
+      quick.propose(result.quickText, turn);
+      feedback.show("ai_create");
+      return;
     }
-    field.value = question = "";
-    syncSubmit();
-  }
-  function showTasks(label, items) {
-    answer.innerHTML = `<h3>${escapeHtml(label)}　${items.length}件</h3>` +
-      (label === "昨夜の完了" ? "<small>昨日18時〜今日6時（日本時間）</small>" : "") +
-      (items.length ? hayateLinks(items) : "<p>該当するタスクはありません。タスク名や #番号でも探せます。</p>");
+    if (result.tool === "ask_user") {
+      const prompt = document.createElement("p");
+      prompt.textContent = result.question;
+      answer.append(prompt);
+      turn.answer = [result.question, ...(result.options ?? [])].join("\n");
+      const choices = document.createElement("div");
+      choices.className = "hayate-task-choices hayate-options";
+      for (const option of result.options ?? []) {
+        const pick = document.createElement("button");
+        pick.type = "button";
+        pick.textContent = option;
+        pick.onclick = () => {
+          if (!dialog.open || !answer.contains(pick) || field.value || liveBoard.boardId() !== board) return;
+          field.value = option;
+          field.dispatchEvent(new Event("input"));
+          form.requestSubmit();
+        };
+        choices.append(pick);
+      }
+      answer.append(choices);
+      feedback.show("ask");
+      return;
+    }
+    const view = result.view;
+    if (result.answer) {
+      const text = document.createElement("div");
+      text.className = "hayate-text";
+      text.textContent = result.answer;
+      answer.append(text);
+      turn.answer = result.answer;
+    }
+    if (!view) {
+      if (!result.answer) throw Error();
+      feedback.show("ask");
+      return;
+    }
+    const heading = document.createElement("h3");
+    heading.textContent = view.label + "　" + view.total + "件";
+    if (view.filter.by === "morning") answer.append("おはようございます！");
+    answer.append(heading);
+    const lines = [heading.textContent];
+    const labels = view.filter.by === "status" ? statusLabels : view.filter.by === "priority" ? priorityLabels : null;
+    for (const {label,count} of view.counts) {
+      const row = document.createElement("div");
+      const translate = labels && Object.hasOwn(labels,label);
+      row.textContent = (translate ? labels[label] : label) + "　" + count + "件";
+      lines.push(row.textContent);
+      answer.append(row);
+    }
+    if (view.label === "昨夜の完了" || view.filter.by === "morning")
+      answer.append("昨夜は前日18時〜今日6時（日本時間）");
+    if (!view.total) answer.append("該当するタスクはありません。");
+    if (view.moreGroups) answer.append("内訳は先頭50組を表示しています。");
+    if (view.more || view.offset) {
+      const range = document.createElement("p");
+      range.textContent = view.items.length
+        ? `${view.offset+1}〜${view.offset+view.items.length}件目を表示` + (view.more ? "。「続き」で次の一覧を確認できます。" : "")
+        : "続きはありません。";
+      answer.append(range);
+    }
+    const list = document.createElement("div");
+    list.innerHTML = hayateLinks(view.items);
+    answer.append(list);
+    for (const item of view.items) lines.push("#" + item.number + " " + item.title);
+    focus = JSON.stringify({ filter: view.filter, numbers: view.items.map(t => t.number), more: view.more });
+    turn.answer = [turn.answer, ...lines].filter(Boolean).join("\n");
+    if (view.tool === "search_tasks") feedback.show("ai_search",view.items);
+    else feedback.show("ai_summary");
   }
   syncSubmit();
   field.oninput = () => {
@@ -493,18 +486,8 @@ function openHayate(orb = null) {
     chat.start(question, retry);
     dialog.classList.add("has-answer");
     if (consent) consent.hidden = true;
-    const loading = !board && !liveBoard.boardId();
-    if (loading) {
-      const local = hayateRoute(null, question, companion.name);
-      if (local.reply) {
-        // Keep pre-board replies local. Don't attach them to a later account.
-        answer.textContent = local.reply;
-        delete field.dataset.dictated;
-        field.value = question = "";
-        syncSubmit();
-        return;
-      }
-      answer.textContent = "ボードの読み込み後に回答します。";
+    if (!board && !liveBoard.boardId()) {
+      answer.textContent = "ボードの読み込み後に送信できます。";
       await liveBoard.initialRead();
       if (ticket !== generation || !dialog.open) return;
     }
@@ -513,71 +496,41 @@ function openHayate(orb = null) {
       answer.textContent = "ボードを取得できません。読み込み後にもう一度送信してください。";
       return;
     }
-    if (board && data.boardId !== board) {
-      answer.textContent = "ボードが変わりました。画面を開き直してください。";
-      return;
-    }
+    if (board && data.boardId !== board) return close();
     if (!quick) bindBoard(data);
     feedback.clear();
-    const route = hayateRoute(data, question, companion.name);
-    const followUp = history.length && consent && /^(?:それ|これ|その件|さっきの|先ほどの|今の話)/.test(question);
-    if (route.reply) answer.textContent = route.reply;
-    else if (route.kind === "morning") answer.innerHTML = morningText(data);
-    else if ((route.kind === "ask" || route.kind === "keyword") && !followUp && quick.offer(question)) {
-      feedback.show("create");
-      question = "";
-      return;
-    } else if (route.items) showTasks(route.label, route.items);
-    else if (question.length > 500) {
-      answer.textContent = "自由質問は500文字以内でお願いします。";
-      return;
-    } else if (consent) {
-      answer.replaceChildren();
-      consent.hidden = false;
-      consent.open = true;
-      return;
-    } else {
-      answer.textContent = "今はGeminiに接続できません。「判断待ち」「今日の期限」や「資料を探して」のような質問にはここで答えられます。";
+    answer.replaceChildren();
+    if (!consent) {
+      answer.textContent = "今はGeminiに接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
       return;
     }
-    if (route.label==="検索結果") feedback.show(route.kind==="keyword"?"keyword":"search",route.items);
-    else feedback.show(route.intent??"summary");
-    // Keep a pending input editable. Never carry a pre-board question into Gemini history.
-    if (!loading) remember();
+    consent.hidden = false;
+    consent.open = true;
+    section.scrollTop = section.scrollHeight;
   };
   async function askGemini(event) {
     const send = event.currentTarget;
-    if (!question || question.length > 500 || question !== field.value.trim() || send.disabled ||
+    if (!question || question !== field.value.trim() || send.disabled ||
         consent.hidden || liveBoard.boardId() !== board) return;
     const ticket = ++generation;
     send.disabled = true;
     consent.hidden = true;
-    section.scrollTop = 0;
     answer.textContent = `${companion.name}が確認しています…`;
     try {
-      const result = await liveBoard.api("ask", "POST", { question, consent: true, ...(history.length ? { history } : {}) });
+      const result = await liveBoard.api("ask", "POST", {
+        question, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus,
+        ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
+      });
       if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
-      const data = liveBoard.overview();
-      if (result.tool === "suggest_task") {
-        if (!quick.offer(result.value, true)) throw new Error();
-        feedback.show("ai_create");
-        question = "";
-        syncSubmit();
-        return;
+      const turn = { question, answer: "" };
+      showResult(result, turn);
+      if (result.memory) {
+        summary = result.memory.summary;
+        history.splice(0, result.memory.consumed);
       }
-      if (result.tool === "search_tasks") {
-        const items=hayateSearch(data, result.value);
-        showTasks("検索結果",items);
-        feedback.show("ai_search",items);
-      } else if (result.tool === "show_group") {
-        showTasks(result.value, hayateGroups(data)[result.value]);
-        feedback.show("ai_summary");
-      } else if (result.answer) {
-        answer.textContent = result.answer;
-        feedback.show("ask");
-      }
-      else throw new Error();
-      remember();
+      history.push(turn);
+      field.value = question = "";
+      syncSubmit();
     } catch (error) {
       if (ticket === generation && dialog.open) {
         answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
@@ -613,6 +566,8 @@ function openHayate(orb = null) {
   window.addEventListener("hashchange", close);
   dialog.onclose = () => {
     generation++;
+    history.length = 0;
+    summary = focus = undefined;
     window.visualViewport?.removeEventListener("resize", fitViewport);
     window.visualViewport?.removeEventListener("scroll", fitViewport);
     window.removeEventListener("hashchange", close);

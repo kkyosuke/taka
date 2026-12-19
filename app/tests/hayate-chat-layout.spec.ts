@@ -1,5 +1,8 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { setup } from "./workflow";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true });
 
@@ -21,6 +24,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await expect(dialog).not.toHaveAttribute("data-conversation");
   await input.dispatchEvent("compositionend");
   await input.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog).toHaveAttribute("data-conversation", "");
   await expect(pane).toBeVisible();
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは");
@@ -30,18 +34,22 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
     await input.fill(text);
     await expect(pane.getByText("こんにちは", { exact:true })).toBeVisible();
     await input.press("Enter");
+    await confirmAsk(dialog);
   }
   await expect(pane.locator(".hayate-chat-history .hayate-chat-turn")).toHaveCount(9);
   await input.fill("来週の案内を準備するタスクを作成して");
   await input.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot")).toBeVisible();
   await input.fill("来週の資料を準備するタスクを作成して");
   await input.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveCount(1);
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の資料を準備するタスクを作成して");
   await expect(pane.locator(".hayate-chat-history")).toContainText("来週の案内を準備するタスクを作成して");
   await input.fill("ありがとう");
   await input.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toHaveCount(1);
 
   expect(await pane.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -64,6 +72,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await expect(pane).toBeHidden();
   await input.fill("ありがとう");
   await input.press("Enter");
+  await confirmAsk(dialog);
   await expect(pane).toBeVisible();
   await expect(pane.locator(".hayate-chat-history")).toBeEmpty();
   expect(await bird.evaluate(el => el.getAnimations().some(a => a.id === "hayate-chat-shift"))).toBe(false);
