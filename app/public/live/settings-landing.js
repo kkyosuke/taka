@@ -4,19 +4,28 @@ window.takaSettings = (() => {
   const menu = document.querySelector("#settings-menu");
   const content = document.querySelector("#settings-content");
   const profile = document.querySelector("#profile");
-  const artwork = document.querySelector("#todo-greeting-replay .hayate-lift svg")
-    .outerHTML.replaceAll("wing", "settings-wing");
+  const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
   let origin, returnToMenu, motion;
-  function heading(back, title, action) {
-    return `<div class="settings-scene">
+  function heading(back, title, action, section) {
+    const display = section === "display";
+    const {front} = window.takaCompanion.current;
+    const picker = `<div class="companion-picker" role="group" aria-label="相棒キャラクター">
+      <button type="button" data-companion-step="-1" aria-label="前のキャラクター">${icon("M15 6l-6 6 6 6")}</button>
+      <div class="companion-preview">
+        <img data-settings-companion-anchor src="${front}" alt="" width="52" height="56">
+        <span role="status"></span>
+      </div>
+      <button type="button" data-companion-step="1" aria-label="次のキャラクター">${icon("M9 6l6 6-6 6")}</button>
+    </div>`;
+    return `<div class="settings-scene${display ? " settings-display-scene" : ""}">
       <a class="settings-up" href="#${back}" aria-label="設定メニューに戻る">
         ${icon("M5 15l7-7 7 7")}設定メニュー
       </a>
-      <div class="s-page-heading">${title}${action}</div>
+      <div class="s-page-heading">${title}${action}${display ? picker : ""}</div>
       <div class="settings-land" aria-hidden="true">
         <div class="settings-hills"></div>
-        <div class="settings-hayate">${artwork}<i>✦</i><i>✦</i></div>
+        ${display ? "" : `<div class="settings-hayate" data-settings-companion-anchor><span data-companion-art="front">${artwork()}</span><i>✦</i><i>✦</i></div>`}
       </div>
     </div>`;
   }
@@ -75,7 +84,8 @@ window.takaSettings = (() => {
     const bird = document.createElement("div");
     bird.className = "settings-traveler";
     bird.setAttribute("aria-hidden", "true");
-    bird.innerHTML = artwork.replaceAll("settings-wing", "travel-wing");
+    bird.dataset.companionArt = "front";
+    bird.append(window.takaCompanion.clone());
     document.body.append(bird);
     const duration = entering ? 810 : 650;
     // The outgoing settings page is inert and remains painted until its slide

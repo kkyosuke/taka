@@ -535,6 +535,19 @@ test("返信候補は確認待ちの質問でのみ指定できる", async () =>
     replyOptions: options,
     ...emptyInbox,
   });
+  for (const question_type of ["choice", "review", "permission", "text"]) {
+    const response = await call("report_progress", {
+      ...args, question_type, ...(question_type === "choice" && { reply_options: options }),
+    });
+    assert.equal(response.structuredContent?.questionType, question_type);
+  }
+  for (const input of [
+    { question_type: "unknown" }, { question_type: "choice" },
+    { question_type: "choice", reply_options: ["A"] },
+    { question_type: "choice", reply_options: options, review_required: true },
+    { question_type: "permission", reply_options: options },
+    { question_type: "text", status: "in_progress" },
+  ]) assert.equal((await call("report_progress", { ...args, ...input })).isError, true);
   for (const reply_options of [
     null,
     "はい",

@@ -1088,6 +1088,7 @@ taka-install {
   font-weight: 700;
 }
 
+.reply:has(.review-decision) button[type="submit"]:disabled { opacity: .55; cursor: default; }
 .reply:has(.review-decision) { flex-wrap: wrap; }
 .review-decision {
   flex: 1 0 100%;
@@ -1108,6 +1109,7 @@ taka-install {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
+.review-decision__choices:has(input[required]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .review-decision__choices label {
   --choice-ink: #3d526e;
   --choice-soft: #f3f6fb;
@@ -1127,13 +1129,13 @@ taka-install {
   white-space: nowrap;
   cursor: pointer;
 }
-.review-decision__choices label:has(input[value="request_changes"]) {
+.review-decision__choices label:has(input:is([value="request_changes"],[value="deny"])) {
   --choice-ink: #82430d;
   --choice-soft: #fff5e9;
   --choice-edge: #cf9a62;
   --choice-active: #ffe1bd;
 }
-.review-decision__choices label:has(input[value="approve"]) {
+.review-decision__choices label:has(input:is([value="approve"],[value="allow"])) {
   --choice-ink: #176344;
   --choice-soft: #eff9f2;
   --choice-edge: #80b398;
@@ -1696,6 +1698,8 @@ taka-install {
 @media (max-width: 800px) {
   html:has(body[data-authenticated]) {
     --mobile-nav-extra-gap: 7px;
+    /* Lift artwork within the same hit targets; reuse for orb clearance. */
+    --mobile-tab-lift: 4px;
   }
   body[data-authenticated] main {
     margin-top: 10px;
@@ -1706,8 +1710,6 @@ taka-install {
   body[data-authenticated] nav {
     --mobile-nav-center: calc(20% + 30px);
     --mobile-nav-side: calc((100% - var(--mobile-nav-center)) / 4);
-    /* Lift the artwork and labels inside the existing 70px hit targets. */
-    --mobile-tab-lift: 4px;
     --mobile-nav-orb-top: calc(-30px - var(--mobile-tab-lift));
     --mobile-nav-orb-size: 76px;
     display: grid;

@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       .replace("<body data-authenticated>", `<body data-authenticated>
         <div class="pwa-startup" data-startup="board">
           <div class="pwa-startup-wash"></div><div class="pwa-startup-content">
-            <img src="/brand/mascot.svg" width="88" height="88" alt="">
+            <img data-companion-image="front" width="88" height="88" alt="">
             <span class="pwa-startup-label" role="status">起動中…</span>
           </div>
         </div>`)

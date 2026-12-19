@@ -2,12 +2,13 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics} = form.elements;
+  const {theme, region, haptics, companion} = form.elements;
   const weather = form.elements.sky;
   const output = form.querySelector("output");
-  const key = "taka.display.v1";
+  const character = window.takaCompanion;
+  const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
-  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true};
+  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -61,11 +62,28 @@
       navigator.vibrate?.({hold:14, skip:8, sent:[12,45,16]}[kind]);
     } catch { /* Haptics must not interrupt a successful reply. */ }
   };
+  const settings = document.querySelector("#settings-content");
+  function previewCompanion(direction) {
+    const picker = settings.querySelector(".companion-picker");
+    if (!picker) return;
+    const choice = character.step(companion.value, direction);
+    companion.value = choice.id;
+    const image = picker.querySelector("img");
+    const status = picker.querySelector('[role="status"]');
+    if (image.getAttribute("src") !== choice.front) image.setAttribute("src", choice.front);
+    if (status.textContent !== choice.name) status.textContent = choice.name;
+  }
+  settings.addEventListener("click", event => {
+    const button = event.target.closest("button[data-companion-step]");
+    if (button) previewCompanion(Number(button.dataset.companionStep));
+  });
   function showPreferences() {
     theme.value = preferences.theme;
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
+    companion.value = preferences.companion;
+    previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
       ? "このブラウザは振動に対応していません。"
@@ -78,7 +96,11 @@
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
-    preferences = {theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked};
+    preferences = {
+      theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
+      companion:character.normalize(companion.value),
+    };
+    character.choose(preferences.companion);
     try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     refresh();

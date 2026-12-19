@@ -54,10 +54,14 @@ function bindDrafts(container) {
     const field = form.querySelector("textarea");
     field.value = task.draft || "";
     liveBoard?.bindReplyOptions(form, task, field);
+    const canReply = () => {
+      const decision = form.elements.namedItem("reviewDecision")?.value;
+      return decision || (!form.querySelector("input[type=radio][required]") && field.value.trim());
+    };
     field.oninput = () => {
       task.draft = field.value;
       form.querySelector("button[type=submit]").disabled =
-        !task.draft.trim() && !form.elements.namedItem("reviewDecision")?.value;
+        !canReply();
       if (form.closest(".deck")) return;
       field.style.height = "auto";
       field.style.height = Math.max(44, field.scrollHeight + 2) + "px";
@@ -65,8 +69,7 @@ function bindDrafts(container) {
     field.oninput();
     form.onsubmit = async (e) => {
       e.preventDefault();
-      if (task.k !== 2 ||
-          (!field.value.trim() && !form.elements.namedItem("reviewDecision")?.value)) return;
+      if (task.k !== 2 || !canReply()) return;
       const deck = form.closest(".deck");
       if (deck?.inert) return;
       if (liveBoard) {
@@ -234,7 +237,7 @@ function renderTodo() {
   <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
   ${liveBoard && !answered ? artifactButton(r.raw) : ""}
-  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
+  ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision ?? r.permissionDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
       )
       .join("") ||
     (compact ? "" : ["ready", "setup"].includes(emptyState) ? todoEmptyCard(emptyState === "setup")

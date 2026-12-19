@@ -1,0 +1,41 @@
+#settings-content .settings-display-scene .s-page-heading {
+  width: calc(100% - 44px);
+}
+#settings-content .settings-display-scene h1 {
+  flex: 0 1 auto;
+}
+.companion-picker {
+  display: grid;
+  grid-template-columns: 44px minmax(46px, 54px) 44px;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  color: #164996;
+}
+.companion-picker button {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  color: inherit;
+  background: #f5fbffc9;
+  border: 1px solid #16499636;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.companion-picker button:active { background: #d4eaff; }
+.companion-picker button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.companion-picker button svg { width: 20px; height: 20px; }
+.companion-preview {
+  display: grid;
+  justify-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.companion-preview [role="status"] { color: inherit; }
+#mobile-sky[data-light=night] ~ main .companion-preview { color: #dcecff; }
+.companion-preview img { display: block; object-fit: contain; }
+@media (max-width: 800px) {
+  #settings-content .settings-display-scene .s-page-heading { width: 91%; }
+}

@@ -1,17 +1,30 @@
 // W04 on phones. Keep the active task and each draft when changing views.
 const phone = matchMedia("(max-width: 800px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const courier = document.querySelector("#courier").content.firstElementChild;
+const courier = document.querySelector("#courier").content.firstElementChild.cloneNode(true);
 // The orb and the courier need distinct SVG references even when hidden.
 function setupTodoHawk(icon) {
-  const bird = courier.querySelector(".bird").cloneNode(true);
-  for (const part of bird.querySelectorAll("defs [id]")) {
-    const id = part.id;
-    part.id = "nav-" + id;
-    for (const use of bird.querySelectorAll(`use[href="#${id}"]`))
-      use.setAttribute("href", "#" + part.id);
+  const companion = window.takaCompanion;
+  if (companion) {
+    const paint = () => {
+      const next = companion.clone("courier");
+      const previous = icon.querySelector(".bird");
+      if (previous) previous.replaceWith(next);
+      else icon.prepend(next);
+      courier.querySelector(".bird").replaceWith(companion.clone("courier"));
+    };
+    paint();
+    document.addEventListener("taka-companion-change", paint);
+  } else {
+    const bird = courier.querySelector(".bird").cloneNode(true);
+    for (const part of bird.querySelectorAll("defs [id]")) {
+      const id = part.id;
+      part.id = "nav-" + id;
+      for (const use of bird.querySelectorAll(`use[href="#${id}"]`))
+        use.setAttribute("href", "#" + part.id);
+    }
+    icon.append(bird);
   }
-  icon.append(bird);
 
   // Short, varied movements inside the orb. Routine board rerenders write
   // the same data-flight value; only a real change or an idle period animates.
@@ -50,8 +63,8 @@ function setupTodoHawk(icon) {
       reschedule();
     }, 18000 + Math.floor(Math.random() * 7000));
   };
-  bird.addEventListener("animationend", (event) => {
-    if (event.target === bird) stopFlight();
+  icon.addEventListener("animationend", (event) => {
+    if (event.target === icon.querySelector(".bird")) stopFlight();
   });
   for (const medium of [reducedMotion, phone]) medium.addEventListener("change", reschedule);
   document.addEventListener("visibilitychange", reschedule);
@@ -264,7 +277,7 @@ function todoContext(task) {
     <summary>${prior ? "前回の確認・経緯" : "作業内容・経緯"}</summary>
     <div class="todo-context-content">
       ${prior ? `<section><strong>前回の確認</strong><div class="task-message" data-todo-previous-question>${escapeHtml(prior.question)}</div>
-      <strong>あなたの返信${reviewDecisionBadge(prior.reviewDecision)}</strong><div class="task-message" data-todo-previous-response>${escapeHtml(prior.body)}</div></section>` : ""}
+      <strong>あなたの返信${reviewDecisionBadge(prior.reviewDecision ?? prior.permissionDecision)}</strong><div class="task-message" data-todo-previous-response>${escapeHtml(prior.body)}</div></section>` : ""}
       ${description ? `<section><strong>作業内容</strong>${description}</section>` : ""}
       ${reports.length ? `<section><strong>直近の進捗</strong><ol class="reports">${reports.map(([at, text], index) =>
         `<li><time>${at}</time><div class="task-message" data-todo-report="${index}">${text}</div></li>`).join("")}</ol></section>` : ""}
@@ -398,7 +411,7 @@ function renderDeck(waiting) {
   position.textContent = `${index + 1} / ${waiting.length}`;
   position.setAttribute("aria-label", `返信待ち ${waiting.length}件中 ${index + 1}件目`);
   if (waiting.length === 1 && pausedId === questionId) {
-    cards.innerHTML = `<div class="paused card"><img width="86" src="../../assets/brand/mascot.svg" alt=""><strong>最後の1件をスキップしました</strong><p>返信待ちに残っています。</p><button>もう一度表示</button></div>`;
+    cards.innerHTML = `<div class="paused card"><img width="86" src="${window.takaCompanion?.current.front ?? "../../assets/brand/mascot.svg"}" data-companion-image="front" alt=""><strong>最後の1件をスキップしました</strong><p>返信待ちに残っています。</p><button>もう一度表示</button></div>`;
     cards.querySelector("button").onclick = () => {
       pausedId = null;
       renderTodo();
@@ -410,7 +423,7 @@ function renderDeck(waiting) {
   <div class="deck">
    <div class="parcel">
     <article class="card">
-      ${liveBoard ? '<img class="todo-perched-bird" src="../../assets/brand/mascot.svg" width="54" height="54" alt="" draggable="false">' : ""}
+      ${liveBoard ? `<img class="todo-perched-bird" src="${window.takaCompanion.current.front}" data-companion-image="front" width="54" height="54" alt="" draggable="false">` : ""}
       <a href="${link(task, "todo")}" class="cardtitle">
         <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>

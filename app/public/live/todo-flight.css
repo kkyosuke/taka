@@ -9,7 +9,7 @@
     width: 54px;
     height: 54px;
     transform: translate(-50%, -50%);
-    background: url("/brand/mascot.svg") center / contain no-repeat;
+    background: var(--companion-front, url("/brand/mascot.svg")) center / contain no-repeat;
     pointer-events: none;
   }
   nav .home .home-icon {
@@ -47,7 +47,7 @@
     }
   }
   html:has(#page-todo:not([hidden])) {
-    --todo-nav-clearance: calc(105px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
+    --todo-nav-clearance: calc(105px + var(--mobile-nav-extra-gap, 0px) + var(--mobile-tab-lift, 0px) + env(safe-area-inset-bottom));
   }
   .todo-flight-stage {
     position: fixed;
