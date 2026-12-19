@@ -11,19 +11,25 @@
 ## 判定の範囲
 
 - 保存した依頼の題名と本文から、画面、検証、連携、データ、文書の分類を鷹の中で抽出する。同じボード・同じプロジェクトの有効な AI による直近120件の完了タイトルを対象に、必要な分類がすべて一致する件数を集計する。プロジェクト未指定の依頼は未指定の実績だけを使う。
-- 一位が2件以上かつ同率でないときだけ担当候補とする。dev で Gemini を設定した場合は、固定分類・都度の匿名候補番号（上位5件まで）・一致件数だけを送り、一位への同意または見送りを求める。原文、名前、ID、URL、添付、返信をモデルへの入力に含めない。不正な応答、別候補、タイムアウト、通信失敗はすべて見送る。
+- 一位が2件以上かつ同率でないときだけ担当候補とする。dev と prd で所有者が Gemini を選択した場合は、固定分類・都度の匿名候補番号（上位5件まで）・一致件数だけを送り、一位への同意または見送りを求める。原文、名前、ID、URL、添付、返信をモデルへの入力に含めない。不正な応答、別候補、タイムアウト、通信失敗はすべて見送る。
 - 助言後も規約同意と上位の実績を再確認する。更新文で所有者、利用制限、対象、依頼と割り当ての版、有効な候補、期限、未着手、未割当、未中止を検証する。再集計と担当更新は別クエリで、全履歴はロックしない。
-- ローカルと prd では鷹の集計のみを使う。dev の鍵を外して再反映すると同じ動作に戻る。既存の受付 AI 用 `runIntakeOnce` は別の明示実行用で、受付権限が必要。ハヤテの分類中に同じ依頼を受付 API から振り分けることはできない。
+- ローカル、鍵がない環境、利用者が選択していない場合は鷹の集計のみを使う。既存の受付 AI 用 `runIntakeOnce` は別の明示実行用で、受付権限が必要。ハヤテの分類中に同じ依頼を受付 API から振り分けることはできない。
 
-## dev で Gemini の疎通を確認する
+## Gemini を使う
 
-1. dev 用の既存 `CLOUDFLARE_API_TOKEN` に、対象アカウントの **AI Gateway Edit**（API 名は `AI Gateway Write`）を許可する。GitHub Actions の `GEMINI_API_KEY` を利用する。リポジトリと環境に同名の Secret がある場合は環境側が優先される。追加のトークン発行、Gateway 名やモデル名の変数登録は不要。
-2. **CI and Cloudflare** の `target=dev` で `preview`、差分確認後に `up` を実行する。Pulumi が認証必須の `taka-intake-dev` を作成する。ログ、Logpush、キャッシュ、統合課金への切り替えを無効にし、毎分5回に制限する。鍵があるときだけ Web Worker に `AI`、`INTAKE_GATEWAY`、Worker Secret の `GEMINI_API_KEY` を渡す。ビルド、Cron、prd に鍵を渡さない。Pulumi は Secret とバインディングを暗号化して state に保存する。
-3. 同じワークフローを `target=dev`、`action=gateway-check` で手動実行する。追加のデプロイは行わない。既存の dev 用 Cron 鍵から、用途・送信先・時刻を限定した署名を作成する。Worker は60秒以内の署名だけを受け付け、固定の合成例1件で確認する。任意入力や実ボードは使わず、合成例の問い合わせにも利用料金が発生し得る。
+スマホで「追加」→「ざっくり依頼」を開くと、設定済みの環境では「Gemini で担当候補を確認する」を選択できる。初期値はオフ。選択はブラウザのローカルストレージにボードごとに保存する。保存できない場合はそのフォームにのみ適用する。チェックを外すと保存した指定を消す。別のブラウザや開いたままのフォームでは登録前に選択を確認する。送信済みデータを遡って取り消すことはできない。
+
+API は新規依頼に明示された `geminiBoardId` が所有者のボードに一致する場合だけ照会を許可する。識別子自体はモデルに送らない。旧クライアントや再送からは照会を開始しない。Google 側の保持や利用条件は利用中の [Gemini API の規約](https://ai.google.dev/gemini-api/terms) に従う。
+
+## Gemini の疎通を確認する
+
+1. 対象環境の既存 `CLOUDFLARE_API_TOKEN` に、対象アカウントの **AI Gateway Edit**（API 名は `AI Gateway Write`）を許可する。GitHub Actions の `GEMINI_API_KEY` を利用する。リポジトリと環境に同名の Secret がある場合は環境側が優先される。追加のトークン発行、Gateway 名やモデル名の変数登録は不要。
+2. **CI and Cloudflare** で対象の `dev` または `prd` を選び、`preview`、差分確認後に `up` を実行する。Pulumi が環境別に認証必須の `taka-intake-dev` と `taka-intake-prd` を作成する。ログ、Logpush、キャッシュ、統合課金への切り替えを無効にし、毎分5回に制限する。鍵があるときだけ Web Worker に `AI`、`INTAKE_GATEWAY`、Worker Secret の `GEMINI_API_KEY` を渡す。ビルドや Cron には鍵を渡さない。Pulumi は Secret とバインディングを暗号化して state に保存する。
+3. 同じワークフローを同じ対象環境で `action=gateway-check` にして手動実行する。prd は反映も疎通確認も main 限定。追加のデプロイは行わない。環境ごとの既存の Cron 鍵から、環境・用途・送信先・時刻を限定した署名を作成する。Worker は60秒以内の署名だけを受け付け、固定の合成例1件で確認する。任意入力や実ボードは使わず、合成例の問い合わせにも利用料金が発生し得る。
 4. 成功時は HTTP 204。401 は署名、404 は反映先、503 は Worker の鍵、502 は Gateway・プロバイダー・利用制限・応答形式を確認する。エラー本文や資格情報を Actions に出力しない。
 
-[Workers の AI バインディング](https://developers.cloudflare.com/ai-gateway/usage/universal/#workers-binding-example)から `AI.gateway("taka-intake-dev").run(...)` で Google AI Studio の `gemini-flash-lite-latest` を呼ぶ。Google のキーはプロバイダー用の `x-goog-api-key` にだけ渡す。8秒で打ち切り、応答は16 KiB まで。外部サービスのデータ保持は別途確認する。
+[Workers の AI バインディング](https://developers.cloudflare.com/ai-gateway/usage/universal/#workers-binding-example)から `AI.gateway(INTAKE_GATEWAY).run(...)` で Google AI Studio の `gemini-flash-lite-latest` を呼ぶ。Google のキーはプロバイダー用の `x-goog-api-key` にだけ渡す。8秒で打ち切り、応答は16 KiB まで。
 
 ## 運用上の注意
 
-現在の処理は一度限り。処理の永続キューや自動再試行はない。本番で外部モデルを使う前に、対象ボードの許可と撤回、保持設定、費用上限、監視と停止方法を確認する。鷹の集計のみの場合と比較し、誤割当、見送り率、待ち時間、費用を評価する。
+処理は一度限りで、永続キューや自動再試行はない。Gateway の制限は環境ごとに毎分5回であり、月額の上限ではない。Cloudflare の Gateway の集計で呼び出し件数とエラーを、Google 側で利用量、割り当て、課金を監視する。共通キーを利用する場合、Google 側の利用量は両環境の合算になる。停止する場合は対象の `GEMINI_API_KEY` を外して再反映する。リポジトリ共通の鍵を使う場合は影響範囲を確認する。緊急時は Google 側で当該キーを無効にする。Gateway は削除保護を維持する。
