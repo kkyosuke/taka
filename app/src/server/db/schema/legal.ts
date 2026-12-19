@@ -48,3 +48,13 @@ export const legalAcceptance = sqliteTable(
     check("legal_time", sql`${t.acceptedAt} > 0`),
   ],
 );
+
+// Optional and revocable; general legal acceptance is not a grant for Gemini chat.
+export const hayateChatConsent = sqliteTable("hayate_chat_consent", {
+  userId: text("user_id").notNull().primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [
+  check("hayate_chat_version", sql`typeof(${t.version})='integer' and ${t.version}>0`),
+  check("hayate_chat_time", sql`${t.acceptedAt}>0`),
+]);

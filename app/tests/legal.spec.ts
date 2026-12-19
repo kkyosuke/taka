@@ -112,7 +112,8 @@ test("未同意ならログアウトでき、次回ログイン時にも確認�
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.request.get("/api/legal")).status()).toBe(401);
   await authenticate(page, email);
-  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(page.getByRole("checkbox")).toHaveCount(3);
+  await expect(page.getByRole("checkbox", { name: "ハヤテの自由質問にGeminiを使うことを許可する" })).not.toBeChecked();
   await expect(
     page.getByRole("button", { name: "同意して続ける" }),
   ).toBeDisabled();

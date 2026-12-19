@@ -1,5 +1,6 @@
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { accept, consentStatus } from "@/server/legal";
+import { setHayateChatConsent, validateHayateChatVersion } from "@/server/hayate-chat-consent";
 import { parseBody, TaskError } from "@/server/tasks/validation";
 
 function json(body: unknown, status = 200) {
@@ -23,7 +24,10 @@ async function handle(request: Request) {
   if (request.method === "GET")
     return json({ subject, documents: await consentStatus(db, subject) });
   try {
-    await accept(db, subject, await parseBody(request));
+    const { hayateChatVersion, ...legal } = await parseBody(request);
+    if (hayateChatVersion !== undefined) validateHayateChatVersion(hayateChatVersion);
+    await accept(db, subject, legal);
+    if (hayateChatVersion !== undefined) await setHayateChatConsent(db, subject, true, hayateChatVersion);
     return json({ ok: true });
   } catch (error) {
     if (error instanceof TaskError)

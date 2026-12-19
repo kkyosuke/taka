@@ -1,4 +1,4 @@
-// Local answers use the signed-in board. Only explicit confirmation sends a question to Gemini.
+// Local answers use the signed-in board. Gemini requires a saved, current-scope permission.
 function hayateGroups({ tasks, today }) {
   const start = Date.parse(today + "T00:00:00+09:00");
   const hour = 3600000;
@@ -357,7 +357,7 @@ function openHayate(orb = null) {
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   function syncSubmit() {
-    submit.disabled = field.readOnly || composing || !field.value.trim();
+    submit.disabled = field.readOnly || askingGemini || composing || !field.value.trim();
   }
   field.addEventListener("compositionstart", () => {
     composing = true;
@@ -371,18 +371,79 @@ function openHayate(orb = null) {
   let question = "";
   const history = [];
   let board = liveBoard.boardId();
-  let quick, consent, feedback;
+  let quick, consent, feedback, geminiSettings, consentStatus, revokeConsent;
+  let changingConsent = false, askingGemini = false;
+
+  function reflectConsent(settings) {
+    geminiSettings = { ...geminiSettings, ...settings };
+    liveBoard.setHayateChatConsent(board, settings);
+    if (revokeConsent) revokeConsent.hidden = !geminiSettings.enabled;
+  }
+
+  function showConsent() {
+    answer.replaceChildren();
+    consent.hidden = false;
+    consent.open = true;
+  }
+
+  async function updateGeminiConsent(enabled) {
+    if (changingConsent || liveBoard.boardId() !== board) return;
+    const ticket = generation, draft = question;
+    changingConsent = true;
+    const trigger = enabled ? consent.querySelector("[data-gemini]") : revokeConsent;
+    trigger.disabled = true;
+    consentStatus.textContent = "";
+    try {
+      const settings = await liveBoard.api("ask-consent", "PATCH", {
+        boardId: board, enabled, version: geminiSettings.version,
+      });
+      if (liveBoard.boardId() !== board) return;
+      reflectConsent(settings);
+      if (!dialog.open) return;
+      if (enabled) {
+        // Save the choice, but never send an edited or closed dialog's draft.
+        if (generation === ticket && draft && draft === field.value.trim()) void askGemini();
+      } else {
+        generation++;
+        consentStatus.textContent = "Geminiへの送信をオフにしました。";
+        if (consent) consent.hidden = true;
+        if (askingGemini) answer.textContent = "Geminiへの今後の送信を停止しました。";
+        if (document.activeElement === trigger || document.activeElement === document.body) dialog.querySelector("header button").focus({ preventScroll: true });
+      }
+    } catch {
+      if (dialog.open) consentStatus.textContent = "許可の設定を更新できませんでした。時間をおいてお試しください。";
+    } finally {
+      changingConsent = false;
+      trigger.disabled = false;
+    }
+  }
   // A dialog may open while the first board read is still pending.
   function bindBoard(data) {
     board ??= data.boardId;
-    if (data.hayateUsesGemini) {
+    geminiSettings = data.hayateChatConsent;
+    if (geminiSettings && (data.hayateUsesGemini || geminiSettings.enabled)) {
+      form.insertAdjacentHTML("beforebegin", `<div class="hayate-chat-choice">
+        <button type="button" data-gemini-revoke>Geminiへの送信をオフにする</button>
+        <span role="status"></span>
+      </div>`);
+      revokeConsent = dialog.querySelector("[data-gemini-revoke]");
+      consentStatus = revokeConsent.nextElementSibling;
+      revokeConsent.hidden = !geminiSettings.enabled;
+      revokeConsent.onclick = () => updateGeminiConsent(false);
+    }
+    if (data.hayateUsesGemini && geminiSettings) {
       section.insertAdjacentHTML("beforeend", `<details hidden>
         <summary>Gemini に聞く</summary>
-        <p>この質問、画面を開いてからの直近3往復（質問各500文字・回答各800文字まで）、更新順に最大20件のタスクの基本情報・説明・各タスクの直近3件の会話を Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
-        <button type="button" data-gemini>同意して質問を送る</button>
+        <p></p><p></p>
+        <p><a href="/terms/hayate-chat" target="_blank" rel="noopener noreferrer">追加規約を読む</a></p>
+        <button type="button" data-gemini>許可して質問を送る</button>
       </details>`);
       consent = section.querySelector("details");
-      consent.querySelector("[data-gemini]").onclick = askGemini;
+      const [scope, choice] = consent.querySelectorAll("p");
+      consent.querySelector("a").href = "/terms/hayate-chat?v=" + geminiSettings.version;
+      scope.textContent = geminiSettings.scope;
+      choice.textContent = geminiSettings.choice;
+      consent.querySelector("[data-gemini]").onclick = () => updateGeminiConsent(true);
     }
     feedback = hayateFeedback(dialog, board);
     quick = installHayateQuick({ dialog, form, field, section, answer, consent, submit, board, feedback });
@@ -415,7 +476,7 @@ function openHayate(orb = null) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (composing || form.inert || field.readOnly) return;
+    if (composing || form.inert || field.readOnly || changingConsent || askingGemini) return;
     question = field.value.trim();
     if (!question) return field.focus();
     const ticket = ++generation;
@@ -463,9 +524,8 @@ function openHayate(orb = null) {
       answer.textContent = "自由質問は500文字以内でお願いします。";
       return;
     } else if (consent) {
-      answer.replaceChildren();
-      consent.hidden = false;
-      consent.open = true;
+      if (geminiSettings.enabled) await askGemini();
+      else showConsent();
       return;
     } else {
       answer.textContent = "今はGeminiに接続できません。「判断待ち」「今日の期限」や「資料を探して」のような質問にはここで答えられます。";
@@ -476,17 +536,17 @@ function openHayate(orb = null) {
     // Keep a pending input editable. Never carry a pre-board question into Gemini history.
     if (!loading) remember();
   };
-  async function askGemini(event) {
-    const send = event.currentTarget;
-    if (!question || question.length > 500 || question !== field.value.trim() || send.disabled ||
-        consent.hidden || liveBoard.boardId() !== board) return;
+  async function askGemini() {
+    if (!geminiSettings.enabled || askingGemini || !question || question.length > 500 ||
+        question !== field.value.trim() || liveBoard.boardId() !== board) return;
     const ticket = ++generation;
-    send.disabled = true;
+    askingGemini = true;
+    syncSubmit();
     consent.hidden = true;
     section.scrollTop = 0;
     answer.textContent = `${companion.name}が確認しています…`;
     try {
-      const result = await liveBoard.api("ask", "POST", { question, consent: true, ...(history.length ? { history } : {}) });
+      const result = await liveBoard.api("ask", "POST", { question, boardId: board, ...(history.length ? { history } : {}) });
       if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
       const data = liveBoard.overview();
       if (result.tool === "suggest_task") {
@@ -511,6 +571,11 @@ function openHayate(orb = null) {
       remember();
     } catch (error) {
       if (ticket === generation && dialog.open) {
+        if (error?.code === "HAYATE_CHAT_CONSENT_REQUIRED") {
+          reflectConsent({ enabled: false });
+          showConsent();
+          return;
+        }
         answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
         if (error?.receipt) {
           const code = document.createElement("small");
@@ -526,11 +591,10 @@ function openHayate(orb = null) {
           };
           answer.append(code, copy);
         }
-        consent.hidden = false;
       }
-    } finally { send.disabled = false; }
+    } finally { askingGemini = false; syncSubmit(); }
   }
-  dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
+  dialog.addEventListener("click", e => { if (e.target.closest("a:not([target])")) close(); });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
   function fitViewport() {
     dialog.style.setProperty("--ask-height", window.visualViewport.height+"px");
@@ -550,6 +614,8 @@ function openHayate(orb = null) {
     flight.forEach(animation => animation.cancel());
     dialog.remove();
   };
+  const initialBoard = liveBoard.overview();
+  if (initialBoard) bindBoard(initialBoard);
   dialog.showModal();
   if (orb) {
     flight = animateHayate(dialog, orb, false, origin);

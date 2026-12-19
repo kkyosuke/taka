@@ -6,6 +6,7 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { change, identify, recordFailure } from "../../src/server/admin/service.ts";
 import { readPage } from "../../src/server/admin/read.ts";
 import { resolveActor } from "../../src/server/tasks/identity.ts";
+import { setHayateChatConsent } from "../../src/server/hayate-chat-consent.ts";
 import { askBoard } from "../../src/server/tasks/ask.ts";
 import { Diagnostic, diagnosticLifetime, purgeDiagnostics } from "../../src/server/diagnostics.ts";
 
@@ -18,6 +19,7 @@ async function fixture(t: TestContext) {
   const db = localDatabase(sqlite);
   const admin = (await identify(db, "a", "a@example.test"))!;
   const human = await resolveActor(db, null, async () => "a");
+  await setHayateChatConsent(db,"a",true,1);
   return { db, sqlite, admin, human };
 }
 
@@ -25,7 +27,7 @@ test("問い合わせ番号と障害詳細の検索・監査・期限・秘密�
   const { db, admin, sqlite, human } = await fixture(t);
   const trace = new Diagnostic("tasks");
   trace.operation = "tasks.ask";
-  const input = {question:"秘密",consent:true};
+  const input = {question:"秘密",boardId:human.boardId};
   await assert.rejects(askBoard(db,human,input,{},trace),{status:503});
   const info = trace.finish(503, "dev");
   const id = await recordFailure(db,"tasks",503,info);
@@ -58,7 +60,7 @@ test("上流の障害と応答の検証失敗を区別し、外部本文を保�
     const trace=new Diagnostic("tasks");
     const env={TAKA_STAGE:"dev",GEMINI_API_KEY:"秘密",INTAKE_GATEWAY:"taka-intake-dev",
       AI:{gateway:()=>({run:async()=>new Response(body,{status})})}};
-    await assert.rejects(askBoard(db,human,{question:"秘密",consent:true},env,trace),{status:502});
+    await assert.rejects(askBoard(db,human,{question:"秘密",boardId:human.boardId},env,trace),{status:502});
     const info=trace.finish(502);
     assert.equal(info.reason,expected);
     assert.equal(info.upstream,status);
@@ -141,7 +143,7 @@ test("Geminiの採用ツール、拒否、トークン不明、計測失敗時�
       usageMetadata:{promptTokenCount:12,candidatesTokenCount:3,private:"secret"},
       candidates:[{finishReason:"STOP",content:{parts:[{functionCall:{name,args:{value:"secret"}}}]}}]
     })})}});
-  const ask=(name:string)=>askBoard(db,human,{question:"secret",consent:true},provider(name));
+  const ask=(name:string)=>askBoard(db,human,{question:"secret",boardId:human.boardId},provider(name));
   assert.equal(usageOf({usageMetadata:{promptTokenCount:12}}),undefined);
   await ask("search_tasks");
   await assert.rejects(ask("secret"),{status:502});

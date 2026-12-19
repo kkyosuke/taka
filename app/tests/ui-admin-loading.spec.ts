@@ -13,7 +13,7 @@ test("管理画面は固定部分を先に表示し、絞り込み・再試行�
     /アカウント設定|ご利用前の確認|改定内容のご確認/,
   );
   if ((await title.textContent()) !== "アカウント設定") {
-    for (const checkbox of await page.getByRole("checkbox").all())
+    for (const checkbox of await page.getByRole("checkbox", { name: /^(利用規約|プライバシーポリシー)に同意する$/ }).all())
       await checkbox.check();
     await page.getByRole("button", { name: "同意して続ける" }).click();
     await expect(title).toHaveText("アカウント設定");

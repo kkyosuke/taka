@@ -108,6 +108,7 @@ window.takaBoard = (() => {
       location.replace("/consent" + location.hash);
     if (!response.ok) {
       const failure = Error(json.error || "操作に失敗しました。");
+      failure.code = json.code;
       failure.receipt = response.headers.get("X-Taka-Trace");
       throw failure;
     }
@@ -1043,6 +1044,10 @@ window.takaBoard = (() => {
     resetPullRefresh: () => pullRefresh?.reset(),
     isReady: () => !!data,
     overview: () => data && !boardRefreshFailed ? data : null,
+    setHayateChatConsent(id, settings) {
+      if (data?.boardId === id && data.hayateChatConsent)
+        Object.assign(data.hayateChatConsent, settings);
+    },
     searchConversation,
     progress: id => progress.get(id),
     availableAgents: () => data?.agents ?? [],

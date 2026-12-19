@@ -689,7 +689,10 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
   const human = await owner("u");
   for (const [actor, title] of [[human, "対象の文章"], [await owner("v"), "別の秘密"]] as const)
     await saveRequest(db, actor, { requestId: crypto.randomUUID(), title });
-  const input = { question: "今日の予定は？", consent: true };
+  const { hayateChatStatus, setHayateChatConsent } = await import("../../src/server/hayate-chat-consent.ts");
+  const other = await owner("v");
+  const input = { question: "今日の予定は？", boardId: human.boardId };
+  assert.ok(human.userId && other.userId);
   let payload = "";
   let parts: unknown[] = [{ text:"回答" }];
   const env = { TAKA_STAGE:"dev", GEMINI_API_KEY:"test", INTAKE_GATEWAY:"taka-intake-dev",
@@ -697,7 +700,15 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
       payload = JSON.stringify(request);
       return Response.json({ candidates: [{ finishReason:"STOP", content: { parts } }] });
     } }) } };
-  await assert.rejects(askBoard(db, human, { ...input, consent:false }, env), {status:400});
+  assert.equal((await hayateChatStatus(db, human.userId)).enabled, false);
+  await assert.rejects(askBoard(db, human, { ...input, consent:true }, env), {status:400});
+  await assert.rejects(askBoard(db, human, input, env), {status:403});
+  assert.equal(payload, "");
+  await assert.rejects(setHayateChatConsent(db, human.userId, true, 2), {status:409});
+  await setHayateChatConsent(db, human.userId, true, 1);
+  assert.equal((await hayateChatStatus(db, other.userId)).enabled, false);
+  await assert.rejects(askBoard(db, other, { ...input, boardId: other.boardId }, env), {status:403});
+  await assert.rejects(askBoard(db, human, { ...input, boardId: other.boardId }, env), {status:403});
   await assert.rejects(askBoard(db, human, input, {}), {status:503});
   assert.equal(payload, "");
   assert.deepEqual(await askBoard(db, human, input, env), {answer:"回答"});
@@ -722,7 +733,11 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
   const call = {functionCall:{name:"suggest_task",args:{value:"確認"}}};
   parts = [call,call];
   await assert.rejects(askBoard(db, human, input, prd), {status:502});
-
+  await setHayateChatConsent(db, human.userId, false, 0);
+  await assert.rejects(askBoard(db, human, input, env), {status:403});
+  // A previously recorded, differently scoped grant never opens current access.
+  sqlite.prepare("INSERT INTO hayate_chat_consent VALUES (?, 2, 1)").run(human.userId);
+  await assert.rejects(askBoard(db, human, input, env), {status:403});
 });
 
 test("依頼時の担当指定は同一ボードに限り、振り分け処理を起動しない", async t => {

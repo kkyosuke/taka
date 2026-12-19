@@ -3,6 +3,7 @@ import { setup, capture } from "./workflow";
 
 test("ハヤテに直接質問し、外部送信に同意した場合だけ質問を送る", async ({ page }) => {
   const { ask } = await setup(page, "ask-hayate");
+  const { boardId } = await (await page.request.get("/api/tasks/board")).json();
   const id = await ask("週末のイベント告知を確認");
   const sent: unknown[] = [];
   await page.route("**/api/tasks/board", async route => {
@@ -41,7 +42,7 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   expect(sent).toEqual([]);
   await dialog.locator("[data-gemini]").click();
   await expect(dialog.locator(".hayate-answer")).toContainText("参考データの回答");
-  expect(sent).toEqual([{question:"いま何から始める？",consent:true}]);
+  expect(sent).toEqual([{question:"いま何から始める？",boardId}]);
   await field.fill("止まっている仕事は？");
   await field.press("Enter");
   await expect(dialog.locator(".hayate-answer")).toContainText("AIの停滞　0件");
@@ -53,7 +54,7 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   await expect(dialog.locator(".hayate-answer")).toContainText("判断待ち　1件");
   await capture(page,"ask-reply");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await dialog.locator("a").click();
+  await dialog.locator(".hayate-answer a").click();
   await expect(page).toHaveURL(new RegExp(id + "$"));
   expect(sent).toHaveLength(1);
 });
@@ -134,12 +135,12 @@ test("会話中だけ文脈を共有し、ツールで検索・集計・作成�
   await expect(answer).toContainText("公開資料");
   expect(calls[0].history?.map(h => h.question)).toEqual(["こんにちは！","ありがとう！","何ができるの？"]);
   await submit("返事が必要なのは？");
-  await confirm.click();
+  await expect(confirm).toBeHidden();
   await expect(answer).toContainText("判断待ち");
   expect(calls[1].history).toHaveLength(3);
   expect(calls[1].history?.at(-1)?.answer).toContain("公開資料");
   await submit("それを校正するタスクを作成して");
-  await confirm.click();
+  await expect(confirm).toBeHidden();
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("公開資料を校正する");
   await capture(page,"hayate-proposal");
   expect(writes).toBe(0);
@@ -149,7 +150,7 @@ test("会話中だけ文脈を共有し、ツールで検索・集計・作成�
   await expect(field).toHaveValue("");
   await expect(dialog.locator("section")).toBeHidden();
   await submit("さっきの話は？");
-  await confirm.click();
+  await expect(confirm).toBeHidden();
   await expect(answer).toContainText("新しい会話です");
   expect(calls[3].history).toBeUndefined();
 });
@@ -308,5 +309,5 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
   expect(sent).toEqual([]);
   await dialog.locator("[data-gemini]").click();
   await expect(answer).toHaveText("テスト回答");
-  expect(sent).toEqual([{ question: "何から始める？", consent: true }]);
+  expect(sent).toEqual([{ question: "何から始める？", boardId: (await (await page.request.get("/api/tasks/board")).json()).boardId }]);
 });

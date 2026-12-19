@@ -240,3 +240,12 @@ nav .home-icon.asking .ask-ring { display:block; }
 .answer-feedback [data-stop] { background:none; color:#526486; padding-left:0; }
 .intent-rating { display:flex; flex-wrap:wrap; line-height:1.6; }
 .intent-rating small { flex-basis:100%; }
+
+.hayate-chat-choice { width:100%; z-index:1; }
+.hayate-chat-choice:not(:has(:is(button:not([hidden]), span:not(:empty)))) { display:none; }
+.hayate-ask .hayate-chat-choice button {
+  height:auto; min-height:44px; margin-inline:auto; padding:0 12px;
+  background:#fff; color:#2046ac; border-radius:12px; font-size:12px;
+}
+.hayate-chat-choice span { display:block; color:#193962; font-size:12px; text-align:center; }
+.hayate-chat-choice span:not(:empty) { background:#fff; border-radius:8px; padding:4px; margin:2px 0; }

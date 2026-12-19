@@ -20,7 +20,7 @@ test(`管理者が審査用ID（${emailId ? "メール形式" : "従来形式"}�
     /アカウント設定|ご利用前の確認|改定内容のご確認/,
   );
   if ((await title.textContent()) !== "アカウント設定") {
-    for (const checkbox of await page.getByRole("checkbox").all())
+    for (const checkbox of await page.getByRole("checkbox", { name: /^(利用規約|プライバシーポリシー)に同意する$/ }).all())
       await checkbox.check();
     await page.getByRole("button", { name: "同意して続ける" }).click();
     await expect(title).toHaveText("アカウント設定");
@@ -174,7 +174,7 @@ test("メール認証のユーザーを管理画面で発行し、確認コー�
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toHaveText(/アカウント設定|ご利用前の確認|改定内容のご確認/);
   if ((await heading.textContent()) !== "アカウント設定") {
-    for (const checkbox of await page.getByRole("checkbox").all()) await checkbox.check();
+    for (const checkbox of await page.getByRole("checkbox", { name: /^(利用規約|プライバシーポリシー)に同意する$/ }).all()) await checkbox.check();
     await page.getByRole("button", { name: "同意して続ける" }).click();
     await expect(heading).toHaveText("アカウント設定");
   }
@@ -200,7 +200,7 @@ test("メール認証のユーザーを管理画面で発行し、確認コー�
   try {
     await authenticate(user, email);
     await expect(user.getByRole("heading", { level: 1 })).toHaveText(/ご利用前の確認|改定内容のご確認/);
-    for (const checkbox of await user.getByRole("checkbox").all()) await checkbox.check();
+    for (const checkbox of await user.getByRole("checkbox", { name: /^(利用規約|プライバシーポリシー)に同意する$/ }).all()) await checkbox.check();
     await user.getByRole("button", { name: "同意して続ける" }).click();
     await expect(user.getByLabel("名前", { exact: true })).toHaveValue("メール確認ユーザー");
     await expect(user.getByText(email, { exact: true })).toBeVisible();

@@ -7,6 +7,7 @@ import { taskEvent } from "../db/schema/task.ts";
 import { boundedJson, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import type { Actor } from "./identity.ts";
 import { listTasks } from "./service.ts";
+import { HayateChatConsentRequired, hayateChatStatus } from "../hayate-chat-consent.ts";
 import { bad, fields, forbidden, TaskError, value, type Input } from "./validation.ts";
 
 export function hayateAvailable(env: IntakeEnv) {
@@ -51,8 +52,9 @@ function conversation(raw: unknown) {
 
 export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env: IntakeEnv, trace = new Diagnostic("tasks")) {
   if (!actor.userId) forbidden();
-  fields(input, "question", "consent", "history");
-  if (input.consent !== true) bad();
+  fields(input, "question", "boardId", "history");
+  if (input.boardId !== actor.boardId) forbidden();
+  if (!(await hayateChatStatus(db, actor.userId)).enabled) throw new HayateChatConsentRequired();
   const question = value(input.question, 500);
   const history = conversation(input.history);
   const { AI, GEMINI_API_KEY, INTAKE_GATEWAY } = env;

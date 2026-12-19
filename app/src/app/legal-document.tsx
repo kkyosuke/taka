@@ -41,6 +41,14 @@ export default async function LegalDocument({
           </section>
         );
       })}
+      {doc.version === versions[0].version && (
+        <section>
+          <h2>ハヤテのGemini利用（任意）</h2>
+          <p>利用には通常の文書への同意とは別に許可が必要です。
+            <a href="/terms/hayate-chat">追加規約と送信する情報を読む</a>
+          </p>
+        </section>
+      )}
       <section>
         <h2>お問い合わせ</h2>
         <p>

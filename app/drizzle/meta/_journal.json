@@ -281,6 +281,13 @@
       "when": 1797686204117,
       "tag": "0039_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797708874199,
+      "tag": "0040_hayate_chat_consent",
+      "breakpoints": true
     }
   ]
 }

@@ -59,6 +59,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0037_heartbeat", read("0037_heartbeat.sql")],
     ["0038_daily_stats", read("0038_daily_stats.sql")],
     ["0039_alerts", read("0039_alerts.sql")],
+    ["0040_hayate_chat_consent", read("0040_hayate_chat_consent.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

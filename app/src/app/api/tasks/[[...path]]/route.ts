@@ -10,6 +10,8 @@ import { askBoard, hayateAvailable } from "@/server/tasks/ask";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
 import { accepted, consentRequired } from "@/server/legal";
+import { HayateChatConsentRequired, hayateChatStatus, setHayateChatConsent } from "@/server/hayate-chat-consent";
+import { hayateChatTerms } from "@/lib/hayate-chat-terms";
 import { report } from "@/lib/operations";
 import { preferences, setPreference } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
@@ -31,6 +33,8 @@ import {
   writeTask,
 } from "@/server/tasks/service";
 import {
+  bad,
+  fields,
   forbidden,
   missing,
   parseBody,
@@ -94,6 +98,14 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (!actor.userId) forbidden();
       return json({counted:await signal(db,actor.userId,await readSignal(request))});
     }
+    if (id === "ask-consent" && path.length === 1 && method === "PATCH") {
+      if (!actor.userId) forbidden();
+      const input = await parseBody(request);
+      fields(input, "boardId", "enabled", "version");
+      if (input.boardId !== actor.boardId) forbidden();
+      if (typeof input.enabled !== "boolean") bad();
+      return json(await setHayateChatConsent(db, actor.userId, input.enabled, input.version));
+    }
     if (id === "ask" && path.length === 1 && method === "POST")
       return json(await askBoard(db, actor, await parseBody(request), hayateEnv(), trace));
     if (id === "templates") {
@@ -140,6 +152,11 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
           ...await boardSnapshot(db, actor),
           geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
           hayateUsesGemini: hayateAvailable(hayateEnv()),
+          hayateChatConsent: actor.userId ? {
+            ...await hayateChatStatus(db, actor.userId),
+            scope: hayateChatTerms.scope,
+            choice: hayateChatTerms.choice,
+          } : undefined,
         });
         const record = await detail(db, actor, id);
         return json(actor.userId
@@ -176,6 +193,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await recordEvent(db, actor, id, action, input));
     missing();
   } catch (error) {
+    if (error instanceof HayateChatConsentRequired)
+      return json({ code: "HAYATE_CHAT_CONSENT_REQUIRED", error: error.message }, error.status);
     if (error instanceof TaskError)
       return json({ error: error.message }, error.status);
     if (taskErrorStatus(error) === 400)

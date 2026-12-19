@@ -9,7 +9,7 @@ async function operator(page:Page, ip:number) {
   await expect(title).toHaveText(/アカウント設定|ご利用前の確認|改定内容のご確認/);
   if ((await title.textContent()) !== "アカウント設定") {
     // A previous legal revision can require consent to only one document.
-    for (const box of await page.getByRole("checkbox").all()) await box.check();
+    for (const box of await page.getByRole("checkbox", { name: /^(利用規約|プライバシーポリシー)に同意する$/ }).all()) await box.check();
     await page.getByRole("button",{name:"同意して続ける"}).click();
     await expect(title).toHaveText("アカウント設定");
   }

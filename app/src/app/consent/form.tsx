@@ -4,6 +4,7 @@ import { loginId } from "@/lib/login-id";
 import { signOut } from "@/lib/client";
 import PwaStartup from "../pwa-startup";
 import type { consentStatus, Kind } from "@/server/legal";
+import { hayateChatTerms } from "@/lib/hayate-chat-terms";
 
 const labels = { terms: "利用規約", privacy: "プライバシーポリシー" };
 export default function ConsentForm({
@@ -20,6 +21,7 @@ export default function ConsentForm({
   startup?: boolean;
 }) {
   const [confirmed, setConfirmed] = useState<Kind[]>([]);
+  const [geminiAllowed, setGeminiAllowed] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -37,6 +39,7 @@ export default function ConsentForm({
         body: JSON.stringify({
           subject,
           confirmed,
+          ...(geminiAllowed ? { hayateChatVersion: hayateChatTerms.version } : {}),
           ...Object.fromEntries(documents.map((d) => [d.kind, d.version])),
         }),
       });
@@ -110,6 +113,18 @@ export default function ConsentForm({
             )}
           </div>
         ))}
+        {documents.every((d) => !d.acceptedAt) && <div className="legal-item">
+          <a href={`/terms/hayate-chat?v=${hayateChatTerms.version}`} target="_blank" rel="noopener noreferrer">
+            {hayateChatTerms.title}（任意） <span aria-hidden="true">↗</span>
+          </a>
+          <p>{hayateChatTerms.scope}</p>
+          <p>{hayateChatTerms.choice}</p>
+          <label>
+            <input type="checkbox" checked={geminiAllowed} disabled={busy || stale}
+              onChange={(event) => setGeminiAllowed(event.target.checked)} />
+            ハヤテの自由質問にGeminiを使うことを許可する
+          </label>
+        </div>}
         {error && (
           <p role="alert" className="error">
             {error}
