@@ -21,14 +21,26 @@
   }
   nav .home-icon .bird { height: 49px; }
   nav .home #badge { top: -31px; left: calc(50% + 20px); }
+  /* Keep both layers behind the bird, even when it moves inside the orb. */
+  nav .home-icon::before,
+  nav .home-icon::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  nav .home-icon::before {
+    /* Leave room for drift without exposing the edges of the cloud bank. */
+    inset-inline: -5px;
+    background: url("/live/todo-orb-clouds.svg") center / 100% 100% no-repeat;
+  }
+  nav .home-icon::after {
+    background: url("/live/todo-orb-stars.svg") center / contain no-repeat;
+  }
   body:has(#page-todo:not([hidden]), .todo-flight-stage[data-phase="return"]) .home-icon {
     cursor: pointer;
-    &::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: url("/live/todo-orb.svg") center / contain no-repeat;
-    }
+    --orb-motion: running;
     & .bird {
       visibility: hidden;
       animation: none;
@@ -102,6 +114,16 @@
 }
 
 @media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  /* Pause in place on landing. Removing the animation would reset the sky. */
+  nav .home-icon::before {
+    animation: orb-drift 5s ease-in-out infinite alternate var(--orb-motion, paused);
+  }
+  nav .home-icon::after {
+    animation: orb-twinkle 4s ease-in-out infinite alternate var(--orb-motion, paused);
+  }
+  body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
+    --orb-motion: paused;
+  }
   /* The feet stay pinned to the paper as the wings open. */
   #page-todo .deliver .hawk {
     animation: take-hold var(--trip) both;
@@ -128,6 +150,15 @@
   #cards:has(.skip-card.outgoing) .deck:not(.outgoing) {
     animation: next-card 760ms both;
   }
+}
+@keyframes orb-drift {
+  from { transform: translateX(-4px); }
+  to { transform: translateX(4px); }
+}
+@keyframes orb-twinkle {
+  from { transform: translateY(1px); opacity: .95; }
+  55% { opacity: .62; }
+  to { transform: translateY(-2px); opacity: 1; }
 }
 @keyframes take-hold {
   0% { transform: translate(-50%, 10%); }
