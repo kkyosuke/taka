@@ -1013,6 +1013,7 @@ window.takaBoard = (() => {
     },
     assignmentButton,
     sync,
+    initialRead: () => activeBoardRead?.result,
     syncAfterSave,
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),

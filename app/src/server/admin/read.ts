@@ -1,3 +1,5 @@
+import { metrics } from "../metrics.ts";
+import { statsDay as jstDay } from "../stats-day.ts";
 import { health } from "../health.ts";
 import { diagnostic } from "../db/schema/telemetry.ts";
 import { diagnosticLifetime } from "../diagnostics.ts";
@@ -45,7 +47,6 @@ export async function publicNews(db: TaskDatabase, now = new Date()) {
 }
 
 const day = 86400000;
-const jstDay = (ms: number) => Math.floor((ms + 9 * 3600000) / day);
 const bucket = (time: SQL) =>
   sql<number>`cast((${time}+32400000)/86400000 as integer)`;
 const count = sql<number>`count(*)`;
@@ -59,7 +60,7 @@ const logs = {
   at: systemLog.occurredAt,
 };
 
-export async function dashboard(db: TaskDatabase, now = new Date()) {
+export async function dashboard(db: TaskDatabase, now = new Date(), period=30) {
   const today = jstDay(now.getTime());
   const days = Array.from({ length: 90 }, (_, i) => today - 89 + i);
   const end = sql<number>`min(agent_credential.expires_at,coalesce(agent_credential.revoked_at,agent_credential.expires_at),coalesce(agent.disabled_at,agent_credential.expires_at))`;
@@ -128,6 +129,7 @@ export async function dashboard(db: TaskDatabase, now = new Date()) {
     series: [cumulative(users), cumulative(tasks), keys],
     portions,
     health: await health(db, now),
+    metrics: await metrics(db,now.getTime(),period),
     logs: recent,
   };
 }
@@ -135,7 +137,10 @@ export async function dashboard(db: TaskDatabase, now = new Date()) {
 const size = 8;
 export async function readPage(db: TaskDatabase, params: URLSearchParams, admin = false) {
   const section = params.get("section") ?? "dashboard";
-  if (section === "dashboard") return dashboard(db);
+  if (section === "dashboard") {
+    const period=Number(params.get("period"));
+    return dashboard(db,new Date(),[7,30,90].includes(period)?period:30);
+  }
   const page = Number(params.get("page") ?? 1);
   if (!Number.isInteger(page) || page < 1 || page > 1000000) bad();
   const query = value(params.get("q") ?? "", 128, true);
