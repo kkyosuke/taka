@@ -9,7 +9,9 @@
     color: #163568;
     isolation: isolate;
   }
-  #page-todo:has(:is(#work-queue, #todo-notices):not([hidden])) #todo-compact-status {
+  /* Mobile Todo is for human replies; AI resume status remains in the task list. */
+  #page-todo #work-queue { display: none; }
+  #page-todo:has(#todo-notices:not([hidden])) #todo-compact-status {
     min-height: auto;
   }
   .hayate-bubble {
