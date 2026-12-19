@@ -317,6 +317,8 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }
     // Simulate a plan active before midnight so the job has a full day to fill.
     const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    // Board polling can briefly hold the writer lock while this fixture is inserted.
+    db.exec("PRAGMA busy_timeout = 5000");
     const then = Date.now() - 2 * 86400000;
     try {
       db.prepare(
