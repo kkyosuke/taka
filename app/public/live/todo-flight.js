@@ -300,6 +300,7 @@ window.takaTodoFlight = (() => {
     if (!inTodo && enabled && stage?.dataset.phase === "return") return;
     if (stage?.dataset.phase === "return") clearFlight();
     const allowed = enabled && inTodo && !answered && !detailIsOpen() &&
+      !document.body.hasAttribute("data-settings-flight") &&
       !document.querySelector("dialog[open]") &&
       !cards.contains(document.activeElement) && !document.body.classList.contains("todo-keyboard-open");
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"

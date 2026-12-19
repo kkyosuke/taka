@@ -110,15 +110,16 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   const menu = page.getByRole("dialog", { name: "設定" });
   await expect(menu.getByText(email)).toBeVisible();
   await menu.getByRole("link", { name: "アカウント設定" }).click();
-  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  const account = page.locator("#account-controls");
+  await expect(account.getByText(email, { exact: true })).toBeVisible();
+  await account.locator("summary").filter({ hasText: "パスキー" }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await button("削除").click();
   await expect(page.getByText("パスキーを削除しました。")).toBeVisible();
   await expect(page.getByText("試験用パスキー", { exact: true })).toHaveCount(
     0,
   );
-  await page.getByRole("link", { name: /Todo を開く/ }).click();
-  await button("設定を開く").click();
+  await page.getByRole("link", { name: "設定メニューに戻る" }).click();
   await menu.getByRole("button", { name: "ログアウト" }).click();
   await page
     .getByRole("dialog", { name: "ログアウトしますか？" })

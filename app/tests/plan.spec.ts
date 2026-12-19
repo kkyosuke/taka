@@ -25,6 +25,10 @@ test("未ログイン時は表示せず、同意済みアカウントが現在�
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.getByRole("button", { name: "設定" }).click();
   await page.getByRole("link", { name: "アカウント設定" }).click();
-  await expect(heading).toBeVisible();
-  await expect(plan.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
+  const group = page.locator("#account-controls details").filter({ hasText: "ボードのプラン" });
+  await group.locator("summary").click();
+  await expect(group.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
+  await expect(group.getByText("保存容量の上限：未設定", { exact: true })).toBeVisible();
+  await expect(group.getByRole("button")).toHaveCount(0);
+  await expect(group.getByRole("link")).toHaveCount(0);
 });

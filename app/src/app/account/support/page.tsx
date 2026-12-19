@@ -5,13 +5,13 @@ import SupportForm from "./support-form";
 
 export const metadata = { title: "taka | サポートに問い合わせ" };
 
-export default async function Support() {
+export default async function Support({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (!(await accepted(getTaskDatabase(), { userId: session.user.id }))) redirect("/consent");
   return (
     <section className="support-panel" aria-labelledby="support-heading">
-      <a href="/account">← アカウント設定</a>
+      <a href={(await searchParams).from === "board" ? "/#account" : "/account"}>← アカウント設定</a>
       <h1 id="support-heading">サポートに問い合わせ</h1>
       <p id="support-privacy">
         お問い合わせは、サポートを担当する鷹の運営者が、アカウント情報とともに閲覧します。
