@@ -232,9 +232,10 @@ window.takaBoard = (() => {
         downstreamByTask.get(id).push(row);
       }
     }
-    questions = rows
-      .filter((r) => r.k === 2 && r.raw.latestKind === "question")
-      .reverse();
+    questions = rankQuestions(
+      rows.filter((r) => r.k === 2 && r.raw.latestKind === "question"),
+      downstreamByTask, data.today,
+    );
     for (const reply of replies) {
       const row = byId.get(reply.taskId);
       if (row?.raw.latestKind === "question" && reply.sequence < row.raw.version &&
