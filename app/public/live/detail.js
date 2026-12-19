@@ -52,6 +52,20 @@ function eventRow(event, row, renderMessage, currentQuestion) {
   <div class="w-author">${names[author]} <time>${time}</time></div>
   <div class="w-message ${event.kind === "question" ? "w-ask" : ""}">${label}<div class="task-message">${body}</div></div></div></div>`;
 }
+function hayateSummary(task) {
+  const decision = task.hayateDecision;
+  if (!decision) return "";
+  const running = task.hayate === "classifying";
+  const reason = decision.reason || (running
+    ? decision.gemini === "checking" ? "実績から選んだ担当候補を確認しています。" : "ボード全体の完了実績を調べています。"
+    : task.hayate === "manual" ? "制限時間内に振り分けが完了しませんでした。"
+    : "依頼の変更または中止により、自動振り分けを終了しました。");
+  return `<section class="hayate-result" role="status">
+    <div><strong>${running ? "ハヤテが分類中" : "登録時の判断"}</strong>
+    <span data-gemini-status="${escapeHtml(decision.gemini)}">${geminiStatus(task)}</span></div>
+    <p>${escapeHtml(reason)}</p>
+  </section>`;
+}
 let detailRequest = 0;
 document.querySelector("#w02").addEventListener("click", (event) => {
   if (event.target.closest(".w-return")) goBack();
@@ -88,6 +102,7 @@ async function openTask(row, origin) {
       task.status !== row.raw.status ||
       task.assignmentVersion !== row.raw.assignmentVersion ||
       task.hayate !== row.raw.hayate ||
+      task.hayateDecision?.gemini !== row.raw.hayateDecision?.gemini ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
@@ -141,13 +156,14 @@ async function openTask(row, origin) {
         </div>
         <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
         ${task.intake ? `<div><dt>受付方法</dt><dd>${task.quickRequest ? "ざっくり依頼" : "AI に担当の振り分けを依頼"}</dd></div>` : ""}
-        ${task.intakeRoutingReason ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
+        ${task.intakeRoutingReason && !task.hayateDecision?.reserved ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
-        ${task.quickProjectReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
+        ${task.quickProjectReason && task.quickProjectReason !== task.hayateDecision?.reason && task.quickProjectReason !== task.intakeRoutingReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
         ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
+        ${hayateSummary(task)}
         ${taskLinks(task)}
       </div>
       <div class="w-feed"><div class="w-heading"><strong>報告履歴</strong><small>日本時間</small></div>
