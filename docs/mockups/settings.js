@@ -38,20 +38,6 @@ const preferences = (() => {
     ["#8354d6", "紫"],
     ["#09977d", "緑"],
     ["#e88719", "オレンジ"],
-    ["#dc4e73", "ピンク"],
-    ["#56718e", "グレー"],
-    ["#38a2d0", "水色"],
-    ["#12677d", "青緑"],
-    ["#173b7a", "紺"],
-    ["#a059b9", "すみれ色"],
-    ["#a62b65", "濃いピンク"],
-    ["#b93a3a", "赤"],
-    ["#d46b52", "コーラル"],
-    ["#915035", "茶色"],
-    ["#d9a217", "黄色"],
-    ["#798020", "オリーブ"],
-    ["#527f3c", "黄緑"],
-    ["#3a474c", "チャコール"],
   ];
   const projects = live
     ? []
@@ -199,12 +185,19 @@ const preferences = (() => {
       <summary><span class="sr-only">${escape(item.name)}のタスク: </span>${counts}${arrow}</summary>
       ${workLinks(item.work)}</details>`;
   }
+  function compactTime(iso, empty) {
+    if (!iso) return empty;
+    const full = formatTime(iso);
+    const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0,10);
+    const sameDay = new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0,10) === today;
+    return `<time datetime="${escape(iso)}" title="${full}">${sameDay ? full.slice(-5) : full}</time>`;
+  }
   function agentsView(expanded = new Set()) {
     const connected = agents.filter((a) => a.active || a.oauth).length;
     return (
       banner(
         live ? `<b>${agents.filter(a=>a.recentlyActive).length}</b> / ${agents.length} 通信あり` : `<b>${connected}</b> / ${agents.length} 接続中`,
-        live ? "直近5分の通信を集計。担当巡回は自分宛ての依頼・返信・作業を検索した最終時刻です（日本時間）。" : "AI エージェントの接続状況",
+        live ? "直近5分の通信状況 · 日本時間" : "AI エージェントの接続状況",
       ) +
       `<div class="s-list">${agents
         .map((item, i) => {
@@ -212,11 +205,12 @@ const preferences = (() => {
             ? `進行中 ${item.work.filter((t) => t.status === "in_progress").length}・確認待ち ${item.work.filter((t) => t.status === "waiting_for_input").length}`
             : "";
           return `
-      <a class="s-line" href="#mcp/${live ? item.id : i}">
+      <a class="s-line agent-summary" href="#mcp/${live ? item.id : i}">
         ${avatar(item.a)}
-        <div><strong>${escape(item.name)}</strong><small>${live ? "最終通信" : "最終接続"}　${item.last}</small>
-          ${live ? `<small>担当巡回　${item.lastPatrolAt ? formatTime(item.lastPatrolAt) : "未確認"}</small>` : ""}
-          ${live && (item.oauth || item.active || !item.work.length) ? `<small>${item.oauth ? "OAuth　" : ""}${item.active ? "API キー　" : ""}${item.work.length ? "" : counts}</small>` : ""}</div>
+        <div><strong>${escape(item.name)}</strong>${live && (item.oauth || item.active) ? `<small class="agent-method">${[item.oauth && "OAuth", item.active && "API キー"].filter(Boolean).join(" ・ ")}</small>` : ""}
+          ${live ? `<small class="agent-times"><span>最終通信 ${compactTime(item.lastSeenAt,"未使用")}</span>
+            <span title="自分宛ての依頼・返信・作業を検索した最終時刻">担当巡回 ${compactTime(item.lastPatrolAt,"未確認")}</span></small>`
+            : `<small>最終接続　${item.last}</small>`}</div>
         <span class="s-state ${(live ? item.recentlyActive : item.active) ? "online" : ""}">${live ? (item.recentlyActive ? "通信あり" : item.active || item.oauth ? "通信なし" : "未接続") : item.active ? "接続中" : "未接続"}</span>${arrow}
       </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
         })
@@ -411,19 +405,17 @@ const preferences = (() => {
   }
   function projectColors(current) {
     const selected = /^#[0-9a-f]{6}$/i.test(current) ? current : palette[0][0];
-    const normalized = selected.toLowerCase();
-    const colors = palette.some(([value]) => value === normalized)
-      ? palette.map(([value, name]) => [
-          value === normalized ? selected : value,
-          name,
-        ])
-      : [...palette, [selected, `現在の色 (${selected})`]];
-    return `<fieldset><legend>タグの色</legend><div class="s-project-colors">${colors
-      .map(
-        ([value, name]) =>
-          `<input aria-label="${name}" title="${name}" style="--accent:${value}" type="radio" value="${value}" name="color" ${value === selected ? "checked" : ""}>`,
-      )
-      .join("")}</div></fieldset>`;
+    const color = selected.toLowerCase();
+    const custom = !palette.some(([value]) => value === color);
+    return `<fieldset><legend>タグの色</legend><div class="s-project-colors">
+      ${palette.map(([value,name]) =>
+        `<input aria-label="${name}" title="${name}" style="--accent:${value}" type="radio" value="${value}" name="color" ${value === color ? "checked" : ""}>`
+      ).join("")}
+      <label class="project-picker" title="その他の色">
+        <input type="color" name="customColor" aria-label="その他の色" value="${color}">
+        <span aria-hidden="true" style="--accent:${color}">${custom ? "✓" : "+"}</span>
+      </label>
+    </div></fieldset>`;
   }
   function edit(action, i) {
     const project = projects[i];
@@ -445,20 +437,23 @@ const preferences = (() => {
     }[action];
     const defaults = project?.defaults;
     const colors = isTag ? projectColors(project?.color) + (live ? `
-      <label>アイコン<input name="icon" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="project-upload">
+        <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
+        <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
+        <input name="icon" type="file" accept="image/png,image/jpeg,image/webp">
+      </label>
       ${defaults?.icon ? '<label><input type="checkbox" name="removeIcon">アイコンを削除</label>' : ""}
       <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
       ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
-      <label>リポジトリ<input name="repository" maxlength="160" placeholder="例　team/app" value="${escape(defaults?.repository || "")}"></label>
       <label>作業・レビューのルール<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
-      <small>リポジトリとルールはAIがタスク詳細から参照できます。秘密情報を含めないでください。</small>` : "") : "";
+      <small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
     modal(
       title,
       `<label>${label}<input name="name" maxlength="48" required autofocus></label>${colors}`,
       project || action === "name" ? "保存" : "追加",
       async (name, data) => {
         if (live && (isTag || action === "agent")) {
-          const body = isTag ? { name, color: data.get("color") } : { name };
+          const body = isTag ? { name, color: data.get("color") || data.get("customColor") } : { name };
           if (isTag) {
             let icon = data.has("removeIcon") ? null : defaults?.icon ?? null;
             const file = data.get("icon");
@@ -474,7 +469,7 @@ const preferences = (() => {
               icon = canvas.toDataURL();
             }
             body.defaults = {icon, agentId:data.get("defaultAgent") || null,
-              repository:data.get("repository"), instructions:data.get("instructions")};
+              instructions:data.get("instructions")};
           }
           const path = isTag
             ? "projects" + (project ? "/" + project.id : "")
@@ -492,7 +487,7 @@ const preferences = (() => {
         if (isTag) {
           if (projects.some((p) => p !== project && p.name === name))
             return "同じ名前のプロジェクトがあります。";
-          const attrs = { name, color: data.get("color") };
+          const attrs = { name, color: data.get("color") || data.get("customColor") };
           if (project) Object.assign(project, attrs);
           else projects.push({ ...attrs, ids: [] });
           show("projects");
@@ -509,6 +504,39 @@ const preferences = (() => {
         }
       },
     );
+    if (isTag) {
+      const picker = editor.querySelector("[name=customColor]");
+      const mark = picker.nextElementSibling;
+      const radios = editor.querySelectorAll("[name=color]");
+      picker.oninput = () => {
+        for (const radio of radios) radio.checked = false;
+        mark.style.setProperty("--accent",picker.value);
+        mark.textContent = "✓";
+      };
+      for (const radio of radios) radio.onchange = () => {
+        mark.textContent = "+";
+        picker.value = radio.value;
+      };
+      const file = editor.querySelector("[name=icon]");
+      if (file) {
+        const tile = editor.querySelector(".project-upload .s-tile");
+        const initial = tile.innerHTML;
+        file.onchange = () => {
+          const image = file.files[0];
+          tile.innerHTML = initial;
+          if (!image || image.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(image.type)) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (file.files[0] !== image) return;
+            const img = new Image();
+            img.alt = "選択したアイコン";
+            img.src = reader.result;
+            tile.replaceChildren(img);
+          };
+          reader.readAsDataURL(image);
+        };
+      }
+    }
     editor.querySelector("input").value =
       action === "name" ? demoName : project?.name || "";
   }

@@ -22,6 +22,15 @@ function childProgress(tasks) {
     if (status === "completed") group.done++;
     counts.set(parentId, group);
   }
-  return new Map([...counts].map(([id,{done,total}]) =>
-    [id, `${done}/${total} 完了（${Math.floor(done*100/total)}%）`]));
+  return counts;
+}
+
+function progressChart({done,total}) {
+  const percent = Math.floor(done * 100 / total);
+  const label = `子タスク ${done}/${total} 完了（${percent}%）`;
+  const gap = total === 1 ? 0 : Math.min(5, 60 / total);
+  return `<span class="child-progress" role="img" aria-label="${label}" title="${label}">
+    <span aria-hidden="true" style="--slice:${360 / total}deg;--gap:${gap}deg;--done:${done * 360 / total}deg"></span>
+    ${done}/${total} 完了 · ${percent}%
+  </span>`;
 }
