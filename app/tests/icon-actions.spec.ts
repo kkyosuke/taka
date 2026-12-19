@@ -143,8 +143,11 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
       if (name === "tasks") {
         const mobile = width <= 800;
         const add = page.getByRole(mobile ? "link" : "button", {name: mobile ? "タスクを追加" : "依頼する", exact:true});
+        // The desktop command stays disabled until the first board snapshot.
+        await expect(add).toBeEnabled();
         await add.press("Enter");
         const editor = page.locator(mobile ? "#create-editor" : "#request-editor");
+        await expect(editor).toBeVisible();
         await expect(editor.getByRole("button", {name:"音声入力"})).toBeVisible();
         await checkLayout(page, "create", width);
         if (mobile) {
@@ -157,6 +160,7 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
       }
       if (name === "projects" || name === "agents") {
         const action = page.getByRole("button", { name: name === "projects" ? "プロジェクトを追加" : "エージェントを追加" });
+        await expect(action).toBeEnabled();
         await action.press("Enter");
         await expect(page.locator("#edit-setting")).toBeVisible();
         await checkLayout(page, "add-" + name, width);

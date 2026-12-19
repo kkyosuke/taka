@@ -34,12 +34,18 @@ test("運営の全画面で表だけが横スクロールし、狭い画面で�
       await link.click();
       await expect(link).toHaveAttribute("aria-current", "page");
       await expect(page.locator("tbody tr").first()).toBeVisible();
-      const scrolling = await page.locator(".table-scroll").evaluate(el => ({
-        page: document.documentElement.scrollWidth,
-        insideTable: el.scrollWidth > el.clientWidth,
-      }));
-      expect.soft(scrolling.page, name + " " + width).toBeLessThanOrEqual(width);
-      if (width < 700) expect(scrolling.insideTable).toBe(true);
+      const table = page.locator(".table-scroll");
+      const label = name + " " + width + "px";
+      await table.scrollIntoViewIfNeeded();
+      if (width < 700) {
+        await expect.poll(() => table.evaluate(el => {
+          el.scrollLeft = el.scrollWidth;
+          const distance = el.scrollLeft;
+          el.scrollLeft = 0;
+          return distance;
+        }), { message: label + " 表内の横スクロール" }).toBeGreaterThan(0);
+      }
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), label).toBeLessThanOrEqual(width);
       if (width !== 820 && width !== 1024) await capture(page, "admin-" + name + "-" + width);
       if (["users", "logs", "announcements"].includes(name)) {
         const action = page.locator(".row-action").first();
