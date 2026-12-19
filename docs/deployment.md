@@ -156,3 +156,11 @@ bash infra/test-preview.sh
 - コミット前に作成者とコミット実行者の両方、ステージ済みの変更を検査する。過去の履歴や別のクローンには適用されない。画像やログ内の個人情報も公開前に確認する。
 - 管理者は信頼したローカル環境の gh で `node infra/ci/protect.mjs` を実行し、不足時は `node infra/ci/protect.mjs --apply` で適用と再確認を行う。main には PR と最新の verify を要求し、削除・強制 push を禁止する。dev と prd は main に限定し、Secret scanning と Push protection を有効にする。既存の別の保護設定とは自動で置換しない。適用途中に停止した場合は設定を再確認する。管理トークンを Actions に追加しない。
 - ローカル再現は `bash infra/ci/scan.sh history` と `bash infra/ci/test-scan.sh` をフルクローンで実行する。GitHub の Secret scanning は独立した保護機能であり、TAKA 固有の正規表現はリポジトリの検査で扱う。
+
+## 検証の実行単位
+
+- 同じ PR の追加 push は古い実行を取り消す。main・手動実行は実行番号ごとに分け、反映中の環境の排他制御を維持する。
+- 履歴検査に成功すると静的検査・テスト・ビルド、変異検査、Worker・Pulumi、Playwright の4分割を並行して実行する。Playwright は各ランナーのローカルDBで動き、1分割ごとに1ワーカーを使う。全分割の結果を残す。
+- 必須チェックは従来どおり `verify`。上流の失敗・キャンセル・スキップを成功扱いしない。Gemini 単独疎通の経路は独立している。
+- 特定の分割を再現する例は `bun run test:e2e --shard=2/4`。全体の確認には従来の分割指定なしのコマンドを使う。
+- 環境ジョブ開始前にも対象ブランチの先頭を照合し、古い実行の準備を省く。環境の排他待ち中に先頭が変更される可能性があるため、反映直前にも確認する。

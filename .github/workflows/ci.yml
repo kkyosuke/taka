@@ -23,6 +23,11 @@ on:
         description: 初回のみ R2 に対象スタックを作成
         default: false
 
+# Cancel only obsolete PR checks. Every push/dispatch has its own run group.
+concurrency:
+  group: taka-ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -31,7 +36,7 @@ env:
   WRANGLER_SEND_METRICS: "false"
 
 jobs:
-  verify:
+  credentials:
     if: github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -46,6 +51,16 @@ jobs:
           export PATH="$RUNNER_TEMP/taka-tools:$PATH"
           bash infra/ci/scan.sh history
           bash infra/ci/test-scan.sh
+
+  checks:
+    needs: credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - &node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -59,18 +74,65 @@ jobs:
         run: bun install --frozen-lockfile
       - run: bun run lint && bun run typecheck
       - run: bun run test && bun run build
+
+  mutations:
+    needs: credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
       - name: アプリのミューテーションテスト
         working-directory: app
         run: node tests/planning-mutations.mjs
       - run: bun run --cwd mcp test:mutation && bun run --cwd infra test:mutation
+
+  e2e:
+    needs: credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
       - run: node_modules/.bin/playwright install --with-deps chromium
-      - run: bun run test:e2e
+      - run: bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  worker:
+    needs: credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - run: bun run --cwd infra build && bun run --cwd cron build
       - run: cd app && ../node_modules/.bin/wrangler d1 migrations apply DB --local
       - &worker
         run: bun run --cwd app build:worker && bun run --cwd app test:worker
       - &pulumi
         run: bash infra/install-cli.sh
       - run: bash infra/test-preview.sh
+
+  # Keep one stable required check, including when an upstream job was skipped.
+  verify:
+    needs: [credentials, checks, mutations, e2e, worker]
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every verification job to pass
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length > 0 and all(.[]; . == "success")' <<< "$RESULTS"
 
   gateway_check:
     if: >-
@@ -81,10 +143,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - &checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
+      - *checkout
       - *node
       - name: Check Gemini through AI Gateway with one synthetic example
         run: node app/scripts/check-intake-gateway.ts
@@ -93,7 +152,7 @@ jobs:
           CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
 
-  deploy:
+  release_head:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' &&
@@ -101,6 +160,22 @@ jobs:
        ((inputs.target == 'dev' && github.ref_type == 'branch') ||
         (inputs.target == 'prd' && github.ref == 'refs/heads/main')))
     needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - *checkout
+      - &check-head
+        name: Check current branch head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash infra/check-release-head.sh
+
+  deploy:
+    needs: release_head
+    if: needs.release_head.outputs.current == 'true'
     outputs:
       deployed: ${{ steps.release.outputs.deployed }}
     environment: ${{ github.event_name == 'push' && 'dev' || inputs.target }}
@@ -119,11 +194,7 @@ jobs:
       - run: bun run --cwd infra build && bun run --cwd cron build
       - *worker
       - *pulumi
-      - name: Check current branch head
-        id: head
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash infra/check-release-head.sh
+      - *check-head
       - name: Pulumi ${{ env.TARGET }}
         id: release
         if: steps.head.outputs.current == 'true'

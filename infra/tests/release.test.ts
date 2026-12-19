@@ -17,12 +17,12 @@ import { parse } from "yaml";
 const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
 
 test("main の dev 反映成功後だけ本番に自動反映し、停止時も手動実行を維持する", () => {
-  const { verify, deploy } = flow.jobs;
+  const { verify, deploy, release_head } = flow.jobs;
   assert.ok("pull_request" in flow.on);
   assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
-    deploy.if.trim().replace(/\s+/g, " "),
+    release_head.if.trim().replace(/\s+/g, " "),
     "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
   );
   assert.deepEqual(flow.on.push.branches, ["main"]);
@@ -68,22 +68,51 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     "prd",
   ]);
   assert.equal(deploy.concurrency.group, "taka-" + target);
-  assert.equal(deploy.needs, "verify");
+  assert.equal(release_head.needs, "verify");
+  assert.equal(deploy.needs, "release_head");
+  assert.equal(deploy.if, "needs.release_head.outputs.current == 'true'");
+  assert.deepEqual(release_head.steps.at(-1), head);
+  assert.equal(release_head.outputs.current, "${{ steps.head.outputs.current }}");
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
+test("4分割の全検証を集約し、PR の旧実行だけを取り消す", () => {
+  const { verify, e2e } = flow.jobs;
+  const required = ["credentials", "checks", "mutations", "e2e", "worker"];
+  assert.deepEqual(verify.needs, required);
+  assert.equal(verify.if, "always() && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')");
+  for (const name of required) {
+    assert.doesNotMatch(JSON.stringify(flow.jobs[name]), /secrets\./);
+    if (name !== "credentials") assert.equal(flow.jobs[name].needs, "credentials");
+  }
+  assert.deepEqual(e2e.strategy.matrix.shard, [1, 2, 3, 4]);
+  assert.equal(e2e.strategy["fail-fast"], false);
+  assert.ok(e2e.steps.some((s: { run?: string }) =>
+    s.run?.includes("test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}")));
+  assert.equal(flow.concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}");
+  assert.match(flow.concurrency.group, /pull_request.number .* github.run_id/);
+  const gate = verify.steps[0];
+  assert.equal(gate.env.RESULTS, "${{ toJSON(needs.*.result) }}");
+  for (const result of ["success", "skipped", "failure", "cancelled"]) {
+    const results = required.map((key) => key === "e2e" ? result : "success");
+    const status = spawnSync("bash", ["-c", gate.run], {
+      env: { PATH: process.env.PATH, RESULTS: JSON.stringify(results) },
+    }).status;
+    assert.equal(status, result === "success" ? 0 : 1);
+  }
+});
 test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
   assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
-  assert.equal(others.verify.if, "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'");
+  assert.equal(others.credentials.if, "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'");
   assert.equal(check.if.trim().replace(/\s+/g, " "),
     "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))");
   assert.equal(check.environment, "${{ inputs.target }}");
   assert.equal(check.steps.length, 3);
   assert.deepEqual(check.steps.slice(0, 2), others.deploy.steps.slice(0, 2));
-  assert.equal(others.verify.steps[0].with["fetch-depth"], 0);
-  assert.match(others.verify.steps[1].run, /scan.sh history/);
+  assert.equal(others.credentials.steps[0].with["fetch-depth"], 0);
+  assert.match(others.credentials.steps[1].run, /scan.sh history/);
   assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
   assert.deepEqual(check.steps[2].env, {
     TAKA_STAGE: "${{ inputs.target }}",
