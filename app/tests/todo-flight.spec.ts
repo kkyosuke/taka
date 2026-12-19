@@ -241,7 +241,7 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await expect(page.locator("#board .board-load")).toHaveCount(0);
   await orb.tap();
   const greeting = page.locator(".todo-compact-banner");
-  const bird = greeting.getByRole("button", { name: "ハヤテにもう一度手を振ってもらう" });
+  const bird = greeting.getByRole("button", { name: "ハヤテに声をかける" });
   await expect(bird).toBeVisible();
   await expect(orb.locator(".bird")).toBeHidden();
   await expect(greeting.getByRole("heading")).toHaveText("お疲れさま！");

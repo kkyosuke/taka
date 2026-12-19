@@ -9,15 +9,39 @@ window.takaTodoFlight = (() => {
   const replay = todo.querySelector("#todo-greeting-replay");
   const greeting = todo.querySelector("#todo-greeting-text");
   const companion = window.takaCompanion;
-  function syncReplay() {
-    replay.disabled = reducedMotion.matches;
+  let reaction;
+  function stopReaction() {
+    if (!reaction) return;
+    reaction.motion?.cancel();
+    clearTimeout(reaction.timeout);
+    reaction.button.removeAttribute("data-todo-reacting");
+    reaction = undefined;
   }
-  syncReplay();
-  reducedMotion.addEventListener("change", syncReplay);
-  replay.addEventListener("click", () => {
-    for (const animation of replay.closest(".todo-compact-banner").getAnimations({ subtree: true })) {
-      animation.currentTime = 0;
+  todo.addEventListener("click", (event) => {
+    const button = event.target.closest("#todo-greeting-replay, .todo-perched-react");
+    if (!button?.getClientRects().length || !phone.matches || todo.hidden ||
+        motion || celebration || cards.querySelector(".outgoing") ||
+        document.body.hasAttribute("data-settings-flight") ||
+        document.querySelector("dialog[open]")) return;
+    const image = button === replay
+      ? replay.querySelector(".hayate-lift") : button.previousElementSibling;
+    if (!image) return;
+    stopReaction();
+    if (button === replay && !reducedMotion.matches) {
+      // Keep the greeting’s existing wave while adding the same hop as the perch.
+      for (const animation of replay.closest(".todo-compact-banner").getAnimations({ subtree: true }))
+        animation.currentTime = 0;
     }
+    button.dataset.todoReacting = "";
+    const move = reducedMotion.matches ? undefined : image.animate([
+      { translate: "0", scale: "1", easing: "ease-in" },
+      { translate: "0 2px", scale: "1.04 .94", offset: .17, easing: "cubic-bezier(.2,.6,.45,1)" },
+      { translate: "0 -15px", scale: "1", offset: .45, easing: "ease-in" },
+      { translate: "0", scale: "1.04 .95", offset: .83, easing: "ease-out" },
+      { translate: "0", scale: "1" },
+    ], 420);
+    if (move) move.id = "todo-companion-hop";
+    reaction = { button, motion: move, timeout: setTimeout(stopReaction, 620) };
   });
   const birdSize = 54;
   const quiet = [0, 0, 0, 0, 0];
@@ -254,6 +278,7 @@ window.takaTodoFlight = (() => {
   // The courier has left the viewport with the reply. Sweep back from the
   // same edge, bank past the perch and settle at the real target position.
   function afterCard(sending) {
+    stopReaction();
     if (!phone.matches || reducedMotion.matches || document.hidden || todo.hidden ||
         detailIsOpen() || motion || document.querySelector("dialog[open]")) return;
     const perch = destination("card");
@@ -291,6 +316,7 @@ window.takaTodoFlight = (() => {
 
   // Called before routing hides Todo, while the current bird can still be measured.
   function leave() {
+    stopReaction();
     stopCelebrating();
     if (!inTodo || !phone.matches || reducedMotion.matches || document.hidden || detailIsOpen()) return;
     // Editing a reply stops the flight, but the perched bird is still there.
@@ -345,9 +371,13 @@ window.takaTodoFlight = (() => {
   // Android's toolbar changes the visual viewport mid-flight. The fixed
   // layer and all path coordinates are in the layout viewport; do not cancel
   // a flight on a toolbar resize. Actual focus/navigation gets priority.
-  for (const event of [reducedMotion, phone]) event.addEventListener("change", update);
+  for (const event of [reducedMotion, phone]) event.addEventListener("change", () => {
+    stopReaction();
+    update();
+  });
   document.addEventListener("visibilitychange", update);
   document.addEventListener("taka-companion-change", () => {
+    stopReaction();
     stopCelebrating();
     clearFlight();
   });
