@@ -215,19 +215,17 @@ function proposalCard(task, p) {
     <p role="alert" hidden></p></section>`;
 }
 
-function workSection(task) {
-  const proposals = task.proposals || [];
-  const past = proposals.filter((p) => p.decision);
+function workControls(task) {
   const resumeWait = task.status === "waiting_for_input" && task.latestKind === "reply";
-  const controls =
-    task.status === "in_progress" || (resumeWait && task.handoffCandidates?.length)
+  const toggleLabel = task.paused ? "作業を再開" : "一時停止";
+  return task.status === "in_progress" || (resumeWait && task.handoffCandidates?.length)
       ? `<section class="work-card" data-work-controls>
     ${
       resumeWait
         ? "<strong>AI の再開待ち</strong>"
-        : `<div class="work-buttons"><strong>${task.paused ? "一時停止中" : "作業の管理"}</strong>
-    <button class="detail-utility-action" type="button" data-work="${task.paused ? "restart" : "pause"}">${task.paused ? "作業を再開" : "一時停止"}</button></div>
-    <p>${task.paused ? "TAKA への報告を停止しています。解除後、担当 AI が再開できます。" : "一時停止すると TAKA は報告を受け付けません。外部で実行中の処理は直接停止できません。"}</p>`
+        : `<div class="work-buttons"><strong class="work-status"${task.paused ? " data-paused" : ""}>${task.paused ? "一時停止中" : "作業の管理"}</strong>
+    <button class="detail-utility-action" type="button" data-work="${task.paused ? "restart" : "pause"}" aria-label="${toggleLabel}">${detailActionLabel(task.paused ? "play" : "pause", task.paused ? "再開" : "一時停止", toggleLabel)}</button></div>
+    <p${task.paused ? "" : ' class="work-pause-hint"'}>${task.paused ? "TAKA への報告を停止しています。解除後、担当 AI が再開できます。" : "一時停止すると TAKA は報告を受け付けません。外部で実行中の処理は直接停止できません。"}</p>`
     }
     ${
       !task.paused && task.handoffCandidates?.length
@@ -242,12 +240,16 @@ function workSection(task) {
     }
     <p role="alert" hidden></p></section>`
       : "";
+}
+
+function workProposals(task) {
+  const proposals = task.proposals || [];
+  const past = proposals.filter((p) => p.decision);
   return (
     proposals
       .filter((p) => !p.decision)
       .map((p) => proposalCard(task, p))
       .join("") +
-    controls +
     (past.length
       ? `<details class="work-card"><summary>判断の履歴　${past.length}件</summary>${past.map((p) => proposalCard(task, p)).join("")}</details>`
       : "")
@@ -281,6 +283,9 @@ function bindWork(root, task, modal) {
         )
           return;
       }
+      const restoreToggle = (kind === "pause" || kind === "restart") && root.id === "w02" &&
+        button.matches(":focus-visible") && matchMedia("(max-width: 800px)").matches;
+      if (restoreToggle) restoreWorkToggleFor = task.id;
       card.inert = true;
       try {
         const path = kind ? "/work" : "/proposals/" + card.dataset.proposal + "/decision";
@@ -289,6 +294,10 @@ function bindWork(root, task, modal) {
         if (!(await liveBoard.sync(true))) location.reload();
       } catch (e) {
         card.inert = false;
+        if (restoreToggle && restoreWorkToggleFor === task.id) {
+          restoreWorkToggleFor = undefined;
+          if (document.activeElement === document.body && button.isConnected) button.focus({ preventScroll: true });
+        }
         error.textContent = e.message;
         error.hidden = false;
       }

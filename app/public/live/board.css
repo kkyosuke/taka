@@ -1982,3 +1982,119 @@ taka-install {
   padding: 2px 7px;
   margin-left: 3px;
 }
+
+/* One mobile action card, independent of the report and proposal cards. */
+.detail-action-card, .detail-utility-desktop-glyph { display: contents; }
+.detail-action-heading, .detail-action-label, .attachment-rules,
+.detail-utility-affordance, .detail-utility-mobile-glyph,
+.attachment-choose .detail-utility-affordance { display: none; }
+
+@media (max-width: 800px) {
+  #w02 .detail-action-card {
+    display: block;
+    min-width: 0;
+    margin-block: 12px;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+  }
+  #w02 .detail-action-heading {
+    display: block;
+    margin: 0;
+    padding: 12px 12px 8px;
+    font-size: .95rem;
+  }
+  #w02 .detail-action-card > section {
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-top: 1px solid #edf1f7;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #w02 .detail-action-card :is(button, .attachment-choose, summary) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  #w02 .detail-action-card :is(button, summary):focus-visible {
+    outline: 2px solid #205bda;
+    outline-offset: -2px;
+  }
+  #w02 .detail-action-card :is(.task-buttons, .work-buttons) { gap: 4px 8px; }
+  #w02 .detail-action-card .task-buttons button,
+  #w02 .detail-action-card .work-buttons button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    background: transparent;
+    font-size: .82rem;
+  }
+  #w02 .detail-action-card .work-buttons button { width: 6.2rem; }
+  #w02 .detail-action-card .work-status { font-size: .82rem; }
+  #w02 .detail-action-card .work-status[data-paused] { color: #854608; }
+  #w02 .detail-action-card .detail-action-full { display: none; }
+  #w02 .detail-action-card .detail-action-label { display: inline-flex; align-items: center; gap: 5px; }
+  #w02 .detail-action-card .detail-action-label svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #w02 .detail-action-card .detail-utility-head {
+    display: grid;
+    grid-template-columns: 1.5rem max-content max-content minmax(44px, 1fr);
+    min-height: 44px;
+    gap: 6px;
+  }
+  /* The global board h2 leaves an underline and bottom padding even in this grid. */
+  #w02 .detail-action-card .detail-utility-head h2 {
+    padding: 0;
+    border: 0;
+    font-size: .86rem;
+    line-height: 1.25;
+  }
+  #w02 .detail-action-card .detail-utility-head :is(.detail-utility-affordance, .detail-utility-mobile-glyph) {
+    display: inline-grid;
+    place-items: center;
+  }
+  #w02 .detail-action-card .detail-utility-head .detail-utility-affordance svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  #w02 .detail-action-card .detail-utility-head .detail-utility-action {
+    justify-self: end;
+    width: 44px;
+    padding: 0;
+    background: transparent;
+  }
+  #w02 .detail-action-card .detail-utility-icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    background: transparent;
+  }
+  #w02 .detail-action-card .detail-utility-count { line-height: 1.2; }
+  #w02 .detail-action-card :is(.duplicate-empty, .attachment-empty, .work-pause-hint, .attachment-hint) {
+    display: none;
+  }
+  #w02 .detail-action-card :is(.attachment-pick-full, .detail-utility-desktop-glyph) { display: none; }
+  #w02 .detail-action-card .attachment-rules { display: block; }
+  #w02 .detail-action-card .attachment-rules summary {
+    display: list-item;
+    list-style: inside disclosure-closed;
+    padding: 12px 0 8px;
+    box-sizing: border-box;
+    color: #526789;
+    font-size: .75rem;
+    cursor: pointer;
+  }
+  #w02 .detail-action-card .attachment-rules[open] summary { list-style-type: disclosure-open; }
+  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-hint { display: block; }
+  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
+}
