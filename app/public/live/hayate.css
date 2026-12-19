@@ -16,7 +16,7 @@
 /* The sky fills the phone. On desktop the same layout sits in a centered dialog. */
 body:has(.hayate-ask[open]) { overflow:hidden; }
 @media (max-width:600px) {
-  html:has(body[data-authenticated] .hayate-ask[open]) { scrollbar-gutter:auto; }
+  html:has(body[data-authenticated] .hayate-ask[open]:not([data-todo-origin])) { scrollbar-gutter:auto; }
 }
 .hayate-ask {
   position:fixed;
@@ -142,7 +142,7 @@ nav .home-icon .ask-ring {
 nav .home-icon.asking .ask-ring { display:block; }
 @media (max-width:800px) {
   body:has(.from-orb[open]) .home-icon { --orb-motion:running; }
-  body:has(.from-orb[open]) :is(.home-icon .bird, .todo-perched-bird, .todo-flight-stage,
+  body:has(.from-orb[open]:not([data-geometry-probe])) :is(.home-icon .bird, .todo-perched-bird, .todo-flight-stage,
       #todo-greeting-replay, #cards .hawk, #cards .paused img) {
     visibility:hidden;
   }
@@ -210,3 +210,13 @@ nav .home-icon.asking .ask-ring { display:block; }
 @keyframes ask-crouch { to { transform:translateY(6px) scale(.84); } }
 @keyframes ask-nod { 50% { transform:rotate(2.7deg); } }
 @keyframes ask-flap { 50% { transform:rotate(14deg); } }
+
+/* Keep both ends of the transfer still while only the dialog bird is shown. */
+@media (max-width:800px) {
+  body:has(.from-orb[data-todo-origin][open]) #todo-greeting-replay :is(span, svg, use) {
+    animation-play-state: paused;
+  }
+  .from-orb[data-todo-origin]:not(.has-answer) .ask-bird {
+    animation: none;
+  }
+}
