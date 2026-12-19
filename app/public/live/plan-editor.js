@@ -46,15 +46,20 @@ function editPlan(plan) {
         `<label>${label}<input name="${key}" required maxlength="${max}"></label>`).join("")}
     <label>前回が未完了のとき<select name="overlap"><option value="parallel">並行して実行</option><option value="serial">前回の終了を待つ</option></select></label>
     ${available.length ? `<label>完了を待つタスク（任意・複数可）<select multiple size="3" name="deps">${options(available,flow.depends_on)}</select></label>` : ""}
-    <label>子タスク（任意・1行に1工程）<textarea name="steps" rows="3" placeholder="集計&#10;検算&#10;報告"></textarea></label>
-    <small>前の工程が完了すると次の子タスクが作られます。</small>
-    <p role="alert"></p><button>保存する</button></form>`;
+    <fieldset class="plan-steps">
+      <legend>子タスクの実行順（任意）</legend>
+      <small>担当AIが引き受けると最初の子タスクを作ります。完了するたびに次の子タスクを作ります。</small>
+      <ol></ol>
+      <button type="button" data-add-step>＋ 子タスクを追加</button>
+      <small data-step-count aria-live="polite"></small>
+    </fieldset>
+    <p role="alert"></p><button type="submit">保存する</button></form>`;
   const form = body.querySelector("form"), f = form.elements;
   f.title.value = plan?.title ?? "";
   if (plan) f.enabled.value = plan.enabled?"yes":"no";
   for (const key of ["goal","work","done"]) if (f[key]) f[key].value = plan?.structuredBrief?.[key] ?? "";
   f.overlap.value = flow.overlap;
-  f.steps.value = flow.steps.join("\n");
+  setupPlanSteps(form, flow.steps);
   f.frequency.value = rule.frequency;
   f.day.value = rule.iso_weekday ?? 1;
   f.frequency.onchange = () => {
@@ -64,7 +69,7 @@ function editPlan(plan) {
   f.frequency.onchange();
   form.onsubmit = async event => {
     event.preventDefault();
-    const button = form.querySelector("button");
+    const button = form.querySelector("[type=submit]");
     if (button.disabled) return;
     const frequency = f.frequency.value;
     const [hour,minute] = f.clock.value.split(":").map(Number);
@@ -75,7 +80,7 @@ function editPlan(plan) {
         {frequency,hour,minute,...(frequency==="weekly" && {iso_weekday:+f.day.value})},
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
-        steps:f.steps.value.split("\n").map(s=>s.trim()).filter(Boolean)},
+        steps:Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
     };
     button.disabled = true;
     try {
@@ -88,4 +93,57 @@ function editPlan(plan) {
       button.disabled = false;
     }
   };
+}
+
+function setupPlanSteps(form, steps) {
+  const list = form.querySelector(".plan-steps ol");
+  const add = form.querySelector("[data-add-step]");
+  function refreshSteps() {
+    const rows = Array.from(list.children);
+    add.disabled = rows.length >= 20;
+    form.querySelector("[data-step-count]").textContent = `${rows.length} / 20件`;
+    rows.forEach((row, i) => {
+      const label = `子タスク ${i+1}`;
+      row.querySelector("input").setAttribute("aria-label",label);
+      for (const button of row.querySelectorAll("button")) {
+        button.setAttribute("aria-label",label + "を" + button.title);
+        button.disabled = (button.dataset.move === "up" && !i) ||
+          (button.dataset.move === "down" && i === rows.length-1);
+      }
+    });
+  }
+  function appendStep(value) {
+    const row = document.createElement("li");
+    row.innerHTML = `<input name="step" required maxlength="160" placeholder="作業名">
+      <button type="button" title="上へ" data-move="up">↑</button>
+      <button type="button" title="下へ" data-move="down">↓</button>
+      <button type="button" title="削除" data-move="remove">×</button>`;
+    const field = row.querySelector("input");
+    field.value = value;
+    field.oninput = () => field.setCustomValidity(field.value.trim() ? "" : "作業名を入力してください");
+    list.append(row);
+    return field;
+  }
+  list.onclick = event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const row = button.closest("li");
+    const action = button.dataset.move;
+    let focus = row;
+    if (action === "up") list.insertBefore(row, row.previousElementSibling);
+    if (action === "down") list.insertBefore(row.nextElementSibling, row);
+    if (action === "remove") {
+      focus = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+    }
+    refreshSteps();
+    (focus?.querySelector("input") || add).focus();
+  };
+  add.onclick = () => {
+    const input = appendStep("");
+    refreshSteps();
+    input.focus();
+  };
+  steps.forEach(appendStep);
+  refreshSteps();
 }

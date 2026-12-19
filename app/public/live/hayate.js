@@ -41,33 +41,8 @@ function hayateLinks(items) {
     <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
 }
 
-function todayHighlights(data) {
-  const start = Date.parse(data.today + "T00:00:00+09:00");
-  const changed = data.tasks.filter(t => Date.parse(t.updatedAt) >= start &&
-    Date.parse(t.updatedAt) < start + 86400000).sort((a,b) => Date.parse(b.updatedAt)-Date.parse(a.updatedAt));
-  const projects = new Map();
-  for (const task of changed) {
-    const key = task.projectId || "";
-    if (!projects.has(key)) projects.set(key, []);
-    projects.get(key).push(task);
-  }
-  return projects;
-}
-
-function highlightsView(data) {
-  const groups = todayHighlights(data);
-  if (!groups.size) return "<p>今日更新されたタスクはありません。</p>";
-  return "<h3>今日のハイライト</h3>" + [...groups.values()].map(tasks => {
-    const done = tasks.filter(t => t.status === "completed").length;
-    return `<h4>${escapeHtml(tasks[0].projectName || "タグなし")}　更新${tasks.length}件・完了${done}件</h4>` +
-      tasks.map(t => `<a href="${link(t,"tasks")}"><span>${formatTime(t.updatedAt).slice(-5)}</span>
-      <strong>${escapeHtml(t.title)}</strong><span>${escapeHtml(t.latestKind === "reply" ? "再開待ち" : states[findTask(t.id).k][0])}</span></a>`).join("");
-  }).join("");
-}
-
 function hayateTopic(text) {
   const q = text.normalize("NFKC").trim();
-  if (/ハイライト|はいらいと|今日の更新|今日のまとめ/.test(q)) return "highlights";
   if (/朝の(レポート|まとめ|報告)|モーニングレポート|おはよう/.test(q)) return "morning";
   return "tasks";
 }
@@ -143,8 +118,8 @@ function openHayate() {
       return;
     }
     const topic = hayateTopic(question);
-    if (topic !== "tasks") {
-      answer.innerHTML = topic === "morning" ? morningText(data) : highlightsView(data);
+    if (topic === "morning") {
+      answer.innerHTML = morningText(data);
       return;
     }
     const [label, items] = hayateQuery(data, question);
