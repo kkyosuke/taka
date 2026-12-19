@@ -627,13 +627,15 @@ export async function saveRequest(
   actor: Actor,
   input: Input,
   id?: string,
-  onQuickCreated?: (id: string) => void,
+  onQuickCreated?: (id: string, useGemini: boolean) => void,
 ) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const quick = !id && Object.hasOwn(input, "quickText");
+  const useGemini = quick && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "requestId", "assignedAgentId");
+    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId");
+    if (useGemini && input.geminiBoardId !== boardId) bad();
     const text = value(input.quickText, 10000);
     // Preserve the full brief; use only the first line as a readable title.
     const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
@@ -687,7 +689,7 @@ export async function saveRequest(
       .onConflictDoNothing({ target: [task.boardId, task.requestId] })
       .returning({ id: task.id });
     if (created) {
-      if (quick && !assignedAgentId) onQuickCreated?.(created.id);
+      if (quick && !assignedAgentId) onQuickCreated?.(created.id, useGemini);
       return detail(db, actor, created.id);
     }
     const [saved] = await db
