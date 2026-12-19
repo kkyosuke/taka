@@ -92,13 +92,14 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
   const wait=dialog.locator(".hayate-thinking");
   const votes=dialog.getByRole("group",{name:"回答の評価"});
   const field=dialog.locator("form input");
-  const enter=async ()=>{
+  const enter=async (pause=false)=>{
     await field.fill("何ができるの？");
-    return dialog.evaluate(el=>{
+    return dialog.evaluate((el,pause)=>{
       el.querySelector("form")!.requestSubmit();
-      return el.getAnimations({subtree:true}).filter(a=>a.id.startsWith("hayate-chat-"))
-        .map(a=>({id:a.id,duration:a.effect?.getTiming().duration}));
-    });
+      const animations=el.getAnimations({subtree:true}).filter(a=>a.id.startsWith("hayate-chat-"));
+      if (pause) for (const animation of animations) animation.pause();
+      return animations.map(a=>({id:a.id,duration:a.effect?.getTiming().duration}));
+    },pause);
   };
   await page.locator("#ask-hayate").click();
   try {
@@ -131,7 +132,14 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
   await confirmAsk(dialog);
   await dialog.getByRole("button",{name:"閉じる"}).click();
   await expect(dialog).toHaveCount(0);
+  // Freeze the transition so a slow run cannot pass by waiting for it to finish.
+  await page.locator("#ask-hayate").click();
+  expect(await enter(true)).toHaveLength(3);
   await page.emulateMedia({reducedMotion:"reduce"});
+  await expect.poll(()=>dialog.evaluate(el=>el.getAnimations({subtree:true})
+    .filter(a=>a.id.startsWith("hayate-chat-")).length)).toBe(0);
+  await dialog.getByRole("button",{name:"閉じる"}).click();
+  await expect(dialog).toHaveCount(0);
   await page.locator("#ask-hayate").click();
   expect(await enter()).toHaveLength(0);
 });

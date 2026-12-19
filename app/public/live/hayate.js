@@ -154,21 +154,28 @@ function enterHayateChat(dialog, section, bird) {
   const scale = Math.min(from.width / to.width, from.height / to.height);
   const pose = (dx, dy, size, tilt) =>
     `translate(${dx}px, ${dy}px) scale(${size}) rotate(${tilt}deg)`;
-  bird.animate([
+  const shift = bird.animate([
     { transform:pose(x, y, scale, 0), easing:"ease-in-out" },
     { transform:pose(x, y - 10, scale, -2), offset:.18, easing:"cubic-bezier(.42,0,.62,1)" },
     { transform:pose(x * .44, y * .28, 1 + (scale - 1) * .36, -8), offset:.62, easing:"ease-out" },
     { transform:pose(0, -3, .96, 2), offset:.88, easing:"ease-in-out" },
     { transform:"none" },
   ], { id:"hayate-chat-shift", duration:920 });
-  section.animate([
+  const reveal = section.animate([
     { opacity:0, transform:"translateY(24px)" },
     { opacity:1, transform:"none" },
   ], { id:"hayate-chat-reveal", delay:320, duration:540, easing:"cubic-bezier(.3,0,.18,1)", fill:"backwards" });
-  form.animate([
+  const composer = form.animate([
     { transform:`translateY(${inputTop - form.getBoundingClientRect().top}px)` },
     { transform:"none" },
   ], { id:"hayate-chat-composer", duration:760, easing:"cubic-bezier(.4,0,.2,1)" });
+  // The media query in CSS cannot stop Web Animations already in flight.
+  const transition = [shift, reveal, composer];
+  const stop = () => transition.forEach(animation => animation.cancel());
+  reducedMotion.addEventListener("change", stop, { once: true });
+  Promise.allSettled(transition.map(animation => animation.finished)).then(() =>
+    reducedMotion.removeEventListener("change", stop),
+  );
 }
 
 function showHayateThinking(answer, name) {
