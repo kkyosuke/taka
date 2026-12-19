@@ -1,5 +1,5 @@
 const topics = {
-  interface: /画面|表示|レイアウト|ボタン|モバイル|操作性|\b(?:frontend|ui|ux|layout|css)\b/iu,
+  interface: /画面|表示|レイアウト|ボタン|モバイル|スマホ|スマートフォン|操作性|\b(?:frontend|ui|ux|layout|css)\b/iu,
   testing: /テスト|検証|回帰|\b(?:test|e2e|playwright)\b/iu,
   integration: /連携|認証|ウェブフック|\b(?:api|oauth|mcp|webhook)\b/iu,
   data: /集計|データベース|移行|保存|\b(?:database|sql|migration|analytics)\b/iu,
