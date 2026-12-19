@@ -253,17 +253,18 @@ test("unknown topics, tied history, and disabled candidates remain unassigned", 
   assert.equal((await detail(f.db, f.owner, request.id)).assignedAgentId, null);
 });
 
-test("dev check signs only one fixed request to the Worker and keeps the key inside the AI binding", async () => {
+test("dev and prd checks isolate the environment signature, binding and fixed request", async () => {
   const calls: Parameters<GatewayRun>[0][] = [];
+  const connections: string[] = [];
   const run: GatewayRun = async (request) => {
     calls.push(request);
     return model(recommend);
   };
-  const caller = { TAKA_CRON_SECRET: "s".repeat(32), CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org" };
+  const caller = { TAKA_STAGE: "dev", TAKA_CRON_SECRET: "s".repeat(32), CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org" };
   const env = {
     TAKA_CRON_SECRET: caller.TAKA_CRON_SECRET, BETTER_AUTH_URL: "https://taka.example.org",
     TAKA_STAGE: "dev", INTAKE_GATEWAY: "taka-intake-dev", GEMINI_API_KEY: config.geminiApiKey,
-    AI: { gateway(id: string) { assert.equal(id, "taka-intake-dev"); return { run }; } },
+    AI: { gateway(id: string) { connections.push(id); return { run }; } },
   };
   let sent!: Request;
   assert.equal(await checkIntakeGateway(caller, async (request) => {
@@ -277,16 +278,46 @@ test("dev check signs only one fixed request to the Worker and keeps the key ins
   assert.equal(calls[0].headers["x-goog-api-key"], config.geminiApiKey);
   assert.equal(calls[0].endpoint, "v1beta/models/gemini-flash-lite-latest:generateContent");
   assert.doesNotMatch(JSON.stringify(calls[0].query), /s{32}|synthetic-gemini-key/);
-  assert.equal((await probeGateway(sent, { ...env, TAKA_STAGE: "prd" })).status, 404);
+  const prd = { ...env, TAKA_STAGE: "prd", INTAKE_GATEWAY: "taka-intake-prd" };
+  assert.equal((await probeGateway(sent, prd)).status, 401);
+  assert.equal((await probeGateway(sent, { ...env, TAKA_STAGE: "test" })).status, 404);
   assert.equal((await probeGateway(sent, { ...env, GEMINI_API_KEY: undefined })).status, 503);
   assert.equal((await probeGateway(sent, { ...env, TAKA_CRON_SECRET: "t".repeat(32) })).status, 401);
   assert.equal((await probeGateway(sent, { ...env, INTAKE_GATEWAY: "wrong" })).status, 502);
   assert.equal((await probeGateway(new Request(sent.url, { method: "POST" }), env)).status, 401);
   assert.equal(calls.length, 1);
-  assert.equal(workerAdvisor({ ...env, TAKA_STAGE: "prd" }), undefined);
+  assert.equal(workerAdvisor({ ...env, TAKA_STAGE: "test" }), undefined);
+  assert.equal(workerAdvisor({ ...prd, GEMINI_API_KEY: undefined }), undefined);
+  assert.equal(await checkIntakeGateway({ ...caller, TAKA_STAGE: "prd" }, async (request) => {
+    assert.equal((await probeGateway(request, env)).status, 401);
+    assert.equal((await probeGateway(request, { ...prd, INTAKE_GATEWAY: env.INTAKE_GATEWAY })).status, 502);
+    assert.equal((await probeGateway(request, { ...prd, AI: undefined })).status, 502);
+    return probeGateway(request, prd);
+  }), undefined);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(connections, ["taka-intake-dev", "taka-intake-prd"]);
+  assert.deepEqual(calls[0].query, calls[1].query);
+  assert.match((await checkIntakeGateway({ ...caller, TAKA_STAGE: "unknown" }, async () => assert.fail()))!, /configuration/);
   assert.match((await checkIntakeGateway({}, async () => assert.fail()))!, /configuration/);
   assert.equal(await checkIntakeGateway(caller, async () => new Response(config.geminiApiKey, { status: 502 })),
     "Gateway check failed (HTTP 502).");
+});
+
+test("Gemini consent applies only to a newly inserted quick request on this board", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close());
+  const approvals: boolean[] = [];
+  const create = (data: Record<string, unknown>) => saveRequest(f.db, f.owner, data, undefined,
+    (_, useGemini) => approvals.push(useGemini));
+  const data = { requestId: crypto.randomUUID(), quickText: "画面修正" };
+  const geminiBoardId = f.owner.boardId;
+  for (const invalid of [f.otherOwner.boardId, true, "", null])
+    await assert.rejects(create({ ...data, geminiBoardId: invalid }), { status: 400 });
+  await assert.rejects(create({ title: "詳細", requestId: data.requestId, geminiBoardId }), { status: 400 });
+  await create(data);
+  await create({ ...data, geminiBoardId });
+  await create({ ...data, requestId: crypto.randomUUID(), geminiBoardId });
+  await create({ ...data, requestId: crypto.randomUUID() });
+  assert.deepEqual(approvals, [false, true, false]);
 });
 
 test("only a new quick request starts Hayate, then only the selected AI can claim it", async (t) => {
