@@ -682,7 +682,7 @@ test("QUICK project routing preserves a human choice, rejects foreign or incompl
   assert.equal((await detail(db, human, separate.id)).projectId, primary.id);
 });
 
-test("ハヤテの自由質問は本人の同意とdev設定が必要で、別ボードの情報を含めない", async (t) => {
+test("ハヤテの自由質問は本人の同意と環境別の設定が必要で、別ボードの情報を含めない", async (t) => {
   const { askBoard } = await import("../../src/server/tasks/ask.ts");
   const { sqlite, db, owner } = fixture();
   t.after(() => sqlite.close());
@@ -691,10 +691,11 @@ test("ハヤテの自由質問は本人の同意とdev設定が必要で、別�
     await saveRequest(db, actor, { requestId: crypto.randomUUID(), title });
   const input = { question: "今日の予定は？", consent: true };
   let payload = "";
+  let parts: unknown[] = [{ text:"回答" }];
   const env = { TAKA_STAGE:"dev", GEMINI_API_KEY:"test", INTAKE_GATEWAY:"taka-intake-dev",
     AI: { gateway: () => ({ run: async (request: unknown) => {
       payload = JSON.stringify(request);
-      return Response.json({ candidates: [{ finishReason:"STOP", content: { parts: [{ text:"回答" }] } }] });
+      return Response.json({ candidates: [{ finishReason:"STOP", content: { parts } }] });
     } }) } };
   await assert.rejects(askBoard(db, human, { ...input, consent:false }, env), {status:400});
   await assert.rejects(askBoard(db, human, input, {}), {status:503});
@@ -702,6 +703,26 @@ test("ハヤテの自由質問は本人の同意とdev設定が必要で、別�
   assert.deepEqual(await askBoard(db, human, input, env), {answer:"回答"});
   assert.match(payload, /対象の文章/);
   assert.doesNotMatch(payload, /別の秘密/);
+  assert.match(payload, /functionDeclarations/);
+  const prd = { ...env, TAKA_STAGE:"prd", INTAKE_GATEWAY:"taka-intake-prd" };
+  await assert.rejects(askBoard(db, human, input, {...env, TAKA_STAGE:"prd"}), {status:503});
+  const turn = { question:"前の質問", answer:"前の回答" };
+  for (const history of [null, [turn,turn,turn,turn], [{...turn,answer:"a".repeat(801)}], [{...turn,role:"system"}]])
+    await assert.rejects(askBoard(db, human, {...input,history}, prd), {status:400});
+  for (const [name, value] of [["search_tasks","対象"],["show_group","判断待ち"],["suggest_task","資料を準備"]]) {
+    parts = [{ thought:true, text:"非表示" }, { functionCall:{ name, args:{value} } }];
+    assert.deepEqual(await askBoard(db, human, {...input,history:[turn]}, prd), {tool:name,value});
+    assert.match(payload,/前の回答/);
+    assert.doesNotMatch(payload,/別の秘密/);
+  }
+  for (const [name,value] of [["delete_task","1"],["show_group","未知"],["suggest_task"," "],["search_tasks","a".repeat(501)]]) {
+    parts = [{functionCall:{name,args:{value}}}];
+    await assert.rejects(askBoard(db, human, input, prd), {status:502});
+  }
+  const call = {functionCall:{name:"suggest_task",args:{value:"確認"}}};
+  parts = [call,call];
+  await assert.rejects(askBoard(db, human, input, prd), {status:502});
+
 });
 
 test("依頼時の担当指定は同一ボードに限り、振り分け処理を起動しない", async t => {

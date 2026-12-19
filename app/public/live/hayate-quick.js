@@ -7,28 +7,22 @@ function hayateTaskIntent(text) {
     /(?:直して|作って|対応して|調べて|確認して)(?:ほしい|ください)?$/.test(value);
 }
 
-let savedHayateQuickDraft;
-
 function installHayateQuick({ dialog, form, field, section, answer, consent, submit }) {
   const board = liveBoard.boardId();
-  const draft = board && savedHayateQuickDraft?.board === board ?
-    savedHayateQuickDraft : { board, text: "" };
-  if (board) savedHayateQuickDraft = draft;
-  field.value = draft.text;
-  if (draft.text.trim()) { submit.disabled = false; submit.hidden = false; }
+  const draft = {};
   let offer;
   let nextAsQuestion;
   function edited() {
     offer = nextAsQuestion = undefined;
-    draft.text = field.value;
-    if (draft.attempt?.source !== draft.text.trim()) draft.attempt = undefined;
+    if (draft.attempt?.source !== field.value.trim()) draft.attempt = undefined;
   }
-  function offerTask(text) {
+  function offerTask(text, suggestion = false) {
     if (nextAsQuestion === text) {
       nextAsQuestion = undefined;
       return false;
     }
-    if (!board || !hayateTaskIntent(text)) return false;
+    if (!board || (!suggestion && !hayateTaskIntent(text))) return false;
+    if (suggestion) field.value = text;
     field.blur();
     section.hidden = false;
     section.scrollTop = 0;
@@ -67,7 +61,6 @@ function installHayateQuick({ dialog, form, field, section, answer, consent, sub
       try {
         const saved = await liveBoard.api("requests", "POST", attempt.payload);
         const stillCurrent = current();
-        if (draft.attempt === attempt && draft.text.trim() === text) draft.text = "";
         if (stillCurrent) {
           draft.attempt = undefined;
           field.value = "";
