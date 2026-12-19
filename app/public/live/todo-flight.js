@@ -295,6 +295,7 @@ window.takaTodoFlight = (() => {
   function render() {
     const entering = !inTodo && !todo.hidden;
     inTodo = !todo.hidden;
+    if (window.takaPwaStartup?.suppressTodoFlight?.()) return;
     const enabled = phone.matches && !reducedMotion.matches && !document.hidden;
     if (!inTodo && enabled && stage?.dataset.phase === "return") return;
     if (stage?.dataset.phase === "return") clearFlight();
