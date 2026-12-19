@@ -327,6 +327,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(picture.headers.get("content-type"), "image/png");
   assert.equal(PNG.sync.read(Buffer.from(await picture.arrayBuffer())).width, 1);
   const board = await check("/api/tasks/board", 200, { headers: { cookie } });
+  assert.equal(board.headers.get("cache-control"), "private, no-store");
   assert.match(await board.text(), /Worker からの依頼/);
   assert.equal(
     await db.prepare("SELECT count(*) AS n FROM task").first("n"),
