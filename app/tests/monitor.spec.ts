@@ -47,3 +47,17 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
   await expect(page.getByRole("dialog")).not.toContainText("今から何を");
   await capture(page,"diagnosis");
 });
+
+test("管理画面で定期処理と返信後の再開待ちを確認できる",async ({page})=>{
+  await operator(page,192);
+  await page.goto("/admin");
+  const panel=page.locator(".operations");
+  await expect(panel).toContainText("通知配信");
+  await expect(panel).toContainText("返信後1時間以上");
+  for(const width of [390,1280]) {
+    await page.setViewportSize({width,height:900});
+    await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
+    await expect(panel).toBeInViewport();
+    await capture(page,"health-"+width);
+  }
+});

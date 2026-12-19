@@ -1,3 +1,4 @@
+import { observeJob } from "@/server/health";
 import { purgeDiagnostics } from "@/server/diagnostics";
 import { deliverPush } from "@/server/notifications/push";
 import { notificationMailer, pushSecret } from "@/lib/runtime";
@@ -32,8 +33,10 @@ export async function POST(request: Request) {
         counts.failed += result.value.failed;
       }
     }
+    await observeJob(getTaskDatabase, "notifications", counts.sent + counts.skipped, counts.failed + counts.retry);
     return Response.json(counts);
   } catch {
+    await observeJob(getTaskDatabase,"notifications",0,1);
     return Response.json(
       { error: "通知処理の設定と DB を確認してください。" },
       { status: 500 },

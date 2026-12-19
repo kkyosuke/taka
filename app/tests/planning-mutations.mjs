@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  activity: "src/server/tasks/activity.ts",
+  health: "src/server/health.ts",
   monitor: "src/server/admin/service.ts",
   diagnostic: "src/server/tasks/ask.ts",
   service: "src/server/tasks/service.ts",
@@ -23,6 +25,7 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
   ["diagnostic", "response.status === 429", "false", "monitor"],
   ["queries", "or(eq(task.intake, false), isNotNull(task.assignedAgentId))", "undefined"],
@@ -34,8 +37,8 @@ const cases = [
   ["questions", 'reviewRequired = false', 'reviewRequired = true', "task-contracts"],
   ["options", "NEW.kind <> 'question'", "0"],
   ["options", "type <> 'text'", "0"],
-  ["service", ">= (item.stallAt", "> (item.stallAt"],
-  ["service", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
+  ["activity", ">= (item.stallAt", "> (item.stallAt"],
+  ["activity", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
   ["service", "< 5 * 60_000", "< 10 * 60_000"],
   ["service", "connected &&", "true &&"],
   ["service", "priorities.map(", "[...priorities].reverse().map("],

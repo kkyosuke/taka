@@ -230,6 +230,11 @@ test("質問の種類に合わせてTodoと詳細を切り替え、明示した�
     await page.reload();
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
+      // The phone media-query change re-renders #cards. Let the new form mount
+      // before locating it for the assertions and screenshot.
+      await page.evaluate(() => new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ));
       for (const scope of ["#cards", "#w02"]) {
         if (scope === "#w02") await page.locator("#cards .cardtitle").first().click();
         const form = page.locator(scope + " form.reply").first();
