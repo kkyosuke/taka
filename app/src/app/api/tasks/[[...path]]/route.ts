@@ -4,7 +4,7 @@ import { allowPushTest, pushSecret } from "@/lib/runtime";
 import { manageSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
-import { askBoard } from "@/server/tasks/ask";
+import { askBoard, hayateAvailable } from "@/server/tasks/ask";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
 import { accepted, consentRequired } from "@/server/legal";
@@ -128,7 +128,7 @@ async function respond(request: Request, context: Context) {
         if (id === "board") return json({
           ...await boardSnapshot(db, actor),
           geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
-          hayateUsesGemini: (hayateEnv() as {TAKA_STAGE?:string}).TAKA_STAGE==="dev" && Boolean(intakeAdvisor()),
+          hayateUsesGemini: hayateAvailable(hayateEnv()),
         });
         const record = await detail(db, actor, id);
         return json(actor.userId

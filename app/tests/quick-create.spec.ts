@@ -116,7 +116,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   expect(disabled.payload).not.toHaveProperty("geminiBoardId");
 });
 
-test("320pxの追加は詳細専用。ハヤテと別々に下書きを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
+test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "quick-create@example.test");
   await enableRouting(page);
@@ -171,8 +171,8 @@ test("320pxの追加は詳細専用。ハヤテと別々に下書きを保ち、
   await expect(editor.getByLabel("プロジェクト")).toHaveValue(wrong);
   await page.goBack();
   await openHayate(page);
-  await expect(hayate.getByRole("textbox")).toHaveValue(brief);
-  await hayate.getByRole("textbox").press("Enter");
+  await expect(hayate.getByRole("textbox")).toHaveValue("");
+  await proposeQuick(hayate, brief);
   expect(requests).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("mobile-confirmation.png"), animations: "disabled" });
   await hayate.getByRole("button", { name: "タスクを作成", exact: true }).click();
