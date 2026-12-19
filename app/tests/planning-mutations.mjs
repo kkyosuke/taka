@@ -86,7 +86,7 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js"])
     cpSync(path, join(dir, path), { recursive: true });
   symlinkSync(
     resolve("../node_modules"),
