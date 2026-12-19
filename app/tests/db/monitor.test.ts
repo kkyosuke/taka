@@ -189,3 +189,51 @@ test("作成案の再送を除き、編集と登録成功を同じ案で別々�
   assert.equal(await signal(db,"a",create),false);
   assert.equal(await signal(db,"a",{...create,outcome:"edit"}),true);
 });
+
+import { checkAlerts, checkTraffic, recordHttp, scheduledCheck } from "../../src/server/alerts.ts";
+test("5分の集計は処理別。5件かつ10%と少数時の3連続の境界",async t=>{
+  const {db}=await fixture(t);
+  const bucket=(total:number,errors:number,trailing=0)=>({
+    minute:1,operation:"tasks",total,errors,trailing,lastOk:null,reason:"UNCLASSIFIED",
+  });
+  assert.equal(checkTraffic([bucket(50,5)]).problem,"UNCLASSIFIED");
+  assert.equal(checkTraffic([bucket(51,5)]).problem,null);
+  assert.equal(checkTraffic([bucket(40,4)]).problem,null);
+  assert.equal(checkTraffic([bucket(1,1,1),bucket(4,2,2)]).problem,"UNCLASSIFIED");
+  assert.equal(checkTraffic([bucket(2,1,1),bucket(4,2,2)]).problem,null);
+  assert.equal(checkTraffic([bucket(2,2,2)]).problem,null);
+  const now=1800000000000;
+  await recordHttp(db,"tasks.ask",502,"AI_TRANSPORT",now-300000);
+  await recordHttp(db,"tasks.ask",502,"AI_TRANSPORT",now-60000);
+  await recordHttp(db,"tasks.ask",502,"AI_TRANSPORT",now);
+  await recordHttp(db,"tasks.board",500,"BOARD_READ_FAILED",now);
+  for (const status of [401,403,409]) await recordHttp(db,"tasks.ask",status,undefined,now);
+  assert.deepEqual((await checkAlerts(db,now)).incidents,[]);
+  await recordHttp(db,"tasks.ask",502,"AI_DEADLINE_EXCEEDED",now+1);
+  const [alert]=(await checkAlerts(db,now+2)).incidents;
+  assert.equal(alert.total,3);
+  assert.equal(alert.reason,"AI_DEADLINE_EXCEEDED");
+  assert.equal(alert.recovered,null);
+  const same=await checkAlerts(db,now+3);
+  assert.equal(same.incidents.length,1);
+  assert.equal(same.incidents[0].opened,now+2);
+  await recordHttp(db,"tasks.ask",200,undefined,now+4);
+  const [recovery]=(await checkAlerts(db,now+5)).incidents;
+  assert.equal(recovery.recovered,now+5);
+  assert.equal((await checkAlerts(db,now+6)).incidents[0].recovered,now+5);
+});
+
+test("通知ジョブが未起動でも別経路で警告し、0件成功で復旧。無通信ではHTTP障害を解除しない",async t=>{
+  const {db,sqlite}=await fixture(t);
+  const now=1800000000000;
+  for (let i=0;i<3;i++) await recordHttp(db,"tasks",503,undefined,now);
+  await checkAlerts(db,now);
+  const incidents=(await checkAlerts(db,now+300000)).incidents;
+  assert.equal(incidents.find(i=>i.operation==="tasks")?.recovered,null);
+  assert.equal(incidents.find(i=>i.operation==="notifications")?.reason,"JOB_OVERDUE");
+  await recordJob(db,"notifications",0,0,{now:now+300001});
+  const after=await checkAlerts(db,now+300002);
+  assert.equal(after.incidents.find(i=>i.operation==="notifications")?.recovered,now+300002);
+  await scheduledCheck(()=>db,now+7*86400000);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM http_minute").get()?.n,0);
+});

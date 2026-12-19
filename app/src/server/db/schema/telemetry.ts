@@ -59,3 +59,27 @@ export const signalReceipt = sqliteTable("signal_receipt", {
   index("signal_window").on(t.window),
   check("signal_rate",sql`${t.ordinal} BETWEEN 1 AND 60`),
 ]);
+
+export const httpMinute = sqliteTable("http_minute",{
+  minute:integer("minute").notNull(),
+  operation:text("operation").notNull(),
+  total:integer("total").notNull(),
+  errors:integer("errors").notNull(),
+  trailing:integer("trailing").notNull(),
+  reason:text("reason"),
+  lastOk:integer("last_ok"),
+},t=>[
+  primaryKey({columns:[t.minute,t.operation]}),
+  check("http_minute_counts",sql`${t.trailing} BETWEEN 0 AND ${t.errors} AND ${t.errors} BETWEEN 0 AND ${t.total}`),
+]);
+
+// The database is scoped to the environment. Keep the most recent incident per operation.
+export const incident = sqliteTable("incident",{
+  operation:text("operation").primaryKey(),
+  opened:integer("opened").notNull(),
+  changed:integer("changed").notNull(),
+  recovered:integer("recovered"),
+  reason:text("reason").notNull(),
+  total:integer("total"),
+  errors:integer("errors"),
+});

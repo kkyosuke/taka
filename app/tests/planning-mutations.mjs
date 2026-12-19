@@ -15,6 +15,7 @@ const files = {
   localRoute: "public/live/hayate.js",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
+  alerts: "src/server/alerts.ts",
   health: "src/server/health.ts",
   monitor: "src/server/admin/service.ts",
   diagnostic: "src/server/tasks/ask.ts",
@@ -27,6 +28,8 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["alerts","errors*10>=total","errors*10>total","monitor"],
+  ["alerts","trailing>=3","trailing>=2","monitor"],
   ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
   ["localRoute", 'if (!data) return { kind: "loading" };', 'if (!data) return { kind: "ask" };', "hayate"],
   ["metrics","body.consent!==true","false","monitor"],
