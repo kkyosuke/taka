@@ -7,6 +7,8 @@ window.takaTodoFlight = (() => {
   const orb = nav.querySelector(".home-icon");
   const header = document.querySelector("body > header");
   const replay = todo.querySelector("#todo-greeting-replay");
+  const greeting = todo.querySelector("#todo-greeting-text");
+  const companion = window.takaCompanion;
   function syncReplay() {
     replay.disabled = reducedMotion.matches;
   }
@@ -125,6 +127,20 @@ window.takaTodoFlight = (() => {
     opacity, transform: "none",
   }));
 
+  // Sample the same takeoff path for the trail. It shares the flight stage,
+  // so interrupted flights cannot leave particles behind on another screen.
+  function flyFromOrb(kind, target, velocity, onArrival) {
+    const takeoff = companion.current.takeoff;
+    const { duration } = takeoff;
+    const path = swoop(homePose(), target, duration, takeoff.bend(innerWidth), velocity);
+    animate(kind, path, duration, t => forward(onArrival ? clamp(3 - 4 * t / duration, 0, 1) : 1), onArrival);
+    const trail = document.createElement("div");
+    trail.className = "todo-trail";
+    bird.before(trail);
+    takeoff.trail(trail, path);
+    Promise.allSettled(trail.getAnimations({subtree:true}).map(a => a.finished)).then(() => trail.remove());
+  }
+
   function launch() {
     const top = header.getBoundingClientRect().bottom;
     const bottom = nav.getBoundingClientRect().top || innerHeight;
@@ -154,11 +170,8 @@ window.takaTodoFlight = (() => {
         { opacity: 0, transform: "none" },
       ];
     };
-    const takeoff = 540;
     const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
-    const path = swoop(homePose(), arc(0), takeoff, -Math.min(82, innerWidth * .21), velocity);
-    animate("launch", path, takeoff, (t) => forward(clamp(3 - 4 * t / takeoff, 0, 1)),
-      () => animate("orbit", arc, duration, orientation));
+    flyFromOrb("launch", arc(0), velocity, () => animate("orbit", arc, duration, orientation));
   }
 
   function currentFlight() {
@@ -190,9 +203,11 @@ window.takaTodoFlight = (() => {
     const kind = state === "card" ? "land" : "greet";
     if (!motion) {
       // A tab switch can already have data. Skip the loading loop.
-      const path = swoop(homePose(), contact, 540, -Math.min(92, innerWidth * .24));
-      return animate(kind, path, 540, () => forward());
+      return flyFromOrb(kind, contact);
     }
+    // The result may arrive before takeoff finishes. Do not paint the
+    // yet-to-be-flown part of the loading path after changing destination.
+    stage.querySelector(".todo-trail")?.remove();
     const [start, velocity] = currentFlight();
     const duration = clamp(180 + Math.hypot(x - start[0], y - start[1]) * .36, 240, 400);
     const views = faces.map((image) => {
@@ -212,33 +227,28 @@ window.takaTodoFlight = (() => {
       bridge(start, velocity, contact, quiet, duration), duration, orientation);
   }
 
+  let celebration;
+  function stopCelebrating() {
+    if (!celebration) return;
+    celebration.animations.forEach(animation => animation.cancel());
+    celebration.burst.remove();
+    celebration = undefined;
+    greeting.textContent = companion.current.greeting;
+  }
   function celebrate() {
     if (reducedMotion.matches || document.hidden || !todo.hasAttribute("data-todo-compact") ||
         !$("#badge").hidden || !replay.getClientRects().length) return;
-    // Rotate the live greeting itself so there is only one Hayate.
-    const spin = replay.querySelector("svg").animate([
-      {transform:"translateY(0) rotate(0deg)"},
-      {transform:"translateY(-26px) rotate(180deg)"},
-      {transform:"translateY(0) rotate(360deg)"},
-    ], {duration:740, easing:"ease-in-out"});
-    spin.id = "todo-celebrate";
+    // Animate the landed bird itself, never a second copy.
+    greeting.textContent = companion.current.cheer;
     const burst = document.createElement("div");
     burst.className = "todo-confetti";
     burst.setAttribute("aria-hidden", "true");
     replay.parentElement.append(burst);
-    for (let i = 0; i < 24; i++) {
-      const piece = document.createElement("i");
-      burst.append(piece);
-      const x = (i % 2 ? 1 : -1) * (72 + (i * 53) % 88);
-      const y = -45 - (i * 37 % 95);
-      piece.animate([
-        {transform:"translate(0,0) scale(0)"},
-        {transform:`translate(${x*.73}px,${y}px) rotate(150deg)`, opacity:1, offset:.36},
-        {transform:`translate(${x}px,90px) rotate(430deg)`, opacity:0},
-      ], {duration:900, delay:i*7, fill:"both", easing:"ease-in-out"});
-    }
-    Promise.allSettled(burst.getAnimations({subtree:true}).map(a => a.finished))
-      .then(() => burst.remove());
+    const animations = companion.current.celebrate(replay.querySelector("svg"), burst);
+    celebration = { burst, animations };
+    Promise.allSettled(animations.map(a => a.finished)).then(() => {
+      if (celebration?.burst === burst) stopCelebrating();
+    });
   }
 
   // The courier has left the viewport with the reply. Sweep back from the
@@ -281,6 +291,7 @@ window.takaTodoFlight = (() => {
 
   // Called before routing hides Todo, while the current bird can still be measured.
   function leave() {
+    stopCelebrating();
     if (!inTodo || !phone.matches || reducedMotion.matches || document.hidden || detailIsOpen()) return;
     // Editing a reply stops the flight, but the perched bird is still there.
     const resting = todo.hasAttribute("data-todo-compact")
@@ -309,6 +320,7 @@ window.takaTodoFlight = (() => {
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"
       : cards.querySelector(".deck:not(.outgoing) article.card") ? "card"
       : todo.hasAttribute("data-todo-compact") ? "zero" : "";
+    if (next !== "zero") stopCelebrating();
     if (phase === next) return;
     const arriving = entering || (phase === "loading" && motion);
     phase = next;
@@ -335,5 +347,9 @@ window.takaTodoFlight = (() => {
   // a flight on a toolbar resize. Actual focus/navigation gets priority.
   for (const event of [reducedMotion, phone]) event.addEventListener("change", update);
   document.addEventListener("visibilitychange", update);
+  document.addEventListener("taka-companion-change", () => {
+    stopCelebrating();
+    clearFlight();
+  });
   return { update, leave, afterCard };
 })();

@@ -70,6 +70,7 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await previous.press("Enter");
     await expect(name).toHaveText("ナギ");
     await checkPosition(1);
+    await expect(scene.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
     await expect(art).toHaveAttribute("data-companion-id", "nagi");
     await expect(previous).toBeFocused();
     await previous.click();

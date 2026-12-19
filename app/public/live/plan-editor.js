@@ -95,7 +95,7 @@ function editPlan(plan) {
       const result = await liveBoard.api("schedules","POST",change);
       if (result.duplicate) throw new Error("同じ定期予定が登録済みです。");
       box.close();
-      if (!await liveBoard.sync(true)) location.reload();
+      await liveBoard.syncAfterSave();
     } catch (error) {
       form.querySelector("p").textContent = error.message;
       button.disabled = false;
