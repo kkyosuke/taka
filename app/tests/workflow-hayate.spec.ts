@@ -173,3 +173,32 @@ test("Gemini未設定でも挨拶と検索が動き、自由質問には使え�
     if (input === "こんにちは！") await capture(page,"hayate-hello-desktop");
   }
 });
+
+test("ボードの初回取得中も挨拶を返し、同じ画面で読込後に検索・作成確認できる",async ({page})=>{
+  await setup(page,"early-hayate");
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/tasks/board",async route=>{
+    const response=await route.fetch();
+    await gate;
+    await route.fulfill({response});
+  });
+  try {
+    await page.reload();
+    await page.locator("#ask-hayate").click();
+    const dialog=page.locator(".hayate-ask");
+    const field=dialog.getByRole("textbox");
+    const submit=async (text:string)=>{ await field.fill(text); await field.press("Enter"); };
+    await submit("こんにちは！");
+    await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
+    await capture(page,"early-hello");
+    await submit("使い方");
+    await expect(dialog.locator(".hayate-answer")).toContainText("タスクを検索");
+    await submit("架空資料を探して");
+    release();
+    await expect(dialog.locator(".hayate-answer")).toContainText("検索結果　0件");
+    await submit("資料を作成して");
+    await expect(dialog.locator(".hayate-task-confirm")).toBeVisible();
+    await expect(dialog.locator("[data-gemini]")).toHaveCount(0);
+  } finally { release(); }
+});
