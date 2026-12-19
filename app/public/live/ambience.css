@@ -49,24 +49,23 @@
 
 @media (max-width:800px) {
   #mobile-sky[data-weather=clear] .mobile-sky__clouds { opacity:.16; }
-  #mobile-sky:is([data-weather=cloud],[data-weather=rain],[data-weather=snow])::before,
-  #mobile-sky:is([data-weather=cloud],[data-weather=rain],[data-weather=snow])::after { opacity:.18; }
-  #mobile-sky:not([data-light=night]):is([data-weather=cloud],[data-weather=rain],[data-weather=snow]) {
-    background:linear-gradient(#90afd0,#c3d8ed 40%,#edf6ff);
+  body:has(> #mobile-sky:is([data-weather=cloud],[data-weather=rain],[data-weather=snow])) {
+    & > #mobile-sky::before, & > #mobile-sky::after, & .ask-weather::before { opacity:.18; }
+  }
+  body:has(> #mobile-sky:not([data-light=night]):is([data-weather=cloud],[data-weather=rain],[data-weather=snow])) {
+    --board-sky:linear-gradient(#90afd0,#c3d8ed 40%,#edf6ff);
   }
   .precipitation { position:absolute; inset:0; }
-  [data-weather=rain] .precipitation {
+  body:has(> #mobile-sky[data-weather=rain]) .precipitation {
     background:linear-gradient(108deg, transparent 47%, #ffffffad 48% 51%, transparent 52%) 0 0 / 24px 18px;
     mask:radial-gradient(ellipse 5px 10px,black 40%,transparent) 0 0 / 72px 54px,
       radial-gradient(ellipse 4px 9px,black 40%,transparent) 24px 36px / 120px 90px;
   }
-  [data-weather=snow] .precipitation {
+  body:has(> #mobile-sky[data-weather=snow]) .precipitation {
     background:radial-gradient(circle, white 1.8px,transparent 2.7px) 0 0 / 58px 66px,
       radial-gradient(circle, white 1px,transparent 2px) 16px 20px / 87px 44px;
   }
-  #mobile-sky[data-light=night] { background:linear-gradient(#0a1434,#162d58 61%,#223e68); }
   #mobile-sky[data-light=night] .mobile-sky__clouds { opacity:.085; }
-  #mobile-sky[data-light=night] .precipitation { opacity:.5; }
   /* Settings keeps the previous tab's sky. The moon can sit behind its heading. */
   body:has(#page-settings:not([hidden])) > #mobile-sky[data-light=night] {
     &::before, &::after, & .precipitation { opacity:.18; }
@@ -74,6 +73,7 @@
 
   :root { --board-night-surface:#182a4a; }
   body:has(> #mobile-sky[data-light=night]) {
+    --board-sky:linear-gradient(#0a1434,#162d58 61%,#223e68);
     --surface:var(--board-night-surface);
     --edge:#354e76;
     --bright:#f0f5ff;
@@ -84,6 +84,20 @@
     --header-shortcut-active:#294672;
     --lamp-edge:var(--surface);
     background:#0a1434;
+    & .precipitation { opacity:.5; }
+    & .hayate-ask {
+      color:var(--bright);
+      & form, & section:not([hidden]) {
+        background:var(--surface);
+        box-shadow:0 0 0 1px var(--edge);
+      }
+      & form:focus-within { outline-color:var(--accent); }
+      & header button, & form .voice-button:not(.voice-active), & .hayate-task-choices button + button,
+      & form button[type=submit]:disabled { background:var(--header-shortcut-tint); color:var(--accent); }
+      & summary, & .hayate-answer a, & .hayate-answer span { color:var(--accent); border-color:var(--edge); }
+      & details p, & .hayate-answer small { color:var(--soft); }
+      & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
+    }
     & > header, & nav, & #display-settings, & #cards .deck .card, & #overview,
     & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form {
       background:var(--surface);
@@ -121,6 +135,7 @@
     & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
     & #settings-content > :is(.s-guide,.s-guide-link), & #cards .task-message a,
     & #list .task-message a, & #plans .task-message a, & #list .mobile-task-message summary,
+    & #list .board-history button, & #list .board-more button,
     & #cards .reply-error { color:var(--accent); }
     & #page-notices :is(#todo-notices,.empty), & #plans > .empty {
       background:var(--surface); color:var(--soft); border-color:var(--edge);
@@ -142,13 +157,14 @@
     & #list .meta :is(time,.due), & #cards .due { color:var(--soft); }
     & .bar .brand img:last-child { filter:brightness(0) invert(1); }
     & nav :is(a, button), & #page-schedules .title time, & #reply-history,
-    & #display-settings :is(small, output), & #list .task-list-message:not(.question),
+    & #display-settings :is(small, output), & #list .task-list-message:not(.question), & #list .mobile-task-excerpt,
     & main :is(.meta, .author time, .hint), & #overview small,
     & #todo-compact-status #todo-compact-help, & .tabs button[aria-pressed=false] { color:var(--soft); }
     & main .title h1, & #todo-compact-status, & #list .task-list-detail,
     & #list .mobile-task-group-header h2, & #cards .cardtitle strong,
     & #overview strong, & #create-heading { color:var(--bright); }
     & #list .mobile-task-group-header, & #list .row:hover { background:#23395b; }
+    & #list .board-period { color:var(--soft); --line:var(--edge); }
     & #list .row, & #list .mobile-task-group-header { border-color:var(--edge); }
     & nav [aria-current=page], & #day-timeline :is(summary, time), & #cards .cardtitle span,
     & #todo-greeting-count strong, & #overview strong b, & #list .row .assignment-button,
@@ -215,8 +231,8 @@
 .todo-confetti i:nth-child(3n) { background:#4897ff; }
 .todo-confetti i:nth-child(3n+1) { background:#38cba7; }
 @media (max-width:800px) and (prefers-reduced-motion:no-preference) {
-  [data-weather=snow] .precipitation { animation:snowfall 7s linear infinite; }
-  [data-weather=rain] .precipitation { animation:rainfall 1s linear infinite; }
+  body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; }
+  body:has(> #mobile-sky[data-weather=rain]) .precipitation { animation:rainfall 1s linear infinite; }
 }
 @keyframes snowfall { to { background-position:0 132px,16px 108px; } }
 @keyframes rainfall { to { mask-position:0 270px,24px 306px; } }

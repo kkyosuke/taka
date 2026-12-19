@@ -277,7 +277,7 @@ const preferences = (() => {
     } catch {
       if (!panel.isConnected) return;
       panel.innerHTML =
-        '<div class="settings-fetch-error"><p role="alert">メール通知の設定を取得できませんでした。</p><button class="s-primary" type="button">再読み込み</button></div>';
+        '<div class="settings-fetch-error"><p role="alert">メール通知の設定を読み込めませんでした。</p><button class="s-primary" type="button">再読み込み</button></div>';
       panel.querySelector("button").onclick = loadNotices;
     }
   }

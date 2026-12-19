@@ -37,7 +37,7 @@ test("設定の一覧は枠を先に表示し、取得失敗を空にせず再�
   try {
     await page.goto("/?settings-fetch#projects");
     await expect(heading).toBeVisible();
-    await expect(screen.getByRole("link", { name: "設定メニューに戻る" })).toBeVisible();
+    await expect(screen.getByRole("link", { name: "元の画面に戻る" })).toBeVisible();
     await expect(pending).toBeVisible();
     const position = await heading.boundingBox();
     await expect(add).toBeDisabled();
@@ -49,7 +49,7 @@ test("設定の一覧は枠を先に表示し、取得失敗を空にせず再�
     await expect(screen.getByRole("alert")).toHaveText("設定を取得できませんでした。");
     await screen.getByRole("button", { name: "再読み込み" }).press("Enter");
     await expect(pending).toBeVisible();
-    await expect(screen.getByRole("link", { name: "設定メニューに戻る" })).toBeFocused();
+    await expect(screen.getByRole("link", { name: "元の画面に戻る" })).toBeFocused();
     await expect(add).toBeDisabled();
     retry.release();
     await expect(pending).toHaveCount(0);
@@ -87,7 +87,7 @@ test("アカウントとメール通知は設定画面の枠を保ち、遅い�
     await openSetting(page, "account");
     await expect(main.locator("[data-settings-pending=account]")).toBeVisible();
     await expect(main.getByRole("heading", { name: "アカウント設定", exact: true })).toBeVisible();
-    await expect(main.getByRole("link", { name: "設定メニューに戻る" })).toBeVisible();
+    await expect(main.getByRole("link", { name: "元の画面に戻る" })).toBeVisible();
     notices.release();
     await expect(main.locator("#email-preferences")).toHaveCount(0);
     await capture(page, "settings-account-wait");

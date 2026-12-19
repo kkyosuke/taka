@@ -14,7 +14,12 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   const add = page.getByRole("button",{name:"プロジェクトを追加"});
   try {
     await expect(add).toBeDisabled();
-    await expect(page.locator(".s-list-heading")).toContainText("読み込み中");
+    await expect(page.getByRole("heading", {name:"プロジェクト管理", exact:true})).toBeVisible();
+    const pending = page.locator('#settings-content [data-settings-pending="list"]');
+    await expect(pending).toBeVisible();
+    await expect(pending.getByRole("status")).toHaveText("プロジェクトを取得しています");
+    await expect(pending.locator('[aria-busy="true"]')).toBeVisible();
+    await expect(pending.locator(".settings-placeholder-line")).toHaveCount(2);
   } finally {
     board.resolve();
   }
