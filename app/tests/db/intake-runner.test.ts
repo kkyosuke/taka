@@ -99,17 +99,17 @@ test("a quick request becomes visible to just the assigned poller without starti
   await f.allow();
   const request = await saveRequest(f.db, f.owner, { quickText: "モバイル画面を修正", requestId: crypto.randomUUID() });
   const project = await saveProject(f.db, f.owner, { name: "別件", color: "#265ab2" });
-  for (let i = 0; i < 3; i++) await f.completed(f.backup, "UI", project.id);
+  await f.completed(f.backup, "UI", project.id);
   const invoke = () => runIntakeOnce(f.db, f.triage, { enabled: true, advisor: async () => recommend });
   assert.equal(await invoke(), "insufficient_evidence");
-  await f.completed(); await f.completed();
+  await f.completed(f.runner, "画面", project.id); await f.completed(f.runner, "UI", project.id);
   const poll = (who: typeof f.runner) => listTasks(f.db, who, new URLSearchParams("assigned_only=true"));
   assert.equal(await invoke(), "reserved");
   assert.deepEqual(await poll(f.triage), []);
   assert.deepEqual(await poll(f.backup), []);
   const [pending] = await poll(f.runner);
   assert.equal(pending.id, request.id);
-  assert.equal(pending.projectId, null);
+  assert.equal(pending.projectId, project.id);
   assert.equal(pending.isAssignedToMe, true);
   assert.equal(pending.status, "pending");
   assert.equal(pending.version, 0);
@@ -230,7 +230,10 @@ test("Gemini adapter fails closed for malformed, blocked, oversized or non-succe
   const untrusted = { ...summary, requestBody: "raw secret", candidates: [{ ...summary.candidates[0], name: "raw secret" }] };
   assert.deepEqual(await invoke(untrusted), recommend);
   assert.equal(await invoke({ ...summary, topics: ["raw secret"] } as unknown as PrivateRoutingSummary), undefined);
-  assert.equal(calls, 1);
+  const withCount = (relatedCompletions: number) => invoke({ ...summary, candidates: [{ alias: "c1", relatedCompletions }] });
+  assert.deepEqual(await withCount(257), recommend);
+  for (const count of [0, 1.5, Number.MAX_SAFE_INTEGER + 1]) assert.equal(await withCount(count), undefined);
+  assert.equal(calls, 2);
 });
 
 test("unknown topics, tied history, and disabled candidates remain unassigned", async (t) => {
@@ -379,4 +382,132 @@ test("Hayate respects manual assignment and edits, releases abstentions and expi
     if (scenario === "expire" || scenario === "failed" || scenario === "reject")
       assert.ok((await listIntake(f.db, f.triage)).requests.some((r) => r.id === task.id));
   }
+});
+
+test("Hayate finds both project and assignee from tagged history across the board", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close());
+  const web = await saveProject(f.db, f.owner, { name: "サイト", color: "#2255aa" });
+  const misc = await saveProject(f.db, f.owner, { name: "別案件", color: "#2255aa" });
+  for (let i = 0; i < 3; i++) await f.completed(f.runner, "検索画面の修正", web.id);
+  await f.completed(f.backup, "ボタンの修正", web.id);
+  await f.completed(f.backup, "認証APIのテスト", web.id);
+  await f.completed(f.backup, "画面", misc.id);
+  const input = { quickText: "スマホの検索欄を使いやすくしたい", requestId: crypto.randomUUID(), geminiBoardId: f.owner.boardId };
+  const initial = await saveRequest(f.db, f.owner, input, undefined, () => {});
+  const calls: PrivateRoutingSummary[] = [];
+  await runHayate(f.db, f.owner, initial.id, async summary => { calls.push(summary); return recommend; });
+  const result = await detail(f.db, f.owner, initial.id);
+  assert.equal(result.projectId, web.id);
+  assert.equal(result.assignedAgentId, f.runner.agentId);
+  assert.equal(result.assignmentVersion, 1);
+  assert.equal(result.quickProjectLocked, true);
+  assert.equal(result.status, "pending");
+  assert.equal(result.events.length, 0);
+  assert.deepEqual(calls, [{ topics: ["interface"], candidates: [
+    { alias: "c1", relatedCompletions: 3 }, { alias: "c2", relatedCompletions: 1 },
+  ] }]);
+  assert.equal(result.hayateDecision?.gemini, "confirmed");
+  assert.equal(result.hayateDecision?.reserved, true);
+  assert.match(result.hayateDecision!.reason, /4件.*3件/);
+  assert.equal((await saveRequest(f.db, f.owner, input, undefined, () => assert.fail())).id, initial.id);
+  await assert.rejects(saveRequest(f.db, f.owner, {
+    title: "古い編集", requestVersion: initial.requestUpdatedAt!.getTime(),
+  }, initial.id), { status: 409 });
+});
+
+test("Hayate counts across pages and never reserves against a changed assignment version", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close());
+  const project = await saveProject(f.db, f.owner, { name: "アプリ", color: "#123456" });
+  for (let i = 0; i < 257; i++) await f.completed(f.runner, "画面表示のテスト", project.id);
+  await f.completed(f.backup, "画面表示のみ", project.id);
+  const entry = await saveRequest(f.db, f.owner, {
+    quickText: "ボタンの回帰テスト", requestId: crypto.randomUUID(), geminiBoardId: f.owner.boardId,
+  }, undefined, () => {});
+  const calls: PrivateRoutingSummary[] = [];
+  await runHayate(f.db, f.owner, entry.id, async summary => {
+    calls.push(summary);
+    f.sqlite.prepare("UPDATE task SET assignment_version=2 WHERE id=?").run(entry.id);
+    return recommend;
+  });
+  assert.deepEqual(calls, [{ topics: ["interface", "testing"], candidates: [{ alias: "c1", relatedCompletions: 257 }] }]);
+  const saved = await detail(f.db, f.owner, entry.id);
+  assert.equal(saved.assignedAgentId, null);
+  assert.equal(saved.projectId, null);
+  assert.equal(saved.assignmentVersion, 2);
+});
+
+test("Hayate distinguishes insufficient evidence, ties, abstention and failure without sending history", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close());
+  const a = await saveProject(f.db, f.owner, { name: "A", color: "#123456" });
+  const b = await saveProject(f.db, f.owner, { name: "B", color: "#123456" });
+  async function run(quickText: string, advisor: (s: PrivateRoutingSummary) => Promise<unknown>) {
+    const item = await saveRequest(f.db, f.owner, {
+      quickText, requestId: crypto.randomUUID(), geminiBoardId: f.owner.boardId,
+    }, undefined, () => {});
+    await runHayate(f.db, f.owner, item.id, advisor);
+    const result = await detail(f.db, f.owner, item.id);
+    assert.equal(result.assignedAgentId, null);
+    assert.equal(result.projectId, null);
+    assert.equal(result.hayate, "manual");
+    return result.hayateDecision!;
+  }
+  let calls = 0;
+  const unused = async () => { calls++; return recommend; };
+  await f.completed(f.foreign);
+  await f.completed(f.foreign);
+  assert.match((await run("新しい要望", unused)).reason, /作業の種類/);
+  await f.completed(f.runner, "ボタン", a.id);
+  const weak = await run("画面", unused);
+  assert.equal(weak.gemini, "skipped");
+  assert.match(weak.reason, /1件/);
+  await f.completed(f.runner, "ボタン", a.id);
+  const abstain = await run("画面", async () => ({ candidate: "abstain", reason: "insufficient_evidence" }));
+  assert.equal(abstain.gemini, "declined");
+  const error = await run("画面", async () => { throw Error("PRIVATE"); });
+  assert.equal(error.gemini, "failed");
+  assert.doesNotMatch(error.reason, /PRIVATE/);
+  await f.completed(f.backup, "画面", a.id);
+  await f.completed(f.backup, "画面", a.id);
+  assert.match((await run("画面", unused)).reason, /担当 AI を絞れ/);
+  for (let i = 0; i < 4; i++) await f.completed(f.runner, "画面", b.id);
+  assert.match((await run("画面", unused)).reason, /プロジェクトを絞れ/);
+  assert.equal(calls, 0);
+});
+
+test("Hayate rejects changed or archived project evidence and honors manual project locks", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
+  const a = await saveProject(f.db, f.owner, { name: "A", color: "#123456" });
+  const b = await saveProject(f.db, f.owner, { name: "B", color: "#123456" });
+  await f.completed(f.runner, "UI", a.id);
+  await f.completed(f.runner, "UI", a.id);
+  const create = () => saveRequest(f.db, f.owner, { quickText: "UI", requestId: crypto.randomUUID() }, undefined, () => {});
+  const locked = await create();
+  await saveRequest(f.db, f.owner, { keepUnclassified: true, requestVersion: locked.requestUpdatedAt!.getTime() }, locked.id);
+  assert.equal(await runIntakeOnce(f.db, f.triage, { enabled: true, advisor: async () => recommend }), "insufficient_evidence");
+  const task = await create();
+  let during;
+  await runHayate(f.db, f.owner, task.id, async () => {
+    during = (await detail(f.db, f.owner, task.id)).hayateDecision?.gemini;
+    await f.completed(f.runner, "UI", b.id);
+    await f.completed(f.runner, "UI", b.id);
+    return recommend;
+  });
+  assert.equal(during, "checking");
+  const stale = await detail(f.db, f.owner, task.id);
+  assert.equal(stale.assignedAgentId, null);
+  assert.equal(stale.projectId, null);
+  assert.match(stale.hayateDecision!.reason, /変わった/);
+  f.sqlite.prepare("UPDATE project SET archived_at=1 WHERE id=?").run(b.id);
+  const late = await create();
+  await runHayate(f.db, f.owner, late.id, async () => {
+    f.sqlite.prepare("UPDATE project SET archived_at=1 WHERE id=?").run(a.id);
+    return recommend;
+  });
+  const result = await detail(f.db, f.owner, late.id);
+  assert.equal(result.assignedAgentId, null);
+  assert.equal(result.projectId, null);
+  assert.equal(result.hayateDecision?.gemini, "confirmed");
+  const after = await create();
+  await runHayate(f.db, f.owner, after.id);
+  assert.equal((await detail(f.db, f.owner, after.id)).assignedAgentId, null);
 });
