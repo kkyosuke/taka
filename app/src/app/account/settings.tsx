@@ -117,6 +117,10 @@ export default function Settings({ email, name, keys, history, plan, boardId }: 
         <h1>アカウント設定</h1>
         <a href="/">Todo を開く →</a>
       </div>
+      <section className="account-section" aria-labelledby="account-support-heading">
+        <h2 id="account-support-heading">サポート</h2>
+        <a href="/account/support">サポートに問い合わせ →</a>
+      </section>
       <section className="account-section" aria-labelledby="board-plan-heading">
         <h2 id="board-plan-heading">ボードのプラン</h2>
         <p>現在のプラン：無料</p>
