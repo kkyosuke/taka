@@ -1,0 +1,7 @@
+.skip { touch-action:manipulation; user-select:none; -webkit-touch-callout:none; -webkit-user-select:none; }
+.author .later-trigger { margin-left:auto; padding:6px 8px; color:#2747aa; border-radius:10px; background:#eef4ff; font-size:12px; flex:none; }
+#todo-later { margin:10px 0; padding:12px; background:white; border-radius:14px; font-size:14px; }
+#todo-later summary { cursor:pointer; font-weight:700; }
+#todo-later button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:10px 0; color:#2448ba; }
+#todo-later span { text-align:left; max-width:64%; overflow-wrap:anywhere; }
+#todo-later small { display:block; color:#536789; }
