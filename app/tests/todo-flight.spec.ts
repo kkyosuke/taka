@@ -208,6 +208,7 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
 });
 
 test("0件のハヤテは吹き出しの下で浮かび、タップとキーボードで翼を振り直せる", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.245" });
   await login(page, "todo-greeting@example.test");
   await registerAgent(page, "ハヤテ確認");
   await page.goto("/?greeting#todo");
