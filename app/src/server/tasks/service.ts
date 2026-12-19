@@ -140,6 +140,7 @@ export async function listTasks(
       stallAt: taskState.stallAt,
       pendingProposal: sql<number>`EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`.mapWith(Boolean),
       ...(actor.userId ? {
+        hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
           AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${Date.now()} THEN 'classifying' ELSE 'manual' END END`,
         pendingFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean),
@@ -680,6 +681,9 @@ export async function saveRequest(
         quickRequest: quick,
         assignedAgentId,
         hayateUntil: quick && !assignedAgentId && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
+        hayateDecision: quick && !assignedAgentId && onQuickCreated
+          ? { gemini: useGemini ? "waiting" : "off", reason: "" }
+          : null,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,

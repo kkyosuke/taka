@@ -714,6 +714,7 @@ test("依頼時の担当指定は同一ボードに限り、振り分け処理�
   await assert.rejects(saveRequest(db, await owner("v"), input), {status:400});
   const result = await saveRequest(db, human, input, undefined, () => assert.fail("自動振り分け"));
   assert.equal(result.assignedAgentId, target.id);
+  assert.equal(sqlite.prepare("SELECT hayate_decision FROM task WHERE id=?").get(result.id)?.hayate_decision, null);
   assert.equal((await saveRequest(db, human, input)).id, result.id);
   await assert.rejects(saveRequest(db, human, {requestId:crypto.randomUUID(),title:"相談",intake:true,assignedAgentId:target.id}), {status:400});
 });
