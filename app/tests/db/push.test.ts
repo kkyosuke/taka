@@ -1,46 +1,205 @@
 import assert from "node:assert/strict";
-import {test} from "node:test";
-import {generateKeyPairSync} from "node:crypto";
-import {DatabaseSync} from "node:sqlite";
-import {migrateDomain} from "../../scripts/domain.ts";
-import {localDatabase} from "../../src/server/db/local.ts";
-import {configurePush,deliverPush} from "../../src/server/notifications/push.ts";
-import {recordEvent,saveRequest} from "../../src/server/tasks/service.ts";
+import { test, type TestContext } from "node:test";
+import { generateKeyPairSync } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { migrateDomain } from "../../scripts/domain.ts";
+import { localDatabase } from "../../src/server/db/local.ts";
+import { configurePush, deliverPush, testPush } from "../../src/server/notifications/push.ts";
+import { recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
-test("Web Pushは所有者の質問だけを本文なしで通知し、期限切れの端末を解除", async t=>{
-  const sqlite=new DatabaseSync(":memory:");
-  t.after(()=>sqlite.close());
-  sqlite.exec("CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'),('v','v@example.test')");
+function fixture(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec(
+    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'),('v','v@example.test')",
+  );
   migrateDomain(sqlite);
-  sqlite.exec("INSERT INTO board VALUES ('b','u',0),('c','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0); INSERT INTO legal_acceptance SELECT 'u',kind,version,123 FROM legal_document");
-  const db=localDatabase(sqlite), owner={boardId:"b",userId:"u"}, ai={boardId:"b",agentId:"a"};
-  const secret=JSON.stringify(generateKeyPairSync("ec",{namedCurve:"prime256v1"}).privateKey.export({format:"jwk"}));
-  const endpoint="https://fcm.googleapis.com/fcm/send/abc";
-  const input={endpoint,enabled:true};
-  await assert.rejects(configurePush(db,ai,secret,input),{status:403});
-  await assert.rejects(configurePush(db,owner,secret,{...input,endpoint:"https://fcm.googleapis.com.example.org/fcm/send/abc"}),{status:400});
-  await configurePush(db,owner,secret,input);
-  await assert.rejects(configurePush(db,{boardId:"c",userId:"v"},secret,input),{status:403});
-  const ask=async()=>{
-    const task=await saveRequest(db,owner,{requestId:crypto.randomUUID(),title:"社外秘"});
-    await recordEvent(db,ai,task.id,"claim",{});
-    return recordEvent(db,ai,task.id,"questions",{version:1,message:"質問"});
+  sqlite.exec(
+    "INSERT INTO board VALUES ('b','u',0),('c','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0); INSERT INTO legal_acceptance SELECT 'u',kind,version,123 FROM legal_document",
+  );
+  const db = localDatabase(sqlite),
+    owner = { boardId: "b", userId: "u" },
+    ai = { boardId: "b", agentId: "a" };
+  const secret = JSON.stringify(
+    generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ format: "jwk" }),
+  );
+  const endpoint = "https://fcm.googleapis.com/fcm/send/abc";
+  const input = { endpoint, enabled: true };
+  const ask = async () => {
+    const task = await saveRequest(db, owner, { requestId: crypto.randomUUID(), title: "社外秘" });
+    await recordEvent(db, ai, task.id, "claim", {});
+    return recordEvent(db, ai, task.id, "questions", { version: 1, message: "質問" });
   };
-  const q=await ask();
-  await recordEvent(db,owner,q.id,"replies",{version:2,questionId:q.latestEventId,message:"回答"});
-  const requests:Request[]=[];
-  const send:typeof fetch=async (url,init)=>{
-    requests.push(new Request(url,init));
-    return new Response(null,{status:410});
+  return { db, sqlite, owner, ai, secret, input, ask, endpoint };
+}
+
+test("Web Pushは所有者の質問だけを本文なしで通知し、期限切れの端末を解除", async (t) => {
+  const { db, sqlite, owner, ai, secret, input, ask, endpoint } = fixture(t);
+  await assert.rejects(configurePush(db, ai, secret, input), { status: 403 });
+  await assert.rejects(
+    configurePush(db, owner, secret, {
+      ...input,
+      endpoint: "https://fcm.googleapis.com.example.org/fcm/send/abc",
+    }),
+    { status: 400 },
+  );
+  await configurePush(db, owner, secret, input);
+  await assert.rejects(configurePush(db, { boardId: "c", userId: "v" }, secret, input), {
+    status: 403,
+  });
+  const q = await ask();
+  await recordEvent(db, owner, q.id, "replies", {
+    version: 2,
+    questionId: q.latestEventId,
+    message: "回答",
+  });
+  const requests: Request[] = [];
+  const send: typeof fetch = async (url, init) => {
+    requests.push(new Request(url, init));
+    return new Response(null, { status: 410 });
   };
-  const flush=()=>deliverPush(db,secret,"https://example.org",send);
+  const flush = () => deliverPush(db, secret, "https://example.org", send);
   await flush();
-  assert.equal(requests.length,0);
+  assert.equal(requests.length, 0);
   await ask();
   await flush();
-  assert.equal(requests.length,1);
-  assert.equal(requests[0].url,endpoint);
-  assert.equal(requests[0].body,null);
-  assert.match(requests[0].headers.get("Authorization")!,/^vapid t=.+, k=/);
-  assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(),undefined);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, endpoint);
+  assert.equal(requests[0].body, null);
+  assert.match(requests[0].headers.get("Authorization")!, /^vapid t=.+, k=/);
+  assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
+});
+
+test("端末とアカウントの組み合わせを確認するだけでは購読を追加・移管しない", async (t) => {
+  const { db, sqlite, owner, ai, secret, input, endpoint } = fixture(t);
+  const other = { boardId: "c", userId: "v" };
+  const check = { endpoint, check: true };
+  assert.deepEqual(await configurePush(db, owner, undefined), { publicKey: null });
+  assert.deepEqual(await configurePush(db, owner, secret, check), { enabled: false });
+  assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
+  await configurePush(db, owner, secret, input);
+  assert.deepEqual(await configurePush(db, owner, secret, check), { enabled: true });
+  await assert.rejects(configurePush(db, ai, secret, check), { status: 403 });
+  assert.deepEqual(await configurePush(db, other, secret, check), { enabled: false });
+  await configurePush(db, other, secret, { endpoint, enabled: false });
+  assert.deepEqual(await configurePush(db, owner, secret, check), { enabled: true });
+  await configurePush(db, owner, undefined, { endpoint, enabled: false });
+  assert.deepEqual(await configurePush(db, owner, secret, check), { enabled: false });
+});
+
+test("あとでにした質問は指定時刻まで通知せず、別の質問はすぐに通知する", async (t) => {
+  const { db, sqlite, owner, secret, input, ask } = fixture(t);
+  await configurePush(db, owner, secret, input);
+  const q = await ask();
+  const now = Date.now();
+  sqlite.prepare("INSERT INTO task_snooze VALUES (?,?)").run(q.latestEventId, now + 60000);
+  let count = 0;
+  const send = async () => {
+    count++;
+    return new Response(null, { status: 201 });
+  };
+  const flush = (time: number) => deliverPush(db, secret, "https://taka.example.org", send, time);
+  await flush(now);
+  assert.equal(count, 0);
+  await flush(now + 60000);
+  assert.equal(count, 1);
+  const next = await ask();
+  sqlite.prepare("INSERT INTO task_snooze VALUES (?,?)").run(next.latestEventId, now + 600000);
+  await flush(now + 61000);
+  await ask();
+  await flush(now + 62000);
+  await flush(now + 600000);
+  assert.equal(count, 2);
+  const cancelled = await ask();
+  sqlite.prepare("INSERT INTO task_snooze VALUES (?,?)").run(cancelled.latestEventId, now + 900000);
+  await flush(now + 610000);
+  assert.equal(count, 2);
+  sqlite.prepare("DELETE FROM task_snooze WHERE question_id=?").run(cancelled.latestEventId);
+  await flush(now + 620000);
+  assert.equal(count, 3);
+});
+
+test("テスト配信は登録した本人だけ。本文と転送先を受け付けず、期限切れを解除", async (t) => {
+  const { db, owner, ai, secret, endpoint, input } = fixture(t);
+  const origin = "https://taka.example.org";
+  const calls: Request[] = [];
+  let status = 201;
+  const send: typeof fetch = async (url, init) => {
+    calls.push(new Request(url, init));
+    return new Response(null, { status, headers: { Location: "https://other.example/" } });
+  };
+  const other = { boardId: "c", userId: "v" };
+  const allow = async (userId: string) => {
+    assert.equal(userId, owner.userId);
+    return true;
+  };
+  const run = () => testPush(db, owner, secret, origin, { endpoint }, allow, send);
+  assert.deepEqual(await run(), { enabled: false });
+  await configurePush(db, owner, secret, input);
+  await assert.rejects(testPush(db, ai, secret, origin, { endpoint }, allow, send), { status: 403 });
+  assert.deepEqual(await testPush(db, other, secret, origin, { endpoint }, allow, send), {
+    enabled: false,
+  });
+  await assert.rejects(testPush(db, owner, secret, origin, { endpoint, url: origin }, allow, send), {
+    status: 400,
+  });
+  await assert.rejects(
+    testPush(db, owner, secret, origin, { endpoint }, async () => false, send),
+    { status: 429 },
+  );
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await run(), { enabled: true });
+  status = 302;
+  await assert.rejects(run(), { status: 502 });
+  status = 410;
+  assert.deepEqual(await run(), { enabled: false });
+  assert.deepEqual(await run(), { enabled: false });
+  assert.equal(calls.length, 3);
+  for (const request of calls) {
+    assert.equal(request.url, endpoint);
+    assert.equal(request.redirect, "manual");
+    assert.equal(request.body, null);
+  }
+});
+
+test("再試行は2回まで。新しい質問と重複起動を区別し、配信前に規約・停止も再確認", async (t) => {
+  const { db, sqlite, owner, secret, input, ask } = fixture(t);
+  await configurePush(db, owner, secret, input);
+  await ask();
+  let sent = 0;
+  const now = Date.now() + 500;
+  const send = async () => {
+    sent++;
+    if (sent === 1) throw Error("unreachable");
+    return new Response(null, { status: sent === 2 ? 429 : 503 });
+  };
+  const flush = (minutes: number) =>
+    deliverPush(db, secret, "https://taka.example.org", send, now + minutes * 60000);
+  await Promise.all([flush(0), flush(0)]);
+  assert.equal(sent, 1);
+  assert.equal((await flush(1)).retry, 1);
+  assert.equal((await flush(2)).retry, 0);
+  assert.equal((await flush(3)).failed, 1);
+  await flush(10);
+  assert.equal(sent, 3);
+  await ask();
+  assert.equal((await flush(11)).retry, 1);
+  sqlite.exec(
+    "INSERT INTO legal_document VALUES ('privacy',2,'2026-12-20','改定','プライバシー改定')",
+  );
+  assert.equal((await flush(12)).skipped, 1);
+  sqlite.exec("INSERT INTO legal_acceptance VALUES ('u','privacy',2,234)");
+  await ask();
+  sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
+  assert.equal((await flush(13)).skipped, 1);
+  assert.equal(sent, 4);
+});
+
+test("不正な鍵は表示せず停止し、端末数の上限は5件で同じ購読の再登録は可能", async (t) => {
+  const { db, owner, secret, input, endpoint } = fixture(t);
+  await assert.rejects(configurePush(db, owner, "not-a-key"), { status: 503 });
+  for (let i = 0; i < 5; i++)
+    await configurePush(db, owner, secret, { ...input, endpoint: endpoint + i });
+  await configurePush(db, owner, secret, { ...input, endpoint: endpoint + "0" });
+  await assert.rejects(configurePush(db, owner, secret, input), { status: 409 });
 });

@@ -16,6 +16,8 @@ declare global {
     EMAIL: SendEmail;
     TAKA_EMAIL_FROM: string;
     TAKA_VAPID_JWK?: string;
+    TAKA_STAGE: string;
+    PUSH_TEST_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> };
     TAKA_SIGNUP_POLICY?: string;
   }
 }
@@ -60,3 +62,8 @@ export function getAttachmentBucket(): AttachmentBucket {
   return ATTACHMENTS;
 }
 export function pushSecret() { return getCloudflareContext().env.TAKA_VAPID_JWK; }
+export async function allowPushTest(userId: string) {
+  const { TAKA_STAGE, PUSH_TEST_LIMIT } = getCloudflareContext().env;
+  if (TAKA_STAGE === "dev") return true; // The development stack uses its IP allowlist.
+  return (await PUSH_TEST_LIMIT?.limit({ key: userId }))?.success === true;
+}

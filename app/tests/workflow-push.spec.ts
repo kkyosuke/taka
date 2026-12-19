@@ -1,25 +1,200 @@
-import {test,expect} from "@playwright/test";
-import {setup,capture} from "./workflow";
-test("端末の通知を明示的に許可して解除できる",async ({page})=>{
-  await setup(page,"device-notify");
-  const writes:boolean[]=[];
-  await page.route("**/api/tasks/push",route=>{
-    if (route.request().method()==="POST") writes.push(route.request().postDataJSON().enabled);
-    return route.fulfill({json:{publicKey:"test"}});
+import { test, expect, type Page } from "@playwright/test";
+import { setup, capture } from "./workflow";
+
+const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
+
+async function browser(page: Page, permission: "default" | "denied" = "default") {
+  await page.addInitScript(
+    ({ endpoint, permission }) => {
+      const key = "test-device-key";
+      Object.defineProperties(Notification, {
+        permission: { get: () => sessionStorage.getItem("test-permission") || permission },
+        requestPermission: {
+          value: async () => {
+            sessionStorage.setItem("test-permission", "granted");
+            return "granted";
+          },
+        },
+      });
+      function read() {
+        const bytes = sessionStorage.getItem(key);
+        return bytes
+          ? {
+              endpoint,
+              options: { applicationServerKey: new Uint8Array(JSON.parse(bytes)).buffer },
+              unsubscribe: async () => {
+                sessionStorage.removeItem(key);
+                return true;
+              },
+            }
+          : null;
+      }
+      // Keep the actual worker registration and API. Only simulate OS permission
+      // and the provider's browser subscription, never contact a real device.
+      Object.defineProperties(PushManager.prototype, {
+        getSubscription: { value: async () => read() },
+        subscribe: {
+          value: async (options: { applicationServerKey: unknown; userVisibleOnly: boolean }) => {
+            const raw = options.applicationServerKey;
+            if (
+              !options.userVisibleOnly ||
+              !(raw instanceof Uint8Array) ||
+              raw.length !== 65 ||
+              raw[0] !== 4
+            )
+              throw Error("invalid subscription options");
+            sessionStorage.setItem(key, JSON.stringify([...raw]));
+            return read();
+          },
+        },
+      });
+    },
+    { endpoint, permission },
+  );
+  await page.goto("/?settings#notifications");
+  await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
+}
+
+test("プッシュの登録・テスト・再表示・解除とサーバー側の失効を端末ごとに確認", async ({ page }) => {
+  const { api } = await setup(page, "device-notify");
+  const path = "/api/tasks/push";
+  const origin = new URL(page.url()).origin;
+  const check = async () =>
+    (await page.request.post(path, { headers: { origin }, data: { endpoint, check: true } })).json();
+  await api("/push", undefined, 403);
+  await api("/push/test", { endpoint }, 403);
+  expect(
+    (
+      await page.request.post(path, {
+        headers: { origin: "https://other.example" },
+        data: { endpoint, enabled: true },
+      })
+    ).status(),
+  ).toBe(403);
+  let calls = 0;
+  await page.route("**/api/tasks/push/test", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ endpoint });
+    calls++;
+    await route.fulfill({ json: { enabled: true } });
   });
-  await page.addInitScript(()=>{
-    Object.defineProperty(window,"Notification",{value:{requestPermission:async()=>"granted"}});
-    Object.defineProperty(navigator,"serviceWorker",{value:{
-      getRegistration:async()=>undefined, register:async()=>{},
-      ready:Promise.resolve({pushManager:{subscribe:async()=>({endpoint:"https://fcm.googleapis.com/fcm/send/device",unsubscribe:async()=>true})}}),
-    }});
-  });
-  await page.goto("/#notifications");
+  await browser(page);
+  const enable = page.getByRole("button", { name: "通知をオンにする" });
+  const disable = page.getByRole("button", { name: "通知をオフにする" });
+  const send = page.getByRole("button", { name: "テスト通知を送る" });
+  await expect(enable).toBeEnabled();
+  await expect(send).toBeHidden();
+  expect(await page.evaluate(() => Notification.permission)).toBe("default");
+  expect(await check()).toEqual({ enabled: false });
+  await capture(page, "push-off");
+  await page.route(
+    "**/api/tasks/notifications",
+    (route) => route.fulfill({ status: 503, json: {} }),
+    { times: 1 },
+  );
   await page.reload();
-  await page.getByRole("button",{name:"通知をオンにする"}).click();
+  await expect(page.getByText("メール通知の設定を読み込めませんでした。")).toBeVisible();
+  await enable.click();
   await expect(page.getByText("この端末に返信待ちを通知します。")).toBeVisible();
-  await capture(page,"push");
-  await page.getByRole("button",{name:"通知をオフにする"}).click();
+  await page.getByRole("button", { name: "再読み込み", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
+  await expect(disable).toBeEnabled();
+  expect(await check()).toEqual({ enabled: true });
+  expect(
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL),
+  ).toBe(origin + "/push-sw.js");
+  await page.reload();
+  await expect(disable).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(/配信サービスが受け付けました/)).toBeVisible();
+  expect(calls).toBe(1);
+  await capture(page, "push-on");
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(send).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, "push-on-" + width);
+  }
+  await page.request.post(path, { headers: { origin }, data: { endpoint, enabled: false } });
+  await page.reload();
+  await expect(enable).toBeEnabled();
+  await expect(send).toBeHidden();
+  await enable.click();
+  await expect(disable).toBeEnabled();
+  await disable.click();
   await expect(page.getByText("この端末の通知を解除しました。")).toBeVisible();
-  expect(writes).toEqual([true,false]);
+  expect(await check()).toEqual({ enabled: false });
+  await enable.click();
+  await expect(disable).toBeEnabled();
+  await page.goto("/account");
+  const stopped = page.waitForResponse(
+    (r) => r.url() === origin + path && r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  expect((await stopped).ok()).toBe(true);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
+});
+
+test("端末で通知を拒否した場合もメール通知を操作できる", async ({ page }) => {
+  await setup(page, "push-opt-out");
+  await browser(page, "denied");
+  await expect(page.getByText(/端末またはブラウザの設定/)).toBeVisible();
+  await expect(page.locator(".device-push button:visible")).toHaveCount(0);
+  await page.getByRole("switch", { name: "返信待ち" }).click();
+  await expect(page.locator("#notice-status")).toContainText("オフにしました");
+  await capture(page, "push-denied");
+});
+
+test("iPhoneのブラウザではホーム画面からの起動を案内し、許可を求めない", async ({ page }) => {
+  await setup(page, "push-ios-home");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile",
+    });
+  });
+  await page.goto("/?ios#notifications");
+  await expect(page.locator(".device-push")).toContainText("ホーム画面に追加");
+  await expect(page.locator(".device-push button:visible")).toHaveCount(0);
+  await capture(page, "push-ios");
+});
+
+test("Chromiumが実際のService Workerで固定文面の通知を1件表示する", async ({ page, context }) => {
+  // Deliver locally to the installed worker. No subscription or external network.
+  await context.grantPermissions(["notifications"]);
+  await page.goto("/login");
+  const origin = new URL(page.url()).origin;
+  const session = await context.newCDPSession(page);
+  let registrationId = "";
+  session.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => {
+    for (const item of registrations) {
+      if (!item.isDeleted && item.scopeURL === origin + "/") registrationId = item.registrationId;
+    }
+  });
+  await session.send("ServiceWorker.enable");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/push-sw.js");
+    await navigator.serviceWorker.ready;
+  });
+  await expect.poll(() => registrationId).not.toBe("");
+  await session.send("ServiceWorker.deliverPushMessage", {
+    origin,
+    registrationId,
+    data: "この内容は通知しない",
+  });
+  const messages = () =>
+    page.evaluate(async () => {
+      const worker = await navigator.serviceWorker.ready;
+      const notifications = await worker.getNotifications();
+      return notifications.map(({ title, body, tag }) => ({ title, body, tag }));
+    });
+  await expect.poll(messages).toEqual([
+    {
+      title: "TAKA",
+      body: "ハヤテからのお知らせです。タップしてTodoを確認できます。",
+      tag: "taka-question",
+    },
+  ]);
+  await page.evaluate(async () => {
+    for (const item of await (await navigator.serviceWorker.ready).getNotifications()) item.close();
+  });
 });

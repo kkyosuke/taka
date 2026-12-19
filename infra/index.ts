@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { findZoneId } from "./zone.ts";
 import { deployment } from "./config.ts";
+import { pushKey } from "./vapid.ts";
 
 const cfg = deployment(process.env, pulumi.getStack());
 const { accountId, origin } = cfg;
@@ -105,7 +106,7 @@ function deploy(
     versions: [{ versionId: version.id, percentage: 100 }],
   });
 }
-const secret = (name: string, value: string) => ({
+const secret = (name: string, value: pulumi.Input<string>) => ({
   name,
   type: "secret_text",
   text: pulumi.secret(value),
@@ -155,7 +156,7 @@ const live = deploy("web", web, {
         ]
       : []),
     secret("BETTER_AUTH_SECRET", cfg.auth),
-    ...(process.env.TAKA_VAPID_JWK ? [secret("TAKA_VAPID_JWK", process.env.TAKA_VAPID_JWK)] : []),
+    secret("TAKA_VAPID_JWK", pushKey(process.env.TAKA_VAPID_JWK)),
     secret("TAKA_CRON_SECRET", cfg.cron),
     {
       type: "send_email",

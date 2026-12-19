@@ -2,6 +2,8 @@
 # Only the local filesystem backend and fictitious credentials are used.
 set -euo pipefail
 cd "$(dirname "$0")"
+mkdir -p dist
+bash tests/vapid.sh
 state=$(mktemp -d)
 export PULUMI_BACKEND_URL="file://$state" PULUMI_CONFIG_PASSPHRASE=test-only PULUMI_SKIP_UPDATE_CHECK=true
 export CLOUDFLARE_API_TOKEN=0000000000000000000000000000000000000001
