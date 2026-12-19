@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e13366cd-17ff-4627-ba3c-01e844dfa5b3",
-  "prevId": "f989055f-0b5f-4043-8283-f14c39497b71",
+  "id": "f989055f-0b5f-4043-8283-f14c39497b71",
+  "prevId": "33c63136-e8cd-4635-9f9c-0612aac0faa3",
   "tables": {
     "attachment_cleanup": {
       "name": "attachment_cleanup",
@@ -2325,94 +2325,6 @@
         }
       }
     },
-    "push_subscription": {
-      "name": "push_subscription",
-      "columns": {
-        "endpoint": {
-          "name": "endpoint",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "next_at": {
-          "name": "next_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        }
-      },
-      "indexes": {
-        "push_user_idx": {
-          "name": "push_user_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        },
-        "push_due_idx": {
-          "name": "push_due_idx",
-          "columns": [
-            "next_at"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "push_subscription_user_id_user_id_fk": {
-          "name": "push_subscription_user_id_user_id_fk",
-          "tableFrom": "push_subscription",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "push_subscription_event_id_task_event_id_fk": {
-          "name": "push_subscription_event_id_task_event_id_fk",
-          "tableFrom": "push_subscription",
-          "tableTo": "task_event",
-          "columnsFrom": [
-            "event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "system_log": {
       "name": "system_log",
       "columns": {
@@ -3149,6 +3061,13 @@
         "hayate_until": {
           "name": "hayate_until",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "hayate_decision": {
+          "name": "hayate_decision",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

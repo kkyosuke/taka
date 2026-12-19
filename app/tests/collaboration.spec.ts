@@ -139,19 +139,26 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
   }
 });
 
-test("テンプレートの保存と再利用だけでは登録しない", async ({ page }) => {
+test("作成画面はテンプレートを読み込まず、保存済みデータは維持する", async ({ page }) => {
   await login(page, "templates@example.test");
+  const templates = "/api/tasks/templates";
+  const response = await page.request.post(templates, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { name: "週報", quick: true, description: "今週のまとめを作る", priority: "normal" },
+  });
+  expect(response.status()).toBe(201);
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes(templates)) requests.push(request.url());
+  });
   await page.goto("/#create");
   const form = page.locator("#create-editor");
-  await form.getByLabel("やりたいこと").fill("今週のまとめを作る");
-  await form.getByText("依頼テンプレート").click();
-  await form.getByLabel("テンプレート名").fill("週報");
-  await form.getByText("今の内容を保存").click();
-  await expect(form.getByText("保存しました。")).toBeVisible();
-  await page.reload();
-  await form.getByText("依頼テンプレート").click();
-  await form.getByText("週報", { exact: true }).click();
-  await expect(form.getByLabel("やりたいこと")).toHaveValue("今週のまとめを作る");
+  await form.getByLabel("やりたいこと").fill("テスト");
+  await expect(form.getByText(/テンプレート/)).toHaveCount(0);
+  await form.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await expect(form.getByText(/テンプレート/)).toHaveCount(0);
+  expect(requests).toEqual([]);
+  expect((await (await page.request.get(templates)).json()).templates[0].name).toBe("週報");
   expect((await (await page.request.get("/api/tasks")).json()).tasks).toEqual([]);
 });
 
