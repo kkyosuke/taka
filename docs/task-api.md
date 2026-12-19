@@ -46,7 +46,7 @@ unset TAKA_API_KEY
 - `permission` は `permissionDecision`（allow / deny）が必須です。実行許可を成果承認には使いません。
 - `text` と `choice` は本文が必須で、判断項目を受け付けません。種類指定時は choice のみ `replyOptions` が必須で2〜4件、他の種類では指定できません。
 
-質問の種類を省略した場合は、`POST /:id/replies` に `reviewDecision` を省略するか、`"approve"`（承認）・`"request_changes"`（修正依頼）のいずれかを明示できます。確認結果を選んだときは `message` を省略でき、その場合は対応するラベルが履歴本文になります。通常返信は本文必須です。既存の質問 ID、版、本人・ボード境界、再開のルールは変わりません。MCP の `get_task` の reply イベントから `reviewDecision` を読みます。`null` の場合は通常返信です。確認結果によってタスクを自動完了しません。
+種類を省略した質問では、通常返信と任意の `reviewDecision` を受け付けます。判断を選ぶと `message` は任意で、空なら判断のラベルが本文になります。MCP の `get_task` では reply イベントの `reviewDecision` と `permissionDecision` を確認します。両方が `null` の場合が通常返信です。本文から判断を推定しません。承認だけで自動完了することもありません。
 
 ### 承認を必須にする成果確認
 
@@ -60,7 +60,7 @@ unset TAKA_API_KEY
 
 | メソッドとパス | 利用者 | 引数と結果 |
 | --- | --- | --- |
-| GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`parentId`、`priority`、`q`（タイトル・説明・最新本文）、`claimable_only=true` を組み合わせられる |
+| GET （ルート） | 両方 | `{tasks: [...]}`。任意の `status`、`agentId`、`projectId`、`parentId`、`priority`、`q`（タイトル・説明・過去のイベント本文を含む）、`claimable_only=true` を組み合わせられる。[一覧の絞り込み](#一覧の絞り込み)も参照 |
 | GET /projects | 両方 | `{projects: [...]}`。有効なタグの ID、名前、色 |
 | GET /:id | 両方 | タスクと古い順の `events` |
 | POST /requests | 人 | `requestId`（フォームごとに発行した小文字の UUID v4）、`title`（160 字まで）、任意の `description`（10,000 字まで）と `projectId`。同じボード・同じ ID・同じ内容の再送も元のタスク詳細を 201 で返す。内容が異なれば 409 |
@@ -83,7 +83,7 @@ unset TAKA_API_KEY
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
 
-`POST /:id/questions` の `replyOptions` は人に提示する返信候補の配列（1〜4件、各80文字以内の1行、前後の空白を除いて重複不可）。候補がなければフィールドを省略する。質問イベントとその質問が最新の間のタスクに `replyOptions` を返す。候補がない場合は `null`。返信には人が確定した `message` を送る。
+`POST /:id/questions` の `replyOptions` は1件につき80文字以内の1行とし、前後の空白を除いて同じになる候補は指定できない。種類を省略した質問では任意で1〜4件を指定できる。種類を指定した場合は[確認結果を添える返信](#確認結果を添える返信)の条件に従う。質問イベントとその質問が最新の間のタスクに `replyOptions` を返す。候補がない場合は `null`。候補を選んだだけでは返信にならない。
 
 Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依頼時刻になる。AI 登録分と定期予定の子では `requestUpdatedAt` は null。依頼の編集では履歴の `version` を進めない。更新成功時はタスクの詳細を返す。状態は `pending`、`in_progress`、`waiting_for_input`、`completed`、`cancelled`。報告などのイベントを追加するたびに `version` が 0 から 1 ずつ増える。本文は空白のみ不可、5,000 字まで。時刻は UTC で返し、画面では日本時間で表示する。
 
@@ -122,6 +122,15 @@ AI が作業報告・確認依頼・再開・完了を保存するときは、�
 | PATCH /:id/attachments/:fileId | `{shared: true}` で現在および将来の担当 AI に共有。false で共有終了。GET /:id/attachments?artifacts=1 は AI 提出物を新しい順に取得 |
 | GET /templates、POST /templates、DELETE /templates/:id | 作成方法別テンプレートの一覧、保存、削除。保存内容は name、quick、title、description、priority、projectId |
 
-担当予定の AI は `GET /?assigned_only=true` で自分宛てかつ今着手可能な未着手タスクだけを取得する。手動の担当解除を含めて引き受け時に再検証するには `assignedOnly: true` を送る。AI 向け一覧と詳細の `isAssignedToMe` は自分が担当予定かを示し、予定時刻前でも true になり得る。
+### 一覧の絞り込み
 
-担当 AI は `GET /?mine_only=true` で自身の担当に絞れ、`isAssignee` で担当変更を検知できる。返信後に1時間以上再開がない場合は `resumeOverdue` を返す。進捗・返信後の再開には `nextUpdateMinutes` を指定できる。添付の HTTP ルートは引き続き利用者専用。担当 AI は [MCP](mcp.md) を利用する。
+| 条件 | 利用者 | 取得するタスク |
+| --- | --- | --- |
+| `claimable_only=true` | 人・AI | 現在着手できるタスク。通常の未割当依頼も含む。振り分け前の受付依頼は対象外で、引き受けを試みると 409 になる |
+| `assigned_only=true` | AI | 自分が担当予定で、今着手できる未着手タスク |
+| `mine_only=true` | AI | 引き受け後、自分が担当するタスク。進行中だけに限定するには `status=in_progress` を併用する |
+| `awaiting_agent_only=true` | AI | 自分宛ての回答を受けて再開を待つタスク |
+
+人のセッションで AI 専用の条件を有効にすると 403 になる。AI 向け一覧と詳細の `isAssignedToMe` は担当予定を示し、予定時刻前でも true になり得る。引き受け時にも担当を再検証するには `assignedOnly: true` を送る。着手後は `isAssignee` で担当変更を検知できる。
+
+返信後に1時間以上再開がない場合は `resumeOverdue` を返す。進捗・返信後の再開には `nextUpdateMinutes` を指定できる。添付の HTTP ルートは引き続き利用者専用。担当 AI は [MCP](mcp.md) を利用する。
