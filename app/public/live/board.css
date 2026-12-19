@@ -1532,7 +1532,7 @@ taka-install {
 
 @media (max-width: 800px) {
   body[data-authenticated] main { margin-top: 10px; }
-  /* Balance visible gaps around the 64px orb and 23px line icons.
+  /* Balance visible gaps around the 76px orb and 23px line icons.
      Giving the center 30px extra adds 18.75px between icon centers. */
   body[data-authenticated] nav {
     display: grid;

@@ -626,6 +626,7 @@ function route() {
   }
   document.title = "taka | " + (setting || pages[page]);
   if (currentPage !== page) {
+    if (currentPage === "todo") window.takaTodoFlight?.leave();
     const leftCreate = currentPage === "create";
     if (leftCreate) liveBoard?.unmountCreate();
     if (page !== "tasks") taskFilterBar.close();

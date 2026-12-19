@@ -106,8 +106,15 @@ test("長い質問でも返信欄と送信ボタンが見える最小限だけ�
   const reply = page.getByRole("textbox");
   const send = page.locator('#cards .deck form button[type="submit"]');
   const main = page.locator("main");
+  const expectNavClearance = async () => {
+    const orb = nav.locator(".home-icon");
+    await expect(orb).toBeVisible();
+    // Leave 5px above the raised orb, including the bottom safe area in the measurement.
+    const clearance = await orb.evaluate(el => innerHeight - el.getBoundingClientRect().top + 5);
+    await expect(main).toHaveCSS("padding-bottom", `${clearance}px`);
+  };
   await expect(reply).toBeVisible();
-  await expect(main).toHaveCSS("padding-bottom", "85px");
+  await expectNavClearance();
   // The long question is now collapsed by default; exercise the long layout.
   const questionToggle = page.locator("#cards .deck .todo-question-toggle");
   await expect(questionToggle).toHaveAttribute("aria-expanded", "false");
@@ -146,6 +153,6 @@ test("長い質問でも返信欄と送信ボタンが見える最小限だけ�
   await expect.poll(async () => (await geometry()).scroll).toBeLessThan(settled - 50);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(nav).toBeVisible();
-  await expect(main).toHaveCSS("padding-bottom", "85px");
+  await expectNavClearance();
   await expect(reply).toHaveValue("下書きを残す");
 });

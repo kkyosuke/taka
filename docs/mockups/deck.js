@@ -25,6 +25,7 @@ function setupTodoHawk(icon) {
   const isTodo = () => link.getAttribute("aria-current") === "page";
   const blocked = () =>
     !phone.matches || reducedMotion.matches || document.hidden ||
+    (window.takaTodoFlight && isTodo()) ||
     document.body.classList.contains("todo-keyboard-open") ||
     document.activeElement?.matches(".reply :is(textarea, input, select)") ||
     icon.classList.contains("steering");
