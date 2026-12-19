@@ -25,6 +25,7 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   await authenticate(page, "legal@example.test");
   await expect(page.getByRole("heading", { name: "ご利用前の確認" })).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(page.getByRole("checkbox").first()).toBeEnabled();
   await capture(page, "legal-new-390");
   const origin = new URL(page.url()).origin;
   const get = async () => (await api.get("/api/legal")).json();
@@ -109,6 +110,7 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
     fullPage: true,
   });
   await expect(page.getByText("同意済み")).toBeVisible();
+  await expect(page.getByRole("checkbox")).toBeEnabled();
   await capture(page, "legal-one-1280");
   await page.getByRole("checkbox").check();
   await page.route("**/api/legal", (route) => route.abort(), { times: 1 });
