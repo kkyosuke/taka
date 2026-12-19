@@ -940,6 +940,17 @@ taka-install {
     font-size: 11px;
   }
 }
+/* Leave the install label and all three 44px header controls intact. */
+@media (max-width: 400px) {
+  body[data-installable]:has(#load-state[hidden]):has(#page-settings[hidden])
+    .bar .brand {
+    gap: 0;
+  }
+  body[data-installable]:has(#load-state[hidden]):has(#page-settings[hidden])
+    .bar .brand img:last-child {
+    width: clamp(0px, calc(100vw - 348px), 66px);
+  }
+}
 .install-guide {
   width: min(340px, 92vw);
   padding: 24px;

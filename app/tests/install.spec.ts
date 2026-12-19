@@ -46,6 +46,10 @@ test.describe("iPhone", () => {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(chip(page)).toBeInViewport({ ratio: 1 });
+      await expect(closeChip(page)).toBeInViewport({ ratio: 1 });
+      const help = page.getByRole("button", { name: "ハヤテに聞く", exact: true });
+      await expect(help).toBeInViewport({ ratio: 1 });
+      expect((await help.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       await expect(page.locator("#profile")).toBeInViewport({ ratio: 1 });
       for (const element of [
         reply,
