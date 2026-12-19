@@ -154,6 +154,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     "/",
     "/login",
     "/api/tasks",
+    "/api/release",
     "/oauth/authorize",
     "/favicon.ico",
     "/brand/icon.svg",
@@ -167,6 +168,9 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
   await check("/brand/icon.svg", 200);
+  const release = await check("/api/release", 200);
+  assert.equal(release.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await release.json(), JSON.parse(readFileSync(".generated/release.json", "utf8")));
   assert.match((await check("/push-sw.js", 200)).headers.get("content-type"), /javascript/);
   const send = (email, status) =>
     post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);

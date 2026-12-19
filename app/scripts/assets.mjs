@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { companions, defaultCompanion } from "./companions.mjs";
+import { deploymentRelease } from "./deployment-release.mjs";
 import {
   copyFile,
   mkdir,
@@ -153,6 +154,7 @@ const todoCompact = `<div id="todo-compact-status">
     <a id="todo-compact-setup" href="#agents" hidden>AI エージェントを登録する →</a>
   </div>
 </div>`;
+const release = deploymentRelease(process.env);
 const board = demo
   .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
   .replace('id="profile-name">Kyosuke', 'id="profile-name">')
@@ -175,6 +177,9 @@ ${filterCss}</style>`)
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="theme-color" content="#ffffff">
       <meta name="apple-mobile-web-app-title" content="TAKA">
+      ${release ? `<meta name="taka-release" content="${release.sequence}:${release.revision}">
+      <link rel="stylesheet" href="/live/release-notice.css">
+      <script type="module" src="/live/release-notice.js"></script>` : ""}
       <script type="module" src="/live/install.js"></script></head>`,
   )
   .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/demo/app.js">')
@@ -224,6 +229,7 @@ ${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.
   );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
+await writeFile(".generated/release.json", JSON.stringify(release));
 
 // Keep the standalone landing page usable from docs/ without an app server.
 await mkdir("public/site", { recursive: true });
