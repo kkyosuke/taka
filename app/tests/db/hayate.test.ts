@@ -16,12 +16,14 @@ test("昨夜はJST18時以上6時未満、回答後は人の判断に含めな�
   assert.equal(query(data, " ")[1].length, 0);
 });
 
-test("ねぎらいよりも今日の期限と停滞への注意を優先する",()=>{
+test("モバイルの挨拶は、停滞を重複表示せず、期限とねぎらいは残す",()=>{
   const mood=runInNewContext(readFileSync("public/live/hayate.js","utf8")+"\nhayateReaction");
   const today="2026-12-20", done={status:"completed",completedAt:"2026-12-20T00:00Z"};
   assert.equal(mood({today,tasks:[done]})[0],"celebrate");
   assert.equal(mood({today,tasks:[done,{dueOn:today}]})[0],"watch");
-  assert.match(mood({today,tasks:[done,{dueOn:today},{stalled:true}]})[1],/進み具合/);
+  assert.match(mood({today,tasks:[done,{dueOn:today},{stalled:true}]})[1],/今日が期限/);
+  assert.equal(mood({today,tasks:[{stalled:true}]})[0],"rest");
+  assert.equal(query({today,tasks:[{stalled:true}]}, "停滞")[1].length, 1);
   assert.equal(mood({today,tasks:[]})[0],"rest");
 });
 

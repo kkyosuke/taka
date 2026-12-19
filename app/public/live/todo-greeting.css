@@ -9,9 +9,8 @@
     color: #163568;
     isolation: isolate;
   }
-  #page-todo:has(:is(#work-queue, #todo-notices):not([hidden])) #todo-compact-status {
-    min-height: auto;
-  }
+  /* On mobile, the task list and Notices tab own these secondary panels. */
+  #page-todo :is(#work-queue, #todo-notices) { display: none; }
   .hayate-bubble {
     position: relative;
     width: fit-content;
