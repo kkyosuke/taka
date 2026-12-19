@@ -1,13 +1,25 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   if (!sky) return;
+  const chromeTheme = document.querySelector('meta[name="theme-color"]');
+  const defaultChromeColor = chromeTheme?.content;
+  const mobile = matchMedia("(max-width: 800px)");
+  function updateChromeColor() {
+    if (!chromeTheme) return;
+    const color = mobile.matches && sky.dataset.light === "night"
+      ? getComputedStyle(document.documentElement).getPropertyValue("--board-night-surface").trim()
+      : defaultChromeColor;
+    if (color && chromeTheme.content !== color) chromeTheme.content = color;
+  }
   function updateLight() {
     const hour = new Date().getHours();
     const setting = sky.dataset.theme;
     sky.dataset.light = setting === "dark" ? "night" : setting === "light" ? "day"
       : hour < 5 || hour >= 19 ? "night"
       : hour < 9 ? "morning" : hour < 16 ? "day" : "evening";
+    updateChromeColor();
   }
+  mobile.addEventListener("change", updateChromeColor);
   updateLight();
   setInterval(updateLight, 60000);
   document.addEventListener("visibilitychange", updateLight);

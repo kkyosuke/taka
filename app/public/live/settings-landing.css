@@ -173,7 +173,7 @@
   }
   html:has(#page-settings:is(:not([hidden]),.settings-departure) .settings-scene) {
     --scene-height:clamp(145px,min(30dvh,61vw),245px);
-    --settings-clearance:calc(110px + env(safe-area-inset-bottom));
+    --settings-clearance:calc(110px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
     scroll-padding-block:calc(var(--board-header-offset) + var(--scene-height) + 4px) var(--settings-clearance);
   }
   html:has(#settings-content #display-settings) {

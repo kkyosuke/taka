@@ -72,8 +72,9 @@
     &::before, &::after, & .precipitation { opacity:.18; }
   }
 
+  :root { --board-night-surface:#182a4a; }
   body:has(> #mobile-sky[data-light=night]) {
-    --surface:#182a4a;
+    --surface:var(--board-night-surface);
     --edge:#354e76;
     --bright:#f0f5ff;
     --soft:#bfd1ed;
