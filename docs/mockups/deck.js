@@ -423,7 +423,7 @@ function renderDeck(waiting) {
   <div class="deck">
    <div class="parcel">
     <article class="card">
-      ${liveBoard ? `<img class="todo-perched-bird" src="${window.takaCompanion.current.front}" data-companion-image="front" width="54" height="54" alt="" draggable="false">` : ""}
+      ${liveBoard ? `<img class="todo-perched-bird" src="${window.takaCompanion.current.front}" data-companion-image="front" width="54" height="54" alt="" draggable="false"><button type="button" class="todo-perched-react" data-companion-label="{name}に声をかける" aria-label="${window.takaCompanion.current.name}に声をかける"></button>` : ""}
       <a href="${link(task, "todo")}" class="cardtitle">
         <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
       </a>

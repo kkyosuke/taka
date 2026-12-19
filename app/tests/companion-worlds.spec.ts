@@ -48,7 +48,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await page.reload();
   await expect(greeting).toHaveText("ひと休みしよう。");
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
-  await expect(page.locator("#todo-greeting-replay")).toBeDisabled();
+  await expect(page.locator("#todo-greeting-replay")).toBeEnabled();
   await expect(page.locator(".todo-flight-stage, .todo-confetti")).toHaveCount(0);
   expect(await status.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
   await capture(page, "nagi-night");
