@@ -12,6 +12,19 @@ const priorityLabels = {
   normal: "通常",
   low: "低",
 };
+function geminiStatus(t) {
+  const running = t.hayate === "classifying";
+  return {
+    off: "Gemini オフ",
+    waiting: running ? "Gemini 確認前" : "Gemini 未実行",
+    checking: running ? "Gemini に確認中" : "Gemini 結果不明",
+    skipped: "Gemini 未実行",
+    unavailable: "Gemini 利用不可",
+    confirmed: "Gemini 確認済み",
+    declined: "Gemini 見送り",
+    failed: "Gemini 確認失敗",
+  }[t.hayateDecision?.gemini] || "Gemini 結果不明";
+}
 function planLabels(t, full = false) {
   const labels = [];
   const reason = waitingReason(t);
@@ -20,6 +33,8 @@ function planLabels(t, full = false) {
   if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
   if (!reason && t.intake && t.status === "pending" && !t.assignedAgentId)
     labels.push(`<span class="plan-label">${t.hayate === "classifying" ? "分類中" : t.hayate === "manual" ? "担当待ち" : "受付中"}</span>`);
+  if (!full && t.status === "pending" && t.hayateDecision && !["off", "waiting"].includes(t.hayateDecision.gemini))
+    labels.push(`<span class="plan-label">${geminiStatus(t)}</span>`);
   if (full || t.priority !== "normal")
     labels.push(
       `<span class="plan-label ${t.priority}">優先度 ${priorityLabels[t.priority]}</span>`,
