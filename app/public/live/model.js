@@ -94,6 +94,8 @@ window.takaBoard = (() => {
     const response = await fetch("/api/tasks/" + path, {
       method,
       cache: "no-store",
+      // Allow a stalled read to finish before the next 15-second poll.
+      signal: path === "board" && method === "GET" ? AbortSignal.timeout(12000) : undefined,
       headers: { "Content-Type": "application/json" },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
@@ -479,7 +481,13 @@ window.takaBoard = (() => {
       alert.hidden = false;
     }
   }
-  let hayatePoll, activeBoardRead;
+  let hayatePoll, activeBoardRead, pullRefresh;
+  function editingBoard() {
+    return sending ||
+      $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
+      document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
+      $("#cards .outgoing");
+  }
   function syncAfterSave() {
     // A successful write must never be retried or discard another form's draft.
     return sync(true, { saved: true });
@@ -494,11 +502,8 @@ window.takaBoard = (() => {
     }
     if (
       !force &&
-      (sending ||
-        $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
+      (editingBoard() ||
         document.hidden ||
-        document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
-        $("#cards .outgoing") ||
         (currentPage === "settings" &&
           (location.hash !== "#agents" ||
             document.querySelector("dialog[open]"))))
@@ -519,14 +524,7 @@ window.takaBoard = (() => {
     try {
       const snapshot = await api("board");
       if (ticket !== generation) return;
-      if (
-        !force &&
-        (sending ||
-          $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
-          document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
-          $("#cards .outgoing"))
-      )
-        return;
+      if (!force && editingBoard()) return;
       const { todoNotices = [], ...snapshotContent } = snapshot;
       clearTimeout(hayatePoll);
       if (snapshot.tasks.some((task) => task.hayate === "classifying"))
@@ -534,6 +532,7 @@ window.takaBoard = (() => {
       renderNotices(todoNotices);
       const serialized = JSON.stringify(snapshotContent);
       $("#load-state").hidden = true;
+      pullRefresh?.recovered();
       const recovered = boardRefreshFailed;
       boardRefreshFailed = false;
       if (!force && serialized === lastSnapshot) {
@@ -996,7 +995,7 @@ window.takaBoard = (() => {
     setDate();
     refresh();
     route();
-    installBoardPullRefresh(() => sync(false, { manual: true }));
+    pullRefresh = installBoardPullRefresh(() => sync(false, { manual: true }));
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());
@@ -1014,6 +1013,7 @@ window.takaBoard = (() => {
     assignmentButton,
     sync,
     syncAfterSave,
+    resetPullRefresh: () => pullRefresh?.reset(),
     isReady: () => !!data,
     overview: () => data && !boardRefreshFailed ? data : null,
     searchConversation,
