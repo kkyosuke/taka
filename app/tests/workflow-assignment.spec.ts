@@ -4,7 +4,11 @@ import { setup, capture } from "./workflow";
 test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと担当指定を維持する", async ({page}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const {agent, api} = await setup(page, "assignment-choice");
-  await page.reload();
+  await page.goto("/account");
+  const routing = page.getByRole("switch", {name: "ハヤテに自動で割り振ってもらう"});
+  await expect(routing).toBeEnabled();
+  await routing.check();
+  await page.goto("/#tasks");
   const add = page.locator("#mobile-new-request");
   await add.click();
   const form = page.locator("#create-editor");
@@ -24,6 +28,7 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await submit.click();
   const response = await saved;
   expect(response.request().postDataJSON()).not.toHaveProperty("assignedAgentId");
+  expect(response.request().postDataJSON()).toHaveProperty("autoAssign", true);
   expect(await response.json()).toMatchObject({ hayate: "classifying", assignedAgentId: null });
   await expect(page).toHaveURL(/#tasks\//);
   await add.click();
@@ -32,7 +37,9 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await expect(assignee).toHaveValue(agent.id);
   await assignee.scrollIntoViewIfNeeded();
   await capture(page, "assignment");
+  const detailedSaved = page.waitForResponse(r => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
   await submit.click();
+  expect((await detailedSaved).request().postDataJSON()).not.toHaveProperty("autoAssign");
   await expect(page).toHaveURL(/#tasks\//);
   expect((await api("?assigned_only=true")).tasks).toMatchObject([
     { title: "公開前のリンク確認", assignedAgentId: agent.id },

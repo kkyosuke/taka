@@ -323,6 +323,27 @@ test("Gemini consent applies only to a newly inserted quick request on this boar
   assert.deepEqual(approvals, [false, true, false]);
 });
 
+test("QUICK opt-out and manual assignment never start automatic routing, even with valid external consent", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
+  const started: boolean[] = [];
+  const save = (input: Record<string, unknown>) => saveRequest(f.db, f.owner, {
+    quickText: "一覧を整理", requestId: crypto.randomUUID(), geminiBoardId: f.owner.boardId, ...input,
+  }, undefined, (_, external) => started.push(external));
+  const off = await save({ autoAssign: false });
+  assert.equal(off.intake, false);
+  assert.equal(off.projectId, null);
+  assert.equal(off.assignedAgentId, null);
+  assert.notEqual(off.hayate, "classifying");
+  const manual = await save({ autoAssign: true, assignedAgentId: f.runner.agentId });
+  assert.equal(manual.intake, false);
+  assert.equal(manual.projectId, null);
+  assert.equal(manual.assignedAgentId, f.runner.agentId);
+  assert.deepEqual(started, []);
+  await assert.rejects(save({ autoAssign: "false" }), { status: 400 });
+  await save({ autoAssign: true });
+  assert.deepEqual(started, [true]);
+});
+
 test("only a new quick request starts Hayate, then only the selected AI can claim it", async (t) => {
   const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
   await f.completed(); await f.completed();

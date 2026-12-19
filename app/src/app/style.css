@@ -373,6 +373,42 @@ main:has(.legal-document) {
   accent-color: var(--blue);
   flex-shrink: 0;
 }
+.routing-preference input[role="switch"] {
+  appearance: none;
+  width: 42px;
+  height: 24px;
+  display: grid;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid #657485;
+  border-radius: 20px;
+  background: #657485;
+}
+.routing-preference input[role="switch"]::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+}
+.routing-preference input[role="switch"]:checked {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.routing-preference input[role="switch"]:checked::before { justify-self: end; }
+.routing-preference input[role="switch"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.routing-provider {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 8px;
+}
+@media (forced-colors: active) {
+  .routing-preference input[role="switch"] { appearance: auto; width: 21px; height: 21px; }
+  .routing-preference input[role="switch"]::before { content: none; }
+}
 .legal-item .accepted {
   color: #036347;
   font-weight: bold;

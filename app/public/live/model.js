@@ -952,6 +952,7 @@ window.takaBoard = (() => {
     progress: id => progress.get(id),
     availableAgents: () => data?.agents ?? [],
     snoozed: () => data?.snoozed ?? [],
+    boardId: () => data?.boardId,
     geminiBoardId: () => data?.geminiBoardId,
     initialPanel,
     showTodoLoading,

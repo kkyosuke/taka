@@ -24,6 +24,21 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   await expect(pause).toBeVisible();
   await expect(card.getByRole("button", { name: /サブタスクを追加/ })).toBeVisible();
   await expect(cancel).toBeVisible();
+  const add = card.getByRole("button", { name: /サブタスクを追加/ });
+  const consolidate = duplicate.getByRole("button", { name: "同じ作業のタスクをまとめる" });
+  for (const action of [pause, add, cancel, consolidate, attachments.getByLabel("ファイルを選ぶ")]) {
+    await expect(action).toBeVisible();
+    const box = await action.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+  }
+  for (const action of [pause, add, cancel, consolidate]) {
+    await expect(action.locator(".detail-action-label svg")).toBeVisible();
+  }
+  await expect(cancel.locator(".detail-action-label")).toHaveText("中止");
+  expect((await consolidate.boundingBox())?.height).toBe(44);
+  await expect(duplicate.getByRole("heading", { name: "同じ作業のまとめ" }).locator(".detail-action-full")).toBeHidden();
+  await expect(attachments.locator(".attachment-pick-short svg")).toBeVisible();
   await expect(duplicate.locator(".detail-utility-count")).toHaveText("0件");
   await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeHidden();
   await expect(attachments.locator(".detail-utility-count")).toHaveText("0件");
@@ -45,10 +60,22 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
     expect(dialog.message()).toContain("外部処理は直接停止できません");
     await dialog.accept();
   });
-  await pause.click();
+  const beforeToggle = await pause.boundingBox();
+  await pause.focus();
+  await page.keyboard.press("Enter");
   await expect(restart).toBeVisible();
+  await expect(restart).toBeFocused();
+  const afterToggle = await restart.boundingBox();
+  expect(afterToggle?.x).toBe(beforeToggle?.x);
+  expect(afterToggle?.width).toBe(beforeToggle?.width);
+  await expect(restart.locator(".detail-action-label")).toHaveText("再開");
+  await expect(card.getByText("一時停止中", { exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
+  if (evidence) {
+    await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await card.screenshot({ path: evidence + "/mobile-390-paused.png", animations: "disabled" });
+  }
   const file = attachments.getByLabel("ファイルを選ぶ");
   await file.setInputFiles({ name: "検証用メモ.html", mimeType: "text/html", buffer: Buffer.from("<p>合成の資料</p>") });
   await expect(attachments.locator(".attachment-hint")).toContainText("共有中のファイルは引き継ぎ先の AI も閲覧できます");
@@ -69,6 +96,9 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   await page.setViewportSize({ width: 1200, height: 840 });
   await expect(title).toBeHidden();
   await expect(card).toHaveCSS("display", "contents");
+  await expect(pause.locator(".detail-action-label")).toBeHidden();
+  await expect(add.locator(".detail-action-full")).toBeVisible();
+  await expect(attachments.locator(".attachment-pick-full")).toBeVisible();
   await expect(pause).toBeVisible();
   await expect(attachments.locator(".attachment-hint")).toBeVisible();
   await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeVisible();

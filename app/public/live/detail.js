@@ -67,6 +67,8 @@ function hayateSummary(task) {
   </section>`;
 }
 let detailRequest = 0;
+let restoreWorkToggleFor;
+const workToggle = '[data-work="pause"], [data-work="restart"]';
 document.querySelector("#w02").addEventListener("click", (event) => {
   if (event.target.closest(".w-return")) goBack();
   if (event.target.closest(".detail-question-jump")) {
@@ -143,6 +145,10 @@ async function openTask(row, origin) {
     // Keep the FileList and any in-flight upload across same-task refreshes.
     const upload = same && dialog.querySelector(".task-attachments:has(.attachment-selection:not([hidden]))");
     const attachmentHelpOpen = same && Boolean(dialog.querySelector(".attachment-rules[open]"));
+    const active = document.activeElement;
+    const restoreToggle = same && matchMedia("(max-width: 800px)").matches &&
+      ((active?.matches(workToggle) && active.matches(":focus-visible")) || (active === document.body && restoreWorkToggleFor === row.id));
+    if (restoreWorkToggleFor === row.id) restoreWorkToggleFor = undefined;
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}
       ${titleBar(escapeHtml(task.title))}
@@ -192,6 +198,7 @@ async function openTask(row, origin) {
     else bindAttachments(task);
     bindFollowups(task);
     bindDrafts(dialog);
+    if (restoreToggle) dialog.querySelector(workToggle)?.focus({ preventScroll: true });
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
@@ -216,12 +223,25 @@ const detailUtilityIcons = {
   file: "M6 3h8l4 4v14H6z M14 3v5h4",
   image: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 5 M15 9h.01",
   plus: "M12 5v14M5 12h14",
+  pause: "M9 5H6v14h3z M18 5h-3v14h3z",
+  play: "M8 5l11 7-11 7z",
+  stop: "M6 6h12v12H6z",
+  retry: "M20 10a8 8 0 1 0-.7 6 M20 4v6h-6",
+  clip: "M9 13l5-5a2 2 0 0 1 3 3l-7 7a4 4 0 0 1-6-6l7-7a6 6 0 0 1 9 8l-7 7",
+  chevron: "M9 6l6 6-6 6",
 };
 
-function detailUtilityHeader(id, title, glyph, count, action) {
+// The same control keeps its handler, accessible name and tab order at both widths.
+function detailActionLabel(glyph, short, full, trailing = false) {
+  const glyphHtml = '<span class="detail-action-label' + (trailing ? ' detail-action-trailing' : '') + '">' + icon(detailUtilityIcons[glyph]);
+  if (short === full) return glyphHtml + '</span>' + full;
+  return '<span class="detail-action-full">' + full + '</span>' + glyphHtml + '<span>' + short + '</span></span>';
+}
+
+function detailUtilityHeader(id, title, glyph, count, action, short) {
   return `<div class="detail-utility-head">
     <span class="detail-utility-icon" aria-hidden="true">${icon(detailUtilityIcons[glyph])}</span>
-    <h2 id="${id}">${title}</h2><span class="detail-utility-count">${count}</span>
+    <h2 id="${id}"${short ? ' aria-label="' + title + '"' : ""}>${short ? '<span class="detail-action-full">' + title + '</span><span class="detail-action-label" aria-hidden="true">' + short + '</span>' : title}</h2><span class="detail-utility-count">${count}</span>
     ${action}
   </div>`;
 }
@@ -233,9 +253,9 @@ function duplicateSection(group) {
   const count = group.members.length + Number(Boolean(group.representativeId));
   const select = group.representativeId ? "代表タスクを変更" : "同じ作業のタスクをまとめる";
   const action = !group.members.length
-    ? `<button class="detail-utility-action" type="button" data-duplicate-select aria-label="${select}">${group.representativeId ? "変更" : "まとめる"}</button>` : "";
+    ? `<button class="detail-utility-action" type="button" data-duplicate-select aria-label="${select}">${detailActionLabel("chevron", group.representativeId ? "変更" : "まとめる", group.representativeId ? "変更" : "まとめる", true)}</button>` : "";
   return `<section class="task-duplicates detail-utility" aria-labelledby="duplicate-heading">
-    ${detailUtilityHeader("duplicate-heading", "同じ作業のまとめ", "group", count + "件", action)}
+    ${detailUtilityHeader("duplicate-heading", "同じ作業のまとめ", "group", count + "件", action, "まとめ")}
     ${group.representative ? `<ul class="detail-utility-list"><li>${relatedLink(group.representative, true)} <button class="detail-utility-quiet" type="button" data-duplicate-detach aria-label="まとめを解除">解除</button></li></ul>` :
       group.representativeId ? '<p class="detail-utility-muted">代表タスクは表示できません。</p><button class="detail-utility-quiet" type="button" data-duplicate-detach>まとめを解除</button>' : ""}
     ${group.members.length ? `<ul class="detail-utility-list" aria-label="まとまっているタスク">${group.members.map((member) =>
@@ -430,15 +450,17 @@ function taskLinks(task) {
 
 function taskControls(task) {
   const closed = ["completed", "cancelled"].includes(task.status);
+  const action = (command, glyph, short, full) =>
+    '<button type="button" data-command="' + command + '" aria-label="' + full + '">' + detailActionLabel(glyph, short, full) + '</button>';
   return `<section class="task-actions" aria-label="タスクの管理">
     <div class="task-buttons">
     ${
       closed
         ? task.retryId
           ? ""
-          : '<button data-command="retry">再実行する</button>'
-        : `${task.scheduleId && task.status === "pending" ? "" : '<button data-command="child">＋ サブタスクを追加</button>'}
-    <button data-command="cancel">中止する</button>`
+          : action("retry", "retry", "再実行", "再実行する")
+        : `${task.scheduleId && task.status === "pending" ? "" : action("child", "plus", "サブタスクを追加", "＋ サブタスクを追加")}
+    ${action("cancel", "stop", "中止", "中止する")}`
     }
     </div><p role="alert" hidden></p></section>`;
 }
@@ -483,7 +505,7 @@ function attachmentSection(helpOpen) {
         `<label class="detail-utility-action attachment-choose">
           <input type="file" required accept=".png,.jpg,.jpeg,.html,.htm" aria-label="ファイルを選ぶ">
           <span class="attachment-pick-full">${icon(detailUtilityIcons.plus)} ファイルを選ぶ</span>
-          <span class="attachment-pick-short" aria-hidden="true">${icon(detailUtilityIcons.plus)} 選ぶ</span>
+          <span class="attachment-pick-short" aria-hidden="true">${icon(detailUtilityIcons.clip)} 選ぶ</span>
         </label>`)}
       <div class="attachment-selection" hidden>
         <span class="attachment-filename"></span><button class="detail-utility-action" type="submit">添付する</button>
