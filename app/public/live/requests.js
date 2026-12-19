@@ -31,7 +31,7 @@ function quickRoutingPreference() {
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
   if (!createHost && document.querySelector("#request-editor[open]")) return;
-  const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
+  const focusHeading = !createHost && matchMedia("(max-width: 800px), (pointer: coarse)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
     attempts: new Map(),
   }) : null;

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
 // Keep the test login separate from the mobile-optics rate-limit bucket.
-test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.199" } });
+test.use({ hasTouch: true, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.199" } });
 
 test("スマホのタスク操作はまとまったカード。停止・添付・まとめ・PCへの切替は従来どおり", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
@@ -63,9 +63,30 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
     await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await card.screenshot({ path: evidence + "/mobile-320.png", animations: "disabled" });
   }
-  await duplicate.getByRole("button", { name: "同じ作業のタスクをまとめる" }).click();
-  await expect(page.getByRole("dialog", { name: "代表タスクを選ぶ" })).toBeVisible();
-  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  // A focus event even for a single frame can open Android's keyboard.
+  await page.evaluate(() => document.addEventListener("focusin", event => {
+    if (event.target instanceof HTMLElement && event.target.matches(
+      "#duplicate-query, #request-editor input[name=title], #request-editor textarea",
+    )) document.body.dataset.detailTextFocused = "true";
+  }));
+  await consolidate.tap();
+  const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
+  await expect(picker.getByRole("heading")).toBeFocused();
+  await expect(page.locator("body")).not.toHaveAttribute("data-detail-text-focused", "true");
+  await picker.getByRole("searchbox").tap();
+  await expect(picker.getByRole("searchbox")).toBeFocused();
+  await picker.getByRole("button", { name: "キャンセル", exact: true }).tap();
+  await expect(consolidate).toBeFocused();
+  await page.evaluate(() => delete document.body.dataset.detailTextFocused);
+
+  await add.tap();
+  const requestEditor = page.locator("#request-editor");
+  await expect(requestEditor.getByRole("heading", { name: "サブタスクを追加" })).toBeFocused();
+  await expect(page.locator("body")).not.toHaveAttribute("data-detail-text-focused", "true");
+  await requestEditor.getByLabel("タイトル").tap();
+  await expect(requestEditor.getByLabel("タイトル")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(requestEditor).toHaveCount(0);
 
   page.once("dialog", (dialog) => dialog.dismiss());
   await cancel.click();

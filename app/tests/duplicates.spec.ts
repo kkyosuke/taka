@@ -20,14 +20,19 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   const query = picker.getByRole("searchbox", { name: "タスク名・番号で検索" });
   const target = picker.getByLabel("代表タスク", { exact: true });
   const submit = picker.getByRole("button", { name: "まとめる", exact: true });
-  const open = async () => {
+  const open = async (narrow = false) => {
     await action.focus();
     await page.keyboard.press("Enter");
+    if (narrow) {
+      await expect(picker.getByRole("heading")).toBeFocused();
+      await expect(query).not.toBeFocused();
+      await page.keyboard.press("Tab");
+    }
     await expect(query).toBeFocused();
   };
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 820 });
-    await open();
+    await open(width === 320);
     await expect(query).toHaveAttribute("placeholder", "タスク名の一部、または #123");
     await expect(query).toHaveCSS("border-top-width", "1px");
     await expect(query).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

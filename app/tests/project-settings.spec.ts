@@ -64,6 +64,9 @@ test.describe("タッチ操作のプロジェクト管理", () => {
     await page.getByRole("button", { name: "プロジェクトを追加" }).tap();
     const dialog = page.locator("#edit-setting");
     const name = dialog.getByRole("textbox", { name: "プロジェクト名" });
+    await expect(dialog.getByRole("button", { name: "閉じる" })).toBeFocused();
+    await expect(name).not.toBeFocused();
+    await name.tap();
     await expect(name).toBeFocused();
     await name.fill("春の企画");
     await dialog.getByRole("button", { name: "追加", exact: true }).tap();
