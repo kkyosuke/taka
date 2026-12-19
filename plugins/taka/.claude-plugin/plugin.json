@@ -1,6 +1,0 @@
-{
-  "name": "taka",
-  "author": { "name": "kkyosuke" },
-  "version": "0.4.0",
-  "description": "TAKA の本番ボードでタスクを引き受け、進捗と質問を共有します。"
-}
