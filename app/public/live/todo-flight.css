@@ -16,7 +16,7 @@
     inline-size: var(--mobile-nav-orb-size, 76px);
     inset-block-start: var(--mobile-nav-orb-top, -30px);
     outline: 2px solid white;
-    background: radial-gradient(ellipse at 50% 108%, #6dbdff, #266cf1 55%, #114ac7 91%);
+    background: var(--orb-background);
     box-shadow: 0 4px 13px #164faa38, inset 0 2px 4px #fff4;
   }
   nav .home-icon .bird { height: 49px; }
@@ -33,10 +33,10 @@
   nav .home-icon::before {
     /* Leave room for drift without exposing the edges of the cloud bank. */
     inset-inline: -5px;
-    background: url("/live/todo-orb-clouds.svg") center / 100% 100% no-repeat;
+    background: var(--orb-horizon) center / 100% 100% no-repeat;
   }
   nav .home-icon::after {
-    background: url("/live/todo-orb-stars.svg") center / contain no-repeat;
+    background: var(--orb-highlights) center / contain no-repeat;
   }
   body:has(#page-todo:not([hidden]), .todo-flight-stage[data-phase="return"]) .home-icon {
     cursor: pointer;
@@ -55,6 +55,31 @@
     overflow: clip;
     pointer-events: none;
     z-index: 3;
+  }
+  .todo-trail i {
+    position: absolute;
+    translate: -50% -50%;
+    width: 14px;
+    height: 14px;
+  }
+  .todo-trail .spark {
+    background: #ffbd18;
+    clip-path: polygon(50% 0, 64% 35%, 100% 50%, 64% 64%, 50% 100%, 35% 64%, 0 50%, 35% 35%);
+  }
+  .todo-trail .spark:nth-child(odd) { background: #68afff; }
+  .todo-trail .wind {
+    width: 3px;
+    height: 68px;
+    border-radius: 50%;
+    background: linear-gradient(#68afff, #fff);
+    box-shadow: 0 0 3px #57a3ff88;
+    rotate: -9deg;
+  }
+  .todo-trail .ripple {
+    width: 72px;
+    border: 2px solid white;
+    border-radius: 50%;
+    box-shadow: 0 0 4px #12adc4;
   }
   .todo-flight-bird {
     position: absolute;

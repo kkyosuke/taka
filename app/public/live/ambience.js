@@ -63,19 +63,47 @@
     } catch { /* Haptics must not interrupt a successful reply. */ }
   };
   const settings = document.querySelector("#settings-content");
-  function previewCompanion(direction) {
-    const picker = settings.querySelector(".companion-picker");
-    if (!picker) return;
-    const choice = character.step(companion.value, direction);
-    companion.value = choice.id;
-    const image = picker.querySelector(".settings-hayate svg");
+  const quickPicker = document.querySelector("#todo-companion-picker");
+  function showChoice(picker, choice) {
+    if (!picker.querySelector(".companion-preview")) {
+      picker.insertAdjacentHTML("beforeend", `
+        <button type="button" data-companion-step="-1" aria-label="前のキャラクター">${icon("M15 6l-6 6 6 6")}</button>
+        <div class="companion-preview">
+          <span role="status"></span>
+          <span class="companion-dots" role="img">${character.options.map(() => "<i></i>").join("")}</span>
+        </div>
+        <button type="button" data-companion-step="1" aria-label="次のキャラクター">${icon("M9 6l6 6-6 6")}</button>`);
+    }
     const status = picker.querySelector('[role="status"]');
-    if (image.dataset.companionId !== choice.id) image.replaceWith(character.clone("front", choice.id));
     if (status.textContent !== choice.name) status.textContent = choice.name;
     const dots = picker.querySelector(".companion-dots");
     const index = character.options.indexOf(choice);
     dots.setAttribute("aria-label", `全${character.options.length}体のうち${index + 1}体目`);
     character.options.forEach((_, i) => dots.children[i].toggleAttribute("data-current", i === index));
+  }
+  function save() {
+    character.choose(preferences.companion);
+    showChoice(quickPicker, character.current);
+    try { localStorage.setItem(key, JSON.stringify(preferences)); }
+    catch { alert("設定を保存できないため、このページでのみ適用します。"); }
+  }
+  showChoice(quickPicker, character.current);
+  quickPicker.addEventListener("click", event => {
+    const button = event.target.closest("button[data-companion-step]");
+    if (!button) return;
+    // Switch only the companion. Never commit an abandoned display form.
+    preferences.companion = character.step(preferences.companion, Number(button.dataset.companionStep)).id;
+    save();
+  });
+  function previewCompanion(direction) {
+    const picker = settings.querySelector(".companion-picker");
+    if (!picker) return;
+    const choice = character.step(companion.value, direction);
+    companion.value = choice.id;
+    character.showScene(picker.closest(".settings-scene"), choice);
+    const image = picker.querySelector(".settings-hayate svg");
+    if (image.dataset.companionId !== choice.id) image.replaceWith(character.clone("front", choice.id));
+    showChoice(picker, choice);
   }
   settings.addEventListener("click", event => {
     const button = event.target.closest("button[data-companion-step]");
@@ -104,9 +132,7 @@
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
       companion:character.normalize(companion.value),
     };
-    character.choose(preferences.companion);
-    try { localStorage.setItem(key, JSON.stringify(preferences)); }
-    catch { alert("設定を保存できないため、このページでのみ適用します。"); }
+    save();
     refresh();
     window.takaSettings.back();
   };

@@ -28,10 +28,13 @@
 }
 .settings-hills {
   position:absolute;
-  inset:47% 0 0;
+  inset:34% 0 0;
   border-bottom-right-radius:18px;
-  background:url(/live/settings-hills.svg) center bottom / 100% 100% no-repeat;
+  background:var(--landscape-preview) center bottom / 100% 100% no-repeat;
   mask-image:linear-gradient(90deg,transparent,black 18%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-hills { background-image:var(--landscape-preview-still); }
 }
 .settings-hayate, .companion-picker {
   --wing:34deg;
