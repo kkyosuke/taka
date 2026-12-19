@@ -8,7 +8,6 @@ import type { BoardPlan } from "@/server/plans/policy";
 
 type Props = {
   boardId?: string;
-  geminiAvailable: boolean;
   history: { kind: string; version: number; acceptedAt: string }[];
   email: string;
   name: string;
@@ -16,21 +15,18 @@ type Props = {
   keys: { id: string; name: string; date: string }[];
 };
 
-type RoutingMode = "off" | "local" | "gemini";
-
-function RoutingPreference({ boardId, geminiAvailable }: { boardId: string; geminiAvailable: boolean }) {
+function RoutingPreference({ boardId }: { boardId: string }) {
   const key = "taka:hayate-routing:v1:" + boardId;
-  const [mode, setMode] = useState<RoutingMode>();
+  const [enabled, setEnabled] = useState<boolean>();
   const [error, setError] = useState(false);
-  const enabled = mode === "local" || mode === "gemini";
   useEffect(() => {
     function read() {
       try {
-        const value = localStorage.getItem(key);
-        setMode(value === "local" || value === "gemini" ? value : "off");
+        // The previous "gemini" mode meant both switches had been explicitly enabled.
+        setEnabled(localStorage.getItem(key) === "gemini");
         setError(false);
       } catch {
-        setMode(undefined);
+        setEnabled(undefined);
         setError(true);
       }
     }
@@ -43,11 +39,11 @@ function RoutingPreference({ boardId, geminiAvailable }: { boardId: string; gemi
     };
   }, [key]);
 
-  function save(value: RoutingMode) {
+  function save(value: boolean) {
     try {
-      if (value === "off") localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
-      setMode(value);
+      if (value) localStorage.setItem(key, "gemini");
+      else localStorage.removeItem(key);
+      setEnabled(value);
       setError(false);
     } catch {
       setError(true);
@@ -59,26 +55,18 @@ function RoutingPreference({ boardId, geminiAvailable }: { boardId: string; gemi
       <h2 id="routing-heading">ざっくり依頼の振り分け</h2>
       <label>
         <input type="checkbox" role="switch" autoComplete="off" aria-describedby="routing-note"
-          checked={enabled} disabled={mode === undefined}
-          onChange={(event) => save(event.currentTarget.checked ? "local" : "off")} />
+          checked={enabled === true} disabled={enabled === undefined}
+          onChange={(event) => save(event.currentTarget.checked)} />
         ハヤテに自動で割り振ってもらう
       </label>
-      <p id="routing-note">オンにすると、ハヤテがボードの完了実績からプロジェクトと担当 AI を選びます。オフなら未分類・未割当のまま登録します。設定はこのブラウザのボードごとに保存します。</p>
-      {enabled && geminiAvailable && <div className="routing-provider">
-        <label>
-          <input type="checkbox" autoComplete="off" aria-describedby="gemini-note"
-            checked={mode === "gemini"}
-            onChange={(event) => save(event.currentTarget.checked ? "gemini" : "local")} />
-          Gemini で担当候補を確認する（任意）
-        </label>
-        <p id="gemini-note">許可した場合に限り、候補が絞れたときに分類・匿名の候補番号・実績件数を Gemini に送ります。依頼本文や名前は送りません。振り分けをオフにすると、この許可も解除します。</p>
-      </div>}
+      <p id="routing-note">オンにすると、ハヤテが完了実績からプロジェクトと担当 AI を選びます。候補が絞れ、Gemini を利用できる場合は、分類・匿名の候補番号・実績件数のみを送ります。依頼本文や名前は送りません。オフなら自動で割り振りません。</p>
+      <p>設定はこのブラウザのボードごとに保存します。</p>
       {error && <p role="alert">設定を保存できません。ブラウザの保存設定を確認してください。</p>}
     </section>
   );
 }
 
-export default function Settings({ email, name, keys, history, plan, boardId, geminiAvailable }: Props) {
+export default function Settings({ email, name, keys, history, plan, boardId }: Props) {
   const id = loginId(email);
   const router = useRouter();
   // Avoid offering actions before the form has hydrated.
@@ -140,7 +128,7 @@ export default function Settings({ email, name, keys, history, plan, boardId, ge
             : plan.attachmentStorageLimitBytes.toLocaleString("ja-JP") + " バイト"}
         </p>
       </section>
-      {boardId && <RoutingPreference key={boardId} boardId={boardId} geminiAvailable={geminiAvailable} />}
+      {boardId && <RoutingPreference key={boardId} boardId={boardId} />}
       {!id && <section className="account-section">
         <h2>
           <KeyIcon />

@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import { getAuth, getSession, getTaskDatabase } from "@/lib/auth";
 import Settings from "./settings";
 import { resolveBoardPlan } from "@/server/plans/policy";
-import { intakeAdvisor } from "@/lib/runtime";
 import { resolveActor } from "@/server/tasks/identity";
 import { TaskError } from "@/server/tasks/validation";
 
@@ -34,7 +33,6 @@ export default async function Account() {
   return (
     <Settings
       boardId={boardId}
-      geminiAvailable={Boolean(intakeAdvisor())}
       email={session.user.email}
       plan={resolveBoardPlan()}
       name={session.user.name}
