@@ -243,6 +243,9 @@ test.describe("スマホでのスクロール", () => {
     const more = ongoing.getByRole("button", { name: "もっと表示" });
     const header = page.getByRole("banner");
     const before = (await header.boundingBox())!;
+    // Toggling history must not add duplicate paging handlers above it.
+    await completed.getByRole("button", { name: "過去分を表示" }).click();
+    await completed.getByRole("button", { name: "本日分のみ表示" }).click();
     await more.focus();
     await page.keyboard.press("Enter");
     await expect(ongoing.locator(".row")).toHaveCount(24);
@@ -271,6 +274,7 @@ test.describe("スマホでのスクロール", () => {
     await expect(hideHistory).toBeFocused();
     await expect(ongoing.locator(".row")).toHaveCount(28);
     await expect(completed.locator(".row")).toHaveCount(4);
+    await expect(completed.locator(".board-period")).toHaveText(["過去分 2件", "本日分 2件"]);
     await expect(completed).toContainText("境界の直前に完了");
     await expect(ongoing).not.toContainText("境界の直前に完了");
     await hideHistory.click();
@@ -286,6 +290,85 @@ test.describe("Androidの「すべて」一覧", () => {
     userAgent: pixel.userAgent, isMobile: pixel.isMobile, hasTouch: pixel.hasTouch,
     deviceScaleFactor: pixel.deviceScaleFactor, viewport: { width: 390, height: 844 },
     extraHTTPHeaders: { "x-forwarded-for": "192.0.2.117" },
+  });
+
+  test("本日の完了が12件を超えても履歴の先頭に過去分が現れ、更新後も開いたままになる", async ({ page }, info) => {
+    await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })));
+    await seed(page, "busy", true);
+    let pastCount = 70;
+    await page.route("**/api/tasks/board", async (route) => {
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      const completed = (period: string, source: number, count: number, start: number) => {
+        const task = snapshot.tasks.find((item: { id: string }) => item.id === "busy-completed-" + source);
+        return Array.from({ length: count }, (_, i) => ({
+          ...task, id: `busy-${source}-${i}`, number: start - i,
+          title: `${period}の報告 ${i + 1}`,
+          message: "会議の記録を確認しました。担当者ごとに作業の進み具合をまとめ、次の打ち合わせの日程を追記しました。\n\n[議事録](https://example.test/notes)",
+        }));
+      };
+      const ongoing = {
+        ...snapshot.tasks.find((item: { id: string }) => item.id === "busy-todo-1"),
+        number: 96, status: "in_progress", latestKind: "progress", title: "次回の資料を準備する",
+        message: "資料を整理しています。\n\n[作業メモ](https://example.test/work)",
+      };
+      const tasks = [ongoing, ...completed("本日", 3, 25, 95), ...completed("前日", 1, pastCount, 70)];
+      await route.fulfill({ response, json: { ...snapshot, tasks, today } });
+    });
+    await page.goto("/?busy-history#tasks");
+    const done = page.locator("#list").getByRole("region", { name: /^完了/ });
+    const toggle = done.locator("[data-board-history]");
+    const titles = done.locator(".task-list-detail");
+    await expect(done.locator("h2 b")).toHaveText("25");
+    await expect(titles).toHaveCount(12);
+    await expect(titles.first()).toHaveText("本日の報告 1");
+    await expect(done.locator("summary").first()).toBeVisible();
+    const note = await page.locator("#list").getByRole("link", { name: "作業メモ" }).elementHandle();
+    const position = await toggle.boundingBox();
+    await toggle.tap();
+    await expect(done.locator("h2 b")).toHaveText("95");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await toggle.boundingBox()).toEqual(position);
+    await expect(titles.first()).toHaveText("前日の報告 1");
+    expect(await note.evaluate((link) => link.isConnected)).toBe(true);
+    await expect(titles.first()).toBeInViewport();
+    await expect(done.locator(".board-period")).toHaveText("過去分 70件");
+    await expect(done.locator("summary").first()).toBeVisible();
+    await expect(toggle).toHaveCSS("color", await note.evaluate((link) => getComputedStyle(link).color));
+    await page.screenshot({ path: info.outputPath("history-night.png"), scale: "css" });
+    await done.getByRole("button", { name: "もっと表示" }).scrollIntoViewIfNeeded();
+    await expect(titles.nth(12)).toHaveText("前日の報告 13");
+    await page.route("**/api/tasks/board", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const retry = page.locator("#load-state").getByRole("button", { name: "再読み込み" });
+    await expect(retry).toBeVisible();
+    await expect(titles.nth(12)).toHaveText("前日の報告 13");
+    await retry.click();
+    await expect(retry).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(titles.first()).toHaveText("前日の報告 1");
+    await expect(titles.nth(12)).toHaveText("前日の報告 13");
+    await toggle.tap();
+    await expect(titles.first()).toHaveText("本日の報告 1");
+    await expect(done.locator("h2 b")).toHaveText("25");
+    await expect(done).not.toContainText("前日の報告");
+
+    await page.setViewportSize({ width: 1280, height: 850 });
+    const column = page.locator('#board [data-board-stage="3"]');
+    await column.getByRole("button", { name: "過去分を表示" }).press("Enter");
+    await expect(column.locator(".task-list-detail").first()).toHaveText("前日の報告 1");
+    await expect(column.getByRole("button", { name: "本日分のみ表示" })).toBeFocused();
+    await page.screenshot({ path: info.outputPath("history-desktop.png"), scale: "css" });
+
+    // With exactly one page of history the first appended item follows a divider.
+    pastCount = 12;
+    await page.addInitScript(() => Object.defineProperty(window, "IntersectionObserver", { value: undefined }));
+    await page.reload();
+    await column.getByRole("button", { name: "過去分を表示" }).press("Enter");
+    await expect(column.locator(".card")).toHaveCount(12);
+    await column.getByRole("button", { name: "もっと表示" }).press("Enter");
+    await expect(column.locator(".board-period")).toHaveText(["過去分 12件", "本日分 25件"]);
+    await expect(column.getByRole("link", { name: "本日の報告 1", exact: true })).toBeFocused();
   });
 
   test("他のタスクは完了の見出しの下に入らず、完了欄に余白がある", async ({ page }) => {

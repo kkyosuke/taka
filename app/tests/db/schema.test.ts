@@ -7,6 +7,7 @@ import {
 } from "../../src/server/schedules/service.ts";
 import {
   boardSnapshot,
+  snoozeQuestion,
   controlTask,
   recordEvent,
   writeTask,
@@ -377,6 +378,117 @@ test("D1 のボードは最新の進捗、詳細はすべての報告を返す",
     item.events.map((e) => e.body),
     [null, "4 件", "8 件"],
   );
+});
+
+test("D1 の認証済みボードは同じデータを5往復で取得する", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const worker = { boardId: "one", agentId: "perf-reader" };
+  const now = Date.now();
+  const oauthUntil = now + 120_000, keyUntil = now + 240_000;
+  const oauthSeen = now - 5_000, keySeen = now - 9_000;
+  await run("INSERT INTO agent(id,board_id,name,created_at) VALUES (?,?,?,?)",
+    worker.agentId, owner.boardId, "架空の性能測定AI", now);
+  await run("INSERT INTO agent_credential(id,agent_id,token_hash,created_at,expires_at,last_used_at) VALUES (?,?,?,?,?,?)",
+    worker.agentId, worker.agentId, "c".repeat(64), now, keyUntil, keySeen);
+  await run("INSERT INTO mcp_grant(id,agent_id,client_hash,client_name,access_hash,access_until,refresh_hash,expires_at,last_used_at) VALUES (?,?,?,?,?,?,?,?,?)",
+    "perf-grant", worker.agentId, "fixture-client", "架空の接続先", "fixture-access",
+    oauthUntil, "fixture-refresh", oauthUntil, oauthSeen);
+  await run("INSERT INTO project(id,board_id,name,color,created_at) VALUES (?,?,?,?,?)",
+    "perf-project", owner.boardId, "架空の性能測定プロジェクト", "#214678", now);
+  const answered = await writeTask(appDb, worker, { title: "許可の履歴", projectId: "perf-project" });
+  await recordEvent(appDb, worker, answered.id, "claim", {});
+  const question = await recordEvent(appDb, worker, answered.id, "questions", {
+    version: 1, message: "この架空の作業を進めますか？", questionType: "permission",
+  });
+  await recordEvent(appDb, owner, answered.id, "replies", {
+    questionId: question.latestEventId, version: 2, permissionDecision: "allow", message: "架空の回答",
+  });
+  const waiting = await writeTask(appDb, worker, { title: "あとで確認する架空の作業" });
+  await recordEvent(appDb, worker, waiting.id, "claim", {});
+  await recordEvent(appDb, worker, waiting.id, "progress", { version: 1, message: "架空の中間報告" });
+  const deferred = await recordEvent(appDb, worker, waiting.id, "questions", {
+    version: 2, message: "ここまでで問題ないですか？",
+  });
+  const until = now + 120_000;
+  await snoozeQuestion(appDb, owner, { questionId: deferred.latestEventId, until });
+
+  // Observe calls to the real Miniflare D1 binding, not ORM method calls
+  // (each local SQL statement in a batch still counts as a statement).
+  let calls = 0, statements = 0, failNextBatch = false;
+  const batches: number[] = [];
+  const proxyStatements = new WeakMap<object, ReturnType<TestDB["prepare"]>>();
+  const delay = process.env.TAKA_BOARD_PERF === "1" ? 8 : 0;
+  const wait = () => delay && new Promise(resolve => setTimeout(resolve, delay));
+  const wrap = (stmt: ReturnType<TestDB["prepare"]>) => {
+    const proxy: typeof stmt = new Proxy(stmt, {
+      get(target, name) {
+        if (name === "bind") return (...parameters: unknown[]) => wrap(target.bind(...parameters));
+        if (name === "run" || name === "all" || name === "first" || name === "raw")
+          return async (...parameters: unknown[]) => {
+            calls++;
+            statements++;
+            await wait();
+            return Reflect.apply(target[name], target, parameters);
+          };
+        return Reflect.get(target, name, target);
+      },
+    });
+    proxyStatements.set(proxy, stmt);
+    return proxy;
+  };
+  const binding = new Proxy(db, {
+    get(target, name) {
+      if (name === "prepare") return (statement: string) => wrap(target.prepare(statement));
+      if (name === "batch") return async (prepared: ReturnType<TestDB["prepare"]>[]) => {
+        calls++;
+        statements += prepared.length;
+        batches.push(prepared.length);
+        await wait();
+        if (failNextBatch) {
+          failNextBatch = false;
+          throw new Error("架空のD1読み取り失敗");
+        }
+        return target.batch(prepared.map(statement => proxyStatements.get(statement) ?? statement));
+      };
+      return Reflect.get(target, name, target);
+    },
+  });
+  const measured = createAppDatabase(binding);
+  const started = performance.now();
+  const snap = await boardSnapshot(measured, owner);
+  if (delay) console.log(JSON.stringify({ calls, statements, batches, delayPerCallMs: delay,
+    elapsedMs: Math.round(performance.now() - started) }));
+
+  assert.equal(snap.tasks.find(t => t.id === answered.id)?.projectName, "架空の性能測定プロジェクト");
+  assert.equal(snap.projects.find(p => p.id === "perf-project")?.name, "架空の性能測定プロジェクト");
+  const reply = snap.replies.find(r => r.taskId === answered.id);
+  assert.equal(reply?.question, "この架空の作業を進めますか？");
+  assert.equal(reply?.body, "架空の回答");
+  assert.equal(reply?.permissionDecision, "allow");
+  assert.ok(reply?.askedAt instanceof Date);
+  assert.equal(snap.reports.find(r => r.taskId === waiting.id)?.body, "架空の中間報告");
+  assert.equal(snap.snoozed.find(s => s.questionId === deferred.latestEventId)?.until.getTime(), until);
+  const agent = snap.agents.find(a => a.id === worker.agentId);
+  assert.equal(agent?.oauthExpiresAt?.getTime(), oauthUntil);
+  assert.equal(agent?.expiresAt?.getTime(), keyUntil);
+  assert.equal(agent?.oauthUsedAt?.getTime(), oauthSeen);
+  assert.equal(agent?.lastUsedAt?.getTime(), keySeen);
+  assert.equal(agent?.lastSeenAt?.getTime(), oauthSeen);
+  assert.equal(agent?.recentlyActive, true);
+  assert.deepEqual({ calls, statements, batches }, { calls: 5, statements: 9, batches: [5] });
+
+  const other = await boardSnapshot(measured, { boardId: "two", userId: "v" });
+  assert.ok(!other.tasks.some(t => [answered.id, waiting.id].includes(t.id)));
+  assert.ok(!other.projects.some(p => p.id === "perf-project"));
+  assert.ok(!other.agents.some(a => a.id === worker.agentId));
+  assert.ok(!other.replies.some(r => r.taskId === answered.id));
+  const callsBeforeRejection = calls;
+  await assert.rejects(boardSnapshot(measured, worker), { status: 403 });
+  assert.equal(calls, callsBeforeRejection);
+  failNextBatch = true;
+  await assert.rejects(boardSnapshot(measured, owner), /架空のD1読み取り失敗/);
+  const retry = await boardSnapshot(measured, owner);
+  assert.equal(retry.replies.find(r => r.taskId === answered.id)?.body, "架空の回答");
 });
 
 test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保持する", async () => {

@@ -1,0 +1,61 @@
+#taka-release-launcher:not([hidden]) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: var(--header-shortcut-ink, var(--blue));
+  background: var(--header-shortcut-tint, var(--tint));
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+@media (max-width: 480px) {
+  /* Both offers are optional. Avoid squeezing the sign-in controls. */
+  body[data-installable]:has(#load-state[hidden]):has(#page-settings[hidden]):has(#taka-release-launcher:not([hidden])) taka-install {
+    display: none;
+  }
+}
+#taka-release-notice:not([hidden]) {
+  position: fixed;
+  z-index: 6;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  inset-block-start: calc(var(--board-header-offset, 71px) + 8px);
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 32px);
+  padding: 12px 14px 8px;
+  border: 1px solid var(--edge, var(--line, #dce5f2));
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: var(--bright, var(--ink, #14294c));
+  font-size: 14px;
+  box-shadow: 0 6px 22px #14294c26;
+}
+#taka-release-notice p { margin: 3px 0 0; }
+#taka-release-notice .release-notice-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#taka-release-notice :is(a, button) {
+  border: 0;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: 7px;
+  color: var(--accent, var(--blue, #064ac3));
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+#taka-release-notice a { text-decoration: underline; }
+@media (max-width: 800px) {
+  /* Leave room for the keyboard and modal action sheets. */
+  :is(body.todo-keyboard-open, body:has(dialog[open], input:focus, textarea:focus, select:focus))
+    #taka-release-notice { visibility: hidden; }
+}
