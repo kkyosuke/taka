@@ -153,9 +153,7 @@ test("作成画面はテンプレートを読み込まず、保存済みデー�
   });
   await page.goto("/#create");
   const form = page.locator("#create-editor");
-  await form.getByLabel("やりたいこと").fill("テスト");
-  await expect(form.getByText(/テンプレート/)).toHaveCount(0);
-  await form.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await form.getByLabel("タイトル").fill("テスト");
   await expect(form.getByText(/テンプレート/)).toHaveCount(0);
   expect(requests).toEqual([]);
   expect((await (await page.request.get(templates)).json()).templates[0].name).toBe("週報");

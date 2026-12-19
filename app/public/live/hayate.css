@@ -220,3 +220,13 @@ nav .home-icon.asking .ask-ring { display:block; }
     animation: none;
   }
 }
+
+.hayate-task-confirm .hayate-task-snapshot {
+  margin:0 0 12px; max-height:7lh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.hayate-task-choices { display:flex; flex-wrap:wrap; gap:8px; }
+.hayate-ask .hayate-task-choices button {
+  min-height:44px; height:auto; flex:1 0 auto; padding:6px 12px; border-radius:14px; font-weight:700;
+}
+.hayate-ask .hayate-task-choices button + button { background:#eef4ff; color:#17438a; }
+.hayate-ask .hayate-task-choices button:disabled { opacity:.6; }
