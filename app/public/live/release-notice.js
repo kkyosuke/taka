@@ -16,68 +16,81 @@ function install() {
   const stamp = document.querySelector('meta[name="taka-release"]')?.content;
   const [number, revision] = stamp?.split(":") ?? [];
   const current = parseRelease({ sequence: Number(number), revision });
-  const headerActions = document.querySelector(".header-actions");
-  if (!current || !headerActions || !document.body.hasAttribute("data-authenticated")) return;
+  const profile = document.querySelector("#profile");
+  const menu = document.querySelector("#settings-menu");
+  const list = menu?.querySelector(".preferences-list");
+  if (!current || !profile || !list || !document.body.hasAttribute("data-authenticated")) return;
 
-  const launcher = document.createElement("button");
-  launcher.type = "button";
-  launcher.id = "taka-release-launcher";
-  launcher.hidden = true;
-  launcher.textContent = "更新";
-  launcher.setAttribute("aria-label", "新しいバージョンがあります");
-  launcher.setAttribute("aria-expanded", "false");
-  launcher.setAttribute("aria-controls", "taka-release-notice");
-  const panel = document.createElement("aside");
-  panel.id = "taka-release-notice";
-  panel.setAttribute("aria-label", "バージョン更新");
-  panel.hidden = true;
-  panel.innerHTML = `
-    <div>
-      <strong>新しいバージョンがあります</strong>
-      <p>このページの入力はそのまま残せます。</p>
-    </div>
-    <div class="release-notice-actions">
-      <button type="button">あとで</button>
-      <a target="_blank" rel="noopener noreferrer">新しいタブで開く</a>
-    </div>`;
+  // Reuse the account dialog and its mobile layout; a dot takes no header space.
+  const item = document.createElement("div");
+  item.id = "taka-release-item";
+  item.hidden = true;
+  item.innerHTML = `
+    <button type="button" class="release-menu-entry" aria-expanded="false" aria-controls="taka-release-notice">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M20 8a8 8 0 0 0-14-2L4 9m0-5v5h5m-5 7a8 8 0 0 0 14 2l2-3m0 5v-5h-5" />
+      </svg>
+      更新する
+    </button>
+    <section id="taka-release-notice" aria-label="バージョン更新" hidden>
+      <p tabindex="-1">この画面を更新すると、未送信の入力が失われることがあります。</p>
+      <div class="release-notice-actions">
+        <button type="button" data-release-reload>この画面を更新</button>
+        <a target="_blank" rel="noopener noreferrer">新しいタブで開く</a>
+        <button type="button" data-release-defer>あとで</button>
+      </div>
+    </section>`;
+  const entry = item.querySelector(".release-menu-entry");
+  const panel = item.querySelector("#taka-release-notice");
+  const open = panel.querySelector("a");
   const status = document.createElement("p");
   status.className = "sr-only";
+  status.id = "taka-release-status";
   status.setAttribute("role", "status");
-  headerActions.prepend(launcher, panel);
+  const describedBy = profile.getAttribute("aria-describedby");
+  list.prepend(item);
   document.body.append(status);
-  const open = panel.querySelector("a");
   let latest, highest = current.sequence, postponed, timer, lastCheck = -Infinity, checking = false;
 
   function hide() {
-    launcher.hidden = true;
+    if (menu.open && item.contains(document.activeElement)) {
+      list.querySelector(":scope > a, :scope > button")?.focus();
+    }
+    item.hidden = true;
+    delete profile.dataset.releaseAvailable;
+    if (describedBy) profile.setAttribute("aria-describedby", describedBy);
+    else profile.removeAttribute("aria-describedby");
     collapse();
     status.textContent = "";
   }
   function collapse() {
     panel.hidden = true;
-    launcher.setAttribute("aria-expanded", "false");
+    entry.setAttribute("aria-expanded", "false");
   }
-  launcher.addEventListener("click", () => {
+  // Normal settings actions close this dialog. Keep the update controls in it.
+  item.addEventListener("click", event => event.stopPropagation());
+  menu.addEventListener("close", collapse);
+  entry.addEventListener("click", () => {
     if (!panel.hidden) return collapse();
     panel.hidden = false;
-    launcher.setAttribute("aria-expanded", "true");
+    entry.setAttribute("aria-expanded", "true");
+    panel.querySelector("p").focus();
   });
   panel.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     collapse();
-    launcher.focus();
+    entry.focus();
   });
   function openHere() {
-    // Preserve the route, but never navigate or reload this tab: drafts can
-    // live outside the active view (e.g. Todo replies and the creation modes).
+    // Keep the route and leave the old app untouched when opening a new tab.
     open.href = location.href;
   }
-  function defer() {
+  panel.querySelector("[data-release-defer]").addEventListener("click", () => {
     postponed = latest?.revision;
     hide();
-  }
-  panel.querySelector("button").addEventListener("click", defer);
+  });
+  panel.querySelector("[data-release-reload]").addEventListener("click", () => location.reload());
   open.addEventListener("click", openHere);
   window.addEventListener("hashchange", openHere);
   window.addEventListener("popstate", openHere);
@@ -109,11 +122,13 @@ function install() {
         return;
       }
       highest = observed.sequence;
-      const announce = launcher.hidden || latest?.revision !== observed.revision;
+      const announce = item.hidden || latest?.revision !== observed.revision;
       latest = observed;
       openHere();
-      launcher.hidden = false;
-      if (announce) status.textContent = "新しいバージョンがあります。ヘッダーの更新ボタンから確認できます。";
+      item.hidden = false;
+      profile.dataset.releaseAvailable = "";
+      profile.setAttribute("aria-describedby", [describedBy, status.id].filter(Boolean).join(" "));
+      if (announce) status.textContent = "新しいバージョンがあります。設定メニューの「更新する」から確認できます。";
     } catch {
       hide();
     } finally {

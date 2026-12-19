@@ -1,61 +1,66 @@
-#taka-release-launcher:not([hidden]) {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 44px;
-  block-size: 44px;
-  padding: 0;
+#profile[data-release-available] {
+  position: relative;
+}
+#profile[data-release-available]::after {
+  position: absolute;
+  content: "";
+  inline-size: 9px;
+  block-size: 9px;
+  inset-block-start: 4px;
+  inset-inline-end: 3px;
+  border: 2px solid var(--surface, #fff);
+  border-radius: 50%;
+  background: #efa912;
+  pointer-events: none;
+}
+#taka-release-item[hidden], #taka-release-notice[hidden] {
+  display: none;
+}
+#taka-release-item {
+  /* The account dialog stays light when the board is in night mode. */
+  --release-ink: #064ac3;
+}
+#taka-release-item .release-menu-entry {
+  min-block-size: 54px;
+  margin: 0;
   border: 0;
-  border-radius: 12px;
-  color: var(--header-shortcut-ink, var(--blue));
-  background: var(--header-shortcut-tint, var(--tint));
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+  border-radius: 10px;
+  color: var(--release-ink);
+  font-weight: 700;
 }
-@media (max-width: 480px) {
-  /* Both offers are optional. Avoid squeezing the sign-in controls. */
-  body[data-installable]:has(#load-state[hidden]):has(#page-settings[hidden]):has(#taka-release-launcher:not([hidden])) taka-install {
-    display: none;
-  }
+#taka-release-item .release-menu-entry:is(:hover, :focus-visible) {
+  background: #eff5ff;
 }
-#taka-release-notice:not([hidden]) {
-  position: fixed;
-  z-index: 6;
-  inset-inline-end: max(16px, env(safe-area-inset-right));
-  inset-block-start: calc(var(--board-header-offset, 71px) + 8px);
-  inline-size: max-content;
-  max-inline-size: calc(100vw - 32px);
-  padding: 12px 14px 8px;
+#taka-release-item .release-menu-entry svg {
+  inline-size: 21px;
+  block-size: 21px;
+  flex: none;
+}
+#taka-release-notice {
+  margin: 2px 4px 8px;
+  padding: 8px 10px 3px;
   border: 1px solid var(--edge, var(--line, #dce5f2));
-  border-radius: 14px;
-  background: var(--surface, #fff);
-  color: var(--bright, var(--ink, #14294c));
-  font-size: 14px;
-  box-shadow: 0 6px 22px #14294c26;
+  border-radius: 12px;
+  font-size: 13px;
 }
-#taka-release-notice p { margin: 3px 0 0; }
+#taka-release-notice p { margin: 0; }
 #taka-release-notice .release-notice-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  justify-content: flex-start;
+  column-gap: 5px;
   flex-wrap: wrap;
 }
 #taka-release-notice :is(a, button) {
-  border: 0;
-  background: none;
   display: inline-flex;
-  align-items: center;
+  width: auto;
   min-block-size: 44px;
-  padding-inline: 7px;
-  color: var(--accent, var(--blue, #064ac3));
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  padding-inline: 6px;
+  color: var(--release-ink);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
 }
 #taka-release-notice a { text-decoration: underline; }
-@media (max-width: 800px) {
-  /* Leave room for the keyboard and modal action sheets. */
-  :is(body.todo-keyboard-open, body:has(dialog[open], input:focus, textarea:focus, select:focus))
-    #taka-release-notice { visibility: hidden; }
-}
