@@ -51,13 +51,13 @@ export default function SupportForm() {
   }
 
   return (
-    <form className="support-form" aria-describedby="support-privacy" onSubmit={submit}>
+    <form className="support-form" aria-label="サポート問い合わせフォーム" aria-describedby="support-privacy" onSubmit={submit}>
       <label htmlFor="support-subject">件名</label>
-      <input id="support-subject" required maxLength={100} value={subject} readOnly={busy}
+      <input id="support-subject" required maxLength={100} value={subject} readOnly={!ready || busy}
         aria-describedby="support-subject-limit" onChange={(e) => setSubject(e.currentTarget.value)} />
       <small id="support-subject-limit">1行・100文字以内</small>
       <label htmlFor="support-body">お問い合わせ内容</label>
-      <textarea id="support-body" required maxLength={3000} rows={7} value={body} readOnly={busy}
+      <textarea id="support-body" required maxLength={3000} rows={7} value={body} readOnly={!ready || busy}
         aria-describedby="support-body-limit" onChange={(e) => setBody(e.currentTarget.value)} />
       <small id="support-body-limit">3,000文字以内・24時間に5件まで</small>
       <button className="primary" type="submit" disabled={!ready || busy}>{busy ? "送信中…" : "問い合わせを送信"}</button>
