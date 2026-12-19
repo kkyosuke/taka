@@ -356,6 +356,7 @@ window.takaBoard = (() => {
   function failure(saved = false) {
     if (!data) {
       initialError = true;
+      preferences.boardSettingsState(true);
       refresh();
       showNoticePresence();
       return;
@@ -519,6 +520,7 @@ window.takaBoard = (() => {
     loading = true;
     if (!data && initialError) {
       initialError = false;
+      preferences.boardSettingsState(false);
       refresh();
     }
     try {

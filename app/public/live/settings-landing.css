@@ -307,6 +307,34 @@
 .device-push .s-note { margin-top:8px; }
 #notices .s-list { margin-top:10px; }
 
+/* Keep the page frame visible without painting switches or counts before the
+   actual values arrive. These placeholders never require motion. */
+#settings-content .settings-pending { margin-block: 10px; }
+#settings-content .settings-placeholder {
+  --placeholder-ink: color-mix(in srgb, var(--muted, #586c8c) 16%, transparent);
+  padding-block: 0;
+  overflow: hidden;
+}
+.settings-placeholder-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 64px;
+  padding-inline: 12px;
+}
+.settings-placeholder-line + .settings-placeholder-line { border-block-start: 1px solid var(--edge, var(--line)); }
+.settings-placeholder-line > * {
+  display: block;
+  background: var(--placeholder-ink);
+  border-radius: 6px;
+}
+.settings-placeholder-line i { inline-size: 32px; block-size: 32px; }
+.settings-placeholder-line b { inline-size: 39%; block-size: 12px; }
+.settings-placeholder-line small { inline-size: 34px; block-size: 10px; margin-inline-start: auto; }
+.settings-pending[data-settings-pending=notifications] small { border-radius: 999px; block-size: 18px; }
+.settings-pending[data-settings-pending=account] .settings-placeholder-line { min-block-size: 58px; }
+.settings-fetch-error { margin-block: 12px; color: var(--bright, var(--ink)); }
+.settings-fetch-error .s-primary { min-block-size: 44px; }
 #settings-menu .board-version {
   display:block;
   margin:0 22px 16px;
