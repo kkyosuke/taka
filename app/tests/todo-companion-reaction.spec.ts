@@ -54,6 +54,6 @@ test("動きを減らす設定のナギは移動せず、カード上で静止�
   expect(await bird.evaluate(el => el.getAnimations().length)).toBe(0);
   await expect(perch).not.toHaveAttribute("data-todo-reacting");
   await todo.getByRole("button", { name: "スキップ" }).tap();
-  await expect(todo.getByText("最後の1件をスキップしました")).toBeVisible();
+  await expect(todo.locator(".paused").getByText("最後の1件をスキップしました")).toBeVisible();
   await expect(perch).toHaveCount(0);
 });

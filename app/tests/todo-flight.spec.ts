@@ -282,8 +282,13 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await expect(bird).toBeVisible();
   expect((await phases(page)).slice(-2)).toEqual(["return", "greet"]);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(bird).toBeDisabled();
+  await expect(bird).toBeEnabled();
+  await expect(bird).toBeVisible();
+  await bird.press("Enter");
+  await expect(bird).toHaveAttribute("data-todo-reacting", "");
+  expect(await bird.evaluate(el => getComputedStyle(el, "::after").content)).toBe('""');
   expect(await greeting.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(bird).not.toHaveAttribute("data-todo-reacting");
   await link.click();
   await expect(page).toHaveURL(/#tasks$/);
   await expect(greeting).toBeHidden();
