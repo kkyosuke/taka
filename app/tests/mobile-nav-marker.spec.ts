@@ -22,7 +22,7 @@ test("下部ナビの印が5つの選択に追従し、素早く移っても飛�
       legacy: legacy.length,
       barOpacity: +marker.opacity,
       arcOpacity: +arc.opacity,
-      arcTop: parseFloat(arc.top),
+      arcTop: parseFloat(arc.top) + parseFloat(getComputedStyle(el).borderTopWidth),
       arcWidth: parseFloat(arc.width),
       arcHeight: parseFloat(arc.height),
       arcClip: arc.clipPath,
