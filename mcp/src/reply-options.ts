@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { questionTypes } from "./task-values.ts";
 
 // Shared by the MCP tool and the authenticated task API.
 export const replyOptionsSchema = z
@@ -21,9 +22,9 @@ export const replyOptionsSchema = z
     "返信候補が重複しています。",
   );
 
-export const questionTypeSchema = z.enum(["review", "choice", "text", "permission"]);
+export const questionTypeSchema = z.enum(questionTypes);
 
-export function validQuestion(type: string | undefined, options?: string[], reviewRequired?: boolean) {
+export function validQuestion(type: typeof questionTypes[number] | undefined, options?: string[], reviewRequired?: boolean) {
   if (type === undefined) return true; // Legacy mixed reply form.
   if (reviewRequired && type !== "review") return false;
   return type === "choice" ? (options?.length ?? 0) >= 2 : options === undefined;
