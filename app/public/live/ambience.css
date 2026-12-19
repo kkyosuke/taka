@@ -1,3 +1,21 @@
+#display-settings .text-size-control { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+#display-settings .text-size-control label { margin: 0; }
+#text-size-current { color: var(--accent); font-weight: 700; }
+#text-size-slider {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  accent-color: var(--accent, #205bda);
+}
+.text-size-endpoints {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--sub);
+  font-size: .875rem;
+}
 /* Increase text, not the viewport or the size of touch targets. */
 body[data-authenticated] :is(main, #w02, #request-editor, .work-dialog) {
   font-size: calc(14px * var(--taka-text-scale, 1));
@@ -22,7 +40,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 }
 #display-settings small, #display-settings output { display:block; margin-top:6px; color:var(--muted); font-size:13px; }
 #display-settings .vibration { display:flex; align-items:center; gap:8px; min-height:44px; }
-#display-settings input { width:21px; height:21px; accent-color:#2651cf; }
+#display-settings input[type="checkbox"] { width:21px; height:21px; accent-color:#2651cf; }
 #display-settings .s-primary { width:100%; justify-content:center; margin-top:18px; }
 
 .agent[data-connection] { position:relative; }
@@ -39,29 +57,6 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 :is(#list,#board) .deadline.late { color:#a32329; background:#ffe0e1; font-weight:bold; }
 .plan-flow { font-size:13px; margin:10px 16px; overflow-wrap:anywhere; }
 .plan-flow ol { padding-left:22px; margin:6px 0; }
-#day-timeline .track-stop {
-  --marker:#5574bf;
-  position:relative; padding-left:22px;
-}
-#day-timeline [data-stage="1"] { --marker:#2961e8; }
-#day-timeline [data-stage="2"] { --marker:#e29400; }
-#day-timeline [data-stage="3"] { --marker:#04926d; }
-#day-timeline [data-stage="4"] { --marker:#8995a9; }
-.track-stop::before, .track-stop::after {
-  content:""; position:absolute; left:6px; top:22px; background:#abc3e9; width:2px; bottom:-22px;
-}
-.track-stop:last-child::before { display:none; }
-.track-stop::after {
-  top:19px; left:0; width:8px; height:8px; border-radius:50%;
-  background:white; border:3px solid var(--marker);
-}
-#day-timeline .track-stop > a { border-top:none; }
-#day-timeline .run-stops { margin:0 0 6px 4px; padding:0 0 0 10px; border-left:2px solid #aac2ed; list-style:none; }
-#day-timeline .run-stops :is(a, li > div) {
-  display:grid; grid-template-columns:auto 1fr auto; align-items:center;
-  gap:8px; min-height:44px; padding:4px 0; border:none; font-size:13px; overflow-wrap:anywhere;
-}
-.run-stops small { font-weight:600; }
 
 @media (max-width:800px) {
   #mobile-sky[data-weather=clear] .mobile-sky__clouds { opacity:.16; }
@@ -95,6 +90,9 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     --bright:#f0f5ff;
     --soft:#bfd1ed;
     --accent:#a1c8ff;
+    --field:#0f203d;
+    --field-edge:#546f99;
+    --danger:#ffb2a7;
     --header-shortcut-ink:var(--accent);
     --header-shortcut-tint:#22395b;
     --header-shortcut-active:#294672;
@@ -115,13 +113,14 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
     }
     & > header, & nav, & #display-settings, & #cards .deck .card, & #overview,
-    & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form {
+    & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form,
+    & #work-inbox, & #todo-later {
       background:var(--surface);
       border-color:var(--edge);
       color:var(--bright);
     }
     & #create-editor footer { background:transparent; border-color:var(--edge); }
-    & #plans .plan-edit, & #create-editor .voice-button:not(.voice-active),
+    & #plans .plan-edit, & .request-composer .voice-button:not(.voice-active),
     & :is(#w02,#cards) .review-decision .voice-button:not(.voice-active) { color:var(--accent); }
     & #plans .runs { background:#10213d; }
     & #plans .runs a:hover, & .tabs button[aria-pressed=false]:hover { background:#23395b; }
@@ -146,7 +145,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #settings-content :is(.agent-work,.s-agent-tasks summary:is(:hover,:focus-visible),.s-guide-link strong) {
       color:var(--accent);
     }
-    & #settings-content :is(.s-danger,.agent-work .late) { color:#ffb2a7; }
+    & #settings-content :is(.s-danger,.agent-work .late) { color:var(--danger); }
     & #settings-content h1 { text-shadow:0 1px 3px #0b1b37; }
     & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
     & #settings-content > :is(.s-guide,.s-guide-link), & #cards .task-message a,
@@ -182,13 +181,81 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #list .mobile-task-group-header, & #list .row:hover { background:#23395b; }
     & #list .board-period { color:var(--soft); --line:var(--edge); }
     & #list .row, & #list .mobile-task-group-header { border-color:var(--edge); }
-    & nav [aria-current=page], & #day-timeline :is(summary, time), & #cards .cardtitle span,
+    & nav [aria-current=page], & #cards .cardtitle span,
     & #todo-greeting-count strong, & #overview strong b, & #list .row .assignment-button,
     & #plans .runs a { color:var(--accent); }
     & #cards .question, & #list .row .question { background:#483922; color:#fff0c7; }
+    /* Dialogs inherit from their DOM parent, even in the browser's top layer.
+       The companion's full-screen dialog paints its own sky above. */
+    & dialog:not(.hayate-ask) {
+      --muted:var(--soft);
+      --line:var(--edge);
+      --tint:var(--header-shortcut-tint);
+      color-scheme:dark;
+      color:var(--bright);
+      background:var(--surface);
+      border-color:var(--edge);
+      &::backdrop { background:#030a1a80; }
+      & :is(button, a, summary, input, select, textarea):focus-visible {
+        outline-color:var(--accent);
+      }
+      & :is([role=alert],.s-danger,[data-remove]) { color:var(--danger); }
+      & :is(small,.detail-utility-quiet,.drawing output,.work-card p:not([role=alert])) { color:var(--soft); }
+      & :is(.work-card,footer) { background:var(--surface); color:var(--bright); border-color:var(--edge); }
+      & :is(.detail-utility-action,.comparison-slider button,.drawing button,.project-upload,
+            .assignment-avatar,.assignment-actions [data-dismiss],[data-duplicate-cancel],footer button[type=button]) {
+        background:var(--tint); color:var(--accent);
+      }
+      & :is(.work-body > a,.drawing summary) { color:var(--accent); }
+    }
+    & #work-inbox > div { border-color:var(--edge); }
+    & #work-inbox b { background:#483922; color:#fff0c7; }
+    & #work-inbox summary, & #todo-later button { color:var(--accent); }
+    & #todo-later small, & taka-install button:last-child { color:var(--soft); }
+    & #work-inbox .detail-utility-action, & #cards :is(.artifact-open,.later-trigger),
+    & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }
+    & .later-popup p { color:var(--soft); }
+    & #settings-menu .identity, & #settings-menu .preferences-list a:is(:hover,[aria-current=page]) {
+      color:var(--bright);
+      background:var(--header-shortcut-active);
+    }
+    & #settings-menu .preferences-list a svg { color:var(--accent); }
+    & #settings-menu [data-action=logout] { color:var(--danger); }
+    & #edit-setting {
+      & .s-top button:hover { background:var(--header-shortcut-active); color:var(--accent); }
+      /* The palette and uploaded icon set --accent to their own color. */
+      & .project-upload .s-tile, & .project-picker span { background:var(--surface); color:var(--bright); }
+      & .s-project-colors input[type=radio] { border-color:var(--surface); box-shadow:0 0 0 1px var(--field-edge); }
+      & .s-project-colors input:checked, & .s-project-colors:not(:has(:checked)) .project-picker { box-shadow:0 0 0 2px var(--bright); }
+      & .s-project-colors:not(:has(:checked)) .project-picker span { background:var(--accent); color:white; }
+      & :is(.project-upload,.project-picker):focus-within, & .s-project-colors input:focus-visible { outline-color:var(--bright); }
+    }
+    & .plan-steps {
+      & [data-add-step], & li::before { color:var(--accent); background:var(--header-shortcut-active); }
+      & li::after { border-color:var(--field-edge); }
+      & .step-handle { color:var(--soft); }
+      & .step-dragging { background:var(--header-shortcut-tint); outline-color:var(--accent); }
+    }
+    & .assignment-choice {
+      border-color:var(--field-edge);
+      &:hover, &:has(input:checked) { background:var(--header-shortcut-active); }
+      &:has(input:checked) { border-color:var(--accent); }
+      &:has(input:focus-visible) { outline-color:var(--accent); }
+    }
+    & .dependency-entry, & .task-filter-bar__toggle, & .task-filter-bar__active li {
+      background:var(--header-shortcut-tint); color:var(--accent); border-color:var(--edge);
+    }
+    & .dependency-entry:hover, & .task-filter-bar__count { background:var(--header-shortcut-active); }
+    & .task-filter-bar__active button { color:var(--accent); }
+    & .request-composer {
+      --muted:var(--soft);
+      & summary { color:var(--accent); }
+      & [role=alert] { color:var(--danger); }
+    }
     & #cards .reply textarea, & #create-editor :is(input,textarea,select),
-    & #display-settings select, & .task-filter-bar__query, & .task-filter-bar__query input {
-      background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
+    & #display-settings select, & .task-filter-bar__query, & .task-filter-bar__query input,
+    & dialog:not(.hayate-ask) :is(input:not([type=radio],[type=checkbox],[type=color],[type=file],[type=range]),select,textarea) {
+      background:var(--field); color:var(--bright); border-color:var(--field-edge); color-scheme:dark;
     }
     & #w02 {
       --line:var(--edge);
@@ -224,9 +291,9 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
             .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label) {
         background:#233f6b; color:var(--accent);
       }
-      & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:#ffb2a7; }
+      & :is(.task-actions [data-command="cancel"],.stall-note,.reply-error,[role=alert]) { color:var(--danger); }
       & :is(.reply textarea,.work-card textarea,.work-card select) {
-        background:#0f203d; color:var(--bright); border-color:#546f99; color-scheme:dark;
+        background:var(--field); color:var(--bright); border-color:var(--field-edge); color-scheme:dark;
       }
       & .review-decision__choices label {
         --choice-ink:var(--soft); --choice-soft:#172c4c; --choice-active:#304c73; --choice-edge:#526e92;
@@ -238,7 +305,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
         --choice-ink:#9eebcd; --choice-soft:#163739; --choice-active:#1a5248; --choice-edge:#41736b;
       }
     }
-    & main :is(input, textarea)::placeholder { color:#90a6c8; }
+    & :is(main,dialog:not(.hayate-ask)) :is(input, textarea)::placeholder { color:#90a6c8; }
     & [data-mood=watch] #todo-compact-help { background:#423825; }
   }
 }

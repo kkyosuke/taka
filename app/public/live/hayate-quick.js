@@ -1,79 +1,77 @@
-// Local intent hint; this never creates a task or calls a provider.
-function hayateTaskIntent(text) {
-  const value = text.normalize("NFKC").trim().replace(/[。.!！]+$/, "");
-  if (/\?|ですか$|ますか$|教えて(?:ください)?$|とは$|方法$|(?:作成|登録|追加)(?:しない|しなくて)/.test(value)) return false;
-  return /(?:タスク|依頼).{0,12}(?:作成|登録|追加|起票|して|にする)/.test(value) ||
-    /(?:修正|改善|実装|作成|追加|対応|調査|確認|レビュー|削除|変更|更新|整理|準備|見直し)(?:を)?(?:して(?:ほしい|ください)?|したい|する|お願い(?:します)?)$/.test(value) ||
-    /(?:直して|作って|対応して|調べて|確認して)(?:ほしい|ください)?$/.test(value);
-}
-
-function installHayateQuick({ dialog, form, field, section, answer, consent, submit, board, feedback }) {
-  const draft = {};
+// The model can propose a brief. Only the active card can submit it.
+function installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit }) {
   let offer;
-  let nextAsQuestion;
+  let pending = false;
   function edited() {
-    if (offer) feedback.creation("edit");
-    offer = nextAsQuestion = undefined;
-    if (draft.attempt?.source !== field.value.trim()) draft.attempt = undefined;
+    if (!offer) return;
+    feedback.creation("edit");
+    offer.turn.answer = "未登録の作成案を取り下げました。 " + offer.text;
+    offer = undefined;
   }
-  function offerTask(text, suggestion = false) {
-    if (nextAsQuestion === text) {
-      nextAsQuestion = undefined;
-      return false;
-    }
-    if (!board || (!suggestion && !hayateTaskIntent(text))) return false;
-    if (suggestion) field.value = text;
-    field.blur();
-    section.hidden = false;
-    section.scrollTop = 0;
-    if (consent) consent.hidden = true;
-    dialog.classList.add("has-answer");
+  function propose(text, turn, attempted) {
     const card = document.createElement("div");
     card.className = "hayate-task-confirm";
     card.innerHTML = `<h3>この内容でタスクを作成しますか？</h3>
       <p class="hayate-task-snapshot"></p>
       <div class="hayate-task-choices">
         <button type="button">タスクを作成</button>
-        <button type="button">質問として続ける</button>
+        <button type="button">内容を直す</button>
+        <button type="button">今回は作らない</button>
       </div><p role="status" hidden></p>`;
-    card.querySelector(".hayate-task-snapshot").textContent = text;
-    const [create, continueAsk] = card.querySelectorAll("button");
+    const snapshot = offer = { text, turn };
+    const brief = card.querySelector(".hayate-task-snapshot");
+    brief.textContent = text;
+    turn.answer = "作成案（未登録） " + text;
+    const [create, edit, cancel] = card.querySelectorAll("button");
     const status = card.querySelector("[role=status]");
     answer.replaceChildren(card);
-    const snapshot = offer = { text };
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
-      offer === snapshot && field.value.trim() === snapshot.text;
-    continueAsk.onclick = () => {
-      if (!current() || draft.pending) return;
-      feedback.creation("switch");
-      nextAsQuestion = text;
-      form.requestSubmit();
+      offer === snapshot && card.isConnected;
+    cancel.onclick = () => {
+      if (!current() || pending) return;
+      feedback.creation("cancel");
+      offer = undefined;
+      answer.textContent = "タスクの作成を見送りました。";
+      turn.answer = "利用者が作成を見送りました。再提案は不要です。 " + text;
     };
+    edit.onclick = () => {
+      if (!current() || pending) return;
+      feedback.creation("edit");
+      const editor = document.createElement("textarea");
+      editor.setAttribute("aria-label", "依頼内容");
+      editor.rows = 3;
+      editor.maxLength = 10000;
+      editor.value = text;
+      brief.replaceWith(editor);
+      status.hidden = create.hidden = true;
+      edit.textContent = "変更を確認";
+      editor.oninput = () => { edit.disabled = !editor.value.trim(); };
+      edit.onclick = () => {
+        if (current() && editor.value.trim()) propose(editor.value.trim(), turn, payload);
+      };
+      editor.focus();
+    };
+    // A lost response may mean the server has already saved this proposal.
+    // Keep the registration key through edits so changed text yields a conflict.
+    let payload = attempted && { ...attempted, quickText: text };
     create.onclick = async () => {
-      if (!current() || draft.pending) return;
-      const attempt = draft.attempt?.source === text ? draft.attempt : (draft.attempt = {
-        source: text,
-        payload: { quickText: text, requestId: crypto.randomUUID(),
-          ...quickRoutingPreference() },
-      });
-      create.disabled = continueAsk.disabled = field.readOnly = submit.disabled = draft.pending = true;
+      if (!current() || pending || create.hidden) return;
+      // Reuse the exact request after a lost response, even if preferences change.
+      payload ??= { quickText: text, requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference() };
+      create.disabled = edit.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
       status.textContent = "タスクを登録しています…";
       status.hidden = false;
       try {
-        const saved = await liveBoard.api("requests", "POST", attempt.payload);
-        const stillCurrent = current();
-        if (stillCurrent) feedback.creation("save");
-        if (stillCurrent) {
-          draft.attempt = undefined;
-          field.value = "";
-        }
-        if (!stillCurrent) return;
+        const saved = await liveBoard.api("requests", "POST", payload);
+        if (!current()) return;
+        feedback.creation("save");
+        const loaded = await liveBoard.sync(true).catch(() => false);
+        if (!current()) return;
         offer = undefined;
-        // Load the newly created task before exposing the in-board detail link.
-        const loaded = await liveBoard.sync(true);
-        if (!dialog.open || !card.isConnected) return;
+        const number = liveBoard.overview()?.tasks.find(t => t.id === saved.id)?.number;
         const heading = document.createElement("h3");
-        heading.textContent = "タスクを作成しました";
+        heading.textContent = "タスクを作成しました" + (number ? "　#" + number : "");
+        turn.answer = heading.textContent + " " + text;
         const detail = document.createElement("a");
         detail.href = loaded ? link(saved, currentPage === "todo" ? "todo" : "tasks")
           : "/" + link(saved, "tasks");
@@ -83,15 +81,16 @@ function installHayateQuick({ dialog, form, field, section, answer, consent, sub
         result.append(heading, detail);
         answer.replaceChildren(result);
       } catch (cause) {
-        if (current()) feedback.creation("error");
-        if (current()) status.textContent = cause instanceof TypeError
-          ? "通信に失敗しました。接続を確認してもう一度お試しください。" : cause.message;
+        if (current()) {
+          feedback.creation("error");
+          status.textContent = cause instanceof TypeError
+            ? "通信に失敗しました。接続を確認してもう一度お試しください。" : cause.message;
+        }
       } finally {
-        draft.pending = field.readOnly = create.disabled = continueAsk.disabled = false;
-        submit.disabled = !field.value.trim();
+        pending = field.readOnly = create.disabled = edit.disabled = cancel.disabled = false;
+        syncSubmit();
       }
     };
-    return true;
   }
-  return { edited, offer: offerTask };
+  return { edited, propose };
 }

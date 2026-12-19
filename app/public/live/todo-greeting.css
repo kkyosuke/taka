@@ -121,7 +121,7 @@
     border-radius: 50%;
     touch-action: manipulation;
   }
-  #todo-greeting-replay:disabled { cursor: default; opacity: 1; }
+  #todo-greeting-replay { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   #todo-greeting-replay :is(span, svg) {
     display: block;
     width: 100%;
@@ -193,7 +193,6 @@
   .hayate-scene { height: 133px; }
   .hayate-scene::after { bottom: 2px; }
   #todo-greeting-replay { top: 19px; width: 99px; height: 99px; }
-  #todo-companion-picker { margin-bottom: 0; }
   #todo-compact-help { margin-top: 2px; font-size: calc(13px * var(--taka-text-scale, 1)); }
   #todo-compact-actions { margin-top: 6px; }
 }

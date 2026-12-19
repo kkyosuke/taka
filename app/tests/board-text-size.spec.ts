@@ -41,14 +41,19 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   const navBefore = await navBox();
 
   let form = await display(page);
-  let options = form.getByRole("combobox", { name: "文字サイズ" });
-  await expect(options).toHaveValue("standard");
-  await expect(options.locator("option")).toHaveText(["小さめ", "標準", "やや大きめ", "大きめ", "最大"]);
+  let options = form.getByRole("slider", { name: "文字サイズ" });
+  await expect(options).toHaveValue("2");
+  await expect(options).toHaveAttribute("aria-valuetext", "標準");
+  expect((await options.boundingBox())!.width).toBeGreaterThan(240);
+  expect((await options.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const preview = form.locator(".text-size-preview strong");
   const observed: number[] = [];
-  for (const value of ["small", "standard", "medium", "large", "largest"]) {
-    await options.selectOption(value);
+  await options.press("Home");
+  for (const [i, label] of ["小さめ", "標準", "やや大きめ", "大きめ", "最大"].entries()) {
+    await expect(options).toHaveValue(String(i + 1));
+    await expect(options).toHaveAttribute("aria-valuetext", label);
     observed.push(await size(preview));
+    if (i < 4) await options.press("ArrowRight");
   }
   expect(observed.map(x => Math.round(x * 100))).toEqual([1692, 1800, 1944, 2088, 2232]);
   expect(await noOverflow(page)).toBe(true);
@@ -61,9 +66,9 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   await expect(heading).toBeVisible();
   expect(await size(heading)).toBe(baseline);
   form = await display(page);
-  options = form.getByRole("combobox", { name: "文字サイズ" });
-  await expect(options).toHaveValue("standard");
-  await options.selectOption("largest");
+  options = form.getByRole("slider", { name: "文字サイズ" });
+  await expect(options).toHaveValue("2");
+  await options.press("End");
   await form.getByLabel("スマホの配色").selectOption("dark");
   await form.getByRole("button", { name: "この端末に保存" }).click();
   await page.goto("/#todo");
@@ -99,9 +104,9 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   await expect(desktop).toBeVisible();
   expect(await size(desktop)).toBeCloseTo(16 * 1.24, 2);
   const setting = await display(page);
-  const choice = setting.getByRole("combobox", { name: "文字サイズ" });
-  await expect(choice).toHaveValue("largest");
-  await choice.selectOption("small");
+  const choice = setting.getByRole("slider", { name: "文字サイズ" });
+  await expect(choice).toHaveValue("5");
+  await choice.press("Home");
   await setting.getByRole("button", { name: "この端末に保存" }).click();
   await page.goto("/#tasks");
   await expect(desktop).toBeVisible();

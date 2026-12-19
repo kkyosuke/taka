@@ -19,7 +19,7 @@ const sora: Companion = {
 export const catalog = createCatalog([hayate, nagi, sora], hayate.id);
 ```
 
-3. `bun run dev` を再起動する。設定とTodoの選択肢、ドット、飛行、オーブ、カード、質問の画像と名前が同じ定義から決まる。
+3. `bun run dev` を再起動する。設定の選択肢とドット、Todoの飛行、オーブ、カード、質問の画像と名前が同じ定義から決まる。
 
 `id` は保存済みの選択を引き継ぐキー。英小文字で始め、英小文字・数字・ハイフンを使う。衣装変更など同じ相棒の差し替えではIDを保つ。廃止したIDは別の相棒に使い回さない。未設定・廃止済みなら `createCatalog` の第2引数の相棒に戻る。重複や既定値の欠落はビルド時にエラーになる。
 
@@ -41,6 +41,6 @@ export const catalog = createCatalog([hayate, nagi, sora], hayate.id);
 
 ## 選択と検証
 
-- 「表示と振動」は相棒と景色をプレビューし、「この端末に保存」で反映する。スマホの返信待ち0件画面では左右の矢印で相棒だけを即時保存する。保存先は同じブラウザの `taka.display.v1`。ロゴ、認証、AIの割り振りには影響しない。
+- 相棒の変更は設定の「表示と振動」に集約する。相棒と景色をプレビューし、「この端末に保存」で反映する。Todoでは保存済みの相棒を表示し、タップで動きを再生する。保存先は同じブラウザの `taka.display.v1`。ロゴ、認証、AIの割り振りには影響しない。
 - `cd app && node --test tests/db/companions.test.ts` で素材、登録、選択、廃止されたIDの扱いを確認する。
 - `bun run --cwd app test:e2e companion-picker.spec.ts companion-worlds.spec.ts` で保存・キャンセル、昼夜の表示、飛行、最後の返信、動きを減らす設定を確認する。候補数・順序や新キャラ固有の期待値をテストにも追加する。

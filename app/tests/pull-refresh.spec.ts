@@ -25,6 +25,88 @@ const fixedBounds = (page: Page) => page.evaluate(() => {
   return [document.querySelector("body > header")!.getBoundingClientRect().top,
     document.querySelector('nav[aria-label="メイン"]')!.getBoundingClientRect().bottom];
 });
+const boardTop = (page: Page) => page.locator("main > section:visible").first()
+  .evaluate(el => el.getBoundingClientRect().top);
+
+test("4画面とも引いた本文だけが弾んで戻り、更新中はヘッダー直下の中央に揃う", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const { ask } = await setup(page, "pull-bounce");
+  await ask("更新後もここに表示");
+  await page.goto("/?pull=bounce#todo");
+  await expect(page.locator("#cards textarea")).toBeVisible();
+  const pull = await finger(page);
+  const bars = await fixedBounds(page);
+  for (const tab of ["todo", "tasks", "schedules", "notices"]) {
+    if (tab !== "todo") await page.locator(`nav a[href="#${tab}"]`).tap();
+    await expect(page.locator("#page-" + tab)).toBeVisible();
+    const top = await boardTop(page);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route(boardURL, async route => {
+      await hold;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      let distance = 0;
+      await pull({ x: 22, y: top + 18 }, 0, 132, async () => {
+        await expect(indicator(page)).toHaveAttribute("data-state", "armed");
+        distance = await boardTop(page) - top;
+        expect(await fixedBounds(page)).toEqual(bars);
+      });
+      await expect(indicator(page)).toHaveAttribute("data-state", "loading");
+      const position = await indicator(page).evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return { center: box.x + box.width / 2 - innerWidth / 2,
+          gap: box.y - document.querySelector("body > header")!.getBoundingClientRect().bottom };
+      });
+      expect(Math.abs(position.center)).toBeLessThan(1);
+      expect(position.gap).toBe(8);
+      expect(distance).toBeGreaterThan(60);
+      expect(distance).toBeLessThan(132);
+      await expect.poll(() => boardTop(page)).toBeLessThan(top + distance - 10);
+      expect(await fixedBounds(page)).toEqual(bars);
+      await capture(page, "refresh-" + tab);
+    } finally { release(); }
+    await expect(indicator(page)).toHaveAttribute("data-state", "success");
+    await expect.poll(() => boardTop(page)).toBe(top);
+    expect(await fixedBounds(page)).toEqual(bars);
+  }
+});
+
+test("短く引くと本文が元の位置を少し越えて戻り、更新を行わない", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 320, height: 720 });
+  const { api } = await setup(page, "pull-spring");
+  await api("", { title: "動きの確認" }, 201);
+  await page.goto("/?pull=short#tasks");
+  await expect(page.locator("#list")).toContainText("動きの確認");
+  const top = await boardTop(page);
+  let reads = 0;
+  await page.route(boardURL, route => { reads++; return route.continue(); });
+  const pull = await finger(page);
+  await pull({ x: 20, y: top + 15 }, 0, 55, async () => {
+    expect(await boardTop(page)).toBeGreaterThan(top + 25);
+  });
+  const samples = await page.evaluate(() => new Promise<number[]>(resolve => {
+    const board = document.querySelector("#page-tasks")!;
+    const values: number[] = [];
+    const start = performance.now();
+    function measure() {
+      values.push(board.getBoundingClientRect().top);
+      if (performance.now() - start < 600) requestAnimationFrame(measure);
+      else resolve(values);
+    }
+    measure();
+  }));
+  expect(Math.min(...samples)).toBeLessThan(top - 1);
+  expect(samples.at(-1)).toBe(top);
+  await pull({ x: 20, y: top + 15 }, 0, 110, async () => {
+    await expect(indicator(page)).toHaveAttribute("data-state", "armed");
+  }, "touchCancel");
+  await expect.poll(() => boardTop(page)).toBe(top);
+  expect(reads).toBe(0);
+  await expect(indicator(page)).toBeHidden();
+});
 
 test("Todoを上端から引いて更新し、固定バー・返信下書きを保つ。失敗から再試行できる", async ({ page }) => {
   const { ask } = await setup(page, "pull-refresh-todo");
@@ -36,6 +118,7 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
   await draft.blur();
   await page.evaluate(() => scrollTo(0, 0));
   const guard = await fixedBounds(page);
+  const rest = await boardTop(page);
   const pull = await finger(page);
   const token = "same-page-test";
   await page.evaluate(value => document.body.dataset.samePage = value, token);
@@ -59,6 +142,7 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
       await expect(indicator(page).locator("span")).toHaveText("離すと更新");
       expect(attempts).toBe(0);
       expect(await fixedBounds(page)).toEqual(guard);
+      expect(await boardTop(page)).toBe(rest);
       await capture(page, "pull-todo-armed");
     });
     await expect(indicator(page).locator("span")).toHaveText("更新中…");
@@ -79,7 +163,7 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
   await expect(page.locator("body")).toHaveAttribute("data-same-page", token);
 });
 
-test("スマホのタスク一覧では上端だけで更新し、検索を保持する。横・短い引き・別画面・PCでは更新しない", async ({ page }) => {
+test("スマホのタスク一覧では上端で引いて更新し、検索を保持する。横・短い引き・別画面・PCでは更新しない", async ({ page }) => {
   const { api } = await setup(page, "pull-refresh-list");
   for (let i = 0; i < 10; i++) await api("", { title: "画面テスト " + i }, 201);
   await page.goto("/?pull=list#tasks");
@@ -129,6 +213,63 @@ test("スマホのタスク一覧では上端だけで更新し、検索を保�
   await pull({ x: 22, y: 112 }, 0, 97);
   await expect(indicator(page)).toBeHidden();
   expect(attempts).toBe(2);
+});
+
+test("タスク一覧のスクロール途中から指を離さず更新でき、先頭までの移動は数えない", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const { api } = await setup(page, "pull-continuous");
+  for (let i = 0; i < 14; i++) await api("", { title: "連続スクロール確認 " + i }, 201);
+  await page.goto("/?pull=continuous#tasks");
+  await expect(page.locator("#list")).toContainText("連続スクロール確認");
+  const chrome = await fixedBounds(page);
+  const top = await boardTop(page);
+  let reads = 0;
+  await page.route(boardURL, async route => { reads++; await route.continue(); });
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: { x: number; y: number }) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+  const scroll = () => page.evaluate(() => scrollY);
+
+  for (const extra of [32, 112]) {
+    await page.evaluate(() => scrollTo(0, 144));
+    await expect.poll(scroll).toBe(144);
+    const point = await page.evaluate(() => {
+      for (const x of [12, 18, 25, 320]) for (const y of [260, 300, 340]) {
+        const el = document.elementFromPoint(x, y);
+        if (el?.closest("#page-tasks") && !el.closest("a,button,input,textarea,select,label,summary"))
+          return { x, y };
+      }
+      throw Error("No task page surface for the scroll gesture");
+    });
+    await send("touchStart", point);
+    let distance = 0;
+    const step = () => send("touchMove", { x: point.x, y: point.y + (distance += 8) });
+    try {
+      for (let i = 0; i < 10; i++) await step();
+      expect(await scroll()).toBeGreaterThan(1);
+      await expect(indicator(page)).toBeHidden();
+      for (let i = 0; i < 24 && await scroll() > 1; i++) await step();
+      await expect.poll(scroll).toBeLessThanOrEqual(1);
+      for (let i = 0; i < extra / 8; i++) await step();
+      expect(reads).toBe(0);
+      expect(await fixedBounds(page)).toEqual(chrome);
+      if (extra < 64) {
+        await expect(indicator(page)).not.toHaveAttribute("data-state", "armed");
+      } else {
+        await expect(indicator(page)).toHaveAttribute("data-state", "armed", { timeout: 2000 });
+        expect(await boardTop(page)).toBeGreaterThan(top + 40);
+        await capture(page, "pull-continuous-list");
+      }
+    } finally { await send("touchEnd"); }
+    if (extra < 64) {
+      await expect(indicator(page)).toBeHidden();
+      await expect.poll(() => boardTop(page)).toBe(top);
+      expect(reads).toBe(0);
+    }
+  }
+  await expect(indicator(page)).toHaveAttribute("data-state", "success");
+  expect(reads).toBe(1);
+  expect(await fixedBounds(page)).toEqual(chrome);
 });
 
 test("自動取得中の引っ張りは同じリクエストを待ち、未送信の許可判断とメモを保持する", async ({ page }) => {

@@ -1,4 +1,5 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, exists, lt, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { TaskDatabase } from "./db/queries.ts";
 import { board } from "./db/schema/board.ts";
 import {
@@ -41,6 +42,7 @@ export async function accepted(
 }
 
 export async function consentStatus(db: TaskDatabase, userId: string) {
+  const prior = alias(a, "prior_acceptance");
   const rows = await db
     .select({
       kind: d.kind,
@@ -48,6 +50,18 @@ export async function consentStatus(db: TaskDatabase, userId: string) {
       summary: d.summary,
       publishedOn: d.publishedOn,
       acceptedAt: a.acceptedAt,
+      previouslyAccepted: exists(
+        db
+          .select({ version: prior.version })
+          .from(prior)
+          .where(
+            and(
+              eq(prior.userId, userId),
+              eq(prior.kind, d.kind),
+              lt(prior.version, d.version),
+            ),
+          ),
+      ).mapWith(Boolean),
     })
     .from(d)
     .leftJoin(

@@ -1,0 +1,184 @@
+import { createHash } from "node:crypto";
+import { replyOptionsSchema, validQuestion } from "@taka/mcp/reply-options";
+import { statuses, priorities } from "@taka/mcp/task-values";
+import { and, desc, eq, lte } from "drizzle-orm";
+import { z } from "zod";
+import { hayateGroups, morningGroups } from "../../shared/hayate-groups.ts";
+import type { TaskDatabase } from "../db/queries.ts";
+import { taskEvent } from "../db/schema/task.ts";
+import { dayStart, jstDate } from "../schedules/clock.ts";
+import type { Actor } from "./identity.ts";
+import { listTasks, searchHistory } from "./service.ts";
+
+const line = (limit: number) => z.string().trim().min(1).max(limit).refine(v => !/\p{Cc}/u.test(v));
+const number = z.int().min(1).describe("タスクの #番号");
+const day = line(10).refine(v => {
+  try { dayStart(v); return true; } catch { return false; }
+});
+const groups = Object.keys(hayateGroups({ tasks: [], today: "2000-01-01" }));
+const conditions = {
+  number: number.optional(),
+  keyword: line(500).describe("名前、説明、履歴、プロジェクト、担当に部分一致").optional(),
+  project: line(160).optional(),
+  agent: line(160).optional(),
+  unassigned: z.boolean().optional(),
+  status: z.enum(statuses).optional(),
+  priority: z.enum(priorities).optional(),
+  group: z.enum(groups).optional(),
+  date: z.enum(["due","completed","created","updated"]).optional(),
+  from: day.describe("日本時間 YYYY-MM-DD 以上").optional(),
+  until: day.describe("日本時間 YYYY-MM-DD 未満").optional(),
+  offset: z.int().nonnegative().optional(),
+  explain: z.boolean().describe("追加調査や説明・比較が必要な場合のみtrue。省略時は実際の一覧で回答を終了").optional(),
+};
+const schemas = {
+  search_tasks: z.strictObject(conditions).describe("ボード全体から検索。番号の指定や定番一覧の表示にも使う。"),
+  aggregate_tasks: z.strictObject({
+    ...conditions,
+    by: z.enum(["status", "agent", "project", "priority", "morning"]).optional(),
+  }).describe("全対象の件数と内訳を集計。朝のレポート（おはよう）はby=morning。"),
+  get_task: z.strictObject({ number }).describe("1件の詳しい状況や理由を確認し、結果を読んで回答する。"),
+  ask_user: z.strictObject({
+    question: line(500),
+    options: replyOptionsSchema.min(2).optional().describe("選択肢がある場合のみ2〜4件。省略時は自由入力"),
+  }).describe("対象を特定できない時だけ会話で一つ確認。タスク作成の確認には使わない。"),
+  propose_task: z.strictObject({
+    quickText: line(1000).describe("利用者の言葉を生かした具体的で短い依頼文"),
+  }).describe("やってほしいことを受け付けて確認カードを表示する。登録はしない。"),
+};
+
+type Name = keyof typeof schemas;
+type Filter = z.infer<typeof schemas.aggregate_tasks>;
+type Item = Awaited<ReturnType<typeof listTasks>>[number];
+type Call = { name?: string; args?: unknown; id?: string };
+
+// Generate the model contract and the runtime allowlist from the same schemas.
+export const declarations = Object.entries(schemas).map(([name, schema]) => {
+  const { $schema: _schema, description, ...parametersJsonSchema } = z.toJSONSchema(schema, { target: "draft-7" });
+  return { name, description, parametersJsonSchema };
+});
+
+function parse<K extends Name>(key: K, args: unknown) {
+  return schemas[key].safeParse(args).data as z.infer<(typeof schemas)[K]> | undefined;
+}
+const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+const agent = (t: Item) => t.agentName ?? t.assignedAgentName;
+const publicItem = (t: Item) => ({
+  number: t.number, title: t.title, status: t.status, project: t.projectName,
+  agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
+});
+const pageSize = 25;
+
+// Events are append-only. Reuse just the positions of matching tasks while the
+// complete ordered (task, event revision) vector is unchanged. No input, task
+// bodies, IDs or provider responses are retained by the worker between turns.
+const historyHits = new Map<string, { expires: number; positions: number[] }>();
+async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: string, session?: string) {
+  if (!session || rows.length > 4096) return new Set(await searchHistory(db, actor, { q }));
+  const key = createHash("sha256").update(JSON.stringify([
+    actor.userId, actor.boardId, session, q, rows.map(t => [t.id,t.version,t.latestEventId]),
+  ])).digest("hex");
+  const now = Date.now();
+  for (const [id, entry] of historyHits) {
+    if (entry.expires > now) break;
+    historyHits.delete(id);
+  }
+  const cached = historyHits.get(key);
+  if (cached) return new Set(cached.positions.map(i => rows[i].id));
+  const matched = new Set(await searchHistory(db, actor, { q }));
+  const positions = rows.flatMap((t,i) => matched.has(t.id) ? [i] : []);
+  if (historyHits.size >= 64) historyHits.delete(historyHits.keys().next().value!);
+  historyHits.set(key, { expires: Date.now() + 60_000, positions });
+  return matched;
+}
+
+// One actor, one request, one board snapshot. Never reuse a mutable board on
+// the next message, even if the model generates exactly the same arguments.
+export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: string) {
+  const today = jstDate(now);
+  let snapshot: ReturnType<typeof listTasks> | undefined;
+  const tasks = () => snapshot ??= listTasks(db, actor, new URLSearchParams(), undefined, true);
+  const histories = new Map<string, Set<string>>();
+  const details = new Map<number, Awaited<ReturnType<typeof readDetail>>>();
+
+  async function readDetail(number: number) {
+    const t = (await tasks()).find(t => t.number === number);
+    if (!t) return { found: false };
+    const rows = await db.select({ kind: taskEvent.kind, body: taskEvent.body, at: taskEvent.occurredAt })
+      .from(taskEvent).where(and(eq(taskEvent.taskId, t.id), lte(taskEvent.sequence, t.version)))
+      .orderBy(desc(taskEvent.sequence)).limit(6);
+    return { found: true, task: { ...publicItem(t), description: t.description?.slice(0, 1600),
+      messages: rows.reverse().map(({kind,body,at}) => ({ kind, text: body?.slice(0, 500), at })) } };
+  }
+
+  async function filter(f: Filter) {
+    const all = await tasks();
+    const group = f.group as keyof ReturnType<typeof hayateGroups> | undefined;
+    const rows = group ? hayateGroups({tasks: all, today})[group] : all;
+    const q = f.keyword && normalize(f.keyword);
+    if (q && !histories.has(q)) histories.set(q, await matchingEvents(db, actor, all, q, session));
+    return rows.filter(t => {
+      if (f.number && f.number !== t.number) return false;
+      if (f.status && f.status !== t.status || f.priority && f.priority !== t.priority) return false;
+      if (f.project && normalize(t.projectName ?? "") !== normalize(f.project)) return false;
+      if (f.agent && normalize(agent(t) ?? "") !== normalize(f.agent)) return false;
+      if (f.unassigned !== undefined && f.unassigned !== !(t.agentId || t.assignedAgentId)) return false;
+      if (q && !histories.get(q)!.has(t.id) && ![t.title,t.description,t.projectName,agent(t)]
+        .some(s => s && normalize(s).includes(q))) return false;
+      if (!f.date) return true;
+      if (f.date === "due" && (t.status === "completed" || t.status === "cancelled")) return false;
+      const date = f.date === "due" ? t.dueOn : f.date === "completed" ?
+        t.completedAt && jstDate(t.completedAt) : jstDate(f.date === "created" ? t.createdAt : t.updatedAt);
+      return date && (!f.from || date >= f.from) && (!f.until || date < f.until);
+    });
+  }
+
+  return async function execute(call: Call) {
+    // Gemini may omit the args object for an empty search or count.
+    const { name, args = {} } = call;
+    if (name === "propose_task") {
+      const proposal = parse(name, args);
+      return proposal && { card: { tool: name, ...proposal } };
+    }
+    if (name === "ask_user") {
+      const prompt = parse(name, args);
+      if (!prompt || !validQuestion(prompt.options ? "choice" : "text", prompt.options)) return;
+      return { card: { tool: name, ...prompt } };
+    }
+    if (name === "get_task") {
+      const request = parse(name, args);
+      if (!request) return;
+      const n = request.number;
+      if (!details.has(n)) details.set(n, await readDetail(n));
+      return { data: details.get(n)! };
+    }
+    if (name !== "search_tasks" && name !== "aggregate_tasks") return;
+    const f: Filter | undefined = parse(name, args);
+    if (!f || ((f.from || f.until) && !f.date) || (f.from && f.until && f.from >= f.until)) return;
+    const rows = await filter(f);
+    const { offset = 0, by, explain } = f;
+    const counts = new Map<string, number>();
+    let matches = rows;
+    if (by === "morning") {
+      const sections = hayateGroups({ tasks: rows, today });
+      for (const label of morningGroups) counts.set(label, sections[label].length);
+      matches = [...new Set(morningGroups.flatMap(key => sections[key]))];
+    } else if (by) {
+      for (const t of rows) {
+        const label = by === "agent" ? agent(t) ?? "未割当" : by === "project" ? t.projectName ?? "未指定" : t[by];
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    const page = matches.slice(offset, offset + pageSize);
+    const label = by === "morning" ? "朝のレポート" : f.group ?? (name === "search_tasks" ? "検索結果" : "集計結果");
+    const summary = { label, total: matches.length, offset,
+      counts: Array.from(counts, ([label, count]) => ({ label, count })).slice(0, 50),
+      moreGroups: counts.size > 50, more: offset + page.length < matches.length };
+    // Model responses use public numbers. Internal IDs stay in first-party links.
+    return {
+      data: { ...summary, items: page.map(publicItem) },
+      view: { ...summary, tool: name, filter: f, items: page.map(t => ({ id: t.id, title: t.title, number: t.number })) },
+      explain,
+    };
+  };
+}

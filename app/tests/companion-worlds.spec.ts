@@ -3,7 +3,7 @@ import { setup, capture } from "./workflow";
 
 test.use({ hasTouch: true, isMobile: true });
 
-test("0件での変更は相棒だけ即時保存し、未保存の表示設定を持ち込まない", async ({ page }) => {
+test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存した相棒だけを表示する", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "companion-switch");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
@@ -12,25 +12,35 @@ test("0件での変更は相棒だけ即時保存し、未保存の表示設定�
   await page.goto("/?companion-switch#todo");
   const status = page.locator("#todo-compact-status");
   const greeting = status.getByRole("heading");
-  const picker = status.locator("#todo-companion-picker");
+  const openDisplay = async () => {
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    await page.locator("[data-display]:visible").click();
+  };
+  const picker = page.getByRole("group", { name: "相棒キャラクター" });
   const next = picker.getByRole("button", { name: "次のキャラクター" });
   const landscape = () => status.evaluate(el => getComputedStyle(el, "::before").backgroundImage);
   await expect(greeting).toHaveText("お疲れさま！");
   await expect(greeting).toHaveCSS("font-size", "19.74px");
   expect(await landscape()).toContain("settings-hills.svg#still");
-  await page.locator("#profile").click();
-  await page.locator("[data-display]:visible").click();
+  await expect(status.getByRole("button")).toHaveCount(1);
+  await expect(status.locator("#todo-greeting-replay")).toBeVisible();
+  await expect(status.locator(".companion-preview, [data-companion-step]")).toHaveCount(0);
+  await openDisplay();
   await page.locator("#display-settings [name=theme]").selectOption("light");
-  await page.locator("#display-settings [name=textSize]").selectOption("largest");
-  await page.locator(".companion-picker [data-companion-step='1']").click();
+  await page.getByRole("slider", { name: "文字サイズ" }).press("End");
+  await next.click();
   await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
   await expect(page.locator("body")).toHaveAttribute("data-companion", "hayate");
   await page.locator(".settings-up").click();
   await expect(greeting).toHaveText("お疲れさま！");
+  await openDisplay();
+  await expect(picker.getByRole("status")).toHaveText("ハヤテ");
   await next.press("Enter");
   await expect(next).toBeFocused();
   await expect(picker.getByRole("status")).toHaveText("ナギ");
-  await expect(picker.getByRole("img")).toHaveAccessibleName("全2体のうち2体目");
+  await expect(picker.getByRole("img")).toHaveAccessibleName("全3体のうち2体目");
+  await expect(picker.locator("[data-current]")).toHaveCSS("width", "14px");
+  await page.getByRole("button", { name: "この端末に保存" }).click();
   await expect(greeting).toHaveAccessibleName(/ひと休みしよう。.*返信待ち 0件/);
   await expect(page.getByRole("button", { name: "ナギに聞く", exact: true })).toBeVisible();
   expect(await landscape()).toContain("settings-coast.svg#still");
@@ -40,18 +50,16 @@ test("0件での変更は相棒だけ即時保存し、未保存の表示設定�
   await page.reload();
   await expect(greeting).toHaveText("ひと休みしよう。");
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
-  await expect(page.locator("#todo-greeting-replay")).toBeDisabled();
+  await expect(page.locator("#todo-greeting-replay")).toBeEnabled();
   await expect(page.locator(".todo-flight-stage, .todo-confetti")).toHaveCount(0);
   expect(await status.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
   await capture(page, "nagi-night");
   await page.setViewportSize({ width: 320, height: 568 });
-  expect((await next.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(status.getByRole("button")).toHaveCount(1);
+  await expect(status.locator("#todo-greeting-replay svg")).toHaveAttribute("data-companion-id", "nagi");
   const actions = (await page.locator("#todo-compact-actions").boundingBox())!;
   expect(actions.y + actions.height).toBeLessThan((await page.locator(".home-icon").boundingBox())!.y);
-  await next.tap();
-  await expect(greeting).toHaveText("お疲れさま！");
-  expect(await landscape()).toContain("settings-hills.svg");
+  await capture(page, "nagi-night-small");
 });
 
 for (const coast of [false, true]) {
@@ -123,19 +131,16 @@ for (const coast of [false, true]) {
     });
     expect(effects).toEqual({ spin: !coast, wings: coast ? 2 : 0 });
     await shot("cheer");
-    if (coast) {
-      // The old animation must never restore its message over the next companion.
-      const next = page.locator("#todo-companion-picker").getByRole("button", { name: "次のキャラクター" });
-      await next.tap();
-      await expect(burst).toHaveCount(0);
-      await expect(greeting).toHaveText("お疲れさま！");
-      await next.tap();
-    } else await resume();
+    await resume();
     await expect(burst).toHaveCount(0);
     await expect(greeting).toHaveText(coast ? "ひと休みしよう。" : "お疲れさま！");
     await expect(bird.locator(".hayate-wave")).toHaveCSS("animation-name", coast ? "sea-wings" : "hayate-wave");
-    await expect(page.locator("#todo-companion-picker [data-current]")).toHaveCSS("width", "14px");
+    await expect(page.locator("#todo-compact-status").getByRole("button")).toHaveCount(1);
     await shot("rest");
+    const saved = await page.evaluate(() => localStorage.getItem("taka.display.v1"));
+    await page.locator("#todo-greeting-replay").tap();
+    await expect(bird).toHaveAttribute("data-companion-id", id);
+    expect(await page.evaluate(() => localStorage.getItem("taka.display.v1"))).toBe(saved);
     if (coast) {
       const sky = await page.locator("#mobile-sky").evaluate(el => getComputedStyle(el).backgroundImage);
       expect(sky).toContain("rgb(150, 223, 234)");

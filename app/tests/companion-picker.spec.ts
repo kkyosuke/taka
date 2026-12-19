@@ -1,3 +1,4 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { login } from "./task-client";
 import { capture, setup } from "./workflow";
@@ -27,8 +28,8 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     const art = group.locator(".settings-hayate svg");
     const dots = group.locator(".companion-dots");
     const checkPosition = async (index: number) => {
-      await expect(dots).toHaveAccessibleName(`全2体のうち${index + 1}体目`);
-      await expect(dots.locator("i")).toHaveCount(2);
+      await expect(dots).toHaveAccessibleName(`全3体のうち${index + 1}体目`);
+      await expect(dots.locator("i")).toHaveCount(3);
       await expect(dots.locator("[data-current]")).toHaveCount(1);
       await expect(dots.locator("i").nth(index)).toHaveAttribute("data-current", "");
     };
@@ -68,6 +69,10 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await previous.focus();
     await previous.press("Enter");
+    await expect(name).toHaveText("アカネ");
+    await checkPosition(2);
+    await expect(previous).toBeFocused();
+    await previous.press("Enter");
     await expect(name).toHaveText("ナギ");
     await checkPosition(1);
     await expect(scene.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
@@ -77,6 +82,9 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await expect(name).toHaveText("ハヤテ");
     await next.click();
     await expect(name).toHaveText("ナギ");
+    await next.click();
+    await expect(name).toHaveText("アカネ");
+    await checkPosition(2);
     await next.click();
     await expect(name).toHaveText("ハヤテ");
     await checkPosition(0);
@@ -115,6 +123,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({
     companion: "nagi", theme: "dark",
   })));
+  await stubHayate(page);
   const { ask } = await setup(page, "companion-nagi-surfaces");
   await ask("相棒表示を確認");
   await page.goto("/?companion-test#todo");
@@ -127,6 +136,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/nagi.svg");
   await dialog.getByRole("textbox").fill("こんにちは！");
   await dialog.getByRole("textbox").press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！ナギです");
   await dialog.getByRole("button", { name: "閉じる" }).click();
 
@@ -190,4 +200,59 @@ test("ナギの横向きの飛行から正面に着地し、長押しでもナ�
   }
   await expect(page.getByRole("textbox", { name: "ナギへのメッセージ" })).not.toBeFocused();
   await capture(page, "companion-nagi-question");
+});
+
+test("アカネを保存するとTodoの挨拶と質問に反映し、再読み込みしても保持する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await setup(page, "companion-akane-picker");
+  await expect(page.locator("#todo-greeting-text")).toHaveText("お疲れさま！");
+  await openDisplay(page);
+  const picker = page.getByRole("group", { name: "相棒キャラクター" });
+  await picker.getByRole("button", { name: "前のキャラクター" }).click();
+  await expect(picker.getByRole("status")).toHaveText("アカネ");
+  await expect(picker.getByRole("img")).toHaveAccessibleName("全3体のうち3体目");
+  await expect(picker.locator("svg[data-companion-id]")).toHaveAttribute("data-companion-id", "akane");
+  await expect(page.locator("body")).toHaveAttribute("data-companion", "hayate");
+  await capture(page, "companion-akane-settings");
+  await page.getByRole("button", { name: "この端末に保存" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-companion", "akane");
+  await page.getByRole("link", { name: "taka ホーム" }).click();
+  await page.reload();
+  await expect(page.locator("#todo-greeting-text")).toHaveText("ひと息つこう！");
+  await expect(page.locator("#todo-greeting-replay svg")).toHaveAttribute("data-companion-id", "akane");
+  await expect(page.locator(".todo-flight-stage, .todo-trail")).toHaveCount(0);
+  await capture(page, "companion-akane-todo");
+  await page.getByRole("button", { name: "アカネに聞く" }).click();
+  const dialog = page.getByRole("dialog", { name: "アカネに聞く" });
+  await expect(dialog.getByRole("textbox", { name: "アカネへのメッセージ" })).toBeVisible();
+  await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/akane.svg");
+  await capture(page, "companion-akane-question");
+});
+
+test("アカネは横顔で星を残して飛び、正面でカードに着地する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+    companion: "akane", theme: "light",
+  })));
+  const { ask } = await setup(page, "companion-akane-flight");
+  await ask("アカネの着地確認");
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    await hold;
+    await route.continue();
+  });
+  try {
+    await page.goto("/?akane-flight#todo", { waitUntil: "domcontentloaded" });
+    const motion = page.locator(".todo-flight-stage");
+    await expect(motion.locator('img[data-facing="right"]')).toHaveAttribute("src", "/brand/akane-profile.svg");
+    await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/akane.svg");
+    const star = motion.locator(".todo-trail .starlight");
+    await expect(star).toHaveCount(9);
+    await expect(star.first()).toHaveCSS("background-color", "rgb(255, 145, 186)");
+  } finally { release(); }
+  await expect(page.locator(".todo-perched-bird")).toHaveAttribute("src", "/brand/akane.svg");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
 });

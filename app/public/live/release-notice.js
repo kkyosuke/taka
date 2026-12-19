@@ -22,78 +22,58 @@ function install() {
   if (!current || !profile || !list || !document.body.hasAttribute("data-authenticated")) return;
 
   // Reuse the account dialog and its mobile layout; a dot takes no header space.
-  const item = document.createElement("div");
-  item.id = "taka-release-item";
-  item.hidden = true;
-  item.innerHTML = `
-    <button type="button" class="release-menu-entry" aria-expanded="false" aria-controls="taka-release-notice">
+  const title = "新しいバージョンがあります";
+  const notice = document.createElement("section");
+  notice.id = "taka-release-notice";
+  notice.setAttribute("aria-label", "バージョン更新");
+  notice.hidden = true;
+  notice.innerHTML = `
+    <strong>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <path d="M20 8a8 8 0 0 0-14-2L4 9m0-5v5h5m-5 7a8 8 0 0 0 14 2l2-3m0 5v-5h-5" />
       </svg>
-      更新する
-    </button>
-    <section id="taka-release-notice" aria-label="バージョン更新" hidden>
-      <p tabindex="-1">この画面を更新すると、未送信の入力が失われることがあります。</p>
-      <div class="release-notice-actions">
-        <button type="button" data-release-reload>この画面を更新</button>
-        <a target="_blank" rel="noopener noreferrer">新しいタブで開く</a>
-        <button type="button" data-release-defer>あとで</button>
-      </div>
-    </section>`;
-  const entry = item.querySelector(".release-menu-entry");
-  const panel = item.querySelector("#taka-release-notice");
-  const open = panel.querySelector("a");
+      ${title}
+    </strong>
+    <p id="taka-release-warning">未送信の入力が消えることがあります。</p>
+    <div class="release-notice-actions">
+      <button type="button" data-release-defer>あとで</button>
+      <button type="button" class="s-primary" data-release-reload aria-describedby="taka-release-warning"></button>
+    </div>`;
+  const standalone = window.matchMedia("(display-mode: standalone)");
+  const reload = notice.querySelector("[data-release-reload]");
+  function updateDisplayMode() {
+    // Match TAKA's manifest. Safari on iOS also exposes a standalone flag.
+    const inApp = standalone.matches || navigator.standalone === true;
+    reload.textContent = inApp ? "アプリを更新" : "更新する";
+  }
+  updateDisplayMode();
+  standalone.addEventListener?.("change", updateDisplayMode);
   const status = document.createElement("p");
   status.className = "sr-only";
   status.id = "taka-release-status";
   status.setAttribute("role", "status");
   const describedBy = profile.getAttribute("aria-describedby");
-  list.prepend(item);
+  list.before(notice);
   document.body.append(status);
   let latest, highest = current.sequence, postponed, timer, lastCheck = -Infinity, checking = false;
 
   function hide() {
-    if (menu.open && item.contains(document.activeElement)) {
-      list.querySelector(":scope > a, :scope > button")?.focus();
+    if (menu.open && notice.contains(document.activeElement)) {
+      list.querySelector("a, button")?.focus();
     }
-    item.hidden = true;
+    notice.hidden = true;
     delete profile.dataset.releaseAvailable;
     if (describedBy) profile.setAttribute("aria-describedby", describedBy);
     else profile.removeAttribute("aria-describedby");
-    collapse();
     status.textContent = "";
   }
-  function collapse() {
-    panel.hidden = true;
-    entry.setAttribute("aria-expanded", "false");
-  }
-  // Normal settings actions close this dialog. Keep the update controls in it.
-  item.addEventListener("click", event => event.stopPropagation());
-  menu.addEventListener("close", collapse);
-  entry.addEventListener("click", () => {
-    if (!panel.hidden) return collapse();
-    panel.hidden = false;
-    entry.setAttribute("aria-expanded", "true");
-    panel.querySelector("p").focus();
-  });
-  panel.addEventListener("keydown", event => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    collapse();
-    entry.focus();
-  });
-  function openHere() {
-    // Keep the route and leave the old app untouched when opening a new tab.
-    open.href = location.href;
-  }
-  panel.querySelector("[data-release-defer]").addEventListener("click", () => {
+  // Deferring the update leaves the rest of the settings menu available.
+  notice.querySelector("[data-release-defer]").addEventListener("click", event => {
+    event.stopPropagation();
     postponed = latest?.revision;
     hide();
   });
-  panel.querySelector("[data-release-reload]").addEventListener("click", () => location.reload());
-  open.addEventListener("click", openHere);
-  window.addEventListener("hashchange", openHere);
-  window.addEventListener("popstate", openHere);
+  reload.addEventListener("click", () => location.reload());
 
   function schedule(ms) {
     clearTimeout(timer);
@@ -122,13 +102,12 @@ function install() {
         return;
       }
       highest = observed.sequence;
-      const announce = item.hidden || latest?.revision !== observed.revision;
+      const announce = notice.hidden || latest?.revision !== observed.revision;
       latest = observed;
-      openHere();
-      item.hidden = false;
+      notice.hidden = false;
       profile.dataset.releaseAvailable = "";
       profile.setAttribute("aria-describedby", [describedBy, status.id].filter(Boolean).join(" "));
-      if (announce) status.textContent = "新しいバージョンがあります。設定メニューの「更新する」から確認できます。";
+      if (announce) status.textContent = `${title}。設定メニューから更新できます。`;
     } catch {
       hide();
     } finally {

@@ -237,6 +237,13 @@ test("prd で認証の上限に達したら 429 を返し、通常の Web と MC
   });
 });
 
+async function legalVersions(check, cookie) {
+  const { subject, documents } = await (
+    await check("/api/legal", 200, { headers: { cookie } })
+  ).json();
+  return { subject, ...Object.fromEntries(documents.map((d) => [d.kind, d.version])) };
+}
+
 test("登録設定が欠けた Worker は新規登録を拒否する", async (t) => {
   const { post } = await worker(t);
   const denied = await post(
@@ -265,20 +272,18 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     .getSetCookie()
     .map((h) => h.split(";")[0])
     .join("; ");
-  const accept = async (terms, privacy, confirmed, status = 200) => {
-    const { subject } = await (
-      await check("/api/legal", 200, { headers: { cookie } })
-    ).json();
+  const initial = await legalVersions(check, cookie);
+  const accept = async (versions, confirmed, status = 200) => {
     return check("/api/legal", status, {
       method: "POST",
       headers: { cookie, origin, "content-type": "application/json" },
-      body: JSON.stringify({ subject, terms, privacy, confirmed }),
+      body: JSON.stringify({ ...versions, confirmed }),
     });
   };
   await check("/terms", 200);
   await check("/privacy", 200);
   await check("/api/tasks/board", 403, { headers: { cookie } });
-  await accept(1, 1, ["terms", "privacy"]);
+  await accept(initial, ["terms", "privacy"]);
   const create = {
     method: "POST",
     headers: { cookie, origin, "content-type": "application/json" },
@@ -455,13 +460,13 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   await check("/mcp", 200, mcp);
   await db
     .prepare(
-      "INSERT INTO legal_document VALUES ('privacy',2,'2026-12-20','改定','プライバシー改定')",
+      "INSERT INTO legal_document SELECT 'privacy',max(version)+1,'2026-12-20','改定','プライバシー改定' FROM legal_document WHERE kind='privacy'",
     )
     .run();
   await check("/mcp", 403, mcp);
   await check("/api/tasks/board", 403, { headers: { cookie } });
-  await accept(1, 1, ["privacy"], 409);
-  await accept(1, 2, ["privacy"]);
+  await accept(initial, ["privacy"], 409);
+  await accept({ ...initial, privacy: initial.privacy + 1 }, ["privacy"]);
   await check("/mcp", 200, mcp);
   await check("/oauth/revoke", 200, {
     method: "POST",
@@ -522,16 +527,12 @@ test("D1 に管理者が作成したIDでログインでき、公開登録とメ
       .map((h) => h.split(";")[0])
       .join("; ");
   const accept = async (cookie) => {
-    const { subject } = await (
-      await check("/api/legal", 200, { headers: { cookie } })
-    ).json();
+    const versions = await legalVersions(check, cookie);
     await check("/api/legal", 200, {
       method: "POST",
       headers: { cookie, origin, "content-type": "application/json" },
       body: JSON.stringify({
-        subject,
-        terms: 1,
-        privacy: 1,
+        ...versions,
         confirmed: ["terms", "privacy"],
       }),
     });

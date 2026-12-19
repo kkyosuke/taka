@@ -1,3 +1,43 @@
+/* Separate the perch hit area from the artwork, which doubles as the courier. */
+.todo-perched-react { display: none; }
+@media (max-width: 800px) {
+  #page-todo .todo-perched-react {
+    display: block;
+    position: absolute;
+    z-index: 1;
+    inset-block-start: -44px;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    inline-size: 54px;
+    block-size: 54px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #page-todo:has(.todo-flight-stage, .outgoing, [data-todo-state="loading"]) .todo-perched-react,
+  body[data-settings-flight] #page-todo .todo-perched-react {
+    visibility: hidden;
+  }
+  #page-todo :is(.todo-perched-react, #todo-greeting-replay):focus-visible {
+    outline: 2px solid var(--world-ink, #194783);
+    outline-offset: 2px;
+  }
+  #page-todo [data-todo-reacting]::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: -7px;
+    inset-block-start: 0;
+    inline-size: 18px;
+    block-size: 18px;
+    background: #ffcb38;
+    clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+    pointer-events: none;
+  }
+}
 @media (max-width: 800px) {
   /* A static first paint also serves people who reduce motion. The shared
      sky already supplies the quiet clouds, so no second panel is needed. */
@@ -67,6 +107,13 @@
     clip-path: polygon(50% 0, 64% 35%, 100% 50%, 64% 64%, 50% 100%, 35% 64%, 0 50%, 35% 35%);
   }
   .todo-trail .spark:nth-child(odd) { background: #68afff; }
+  .todo-trail .starlight {
+    width: 11px;
+    height: 11px;
+    background: #ff91ba;
+    clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+  }
+  .todo-trail .starlight:nth-child(3n) { background: #ffdc90; }
   .todo-trail .wind {
     width: 3px;
     height: 68px;

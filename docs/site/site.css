@@ -537,6 +537,7 @@ h2 {
 }
 .plugin-code code {
   white-space: pre-wrap;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   font: 14px/1.75 ui-monospace, monospace;
   user-select: all;

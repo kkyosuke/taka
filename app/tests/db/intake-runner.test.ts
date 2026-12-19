@@ -372,6 +372,39 @@ test("only a new quick request starts Hayate, then only the selected AI can clai
   assert.equal((await detail(f.db, f.owner, task.id)).status, "in_progress");
 });
 
+test("Hayate classifies a chat fix locally and only consults the advisor with related history", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close());
+  const web = await saveProject(f.db, f.owner, { name: "Conversation app", color: "#2255aa" });
+  const calls: PrivateRoutingSummary[] = [];
+  const advisor = async (summary: PrivateRoutingSummary) => { calls.push(summary); return recommend; };
+  const submit = (quickText: string) => saveRequest(f.db, f.owner, {
+    requestId: crypto.randomUUID(), quickText, geminiBoardId: f.owner.boardId,
+  }, undefined, () => {});
+  const input = "チャットの修正\n毎回の確認をなくしたい。Geminiについて案内を見直す。 private-demo";
+  const early = await submit(input);
+  await runHayate(f.db, f.owner, early.id, advisor);
+  const skipped = await detail(f.db, f.owner, early.id);
+  assert.equal(skipped.hayateDecision?.gemini, "skipped");
+  assert.match(skipped.hayateDecision!.reason, /関連実績/);
+  assert.equal(skipped.assignedAgentId, null);
+  assert.deepEqual(calls, []);
+
+  await f.completed(f.runner, "チャット欄の余白を調整する", web.id);
+  await f.completed(f.runner, "チャット機能を改善する", web.id);
+  const unrelated = await submit("Geminiについて相談したい");
+  await runHayate(f.db, f.owner, unrelated.id, advisor);
+  assert.deepEqual(calls, []);
+
+  const ready = await submit(input);
+  await runHayate(f.db, f.owner, ready.id, advisor);
+  const saved = await detail(f.db, f.owner, ready.id);
+  assert.deepEqual(calls, [{ topics: ["interface"], candidates: [{ alias: "c1", relatedCompletions: 2 }] }]);
+  assert.equal(saved.hayateDecision?.gemini, "confirmed");
+  assert.equal(saved.assignedAgentId, f.runner.agentId);
+  assert.equal(saved.description, input);
+  assert.equal(saved.status, "pending");
+});
+
 test("Hayate respects manual assignment and edits, releases abstentions and expired work", async (t) => {
   const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
   const create = () => saveRequest(f.db, f.owner, { requestId: crypto.randomUUID(), quickText: "表示の変更" }, undefined, () => {});

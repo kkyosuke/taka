@@ -1,7 +1,10 @@
+import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 import { PNG } from "pngjs";
 import { openHayate, proposeQuick } from "./hayate-quick";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test("詳細で選んだ画像をざっくり依頼へ送らない", async ({page}) => {
   await setup(page, "drawing-quick");

@@ -1,6 +1,9 @@
+import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 import { openHayate, proposeQuick } from "./hayate-quick";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと担当指定を維持する", async ({page}) => {
   await page.setViewportSize({ width: 390, height: 844 });

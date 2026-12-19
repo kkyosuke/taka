@@ -467,8 +467,12 @@ main:has(.legal-document) {
   display: grid;
   gap: 13px;
 }
-.support-form { display: grid; gap: 7px; }
-.support-form label { font-weight: 600; margin-top: 4px; }
+.support-content { display: grid; gap: 14px; }
+.support-form { display: grid; gap: 7px; margin-top: 0; }
+.support-label { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.support-label label { font-weight: 600; }
+.support-label small { font-size: 13px; }
+.support-form input { margin: 0 0 8px; }
 .support-form textarea {
   width: 100%;
   min-height: 120px;
@@ -478,9 +482,11 @@ main:has(.legal-document) {
   border-radius: 10px;
   padding: 10px;
   font: inherit;
+  font-size: 16px;
   color: var(--ink);
 }
 .support-form button { margin-top: 7px; }
+.support-form :is(input,textarea,button):focus-visible,
 .support-panel :is(a,input,textarea,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .support-panel a:hover { text-decoration: underline; }
 .support-message { white-space: pre-wrap; color: var(--ink); }

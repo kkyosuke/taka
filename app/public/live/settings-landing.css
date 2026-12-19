@@ -163,6 +163,44 @@
   background:#1049c5;
 }
 #account-controls button:disabled { opacity:.55; }
+#account-controls[data-view=support] {
+  display:grid;
+  gap:14px;
+  line-height:1.65;
+}
+#account-controls[data-view=support] > p {
+  color:var(--soft,var(--muted));
+  font-size:14px;
+}
+#account-controls .support-form {
+  display:grid;
+  gap:6px;
+  margin:0;
+}
+#account-controls .support-form :is(input,textarea) {
+  width:100%;
+  padding:10px 12px;
+  font-size:16px;
+  color:inherit;
+  background:var(--surface,white);
+  border:1px solid #8095b5;
+  border-radius:10px;
+}
+#account-controls .support-label {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:0 8px;
+}
+#account-controls .support-form input { margin-bottom:8px; }
+#account-controls .support-form textarea { resize:vertical; }
+#account-controls .support-form :is(input,textarea,button):focus-visible {
+  outline:2px solid var(--account-accent);
+  outline-offset:2px;
+}
+#account-controls .support-form .primary { margin-top:10px; min-height:48px; }
+#account-controls .support-form [role=status] { color:var(--account-accent); overflow-wrap:anywhere; }
 #account-controls .routing-preference label { display:flex; align-items:center; gap:12px; min-height:44px; }
 #account-controls .routing-preference input { width:22px; height:22px; accent-color:var(--blue); flex:none; }
 @media (min-width:801px) {
@@ -214,6 +252,8 @@
     box-shadow:0 0 0 6px #fff9ce42,0 0 28px 12px #fff5ba99;
     z-index:-1;
   }
+  .settings-scene:has(+ [data-view=support])::before { left:65%; }
+  #account-controls .support-form textarea { height:clamp(110px,14dvh,170px); }
   .settings-land { width:100%; overflow:hidden; }
   .settings-land::before {
     content:"";
@@ -253,6 +293,7 @@
   body[data-settings-flight=in] main { overflow:clip; }
   body[data-settings-flight] #page-settings { overflow-anchor:none; }
   #settings-content:has(#account-controls) .settings-scene { margin-bottom:0; }
+  #account-controls[data-view=support] { padding-top:16px; }
   #account-controls :is(summary,.account-support,.account-exit) { min-height:clamp(48px,6.7dvh,58px); }
   #account-controls .profile-editor summary { min-height:78px; }
   body:not([data-settings-flight]):has(#page-settings:not([hidden]) .settings-scene) main { background:var(--surface,white); }

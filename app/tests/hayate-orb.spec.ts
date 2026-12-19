@@ -1,5 +1,8 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { setup } from "./workflow";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ isMobile: true, hasTouch: true });
 
@@ -34,6 +37,7 @@ test("長押しでオーブから1体が飛び出し、判断待ちを調べて�
   await expect(send).toBeDisabled();
   await field.fill("判断待ち");
   await send.tap();
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("週末のお知らせを準備する");
   await dialog.getByRole("button", {name:"閉じる"}).tap();
   await expect(dialog).toHaveCount(0);
@@ -70,6 +74,7 @@ test("ドラッグは長押しにならず、動きを減らす設定でも質�
   expect(await dialog.evaluate(d => d.getAnimations({subtree:true}).length)).toBe(0);
   await dialog.getByRole("textbox").fill("朝のレポート");
   await dialog.getByRole("textbox").press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -276,6 +281,7 @@ test.describe("質問画面の空", () => {
       if (light === "evening") await page.screenshot({path:test.info().outputPath("evening.png"), animations:"disabled"});
     }
     await dialog.getByRole("button", { name:"質問する" }).tap();
+    await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("週末のお知らせを準備する");
     const surface = await page.evaluate(() => getComputedStyle(document.querySelector("body > header")!).backgroundColor);
     for (const selector of ["form", "section"]) {

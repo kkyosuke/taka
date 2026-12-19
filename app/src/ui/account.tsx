@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import AccountContent, { type AccountData } from "@/app/account/content";
+import SupportForm from "@/app/account/support/support-form";
 
 // This bundle is fetched only when someone opens the account tab.
 export function mount(
@@ -25,7 +26,9 @@ export function mount(
       const props: AccountData = await response.json();
       if (signal.aborted) return;
       identity(props.name, props.email);
-      root.render(<AccountContent {...props} refresh={refresh} compact />);
+      root.render(host.dataset.view === "support"
+        ? <SupportForm />
+        : <AccountContent {...props} refresh={refresh} compact />);
     } catch {
       if (!signal.aborted)
         root.render(
