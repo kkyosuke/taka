@@ -1694,6 +1694,23 @@ taka-install {
     radial-gradient(ellipse 30% 26% at 50% 84%, #567eb6 94%, transparent 99%) #e6eeff;
 }
 #profile, .brand, nav a { border-radius: 12px; }
+@media (min-width: 801px) {
+  body[data-authenticated] > header nav > a {
+    border-radius: 0;
+  }
+  /* Keep the straight active underline separate from keyboard focus. */
+  body[data-authenticated] > header nav > a:focus-visible {
+    outline: none;
+  }
+  body[data-authenticated] > header nav > a:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 16px 4px;
+    border-radius: 5px;
+    outline: 2px solid #4685fd;
+    pointer-events: none;
+  }
+}
 @media (max-width: 800px) {
   /* Route headings receive programmatic focus for screen readers. Interactive
      elements retain the keyboard focus indicator from the shared sheet. */
