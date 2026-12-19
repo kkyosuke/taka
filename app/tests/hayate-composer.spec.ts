@@ -51,6 +51,8 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     }));
 
     await expect(field).not.toBeFocused();
+    await field.tap();
+    await expect(field).toBeFocused();
     await field.fill("今日");
     if (process.env.TAKA_COMPOSER_EVIDENCE && width === 390) {
       await page.evaluate(() => document.fonts.ready);
