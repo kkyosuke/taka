@@ -3,7 +3,11 @@ import { setup, capture } from "./workflow";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
 
-async function browser(page: Page, permission: "default" | "denied" = "default") {
+async function browser(
+  page: Page,
+  permission: "default" | "denied" = "default",
+  deviceEndpoint = endpoint,
+) {
   await page.addInitScript(
     ({ endpoint, permission }) => {
       const key = "test-device-key";
@@ -53,7 +57,7 @@ async function browser(page: Page, permission: "default" | "denied" = "default")
         },
       });
     },
-    { endpoint, permission },
+    { endpoint: deviceEndpoint, permission },
   );
   await page.goto("/?settings#notifications");
   await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
@@ -218,10 +222,13 @@ test("端末の保存後に応答だけ消えても同じ購読でオンを確�
     if (route.request().method() !== "POST" || route.request().postDataJSON().enabled !== true)
       return route.continue();
     writes++;
-    expect((await route.fetch()).ok()).toBe(true);
+    const response = await route.fetch();
+    const payload = response.ok() ? null : await response.json().catch(() => null);
+    const code = typeof payload?.code === "string" && /^PUSH_[A-Z_]+$/.test(payload.code) ? payload.code : "none";
+    expect(response.ok(), `Synthetic push save: ${response.status()}, diagnostic ${code}`).toBe(true);
     await route.abort("failed");
   });
-  await browser(page);
+  await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-response-loss");
   const section = page.locator(".device-push");
   await section.getByRole("button", { name: "通知をオンにする" }).click();
   await expect(section.locator("small")).toHaveText("オン");
