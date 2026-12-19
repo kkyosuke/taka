@@ -34,12 +34,12 @@ function showLater(open) {
   return open.filter(t => !delayed.has(todoQueueKey(t)));
 }
 
-function laterDialog(task) {
+function laterDialog(task, trigger) {
   const dialog = document.createElement("dialog");
-  dialog.className = "hayate-panel";
+  dialog.className = "hayate-panel later-popup";
   dialog.setAttribute("aria-label", "あとで確認");
   dialog.innerHTML = `<div class="hayate-top"><h2>あとで確認</h2><button aria-label="閉じる">×</button></div>
-    <p>${task.title}<br>指定した時刻に返信待ちへ戻ります（日本時間）。</p>
+    <p>返信待ちに戻す時刻（日本時間）</p>
     <div class="hayate-choices"></div>`;
   dialog.querySelector("button").onclick = () => dialog.close();
   const now = Date.now();
@@ -53,8 +53,26 @@ function laterDialog(task) {
     dialog.querySelector(".hayate-choices").append(option);
   }
   document.body.append(dialog);
-  dialog.onclose = () => dialog.remove();
+  function position() {
+    const rect = trigger.getBoundingClientRect();
+    const {offsetWidth:w, offsetHeight:h} = dialog;
+    const left = rect.left + (rect.width - w) / 2;
+    const top = rect.top >= h + 20 ? rect.top - h - 10 : rect.bottom + 10;
+    dialog.style.left = Math.max(10, Math.min(left, innerWidth - w - 10)) + "px";
+    dialog.style.top = Math.max(10, Math.min(top, innerHeight - h - 10)) + "px";
+  }
+  dialog.onclose = () => {
+    window.removeEventListener("resize", position);
+    dialog.remove();
+  };
+  dialog.onpointerdown = event => {
+    if (event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+  };
   dialog.showModal();
+  position();
+  window.addEventListener("resize", position);
 }
 
 function bindLater(cards, visible) {
@@ -65,7 +83,7 @@ function bindLater(cards, visible) {
     button.type = "button";
     button.className = "later-trigger";
     button.textContent = "あとで";
-    button.onclick = () => laterDialog(task);
+    button.onclick = () => laterDialog(task, button);
     card.querySelector(".author")?.append(button);
     const skip = card.querySelector(".skip");
     if (!skip) continue;
@@ -79,7 +97,7 @@ function bindLater(cards, visible) {
       timer = setTimeout(() => {
         if (!skip.isConnected || skip.closest("[inert]")) return;
         held = true;
-        laterDialog(task);
+        laterDialog(task, skip);
       }, 500);
     };
     skip.onpointerleave = skip.onpointercancel = skip.onpointerup = clear;
