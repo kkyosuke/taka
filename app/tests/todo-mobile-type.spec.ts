@@ -73,7 +73,10 @@ test("スマホではカードの見出しと質問だけを縮め、入力と�
   await schedule.tap();
   await expect(schedule).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#page-schedules")).toBeVisible();
-  expect(await schedule.evaluate((node) => getComputedStyle(node, "::before").height)).toBe("3px");
+  expect(await page.locator("header nav").evaluate(el => {
+    const marker = getComputedStyle(el, "::before");
+    return [marker.height, marker.visibility];
+  })).toEqual(["3px", "visible"]);
   await page.locator("header nav").getByRole("link", { name: "Todo" }).tap();
 
   await page.setViewportSize({ width: 1280, height: 900 });

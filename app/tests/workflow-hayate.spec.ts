@@ -20,7 +20,8 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   const field = dialog.getByRole("textbox");
   const submit = dialog.getByRole("button",{name:"質問する",exact:true});
   await expect(dialog.locator("section")).toBeHidden();
-  await expect(submit).toBeHidden();
+  await expect(submit).toBeVisible();
+  await expect(submit).toBeDisabled();
   await expect(field).toHaveValue("");
   expect(await field.getAttribute("placeholder")).toBeNull();
   await expect(dialog.getByRole("button",{name:"音声入力"})).toBeVisible();
@@ -34,6 +35,7 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   }
   await page.setViewportSize({width:390,height:844});
   await field.fill("いま何から始める？");
+  await expect(submit).toBeEnabled();
   await submit.click();
   await expect(dialog.locator("details")).toContainText("直近3件");
   expect(sent).toEqual([]);

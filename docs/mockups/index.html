@@ -132,9 +132,9 @@
                 placeholder="タスクを検索"
                 aria-label="タスクを検索"
             /></label>
-            <button type="button" class="task-filter-bar__toggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="task-filter-sheet">
+            <button type="button" class="task-filter-bar__toggle" title="絞り込み" aria-haspopup="dialog" aria-expanded="false" aria-controls="task-filter-sheet">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-6 6h2"/></svg>
-              絞り込み<span class="task-filter-bar__count" hidden></span>
+              <span class="sr-only">絞り込み</span><span class="task-filter-bar__count" hidden></span>
             </button>
             <div id="task-filter-options" class="task-filter-bar__options">
               <select aria-label="担当 AI">
@@ -172,8 +172,12 @@
       <section id="page-dependencies" aria-labelledby="dependency-heading" hidden>
         <div class="dependency-header">
           <div>
-            <a class="dependency-back" href="#tasks">← タスク一覧へ</a>
-            <h1 id="dependency-heading" tabindex="-1">タスクの依存関係</h1>
+            <div class="dependency-title">
+              <a class="dependency-back icon-button" href="#tasks" aria-label="タスク一覧へ" title="タスク一覧へ">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+              </a>
+              <h1 id="dependency-heading" tabindex="-1">タスクの依存関係</h1>
+            </div>
             <p>先に終えるタスクから、その完了を待つタスクへのつながりを確認できます。</p>
           </div>
           <button class="dependency-filter" type="button" data-dependency-filter aria-pressed="false" hidden>先行待ちのみ</button>

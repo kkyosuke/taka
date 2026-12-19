@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { capture } from "./workflow";
 import { test, expect } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -59,6 +60,12 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   });
   const url = server.authorization_endpoint + "?" + params;
   await page.goto(url);
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByRole("button", { name: "接続を許可" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await capture(page, "oauth-" + width);
+  }
   await page.getByRole("button", { name: "キャンセル" }).click();
   await expect(page).toHaveURL(/error=access_denied/);
   await page.goto(url);

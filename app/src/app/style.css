@@ -86,9 +86,37 @@ p strong {
 body:has(.account-section) {
   background: white;
 }
+.row.account-heading {
+  justify-content: flex-start;
+}
+.account-heading a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+}
 .account-section {
   padding: 22px 0;
   border-bottom: 1px solid var(--line);
+}
+.account-history li {
+  display: block;
+  padding: 0;
+}
+.account-history a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-height: 44px;
+  padding-block: 6px;
+}
+.account-history small {
+  color: var(--muted);
+  font-weight: normal;
 }
 .login {
   max-width: 434px;
@@ -400,11 +428,6 @@ main:has(.legal-document) {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
-.routing-provider {
-  border-top: 1px solid var(--line);
-  margin-top: 12px;
-  padding-top: 8px;
-}
 @media (forced-colors: active) {
   .routing-preference input[role="switch"] { appearance: auto; width: 21px; height: 21px; }
   .routing-preference input[role="switch"]::before { content: none; }
@@ -435,3 +458,32 @@ main:has(.legal-document) {
     padding: 18px;
   }
 }
+
+.support-panel {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(16px, 4vw, 26px);
+  display: grid;
+  gap: 13px;
+}
+.support-form { display: grid; gap: 7px; }
+.support-form label { font-weight: 600; margin-top: 4px; }
+.support-form textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+  color: var(--ink);
+}
+.support-form button { margin-top: 7px; }
+.support-panel :is(a,input,textarea,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.support-panel a:hover { text-decoration: underline; }
+.support-message { white-space: pre-wrap; color: var(--ink); }
+.support-list { padding: 0; list-style: none; }
+.support-list li { display: grid; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.support-pages { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }

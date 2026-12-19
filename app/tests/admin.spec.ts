@@ -1,13 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { capture } from "./workflow";
 import { expectFavicon } from "./favicon";
 import { readFile } from "node:fs/promises";
 import { login, registerAgent, agentClient } from "./task-client";
 
 test.use({ viewport: { width: 1366, height: 930 } });
 
-test("独立した PC デモでユーザー管理・お知らせ・権限変更を試す", async ({
-  page,
-}) => {
+async function openDemo(page: Page) {
   for (const file of ["index.html", "data.js", "admin.js", "admin.css"]) {
     await page.route("**/sample/" + file, async (route) =>
       route.fulfill({
@@ -24,6 +23,75 @@ test("独立した PC デモでユーザー管理・お知らせ・権限変更�
     );
   }
   await page.goto("/sample/index.html");
+}
+
+test("運営の全画面で表だけが横スクロールし、狭い画面でも行の操作を選べる", async ({ page }) => {
+  await openDemo(page);
+  for (const width of [320, 390, 820, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const name of ["dashboard", "users", "logs", "announcements", "operators"]) {
+      const link = page.locator(`nav [data-page="${name}"]`);
+      await link.click();
+      await expect(link).toHaveAttribute("aria-current", "page");
+      await expect(page.locator("tbody tr").first()).toBeVisible();
+      const tableScroll = page.locator(".table-scroll");
+      const geometry = () => tableScroll.evaluate(el => ({
+        page: document.documentElement.scrollWidth,
+        container: el.clientWidth,
+        contents: el.scrollWidth,
+      }));
+      const location = name + " at " + width + "px";
+      await expect.poll(async () => (await geometry()).page, { message: location + " page width" }).toBeLessThanOrEqual(width);
+      if (width < 700) {
+        await expect.poll(async () => {
+          const { container, contents } = await geometry();
+          return contents - container;
+        }, { message: location + " table scroll range" }).toBeGreaterThan(0);
+        const scrolled = await tableScroll.evaluate(el => {
+          el.scrollLeft = el.scrollWidth;
+          const offset = el.scrollLeft;
+          el.scrollLeft = 0;
+          return offset;
+        });
+        expect(scrolled, location + " horizontal table offset").toBeGreaterThan(0);
+      }
+      if (width !== 820 && width !== 1024) await capture(page, "admin-" + name + "-" + width);
+      if (["users", "logs", "announcements"].includes(name)) {
+        const action = page.locator(".row-action").first();
+        await expect(action).toHaveAccessibleName(/詳細|編集/);
+        await expect(action).toHaveAttribute("title", /詳細|編集/);
+        await expect(action).toHaveText("");
+        await expect(action).toHaveCSS("width", "44px");
+        await expect(action).toHaveCSS("height", "44px");
+        await expect(action).toBeInViewport();
+        await action.click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        if (name === "users") {
+          const stop = page.getByRole("button", { name: "利用を停止", exact: true });
+          await expect(stop).toHaveCSS("color", "rgb(255, 255, 255)");
+          await expect(stop).toHaveCSS("background-color", "rgb(194, 55, 61)");
+        }
+        if (width === 320) await capture(page, "admin-" + name + "-dialog");
+        await page.keyboard.press("Escape");
+        if (width < 700 && name === "users") {
+          await page.getByRole("searchbox").fill("no-match@example.test");
+          const clear = page.getByRole("button", { name: "絞り込みを解除" });
+          await expect(clear).toBeInViewport({ ratio: 1 });
+          await capture(page, "admin-empty-" + width);
+          await page.locator(".table-scroll").evaluate(el => { el.scrollLeft = el.scrollWidth; });
+          await expect(clear).toBeInViewport({ ratio: 1 });
+          await clear.click();
+          await expect(action).toBeInViewport();
+        }
+      }
+    }
+  }
+});
+
+test("独立した PC デモでユーザー管理・お知らせ・権限変更を試す", async ({
+  page,
+}) => {
+  await openDemo(page);
   const goto = (name: string) =>
     page.getByRole("navigation").getByRole("link", { name }).click();
   const button = (name: string) =>

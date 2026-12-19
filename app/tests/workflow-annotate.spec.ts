@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 import { PNG } from "pngjs";
+import { openHayate, proposeQuick } from "./hayate-quick";
 
 test("詳細で選んだ画像をざっくり依頼へ送らない", async ({page}) => {
   await setup(page, "drawing-quick");
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
-  await form.locator('[data-request-mode="detailed"]').click();
   const panel = form.locator(".drawing");
   await panel.locator("summary").click();
   const png = new PNG({width:16,height:16});
@@ -18,10 +18,10 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
   page.on("request", req => {
     if (req.method() === "POST" && req.url().endsWith("/attachments")) uploads.push(req.url());
   });
-  await form.locator('[data-request-mode="quick"]').click();
-  await expect(panel).toBeHidden();
-  await form.getByLabel("やりたいこと").fill("テストを追加");
-  await form.locator("button[type=submit]").click();
+  const hayate = await openHayate(page, false);
+  await proposeQuick(hayate, "テストを追加してください");
+  await hayate.getByRole("button", { name: "タスクを作成", exact: true }).click();
+  await hayate.getByRole("link", { name: "作成したタスクを見る" }).click();
   await expect(page).toHaveURL(/#tasks\//);
   expect(uploads).toEqual([]);
 });
@@ -31,8 +31,7 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await expect(panel).toBeHidden();
-  await form.locator('[data-request-mode="detailed"]').click();
+  await expect(panel.locator("summary")).toBeVisible();
   await form.getByLabel("タイトル").fill("丸印のボタンをもう少し大きく");
   await panel.locator("summary").click();
   const png = new PNG({width:640,height:320});
@@ -45,9 +44,8 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await panel.locator("button").first().click();
   await panel.locator("canvas").click();
   await panel.locator("[type=checkbox]").check();
-  await form.locator('[data-request-mode="quick"]').click();
-  await expect(panel).toBeHidden();
-  await form.locator('[data-request-mode="detailed"]').click();
+  const hayate = await openHayate(page, false);
+  await hayate.getByRole("button", { name: "閉じる" }).click();
   await expect(panel.locator("[type=checkbox]")).toBeChecked();
   await panel.locator("canvas").scrollIntoViewIfNeeded();
   await capture(page,"annotate");

@@ -251,7 +251,6 @@ test("定期タスクの作業内容をスマホで展開し、入力はプレ�
 
     await page.locator("nav").getByRole("link", { name: "タスク一覧" }).click();
     await page.getByRole("link", { name: "タスクを追加" }).click();
-    await page.getByRole("button", { name: "詳細作成に切り替える" }).click();
     const editor = page.locator("#page-create");
     await editor.getByLabel("タイトル").fill("手入力の作業内容");
     const input = editor.locator("textarea[name=description]");

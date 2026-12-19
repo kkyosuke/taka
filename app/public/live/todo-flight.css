@@ -13,8 +13,8 @@
     pointer-events: none;
   }
   nav .home .home-icon {
-    inline-size: 76px;
-    inset-block-start: -30px;
+    inline-size: var(--mobile-nav-orb-size, 76px);
+    inset-block-start: var(--mobile-nav-orb-top, -30px);
     outline: 2px solid white;
     background: radial-gradient(ellipse at 50% 108%, #6dbdff, #266cf1 55%, #114ac7 91%);
     box-shadow: 0 4px 13px #164faa38, inset 0 2px 4px #fff4;

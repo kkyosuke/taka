@@ -2,6 +2,14 @@ const liveBoard = window.takaBoard;
 const $ = (selector) => document.querySelector(selector);
 const icon = (d) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const actionIcons = {
+  add: icon("M12 5v14M5 12h14"),
+  edit: icon("M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3"),
+  back: icon("M19 12H5m6-6-6 6 6 6"),
+  close: icon("M6 6l12 12M18 6 6 18"),
+  mic: icon("M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6"),
+  stop: icon("M6 6h12v12H6z"),
+};
 const arrow = icon("M9 5l7 7-7 7");
 const repeat = icon(
   "M4 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3",
@@ -35,7 +43,7 @@ let answered = false,
   toastTimer;
 
 function composer(r) {
-  return `<form class="reply" data-task="${r.id}"><textarea aria-label="${r.title}への返信" placeholder="${names[r.a]} に返信…" rows="1" required></textarea><button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}返信</button></form>`;
+  return `<form class="reply" data-task="${r.id}"><textarea aria-label="${r.title}への返信" placeholder="${names[r.a]} に返信…" rows="1" required></textarea><button type="submit" class="icon-button" aria-label="返信" title="返信" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}</button></form>`;
 }
 function bindDrafts(container) {
   container.querySelectorAll(".reply").forEach((form) => {

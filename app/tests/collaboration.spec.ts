@@ -124,7 +124,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     await expect(preview.frameLocator("iframe").getByRole("heading")).toHaveText("完成しました");
     await expect(preview.frameLocator("iframe").locator("script")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("preview.png") });
-    await preview.getByText("閉じる").click();
+    await preview.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(page.locator("#cards textarea")).toHaveValue("文字を大きく");
     await page.locator("#cards").getByRole("button", { name: "送信" }).click();
     await expect(page.locator("#cards textarea")).toHaveCount(0);
@@ -153,9 +153,7 @@ test("作成画面はテンプレートを読み込まず、保存済みデー�
   });
   await page.goto("/#create");
   const form = page.locator("#create-editor");
-  await form.getByLabel("やりたいこと").fill("テスト");
-  await expect(form.getByText(/テンプレート/)).toHaveCount(0);
-  await form.getByRole("button", { name: "詳細作成に切り替える" }).click();
+  await form.getByLabel("タイトル").fill("テスト");
   await expect(form.getByText(/テンプレート/)).toHaveCount(0);
   expect(requests).toEqual([]);
   expect((await (await page.request.get(templates)).json()).templates[0].name).toBe("週報");

@@ -211,17 +211,29 @@
           <article>
             <h3>Codex CLI <span>プラグイン</span></h3>
             <p>Codex CLIをインストールした端末で、次の3行を順番に実行し、ブラウザでTAKAにログインします。</p>
-            <code>codex plugin marketplace add kkyosuke/taka
+            <div class="plugin-code">
+              <code>codex plugin marketplace add kkyosuke/taka
 codex plugin add taka@taka
 codex mcp login taka</code>
-            <button class="btn small" data-copy>コマンドをコピー</button>
+              <button data-copy aria-label="コマンドをコピー" title="コマンドをコピー">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/>
+                </svg>
+              </button>
+            </div>
             <p role="status"></p>
           </article>
           <article>
             <h3>ChatGPT Web <span>カスタムアプリ</span></h3>
             <p>開発者モードを有効にし、アプリの作成画面で次のMCPサーバーURLと「OAuth」を指定します。</p>
-            <code>https://taka.kyosuke.dev/mcp</code>
-            <button class="btn small" data-copy>接続URLをコピー</button>
+            <div class="plugin-code">
+              <code>https://taka.kyosuke.dev/mcp</code>
+              <button data-copy aria-label="接続URLをコピー" title="接続URLをコピー">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/>
+                </svg>
+              </button>
+            </div>
             <p role="status"></p>
           </article>
         </div>

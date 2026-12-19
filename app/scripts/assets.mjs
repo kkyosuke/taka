@@ -162,6 +162,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/workflow.css">
       <link rel="stylesheet" href="/live/todo-greeting.css">
       <link rel="stylesheet" href="/live/hayate.css">
+      <script src="/live/hayate-quick.js" defer></script>
       <script src="/live/hayate.js" defer></script>
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="apple-mobile-web-app-title" content="TAKA">
@@ -176,7 +177,7 @@ ${filterCss}</style>`)
   )
   .replace(
     '<!-- live-request-action -->',
-    '<button id="new-request" type="button" disabled><span aria-hidden="true">＋</span>依頼する</button>',
+    '<button id="new-request" type="button" class="icon-button" aria-label="依頼する" title="依頼する" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>',
   )
   .replace(
     /<small class="demo">デモ<\/small\s*>/,

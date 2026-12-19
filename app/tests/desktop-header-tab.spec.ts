@@ -54,5 +54,8 @@ test("PC の選択タブは直線で示し、キーボードフォーカスと�
   await tasks.tap();
   await expect(tasks).toHaveAttribute("aria-current", "page");
   expect(await style(tasks)).toMatchObject({ radius: "12px", tapColor: "rgba(0, 0, 0, 0)" });
-  expect(await tasks.evaluate((el) => getComputedStyle(el, "::before").height)).toBe("3px");
+  expect(await nav.evaluate(el => {
+    const marker = getComputedStyle(el, "::before");
+    return [marker.height, marker.visibility];
+  })).toEqual(["3px", "visible"]);
 });

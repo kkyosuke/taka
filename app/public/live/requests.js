@@ -5,9 +5,9 @@ function quickRoutingPreference() {
   const boardId = liveBoard.boardId();
   try {
     const mode = boardId && localStorage.getItem("taka:hayate-routing:v1:" + boardId);
-    if (mode === "local" || mode === "gemini") {
+    if (mode === "gemini") {
       return { autoAssign: true,
-        ...(mode === "gemini" && liveBoard.geminiBoardId() === boardId
+        ...(liveBoard.geminiBoardId() === boardId
           ? { geminiBoardId: boardId } : {}),
       };
     }
@@ -19,9 +19,8 @@ function editRequest(projects, task, parentId, createHost) {
   if (!createHost && document.querySelector("#request-editor[open]")) return;
   const focusHeading = !createHost && !task && matchMedia("(max-width: 800px)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
-    quickId: crypto.randomUUID(), detailedId: crypto.randomUUID(), quickText: "",
+    detailedId: crypto.randomUUID(),
   }) : null;
-  let quickMode = fromMobileAdd;
   let savedOnce = false;
   const editor = createHost ?? document.createElement("dialog");
   if (!createHost) {
@@ -30,17 +29,11 @@ function editRequest(projects, task, parentId, createHost) {
     editor.setAttribute("aria-labelledby", "request-heading");
   }
   editor.innerHTML = `<form>
-    ${fromMobileAdd ? `<div class="request-modes" role="group" aria-label="作成方法">
-      <button type="button" data-request-mode="quick" aria-label="ざっくり依頼に切り替える">ざっくり依頼</button>
-      <button type="button" data-request-mode="detailed" aria-label="詳細作成に切り替える">詳細作成</button>
-    </div>
-    <div data-quick-fields>
-      <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-    </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
+    ${fromMobileAdd ? "" : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
     </header>`}
-    <div data-detailed-fields ${fromMobileAdd ? "hidden" : ""}>
+    <div data-detailed-fields>
     <label>タイトル<input required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
@@ -69,13 +62,10 @@ function editRequest(projects, task, parentId, createHost) {
   if (!createHost) document.body.append(editor);
   const form = editor.querySelector("form");
   const { title, description, projectId } = form.elements;
-  const quickText = form.elements.quickText;
-  const modes = form.querySelectorAll("[data-request-mode]");
   const error = form.querySelector('[role="alert"]');
   const requestId = task ? null : crypto.randomUUID();
   title.value = task?.title ?? draft?.detailed?.title ?? "";
   description.value = task?.description ?? draft?.detailed?.description ?? "";
-  if (quickText) quickText.value = draft.quickText;
   for (const project of projects)
     projectId.add(new Option(project.name, project.id));
   const selected = task ? task.projectId : draft?.detailed?.projectId ?? $("#project-filter").value;
@@ -96,7 +86,7 @@ function editRequest(projects, task, parentId, createHost) {
     assignee.value = draft?.detailed?.agentId ?? "";
     assignee.addEventListener("change", () => { manualAssignee = true; });
     function suggestAgent() {
-      if (quickMode || manualAssignee || form.elements.intake?.value) return;
+      if (manualAssignee || form.elements.intake?.value) return;
       const id = projects.find(p => p.id === projectId.value)?.defaults?.agentId;
       assignee.value = liveBoard.availableAgents().some(a => a.id === id) ? id : "";
       assignee.onchange();
@@ -135,26 +125,6 @@ function editRequest(projects, task, parentId, createHost) {
     prerequisites.textContent = "選択できるタスクはありません";
   form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
-  function syncMode() {
-    if (!draft) return;
-    for (const button of modes)
-      button.setAttribute("aria-pressed", String((button.dataset.requestMode === "quick") === quickMode));
-    form.querySelector("[data-quick-fields]").hidden = !quickMode;
-    const detailed = form.querySelector("[data-detailed-fields]");
-    detailed.hidden = quickMode;
-    quickText.disabled = !quickMode;
-    // Hidden controls still participate in native validation, including dates.
-    for (const control of detailed.querySelectorAll("input, textarea, select"))
-      control.disabled = quickMode;
-    error.hidden = true;
-  }
-  syncMode();
-  for (const button of modes) button.onclick = () => {
-    if (form.inert || button.getAttribute("aria-pressed") === "true") return;
-    quickMode = button.dataset.requestMode === "quick";
-    projectId.dispatchEvent(new Event("change"));
-    syncMode();
-  };
   const choice = form.elements.keepUnclassified;
   if (choice) {
     choice.onchange = () => { if (choice.checked) projectId.value = ""; };
@@ -167,11 +137,9 @@ function editRequest(projects, task, parentId, createHost) {
     if (task) liveBoard.sync(true);
   };
   form
-    .querySelectorAll('button[type="button"]:not([data-request-mode])')
+    .querySelectorAll('button[type="button"]')
     .forEach((b) => (b.onclick = cancel));
-  for (const field of [quickText, description]) {
-    if (field) enableVoice(field, field.closest("label").parentElement, true);
-  }
+  enableVoice(description, description.closest("label").parentElement, true);
   const drawing = task ? null : attachDrawing(form);
   if (createHost) {
     editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
@@ -188,7 +156,6 @@ function editRequest(projects, task, parentId, createHost) {
     };
   }
   function rememberDraft() {
-      draft.quickText = quickText.value;
       draft.detailed = {
         agentId: assignee.value, manualAssignee,
         title: title.value, description: description.value, projectId: projectId.value,
@@ -198,14 +165,12 @@ function editRequest(projects, task, parentId, createHost) {
       };
   }
   title.oninput = () => title.setCustomValidity("");
-  if (quickText) quickText.oninput = () => quickText.setCustomValidity("");
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (form.inert) return;
-    const requiredField = quickMode ? quickText : title;
-    if (!requiredField.value.trim()) {
-      requiredField.setCustomValidity(quickMode ? "やりたいことを入力してください。" : "タイトルを入力してください。");
-      requiredField.reportValidity();
+    if (!title.value.trim()) {
+      title.setCustomValidity("タイトルを入力してください。");
+      title.reportValidity();
       return;
     }
     if (draft) rememberDraft();
@@ -224,25 +189,25 @@ function editRequest(projects, task, parentId, createHost) {
         : { projectId: projectId.value || null }),
     };
     try {
-      const attachment = quickMode ? undefined : await drawing?.prepare();
+      const attachment = await drawing?.prepare();
       const assignment = assignee?.value ? { assignedAgentId: assignee.value } : {};
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
-        : await liveBoard.api("requests", "POST", quickMode
-            ? { quickText: quickText.value, requestId: draft.quickId, ...quickRoutingPreference() }
-            : { ...assignment, ...payload, requestId: draft?.detailedId ?? requestId, ...(form.elements.intake?.value ? { intake: true } : {}) });
+        : await liveBoard.api("requests", "POST", {
+            ...assignment, ...payload, requestId: draft?.detailedId ?? requestId,
+            ...(form.elements.intake?.value ? { intake: true } : {}),
+          });
       savedOnce = true;
       if (attachment) {
         try { await attachment(saved.id); }
         catch (error) { alert("依頼は登録済みです。画像の添付・共有を確認できません。詳細から確認してください。"); }
       }
       if (draft) {
-        // Keep the *other* mode's unsent draft; reset only the submitted mode.
-        if (quickMode) { draft.quickText = ""; draft.quickId = crypto.randomUUID(); }
-        else { delete draft.detailed; draft.detailedId = crypto.randomUUID(); }
+        delete draft.detailed;
+        draft.detailedId = crypto.randomUUID();
       }
       const loaded = await liveBoard.sync(true);
       if (createHost) {

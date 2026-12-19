@@ -14,13 +14,45 @@
 .plan-steps ol:has(.step-dragging) li::after { display:none; }
 .plan-form .plan-steps li button:last-child { color:#aa3645; background:transparent; }
 .plan-steps [data-step-count] { margin-left:10px; white-space:nowrap; }
-.child-progress { display:inline-flex; gap:6px; align-items:center; color:#224c89; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums; }
-.child-progress > span {
-  width:26px; aspect-ratio:1; border-radius:50%;
-  background:conic-gradient(#2058db var(--done),#d8e3f6 0);
-  mask:repeating-conic-gradient(transparent 0 var(--gap),black var(--gap) var(--slice));
+.child-progress {
+  display:inline-flex; gap:7px; align-items:center; max-width:100%; min-width:0;
+  color:#173354; font-size:12px; font-weight:650; font-variant-numeric:tabular-nums;
+  --child-completed:#08775e; --child-in_progress:#2058db; --child-waiting_for_input:#8f4b08;
+  --child-ai_resume:#6a429f; --child-pending:#526683;
 }
-.detail-labels .child-progress > span { width:34px; }
+.child-progress-ring {
+  flex:none; display:block; width:26px; aspect-ratio:1; border-radius:50%;
+  background:conic-gradient(var(--child-colors));
+  /* Keep the center transparent and all boundaries visible at 100%. */
+  mask:radial-gradient(farthest-side, transparent calc(100% - 5px), black calc(100% - 4px)),
+    repeating-conic-gradient(from calc(-1 * var(--gap) / 2),transparent 0 var(--gap),black var(--gap) var(--slice));
+  mask-composite:intersect;
+}
+.child-progress-copy { display:grid; min-width:0; gap:2px; line-height:1.3; }
+.child-progress-total { font-size:1em; font-weight:750; white-space:nowrap; }
+.child-progress-statuses { display:flex; flex-wrap:wrap; gap:2px 8px; font-size:11px; }
+.child-progress-statuses > span { display:inline-flex; gap:3px; align-items:center; white-space:nowrap; }
+.child-progress-statuses > span::before { content:""; flex:none; width:5px; height:5px; border-radius:50%; background:currentColor; }
+.child-progress-statuses [data-child-stage=completed] { color:var(--child-completed); }
+.child-progress-statuses [data-child-stage=in_progress] { color:var(--child-in_progress); }
+.child-progress-statuses [data-child-stage=waiting_for_input] { color:var(--child-waiting_for_input); }
+.child-progress-statuses [data-child-stage=ai_resume] { color:var(--child-ai_resume); }
+.child-progress-statuses [data-child-stage=pending] { color:var(--child-pending); }
+.detail-labels .child-progress { flex-basis:100%; gap:8px; font-size:14px; }
+.detail-labels .child-progress-ring { width:34px; }
+@media (max-width:800px) {
+  body:has(> #mobile-sky[data-light=night]) :is(#list,#w02) .child-progress {
+    color:var(--bright); --child-completed:#70dcb6; --child-in_progress:#a1c8ff;
+    --child-waiting_for_input:#ffcf8e; --child-ai_resume:#dbc2ff; --child-pending:#bdcde4;
+  }
+}
+@media (forced-colors: active) {
+  .child-progress .child-progress-ring {
+    forced-color-adjust:none;
+    --child-completed:Highlight; --child-in_progress:CanvasText; --child-waiting_for_input:CanvasText;
+    --child-ai_resume:CanvasText; --child-pending:GrayText;
+  }
+}
 .agent-summary small.agent-method { display:inline-block; margin:0 0 0 6px; font-size:11px; }
 .s-line.agent-summary { padding-block:10px; min-height:68px; }
 .agent-summary small.agent-times { display:flex; gap:2px 10px; flex-wrap:wrap; font-size:12px; font-variant-numeric:tabular-nums; }
@@ -38,14 +70,25 @@
 #todo-later button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:10px 0; color:#2448ba; }
 #todo-later span { text-align:left; max-width:64%; overflow-wrap:anywhere; }
 #todo-later small { display:block; color:#536789; }
-.reply .review-decision { position:relative; }
-body .reply .review-decision .voice-button, body .request-composer form .voice-button {
-  font-size:12px; font-weight:700; background:#edf3ff; color:#2349bd; border:0; border-radius:10px;
-  min-height:30px; height:30px; width:auto; padding:4px 10px; justify-self:end; margin-left:auto;
+.voice-field {
+  display:grid;
+  align-items:center;
+  grid-template-columns:minmax(0,1fr) auto;
 }
-body .reply .review-decision .voice-button { position:absolute; right:0; bottom:calc(100% + 2px); }
-body .reply .review-decision legend { margin-bottom:10px; }
+.voice-field textarea { grid-column:1 / -1; grid-row:2; }
+.voice-field .voice-button { grid-area:1 / 2; }
+body .reply .review-decision .voice-button, body .request-composer form .voice-button {
+  background:transparent; color:#2349bd; border:0; border-radius:10px;
+  width:44px; height:44px; min-height:44px; padding:0;
+}
+.reply .review-decision:has(.voice-button) legend {
+  float:left; width:calc(100% - 48px); min-height:44px;
+  display:flex; align-items:center;
+}
+.reply .review-decision .voice-button { float:right; margin:0 0 4px; }
+.reply .review-decision__choices { clear:both; }
 body .reply .review-decision .voice-active,body .request-composer form .voice-active { color:#fff; background:#b63721; }
+.voice-button.voice-active svg { fill:currentColor; }
 #edit-setting { max-height:90dvh; overflow:auto; }
 #edit-setting :is(select,textarea,input[type=file]) { width:100%; font:inherit; font-size:16px; border:1px solid #cadaf7; background:white; border-radius:10px; padding:9px; }
 #edit-setting small { color:#536789; }
@@ -95,8 +138,13 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 #day-timeline > div { max-height:44dvh; overflow:auto; }
 #day-timeline a { display:grid; align-items:center; gap:12px; grid-template-columns:auto 1fr auto; font-size:14px; border-top:1px solid #dae6fe; padding:13px 0; overflow-wrap:anywhere; }
 #day-timeline time { font-variant-numeric:tabular-nums; color:#3858bc; }
-.plan-edit,.plan-form button { border:0; background:#eaf1ff; color:#1645ac; padding:10px 16px; min-height:44px; font-weight:700; border-radius:12px; margin:8px 0; }
+#page-schedules .title h1 { margin-right:auto; }
+.plan-form [data-add-step].icon-button { padding:0; }
+.plan-edit, #new-plan, .plan-form button { border:0; background:#eaf1ff; color:#1645ac; padding:10px 16px; min-height:44px; font-weight:700; border-radius:12px; margin:8px 0; }
+#new-plan, .plan-edit.icon-button { margin:0; padding:0; }
+.plan-edit.icon-button { background:transparent; }
 #new-plan,.plan-form button { background:#1749be; color:white; }
+#new-plan:disabled { opacity:.5; cursor:default; }
 .plan-form { display:grid; gap:12px; padding:2px; color:#152e5b; }
 .plan-form label:not([hidden]) { display:grid; gap:5px; min-width:0; font-weight:650; font-size:14px; }
 .plan-form :is(input,select,textarea) { width:100%; min-width:0; max-width:100%; padding:9px; border:1px solid #cad8f4; border-radius:10px; background:white; font-family:inherit; font-size:16px; color:inherit; min-height:44px; }

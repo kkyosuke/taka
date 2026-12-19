@@ -13,6 +13,8 @@ const icons = {
   next: "M9 6l6 6-6 6",
   prev: "M15 6l-6 6 6 6",
   plus: "M12 5v14M5 12h14",
+  edit: "M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3",
+  view: "M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   close: "M6 6l12 12M18 6 6 18",
   search: "M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5",
 };
@@ -82,8 +84,13 @@ const person = (p, i) =>
   `<div class="person"><span class="avatar ${["indigo", "violet", "teal", "amber"][i % 4]}">${esc(Array.from(p.name)[0])}</span><div><b>${esc(p.name)}</b><small>${esc(p.email)}</small></div></div>`;
 const button = (key, label, i = "", style = "text") =>
   `<button class="${style}" data-action="${key}" data-id="${i}">${label}</button>`;
+const rowAction = (key, name, label, i) =>
+  `<button class="row-action" data-action="${key}" data-id="${i}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
+const messageRow = (head, message) =>
+  `<tr><td class="empty" colspan="${head.length}"><div>${message}</div></td></tr>`;
 const table = (head, rows) =>
-  `<table><thead><tr>${head.map((t) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td class="empty" colspan="${head.length}">該当するデータがありません。${button("clear", "絞り込みを解除")}</td></tr>`}</tbody></table>`;
+  `<div class="table-scroll"><table><thead><tr>${head.map((t) => `<th scope="col">${t}</th>`).join("")}</tr></thead>
+  <tbody>${rows.join("") || messageRow(head, "該当するデータがありません。" + button("clear", "絞り込みを解除"))}</tbody></table></div>`;
 let page,
   metric = 0,
   period = 30,
@@ -151,7 +158,7 @@ function syncListAction() {
 function statusTable(head, failed = false, retry = true) {
   const status = failed ? "管理情報を取得できませんでした。" : "読み込んでいます…";
   return table(head, [
-    `<tr><td class="empty" colspan="${head.length}"><span role="${failed ? "alert" : "status"}">${status}</span>${failed && retry ? button("retry", "再読み込み") : ""}</td></tr>`,
+    messageRow(head, `<span role="${failed ? "alert" : "status"}">${status}</span>${failed && retry ? button("retry", "再読み込み") : ""}`),
   ]);
 }
 function listStatus(failed = false) {
@@ -350,7 +357,7 @@ const config = {
       "操作",
     ],
     row: (u, i) =>
-      `<tr><td>${person(u, i)}</td><td class="dim">${esc(u.id)}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${button("user", "詳細", i)}</td></tr>`,
+      `<tr><td>${person(u, i)}</td><td class="dim">${esc(u.id)}</td><td>${u.date}</td><td>${u.tasks}</td><td>${u.agents}</td><td>${badge(u.status, true)}</td><td>${rowAction("user", "view", "詳細", i)}</td></tr>`,
   },
   logs: {
     items: store.logs,
@@ -360,7 +367,7 @@ const config = {
       : "内容・実行者・対象で検索",
     head: ["日時", "種別", "内容", "実行者", "詳細"],
     row: (l, i) =>
-      `<tr><td class="nowrap dim">${l.time}</td><td>${badge(l.kind)}</td><td>${esc(l.name)}</td><td>${esc(l.by)}</td><td>${button("log", "詳細を見る" + icon("next"), i)}</td></tr>`,
+      `<tr><td class="nowrap dim">${l.time}</td><td>${badge(l.kind)}</td><td>${esc(l.name)}</td><td>${esc(l.by)}</td><td>${rowAction("log", "view", "詳細を見る", i)}</td></tr>`,
   },
   announcements: {
     items: store.notices,
@@ -374,7 +381,7 @@ const config = {
     search: "タイトル・本文で検索",
     head: ["タイトル", "カテゴリ", "公開状態", "更新者", "更新日", "操作"],
     row: (a, i) =>
-      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${esc(a.author)}</td><td>${a.date}</td><td>${canEdit() ? button("write", "編集", i) : "—"}</td></tr>`,
+      `<tr><td>${button("preview", esc(a.title), i, "headline")}<small class="excerpt">${esc(a.body)}</small></td><td>${badge(a.kind)}</td><td>${badge(a.status, true)}</td><td>${esc(a.author)}</td><td>${a.date}</td><td>${canEdit() ? rowAction("write", "edit", "編集", i) : "—"}</td></tr>`,
   },
   operators: {
     items: store.operators,
@@ -753,7 +760,10 @@ $("nav").innerHTML =
       ([key, label]) =>
         `${key === "operators" ? "<hr><small>管理設定</small>" : ""}<a data-page="${key}" aria-label="${label}" title="${label}">${icon(key)}<span>${label}</span></a>`,
     )
-    .join("");
+    .join("") +
+  (document.body.dataset.role === "admin"
+    ? `<a href="/admin/support" aria-label="お問い合わせ" title="お問い合わせ">${icon("next")}<span>お問い合わせ</span></a>`
+    : "");
 $("#divider").innerHTML = icon("next");
 $("#collapse").innerHTML = icon("collapse");
 $("#collapse").onclick = (e) => {

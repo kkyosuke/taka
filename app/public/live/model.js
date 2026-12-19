@@ -28,7 +28,8 @@ function geminiStatus(t) {
 function planLabels(t, full = false, today) {
   const labels = [];
   const reason = waitingReason(t);
-  if (reason && (full || !t.stalled)) labels.push(`<span class="plan-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}${full ? " · " + escapeHtml(reason[1]) : ""}</span>`);
+  if (reason && (full || !t.stalled))
+    labels.push(`<span class="plan-label wait-label" title="${escapeHtml(reason[1])}">${escapeHtml(reason[0])}</span>`);
   if (t.paused) labels.push('<span class="plan-label">一時停止中</span>');
   if (t.pendingProposal) labels.push('<span class="plan-label">提案あり</span>');
   if (!reason && t.intake && t.status === "pending" && !t.assignedAgentId)
@@ -52,6 +53,8 @@ function planLabels(t, full = false, today) {
     const progress = liveBoard.progress(t.id);
     if (progress) labels.push(progressChart(progress));
   }
+  if (full && reason)
+    labels.push(`<span class="wait-hint">${escapeHtml(reason[1])}</span>`);
   return labels.join("");
 }
 const names = ["担当未定"],
@@ -551,7 +554,10 @@ window.takaBoard = (() => {
     } catch {
       if (ticket === generation) failure();
     } finally {
-      if (ticket === generation) loading = false;
+      if (ticket === generation) {
+        loading = false;
+        window.takaPwaStartup?.ready?.();
+      }
     }
   }
   function bindReplyOptions(form, row, field) {
@@ -621,7 +627,6 @@ window.takaBoard = (() => {
         ) return;
         field.value = text;
         field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.focus({ preventScroll: true });
       };
       group.append(button);
     }
@@ -792,12 +797,14 @@ window.takaBoard = (() => {
         <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
         <span class="hint">${repeat}${p.when}</span>${bar}
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
+        <div class="plan-tools">
         ${p.creator ? `<a class="plan-agent" href="#mcp/${escapeHtml(p.createdBy)}">${avatar(p.creator)}
           <span>新規実行の担当 · ${names[p.creator]}</span>
           <small>${connection(data.agents[p.creator - 1]).label}</small></a>` : ""}
+        <button type="button" class="plan-edit icon-button" aria-label="予定を編集" title="予定を編集" data-edit-plan="${escapeHtml(p.id)}">${actionIcons.edit}</button>
+        </div>
         ${scheduleBody(p)}
         ${planPreview(p.workflow)}
-        <button type="button" class="plan-edit" data-edit-plan="${escapeHtml(p.id)}">予定を編集</button>
         <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })

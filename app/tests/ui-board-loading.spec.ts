@@ -104,11 +104,17 @@ test("初回失敗は表示中のデータ欄だけに出て、定期タスク�
   const title = page.getByRole("heading", { name: "定期タスク" });
   await expect(title).toBeVisible();
   const before = await spot(title);
+  const date = page.locator("#page-schedules .title time");
+  const add = page.getByRole("button", { name: "定期予定を追加" });
+  const positions = await Promise.all([date, add].map(spot));
+  await expect(add).toBeDisabled();
   const plans = page.locator("#plans");
   await expect(plans.getByRole("alert")).toContainText("タスクを取得できませんでした。");
   await plans.getByRole("button", { name: "再読み込み" }).click();
   await expect(plans.getByText(/定期予定はまだありません/)).toBeVisible();
+  await expect(add).toBeEnabled();
   expect(await spot(title)).toEqual(before);
+  expect(await Promise.all([date, add].map(spot))).toEqual(positions);
 });
 
 test("初回取得が完了しても操作中の設定ダイアログを閉じない", async ({ page }) => {

@@ -4,7 +4,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await setup(page,"web-plan");
   await page.goto("/#schedules");
   await page.reload();
-  await page.locator("#new-plan").click();
+  await page.getByRole("button",{name:"定期予定を追加"}).click();
   const form = page.locator(".plan-form");
   for (const [key,value] of Object.entries({title:"朝の分析",goal:"週末の売上を確認",work:"日別に集計",done:"結果を共有"}))
     await form.locator("[name="+key+"]").fill(value);
@@ -39,8 +39,19 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await form.locator("[type=submit]").click();
   const plan = page.locator(".plan");
   await plan.locator("summary").click();
+  const pencil = plan.getByRole("button", { name: "予定を編集" });
+  await expect(pencil).toHaveAttribute("title", "予定を編集");
+  await expect(pencil).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const agent = await plan.locator(".plan-agent").boundingBox();
+    const edit = await pencil.boundingBox();
+    expect(edit!.x - agent!.x - agent!.width).toBeGreaterThanOrEqual(8);
+    expect(edit!.height).toBeGreaterThanOrEqual(44);
+    await capture(page, "expanded-schedule-" + width);
+  }
   for (const state of ["no","yes"]) {
-    await plan.locator(".plan-edit").click();
+    await pencil.click();
     await expect(steps).toHaveCount(3);
     for (const [i,label] of ["集計","検算","報告"].entries())
       await expect(steps.nth(i)).toHaveValue(label);

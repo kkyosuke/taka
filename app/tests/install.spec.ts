@@ -108,7 +108,7 @@ test.describe("iPhone", () => {
       0,
     );
     await page.goto(manifest.start_url);
-    await expect(page).toHaveURL(/\/login#todo$/);
+    await expect(page).toHaveURL(/\/login\?launch=home#todo$/);
     await expect(page.locator("taka-install")).toHaveCount(0);
     await submitEmailCode(page, "install-launch@example.test");
     await expect(page).toHaveURL(/\/consent/);

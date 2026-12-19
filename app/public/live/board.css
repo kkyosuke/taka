@@ -114,22 +114,91 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 #w02 .w-context {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
+  gap: 8px;
 }
 #w02 .w-context .w-return {
-  margin: 0;
+  margin: 0 auto 0 0;
+  color: #15418b;
 }
+#w02 .w-context svg { width: 22px; height: 22px; }
 #w02 .w-task-code {
-  color: var(--muted);
   font-size: 13px;
-  white-space: nowrap;
+  color: #324565;
+  font-variant-numeric: tabular-nums;
+}
+#w02 .w-context .tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 20px;
+}
+#w02 .w-context .tag::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 #w02 .w-context + .w-titlebar {
-  margin-top: 16px;
+  margin-top: 6px;
 }
+#w02 .w-summary:has(#edit-request) {
+  padding-top: 5px;
+}
+#w02 .w-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: 8px;
+}
+#w02 .w-compact .detail-labels { margin-top: 10px; }
+#w02 .w-activity {
+  min-width: 0;
+}
+#w02 .w-grid {
+  padding-bottom: 0;
+}
+@media (min-width: 801px) {
+  #w02 .w-info { top: calc(var(--board-header-offset) + 12px); }
+  #w02 .w-feed { padding-top: 16px; margin-bottom: 12px; }
+  #w02 .w-summary:not(:has(#edit-request)) { padding-top: 16px; }
+}
+#w02 .w-caption {
+  flex-wrap: wrap;
+  color: var(--ink);
+}
+#w02 :is(.w-caption, .w-heading, .detail-utility-head) h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 7px;
+  font-size: 15px;
+}
+/* The heading receives focus on navigation, never on Tab. */
+#w-title:focus { outline: none; }
+#w02 :is(.w-caption, .w-heading) h2 svg {
+  color: var(--blue);
+  width: 18px;
+  height: 18px;
+}
+#w02 .w-empty {
+  margin: 12px 0 0;
+  line-height: 1.7;
+}
+#w02 .w-empty a {
+  min-height: 44px;
+  padding: 10px 0;
+}
+#w02 .w-author {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+#w02 .w-author time { white-space: nowrap; }
+#w02 .w-row > div { min-width: 0; }
 #w02 .w-titlebar:has(+ .detail-question-action) {
   margin-bottom: .4rem;
 }
@@ -152,6 +221,8 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   outline-offset: 2px;
 }
 #detail-current-question {
+  padding: 0;
+  border: 0;
   width: fit-content;
   max-width: 100%;
   margin: 0;
@@ -165,17 +236,41 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
     padding-inline: 0;
   }
   #w02 .w-context + .w-titlebar {
-    margin-block: 8px 10px;
+    margin-block: 4px 14px;
   }
   #w02 .w-summary {
-    padding-block: 10px;
+    padding-block: 14px;
   }
-  #w02 .w-heading {
+  #w02 .w-context .w-task-code {
+    padding-inline: 5px;
+    background: #ffffffa6;
+    border-radius: 5px;
+  }
+  #w02 .w-text {
+    margin-top: 8px;
+    line-height: 1.75;
+  }
+  #w02 .w-feed {
     margin-top: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    background: white;
+  }
+  #w02 .w-heading { margin: 0; }
+  #w02 .w-message:not(.w-ask) { background: #f1f5fc; }
+  #w02 .w-feed:has(.w-empty a) {
+    padding-bottom: 4px;
+  }
+  #w02 .w-empty {
+    margin-top: 8px;
   }
   #w02 .w-feed .reply {
-    margin: 10px 0 18px;
+    margin: 14px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    gap: 10px;
   }
+  #w02 .review-decision__choices label { white-space: normal; text-align: center; }
 }
 #w02 dd {
   max-width: 64%;
@@ -183,9 +278,6 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 .w-feed .reply {
   margin: 18px;
-}
-.w-titlebar .tag {
-  flex-shrink: 0;
 }
 #plans .empty {
   grid-column: 1/-1;
@@ -345,12 +437,6 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   }
   #w02 dl div {
     min-height: 28px;
-  }
-  .w-feed .reply {
-    margin: 12px;
-  }
-  .w-info {
-    position: static;
   }
 }
 
@@ -557,21 +643,14 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   color: white;
 }
 #new-request {
-  gap: 5px;
-  white-space: nowrap;
-}
-#new-request span {
-  font-size: 20px;
+  padding: 0;
 }
 #edit-request {
   margin-left: auto;
-  padding: 10px 12px;
-  margin-block: -8px;
-  font-size: 14px;
+  margin-inline-end: -10px;
   color: var(--blue);
-  background: var(--tint);
-  border-radius: 10px;
 }
+#edit-request:hover { color: #073896; }
 body:has(#request-editor[open]) {
   overflow: hidden;
 }
@@ -658,10 +737,6 @@ body:has(#request-editor[open]) {
     padding: 0 5px;
     min-height: 50px;
   }
-  #new-request {
-    padding: 0 10px;
-    gap: 2px;
-  }
 }
 
 /* Planning controls stay within the width of the mobile sheet. */
@@ -727,8 +802,24 @@ body:has(#request-editor[open]) {
   align-items: center;
   gap: 8px;
 }
-.detail-labels {
-  margin-bottom: 16px;
+#w02 .detail-labels {
+  gap: 6px;
+  margin-top: 12px;
+}
+#w02 .detail-labels .plan-label {
+  white-space: normal;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+#w02 .wait-label {
+  color: #1452af;
+  background: #e6f0ff;
+}
+#w02 .wait-hint {
+  flex-basis: 100%;
+  color: #516786;
+  font-size: 13px;
+  line-height: 1.65;
 }
 .plan-label {
   font-size: 12px;
@@ -873,9 +964,6 @@ body:has(#request-editor[open]) {
   }
   #stall-alert svg {
     display: none;
-  }
-  #new-request {
-    padding: 0 7px;
   }
 }
 
@@ -1152,7 +1240,29 @@ taka-install {
   outline: 2px solid #205bda;
   outline-offset: 2px;
 }
-#w02 .assignment-button { min-height: 2.25rem; }
+#w02 .assignment-button {
+  position: relative;
+  min-height: 36px;
+  border-color: transparent;
+  color: var(--blue);
+  font-weight: 600;
+}
+/* Extend the tap target into the row gap without making the metadata taller. */
+#w02 .assignment-button::before {
+  content: "";
+  position: absolute;
+  inset: -5px -1px;
+}
+#w02 .assignment-button::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin: 0 2px 3px 9px;
+}
 .assignment-dialog {
   width: min(30rem, calc(100vw - 2rem));
   box-sizing: border-box;
@@ -1335,6 +1445,7 @@ taka-install {
   text-align: center;
   cursor: pointer;
 }
+.detail-utility-quiet.icon-button { min-height: 44px; padding: 0; }
 .detail-utility-quiet { background: transparent; color: #50617c; }
 .detail-utility-action:disabled, .detail-utility-quiet:disabled { opacity: .55; cursor: default; }
 .detail-utility :is(button, a):focus-visible,
@@ -1495,11 +1606,10 @@ taka-install {
   gap: 8px;
 }
 #w02 .hayate-result {
-  margin-top: 12px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   background: #f2f6ff;
-  border-radius: 13px;
-  font-size: 14px;
+  border-radius: 0 0 14px 14px;
+  font-size: 13px;
   color: #203957;
 }
 #w02 .hayate-result > div {
@@ -1580,8 +1690,12 @@ taka-install {
   /* Balance visible gaps around the 76px orb and 23px line icons.
      Giving the center 30px extra adds 18.75px between icon centers. */
   body[data-authenticated] nav {
+    --mobile-nav-center: calc(20% + 30px);
+    --mobile-nav-side: calc((100% - var(--mobile-nav-center)) / 4);
+    --mobile-nav-orb-top: -30px;
+    --mobile-nav-orb-size: 76px;
     display: grid;
-    grid-template-columns: 1fr 1fr calc(20% + 30px) 1fr 1fr;
+    grid-template-columns: 1fr 1fr var(--mobile-nav-center) 1fr 1fr;
     margin: 0;
     box-shadow: 0 -4px 18px #1637680a;
   }
@@ -1598,14 +1712,70 @@ taka-install {
     gap: 5px;
     background: transparent;
   }
-  nav > a:not(.home)[aria-current="page"]::before {
+  /* One decorative marker, following aria-current without rebuilding the nav.
+     Percentage centers stay tied to the unequal grid tracks on resize. With
+     no selected tab left is auto, so deep links never animate in from a slot. */
+  body[data-authenticated] nav::before {
     content: "";
     position: absolute;
     top: 0;
+    left: var(--mobile-nav-marker-x, auto);
+    translate: -50% 0;
     width: 28px;
     height: 3px;
-    border-radius: 0 0 4px 4px;
-    background: currentColor;
+    border-radius: 999px;
+    background: var(--accent, var(--blue));
+    visibility: hidden;
+    opacity: var(--mobile-nav-bar-opacity, 1);
+    pointer-events: none;
+  }
+  body[data-authenticated] nav:has(> a[aria-current="page"])::before {
+    visibility: visible;
+  }
+  body[data-authenticated] nav:has(> a[href="#tasks"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(var(--mobile-nav-side) / 2);
+  }
+  body[data-authenticated] nav:has(> a[href="#create"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(var(--mobile-nav-side) * 1.5);
+  }
+  body[data-authenticated] nav:has(> a.home[aria-current="page"]) {
+    --mobile-nav-marker-x: 50%;
+    --mobile-nav-bar-opacity: 0;
+    --mobile-nav-arc-opacity: .88;
+  }
+  body[data-authenticated] nav:has(> a[href="#schedules"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(100% - var(--mobile-nav-side) * 1.5);
+  }
+  body[data-authenticated] nav:has(> a[href="#notices"][aria-current="page"]) {
+    --mobile-nav-marker-x: calc(100% - var(--mobile-nav-side) / 2);
+  }
+  /* The center tab has no floating bar. Hand off to a short highlight
+     following the orb's inside upper rim, above its stars but clear of the badge. */
+  body[data-authenticated] nav::after {
+    content: "";
+    position: absolute;
+    top: var(--mobile-nav-orb-top);
+    left: 50%;
+    translate: -50% 0;
+    width: var(--mobile-nav-orb-size);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    box-shadow: inset 0 2px #d5eeff;
+    clip-path: inset(0 26% 89%);
+    opacity: var(--mobile-nav-arc-opacity, 0);
+    pointer-events: none;
+    z-index: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-authenticated] nav::before {
+      transition: left 260ms cubic-bezier(.25,.76,.28,1), opacity 110ms ease 55ms;
+    }
+    body[data-authenticated] nav::after {
+      transition: opacity 110ms ease;
+    }
+    body[data-authenticated] nav:has(> a.home[aria-current="page"])::after {
+      transition-delay: 130ms;
+    }
   }
   body[data-authenticated] nav .home { height: 70px; }
   nav .home .home-label { inset-block-end: 6px; }
@@ -1871,27 +2041,19 @@ taka-install {
   #cards .deck .reply {
     margin-top: 12px;
   }
-  #w02 .detail-labels { margin-bottom: 7px; }
-  #w02 .w-grid { padding-bottom: 0; }
   #w02 .w-info .related { padding: 0 14px; }
   #w02 .task-actions { margin-top: 14px; padding: 8px 12px; }
-  #w02 .w-feed .reply {
-    background: white;
-    padding: 14px;
-    margin-inline: 0;
-    border-radius: 16px;
-    gap: 10px;
-  }
   #w02 .reply textarea { font-size: 16px; }
-  #w02 .detail-labels:has(> .normal:only-child) { display: none; }
+  #w02 .w-summary > .detail-labels:has(> .normal:only-child) { display: none; }
   #cards .todo-context { border-top: 1px solid var(--line); margin-top: 12px; }
   #cards .todo-context summary { width: 100%; }
   #cards .todo-context summary::after { content: "＋"; float: right; }
   #cards .todo-context[open] summary::after { content: "−"; }
   #cards .deck .reply-options { margin-top: 4px; }
-  #w02 .w-titlebar { align-items: flex-start; }
+  #w02 :is(.w-info, .w-feed, .task-actions, .detail-utility) { border-radius: 16px; }
+  #w02 .detail-utility-action { min-height: 44px; }
+  #w02 .detail-utility-head h2 { font-size: 14px; }
   #w-title { min-width: 0; overflow-wrap: anywhere; }
-  #w02 .w-titlebar .tag { flex: none; margin-top: 3px; }
   #page-notices #todo-notices {
     background: white;
     padding: 2px 14px;
@@ -1899,6 +2061,9 @@ taka-install {
   }
 }
 @media (max-width: 370px) {
+  #w02 .detail-utility-head { gap: 4px; }
+  #w02 .detail-utility-head .detail-utility-action { padding-inline: 6px; }
+  #w02 .detail-utility-head h2 { font-size: 13px; }
   #create-editor form { padding-inline: 12px; gap: 10px; }
   #list .row { gap: 6px; padding-inline: 8px; }
   #list .row .agent { width: 25px; height: 25px; font-size: 14px; }

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
+import { openHayate, proposeQuick } from "./hayate-quick";
 
 test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと担当指定を維持する", async ({page}) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -13,26 +14,21 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await add.click();
   const form = page.locator("#create-editor");
   const assignee = form.locator("[name=assignedAgentId]");
-  const detailed = form.getByRole("button", { name: "詳細作成に切り替える" });
   const submit = form.locator("button[type=submit]");
   const title = form.getByLabel("タイトル");
-  await detailed.click();
   await title.fill("公開前のリンク確認");
   await assignee.selectOption(agent.id);
-  await form.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
-  await expect(assignee).toBeHidden();
-  await expect(assignee).toBeDisabled();
-  await form.getByLabel("やりたいこと").fill("スマホの検索欄を使いやすくしたい");
+  const hayate = await openHayate(page, false);
+  await proposeQuick(hayate, "スマホの検索欄を改善したい");
   await capture(page, "text-only");
   const saved = page.waitForResponse(r => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
-  await submit.click();
+  await hayate.getByRole("button", { name: "タスクを作成", exact: true }).click();
   const response = await saved;
   expect(response.request().postDataJSON()).not.toHaveProperty("assignedAgentId");
   expect(response.request().postDataJSON()).toHaveProperty("autoAssign", true);
   expect(await response.json()).toMatchObject({ hayate: "classifying", assignedAgentId: null });
-  await expect(page).toHaveURL(/#tasks\//);
-  await add.click();
-  await detailed.click();
+  await hayate.getByRole("button", { name: "閉じる" }).click();
+  await expect(page).toHaveURL(/#create$/);
   await expect(title).toHaveValue("公開前のリンク確認");
   await expect(assignee).toHaveValue(agent.id);
   await assignee.scrollIntoViewIfNeeded();

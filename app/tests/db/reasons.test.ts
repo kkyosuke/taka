@@ -18,7 +18,17 @@ test("直下の子だけで進捗を計算し、中止と孫は分母から外�
   const chart = runInNewContext(readFileSync("public/live/reasons.js","utf8")+"\nprogressChart");
   assert.match(chart(counts.get(1)),/1\/2 完了（50%）/);
   assert.match(chart(counts.get(2)),/1\/1 完了（100%）/);
-  assert.match(chart({done:1,total:3}),/--slice:120deg;--gap:5deg;--done:120deg/);
-  assert.match(chart({done:0,total:1}),/--gap:0deg;--done:0deg/);
+  const mixed = progress([
+    {parentId:1,status:"completed"},{parentId:1,status:"in_progress"},
+    {parentId:1,status:"waiting_for_input",latestKind:"question"},
+    {parentId:1,status:"waiting_for_input",latestKind:"reply"},
+    {parentId:1,status:"pending"},{parentId:1,status:"cancelled"},
+  ]);
+  const html = chart(mixed.get(1));
+  assert.match(html,/1\/5 完了（20%）。完了 1件、進行中 1件、確認待ち 1件、AIの再開待ち 1件、未着手 1件/);
+  assert.match(html,/--slice:72deg;--gap:12deg;--child-colors:var\(--child-completed\) 0deg 72deg,var\(--child-in_progress\) 72deg 144deg/);
+  assert.match(html,/var\(--child-pending\) 288deg 360deg/);
+  assert.match(chart(counts.get(2)),/--gap:0deg;--child-colors:var\(--child-completed\) 0deg 360deg/);
+  assert.doesNotMatch(chart(counts.get(2)),/data-child-stage="pending"/);
   assert.equal(progress([{parentId:1,status:"cancelled"}]).size,0);
 });

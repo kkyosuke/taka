@@ -144,17 +144,18 @@ const preferences = (() => {
   }
   function heading(key, back) {
     const title = `<h1>${labels[key]}</h1>`;
-    const backLink = `<a href="#${back}" class="s-back">${glyph("back")}${key === "mcp" ? labels.agents : pages[back]}に戻る</a>`;
-    if (key !== "projects") return backLink + title;
-    return backLink + `<div class="s-project-heading">${title}
-      ${add("project", "プロジェクトを追加")}</div>`;
+    const returnTo = (key === "mcp" ? labels.agents : pages[back]) + "に戻る";
+    const backLink = `<a href="#${back}" class="s-back icon-button" title="${returnTo}" aria-label="${returnTo}">${glyph("back")}</a>`;
+    const action = key === "projects" ? add("project", "プロジェクトを追加")
+      : key === "agents" ? add("agent", "エージェントを追加") : "";
+    return `<div class="s-page-heading">${backLink}${title}${action}</div>`;
   }
   function banner(large, small) {
     return `<div class="s-banner"><div><strong>${large}</strong><p>${small}</p></div><img alt="" src="../../assets/brand/mascot.svg"></div>`;
   }
   let projectsLoaded = !live;
   const add = (kind, text) =>
-    `<button class="s-primary" data-action="${kind}" ${kind === "project" && !projectsLoaded ? "disabled" : ""}>${glyph("plus")}${text}</button>`;
+    `<button class="s-primary icon-button" data-action="${kind}" aria-label="${text}" title="${text}" ${kind === "project" && !projectsLoaded ? "disabled" : ""}>${glyph("plus")}</button>`;
   function update(items, tags, tasks) {
     projectsLoaded = true;
     agents.splice(
@@ -219,7 +220,6 @@ const preferences = (() => {
       </a>${live && item.work.length ? agentTasks(item, counts, expanded.has(item.id)) : ""}`;
         })
         .join("")}</div>` +
-      add("agent", "エージェントを追加") +
       (live ? `<a class="s-line s-guide-link" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "")
     );
   }
@@ -274,7 +274,7 @@ const preferences = (() => {
       return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
         <h3>Streamable HTTP</h3>
         <p class="s-lead">Codex・ChatGPT・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
-        <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー">${glyph("copy")}</button></div>
+        <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー" title="MCP の URL をコピー">${glyph("copy")}</button></div>
         <p class="s-note" id="copy-status" role="status"></p>
         <h3>プロジェクトの権限</h3>
         <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
@@ -298,7 +298,7 @@ const preferences = (() => {
     }
     return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
     <h3>接続方法</h3><ol class="s-guide"><li>AI クライアントで MCP サーバーを追加します。</li><li>通信方式に Streamable HTTP を選び、以下の URL を入力します。</li></ol>
-    <div class="s-code"><code>https://taka.example/mcp</code><button data-action="copy" aria-label="URLをコピー">${glyph("copy")}</button></div>
+    <div class="s-code"><code>https://taka.example/mcp</code><button data-action="copy" aria-label="URLをコピー" title="URLをコピー">${glyph("copy")}</button></div>
     <p class="s-note" role="status" id="copy-status">接続手順のデモ用 URL です。</p>
     <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
   }
@@ -306,7 +306,7 @@ const preferences = (() => {
     return `<h3>プロフィール</h3><div class="s-list">
     <button class="s-line" data-action="name"><span class="s-tile">${glyph("account")}</span><div><strong>${escape(demoName)}</strong><small>kyosuke@example.com</small></div>${glyph("edit")}</button></div>
     <h3>パスキー</h3><p class="s-lead">Face ID、指紋、端末の PIN でログインできます。</p>
-    ${passkey ? `<div class="s-line"><span class="s-tile">${glyph("key")}</span><strong>${escape(passkey)}</strong><button class="s-danger" data-action="remove-key">削除</button></div>` : add("key", "パスキーを登録")}
+    ${passkey ? `<div class="s-line"><span class="s-tile">${glyph("key")}</span><strong>${escape(passkey)}</strong><button class="s-danger" data-action="remove-key">削除</button></div>` : `<button class="s-primary" data-action="key">${glyph("plus")}パスキーを登録</button>`}
     <p class="s-note">このプレビューでは端末にパスキーを保存しません。</p>`;
   }
   function agentViewState() {
@@ -651,7 +651,7 @@ const preferences = (() => {
         if (revoke) panel.textContent = "キーを失効しました。";
         else {
           panel.innerHTML = `<p class="s-note">このキーは一度だけ表示します。安全な場所に保存してください。</p>
-            <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー">${glyph("copy")}</button></div><p id="key-copy-status" role="status"></p>`;
+            <div class="s-code"><code></code><button data-action="copy" aria-label="API キーをコピー" title="API キーをコピー">${glyph("copy")}</button></div><p id="key-copy-status" role="status"></p>`;
           panel.querySelector("code").textContent = result.token;
         }
       } catch {

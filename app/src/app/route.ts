@@ -8,17 +8,29 @@ import { getSession, getTaskDatabase } from "@/lib/auth";
 export async function GET(request: Request) {
   const session = await getSession();
   const { searchParams } = new URL(request.url);
-  if (!session && searchParams.get("launch") === "home")
-    redirect("/login#todo");
   const guide = searchParams.get("view") === "plugins";
+  const launch = !guide && searchParams.get("launch") === "home";
+  if (!session && launch) redirect("/login?launch=home#todo");
   const page = session && !guide ? "board" : "site";
   if (
     session &&
     !guide &&
     !(await accepted(getTaskDatabase(), { userId: session.user.id }))
   )
-    redirect("/consent");
+    redirect(launch ? "/consent?launch=home" : "/consent");
   let html = pages[page];
+  if (launch && page === "board") {
+    html = html
+      .replace("</head>", '<link rel="stylesheet" href="/live/pwa-startup.css"><link rel="preload" href="/live/pwa-startup.js" as="script"></head>')
+      .replace("<body data-authenticated>", `<body data-authenticated>
+        <div class="pwa-startup" data-startup="board">
+          <div class="pwa-startup-wash"></div><div class="pwa-startup-content">
+            <img src="/brand/mascot.svg" width="88" height="88" alt="">
+            <span class="pwa-startup-label" role="status">起動中…</span>
+          </div>
+        </div>`)
+      .replace('<script src="/live/todo-flight.js">', '<script src="/live/pwa-startup.js"></script><script src="/live/todo-flight.js">');
+  }
   if (page === "site") {
     html = html.replace(
       "<!-- account-links -->",
