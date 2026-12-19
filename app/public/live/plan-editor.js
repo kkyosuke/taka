@@ -48,7 +48,7 @@ function editPlan(plan) {
     ${available.length ? `<label>完了を待つタスク（任意・複数可）<select multiple size="3" name="deps">${options(available,flow.depends_on)}</select></label>` : ""}
     <fieldset class="plan-steps">
       <legend>子タスクの実行順（任意）</legend>
-      <small>担当AIが引き受けると最初の子タスクを作ります。完了するたびに次の子タスクを作ります。</small>
+      <small>担当AIが引き受けると最初の子タスクを作り、完了するたびに次を作ります。左の点をドラッグして並べ替えられます。</small>
       <ol></ol>
       <button type="button" data-add-step>＋ 子タスクを追加</button>
       <small data-step-count aria-live="polite"></small>
@@ -98,48 +98,137 @@ function editPlan(plan) {
 function setupPlanSteps(form, steps) {
   const list = form.querySelector(".plan-steps ol");
   const add = form.querySelector("[data-add-step]");
+  const dialog = form.closest("dialog");
+  const count = form.querySelector("[data-step-count]");
+  let drag = null;
+
   function refreshSteps() {
     const rows = Array.from(list.children);
     add.disabled = rows.length >= 20;
-    form.querySelector("[data-step-count]").textContent = `${rows.length} / 20件`;
+    count.textContent = `${rows.length} / 20件`;
     rows.forEach((row, i) => {
       const label = `子タスク ${i+1}`;
       row.querySelector("input").setAttribute("aria-label",label);
-      for (const button of row.querySelectorAll("button")) {
-        button.setAttribute("aria-label",label + "を" + button.title);
-        button.disabled = (button.dataset.move === "up" && !i) ||
-          (button.dataset.move === "down" && i === rows.length-1);
-      }
+      const handle = row.querySelector(".step-handle");
+      handle.disabled = rows.length < 2;
+      handle.setAttribute("aria-label", label + "を並べ替え");
+      row.querySelector("[data-remove]").setAttribute("aria-label",label + "を削除");
     });
   }
+
   function appendStep(value) {
     const row = document.createElement("li");
-    row.innerHTML = `<input name="step" required maxlength="160" placeholder="作業名">
-      <button type="button" title="上へ" data-move="up">↑</button>
-      <button type="button" title="下へ" data-move="down">↓</button>
-      <button type="button" title="削除" data-move="remove">×</button>`;
+    row.innerHTML = `<button type="button" class="step-handle" title="ドラッグまたは上下キーで並べ替え" aria-keyshortcuts="ArrowUp ArrowDown">
+        <svg width="20" height="24" fill="currentColor" aria-hidden="true">
+          <circle cx="6" cy="5" r="2"/><circle cx="14" cy="5" r="2"/>
+          <circle cx="6" cy="12" r="2"/><circle cx="14" cy="12" r="2"/>
+          <circle cx="6" cy="19" r="2"/><circle cx="14" cy="19" r="2"/>
+        </svg>
+      </button>
+      <input name="step" required maxlength="160" placeholder="作業名">
+      <button type="button" data-remove title="削除">×</button>`;
     const field = row.querySelector("input");
     field.value = value;
     field.oninput = () => field.setCustomValidity(field.value.trim() ? "" : "作業名を入力してください");
+    row.querySelector("[data-remove]").onclick = () => {
+      if (drag) return;
+      const focus = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      refreshSteps();
+      (focus?.querySelector("input") || add).focus();
+    };
     list.append(row);
     return field;
   }
-  list.onclick = event => {
-    const button = event.target.closest("button");
-    if (!button) return;
-    const row = button.closest("li");
-    const action = button.dataset.move;
-    let focus = row;
-    if (action === "up") list.insertBefore(row, row.previousElementSibling);
-    if (action === "down") list.insertBefore(row.nextElementSibling, row);
-    if (action === "remove") {
-      focus = row.nextElementSibling || row.previousElementSibling;
-      row.remove();
-    }
+
+  function move(row, from, to) {
+    if (to === from || to < 0 || to >= list.children.length) return;
+    const target = list.children[to];
+    list.insertBefore(row, from < to ? target.nextSibling : target);
     refreshSteps();
-    (focus?.querySelector("input") || add).focus();
+    row.querySelector(".step-handle").focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+    count.textContent += ` ・ ${to + 1}番目へ移動`;
+  }
+
+  // Keep the DOM order unchanged until drop. Pointer cancellation leaves the form intact.
+  function preview() {
+    const {rows, row, from, y, start, scroll, height} = drag;
+    const dy = y - start + dialog.scrollTop - scroll;
+    const to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / height)));
+    drag.to = to;
+    rows.forEach((item, i) => {
+      const offset = item === row ? Math.max(-from * height, Math.min(dy, (rows.length - 1 - from) * height))
+        : i > from && i <= to ? -height : i < from && i >= to ? height : 0;
+      item.style.transform = `translateY(${offset}px)`;
+    });
+  }
+
+  function scrollAtEdge() {
+    drag.frame = 0;
+    const bounds = dialog.getBoundingClientRect();
+    const direction = drag.y < bounds.top + 48 ? -1 : drag.y > bounds.bottom - 48 ? 1 : 0;
+    const previous = dialog.scrollTop;
+    if (direction && drag.to + direction >= 0 && drag.to + direction < drag.rows.length)
+      dialog.scrollTop += direction * 7;
+    if (previous !== dialog.scrollTop) {
+      preview();
+      drag.frame = requestAnimationFrame(scrollAtEdge);
+    }
+  }
+
+  function finish(commit) {
+    if (!drag) return;
+    const {row,rows,from,to,frame} = drag;
+    drag = null;
+    cancelAnimationFrame(frame);
+    row.classList.remove("step-dragging");
+    for (const item of rows) item.style.removeProperty("transform");
+    if (commit) move(row,from,to);
+  }
+
+  list.onpointerdown = event => {
+    const handle = event.target.closest(".step-handle");
+    if (!handle || handle.disabled || event.button !== 0 || !event.isPrimary || drag) return;
+    const row = handle.closest("li");
+    const rows = Array.from(list.children);
+    const from = rows.indexOf(row);
+    handle.setPointerCapture(event.pointerId);
+    drag = {row, rows, from, to:from, id:event.pointerId, start:event.clientY, y:event.clientY,
+      scroll:dialog.scrollTop, height:row.getBoundingClientRect().height, frame:0};
+    row.classList.add("step-dragging");
+  };
+  list.onpointermove = event => {
+    if (drag?.id !== event.pointerId) return;
+    drag.y = event.clientY;
+    preview();
+    if (!drag.frame) drag.frame = requestAnimationFrame(scrollAtEdge);
+  };
+  list.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return;
+    drag.y = event.clientY;
+    preview();
+    finish(true);
+  };
+  list.onpointercancel = list.onlostpointercapture = event => {
+    if (drag?.id === event.pointerId) finish(false);
+  };
+  dialog.addEventListener("close", () => finish(false));
+  dialog.addEventListener("cancel", event => {
+    if (!drag) return;
+    event.preventDefault();
+    finish(false);
+  });
+  list.onkeydown = event => {
+    if (!event.target.matches(".step-handle") || !["ArrowUp","ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    if (drag) return;
+    const row = event.target.closest("li");
+    const index = Array.from(list.children).indexOf(row);
+    move(row, index, index + (event.key === "ArrowUp" ? -1 : 1));
   };
   add.onclick = () => {
+    if (drag) return;
     const input = appendStep("");
     refreshSteps();
     input.focus();
