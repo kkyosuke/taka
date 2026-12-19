@@ -193,7 +193,6 @@
   .hayate-scene { height: 133px; }
   .hayate-scene::after { bottom: 2px; }
   #todo-greeting-replay { top: 19px; width: 99px; height: 99px; }
-  #todo-companion-picker { margin-bottom: 0; }
   #todo-compact-help { margin-top: 2px; font-size: 13px; }
   #todo-compact-actions { margin-top: 6px; }
 }

@@ -37,8 +37,17 @@ function install() {
     <p id="taka-release-warning">未送信の入力が消えることがあります。</p>
     <div class="release-notice-actions">
       <button type="button" data-release-defer>あとで</button>
-      <button type="button" class="s-primary" data-release-reload aria-describedby="taka-release-warning">更新する</button>
+      <button type="button" class="s-primary" data-release-reload aria-describedby="taka-release-warning"></button>
     </div>`;
+  const standalone = window.matchMedia("(display-mode: standalone)");
+  const reload = notice.querySelector("[data-release-reload]");
+  function updateDisplayMode() {
+    // Match TAKA's manifest. Safari on iOS also exposes a standalone flag.
+    const inApp = standalone.matches || navigator.standalone === true;
+    reload.textContent = inApp ? "アプリを更新" : "更新する";
+  }
+  updateDisplayMode();
+  standalone.addEventListener?.("change", updateDisplayMode);
   const status = document.createElement("p");
   status.className = "sr-only";
   status.id = "taka-release-status";
@@ -64,7 +73,7 @@ function install() {
     postponed = latest?.revision;
     hide();
   });
-  notice.querySelector("[data-release-reload]").addEventListener("click", () => location.reload());
+  reload.addEventListener("click", () => location.reload());
 
   function schedule(ms) {
     clearTimeout(timer);

@@ -1,8 +1,81 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { authenticate, confirmPolicies, registerAgent } from "./task-client";
+import { authenticate, confirmPolicies, login, registerAgent } from "./task-client";
+import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.238" } });
+
+test("ボードからの問い合わせは設定のヘッダーと昼夜の配色を保ち、アカウント設定へ戻る", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, "support-display@example.test");
+  for (const [theme, width] of [["dark", 390], ["light", 320], ["light", 1280]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(theme => localStorage.setItem("taka.display.v1", JSON.stringify({ theme })), theme);
+    await page.goto("/?support=" + width + "#tasks");
+    await page.locator("#profile").click();
+    await page.getByRole("dialog", { name: "設定" }).getByRole("link", { name: "アカウント設定" }).click();
+    const entry = page.getByRole("link", { name: "サポートに問い合わせ" });
+    await expect(entry).toBeVisible();
+    const settings = page.locator("#settings-content");
+    const panel = await settings.evaluate(el => getComputedStyle(el).backgroundColor);
+    const ink = await page.locator(".profile-editor summary").evaluate(el => getComputedStyle(el).color);
+    await expect(entry).toHaveCSS("color", ink);
+    await entry.click();
+    await expect(page.getByLabel("件名")).toBeEditable();
+    await capture(page, "support-" + width);
+    await expect(page.locator("body > header #profile")).toBeVisible();
+    await expect(settings.locator(".settings-scene h1")).toHaveText("サポートに問い合わせ");
+    await expect(settings).toHaveCSS("background-color", panel);
+    await expect(page.locator(".support-form label").first()).toHaveCSS("color", ink);
+    const back = page.getByRole("link", { name: "アカウント設定に戻る" });
+    await expect(back).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.getByLabel("件名").fill("入力の確認");
+    await page.getByLabel("お問い合わせ内容").fill("問い合わせフォームの確認です。");
+    if (theme === "dark") {
+      await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+      await expect(page.getByLabel("件名")).toHaveCSS("color", ink);
+      await expect(page.getByLabel("お問い合わせ内容")).toHaveCSS("color", ink);
+    }
+    if (width <= 390) {
+      await page.getByRole("button", { name: "問い合わせを送信" }).click();
+      const receipt = page.locator(".support-form [role=status]");
+      await expect(receipt).toContainText("受け付けました");
+      await expect(receipt).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => receipt.evaluate(el =>
+        el.getBoundingClientRect().bottom <= document.querySelector("nav .home-icon")!.getBoundingClientRect().top
+      )).toBe(true);
+    }
+    if (width === 320) await page.goBack();
+    else await back.click();
+    await expect(page).toHaveURL(/#account$/);
+    await expect(entry).toBeVisible();
+    await expect(page.locator(".support-form")).toHaveCount(0);
+    await page.locator(".settings-up").click();
+    await expect(page).toHaveURL(/#tasks$/);
+  }
+});
+
+test("以前のボード用リンクでも入力を初回読込で消さず、設定に戻れる", async ({ page }) => {
+  await login(page, "support-link@example.test");
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/tasks/board", async route => {
+    await pending.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/account/support?from=board");
+    await expect(page).toHaveURL(/\/#support$/);
+    await page.getByLabel("件名").fill("読み込み中の質問");
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
+  await expect(page.getByLabel("件名")).toHaveValue("読み込み中の質問");
+  await page.getByRole("link", { name: "アカウント設定に戻る" }).click();
+  await expect(page.getByRole("heading", { name: "アカウント設定" })).toBeVisible();
+  await expect(page.locator(".support-form")).toHaveCount(0);
+});
 
 test("スマホの問い合わせ再送と本人確認。PCの運営だけが一覧・本文を閲覧できる", async ({ page, browser, baseURL }) => {
   expect((await page.request.post("/api/support", {
@@ -18,6 +91,10 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
   await page.setViewportSize({ width: 390, height: 844 });
   if (process.env.TAKA_SUPPORT_SCREENSHOTS) await page.screenshot({ path: test.info().outputPath("support-account-390.png"), fullPage: true });
   await page.getByRole("link", { name: /サポートに問い合わせ/ }).click();
+  await expect(page.locator(".account-heading h1")).toHaveText("サポートに問い合わせ");
+  await expect(page.getByRole("link", { name: "アカウント設定に戻る" })).toHaveAttribute("href", "/account");
+  await expect(page.getByLabel("件名")).toBeEditable();
+  await capture(page, "support-direct-390");
   const title = "一覧画面の表示について";
   const body = "サンプルの問い合わせです。\n記号 <見本> と改行を確認します。";
   await page.getByLabel("件名").fill(title);

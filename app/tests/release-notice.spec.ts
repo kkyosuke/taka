@@ -24,10 +24,10 @@ async function markBoard(page: Page, loaded: () => typeof current) {
   });
 }
 
-async function updateHere(page: Page, version: typeof current) {
+async function updateHere(page: Page, version: typeof current, name = "更新する") {
   const url = page.url();
   const notice = page.getByRole("region", { name: "バージョン更新" });
-  const update = notice.getByRole("button", { name: "更新する", exact: true });
+  const update = notice.getByRole("button", { name, exact: true });
   await expect(update).toHaveAccessibleDescription(/未送信の入力/);
   await update.click();
   await expect(page.locator('meta[name="taka-release"]')).toHaveAttribute(
@@ -183,3 +183,43 @@ test("更新を見送るとTodoの下書きが残り、更新するを押すと�
   await updateHere(page, newest);
   await expect(draft).toHaveValue("");
 });
+
+for (const mode of ["display-mode", "ios-standalone"] as const) {
+  test(`単独起動 (${mode}) では別タブを案内せず、保留または同じ画面を更新できる`, async ({ page }) => {
+    await setup(page, `release-${mode}`);
+    await page.addInitScript((mode) => {
+      if (mode === "ios-standalone") {
+        Object.defineProperty(navigator, "standalone", { value: true });
+      } else {
+        const matchMedia = window.matchMedia.bind(window);
+        window.matchMedia = (query) => matchMedia(query === "(display-mode: standalone)" ? "all" : query);
+      }
+    }, mode);
+    let loaded = current;
+    await markBoard(page, () => loaded);
+    let observed = newer;
+    await page.route("**/api/release", (route) => route.fulfill({ json: observed }));
+    await page.clock.install();
+    await page.goto("/?test=pwa-release#tasks");
+    await expect(page.getByRole("heading", { name: "タスク一覧" })).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(page.locator("#profile[data-release-available]")).toBeVisible();
+    const profile = page.getByRole("button", { name: "設定を開く" });
+    const panel = page.getByRole("region", { name: "バージョン更新" });
+    await profile.click();
+    await expect(panel.getByText(/未送信の入力/)).toBeVisible();
+    await expect(panel.getByRole("link")).toHaveCount(0);
+    await expect(panel.getByRole("button")).toHaveCount(2);
+    await expect(panel.getByRole("button", { name: "アプリを更新" })).toBeVisible();
+    if (mode === "display-mode") await capture(page, "release-standalone-390");
+    await panel.getByRole("button", { name: "あとで" }).click();
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(/#tasks$/);
+    await expect(page.locator('meta[name="taka-release"]')).toHaveAttribute("content", `${current.sequence}:${current.revision}`);
+    observed = newest;
+    await page.clock.fastForward(302000);
+    await expect(panel).toBeVisible();
+    loaded = observed;
+    await updateHere(page, loaded, "アプリを更新");
+  });
+}

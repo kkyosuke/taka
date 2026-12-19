@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { login } from "./task-client";
+import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.54" } });
 
@@ -46,11 +47,61 @@ test("短い画面でもプロジェクトを追加でき、長い名前のタ�
   await page.keyboard.press("Enter");
   const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
   const name = edit.getByRole("textbox", { name: "プロジェクト名" });
+  await expect(name).toBeFocused();
   await expect(name).toHaveValue(longName);
   await name.fill("更新済み");
   await edit.getByRole("button", { name: "保存" }).click();
   await expect(edit).toBeHidden();
   await expect(page.getByRole("button", { name: /更新済み/ })).toBeVisible();
+});
+
+test.describe("タッチ操作のプロジェクト管理", () => {
+  test.use({ isMobile: true, hasTouch: true });
+
+  test("編集を開くだけでは文字入力を開始せず、色の変更と名前の編集を選べる", async ({ page }) => {
+    await login(page, "project-focus@example.test");
+    await page.goto("/#projects");
+    await page.getByRole("button", { name: "プロジェクトを追加" }).tap();
+    const dialog = page.locator("#edit-setting");
+    const name = dialog.getByRole("textbox", { name: "プロジェクト名" });
+    await expect(name).toBeFocused();
+    await name.fill("春の企画");
+    await dialog.getByRole("button", { name: "追加", exact: true }).tap();
+    const project = page.getByRole("button", { name: /春の企画/ });
+    await expect(project).toBeVisible();
+    // A subsequent blur would still briefly raise the software keyboard.
+    await dialog.evaluate(el => {
+      el.addEventListener("focusin", event => {
+        if (event.target instanceof Element && event.target.matches("input[name=name],textarea"))
+          el.setAttribute("data-text-focused", "");
+      });
+    });
+    await project.click();
+    await expect(name).toHaveValue("春の企画");
+    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
+    const close = dialog.getByRole("button", { name: "閉じる" });
+    await expect(close).toBeFocused();
+    await capture(page, "project-edit-390");
+    await dialog.getByRole("radio", { name: "緑", exact: true }).tap();
+    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
+    await dialog.getByRole("button", { name: "保存" }).tap();
+    await expect(dialog).toBeHidden();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await project.tap();
+    await expect(close).toBeFocused();
+    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
+    await close.tap();
+    await page.setViewportSize({ width: 320, height: 600 });
+    await project.tap();
+    await expect(close).toBeFocused();
+    await expect(dialog.getByRole("radio", { name: "緑", exact: true })).toBeChecked();
+    await expect(dialog).not.toHaveAttribute("data-text-focused", "");
+    await name.tap();
+    await expect(name).toBeFocused();
+    await name.fill("夏の企画");
+    await dialog.getByRole("button", { name: "保存" }).tap();
+    await expect(page.getByRole("button", { name: /夏の企画/ })).toBeVisible();
+  });
 });
 
 test("狭い画面で色をキーボードで選択し、作成・編集後の色を維持する", async ({
