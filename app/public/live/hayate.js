@@ -116,3 +116,14 @@ if (typeof document !== "undefined") {
   ask.onclick = openHayate;
   document.querySelector(".header-actions .mcp-link").before(ask);
 }
+
+function hayateReaction(data) {
+  const groups = hayateGroups(data);
+  const stalled = groups["AIの停滞"].length;
+  const due = groups["今日の期限"].length;
+  const done = groups["今日の完了"].length;
+  if (stalled) return ["watch",`進み具合が気になる仕事が${stalled}件あります。`];
+  if (due) return ["watch",`今日が期限の仕事が${due}件あります。`];
+  if (done) return ["celebrate",`今日はもう${done}件、完了しました！`];
+  return ["rest","新しい質問がここに届きます。"];
+}

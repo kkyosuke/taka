@@ -151,6 +151,11 @@ function renderTodo() {
     $("#todo-compact-help").textContent = compact && emptyState === "setup"
       ? "AI と仕事を始めましょう。新しい質問がここに届きます。"
       : "新しい質問がここに届きます。";
+    if (compact && emptyState === "ready") {
+      const [mood, message] = hayateReaction(liveBoard.overview());
+      $("#todo-compact-status").dataset.mood = mood;
+      $("#todo-compact-help").textContent = message;
+    } else delete $("#todo-compact-status").dataset.mood;
     $("#todo-compact-setup").hidden = !compact || emptyState !== "setup";
   }
   const announcement = ["ready", "setup"].includes(emptyState) ? "いま返信が必要なタスクはありません。" : "";

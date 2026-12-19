@@ -233,3 +233,30 @@
   48% { transform: scale(1.1) rotate(10deg); opacity: 1; }
 }
 @keyframes hayate-shadow { 50% { transform: scaleX(.7); opacity: .48; } }
+
+@media (max-width:800px) {
+  [data-mood="celebrate"] #todo-compact-help { color:#1543ab; font-weight:700; }
+  [data-mood="celebrate"] .hayate-sparks i {
+    background:#ffcc17;
+    filter:drop-shadow(0 0 5px #fff8ad);
+    scale:1.45;
+  }
+  [data-mood="watch"] .hayate-rays { stroke:#ee8a0d; }
+  [data-mood="watch"] #todo-compact-help { background:#fff4c9; color:#693700; border-radius:12px; padding:6px; }
+}
+@media (max-width:800px) and (prefers-reduced-motion:no-preference) {
+  #page-todo:not(:has(.todo-flight-stage, .outgoing)) [data-mood="celebrate"] .hayate-lift {
+    animation:hayate-cheer 3.4s ease-in-out infinite;
+  }
+  #page-todo:not(:has(.todo-flight-stage, .outgoing)) [data-mood="watch"] .hayate-nod {
+    animation:hayate-look 4s ease-in-out infinite;
+  }
+}
+@keyframes hayate-cheer {
+  18%,42% {transform:translateY(-20px) rotate(4deg)}
+  30% {transform:translateY(-7px) rotate(-4deg)}
+}
+@keyframes hayate-look {
+  30%,55% {transform:rotate(-10deg)}
+  72% {transform:rotate(5deg)}
+}
