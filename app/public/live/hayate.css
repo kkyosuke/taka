@@ -232,3 +232,6 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-ask .hayate-task-choices button + button { background:#eef4ff; color:#17438a; }
 .hayate-ask .hayate-task-choices button:disabled { opacity:.6; }
+
+.hayate-answer > small:has(+ button) { display:block; user-select:all; color:#526486; margin-top:8px; }
+.hayate-answer > small + button { background:none; color:#174da8; min-height:44px; padding:0; }

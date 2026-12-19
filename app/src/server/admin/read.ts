@@ -1,3 +1,5 @@
+import { diagnostic } from "../db/schema/telemetry.ts";
+import { diagnosticLifetime } from "../diagnostics.ts";
 import { legalDocument, legalAcceptance } from "../db/schema/legal.ts";
 import {
   inArray,
@@ -129,7 +131,7 @@ export async function dashboard(db: TaskDatabase, now = new Date()) {
 }
 
 const size = 8;
-export async function readPage(db: TaskDatabase, params: URLSearchParams) {
+export async function readPage(db: TaskDatabase, params: URLSearchParams, admin = false) {
   const section = params.get("section") ?? "dashboard";
   if (section === "dashboard") return dashboard(db);
   const page = Number(params.get("page") ?? 1);
@@ -215,17 +217,14 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams) {
       .offset(offset);
   }
   if (section === "logs") {
+    const summary = sql`system_log.id || ' ' || code || ' ' || coalesce(actor_id,'') || ' ' || coalesce(target_id,'') || ' ' || date(occurred_at/1000,'unixepoch','+9 hours')`;
     return db
-      .select({ ...logs, total })
+      .select({ ...logs, total, available: sql<number>`${diagnostic.id} is not null` })
       .from(systemLog)
-      .where(
-        and(
-          match(sql`kind`),
-          search(
-            sql`code || ' ' || coalesce(actor_id,'') || ' ' || coalesce(target_id,'')`,
-          ),
-        ),
-      )
+      .leftJoin(diagnostic, admin ? and(eq(diagnostic.id, systemLog.id),
+        sql`${diagnostic.at} > ${Date.now() - diagnosticLifetime}`) : sql`0`)
+      .where(and(match(sql`kind`),
+        search(sql`${summary} || ' ' || coalesce(operation || ' ' || reason || ' ' || environment || ' ' || release, '')`)))
       .orderBy(desc(systemLog.occurredAt), desc(systemLog.id))
       .limit(size)
       .offset(offset);

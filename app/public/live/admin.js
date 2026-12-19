@@ -32,6 +32,7 @@ const adminLive = (() => {
           .replace("T", " ")
       : "未アクセス";
   const labels = {
+    "diagnostic.read": "障害の詳細を閲覧",
     "user.create": "ユーザーアカウントを作成",
     "user.suspend": "ユーザーの利用を停止",
     "user.restore": "ユーザーの利用を再開",
@@ -106,6 +107,7 @@ const adminLive = (() => {
     return json;
   }
   const state = {
+    diagnose: id => request("/api/admin", { action:"diagnose", id }),
     users: [],
     operators: [],
     logs: [],

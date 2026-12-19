@@ -363,7 +363,7 @@ const config = {
     items: store.logs,
     types: ["すべて", "APIエラー", "認証エラー", "監査ログ"],
     search: hosted
-      ? "コード・実行者ID・対象IDで検索"
+      ? "問い合わせ番号・コード・ID・日付で検索"
       : "内容・実行者・対象で検索",
     head: ["日時", "種別", "内容", "実行者", "詳細"],
     row: (l, i) =>
@@ -594,6 +594,26 @@ function logDetail(i) {
       実行者: l.by,
       詳細: l.detail,
     }),
+    hosted && canManage() && l.available ? confirmButton("障害の詳細を開く") : "",
+    async () => {
+      const form = modal.querySelector("form");
+      if (form.inert) return;
+      form.inert = true;
+      try {
+        const row = await store.diagnose(l.id);
+        if (!form.isConnected || !modal.open) return;
+        const ms = value => value == null ? "未計測" : value + " ms";
+        openDialog("障害の詳細", details({
+          問い合わせ番号: row.id, 発生日時: l.time, 環境と版: row.environment + " / " + row.release,
+          操作: row.operation, 処理段階: row.stage, 理由: row.reason,
+          応答: l.code, 上流の応答: row.upstream ?? "記録なし",
+          全体: ms(row.elapsed), ボード取得: ms(row.boardMs), AI通信: ms(row.gatewayMs),
+        }));
+      } catch {
+        form.inert = false;
+        if (modal.open && form.isConnected) showToast("詳細を取得できません。保存期間は14日間です。");
+      }
+    },
   );
 }
 function preview(i) {
