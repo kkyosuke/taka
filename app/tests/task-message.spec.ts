@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agentClient, login, registerAgent } from "./task-client";
@@ -196,17 +197,24 @@ test("定期タスクの作業内容をスマホで展開し、入力はプレ�
         requestInit: { headers: { authorization: "Bearer " + agent.token } },
       }),
     );
-    const plan = await client.callTool({
-      name: "create_schedule",
-      arguments: {
-        title: "読みやすい定期作業",
-        description,
-        time_zone: "Asia/Tokyo",
-        rule: { frequency: "hourly", minute: 0 },
-      },
-    });
-    expect(plan.isError).toBeFalsy();
-    const { id } = plan.structuredContent as { id: string };
+    // Simulate a revision that predated structured briefs without weakening
+    // the current MCP requirement or rewriting its append-only history.
+    const id = crypto.randomUUID();
+    const created = Date.now() - 1_000;
+    const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    try {
+      const owner = db.prepare("SELECT board_id FROM agent WHERE id = ?").get(agent.id);
+      expect(owner).toBeDefined();
+      db.exec("PRAGMA foreign_keys = ON; BEGIN IMMEDIATE");
+      db.prepare("INSERT INTO schedule (id, board_id, created_by, created_at) VALUES (?, ?, ?, ?)")
+        .run(id, owner!.board_id, agent.id, created);
+      db.prepare(`INSERT INTO schedule_revision (schedule_id, effective_at, board_id, changed_by, enabled, title, description, time_zone, frequency, minute)
+        VALUES (?, ?, ?, ?, 1, ?, ?, 'Asia/Tokyo', 'hourly', 0)`)
+        .run(id, created, owner!.board_id, agent.id, "読みやすい定期作業", description);
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
     await page.route("**/task-message.wasm", async (route) => {
       await wasmGate;
       await route.continue();
@@ -303,5 +311,57 @@ test("一覧の説明と進捗にも安全なリンクを表示し、詳細と�
     await expect(detail.getByRole("heading", { name: "進捗のリンクを確認" })).toBeVisible();
     await detail.getByRole("button", { name: "タスク一覧に戻る" }).click();
     await expect(layout).toBeVisible();
+  }
+});
+
+
+test("構造化した定期作業を3つの見出しで安全に表示する", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.239" });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await login(page, "schedule-brief-reader@example.test");
+  const agent = await registerAgent(page, "定期作業の構造確認");
+  const client = new Client({ name: "schedule-brief-reader", version: "1" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("/mcp", page.url()), {
+        requestInit: { headers: { authorization: "Bearer " + agent.token } },
+      }),
+    );
+    const created = await client.callTool({
+      name: "create_schedule",
+      arguments: {
+        title: "定期チェック",
+        brief: {
+          goal: "定期結果を確認 <img src=x>",
+          work: "[作業手順](https://example.com/checklist)",
+          done: "結果の差分を記録 [不可](javascript:alert%281%29)",
+        },
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "hourly", minute: 0 },
+      },
+    });
+    expect(created.isError).toBeFalsy();
+    const { id } = created.structuredContent as { id: string };
+    await page.goto("/?schedule-brief-test=1#schedules");
+    const card = page.locator("#plan-" + id);
+    const summary = card.locator("summary");
+    await summary.focus();
+    await summary.press("Enter");
+    const body = card.locator(".schedule-brief");
+    await expect(body.locator("dt")).toHaveText(["目的", "作業", "完了条件"]);
+    await expect(body.locator("dd").first()).toContainText("定期結果を確認 <img src=x>");
+    await expect(body.locator("dd").last()).toContainText("結果の差分を記録");
+    await expect(body.getByRole("link")).toHaveCount(1);
+    await expect(body.locator("img, script")).toHaveCount(0);
+    await expect(summary).toBeFocused();
+    await expect(card).toHaveAttribute("open", "");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await card.screenshot({ path: test.info().outputPath("schedule-brief-320.png") });
+    await expectNewTab(page, body.getByRole("link", { name: "作業手順" }), "https://example.com/checklist");
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await expect(body.locator("dt")).toHaveText(["目的", "作業", "完了条件"]);
+    await card.screenshot({ path: test.info().outputPath("schedule-brief-1280.png") });
+  } finally {
+    await client.close();
   }
 });

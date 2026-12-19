@@ -133,6 +133,7 @@ test("定期タスクの開始は設定オンで実際に引き受けた回だ�
     agent,
     {
       title: "定期",
+      brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
       time_zone: "Asia/Tokyo",
       rule: { frequency: "hourly", minute: 0 },
     },

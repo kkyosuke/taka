@@ -129,7 +129,7 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 | `claim_task` | `task_id` | 成功した AI が担当になる |
 | `report_progress` | `task_id`、`version`、`status`、`message`、任意の `reply_options` | `in_progress` は進捗または返信後の再開、`waiting_for_input` は人への質問・成果の確認依頼 |
 | `complete_task` | `task_id`、`version`、`summary` | 人の承認後に記録する。`artifact_url` は HTTPS の成果物 URL |
-| `create_schedule` | `title`、`time_zone`、`rule` | `description`、`project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
+| `create_schedule` | `title`、`brief`、`time_zone`、`rule` | `project_id`。明示的な新規依頼のみ。先に `list_schedules` で確認。登録時に当日の残りの回を作り、同じ有効な予定なら `duplicate: true` と既存 `id` を返す |
 | `list_schedules` | なし | `enabled` で有効・停止中を絞る。次回の日時は `nextRunAt` |
 | `update_schedule` | `schedule_id`、`version` と変更する項目 | 登録した AI のみ。登録時の項目のほか `enabled` で停止・再開。タグ解除は null |
 
@@ -183,11 +183,13 @@ TAKA は各回のタスクを用意するが、AI は起動しない。実行回
 ```json
 {
   "title": "先週の変更をレビュー",
+  "brief": { "goal": "先週の変更を確認する", "work": "変更一覧を読み、確認が必要な点を整理する", "done": "確認点を報告する" },
   "time_zone": "Asia/Tokyo",
   "rule": { "frequency": "weekly", "iso_weekday": 1, "hour": 9, "minute": 0 }
 }
 ```
 
+- 新規登録と本文の変更には `brief: {goal, work, done}` が必須。目的100字・作業160字・完了条件100字以内で各1行。自由文 `description` は入力できない。既存の自由文は読み取り時に残り、時刻・停止など本文以外の変更では `brief` を省略できる。レスポンスは `structuredBrief`（既存自由文は null）と表示互換の `description` を返す。定期実行回に構造を引き継ぐ。
 - 毎週は ISO 曜日（月曜 1〜日曜 7）、時（0〜23）、分（0〜59）を指定する。毎日は `{"frequency":"daily","hour":9,"minute":0}`、毎時は `{"frequency":"hourly","minute":0}`。変更時は `rule` 全体を渡す。
 - 同じボードとプロジェクト（未指定も含む）で、整形後の題名・正規化したタイムゾーン・繰り返し条件が全て一致する有効な予定は、並行登録でも増やさない。結果の `duplicate: true` と `id` は既存予定を示し、登録者・説明・設定・実行回は変更しない。違う曜日・時刻・タイムゾーン・プロジェクトの予定は別に登録できる。既回の処理や外部の予定作成まではサーバーから強制できない。
 - `list_schedules` から対象の `id` と `version` を取得し、`update_schedule` に `{"schedule_id":"取得したID","version":1770000000000,"enabled":false}` を渡す。版番号は取得した数値に置き換える。再開は停止後の新しい版番号と `enabled: true` で行う。

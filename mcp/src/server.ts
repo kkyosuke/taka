@@ -536,7 +536,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: create,
       description:
-        "新規登録を明示的に依頼された毎時・毎日・毎週の予定を登録します。先に list_schedules で既存予定を調べます。同じ有効な予定は duplicate=true と既存 id を返します。定期予定の実行回を処理するためには呼びません。",
+        "新規登録を明示的に依頼された毎時・毎日・毎週の予定を登録します。目的・作業・完了条件の brief が必要です。先に list_schedules で既存予定を調べます。同じ有効な予定は duplicate=true と既存 id を返します。定期予定の実行回を処理するためには呼びません。",
       inputSchema: createScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),
@@ -557,7 +557,7 @@ export function createServer(tasks: TaskOperations) {
     {
       annotations: update,
       description:
-        "登録した AI が予定を変更します。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
+        "登録した AI が予定を変更します。本文を変える場合だけ brief の3項目を指定します。既存の本文を残す場合は brief を省略できます。enabled=false で停止、true で再開します。繰り返し条件の変更は rule 全体を指定してください。",
       inputSchema: updateScheduleSchema,
     },
     (args) => run(() => tasks.saveSchedule(args), "schedule"),

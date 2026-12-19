@@ -255,6 +255,13 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   font-size: 14px;
   line-height: 1.65;
 }
+.plan .schedule-brief {
+  display: grid;
+  gap: .65rem;
+  margin: 0;
+}
+.plan .schedule-brief dt { margin: 0 0 .1rem; font-weight: 650; }
+.plan .schedule-brief dd { margin: 0; min-inline-size: 0; color: var(--ink); }
 .plan .runs p {
   padding: 14px 18px;
   white-space: pre-wrap;

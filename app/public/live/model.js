@@ -648,6 +648,31 @@ window.takaBoard = (() => {
       (timeZone === "Asia/Tokyo" ? "日本時間" : escapeHtml(timeZone))
     );
   }
+  const scheduleBriefFields = [
+    ["goal", "目的"],
+    ["work", "作業"],
+    ["done", "完了条件"],
+  ];
+  function scheduleBody(plan) {
+    if (plan.structuredBrief) {
+      return `<dl class="schedule-description schedule-brief">${scheduleBriefFields.map(([key, label]) =>
+        `<div><dt>${label}</dt><dd class="task-message" data-schedule-brief="${key}">${escapeHtml(plan.structuredBrief[key])}</dd></div>`,
+      ).join("")}</dl>`;
+    }
+    return plan.description
+      ? `<div class="schedule-description task-message">${escapeHtml(plan.description)}</div>`
+      : "";
+  }
+  function scheduleBodyTargets(card, plan) {
+    if (plan.structuredBrief) {
+      return scheduleBriefFields.map(([key]) => [
+        card.querySelector(`[data-schedule-brief="${key}"]`),
+        plan.structuredBrief[key],
+      ]);
+    }
+    const node = card.querySelector(".schedule-description");
+    return node ? [[node, plan.description]] : [];
+  }
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
@@ -690,7 +715,7 @@ window.takaBoard = (() => {
         <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
         <span class="hint">${repeat}${p.when}</span>${bar}
         <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
-        ${p.description ? `<div class="schedule-description task-message">${escapeHtml(p.description)}</div>` : ""}
+        ${scheduleBody(p)}
         <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
         })
@@ -699,7 +724,7 @@ window.takaBoard = (() => {
     // An unrelated board update must not replace an expanded plan or its links.
     if (markup === lastPlanMarkup) return;
     lastPlanMarkup = markup;
-    const descriptions = new Map(visible.map((p) => ["plan-" + p.id, p.description]));
+    const plansById = new Map(visible.map((p) => ["plan-" + p.id, p]));
     const opened = new Map(
       Array.from(container.querySelectorAll("details[open]"), (el) => [
         el.id,
@@ -712,13 +737,13 @@ window.takaBoard = (() => {
         el.open = true;
         el.lastElementChild.scrollTop = opened.get(el.id);
       }
-      const node = el.querySelector(".schedule-description");
-      if (!node) continue;
+      const targets = scheduleBodyTargets(el, plansById.get(el.id));
+      if (!targets.length) continue;
       let started = false;
       const renderDescription = () => {
         if (!el.open || started) return;
         started = true;
-        void hydrateTaskMessageTargets(container, [[node, descriptions.get(el.id)]]);
+        void hydrateTaskMessageTargets(container, targets);
       };
       el.addEventListener("toggle", renderDescription);
       renderDescription();

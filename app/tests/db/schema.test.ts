@@ -387,6 +387,7 @@ test("D1 で毎日の同じ回を再生成しても1件。変更後もIDを保�
     actor,
     {
       title: "朝のレビュー",
+      brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
       time_zone: "Asia/Tokyo",
       rule: { frequency: "daily", hour: 9, minute: 0 },
     },
@@ -871,6 +872,7 @@ test("D1 の同じ定期予定を別エージェントが同時登録しても�
   const now = new Date("2025-01-01T00:00:00+09:00");
   const input = {
     title: "D1 並行登録の再送",
+    brief: { goal: "運用を確認", work: "前回からの変更を確認する", done: "結果を報告する" },
     time_zone: "Asia/Tokyo",
     rule: { frequency: "daily", hour: 9, minute: 0 },
   } as const;
