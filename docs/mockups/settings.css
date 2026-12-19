@@ -3,7 +3,7 @@ header {
   position: relative;
   z-index: 3;
 }
-.mcp-link,
+.header-shortcut,
 #profile,
 .initials,
 .s-tile,
@@ -13,7 +13,7 @@ header {
   place-items: center;
   flex: none;
 }
-.mcp-link,
+.header-shortcut,
 #profile,
 .s-code button,
 .s-top button {
@@ -26,6 +26,9 @@ header {
   gap: 4px;
   margin-inline-start: auto;
 }
+@media (max-width: 370px) {
+  .header-actions { gap: 0; }
+}
 .brand {
   flex: none;
   min-height: 44px;
@@ -34,21 +37,20 @@ header {
   width: 34px;
   height: 34px;
 }
-.mcp-link {
-  color: var(--blue);
+.header-shortcut {
+  color: var(--header-shortcut-ink, var(--blue));
   border-radius: 50%;
 }
-.mcp-link svg {
+.header-shortcut svg {
   width: 24px;
   height: 24px;
   padding: 2px;
   box-sizing: content-box;
   border-radius: 8px;
-  background: var(--tint);
+  background: var(--header-shortcut-tint, var(--tint));
 }
-.mcp-link:hover svg,
-.mcp-link[aria-current="page"] svg {
-  background: #e0edff;
+.header-shortcut:is(:hover, [aria-current="page"]) svg {
+  background: var(--header-shortcut-active, #e0edff);
 }
 .initials {
   width: 36px;

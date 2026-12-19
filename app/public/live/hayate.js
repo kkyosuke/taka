@@ -288,9 +288,15 @@ function openHayate(orb = null) {
 if (typeof document !== "undefined") {
   const ask = document.createElement("button");
   ask.id = "ask-hayate";
+  ask.type = "button";
+  ask.className = "header-shortcut";
   ask.setAttribute("aria-label", "ハヤテに聞く");
+  ask.setAttribute("aria-haspopup", "dialog");
   ask.title = "ハヤテに聞く";
-  ask.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 19H4l1-4A9 8 0 1 1 8 19Z"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2L12 12v1m0 2v1"/></svg>`;
+  ask.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="9"/>
+    <path d="M9.4 9a2.6 2.6 0 1 1 4.35 1.92c-1.03.9-1.75 1.1-1.75 2.58M12 16.75h.01"/>
+  </svg>`;
   ask.onclick = () => openHayate();
   const orb = document.querySelector("nav .home-icon");
   orb.title = "長押しでハヤテに聞く";

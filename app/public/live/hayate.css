@@ -1,4 +1,3 @@
-#ask-hayate { color:var(--blue); width:44px; height:44px; display:grid; place-items:center; }
 .hayate-panel { width:min(460px,94vw); padding:20px; border:0; border-radius:23px; color:#182e53; margin:auto; max-height:86dvh; box-shadow:0 20px 80px #0d246542; }
 .hayate-panel::backdrop { background:#10244f55; backdrop-filter:blur(4px); }
 .hayate-top,.hayate-choices { display:flex; gap:8px; align-items:center; }
@@ -10,7 +9,6 @@
 .hayate-answer h3 { margin:20px 0 8px; font-size:16px; }
 .hayate-answer a { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; padding:14px 0; border-top:1px solid #e1e9fa; overflow-wrap:anywhere; }
 .hayate-answer span { color:#3154b4; font-size:13px; }
-@media(max-width:370px) { .header-actions {gap:0} #ask-hayate {width:36px} }
 .hayate-answer { margin-top:12px; white-space:pre-line; overflow-wrap:anywhere; }
 
 /* The sky fills the phone. On desktop the same layout sits in a centered dialog. */

@@ -89,6 +89,9 @@
     --bright:#f0f5ff;
     --soft:#bfd1ed;
     --accent:#a1c8ff;
+    --header-shortcut-ink:var(--accent);
+    --header-shortcut-tint:#22395b;
+    --header-shortcut-active:#294672;
     --lamp-edge:var(--surface);
     background:#0a1434;
     & > header, & nav, & #display-settings, & #cards .deck .card, & #overview,
@@ -113,7 +116,6 @@
     & #page-notices #todo-notices a { color:var(--accent); }
     & #cards .mine .task-message, & #cards .mine .task-message a { color:var(--ink); }
     & nav .home, & nav a[aria-current=page] { background:transparent; }
-    & #ask-hayate { color:var(--accent); }
     & #cards .deck .question .ask-label, & #cards .ask-label time { color:#ffda88; }
     & #plans :is(.meta span:last-child, .plan-title svg, .schedule-description, .runs small),
     & #plans .runs time, & #plans .plan-agent small { color:var(--soft); }
