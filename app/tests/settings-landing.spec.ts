@@ -280,6 +280,25 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { agent } = await setup(page, "settings-actions");
   await page.goto("/?actions#tasks");
+  const response = await page.request.get("/api/release");
+  expect(response.ok()).toBe(true);
+  const release = await response.json();
+  const meta = page.locator('meta[name="taka-release"]');
+  const listener = page.locator('script[src="/live/release-notice.js"]');
+  if (release) {
+    expect(release).toEqual({
+      sequence: Number(process.env.GITHUB_RUN_NUMBER),
+      revision: process.env.GITHUB_SHA?.slice(0, 16),
+    });
+    await expect(meta).toHaveAttribute("content", release.sequence + ":" + release.revision);
+    await expect(listener).toHaveCount(1);
+  } else {
+    await expect(meta).toHaveCount(0);
+    await expect(listener).toHaveCount(0);
+  }
+  const expectedVersion = release
+    ? new RegExp(`^バージョン \\d{4}\\.\\d{2}\\.\\d{2}（ビルド ${release.sequence}）$`)
+    : "バージョン 開発版";
   const profile = page.locator("#profile");
   const popup = page.locator(menu);
   const settings = page.locator("#settings-content");
@@ -294,9 +313,7 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       await expect(popup).toBeVisible();
       const version = popup.locator(".board-version");
       await expect(version).toBeInViewport({ ratio: 1 });
-      await expect(version).toHaveText(process.env.GITHUB_RUN_NUMBER
-        ? /^バージョン \d{4}\.\d{2}\.\d{2}（ビルド \d+）$/
-        : "バージョン 開発版");
+      await expect(version).toHaveText(expectedVersion);
       const links = popup.getByRole("link");
       await expect(links).toHaveCount(5);
       await expect(links.locator("svg:only-child")).toHaveCount(5);
