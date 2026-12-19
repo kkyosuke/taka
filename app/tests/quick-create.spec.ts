@@ -141,3 +141,32 @@ test("詳細作成の期限が不正でもざっくり依頼を送れる", async
   await editor.getByRole("button", { name: "依頼を登録" }).click();
   await expect(page.locator("#w-title")).toHaveText("資料の確認");
 });
+
+test("ハヤテが新しいざっくり依頼だけを分類し、実績のある AI に未着手で渡す", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, "hayate-board@example.test");
+  const ai = await registerAgent(page, "デザイン担当");
+  const api = agentClient(page, ai.token);
+  for (const title of ["モバイルの一覧画面を改善", "設定画面のボタン配置"]) {
+    const past = await api("", { title }, 201);
+    await api("/" + past.id + "/claim", {});
+    await api("/" + past.id + "/complete", { version: 1, message: "確認済み" });
+  }
+  await page.reload();
+  await page.getByRole("link", { name: "タスクを追加" }).click();
+  const editor = page.locator("#page-create");
+  const title = "スマホの検索画面を見直したい";
+  await editor.getByRole("textbox", { name: "やりたいこと" }).fill(title);
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
+  await editor.getByRole("button", { name: "依頼を登録" }).click();
+  const initial = await (await saved).json();
+  expect(initial).toMatchObject({ hayate: "classifying", assignedAgentId: null, status: "pending" });
+  const detail = page.locator("#w02");
+  await expect(detail.getByRole("button", { name: /担当予定: デザイン担当/ })).toBeVisible();
+  await expect(detail.getByText(/ハヤテが関連する完了実績/)).toBeVisible();
+  const assigned = await api("/" + initial.id);
+  expect(assigned).toMatchObject({ assignedAgentId: ai.id, status: "pending", events: [] });
+  await page.goto("/#tasks");
+  await page.reload();
+  await expect(page.locator("#list").getByRole("button", { name: /担当予定: デザイン担当/ })).toBeVisible();
+});

@@ -22,7 +22,7 @@ function editRequest(projects, task, parentId, createHost) {
     </div>
     <div data-quick-fields>
       <label>やりたいこと<textarea name="quickText" rows="4" maxlength="10000" required placeholder="例：スマホの検索欄を使いやすくしたい"></textarea></label>
-      <p>内容だけで登録できます。AI が判断できないときは未分類で登録します。</p>
+      <p>ハヤテが完了実績から担当 AI を選びます。${liveBoard.hayateUsesGemini() ? "Gemini には分類・匿名の候補番号・実績件数だけを送ります。" : "担当はあとから変更できます。"}</p>
     </div>` : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>

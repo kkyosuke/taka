@@ -154,6 +154,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     assert.equal((await res.json()).code, "IP_NOT_ALLOWED");
   }
   await check("/mcp", 401, outside);
+  await check("/api/internal/intake-gateway-check", 401, { ...outside, method: "POST" });
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
   await check("/brand/icon.svg", 200);

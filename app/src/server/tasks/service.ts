@@ -138,6 +138,8 @@ export async function listTasks(
       stallAt: taskState.stallAt,
       pendingProposal: sql<number>`EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`.mapWith(Boolean),
       ...(actor.userId ? {
+        hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
+          AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${Date.now()} THEN 'classifying' ELSE 'manual' END END`,
         pendingFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean),
         artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL)`,
       } : {}),
@@ -429,6 +431,7 @@ export async function assignTask(
   if (eligibleAgent && !(await eligibleAgent).length) missing();
   const [updated] = await db.update(task).set({
     assignedAgentId: target,
+    hayateUntil: null,
     intakeRoutingReason: sql`CASE WHEN ${task.assignedAgentId} IS ${target} THEN ${task.intakeRoutingReason} ELSE NULL END`,
     assignmentVersion: sql`${task.assignmentVersion} + 1`,
   }).where(and(
@@ -599,6 +602,7 @@ export async function saveRequest(
   actor: Actor,
   input: Input,
   id?: string,
+  onQuickCreated?: (id: string) => void,
 ) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
@@ -639,6 +643,7 @@ export async function saveRequest(
         requestId,
         intake,
         quickRequest: quick,
+        hayateUntil: quick && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
         requestUpdatedAt: now,
         createdAt: now,
         title: attrs.title!,
@@ -647,7 +652,10 @@ export async function saveRequest(
       })
       .onConflictDoNothing({ target: [task.boardId, task.requestId] })
       .returning({ id: task.id });
-    if (created) return detail(db, actor, created.id);
+    if (created) {
+      if (quick) onQuickCreated?.(created.id);
+      return detail(db, actor, created.id);
+    }
     const [saved] = await db
       .select()
       .from(task)
@@ -694,6 +702,7 @@ export async function saveRequest(
     .update(task)
     .set({
       ...attrs,
+      hayateUntil: null,
       ...("projectId" in attrs ? {
         quickProjectLocked: sql`CASE WHEN ${task.quickRequest} = 1 THEN 1 ELSE ${task.quickProjectLocked} END`,
       } : {}),

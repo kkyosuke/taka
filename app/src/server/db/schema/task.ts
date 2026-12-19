@@ -51,6 +51,7 @@ export const task = sqliteTable(
     requestId: text("request_id"),
     intake: integer("intake", { mode: "boolean" }).notNull().default(false),
     intakeRoutingReason: text("intake_routing_reason"),
+    hayateUntil: integer("hayate_until", { mode: "timestamp_ms" }),
     quickRequest: integer("quick_request", { mode: "boolean" }).notNull().default(false),
     quickProjectLocked: integer("quick_project_locked", { mode: "boolean" }).notNull().default(false),
     quickProjectReason: text("quick_project_reason"),

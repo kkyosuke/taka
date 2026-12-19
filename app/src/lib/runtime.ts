@@ -1,4 +1,5 @@
 import "server-only";
+export function intakeAdvisor() { return undefined; }
 import { localAttachments } from "@/server/attachments/local";
 import { betterAuth } from "better-auth";
 import { authOptions } from "./auth-options";

@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { spawnSync } from "node:child_process";
+import { probeGateway } from "../../src/server/intake-runner/probe.ts";
+import { listIntake } from "../../src/server/tasks/intake.ts";
 import { checkIntakeGateway } from "../../scripts/check-intake-gateway.ts";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { accept, consentStatus } from "../../src/server/legal.ts";
 import { manage, activeAgent, resolveActor } from "../../src/server/tasks/identity.ts";
-import { detail, listTasks, recordEvent, saveRequest, writeTask } from "../../src/server/tasks/service.ts";
+import { assignTask, detail, listTasks, recordEvent, saveRequest, writeTask } from "../../src/server/tasks/service.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
-import { createGeminiGatewayAdvisor } from "../../src/server/intake-runner/gemini-gateway.ts";
-import { runIntakeOnce } from "../../src/server/intake-runner/runner.ts";
+import { createGeminiGatewayAdvisor, workerAdvisor, type GatewayRun } from "../../src/server/intake-runner/gemini-gateway.ts";
+import { runHayate, runIntakeOnce } from "../../src/server/intake-runner/runner.ts";
 import type { PrivateRoutingSummary } from "../../src/server/intake-runner/routing.ts";
 
 async function fixture() {
@@ -48,14 +49,7 @@ async function fixture() {
 }
 
 const recommend = { candidate: "c1", reason: "related_completions" };
-const config = {
-  accountId: "a".repeat(32), gatewayId: "mock-only", model: "gemini-example",
-  gatewayToken: "synthetic-test-token", geminiApiKey: "synthetic-gemini-key",
-};
-const env = {
-  CLOUDFLARE_ACCOUNT_ID: config.accountId, CF_AI_GATEWAY_ID: config.gatewayId,
-  CF_AIG_TOKEN: config.gatewayToken, GEMINI_API_KEY: config.geminiApiKey,
-};
+const config = { model: "gemini-example", geminiApiKey: "synthetic-gemini-key" };
 const model = (decision: unknown, finishReason = "STOP") =>
   Response.json({ candidates: [{ finishReason, content: { parts: [{ text: JSON.stringify(decision) }] } }] });
 
@@ -67,17 +61,15 @@ test("default off; real board reads and atomic reservation with only synthetic m
   await f.completed(f.backup, "画面");
   const task = await f.request();
   let calls = 0;
-  const advisor = createGeminiGatewayAdvisor(config, async (outbound) => {
+  const advisor = createGeminiGatewayAdvisor(config, async (outbound, options) => {
     calls++;
-    assert.equal(outbound.url, "https://gateway.ai.cloudflare.com/v1/" + config.accountId + "/mock-only/google-ai-studio/v1beta/models/gemini-example:generateContent");
-    assert.equal(outbound.headers.get("cf-aig-authorization"), "Bearer synthetic-test-token");
-    assert.equal(outbound.headers.get("cf-aig-collect-log"), "false");
-    assert.equal(outbound.headers.get("cf-aig-collect-log-payload"), "false");
-    assert.equal(outbound.headers.get("cf-aig-skip-cache"), "true");
-    assert.equal(outbound.headers.get("cf-aig-max-attempts"), "1");
-    assert.equal(outbound.redirect, "error");
-    assert.equal(outbound.headers.get("x-goog-api-key"), config.geminiApiKey);
-    const body = await outbound.json() as { contents: { parts: { text: string }[] }[]; generationConfig: { responseMimeType: string }; tools?: unknown };
+    assert.equal(outbound.provider, "google-ai-studio");
+    assert.equal(outbound.endpoint, "v1beta/models/gemini-example:generateContent");
+    assert.deepEqual(outbound.headers, { "x-goog-api-key": config.geminiApiKey, "content-type": "application/json" });
+    assert.deepEqual(options.gateway, { collectLog: false, skipCache: true, retries: { maxAttempts: 1 }, requestTimeoutMs: 8000 });
+    assert.deepEqual(options.extraHeaders, { "cf-aig-collect-log-payload": "false" });
+    assert.ok(options.signal instanceof AbortSignal);
+    const body = outbound.query as { contents: { parts: { text: string }[] }[]; generationConfig: { responseMimeType: string }; tools?: unknown };
     assert.equal(body.generationConfig.responseMimeType, "application/json");
     assert.equal(body.tools, undefined);
     assert.deepEqual(JSON.parse(body.contents[0].parts[0].text), {
@@ -214,66 +206,8 @@ test("no route on weak evidence, model injection, stale reservations or permissi
   assert.deepEqual(saved.events, []);
 });
 
-test("manual check sends one fixed example and uses the two credentials only in their headers", async () => {
-  for (const [decision, modelName] of [
-    [recommend, ""],
-    [{ candidate: "abstain", reason: "insufficient_evidence" }, "gemini-example"],
-  ] as const) {
-    const sent: Request[] = [];
-    const result = await checkIntakeGateway({ ...env, GEMINI_MODEL: modelName, TASK: "private" }, async (request) => {
-      sent.push(request);
-      return model(decision);
-    });
-    assert.equal(result.ok, true);
-    assert.equal(sent.length, 1);
-    const [request] = sent;
-    assert.equal(request.method, "POST");
-    assert.equal(request.url, `https://gateway.ai.cloudflare.com/v1/${config.accountId}/mock-only/google-ai-studio/v1beta/models/${modelName || "gemini-flash-lite-latest"}:generateContent`);
-    assert.equal(request.headers.get("cf-aig-authorization"), "Bearer " + env.CF_AIG_TOKEN);
-    assert.equal(request.headers.get("x-goog-api-key"), env.GEMINI_API_KEY);
-    request.headers.delete("cf-aig-authorization");
-    request.headers.delete("x-goog-api-key");
-    const body = await request.text();
-    assert.doesNotMatch(JSON.stringify([...request.headers]) + body + result.message, /synthetic-test-token|synthetic-gemini-key|private/);
-    assert.deepEqual(JSON.parse(JSON.parse(body).contents[0].parts[0].text), {
-      topics: ["interface"], candidates: [{ alias: "c1", relatedCompletions: 2 }],
-    });
-  }
-});
-
-test("manual check rejects missing or invalid credentials before sending and redacts errors", async () => {
-  let calls = 0;
-  const fail = async () => { calls++; throw Error(env.GEMINI_API_KEY); };
-  for (const key of Object.keys(env)) {
-    assert.deepEqual(await checkIntakeGateway({ ...env, [key]: "" }, fail), { ok: false, message: "Missing configuration: " + key });
-  }
-  for (const override of [
-    { GEMINI_API_KEY: env.CF_AIG_TOKEN }, { GEMINI_API_KEY: "invalid\n" + env.GEMINI_API_KEY },
-    { CF_AIG_TOKEN: "x" }, { GEMINI_MODEL: "gemini-evil?key=" }, { CF_AI_GATEWAY_ID: "../" },
-  ]) {
-    assert.deepEqual(await checkIntakeGateway({ ...env, ...override }, fail), { ok: false, message: "Invalid gateway configuration." });
-  }
-  assert.equal(calls, 0);
-  const run = spawnSync(process.execPath, ["scripts/check-intake-gateway.ts"], {
-    env: { NODE_ENV: "test", GEMINI_API_KEY: env.GEMINI_API_KEY }, encoding: "utf8",
-  });
-  assert.equal(run.status, 1);
-  assert.equal(run.stdout.trim(), "Missing configuration: CLOUDFLARE_ACCOUNT_ID, CF_AI_GATEWAY_ID, CF_AIG_TOKEN");
-  assert.doesNotMatch(run.stderr, /synthetic-gemini-key/);
-  assert.deepEqual(await checkIntakeGateway(env, fail), { ok: false, message: "Gateway connection failed or timed out." });
-  assert.equal(calls, 1);
-  for (const response of [
-    new Response(env.CF_AIG_TOKEN, { status: 403 }), model({ ...recommend, candidate: "c2" }),
-    model({ ...recommend, candidate: "abstain" }), model({ ...recommend, extra: env.GEMINI_API_KEY }),
-  ]) {
-    assert.deepEqual(await checkIntakeGateway(env, async () => response), {
-      ok: false, message: `Invalid gateway response (HTTP ${response.status}).`,
-    });
-  }
-});
-
 test("Gemini adapter fails closed for malformed, blocked, oversized or non-success response", async () => {
-  assert.throws(() => createGeminiGatewayAdvisor({ ...config, gatewayId: "../../evil" }, async () => model(recommend)), /Invalid intake/);
+  assert.throws(() => createGeminiGatewayAdvisor({ ...config, model: "../../evil" }, async () => model(recommend)), /Invalid intake/);
   const summary = { topics: ["interface"], candidates: [{ alias: "c1", relatedCompletions: 2 }] } as const;
   // Valid JSON at both sides of the limit distinguishes a size check from a parser failure.
   const valid = await model(recommend).text();
@@ -290,7 +224,7 @@ test("Gemini adapter fails closed for malformed, blocked, oversized or non-succe
   let calls = 0;
   const invoke = createGeminiGatewayAdvisor(config, async (request) => {
     calls++;
-    assert.ok(!(await request.text()).includes("raw secret"));
+    assert.ok(!JSON.stringify(request.query).includes("raw secret"));
     return model(recommend);
   });
   const untrusted = { ...summary, requestBody: "raw secret", candidates: [{ ...summary.candidates[0], name: "raw secret" }] };
@@ -317,4 +251,101 @@ test("unknown topics, tied history, and disabled candidates remain unassigned", 
   assert.equal(await runIntakeOnce(f.db, f.triage, { enabled: true, advisor: disabled }), "stale_or_unavailable");
   assert.equal((await detail(f.db, f.owner, unknown.id)).assignedAgentId, null);
   assert.equal((await detail(f.db, f.owner, request.id)).assignedAgentId, null);
+});
+
+test("dev check signs only one fixed request to the Worker and keeps the key inside the AI binding", async () => {
+  const calls: Parameters<GatewayRun>[0][] = [];
+  const run: GatewayRun = async (request) => {
+    calls.push(request);
+    return model(recommend);
+  };
+  const caller = { TAKA_CRON_SECRET: "s".repeat(32), CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org" };
+  const env = {
+    TAKA_CRON_SECRET: caller.TAKA_CRON_SECRET, BETTER_AUTH_URL: "https://taka.example.org",
+    TAKA_STAGE: "dev", INTAKE_GATEWAY: "taka-intake-dev", GEMINI_API_KEY: config.geminiApiKey,
+    AI: { gateway(id: string) { assert.equal(id, "taka-intake-dev"); return { run }; } },
+  };
+  let sent!: Request;
+  assert.equal(await checkIntakeGateway(caller, async (request) => {
+    sent = request;
+    return probeGateway(request, env);
+  }), undefined);
+  assert.equal(sent.redirect, "error");
+  assert.equal(sent.body, null);
+  assert.doesNotMatch(JSON.stringify([...sent.headers]), /s{32}|synthetic-gemini-key/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].headers["x-goog-api-key"], config.geminiApiKey);
+  assert.equal(calls[0].endpoint, "v1beta/models/gemini-flash-lite-latest:generateContent");
+  assert.doesNotMatch(JSON.stringify(calls[0].query), /s{32}|synthetic-gemini-key/);
+  assert.equal((await probeGateway(sent, { ...env, TAKA_STAGE: "prd" })).status, 404);
+  assert.equal((await probeGateway(sent, { ...env, GEMINI_API_KEY: undefined })).status, 503);
+  assert.equal((await probeGateway(sent, { ...env, TAKA_CRON_SECRET: "t".repeat(32) })).status, 401);
+  assert.equal((await probeGateway(sent, { ...env, INTAKE_GATEWAY: "wrong" })).status, 502);
+  assert.equal((await probeGateway(new Request(sent.url, { method: "POST" }), env)).status, 401);
+  assert.equal(calls.length, 1);
+  assert.equal(workerAdvisor({ ...env, TAKA_STAGE: "prd" }), undefined);
+  assert.match((await checkIntakeGateway({}, async () => assert.fail()))!, /configuration/);
+  assert.equal(await checkIntakeGateway(caller, async () => new Response(config.geminiApiKey, { status: 502 })),
+    "Gateway check failed (HTTP 502).");
+});
+
+test("only a new quick request starts Hayate, then only the selected AI can claim it", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
+  await f.completed(); await f.completed();
+  const data = { requestId: crypto.randomUUID(), quickText: "画面の修正\nprivate user text" };
+  const starts: string[] = [];
+  const create = () => saveRequest(f.db, f.owner, data, undefined, (id) => starts.push(id));
+  const task = await create();
+  assert.equal(task.hayate, "classifying");
+  assert.equal((await create()).id, task.id);
+  assert.deepEqual(starts, [task.id]);
+  assert.deepEqual((await listIntake(f.db, f.triage)).requests, []);
+  assert.equal(task.assignedAgentId, null);
+  await runHayate(f.db, f.owner, task.id, async (summary) => {
+    assert.deepEqual(summary, { topics: ["interface"], candidates: [{ alias: "c1", relatedCompletions: 2 }] });
+    return recommend;
+  });
+  const saved = await detail(f.db, f.owner, task.id);
+  assert.equal(saved.hayate, null);
+  assert.equal(saved.assignedAgentId, f.runner.agentId);
+  assert.equal(saved.assignmentVersion, 1);
+  assert.equal(saved.description, data.quickText);
+  assert.match(saved.intakeRoutingReason!, /ハヤテ/);
+  assert.deepEqual(saved.events, []);
+  await assert.rejects(recordEvent(f.db, f.backup, task.id, "claim", {}));
+  await recordEvent(f.db, f.runner, task.id, "claim", {});
+  assert.equal((await detail(f.db, f.owner, task.id)).status, "in_progress");
+});
+
+test("Hayate respects manual assignment and edits, releases abstentions and expired work", async (t) => {
+  const f = await fixture(); t.after(() => f.sqlite.close()); await f.allow();
+  const create = () => saveRequest(f.db, f.owner, { requestId: crypto.randomUUID(), quickText: "表示の変更" }, undefined, () => {});
+  const weak = await create();
+  let calls = 0;
+  await runHayate(f.db, f.owner, weak.id, async () => { calls++; return recommend; });
+  assert.equal(calls, 0);
+  assert.equal((await detail(f.db, f.owner, weak.id)).hayate, "manual");
+  await f.completed(); await f.completed();
+  const local = await create();
+  await runHayate(f.db, f.owner, local.id);
+  assert.equal((await detail(f.db, f.owner, local.id)).assignedAgentId, f.runner.agentId);
+  for (const scenario of ["assign", "clear", "edit", "failed", "reject", "expire", "tie"]) {
+    const task = await create();
+    await runHayate(f.db, f.owner, task.id, async () => {
+      if (scenario === "assign" || scenario === "clear")
+        await assignTask(f.db, f.owner, task.id, { agentId: scenario === "assign" ? f.backup.agentId : null, assignmentVersion: 0 });
+      if (scenario === "edit")
+        await saveRequest(f.db, f.owner, { title: "修正済み", requestVersion: task.requestUpdatedAt!.getTime() }, task.id);
+      if (scenario === "failed") throw Error("private");
+      if (scenario === "reject") return { candidate: "abstain", reason: "insufficient_evidence" };
+      if (scenario === "expire") f.sqlite.prepare("UPDATE task SET hayate_until=1 WHERE id=?").run(task.id);
+      if (scenario === "tie") { await f.completed(f.backup); await f.completed(f.backup); }
+      return recommend;
+    });
+    const saved = await detail(f.db, f.owner, task.id);
+    assert.equal(saved.assignedAgentId, scenario === "assign" ? f.backup.agentId : null, scenario);
+    assert.notEqual(saved.hayate, "classifying", scenario);
+    if (scenario === "expire" || scenario === "failed" || scenario === "reject")
+      assert.ok((await listIntake(f.db, f.triage)).requests.some((r) => r.id === task.id));
+  }
 });

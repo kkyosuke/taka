@@ -1,39 +1,25 @@
-import { createGeminiGatewayAdvisor } from "../src/server/intake-runner/gemini-gateway.ts";
-import { isRoutingDecision } from "../src/server/intake-runner/routing.ts";
+import { probePath, probeProof } from "../src/server/intake-runner/probe.ts";
 
-// This path has no board credentials, database imports or user-provided prompt.
-export async function checkIntakeGateway(
-  env: Record<string, string | undefined>,
-  send: (request: Request) => Promise<Response>,
-): Promise<{ ok: boolean; message: string }> {
-  const required = ["CLOUDFLARE_ACCOUNT_ID", "CF_AI_GATEWAY_ID", "CF_AIG_TOKEN", "GEMINI_API_KEY"];
-  const missing = required.filter((key) => !env[key]);
-  if (missing.length) return { ok: false, message: "Missing configuration: " + missing.join(", ") };
-  let status: number | undefined;
+export async function checkIntakeGateway(env: Record<string, string | undefined>, send: (request: Request) => Promise<Response>) {
+  const key = env.TAKA_CRON_SECRET;
+  const host = env.CLOUDFLARE_CUSTOM_DOMAIN;
+  if (!key || key.length < 32 || !host || !/^[a-z0-9.-]+$/.test(host)) return "Missing or invalid dev configuration.";
   try {
-    const advise = createGeminiGatewayAdvisor({
-      accountId: env.CLOUDFLARE_ACCOUNT_ID!,
-      gatewayId: env.CF_AI_GATEWAY_ID!,
-      model: env.GEMINI_MODEL || "gemini-flash-lite-latest",
-      gatewayToken: env.CF_AIG_TOKEN!,
-      geminiApiKey: env.GEMINI_API_KEY!,
-    }, async (request) => {
-      const response = await send(request);
-      status = response.status;
-      return response;
-    });
-    const result = await advise({ topics: ["interface"], candidates: [{ alias: "c1", relatedCompletions: 2 }] });
-    if (isRoutingDecision(result) && (result.candidate === "c1" || result.candidate === "abstain")) {
-      return { ok: true, message: "Gemini returned a valid synthetic decision through AI Gateway." };
-    }
-    return { ok: false, message: status ? `Invalid gateway response (HTTP ${status}).` : "Gateway connection failed or timed out." };
+    const time = Date.now();
+    const origin = "https://" + host;
+    const response = await send(new Request(origin + probePath, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
+      headers: { "x-taka-time": String(time), "x-taka-proof": probeProof(key, origin, time) },
+    }));
+    if (response.status === 204) return;
+    return `Gateway check failed (HTTP ${response.status}).`;
   } catch {
-    return { ok: false, message: "Invalid gateway configuration." };
+    return "Gateway connection failed or timed out.";
   }
 }
 
 if (import.meta.main) {
-  const result = await checkIntakeGateway(process.env, (request) => fetch(request));
-  console.log(result.message);
-  if (!result.ok) process.exitCode = 1;
+  const error = await checkIntakeGateway(process.env, (request) => fetch(request));
+  console.log(error || "Gemini returned a valid synthetic decision through the dev Worker and AI Gateway.");
+  if (error) process.exitCode = 1;
 }

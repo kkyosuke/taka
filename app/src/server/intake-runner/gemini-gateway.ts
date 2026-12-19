@@ -1,13 +1,35 @@
 import { routingTopics, type IntakeAdvisor } from "./routing.ts";
 
-type GatewayConfig = Readonly<{
-  accountId: string;
-  gatewayId: string;
-  model: string;
-  gatewayToken: string;
-  geminiApiKey: string;
-}>;
-type Transport = (request: Request) => Promise<Response>;
+type GatewayConfig = Readonly<{ model: string; geminiApiKey: string }>;
+export type GatewayRun = (request: {
+  provider: "google-ai-studio";
+  endpoint: string;
+  headers: Record<string, string>;
+  query: unknown;
+}, options: {
+  gateway: { collectLog: false; skipCache: true; retries: { maxAttempts: 1 }; requestTimeoutMs: number };
+  extraHeaders: Record<string, string>;
+  signal: AbortSignal;
+}) => Promise<Response>;
+
+export type IntakeEnv = {
+  AI?: { gateway(id: string): { run: GatewayRun } };
+  INTAKE_GATEWAY?: string;
+  GEMINI_API_KEY?: string;
+  TAKA_STAGE?: string;
+};
+
+// Keep the request-scoped binding on the Worker. No CF token or direct fetch.
+export function workerAdvisor(env: IntakeEnv): IntakeAdvisor | undefined {
+  if (env.TAKA_STAGE !== "dev" || !env.GEMINI_API_KEY) return undefined;
+  const { AI, INTAKE_GATEWAY, GEMINI_API_KEY } = env;
+  if (!AI || INTAKE_GATEWAY !== "taka-intake-dev") return async () => undefined;
+  return createGeminiGatewayAdvisor(
+    { model: "gemini-flash-lite-latest", geminiApiKey: GEMINI_API_KEY },
+    (request, options) => AI.gateway(INTAKE_GATEWAY).run(request, options),
+  );
+}
+
 const maxResponseBytes = 16_384;
 const token = /^[A-Za-z0-9._~-]{16,512}$/;
 
@@ -44,15 +66,10 @@ function readGeminiDecision(value: unknown): unknown {
   return JSON.parse(parts[0].text);
 }
 
-// Requires configuration and a transport from an approved caller. This module
-// is not wired into the app, Worker or cron, and never calls global fetch.
-export function createGeminiGatewayAdvisor(config: GatewayConfig, send: Transport): IntakeAdvisor {
-  const { accountId, gatewayId, model, gatewayToken, geminiApiKey } = config;
-  if (!/^[a-f0-9]{32}$/i.test(accountId) || !/^[a-zA-Z0-9_-]{1,64}$/.test(gatewayId) ||
-      !/^gemini-[a-z0-9.-]{1,70}$/.test(model) || !token.test(gatewayToken) ||
-      !token.test(geminiApiKey) || gatewayToken === geminiApiKey)
+export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayRun): IntakeAdvisor {
+  const { model, geminiApiKey } = config;
+  if (!/^gemini-[a-z0-9.-]{1,70}$/.test(model) || !token.test(geminiApiKey))
     throw new Error("Invalid intake advisor configuration");
-  const url = `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/google-ai-studio/v1beta/models/${model}:generateContent`;
   return async (summary) => {
     try {
       // Rebuild from validated primitives even if JS supplies extra fields or
@@ -83,23 +100,18 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: Transpor
         },
       };
       const signal = AbortSignal.timeout(8_000);
-      const request = new Request(url, {
-        method: "POST",
-        redirect: "error",
+      const response = send({
+        provider: "google-ai-studio",
+        endpoint: `v1beta/models/${model}:generateContent`,
+        headers: { "content-type": "application/json", "x-goog-api-key": geminiApiKey },
+        query: body,
+      }, {
+        gateway: { collectLog: false, skipCache: true, retries: { maxAttempts: 1 }, requestTimeoutMs: 8_000 },
+        extraHeaders: { "cf-aig-collect-log-payload": "false" },
         signal,
-        headers: {
-          "content-type": "application/json",
-          "cf-aig-authorization": "Bearer " + gatewayToken,
-          "x-goog-api-key": geminiApiKey,
-          "cf-aig-collect-log": "false",
-          "cf-aig-collect-log-payload": "false",
-          "cf-aig-skip-cache": "true",
-          "cf-aig-max-attempts": "1",
-        },
-        body: JSON.stringify(body),
       });
       return await Promise.race([
-        send(request).then(boundedJson).then(readGeminiDecision),
+        response.then(boundedJson).then(readGeminiDecision),
         new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined), { once: true })),
       ]);
     } catch {

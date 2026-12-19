@@ -310,7 +310,7 @@ function renderBoard() {
   const matches = rows.filter(
     (r) =>
       (!agent ||
-        (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || "none" : names[r.a]) === agent) &&
+        (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none") : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
       (exactNumber ? taskCode(r) === q : [
         taskCode(r),
@@ -382,14 +382,17 @@ function renderBoard() {
     `<div class="board-history">${heading(3, count)}${historyButton}</div>`;
   const taskTitle = (r) =>
     `<a class="task-list-detail" href="${link(r, "tasks")}"><strong>${r.title}</strong></a>`;
+  const taskAvatar = (r) => r.raw?.hayate === "classifying"
+    ? '<img class="agent" src="/brand/mascot.svg" alt="ハヤテ" width="32" height="32">'
+    : avatar(r.a);
   const taskSnippet = (r) =>
     `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
-    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${avatar(r.a)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) => {
     const assign = liveBoard && r.raw.status === "pending";
     return `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
-      ${avatar(r.a)}<div>
+      ${taskAvatar(r)}<div>
         <div class="author">${taskTitle(r)}</div>
         ${taskSnippet(r)}
         <div class="meta"><span class="task-number">${taskCode(r)}</span>

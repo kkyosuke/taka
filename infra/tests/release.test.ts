@@ -84,14 +84,11 @@ test("Gemini 疎通確認は dev の手動実行に限定し、デプロイと�
   assert.deepEqual(check.steps.slice(0, 2), others.verify.steps.slice(0, 2));
   assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
   assert.deepEqual(check.steps[2].env, {
-    CLOUDFLARE_ACCOUNT_ID: "${{ vars.CLOUDFLARE_ACCOUNT_ID }}",
-    CF_AI_GATEWAY_ID: "${{ vars.CF_AI_GATEWAY_ID }}",
-    GEMINI_MODEL: "${{ vars.GEMINI_MODEL }}",
-    CF_AIG_TOKEN: "${{ secrets.CF_AIG_TOKEN }}",
-    GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}",
+    CLOUDFLARE_CUSTOM_DOMAIN: "${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}",
+    TAKA_CRON_SECRET: "${{ secrets.TAKA_CRON_SECRET }}",
   });
-  assert.doesNotMatch(JSON.stringify([others, flow.env]), /CF_AIG_TOKEN|GEMINI_API_KEY/);
-  assert.doesNotMatch(JSON.stringify(check), /CLOUDFLARE_API_TOKEN|PULUMI|R2_SECRET|TAKA_CRON_SECRET/);
+  assert.doesNotMatch(JSON.stringify([others.verify, flow.env, check]), /CF_AIG_TOKEN|GEMINI_API_KEY|CLOUDFLARE_API_TOKEN|PULUMI|R2_SECRET/);
+  assert.equal(others.deploy.steps.at(-1).env.GEMINI_API_KEY, "${{ env.TARGET == 'dev' && secrets.GEMINI_API_KEY || '' }}");
 });
 test("デプロイ直前の照合: 一致のみ反映し、古い実行は成功のままスキップする", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-release-head-"));

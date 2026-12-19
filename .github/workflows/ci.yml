@@ -76,11 +76,8 @@ jobs:
       - name: Check Gemini through AI Gateway with one synthetic example
         run: node app/scripts/check-intake-gateway.ts
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CF_AI_GATEWAY_ID: ${{ vars.CF_AI_GATEWAY_ID }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-          CF_AIG_TOKEN: ${{ secrets.CF_AIG_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
+          TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
 
   deploy:
     if: >-
@@ -132,6 +129,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          GEMINI_API_KEY: ${{ env.TARGET == 'dev' && secrets.GEMINI_API_KEY || '' }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}

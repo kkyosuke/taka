@@ -35,6 +35,14 @@ try {
     }
   }
   check("config", [
+    ['const gateway = stack === "dev"', 'const gateway = true'],
+    ["gateway && env.GEMINI_API_KEY", "env.GEMINI_API_KEY"],
+    ["{16,512}", "{15,512}"],
+    ["authentication: true", "authentication: false"],
+    ["byokOnly: true", "byokOnly: false"],
+    ["collectLogs: false", "collectLogs: true"],
+    ["cacheTtl: 0", "cacheTtl: 60"],
+    ["retryMaxAttempts: 1", "retryMaxAttempts: 2"],
     ['"taka-attachments-" + stack', '"taka-attachments-prd"'],
     ['env.R2_STATE_BUCKET &&', 'false &&'],
     ['signupPolicy:\n      stack === "dev"', 'signupPolicy:\n      stack === "prd"'],

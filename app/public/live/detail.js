@@ -87,6 +87,7 @@ async function openTask(row, origin) {
       task.version !== row.raw.version ||
       task.status !== row.raw.status ||
       task.assignmentVersion !== row.raw.assignmentVersion ||
+      task.hayate !== row.raw.hayate ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
@@ -114,6 +115,10 @@ async function openTask(row, origin) {
     const empty =
       task.blockedBy.length && !cancelled
         ? "先行タスクの完了を待っています。"
+        : task.hayate === "classifying"
+          ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
+        : task.hayate === "manual"
+          ? "担当を自動で決められませんでした。「担当をつける」から選べます。"
         : waiting && task.intake && !task.assignedAgentId
           ? "受付中です。担当 AI の振り分けを待っています。"
           : waiting

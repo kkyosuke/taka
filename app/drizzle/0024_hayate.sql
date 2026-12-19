@@ -1,0 +1,1 @@
+ALTER TABLE `task` ADD `hayate_until` integer;

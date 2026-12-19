@@ -76,6 +76,27 @@ test("dev と prd は別の Worker と D1 を使う。送信元はドメイン�
       assert.throws(() => deployment({ ...env, R2_STATE_BUCKET: bucket }, "prd"), /must be separate/);
   }
 });
+test("AI Gateway は dev のみ作成し、鍵の削除後も保持する", () => {
+  const input = { ...env, WHITELIST_IPS: "192.0.2.1", GEMINI_API_KEY: "test-only-gemini-key" };
+  const dev = deployment(input, "dev");
+  assert.deepEqual(dev.gateway, {
+    accountId: env.CLOUDFLARE_ACCOUNT_ID, aiGatewayId: "taka-intake-dev",
+    authentication: true, byokOnly: true, multiproviderEnabled: false,
+    collectLogs: false, logpush: false, cacheTtl: 0, cacheInvalidateOnUpdate: true,
+    retryMaxAttempts: 1, rateLimitingInterval: 60, rateLimitingLimit: 5, rateLimitingTechnique: "fixed",
+  });
+  assert.equal(dev.geminiApiKey, input.GEMINI_API_KEY);
+  const paused = deployment({ ...input, GEMINI_API_KEY: "" }, "dev");
+  assert.deepEqual(paused.gateway, dev.gateway);
+  assert.equal(paused.geminiApiKey, undefined);
+  const prd = deployment(input, "prd");
+  assert.equal(prd.gateway, undefined);
+  assert.equal(prd.geminiApiKey, undefined);
+  for (const value of ["bad\nkey", "x".repeat(15), "a".repeat(513)]) {
+    assert.throws(() => deployment({ ...input, GEMINI_API_KEY: value }, "dev"),
+      /^Error: Missing or invalid GEMINI_API_KEY$/);
+  }
+});
 test("R2 は同一アカウントのバケット URL、またはバケット名に限定する", () => {
   const id = env.CLOUDFLARE_ACCOUNT_ID;
   const endpoint = "https://" + id + ".r2.cloudflarestorage.com";
