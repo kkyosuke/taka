@@ -314,6 +314,42 @@ function drawChart() {
   };
 }
 const periods = [7, 30, 90];
+function nextCheck(reason) {
+  switch (reason) {
+    case "JOB_OVERDUE": return "定期実行の起動履歴と最終成功時刻を確認";
+    case "JOB_FAILED": return "直近の失敗・再試行件数とジョブの設定を確認";
+    case "AI_NOT_CONFIGURED": return "環境ごとのAI接続設定を確認";
+    case "AI_UPSTREAM_429": return "Gatewayと提供元の利用上限を確認";
+    case "AI_DEADLINE_EXCEEDED":
+    case "AI_TRANSPORT":
+    case "AI_UPSTREAM_HTTP": return "AI通信の所要時間、上流の応答と稼働状況を確認";
+    case "AI_TOOL_REJECTED": return "ツール定義とモデルの版、引数検証を確認";
+    case "AI_INCOMPLETE":
+    case "AI_INVALID_JSON":
+    case "AI_RESPONSE_TOO_LARGE": return "応答の終了理由、サイズ制限と受信処理を確認";
+    case "BOARD_READ_FAILED": return "D1の稼働状況と直近の移行を確認";
+    case "VERSION_CONFLICT": return "再読み込み後の結果を確認";
+    case "ACCESS_DENIED": return "認証と対象操作の権限を確認";
+    default: return "同時刻のシステムログと直近のリリースを確認";
+  }
+}
+function renderAlerts(data) {
+  const el=$(".service-alerts");
+  if (!el) return;
+  if (!data) {
+    el.innerHTML='<div role="alert" class="issue">監視情報を取得できません。次回の確認まで状態は不明です。</div>';
+    return;
+  }
+  const names={notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成","tasks.ask":"相棒の質問",
+    "tasks.requests":"タスク依頼","tasks.board":"ボード取得",tasks:"タスクAPI",auth:"認証",admin:"運営管理",mcp:"MCP"};
+  el.innerHTML=`<div class="checked">監視の最終確認　${esc(data.time)}（日本時間）・1分ごとに確認</div>`+
+    data.incidents.map(i=>`<div class="${i.recovered?"resolved":"issue"}">
+      <strong>${i.recovered?"復旧":"要確認"}　${esc(names[i.operation]||i.operation)}</strong>
+      <span>${esc(i.time)}　${esc(i.reason)}</span>
+      ${i.total===null?"":`<div>検知時の直近5分　5xx ${i.errors} 件 ／ ${i.total} 件</div>`}
+      ${i.recovered?"":`<div>${esc(nextCheck(i.reason))}</div>`}
+    </div>`).join("");
+}
 function performancePanel(rows) {
   const names={ask:"Gemini 相談",intake:"Gemini 担当振り分け",mcp:"MCP ツール"};
   const latency=ms=>ms===60000?"12秒超":"≤ "+ms+" ms";
@@ -366,6 +402,7 @@ function jobPanel(h) {
 function dashboard() {
   main.innerHTML = `<div class="titlebar"><div><h1>ダッシュボード</h1><p class="period-range"></p></div>
  ${tabs("period", periods.map((d) => "過去" + d + "日"), periods.indexOf(period))}</div>
+ <div class="service-alerts" aria-live="polite"></div>
  <div class="stats"></div>
  <div class="graphs"><section class="panel pad"><div class="split"><h2>利用推移</h2>${tabs("metric", metrics, metric)}</div><div class="plot"></div></section><section class="panel pad"><h2>AI 接続の内訳</h2><div class="distribution"></div></section></div>
  <div class="monitor"></div>
@@ -656,7 +693,7 @@ function logDetail(i) {
         const ms = value => value == null ? "未計測" : value + " ms";
         openDialog("障害の詳細", details({
           問い合わせ番号: row.id, 発生日時: l.time, 環境と版: row.environment + " / " + row.release,
-          操作: row.operation, 処理段階: row.stage, 理由: row.reason,
+          操作: row.operation, 処理段階: row.stage, 理由: row.reason, 確認先: nextCheck(row.reason),
           応答: l.code, 上流の応答: row.upstream ?? "記録なし",
           全体: ms(row.elapsed), ボード取得: ms(row.boardMs), AI通信: ms(row.gatewayMs),
         }));
