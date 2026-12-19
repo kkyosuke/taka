@@ -952,3 +952,13 @@ textarea {
 .modal-body [data-account-fields] { display: grid; gap: 8px; margin-bottom: 16px; }
 .modal-body [data-account-fields] label { margin: 0; }
 .modal-body [data-account-fields] p { font-size: 12px; color: #51637f; margin: 0; line-height: 1.6; }
+
+.operations { margin-top: 22px; }
+.job-list,.health-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:14px; margin-top:16px; }
+.job-list > div { background:#f5f8fd; border-radius:12px; padding:14px; }
+.job-list p,.health-counts { font-size:13px; line-height:1.7; color:var(--muted); }
+.job-list p { margin:5px 0 0; }
+.health-counts strong { color:var(--navy); white-space:nowrap; }
+.job-ok { color:var(--green); }
+.job-failed,.job-delayed { color:var(--red); }
+.job-unknown { color:var(--muted); }

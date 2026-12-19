@@ -1,3 +1,4 @@
+import { health } from "../../src/server/health.ts";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -375,8 +376,10 @@ test("担当 AI の返信候補は質問に紐付き、次の質問や自由回�
   assert.equal(sent.replyOptions, null);
   t.mock.timers.enable({ apis: ["Date"], now: sent.updatedAt.getTime() + 3_599_999 });
   assert.equal((await detail(db, ai, id)).resumeOverdue, false);
+  assert.equal((await health(db)).waiting, 0);
   t.mock.timers.tick(1);
   assert.equal((await detail(db, ai, id)).resumeOverdue, true);
+  assert.equal((await health(db)).waiting, 1);
   t.mock.timers.reset();
   await recordEvent(db, ai, id, "resume", {
     version: 3,

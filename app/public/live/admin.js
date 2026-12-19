@@ -144,6 +144,9 @@ const adminLive = (() => {
         $(".profile div").innerHTML =
           esc(actor.name) + "<small>" + roleNames[actor.role] + "</small>";
         if (target === "dashboard") {
+          state.health = data.health && {...data.health, jobs:data.health.jobs.map(j=>({
+            ...j, last:j.success===null ? "記録なし" : date(j.success,true),
+          }))};
           state.today = data.today;
           state.series = data.series;
           state.portions = data.portions;
