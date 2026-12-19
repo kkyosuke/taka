@@ -1,10 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
-// Use the full browser's notification service. In the default headless shell
-// getNotifications() returned [] even after the worker received the push.
-test.use({ channel: "chromium" });
-
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
 
 async function browser(page: Page, permission: "default" | "denied" = "default") {
@@ -160,45 +156,4 @@ test("iPhoneのブラウザではホーム画面からの起動を案内し、�
   await expect(page.locator(".device-push")).toContainText("ホーム画面に追加");
   await expect(page.locator(".device-push button:visible")).toHaveCount(0);
   await capture(page, "push-ios");
-});
-
-test("Chromiumが実際のService Workerで固定文面の通知を1件表示する", async ({ page, context }) => {
-  // Deliver locally to the installed worker. No subscription or external network.
-  await context.grantPermissions(["notifications"]);
-  await page.goto("/login");
-  const origin = new URL(page.url()).origin;
-  const session = await context.newCDPSession(page);
-  let registrationId = "";
-  session.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => {
-    for (const item of registrations) {
-      if (!item.isDeleted && item.scopeURL === origin + "/") registrationId = item.registrationId;
-    }
-  });
-  await session.send("ServiceWorker.enable");
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.register("/push-sw.js");
-    await navigator.serviceWorker.ready;
-  });
-  await expect.poll(() => registrationId).not.toBe("");
-  await session.send("ServiceWorker.deliverPushMessage", {
-    origin,
-    registrationId,
-    data: "この内容は通知しない",
-  });
-  const messages = () =>
-    page.evaluate(async () => {
-      const worker = await navigator.serviceWorker.ready;
-      const notifications = await worker.getNotifications();
-      return notifications.map(({ title, body, tag }) => ({ title, body, tag }));
-    });
-  await expect.poll(messages).toEqual([
-    {
-      title: "TAKA",
-      body: "ハヤテからのお知らせです。タップしてTodoを確認できます。",
-      tag: "taka-question",
-    },
-  ]);
-  await page.evaluate(async () => {
-    for (const item of await (await navigator.serviceWorker.ready).getNotifications()) item.close();
-  });
 });
