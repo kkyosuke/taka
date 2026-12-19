@@ -25,9 +25,9 @@ for (const width of [320, 390]) {
       };
     });
     expect(metrics.bottom).toBe(844);
-    expect(metrics.minimumGap).toBeGreaterThanOrEqual(12);
-    expect(metrics.orbTop).toBeGreaterThanOrEqual(-31);
-    expect(metrics.orbTop).toBeLessThanOrEqual(-29);
+    expect(metrics.minimumGap).toBeGreaterThanOrEqual(16);
+    // The adjusted -34px offset starts inside the 1px navigation border.
+    expect(metrics.orbTop).toBeCloseTo(-33, 0);
     expect(metrics.pageClearance).toBeGreaterThan(metrics.navHeight);
 
     const bar = page.locator('meta[name="theme-color"]');

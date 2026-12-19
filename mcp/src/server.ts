@@ -3,6 +3,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { priorities, statuses } from "./task-values.ts";
+import { id, title } from "./fields.ts";
 import { briefSchema, reportSchema, type StructuredBrief, type StructuredReport } from "./authoring.ts";
 import { questionTypeSchema, replyOptionsSchema, validQuestion } from "./reply-options.ts";
 import {
@@ -18,7 +20,7 @@ type Change = {
   description?: string;
   brief?: StructuredBrief;
   projectId?: string | null;
-  priority?: "urgent" | "high" | "normal" | "low";
+  priority?: typeof priorities[number];
   dueOn?: string | null;
   parentId?: string | null;
   dependencyIds?: string[];
@@ -56,6 +58,7 @@ export interface TaskOperations {
       assignedOnly?: boolean;
       message?: string;
       report?: StructuredReport;
+      reviewRequired?: boolean;
       replyOptions?: string[];
       questionType?: z.infer<typeof questionTypeSchema>;
       artifactUrl?: string;
@@ -65,8 +68,7 @@ export interface TaskOperations {
   errorStatus(error: unknown): number;
 }
 
-const id = z.string().trim().min(1).max(128);
-const priority = z.enum(["urgent", "high", "normal", "low"]);
+const priority = z.enum(priorities);
 const planning = {
   priority: priority.optional(),
   due_on: z.iso
@@ -99,7 +101,6 @@ function plan(values: {
 }
 const projectName = z.string().max(48).trim().min(1).regex(/^[^\0]+$/);
 const projectColor = z.string().regex(/^#[0-9a-f]{6}$/i).describe("例: #205bda");
-const title = z.string().max(160).trim().min(1);
 const description = z.string().max(10000);
 const version = z
   .number()
@@ -345,15 +346,7 @@ export function createServer(tasks: TaskOperations) {
       description:
         "巡回は assigned_only=true で自分宛ての着手候補、awaiting_agent_only=true で自分宛ての返信、mine_only=true と status=in_progress で担当中を確認します。claimable_only は未割当も含みます。定期予定の実行回は scheduledRunGuidance に従い、AI 側に個別の定期タスクを作りません。",
       inputSchema: z.strictObject({
-        status: z
-          .enum([
-            "pending",
-            "in_progress",
-            "waiting_for_input",
-            "completed",
-            "cancelled",
-          ])
-          .optional(),
+        status: z.enum(statuses).optional(),
         agent_id: id.optional(),
         parent_id: id.optional(),
         priority: priority.optional(),
@@ -597,6 +590,9 @@ export function createServer(tasks: TaskOperations) {
 }
 
 // Only a single artifact submission can exceed the normal JSON-RPC limit.
+const MAX_RPC_BYTES = 128 * 1024;
+const MAX_ARTIFACT_RPC_BYTES = 768 * 1024;
+
 // Bound streaming clients as well as requests carrying Content-Length.
 async function readRpc(request: Request) {
   const reader = request.body?.getReader();
@@ -609,7 +605,7 @@ async function readRpc(request: Request) {
       const chunk = await reader.read();
       if (chunk.done) break;
       length += chunk.value.byteLength;
-      if (length > 768 * 1024) {
+      if (length > MAX_ARTIFACT_RPC_BYTES) {
         await reader.cancel().catch(() => {});
         return tooLarge();
       }
@@ -619,7 +615,7 @@ async function readRpc(request: Request) {
     reader.releaseLock();
   }
   const body = Buffer.concat(parts, length);
-  if (length > 128 * 1024) {
+  if (length > MAX_RPC_BYTES) {
     try {
       const rpc = JSON.parse(body.toString("utf8"));
       if (rpc?.method !== "tools/call" || rpc.params?.name !== "submit_artifact") return tooLarge();
@@ -636,7 +632,7 @@ export async function handleMcp(request: Request, tasks: TaskOperations) {
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
-    maxRequestBodySize: 768 * 1024,
+    maxRequestBodySize: MAX_ARTIFACT_RPC_BYTES,
   });
   try {
     await server.connect(transport);

@@ -56,13 +56,14 @@ async function trip(page: Page, source: string, name: string, section = "account
   });
   expect(navigationAboveSheet).toBe(true);
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
-  await expect(link).toBeFocused();
   await expect(page.locator(traveler + ", .settings-departure")).toHaveCount(0);
   await expect(page.locator(source)).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(page.locator(menu)).toBeHidden();
+  await expect(page.locator("#profile")).toBeFocused();
+  await capture(page, name + "-returned");
 }
 
-test("中央とカード上のハヤテから着地し、元のTodoとメニューに戻る", async ({
+test("中央とカード上のハヤテから着地し、メニューを開かず元の画面に戻る", async ({
   page,
 }) => {
   const { ask } = await setup(page, "meadow");
@@ -106,7 +107,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
     "display",
     "account",
   ]) {
-    if (key === "projects") await page.locator("#profile").click();
+    await page.locator("#profile").click();
     await page.locator(menu + ' a[href="#' + key + '"]').click();
     await expect(page.locator("[data-settings-companion-anchor]")).toBeVisible();
     expect(
@@ -119,7 +120,8 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
     if (key === "account") break;
     await capture(page, key + "-mobile");
     await page.locator(up).click();
-    await expect(page.locator(menu)).toBeVisible();
+    await expect(page).toHaveURL(/#tasks$/);
+    await expect(page.locator(menu)).toBeHidden();
   }
   const profile = page.locator(".profile-editor");
   await profile.locator("summary").click();
@@ -201,7 +203,9 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   );
   await capture(page, "account-night");
   await page.locator(up).click();
-  await expect(page.locator(menu)).toBeVisible();
+  await expect(page).toHaveURL(/#todo$/);
+  await expect(page.locator(traveler)).toHaveCount(0);
+  await expect(page.locator(menu)).toBeHidden();
 });
 
 test("設定中に取得が終わったTodoへ戻ると新しいカードに着く", async ({
@@ -254,7 +258,9 @@ test("設定中に取得が終わったTodoへ戻ると新しいカードに着�
     }).observe(document.body, { childList: true });
   });
   await page.locator(up).click();
-  await expect(page.locator(menu)).toBeVisible();
+  await expect(page).toHaveURL(/#todo$/);
+  await expect(page.locator(traveler)).toHaveCount(0);
+  await expect(page.locator(menu)).toBeHidden();
   await expect(page.locator(card)).toBeVisible();
   const delta = await page.locator(card).evaluate((el) => {
     const [x, y] = document.body.dataset.lastLanding!.split(",").map(Number);
@@ -268,4 +274,83 @@ test("設定中に取得が終わったTodoへ戻ると新しいカードに着�
   await expect(
     page.locator("#account-controls, .settings-traveler, .todo-flight-stage"),
   ).toHaveCount(0);
+});
+
+test("スマホとPCでメニューは左のアイコンだけを表示し、一覧の追加位置を揃える", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { agent } = await setup(page, "settings-actions");
+  await page.goto("/?actions#tasks");
+  const profile = page.locator("#profile");
+  const popup = page.locator(menu);
+  const settings = page.locator("#settings-content");
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    let projectButton: { x: number; y: number; width: number; height: number } | undefined;
+    for (const [section, label, count] of [
+      ["projects", "プロジェクト", 0],
+      ["agents", "エージェント", 1],
+    ] as const) {
+      await profile.click();
+      await expect(popup).toBeVisible();
+      const links = popup.getByRole("link");
+      await expect(links).toHaveCount(5);
+      await expect(links.locator("svg:only-child")).toHaveCount(5);
+      if (section === "projects") await capture(page, "menu-" + width);
+      await popup.locator('a[href="#' + section + '"]').click();
+      await expect(settings.locator("h1")).toHaveText(
+        section === "projects" ? "プロジェクト管理" : "AIエージェント管理",
+      );
+      const add = settings.getByRole("button", { name: label + "を追加" });
+      await expect(add).toBeEnabled();
+      await expect(add).toHaveText("");
+      await expect(add.locator("svg")).toBeVisible();
+      await expect(add).toHaveAttribute("title", label + "を追加");
+      const title = settings.getByRole("heading", { level: 2 });
+      await expect(title).toHaveText(label + "一覧 " + count);
+      await expect(add).toBeInViewport({ ratio: 1 });
+      const box = (await add.boundingBox())!;
+      const heading = (await title.boundingBox())!;
+      expect(box).toMatchObject({ width: 44, height: 44 });
+      expect(box.x).toBeGreaterThan(heading.x + heading.width);
+      const centerOffset = box.y + box.height / 2 - (heading.y + heading.height / 2);
+      expect(Math.abs(centerOffset)).toBeLessThan(2);
+      if (section === "projects") {
+        projectButton = box;
+        await expect(settings.getByText("プロジェクトはまだありません。")).toBeVisible();
+      } else {
+        expect(box).toEqual(projectButton);
+        await settings.locator('a[href="#mcp/' + agent.id + '"]').click();
+        await expect(settings.locator(".settings-scene h1")).toHaveText("MCP接続設定");
+        await settings.getByRole("link", { name: "AIエージェント管理に戻る" }).click();
+        await expect(page).toHaveURL(/#agents$/);
+        await expect(popup).toBeHidden();
+      }
+      await settings.locator(".settings-up").click();
+      await expect(page).toHaveURL(/#tasks$/);
+      await expect(popup).toBeHidden();
+      await expect(profile).toHaveAttribute("aria-expanded", "false");
+    }
+  }
+});
+
+test("タスク詳細からエージェントを追加し、接続設定と一覧を経て同じ詳細に戻る", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { api } = await setup(page, "settings-detail");
+  const task = await api("", { title: "担当の追加を確認" }, 201);
+  const detail = "/?return#tasks/" + task.id;
+  await page.goto(detail);
+  await expect(page.locator("#w02")).toContainText(task.title);
+  await page.getByRole("link", { name: "MCP接続" }).click();
+  await page.getByRole("button", { name: "エージェントを追加" }).click();
+  const editor = page.getByRole("dialog", { name: "エージェントを追加" });
+  await editor.getByLabel("エージェント名").fill("確認用エージェント");
+  await editor.getByRole("button", { name: "追加", exact: true }).click();
+  await expect(page.locator("#settings-content h1")).toHaveText("MCP接続設定");
+  await page.locator(up).click();
+  await expect(page).toHaveURL(/#agents$/);
+  await expect(page.locator(".s-list-heading h2")).toHaveText("エージェント一覧 2");
+  await page.locator(up).click();
+  await expect(page).toHaveURL(detail);
+  await expect(page.locator("#w02")).toContainText(task.title);
+  await expect(page.locator(menu)).toBeHidden();
 });

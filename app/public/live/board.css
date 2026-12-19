@@ -974,9 +974,6 @@ body:has(#request-editor[open]) {
   padding-left: 16px;
   font-size: 14px;
 }
-#settings-content .s-banner > div {
-  max-width: calc(100% - 112px);
-}
 .request-composer footer {
   position: sticky;
   bottom: 0;
@@ -1769,6 +1766,8 @@ taka-install {
 @media (max-width: 800px) {
   html:has(body[data-authenticated]) {
     --mobile-nav-extra-gap: 7px;
+    /* Lift artwork within the same hit targets; reuse for orb clearance. */
+    --mobile-tab-lift: 4px;
   }
   body[data-authenticated] main {
     margin-top: 10px;
@@ -1779,7 +1778,7 @@ taka-install {
   body[data-authenticated] nav {
     --mobile-nav-center: calc(20% + 30px);
     --mobile-nav-side: calc((100% - var(--mobile-nav-center)) / 4);
-    --mobile-nav-orb-top: -30px;
+    --mobile-nav-orb-top: calc(-30px - var(--mobile-tab-lift));
     --mobile-nav-orb-size: 76px;
     display: grid;
     grid-template-columns: 1fr 1fr var(--mobile-nav-center) 1fr 1fr;
@@ -1795,7 +1794,7 @@ taka-install {
   body[data-authenticated] nav > :is(a, button):not(.home) {
     justify-content: flex-end;
     height: 70px;
-    padding-block-end: 6px;
+    padding-block-end: calc(6px + var(--mobile-tab-lift));
     line-height: 15px;
     gap: 5px;
     background: transparent;
@@ -1866,9 +1865,11 @@ taka-install {
     }
   }
   body[data-authenticated] nav .home { height: 70px; }
-  nav .home .home-label { inset-block-end: 6px; }
-  nav #mobile-notice-count {
-    top: 13px;
+  body[data-authenticated] nav .home-label {
+    inset-block-end: calc(6px + var(--mobile-tab-lift));
+  }
+  body[data-authenticated] nav #mobile-notice-count {
+    top: calc(13px - var(--mobile-tab-lift));
   }
   #mobile-new-request svg {
     border: 1.8px solid currentColor;
@@ -1930,25 +1931,15 @@ taka-install {
   #overview strong {
     font-size: 14px;
   }
-  #plans > .empty, #page-notices .empty, #settings-content .s-list {
+  #plans > .empty, #page-notices .empty {
     background: #ffffffed;
     border: 1px solid var(--line);
     border-radius: 16px;
     padding: 16px;
   }
-  #settings-content .s-list {
-    padding: 0 12px;
-  }
   #settings-content .s-line {
     padding-block: 12px;
     min-height: 64px;
-  }
-  #settings-content .s-line:last-child {
-    border-bottom: 0;
-  }
-  #settings-content .s-banner {
-    padding: 12px 14px;
-    margin-bottom: 10px;
   }
   #settings-content h1 {
     margin-bottom: 12px;

@@ -1,10 +1,3 @@
-import { snooze } from "../db/schema/snooze.ts";
-import { gt } from "drizzle-orm";
-import { workDetail } from "./collaboration.ts";
-import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
-import { questionTypeSchema, replyOptionsSchema, validQuestion } from "@taka/mcp/reply-options";
-import { listSchedules } from "../schedules/service.ts";
-import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
 import { randomUUID } from "node:crypto";
 import {
   and,
@@ -12,6 +5,7 @@ import {
   desc,
   eq,
   exists,
+  gt,
   inArray,
   isNull,
   isNotNull,
@@ -21,21 +15,23 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { mcpGrant } from "../db/schema/oauth.ts";
-import type { TaskDatabase } from "../db/queries.ts";
+import { priorities } from "@taka/mcp/task-values";
+import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
+import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, project } from "../db/schema/board.ts";
-import {
-  task,
-  taskState,
-  taskEvent,
-  taskCandidate,
-  priorities,
-} from "../db/schema/task.ts";
+import { mcpGrant } from "../db/schema/oauth.ts";
+import { snooze } from "../db/schema/snooze.ts";
+import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
-import type { Actor } from "./identity.ts";
+import { jstDate, dayStart, HOUR } from "../schedules/clock.ts";
+import { listSchedules } from "../schedules/service.ts";
+import { workDetail } from "./collaboration.ts";
 import { readyPrerequisites } from "./dependency-readiness.ts";
-import { listTodoNotices } from "./todo-notices.ts";
+import { taskFilters } from "./filters.ts";
+import type { Actor } from "./identity.ts";
 import { ownPendingReply } from "./inbox.ts";
+import { questionFields, replyFields } from "./questions.ts";
+import { listTodoNotices } from "./todo-notices.ts";
 import {
   artifact,
   bad,
@@ -48,13 +44,11 @@ import {
   type Input,
 } from "./validation.ts";
 
-const statusNames = [
-  "pending",
-  "in_progress",
-  "waiting_for_input",
-  "completed",
-  "cancelled",
-] as const;
+// Only static enum values go into this expression. Keep the D1 bind budget for filters.
+const priorityOrder = sql`CASE ${task.priority} ${sql.join(
+  priorities.map((priority, index) => sql`WHEN ${priority} THEN ${index}`),
+  sql` `,
+)} ELSE ${priorities.length} END`.inlineParams();
 
 export async function listTasks(
   db: TaskDatabase,
@@ -63,35 +57,15 @@ export async function listTasks(
   id?: string,
   includeBoardCompletion = false,
 ) {
-  const status = params.get("status");
-  const assignee = params.get("agentId");
-  const tag = params.get("projectId");
-  const search = params.get("q")?.trim();
-  const claimable = params.get("claimable_only");
-  const assigned = params.get("assigned_only");
-  if (assigned !== null && assigned !== "true" && assigned !== "false") bad();
-  if (assigned === "true" && !actor.agentId) forbidden();
-  const mine = params.get("mine_only");
-  if (mine !== null && mine !== "true" && mine !== "false") bad();
-  if (mine === "true" && !actor.agentId) forbidden();
-  const awaiting = params.get("awaiting_agent_only");
-  if (awaiting !== null && awaiting !== "true" && awaiting !== "false") bad();
-  if (awaiting === "true" && !actor.agentId) forbidden();
-  if (status && !statusNames.some((s) => s === status)) bad();
-  if (claimable !== null && claimable !== "true" && claimable !== "false")
-    bad();
-  const priority = params.get("priority");
-  const parentId = params.get("parentId");
-  if (priority && !priorities.some((p) => p === priority)) bad();
+  const { assigned, mine, awaiting, status, claimable, priority, parentId, assignee, tag, search } =
+    taskFilters(params, actor);
   const reservedAgent = alias(agent, "reserved_agent");
   const eligible = and(
-    sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id=${task.id})`,
-    sql`${taskCandidate.taskId} IS NOT NULL`,
+    readyCandidate(new Date()),
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
-    or(isNull(task.scheduledAt), lte(task.scheduledAt, new Date())),
     actor.agentId
       ? or(
-          assigned === "true" ? undefined : isNull(task.assignedAgentId),
+          assigned ? undefined : isNull(task.assignedAgentId),
           eq(task.assignedAgentId, actor.agentId),
         )
       : undefined,
@@ -190,15 +164,11 @@ export async function listTasks(
           ne(taskState.status, "pending"),
           sql`${taskCandidate.taskId} IS NOT NULL`,
         ),
-        assigned === "true" || claimable === "true" ? eligible : undefined,
-        mine === "true" && actor.agentId ? eq(taskState.assigneeId, actor.agentId) : undefined,
-        awaiting === "true" ? ownPendingReply(actor) : undefined,
-        status
-          ? eq(taskState.status, status as (typeof statusNames)[number])
-          : undefined,
-        priority
-          ? eq(task.priority, priority as (typeof priorities)[number])
-          : undefined,
+        assigned || claimable ? eligible : undefined,
+        mine && actor.agentId ? eq(taskState.assigneeId, actor.agentId) : undefined,
+        awaiting ? ownPendingReply(actor) : undefined,
+        status ? eq(taskState.status, status) : undefined,
+        priority ? eq(task.priority, priority) : undefined,
         parentId ? eq(task.parentId, parentId) : undefined,
         assignee
           ? or(
@@ -215,7 +185,7 @@ export async function listTasks(
       ),
     )
     .orderBy(
-      sql`CASE ${task.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
+      priorityOrder,
       sql`${task.dueOn} IS NULL`,
       asc(task.dueOn),
       desc(taskState.updatedAt),
@@ -555,48 +525,23 @@ export async function recordEvent(
   const version = kind === "claim" ? (input.version ?? 0) : input.version;
   if (!Number.isSafeInteger(version)) bad("version を指定してください。");
   if (version !== current.version) conflict();
-  if (input.reviewRequired !== undefined && typeof input.reviewRequired !== "boolean")
-    bad("reviewRequired は true または false を指定してください。");
   const approvedResult = sql`SELECT question_id FROM completion_review WHERE task_id = ${id} AND version = ${current.version}`;
   const reviewed = kind === "complete" && await db.select({ id: taskEvent.id }).from(taskEvent)
     .where(and(eq(taskEvent.taskId, id), eq(taskEvent.reviewRequired, true))).limit(1).then((rows) => rows.length > 0);
   if (reviewed && !(await db.select({ id: taskEvent.id }).from(taskEvent)
       .where(sql`${taskEvent.id} = (${approvedResult})`).limit(1)).length)
     throw new TaskError(409, "現在の成果を確認依頼し、所有者の承認後に再開してください。");
-  const options = replyOptionsSchema.optional().safeParse(input.replyOptions);
-  if (!options.success)
-    bad(
-      "返信候補は重複しない1行の文章を1〜4件、各80文字以内で指定してください。",
-    );
-  const type = questionTypeSchema.optional().safeParse(input.questionType);
-  if (!type.success || !validQuestion(type.data, options.data, input.reviewRequired === true))
-    bad("質問の種類と返信候補・成果確認の組み合わせを確認してください。");
-  const permission = input.permissionDecision;
-  if (permission !== undefined && permission !== "allow" && permission !== "deny")
-    bad("実行の判断は allow または deny を指定してください。");
-  const decision = input.reviewDecision;
-  if (kind === "reply") {
-    if ((current.questionType === "permission") !== (permission !== undefined))
-      bad("実行許可の質問には許可または拒否を選択してください。");
-    if (current.questionType && (current.questionType === "review") !== (decision !== undefined))
-      bad("成果確認の質問には承認または修正依頼を選択してください。");
-  }
-  if (decision !== undefined && decision !== "approve" && decision !== "request_changes")
-    bad("確認結果は approve または request_changes を指定してください。");
+  const question = kind === "question" ? questionFields(input) : undefined;
+  const reply = kind === "reply" ? replyFields(input, current.questionType) : undefined;
   if (input.report !== undefined && input.message !== undefined)
     bad("message と report はどちらか一方を指定してください。");
   if (input.report !== undefined && input.artifactUrl !== undefined)
     bad("report を使う場合は成果物を report.links に入れてください。");
   const report = reportSchema.optional().safeParse(input.report);
   if (!report.success) bad("report: " + report.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join(" / "));
-  const withoutNote = input.message === undefined ||
-    (typeof input.message === "string" && !input.message.trim());
-  const decisionLabel = permission === "allow" ? "許可" : permission === "deny" ? "拒否"
-    : decision === "approve" ? "承認" : "修正依頼";
-  const body = kind === "claim"
-    ? null
+  const body = kind === "claim" ? null
     : report.data ? reportText(report.data)
-    : (decision || permission) && withoutNote ? decisionLabel : value(input.message, 5000);
+    : value(reply ? reply.message : input.message, 5000);
   const minutes = input.nextUpdateMinutes;
   if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
   const artifactUrl = artifact(input.artifactUrl);
@@ -617,11 +562,9 @@ export async function recordEvent(
     body: reviewed ? sql`(SELECT body FROM task_event WHERE id = (${approvedResult}))` : body,
     structuredReport: reviewed
       ? sql`(SELECT structured_report FROM task_event WHERE id = (${approvedResult}))` : report.data,
-    reviewRequired: input.reviewRequired === true,
-    questionType: type.data,
-    permissionDecision: permission,
-    replyOptions: options.data,
-    reviewDecision: decision,
+    ...question,
+    permissionDecision: reply?.permissionDecision,
+    reviewDecision: reply?.reviewDecision,
     artifactUrl: reviewed ? null : artifactUrl,
   });
   return detail(db, actor, id);

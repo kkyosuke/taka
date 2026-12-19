@@ -9,7 +9,7 @@ window.takaCompanion = (() => {
     return [id, { public: Object.freeze({ id, name, front, profile }), courier, template }];
   }));
   const resolve = id => entries.get(id) ?? entries.get(defaultId);
-  const options = Array.from(entries.values(), entry => entry.public);
+  const options = Object.freeze(Array.from(entries.values(), entry => entry.public));
   function step(id, direction) {
     const index = options.indexOf(resolve(id).public);
     return options[(index + options.length + direction) % options.length];
@@ -21,14 +21,15 @@ window.takaCompanion = (() => {
   let active = resolve(saved);
   let serial = 0;
 
-  function clone(role = "front") {
-    const special = role === "courier" && active.courier
-      ? document.getElementById(active.courier)?.content.querySelector("svg")
+  function clone(role = "front", id = active.public.id) {
+    const entry = resolve(id);
+    const special = role === "courier" && entry.courier
+      ? document.getElementById(entry.courier)?.content.querySelector("svg")
       : null;
-    const svg = (special ?? active.template.content.firstElementChild).cloneNode(true);
+    const svg = (special ?? entry.template.content.firstElementChild).cloneNode(true);
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
-    svg.dataset.companionId = active.public.id;
+    svg.dataset.companionId = entry.public.id;
     if (role === "courier") {
       svg.classList.add("bird");
       if (!special) {
@@ -83,5 +84,5 @@ window.takaCompanion = (() => {
   }
   paint();
   document.addEventListener("DOMContentLoaded", paint, { once: true });
-  return Object.freeze({ get current() { return active.public; }, normalize: id => resolve(id).public.id, choose, clone, step, key });
+  return Object.freeze({ get current() { return active.public; }, normalize: id => resolve(id).public.id, choose, clone, step, options, key });
 })();

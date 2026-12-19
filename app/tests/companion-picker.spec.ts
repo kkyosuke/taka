@@ -24,12 +24,30 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     const previous = group.getByRole("button", {name:"前のキャラクター"});
     const next = group.getByRole("button", {name:"次のキャラクター"});
     const name = group.getByRole("status");
-    const art = group.locator("img");
+    const art = group.locator(".settings-hayate svg");
+    const dots = group.locator(".companion-dots");
+    const checkPosition = async (index: number) => {
+      await expect(dots).toHaveAccessibleName(`全2体のうち${index + 1}体目`);
+      await expect(dots.locator("i")).toHaveCount(2);
+      await expect(dots.locator("[data-current]")).toHaveCount(1);
+      await expect(dots.locator("i").nth(index)).toHaveAttribute("data-current", "");
+    };
     const save = page.getByRole("button", {name:"この端末に保存"});
     const orbBird = page.locator("nav .home-icon svg.bird");
     await expect(ask("ハヤテ")).toBeVisible();
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    await page.locator('#settings-menu a[href="#projects"]').click();
+    const scene = page.locator(".settings-scene");
+    const otherTitle = (await scene.locator("h1").boundingBox())!;
+    const otherBird = (await scene.locator(".settings-hayate").boundingBox())!;
+    await page.locator(".settings-up").click();
     await openDisplay(page);
     await expect(name).toHaveText("ハヤテ");
+    await checkPosition(0);
+    await expect(dots).toBeVisible();
+    expect((await dots.boundingBox())!.y).toBeGreaterThan((await name.boundingBox())!.y);
+    await expect(previous.locator("svg")).toHaveCSS("width", "16px");
+    await expect(next.locator("svg")).toHaveCSS("width", "16px");
     await capture(page, `companion-picker-${width}-hayate`);
     const title = page.getByRole("heading", {name:"表示と振動", level:1});
     const [heading, left, center, right] = await Promise.all(
@@ -39,13 +57,20 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     expect(left!.x + left!.width).toBeLessThanOrEqual(center!.x);
     expect(center!.x + center!.width).toBeLessThanOrEqual(right!.x);
     expect(right!.x + right!.width).toBeLessThanOrEqual(width);
-    expect(Math.abs(center!.y + center!.height / 2 - (heading!.y + heading!.height / 2))).toBeLessThanOrEqual(12);
+    expect(heading).toMatchObject({ x: otherTitle.x, y: otherTitle.y, height: otherTitle.height });
+    expect(center).toMatchObject({ y: otherBird.y, height: otherBird.height });
+    expect(Math.abs(center!.x - otherBird.x)).toBeLessThanOrEqual(24);
+    const markers = (await dots.boundingBox())!;
+    const landscape = (await scene.boundingBox())!;
+    expect(markers.y + markers.height).toBeLessThanOrEqual(landscape.y + landscape.height);
+    expect(Math.abs(markers.x + markers.width / 2 - center!.x - center!.width / 2)).toBeLessThan(1);
     expect(Math.min(left!.width, left!.height, right!.width, right!.height)).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await previous.focus();
     await previous.press("Enter");
     await expect(name).toHaveText("ナギ");
-    await expect(art).toHaveAttribute("src", "/brand/nagi.svg");
+    await checkPosition(1);
+    await expect(art).toHaveAttribute("data-companion-id", "nagi");
     await expect(previous).toBeFocused();
     await previous.click();
     await expect(name).toHaveText("ハヤテ");
@@ -53,12 +78,14 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await expect(name).toHaveText("ナギ");
     await next.click();
     await expect(name).toHaveText("ハヤテ");
+    await checkPosition(0);
     await next.click();
     await expect(ask("ハヤテ")).toBeVisible();
     await home.click();
     await expect(page).toHaveURL(/#todo$/);
     await openDisplay(page);
     await expect(name).toHaveText("ハヤテ");
+    await checkPosition(0);
 
     await next.click();
     await save.click();
@@ -72,6 +99,7 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await expect(ask("ナギ")).toBeVisible();
     await openDisplay(page);
     await expect(name).toHaveText("ナギ");
+    await checkPosition(1);
     await capture(page, `companion-picker-${width}-nagi`);
     await previous.click();
     await save.click();
@@ -96,6 +124,9 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   const dialog = page.getByRole("dialog", { name: "ナギに聞く" });
   await expect(dialog.getByRole("textbox", { name: "ナギへのメッセージ" })).not.toBeFocused();
   await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/nagi.svg");
+  await dialog.getByRole("textbox").fill("こんにちは！");
+  await dialog.getByRole("textbox").press("Enter");
+  await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！ナギです");
   await dialog.getByRole("button", { name: "閉じる" }).click();
 
   const marks = await page.locator("body [data-companion-id] [id]").evaluateAll(nodes => nodes.map(n => n.id));

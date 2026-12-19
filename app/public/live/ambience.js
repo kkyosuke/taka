@@ -68,10 +68,14 @@
     if (!picker) return;
     const choice = character.step(companion.value, direction);
     companion.value = choice.id;
-    const image = picker.querySelector("img");
+    const image = picker.querySelector(".settings-hayate svg");
     const status = picker.querySelector('[role="status"]');
-    if (image.getAttribute("src") !== choice.front) image.setAttribute("src", choice.front);
+    if (image.dataset.companionId !== choice.id) image.replaceWith(character.clone("front", choice.id));
     if (status.textContent !== choice.name) status.textContent = choice.name;
+    const dots = picker.querySelector(".companion-dots");
+    const index = character.options.indexOf(choice);
+    dots.setAttribute("aria-label", `全${character.options.length}体のうち${index + 1}体目`);
+    character.options.forEach((_, i) => dots.children[i].toggleAttribute("data-current", i === index));
   }
   settings.addEventListener("click", event => {
     const button = event.target.closest("button[data-companion-step]");

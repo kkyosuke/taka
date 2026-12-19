@@ -154,6 +154,10 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   const progress = result.tools.find(
     (t: { name: string }) => t.name === "report_progress",
   );
+  const filters = result.tools.find((t: { name: string }) => t.name === "list_tasks").inputSchema.properties;
+  assert.deepEqual(filters.status.enum, ["pending","in_progress","waiting_for_input","completed","cancelled"]);
+  assert.deepEqual(filters.priority.enum, ["urgent","high","normal","low"]);
+  assert.deepEqual(progress.inputSchema.properties.question_type.enum, ["review","choice","text","permission"]);
   const options = progress.inputSchema.properties.reply_options;
   assert.equal(options.type, "array");
   assert.equal(options.items.maxLength, 80);

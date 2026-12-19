@@ -20,7 +20,7 @@
     box-shadow: 0 4px 13px #164faa38, inset 0 2px 4px #fff4;
   }
   nav .home-icon .bird { height: 49px; }
-  nav .home #badge { top: -31px; left: calc(50% + 20px); }
+  nav .home #badge { top: calc(-31px - var(--mobile-tab-lift, 0px)); left: calc(50% + 20px); }
   /* Keep both layers behind the bird, even when it moves inside the orb. */
   nav .home-icon::before,
   nav .home-icon::after {
@@ -47,7 +47,7 @@
     }
   }
   html:has(#page-todo:not([hidden])) {
-    --todo-nav-clearance: calc(105px + var(--mobile-nav-extra-gap, 0px) + env(safe-area-inset-bottom));
+    --todo-nav-clearance: calc(105px + var(--mobile-nav-extra-gap, 0px) + var(--mobile-tab-lift, 0px) + env(safe-area-inset-bottom));
   }
   .todo-flight-stage {
     position: fixed;
@@ -95,7 +95,7 @@
     z-index: 1;
   }
   /* On phones Hayate lives in the orb or in the scene, never both. */
-  #overview > img, #settings-content .s-banner > img { display: none; }
+  #overview > img { display: none; }
   #page-todo:has(.outgoing) :is(#todo-compact-status, .paused img),
   #page-todo:has(.todo-flight-stage[data-phase="paused"]) .paused img,
   #page-todo .deck:not(.outgoing) .hawk,

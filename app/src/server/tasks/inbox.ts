@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import type { TaskDatabase } from "../db/queries.ts";
+import { isPatrol } from "./filters.ts";
+import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import { agent } from "../db/schema/board.ts";
 import type { Actor } from "./identity.ts";
@@ -32,10 +33,8 @@ export async function agentInbox(db: TaskDatabase, actor: Actor) {
   if (!agentId) return {has_pending_replies:false};
   const [counts] = await db.select({
     pending_replies: sql<number>`count(*) filter (where ${ownPendingReply(actor)})`,
-    assigned_ready: sql<number>`count(*) filter (where ${taskCandidate.taskId} is not null
-      and ${task.assignedAgentId} = ${agentId}
-      and (${task.scheduledAt} is null or ${task.scheduledAt} <= ${Date.now()})
-      and not exists (select 1 from task_blocker where task_id=${task.id}))`,
+    assigned_ready: sql<number>`count(*) filter (where ${readyCandidate(new Date())}
+      and ${task.assignedAgentId} = ${agentId})`,
     in_progress: sql<number>`count(*) filter (where ${taskState.status}='in_progress'
       and ${taskState.assigneeId}=${agentId} and not ${taskState.paused})`,
     paused: sql<number>`count(*) filter (where ${taskState.status}='in_progress'
@@ -48,7 +47,7 @@ export async function agentInbox(db: TaskDatabase, actor: Actor) {
 }
 
 export async function recordPatrol(db:TaskDatabase, actor:Actor, params:URLSearchParams) {
-  if (!actor.agentId || !["assigned_only","awaiting_agent_only","mine_only"].some(k => params.get(k) === "true")) return;
+  if (!actor.agentId || !isPatrol(params)) return;
   await db.update(agent).set({lastPatrolAt:new Date()}).where(and(
     eq(agent.boardId,actor.boardId),eq(agent.id,actor.agentId),
   ));

@@ -1,3 +1,4 @@
+import { permissionDecisions, priorities, questionTypes, reviewDecisions, statuses } from "@taka/mcp/task-values";
 import type { StructuredBrief, StructuredReport } from "@taka/mcp/authoring";
 import { sql } from "drizzle-orm";
 import {
@@ -14,8 +15,6 @@ import {
 import { user } from "./auth.ts";
 import { agent, board, project } from "./board.ts";
 import { schedule, scheduleRevision } from "./schedule.ts";
-
-export const priorities = ["urgent", "high", "normal", "low"] as const;
 
 export type HayateDecision = {
   reserved?: true;
@@ -119,13 +118,6 @@ const kinds = [
   "resume",
   "complete",
 ] as const;
-const statuses = [
-  "pending",
-  "in_progress",
-  "waiting_for_input",
-  "completed",
-  "cancelled",
-] as const;
 
 // Claim records the first assignee. Work controls and events share one sequence.
 export const taskEvent = sqliteTable(
@@ -147,9 +139,9 @@ export const taskEvent = sqliteTable(
     body: text("body"),
     structuredReport: text("structured_report", { mode: "json" }).$type<StructuredReport>(),
     reviewRequired: integer("review_required", { mode: "boolean" }).notNull().default(false),
-    reviewDecision: text("review_decision", { enum: ["approve", "request_changes"] }),
-    questionType: text("question_type", { enum: ["review", "choice", "text", "permission"] }),
-    permissionDecision: text("permission_decision", { enum: ["allow", "deny"] }),
+    reviewDecision: text("review_decision", { enum: reviewDecisions }),
+    questionType: text("question_type", { enum: questionTypes }),
+    permissionDecision: text("permission_decision", { enum: permissionDecisions }),
     replyOptions: text("reply_options", { mode: "json" }).$type<string[]>(),
     artifactUrl: text("artifact_url"),
   },

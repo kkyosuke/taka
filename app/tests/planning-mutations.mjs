@@ -13,25 +13,32 @@ import { join, resolve } from "node:path";
 
 const files = {
   service: "src/server/tasks/service.ts",
+  questions: "src/server/tasks/questions.ts",
+  filters: "src/server/tasks/filters.ts",
+  queries: "src/server/db/queries.ts",
   sql: "drizzle/0007_task_planning.sql",
   options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
-  ["service", "replyOptions: options.data", "replyOptions: null"],
-  ["service", 'kind === "question" ? ["replyOptions"]', 'true ? ["replyOptions"]'],
+  ["questions", "replyOptions: options.data", "replyOptions: null"],
+  ["service", 'kind === "question" ? ["replyOptions",', 'true ? ["replyOptions",'],
+  ["filters", 'raw !== "true"', 'false', "task-contracts"],
+  ["filters", '&& !actor.agentId', '&& false', "task-contracts"],
+  ["questions", 'type === "permission"', 'type === "text"', "task-contracts"],
+  ["questions", 'reviewRequired = false', 'reviewRequired = true', "task-contracts"],
   ["options", "NEW.kind <> 'question'", "0"],
   ["options", "type <> 'text'", "0"],
-  ["service", ">= HOUR", "> HOUR"],
+  ["service", ">= (item.stallAt", "> (item.stallAt"],
   ["service", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
   ["service", "< 5 * 60_000", "< 10 * 60_000"],
   ["service", "connected &&", "true &&"],
-  ["service", "WHEN 'urgent' THEN 0", "WHEN 'urgent' THEN 5"],
+  ["service", "priorities.map(", "[...priorities].reverse().map("],
   ["service", "asc(task.dueOn)", "desc(task.dueOn)"],
   ["service", "item.dueOn < today", "item.dueOn > today"],
   ["service", "dayStart(attrs.dueOn)", "String(attrs.dueOn)"],
   [
-    "service",
+    "queries",
     "NOT EXISTS (SELECT 1 FROM task_blocker",
     "EXISTS (SELECT 1 FROM task_blocker",
   ],
@@ -51,7 +58,7 @@ const cases = [
   ],
   ["sql", "WHERE id=NEW.task_id AND cancelled_at IS NOT NULL", "WHERE 0"],
   ["sql", "previous.value=p.id", "0"],
-  ["delivery", "isNull(task.cancelledAt)", "undefined"],
+  ["delivery", "isNull(task.cancelledAt)", "undefined", "notifications"],
 ];
 const dir = mkdtempSync(join(tmpdir(), "taka-planning-"));
 function run(tests) {
@@ -69,15 +76,15 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications"]);
+  const baseline = run(["planning", "notifications", "task-contracts"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
-  for (const [key, before, after] of cases) {
+  for (const [key, before, after, suite = "planning"] of cases) {
     const path = join(dir, files[key]);
     const original = readFileSync(path, "utf8");
     if (!original.includes(before)) throw Error("Missing target " + before);
     writeFileSync(path, original.replace(before, after));
-    const result = run([key === "delivery" ? "notifications" : "planning"]);
+    const result = run([suite]);
     writeFileSync(path, original);
     if (result.status === 1 && result.stdout.includes("ERR_ASSERTION")) {
       console.log("Detected", before);

@@ -119,7 +119,10 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   await expect(page.getByText("試験用パスキー", { exact: true })).toHaveCount(
     0,
   );
-  await page.getByRole("link", { name: "設定メニューに戻る" }).click();
+  await page.getByRole("link", { name: "元の画面に戻る" }).click();
+  await expect(page.getByRole("heading", { name: "MCP接続設定" })).toBeVisible();
+  await expect(menu).toBeHidden();
+  await button("設定を開く").click();
   await menu.getByRole("button", { name: "ログアウト" }).click();
   await page
     .getByRole("dialog", { name: "ログアウトしますか？" })
