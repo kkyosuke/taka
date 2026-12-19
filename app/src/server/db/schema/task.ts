@@ -17,6 +17,12 @@ import { schedule, scheduleRevision } from "./schedule.ts";
 
 export const priorities = ["urgent", "high", "normal", "low"] as const;
 
+export type HayateDecision = {
+  reserved?: true;
+  gemini: "off" | "waiting" | "checking" | "skipped" | "confirmed" | "declined" | "failed" | "unavailable";
+  reason: string;
+};
+
 export const task = sqliteTable(
   "task",
   {
@@ -53,6 +59,7 @@ export const task = sqliteTable(
     intake: integer("intake", { mode: "boolean" }).notNull().default(false),
     intakeRoutingReason: text("intake_routing_reason"),
     hayateUntil: integer("hayate_until", { mode: "timestamp_ms" }),
+    hayateDecision: text("hayate_decision", { mode: "json" }).$type<HayateDecision>(),
     quickRequest: integer("quick_request", { mode: "boolean" }).notNull().default(false),
     quickProjectLocked: integer("quick_project_locked", { mode: "boolean" }).notNull().default(false),
     quickProjectReason: text("quick_project_reason"),

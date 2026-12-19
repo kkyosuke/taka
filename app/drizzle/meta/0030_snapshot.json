@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f989055f-0b5f-4043-8283-f14c39497b71",
-  "prevId": "33c63136-e8cd-4635-9f9c-0612aac0faa3",
+  "id": "33c63136-e8cd-4635-9f9c-0612aac0faa3",
+  "prevId": "564eda86-9e16-495f-9334-ead5f233c162",
   "tables": {
     "attachment_cleanup": {
       "name": "attachment_cleanup",
@@ -2584,14 +2584,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "owner_edited": {
-          "name": "owner_edited",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
         "enabled": {
           "name": "enabled",
           "type": "integer",
@@ -3061,6 +3053,13 @@
         "hayate_until": {
           "name": "hayate_until",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "hayate_decision": {
+          "name": "hayate_decision",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
