@@ -1159,9 +1159,20 @@ nav .nav-short-label {
     z-index: 2;
     background: #f5f8fd;
   }
+  /* The 44px action and each lane label occupy the same content row.
+     Put the completion lane's trailing space on the wrapper, not the label. */
+  #board .column > h2,
   #board .column > .board-history > h2 {
+    min-block-size: 47px; /* 44px content + 3px underline */
+    padding-block: 0;
+  }
+  #board .column > .board-history {
     --board-heading-gap: 14px;
-    margin-block-end: var(--board-heading-gap);
+    align-items: flex-start;
+    padding-block-end: var(--board-heading-gap);
+  }
+  #board .column > .board-history > h2 {
+    margin-block-end: 0;
     border-bottom-color: transparent;
   }
   /* The sticky row spans the entire lane, including the history action. */

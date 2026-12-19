@@ -102,18 +102,20 @@ test.describe("今日の完了と履歴", () => {
   });
 });
 
-test("PCの完了の下線は件数や履歴ボタンの有無にかかわらずカード幅に揃う", async ({ page }) => {
+test("PCの完了の見出しと履歴ボタンを中央揃えにして下線は件数や履歴ボタンの有無にかかわらずカード幅に揃う", async ({ page }, info) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.244" });
   await page.setViewportSize({ width: 1280, height: 850 });
   await seed(page, "completed-line", true);
   let showHistory = false;
   let keepToday = false;
+  let keepSecondToday = false;
   await page.route("**/api/tasks/board", async (route) => {
     const response = await route.fetch();
     const snapshot = await response.json();
     snapshot.tasks = snapshot.tasks.filter((task: { id: string }) => {
       if (task.id === "completed-line-completed-1") return showHistory;
       if (task.id === "completed-line-completed-2") return keepToday;
+      if (task.id === "completed-line-completed-3") return keepSecondToday;
       return !task.id.startsWith("completed-line-completed-");
     });
     await route.fulfill({ response, json: { ...snapshot, today } });
@@ -127,6 +129,20 @@ test("PCの完了の下線は件数や履歴ボタンの有無にかかわらず
     has: page.getByRole("heading", { name: /^完了/ }),
   });
   const history = column.getByRole("button", { name: "過去分を表示" });
+  async function expectAlignedRow() {
+    const action = column.locator("[data-board-history]");
+    if (!await action.count()) return;
+    const button = await action.boundingBox();
+    if (!button) return;
+    const centers = await page.locator("#board .column > h2 > b, #board .column > .board-history > h2 > b").evaluateAll(
+      (badges) => badges.map((badge) => {
+        const { y, height } = badge.getBoundingClientRect();
+        return y + height / 2;
+      }),
+    );
+    expect(centers.length).toBeGreaterThan(1);
+    for (const center of centers) expect(Math.abs(center - (button.y + button.height / 2))).toBeLessThan(1);
+  }
   async function expectFullLine() {
     const heading = column.getByRole("heading", { name: /^完了/ });
     const lane = await column.locator(".stack").boundingBox();
@@ -142,6 +158,7 @@ test("PCの完了の下線は件数や履歴ボタンの有無にかかわらず
     expect(geometry.x).toBeCloseTo(lane!.x, 0);
     expect(geometry.w).toBeCloseTo(lane!.width, 0);
     await expect(column.locator(".board-history")).toHaveCSS("position", "sticky");
+    await expectAlignedRow();
   }
 
   await openBoard();
@@ -174,6 +191,16 @@ test("PCの完了の下線は件数や履歴ボタンの有無にかかわらず
   expect(await button.boundingBox()).toEqual(position);
   await expect(column.locator("h2 b")).toHaveText("2");
   await expectFullLine();
+  keepSecondToday = true;
+  await openBoard();
+  await expect(history).toBeVisible();
+  await expect(column.locator("h2 b")).toHaveText("2");
+  await expectFullLine();
+  const board = (await page.locator("#board").boundingBox())!;
+  await page.screenshot({
+    path: info.outputPath("desktop-history-heading.png"),
+    clip: { x: board.x - 6, y: board.y - 6, width: board.width + 12, height: 242 },
+  });
 });
 
 test.describe("スマホでのスクロール", () => {

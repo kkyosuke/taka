@@ -26,7 +26,7 @@ flowchart LR
 
 ## 環境の選択
 
-dev のデプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi が開発専用の認証付き Gateway を作成する。GitHub Actions Secret の `GEMINI_API_KEY` がある場合は dev の Web Worker だけに AI バインディングと鍵を設定する。反映後に Gemini の接続だけを試す場合は [dev の疎通確認手順](intake-runner.md#dev-で-gemini-の疎通を確認する) に沿って、手動実行で `target=dev` と `action=gateway-check` を選択する。以下のデプロイ処理は実行されない。
+dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディングと鍵を設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check` を手動で選択する。prd は main 限定。疎通確認では以下のデプロイ処理は実行されない。
 
 | GitHub Environment・Pulumi スタック | Web | Cron | D1 | 手動実行の対象 |
 | --- | --- | --- | --- | --- |
