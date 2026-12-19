@@ -554,7 +554,10 @@ window.takaBoard = (() => {
     } catch {
       if (ticket === generation) failure();
     } finally {
-      if (ticket === generation) loading = false;
+      if (ticket === generation) {
+        loading = false;
+        window.takaPwaStartup?.ready?.();
+      }
     }
   }
   function bindReplyOptions(form, row, field) {

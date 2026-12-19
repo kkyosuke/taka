@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { loginId } from "@/lib/login-id";
 import { client } from "@/lib/client";
+import PwaStartup from "../pwa-startup";
 import type { consentStatus, Kind } from "@/server/legal";
 
 const labels = { terms: "利用規約", privacy: "プライバシーポリシー" };
@@ -10,11 +11,13 @@ export default function ConsentForm({
   email,
   subject,
   resume,
+  startup = false,
 }: {
   documents: Awaited<ReturnType<typeof consentStatus>>;
   email: string;
   subject: string;
   resume?: string;
+  startup?: boolean;
 }) {
   const [confirmed, setConfirmed] = useState<Kind[]>([]);
   const [busy, setBusy] = useState(true);
@@ -55,6 +58,7 @@ export default function ConsentForm({
   }
   return (
     <section className="legal-form">
+      {startup && <PwaStartup />}
       <div className="sky">
         <img src="/brand/mascot.svg" width="72" alt="ハヤテ" />
       </div>
@@ -136,7 +140,7 @@ export default function ConsentForm({
           try {
             const res = await client.signOut();
             if (!res.error) {
-              location.replace("/login");
+              location.replace(startup ? "/login?launch=home#todo" : "/login");
               return;
             }
           } catch {}

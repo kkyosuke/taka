@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
+import { openHayate } from "./hayate-quick";
 
 test("音声を追記し、返信と依頼は送信前に編集できる", async ({ page }) => {
   await page.addInitScript(() => {
@@ -21,7 +22,13 @@ test("音声を追記し、返信と依頼は送信前に編集できる", async
   await capture(page, "voice");
   await page.locator("#mobile-new-request").click();
   await page.locator("#create-editor .voice-button:visible").click();
-  await expect(page.locator("[name=quickText]")).toHaveValue("公開します");
+  await expect(page.locator('#create-editor [name=description]')).toHaveValue("公開します");
+  const hayate = await openHayate(page, false);
+  await hayate.getByRole("button", { name: "音声入力" }).click();
+  await expect(hayate.getByRole("textbox")).toHaveValue("公開します");
+  await hayate.getByRole("textbox").fill("公開前にリンクを確認して");
+  await hayate.getByRole("textbox").press("Enter");
+  await expect(hayate.getByRole("button", { name: "タスクを作成" })).toBeVisible();
 });
 
 test("マイクの停止と開始失敗で操作名が戻り、キーボード入力は失われない", async ({ page }) => {

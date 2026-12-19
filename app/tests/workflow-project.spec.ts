@@ -34,14 +34,13 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   await expect(page.locator(".s-project-list img")).toBeVisible();
   await expect(page.locator(".s-project-list img")).toHaveJSProperty("naturalWidth",64);
   await page.locator("#mobile-new-request").click();
-  await page.locator('[data-request-mode="detailed"]').click();
   await page.locator("#create-editor [name=projectId]").selectOption({label:"週末のイベント"});
   const select = page.locator("#create-editor [name=assignedAgentId]");
   await expect(select).toHaveValue(agent.id);
   await select.selectOption("");
   await expect(select).toHaveValue("");
-  await page.locator('[data-request-mode="quick"]').click();
-  await expect(select).toBeHidden();
-  await page.locator('[data-request-mode="detailed"]').click();
+  await page.getByRole("link", { name: "タスク一覧" }).click();
+  await page.goBack();
+  await expect(select).toBeVisible();
   await expect(select).toHaveValue("");
 });

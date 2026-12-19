@@ -42,7 +42,7 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
 
     const dialog = page.getByRole("dialog", { name: "ハヤテに聞く", exact: true });
     const form = dialog.locator("form");
-    const field = dialog.getByRole("textbox", { name: "ハヤテへの質問" });
+    const field = dialog.getByRole("textbox", { name: "ハヤテへのメッセージ" });
     const send = form.getByRole("button", { name: launch === "orb" ? "送信" : "質問する" });
     const voice = form.locator(".voice-button");
     const layout = () => Promise.all([form, field, voice, send].map(async (control) => {

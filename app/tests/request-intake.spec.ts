@@ -7,7 +7,7 @@ import { login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.123" } });
 
-test("スマホのざっくり依頼から、振り分け、別の担当の着手、成果の確認待ちへ", async ({ page }) => {
+test("スマホの詳細作成から、振り分け、別の担当の着手、成果の確認待ちへ", async ({ page }) => {
   await login(page, "request-intake@example.test");
   const mcpUrl = new URL("/mcp", page.url());
   const triager = await registerAgent(page, "窓口 AI");
@@ -38,7 +38,6 @@ test("スマホのざっくり依頼から、振り分け、別の担当の着�
     await page.goto("/#tasks");
     await page.reload();
     await page.getByRole("link", { name: "タスクを追加" }).click();
-    await page.getByRole("button", { name: "詳細作成に切り替える" }).click();
     await page.getByLabel("受付方法").selectOption("true");
     await page.getByLabel("タイトル").fill("検索の表示を改善");
     await page.getByLabel("作業内容").fill("スマホでも使いやすくしたい");

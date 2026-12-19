@@ -19,7 +19,7 @@ test.describe("スマホの新規依頼", () => {
       const trigger = page.getByRole("link", { name, exact: true });
       const editor = page.locator("#page-create");
       const heading = editor.getByRole("heading", { name: "作成", exact: true });
-      const title = editor.getByLabel("やりたいこと");
+      const title = editor.getByLabel("タイトル");
 
       await page.evaluate(() => {
         const state = window as Window & { requestEditableFocus?: number };
@@ -100,7 +100,7 @@ test("作成への直リンクは他のページを覆わず、保存前のス�
   const create = page.locator("#page-create");
   const nav = page.getByRole("navigation", { name: "メイン" });
   await expect(create.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
-  await expect(create.getByRole("textbox", { name: "やりたいこと" })).toBeVisible();
+  await expect(create.getByRole("textbox", { name: "タイトル" })).toBeVisible();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "タスクを追加" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-sky-slot", "add");
@@ -110,11 +110,11 @@ test("作成への直リンクは他のページを覆わず、保存前のス�
   await expect(page).toHaveURL(/#tasks$/);
   await expect(page.getByRole("button", { name: "依頼する", exact: true })).toBeHidden();
   await nav.getByRole("link", { name: "タスクを追加" }).click();
-  await create.getByRole("textbox", { name: "やりたいこと" }).fill("直接開いた作成の下書き");
+  await create.getByRole("textbox", { name: "タイトル" }).fill("直接開いた作成の下書き");
   await nav.getByRole("link", { name: "定期タスク" }).click();
   await expect(page).toHaveURL(/#schedules$/);
   await page.goBack();
-  await expect(create.getByRole("textbox", { name: "やりたいこと" })).toHaveValue("直接開いた作成の下書き");
+  await expect(create.getByRole("textbox", { name: "タイトル" })).toHaveValue("直接開いた作成の下書き");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/tasks/requests", async (route) => {

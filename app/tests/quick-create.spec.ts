@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { openHayate, proposeQuick } from "./hayate-quick";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
@@ -32,7 +33,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
   });
-  const editor = page.locator("#page-create");
+  const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
   const key = "taka:hayate-routing:v1:" + boardId;
   await page.evaluate(({boardId}) => {
     localStorage.setItem("taka:gemini:v1:" + boardId, "yes");
@@ -43,18 +44,18 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
     // A fresh document guarantees the latest mocked board availability is read.
     await page.goto("/?routing-test=" + ++visit + "#tasks");
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
-    await page.getByRole("link", { name: "タスクを追加" }).click();
-    await expect(editor.getByRole("textbox")).toHaveCount(1);
-    await expect(editor.getByRole("checkbox").or(editor.getByRole("switch")).or(editor.getByRole("combobox"))).toHaveCount(0);
-    await expect(editor.getByText(/Gemini|自動で割り振る/)).toHaveCount(0);
+    await openHayate(page);
+    await expect(dialog.getByRole("textbox")).toHaveCount(1);
+    await expect(dialog.getByRole("checkbox").or(dialog.getByRole("switch")).or(dialog.getByRole("combobox"))).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
   const submit = async () => {
-    await editor.getByRole("textbox", { name: "やりたいこと" }).fill("画面の確認");
+    await proposeQuick(dialog, "画面を確認してください");
     const saved = page.waitForResponse((r) => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
-    await editor.getByRole("button", { name: "依頼を登録" }).click();
+    await dialog.getByRole("button", { name: "タスクを作成", exact: true }).click();
     const response = await saved;
     expect(response.status()).toBe(201);
+    await dialog.getByRole("link", { name: "作成したタスクを見る" }).click();
     await expect(page.locator("#w02")).toBeVisible();
     return { payload: response.request().postDataJSON(), task: await response.json() };
   };
@@ -115,7 +116,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   expect(disabled.payload).not.toHaveProperty("geminiBoardId");
 });
 
-test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
+test("320pxの追加は詳細専用。ハヤテと別々に下書きを保ち、権限のあるAIだけが実績で未分類依頼を分類する", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "quick-create@example.test");
   await enableRouting(page);
@@ -138,45 +139,46 @@ test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち
 
   const add = page.getByRole("link", { name: "タスクを追加" });
   const editor = page.locator("#page-create");
-  const quick = editor.getByRole("textbox", { name: "やりたいこと" });
   const title = editor.getByRole("textbox", { name: "タイトル" });
   const requests: Record<string, unknown>[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname === "/api/tasks/requests") requests.push(req.postDataJSON());
   });
+  await page.goto("/#todo");
   const beforeCreate = page.url();
   await add.click();
   await expect(editor.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
   await expect(page).toHaveURL(/#create$/);
   await expect(add).toHaveAttribute("aria-current", "page");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
-  await expect(quick).not.toBeFocused();
-  await expect(editor.locator('[data-request-mode="quick"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(title).toBeHidden();
-  await quick.fill("  ");
-  await editor.getByRole("button", { name: "依頼を登録" }).click();
-  await expect(editor).toBeVisible();
-  expect(requests).toEqual([]);
-  const brief = "スマホの検索を改善したい\n入力後にボタンが画面内に収まるように。";
-  await quick.fill(brief);
-  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(title).toBeVisible();
-  await expect(editor.locator('[data-request-mode="detailed"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(title).not.toBeFocused();
+  await expect(editor.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
+  await editor.screenshot({ path: test.info().outputPath("mobile-detailed.png"), animations: "disabled" });
   await title.fill("送っていない詳細下書き");
   await editor.getByLabel("プロジェクト").selectOption(wrong);
   await page.goBack();
   await expect(page).toHaveURL(beforeCreate);
+  const hayate = await openHayate(page);
+  const brief = "スマホの検索を改善したい";
+  await proposeQuick(hayate, brief);
+  await expect(hayate.locator(".hayate-task-snapshot")).toHaveText(brief);
+  await hayate.getByRole("button", { name: "閉じる" }).click();
+  await expect(hayate).toHaveCount(0);
   await page.goForward();
   await expect(page).toHaveURL(/#create$/);
-  await expect(quick).toHaveValue(brief);
-  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
   await expect(title).toHaveValue("送っていない詳細下書き");
   await expect(editor.getByLabel("プロジェクト")).toHaveValue(wrong);
-  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
+  await page.goBack();
+  await openHayate(page);
+  await expect(hayate.getByRole("textbox")).toHaveValue(brief);
+  await hayate.getByRole("textbox").press("Enter");
   expect(requests).toEqual([]);
-  await editor.getByRole("button", { name: "依頼を登録" }).click();
+  await page.screenshot({ path: test.info().outputPath("mobile-confirmation.png"), animations: "disabled" });
+  await hayate.getByRole("button", { name: "タスクを作成", exact: true }).click();
+  await hayate.getByRole("link", { name: "作成したタスクを見る" }).click();
   const detail = page.locator("#w02");
-  await expect(detail.getByRole("heading", { name: "スマホの検索を改善したい" })).toBeVisible();
+  await expect(detail.getByRole("heading", { name: brief, exact: true })).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({ quickText: brief, autoAssign: true });
   expect(requests[0]).not.toHaveProperty("projectId");
@@ -238,19 +240,64 @@ test("320pxの追加はざっくり依頼。下書きと詳細モードを保ち
   await expect(desktop.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
 });
 
-test("詳細作成の期限が不正でもざっくり依頼を送れる", async ({ page }) => {
+test("PCでも普段の質問はそのまま。意図の確認と再送は明示する", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
   await login(page, "quick-independent@example.test");
-  await page.getByRole("link", { name: "タスクを追加" }).click();
-  const editor = page.locator("#create-editor");
-  await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
-  const date = editor.locator('input[name="dueOn"]');
-  await date.evaluate((field: HTMLInputElement) => { field.value = "10000-01-01"; });
-  expect(await date.evaluate((field: HTMLInputElement) => field.validity.rangeOverflow)).toBe(true);
-  await editor.getByRole("button", { name: "ざっくり依頼に切り替える" }).click();
-  await editor.getByLabel("やりたいこと").fill("資料の確認");
-  expect(await editor.locator("form").evaluate((form: HTMLFormElement) => form.checkValidity())).toBe(true);
-  await editor.getByRole("button", { name: "依頼を登録" }).click();
-  await expect(page.locator("#w-title")).toHaveText("資料の確認");
+  await page.goto("/#todo");
+  const dialog = await openHayate(page, false);
+  const field = dialog.getByRole("textbox");
+  const create = dialog.getByRole("button", { name: "タスクを作成", exact: true });
+  const optOut = dialog.getByRole("button", { name: "質問として続ける" });
+  const payloads: object[] = [];
+  let requestAttempts = 0;
+  const providerTraffic: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/ask")) providerTraffic.push(req.url());
+  });
+  await page.route("**/api/tasks/requests", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    payloads.push(route.request().postDataJSON());
+    if (++requestAttempts === 1) {
+      // Server committed but response did not reach the browser: preserve the id on retry.
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  await field.fill("朝のレポート");
+  await field.press("Enter");
+  await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
+  await expect(create).toHaveCount(0);
+  await field.fill("タスクはどうやって作成できますか？");
+  await field.press("Enter");
+  await expect(dialog.locator(".hayate-answer")).toBeVisible();
+  await expect(create).toHaveCount(0);
+  await proposeQuick(dialog, "公開前にリンクを確認して");
+  await optOut.click();
+  await expect(create).toHaveCount(0);
+  await expect(dialog.locator(".hayate-answer")).not.toContainText("この内容でタスクを作成しますか？");
+  await proposeQuick(dialog, "公開前にリンクを確認して");
+  await field.fill("来週の案内を準備したい");
+  await expect(create).toBeHidden();
+  await field.press("Enter");
+  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の案内を準備したい");
+  expect(payloads).toHaveLength(0);
+  expect(providerTraffic).toHaveLength(0);
+  await page.screenshot({ path: test.info().outputPath("desktop-confirmation.png"), animations: "disabled" });
+  await create.click();
+  await expect(dialog.getByRole("status")).toContainText("通信に失敗");
+  await expect(field).toHaveValue("来週の案内を準備したい");
+  await create.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(dialog.getByRole("status")).toContainText("タスクを作成しました");
+  expect(payloads).toHaveLength(2);
+  expect(payloads[1]).toEqual(payloads[0]);
+  expect(payloads[1]).toMatchObject({ quickText: "来週の案内を準備したい", autoAssign: false });
+  await dialog.getByRole("link", { name: "作成したタスクを見る" }).click();
+  await expect(page.locator("#w-title")).toHaveText("来週の案内を準備したい");
+  await page.goBack();
+  await expect(page).toHaveURL(/#todo$/);
+  expect(providerTraffic).toHaveLength(0);
 });
 
 test("ハヤテが新しいざっくり依頼だけを分類し、実績のある AI に未着手で渡す", async ({ page }) => {
@@ -268,12 +315,11 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
     await api("/" + past.id + "/complete", { version: 1, message: "確認済み" });
   }
   await page.reload();
-  await page.getByRole("link", { name: "タスクを追加" }).click();
-  const editor = page.locator("#page-create");
-  const title = "スマホの検索画面を見直したい";
-  await editor.getByRole("textbox", { name: "やりたいこと" }).fill(title);
+  const hayate = await openHayate(page);
+  await proposeQuick(hayate, "スマホの検索画面を改善したい");
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
-  await editor.getByRole("button", { name: "依頼を登録" }).click();
+  await hayate.getByRole("button", { name: "タスクを作成", exact: true }).click();
+  await hayate.getByRole("link", { name: "作成したタスクを見る" }).click();
   const initial = await (await saved).json();
   expect(initial).toMatchObject({ hayate: "classifying", assignedAgentId: null, status: "pending" });
   const detail = page.locator("#w02");
