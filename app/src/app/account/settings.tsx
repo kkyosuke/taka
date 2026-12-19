@@ -7,6 +7,7 @@ import KeyIcon from "../key-icon";
 import type { BoardPlan } from "@/server/plans/policy";
 
 type Props = {
+  geminiBoardId?: string;
   history: { kind: string; version: number; acceptedAt: string }[];
   email: string;
   name: string;
@@ -14,7 +15,48 @@ type Props = {
   keys: { id: string; name: string; date: string }[];
 };
 
-export default function Settings({ email, name, keys, history, plan }: Props) {
+function RoutingPreference({ boardId }: { boardId: string }) {
+  const key = "taka:gemini:v1:" + boardId;
+  const [enabled, setEnabled] = useState<boolean>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    function read() {
+      try { setEnabled(localStorage.getItem(key) === "yes"); }
+      catch { setError(true); }
+    }
+    read();
+    window.addEventListener("storage", read);
+    window.addEventListener("pageshow", read);
+    return () => {
+      window.removeEventListener("storage", read);
+      window.removeEventListener("pageshow", read);
+    };
+  }, [key]);
+  return (
+    <section className="account-section routing-preference">
+      <h2>ざっくり依頼の振り分け</h2>
+      <p>ハヤテがボードの完了実績からプロジェクトと担当 AI を選びます。</p>
+      <label>
+        <input type="checkbox" autoComplete="off" aria-describedby="gemini-note"
+          checked={enabled === true} disabled={enabled === undefined}
+          onChange={(event) => {
+            const checked = event.currentTarget.checked;
+            try {
+              if (checked) localStorage.setItem(key, "yes");
+              else localStorage.removeItem(key);
+              setEnabled(checked);
+              setError(false);
+            } catch { setError(true); }
+          }} />
+        Gemini で担当候補を確認する
+      </label>
+      <p id="gemini-note">候補が絞れたときだけ、分類・匿名の候補番号・実績件数を送ります。設定はこのブラウザのボードごとに保存されます。</p>
+      {error && <p role="alert">設定を保存できません。ブラウザの保存設定を確認してください。</p>}
+    </section>
+  );
+}
+
+export default function Settings({ email, name, keys, history, plan, geminiBoardId }: Props) {
   const id = loginId(email);
   const router = useRouter();
   // Avoid offering actions before the form has hydrated.
@@ -76,6 +118,7 @@ export default function Settings({ email, name, keys, history, plan }: Props) {
             : plan.attachmentStorageLimitBytes.toLocaleString("ja-JP") + " バイト"}
         </p>
       </section>
+      {geminiBoardId && <RoutingPreference key={geminiBoardId} boardId={geminiBoardId} />}
       {!id && <section className="account-section">
         <h2>
           <KeyIcon />
