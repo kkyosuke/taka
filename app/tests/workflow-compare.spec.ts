@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 test("2件の成果物を同時に安全にプレビューする", async ({page}) => {
   const {agent,api} = await setup(page,"compare-files");
   const {id} = await api("",{title:"新しいお知らせ"},201);
@@ -13,13 +14,17 @@ test("2件の成果物を同時に安全にプレビューする", async ({page}
     expect(response.ok()).toBe(true);
   }
   await api("/"+id+"/questions",{version:1,message:"見出しを確認してください"});
+  await setDarkMode(page);
   await page.reload();
+  await readable(page.locator("#cards .artifact-open"));
   await page.locator("#cards .artifact-open").click();
   await page.getByText("変更前と比較").click();
   await expect(page.locator(".comparing iframe[sandbox]")).toHaveCount(2);
   await expect(page.frameLocator(".comparing iframe").first().locator("h1")).toHaveText("お知らせ");
   const slider = page.getByRole("slider",{name:"変更前を表示する割合"});
   await expect(slider).toHaveValue("50");
+  await expect(page.locator(".comparing select").first()).toHaveCSS("color-scheme", "dark");
+  await readable(page.locator(".comparing [data-position]").first());
   await expect(page.frameLocator(".comparing iframe").last().locator("h1")).toHaveText("春のイベントのお知らせ");
   const layers = page.locator(".comparing .attachment-preview > div");
   expect((await layers.first().boundingBox())!.x).toBe((await layers.last().boundingBox())!.x);

@@ -1,7 +1,9 @@
 import { test,expect } from "@playwright/test";
 import { setup,capture } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 test("Webから直列の予定を作成して停止、再開する", async ({page})=>{
   await setup(page,"web-plan");
+  await setDarkMode(page);
   await page.goto("/#schedules");
   await page.reload();
   await page.getByRole("button",{name:"定期予定を追加"}).click();
@@ -27,6 +29,8 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(start)]});
   await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(target)]});
   await expect(form.locator(".step-dragging")).toHaveCount(1);
+  await expect(form.locator(".step-dragging")).toHaveCSS("background-color", "rgb(34, 57, 91)");
+  await readable(form.locator(".step-dragging input"));
   await capture(page,"schedule-drag");
   await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   await expect.poll(values).toEqual(["集計","検算","報告"]);

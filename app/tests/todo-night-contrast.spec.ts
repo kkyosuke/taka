@@ -1,28 +1,6 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { readable } from "./contrast";
 import { capture, setup } from "./workflow";
-
-// Todo text can sit on the card, the question panel, or a nested tag.
-async function readable(label: Locator) {
-  await expect(label).toBeVisible();
-  const ratio = await label.evaluate((el) => {
-    function luminance(color: string) {
-      const [r, g, b] = color.match(/\d+/g)!.map(Number).map((value) => {
-        const v = value / 255;
-        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    }
-    const text = luminance(getComputedStyle(el).color);
-    for (let node: Element | null = el; node; node = node.parentElement) {
-      const bg = getComputedStyle(node).backgroundColor;
-      if (bg === "rgba(0, 0, 0, 0)") continue;
-      const surface = luminance(bg);
-      return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05);
-    }
-    throw Error("背景色が見つかりません");
-  });
-  expect.soft(ratio, label.toString()).toBeGreaterThanOrEqual(4.5);
-}
 
 test.use({ reducedMotion: "reduce", hasTouch: true, viewport: { width: 390, height: 1040 } });
 

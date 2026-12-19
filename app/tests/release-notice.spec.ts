@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { capture, setup } from "./workflow";
+import { readable, setDarkMode } from "./contrast";
 
 const current = { sequence: 100, revision: "a".repeat(16) };
 const newer = { sequence: 101, revision: "b".repeat(16) };
@@ -24,6 +25,15 @@ async function markBoard(page: Page, loaded: () => typeof current) {
   });
 }
 
+async function checkNotice(notice: Locator, name = "更新する") {
+  await expect(notice.getByRole("link")).toHaveCount(0);
+  await expect(notice.getByRole("button")).toHaveCount(2);
+  await readable(notice.getByText("新しいバージョンがあります"));
+  await readable(notice.getByText(/未送信の入力/));
+  await readable(notice.getByRole("button", { name, exact: true }));
+  await readable(notice.getByRole("button", { name: "あとで" }));
+}
+
 async function updateHere(page: Page, version: typeof current, name = "更新する") {
   const url = page.url();
   const notice = page.getByRole("region", { name: "バージョン更新" });
@@ -40,6 +50,7 @@ async function updateHere(page: Page, version: typeof current, name = "更新す
 
 test("最新版の案内は古い画面や失敗時に出さず、保留と次の新バージョンを区別する", async ({ page }) => {
   await setup(page, "release-notice-prompt");
+  await setDarkMode(page);
   const manifest = await page.request.get("/api/release");
   expect(manifest.ok()).toBe(true);
   expect(manifest.headers()["cache-control"]).toContain("no-store");
@@ -92,9 +103,8 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
   await expect(update).toBeHidden();
   await capture(page, "release-account-dot-390");
   await profile.click();
-  await expect(notice.getByText(/未送信の入力/)).toBeVisible();
-  await expect(notice.getByRole("link")).toHaveCount(0);
-  await expect(notice.getByRole("button")).toHaveCount(2);
+  await expect(page.locator("#settings-menu")).toHaveCSS("color-scheme", "dark");
+  await checkNotice(notice);
   await capture(page, "release-notice-390");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 320, height: 800 });
@@ -165,7 +175,7 @@ test("更新を見送るとTodoの下書きが残り、更新するを押すと�
   await expect(draft).toHaveValue("保存していない返信のメモ");
   await expect(draft).toBeFocused();
   await profile.click();
-  await expect(notice.getByText(/未送信の入力/)).toBeVisible();
+  await checkNotice(notice);
   await expect(notice.getByRole("button", { name: "更新する" })).not.toBeFocused();
   await capture(page, "release-notice-1366");
   await notice.getByRole("button", { name: "あとで" }).click();
@@ -207,10 +217,7 @@ for (const mode of ["display-mode", "ios-standalone"] as const) {
     const profile = page.getByRole("button", { name: "設定を開く" });
     const panel = page.getByRole("region", { name: "バージョン更新" });
     await profile.click();
-    await expect(panel.getByText(/未送信の入力/)).toBeVisible();
-    await expect(panel.getByRole("link")).toHaveCount(0);
-    await expect(panel.getByRole("button")).toHaveCount(2);
-    await expect(panel.getByRole("button", { name: "アプリを更新" })).toBeVisible();
+    await checkNotice(panel, "アプリを更新");
     if (mode === "display-mode") await capture(page, "release-standalone-390");
     await panel.getByRole("button", { name: "あとで" }).click();
     await expect(panel).toBeHidden();
