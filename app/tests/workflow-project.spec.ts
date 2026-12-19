@@ -5,8 +5,20 @@ import { PNG } from "pngjs";
 test("プロジェクトのアイコンと既定担当を保存し、依頼で解除できる", async ({page}) => {
   const {agent} = await setup(page,"workflow-project-options");
   await page.goto("/#projects");
+  const board = Promise.withResolvers<void>();
+  await page.route("**/api/tasks/board",async route => {
+    await board.promise;
+    await route.continue();
+  });
   await page.reload();
-  await page.getByRole("button",{name:"プロジェクトを追加"}).click();
+  const add = page.getByRole("button",{name:"プロジェクトを追加"});
+  try {
+    await expect(add).toBeDisabled();
+  } finally {
+    board.resolve();
+  }
+  await add.click();
+  await page.unrouteAll({behavior:"wait"});
   const modal = page.locator("#edit-setting");
   await modal.locator("[name=name]").fill("週末のイベント");
   await modal.locator("[name=defaultAgent]").selectOption(agent.id);
