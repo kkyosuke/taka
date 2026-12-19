@@ -5,7 +5,7 @@ import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 import { recordPatrol, agentInbox, hasPendingReplies } from "../../src/server/tasks/inbox.ts";
-import { controlTask, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
+import { searchHistory, controlTask, listTasks, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
 test("自分宛ての未再開返信だけを読み出し、同じボードや他ボードへ漏らさない", async (t) => {
   const sqlite = new DatabaseSync(":memory:");
@@ -69,6 +69,9 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
 
   // Cancellation preserves the reply as the latest historical event, but
   // neither indicates actionable work nor returns an inbox task.
+  assert.deepEqual(await searchHistory(db,human,{q:"ここだけの返答"}),[note.id]);
+  assert.deepEqual(await searchHistory(db,other,{q:"ここだけの返答"}),[]);
+  await assert.rejects(searchHistory(db,peer,{q:"対象"}),{status:403});
   const reserved = await saveRequest(db,human,{title:"指定",assignedAgentId:assignee.agentId,requestId:crypto.randomUUID()});
   assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,assigned_ready:1});
   await recordEvent(db,assignee,reserved.id,"claim",{});

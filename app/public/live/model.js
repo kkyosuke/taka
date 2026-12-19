@@ -97,8 +97,40 @@ window.takaBoard = (() => {
   }
   let downstreamByTask = new Map();
 
+  let historyQuery = "", historyMatches = new Set(), searchTimer, searchGeneration = 0;
+  function searchConversation(query) {
+    if (historyQuery === query) return historyMatches;
+    clearTimeout(searchTimer);
+    const ticket = ++searchGeneration;
+    historyQuery = query;
+    historyMatches = new Set();
+    const field = $(".task-filter-bar input[type=search]");
+    field.maxLength = 500;
+    field.title = "過去の会話も検索します";
+    field.removeAttribute("aria-busy");
+    if (query) {
+      field.setAttribute("aria-busy","true");
+      searchTimer = setTimeout(async () => {
+        try {
+          const ids = await api("search","POST",{q:query});
+          if (ticket !== searchGeneration) return;
+          historyMatches = new Set(ids);
+          renderBoard();
+        } catch {
+          if (ticket === searchGeneration) {
+            field.title = "会話検索に失敗しました。もう一度入力してください";
+            field.placeholder = field.title;
+          }
+        } finally {
+          if (ticket === searchGeneration) field.removeAttribute("aria-busy");
+        }
+      },250);
+    }
+    return historyMatches;
+  }
   let progress = new Map();
   function apply(snapshot) {
+    historyQuery = null;
     progress = childProgress(snapshot.tasks);
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
@@ -896,6 +928,7 @@ window.takaBoard = (() => {
     isReady: () => !!data,
     hayateUsesGemini: () => Boolean(data?.hayateUsesGemini),
     overview: () => data && !boardRefreshFailed ? data : null,
+    searchConversation,
     progress: id => progress.get(id),
     availableAgents: () => data?.agents ?? [],
     snoozed: () => data?.snoozed ?? [],

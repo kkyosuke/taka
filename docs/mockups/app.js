@@ -312,12 +312,13 @@ function renderBoard() {
   const pending = liveBoard && !liveBoard.isReady();
   const { query: q, agent } = taskFilterBar.read();
   const exactNumber = isTaskNumberQuery(q);
+  const historyIds = liveBoard?.searchConversation(exactNumber ? "" : q);
   const matches = rows.filter(
     (r) =>
       (!agent ||
         (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none") : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
-      (exactNumber ? taskCode(r) === q : [
+      (exactNumber ? taskCode(r) === q : historyIds?.has(r.id) || [
         taskCode(r),
         `TK-${r.id}`,
         r.raw?.title ?? r.title,
@@ -393,7 +394,7 @@ function renderBoard() {
   const taskSnippet = (r) =>
     `<div class="task-list-message task-message${boardStage(r) === 2 ? " question" : ""}"${liveBoard ? ` data-board-message="${escapeHtml(r.id)}"` : ""}>${latest(r)}</div>`;
   const boardCard = (r) =>
-    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
+    assignmentCard(r, `<article class="card task-list-card">${r.raw?.stalled ? stallTag : ""}<div class="meta"><span class="task-number">${taskCode(r)}</span>${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}</div>${taskTitle(r)}${taskSnippet(r)}<div class="author">${taskAvatar(r)}${r.raw?.status === "pending" ? "" : names[r.a]}<time>${time(r) || "報告なし"}</time></div></article>`);
   const mobileCard = (r) => {
     const assign = liveBoard && r.raw.status === "pending";
     return `<article class="row task-list-card" data-mobile-task="${liveBoard ? escapeHtml(r.id) : r.id}">
@@ -402,7 +403,7 @@ function renderBoard() {
         ${taskSnippet(r)}
         <div class="meta"><span class="task-number">${taskCode(r)}</span>
           ${r.raw?.stalled ? stallTag : boardStatusTag(r)}
-          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${due(r)}
+          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}
           <time>${time(r)}</time>
         </div>
         ${assign ? liveBoard.assignmentButton(r) : ""}
