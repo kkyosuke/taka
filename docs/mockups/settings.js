@@ -19,6 +19,7 @@ const preferences = (() => {
       "M6 7h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
     notifications: "M4 17h16l-2-3V9a6 6 0 1 0-12 0v5z M10 20a2.3 2.3 0 0 0 4 0",
     account: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z",
+    display: "M3 4h18v13H3zM8 21h8M12 17v4",
     logout: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
     back: "M15 5l-7 7 7 7",
     plus: "M12 5v14M5 12h14",
@@ -98,6 +99,7 @@ const preferences = (() => {
             `<a href="${key === "account" && live ? "/account" : "#" + key}" ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${arrow}</a>`,
         )
         .join("") +
+      (live ? `<button type="button" data-display>${glyph("display")}表示と振動${arrow}</button>` : "") +
       `<button data-action="logout">${glyph("logout")}ログアウト</button>`
     );
   }

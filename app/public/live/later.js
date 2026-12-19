@@ -97,6 +97,7 @@ function bindLater(cards, visible) {
       timer = setTimeout(() => {
         if (!skip.isConnected || skip.closest("[inert]")) return;
         held = true;
+        window.takaPulse?.("hold");
         laterDialog(task, skip);
       }, 500);
     };
