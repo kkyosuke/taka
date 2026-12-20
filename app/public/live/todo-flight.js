@@ -294,7 +294,7 @@ window.takaTodoFlight = (() => {
     const rect = rest?.getBoundingClientRect();
     if (!rect?.width || rect.bottom < header.getBoundingClientRect().bottom || rect.top > innerHeight) return;
     const home = homePose();
-    const [, top] = center(rect);
+    const [restX, top] = center(rect);
     const side = entering ? dir : -dir;
     const smooth = (a, b, p) => {
       const t = clamp((p - a) / (b - a), 0, 1);
@@ -307,14 +307,13 @@ window.takaTodoFlight = (() => {
     document.body.append(preview);
     return {
       draw(progress) {
-        if (stage !== preview) return 0;
+        if (stage !== preview) return;
         const p = entering ? progress : 1 - progress;
-        // Leave the perch diagonally and follow the moving gap past the
-        // reply field. Only curve back to the center near either endpoint.
-        const through = smooth(0, .2, Math.min(p, 1 - p));
+        // Interpolate both axes between the resting centers for a direct
+        // card flight. Only the empty greeting sweeps out in an arc.
         const rise = compact ? smooth(.015, .96, p) : smooth(.02, .98, p);
         const arc = Math.sin(Math.PI * p);
-        const x = home[0] + side * width * (compact ? -.18 * arc : (p - .5) * through);
+        const x = compact ? home[0] - side * width * .18 * arc : home[0] + (restX - home[0]) * rise;
         const y = home[1] + (top - home[1]) * rise - (compact ? 15 * arc : 0);
         const scale = home[2] + (rect.width / birdSize - home[2]) * rise;
         bird.style.transform = frame(pose(x, y, scale), 0).transform;
@@ -322,7 +321,6 @@ window.takaTodoFlight = (() => {
         const views = viewsFor(heading, (entering ? -34 : 29) * arc);
         faces.forEach((image, i) => Object.assign(image.style, views[i]));
         if (compact) todo.style.setProperty("--swipe-greeting", smooth(.65, .94, p));
-        return compact ? 0 : 17 * through;
       },
       finish(committed) {
         todo.style.removeProperty("--swipe-greeting");

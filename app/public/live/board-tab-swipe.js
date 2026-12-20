@@ -96,9 +96,9 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     const slot = index - dir * progress;
     const distance = Math.min(1, Math.abs(slot - todoIndex));
     state.todo?.style.setProperty("--swipe-distance", distance);
-    const gap = state.flight?.draw(progress) ?? 0;
-    page.style.setProperty("--tab-swipe-x", dir * (width * progress + gap) + "px");
-    neighbor.style.setProperty("--tab-swipe-x", dir * (width * (progress - 1) - gap) + "px");
+    state.flight?.draw(progress);
+    page.style.setProperty("--tab-swipe-x", dir * width * progress + "px");
+    neighbor.style.setProperty("--tab-swipe-x", dir * width * (progress - 1) + "px");
     sky?.style.setProperty("--sky-index", slot);
     nav.style.setProperty("--mobile-nav-marker-x", startX + (endX - startX) * progress + "px");
     nav.style.setProperty("--mobile-nav-bar-opacity", Math.max(0, 2 * distance - 1));
