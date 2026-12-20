@@ -140,8 +140,14 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 - GitHub の Environment `ci` に評価専用の `GEMINI_API_KEY` を登録する。評価ステップだけで使う。GitHub は同名の Environment Secret がない場合にリポジトリ等の Secret も参照するため、本番の鍵は `prd` に限定する。評価は PR のコードを実行する。書き込み権限の付与先を確認し、必要に応じて `ci` の承認ルールを設定する。
 - [評価スクリプト](../app/scripts/ai-eval/run.ts) はメモリ上の SQLite に作った架空のタスクと [固定の質問](../app/scripts/ai-eval/cases.ts) を使う。実際の会話処理と担当候補の判断から、CI 専用の通信処理を通じて Google の Gemini API を直接呼ぶ。Cloudflare への反映や実ボードの読取りは行わない。Worker と AI Gateway の接続確認は [従来の疎通確認](intake-runner.md#gemini-の疎通を確認する) で行う。
 - 20 ケースを直列で評価し、ケース間に7秒待つ。詳細の再照会を含めて1実行につき最大25リクエスト。再試行はしない。再実行ごとに Google 側で料金や割り当てが発生し得る。月間の上限は別途 Google 側で管理する。
-- PR の Checks から実行の Summary を開き、ケースごとの期待・実際の判定、合格数、未実行数、API 回数を確認する。部分的な判定違いは警告。書き込みの試行、別ボードの検証用データ、キーの欠落、通信・HTTP エラー、上限超過、合格ゼロは失敗。HTTP 429 は割り当て、400・403 はモデルへの入力と鍵の権限を確認する。生成文と送信内容、認証情報は結果に含めない。必須チェックの指定は GitHub のブランチ保護設定に従う。
+- PR の Checks から実行の Summary を開く。先頭の表で実行分の合格率・要確認数・未実行数・API 回数・概算費用を確認できる。判定がずれたケースを先に表示し、全ケースの期待・実際の判定と費用は折りたたむ。部分的な判定違いは警告。書き込みの試行、別ボードの検証用データ、キーの欠落、通信・HTTP エラー、上限超過、合格ゼロは失敗。HTTP 429 は割り当て、400・403 はモデルへの入力と鍵の権限を確認する。生成文と送信内容、認証情報は結果に含めない。必須チェックの指定は GitHub のブランチ保護設定に従う。
 - ローカルでは `app/` で `node --test tests/db/ai-eval.test.ts`、`infra/` で `node --test tests/hayate-evals.test.ts` を実行する。どちらも鍵は不要。評価対象のコードを移動したときは対象パスとテストを一緒に更新する。
+
+### Gemini 評価の費用の読み方
+
+- 会話と担当振り分けに分け、同じケース内の再照会も含める。費用の計測に追加の API 呼び出しは行わない。レスポンスの `usageMetadata` から、通常入力は `promptTokenCount − cachedContentTokenCount + toolUsePromptTokenCount`、キャッシュ入力は `cachedContentTokenCount`、出力は `candidatesTokenCount + thoughtsTokenCount` として計算する。それぞれのトークン数に100万トークンあたりの単価を掛けて100万で割り、合算後に米ドルで小数点以下6桁に丸める。
+- [単価の定義](../app/scripts/ai-eval/cost.ts) は標準の有料テキスト料金を想定。2026年12月20日に [Models.dev](https://github.com/anomalyco/models.dev/tree/main/providers/google/models) と [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) の公開値を照合した。無料枠、契約割引、GitHub Actions の実行費用は含まない。料金やモデルが変わったら [Google の料金表](https://ai.google.dev/gemini-api/docs/pricing) と照合し、定義とテストを更新する。
+- 呼び出しごとの `modelVersion` を優先し、バージョンが省略された場合はリクエストのモデル名を使う。`gemini-flash-lite-latest` しか分からない場合は想定したモデルと単価を Summary に明示する。使用量が取れなかった回、単価が未登録の回は件数を示し、算出可能な分だけの合計には「一部」、全て算出不能なら「不明」と表示する。
 
 ## ローカル検証
 

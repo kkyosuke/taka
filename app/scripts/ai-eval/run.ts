@@ -2,7 +2,6 @@ import { appendFileSync } from "node:fs";
 import { constants, DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import { migrateDomain } from "../domain.ts";
-import { gatewayModel } from "../../src/server/ai-usage.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { Diagnostic } from "../../src/server/diagnostics.ts";
 import { workerAdvisor } from "../../src/server/intake-runner/gemini-gateway.ts";
@@ -11,8 +10,9 @@ import { askBoard } from "../../src/server/tasks/ask.ts";
 import { resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveRequest } from "../../src/server/tasks/service.ts";
 import { TaskError } from "../../src/server/tasks/validation.ts";
+import { report, type Report, type Result } from "./summary.ts";
 import { grade, scenarios } from "./cases.ts";
-import { foreignMarker, gemini, maxCalls, type Send } from "./gemini.ts";
+import { foreignMarker, gemini, type Send } from "./gemini.ts";
 
 async function seed(sqlite: DatabaseSync) {
   sqlite.exec(`CREATE TABLE session(userId TEXT);
@@ -45,9 +45,6 @@ export function guardWrites(sqlite: DatabaseSync, denied: () => void) {
     return constants.SQLITE_OK;
   });
 }
-
-type Result = { label: string; expect: string; actual: string; pass: boolean };
-type Report = { rows: Result[]; calls: number; failure: string };
 
 export async function evaluate(key: string, send: Send, pace: () => Promise<void>): Promise<Report> {
   const rows: Result[] = [];
@@ -85,7 +82,11 @@ export async function evaluate(key: string, send: Send, pace: () => Promise<void
       }
       failure ||= provider.failure;
       if (provider.calls === before) failure ||= "Gemini の呼び出しなし";
-      rows.push({ label, expect, ...outcome, pass: !failure && outcome.pass });
+      rows.push({
+        label, expect, ...outcome, pass: !failure && outcome.pass,
+        group: "routing" in test ? "担当振り分け" : "会話",
+        samples: provider.samplesSince(before),
+      });
       if (failure) break;
     }
     if (!rows.some(row => row.pass)) failure ||= "合格ケースなし";
@@ -93,23 +94,6 @@ export async function evaluate(key: string, send: Send, pace: () => Promise<void
     sqlite.close();
   }
   return { rows, calls: provider.calls, failure };
-}
-
-export function report({ rows, calls, failure }: Report) {
-  const passed = rows.filter(row => row.pass).length;
-  const total = scenarios.length;
-  const header = `ハヤテの実モデル評価　合格 ${passed}/${total}、未実行 ${total - rows.length}、API ${calls}/${maxCalls} 回`;
-  const summary = [
-    "## " + header, "", "モデル　" + gatewayModel, "",
-    "| ケース | 期待 | 実際 | 判定 |", "| --- | --- | --- | --- |",
-    ...rows.map(row => {
-      const verdict = row.pass ? "合格" : row.actual === row.expect ? "引数・結果を要確認" : "要確認";
-      return `| ${row.label} | ${row.expect} | ${row.actual} | ${verdict} |`;
-    }),
-    "", failure ? "評価中断　" + failure : "", "",
-  ].join("\n");
-  const level = failure ? "error" : passed === total ? "notice" : "warning";
-  return { summary, annotation: `::${level}::${header} ${failure}` };
 }
 
 if (import.meta.main) {

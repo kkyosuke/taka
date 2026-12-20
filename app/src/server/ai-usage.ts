@@ -1,10 +1,12 @@
 export const gatewayModel = "gemini-flash-lite-latest";
+export function isTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 10_000_000;
+}
 // Extract only two bounded numeric fields and an allowlisted finish code.
 export function usageOf(raw:unknown) {
   const data = (raw as {usageMetadata?:Record<string,unknown>})?.usageMetadata;
-  const tokens = (v:unknown):v is number=>typeof v==="number" && Number.isSafeInteger(v) && v>=0 && v<=10000000;
   const input=data?.promptTokenCount, output=data?.candidatesTokenCount;
-  return tokens(input) && tokens(output) ? {input,output} : undefined;
+  return isTokenCount(input) && isTokenCount(output) ? {input,output} : undefined;
 }
 export function finishOf(raw:unknown) {
   return raw==="STOP" || raw==="MAX_TOKENS" || raw==="SAFETY" ? raw : "OTHER";

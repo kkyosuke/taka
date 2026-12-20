@@ -15,6 +15,7 @@ const files = {
   evaluation: "scripts/ai-eval/run.ts",
   transport: "scripts/ai-eval/gemini.ts",
   grading: "scripts/ai-eval/cases.ts",
+  pricing: "scripts/ai-eval/cost.ts",
   legal: "src/server/legal.ts",
   groups: "src/shared/hayate-groups.ts",
   tools: "src/server/tasks/hayate-tools.ts",
@@ -34,8 +35,11 @@ const files = {
 };
 const cases = [
   ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
-  ["transport", "calls >= maxCalls", "calls > maxCalls", "ai-eval"],
+  ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
   ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
+  ["pricing", "usage.input - cached + tool", "usage.input + tool", "ai-eval"],
+  ["pricing", "(sample.output + sample.thoughts) * rate.output", "sample.output * rate.output", "ai-eval"],
+  ["pricing", "priced < calls", "false", "ai-eval"],
   ["grading", "item.number === n", "true", "ai-eval"],
   ["legal", "lt(prior.version, d.version)", "eq(prior.version, d.version)", "legal"],
   ["legal", "input[row.kind] !== row.version", "false", "legal"],
