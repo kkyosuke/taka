@@ -34,12 +34,14 @@ window.takaTodoFlight = (() => {
     }
     button.dataset.todoReacting = "";
     const move = reducedMotion.matches ? undefined : image.animate([
-      { translate: "0", scale: "1", easing: "ease-in" },
-      { translate: "0 2px", scale: "1.04 .94", offset: .17, easing: "cubic-bezier(.2,.6,.45,1)" },
-      { translate: "0 -15px", scale: "1", offset: .45, easing: "ease-in" },
-      { translate: "0", scale: "1.04 .95", offset: .83, easing: "ease-out" },
-      { translate: "0", scale: "1" },
-    ], 420);
+      { translate: "0", rotate: "0deg", scale: "1", easing: "ease-in" },
+      { translate: "-2px 2px", rotate: "-5deg", scale: "1.06 .9", offset: .16, easing: "ease-out" },
+      { translate: "0 -9px", rotate: "2deg", scale: ".97 1.05", offset: .26, easing: "ease-out" },
+      { translate: "4px -17px", rotate: "6deg", scale: "1", offset: .47, easing: "ease-in" },
+      { translate: "0 1px", rotate: "-2deg", scale: "1.06 .92", offset: .78, easing: "ease-out" },
+      { translate: "0 -2px", rotate: "0deg", scale: ".99 1.02", offset: .9 },
+      { translate: "0", rotate: "0deg", scale: "1" },
+    ], 500);
     if (move) move.id = "todo-companion-hop";
     reaction = { button, motion: move, timeout: setTimeout(stopReaction, 620) };
   });
@@ -118,9 +120,13 @@ window.takaTodoFlight = (() => {
     });
     animation.id = `todo-flight-${kind}`;
     animation.currentTime = 0;
+    const views = times.map(facing);
     const faceAnimations = faces.map((image, index) => {
-      const flight = image.animate(times.map((time) => ({
-        ...facing(time)[index], offset: time / duration,
+      const flight = image.animate(times.map((time, i) => ({
+        ...views[i][index], offset: time / duration,
+        // Swap silhouettes at the turn without two translucent sets of eyes.
+        easing: views[i + 1] && views[i][index].opacity !== views[i + 1][index].opacity
+          ? "step-end" : "linear",
       })), { duration, fill: "both", iterations: kind === "orbit" ? Infinity : 1 });
       flight.currentTime = 0;
       return flight;
@@ -142,14 +148,40 @@ window.takaTodoFlight = (() => {
       const point = travel(t);
       const u = clamp(t / duration, 0, 1);
       point[0] += bend * Math.sin(Math.PI * u) ** 2;
-      point[3] += 16 * Math.sin(2 * Math.PI * u) ** 3;
+      point[3] += 6 * Math.sin(2 * Math.PI * u) ** 3;
       return point;
     };
   }
   const homePose = () => pose(...center(orb.getBoundingClientRect()), orb.querySelector(".bird").clientHeight / birdSize);
-  const forward = (weight = 1) => [1 - weight, 0, weight].map((opacity) => ({
-    opacity, transform: "none",
-  }));
+  // Images are ordered right, left, front. Keep the head upright on steep
+  // climbs and foreshorten each profile as it turns through the vertical.
+  function viewsFor(direction, pitch = 0, width = 1, front = "none") {
+    return [
+      { opacity: Number(direction === 1), transform: `rotate(${pitch}deg) scaleX(${width})` },
+      { opacity: Number(direction === -1), transform: `rotate(${-pitch}deg) scaleX(${-width})` },
+      { opacity: Number(direction === 0), transform: front },
+    ];
+  }
+
+  function follow(path, duration, { initial, airborne = false, toOrbit = false } = {}) {
+    return t => {
+      const u = t / duration;
+      if (initial && t <= 2) return initial;
+      if (!airborne && u < .09) return viewsFor(0, 0, 1, `scaleX(${1 - u * 1.6})`);
+      if (!toOrbit && u >= .84) {
+        // Open out to brake, compress briefly on contact and recover.
+        const settle = (u - .84) / .16;
+        const squash = .07 * Math.sin(Math.PI * settle) ** 2;
+        return viewsFor(0, 0, 1, `scale(${.88 + .12 * settle + squash},${1 - squash})`);
+      }
+      const [x0, y0] = path(Math.max(0, t - 8));
+      const [x1, y1] = path(Math.min(duration, t + 8));
+      const dx = x1 - x0, dy = y1 - y0;
+      const pitch = Math.atan2(dy, Math.abs(dx)) * 20;
+      const width = .8 + .2 * Math.min(1, Math.abs(dx) / 3);
+      return viewsFor(dx < 0 ? -1 : 1, pitch, width);
+    };
+  }
 
   // Sample the same takeoff path for the trail. It shares the flight stage,
   // so interrupted flights cannot leave particles behind on another screen.
@@ -157,7 +189,7 @@ window.takaTodoFlight = (() => {
     const takeoff = companion.current.takeoff;
     const { duration } = takeoff;
     const path = swoop(homePose(), target, duration, takeoff.bend(innerWidth), velocity);
-    animate(kind, path, duration, t => forward(onArrival ? clamp(3 - 4 * t / duration, 0, 1) : 1), onArrival);
+    animate(kind, path, duration, follow(path, duration, { toOrbit: !!onArrival }), onArrival);
     const trail = document.createElement("div");
     trail.className = "todo-trail";
     bird.before(trail);
@@ -182,17 +214,7 @@ window.takaTodoFlight = (() => {
     const orientation = (t) => {
       const u = 2 * Math.PI * (t % duration) / duration - Math.PI / 2;
       const horizontal = -Math.sin(u), vertical = Math.cos(u);
-      // Near a vertical tangent, swap between two shallow three-quarter
-      // profiles rather than snapping or rotating the mascot upside down.
-      const handing = clamp((horizontal + .36) / .72, 0, 1);
-      const weight = handing * handing * (3 - 2 * handing);
-      const width = .80 + .20 * Math.abs(horizontal);
-      const bank = 22 * vertical;
-      return [
-        { opacity: weight, transform: `rotate(${bank}deg) scaleX(${width})` },
-        { opacity: 1 - weight, transform: `rotate(${-bank}deg) scaleX(${-width})` },
-        { opacity: 0, transform: "none" },
-      ];
+      return viewsFor(horizontal < 0 ? -1 : 1, 22 * vertical, .78 + .22 * Math.abs(horizontal));
     };
     const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
     flyFromOrb("launch", arc(0), velocity, () => animate("orbit", arc, duration, orientation));
@@ -238,17 +260,10 @@ window.takaTodoFlight = (() => {
       const style = getComputedStyle(image);
       return { opacity: Number(style.opacity), transform: style.transform };
     });
-    const orientation = (time) => {
-      const u = clamp((time / duration - .35) / .53, 0, 1);
-      const turn = u * u * (3 - 2 * u);
-      return views.map(({ opacity, transform }, i) => ({
-        opacity: i === 2 ? turn : opacity * (1 - turn), transform,
-      }));
-    };
-    // Neither result is delayed or moved. The front-facing image on the
-    // real card / greeting replaces the flight at the exact final pose.
-    animate(kind,
-      bridge(start, velocity, contact, quiet, duration), duration, orientation);
+    // Keep all three starting opacities, even when a fast result interrupts
+    // takeoff before the first profile is visible.
+    const path = bridge(start, velocity, contact, quiet, duration);
+    animate(kind, path, duration, follow(path, duration, { initial: views, airborne: true }));
   }
 
   let celebration;
@@ -290,25 +305,19 @@ window.takaTodoFlight = (() => {
     const contact = pose(x, y, rect.width / birdSize);
     const top = header.getBoundingClientRect().bottom + 37;
     if (paused) {
-      animate("paused", swoop(pose(x, top), contact, 340, 38), 340, () => forward());
+      const path = swoop(pose(x, top), contact, 340, 38);
+      animate("paused", path, 340, follow(path, 340));
       return;
     }
 
     // Return below the greeting so the message stays readable.
     const start = pose(innerWidth + 42, y + 58, 1.18, 10);
     const turn = pose(x - Math.min(48, innerWidth * .12), Math.max(top, y - 18), 1.24, -12);
-    const speed = [0, .23, 0, .08, 0];
+    const speed = [0, .16, 0, .08, 0];
     const inbound = bridge(start, [-.64, -.36, 0, 0, 0], turn, speed, 380);
     const settle = bridge(turn, speed, contact, quiet, 310);
-    function facing(t) {
-      const front = clamp((t - 230) / 50, 0, 1);
-      return [
-        { opacity: 0, transform: "none" },
-        { opacity: 1 - front, transform: "scaleX(-1)" },
-        { opacity: front, transform: "none" },
-      ];
-    }
-    animate(perch ? "land" : "greet", t => t < 380 ? inbound(t) : settle(t - 380), 690, facing, () => {
+    const path = t => t < 380 ? inbound(t) : settle(t - 380);
+    animate(perch ? "land" : "greet", path, 690, follow(path, 690, { airborne: true }), () => {
       clearFlight();
       if (sending && !perch) celebrate();
     });
@@ -328,7 +337,7 @@ window.takaTodoFlight = (() => {
     phase = "";
     if (!from || from[1] < 0 || from[1] > innerHeight) return;
     const path = swoop(from, homePose(), 480, Math.min(90, innerWidth * .23));
-    animate("return", path, 480, () => forward());
+    animate("return", path, 480, follow(path, 480));
     document.body.append(stage);
   }
 

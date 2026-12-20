@@ -71,6 +71,7 @@ function createCompanionUI() {
     const greeting = document.querySelector("#todo-greeting-text");
     if (greeting) greeting.textContent = active.greeting;
     root.style.setProperty("--companion-front", `url("${active.front}")`);
+    root.style.setProperty("--companion-profile", `url("${active.profile}")`);
     for (const mount of document.querySelectorAll<HTMLElement>("[data-companion-art]")) {
       if (mount.firstElementChild?.getAttribute("data-companion-id") !== active.id)
         mount.replaceChildren(clone(mount.dataset.companionArt));

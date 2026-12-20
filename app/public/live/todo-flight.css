@@ -196,8 +196,8 @@
   body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
     --orb-motion: paused;
   }
-  /* Keep the visible front artwork inside the paper through the pickup.
-     Two separate mascots or grip tracks would break the contact point. */
+  /* The same image stays anchored to the card by its feet. Preload the
+     profile off the image box and swap the two views at push-off. */
   body[data-authenticated] #page-todo #cards { --mobile-carry-trip: 1000ms; }
   body[data-authenticated] #page-todo .deliver.outgoing { --trip: var(--mobile-carry-trip); }
   body:not([data-authenticated]) #page-todo .deliver .hawk {
@@ -212,7 +212,8 @@
   }
   body[data-authenticated] #page-todo .deliver .todo-perched-bird {
     transform-origin: 50% 81%;
-    animation: clutch-mobile var(--trip) both;
+    background: var(--companion-profile) 60px center / contain no-repeat;
+    animation: clutch-mobile var(--trip) both, face-delivery var(--trip) steps(1, end) both;
   }
   #page-todo .skip-card { --trip: 760ms; }
   #page-todo .skip-card .hawk { animation: spring-kick var(--trip) both; }
@@ -274,10 +275,18 @@
   }
   to { transform: scale(.34,.32); }
 }
+@keyframes face-delivery {
+  0% { object-position: center; background-position: 60px center; }
+  20%, 100% { object-position: 60px center; background-position: center; }
+}
 @keyframes clutch-mobile {
-  0%, 100% { transform: translateX(-50%) scaleY(1); }
-  22% { transform: translateX(-50%) scaleY(.94); }
-  40% { transform: translateX(-50%) scaleY(1.06); }
+  0% { transform: translateX(-50%); }
+  15% { transform: translateX(-50%) rotate(6deg) scale(.96,.94); }
+  22% { transform: translateX(-50%) rotate(3deg) scale(.88,.91); }
+  35% { transform: translateX(-50%) rotate(-10deg) scale(1.09,1.15); }
+  48% { transform: translateX(-50%) rotate(-3deg) scale(1.13,1.09); }
+  63% { transform: translateX(-50%) rotate(-8deg) scale(1.2,1.24); }
+  100% { transform: translateX(-50%) rotate(-4deg) scale(1.36); }
 }
 @keyframes take-hold {
   0% { transform: translate(-50%, 10%); }
@@ -287,10 +296,13 @@
 }
 @keyframes spring-kick {
   0%, 100% { transform: translate(-50%, 10%); }
+  9% { transform: translate(-45%, 15%) rotate(4deg) scale(1.06,.91); }
   19% { transform: translate(-15%, -6%) rotate(14deg) scale(1.17); }
   32% { transform: translate(-42%, 10%) rotate(-22deg) scale(1.32); }
-  52% { transform: translate(30%, -9%) rotate(12deg) scale(1.16); }
-  85% { transform: translate(-55%, 14%) scale(1.06,.92); }
+  49% { transform: translate(17%, -22%) rotate(10deg) scale(1.15); }
+  62% { transform: translate(7%, -24%) rotate(8deg) scale(1.12); }
+  83% { transform: translate(-51%, 14%) scale(1.06,.92); }
+  92% { transform: translate(-50%, 7%) scale(.99,1.02); }
 }
 @keyframes strike {
   0%, 60% { transform: none; }
