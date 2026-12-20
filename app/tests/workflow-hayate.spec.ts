@@ -36,6 +36,7 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await expect(dataPanel).toBeHidden();
   await dataInfo.focus();
   await page.keyboard.press("Enter");
+  await expect(dataPanel).toBeVisible();
   await expect(dataPanel).toContainText("Gemini（Google）");
   await expect(dataPanel).toContainText("添付ファイルは送信しません");
   expect(sent).toEqual([]);
