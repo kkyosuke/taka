@@ -73,8 +73,8 @@ const pageSize = 25;
 // complete ordered (task, event revision) vector is unchanged. No input, task
 // bodies, IDs or provider responses are retained by the worker between turns.
 const historyHits = new Map<string, { expires: number; positions: number[] }>();
-async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: string, session?: string) {
-  if (!session || rows.length > 4096) return new Set(await searchHistory(db, actor, { q }));
+async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: string, session: string | undefined, projectId?: string) {
+  if (!session || rows.length > 4096) return new Set(await searchHistory(db, actor, { q }, projectId));
   const key = createHash("sha256").update(JSON.stringify([
     actor.userId, actor.boardId, session, q, rows.map(t => [t.id,t.version,t.latestEventId]),
   ])).digest("hex");
@@ -85,7 +85,7 @@ async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: s
   }
   const cached = historyHits.get(key);
   if (cached) return new Set(cached.positions.map(i => rows[i].id));
-  const matched = new Set(await searchHistory(db, actor, { q }));
+  const matched = new Set(await searchHistory(db, actor, { q }, projectId));
   const positions = rows.flatMap((t,i) => matched.has(t.id) ? [i] : []);
   if (historyHits.size >= 64) historyHits.delete(historyHits.keys().next().value!);
   historyHits.set(key, { expires: Date.now() + 60_000, positions });
@@ -94,10 +94,11 @@ async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: s
 
 // One actor, one request, one board snapshot. Never reuse a mutable board on
 // the next message, even if the model generates exactly the same arguments.
-export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: string) {
+export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: string, projectId?: string) {
   const today = jstDate(now);
   let snapshot: ReturnType<typeof listTasks> | undefined;
-  const tasks = () => snapshot ??= listTasks(db, actor, new URLSearchParams(), undefined, true);
+  const scope = new URLSearchParams(projectId ? { projectId } : undefined);
+  const tasks = () => snapshot ??= listTasks(db, actor, scope, undefined, true);
   const histories = new Map<string, Set<string>>();
   const details = new Map<number, Awaited<ReturnType<typeof readDetail>>>();
 
@@ -116,7 +117,7 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
     const group = f.group as keyof ReturnType<typeof hayateGroups> | undefined;
     const rows = group ? hayateGroups({tasks: all, today})[group] : all;
     const q = f.keyword && normalize(f.keyword);
-    if (q && !histories.has(q)) histories.set(q, await matchingEvents(db, actor, all, q, session));
+    if (q && !histories.has(q)) histories.set(q, await matchingEvents(db, actor, all, q, session, projectId));
     return rows.filter(t => {
       if (f.number && f.number !== t.number) return false;
       if (f.status && f.status !== t.status || f.priority && f.priority !== t.priority) return false;
