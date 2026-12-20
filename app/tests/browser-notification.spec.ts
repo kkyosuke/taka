@@ -1,6 +1,12 @@
+import { generateKeyPairSync } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { chromium, expect, test } from "@playwright/test";
+import { localDatabase } from "../src/server/db/local.ts";
+import { deliverPush } from "../src/server/notifications/push.ts";
+import { saveSchedule } from "../src/server/schedules/service.ts";
+import { setup } from "./workflow";
 
-test("Chromiumが実際のService Workerで固定文面の通知を1件表示する", async ({ baseURL }) => {
+test("ChromiumのService Workerが質問と定期タスクの未着手を区別する", async ({ baseURL }) => {
   // Exercise notifications outside incognito mode. Playwright creates and
   // removes a temporary, empty profile for this test.
   const context = await chromium.launchPersistentContext("", {
@@ -54,6 +60,54 @@ test("Chromiumが実際のService Workerで固定文面の通知を1件表示す
       for (const item of await (await navigator.serviceWorker.ready).getNotifications()) item.close();
     });
     await expect.poll(messages).toEqual([]);
+    const { agent } = await setup(page, "schedule-push");
+    const endpoint = "https://fcm.googleapis.com/fcm/send/test-schedule";
+    const register = (enabled: boolean) =>
+      page.request.post("/api/tasks/push", { headers: { origin }, data: { endpoint, enabled } });
+    expect((await register(true)).ok()).toBe(true);
+    const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    try {
+      // Use the real delivery queue and same-origin API. Only the external
+      // subscription and the hop from the provider to Chromium are simulated.
+      const db = localDatabase(sqlite);
+      const boardId = sqlite.prepare("SELECT board_id FROM agent WHERE id=?").get(agent.id)!.board_id as string;
+      const slot = Math.floor(Date.now() / 60_000) * 60_000 - 61 * 60_000;
+      const jst = new Date(slot + 9 * 3_600_000);
+      sqlite.prepare("UPDATE push_subscription SET registered_at=? WHERE endpoint=?").run(slot, endpoint);
+      const plan = await saveSchedule(db, { boardId, agentId: agent.id }, {
+        title: "非公開の予定",
+        brief: { goal: "点検", work: "点検", done: "報告" },
+        rule: { frequency: "daily", hour: jst.getUTCHours(), minute: jst.getUTCMinutes() },
+        time_zone: "Asia/Tokyo",
+      }, new Date(slot));
+      const id = sqlite.prepare("SELECT id FROM task WHERE schedule_id=?").get(plan.id)!.id;
+      const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
+      const sends: Request[] = [];
+      await deliverPush(db, JSON.stringify(key.export({ format: "jwk" })), origin, async (url, init) => {
+        sends.push(new Request(url, init));
+        return new Response(null, { status: 201 });
+      });
+      expect(sends.filter(r => r.url === endpoint).map(r => r.body)).toEqual([null]);
+      await context.serviceWorkers()[0].evaluate((endpoint) => {
+        const { registration } = globalThis as unknown as { registration: ServiceWorkerRegistration };
+        Object.defineProperty(registration.pushManager, "getSubscription", { value: async () => ({ endpoint }) });
+      }, endpoint);
+      await session.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data: "" });
+      await expect.poll(messages).toEqual([{
+        title: "TAKA",
+        body: "予定時刻から1時間以上、定期タスクが引き受けられていません。",
+        tag: "taka-schedule-" + id,
+      }]);
+      const consumed = await page.request.post("/api/tasks/push/notice", {
+        headers: { origin }, data: { endpoint },
+      });
+      expect(await consumed.json()).toEqual({ taskId: null });
+      await page.goto("/?launch=home#tasks/" + id);
+      await expect(page.getByRole("region", { name: "非公開の予定" })).toBeVisible();
+    } finally {
+      sqlite.close();
+      await register(false);
+    }
   } finally {
     await context.close();
   }

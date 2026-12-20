@@ -502,6 +502,30 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.deepEqual(await dispatch(), {sent:1,skipped:1,retry:0,failed:0});
   assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
   assert.equal(pushes.length,4);
+  // Backdate a device and occurrence. Exercise the deployed Cron route,
+  // subscription lookup and owner-only handoff without waiting an hour.
+  const slot = (Math.floor(Date.now() / 60000) - 61) * 60000;
+  const jst = new Date(slot + 9 * 3600000);
+  const scheduleId = crypto.randomUUID();
+  const occurrenceId = crypto.randomUUID();
+  await db.batch([
+    db.prepare("UPDATE push_subscription SET registered_at=? WHERE endpoint=?").bind(slot, endpoint),
+    db.prepare("INSERT INTO schedule(id,board_id,created_by,created_at) VALUES (?,?,?,?)")
+      .bind(scheduleId, stored.board_id, actor.id, slot),
+    db.prepare(`INSERT INTO schedule_revision
+      (schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,hour)
+      VALUES (?,?,?,?,1,'定期点検','非公開','Asia/Tokyo','daily',?,?)`)
+      .bind(scheduleId, slot, stored.board_id, actor.id, jst.getUTCMinutes(), jst.getUTCHours()),
+    db.prepare(`INSERT INTO task(id,board_id,title,description,created_at,schedule_id,revision_at,scheduled_at)
+      VALUES (?,?,'定期点検','非公開',?,?,?,?)`)
+      .bind(occurrenceId, stored.board_id, slot, scheduleId, slot, slot),
+  ]);
+  assert.deepEqual(await dispatch(), {sent:1,skipped:0,retry:0,failed:0});
+  assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
+  assert.equal(pushes.length,5);
+  const notice = async () => (await ownerPost("push/notice", {endpoint})).json();
+  assert.deepEqual(await notice(), {taskId:occurrenceId});
+  assert.deepEqual(await notice(), {taskId:null});
   for (const push of pushes) {
     assert.equal(push.method,"POST");
     assert.equal(push.body,"");

@@ -97,6 +97,7 @@ export const task = sqliteTable(
     index("task_board_time_idx").on(t.boardId, t.createdAt),
     index("task_project_idx").on(t.boardId, t.projectId),
     index("task_due_idx").on(t.boardId, t.scheduledAt),
+    index("task_schedule_due_idx").on(t.scheduledAt).where(sql`${t.scheduledAt} IS NOT NULL`),
     check("task_title", sql`length(trim(${t.title})) > 0`),
     check(
       "task_source",
