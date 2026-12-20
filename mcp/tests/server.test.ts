@@ -68,6 +68,16 @@ async function call(name: string, args: object, backend = tasks) {
   return result;
 }
 
+test("MCP 入力上限: 通常の検索は利用でき、予算を超える構造は扱わない", async () => {
+  assert.equal((await call("list_tasks", { q: "通常の検索" })).isError, undefined);
+  const result = await call("list_tasks", {
+    q: "通常の検索",
+    metadata: Array.from({ length: 256 }, () => "fixture"),
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /(?:256|too many|maximum input)/i);
+});
+
 test("定期実行回だけは初期化を読まなくても MCP の各ツール出力から実行方法が分かる", async () => {
   const occurrence = {
     id: "run",
