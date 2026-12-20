@@ -127,7 +127,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
   await profile.locator("summary").click();
   await profile.getByLabel("名前").fill("青空");
   await profile.getByRole("button", { name: "名前を保存" }).click();
-  await expect(profile.locator("strong")).toHaveText("青空");
+  await expect(profile.locator("summary strong")).toHaveText("青空");
   await expect(page.locator("#profile-name")).toHaveText("青空");
   await expect(profile.getByRole("status")).toHaveText("名前を保存しました。");
   await capture(page, "profile");
@@ -182,10 +182,13 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   const response = await page.request.get(endpoint);
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toContain("no-store");
-  expect(Object.keys(await response.json()).sort()).toEqual([
+  const settings = await response.json();
+  expect(settings.iconRevision).toBeNull();
+  expect(Object.keys(settings).sort()).toEqual([
     "boardId",
     "email",
     "history",
+    "iconRevision",
     "keys",
     "name",
     "plan",
