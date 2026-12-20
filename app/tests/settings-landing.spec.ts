@@ -449,7 +449,10 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       const personal = ["アカウント設定", "通知設定", "表示と振動"];
       const management = ["プロジェクト管理", "AIエージェント管理"];
       const items = [...personal, ...management, "ログアウト"];
-      await expect(popup.locator(".preferences-list :is(a,button)")).toHaveText(items);
+      const menuItems = width <= 800
+        ? [...personal, "ハヤテに聞く", ...management, "ログアウト"]
+        : items;
+      await expect(popup.locator(".preferences-list :is(a,button):visible")).toHaveText(menuItems);
       for (const [name, entries] of [["個人設定", personal], ["ボード管理", management]] as const) {
         const group = popup.getByRole("group", { name });
         await expect(group.getByRole("link")).toHaveText(entries);
