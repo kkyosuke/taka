@@ -1,15 +1,13 @@
-import { catalog, type Companion } from "./companions.ts";
+import { catalog, landscapeFor, type Companion } from "./companions.ts";
 
-function showScene(container: HTMLElement, { scene }: Companion) {
+function showScene(container: HTMLElement, companion: Companion, choice?: string) {
+  const { id, image } = landscapeFor(companion, choice);
   const style = container.style;
-  style.setProperty("--landscape", `url("${scene.landscape}")`);
-  style.setProperty("--landscape-preview", `url("${scene.landscape}#settings")`);
-  style.setProperty("--landscape-still", `url("${scene.landscape}#still")`);
-  style.setProperty("--landscape-preview-still", `url("${scene.landscape}#settings-still")`);
-  style.setProperty("--world-accent", scene.accent);
-  style.setProperty("--world-ink", scene.ink);
-  style.setProperty("--world-daylight", scene.daylight ?? "");
-  style.setProperty("--world-light", scene.nightLight ?? "none");
+  container.dataset.landscape = id;
+  style.setProperty("--landscape-preview", `url("${image}#settings")`);
+  style.setProperty("--landscape-preview-still", `url("${image}#settings-still")`);
+  style.setProperty("--world-accent", companion.accent);
+  style.setProperty("--world-ink", companion.ink);
 }
 
 // Authenticated board presentation only. Application data and the brand stay
@@ -18,10 +16,11 @@ function createCompanionUI() {
   const root = document.body;
   const { options, resolve, step } = catalog;
   const key = "taka.display.v1";
-  let saved: string | undefined;
-  try { saved = JSON.parse(localStorage.getItem(key) ?? "null")?.companion; }
+  let saved: { companion?: string; landscape?: string } | null = null;
+  try { saved = JSON.parse(localStorage.getItem(key) ?? "null"); }
   catch { /* An unavailable preference does not block loading the board. */ }
-  let active = resolve(saved);
+  let active = resolve(saved?.companion);
+  let landscape = saved?.landscape;
   let serial = 0;
 
   function clone(role = "front", id = active.id) {
@@ -64,7 +63,7 @@ function createCompanionUI() {
   function paint() {
     root.dataset.companion = active.id;
     root.dataset.companionIdle = active.idle;
-    showScene(root, active);
+    showScene(root, active, landscape);
     root.style.setProperty("--orb-background", active.orb.background);
     root.style.setProperty("--orb-horizon", `url("${active.orb.horizon}")`);
     root.style.setProperty("--orb-highlights", `url("${active.orb.highlights}")`);
@@ -86,9 +85,13 @@ function createCompanionUI() {
       node.title = node.dataset.companionTitle!.replace("{name}", active.name);
     }
   }
-  function choose(id: string) {
+  function choose(id: string, background: string) {
     const next = resolve(id);
-    if (next === active) return;
+    landscape = background;
+    if (next === active) {
+      showScene(root, active, landscape);
+      return;
+    }
     active = next;
     paint();
     document.dispatchEvent(new Event("taka-companion-change"));
