@@ -101,7 +101,8 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   expect(ask.status()).toBe(403);
   expect((await ask.json()).code).toBe("CONSENT_REQUIRED");
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/#tasks");
+  // A hash-only change would reuse the already loaded board and skip the server gate.
+  await page.goto("/?reconsent#tasks");
   await expect(
     page.getByRole("heading", { name: "改定内容のご確認" }),
   ).toBeVisible();
