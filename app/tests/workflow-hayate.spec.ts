@@ -370,7 +370,7 @@ test("回答中の連打は送信を重ねず、失敗した質問は再試行�
     await route.fulfill({status:503,json:{error:"一時エラー"}});
   }, { times: 1 });
   await page.goto("/?direct-retry#tasks");
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
   const field = dialog.getByRole("textbox");
   const submit = dialog.getByRole("button", { name: "質問する" });
