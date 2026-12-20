@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
-import { inquiryPage, listInquiries, readInquiry, sendInquiry } from "../../src/server/support/service.ts";
+import { inquiryPage, inquiryReplies, listInquiries, ownInquiries, readInquiry, sendInquiry, sendInquiryReply, supportInbox } from "../../src/server/support/service.ts";
 
 test("サポートの本人別重複、24時間の同時受付制限、本文を含めない一覧とページング", async (t) => {
   const sqlite = new DatabaseSync(":memory:");
@@ -40,4 +40,31 @@ test("サポートの本人別重複、24時間の同時受付制限、本文を
   assert.equal(second.hasNext, false);
   assert.ok(first.entries.every((row) => !Object.hasOwn(row, "body")));
   assert.equal(inquiryPage("700"), 1);
+});
+
+test("問い合わせ返信は管理者だけが記録でき、再送で重複せず本人と紐づく", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,name TEXT,emailVerified INTEGER,createdAt TEXT); CREATE TABLE session(userId TEXT)");
+  migrateDomain(sqlite);
+  for (const id of ["recipient", "other", "admin", "editor"])
+    sqlite.prepare("INSERT INTO user VALUES (?, ?, ?, 1, '2026-01-01')").run(id, id + "@example.test", id);
+  sqlite.exec("INSERT INTO operator(user_id, role, granted_at) VALUES ('admin','admin',0), ('editor','editor',0)");
+  const db = localDatabase(sqlite);
+  const inquiry = { id: randomUUID(), subject: "質問", body: "非公開本文" };
+  await sendInquiry(db, "recipient", inquiry);
+  await sendInquiry(db, "other", inquiry);
+  const data = { action: "support.reply", userId: "recipient", inquiryId: inquiry.id, id: randomUUID(), body: "非公開の返答" };
+  await assert.rejects(sendInquiryReply(db, "editor", data), { status: 403 });
+  const saved = await sendInquiryReply(db, "admin", data);
+  assert.deepEqual(await sendInquiryReply(db, "admin", data), saved);
+  await assert.rejects(sendInquiryReply(db, "admin", { ...data, body: "違う返答" }), { status: 409 });
+  assert.equal((await inquiryReplies(db, "recipient", inquiry.id))[0]?.body, data.body);
+  assert.deepEqual(await inquiryReplies(db, "other", inquiry.id), []);
+  assert.equal((await ownInquiries(db, "other", 1))[0]?.replied, false);
+  const replied = await supportInbox(db, new URLSearchParams({ filter: "replied" }));
+  assert.equal(replied.length, 1);
+  assert.equal(replied[0]?.userId, "recipient");
+  assert.equal(Object.hasOwn(replied[0], "body"), false);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM system_log WHERE code='support.reply'").get()?.n, 1);
 });
