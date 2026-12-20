@@ -37,7 +37,10 @@ async function setupPush(panel) {
     <p class="s-lead">AIからの質問と、予定から1時間たっても未着手の定期タスクを通知します。タスク名や本文は表示しません。</p>
     <div class="push-actions">
       <button class="s-primary" type="button" disabled>通知をオンにする</button>
-      <button class="s-primary" type="button" data-push-test hidden>テスト通知を送る</button>
+      <button class="s-primary" type="button" data-push-test hidden disabled>
+        <span class="push-test-full">テスト通知を送る</span>
+        <span class="push-test-short">テスト送信</span>
+      </button>
     </div>
     <p role="status" class="s-note"></p>`;
   panel.prepend(section);
@@ -103,8 +106,8 @@ async function setupPush(panel) {
       toggle.disabled = false;
       toggle.hidden = !remove && (blocked || !key);
       toggle.textContent = remove ? "通知をオフにする" : "通知をオンにする";
-      test.hidden = !enabled;
-      test.disabled = false;
+      test.hidden = blocked || !key;
+      test.disabled = !enabled;
       if (blocked)
         note.textContent = "端末またはブラウザの設定でTAKAの通知を許可し、画面を開き直してください。";
     }
