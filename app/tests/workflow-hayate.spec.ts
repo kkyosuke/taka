@@ -17,7 +17,7 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   await expect(submit).toBeVisible();
   await expect(submit).toBeDisabled();
   await expect(field).toHaveValue("");
-  expect(await field.getAttribute("placeholder")).toBeNull();
+  await expect(field).toHaveAttribute("placeholder", /^例：/);
   await expect(dialog.getByRole("button",{name:"音声入力"})).toBeVisible();
   await dialog.locator("img").evaluate((image:HTMLImageElement)=>image.decode());
   for (const width of [390,320,1280]) {

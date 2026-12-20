@@ -140,12 +140,13 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
     if (request.url().endsWith("/api/tasks/ask") && request.method() === "POST")
       payloads.push(request.postDataJSON().projectId);
   });
-  await page.goto("/#tasks");
+  await page.goto("/?project-composer#tasks");
   const launch = page.locator("#ask-hayate");
   await launch.click();
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
   const picker = dialog.getByRole("combobox", { name: "プロジェクト" });
+  await expect(picker.getByRole("option", { name: "画面改善" })).toBeAttached();
   await expect(picker).toHaveValue("");
   await capture(page, "hayate-project-b-unset");
   await field.fill("こんにちは");
