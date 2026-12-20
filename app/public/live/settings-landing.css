@@ -414,19 +414,23 @@
   overflow-wrap:anywhere;
 }
 
-.profile-icon-editor {
-  display:flex; align-items:flex-start; gap:12px; padding-block:8px 12px;
-}
-.profile-icon-editor .profile-icon-controls { min-width:0; }
-.profile-icon-controls > div { display:flex; flex-wrap:wrap; gap:6px; margin-block:4px; }
+.profile-icon-editor { display:grid; gap:6px; padding-block:8px 12px; }
+.profile-icon-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 #account-controls .profile-icon-editor .secondary, .profile-icon-editor .secondary {
   width:auto; min-height:44px; padding-inline:12px;
 }
 .profile-icon-editor input[hidden] { display:none !important; }
-.profile-icon-sample {
-  width:56px; height:56px; flex:0 0 56px; border-radius:50%; position:relative;
-  display:grid; place-items:center; background:#e7effd; color:#124b9e; font-weight:700;
+.profile-icon-actions .profile-icon-sample,
+.profile-icon-actions .profile-icon-clear {
+  width:44px; height:44px; min-width:44px; min-height:44px;
+  padding:0; border:0; border-radius:50%; display:grid; place-items:center;
+  color:var(--accent, #124b9e); background:var(--soft, #e7effd);
 }
+.profile-icon-actions .profile-icon-sample {
+  position:relative; overflow:hidden; font-weight:700;
+}
+.profile-icon-actions .profile-icon-clear { background:transparent; }
+.profile-icon-editor p { margin:0; }
 :is(.profile-icon-sample,#account-controls .account-avatar) > img {
   position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit;
 }

@@ -84,24 +84,25 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
 
   return (
     <section className="profile-icon-editor" aria-label="個人のアイコン">
-      <span className="profile-icon-sample" aria-hidden="true">
-        {initials}{src && <IconImage key={src} src={src} />}
-      </span>
-      <div className="profile-icon-controls">
-        <strong>個人のアイコン</strong>
-        <div>
-          <input ref={input} type="file" accept="image/jpeg,image/png" aria-label="アイコン画像" hidden
-            onChange={(event) => { void choose(event.currentTarget.files?.[0]); }} />
-          <button type="button" className="secondary" disabled={busy}
-            onClick={() => input.current?.click()}>画像を選ぶ</button>
-          {preview ? <>
-            <button type="button" className="secondary" disabled={busy} onClick={() => { void save(); }}>アイコンを保存</button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => setPreview(null)}>選択を取り消す</button>
-          </> : revision && <button type="button" className="secondary" disabled={busy}
-            onClick={() => { void save(true); }}>文字アイコンに戻す</button>}
-        </div>
-        {error ? <p role="alert">{error}</p> : notice && <p role="status">{notice}</p>}
+      <strong>個人のアイコン</strong>
+      <div className="profile-icon-actions">
+        <input ref={input} type="file" accept="image/jpeg,image/png" aria-label="アイコン画像" hidden
+          onChange={(event) => { void choose(event.currentTarget.files?.[0]); }} />
+        <button type="button" className="profile-icon-sample" aria-label="画像を選ぶ" disabled={busy}
+          onClick={() => input.current?.click()}>
+          <span aria-hidden="true">{initials}</span>{src && <IconImage key={src} src={src} />}
+        </button>
+        {(preview || revision) && <button type="button" className="profile-icon-clear" disabled={busy}
+          aria-label={preview ? "選択を取り消す" : "個人のアイコンを削除"}
+          onClick={() => { if (preview) setPreview(null); else void save(true); }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>}
+        {preview && <button type="button" className="secondary" disabled={busy}
+          onClick={() => { void save(); }}>アイコンを保存</button>}
       </div>
+      {error ? <p role="alert">{error}</p> : notice && <p role="status">{notice}</p>}
     </section>
   );
 }

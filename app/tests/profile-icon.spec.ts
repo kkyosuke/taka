@@ -9,7 +9,9 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
   await page.goto("/#account");
   await page.getByLabel("プロフィールを編集").click();
   const region = page.getByRole("region", { name: "個人のアイコン" });
-  const file = region.getByLabel("アイコン画像");
+  const choose = region.getByRole("button", { name: "画像を選ぶ" });
+  await expect(region.getByRole("button", { name: "個人のアイコンを削除" })).toHaveCount(0);
+  const [file] = await Promise.all([page.waitForEvent("filechooser"), choose.click()]);
   const png = new PNG({ width: 4, height: 2 });
   png.data.fill(170);
   await file.setInputFiles({ name: "test.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
@@ -20,7 +22,7 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
   await save.click();
   await expect(region.getByRole("status")).toHaveText("アイコンを保存しました。");
   await expect(header).toHaveJSProperty("naturalWidth", 128);
-  await capture(page, "personal-icon-saved-390");
+  await capture(page, "personal-icon-compact-390");
   const path = (await header.getAttribute("src"))!;
   expect((await page.request.get(path)).headers()["cache-control"]).toBe("private, no-store");
   const visitor = await browser.newContext();
@@ -35,7 +37,13 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
   await page.reload();
   await expect(header).toHaveJSProperty("naturalWidth", 128);
   await page.getByLabel("プロフィールを編集").click();
-  await region.getByRole("button", { name: "文字アイコンに戻す" }).click();
+  const clear = region.getByRole("button", { name: "個人のアイコンを削除" });
+  const iconBox = await choose.boundingBox();
+  const clearBox = await clear.boundingBox();
+  expect(iconBox).not.toBeNull();
+  expect(clearBox).not.toBeNull();
+  expect(clearBox!.x).toBeGreaterThanOrEqual(iconBox!.x + iconBox!.width);
+  await clear.click();
   await expect(region.getByRole("status")).toHaveText("文字アイコンに戻しました。");
   await expect(header).toHaveCount(0);
   expect((await page.request.get(path)).status()).toBe(404);
