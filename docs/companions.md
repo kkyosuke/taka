@@ -28,6 +28,7 @@ export const catalog = createCatalog([hayate, nagi, sora], hayate.id);
 | 項目 | 用途 |
 | --- | --- |
 | `front` / `profile` | 正面は着地・設定・オーブ・質問で共用する。横向きは右向きを基準に、左へ飛ぶときに反転する。 |
+| `profileGrip` | カードの上端に足を合わせる横向き画像の上下補正量。54pxの枠で測り、下向きを正とする。省略時は0px。 |
 | `courier` | オーブとカード運搬専用の既存SVGテンプレートID。省略時は正面を使う。 |
 | `greeting` / `cheer` | 返信待ち0件の挨拶と、最後の返信成功時の短いお祝い。 |
 | `scene` | `app/public/live/` に置く風景SVGと文字・アクセントの色。設定の背景は同じSVGに `#settings` を付けて読み込む。必要なら `:target` でタイトルや相棒を避ける。任意の `daylight` は晴れ・時刻のみの昼の空、`nightLight` は夜の灯り。 |
@@ -35,7 +36,7 @@ export const catalog = createCatalog([hayate, nagi, sora], hayate.id);
 | `idle` | `wave` は羽ばたき、`sway` はゆったりした揺れ。 |
 | `takeoff` / `celebrate` | [飛び出しとお祝い](../app/src/ui/companion-effects.ts) はそれぞれ独立して指定できる。独自の演出は `Takeoff` と `Celebrate` で実装する。 |
 
-翼・頭・脚の共通フックは `.hayate-flap`、`.hayate-wave`、`.hayate-nod`、`.hayate-feet`。支点が異なる場合は素材側で指定する。インラインSVGは `takaCompanion.clone(role)` がID参照を複製ごとに分離する。
+翼・頭・脚の共通フックは `.hayate-flap`、`.hayate-wave`、`.hayate-nod`、`.hayate-feet`。支点が異なる場合は素材側で指定する。高さが832単位と異なる素材は、ルートSVGの `--pose-unit` を「viewBoxの高さ ÷ 832」pxにする。蹴る片足は線も含めて `.kick-foot` にまとめる。インラインSVGは `takaCompanion.clone(role)` がID参照を複製ごとに分離する。
 
 動く背景には `prefers-reduced-motion: no-preference` を指定する。埋め込みSVGまで端末の設定が伝わらない場合に備え、`#still` と `#settings-still` の指定でも静止させる。飛び出しの装飾は渡されたレイヤーに置き、お祝いは着地した本人のSVGを動かして再生したアニメーションをすべて返す。表示条件、着地先、途中離脱時の後始末はTodo側が受け持つ。
 

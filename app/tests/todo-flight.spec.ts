@@ -307,3 +307,66 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await expect(page).toHaveURL(/#tasks$/);
   await expect(greeting).toBeHidden();
 });
+
+test("オーブに戻る途中でTodoを開き直しても同じ位置と姿勢から飛ぶ", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.231" });
+  await login(page, "todo-interrupt@example.test");
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.closest(".todo-flight-stage")) animation.pause();
+      return animation;
+    };
+  });
+  await page.locator('nav a[href="#tasks"]').tap();
+  const bird = page.locator(".todo-flight-bird");
+  await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "return");
+  const pose = (ms: number) => bird.evaluate((node, at) => {
+    for (const a of node.getAnimations({ subtree: true })) a.currentTime = at;
+    const box = node.getBoundingClientRect();
+    const face = Array.from(node.querySelectorAll<HTMLElement>("[data-facing]"))
+      .find(el => getComputedStyle(el).opacity === "1");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, size: box.height, face: face?.dataset.facing };
+  }, ms);
+  const mid = await pose(180);
+  expect(mid.face).toBe("right");
+  await page.locator("nav .home-icon").tap();
+  await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "greet");
+  const start = await pose(0);
+  expect(start.face).toBe(mid.face);
+  for (const key of ["x", "y", "size"] as const) expect(start[key]).toBeCloseTo(mid[key], 1);
+  await bird.evaluate(el => el.getAnimations()[0].finish());
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+});
+
+test("初回の横絵が失敗しても正面を保ち、通信復帰時に旋回中の横絵を取り直す", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.232" });
+  await login(page, "todo-profile-retry@example.test");
+  const pending = gate();
+  const profile = "**/brand/hayate-profile.svg";
+  await page.route(profile, request => request.abort());
+  await page.route(route, async request => {
+    await pending.waiting;
+    await request.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/?profile-retry#todo");
+    const stage = page.locator(".todo-flight-stage");
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+    const images = stage.locator('[data-facing="right"], [data-facing="left"]');
+    const sources = () => images.evaluateAll(nodes => nodes.map(node =>
+      (node as HTMLImageElement).naturalWidth ? node.getAttribute("src") : null));
+    await expect.poll(sources).toEqual(["/brand/mascot.svg", "/brand/mascot.svg"]);
+    await page.unroute(profile);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(sources).toEqual(["/brand/hayate-profile.svg", "/brand/hayate-profile.svg"]);
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+  } finally {
+    pending.release();
+  }
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+});

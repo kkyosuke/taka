@@ -26,6 +26,7 @@ window.takaTodoFlight = (() => {
     const image = button === replay
       ? replay.querySelector(".hayate-lift") : button.previousElementSibling;
     if (!image) return;
+    prepareProfile();
     stopReaction();
     if (button === replay && !reducedMotion.matches) {
       // Keep the greeting’s existing wave while adding the same hop as the perch.
@@ -78,23 +79,33 @@ window.takaTodoFlight = (() => {
   let profileImage;
   function prepareProfile() {
     const { profile } = companion.current;
-    if (!phone.matches || reducedMotion.matches || profileImage?.getAttribute("src") === profile) return;
+    if (!phone.matches || reducedMotion.matches) return;
+    if (profileImage?.getAttribute("src") === profile) return profileImage;
     const image = new Image();
     profileImage = image;
+    todo.style.removeProperty("--profile-grip");
+    image.onerror = () => {
+      if (image === profileImage) profileImage = undefined;
+    };
     todo.style.setProperty("--companion-profile", "var(--companion-front)");
     image.onload = () => {
       if (image !== profileImage) return;
       todo.style.setProperty("--companion-profile", `url("${profile}")`);
+      todo.style.setProperty("--profile-grip", (companion.current.profileGrip ?? 0) + "px");
       for (const face of faces ?? []) {
-        if (face.dataset.companionImage === "profile") face.src = profile;
+        if (face.dataset.facing !== "front") face.src = profile;
       }
     };
     image.src = profile;
+    return image;
   }
   prepareProfile();
+  window.addEventListener("online", prepareProfile);
+  cards.addEventListener("submit", prepareProfile, true);
 
   function ensureBird() {
     if (stage) return;
+    prepareProfile();
     stage = document.createElement("div");
     stage.className = "todo-flight-stage";
     stage.setAttribute("aria-hidden", "true");
@@ -104,10 +115,10 @@ window.takaTodoFlight = (() => {
       const image = new Image(birdSize, birdSize);
       image.className = "todo-flight-face";
       image.dataset.facing = side;
-      const companion = window.takaCompanion.current;
-      const view = side === "front" ? "front" : "profile";
-      image.dataset.companionImage = view;
-      image.src = view === "profile" && !profileImage?.naturalWidth ? companion.front : companion[view];
+      // These transient layers own their fallback. A later DOMContentLoaded
+      // repaint of the persistent artwork must not assign an unready URL.
+      image.src = side !== "front" && profileImage?.naturalWidth
+        ? companion.current.profile : companion.current.front;
       image.alt = "";
       image.draggable = false;
       bird.append(image);
@@ -224,7 +235,7 @@ window.takaTodoFlight = (() => {
     Promise.allSettled(trail.getAnimations({subtree:true}).map(a => a.finished)).then(() => trail.remove());
   }
 
-  function launch() {
+  function launch(fromCenter) {
     const top = header.getBoundingClientRect().bottom;
     const bottom = nav.getBoundingClientRect().top || innerHeight;
     const [x] = center(todo.getBoundingClientRect());
@@ -245,7 +256,14 @@ window.takaTodoFlight = (() => {
       return viewsFor(horizontal < 0 ? -1 : 1, pitch, .78 + .22 * Math.abs(horizontal));
     };
     const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
-    flyFromOrb("launch", arc(0), velocity, () => animate("orbit", arc, duration, orientation));
+    const orbit = () => animate("orbit", arc, duration, orientation);
+    if (motion) return redirect("resume", arc(0), velocity, orbit);
+    if (fromCenter) {
+      // Settings and the question dialog return to the static loading bird.
+      const path = bridge(pose(innerWidth / 2, innerHeight / 2, 1), quiet, arc(0), velocity, 240);
+      return animate("resume", path, 240, follow(path, 240, { toOrbit: true }), orbit);
+    }
+    flyFromOrb("launch", arc(0), velocity, orbit);
   }
 
   function currentFlight() {
@@ -279,19 +297,28 @@ window.takaTodoFlight = (() => {
       // A tab switch can already have data. Skip the loading loop.
       return flyFromOrb(kind, contact);
     }
-    // The result may arrive before takeoff finishes. Do not paint the
-    // yet-to-be-flown part of the loading path after changing destination.
+    redirect(kind, contact);
+  }
+
+  // Reuse the same stage on a direction change. Read the exact rendered pose
+  // before moving the layer between Todo and the viewport.
+  function redirect(kind, contact, endSpeed = quiet, onArrival) {
     stage.querySelector(".todo-trail")?.remove();
     const [start, velocity] = currentFlight();
-    const duration = clamp(180 + Math.hypot(x - start[0], y - start[1]) * .36, 240, 400);
+    const distance = Math.hypot(contact[0] - start[0], contact[1] - start[1]);
+    const duration = clamp(180 + distance * .36, 240, 400);
     const views = faces.map((image) => {
       const style = getComputedStyle(image);
       return { opacity: Number(style.opacity), transform: style.transform };
     });
     // Keep all three starting opacities, even when a fast result interrupts
     // takeoff before the first profile is visible.
-    const path = bridge(start, velocity, contact, quiet, duration);
-    animate(kind, path, duration, follow(path, duration, { initial: views, airborne: true }));
+    const path = bridge(start, velocity, contact, endSpeed, duration);
+    const parent = kind === "return" ? document.body : todo;
+    if (stage.parentNode !== parent) parent.append(stage);
+    animate(kind, path, duration, follow(path, duration, {
+      initial: views, airborne: true, toOrbit: kind === "resume",
+    }), onArrival);
   }
 
   let celebration;
@@ -356,38 +383,63 @@ window.takaTodoFlight = (() => {
     stopReaction();
     stopCelebrating();
     if (!inTodo || !phone.matches || reducedMotion.matches || document.hidden || detailIsOpen()) return;
+    phase = "";
+    if (motion) return redirect("return", homePose());
     // Editing a reply stops the flight, but the perched bird is still there.
     const resting = todo.hasAttribute("data-todo-compact")
-      ? replay.querySelector(".hayate-lift") : destination("card");
+      ? replay.querySelector(".hayate-lift") : destination("card") || cards.querySelector(".paused img");
     const rect = resting?.getBoundingClientRect();
-    const from = motion ? currentFlight()[0] : rect?.width && pose(...center(rect), rect.width / birdSize);
-    clearFlight();
-    phase = "";
+    const from = rect?.width && pose(...center(rect), rect.width / birdSize);
     if (!from || from[1] < 0 || from[1] > innerHeight) return;
     const path = swoop(from, homePose(), 480, Math.min(90, innerWidth * .23));
     animate("return", path, 480, follow(path, 480));
     document.body.append(stage);
   }
 
+  function takeOver() {
+    const bounds = bird?.getBoundingClientRect();
+    stopReaction();
+    stopCelebrating();
+    clearFlight();
+    phase = "";
+    return bounds;
+  }
+
+  let resumeAtCenter = false;
+  function resumeLoading() {
+    if (!todo.hidden && !motion && cards.dataset.todoState === "loading") {
+      phase = "";
+      resumeAtCenter = true;
+    }
+    update();
+  }
+
   function render() {
+    const fromCenter = resumeAtCenter;
+    resumeAtCenter = false;
     const entering = !inTodo && !todo.hidden;
     inTodo = !todo.hidden;
-    if (window.takaPwaStartup?.suppressTodoFlight?.()) return;
-    const enabled = phone.matches && !reducedMotion.matches && !document.hidden;
-    if (!inTodo && enabled && stage?.dataset.phase === "return") return;
-    if (stage?.dataset.phase === "return") clearFlight();
-    const allowed = enabled && inTodo && !answered && !detailIsOpen() &&
-      !document.body.hasAttribute("data-settings-flight") &&
+    const suppress = window.takaPwaStartup?.suppressTodoFlight?.();
+    if (!phone.matches || reducedMotion.matches || document.hidden ||
+        document.body.hasAttribute("data-settings-flight")) {
+      takeOver();
+      return;
+    }
+    if (suppress || (!inTodo && stage?.dataset.phase === "return")) return;
+    const allowed = inTodo && !answered && !detailIsOpen() &&
       !document.querySelector("dialog[open]") &&
       !cards.contains(document.activeElement) && !document.body.classList.contains("todo-keyboard-open");
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"
       : cards.querySelector(".deck:not(.outgoing) article.card") ? "card"
       : todo.hasAttribute("data-todo-compact") ? "zero" : "";
     if (next !== "zero") stopCelebrating();
-    if (phase === next) return;
+    if (phase === next) {
+      if (stage?.dataset.phase === "return") clearFlight();
+      return;
+    }
     const arriving = entering || (phase === "loading" && motion);
     phase = next;
-    if (next === "loading") launch();
+    if (next === "loading") launch(fromCenter);
     else if (next && arriving) land(next);
     else clearFlight();
   }
@@ -420,5 +472,5 @@ window.takaTodoFlight = (() => {
     clearFlight();
     prepareProfile();
   });
-  return { update, leave, afterCard };
+  return { update, leave, afterCard, resumeLoading, takeOver, prepareProfile, follow, bridge };
 })();

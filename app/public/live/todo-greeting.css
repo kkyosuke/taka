@@ -243,16 +243,17 @@
   51% { transform: rotate(10deg); }
   74% { transform: rotate(37deg); }
 }
+/* Distances are in the artwork's user units (832 high for Hayate). */
 @keyframes hayate-nod {
   18%, 31% { transform: rotate(-8deg); }
   45% { transform: none; }
-  57% { transform: translateY(26px) rotate(5deg); }
+  57% { transform: translateY(calc(26 * var(--pose-unit, 1px))) rotate(5deg); }
   70% { transform: rotate(1deg); }
 }
 @keyframes hayate-feet {
-  28% { transform: translateY(18px) rotate(-4deg); }
-  57% { transform: translateY(-6px) rotate(3deg); }
-  84% { transform: translateY(6px); }
+  28% { transform: translateY(calc(18 * var(--pose-unit, 1px))) rotate(-4deg); }
+  57% { transform: translateY(calc(-6 * var(--pose-unit, 1px))) rotate(3deg); }
+  84% { transform: translateY(calc(6 * var(--pose-unit, 1px))); }
 }
 @keyframes hayate-thrust { 50% { transform: scaleY(.56); opacity: .53; } }
 @keyframes hayate-hello {

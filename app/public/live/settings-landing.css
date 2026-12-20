@@ -63,6 +63,19 @@
   width:87.5px;
   pointer-events:none;
 }
+.settings-traveler > img {
+  position:absolute;
+  top:0;
+  left:50%;
+  translate:-50% 0;
+  width:100px;
+  height:100px;
+  visibility:hidden;
+}
+.settings-traveler:is([data-facing=left],[data-facing=right]) {
+  & > img { visibility:visible; }
+  & > svg { visibility:hidden; }
+}
 :is(.settings-hayate,.settings-traveler) svg {
   position:relative;
   display:block;
