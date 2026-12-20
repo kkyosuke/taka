@@ -114,3 +114,42 @@ test("PCのドラッグは中断で元に戻り、ドロップで確定する", 
   await expect(steps.first()).toHaveValue("工程20");
   await expect(steps.last()).toHaveValue("工程19");
 });
+
+
+test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await setup(page, "plan-width");
+  await page.goto("/#schedules");
+  for (const title of ["朝の点検", "午後の振り返りと次に進めることの整理"]) {
+    await page.getByRole("button", { name: "定期予定を追加" }).click();
+    const form = page.locator(".plan-form");
+    for (const [name, value] of Object.entries({ title, goal: "状況を確認", work: "記録を読む", done: "結果を報告" })) {
+      await form.locator(`[name=${name}]`).fill(value);
+    }
+    await form.getByRole("button", { name: "保存する" }).click();
+    await expect(page.locator("#plans .plan").filter({ hasText: title })).toBeVisible();
+  }
+  const plans = page.locator("#plans");
+  const cards = plans.locator(".plan");
+  const aligned = () => plans.evaluate((list) => {
+    const { left, right } = list.getBoundingClientRect();
+    return [...list.querySelectorAll(".plan")].every((card) => {
+      const box = card.getBoundingClientRect();
+      return Math.abs(box.left - left) < 1 && Math.abs(box.right - right) < 1;
+    });
+  });
+  await expect(cards).toHaveCount(2);
+  await expect.poll(aligned).toBe(true);
+  await capture(page, "schedule-equal-width-pc");
+  await cards.first().locator("summary").click();
+  await expect(cards.first()).toHaveAttribute("open", "");
+  await expect.poll(aligned).toBe(true);
+  await page.locator("#active").getByRole("button", { name: /停止中/ }).click();
+  await expect(plans.getByText("該当する予定はありません。")).toBeVisible();
+  await page.locator("#active").getByRole("button", { name: /有効/ }).click();
+  await expect(cards).toHaveCount(2);
+  await expect.poll(aligned).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(aligned).toBe(true);
+  await capture(page, "schedule-equal-width-mobile");
+});
