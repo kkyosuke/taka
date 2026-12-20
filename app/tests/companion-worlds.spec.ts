@@ -149,3 +149,34 @@ for (const coast of [false, true]) {
     }
   });
 }
+
+test("アカネの花畑を設定でプレビューし、保存後のTodoにも表示する", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await setup(page, "akane-flower-field");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+    companion: "nagi", theme: "light", sky: "off", haptics: false,
+  })));
+  await page.goto("/?flower-field#todo");
+  const greeting = page.locator("#todo-greeting-text");
+  const landscape = () => page.locator("#todo-compact-status").evaluate(el =>
+    getComputedStyle(el, "::before").backgroundImage);
+  await expect(greeting).toHaveText("ひと休みしよう。");
+  expect(await landscape()).toContain("settings-coast.svg#still");
+  await page.getByRole("button", { name: "設定を開く" }).click();
+  await page.locator("[data-display]:visible").click();
+  const picker = page.getByRole("group", { name: "相棒キャラクター" });
+  await picker.getByRole("button", { name: "次のキャラクター" }).click();
+  await expect(picker.getByRole("status")).toHaveText("アカネ");
+  await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-flower-field\.svg#settings-still/);
+  await expect(page.locator("body")).toHaveAttribute("data-companion", "nagi");
+  await page.getByRole("button", { name: "この端末に保存" }).click();
+  await expect(greeting).toHaveText("ひと息つこう！");
+  expect(await landscape()).toContain("settings-flower-field.svg#still");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.reload();
+  await expect(greeting).toHaveText("ひと息つこう！");
+  expect(await landscape()).toContain("settings-flower-field.svg#still");
+  const asset = await page.request.get("/live/settings-flower-field.svg");
+  expect(asset.ok()).toBeTruthy();
+  expect(asset.headers()["content-type"]).toContain("image/svg+xml");
+});

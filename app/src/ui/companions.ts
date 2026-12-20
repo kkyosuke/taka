@@ -61,7 +61,7 @@ export const akane: Companion = {
   id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg",
   greeting: "ひと息つこう！", cheer: "きらっと完了！",
   scene: {
-    landscape: "/live/settings-hills.svg", accent: "#aa275f", ink: "#772145",
+    landscape: "/live/settings-flower-field.svg", accent: "#aa275f", ink: "#772145",
     daylight: "linear-gradient(#ffa9ca, #ffd7d9 55%, #fff1d6)",
   },
   orb: {
