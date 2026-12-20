@@ -16,6 +16,18 @@ test("スマホTodoの待機中の相棒が小さく跳ね、返信や設定は�
   expect(await greeting.evaluate(el =>
     el.getAnimations({ subtree: true }).some(a => a.id === "todo-companion-hop")
   )).toBe(true);
+  const hop = await greeting.locator(".hayate-lift").evaluate(el => {
+    const motion = el.getAnimations().find(a => a.id === "todo-companion-hop")!;
+    const sample = (ms: number) => {
+      motion.currentTime = ms;
+      return [getComputedStyle(el).backgroundPositionX, getComputedStyle(el.querySelector("svg")!).clipPath];
+    };
+    return [sample(210), sample(420)];
+  });
+  expect(hop[0][0]).toBe("50%");
+  expect(hop[0][1]).not.toBe("none");
+  expect(hop[1][0]).not.toBe("50%");
+  expect(hop[1][1]).toBe("none");
   await expect(greeting).not.toHaveAttribute("data-todo-reacting");
   expect(await preferences()).toBe(before);
   await expect(page.locator("dialog[open]")).toHaveCount(0);

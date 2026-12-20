@@ -33,12 +33,16 @@ window.takaTodoFlight = (() => {
         animation.currentTime = 0;
     }
     button.dataset.todoReacting = "";
+    // The perch is an img, the greeting an inline SVG. Switch the artwork
+    // on the hop's own timeline so cancelling also restores the front.
+    const front = { "--hop-side": "160px", "--hop-front": "center", "--hop-clip": "none" };
+    const profile = { "--hop-side": "center", "--hop-front": "160px", "--hop-clip": "inset(50%)" };
     const move = reducedMotion.matches ? undefined : image.animate([
       { translate: "0", rotate: "0deg", scale: "1", easing: "ease-in" },
-      { translate: "-2px 2px", rotate: "-5deg", scale: "1.06 .9", offset: .16, easing: "ease-out" },
-      { translate: "0 -9px", rotate: "2deg", scale: ".97 1.05", offset: .26, easing: "ease-out" },
-      { translate: "4px -17px", rotate: "6deg", scale: "1", offset: .47, easing: "ease-in" },
-      { translate: "0 1px", rotate: "-2deg", scale: "1.06 .92", offset: .78, easing: "ease-out" },
+      { ...front, translate: "-2px 2px", rotate: "-5deg", scale: "1.06 .9", offset: .16, easing: "ease-out" },
+      { ...profile, translate: "1px -9px", rotate: "-12deg", scale: ".97 1.05", offset: .26, easing: "ease-out" },
+      { ...profile, translate: "8px -17px", rotate: "3deg", scale: "1", offset: .47, easing: "ease-in" },
+      { ...front, translate: "0 1px", rotate: "-2deg", scale: "1.06 .92", offset: .78, easing: "ease-out" },
       { translate: "0 -2px", rotate: "0deg", scale: ".99 1.02", offset: .9 },
       { translate: "0", rotate: "0deg", scale: "1" },
     ], 500);
@@ -167,6 +171,7 @@ window.takaTodoFlight = (() => {
     return t => {
       const u = t / duration;
       if (initial && t <= 2) return initial;
+      if (toOrbit && t === duration) return viewsFor(1);
       if (!airborne && u < .09) return viewsFor(0, 0, 1, `scaleX(${1 - u * 1.6})`);
       if (!toOrbit && u >= .84) {
         // Open out to brake, compress briefly on contact and recover.
@@ -177,7 +182,9 @@ window.takaTodoFlight = (() => {
       const [x0, y0] = path(Math.max(0, t - 8));
       const [x1, y1] = path(Math.min(duration, t + 8));
       const dx = x1 - x0, dy = y1 - y0;
-      const pitch = Math.atan2(dy, Math.abs(dx)) * 20;
+      // Level the beak before changing sides so a steep climb cannot
+      // reverse its tilt by 60 degrees in a single frame.
+      const pitch = Math.atan2(dy, Math.abs(dx)) * 20 * Math.min(1, Math.abs(dx) / 1.4);
       const width = .8 + .2 * Math.min(1, Math.abs(dx) / 3);
       return viewsFor(dx < 0 ? -1 : 1, pitch, width);
     };
@@ -214,7 +221,8 @@ window.takaTodoFlight = (() => {
     const orientation = (t) => {
       const u = 2 * Math.PI * (t % duration) / duration - Math.PI / 2;
       const horizontal = -Math.sin(u), vertical = Math.cos(u);
-      return viewsFor(horizontal < 0 ? -1 : 1, 22 * vertical, .78 + .22 * Math.abs(horizontal));
+      const pitch = 22 * vertical * Math.min(1, Math.abs(horizontal) / .22);
+      return viewsFor(horizontal < 0 ? -1 : 1, pitch, .78 + .22 * Math.abs(horizontal));
     };
     const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
     flyFromOrb("launch", arc(0), velocity, () => animate("orbit", arc, duration, orientation));

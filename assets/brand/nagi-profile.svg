@@ -6,7 +6,7 @@
     }
     @keyframes beat {
       0%, 100% { transform: rotate(17deg); }
-      42% { transform: rotate(-51deg) scale(.98,1); }
+      42% { transform: rotate(-51deg) scale(.85,.94); }
       70% { transform: rotate(-17deg) scale(.88,.93); }
     }
   </style>

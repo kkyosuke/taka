@@ -196,6 +196,14 @@
   body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
     --orb-motion: paused;
   }
+  #page-todo .deck:not(.outgoing) .todo-perched-bird:has(+ [data-todo-reacting]),
+  #todo-greeting-replay[data-todo-reacting] .hayate-lift {
+    background: var(--companion-profile) var(--hop-side, 160px) center / contain no-repeat;
+    object-position: var(--hop-front, center) center;
+  }
+  #todo-greeting-replay[data-todo-reacting] .hayate-lift svg {
+    clip-path: var(--hop-clip, none);
+  }
   /* The same image stays anchored to the card by its feet. Preload the
      profile off the image box and swap the two views at push-off. */
   body[data-authenticated] #page-todo #cards { --mobile-carry-trip: 1000ms; }
