@@ -174,6 +174,29 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
 });
 
+test("Chrome Beta・Devで非対応とされた購読を、設定を開き直してそのまま保存できる", async ({ page }) => {
+  await setup(page, "push-chrome-beta");
+  await browser(page, "default", "https://jmt17.google.com/fcm/send/test-beta:device");
+  const section = page.locator(".device-push");
+  const enable = section.getByRole("button", { name: "通知をオンにする" });
+  await expect(enable).toBeEnabled();
+  // Simulate the old server rejecting both the save and its follow-up check.
+  const path = "**/api/tasks/push";
+  await page.route(path, route => route.fulfill({
+    status: 400, json: { code: "PUSH_ENDPOINT_UNSUPPORTED" },
+  }));
+  await enable.click();
+  await expect(section.getByRole("status")).toContainText("このブラウザの通知サービスには対応していません");
+  await page.unroute(path);
+  await page.reload();
+  await enable.click();
+  await expect(section.locator("small")).toHaveText("オン");
+  await page.reload();
+  await expect(section.getByRole("button", { name: "テスト送信" })).toBeEnabled();
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+  await capture(page, "push-chrome-beta");
+});
+
 test("端末で通知を拒否した場合もメール通知を操作できる", async ({ page }) => {
   await setup(page, "push-opt-out");
   await browser(page, "denied");
