@@ -53,7 +53,7 @@
     border: 0;
     border-radius: 27px;
     filter: drop-shadow(0 5px 8px #265db115);
-    font-size: 21px;
+    font-size: calc(21px * var(--taka-text-scale, 1));
     letter-spacing: .05em;
     color: var(--world-ink);
   }
@@ -144,7 +144,7 @@
     align-items: center;
     justify-content: center;
     gap: 7px;
-    font-size: 17px;
+    font-size: calc(17px * var(--taka-text-scale, 1));
     font-weight: 700;
   }
   #todo-greeting-count svg { stroke: none; }
@@ -157,7 +157,7 @@
   #todo-compact-help {
     color: #415f84;
     margin: 8px auto 0;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     text-wrap: balance;
   }
   #todo-compact-actions {
@@ -173,7 +173,7 @@
     min-height: 45px;
     padding-inline: 21px;
     color: #114ec4;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     font-weight: 700;
     border-radius: 23px;
     background: #fffffff2;
@@ -183,7 +183,7 @@
 }
 @media (max-width: 800px) and (max-height: 740px) {
   #todo-compact-status { padding: 44px 0 65px; }
-  .todo-compact-banner h2 { min-height: 49px; font-size: 19px; }
+  .todo-compact-banner h2 { min-height: 49px; font-size: calc(19px * var(--taka-text-scale, 1)); }
   .hayate-scene { height: 176px; }
   #todo-greeting-replay { top: 23px; width: 128px; height: 128px; }
   #todo-compact-actions { margin-top: 8px; }
@@ -193,7 +193,7 @@
   .hayate-scene { height: 133px; }
   .hayate-scene::after { bottom: 2px; }
   #todo-greeting-replay { top: 19px; width: 99px; height: 99px; }
-  #todo-compact-help { margin-top: 2px; font-size: 13px; }
+  #todo-compact-help { margin-top: 2px; font-size: calc(13px * var(--taka-text-scale, 1)); }
   #todo-compact-actions { margin-top: 6px; }
 }
 

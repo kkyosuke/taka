@@ -2,13 +2,23 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion} = form.elements;
+  const {theme, region, haptics, companion, textSize} = form.elements;
   const weather = form.elements.sky;
+  const typePreview = form.querySelector(".text-size-preview");
+  // Keep existing string IDs in saved settings; the native range uses numbered stops.
+  const textStops = [...form.querySelectorAll("#text-size-stops option")];
+  const textById = new Map(textStops.map(stop => [stop.dataset.size, stop]));
+  const textByValue = new Map(textStops.map(stop => [stop.value, stop]));
+  const defaultStop = textByValue.get(textSize.defaultValue);
+  const pickText = () => textByValue.get(textSize.value) ?? defaultStop;
+  function setTextScale(node, size) {
+    node.style.setProperty("--taka-text-scale", (textById.get(size) ?? defaultStop).dataset.scale);
+  }
   const output = form.querySelector("output");
   const character = window.takaCompanion;
   const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
-  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id};
+  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id, textSize:defaultStop.dataset.size};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -16,6 +26,7 @@
       if (Array.from(select.options).some(o => o.value === saved?.[select.name]))
         preferences[select.name] = saved[select.name];
     }
+    if (textById.has(saved?.textSize)) preferences.textSize = saved.textSize;
     if (typeof saved?.haptics === "boolean") preferences.haptics = saved.haptics;
   } catch { /* Private browsing can disable storage. */ }
 
@@ -24,6 +35,10 @@
   let report = "";
   let nextCheck = 0;
   function preview() {
+    const stop = pickText();
+    textSize.setAttribute("aria-valuetext", stop.label);
+    form.querySelector("#text-size-current").textContent = stop.label;
+    setTextScale(typePreview, stop.dataset.size);
     form.querySelector("[data-district]").hidden = weather.value !== "forecast";
     output.textContent = region.value === preferences.region ? report : "";
   }
@@ -99,6 +114,7 @@
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
+    textSize.value = textById.get(preferences.textSize).value;
     companion.value = preferences.companion;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
@@ -110,16 +126,18 @@
   }
   form.addEventListener("display-settings", showPreferences);
   if (form.closest("#settings-content")) showPreferences();
+  textSize.addEventListener("input", preview);
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
     preferences = {
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
-      companion:character.normalize(companion.value),
+      companion:character.normalize(companion.value), textSize:pickText().dataset.size,
     };
     character.choose(preferences.companion);
     try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
+    setTextScale(document.body, preferences.textSize);
     refresh();
     window.takaSettings.back();
   };
@@ -129,5 +147,6 @@
   }
   setInterval(checkForecast, 60_000);
   document.addEventListener("visibilitychange", checkForecast);
+  setTextScale(document.body, preferences.textSize);
   refresh();
 })();

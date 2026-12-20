@@ -7,7 +7,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "companion-switch");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
-    companion: "retired", theme: "dark", sky: "snow", haptics: false,
+    companion: "retired", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   })));
   await page.goto("/?companion-switch#todo");
   const status = page.locator("#todo-compact-status");
@@ -20,12 +20,14 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   const next = picker.getByRole("button", { name: "次のキャラクター" });
   const landscape = () => status.evaluate(el => getComputedStyle(el, "::before").backgroundImage);
   await expect(greeting).toHaveText("お疲れさま！");
+  await expect(greeting).toHaveCSS("font-size", "19.74px");
   expect(await landscape()).toContain("settings-hills.svg#still");
   await expect(status.getByRole("button")).toHaveCount(1);
   await expect(status.locator("#todo-greeting-replay")).toBeVisible();
   await expect(status.locator(".companion-preview, [data-companion-step]")).toHaveCount(0);
   await openDisplay();
   await page.locator("#display-settings [name=theme]").selectOption("light");
+  await page.getByRole("slider", { name: "文字サイズ" }).press("End");
   await next.click();
   await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
   await expect(page.locator("body")).toHaveAttribute("data-companion", "hayate");
@@ -43,7 +45,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await expect(page.getByRole("button", { name: "ナギに聞く", exact: true })).toBeVisible();
   expect(await landscape()).toContain("settings-coast.svg#still");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("taka.display.v1")!))).toMatchObject({
-    companion: "nagi", theme: "dark", sky: "snow", haptics: false,
+    companion: "nagi", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   });
   await page.reload();
   await expect(greeting).toHaveText("ひと休みしよう。");
