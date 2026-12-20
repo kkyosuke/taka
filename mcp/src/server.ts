@@ -27,11 +27,28 @@ type Change = {
 };
 type EventAction = "claim" | "progress" | "questions" | "resume" | "complete";
 
+type AgentInbox = {
+  has_pending_replies: boolean;
+  has_pending_actions: boolean;
+  pending_replies?: number;
+  stalled_tasks?: number;
+  scheduled_overdue?: number;
+  assigned_overdue?: number;
+  assigned_ready?: number;
+  in_progress?: number;
+  paused?: number;
+};
+
 // The host binds these operations to a single verified agent for one HTTP request.
 export interface TaskOperations {
   observeTool?(name:string, failed:boolean, elapsed:number):Promise<void>;
   hasPendingReplies(): Promise<boolean>;
-  inbox?(): Promise<{ has_pending_replies:boolean; pending_replies?:number; assigned_ready?:number; in_progress?:number; paused?:number }>;
+  inbox?(): Promise<AgentInbox>;
+  pendingActions(page: { limit: number; offset: number }): Promise<{
+    actions: { id: string; reason: string; scheduleId: string | null }[];
+    nextOffset: number | null;
+    agent_inbox: AgentInbox;
+  }>;
   projects(): Promise<object[]>;
   saveProject(change: { name?: string; color?: string }, id?: string): Promise<object>;
   schedules(enabled?: boolean): Promise<object[]>;
@@ -155,7 +172,8 @@ export function createServer(tasks: TaskOperations) {
         "質問に合わせて question_type を選びます。成果確認は review、実行許可は permission、自由回答は text、方針選択は choice とし、choice の場合だけ reply_options に候補を2〜4件添えてください。候補は下書き用です。人の返信や承認として扱わないでください。",
         "実装・テスト終了だけでは complete_task を呼ばないでください。人の返信は get_task で読み、明示的な承認がない間は完了にしないでください。人に代わって返信・承認してはいけません。",
         "次の作業を人に提案する場合は propose_followup_task を使います。提案はタスクを作らず、ボード所有者が元タスクで明示的に承認した場合だけ未着手タスクが作成されます。通常返信・成果の承認・候補選択は提案の承認ではありません。",
-        "agent_inbox の assigned_ready は着手可能な担当予定、in_progress は進行中、paused は停止中、pending_replies は人からの返信の件数です。0件の数値は省略します。成功応答の agent_inbox.has_pending_replies が true なら、list_tasks の awaiting_agent_only で自分宛ての返信を確認し、get_task で最新の内容を読みます。",
+        "agent_inbox.has_pending_actions が true なら get_pending_actions で自分の対応待ちを確認できます。pending_replies は人からの返信、stalled_tasks は進行中（in_progress）のうち報告が遅れた件数です。assigned_ready は着手可能な担当予定の総数で、定期の開始遅れ scheduled_overdue と単発の割り振り後の遅れ assigned_overdue を含みます。paused は一時停止中です。0件の数値は省略します。",
+        "has_pending_replies が true なら list_tasks の awaiting_agent_only でも返信を確認できます。get_task で最新の状態を読み、停滞中でも別の実行で作業中なら重複して進めません。対応待ちは作業の承認や実行許可を意味しません。",
         "返信を受けた担当 AI は report_progress を status=in_progress で呼んで再開を記録します。修正依頼なら対応して再度確認待ちにし、成果に明示的な承認があった場合だけ、再開報告後の最新の version で complete_task を呼びます。",
         "所有者から受付の振り分けを許可された AI は list_intake で未振り分けの依頼と担当候補を読みます。list_tasks で status=completed と project_id、q、agent_id を使って関連実績を調べ、必要に応じ get_task で根拠を確認し、候補に説得力のある根拠がある場合だけ route_intake に理由を記録してください。根拠がないときは未割当のまま残します。",
         "ざっくり依頼で quickProjectOpen が true の受付は、list_intake の既存プロジェクトに分類できます。関連する同じプロジェクトの完了タスクを確認し、強い根拠がある場合のみ route_intake に project_id、project_evidence_task_id、project_confidence=high と理由を指定します。不明なら変えず、人の分類を上書きしません。",
@@ -168,7 +186,7 @@ export function createServer(tasks: TaskOperations) {
   );
   async function run(
     operation: () => Promise<object>,
-    kind: "task" | "schedule" | "project" | "intake" = "task",
+    kind: "task" | "schedule" | "project" | "intake" | "actions" = "task",
   ): Promise<CallToolResult> {
     try {
       const data = await operation();
@@ -177,7 +195,9 @@ export function createServer(tasks: TaskOperations) {
       // never turn a committed write into a retryable failure if it is unavailable.
       let inbox: { has_pending_replies: boolean } | undefined;
       try {
-        inbox = tasks.inbox ? await tasks.inbox() : { has_pending_replies: await tasks.hasPendingReplies() };
+        // The action page already carries its own atomic snapshot of the totals.
+        if (kind !== "actions")
+          inbox = tasks.inbox ? await tasks.inbox() : { has_pending_replies: await tasks.hasPendingReplies() };
       } catch {
         // Absence means unknown; do not return a misleading false.
       }
@@ -357,6 +377,26 @@ export function createServer(tasks: TaskOperations) {
       }),
     },
     ({ task_id, ...draft }) => run(() => tasks.proposeFollowup(task_id, draft)),
+  );
+  register(
+    "get_pending_actions",
+    {
+      description:
+        "自分の対応待ちを人からの返信、進捗報告の遅れ、定期の予定から1時間未着手、単発の割り振りから1時間未着手、その他の着手候補の順に取得します。閲覧で引き受け・再開・既読にはなりません。次ページは nextOffset を offset に指定します。操作前に get_task で再確認してください。",
+      inputSchema: z.strictObject({
+        limit: z.number().int().min(1).max(50).optional(),
+        offset: z.number().int().nonnegative().optional(),
+      }),
+      annotations: read,
+    },
+    ({ limit = 20, offset = 0 }) => run(async () => {
+      const page = await tasks.pendingActions({ limit, offset });
+      return {
+        ...page,
+        ...(page.actions.length && { boardGuidance }),
+        ...(page.actions.some((item) => item.scheduleId) && { scheduledRunGuidance }),
+      };
+    }, "actions"),
   );
   register(
     "list_tasks",

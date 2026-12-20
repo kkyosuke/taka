@@ -8,7 +8,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     offer.turn.answer = "未登録の作成案を取り下げました。 " + offer.text;
     offer = undefined;
   }
-  function propose(text, turn, attempted) {
+  function propose(text, turn, attempted, project) {
     const card = document.createElement("div");
     card.className = "hayate-task-confirm";
     card.innerHTML = `<h3>この内容でタスクを作成しますか？</h3>
@@ -21,6 +21,12 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     const snapshot = offer = { text, turn };
     const brief = card.querySelector(".hayate-task-snapshot");
     brief.textContent = text;
+    if (project?.id) {
+      const tag = document.createElement("p");
+      tag.className = "hayate-proposal-project";
+      tag.textContent = "プロジェクト： " + project.name;
+      brief.before(tag);
+    }
     turn.answer = "作成案（未登録） " + text;
     const [create, edit, cancel] = card.querySelectorAll("button");
     const status = card.querySelector("[role=status]");
@@ -47,7 +53,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
       edit.textContent = "変更を確認";
       editor.oninput = () => { edit.disabled = !editor.value.trim(); };
       edit.onclick = () => {
-        if (current() && editor.value.trim()) propose(editor.value.trim(), turn, payload);
+        if (current() && editor.value.trim()) propose(editor.value.trim(), turn, payload, project);
       };
       editor.focus();
     };
@@ -57,7 +63,10 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     create.onclick = async () => {
       if (!current() || pending || create.hidden) return;
       // Reuse the exact request after a lost response, even if preferences change.
-      payload ??= { quickText: text, requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference() };
+      payload ??= {
+        quickText: text, requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference(),
+        ...(project?.id ? { projectId: project.id } : {}),
+      };
       create.disabled = edit.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
       status.textContent = "タスクを登録しています…";
       status.hidden = false;

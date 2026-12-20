@@ -45,8 +45,8 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
     sqlite.prepare("SELECT agent_id, last_used_at FROM agent_credential ORDER BY agent_id").all(),
   ];
   const before = snapshots();
-  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:true,pending_replies:1});
-  assert.deepEqual(await agentInbox(db, peer), {has_pending_replies:false});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:true,has_pending_actions:true,pending_replies:1});
+  assert.deepEqual(await agentInbox(db, peer), {has_pending_replies:false,has_pending_actions:false});
   assert.equal(await hasPendingReplies(db, assignee), true);
   assert.equal(await hasPendingReplies(db, peer), false);
   assert.equal(await hasPendingReplies(db, foreign), false);
@@ -73,7 +73,7 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
   assert.deepEqual(await searchHistory(db,other,{q:"ここだけの返答"}),[]);
   await assert.rejects(searchHistory(db,peer,{q:"対象"}),{status:403});
   const reserved = await saveRequest(db,human,{title:"指定",assignedAgentId:assignee.agentId,requestId:crypto.randomUUID()});
-  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,assigned_ready:1});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,has_pending_actions:true,assigned_ready:1});
   const assigned = new URLSearchParams("assigned_only=true");
   for (const who of [assignee, peer, foreign]) {
     const ready = await listTasks(db, who, assigned);
@@ -83,7 +83,7 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
   }
   await recordEvent(db,assignee,reserved.id,"claim",{});
   assert.deepEqual(await listTasks(db, assignee, assigned), []);
-  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,in_progress:1});
+  assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,has_pending_actions:false,in_progress:1});
   const cancelled = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "中止" });
   await recordEvent(db, assignee, cancelled.id, "claim", {});
   const q = await recordEvent(db, assignee, cancelled.id, "questions", { version: 1, message: "対象は？" });

@@ -24,7 +24,7 @@ function fixture(question: string, name: string) {
 // without adding a mock or a provider key to Next's runtime.
 export async function stubHayate(page: Page, respond: (question:string,name:string)=>object = fixture) {
   const sent: Array<{question:string; boardId:string; conversationId:string; history?: {question:string; answer:string}[];
-    summary?:string; focus?:string}> = [];
+    summary?:string; focus?:string; projectId?:string}> = [];
   await page.route("**/api/tasks/board", async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini:true } });

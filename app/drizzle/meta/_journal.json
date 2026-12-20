@@ -299,8 +299,15 @@
     {
       "idx": 42,
       "version": "6",
+      "when": 1797731862412,
+      "tag": "0042_assignment_clock",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
       "when": 1797732398886,
-      "tag": "0042_support_replies",
+      "tag": "0043_support_replies",
       "breakpoints": true
     }
   ]
