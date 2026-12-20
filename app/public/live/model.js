@@ -50,10 +50,7 @@ function planLabels(t, full = false, today) {
     labels.push('<span class="plan-label late">停滞中</span>');
   if (!full && t.parentId)
     labels.push('<span class="plan-label">サブタスク</span>');
-  if (t.childIds.length) {
-    const progress = liveBoard.progress(t.id);
-    if (progress) labels.push(progressChart(progress));
-  }
+  if (full) labels.push(progressChart(liveBoard.progress(t.id)));
   if (full && reason)
     labels.push(`<span class="wait-hint">${escapeHtml(reason[1])}</span>`);
   return labels.join("");
@@ -265,6 +262,7 @@ window.takaBoard = (() => {
         a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
         k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
+        childProgress: progressChart(progress.get(t.id), "border"),
         tag: projectLabel(t.projectId, t.projectName ?? ""),
         time: formatTime(t.updatedAt),
         due: t.scheduledAt ? formatTime(t.scheduledAt) : "",
@@ -883,8 +881,8 @@ window.takaBoard = (() => {
             p.today.length > 1
               ? `<div class="slots" aria-hidden="true">${p.today.map((r) => `<i class="${r.k === 3 ? "finished" : ""}"></i>`).join("")}</div>`
               : "";
-          const summary = `<span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${planId ? "" : arrow}</span>
-        <span class="hint">${repeat}${p.when}</span>${bar}
+          const summary = `<span class="plan-title"><strong>${escapeHtml(p.title)}</strong>${planId ? "" : arrow}</span>
+        <span class="hint"><span class="plan-when">${repeat}${p.when}</span>${p.tag}</span>${bar}
         <span class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></span>`;
           const id = encodeURIComponent(p.id);
           if (!planId) return `<a class="card plan plan-summary" id="plan-${id}" href="#schedules/plan/${id}">${summary}</a>`;

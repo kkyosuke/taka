@@ -403,8 +403,10 @@ function renderBoard({ historyOnly = false } = {}) {
     : "";
   const historyHeading = (count) =>
     `<div class="board-history">${heading(3, count)}${historyButton}</div>`;
-  const taskTitle = (r) =>
-    `<a class="task-list-detail" href="${link(r, "tasks")}"><strong>${r.title}</strong></a>`;
+  const taskTitle = (r) => {
+    const title = `<a class="task-list-detail" href="${link(r, "tasks")}"><strong>${r.title}</strong></a>`;
+    return r.childProgress ? `<div class="task-list-heading">${title}${r.childProgress}</div>` : title;
+  };
   const taskAvatar = (r) => r.raw?.hayate === "classifying"
     ? '<img class="agent" src="/brand/mascot.svg" alt="ハヤテ" width="32" height="32">'
     : avatar(r.a);
@@ -421,8 +423,8 @@ function renderBoard({ historyOnly = false } = {}) {
         ${taskSnippet(r)}
         <div class="meta"><span class="task-number">${taskCode(r)}</span>
           ${r.raw?.stalled ? stallTag : boardStatusTag(r)}
-          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}${due(r)}
-          <time>${time(r)}</time>
+          ${assign ? "" : names[r.a]}${r.tag ?? ""}${r.labels ?? ""}${historyIds?.has(r.id) ? '<span class="plan-label">会話に一致</span>' : ""}
+          <span class="task-times">${due(r)}<time>${time(r)}</time></span>
         </div>
         ${assign ? liveBoard.assignmentButton(r) : ""}
       </div>

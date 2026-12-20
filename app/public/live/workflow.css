@@ -28,6 +28,28 @@
     repeating-conic-gradient(from calc(-1 * var(--gap) / 2),transparent 0 var(--gap),black var(--gap) var(--slice));
   mask-composite:intersect;
 }
+.task-list-heading { display:flex; align-items:baseline; gap:6px; min-width:0; width:100%; }
+.task-list-heading .task-list-detail { min-width:0; overflow-wrap:anywhere; }
+.task-list-heading .child-progress {
+  flex:none; margin-inline-start:auto; white-space:nowrap;
+  color:var(--muted); font-size:calc(11px * var(--taka-text-scale,1)); font-weight:500;
+}
+.task-list-heading .child-progress b {
+  color:var(--child-completed); font-size:calc(13px * var(--taka-text-scale,1));
+}
+/* Anchor the border to the whole ticket, including the desktop assignment footer. */
+#list .task-list-card { position:relative; }
+#list .task-list-card:last-child { --progress-radius:16px; }
+.stack > .task-list-card { --progress-radius:17px; }
+.assignment-wrap:has(.child-progress) { position:relative; align-self:start; --progress-radius:.65rem; }
+.assignment-wrap > .task-list-card:has(.child-progress) { position:static; }
+.child-progress-bar {
+  position:absolute; inset:0; pointer-events:none; overflow:hidden;
+  border-radius:0 0 var(--progress-radius,0) var(--progress-radius,0);
+  display:flex; align-items:flex-end; gap:min(2px,calc(24% / var(--count)));
+}
+.child-progress-bar > i { flex:1; height:4px; background:var(--child-remaining,#d1dae7); }
+.child-progress-bar > .finished { background:var(--child-completed); }
 .child-progress-copy { display:grid; min-width:0; gap:2px; line-height:1.3; }
 .child-progress-total { font-size:1em; font-weight:750; white-space:nowrap; }
 .child-progress-statuses { display:flex; flex-wrap:wrap; gap:2px 8px; font-size:11px; }
@@ -44,10 +66,12 @@
   body:has(> #mobile-sky[data-light=night]) :is(#list,#w02) .child-progress {
     color:var(--bright); --child-completed:#70dcb6; --child-in_progress:#a1c8ff;
     --child-waiting_for_input:#ffcf8e; --child-ai_resume:#dbc2ff; --child-pending:#bdcde4;
+    --child-remaining:#526b8d;
   }
 }
 @media (forced-colors: active) {
-  .child-progress .child-progress-ring {
+  .child-progress :is(.child-progress-ring,.child-progress-bar) {
+    --child-remaining:GrayText;
     forced-color-adjust:none;
     --child-completed:Highlight; --child-in_progress:CanvasText; --child-waiting_for_input:CanvasText;
     --child-ai_resume:CanvasText; --child-pending:GrayText;

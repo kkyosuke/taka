@@ -1,14 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { capture, setup } from "./workflow";
+import { readable } from "./contrast";
 import { PNG } from "pngjs";
 
 test("定期タスクのプロジェクトは一覧と同じアイコンと名前、未設定は表示しない", async ({ page }) => {
   const { agent } = await setup(page, "plan-project-label");
   const origin = new URL(page.url()).origin;
   const png = new PNG({ width: 64, height: 64 });
-  png.data.fill(255);
+  for (let i = 0; i < png.data.length; i += 4) png.data.set([39, 88, 202, 255], i);
   const icon = "data:image/png;base64," + PNG.sync.write(png).toString("base64");
-  const name = "表示テスト";
+  const name = "店舗運営";
   const response = await page.request.post("/api/tasks/projects", {
     headers: { origin },
     data: { name, color: "#2758ca", defaults: { icon } },
@@ -16,9 +17,17 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
   expect(response.ok()).toBe(true);
   const projectId = (await response.json()).id;
   expect(projectId).toBeTruthy();
+  const longName = "季節のイベントとオンラインストア運営プロジェクト";
+  const longProject = await page.request.post("/api/tasks/projects", {
+    headers: { origin }, data: { name: longName, color: "#2758ca" },
+  });
+  expect(longProject.ok()).toBe(true);
+  const withProject = "毎朝の予約と仕込み量を確認";
+  const withoutProject = "売上レポートを作成";
   for (const [title, project] of [
-    ["プロジェクト付きの毎朝の処理", projectId],
-    ["未設定の毎朝の処理", null],
+    [withProject, projectId],
+    ["商品の在庫を集計", (await longProject.json()).id],
+    [withoutProject, null],
   ]) {
     const saved = await page.request.post("/api/tasks/schedules", {
       headers: { origin },
@@ -28,17 +37,41 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
     });
     expect(saved.ok()).toBe(true);
   }
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
   await page.goto("/?project-label#schedules");
-  const card = page.locator("#plans .plan").filter({ hasText: "プロジェクト付きの毎朝の処理" });
+  const card = page.locator("#plans .plan").filter({ hasText: withProject });
   const badge = card.locator(".project-label");
+  const long = page.locator("#plans .plan").filter({ hasText: longName });
+  const untagged = page.locator("#plans .plan").filter({ hasText: withoutProject });
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(badge).toHaveText(name);
     await expect(badge.locator("img")).toHaveAttribute("src", /^data:image\/png;base64,/);
     await expect(badge.locator("img")).toHaveAttribute("alt", "");
     await expect(badge.locator("img")).toBeVisible();
+    const tag = (await badge.boundingBox())!;
+    const repeat = (await card.locator(".hint svg").boundingBox())!;
+    expect(Math.abs(tag.y + tag.height / 2 - repeat.y - repeat.height / 2)).toBeLessThan(1);
+    const height = (await card.boundingBox())!.height;
+    expect((await untagged.boundingBox())!.height).toBe(height);
+    expect((await long.boundingBox())!.height).toBe(height);
+    const clipped = long.locator(".project-label");
+    await expect(clipped).toHaveCSS("text-overflow", "ellipsis");
+    expect(await clipped.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(width < 1280);
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await capture(page, "schedule-project-label-" + width);
   }
-  await expect(page.locator("#plans .plan").filter({ hasText: "未設定の毎朝の処理" }).locator(".project-label")).toHaveCount(0);
+  await expect(untagged.locator(".project-label")).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", textSize: "largest" })));
+  await page.reload();
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  await readable(badge);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await capture(page, "schedule-project-night-320");
+  await long.click();
+  const full = page.locator("#plans article .plan-summary .project-label");
+  await expect(full).toHaveText(longName);
+  expect(await full.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

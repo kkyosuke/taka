@@ -9,18 +9,63 @@ test("親の一覧から詳細に進んでも子の進捗がわかる", async ({
   await api("/"+child.id+"/claim",{});
   await api("/"+child.id+"/complete",{version:1,message:"撮影済み"});
   await api("",{title:"価格を決める",parentId:id},201);
-  await page.goto("/#tasks");
-  await page.reload();
-  await expect(page.locator(".task-list-card:visible").filter({hasText:"新メニューの公開"})).toContainText("1/3 完了");
+  const other = await api("", { title: "店舗情報の更新" }, 201);
+  for (const task of [other.id, id]) await api("/" + task + "/claim", {});
+  await page.route("**/api/tasks/board", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.projects = [{ id: "cafe", name: "カフェ", defaults: { icon: "/brand/icon.svg" } }];
+    for (const task of data.tasks) {
+      if (task.id === id || task.id === other.id) Object.assign(task, {
+        projectId: "cafe", projectName: "カフェ", scheduledAt: data.today + "T07:00:00+09:00",
+      });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.clock.setFixedTime(new Date(2026, 11, 19, 9));
+  await page.goto("/?progress#tasks");
+  const card = (title: string) => page.locator(".task-list-card:visible").filter({ hasText: title });
+  const parent = card("新メニューの公開");
+  const sibling = card("店舗情報の更新");
+  await expect(parent).toContainText("子タスク 1/3");
   const chart = page.getByRole("img",{name:"子タスク 1/3 完了（33%）。完了 1件、未着手 2件"});
   await expect(chart).toBeVisible();
-  await expect(chart.locator(".child-progress-ring")).toHaveCSS("background-image",/conic-gradient/);
-  await capture(page,"progress");
-  await page.getByRole("link",{name:"新メニューの公開"}).click();
-  await expect(page.locator(".detail-labels")).toContainText("1/3 完了");
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const meta = (await parent.locator(".meta").boundingBox())!;
+    expect(meta.height).toBe((await sibling.locator(".meta").boundingBox())!.height);
+    const bounds = (await parent.boundingBox())!;
+    expect(Math.abs(bounds.height - (await sibling.boundingBox())!.height)).toBeLessThanOrEqual(1);
+    const title = (await parent.locator(".task-list-detail").boundingBox())!;
+    const count = (await chart.boundingBox())!;
+    expect(count.x).toBeGreaterThan(title.x + title.width);
+    expect(count.y).toBeLessThan(title.y + title.height);
+    const segments = chart.locator(".child-progress-bar > *");
+    await expect(segments).toHaveCount(3);
+    const boxes = await segments.evaluateAll(items => items.map(el => el.getBoundingClientRect()));
+    expect(Math.abs(boxes[0].x - bounds.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes[2].right - bounds.x - bounds.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes[0].bottom - bounds.y - bounds.height)).toBeLessThanOrEqual(1);
+    expect(boxes[0].height).toBe(4);
+    await expect(segments.first()).toHaveCSS("background-color", "rgb(8, 119, 94)");
+    await expect(segments.last()).toHaveCSS("background-color", "rgb(209, 218, 231)");
+    for (const [i, box] of boxes.entries()) {
+      expect(box.width).toBeCloseTo(boxes[0].width, 1);
+      expect(box.y).toBe(boxes[0].y);
+      if (i) expect(box.x).toBeGreaterThan(boxes[i - 1].right);
+    }
+    expect(await parent.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await capture(page, "progress-" + width);
+  }
+  await expect(sibling.locator(".child-progress")).toHaveCount(0);
   await page.clock.setFixedTime(new Date(2026, 11, 19, 21));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  await expect(chart.locator(".child-progress-bar > i").first()).toHaveCSS("background-color", "rgb(112, 220, 182)");
+  await capture(page, "progress-list-night");
+  await page.getByRole("link",{name:"新メニューの公開"}).click();
+  await expect(page.locator(".detail-labels")).toContainText("1/3 完了");
+  await expect(page.locator("#w02 .child-progress-ring")).toHaveCSS("background-image",/conic-gradient/);
   const detail = page.locator("#w02 .child-progress");
   await expect(detail.locator("[data-child-stage=completed]")).toHaveCSS("color", "rgb(112, 220, 182)");
   await expect(detail.locator("[data-child-stage=pending]")).toHaveCSS("color", "rgb(189, 205, 228)");
@@ -91,6 +136,19 @@ test("子タスク数で外周を分け、1件や全件完了でも中心を塗�
   await page.goto("/#tasks");
   await page.reload();
   await expect(page.getByRole("img", { name: "子タスク 2/2 完了（100%）。完了 2件" }).filter({ visible: true })).toHaveCount(1);
+  const complete = page.getByRole("img", { name: /子タスク 2\/2 完了/ }).locator(".child-progress-bar");
+  await expect(complete.locator(".finished")).toHaveCount(2);
+  expect(await complete.evaluate(el => el.children[0].getBoundingClientRect().right < el.children[1].getBoundingClientRect().left)).toBe(true);
+  const mixed = page.getByRole("img", { name: /子タスク 3\/7 完了/ }).locator(".child-progress-bar");
+  await expect(mixed.locator(".finished")).toHaveCount(3);
+  await expect(mixed.locator("i:not(.finished)")).toHaveCount(4);
+  await mixed.evaluate(el => el.closest("article")!.scrollIntoView({ block: "center" }));
+  await capture(page, "progress-mixed-320");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await complete.evaluate(el => Math.abs(
+    el.closest(".assignment-wrap")!.getBoundingClientRect().bottom - el.children[0].getBoundingClientRect().bottom,
+  ))).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 320, height: 760 });
   await open(0);
   await expect(check).toHaveCount(0);
   await open(1);

@@ -1024,9 +1024,15 @@ nav .nav-short-label {
   .row .task-list-message {
     margin: 5px 0 8px;
   }
-  .row .meta time {
+  .row .task-times {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px 12px;
     margin-inline-start: auto;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .row .meta {
     gap: 5px;

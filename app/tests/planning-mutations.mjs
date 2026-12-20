@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  reasons: "public/live/reasons.js",
   graph: "../docs/mockups/dependencygraph.js",
   evaluation: "scripts/ai-eval/run.ts",
   transport: "scripts/ai-eval/gemini.ts",
@@ -43,6 +44,8 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["reasons", ".repeat(done)", ".repeat(1)", "reasons"],
+  ["reasons", ".repeat(total - done)", ".repeat(total)", "reasons"],
   ["inbox", "${task.scheduledAt} <= ${cutoff}", "${task.scheduledAt} < ${cutoff}", "pending-actions"],
   ["inbox", "${assignedAt} <= ${cutoff}", "${assignedAt} < ${cutoff}", "pending-actions"],
   ["inbox", "${task.scheduledAt} IS NULL AND", "", "pending-actions"],
@@ -157,7 +160,7 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.reasons, "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
   cpSync(files.graph, join(dir, files.graph));
   symlinkSync(
