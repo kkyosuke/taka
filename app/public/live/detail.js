@@ -319,9 +319,10 @@ function openDuplicatePicker(task, save, opener) {
   const picker = document.createElement("dialog");
   picker.className = "duplicate-picker";
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
-  picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
+  const focusHeading = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
+  picker.innerHTML = `<form><h2 id="duplicate-picker-title" tabindex="-1" ${focusHeading ? "autofocus" : ""}>代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" autofocus>
+    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" ${focusHeading ? "" : "autofocus"}>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
