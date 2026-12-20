@@ -45,6 +45,15 @@ async function keys(raw: string) {
   }
 }
 
+function supportedEndpoint(url: URL) {
+  // Chromium's non-stable channels can use a separate FCM send endpoint.
+  if (url.hostname === "jmt17.google.com")
+    return !url.search && /^\/fcm\/send\/[A-Za-z0-9_:-]+$/.test(url.pathname);
+  return ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].includes(
+    url.hostname,
+  ) && url.pathname.length >= 8;
+}
+
 function target(raw: unknown) {
   const url = URL.parse(value(raw, 2048));
   if (
@@ -54,10 +63,7 @@ function target(raw: unknown) {
     url.password ||
     url.port ||
     url.hash ||
-    !["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].includes(
-      url.hostname,
-    ) ||
-    url.pathname.length < 8
+    !supportedEndpoint(url)
   )
     throw new PushError(400, "この通知サービスには対応していません。", "PUSH_ENDPOINT_UNSUPPORTED");
   return url;

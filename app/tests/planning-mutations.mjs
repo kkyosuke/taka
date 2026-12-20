@@ -36,6 +36,7 @@ const files = {
   options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
   reminder: "src/server/notifications/schedule-push.ts",
+  push: "src/server/notifications/push.ts",
   pushWorker: "public/push-sw.js",
 };
 const cases = [
@@ -58,6 +59,8 @@ const cases = [
   ["reminder", "readyCandidate(new Date(now), scope)", "scope", "push"],
   ["reminder", 'lte(sub.registeredAt, sql`${task.scheduledAt} + ${HOUR}`)', "undefined", "push"],
   ["reminder", "gte(queue.signalAt, now - pushTtlSeconds * 1000)", "isNotNull(queue.signalAt)", "push"],
+  ["push", 'url.hostname === "jmt17.google.com"', 'url.hostname.endsWith(".google.com")', "push"],
+  ["push", "[A-Za-z0-9_:-]+$", "[A-Za-z0-9_:-]*$", "push"],
   ["pushWorker", "taskLink(event.notification.data?.taskId)", "null", "push-sw"],
   ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
   ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
