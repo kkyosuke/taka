@@ -456,3 +456,47 @@
 @keyframes settings-greeting {
   0%, 80% { opacity:0; translate:0 7px; scale:.92; }
 }
+
+/* Keep the picker and its clear button together, even before an image is selected. */
+#account-controls .profile-editor {
+  & summary > span { overflow-wrap:anywhere; }
+  & .account-fields {
+    display:grid;
+    grid-template-columns:44px minmax(44px,auto) minmax(0,1fr);
+    align-items:center;
+    gap:4px 6px;
+    padding-top:6px;
+    font-size:calc(14px * var(--taka-text-scale,1));
+    line-height:1.4;
+  }
+  & :is(.profile-icon-editor,.profile-icon-actions,form) { display:contents; }
+  /* Reserve the preview save button's padding so choosing an image never shifts the field. */
+  & .profile-icon-editor > strong { grid-column:1 / 3; grid-row:1; padding-inline-end:12px; }
+  & .profile-icon-sample { grid-column:1; grid-row:2; color:white; background:#0d4bca; }
+  & .profile-icon-clear { grid-column:2; grid-row:2; color:var(--account-accent); }
+  & label {
+    grid-column:3;
+    grid-row:1 / 3;
+    display:grid;
+    grid-template-rows:subgrid;
+    min-width:0;
+  }
+  & form input {
+    min-width:0;
+    font-size:max(16px,1em);
+    color:inherit;
+    background:var(--surface,white);
+  }
+  & .secondary {
+    grid-row:3;
+    padding-inline:6px;
+    margin-top:4px;
+    font-size:inherit;
+    width:100%;
+    min-width:0;
+  }
+  & .profile-icon-actions .secondary { grid-column:1 / 3; }
+  & form .secondary { grid-column:3; }
+  & .account-fields p { grid-column:1 / -1; margin:0; overflow-wrap:anywhere; }
+  & :is(input,button):focus-visible { outline:2px solid var(--account-accent); outline-offset:2px; }
+}
