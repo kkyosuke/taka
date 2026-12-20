@@ -6,12 +6,14 @@ window.takaSettings = (() => {
   const flight = window.takaTodoFlight;
   const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
-  let origin, motion;
+  const page = document.querySelector("#page-settings");
+  const greetingVisible = () => document.querySelector("#page-todo[data-todo-compact]:not([hidden], [data-todo-loading])");
+  let origin, motion, slide;
   function heading(back, title, section) {
     const backLabel = back === "agents" ? "AIエージェント管理に戻る" :
       back === "account" ? "アカウント設定に戻る" : "元の画面に戻る";
     const display = section === "display";
-    return `<div class="settings-scene${display ? " settings-display-scene" : ""}">
+    return `<div class="settings-scene${display ? " settings-display-scene" : ""}" data-landscape="${document.body.dataset.landscape}">
       <a class="settings-up" href="#${back}" aria-label="${backLabel}">
         ${icon("M5 15l7-7 7 7")}${back === "agents" ? "一覧に戻る" : "戻る"}
       </a>
@@ -69,22 +71,57 @@ window.takaSettings = (() => {
     const orb = document.querySelector("nav .home-icon .bird");
     return orb.getBoundingClientRect();
   }
-  function finish() {
+  // The scrolling panel stops at the sticky landscape, leaving the sky transparent.
+  function clipPanel(offset) {
+    content.style.setProperty("--settings-scroll", Math.max(0, offset) + "px");
+  }
+  window.addEventListener("scroll", () => {
+    if (phone.matches && !page.hidden) clipPanel(scrollY);
+  }, { passive: true });
+
+  function finishScene() {
+    if (!slide) return;
+    slide.onfinish = null;
+    slide.cancel();
+    slide = null;
+    delete document.body.dataset.settingsScene;
+    document.body.style.removeProperty("--settings-duration");
+    if (page.classList.contains("settings-departure")) {
+      page.classList.remove("settings-departure");
+      page.inert = false;
+      preferences.releaseAccount();
+    }
+  }
+  // The sky and the sheet have their own timeline. Retargeting a bird when a
+  // response arrives must never rewind the landscape or move the horizon.
+  function moveScene(entering, scroll, duration) {
+    if (!entering) {
+      page.inert = true;
+      page.classList.add("settings-departure");
+      page.scrollTop = scroll;
+      clipPanel(page.scrollTop);
+    }
+    document.body.style.setProperty("--settings-duration", duration + "ms");
+    document.body.dataset.settingsScene = entering ? "in" : "out";
+    slide = (entering ? content : page).animate([
+      { translate: "0 0" }, { translate: "0 95dvh", offset: .9 }, { translate: "0 95dvh" },
+    ], { duration, direction: entering ? "reverse" : "normal", easing: "ease-in-out", fill: "both" });
+    slide.onfinish = finishScene;
+  }
+  function finishFlight() {
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
     motion.side?.remove();
     motion.bird.remove();
-    for (const animation of motion.animations) animation.cancel();
-    if (motion.departure) {
-      motion.departure.classList.remove("settings-departure");
-      motion.departure.inert = false;
-      preferences.releaseAccount();
-    }
     motion = null;
     delete document.body.dataset.settingsFlight;
     flight.resumeLoading();
   }
-  function fly(start, entering, scroll) {
+  function finish() {
+    finishScene();
+    finishFlight();
+  }
+  function fly(start, entering, duration) {
     const bird = document.createElement("div");
     bird.className = "settings-traveler";
     bird.setAttribute("aria-hidden", "true");
@@ -92,9 +129,6 @@ window.takaSettings = (() => {
     bird.append(window.takaCompanion.clone());
     if (side) bird.append(side);
     document.body.append(bird);
-    let duration = entering ? 810 : 650;
-    // The outgoing settings page is inert and remains painted until its slide
-    // completes. Keep the real scroll position and never clone personal data.
     const pose = rect => [rect.left + rect.width / 2, rect.top + rect.height / 2, rect.height, 0];
     const source = pose(start);
     const target = pose(destination());
@@ -104,22 +138,7 @@ window.takaSettings = (() => {
     const room = ([x, , size]) => (entering ? innerWidth - x : x) - size / 2 - 8;
     const bend = Math.max(0, Math.min(58, room(source), room(target), span > 60 ? span * .24 : 58));
     const sweep = entering ? bend : -bend;
-    const departure = !entering && document.querySelector("#page-settings");
-    if (departure) {
-      departure.inert = true;
-      departure.classList.add("settings-departure");
-      departure.scrollTop = scroll;
-    }
-    const frames = [{ translate: "0 95dvh" }, { translate: "0 0" }];
-    const direction = entering ? "normal" : "reverse";
-    const animations = [
-      (departure || content).animate(frames, {
-        duration: duration * .91, direction, easing: "cubic-bezier(.45,0,.2,1)", fill: "both",
-      }),
-      document.querySelector("#mobile-sky .mobile-sky__clouds").animate(
-        [{ translate:"0 0" }, { translate:"0 -35%" }], { duration, direction, easing:"ease-in-out" }),
-    ];
-    motion = { bird, side, animations, departure };
+    motion = { bird, side };
     let begin = performance.now();
     const elapsed = t => Math.min(1, Math.max(0, t / duration));
     const smooth = p => p * p * (3 - 2 * p);
@@ -165,7 +184,7 @@ window.takaSettings = (() => {
       bird.style.setProperty("--wing", (34 * ground + arc * (24 + Math.sin(elapsed(t) * 7 * Math.PI) * 20)) + "deg");
       bird.style.setProperty("--thrust", 1 - ground);
       if (t < duration) motion.frame = requestAnimationFrame(draw);
-      else finish();
+      else finishFlight();
     }
     draw(begin);
   }
@@ -177,6 +196,7 @@ window.takaSettings = (() => {
       return;
     }
     const scroll = scrollY;
+    const fromGreeting = greetingVisible();
     const takeover = entering && !leaving && flight.takeOver();
     const start = motion?.bird.getBoundingClientRect() || takeover || destination();
     finish();
@@ -190,7 +210,12 @@ window.takaSettings = (() => {
           origin.opener.focus({ preventScroll: true });
       }
       if (entering && previous) content.querySelector(".settings-up")?.focus({preventScroll:true});
-      if (animate) fly(start, entering, scroll);
+      if (entering) clipPanel(scrollY);
+      if (!animate) return;
+      const greeting = fromGreeting || greetingVisible();
+      // Measure the destination before the panel moves.
+      fly(start, entering, greeting ? 1200 : entering ? 810 : 650);
+      moveScene(entering, scroll, greeting ? 1120 : entering ? 750 : 600);
     };
   }
   for (const media of [phone, reducedMotion]) media.addEventListener("change", finish);

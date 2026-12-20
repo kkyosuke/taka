@@ -2,7 +2,7 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion, textSize} = form.elements;
+  const {theme, region, haptics, companion, landscape, textSize} = form.elements;
   const weather = form.elements.sky;
   const typePreview = form.querySelector(".text-size-preview");
   // Keep existing string IDs in saved settings; the native range uses numbered stops.
@@ -18,11 +18,11 @@
   const character = window.takaCompanion;
   const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
-  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id, textSize:defaultStop.dataset.size};
+  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id, landscape:"auto", textSize:defaultStop.dataset.size};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    for (const select of [theme, region, weather]) {
+    for (const select of [theme, region, weather, landscape]) {
       if (Array.from(select.options).some(o => o.value === saved?.[select.name]))
         preferences[select.name] = saved[select.name];
     }
@@ -100,7 +100,7 @@
     if (!picker) return;
     const choice = character.step(companion.value, direction);
     companion.value = choice.id;
-    character.showScene(picker.closest(".settings-scene"), choice);
+    character.showScene(picker.closest(".settings-scene"), choice, landscape.value);
     const image = picker.querySelector(".settings-hayate svg");
     if (image.dataset.companionId !== choice.id) image.replaceWith(character.clone("front", choice.id));
     showChoice(picker, choice);
@@ -116,6 +116,7 @@
     haptics.checked = preferences.haptics;
     textSize.value = textById.get(preferences.textSize).value;
     companion.value = preferences.companion;
+    landscape.value = preferences.landscape;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
@@ -127,14 +128,15 @@
   form.addEventListener("display-settings", showPreferences);
   if (form.closest("#settings-content")) showPreferences();
   textSize.addEventListener("input", preview);
+  landscape.addEventListener("change", () => previewCompanion(0));
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
     preferences = {
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
-      companion:character.normalize(companion.value), textSize:pickText().dataset.size,
+      companion:character.normalize(companion.value), landscape:landscape.value, textSize:pickText().dataset.size,
     };
-    character.choose(preferences.companion);
+    character.choose(preferences.companion, preferences.landscape);
     try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     setTextScale(document.body, preferences.textSize);

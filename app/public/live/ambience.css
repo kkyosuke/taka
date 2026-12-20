@@ -1,4 +1,4 @@
-#display-settings .text-size-control { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+#display-settings .text-size-control { display: grid; grid-template-columns: 1fr auto; align-items: center; margin-top: 14px; }
 #display-settings .text-size-control label { margin: 0; }
 #text-size-current { color: var(--accent); font-weight: 700; }
 #text-size-slider {
@@ -77,9 +77,9 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       radial-gradient(circle, white 1px,transparent 2px) 16px 20px / 87px 44px;
   }
   #mobile-sky[data-light=night] .mobile-sky__clouds { opacity:.085; }
-  /* Settings keeps the previous tab's sky. The moon can sit behind its heading. */
+  body:has(#page-settings:not([hidden])) > #mobile-sky[data-light]::before { opacity:0; }
   body:has(#page-settings:not([hidden])) > #mobile-sky[data-light=night] {
-    &::before, &::after, & .precipitation { opacity:.18; }
+    &::after, & .precipitation { opacity:.42; }
   }
 
   :root { --board-night-surface:#182a4a; }
@@ -129,8 +129,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #plans .schedule-brief dd, & #plans .runs p, & #list > .empty,
     & #page-dependencies .dependency-header :is(h1,p), & #cards .mobile-task-excerpt { color:var(--bright); }
     & :is(#settings-content,#page-notices) :is(.s-note,.s-lead,[role=status]),
-    & #settings-content > .s-line small { color:var(--soft); }
-    & #settings-content > :is(.s-line,details), & #settings-content #notices {
+    & #settings-content > .settings-panel > .s-line small { color:var(--soft); }
+    & #settings-content > .settings-panel > :is(.s-line,details), & #settings-content #notices {
       color:var(--bright); border-color:var(--edge);
     }
     & #settings-content .s-line:is(a,label,button):hover { background:#23395b; color:var(--bright); }
@@ -153,7 +153,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #settings-content :is(.s-danger,.agent-work .late) { color:var(--danger); }
     & #settings-content h1 { text-shadow:0 1px 3px #0b1b37; }
     & #page-schedules .tabs button[aria-pressed=false] b { background:#304c73; color:var(--bright); }
-    & #settings-content > :is(.s-guide,.s-guide-link), & #cards .task-message a,
+    & #settings-content > .settings-panel > :is(.s-guide,.s-guide-link), & #cards .task-message a,
     & #list .task-message a, & #plans .task-message a, & #list .mobile-task-message summary,
     & #list .board-history button, & #list .board-more button,
     & #cards .reply-error { color:var(--accent); }

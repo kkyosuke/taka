@@ -5,35 +5,36 @@
     align-items: center;
     justify-content: center;
     min-height: calc(100dvh - 67px - env(safe-area-inset-top) - var(--todo-nav-clearance));
-    padding: 48px 0 clamp(48px, 100svh - 620px, 20svh);
+    padding: clamp(38px, 7svh, 72px) 0 clamp(34px, 8svh, 84px);
     text-align: center;
     color: var(--world-ink);
     isolation: isolate;
   }
-  /* Scroll with the empty state on short screens. No scenery behind live cards. */
+  /* Clouds follow the empty state, never the cards or the flying companion. */
   #todo-compact-status::before, #todo-compact-status::after {
+    content: "";
     position: absolute;
     z-index: -1;
-    bottom: -44px;
+    bottom: -42px;
     left: 50%;
     translate: -50% 0;
     width: 100vw;
-    height: clamp(118px, 100svh - 510px, min(30svh, 320px));
+    height: clamp(72px, 18svh, 186px);
     pointer-events: none;
+    background: var(--cloud-far, #cde8ff);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none' viewBox='0 0 390 150'%3E%3Cpath d='M-2 46 Q30 41 48 68 Q84 56 112 90 Q151 84 177 111 Q196 102 221 102 Q246 73 279 80 Q291 51 330 53 Q347 21 393 27 V154 H-2Z'/%3E%3C/svg%3E") center bottom / 100% 100% no-repeat;
   }
-  #todo-compact-status::before {
-    content: "";
-    background: var(--landscape) center bottom / 100% 100% no-repeat;
+  #todo-compact-status::after {
+    background: var(--cloud-near, linear-gradient(#fff, #f4faff));
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none' viewBox='0 0 390 150'%3E%3Cpath d='M-2 65 Q42 58 67 94 Q100 88 117 112 Q145 111 162 130 Q192 123 214 136 Q238 106 265 111 Q289 85 322 96 Q351 59 393 71 V154 H-2Z'/%3E%3C/svg%3E");
   }
-  @media (prefers-reduced-motion: reduce) {
-    #todo-compact-status::before { background-image: var(--landscape-still); }
+  #mobile-sky[data-light="night"] ~ main #todo-compact-status {
+    --cloud-far: #2e4e7a;
+    --cloud-near: linear-gradient(#416391, #345582);
   }
-  #mobile-sky[data-light="night"] ~ main #todo-compact-status::before {
-    filter: brightness(.64) saturate(.78) hue-rotate(25deg);
-  }
-  #mobile-sky[data-light="night"] ~ main #todo-compact-status::after {
-    content: "";
-    background: var(--world-light);
+  #mobile-sky:is([data-light="morning"], [data-light="evening"]) ~ main #todo-compact-status {
+    --cloud-far: #f3b6a351;
+    --cloud-near: linear-gradient(#fffaf5, #fffbf2);
   }
   /* On mobile, the task list and Notices tab own these secondary panels. */
   #page-todo :is(#work-queue, #todo-notices) { display: none; }
@@ -86,19 +87,6 @@
   .todo-compact-banner {
     width: min(100%, 340px);
   }
-  .hayate-scene::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    translate: -50% 0;
-    pointer-events: none;
-    bottom: 8px;
-    width: 86px;
-    height: 12px;
-    background: color-mix(in srgb, var(--world-accent) 18%, transparent);
-    border-radius: 100%;
-    filter: blur(3px);
-  }
   .hayate-sparks i {
     position: absolute;
     width: 21px;
@@ -140,6 +128,7 @@
   .hayate-thrust, .hayate-feet { transform-box: fill-box; transform-origin: 50% 0; }
 
   #todo-greeting-count {
+    margin-top: clamp(4px, 1.6svh, 16px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -164,7 +153,7 @@
     display: grid;
     justify-items: center;
     gap: 4px;
-    margin-top: 12px;
+    margin-top: 19px;
   }
   #todo-compact-actions a {
     display: inline-flex;
@@ -182,16 +171,20 @@
   #todo-compact-actions svg { width: 17px; height: 17px; }
 }
 @media (max-width: 800px) and (max-height: 740px) {
-  #todo-compact-status { padding: 44px 0 65px; }
+  #todo-compact-status { padding: 41px 0 50px; }
+  #todo-compact-status::before, #todo-compact-status::after { height: 12svh; }
+  #todo-greeting-count { margin-top: 5px; }
   .todo-compact-banner h2 { min-height: 49px; font-size: calc(19px * var(--taka-text-scale, 1)); }
   .hayate-scene { height: 176px; }
   #todo-greeting-replay { top: 23px; width: 128px; height: 128px; }
-  #todo-compact-actions { margin-top: 8px; }
+  #todo-compact-actions { margin-top: 12px; }
 }
 @media (max-width: 800px) and (max-height: 640px) {
-  #todo-compact-status { padding: 22px 0 21px; }
+  #todo-compact-status { padding: 25px 0 23px; }
+  #todo-compact-status::before, #todo-compact-status::after { height: 9svh; }
+  #todo-greeting-count { margin-top: 0; }
   .hayate-scene { height: 133px; }
-  .hayate-scene::after { bottom: 2px; }
+  .hayate-sparks { position: absolute; inset: 0; scale: .87 .7; transform-origin: 50% 15%; }
   #todo-greeting-replay { top: 19px; width: 99px; height: 99px; }
   #todo-compact-help { margin-top: 2px; font-size: calc(13px * var(--taka-text-scale, 1)); }
   #todo-compact-actions { margin-top: 6px; }
@@ -209,7 +202,6 @@
     & .hayate-nod { animation: hayate-nod 6s ease-in-out infinite; }
     & .hayate-feet { animation: hayate-feet 3s ease-in-out infinite; }
     & .hayate-thrust { animation: hayate-thrust 1s ease-in-out infinite; }
-    & .hayate-scene::after { animation: hayate-shadow 3s ease-in-out infinite; }
     & .hayate-sparks i {
       animation-name: hayate-glint;
       animation-duration: 3s;
@@ -221,7 +213,7 @@
   25% { transform: translateX(-6px) rotate(-2deg); }
   75% { transform: translateX(6px) rotate(2deg); }
 }
-/* The downstroke leads the rise. The feet and the shadow follow the body. */
+/* The downstroke leads the rise. The feet follow the body. */
 @keyframes hayate-lift {
   12% { transform: translateY(2px); }
   45% { transform: translateY(-17px); }
@@ -271,7 +263,6 @@
   0%, 100% { transform: scale(.42) rotate(-13deg); opacity: .28; }
   48% { transform: scale(1.1) rotate(10deg); opacity: 1; }
 }
-@keyframes hayate-shadow { 50% { transform: scaleX(.7); opacity: .48; } }
 
 @media (max-width:800px) {
   [data-mood="celebrate"] #todo-compact-help { color:#1543ab; font-weight:700; }
@@ -324,7 +315,7 @@
 @media (max-width:800px) and (prefers-reduced-motion:no-preference) {
   [data-companion-idle="sway"] #page-todo:not(:has(.todo-flight-stage, .outgoing)) .todo-compact-banner {
     & .hayate-drift { animation: sea-sway 6s ease-in-out infinite; }
-    & .hayate-lift, & .hayate-scene::after { animation-duration: 4.8s; }
+    & .hayate-lift { animation-duration: 4.8s; }
     & .hayate-flap, & .hayate-wave { animation: sea-wings 3.2s ease-in-out infinite; }
     & .hayate-sparks i {
       top: 75%;

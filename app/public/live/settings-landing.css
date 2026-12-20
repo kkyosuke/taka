@@ -219,6 +219,10 @@
 @media (min-width:801px) {
   #account-controls .account-exit { display:none; }
 }
+.settings-panel { display:contents; }
+@media (max-width:800px) and (min-height:541px) {
+  .settings-panel { clip-path:inset(var(--settings-scroll,0px) 0 0); }
+}
 @media (max-width:800px) {
   body:has(#page-settings:not([hidden]) .settings-scene) .home-icon {
     --orb-motion:running;
@@ -230,15 +234,19 @@
     scroll-padding-block:calc(var(--board-header-offset) + var(--scene-height) + 4px) var(--settings-clearance);
   }
   body:has(#page-settings:not([hidden]) .settings-scene) main {
-    padding-bottom:var(--settings-clearance);
+    padding-bottom:0;
     margin-top:0;
     padding-inline:0;
   }
   #page-settings:has(.settings-scene) { padding:0; }
   #settings-content:has(.settings-scene) {
-    padding:0 5% 24px;
     max-width:none;
-    min-height:calc(100dvh - var(--board-header-offset) - var(--settings-clearance));
+  }
+  /* Keep scrolled controls below the transparent sticky skyline. */
+  .settings-panel {
+    display:flow-root;
+    padding:12px 5% calc(24px + var(--settings-clearance));
+    min-height:calc(100dvh - var(--board-header-offset) - var(--scene-height));
     background:var(--surface,white);
   }
   @media (max-width:360px) {
@@ -249,35 +257,13 @@
     position:sticky;
     z-index:2;
     top:var(--board-header-offset);
-    margin:0 -5.556% 12px;
+    margin:0;
     height:var(--scene-height);
     border-radius:0;
-    background:linear-gradient(#a6dcff,#e6f6ff 80%);
+    background:none;
   }
-  .settings-scene::before {
-    content:"";
-    position:absolute;
-    top:12%; left:55%;
-    width:clamp(23px,7vw,30px);
-    aspect-ratio:1;
-    border-radius:50%;
-    background:linear-gradient(#fffef3,#fff1a2);
-    box-shadow:0 0 0 6px #fff9ce42,0 0 28px 12px #fff5ba99;
-    z-index:-1;
-  }
-  .settings-scene:has(+ [data-view=support])::before { left:65%; }
   #account-controls .support-form textarea { height:clamp(110px,14dvh,170px); }
   .settings-land { width:100%; overflow:hidden; }
-  .settings-land::before {
-    content:"";
-    position:absolute;
-    width:30%; height:22%;
-    top:25%; left:39%;
-    background:radial-gradient(ellipse 35% 95% at 50% 100%,white 98%,transparent),
-      radial-gradient(ellipse 28% 58% at 28% 100%,white 98%,transparent),
-      radial-gradient(ellipse 28% 48% at 72% 100%,white 98%,transparent);
-    opacity:.65;
-  }
   .settings-hills { border-radius:0; mask-image:none; }
   @media (max-height:680px) {
     .settings-hills { mask-image:linear-gradient(90deg,transparent 40%,black 72%); }
@@ -294,32 +280,20 @@
     inset:var(--board-header-offset) 0 0;
     max-width:560px;
     overflow:hidden;
-    background:var(--surface,white);
     pointer-events:none;
   }
   /* Todo lowers its header one layer to allow the normal flight over the orb. */
   body:has(#page-todo:not([hidden])) #page-settings.settings-departure { z-index:1; }
   #page-settings.settings-departure .settings-scene { top:0; }
-  body[data-settings-flight=in] #mobile-sky::before,
-  body[data-settings-flight=out] .settings-scene::before { visibility:hidden; }
-  body[data-settings-flight] .settings-scene { overflow:clip; }
-  body[data-settings-flight=in] main { overflow:clip; }
-  body[data-settings-flight] #page-settings { overflow-anchor:none; }
-  #settings-content:has(#account-controls) .settings-scene { margin-bottom:0; }
+  body[data-settings-scene] .settings-scene { overflow:clip; }
+  body[data-settings-scene=in] main { overflow:clip; }
+  body[data-settings-scene] #page-settings { overflow-anchor:none; }
+  .settings-panel:has(#account-controls) { padding-top:0; }
   #account-controls[data-view=support] { padding-top:16px; }
   #account-controls :is(summary,.account-support,.account-exit) { min-height:clamp(48px,6.7dvh,58px); }
   #account-controls .profile-editor summary { min-height:78px; }
-  body:not([data-settings-flight]):has(#page-settings:not([hidden]) .settings-scene) main { background:var(--surface,white); }
   #account-controls :is(summary,a,button) { scroll-margin-block:4px; }
-  #mobile-sky[data-light=morning] ~ main .settings-scene { background:linear-gradient(#a5dbef,#fff1cf); }
-  #mobile-sky[data-light=evening] ~ main .settings-scene { background:linear-gradient(#b9b1de,#ffceb0); }
-  #mobile-sky:is([data-weather=cloud],[data-weather=rain],[data-weather=snow]) ~ main .settings-scene::before {
-    opacity:.22;
-  }
   #mobile-sky[data-light=night] ~ main {
-    & .settings-scene { background:linear-gradient(#0a1434,#233f66); }
-    & .settings-scene::before { background:none; box-shadow:inset -8px -6px #fff1ad; }
-    & .settings-land::before { opacity:.12; }
     & .settings-hills { filter:brightness(.65) saturate(.76) hue-rotate(25deg); }
     & .settings-up { color:var(--accent); }
     & #account-controls :is(.account-exit,.remove,.error) { color:#ffb3a9; }
@@ -331,7 +305,7 @@
   body:has(.from-orb[open]) :is([data-settings-companion-anchor],.settings-traveler) { visibility:hidden; }
 }
 @media (max-height:540px) and (max-width:800px) {
-  .settings-scene { position:relative; top:auto; margin-bottom:8px; }
+  .settings-scene { position:relative; top:auto; }
   html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
 }
 
@@ -455,6 +429,33 @@
 }
 
 #account-controls .account-avatar { position:relative; }
+
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  body[data-settings-scene] .settings-scene :is(.settings-up, .s-page-heading, .companion-picker) {
+    animation: settings-caption var(--settings-duration) ease var(--settings-direction, normal);
+  }
+  body[data-settings-scene=out] main > section:not(#page-settings, [hidden]) {
+    animation: settings-reveal var(--settings-duration) ease-out;
+  }
+  body[data-settings-scene=out] #todo-compact-status {
+    &::before { animation: settings-clouds var(--settings-duration) ease-out; }
+    &::after { animation: settings-clouds var(--settings-duration) ease-in-out; }
+    /* Leave the flight path clear until the companion passes the greeting. */
+    & .todo-compact-banner .hayate-bubble { animation: settings-greeting var(--settings-duration) ease-in-out; }
+  }
+}
+@keyframes settings-caption {
+  30%, 100% { opacity:0; }
+}
+@keyframes settings-reveal {
+  0%, 44% { opacity:0; }
+}
+@keyframes settings-clouds {
+  0%, 40% { transform:translateY(100%); }
+}
+@keyframes settings-greeting {
+  0%, 80% { opacity:0; translate:0 7px; scale:.92; }
+}
 
 /* Keep the picker and its clear button together, even before an image is selected. */
 #account-controls .profile-editor {
