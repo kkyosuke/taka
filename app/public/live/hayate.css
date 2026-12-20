@@ -17,11 +17,12 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
   html:has(body[data-authenticated] .hayate-ask[open]:not([data-todo-origin])) { scrollbar-gutter:auto; }
 }
 .hayate-ask {
+  --ask-gutter:20px;
   position:fixed;
   inset:var(--ask-top,0) 0 auto;
   margin:0 auto;
   border:0;
-  padding:env(safe-area-inset-top) 20px max(32px,env(safe-area-inset-bottom));
+  padding:env(safe-area-inset-top) var(--ask-gutter) max(32px,env(safe-area-inset-bottom));
   width:100%;
   height:var(--ask-height,100dvh);
   max-width:none;
@@ -51,7 +52,7 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask header svg { width:20px; }
 .ask-sky {
   position:relative; display:grid; width:100%; flex:1; min-height:0;
-  place-items:center; isolation:isolate; margin-bottom:4vh; overflow:clip; overflow-clip-margin:20px;
+  place-items:center; isolation:isolate; margin-bottom:4vh; overflow:clip; overflow-clip-margin:var(--ask-gutter);
 }
 .ask-sky img {
   position:absolute; width:min(100%,400px); height:min(48dvh,88%);
@@ -74,10 +75,11 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .ask-sky i:nth-child(4) { top:40%; right:3%; background:#ffc100; width:18px; }
 .hayate-ask form {
   --ask-control-size:48px;
+  --ask-gap:6px;
   --hayate-control-radius:14px;
   --hayate-composer-inset:8px;
   width:100%; display:grid; grid-template-columns:minmax(0,1fr) var(--ask-control-size) max-content;
-  align-items:center; gap:6px; padding:var(--hayate-composer-inset);
+  align-items:center; gap:var(--ask-gap); padding:var(--hayate-composer-inset);
   border-radius:calc(var(--hayate-control-radius) + var(--hayate-composer-inset)); background:white; box-shadow:0 8px 28px #194e9b17,0 0 0 1px #b8d7f4;
   margin-bottom:4vh; z-index:1;
 }
@@ -104,14 +106,14 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask .ask-project, .hayate-ask .ask-project button { width:100%; }
 .hayate-ask .ask-project button > svg { margin-inline-start:auto; }
 .hayate-ask .ask-project [role=listbox]:not([hidden]) {
-  width:min(260px, calc(100vw - 2 * (20px + var(--hayate-composer-inset)) - var(--ask-control-size) - 6px));
+  width:min(260px, calc(100vw - 2 * (var(--ask-gutter) + var(--hayate-composer-inset)) - var(--ask-control-size) - var(--ask-gap)));
 }
 .hayate-ask[data-conversation] .ask-project { display:none; }
 .ask-heading { display:grid; justify-items:center; min-width:0; max-width:100%; }
 .ask-project-context { max-width:100%; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hayate-proposal-project { font-weight:700; }
 @media (max-width:360px) {
-  .hayate-ask form { --ask-control-size:44px; column-gap:4px; }
+  .hayate-ask form { --ask-control-size:44px; --ask-gap:4px; }
   .hayate-ask form .ask-project button { gap:2px; padding-inline:4px; }
   .hayate-ask .ask-project .ask-project-icon { width:20px; }
 }
@@ -201,7 +203,8 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask.from-orb {
   inset:var(--ask-top,0) 0 auto; height:var(--ask-height,100dvh);
   width:100%; margin:0; border-radius:0;
-  padding:env(safe-area-inset-top) 18px max(32px,env(safe-area-inset-bottom));
+  --ask-gutter:18px;
+  padding:env(safe-area-inset-top) var(--ask-gutter) max(32px,env(safe-area-inset-bottom));
 }
 .from-orb::backdrop { background:transparent; backdrop-filter:none; }
 .ask-weather {
@@ -243,7 +246,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   font-size:14px; font-weight:bold; background:linear-gradient(150deg,#1666ef,#0643bd);
 }
 @media (max-width:360px) {
-  .hayate-ask, .hayate-ask.from-orb { padding-inline:12px; }
+  .hayate-ask, .hayate-ask.from-orb { --ask-gutter:12px; }
   .hayate-ask form [type=submit] { padding-inline:8px; }
 }
 .hayate-ask form [type=submit] svg { width:18px; height:18px; }
