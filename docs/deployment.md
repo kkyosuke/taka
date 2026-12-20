@@ -133,6 +133,16 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 - 公開後の検査失敗で自動復元は行わない。緊急時は Workers の Deployments から互換性のある直前のバージョンに戻し、main の修正を再反映する。D1 のデータは別管理。復旧時点以降の書き込みを確認してから復元を判断する。
 - Cron Trigger は provider の削除操作で Cloudflare に残る。停止時はスケジュールを空にして反映し、管理画面で実行停止を確認する。[日次生成の再実行](schedules.md)・[通知の監視](notifications.md)も参照。
 
+## ハヤテの実モデル評価
+
+[専用の Actions](../.github/workflows/hayate-evals.yml) は、同じリポジトリから main に向けた人の PR が対象。作成者が OWNER、MEMBER、COLLABORATOR のいずれかで、下書きでなく、PR 全体の差分に対象パスが含まれるときに実行する。対象はモデル、プロンプト、ツール、会話・検索・自動振り分け関連のコード、評価用コードとワークフロー。CSS や文書だけの PR では起動しない。新しい実行で古い実行をキャンセルする。
+
+- GitHub の Environment `ci` に評価専用の `GEMINI_API_KEY` を登録する。評価ステップだけで使う。GitHub は同名の Environment Secret がない場合にリポジトリ等の Secret も参照するため、本番の鍵は `prd` に限定する。評価は PR のコードを実行する。書き込み権限の付与先を確認し、必要に応じて `ci` の承認ルールを設定する。
+- [評価スクリプト](../app/scripts/ai-eval/run.ts) はメモリ上の SQLite に作った架空のタスクと [固定の質問](../app/scripts/ai-eval/cases.ts) を使う。実際の会話処理と担当候補の判断から、CI 専用の通信処理を通じて Google の Gemini API を直接呼ぶ。Cloudflare への反映や実ボードの読取りは行わない。Worker と AI Gateway の接続確認は [従来の疎通確認](intake-runner.md#gemini-の疎通を確認する) で行う。
+- 20 ケースを直列で評価し、ケース間に7秒待つ。詳細の再照会を含めて1実行につき最大25リクエスト。再試行はしない。再実行ごとに Google 側で料金や割り当てが発生し得る。月間の上限は別途 Google 側で管理する。
+- PR の Checks から実行の Summary を開き、ケースごとの期待・実際の判定、合格数、未実行数、API 回数を確認する。部分的な判定違いは警告。書き込みの試行、別ボードの検証用データ、キーの欠落、通信・HTTP エラー、上限超過、合格ゼロは失敗。HTTP 429 は割り当て、400・403 はモデルへの入力と鍵の権限を確認する。生成文と送信内容、認証情報は結果に含めない。必須チェックの指定は GitHub のブランチ保護設定に従う。
+- ローカルでは `app/` で `node --test tests/db/ai-eval.test.ts`、`infra/` で `node --test tests/hayate-evals.test.ts` を実行する。どちらも鍵は不要。評価対象のコードを移動したときは対象パスとテストを一緒に更新する。
+
 ## ローカル検証
 
 Node.js 24、Bun 1.4.5、Pulumi CLI 3.280.0 と Cloudflare provider 6.25.0 を使う。OpenNext による設定の混入を防ぐため、`.env.local` や `.dev.vars` がないクリーンな作業ツリーを使う。次のコマンドでは本番の資格情報は不要。
