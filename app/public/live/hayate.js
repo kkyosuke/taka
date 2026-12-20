@@ -366,7 +366,7 @@ function openHayate(orb = null) {
     <form>
       <label class="ask-message">
         <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
-          enterkeyhint="send" autocomplete="off" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
+          enterkeyhint="send" autocomplete="off" aria-describedby="hayate-send-notice" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
       </label>
       <label class="ask-project">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/></svg>
@@ -376,6 +376,7 @@ function openHayate(orb = null) {
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
+      <p id="hayate-send-notice" class="hayate-send-notice">質問は Gemini（Google）で処理されます。</p>
     </form>`;
   if (orb) {
     dialog.classList.add("from-orb");
@@ -434,8 +435,9 @@ function openHayate(orb = null) {
   submit.before(form.querySelector(".voice-button"));
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
+  let sending = false;
   function syncSubmit() {
-    submit.disabled = field.readOnly || composing || !field.value.trim();
+    submit.disabled = sending || field.readOnly || composing || !field.value.trim();
   }
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing || event.keyCode === 229) return;
@@ -456,19 +458,10 @@ function openHayate(orb = null) {
   const history = [];
   const conversationId = crypto.randomUUID();
   let board = liveBoard.boardId();
-  let quick, consent, feedback;
+  let quick, feedback;
   // A dialog may open while the first board read is still pending.
   function bindBoard(data) {
     board ??= data.boardId;
-    if (data.hayateUsesGemini) {
-      section.insertAdjacentHTML("beforeend", `<details hidden>
-        <summary>Gemini に聞く</summary>
-        <p>今回の入力とこの画面の会話（長い場合は要約）、必要に応じて検索・集計結果、タスクの説明や直近のやり取りを Cloudflare AI Gateway 経由で Google に送ります。添付ファイルは含みません。</p>
-        <button type="button" data-gemini>同意して質問を送る</button>
-      </details>`);
-      consent = section.querySelector("details");
-      consent.querySelector("[data-gemini]").onclick = askGemini;
-    }
     feedback = hayateFeedback(dialog, board);
     quick = installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit });
   }
@@ -557,7 +550,6 @@ function openHayate(orb = null) {
     quick?.edited();
     feedback?.clear();
     syncSubmit();
-    if (consent) consent.open = false;
     if (dialog.hasAttribute("data-conversation")) section.dataset.editing = "";
     else {
       section.hidden = true;
@@ -566,7 +558,7 @@ function openHayate(orb = null) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (composing || form.inert || field.readOnly) return;
+    if (sending || composing || form.inert || field.readOnly) return;
     const text = field.value.trim();
     if (!text) return field.focus();
     const retry = text === question;
@@ -581,7 +573,6 @@ function openHayate(orb = null) {
       }
     }
     chat.start(question, retry);
-    if (consent) consent.hidden = true;
     if (!board && !liveBoard.boardId()) {
       answer.textContent = "ボードの読み込み後に送信できます。";
       await liveBoard.initialRead();
@@ -596,32 +587,23 @@ function openHayate(orb = null) {
     if (!quick) bindBoard(data);
     feedback.clear();
     answer.replaceChildren();
-    if (!consent) {
+    if (!data.hayateUsesGemini) {
       answer.textContent = "今はGeminiに接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
       return;
     }
-    consent.hidden = false;
-    consent.open = true;
-    section.scrollTop = section.scrollHeight;
-  };
-  async function askGemini(event) {
-    const send = event.currentTarget;
-    if (!question || question !== field.value.trim() || send.disabled ||
-        consent.hidden || liveBoard.boardId() !== board) return;
-    const ticket = ++generation;
-    send.disabled = true;
-    consent.hidden = true;
+    // The existing Send action is the only trigger; the server checks the current legal versions.
+    sending = true;
     field.value = "";
     syncSubmit();
     showHayateThinking(answer, companion.name);
     try {
       const result = await liveBoard.api("ask", "POST", {
-        question, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus,
+        question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
       if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
-      const turn = { question, answer: "" };
+      const turn = { question: text, answer: "" };
       showResult(result, turn);
       if (result.memory) {
         summary = result.memory.summary;
@@ -631,7 +613,7 @@ function openHayate(orb = null) {
       question = "";
     } catch (error) {
       if (ticket === generation && dialog.open) {
-        field.value = question;
+        field.value = text;
         syncSubmit();
         answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
         if (error?.receipt) {
@@ -648,10 +630,12 @@ function openHayate(orb = null) {
           };
           answer.append(code, copy);
         }
-        consent.hidden = false;
       }
-    } finally { send.disabled = false; }
-  }
+    } finally {
+      sending = false;
+      syncSubmit();
+    }
+  };
   dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
   function fitViewport() {

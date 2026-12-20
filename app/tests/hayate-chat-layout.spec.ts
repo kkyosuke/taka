@@ -106,7 +106,6 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
     const initial=await enter();
     expect(initial).toContainEqual({id:"hayate-chat-shift",duration:920});
     expect(initial).toHaveLength(3);
-    await dialog.locator("[data-gemini]").click();
     await expect(wait).toHaveText("ハヤテが考えています");
     await expect(field).toHaveValue("");
     await expect(dialog.locator("form [type=submit]")).toBeDisabled();

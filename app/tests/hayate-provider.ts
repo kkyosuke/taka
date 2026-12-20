@@ -50,7 +50,7 @@ export async function stubHayate(page: Page, respond: (question:string,name:stri
   return sent;
 }
 
+// Wait for the response triggered by the composer; there is no second send action.
 export async function confirmAsk(dialog: Locator) {
-  await dialog.locator("[data-gemini]").click();
   await expect(dialog.locator(".hayate-thinking")).toHaveCount(0);
 }
