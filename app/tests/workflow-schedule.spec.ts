@@ -156,3 +156,29 @@ test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
   await expect.poll(aligned).toBe(true);
   await capture(page, "schedule-equal-width-mobile");
 });
+
+test("繰り返しで毎月・月末を選び、保存後に再編集できる", async ({ page }) => {
+  await setup(page, "plan-monthly");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?monthly-schedule#schedules");
+  await page.getByRole("button", { name: "定期予定を追加" }).click();
+  const form = page.locator(".plan-form");
+  for (const [key, value] of Object.entries({ title: "月次点検", goal: "運用状態を確認", work: "記録を読む", done: "結果を共有" }))
+    await form.locator("[name=" + key + "]").fill(value);
+  await expect(form.getByLabel("日にち")).toBeHidden();
+  await form.getByLabel("繰り返し").selectOption("monthly");
+  await form.getByLabel("日にち").selectOption("last");
+  await form.getByLabel("時刻").fill("07:00");
+  await expect(form.getByText(/指定日がない月はスキップ/)).toBeVisible();
+  await capture(page, "monthly-schedule-editor");
+  await form.locator("[type=submit]").click();
+  const card = page.locator("#plans .plan").filter({ hasText: "月次点検" });
+  await expect(card).toContainText("毎月末 07:00");
+  await card.locator("summary").click();
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.getByLabel("繰り返し")).toHaveValue("monthly");
+  await expect(form.getByLabel("日にち")).toHaveValue("last");
+  await form.getByLabel("日にち").selectOption("31");
+  await form.locator("[type=submit]").click();
+  await expect(card).toContainText("毎月31日 07:00");
+});

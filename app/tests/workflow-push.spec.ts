@@ -3,7 +3,11 @@ import { setup, capture } from "./workflow";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
 
-async function browser(page: Page, permission: "default" | "denied" = "default") {
+async function browser(
+  page: Page,
+  permission: "default" | "denied" = "default",
+  deviceEndpoint = endpoint,
+) {
   await page.addInitScript(
     ({ endpoint, permission }) => {
       const key = "test-device-key";
@@ -46,13 +50,14 @@ async function browser(page: Page, permission: "default" | "denied" = "default")
               raw[0] !== 4
             )
               throw Error("invalid subscription options");
+            sessionStorage.setItem("test-subscribe-count", String(1 + Number(sessionStorage.getItem("test-subscribe-count"))));
             sessionStorage.setItem(key, JSON.stringify([...raw]));
             return read();
           },
         },
       });
     },
-    { endpoint, permission },
+    { endpoint: deviceEndpoint, permission },
   );
   await page.goto("/?settings#notifications");
   await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
@@ -169,6 +174,29 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
 });
 
+test("Chrome Beta・Devで非対応とされた購読を、設定を開き直してそのまま保存できる", async ({ page }) => {
+  await setup(page, "push-chrome-beta");
+  await browser(page, "default", "https://jmt17.google.com/fcm/send/test-beta:device");
+  const section = page.locator(".device-push");
+  const enable = section.getByRole("button", { name: "通知をオンにする" });
+  await expect(enable).toBeEnabled();
+  // Simulate the old server rejecting both the save and its follow-up check.
+  const path = "**/api/tasks/push";
+  await page.route(path, route => route.fulfill({
+    status: 400, json: { code: "PUSH_ENDPOINT_UNSUPPORTED" },
+  }));
+  await enable.click();
+  await expect(section.getByRole("status")).toContainText("このブラウザの通知サービスには対応していません");
+  await page.unroute(path);
+  await page.reload();
+  await enable.click();
+  await expect(section.locator("small")).toHaveText("オン");
+  await page.reload();
+  await expect(section.getByRole("button", { name: "テスト送信" })).toBeEnabled();
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+  await capture(page, "push-chrome-beta");
+});
+
 test("端末で通知を拒否した場合もメール通知を操作できる", async ({ page }) => {
   await setup(page, "push-opt-out");
   await browser(page, "denied");
@@ -196,11 +224,14 @@ test("iPhoneのブラウザではホーム画面からの起動を案内し、�
 test("通知をオンにできないとき、ブラウザ登録とTAKA保存の失敗を分けて再試行できる", async ({ page }) => {
   await setup(page, "push-enablement-errors");
   let saves = 0;
+  const receipt = "f0000000-0000-4000-8000-000000000000";
   const enablement = (route: import("@playwright/test").Route) => {
     if (route.request().method() !== "POST" || route.request().postDataJSON().enabled !== true)
       return route.continue();
     if (++saves === 1)
-      return route.fulfill({ status: 503, json: { error: "synthetic-sensitive-endpoint" } });
+      return route.fulfill({ status: 503, headers: { "X-Taka-Trace": receipt },
+        json: { code: "PUSH_SAVE_UNAVAILABLE", error: "synthetic-sensitive-endpoint" },
+      });
     return route.continue();
   };
   await page.route("**/api/tasks/push", enablement);
@@ -219,12 +250,14 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
 
   await page.evaluate(() => sessionStorage.removeItem("test-subscribe-failure"));
   await enable.click();
-  await expect(status).toContainText("TAKAにこの端末を保存できませんでした");
+  await expect(status).toContainText("TAKAの端末保存が一時的に利用できません");
+  await expect(status).toContainText("診断ID: " + receipt);
   await expect(enable).toBeEnabled();
   await expect(section.locator("small")).toHaveText("オフ");
   expect(saves).toBe(1);
   await expect(section).not.toContainText("synthetic-sensitive-endpoint");
-  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBeNull();
+  const savedBrowserKey = await page.evaluate(() => sessionStorage.getItem("test-device-key"));
+  expect(savedBrowserKey).not.toBeNull();
   await capture(page, "push-server-enablement-error");
 
   await enable.click();
@@ -232,6 +265,32 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await expect(section.locator("small")).toHaveText("オン");
   await expect(page.getByRole("button", { name: "テスト送信" })).toBeEnabled();
   expect(saves).toBe(2);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBe(savedBrowserKey);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+});
+
+test("端末の保存後に応答だけ消えても同じ購読でオンを確認する", async ({ page }) => {
+  await setup(page, "push-confirm-lost-response");
+  let writes = 0;
+  await page.route("**/api/tasks/push", async (route) => {
+    if (route.request().method() !== "POST" || route.request().postDataJSON().enabled !== true)
+      return route.continue();
+    writes++;
+    const response = await route.fetch();
+    const payload = response.ok() ? null : await response.json().catch(() => null);
+    const code = typeof payload?.code === "string" && /^PUSH_[A-Z_]+$/.test(payload.code) ? payload.code : "none";
+    expect(response.ok(), `Synthetic push save: ${response.status()}, diagnostic ${code}`).toBe(true);
+    await route.abort("failed");
+  });
+  await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-response-loss");
+  const section = page.locator(".device-push");
+  await section.getByRole("button", { name: "通知をオンにする" }).click();
+  await expect(section.locator("small")).toHaveText("オン");
+  expect(writes).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+  await page.reload();
+  await expect(section.locator("small")).toHaveText("オン");
+  expect(writes).toBe(1);
 });
 
 

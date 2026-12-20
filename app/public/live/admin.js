@@ -18,6 +18,7 @@ const adminLive = (() => {
     scheduled: "公開予約",
   };
   const filters = {
+    support: ["", "open", "replied"],
     users: ["", "active", "suspended", "withdrawn"],
     operators: ["", ...Object.keys(roleNames)],
     announcements: ["", ...Object.keys(states)],
@@ -32,6 +33,7 @@ const adminLive = (() => {
           .replace("T", " ")
       : "未アクセス";
   const labels = {
+    "support.reply": "お問い合わせに返信",
     "diagnostic.read": "障害の詳細を閲覧",
     "user.create": "ユーザーアカウントを作成",
     "user.suspend": "ユーザーの利用を停止",
@@ -63,6 +65,7 @@ const adminLive = (() => {
     };
   }
   const convert = {
+    support: (r) => ({ ...r, date: date(r.receivedAt, true), status: r.replied ? "返信済み" : "未返信" }),
     users: (u) => ({
       ...u,
       name: u.name || "名前未設定",
@@ -107,6 +110,13 @@ const adminLive = (() => {
     return json;
   }
   const state = {
+    support: [],
+    formatDate: (value) => date(value, true),
+    async supportDetail(sender, id) {
+      const params = new URLSearchParams({ section: "support-detail", sender, id });
+      return (await request("/api/admin?" + params)).data;
+    },
+    supportReply: (payload) => request("/api/admin", payload),
     diagnose: id => request("/api/admin", { action:"diagnose", id }),
     users: [],
     operators: [],

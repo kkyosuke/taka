@@ -3,14 +3,16 @@ function hayateLinks(items) {
     <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
 }
 
-// The ordinary orb path stays reversible. Todo supplies the currently
-// rendered scene position and measures again for its separate return path.
+// The orb path is reversible while the full-size pose is still on screen.
 function animateHayate(dialog, orb, returning = false, originRect = null) {
   const bird = dialog.querySelector(".ask-bird");
   if (!bird || reducedMotion.matches || !phone.matches) return [];
   const home = originRect ?? orb.getBoundingClientRect();
   const end = bird.getBoundingClientRect();
   if (!home.width || !end.height) return [];
+  // The hover uses the independent CSS translate property. Hold it still
+  // during the transfer so it cannot shift either measured endpoint.
+  bird.style.animationPlayState = "paused";
   const x = home.left + home.width / 2;
   const y = home.top + home.height / 2;
   const dx = x - end.left - end.width / 2;
@@ -97,13 +99,17 @@ function todoHayateOrigin(dialog = null) {
           bounds.bottom <= bottom && bounds.left >= left && bounds.right <= right)
         return bounds;
     }
+    // Focusing the dialog removes the orbit. Its fallback is the 54px
+    // pseudo-element in todo-flight.css, so it has no DOM rect of its own.
+    if (todo.hasAttribute("data-todo-loading") && !todo.querySelector(".todo-flight-stage"))
+      return new DOMRect(innerWidth / 2 - 27, innerHeight / 2 - 27, 54, 54);
     return null;
   } finally {
     if (dialog) delete dialog.dataset.geometryProbe;
   }
 }
 
-function returnTodoHayate(dialog, flight) {
+function returnHayate(dialog, flight, home) {
   const bird = dialog.querySelector(".ask-bird");
   const current = getComputedStyle(bird).transform;
   const accents = [...dialog.querySelectorAll("header, form, section:not([hidden]), .ask-weather, .ask-sparks")].map(node => {
@@ -112,7 +118,6 @@ function returnTodoHayate(dialog, flight) {
   });
   const wings = [...bird.querySelectorAll("use")].map(node => [node, getComputedStyle(node).transform]);
   flight.forEach(animation => animation.cancel());
-  const home = todoHayateOrigin(dialog);
   const base = bird.getBoundingClientRect();
   const travel = home && base.height > 0;
   // Closing the keyboard can resize the dialog during the flight. Anchor this
@@ -346,6 +351,15 @@ function openHayate(orb = null) {
       ${orb ? '<div class="ask-trail"></div>' : ""}
     </div>
     <header>
+      <details class="ask-data-info">
+        <summary aria-label="送信データについて" title="送信データについて">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+        </summary>
+        <div class="ask-data-info-panel">
+          <strong>送信データについて</strong>
+          <p>送信すると、入力内容と会話（長い場合は要約）、必要に応じて関連するタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。添付ファイルは送信しません。</p>
+        </div>
+      </details>
       <div class="ask-heading">
         <h2 id="hayate-heading">${companion.name}に聞く</h2>
         <span class="ask-project-context" hidden></span>
@@ -366,7 +380,7 @@ function openHayate(orb = null) {
     <form>
       <label class="ask-message">
         <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
-          enterkeyhint="send" autocomplete="off" aria-describedby="hayate-send-notice" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
+          enterkeyhint="send" autocomplete="off" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
       </label>
       <label class="ask-project">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/></svg>
@@ -376,7 +390,6 @@ function openHayate(orb = null) {
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
-      <p id="hayate-send-notice" class="hayate-send-notice">質問は Gemini（Google）で処理されます。</p>
     </form>`;
   if (orb) {
     dialog.classList.add("from-orb");
@@ -391,6 +404,7 @@ function openHayate(orb = null) {
   document.body.append(dialog);
   const form = dialog.querySelector("form");
   const field = form.querySelector("textarea");
+  form.addEventListener("focusin", () => { dialog.querySelector(".ask-data-info").open = false; });
   const projectSelect = form.querySelector("select");
   const projectContext = dialog.querySelector(".ask-project-context");
   let selectedProject;
@@ -415,10 +429,13 @@ function openHayate(orb = null) {
     returning = true;
     generation++;
     form.inert = section.inert = true;
-    if (fromScene) {
+    if (fromScene || dialog.hasAttribute("data-conversation")) {
+      // The chat header is much smaller than the opening pose. Keep the
+      // current transform even when the user closes during the first send.
       field.blur();
-      const shift = dialog.querySelector(".ask-bird").getAnimations().filter(a => a.id === "hayate-chat-shift");
-      flight = returnTodoHayate(dialog, [...flight, ...shift]);
+      const home = fromScene ? todoHayateOrigin(dialog) : orb.querySelector(".bird").getBoundingClientRect();
+      const shift = dialog.getAnimations({ subtree: true }).filter(a => a.id.startsWith("hayate-chat-"));
+      flight = returnHayate(dialog, [...flight, ...shift], home);
     } else if (flight.length) {
       for (const animation of flight) animation.reverse();
     } else {
@@ -657,6 +674,7 @@ function openHayate(orb = null) {
     window.removeEventListener("hashchange", close);
     flight.forEach(animation => animation.cancel());
     dialog.remove();
+    window.takaTodoFlight?.resumeLoading();
   };
   dialog.showModal();
   const snapshot = liveBoard.overview();
@@ -670,6 +688,7 @@ function openHayate(orb = null) {
         if (returning) return;
         for (const animation of flight) animation.cancel();
         flight = [];
+        dialog.querySelector(".ask-bird").style.removeProperty("animation-play-state");
         form.inert = false;
       });
     }

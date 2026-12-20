@@ -10,6 +10,8 @@ export interface Companion {
   readonly name: string;
   readonly front: Illustration;
   readonly profile: Illustration;
+  // Vertical offset in the 54px courier frame to keep the toes at the paper edge.
+  readonly profileGrip?: number;
   readonly courier?: string;
   readonly greeting: string;
   readonly cheer: string;
@@ -31,7 +33,7 @@ export interface Companion {
 }
 
 export const hayate: Companion = {
-  id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", courier: "courier",
+  id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", profileGrip: 1, courier: "courier",
   greeting: "お疲れさま！", cheer: "やったね！",
   scene: { landscape: "/live/settings-hills.svg", accent: "#164dca", ink: "#133c84" },
   orb: {
@@ -42,7 +44,7 @@ export const hayate: Companion = {
 };
 
 export const nagi: Companion = {
-  id: "nagi", name: "ナギ", front: "/brand/nagi.svg", profile: "/brand/nagi-profile.svg",
+  id: "nagi", name: "ナギ", front: "/brand/nagi.svg", profile: "/brand/nagi-profile.svg", profileGrip: -4,
   greeting: "ひと休みしよう。", cheer: "よく頑張ったね。",
   scene: {
     landscape: "/live/settings-coast.svg", accent: "#007686", ink: "#094d64",
@@ -58,7 +60,7 @@ export const nagi: Companion = {
 };
 
 export const akane: Companion = {
-  id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg",
+  id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg", profileGrip: -3.25,
   greeting: "ひと息つこう！", cheer: "きらっと完了！",
   scene: {
     landscape: "/live/settings-flower-field.svg", accent: "#aa275f", ink: "#772145",

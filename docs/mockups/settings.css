@@ -32,10 +32,11 @@ header {
 .brand {
   flex: none;
   min-height: 44px;
+  gap: var(--taka-brand-gap);
 }
 .brand-icon {
-  width: 34px;
-  height: 34px;
+  width: var(--taka-brand-icon);
+  height: var(--taka-brand-icon);
 }
 .header-shortcut {
   color: var(--header-shortcut-ink, var(--blue));
@@ -526,15 +527,10 @@ body:has(#page-settings:not([hidden])) {
 }
 @media (max-width: 800px) {
   header {
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--taka-header-safe-top);
   }
   .bar {
-    height: 53px;
     gap: 4px;
-  }
-  .brand-icon {
-    width: 30px;
-    height: 30px;
   }
   #settings-menu {
     right: max(12px, calc((100vw - 532px) / 2));

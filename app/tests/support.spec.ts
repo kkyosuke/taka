@@ -125,13 +125,25 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
     await operator.getByRole("link", { name: "お問い合わせ", exact: true }).click();
     await expect(operator.getByRole("heading", { name: "お問い合わせ管理" })).toBeVisible();
     await expect(operator.getByRole("link", { name: title })).toHaveCount(1);
-    await expect(operator.locator(".support-list")).not.toContainText("サンプルの問い合わせです。");
+    await expect(operator.locator("#results")).not.toContainText("サンプルの問い合わせです。");
     if (process.env.TAKA_SUPPORT_SCREENSHOTS) await operator.screenshot({ path: test.info().outputPath("support-inbox-1280.png"), fullPage: true });
     await operator.getByRole("link", { name: title }).click();
     await expect(operator.locator(".support-message")).toHaveText(body);
     await expect(operator.getByText(/送信者：.*support-synthetic@example.test/)).toBeVisible();
     if (process.env.TAKA_SUPPORT_SCREENSHOTS) await operator.screenshot({ path: test.info().outputPath("support-detail-1280.png"), fullPage: true });
-    expect((await page.request.get(operator.url())).status()).toBe(404);
+    const link = new URL(operator.url());
+    const inbox = await operator.request.get("/api/admin?section=support");
+    expect(await inbox.text()).not.toContain(body);
+    const replyText = "運営からの合成返信です。";
+    await operator.getByLabel("返信内容").fill(replyText);
+    await operator.getByRole("button", { name: "返信を送信" }).click();
+    await expect(operator.getByText(replyText, { exact: true })).toBeVisible();
+    await operator.getByRole("link", { name: "お問い合わせ一覧へ" }).click();
+    await expect(operator.locator("#results")).toContainText("返信済み");
+    await page.goto("/account/support/history");
+    await page.getByRole("link", { name: title }).click();
+    await expect(page.getByText(replyText, { exact: true })).toBeVisible();
+    expect((await page.request.get(link.href)).status()).toBe(404);
     // A global platform editor still cannot read private support.
     const editor = await browser.newPage({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.240" } });
     try {
@@ -143,7 +155,15 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
       });
       expect(grant.status()).toBe(200);
       expect((await editor.request.get("/admin/support")).status()).toBe(404);
-      expect((await editor.request.get(operator.url())).status()).toBe(404);
+      expect((await editor.request.get(link.href)).status()).toBe(404);
+      const params = new URLSearchParams({ section: "support-detail", sender: link.searchParams.get("sender")!, id: link.searchParams.get("id")! });
+      expect((await editor.request.get("/api/admin?" + params)).status()).toBe(403);
+      expect((await editor.request.post("/api/admin", {
+        headers: { origin: baseURL! },
+        data: { action: "support.reply", userId: params.get("sender"), inquiryId: params.get("id"), id: randomUUID(), body: "拒否される返信" },
+      })).status()).toBe(403);
+      const otherHistory = await editor.request.get("/account/support/history?id=" + params.get("id"));
+      expect(await otherHistory.text()).not.toContain(replyText);
       await editor.goto("/admin");
       await expect(editor.getByRole("link", { name: "お問い合わせ", exact: true })).toHaveCount(0);
     } finally {

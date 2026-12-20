@@ -84,19 +84,21 @@ async function setupPush(panel) {
     const key =
       publicKey &&
       Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-    const current = subscription?.options?.applicationServerKey;
-    const matches =
-      key &&
-      (!current ||
+    function matchesKey(device) {
+      const current = device?.options?.applicationServerKey;
+      return key && (!current ||
         (current.byteLength === key.length &&
           new Uint8Array(current).every((byte, i) => byte === key[i])));
+    }
+    const checkSaved = async (device) =>
+      (await liveBoard.api("push", "POST", { endpoint: device.endpoint, check: true })).enabled === true;
     // Permission belongs to the browser. Only the signed-in owner's registered
     // endpoint can be shown as enabled. Checking never opts a new owner in.
     let enabled = !!(
       subscription &&
-      matches &&
+      matchesKey(subscription) &&
       Notification.permission === "granted" &&
-      (await liveBoard.api("push", "POST", { endpoint: subscription.endpoint, check: true })).enabled
+      (await checkSaved(subscription))
     );
     function render() {
       const blocked = Notification.permission === "denied";
@@ -132,33 +134,50 @@ async function setupPush(panel) {
           note.textContent = "通知を許可すると、この端末で受け取れます。";
           return;
         }
-        if (subscription) {
+        if (subscription && !matchesKey(subscription)) {
           stage = "replace";
           await disablePush(subscription);
           subscription = null;
         }
-        stage = "worker";
-        const worker = await preparePushWorker();
-        stage = "subscribe";
-        const fresh = await worker.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: key,
-        });
+        if (!subscription) {
+          stage = "worker";
+          const worker = await preparePushWorker();
+          stage = "subscribe";
+          subscription = await worker.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: key,
+          });
+        }
         stage = "save";
         try {
-          await liveBoard.api("push", "POST", { endpoint: fresh.endpoint, enabled: true });
+          const saved = await liveBoard.api("push", "POST", { endpoint: subscription.endpoint, enabled: true });
+          if (saved.enabled !== true) throw Error("Push save not confirmed");
         } catch (error) {
-          await fresh.unsubscribe().catch(() => {});
-          throw error;
+          // The write may have succeeded before its response was lost. Don't
+          // unsubscribe or mint another endpoint while the outcome is unknown.
+          if (!(await checkSaved(subscription).catch(() => false))) throw error;
         }
-        subscription = fresh;
         enabled = true;
         note.textContent = "この端末に返信待ちと定期タスクの未着手を通知します。";
       } catch (error) {
-        note.textContent = stage === "save" &&
-          error?.message === "通知は5台までです。ほかの端末の通知をオフにしてください。"
-          ? "通知は5台までです。ほかの端末の通知をオフにしてください。"
-          : pushFailure[stage];
+        if (stage !== "save") {
+          note.textContent = pushFailure[stage];
+        } else {
+          const messages = {
+            PUSH_DEVICE_LIMIT: "通知は5台までです。ほかの端末の通知をオフにしてください。",
+            PUSH_DEVICE_IN_USE: "この端末は別のアカウントで登録済みです。そのアカウントで通知をオフにしてください。",
+            PUSH_ENDPOINT_UNSUPPORTED: "このブラウザの通知サービスには対応していません。",
+            PUSH_SAVE_UNAVAILABLE: "TAKAの端末保存が一時的に利用できません。時間をおいてお試しください。",
+          };
+          const message = typeof error?.code === "string" && Object.hasOwn(messages, error.code)
+            ? messages[error.code]
+            : pushFailure.save;
+          const receipt = error?.receipt;
+          note.textContent = typeof receipt === "string" &&
+            /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(receipt)
+            ? message + " 診断ID: " + receipt
+            : message;
+        }
       } finally {
         render();
       }

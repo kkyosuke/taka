@@ -17,9 +17,11 @@ export async function setup(page: Page, name: string) {
   return { ask, api, agent };
 }
 
-export async function capture(page: Page, name: string) {
+// Use "allow" for frames already paused by the test. Disabling animations
+// would otherwise jump to the end of a finite flight before the screenshot.
+export async function capture(page: Page, name: string, animations: "allow" | "disabled" = "disabled") {
   if (process.env.TAKA_SCREENSHOTS) {
     await expect(page.locator("body")).toBeVisible();
-    await page.screenshot({ path: process.env.TAKA_SCREENSHOTS + "/" + name + ".png", animations: "disabled" });
+    await page.screenshot({ path: process.env.TAKA_SCREENSHOTS + "/" + name + ".png", animations });
   }
 }

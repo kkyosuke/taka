@@ -54,6 +54,8 @@ export const scheduleRevision = sqliteTable(
     minute: integer("minute").notNull(),
     hour: integer("hour"),
     isoWeekday: integer("iso_weekday"),
+    // NULL for ordinary cadence, 0 for the last day, 1–31 for a specific day.
+    monthDay: integer("month_day"),
   },
   (t) => [
     primaryKey({ columns: [t.scheduleId, t.effectiveAt] }),
@@ -69,6 +71,10 @@ export const scheduleRevision = sqliteTable(
       columns: [t.boardId, t.projectId],
       foreignColumns: [project.boardId, project.id],
     }),
+    check(
+      "revision_month_day",
+      sql`${t.monthDay} IS NULL OR (${t.frequency} = 'daily' AND typeof(${t.monthDay}) = 'integer' AND ${t.monthDay} BETWEEN 0 AND 31)`,
+    ),
     check("revision_enabled", sql`${t.enabled} IN (0,1)`),
     check(
       "revision_text",

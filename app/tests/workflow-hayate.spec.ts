@@ -30,7 +30,17 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await page.setViewportSize({width:390,height:844});
   await field.fill("何ができるの？");
   await expect(submit).toBeEnabled();
-  await expect(dialog.locator("#hayate-send-notice")).toContainText("Gemini（Google）");
+  await expect(dialog.locator("form")).not.toContainText("Gemini");
+  const dataInfo = dialog.getByLabel("送信データについて", { exact:true });
+  const dataPanel = dialog.locator(".ask-data-info-panel");
+  await expect(dataPanel).toBeHidden();
+  await dataInfo.focus();
+  await page.keyboard.press("Enter");
+  await expect(dataPanel).toContainText("Gemini（Google）");
+  await expect(dataPanel).toContainText("添付ファイルは送信しません");
+  expect(sent).toEqual([]);
+  await field.focus();
+  await expect(dataPanel).toBeHidden();
   await field.blur();
   expect(sent).toEqual([]);
   await submit.click();
