@@ -569,11 +569,19 @@ test.describe("スマホの共通の空", () => {
       animation.pause();
       return animation;
     });
+    const bubble = page.locator(".hayate-bubble");
+    // The bird crosses the text area in the middle of the return.
+    expect(await bubble.evaluate(el => {
+      const reveal = el.getAnimations()[0];
+      reveal.currentTime = Number(reveal.effect!.getTiming().duration) * .7;
+      return getComputedStyle(el).opacity;
+    })).toBe("0");
     await page.clock.runFor(1300);
     await expect(page.locator(traveler)).toHaveCount(0);
     expect(await body.getAttribute("data-settings-scene")).toBe("out");
     await slide.evaluate(animation => animation.finish());
     await expect(page.locator(".settings-departure")).toHaveCount(0);
+    await expect(bubble).toHaveCSS("opacity", "1");
     await expect(page.locator(center)).toBeVisible();
   });
 

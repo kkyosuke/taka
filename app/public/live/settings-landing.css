@@ -440,6 +440,8 @@
   body[data-settings-scene=out] #todo-compact-status {
     &::before { animation: settings-clouds var(--settings-duration) ease-out; }
     &::after { animation: settings-clouds var(--settings-duration) ease-in-out; }
+    /* Leave the flight path clear until the companion passes the greeting. */
+    & .todo-compact-banner .hayate-bubble { animation: settings-greeting var(--settings-duration) ease-in-out; }
   }
 }
 @keyframes settings-caption {
@@ -450,4 +452,7 @@
 }
 @keyframes settings-clouds {
   0%, 40% { transform:translateY(100%); }
+}
+@keyframes settings-greeting {
+  0%, 80% { opacity:0; translate:0 7px; scale:.92; }
 }
