@@ -298,10 +298,26 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(bird).toBeEnabled();
   await expect(bird).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  // Observe the short-lived star in the browser while the click is dispatched.
+  // The CI runner can return from press() after the marker has already expired.
+  await bird.evaluate(el => {
+    document.addEventListener("click", event => {
+      if (!(event.target instanceof Node) || !el.contains(event.target)) return;
+      const banner = el.closest(".todo-compact-banner")!;
+      el.setAttribute("data-test-keyboard-reaction", JSON.stringify({
+        active: el.hasAttribute("data-todo-reacting"),
+        star: getComputedStyle(el, "::after").content,
+        animations: banner.getAnimations({ subtree: true }).length,
+      }));
+    }, { once: true });
+  });
   await bird.press("Enter");
-  await expect(bird).toHaveAttribute("data-todo-reacting", "");
-  expect(await bird.evaluate(el => getComputedStyle(el, "::after").content)).toBe('""');
-  expect(await greeting.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  expect(JSON.parse((await bird.getAttribute("data-test-keyboard-reaction"))!)).toEqual({
+    active: true,
+    star: '""',
+    animations: 0,
+  });
   await expect(bird).not.toHaveAttribute("data-todo-reacting");
   await link.click();
   await expect(page).toHaveURL(/#tasks$/);
