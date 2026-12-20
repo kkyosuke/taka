@@ -15,3 +15,23 @@ test("タブ移動は横向きで距離を超えた指に限る", () => {
   assert.equal(crosses(130, 104, 390, 1), false);
   assert.equal(crosses(130, 4, 390, -1), false);
 });
+
+test("離した位置を起点に確定と取消のどちらも減速し、終点で止まる", () => {
+  const settle = runInNewContext(source + "\nsettleTabProgress");
+  for (const start of [0, .16, .5, .84, 1]) {
+    for (const end of [0, 1]) {
+      for (const velocity of [-.1, 0, .001, .1]) {
+        assert.equal(settle(start, end, 0, velocity), start);
+        let previous = start;
+        for (let ms = 10; ms <= 430; ms += 10) {
+          const value = settle(start, end, ms, velocity);
+          assert.ok(value >= Math.min(previous, end) && value <= Math.max(previous, end));
+          previous = value;
+        }
+        assert.equal(previous, end);
+      }
+    }
+  }
+  assert.ok(settle(.3, 1, 32, .002) > settle(.3, 1, 32, 0));
+  assert.equal(settle(.3, 1, 32, -.1), settle(.3, 1, 32, 0));
+});

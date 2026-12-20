@@ -31,7 +31,7 @@
     scroll-padding-block-end: var(--todo-nav-clearance);
   }
   body:has(#page-todo:not([hidden])) main {
-    padding: 0 10px var(--todo-nav-clearance);
+    padding: 0 var(--todo-gutter) var(--todo-nav-clearance);
     margin-top: 10px;
   }
   #page-todo {

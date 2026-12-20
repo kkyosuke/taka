@@ -285,6 +285,54 @@ window.takaTodoFlight = (() => {
       : replay;
   }
 
+  // The preview and the real route share one sprite. Read both resting
+  // positions before the pages start moving, then only write transforms.
+  function beginSwipe(entering, dir, width) {
+    const compact = todo.hasAttribute("data-todo-compact");
+    const target = destination(compact ? "zero" : "card");
+    const rest = compact && !entering ? target.querySelector(".hayate-lift") : target;
+    const rect = rest?.getBoundingClientRect();
+    if (!rect?.width || rect.bottom < header.getBoundingClientRect().bottom || rect.top > innerHeight) return;
+    const home = homePose();
+    const [restX, top] = center(rect);
+    const side = entering ? dir : -dir;
+    const smooth = (a, b, p) => {
+      const t = clamp((p - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    takeOver();
+    ensureBird();
+    const preview = stage;
+    preview.dataset.phase = "swipe";
+    document.body.append(preview);
+    return {
+      draw(progress) {
+        if (stage !== preview) return;
+        const p = entering ? progress : 1 - progress;
+        // Interpolate both axes between the resting centers for a direct
+        // card flight. Only the empty greeting sweeps out in an arc.
+        const rise = compact ? smooth(.015, .96, p) : smooth(.02, .98, p);
+        const arc = Math.sin(Math.PI * p);
+        const x = compact ? home[0] - side * width * .18 * arc : home[0] + (restX - home[0]) * rise;
+        const y = home[1] + (top - home[1]) * rise - (compact ? 15 * arc : 0);
+        const scale = home[2] + (rect.width / birdSize - home[2]) * rise;
+        bird.style.transform = frame(pose(x, y, scale), 0).transform;
+        const heading = p < .18 || p > .82 ? 0 : compact ? -side : dir;
+        const views = viewsFor(heading, (entering ? -34 : 29) * arc);
+        faces.forEach((image, i) => Object.assign(image.style, views[i]));
+        if (compact) todo.style.setProperty("--swipe-greeting", smooth(.65, .94, p));
+      },
+      finish(committed) {
+        todo.style.removeProperty("--swipe-greeting");
+        if (stage !== preview) return;
+        clearFlight();
+        // route() can now bind drafts and refresh the deck without launching
+        // another flight from the orb or returning twice.
+        if (committed) inTodo = entering;
+      },
+    };
+  }
+
   function land(state) {
     const perch = destination(state)?.getBoundingClientRect();
     if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
@@ -413,6 +461,7 @@ window.takaTodoFlight = (() => {
   }
 
   function render() {
+    if (stage?.dataset.phase === "swipe") return;
     const fromCenter = resumeAtCenter;
     resumeAtCenter = false;
     const entering = !inTodo && !todo.hidden;
@@ -470,5 +519,5 @@ window.takaTodoFlight = (() => {
     clearFlight();
     prepareProfile();
   });
-  return { update, leave, afterCard, resumeLoading, takeOver, prepareProfile, follow, bridge };
+  return { update, leave, afterCard, resumeLoading, takeOver, prepareProfile, follow, bridge, beginSwipe };
 })();

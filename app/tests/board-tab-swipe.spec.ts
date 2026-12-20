@@ -26,6 +26,144 @@ async function top(page: Page, tab: string) {
   return box!.y + 14;
 }
 
+const skyPosition = (page: Page) => page.locator("#mobile-sky").evaluate(sky => {
+  const clouds = getComputedStyle(sky.querySelector(".mobile-sky__clouds")!);
+  return {
+    sun: parseFloat(getComputedStyle(sky, "::before").translate),
+    clouds: new DOMMatrixReadOnly(clouds.transform).e,
+  };
+});
+
+test("返信カードと下書きを保ち、定期・追加の両側から同じ高さでTodoへ着地する", async ({ page }) => {
+  const { ask } = await setup(page, "swipe-reply-card");
+  await ask("お出かけの予定");
+  await ask("写真の整理");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => localStorage.setItem("taka.display.v1",
+    JSON.stringify({ companion: "akane", theme: "light", sky: "off" })));
+  await page.goto("/?swipe=card#todo");
+  const nav = page.locator("nav");
+  const input = page.locator("#cards .reply textarea").first();
+  const title = page.locator("#cards .deck h1").first();
+  await expect(page.locator("#badge")).toHaveText("2");
+  const question = await title.innerText();
+  const bounds = await nav.boundingBox();
+  await input.fill("午後からにします");
+  await finger(page, { x: 260, y: 180 }, -160, 0);
+  await expect(page).toHaveURL(/#todo$/);
+  await input.blur();
+  await expect(page.locator("body")).not.toHaveClass(/todo-keyboard-open/);
+  const bird = page.locator(".todo-flight-stage[data-phase=swipe] .todo-flight-bird");
+  const center = (selector: string) => page.locator(selector).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const orb = await center("nav .home-icon");
+  const perch = await center(".todo-perched-bird");
+  const checkFlight = async () => {
+    const box = (await bird.boundingBox())!;
+    const t = (box.y + box.height / 2 - perch.y) / (orb.y - perch.y);
+    expect(t).toBeGreaterThan(0);
+    expect(t).toBeLessThan(1);
+    expect(box.x + box.width / 2).toBeCloseTo(perch.x + (orb.x - perch.x) * t, 1);
+    await expect(bird).toHaveCSS("pointer-events", "none");
+  };
+  const todo = page.locator("#page-todo");
+  const left = (await todo.boundingBox())!.x;
+  for (const [other, direction] of [["schedules", -1], ["create", 1]] as const) {
+    await finger(page, { x: direction < 0 ? 274 : 116, y: 270 }, direction * 108, 0, async () => {
+      await checkFlight();
+      expect((await todo.boundingBox())!.x).toBeCloseTo(left + direction * 108, 1);
+      await capture(page, "swipe-card-depart-" + other + "-390", "allow");
+    });
+    await expect(page).toHaveURL(new RegExp("#" + other + "$"));
+    await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+    const y = await top(page, other);
+    const sky = await skyPosition(page);
+    const start = { x: direction < 0 ? 70 : 320, y };
+    await finger(page, start, -direction * 120, 0, checkFlight, "touchCancel");
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(page).toHaveURL(new RegExp("#" + other + "$"));
+    await finger(page, start, -direction * 195, 0, async () => {
+      expect(await nav.boundingBox()).toEqual(bounds);
+      expect(await top(page, other)).toBe(y);
+      expect(await top(page, "todo")).toBe(y);
+      const mid = await skyPosition(page);
+      expect(mid.sun).toBeCloseTo(sky.sun / 2, 0);
+      expect((mid.clouds - sky.clouds) * -direction).toBeCloseTo(27.3, 0);
+      await expect(bird).toBeVisible();
+      await expect(page.locator(".todo-perched-bird, .home-icon .bird").filter({ visible: true })).toHaveCount(0);
+      await checkFlight();
+      expect((await todo.boundingBox())!.x).toBeCloseTo(left + direction * 195, 1);
+      await capture(page, "swipe-card-" + other + "-390", "allow");
+    });
+    await expect(page).toHaveURL(/#todo$/);
+    await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+    await expect(page.locator(".todo-perched-bird")).toBeVisible();
+    await expect(page.locator("#mobile-new-request")).not.toBeFocused();
+    await expect(input).toHaveValue("午後からにします");
+    await expect(title).toHaveText(question);
+  }
+  await capture(page, "swipe-card-landed-390");
+  await page.getByRole("button", { name: "スキップ", exact: true }).click();
+  await expect(title).not.toHaveText(question);
+});
+
+test("320pxの夜空と0件の相棒は短い引き・中断で元に戻り、確定後に再出発しない", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await setup(page, "swipe-empty-sky");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1",
+    JSON.stringify({ companion: "nagi", theme: "dark", sky: "off" })));
+  await page.goto("/?swipe=empty#schedules");
+  const sky = page.locator("#mobile-sky");
+  await expect(sky).toHaveAttribute("data-light", "night");
+  await expect(sky).toHaveAttribute("data-sky-ready", "");
+  await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-compact", "");
+  const before = await skyPosition(page);
+  const from = { x: 64, y: await top(page, "schedules") };
+  for (const finish of ["touchEnd", "touchCancel"] as const) {
+    await finger(page, from, finish === "touchEnd" ? 53 : 150, 0, async () => {
+      const now = await skyPosition(page);
+      expect(now.clouds).toBeGreaterThan(before.clouds);
+      expect(now.sun).toBeGreaterThan(before.sun);
+      await expect(page.locator(".todo-flight-stage[data-phase=swipe]")).toBeVisible();
+    }, finish);
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(page).toHaveURL(/#schedules$/);
+    expect(await skyPosition(page)).toEqual(before);
+    await expect(page.locator(".home-icon .bird")).toBeVisible();
+  }
+  await finger(page, from, 160, 0, async () => {
+    await capture(page, "swipe-zero-night-320", "allow");
+  });
+  await expect(page).toHaveURL(/#todo$/);
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+  await capture(page, "swipe-zero-landed-320");
+});
+
+test("本文と余白から下部5タブを順に往復でき、両端で折り返さない", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await setup(page, "swipe-round-trip");
+  await page.goto("/?swipe=roundtrip#tasks");
+  const tabs = ["tasks", "create", "todo", "schedules", "notices"];
+  await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-compact", "");
+  const nav = page.locator("nav");
+  const bounds = await nav.boundingBox();
+  let current = 0;
+  for (const [next, dir] of [[0, 1], [1, -1], [2, -1], [3, -1], [4, -1],
+    [4, -1], [3, 1], [2, 1], [1, 1], [0, 1]]) {
+    const y = current === 1 ? await top(page, "create") : 530;
+    await finger(page, { x: dir < 0 ? 280 : 110, y }, dir * 166, 0);
+    await expect(nav.locator("a[aria-current=page]")).toHaveAttribute("href", "#" + tabs[next]);
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+    expect(await nav.boundingBox()).toEqual(bounds);
+    current = next;
+  }
+});
+
 test("追加画面が指について現れてから確定し、固定バーと履歴を保つ", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await setup(page, "adjacent-board-tab");

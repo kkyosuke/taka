@@ -59,8 +59,11 @@
   #mobile-sky:not([data-sky-slot]) .mobile-sky__clouds { visibility: hidden; }
 }
 @media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
-  #mobile-sky[data-sky-ready]::before { transition: translate var(--sky-motion); }
-  #mobile-sky[data-sky-ready] .mobile-sky__clouds {
+  :where(:root:not([data-tab-swipe])) #mobile-sky[data-sky-ready]::before,
+  :where(:root:not([data-tab-swipe])) #mobile-sky[data-sky-ready]:where([data-light="night"])::after {
+    transition: translate var(--sky-motion);
+  }
+  :where(:root:not([data-tab-swipe])) #mobile-sky[data-sky-ready] .mobile-sky__clouds {
     transition: transform var(--sky-motion);
   }
 }
@@ -104,6 +107,10 @@
       radial-gradient(circle, white 1.4px, transparent 2px) 12px 9px / 157px 103px,
       radial-gradient(circle, #fff8c7 1px, transparent 1.6px) 7px 29px / 73px 59px;
     mask-image: linear-gradient(black 25%, transparent 78%);
+  }
+  #mobile-sky[data-light="night"]::after {
+    inset-inline: -24px;
+    translate: calc((2 - var(--sky-index)) * 10px) 0;
   }
   #mobile-sky[data-light="night"] .mobile-sky__clouds { opacity: .38; }
 }

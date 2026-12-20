@@ -28,6 +28,16 @@
     background: var(--cloud-near, linear-gradient(#fff, #f4faff));
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none' viewBox='0 0 390 150'%3E%3Cpath d='M-2 65 Q42 58 67 94 Q100 88 117 112 Q145 111 162 130 Q192 123 214 136 Q238 106 265 111 Q289 85 322 96 Q351 59 393 71 V154 H-2Z'/%3E%3C/svg%3E");
   }
+  /* Keep the cloud banks spanning the viewport as the greeting slides.
+     Bring the distant bank up first, independently of the companion. */
+  html[data-tab-swipe] #todo-compact-status::before,
+  html[data-tab-swipe] #todo-compact-status::after {
+    translate: calc(-50% - var(--tab-swipe-x, 0px)) 0;
+    transform: translateY(calc(100% * var(--swipe-distance, 0)));
+  }
+  html[data-tab-swipe] #todo-compact-status::after {
+    transform: translateY(calc(130% * var(--swipe-distance, 0)));
+  }
   #mobile-sky[data-light="night"] ~ main #todo-compact-status {
     --cloud-far: #2e4e7a;
     --cloud-near: linear-gradient(#416391, #345582);
