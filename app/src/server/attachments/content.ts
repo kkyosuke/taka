@@ -45,7 +45,7 @@ function boundedImage(width: number, height: number) {
     throw new Error("Image dimensions exceed preview limits");
 }
 
-function jpegDimensions(data: Buffer) {
+export function jpegDimensions(data: Buffer) {
   if (data[0] !== 0xff || data[1] !== 0xd8) throw new Error("Invalid JPEG");
   for (let index = 2; index < data.length - 4;) {
     if (data[index++] !== 0xff) break;
@@ -56,8 +56,9 @@ function jpegDimensions(data: Buffer) {
     if (length < 2 || index + length > data.length) break;
     if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
       if (length < 8) break;
-      boundedImage(data.readUInt16BE(index + 5), data.readUInt16BE(index + 3));
-      return;
+      const width = data.readUInt16BE(index + 5), height = data.readUInt16BE(index + 3);
+      boundedImage(width, height);
+      return { width, height };
     }
     index += length;
   }
@@ -112,11 +113,15 @@ function tooLarge(): never {
   throw new TaskError(413, "添付ファイルは変換後も 512 KiB 以下にしてください。");
 }
 
-export async function readAttachmentBody(request: Request): Promise<Buffer> {
+export async function readAttachmentBody(
+  request: Request,
+  maxBytes = MAX_ATTACHMENT_BYTES,
+  onTooLarge: () => never = tooLarge,
+): Promise<Buffer> {
   const length = request.headers.get("content-length");
-  if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_ATTACHMENT_BYTES))
-    tooLarge();
-  if (!request.body) tooLarge();
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes))
+    onTooLarge();
+  if (!request.body) return onTooLarge();
 
   const parts: Uint8Array[] = [];
   const reader = request.body.getReader();
@@ -126,9 +131,9 @@ export async function readAttachmentBody(request: Request): Promise<Buffer> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_ATTACHMENT_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel().catch(() => {});
-        tooLarge();
+        onTooLarge();
       }
       parts.push(value);
     }

@@ -77,22 +77,36 @@ const preferences = (() => {
     span.textContent = text;
     return span.innerHTML;
   }
-  function identity(name, email) {
+  let iconRevision = document.body.dataset.profileIcon ?? null;
+  function paintProfileIcon() {
+    for (const el of document.querySelectorAll(".initials")) {
+      if (el.querySelector("img")?.dataset.revision === iconRevision) continue;
+      el.querySelector("img")?.remove();
+      if (!iconRevision || !/^[0-9a-f-]{36}$/.test(iconRevision)) continue;
+      const img = document.createElement("img");
+      img.alt = "";
+      img.dataset.revision = iconRevision;
+      img.addEventListener("error", () => img.remove(), { once: true });
+      img.src = "/api/account/profile-icon?v=" + encodeURIComponent(iconRevision);
+      el.append(img);
+    }
+  }
+  function identity(name, email, revision) {
     get("#profile-name").textContent = name;
     get("#profile-email").textContent = email;
-    document
-      .querySelectorAll(".initials")
-      .forEach(
-        (el) =>
-          (el.textContent =
-            Array.from(name.trim()).slice(0, 2).join("").toUpperCase() || ""),
-      );
+    const initials = Array.from(name.trim()).slice(0, 2).join("").toUpperCase();
+    for (const el of document.querySelectorAll(".initials")) {
+      if (el.firstChild?.nodeType === Node.TEXT_NODE) el.firstChild.data = initials;
+      else el.prepend(document.createTextNode(initials));
+    }
+    if (revision !== undefined) iconRevision = revision;
+    if (live) paintProfileIcon();
   }
   const menuGroups = [
     ["個人設定", ["account", "notifications", ...(live ? ["display"] : [])]],
     ["ボード管理", ["projects", "agents"]],
   ];
-  function list(current) {
+  function list(current, { mobileShortcut = false } = {}) {
     const trailing = current ? arrow : "";
     const link = (key) =>
       `<a href="#${key}" ${key === "display" ? "data-display" : ""} ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${trailing}</a>`;
@@ -100,13 +114,16 @@ const preferences = (() => {
       `<div class="preference-group" role="group" aria-label="${name}">
         <div class="preference-heading" aria-hidden="true">${name}</div>
         ${keys.map(link).join("")}
+        ${mobileShortcut && name === "個人設定" ? '<button type="button" data-ask-companion aria-haspopup="dialog">' + glyph("question") + '<span data-ask-companion-label>ハヤテに聞く</span></button>' : ""}
       </div>`,
     );
     return groups.join("") + `<button type="button" data-action="logout">${glyph("logout")}ログアウト</button>`;
   }
   function init() {
-    get("#settings-menu .preferences-list").innerHTML = list();
+    get("#settings-menu .preferences-list").innerHTML = list(undefined, { mobileShortcut: live });
     profile.onclick = () => {
+      const askLabel = menu.querySelector("[data-ask-companion-label]");
+      if (askLabel) askLabel.textContent = `${window.takaCompanion.current.name}に聞く`;
       const rect = profile.getBoundingClientRect();
       menu.style.setProperty(
         "--menu-right",
@@ -131,9 +148,12 @@ const preferences = (() => {
         }
       });
     menu.addEventListener("click", (e) => {
+      const askCompanion = e.target.closest("[data-ask-companion]");
       if (e.target.closest("a,button")) menu.close();
+      if (askCompanion) openHayate();
     });
     if (live) {
+      paintProfileIcon();
       fetch("/api/auth/get-session")
         .then((r) => r.json())
         .then((s) => {

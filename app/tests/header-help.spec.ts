@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { setup } from "./workflow";
+import { capture, setup } from "./workflow";
+import { openHayate } from "./hayate-quick";
 
-for (const width of [320, 390, 1366]) {
+for (const width of [320, 390, 800, 801, 1366]) {
   test.describe(`質問ショートカット ${width}px`, () => {
-    test.use({ viewport: { width, height: 820 }, hasTouch: width < 800 });
+    test.use({ viewport: { width, height: 820 }, hasTouch: width <= 800 });
 
     test("AIエージェント管理で隣のボタンと揃い、質問を開いて元に戻る", async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
@@ -14,15 +15,38 @@ for (const width of [320, 390, 1366]) {
       const help = header.getByRole("button", { name: "ハヤテに聞く", exact: true });
       const robot = header.getByRole("link", { name: "MCP接続" });
       const profile = header.getByRole("button", { name: "設定を開く" });
-      await expect(help).toBeVisible();
-      if (width === 390 && process.env.TAKA_HELP_EVIDENCE) {
-        await page.evaluate(() => document.fonts.ready);
-        await page.screenshot({
-          path: process.env.TAKA_HELP_EVIDENCE,
-          clip: { x: 0, y: 0, width, height: 220 },
-          animations: "disabled",
-        });
+      if (width <= 800) {
+        await expect(header.locator("#ask-hayate")).toBeHidden();
+        await expect(help).toHaveCount(0);
+        for (const neighbor of [robot, profile]) {
+          await expect(neighbor).toBeInViewport({ ratio: 1 });
+          expect((await neighbor.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+        }
+        await capture(page, "mobile-header-help-" + width);
+        await profile.focus();
+        await page.keyboard.press("Enter");
+        const menu = page.locator("#settings-menu");
+        const shortcut = menu.getByRole("button", { name: "ハヤテに聞く", exact: true });
+        await expect(shortcut).toBeVisible();
+        if (width === 390) await capture(page, "mobile-header-help-menu-390");
+        await shortcut.press("Enter");
+        const dialog = page.getByRole("dialog", { name: "ハヤテに聞く", exact: true });
+        await expect(dialog).toBeVisible();
+        await expect(menu).not.toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(profile).toBeFocused();
+        await expect(page).toHaveURL(/#agents$/);
+        if (width === 390) {
+          await openHayate(page);
+          await expect(dialog).toBeVisible();
+          await dialog.getByRole("button", { name: "閉じる", exact: true }).tap();
+          await expect(dialog).toHaveCount(0);
+          await expect(page).toHaveURL(/#agents$/);
+        }
+        return;
       }
+      await expect(help).toBeVisible();
       const controlBoxes = await Promise.all([help, robot, profile].map(async (control) => {
         await expect(control).toBeInViewport({ ratio: 1 });
         return (await control.boundingBox())!;
@@ -61,29 +85,9 @@ for (const width of [320, 390, 1366]) {
       await expect(help).toBeFocused();
       await expect(page).toHaveURL(/#agents$/);
 
-      if (width < 800) {
-        await help.tap();
-        await expect(dialog).toBeVisible();
-        await dialog.getByRole("button", { name: "閉じる", exact: true }).tap();
-        await expect(dialog).toHaveCount(0);
-        await expect(page).toHaveURL(/#agents$/);
-      }
       await robot.click();
       await expect(page).toHaveURL(/#agents$/);
 
-      if (width === 390) {
-        await profile.tap();
-        await page.locator("[data-display]:visible").tap();
-        await expect(page).toHaveURL(/#display$/);
-        const display = page.getByRole("main");
-        await expect(display.getByRole("heading", { name: "表示と振動", level: 1 })).toBeVisible();
-        await display.getByLabel("スマホの配色").selectOption("dark");
-        await display.getByRole("button", { name: "この端末に保存" }).tap();
-        await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
-        await expect(glyph).toHaveCSS("color", "rgb(161, 200, 255)");
-        await expect(robot.locator("svg")).toHaveCSS("color", "rgb(161, 200, 255)");
-        await expect(glyph).toHaveCSS("background-color", "rgb(34, 57, 91)");
-      }
     });
   });
 }

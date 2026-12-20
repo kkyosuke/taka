@@ -127,7 +127,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
   await profile.locator("summary").click();
   await profile.getByLabel("名前").fill("青空");
   await profile.getByRole("button", { name: "名前を保存" }).click();
-  await expect(profile.locator("strong")).toHaveText("青空");
+  await expect(profile.locator("summary strong")).toHaveText("青空");
   await expect(page.locator("#profile-name")).toHaveText("青空");
   await expect(profile.getByRole("status")).toHaveText("名前を保存しました。");
   await capture(page, "profile");
@@ -182,10 +182,13 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   const response = await page.request.get(endpoint);
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toContain("no-store");
-  expect(Object.keys(await response.json()).sort()).toEqual([
+  const settings = await response.json();
+  expect(settings.iconRevision).toBeNull();
+  expect(Object.keys(settings).sort()).toEqual([
     "boardId",
     "email",
     "history",
+    "iconRevision",
     "keys",
     "name",
     "plan",
@@ -449,7 +452,10 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       const personal = ["アカウント設定", "通知設定", "表示と振動"];
       const management = ["プロジェクト管理", "AIエージェント管理"];
       const items = [...personal, ...management, "ログアウト"];
-      await expect(popup.locator(".preferences-list :is(a,button)")).toHaveText(items);
+      const menuItems = width <= 800
+        ? [...personal, "ハヤテに聞く", ...management, "ログアウト"]
+        : items;
+      await expect(popup.locator(".preferences-list :is(a,button):visible")).toHaveText(menuItems);
       for (const [name, entries] of [["個人設定", personal], ["ボード管理", management]] as const) {
         const group = popup.getByRole("group", { name });
         await expect(group.getByRole("link")).toHaveText(entries);

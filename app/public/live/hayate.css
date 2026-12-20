@@ -139,8 +139,24 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask .hayate-answer h3 { margin-top:0; }
 .hayate-ask :is(.hayate-answer,.hayate-chat-reply) a { font-size:14px; }
 .hayate-ask summary { font-weight:700; cursor:pointer; color:#2046ac; padding:10px 0; }
-.hayate-ask details p { font-size:14px; line-height:1.7; color:#435b7e; }
-.hayate-ask [data-gemini] { width:100%; border-radius:14px; font-weight:700; }
+.hayate-ask .ask-data-info {
+  position:absolute; inset-inline-start:0; top:50%; transform:translateY(-50%); z-index:5;
+}
+.ask-data-info summary {
+  width:44px; height:44px; display:grid; place-items:center; border-radius:50%;
+  cursor:pointer; list-style:none; color:#214870; background:#ffffff9e;
+  -webkit-tap-highlight-color:transparent;
+}
+.ask-data-info summary::-webkit-details-marker { display:none; }
+.ask-data-info summary:focus-visible { outline:2px solid #214870; outline-offset:2px; }
+.ask-data-info[open] summary { background:#fff; }
+.ask-data-info-panel {
+  position:absolute; inset-inline-start:0; top:calc(100% + 8px);
+  width:min(280px,calc(100vw - 40px)); padding:12px 14px; border:1px solid #a9c9eb;
+  border-radius:16px; color:#142c51; background:#f8fcff; box-shadow:0 8px 24px #102f5d25;
+  font-size:13px; line-height:1.6; text-align:start;
+}
+.ask-data-info-panel p { margin:4px 0 0; }
 .hayate-ask.has-answer form { margin-bottom:0; }
 @media (min-width:601px) {
   .ask-sky { overflow-clip-margin:30px; }
@@ -329,7 +345,13 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-ask[data-conversation] header {
   height:58px;
-  padding-inline:52px;
+  padding-inline:52px 92px;
+}
+.hayate-ask[data-conversation] .ask-data-info {
+  inset-inline-start:auto; inset-inline-end:46px;
+}
+.hayate-ask[data-conversation] .ask-data-info-panel {
+  inset-inline-start:auto; inset-inline-end:-46px;
 }
 .hayate-ask[data-conversation] .ask-sky {
   position:absolute; display:grid; top:env(safe-area-inset-top); left:18px;
@@ -355,7 +377,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask[data-conversation] :is(.hayate-answer,.hayate-chat-reply):not(:empty) {
   padding:8px 10px; background:var(--header-shortcut-tint,#eef4ff); border-radius:4px 14px 14px;
 }
-.hayate-ask[data-conversation] section[data-editing] :is(details:has([data-gemini]),.hayate-task-choices) { display:none; }
+.hayate-ask[data-conversation] section[data-editing] .hayate-task-choices { display:none; }
 .hayate-chat-reply { white-space:pre-line; font-size:15px; line-height:1.7; overflow-wrap:anywhere; }
 .hayate-chat-reply h3 { margin:0; }
 .hayate-chat-reply a { padding:6px 0; border-color:var(--edge,#e1e9fa); }

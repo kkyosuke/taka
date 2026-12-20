@@ -1,6 +1,17 @@
 import { confirmAsk } from "./hayate-provider";
 import { expect, type Locator, type Page } from "@playwright/test";
 
+export async function openHayateShortcut(page: Page) {
+  const desktop = page.locator("#ask-hayate");
+  await expect(desktop).toBeAttached();
+  if (await desktop.isVisible()) {
+    await desktop.click();
+  } else {
+    await page.getByRole("button", { name: "設定を開く" }).click();
+    await page.locator("#settings-menu [data-ask-companion]").click();
+  }
+}
+
 export async function openHayate(page: Page, viaOrb = true) {
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
   if (viaOrb) {
@@ -17,7 +28,7 @@ export async function openHayate(page: Page, viaOrb = true) {
       await session.detach();
     }
   } else {
-    await page.getByRole("button", { name: "ハヤテに聞く" }).click();
+    await openHayateShortcut(page);
   }
   await expect(dialog.locator("form")).not.toHaveAttribute("inert");
   return dialog;

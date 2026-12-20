@@ -1,15 +1,16 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk, call } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { readable, setDarkMode } from "./contrast";
 import { setup, capture } from "./workflow";
 
-test("ハヤテに直接質問し、外部送信に同意した場合だけ質問を送る", async ({ page }) => {
+test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送り、確認を重ねない", async ({ page }) => {
   const { ask } = await setup(page, "ask-hayate");
   const id = await ask("週末のイベント告知を確認");
   const sent = await stubHayate(page);
   await page.reload();
   await expect(page.locator("#cards h1")).toBeVisible();
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", {name:"ハヤテに聞く"});
   const field = dialog.getByRole("textbox");
   const submit = dialog.getByRole("button",{name:"質問する",exact:true});
@@ -30,16 +31,29 @@ test("ハヤテに直接質問し、外部送信に同意した場合だけ質�
   await page.setViewportSize({width:390,height:844});
   await field.fill("何ができるの？");
   await expect(submit).toBeEnabled();
-  await submit.click();
-  await expect(dialog.locator("details")).toContainText("この画面の会話");
+  await expect(dialog.locator("form")).not.toContainText("Gemini");
+  const dataInfo = dialog.getByLabel("送信データについて", { exact:true });
+  const dataPanel = dialog.locator(".ask-data-info-panel");
+  await expect(dataPanel).toBeHidden();
+  await dataInfo.focus();
+  await page.keyboard.press("Enter");
+  await expect(dataPanel).toBeVisible();
+  await expect(dataPanel).toContainText("Gemini（Google）");
+  await expect(dataPanel).toContainText("添付ファイルは送信しません");
   expect(sent).toEqual([]);
-  await dialog.locator("[data-gemini]").click();
+  await field.focus();
+  await expect(dataPanel).toBeHidden();
+  await field.blur();
+  expect(sent).toEqual([]);
+  await submit.click();
+  await expect(dialog.getByRole("button", { name: "同意して質問を送る" })).toHaveCount(0);
   await expect(dialog.locator(".hayate-answer")).toContainText("タスクを作成したり");
   expect(sent).toMatchObject([{question:"何ができるの？",consent:true}]);
   await field.fill("止まっている仕事は？");
   await field.press("Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("AIの停滞　0件");
+  expect(sent.map(({question}) => question)).toEqual(["何ができるの？", "止まっている仕事は？"]);
   await field.fill("朝のレポート");
   await field.press("Enter");
   await confirmAsk(dialog);
@@ -71,7 +85,7 @@ test("音声認識の結果を編集してから質問できる",async ({page})=
   await ask("今週の振り返り");
   await page.reload();
   await expect(page.locator("#cards h1")).toBeVisible();
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
   page.once("dialog",d=>d.accept());
   await dialog.getByRole("button",{name:"音声入力"}).click();
@@ -111,7 +125,7 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
     await field.press("Enter");
     await confirmAsk(dialog);
   };
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   await submit("公開資料を探して");
   await expect(dialog.locator(".hayate-answer a")).toContainText("公開資料");
   await capture(page,"search");
@@ -147,7 +161,7 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   expect(sent[10].history![0].answer).toContain("公開資料");
   await dialog.getByRole("button",{name:"閉じる"}).click();
   await expect(dialog).toHaveCount(0);
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   await expect(field).toHaveValue("");
   await expect(dialog.locator("section")).toBeHidden();
   await submit("さっきの話は？");
@@ -165,7 +179,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
     return {text:"確認しました。"};
   });
   await page.goto("/?memory#tasks");
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
   const submit=async(text:string)=>{
     await dialog.locator("form textarea").fill(text);
@@ -188,7 +202,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
 test("Gemini未設定時は入力を残し、挨拶・検索・作成依頼を端末で判定しない", async ({page}) => {
   await setup(page, "hayate-unavailable");
   await page.reload();
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
   for (const input of ["こんにちは！","存在しない資料を探して","通知を改善して"]) {
@@ -200,7 +214,7 @@ test("Gemini未設定時は入力を残し、挨拶・検索・作成依頼を�
   }
 });
 
-test("初回取得中に開いた質問画面で入力を保ち、取得後に検索・同意・作成案を使える", async ({ page }) => {
+test("初回取得中に開いた質問画面で入力を保ち、取得後に送信した質問と作成案を使える", async ({ page }) => {
   const { ask } = await setup(page, "ask-before-board");
   const external = await stubHayate(page);
   await ask("返信が必要な作業");
@@ -216,21 +230,21 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
   const input = dialog.getByRole("textbox");
   const answer = dialog.locator(".hayate-answer");
   try {
-    await page.locator("#ask-hayate").click();
+    await openHayateShortcut(page);
     await input.fill("判断待ち");
     await input.press("Enter");
     await expect(answer).toContainText("読み込み後");
-    await expect(dialog.locator("[data-gemini]")).toHaveCount(0);
+    expect(external).toHaveLength(0);
+    await expect(input).toHaveValue("判断待ち");
     await capture(page, "ask-loading");
   } finally { release(); }
   await expect(page.locator("#badge")).toHaveText("1");
-  await expect(input).toHaveValue("判断待ち");
   await confirmAsk(dialog);
+  await expect(input).toHaveValue("");
   await expect(answer).toContainText("返信が必要な作業", { timeout: 3000 });
   await capture(page, "ask-ready");
   await input.fill("いま何から始める？");
-  await input.press("Enter");
-  await expect(dialog.locator("[data-gemini]")).toBeVisible();
+  await input.blur();
   expect(external).toHaveLength(1);
   await input.fill("週末の資料を作成して");
   await input.press("Enter");
@@ -255,7 +269,7 @@ test("一時停止解除後の再開待ちをTodoと相棒で同じように数�
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto("/?ask-restart#todo");
   await expect(page.locator("#work-queue summary")).toHaveText(/再開待ち\s*1件/);
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   await dialog.getByRole("textbox").fill("AIの再開待ち");
   await dialog.getByRole("button", { name: "質問する" }).click();
@@ -285,21 +299,18 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
   const answer = dialog.locator(".hayate-answer");
   try {
     await page.goto("/?editing#tasks");
-    await page.locator("#ask-hayate").click();
+    await openHayateShortcut(page);
     await field.fill("資料を探して");
     await field.press("Enter");
     await expect(answer).toContainText("読み込み後");
     await field.fill("ありがとう");
-    await field.press("Enter");
-    await expect(answer).toContainText("読み込み後");
+    expect(sent).toEqual([]);
   } finally { release(); }
   await expect(page.locator("#badge")).toHaveText("1");
-  await expect(dialog.locator("[data-gemini]")).toBeVisible();
+  await expect(field).toHaveValue("ありがとう");
+  expect(sent).toEqual([]);
   await field.fill("何から始める？");
   await field.press("Enter");
-  await expect(dialog.locator("[data-gemini]")).toBeVisible();
-  expect(sent).toEqual([]);
-  await dialog.locator("[data-gemini]").click();
   await expect(answer).toHaveText("テスト回答");
   expect(sent).toMatchObject([{ question: "何から始める？", consent: true }]);
   expect(sent[0]).not.toHaveProperty("history");
@@ -317,23 +328,22 @@ test("前の会話の遅い作成案を破棄し、開き直した画面は状�
   },{times:1});
   await page.goto("/?reopen#tasks");
   const dialog=page.locator(".hayate-ask");
-  const open=page.locator("#ask-hayate");
+  const open=()=>openHayateShortcut(page);
   const field=dialog.locator("form textarea");
   const start=async (q:string)=>{
     await field.fill(q);
     await field.press("Enter");
   };
-  await open.click();
+  await open();
   const first=page.waitForRequest(r=>r.url().endsWith("/api/tasks/ask"));
   const firstReply=page.waitForResponse(r=>r.url().endsWith("/api/tasks/ask") &&
     r.request().postDataJSON().question==="カタログを更新したい");
   try {
     await start("カタログを更新したい");
-    await dialog.locator("[data-gemini]").click();
     await first;
     await dialog.getByRole("button",{name:"閉じる"}).click();
     await expect(dialog).toHaveCount(0);
-    await open.click();
+    await open();
     await start("状態別");
     await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("確認待ち　1件");
@@ -345,4 +355,38 @@ test("前の会話の遅い作成案を破棄し、開き直した画面は状�
   await expect(dialog.locator(".hayate-answer")).toContainText("高　1件");
   await expect(dialog.locator(".hayate-task-confirm")).toHaveCount(0);
   await capture(page,"aggregate");
+});
+
+
+test("回答中の連打は送信を重ねず、失敗した質問は再試行できる", async ({ page }) => {
+  await setup(page, "hayate-single-direct-send");
+  const sent = await stubHayate(page);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const attempts: string[] = [];
+  await page.route("**/api/tasks/ask", async route => {
+    attempts.push(route.request().postDataJSON().question);
+    await hold;
+    await route.fulfill({status:503,json:{error:"一時エラー"}});
+  }, { times: 1 });
+  await page.goto("/?direct-retry#tasks");
+  await page.locator("#ask-hayate").click();
+  const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
+  const field = dialog.getByRole("textbox");
+  const submit = dialog.getByRole("button", { name: "質問する" });
+  try {
+    await field.fill("こんにちは");
+    await submit.click();
+    await expect.poll(() => attempts).toEqual(["こんにちは"]);
+    await expect(submit).toBeDisabled();
+    await dialog.locator("form").evaluate(form => {
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+    expect(sent).toHaveLength(0);
+  } finally { release(); }
+  await expect(dialog.locator(".hayate-answer")).toContainText("回答を取得できません");
+  await expect(field).toHaveValue("こんにちは");
+  await submit.click();
+  await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
+  expect(sent.map(row => row.question)).toEqual(["こんにちは"]);
 });
