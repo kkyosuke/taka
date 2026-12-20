@@ -34,7 +34,7 @@ async function setupPush(panel) {
   const section = document.createElement("section");
   section.className = "device-push";
   section.innerHTML = `<h3>プッシュ通知 <small>確認中</small></h3>
-    <p class="s-lead">AIから質問が届いたら、この端末に通知します。質問の内容は表示しません。</p>
+    <p class="s-lead">AIからの質問と、予定から1時間たっても未着手の定期タスクを通知します。タスク名や本文は表示しません。</p>
     <div class="push-actions">
       <button class="s-primary" type="button" disabled>通知をオンにする</button>
       <button class="s-primary" type="button" data-push-test hidden>テスト通知を送る</button>
@@ -150,7 +150,7 @@ async function setupPush(panel) {
         }
         subscription = fresh;
         enabled = true;
-        note.textContent = "この端末に返信待ちを通知します。";
+        note.textContent = "この端末に返信待ちと定期タスクの未着手を通知します。";
       } catch (error) {
         note.textContent = stage === "save" &&
           error?.message === "通知は5台までです。ほかの端末の通知をオフにしてください。"

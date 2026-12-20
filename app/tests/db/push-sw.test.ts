@@ -59,3 +59,59 @@ test("通知は固定文面に限定。タップ時はTodoを再利用し、別�
   await emit("notificationclick");
   assert.deepEqual(actions, ["show", "close", "focus /#todo", "close", "open /?launch=home#todo"]);
 });
+
+test("未着手は本人の端末で照合したタスクだけを開き、通信障害や外部URLはTodoへ戻す", async () => {
+  const callbacks = new Map<string, (event: object) => void>();
+  const endpoint = "https://fcm.googleapis.com/fcm/send/private";
+  const opened: string[] = [];
+  let options: NotificationOptions = {};
+  const self = {
+    location: { origin: "https://taka.example.org" },
+    addEventListener: callbacks.set.bind(callbacks),
+    registration: {
+      pushManager: { getSubscription: async () => ({ endpoint }) },
+      async showNotification(title: string, notice: NotificationOptions) {
+        assert.equal(title, "TAKA");
+        assert.doesNotMatch(JSON.stringify(notice), /private/);
+        options = notice;
+      },
+    },
+    clients: {
+      matchAll: async () => [],
+      openWindow: async (path: string) => opened.push(path),
+    },
+  };
+  let taskId = "task-1";
+  const requests: RequestInit[] = [];
+  async function fetch(url: string, init: RequestInit) {
+    assert.equal(url, "/api/tasks/push/notice");
+    requests.push(init);
+    if (!taskId) throw Error("offline");
+    return Response.json({ taskId });
+  }
+  runInNewContext(readFileSync("public/push-sw.js", "utf8"), { self, URL, fetch, AbortSignal });
+  function emit(type: string, data?: unknown) {
+    return new Promise<void>((resolve) => callbacks.get(type)!({
+      data: { taskId: "private" },
+      notification: { data, close() {} },
+      waitUntil: resolve,
+    }));
+  }
+  await emit("push");
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].credentials, "same-origin");
+  assert.equal(requests[0].redirect, "error");
+  assert.equal(requests[0].body, JSON.stringify({ endpoint }));
+  assert.equal(options.tag, "taka-schedule-task-1");
+  assert.match(options.body!, /1時間/);
+  await emit("notificationclick", options.data);
+  taskId = "https://private.example.org";
+  await emit("push");
+  assert.equal(options.tag, "taka-question");
+  await emit("notificationclick", { taskId });
+  taskId = "";
+  await emit("push");
+  assert.match(options.body!, /Todoと定期タスク/);
+  await emit("notificationclick", options.data);
+  assert.deepEqual(opened, ["/?launch=home#tasks/task-1", "/?launch=home#todo", "/?launch=home#todo"]);
+});

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { agent, board } from "./schema/board.ts";
 import { userRestriction } from "./schema/operations.ts";
@@ -39,11 +39,15 @@ export function unansweredQuestions(db: TaskDatabase, ownerId: string) {
 
 // The caller joins task_candidate and scopes the board and assignee.
 // Keep the time boundary identical for lists and the agent inbox.
-export function readyCandidate(now: Date) {
+export function readyCandidate(now: Date, taskScope?: SQL) {
+  // SQLite can otherwise build task_blocker's UNION over the whole history.
+  // Apply the same task-only predicate outside and inside so no blocker is lost.
+  const bound = taskScope ? sql` AND task_id IN (SELECT id FROM task WHERE ${taskScope})` : sql``;
   return and(
+    taskScope,
     isNotNull(taskCandidate.taskId),
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
-    sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${task.id})`,
+    sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${task.id}${bound})`,
     or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
   );
 }

@@ -66,6 +66,7 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
     (await page.request.post(path, { headers: { origin }, data: { endpoint, check: true } })).json();
   await api("/push", undefined, 403);
   await api("/push/test", { endpoint }, 403);
+  await api("/push/notice", { endpoint }, 403);
   expect(
     (
       await page.request.post(path, {
@@ -97,7 +98,8 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await page.reload();
   await expect(page.getByText("メール通知の設定を読み込めませんでした。")).toBeVisible();
   await enable.click();
-  await expect(page.getByText("この端末に返信待ちを通知します。")).toBeVisible();
+  await expect(page.getByText("この端末に返信待ちと定期タスクの未着手を通知します。")).toBeVisible();
+  await expect(page.locator(".device-push")).toContainText("予定から1時間");
   await page.getByRole("button", { name: "再読み込み", exact: true }).click();
   await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
   await expect(disable).toBeEnabled();
@@ -197,7 +199,7 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await capture(page, "push-server-enablement-error");
 
   await enable.click();
-  await expect(status).toContainText("この端末に返信待ちを通知します");
+  await expect(status).toContainText("この端末に返信待ちと定期タスクの未着手を通知します");
   await expect(section.locator("small")).toHaveText("オン");
   await expect(page.getByRole("button", { name: "テスト通知を送る" })).toBeVisible();
   expect(saves).toBe(2);
