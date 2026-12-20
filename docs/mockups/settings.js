@@ -480,9 +480,11 @@ const preferences = (() => {
     };
     const parent = key === "mcp" ? "agents" : key === "support" ? "account" : null;
     get("#page-settings .preferences-list").innerHTML = list(parent ?? key);
-    content.innerHTML = heading(key, parent ?? origin) + views[key]();
+    const view = views[key]();
+    content.innerHTML = heading(key, parent ?? origin) +
+      (live ? '<div class="settings-panel">' + view + '</div>' : view);
     if (key === "display") {
-      content.append(displayForm);
+      (content.querySelector(".settings-panel") ?? content).append(displayForm);
       displayForm.dispatchEvent(new Event("display-settings"));
     }
     if (agentState) restoreAgentFocus(agentState);
