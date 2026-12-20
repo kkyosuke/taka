@@ -17,7 +17,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import { priorities } from "@taka/mcp/task-values";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
-import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
@@ -45,12 +45,6 @@ import {
   TaskError,
   type Input,
 } from "./validation.ts";
-
-// Only static enum values go into this expression. Keep the D1 bind budget for filters.
-const priorityOrder = sql`CASE ${task.priority} ${sql.join(
-  priorities.map((priority, index) => sql`WHEN ${priority} THEN ${index}`),
-  sql` `,
-)} ELSE ${priorities.length} END`.inlineParams();
 
 export async function listTasks(
   db: TaskDatabase,
