@@ -31,9 +31,15 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
     }
     return route.continue();
   });
-  await page.reload();
-  await expect(page.locator("#cards h1")).toBeVisible();
-  await page.locator("#ask-hayate").click();
+  // An empty Todo has the mascot rather than #cards and its reply heading.
+  // Wait for this test's board response and real chat entry in either state.
+  const boardReady = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/tasks/board" && response.ok());
+  await page.goto("/?hayate-attachments#todo");
+  await boardReady;
+  const openHayate = page.locator("#ask-hayate");
+  await expect(openHayate).toBeVisible();
+  await openHayate.click();
   const dialog = page.locator(".hayate-ask");
   const field = dialog.locator(".ask-message textarea");
   const button = dialog.getByRole("button", { name:"ファイルを添付",exact:true });
