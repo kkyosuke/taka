@@ -231,6 +231,7 @@ window.takaBoard = (() => {
         .get(report.taskId)
         .push([formatTime(report.at), escapeHtml(report.body), report.body]);
     }
+    const snapshotTime = new Date();
     rows = tasks.map((t) => {
       const text =
         t.status === "cancelled"
@@ -248,6 +249,7 @@ window.takaBoard = (() => {
       const row = {
         id: t.id,
         number: t.number,
+        readiness: t.status === "pending" ? snapshotEligibility(t, agentIndexes, snapshotTime) : null,
         shortId: escapeHtml(t.id.slice(0, 8)),
         raw: t,
         title: escapeHtml(t.title),

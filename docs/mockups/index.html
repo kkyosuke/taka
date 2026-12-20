@@ -178,9 +178,14 @@
               </a>
               <h1 id="dependency-heading" tabindex="-1">タスクの依存関係</h1>
             </div>
-            <p>先に終えるタスクから、その完了を待つタスクへのつながりを確認できます。</p>
           </div>
-          <button class="dependency-filter" type="button" data-dependency-filter aria-pressed="false" hidden>先行待ちのみ</button>
+          <div class="dependency-controls" hidden>
+            <div class="dependency-mode" role="group" aria-label="依存関係の表示">
+              <button type="button" data-mode="flow" aria-pressed="true">フロー図</button>
+              <button type="button" data-mode="stage" aria-pressed="false">段階別</button>
+            </div>
+            <button class="dependency-filter" type="button" data-dependency-filter aria-pressed="false">先行待ちのみ</button>
+          </div>
         </div>
         <div id="dependency-content"></div>
       </section>
@@ -331,6 +336,8 @@
     <script src="settings.js"></script>
     <script src="filters.js"></script>
     <script src="boardfeed.js"></script>
+    <script src="dependencygraph.js"></script>
+    <script src="dependencydiagram.js"></script>
     <script src="dependencies.js"></script>
     <script src="app.js"></script>
   </body>
