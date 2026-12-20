@@ -32,3 +32,24 @@ test("直下の子だけで進捗を計算し、中止と孫は分母から外�
   assert.doesNotMatch(chart(counts.get(2)),/data-child-stage="pending"/);
   assert.equal(progress([{parentId:1,status:"cancelled"}]).size,0);
 });
+
+test("下辺を子タスクごとに区切り、完了分だけ左から塗り、内訳を読み上げる", () => {
+  const { childProgress, progressChart } = runInNewContext(
+    readFileSync("public/live/reasons.js", "utf8") + "\n({ childProgress, progressChart })",
+  );
+  const counts = childProgress([
+    { parentId: 1, status: "pending" },
+    { parentId: 1, status: "completed" },
+    { parentId: 1, status: "waiting_for_input", latestKind: "reply" },
+    { parentId: 1, status: "cancelled" },
+    { parentId: 1, status: "completed" },
+    { parentId: 2, status: "in_progress" },
+  ]);
+  const bar = (id: number): string => progressChart(counts.get(id), "border");
+  const segments = (id: number) =>
+    Array.from(bar(id).matchAll(/<i(?: class="(finished)")?><\/i>/g), m => !!m[1]);
+  assert.deepEqual(segments(1), [true, true, false, false]);
+  assert.match(bar(1), /子タスク 2\/4 完了（50%）。完了 2件、AIの再開待ち 1件、未着手 1件/);
+  assert.deepEqual(segments(2), [false]);
+  assert.equal(bar(3), "");
+});

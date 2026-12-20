@@ -167,6 +167,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & :is(#w02,#cards) .review-decision .voice-button:not(.voice-active) { color:var(--accent); }
     & #plans :is(.plan-flow,.plan-brief,.plan-history) { border-color:var(--edge); }
     & #plans .plan-flow :is(li span,.plan-flow-heading span) { background:#203f66; color:#b5deff; }
+    & :is(#plans,#list) .project-label { background:#233f6b; color:var(--accent); }
     & #plans .plan-flow li::after { background:#466790; }
     & #plans .runs { background:#10213d; }
     & #plans .runs a:hover, & .tabs button[aria-pressed=false]:hover { background:#23395b; }

@@ -421,12 +421,55 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 #page-schedules[data-plan-detail] > .title :is(time, #new-plan) {
   display: none;
 }
-.plan-summary { display: block; padding: 18px 22px; }
+.plan-summary {
+  display: block;
+  padding: 18px 22px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-summary .plan-title {
+  align-items: flex-start;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.plan-summary .plan-title svg {
+  height: 1lh;
+}
+.plan-summary .hint {
+  min-height: 1.85em;
+  margin: 7px 0 10px;
+}
+.plan-when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Keep the time together and leave space for the project even with a long time zone. */
+a.plan-summary .plan-when:has(+ .project-label) {
+  flex: none;
+  max-width: 70%;
+}
+.plan-summary .project-label {
+  margin-left: auto;
+  max-width: 38%;
+  min-width: 0;
+  font-weight: 650;
+  padding: 0 7px;
+  line-height: 1.85;
+}
+article.plan .hint {
+  flex-wrap: wrap;
+}
+article.plan .project-label {
+  max-width: 100%;
+  white-space: normal;
+}
 @media (max-width: 800px) {
   .plan-summary { padding: 14px 15px; }
 }
 .plan .meta {
   justify-content: space-between;
+  row-gap: 3px;
+  white-space: nowrap;
 }
 .plan .schedule-description {
   padding: 12px 18px;

@@ -37,12 +37,20 @@ function childProgress(tasks) {
   return counts;
 }
 
-function progressChart(progress) {
+function progressChart(progress, shape = "ring") {
+  if (!progress?.total) return "";
   const {completed: done, total} = progress;
   const percent = Math.floor(done * 100 / total);
   const stages = childProgressStages.filter(([key]) => progress[key] > 0);
   const breakdown = stages.map(([key, name]) => name + " " + progress[key] + "件").join("、");
   const label = `子タスク ${done}/${total} 完了（${percent}%）。${breakdown}`;
+  if (shape === "border") {
+    const segments = '<i class="finished"></i>'.repeat(done) + "<i></i>".repeat(total - done);
+    return `<span class="child-progress" role="img" aria-label="${label}" title="${breakdown}">
+      <span aria-hidden="true">子タスク <b>${done}/${total}</b></span>
+      <span class="child-progress-bar" aria-hidden="true" style="--count:${total}">${segments}</span>
+    </span>`;
+  }
   const gap = total === 1 ? 0 : Math.min(12, 100 / total);
   let start = 0;
   const colors = stages.map(([key]) => {
