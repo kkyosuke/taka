@@ -1,7 +1,43 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { setup } from "./workflow";
 
 test.use({ hasTouch: true, isMobile: true });
+
+// Hold idle motion at its upper point so restarting it cannot mask a missing hop.
+async function checkHop(button: Locator, art: Locator) {
+  await art.evaluate(el => {
+    for (const idle of el.getAnimations()) {
+      idle.pause();
+      idle.currentTime = Number(idle.effect!.getTiming().duration) * .45;
+    }
+  });
+  const target = await button.boundingBox();
+  const rest = (await art.boundingBox())!;
+  await button.tap();
+  await expect(button).toHaveAttribute("data-todo-reacting", "");
+  const frames = await art.evaluate(el => {
+    const hop = el.getAnimations().find(a => a.id === "todo-companion-hop")!;
+    const sample = (at: number) => {
+      hop.currentTime = Number(hop.effect!.getTiming().duration) * at;
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        y: box.y + box.height / 2,
+        clip: getComputedStyle(el.querySelector("svg") ?? el).clipPath,
+        background: style.backgroundImage,
+        position: style.objectPosition,
+      };
+    };
+    return [sample(0), sample(.45), sample(1)];
+  });
+  const y = rest.y + rest.height / 2;
+  expect(frames[0].y).toBeCloseTo(y, 0);
+  expect(frames[1].y).toBeLessThan(y - 12);
+  expect(frames[2].y).toBeCloseTo(y, 0);
+  expect(frames[1]).toMatchObject({ clip: "none", background: "none", position: "50% 50%" });
+  expect(await button.boundingBox()).toEqual(target);
+  await expect(button).not.toHaveAttribute("data-todo-reacting");
+}
 
 test("スマホTodoの待機中の相棒が小さく跳ね、返信や設定は変えない", async ({ page }) => {
   const { ask } = await setup(page, "todo-react-hop");
@@ -11,26 +47,7 @@ test("スマホTodoの待機中の相棒が小さく跳ね、返信や設定は�
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
   const preferences = () => page.evaluate(() => localStorage.getItem("taka.display.v1"));
   const before = await preferences();
-  await greeting.tap();
-  await expect(greeting).toHaveAttribute("data-todo-reacting", "");
-  expect(await greeting.evaluate(el =>
-    el.getAnimations({ subtree: true }).some(a => a.id === "todo-companion-hop")
-  )).toBe(true);
-  const hop = await greeting.locator(".hayate-lift").evaluate(el => {
-    const motion = el.getAnimations().find(a => a.id === "todo-companion-hop")!;
-    const sample = (ms: number) => {
-      motion.currentTime = ms;
-      const style = getComputedStyle(el);
-      return [style.backgroundPositionX, getComputedStyle(el.querySelector("svg")!).clipPath, style.backgroundImage];
-    };
-    return [sample(210), sample(420)];
-  });
-  expect(hop[0][0]).toBe("50%");
-  expect(hop[0][1]).not.toBe("none");
-  expect(hop[0][2]).toContain("/brand/hayate-profile.svg");
-  expect(hop[1][0]).not.toBe("50%");
-  expect(hop[1][1]).toBe("none");
-  await expect(greeting).not.toHaveAttribute("data-todo-reacting");
+  await checkHop(greeting, greeting.locator(".hayate-lift"));
   expect(await preferences()).toBe(before);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 
@@ -39,6 +56,7 @@ test("スマホTodoの待機中の相棒が小さく跳ね、返信や設定は�
   await expect(todo.getByRole("heading", { name: "相棒がカードに来る" })).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
   const perch = todo.getByRole("button", { name: "ハヤテに声をかける" });
+  await checkHop(perch, todo.locator(".todo-perched-bird"));
   await perch.press("Space");
   await expect(perch).toHaveAttribute("data-todo-reacting", "");
   expect(await todo.locator(".todo-perched-bird").evaluate(el =>
@@ -56,15 +74,17 @@ test("横向きの絵を取得できなくても、跳ねている途中で相�
   const greeting = page.getByRole("button", { name: "ハヤテに声をかける" });
   await expect(greeting).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
-  await greeting.tap();
-  const frame = await greeting.locator(".hayate-lift").evaluate(el => {
-    const motion = el.getAnimations().find(a => a.id === "todo-companion-hop")!;
-    motion.currentTime = 210;
-    const style = getComputedStyle(el);
-    return [style.backgroundImage, style.backgroundPositionX];
-  });
-  expect(frame[0]).toContain("/brand/mascot.svg");
-  expect(frame[1]).toBe("50%");
+  await checkHop(greeting, greeting.locator(".hayate-lift"));
+});
+
+test("ナギも正面を保ってその場から跳ねる", async ({ page }) => {
+  await setup(page, "todo-react-nagi");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "nagi" })));
+  await page.reload();
+  const greeting = page.getByRole("button", { name: "ナギに声をかける" });
+  await expect(greeting).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await checkHop(greeting, greeting.locator(".hayate-lift"));
 });
 
 test("動きを減らす設定のナギは移動せず、カード上で静止した星で応える", async ({ page }) => {

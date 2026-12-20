@@ -196,14 +196,6 @@
   body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
     --orb-motion: paused;
   }
-  #page-todo .deck:not(.outgoing) .todo-perched-bird:has(+ [data-todo-reacting]),
-  #todo-greeting-replay[data-todo-reacting] .hayate-lift {
-    background: var(--companion-profile) var(--hop-side, 160px) center / contain no-repeat;
-    object-position: var(--hop-front, center) center;
-  }
-  #todo-greeting-replay[data-todo-reacting] .hayate-lift svg {
-    clip-path: var(--hop-clip, none);
-  }
   /* Keep the image anchored by its feet and switch views at push-off. */
   body[data-authenticated] #page-todo #cards { --mobile-carry-trip: 1000ms; }
   body[data-authenticated] #page-todo .deliver.outgoing { --trip: var(--mobile-carry-trip); }
