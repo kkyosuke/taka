@@ -8,6 +8,7 @@ const icons = {
     "M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
   logs: "M5 3h10l5 5v13H5zM14 3v6h6M9 13h7m-7 4h5",
   announcements: "M3 9h5l12-5v16L8 15H3zM5 15l2 6h4l-2-6M8 9v6",
+  support: "M3 5h18v14H3zM3 6l9 7 9-7",
   operators: "M12 2l9 4v6q-1 7-9 10-8-3-9-10V6zM8 12l3 3 5-6",
   collapse: "M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M9 3v18",
   next: "M9 6l6 6-6 6",
@@ -25,12 +26,14 @@ const pages = {
   users: "ユーザー管理",
   logs: "システムログ",
   announcements: "お知らせ管理",
+  support: "お問い合わせ管理",
   operators: "運営者管理",
 };
 const descriptions = {
   users: "ユーザーを検索して利用状況や退会状況を確認できます。",
   logs: "API・認証エラーと運営者の操作履歴を確認できます。",
   announcements: "メンテナンスや新機能の案内を作成・公開できます。",
+  support: "お問い合わせを検索し、詳細の確認や返信ができます。",
   operators: "管理画面を利用するメンバーと権限を管理できます。",
 };
 const metrics = ["ユーザー数", "タスク数", "AI 接続数"];
@@ -66,6 +69,8 @@ const options = (values, chosen) =>
 const tabs = (name, items, selected) =>
   `<div class="tabs">${items.map((v, i) => `<button data-${name}="${i}" aria-pressed="${i === selected}">${v}</button>`).join("")}</div>`;
 const tags = {
+  未返信: "amber",
+  返信済み: "teal",
   利用中: "teal",
   利用停止: "rose",
   公開中: "teal",
@@ -115,6 +120,15 @@ function route() {
     if (a.dataset.page === page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
+  const params = new URLSearchParams(location.search);
+  if (page === "support") {
+    pageNo = Math.min(500, Math.max(1, Number.parseInt(params.get("page"), 10) || 1));
+    query = (params.get("q") || "").slice(0, 128);
+    filter = ["", "open", "replied"].indexOf(params.get("filter") || "");
+    if (filter < 0) filter = 0;
+    if (params.has("sender") && params.has("id"))
+      void supportDetail(params.get("sender"), params.get("id"));
+  }
   if (hosted) store.load();
   else render();
   window.scrollTo(0, 0);
@@ -431,7 +445,20 @@ function refreshDashboard() {
       : '<div class="chart-status" role="status">読み込んでいます…</div>';
   }
 }
+const supportListUrl = () => "/admin/support?" + new URLSearchParams({
+  page: pageNo, q: query, filter: ["", "open", "replied"][filter],
+});
+const supportUrl = (r) => supportListUrl() + "&" + new URLSearchParams({
+  sender: r.userId, id: r.id,
+});
 const config = {
+  support: {
+    items: store.support ?? [],
+    types: ["すべて", "未返信", "返信済み"],
+    search: "件名・送信者名で検索",
+    head: ["受付日時", "件名", "送信者", "対応状況"],
+    row: (r) => `<tr><td class="nowrap dim">${esc(r.date)}</td><td><a class="support-subject" href="${esc(supportUrl(r))}">${esc(r.subject)}</a></td><td>${esc(r.name || "名前未設定")}</td><td>${badge(r.status, true)}</td></tr>`,
+  },
   users: {
     items: store.users,
     types: ["すべて", "利用中", "利用停止", "退会済み"],
@@ -571,6 +598,48 @@ function openDialog(title, body, buttons = "", submit) {
   };
   form.oninput = (e) => e.target.setCustomValidity("");
   if (!modal.open) modal.showModal();
+}
+async function supportDetail(sender, id) {
+  openDialog("お問い合わせ詳細", '<p role="status">読み込んでいます…</p>');
+  const loading = modal.querySelector("form");
+  try {
+    const inquiry = await store.supportDetail(sender, id);
+    if (!loading.isConnected || !modal.open || page !== "support") return;
+    const replies = inquiry.replies
+      .map((r) => `<article><small>${esc(store.formatDate(r.sentAt))}</small><p class="support-message">${esc(r.body)}</p></article>`)
+      .join("");
+    const replyId = crypto.randomUUID();
+    openDialog(
+      "お問い合わせ詳細",
+      `<a href="${esc(supportListUrl())}">お問い合わせ一覧へ</a>
+      <h3>${esc(inquiry.subject)}</h3>
+      <p>送信者：${esc(inquiry.name || "名前未設定")}（${esc(inquiry.email)}）</p>
+      <p class="support-message">${esc(inquiry.body)}</p>
+      <div class="support-thread"><h3>返信履歴</h3>${replies || "<p>まだ返信はありません。</p>"}</div>
+      <label class="support-reply">返信内容<textarea name="reply" maxlength="3000" rows="5" required></textarea></label>
+      <small>この方のTAKAアカウントだけに表示されます。メールは送信されません。</small>
+      <p class="support-error" role="alert"></p>`,
+      confirmButton("返信を送信"),
+      async (fields) => {
+        const form = modal.querySelector("form");
+        if (form.inert) return;
+        form.inert = true;
+        try {
+          await store.supportReply({ action: "support.reply", userId: sender, inquiryId: id, id: replyId, body: fields.get("reply") });
+          if (!form.isConnected || !modal.open || page !== "support") return;
+          void store.load(true);
+          showToast("返信を送信しました");
+          await supportDetail(sender, id);
+        } catch (error) {
+          form.inert = false;
+          form.querySelector(".support-error").textContent = error.message;
+        }
+      },
+    );
+  } catch (error) {
+    if (loading.isConnected && modal.open)
+      openDialog("お問い合わせ詳細", `<p role="alert">${esc(error.message)}</p><a href="${esc(supportListUrl())}">お問い合わせ一覧へ</a>`);
+  }
 }
 const confirmButton = (text, style = "action") =>
   `<button type="submit" class="${style}">${text}</button>`;
@@ -865,14 +934,12 @@ function operator(i) {
 $("nav").innerHTML =
   "<small>メニュー</small>" +
   Object.entries(pages)
+    .filter(([key]) => key !== "support" || (hosted && currentRole() === "admin"))
     .map(
       ([key, label]) =>
-        `${key === "operators" ? "<hr><small>管理設定</small>" : ""}<a data-page="${key}" aria-label="${label}" title="${label}">${icon(key)}<span>${label}</span></a>`,
+        `${key === "operators" ? "<hr><small>管理設定</small>" : ""}<a data-page="${key}" aria-label="${key === "support" ? "お問い合わせ" : label}" title="${label}">${icon(key)}<span>${label}</span></a>`,
     )
-    .join("") +
-  (document.body.dataset.role === "admin"
-    ? `<a href="/admin/support" aria-label="お問い合わせ" title="お問い合わせ">${icon("next")}<span>お問い合わせ</span></a>`
-    : "");
+    .join("");
 $("#divider").innerHTML = icon("next");
 $("#collapse").innerHTML = icon("collapse");
 $("#collapse").onclick = (e) => {

@@ -10,7 +10,7 @@ export default function SupportForm() {
         パスワードや認証コードなどは書かないでください。
       </p>
       <InquiryForm />
-      <p>添付ファイル、受付メール、画面上での返信には対応していません。</p>
+      <p>返信は <a href="/account/support/history">問い合わせ・返信履歴を見る</a> から確認できます。添付ファイルやメール送信には対応していません。</p>
     </>
   );
 }

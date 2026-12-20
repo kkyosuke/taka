@@ -976,3 +976,12 @@ textarea {
 .service-alerts strong { color:#a82f1d; font-size:16px; margin-right:16px; }
 .service-alerts .resolved strong { color:#00674e; }
 .service-alerts span { display:inline-block; font-size:13px; }
+
+/* Support uses the shared admin table and detail dialog. */
+.support-subject { color: var(--blue, #174da8); font-weight: 700; overflow-wrap: anywhere; }
+.support-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-thread { border-block: 1px solid #dce5f2; margin: 16px 0; padding: 10px 0; }
+.support-thread article { margin: 8px 0; }
+.support-reply { display: grid; gap: 6px; margin-bottom: 8px; }
+.support-error { color: #a5292d; }
+.support-error:empty { display: none; }
