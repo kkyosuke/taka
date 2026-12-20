@@ -345,7 +345,13 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-ask[data-conversation] header {
   height:58px;
-  padding-inline:52px;
+  padding-inline:52px 92px;
+}
+.hayate-ask[data-conversation] .ask-data-info {
+  inset-inline-start:auto; inset-inline-end:46px;
+}
+.hayate-ask[data-conversation] .ask-data-info-panel {
+  inset-inline-start:auto; inset-inline-end:-46px;
 }
 .hayate-ask[data-conversation] .ask-sky {
   position:absolute; display:grid; top:env(safe-area-inset-top); left:18px;
