@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture } from "./workflow";
+import { capture, setup } from "./workflow";
 import { login, submitEmailCode } from "./task-client";
+
+test.use({ isMobile: true, hasTouch: true });
 
 const startup = (page: Page) => page.locator(".pwa-startup");
 const todo = (page: Page) => page.locator("#page-todo");
@@ -20,6 +22,7 @@ async function observeLanding(page: Page, pause = false) {
     Element.prototype.animate = function (...args) {
       const animation = animate.apply(this, args);
       queueMicrotask(() => {
+        if (hold && ["todo-flight-resume", "todo-flight-later"].includes(animation.id)) animation.pause();
         if (animation.id !== "pwa-hayate-land") return;
         if (hold) animation.pause();
         document.documentElement.setAttribute("data-test-startup-landed",
@@ -55,66 +58,168 @@ test("ホーム画面からログイン・同意しても通常画面を操作�
   expect(hydrationErrors).toEqual([]);
 });
 
-test("起動中の一羽がTodoオーブに着地し、通常の一覧には出さない", async ({ page }) => {
+// Check the actual handoff, including the last frame before the resting pose
+// takes over. A destination name alone cannot catch a trip via the empty orb.
+async function expectLanding(page: Page, selector: string, screenshot: string) {
+  const target = page.locator(selector);
+  await expect(page.locator("html")).toHaveAttribute("data-test-startup-landed");
+  await expect(target).toHaveCSS("opacity", "0");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  const motion = await startup(page).locator("svg").evaluate((bird, selector) => {
+    const flight = bird.getAnimations().find(a => a.id === "pwa-hayate-land")!;
+    const measure = (el: Element) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const art = (bird as SVGSVGElement).viewBox.baseVal;
+      const ratio = art.width / art.height;
+      return { x: x + width / 2, y: y + height / 2, size: Math.min(width / ratio, height) };
+    };
+    const at = (fraction: number) => {
+      flight.currentTime = Number(flight.effect!.getTiming().duration) * fraction;
+      return measure(bird);
+    };
+    const start = at(0);
+    const end = at(.9999);
+    const opacity = getComputedStyle(bird).opacity;
+    return { start, end, opacity, mid: at(.5), target: measure(document.querySelector(selector)!) };
+  }, selector);
+  for (const key of ["x", "y", "size"] as const) {
+    expect(motion.end[key]).toBeCloseTo(motion.target[key], 0);
+    expect(motion.mid[key]).toBeGreaterThanOrEqual(Math.min(motion.start[key], motion.target[key]) - 1);
+    expect(motion.mid[key]).toBeLessThanOrEqual(Math.max(motion.start[key], motion.target[key]) + 1);
+  }
+  expect(motion.opacity).toBe("1");
+  await capture(page, screenshot + "-moving", "allow");
+  await startup(page).locator("svg").evaluate(el => el.getAnimations().forEach(a => a.finish()));
+  await expect(startup(page)).toHaveCount(0);
+  await expect(target).toHaveCSS("opacity", "1");
+  await expect(page.locator(".pwa-startup-target,.todo-flight-stage")).toHaveCount(0);
+  await capture(page, screenshot, "allow");
+}
+
+test("中央の相棒の下に起動中を表示し、空のオーブを経由せず挨拶へつなぐ", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.219" });
   await page.setViewportSize({width: 390, height: 844});
   await login(page, "pwa-startup-motion@example.test");
-  await observeLanding(page);
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/tasks/board", async route => {
-    await held;
-    await route.continue();
-  });
+  await observeLanding(page, true);
+  const release = await holdBoard(page);
   try {
     await page.goto("/?launch=home", {waitUntil:"domcontentloaded"});
     const label = startup(page).getByText("起動中…");
     await expect(label).toBeVisible();
-    const centre = await startup(page).locator("img").boundingBox();
-    const surface = await startup(page).boundingBox();
-    expect(centre!.x + centre!.width / 2).toBeCloseTo(surface!.x + surface!.width / 2, 0);
-    expect(Math.abs(centre!.y + centre!.height / 2 - surface!.y - surface!.height / 2)).toBeLessThan(24);
+    const centre = (await startup(page).locator("svg").boundingBox())!;
+    const surface = (await startup(page).boundingBox())!;
+    expect(centre.x + centre.width / 2).toBeCloseTo(surface.x + surface.width / 2, 0);
+    expect(centre.y + centre.height / 2).toBeCloseTo(surface.y + surface.height / 2, 0);
+    expect((await label.boundingBox())!.y).toBeGreaterThan(centre.y + centre.height);
     await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+    await capture(page, "startup", "allow");
   } finally { release(); }
-  await expect(page.locator("html")).toHaveAttribute("data-test-startup-landed", "todo-orb");
-  await expect(startup(page)).toBeHidden();
-  await expect(page.locator(".pwa-startup-target,.todo-flight-stage")).toHaveCount(0);
+  await expectLanding(page, "#todo-greeting-replay svg", "startup-greeting");
   await expect(todo(page)).toHaveAttribute("data-todo-compact", "");
   await page.goto("/?launch=invalid#tasks");
   await expect(page.locator("#page-tasks")).toBeVisible();
   await expect(startup(page)).toHaveCount(0);
 });
 
-test("オーブへの降下中に取得した挨拶の相棒は、着地まで表示しない", async ({ page }) => {
+test("選んだアカネがカードの上、全件保留時は預かりメモに直接着地する", async ({ page }) => {
+  const { ask } = await setup(page, "pwa-card");
+  const id = await ask("公開日の確認");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "akane" })));
+  await observeLanding(page, true);
+  await page.goto("/?launch=home#todo");
+  await expect(startup(page).locator("svg")).toHaveAttribute("data-companion-id", "akane");
+  await expectLanding(page, ".todo-perched-bird", "startup-card");
+  await page.locator("#cards .later-trigger").click();
+  await page.getByRole("button", { name: "30分後" }).click();
+  await expect(page.locator("#todo-later[data-featured]")).toBeVisible();
+  await page.goto("/?launch=home");
+  await expectLanding(page, ".later-note-companion img", "startup-later");
+  await page.getByRole("button", { name: "今すぐ戻す" }).click();
+  await expect(page.locator(".todo-perched-bird")).toBeVisible();
+  await page.goto("/?launch=home#tasks/" + id);
+  await expect(page.locator("#w02")).toBeVisible();
+  await expect(startup(page)).toBeHidden();
+  await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
+});
+
+test("Todo以外のタブではオーブ内の相棒に着地し、起動先を維持する", async ({ page }) => {
+  await setup(page, "pwa-orb");
+  await observeLanding(page, true);
+  for (const tab of ["tasks", "schedules", "create", "notices"]) {
+    await page.goto("/?launch=home#" + tab);
+    await expectLanding(page, "nav .home-icon .bird", "startup-orb-" + tab);
+    await expect(page).toHaveURL("/#" + tab);
+  }
+});
+
+test.describe("PC", () => {
+  test.use({ isMobile: false, hasTouch: false });
+  test("Todoの見出しの相棒に合わせる", async ({ page }) => {
+    await setup(page, "pwa-desktop");
+    await observeLanding(page, true);
+    await page.setViewportSize({ width: 1280, height: 840 });
+    await page.goto("/?launch=home");
+    await expectLanding(page, "#page-todo .hero img", "startup-desktop");
+    // Unlike the phone, the desktop already has a perch while loading.
+    const release = await holdBoard(page);
+    // Let the CSS fallback clock start before the launch script arrives.
+    await page.route("**/live/pwa-startup.js", async route => {
+      await page.waitForFunction(() =>
+        Number(document.querySelector(".pwa-startup")?.getAnimations()[0]?.currentTime) >= 550);
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+      await expectLanding(page, "#page-todo .hero img", "startup-desktop-loading");
+    } finally { release(); }
+    await expect(todo(page)).not.toHaveAttribute("data-todo-loading");
+  });
+});
+
+test("起動時の大きさで旋回を始め、途中で全件保留と分かればメモの上に移る", async ({ page }) => {
+  const { ask } = await setup(page, "pwa-late-note");
+  await ask("日程の確認");
+  await page.reload();
+  await page.locator("#cards .later-trigger").click();
+  await page.getByRole("button", { name: "30分後" }).click();
+  await expect(page.locator("#todo-later[data-featured]")).toBeVisible();
+  await observeLanding(page, true);
+  const release = await holdBoard(page);
+  const flight = page.locator(".todo-flight-stage");
+  try {
+    await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+    const start = await startup(page).locator("svg").boundingBox();
+    await expect(flight).toHaveAttribute("data-phase", "resume");
+    const bounds = await flight.locator(".todo-flight-bird").boundingBox();
+    for (const key of ["x", "y", "width", "height"] as const)
+      expect(bounds![key]).toBeCloseTo(start![key], 0);
+  } finally { release(); }
+  await expect(flight).toHaveAttribute("data-phase", "later");
+  await expect(page.locator(".later-note-companion img")).toBeHidden();
+  await flight.locator(".todo-flight-bird").evaluate(el => el.getAnimations()[0].finish());
+  await expect(flight).toHaveCount(0);
+  await expect(page.locator(".later-note-companion img")).toBeVisible();
+});
+
+test("起動表示の期限を過ぎてもオーブには向かわず、中央から旋回して挨拶へ移る", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.215" });
   await login(page, "pwa-late-greeting@example.test");
-  await observeLanding(page, true);
+  await observeLanding(page);
   const release = await holdBoard(page);
   try {
     await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
-    await expect(page.locator("html")).toHaveAttribute("data-test-startup-landed", "todo-orb");
-    await expect(todo(page)).toHaveAttribute("data-todo-loading", "");
+    await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
+    await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
+    await expect(startup(page)).toHaveCount(0);
   } finally { release(); }
-  const art = page.locator("#todo-greeting-replay svg");
-  await expect(todo(page)).toHaveAttribute("data-todo-compact", "");
-  await expect(art).toHaveCSS("opacity", "0");
-  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
-  if (process.env.TAKA_SCREENSHOTS) {
-    await startup(page).locator("img").evaluate(el => {
-      el.getAnimations().find(a => a.id === "pwa-hayate-land")!.currentTime = 240;
-    });
-    await capture(page, "startup-late-greeting", "allow");
-  }
-  await startup(page).locator("img").evaluate(el => el.getAnimations().forEach(a => a.finish()));
-  await expect(startup(page)).toHaveCount(0);
-  await expect(art).toHaveCSS("opacity", "1");
+  await expect(page.locator("#todo-greeting-replay svg")).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
 });
 
 test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.218" });
   await login(page, "pwa-pending-flight@example.test");
-  await observeLanding(page, true);
+  await observeLanding(page);
   const release = await holdBoard(page);
   try {
     await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
@@ -130,11 +235,13 @@ test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ",
 test("起動中に初回取得が失敗しても、再試行の待機中は旋回する", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.216" });
   await login(page, "pwa-retry-flight@example.test");
+  await observeLanding(page);
   await page.route("**/api/tasks/board", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await page.goto("/?launch=home");
   const retry = page.locator("#cards [data-board-retry]");
   await expect(retry).toBeVisible();
   await expect(startup(page)).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
   const release = await holdBoard(page);
   try {
     await retry.click();

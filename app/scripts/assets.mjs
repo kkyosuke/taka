@@ -1,5 +1,6 @@
 // Share the reviewed UI and artwork without committing generated copies.
 import { boardRelease } from "./board-version.mjs";
+import { launchImages } from "./launch-images.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { catalog, landscapes } from "../src/ui/companions.ts";
@@ -150,6 +151,7 @@ if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
 // Inline the same mascot used in flight so its wings and head can move independently.
 const defaultArtwork = companionArt.find(({ id }) => id === defaultCompanion.id);
+const startupLinks = await launchImages(defaultArtwork.svg);
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
     <div class="hayate-bubble">
@@ -199,6 +201,9 @@ ${filterCss}</style>`)
       <link rel="manifest" href="/taka.webmanifest">
       <meta name="theme-color" content="#ffffff">
       <meta name="apple-mobile-web-app-title" content="TAKA">
+      <meta name="mobile-web-app-capable" content="yes">
+      <meta name="apple-mobile-web-app-capable" content="yes">
+      ${startupLinks}
       ${release ? `<meta name="taka-release" content="${release.sequence}:${release.revision}">
       <link rel="stylesheet" href="/live/release-notice.css">
       <script type="module" src="/live/release-notice.js"></script>` : ""}

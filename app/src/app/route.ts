@@ -22,11 +22,11 @@ export async function GET(request: Request) {
   let html = pages[page];
   if (launch && page === "board") {
     html = html
-      .replace("</head>", '<link rel="stylesheet" href="/live/pwa-startup.css"><link rel="preload" href="/live/pwa-startup.js" as="script"></head>')
+      .replace("</head>", '<link rel="stylesheet" href="/live/pwa-startup.css"><link rel="preload" href="/live/companion.bundle.js" as="script"><link rel="preload" href="/live/pwa-startup.js" as="script"></head>')
       .replace("<body data-authenticated>", `<body data-authenticated>
         <div class="pwa-startup" data-startup="board">
           <div class="pwa-startup-wash"></div><div class="pwa-startup-content">
-            <img data-companion-image="front" width="88" height="88" alt="">
+            <span data-companion-art="front"></span>
             <span class="pwa-startup-label" role="status">起動中…</span>
           </div>
         </div>`)

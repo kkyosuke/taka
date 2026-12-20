@@ -168,7 +168,7 @@ test("ログイン済みのPWA起動と静止表示も保存済みのナギか�
   });
   try {
     await page.goto("/?launch=home#todo", { waitUntil: "domcontentloaded" });
-    await expect(page.locator(".pwa-startup img")).toHaveAttribute("src", "/brand/nagi.svg");
+    await expect(page.locator(".pwa-startup svg")).toHaveAttribute("data-companion-id", "nagi");
     await expect(page.locator("nav .home-icon svg.bird")).toHaveAttribute("data-companion-id", "nagi");
   } finally { release(); }
   await expect(page.locator(".pwa-startup")).toBeHidden();
