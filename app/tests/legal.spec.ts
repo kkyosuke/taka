@@ -1,7 +1,18 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { authenticate, registerAgent, confirmPolicies } from "./task-client";
 import { capture } from "./workflow";
+
+async function headerGeometry(page: Page, selector: string) {
+  return page.locator(selector).evaluate((header) => {
+    const images = header.querySelectorAll("img");
+    const box = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return { height: box(header).height, icon: box(images[0]), wordmark: box(images[1]) };
+  });
+}
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
 test("第2版でハヤテの利用と送信内容を公開し、第1版も引き続き閲覧できる", async ({ page }) => {
@@ -26,6 +37,14 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   await expect(page.getByRole("heading", { name: "ご利用前の確認" })).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(2);
   await expect(page.getByRole("checkbox").first()).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("img", { name: "TAKA" })).toBeVisible();
+  await expect(header.getByRole("link")).toHaveCount(0);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await page.locator(".consent-header-inner img").last().evaluate((img: HTMLImageElement) => img.decode());
+  const phoneHeader = await headerGeometry(page, ".consent-header");
   await capture(page, "legal-new-390");
   const origin = new URL(page.url()).origin;
   const get = async () => (await api.get("/api/legal")).json();
@@ -53,6 +72,12 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
     fullPage: true,
   });
   await confirmPolicies(page);
+  await page.goto("/");
+  await expect(page.locator("body > header .brand")).toBeVisible();
+  await page.locator("body > header .brand img").last().evaluate((img: HTMLImageElement) => img.decode());
+  expect(await headerGeometry(page, "body > header")).toEqual(phoneHeader);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const desktopHeader = await headerGeometry(page, "body > header");
   const { token } = await registerAgent(page, "Test");
   const ai = () =>
     api.get("/api/tasks", { headers: { authorization: "Bearer " + token } });
@@ -81,6 +106,8 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
     page.getByRole("heading", { name: "改定内容のご確認" }),
   ).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await page.locator(".consent-header-inner img").last().evaluate((img: HTMLImageElement) => img.decode());
+  expect(await headerGeometry(page, ".consent-header")).toEqual(desktopHeader);
   expect(
     (
       await api.post("/api/auth/update-user", {
