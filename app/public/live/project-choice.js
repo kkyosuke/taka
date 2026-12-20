@@ -109,4 +109,3 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
   return { update, close, setValue: id => choose(Math.max(0, projects.findIndex(project => project.id === id))),
     value: () => ({ id: projects[selected].id, name: projects[selected].name }) };
 }
-

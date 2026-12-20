@@ -99,12 +99,21 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask:not([data-conversation]) .ask-message textarea {
   height:calc(4.35em + 16px); padding-block:8px;
 }
+/* Keep the project slot stable as its icon and name change. The attachment
+   button now precedes it, so the popup needs room for that leading column. */
+.hayate-ask .ask-project, .hayate-ask .ask-project button { width:100%; }
+.hayate-ask .ask-project button > svg { margin-inline-start:auto; }
+.hayate-ask .ask-project [role=listbox]:not([hidden]) {
+  width:min(260px, calc(100vw - 2 * (20px + var(--hayate-composer-inset)) - var(--ask-control-size) - 6px));
+}
 .hayate-ask[data-conversation] .ask-project { display:none; }
 .ask-heading { display:grid; justify-items:center; min-width:0; max-width:100%; }
 .ask-project-context { max-width:100%; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hayate-proposal-project { font-weight:700; }
 @media (max-width:360px) {
-  .hayate-ask form .ask-project button { gap:3px; padding-inline:6px; }
+  .hayate-ask form { --ask-control-size:44px; column-gap:4px; }
+  .hayate-ask form .ask-project button { gap:2px; padding-inline:4px; }
+  .hayate-ask .ask-project .ask-project-icon { width:20px; }
 }
 
 .hayate-ask form button { height:var(--ask-control-size); min-width:var(--ask-control-size); border-radius:var(--hayate-control-radius); }
@@ -232,6 +241,10 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask form [type=submit] {
   display:flex; gap:5px; align-items:center; justify-content:center; padding:0 12px;
   font-size:14px; font-weight:bold; background:linear-gradient(150deg,#1666ef,#0643bd);
+}
+@media (max-width:360px) {
+  .hayate-ask, .hayate-ask.from-orb { padding-inline:12px; }
+  .hayate-ask form [type=submit] { padding-inline:8px; }
 }
 .hayate-ask form [type=submit] svg { width:18px; height:18px; }
 @media (min-height:600px) {
@@ -397,7 +410,6 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask:not([data-conversation]) form:has(.hayate-attach-button) .ask-message { grid-row:1; }
 .hayate-ask form .hayate-attach-button {
   display:grid; place-items:center;
-  border-radius:var(--hayate-control-radius,14px);
   background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
 }
 .hayate-attach-button svg { width:20px; height:20px; }

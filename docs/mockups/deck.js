@@ -94,6 +94,13 @@ function setupTodoHawk(icon) {
   // Only the authenticated board has the question dialog. Share the
   // existing pointer capture so steering and asking are mutually exclusive.
   let startX, startY, dragged, hold;
+  // The modal can replace the orb under a held finger before touchend.
+  // Suppress only that touch's synthetic click, never the next real tap.
+  let openedByHold = false;
+  icon.addEventListener("touchend", event => {
+    if (openedByHold && event.cancelable) event.preventDefault();
+    openedByHold = false;
+  }, { passive: false });
   function cancelHold() {
     clearTimeout(hold);
     icon.classList.remove("asking");
@@ -108,6 +115,7 @@ function setupTodoHawk(icon) {
   link.draggable = false;
   icon.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return;
+    openedByHold = false;
     icon.setPointerCapture(event.pointerId);
     startX = event.clientX;
     startY = event.clientY;
@@ -124,6 +132,7 @@ function setupTodoHawk(icon) {
           document.hidden || document.querySelector("dialog[open]")) return;
       dragged = true; // Suppress the link click after a long press.
       window.takaPulse?.("hold");
+      openedByHold = event.pointerType === "touch";
       window.openHayate(icon);
     }, 460);
   };

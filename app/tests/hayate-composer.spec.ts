@@ -1,7 +1,37 @@
 import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { capture, setup } from "./workflow";
+
+async function checkCorners(form: Locator, first: boolean) {
+  const frame = await form.evaluate(root => {
+    const box = (el: Element) => {
+      const style = getComputedStyle(el);
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height, radius: parseFloat(style.borderRadius) };
+    };
+    return {
+      outer: box(root), inset: parseFloat(getComputedStyle(root).paddingLeft),
+      input: box(root.querySelector(".ask-message")!),
+      controls: [...root.querySelectorAll(".hayate-attach-button, [role=combobox], .voice-button, [type=submit]")]
+        .filter(el => el.getClientRects().length).map(box),
+    };
+  });
+  const { outer, inset, input, controls } = frame;
+  expect(controls).toHaveLength(first ? 4 : 3);
+  expect(outer.radius).toBe(input.radius + inset);
+  expect(input.radius).toBeGreaterThan(0);
+  expect(controls[0].x - outer.x).toBeCloseTo(inset, 0);
+  for (const button of controls) {
+    expect(button.radius).toBe(input.radius);
+    expect(button.height).toBe(controls[0].height);
+    expect(Math.min(button.height, button.width)).toBeGreaterThanOrEqual(44);
+    expect(button.y).toBeCloseTo(controls[0].y, 0);
+  }
+  const send = controls.at(-1)!;
+  expect(outer.x + outer.width - send.x - send.width).toBeCloseTo(inset, 0);
+  return frame;
+}
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -55,6 +85,7 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     }));
 
     await expect(field).not.toBeFocused();
+    await expect(form.getByRole("combobox")).toHaveAttribute("aria-expanded", "false");
     await field.tap();
     await expect(field).toBeFocused();
     await field.fill("今日");
@@ -73,10 +104,13 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await expect(send).toBeDisabled();
     await expect(voice).toHaveCSS("display", "flex");
     const baseline = await layout();
+    const corners = await checkCorners(form, true);
+    await capture(page, "composer-empty-" + width);
     const [row, input, mic, action] = baseline;
     expect(input.height).toBeGreaterThanOrEqual(75);
     expect(input.y + input.height).toBeLessThanOrEqual(mic.y);
     await expect(form.getByRole("combobox", { name: /^プロジェクト/ })).toHaveText("未設定");
+    expect(await form.getByRole("combobox").locator(".ask-project-name").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(mic.y).toBe(action.y);
     expect(mic.height).toBe(action.height);
     expect(mic.width).toBeGreaterThanOrEqual(44);
@@ -97,6 +131,8 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await expect(send).toBeEnabled();
     expect(await layout()).toEqual(baseline);
 
+    expect(await checkCorners(form, true)).toEqual(corners);
+    await capture(page, "composer-enabled-" + width);
     await field.press("Tab");
     await expect(form.getByRole("combobox", { name: /^プロジェクト/ })).toBeFocused();
     await field.press("End");
@@ -109,6 +145,7 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await expect(picker).toHaveAttribute("aria-activedescendant", /^hayate-project-options-/);
     await expect(picker).toHaveCSS("outline-style", "solid");
     await expect(form).toHaveCSS("outline-style", "none");
+    await expect(form.getByRole("listbox")).toBeInViewport({ ratio: 1 });
     await picker.press("Escape");
     await expect(picker).toBeFocused();
     await expect(picker).toHaveAttribute("aria-expanded", "false");
@@ -128,6 +165,8 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await field.press("Enter");
     await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("資料の仕上がり確認");
+    await checkCorners(form, false);
+    await capture(page, "composer-reply-" + width);
     await dialog.getByRole("button", { name: "閉じる" }).tap();
     await expect(dialog).toHaveCount(0);
   });
@@ -163,6 +202,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   expect(payloads).toEqual([undefined]);
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await openHayateShortcut(page);
+  const initial = await checkCorners(dialog.locator("form"), true);
   await picker.tap();
   await expect(picker).toHaveAttribute("aria-expanded", "true");
   const options = dialog.getByRole("listbox", { name: "プロジェクト" });
@@ -174,6 +214,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await expect(options).toBeHidden();
   await expect(picker).toHaveText("画面改善");
   await expect(picker.locator("img")).toBeVisible();
+  expect(await checkCorners(dialog.locator("form"), true)).toEqual(initial);
   await capture(page, "hayate-project-b-selected");
   await field.fill("通知設定を直すタスクを作成して");
   await field.press("Enter");
@@ -192,4 +233,21 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await field.press("Enter");
   await confirmAsk(dialog);
   expect(payloads).toEqual([undefined, project.id, project.id]);
+});
+
+test.describe("PCの質問欄", () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 860 } });
+  test("ヘッダーから開いた入力欄も初回と会話中の角を揃える", async ({ page }) => {
+    await setup(page, "hayate-composer-pc");
+    await page.locator("#ask-hayate").click();
+    const form = page.locator(".hayate-ask form");
+    const initial = await checkCorners(form, true);
+    await form.getByRole("textbox").fill("こんにちは");
+    expect(await checkCorners(form, true)).toEqual(initial);
+    await capture(page, "composer-enabled-1280");
+    await form.locator("[type=submit]").click();
+    await expect(page.locator(".hayate-answer")).toContainText("こんにちは！");
+    await checkCorners(form, false);
+    await capture(page, "composer-reply-1280");
+  });
 });
