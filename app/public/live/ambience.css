@@ -97,7 +97,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
   border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) translate(-2px,-2px);
 }
 .plan-brief[open] > summary::after { transform:rotate(225deg) translate(-2px,-2px); }
-.plan-brief > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+.plan-brief > summary:focus-visible { outline:2px solid var(--accent, var(--blue)); outline-offset:-3px; }
 .plan .plan-brief .schedule-description { border:0; padding-top:0; }
 .plan-history { padding:14px 16px; }
 

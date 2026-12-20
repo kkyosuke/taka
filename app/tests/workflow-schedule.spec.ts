@@ -350,6 +350,7 @@ test("同じ予定の実行履歴更新で本文の開閉とフォーカスを�
   await refresh();
   await expect(body).toBeVisible();
   expect(await summary.evaluate(el => document.activeElement === el)).toBe(true);
+  await expect(summary).toHaveCSS("outline-style", "solid");
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.keyboard.press("Space");
   await expect(body).toBeHidden();
