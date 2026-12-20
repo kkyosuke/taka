@@ -48,6 +48,8 @@ export const task = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     createdBy: text("created_by"),
     assignedAgentId: text("assigned_agent_id").references(() => agent.id),
+    // Initial reservations start at creation. Later changes are stamped by the DB.
+    assignedAt: integer("assigned_at", { mode: "timestamp_ms" }),
     assignmentVersion: integer("assignment_version").notNull().default(0),
     duplicateOf: text("duplicate_of").references((): AnySQLiteColumn => task.id, {
       onDelete: "set null",
