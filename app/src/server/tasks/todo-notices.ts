@@ -6,7 +6,7 @@ import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import type { Actor } from "./identity.ts";
 import { bad, fields, forbidden, value, type Input } from "./validation.ts";
-import { dependencyEligibility } from "./dependency-readiness.ts";
+import { dependencyEligibility } from "../../shared/dependency-eligibility.ts";
 import { HOUR } from "../schedules/clock.ts";
 
 const expiry = 7 * 24 * HOUR;

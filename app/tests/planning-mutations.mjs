@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  graph: "../docs/mockups/dependencygraph.js",
   evaluation: "scripts/ai-eval/run.ts",
   transport: "scripts/ai-eval/gemini.ts",
   grading: "scripts/ai-eval/cases.ts",
@@ -34,6 +35,10 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["graph", "t.blocked.size === 1", "t.blocked.size >= 1", "dependency-graph"],
+  ["graph", "t.state === 0 && t.blocked.has(id)", "t.blocked.has(id)", "dependency-graph"],
+  ["graph", "Number(task.blocked.has(preview))", "Number(Boolean(preview))", "dependency-graph"],
+  ["graph", "if (indegree.get(id)) layers", "if (false) layers", "dependency-graph"],
   ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
   ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
   ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
@@ -97,7 +102,8 @@ const cases = [
   ["sql", "previous.value=p.id", "0"],
   ["delivery", "isNull(task.cancelledAt)", "undefined", "notifications"],
 ];
-const dir = mkdtempSync(join(tmpdir(), "taka-planning-"));
+const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
+const dir = join(temp, "app");
 function run(tests) {
   return spawnSync(
     process.execPath,
@@ -108,12 +114,13 @@ function run(tests) {
 try {
   for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js"])
     cpSync(path, join(dir, path), { recursive: true });
+  cpSync(files.graph, join(dir, files.graph));
   symlinkSync(
     resolve("../node_modules"),
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
+  const baseline = run(["dependency-graph", "ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {
@@ -131,5 +138,5 @@ try {
   console.log(detected + "/" + cases.length);
   if (detected !== cases.length) process.exitCode = 1;
 } finally {
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(temp, { recursive: true, force: true });
 }
