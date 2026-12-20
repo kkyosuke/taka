@@ -322,6 +322,8 @@ test("取得待ちで設定を往復すると進行方向を向き、オーブ�
       return { turns: [...turns], phases };
     });
     expect(result.turns).toEqual(expect.arrayContaining(["in-right", "out-left"]));
+    expect(result.turns).not.toContain("in-left");
+    expect(result.turns).not.toContain("out-right");
     expect(result.phases).toContain("orbit");
     expect(result.phases).not.toContain("launch");
   } finally {

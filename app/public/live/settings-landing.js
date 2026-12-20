@@ -98,6 +98,12 @@ window.takaSettings = (() => {
     const pose = rect => [rect.left + rect.width / 2, rect.top + rect.height / 2, rect.height, 0];
     const source = pose(start);
     let target = pose(destination());
+    // Choose the bend once. Clipping it against the moving position made the
+    // beak reverse twice on a narrow phone. A centred trip still needs an arc.
+    const span = Math.abs(target[0] - source[0]);
+    const room = ([x, , size]) => (entering ? innerWidth - x : x) - size / 2 - 8;
+    const bend = Math.max(0, Math.min(58, room(source), room(target), span > 60 ? span * .24 : 58));
+    const sweep = entering ? bend : -bend;
     const departure = !entering && document.querySelector("#page-settings");
     if (departure) {
       departure.inert = true;
@@ -122,7 +128,6 @@ window.takaSettings = (() => {
       const [x, y, height] = source.map((v, i) => v + (target[i] - v) * u);
       const size = height + 16 * arc;
       const rise = Math.min(82, Math.max(0, y - 115) * .63);
-      const sweep = Math.min(58, innerWidth - x - size * .66);
       return [x + sweep * arc, y - rise * arc, size, Math.sin(p * Math.PI * 2) * 10];
     };
     let facing = flight.follow(path, duration);
