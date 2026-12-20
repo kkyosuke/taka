@@ -42,7 +42,7 @@ async function checkLayout(page: Page, name: string, width: number) {
         return .2126 * r + .7152 * g + .0722 * b;
       };
       for (const label of document.querySelectorAll<HTMLElement>(
-        `#settings-content > .s-line :is(strong,small), #settings-content :is(.s-back,.settings-up,.s-note),
+        `#settings-content .settings-panel > .s-line :is(strong,small), #settings-content :is(.s-back,.settings-up,.s-note),
          #settings-content .s-list-heading h2, #settings-content .s-list :is(strong,small,.s-state),
          .s-lead, #page-schedules .title time`,
       )) {

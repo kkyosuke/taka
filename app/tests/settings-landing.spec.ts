@@ -538,3 +538,86 @@ test("タスク詳細からエージェントを追加し、接続設定と一�
   await expect(page.locator("#w02")).toContainText(task.title);
   await expect(page.locator(menu)).toBeHidden();
 });
+
+test.describe("スマホの共通の空", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("相棒の飛行と背景の移動は片方を止めてもそれぞれ完了できる", async ({ page }) => {
+    await setup(page, "independent-flight");
+    await page.goto("/?independent#todo");
+    await expect(page.locator(center)).toBeVisible();
+    await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+    await page.locator("#profile").click();
+
+    // Freeze the bird's animation frames. The browser still runs the landscape.
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 2000);
+    await page.locator(menu + ' a[href="#account"]').evaluate(el => (el as HTMLElement).click());
+    const body = page.locator("body");
+    await expect(body).toHaveAttribute("data-settings-flight", "in");
+    await expect(body).not.toHaveAttribute("data-settings-scene");
+    await expect(page.locator(traveler)).toHaveCount(1);
+    await expect(page.locator(".mobile-sky__clouds")).toHaveCSS("translate", "0px -25%");
+    await page.clock.runFor(1300);
+    await expect(page.locator(traveler)).toHaveCount(0);
+
+    // On return pause the scenery instead. Landing cannot dismiss or restart it.
+    await page.locator(up).evaluate(el => (el as HTMLElement).click());
+    const slide = await page.locator(".settings-departure").evaluateHandle(el => {
+      const animation = el.getAnimations()[0];
+      animation.pause();
+      return animation;
+    });
+    const bubble = page.locator(".hayate-bubble");
+    // The bird crosses the text area in the middle of the return.
+    expect(await bubble.evaluate(el => {
+      const reveal = el.getAnimations()[0];
+      reveal.currentTime = Number(reveal.effect!.getTiming().duration) * .7;
+      return getComputedStyle(el).opacity;
+    })).toBe("0");
+    await page.clock.runFor(1300);
+    await expect(page.locator(traveler)).toHaveCount(0);
+    expect(await body.getAttribute("data-settings-scene")).toBe("out");
+    await slide.evaluate(animation => animation.finish());
+    await expect(page.locator(".settings-departure")).toHaveCount(0);
+    await expect(bubble).toHaveCSS("opacity", "1");
+    await expect(page.locator(center)).toBeVisible();
+  });
+
+  test("アカネが設定とTodoを往復しても同じ空を使い、設定では太陽を隠す", async ({ page }) => {
+    await setup(page, "akane-shared-sky");
+    await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+      companion: "akane", theme: "light", sky: "off",
+    })));
+    await page.goto("/?continuous#todo");
+    await expect(page.locator(center)).toBeVisible();
+    await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+    const sky = await page.locator("#mobile-sky").elementHandle();
+    const sunlight = () => sky.evaluate(el => getComputedStyle(el, "::before").opacity);
+    const clouds = page.locator(".mobile-sky__clouds");
+    const altitude = () => clouds.evaluate(el => getComputedStyle(el).translate);
+    const initial = await altitude();
+    await page.locator("#profile").click();
+    await page.locator(menu + ' a[href="#account"]').click();
+    await expect(page.locator(traveler)).toHaveCount(0);
+    await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-flower-field.svg/);
+    await expect(page.locator(".settings-scene")).toHaveCSS("background-image", "none");
+    expect(await sunlight()).toBe("0");
+    expect(await altitude()).not.toBe(initial);
+    await capture(page, "akane-settings", "allow");
+    await page.locator(up).click();
+    await expect(page.locator(traveler + " img")).toHaveAttribute("src", "/brand/akane-profile.svg");
+    await expect(page.locator(traveler)).toHaveAttribute("data-facing", "left");
+    if (process.env.TAKA_SCREENSHOTS) {
+      await page.waitForFunction(() => document.querySelector(".settings-hills")!.getBoundingClientRect().top > innerHeight * .45);
+      await capture(page, "akane-return", "allow");
+    }
+    await expect(page.locator(traveler)).toHaveCount(0);
+    expect(await sky.evaluate(el => el === document.querySelector("#mobile-sky"))).toBe(true);
+    await expect.poll(sunlight).toBe("1");
+    await expect.poll(altitude).toBe(initial);
+    await expect(page.locator(center)).toHaveAttribute("data-companion-id", "akane");
+    await capture(page, "akane-todo", "allow");
+  });
+});

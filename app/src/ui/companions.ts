@@ -3,6 +3,18 @@ import { breeze, glide, spin, spreadWings, starlight, type Takeoff, type Celebra
 type Illustration = `/brand/${string}.svg`;
 type Scenery = `/live/${string}.svg`;
 
+// Settings can follow the companion or keep a specific landscape across changes.
+export const landscapes = [
+  { id: "meadow", name: "草原", image: "/live/settings-hills.svg" },
+  { id: "shore", name: "海辺", image: "/live/settings-coast.svg" },
+  { id: "flowers", name: "花畑", image: "/live/settings-flower-field.svg" },
+] as const;
+
+export function landscapeFor(companion: Companion, choice?: string) {
+  return landscapes.find(item => item.id === choice) ??
+    landscapes.find(item => item.id === companion.landscape)!;
+}
+
 // The same catalog supplies the build-time SVG templates and the live picker.
 // A new character can mix existing presets or supply its own artwork and motion.
 export interface Companion {
@@ -15,13 +27,9 @@ export interface Companion {
   readonly courier?: string;
   readonly greeting: string;
   readonly cheer: string;
-  readonly scene: {
-    readonly landscape: Scenery;
-    readonly accent: string;
-    readonly ink: string;
-    readonly daylight?: string;
-    readonly nightLight?: string;
-  };
+  readonly landscape: typeof landscapes[number]["id"];
+  readonly accent: string;
+  readonly ink: string;
   readonly orb: {
     readonly background: string;
     readonly horizon: Scenery;
@@ -35,7 +43,7 @@ export interface Companion {
 export const hayate: Companion = {
   id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", profileGrip: 1, courier: "courier",
   greeting: "お疲れさま！", cheer: "やったね！",
-  scene: { landscape: "/live/settings-hills.svg", accent: "#164dca", ink: "#133c84" },
+  landscape: "meadow", accent: "#164dca", ink: "#133c84",
   orb: {
     background: "radial-gradient(ellipse at 50% 108%, #6dbdff, #266cf1 55%, #114ac7 91%)",
     horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
@@ -46,12 +54,7 @@ export const hayate: Companion = {
 export const nagi: Companion = {
   id: "nagi", name: "ナギ", front: "/brand/nagi.svg", profile: "/brand/nagi-profile.svg", profileGrip: -4,
   greeting: "ひと休みしよう。", cheer: "よく頑張ったね。",
-  scene: {
-    landscape: "/live/settings-coast.svg", accent: "#007686", ink: "#094d64",
-    daylight: "linear-gradient(#96dfea, #cbf6f2 52%, #fff5d1)",
-    // Centre of the lighthouse lantern in the landscape's viewBox.
-    nightLight: "radial-gradient(circle at 81.4% 15.7%, #fffce1 3px, #ffda72aa 6px, transparent 31px)",
-  },
+  landscape: "shore", accent: "#007686", ink: "#094d64",
   orb: {
     background: "linear-gradient(#00648b, #05abb1 58%, #65dfd8)",
     horizon: "/live/todo-orb-waves.svg", highlights: "/live/todo-orb-bubbles.svg",
@@ -62,10 +65,7 @@ export const nagi: Companion = {
 export const akane: Companion = {
   id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg", profileGrip: -3.25,
   greeting: "ひと息つこう！", cheer: "きらっと完了！",
-  scene: {
-    landscape: "/live/settings-flower-field.svg", accent: "#aa275f", ink: "#772145",
-    daylight: "linear-gradient(#ffa9ca, #ffd7d9 55%, #fff1d6)",
-  },
+  landscape: "flowers", accent: "#aa275f", ink: "#772145",
   orb: {
     background: "radial-gradient(ellipse at 50% 108%, #ffb2ba, #d74985 56%, #87326a 92%)",
     horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
