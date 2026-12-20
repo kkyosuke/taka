@@ -118,17 +118,20 @@ test("PCのドラッグは中断で元に戻り、ドロップで確定する", 
 
 test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await setup(page, "plan-width");
-  await page.goto("/#schedules");
+  const { agent } = await setup(page, "plan-width");
+  const origin = new URL(page.url()).origin;
   for (const title of ["朝の点検", "午後の振り返りと次に進めることの整理"]) {
-    await page.getByRole("button", { name: "定期予定を追加" }).click();
-    const form = page.locator(".plan-form");
-    for (const [name, value] of Object.entries({ title, goal: "状況を確認", work: "記録を読む", done: "結果を報告" })) {
-      await form.locator(`[name=${name}]`).fill(value);
-    }
-    await form.getByRole("button", { name: "保存する" }).click();
-    await expect(page.locator("#plans .plan").filter({ hasText: title })).toBeVisible();
+    const response = await page.request.post("/api/tasks/schedules", {
+      headers: { origin },
+      data: {
+        title, agentId: agent.id, time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 7, minute: 0 },
+        brief: { goal: "状況を確認", work: "記録を読む", done: "結果を報告" },
+      },
+    });
+    expect(response.ok()).toBe(true);
   }
+  await page.goto("/?schedule-equal-width#schedules");
   const plans = page.locator("#plans");
   const cards = plans.locator(".plan");
   const aligned = () => plans.evaluate((list) => {
