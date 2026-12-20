@@ -1,6 +1,6 @@
 # TAKA の Codex プラグインと ChatGPT 接続の公開準備
 
-[本番サイト](https://taka.kyosuke.dev/?view=plugins#plugins) で接続手順を案内する。Codex では [GitHub のマーケットプレイス](../.agents/plugins/marketplace.json) からインストールできる。ChatGPT では [MCP 接続](mcp.md#chatgpt) を個別に登録する。いずれも公開ディレクトリへの掲載は未申請。
+[本番サイト](https://taka.kyosuke.dev/?view=plugins#plugins) で接続手順を案内する。Codex では [GitHub のマーケットプレイス](https://github.com/kkyosuke/taka-plugin/blob/main/.agents/plugins/marketplace.json) からインストールできる。ChatGPT では [MCP 接続](mcp.md#chatgpt) を個別に登録する。いずれも公開ディレクトリへの掲載は未申請。
 
 ## Web での動作確認と公開
 
@@ -14,11 +14,11 @@
 - 紹介文は「AI のタスク、進捗、質問をひとつのボードで共有」。
 - TAKA は Codex と人が仕事を受け渡すためのタスク管理ツール。Codex が担当できるタスクを探し、作業中の報告と質問をボードに残す。人はスマホの Todo から返信できる。Codex は最新の回答を読んで作業を再開する。
 - カテゴリは Productivity。提供者候補はリポジトリ所有者の `kkyosuke`。公開者の登録名との一致は申請前に確認する。
-- [パッケージ](../plugins/taka) の [表示情報・開始プロンプト](../plugins/taka/.codex-plugin/plugin.json)、[アイコン](../plugins/taka/assets/icon.png)、架空データの画面例を使用する。
+- [パッケージ](https://github.com/kkyosuke/taka-plugin/tree/main/plugins/taka) の [表示情報・開始プロンプト](https://github.com/kkyosuke/taka-plugin/blob/main/plugins/taka/.codex-plugin/plugin.json)、[アイコン](https://github.com/kkyosuke/taka-plugin/blob/main/plugins/taka/assets/icon.png)、架空データの画面例を使用する。
 
 | タスク一覧 | 人が質問に答える Todo |
 | --- | --- |
-| ![一覧](../plugins/taka/assets/tasks.png) | ![Todo](../plugins/taka/assets/todo.png) |
+| ![一覧](https://raw.githubusercontent.com/kkyosuke/taka-plugin/main/plugins/taka/assets/tasks.png) | ![Todo](https://raw.githubusercontent.com/kkyosuke/taka-plugin/main/plugins/taka/assets/todo.png) |
 
 ## 審査時の操作例
 

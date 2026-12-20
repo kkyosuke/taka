@@ -229,14 +229,6 @@ async function openTask(row, origin) {
     dialog.querySelector(preserveBackFocus ? ".w-return" : "#w-title")?.focus({ preventScroll: true });
 }
 
-const duplicateStatus = {
-  pending: "未着手",
-  in_progress: "進行中",
-  waiting_for_input: "確認待ち",
-  completed: "完了",
-  cancelled: "中止",
-};
-
 const detailUtilityIcons = {
   group: "M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01",
   file: "M6 3h8l4 4v14H6z M14 3v5h4",
@@ -268,7 +260,7 @@ function detailUtilityHeader(id, title, glyph, count, action, short, mobileGlyph
 function duplicateSection(group) {
   if (!group) return "";
   const relatedLink = (t, representative = false) =>
-    `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span><small>${representative ? "代表タスク · " : ""}${duplicateStatus[t.status]}</small></a>`;
+    `<a href="${link(t, currentPage)}"><span>${escapeHtml(t.title)}</span><small>${representative ? "代表タスク · " : ""}${statusLabels[t.status]}</small></a>`;
   const count = group.members.length + Number(Boolean(group.representativeId));
   const select = group.representativeId ? "代表タスクを変更" : "同じ作業のタスクをまとめる";
   const selectLabel = group.representativeId ? "変更" : "まとめる";
@@ -327,9 +319,10 @@ function openDuplicatePicker(task, save, opener) {
   const picker = document.createElement("dialog");
   picker.className = "duplicate-picker";
   picker.setAttribute("aria-labelledby", "duplicate-picker-title");
-  picker.innerHTML = `<form><h2 id="duplicate-picker-title">代表タスクを選ぶ</h2>
+  const focusHeading = matchMedia("(max-width: 800px), (pointer: coarse)").matches;
+  picker.innerHTML = `<form><h2 id="duplicate-picker-title" tabindex="-1" ${focusHeading ? "autofocus" : ""}>代表タスクを選ぶ</h2>
     <p>まとめても、元のタスクや担当、状態、履歴は変わりません。</p>
-    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" autofocus>
+    <label for="duplicate-query">タスク名・番号で検索</label><input id="duplicate-query" type="search" placeholder="タスク名の一部、または #123" ${focusHeading ? "" : "autofocus"}>
     <label for="duplicate-target">代表タスク</label><select id="duplicate-target" required></select>
     <p role="alert" hidden></p><div class="duplicate-actions">
     <button type="button" data-duplicate-cancel>キャンセル</button><button type="submit">まとめる</button></div></form>`;
@@ -345,7 +338,7 @@ function openDuplicatePicker(task, save, opener) {
     const exactNumber = isTaskNumberQuery(query);
     target.replaceChildren(new Option("代表タスクを選択", ""), ...candidates
       .filter((r) => exactNumber ? taskCode(r) === query : r.raw.title.toLocaleLowerCase().includes(query))
-      .map((r) => new Option(`${r.raw.title} · ${taskCode(r)} · ${duplicateStatus[r.raw.status]}`, r.id)));
+      .map((r) => new Option(`${r.raw.title} · ${taskCode(r)} · ${statusLabels[r.raw.status]}`, r.id)));
     if ([...target.options].some((o) => o.value === prev)) target.value = prev;
     submit.disabled = !target.value;
   };

@@ -1,9 +1,12 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { openHayate, proposeQuick } from "./hayate-quick";
 import { agentClient, login, registerAgent } from "./task-client";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.155" } });
 
@@ -31,7 +34,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   let visibleBoard: typeof boardId | undefined = boardId;
   await page.route("**/api/tasks/board", async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard } });
+    await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard, hayateUsesGemini: true } });
   });
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
   const key = "taka:hayate-routing:v1:" + boardId;
@@ -220,6 +223,8 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
     await expect(detail.getByText(route.reason, { exact: true })).toBeVisible();
     await detail.getByRole("button", { name: "依頼を編集" }).click();
     const edit = page.locator("#request-editor");
+    await expect(edit.getByRole("heading", { name: "依頼を編集" })).toBeFocused();
+    await expect(edit.getByLabel("タイトル")).not.toBeFocused();
     await edit.getByLabel("プロジェクト").selectOption(wrong);
     await edit.getByRole("button", { name: "変更を保存" }).click();
     await expect(detail.getByText("別分類", { exact: true })).toBeVisible();
@@ -247,7 +252,7 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   const dialog = await openHayate(page, false);
   const field = dialog.getByRole("textbox");
   const create = dialog.getByRole("button", { name: "タスクを作成", exact: true });
-  const optOut = dialog.getByRole("button", { name: "質問として続ける" });
+  const optOut = dialog.getByRole("button", { name: "今回は作らない" });
   const payloads: object[] = [];
   let requestAttempts = 0;
   const providerTraffic: string[] = [];
@@ -267,10 +272,12 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   });
   await field.fill("朝のレポート");
   await field.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
   await expect(create).toHaveCount(0);
   await field.fill("タスクはどうやって作成できますか？");
   await field.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toBeVisible();
   await expect(create).toHaveCount(0);
   await proposeQuick(dialog, "公開前にリンクを確認して");
@@ -281,13 +288,16 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await field.fill("来週の案内を準備したい");
   await expect(create).toBeHidden();
   await field.press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の案内を準備したい");
   expect(payloads).toHaveLength(0);
-  expect(providerTraffic).toHaveLength(0);
+  expect(providerTraffic).toHaveLength(5);
   await page.screenshot({ path: test.info().outputPath("desktop-confirmation.png"), animations: "disabled" });
   await create.click();
   await expect(dialog.getByRole("status")).toContainText("通信に失敗");
-  await expect(field).toHaveValue("来週の案内を準備したい");
+  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の案内を準備したい");
+  await dialog.getByRole("button", {name:"内容を直す"}).click();
+  await dialog.getByRole("button", {name:"変更を確認"}).click();
   await create.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(dialog.getByRole("status")).toContainText("タスクを作成しました");
   expect(payloads).toHaveLength(2);
@@ -297,7 +307,7 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await expect(page.locator("#w-title")).toHaveText("来週の案内を準備したい");
   await page.goBack();
   await expect(page).toHaveURL(/#todo$/);
-  expect(providerTraffic).toHaveLength(0);
+  expect(providerTraffic).toHaveLength(5);
 });
 
 test("ハヤテが新しいざっくり依頼だけを分類し、実績のある AI に未着手で渡す", async ({ page }) => {

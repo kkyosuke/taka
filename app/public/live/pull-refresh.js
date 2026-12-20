@@ -111,25 +111,43 @@ function installBoardPullRefresh(refreshBoard) {
   document.addEventListener("touchstart", event => {
     if (gesture) cancel();
     const board = surface();
-    if (!board || inFlight || event.touches.length !== 1 || scrollY > 1 ||
+    if (!board || inFlight || event.touches.length !== 1 ||
         !(event.target instanceof Element) || !board.contains(event.target) || event.target.closest(controls) ||
         document.activeElement?.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]") ||
         insideScroller(event.target, board) || getSelection()?.isCollapsed === false) return;
     const { identifier, clientX, clientY } = event.touches[0];
-    gesture = { board, identifier, clientX, clientY, state: "" };
-    // A non-passive listener is present only while a top-of-page touch is
-    // eligible; normal scrolling elsewhere never waits for it.
-    document.addEventListener("touchmove", move, { capture: true, passive: false });
+    const startsAtEdge = scrollY <= 1;
+    gesture = { board, identifier, clientX, clientY, state: "",
+      nativeScroll: !startsAtEdge,
+      edge: startsAtEdge ? { clientX, clientY } : null,
+    };
+    // Keep compositor scrolling entirely native for a touch that starts below
+    // the top. Once it reaches the edge, overscroll-behavior suppresses the
+    // browser refresh; those same passive/non-cancelable moves drive ours.
+    document.addEventListener("touchmove", move, { capture: true, passive: !startsAtEdge });
   }, { capture: true, passive: true });
 
   function move(event) {
     const touch = event.touches[0];
     if (!gesture || event.touches.length !== 1 || touch.identifier !== gesture.identifier ||
-        surface() !== gesture.board || scrollY > 1 || !event.cancelable) return cancel();
-    const dx = Math.abs(touch.clientX - gesture.clientX);
-    const dy = touch.clientY - gesture.clientY;
+        surface() !== gesture.board) return cancel();
+    if (scrollY > 1) {
+      const dx = Math.abs(touch.clientX - gesture.clientX);
+      if (dx > 7 && dx > Math.abs(touch.clientY - gesture.clientY)) return cancel();
+      if (gesture.state) show();
+      gesture.state = "";
+      gesture.start = undefined;
+      gesture.edge = null;
+      return;
+    }
+    // Reset the origin on first contact with the top. The movement used to
+    // scroll the page must never count toward the refresh threshold.
+    gesture.edge ??= { clientX: touch.clientX, clientY: touch.clientY };
+    const dx = Math.abs(touch.clientX - gesture.edge.clientX);
+    const dy = touch.clientY - gesture.edge.clientY;
     if (dy < -4 || (dx > 7 && dx > Math.abs(dy))) return cancel();
-    if (dy >= 4 && dy > dx * 1.2) event.preventDefault();
+    if (!gesture.nativeScroll && event.cancelable && dy >= 4 && dy > dx * 1.2)
+      event.preventDefault();
     if (dy < 8 || dy <= dx * 1.2) {
       if (gesture.state) {
         gesture.state = "";
@@ -169,11 +187,12 @@ function installBoardPullRefresh(refreshBoard) {
   }
   document.addEventListener("touchend", event => {
     if (!gesture) return;
-    const { board, state, identifier } = gesture;
+    const { board, state, identifier, edge } = gesture;
     const release = [...event.changedTouches].find(touch => touch.identifier === identifier);
     if (!release) return;
-    const dy = release.clientY - gesture.clientY;
-    const dx = Math.abs(release.clientX - gesture.clientX);
+    if (!edge) return cancel();
+    const dy = release.clientY - edge.clientY;
+    const dx = Math.abs(release.clientX - edge.clientX);
     if (state === "armed" && dy >= threshold && dy > dx * 1.2 &&
         surface() === board && scrollY <= 1) {
       stopTracking();

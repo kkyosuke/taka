@@ -8,7 +8,7 @@ async function pluginGuide(response) {
   const html = await response.text();
   return (
     html.includes('id="plugins"') &&
-    html.includes("codex plugin add taka@taka") &&
+    html.includes("codex plugin marketplace add kkyosuke/taka-plugin\ncodex plugin add taka@taka") &&
     html.includes(origin + "/mcp")
   );
 }

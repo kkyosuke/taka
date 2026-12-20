@@ -12,7 +12,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
-  localRoute: "public/live/hayate.js",
+  evaluation: "scripts/ai-eval/run.ts",
+  transport: "scripts/ai-eval/gemini.ts",
+  grading: "scripts/ai-eval/cases.ts",
+  pricing: "scripts/ai-eval/cost.ts",
+  legal: "src/server/legal.ts",
+  groups: "src/shared/hayate-groups.ts",
+  tools: "src/server/tasks/hayate-tools.ts",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
   alerts: "src/server/alerts.ts",
@@ -26,13 +32,35 @@ const files = {
   sql: "drizzle/0007_task_planning.sql",
   options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
+  reminder: "src/server/notifications/schedule-push.ts",
+  pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["reminder", "lte(task.scheduledAt, new Date(now - HOUR))", "lte(task.scheduledAt, new Date(now - HOUR - 1))", "push"],
+  ["reminder", "gt(task.scheduledAt, new Date(now - HOUR - DAY))", "gte(task.scheduledAt, new Date(now - HOUR - DAY))", "push"],
+  ["reminder", "readyCandidate(new Date(now), scope)", "scope", "push"],
+  ["reminder", 'lte(sub.registeredAt, sql`${task.scheduledAt} + ${HOUR}`)', "undefined", "push"],
+  ["reminder", "gte(queue.signalAt, now - pushTtlSeconds * 1000)", "isNotNull(queue.signalAt)", "push"],
+  ["pushWorker", "taskLink(event.notification.data?.taskId)", "null", "push-sw"],
+  ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
+  ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
+  ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
+  ["pricing", "usage.input - cached + tool", "usage.input + tool", "ai-eval"],
+  ["pricing", "(sample.output + sample.thoughts) * rate.output", "sample.output * rate.output", "ai-eval"],
+  ["pricing", "priced < calls", "false", "ai-eval"],
+  ["grading", "item.number === n", "true", "ai-eval"],
+  ["legal", "lt(prior.version, d.version)", "eq(prior.version, d.version)", "legal"],
+  ["legal", "input[row.kind] !== row.version", "false", "legal"],
   ["alerts","errors*10>=total","errors*10>total","monitor"],
   ["alerts","trailing>=3","trailing>=2","monitor"],
   ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
-  ["localRoute", 'if (!data) return { kind: "loading" };', 'if (!data) return { kind: "ask" };', "hayate"],
+  ["groups", 'start + 6 * hour', 'start + 7 * hour', "hayate"],
+  ["tools", 'actor.boardId, session, q,', 'actor.boardId, q,', "hayate-tools"],
+  ["tools", '[t.id,t.version,t.latestEventId]', '[t.id]', "hayate-tools"],
+  ["tools", 'total: matches.length', 'total: page.length', "hayate-tools"],
+  ["diagnostic", 'if (input.consent !== true)', 'if (false)', "tasks"],
   ["metrics","body.consent!==true","false","monitor"],
+  ["metrics","!feedbackValues.includes(outcome)","false","monitor"],
   ["metrics","${n}>=5","${n}>=4","monitor"],
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
@@ -86,14 +114,14 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
   symlinkSync(
     resolve("../node_modules"),
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["planning", "notifications", "task-contracts", "monitor", "hayate"]);
+  const baseline = run(["ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks", "push", "push-sw"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {

@@ -237,6 +237,13 @@ test("prd で認証の上限に達したら 429 を返し、通常の Web と MC
   });
 });
 
+async function legalVersions(check, cookie) {
+  const { subject, documents } = await (
+    await check("/api/legal", 200, { headers: { cookie } })
+  ).json();
+  return { subject, ...Object.fromEntries(documents.map((d) => [d.kind, d.version])) };
+}
+
 test("登録設定が欠けた Worker は新規登録を拒否する", async (t) => {
   const { post } = await worker(t);
   const denied = await post(
@@ -265,20 +272,18 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     .getSetCookie()
     .map((h) => h.split(";")[0])
     .join("; ");
-  const accept = async (terms, privacy, confirmed, status = 200) => {
-    const { subject } = await (
-      await check("/api/legal", 200, { headers: { cookie } })
-    ).json();
+  const initial = await legalVersions(check, cookie);
+  const accept = async (versions, confirmed, status = 200) => {
     return check("/api/legal", status, {
       method: "POST",
       headers: { cookie, origin, "content-type": "application/json" },
-      body: JSON.stringify({ subject, terms, privacy, confirmed }),
+      body: JSON.stringify({ ...versions, confirmed }),
     });
   };
   await check("/terms", 200);
   await check("/privacy", 200);
   await check("/api/tasks/board", 403, { headers: { cookie } });
-  await accept(1, 1, ["terms", "privacy"]);
+  await accept(initial, ["terms", "privacy"]);
   const create = {
     method: "POST",
     headers: { cookie, origin, "content-type": "application/json" },
@@ -455,13 +460,13 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   await check("/mcp", 200, mcp);
   await db
     .prepare(
-      "INSERT INTO legal_document VALUES ('privacy',2,'2026-12-20','改定','プライバシー改定')",
+      "INSERT INTO legal_document SELECT 'privacy',max(version)+1,'2026-12-20','改定','プライバシー改定' FROM legal_document WHERE kind='privacy'",
     )
     .run();
   await check("/mcp", 403, mcp);
   await check("/api/tasks/board", 403, { headers: { cookie } });
-  await accept(1, 1, ["privacy"], 409);
-  await accept(1, 2, ["privacy"]);
+  await accept(initial, ["privacy"], 409);
+  await accept({ ...initial, privacy: initial.privacy + 1 }, ["privacy"]);
   await check("/mcp", 200, mcp);
   await check("/oauth/revoke", 200, {
     method: "POST",
@@ -497,6 +502,30 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.deepEqual(await dispatch(), {sent:1,skipped:1,retry:0,failed:0});
   assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
   assert.equal(pushes.length,4);
+  // Backdate a device and occurrence. Exercise the deployed Cron route,
+  // subscription lookup and owner-only handoff without waiting an hour.
+  const slot = (Math.floor(Date.now() / 60000) - 61) * 60000;
+  const jst = new Date(slot + 9 * 3600000);
+  const scheduleId = crypto.randomUUID();
+  const occurrenceId = crypto.randomUUID();
+  await db.batch([
+    db.prepare("UPDATE push_subscription SET registered_at=? WHERE endpoint=?").bind(slot, endpoint),
+    db.prepare("INSERT INTO schedule(id,board_id,created_by,created_at) VALUES (?,?,?,?)")
+      .bind(scheduleId, stored.board_id, actor.id, slot),
+    db.prepare(`INSERT INTO schedule_revision
+      (schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,hour)
+      VALUES (?,?,?,?,1,'定期点検','非公開','Asia/Tokyo','daily',?,?)`)
+      .bind(scheduleId, slot, stored.board_id, actor.id, jst.getUTCMinutes(), jst.getUTCHours()),
+    db.prepare(`INSERT INTO task(id,board_id,title,description,created_at,schedule_id,revision_at,scheduled_at)
+      VALUES (?,?,'定期点検','非公開',?,?,?,?)`)
+      .bind(occurrenceId, stored.board_id, slot, scheduleId, slot, slot),
+  ]);
+  assert.deepEqual(await dispatch(), {sent:1,skipped:0,retry:0,failed:0});
+  assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
+  assert.equal(pushes.length,5);
+  const notice = async () => (await ownerPost("push/notice", {endpoint})).json();
+  assert.deepEqual(await notice(), {taskId:occurrenceId});
+  assert.deepEqual(await notice(), {taskId:null});
   for (const push of pushes) {
     assert.equal(push.method,"POST");
     assert.equal(push.body,"");
@@ -522,16 +551,12 @@ test("D1 に管理者が作成したIDでログインでき、公開登録とメ
       .map((h) => h.split(";")[0])
       .join("; ");
   const accept = async (cookie) => {
-    const { subject } = await (
-      await check("/api/legal", 200, { headers: { cookie } })
-    ).json();
+    const versions = await legalVersions(check, cookie);
     await check("/api/legal", 200, {
       method: "POST",
       headers: { cookie, origin, "content-type": "application/json" },
       body: JSON.stringify({
-        subject,
-        terms: 1,
-        privacy: 1,
+        ...versions,
         confirmed: ["terms", "privacy"],
       }),
     });

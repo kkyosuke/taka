@@ -71,6 +71,7 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
     (await page.request.post(path, { headers: { origin }, data: { endpoint, check: true } })).json();
   await api("/push", undefined, 403);
   await api("/push/test", { endpoint }, 403);
+  await api("/push/notice", { endpoint }, 403);
   expect(
     (
       await page.request.post(path, {
@@ -88,12 +89,33 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await browser(page);
   const enable = page.getByRole("button", { name: "通知をオンにする" });
   const disable = page.getByRole("button", { name: "通知をオフにする" });
-  const send = page.getByRole("button", { name: "テスト通知を送る" });
+  const send = page.getByRole("button", { name: /^テスト(通知を送る|送信)$/ });
+  async function expectActionRow() {
+    const buttons = page.locator(".push-actions button:visible");
+    await expect(buttons).toHaveCount(2);
+    const [left, right] = await buttons.evaluateAll((items) =>
+      items.map((item) => {
+        const { top, left, right, height } = item.getBoundingClientRect();
+        return { top, left, right, height, fits: item.scrollWidth <= item.clientWidth };
+      }),
+    );
+    expect(left.top).toBe(right.top);
+    expect(left.right).toBeLessThan(right.left);
+    expect(left.height).toBeGreaterThanOrEqual(44);
+    expect(right.height).toBe(left.height);
+    expect(left.fits && right.fits).toBe(true);
+  }
   await expect(enable).toBeEnabled();
-  await expect(send).toBeHidden();
+  await expect(send).toBeDisabled();
+  await expect(send).toHaveAccessibleName("テスト送信");
+  await expectActionRow();
   expect(await page.evaluate(() => Notification.permission)).toBe("default");
   expect(await check()).toEqual({ enabled: false });
   await capture(page, "push-off");
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expectActionRow();
+  await capture(page, "push-off-320");
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.route(
     "**/api/tasks/notifications",
     (route) => route.fulfill({ status: 503, json: {} }),
@@ -102,7 +124,8 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await page.reload();
   await expect(page.getByText("メール通知の設定を読み込めませんでした。")).toBeVisible();
   await enable.click();
-  await expect(page.getByText("この端末に返信待ちを通知します。")).toBeVisible();
+  await expect(page.getByText("この端末に返信待ちと定期タスクの未着手を通知します。")).toBeVisible();
+  await expect(page.locator(".device-push")).toContainText("予定から1時間");
   await page.getByRole("button", { name: "再読み込み", exact: true }).click();
   await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
   await expect(disable).toBeEnabled();
@@ -112,13 +135,16 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   ).toBe(origin + "/push-sw.js");
   await page.reload();
   await expect(disable).toBeEnabled();
+  await expect(send).toBeEnabled();
+  await expectActionRow();
   await send.click();
   await expect(page.getByText(/配信サービスが受け付けました/)).toBeVisible();
   expect(calls).toBe(1);
   await capture(page, "push-on");
-  for (const width of [320, 1280]) {
+  for (const width of [320, 375, 800, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(send).toBeVisible();
+    await expect(send).toHaveAccessibleName(width <= 800 ? "テスト送信" : "テスト通知を送る");
+    await expectActionRow();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await capture(page, "push-on-" + width);
   }
@@ -126,9 +152,14 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await page.reload();
   await expect(enable).toBeEnabled();
   await expect(send).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(send).toBeDisabled();
+  await expectActionRow();
   await enable.click();
   await expect(disable).toBeEnabled();
   await disable.click();
+  await expect(send).toBeDisabled();
+  await expectActionRow();
   await expect(page.getByText("この端末の通知を解除しました。")).toBeVisible();
   expect(await check()).toEqual({ enabled: false });
   await enable.click();
@@ -207,9 +238,9 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await capture(page, "push-server-enablement-error");
 
   await enable.click();
-  await expect(status).toContainText("この端末に返信待ちを通知します");
+  await expect(status).toContainText("この端末に返信待ちと定期タスクの未着手を通知します");
   await expect(section.locator("small")).toHaveText("オン");
-  await expect(page.getByRole("button", { name: "テスト通知を送る" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "テスト送信" })).toBeEnabled();
   expect(saves).toBe(2);
   expect(await page.evaluate(() => sessionStorage.getItem("test-device-key"))).toBe(savedBrowserKey);
   expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");

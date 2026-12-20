@@ -1,8 +1,0 @@
-{
-  "name": "taka",
-  "description": "TAKA のタスク管理と MCP 連携",
-  "owner": { "name": "kkyosuke" },
-  "plugins": [
-    { "name": "taka", "source": "./plugins/taka", "description": "TAKA のタスクと定期タスクを MCP で操作します。" }
-  ]
-}
