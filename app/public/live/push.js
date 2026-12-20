@@ -30,10 +30,15 @@ async function preparePushWorker() {
   }
 }
 
-async function setupPush(panel) {
+async function setupPush(panel, title) {
   const section = document.createElement("section");
-  section.className = "device-push";
-  section.innerHTML = `<h3 tabindex="-1">この端末のプッシュ通知 <small></small></h3>
+  section.className = "device-push channel-group";
+  section.innerHTML = `<button type="button" class="channel-master" role="switch"
+      aria-label="この端末のプッシュ通知" aria-checked="false" aria-controls="push-topics" disabled>
+      ${title}<span class="device-switch" aria-hidden="true"></span>
+    </button>
+    <h3 tabindex="-1">この端末のプッシュ通知 <small></small></h3>
+    <div id="push-topics" class="topic-list"></div>
     <p class="s-lead">オンにすると、選んだ通知がこの端末に届きます。タスク名や本文は表示しません。</p>
     <div class="push-actions">
       <button class="s-primary" type="button" disabled>通知をオンにする</button>
@@ -43,7 +48,7 @@ async function setupPush(panel) {
       </button>
     </div>
     <p role="status" class="s-note"></p>`;
-  panel.append(section);
+  (panel.querySelector("#channel-preferences") ?? panel).append(section);
   const shortcut = document.createElement("button");
   shortcut.type = "button";
   shortcut.className = "device-shortcut";
@@ -52,11 +57,13 @@ async function setupPush(panel) {
     section.scrollIntoView({ block: "nearest" });
   };
   panel.querySelector(".channel-heading")?.append(shortcut);
-  const [toggle, test] = section.querySelectorAll("button");
+  const [master, toggle, test] = section.querySelectorAll("button");
   const note = section.querySelector("[role=status]");
-  const badge = section.querySelector("small");
+  const badge = section.querySelector("h3 small");
   function showState(label) {
     badge.textContent = label;
+    const detail = master.querySelector("small");
+    if (detail) detail.textContent = ["オン", "オフ"].includes(label) ? "この端末で受け取る" : label;
     shortcut.textContent = "プッシュ " + label;
     shortcut.setAttribute("aria-label", "この端末のプッシュ通知は" + label + "。端末の設定へ");
   }
@@ -115,22 +122,28 @@ async function setupPush(panel) {
       Notification.permission === "granted" &&
       (await checkSaved(subscription))
     );
-    function render() {
+    function render(removing = false) {
       const blocked = Notification.permission === "denied";
+      if (blocked) enabled = false;
       const remove = enabled || (subscription && (!key || blocked));
       showState(enabled ? "オン" : blocked ? "許可が必要" : "オフ");
       section.dataset.enabled = String(enabled);
+      master.setAttribute("aria-checked", String(enabled));
+      master.disabled = blocked || !key;
+      // Keep the removal action reachable when permission or the key was revoked.
+      section.toggleAttribute("data-cleanup", !!remove && !enabled);
       toggle.disabled = false;
       toggle.hidden = !remove && (blocked || !key);
       toggle.textContent = remove ? "通知をオフにする" : "通知をオンにする";
       test.hidden = blocked || !key;
       test.disabled = !enabled;
-      if (blocked)
+      if (blocked && !removing)
         note.textContent = "端末またはブラウザの設定でTAKAの通知を許可し、画面を開き直してください。";
     }
     render();
-    toggle.onclick = async () => {
-      toggle.disabled = test.disabled = true;
+    master.onclick = toggle.onclick = async () => {
+      const focused = document.activeElement === master;
+      master.disabled = toggle.disabled = test.disabled = true;
       note.textContent = "";
       let stage = "permission";
       try {
@@ -194,11 +207,13 @@ async function setupPush(panel) {
             : message;
         }
       } finally {
-        render();
+        render(stage === "remove");
+        if (focused && document.activeElement === document.body && master.isConnected)
+          master.focus({ preventScroll: true });
       }
     };
     test.onclick = async () => {
-      toggle.disabled = test.disabled = true;
+      master.disabled = toggle.disabled = test.disabled = true;
       note.textContent = "テスト通知を送信中…";
       try {
         const result = await liveBoard.api("push/test", "POST", { endpoint: subscription.endpoint });

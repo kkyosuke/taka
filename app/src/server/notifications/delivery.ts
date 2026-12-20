@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
 import { board } from "../db/schema/board.ts";
@@ -90,14 +90,17 @@ async function message(
   job: Job,
   options: Options,
   now: number,
-): Promise<Mail | undefined> {
+): Promise<{ mail: Mail; eligible: SQL } | undefined> {
   const { userId } = job;
   const topic = "taskId" in job ? "schedule_overdue" : job.topic;
-  const notice = (to: string, body: string): Mail => ({
-    id: job.id,
-    to,
-    subject: "鷹 | " + subjects[topic],
-    text: body + "\n\n通知設定を変更する\n" + options.origin + "/#notifications",
+  const notice = (to: string, body: string, eligible: SQL) => ({
+    eligible,
+    mail: {
+      id: job.id,
+      to,
+      subject: "鷹 | " + subjects[topic],
+      text: body + "\n\n通知設定を変更する\n" + options.origin + "/#notifications",
+    },
   });
   // Keep task contents and AI-supplied links out of mail and lock-screen previews.
   const taskBody = (id: string) =>
@@ -110,16 +113,17 @@ async function message(
   if ("taskId" in job) {
     if (!(await accepted(db, { userId }))) return;
     const slot = overdueOccurrences(db, now, job.taskId);
-    const [recipient] = await db.select({ email: user.email }).from(slot)
+    const recipients = db.select({ email: user.email }).from(slot)
       .innerJoin(user, eq(user.id, slot.userId))
       .where(and(
         eq(slot.userId, userId), verified,
         channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt),
       ));
-    return recipient && notice(recipient.email, taskBody(job.taskId));
+    const [recipient] = await recipients;
+    return recipient && notice(recipient.email, taskBody(job.taskId), exists(recipients));
   }
-  const [recipient] = await db
-    .select({ email: user.email, enabled: notificationPreference.enabled })
+  const recipients = db
+    .select({ email: user.email })
     .from(user)
     .leftJoin(userRestriction, eq(userRestriction.userId, user.id))
     .leftJoin(
@@ -129,23 +133,30 @@ async function message(
         eq(notificationPreference.topic, job.topic),
       ),
     )
-    .where(and(eq(user.id, userId), verified, isNull(userRestriction.userId)));
-  if (!recipient || !(recipient.enabled ?? defaults[job.topic])) return;
+    .where(and(
+      eq(user.id, userId), verified, isNull(userRestriction.userId),
+      sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[job.topic])}) = 1`,
+    ));
+  const [recipient] = await recipients;
+  if (!recipient) return;
   if (job.announcementId !== null) {
-    const [item] = await db
+    const items = db
       .select()
       .from(announcement)
       .where(
         and(
           eq(announcement.id, job.announcementId),
           lte(announcement.publishedAt, new Date(now)),
+          channelEnabled(db, userId, "email", "all", announcement.publishedAt),
         ),
       );
+    const [item] = await items;
     if (!item) return;
-    return notice(recipient.email, item.title + "\n\n" + item.body);
+    return notice(recipient.email, item.title + "\n\n" + item.body,
+      sql`${exists(recipients)} AND ${exists(items)}`);
   } else {
-    const [source] = await db
-      .select({ id: task.id, latest: taskState.latestEventId })
+    const sources = db
+      .select({ id: task.id })
       .from(taskEvent)
       .innerJoin(task, eq(task.id, taskEvent.taskId))
       .innerJoin(board, eq(board.id, task.boardId))
@@ -155,11 +166,14 @@ async function message(
           eq(taskEvent.id, job.eventId!),
           eq(board.ownerId, userId),
           isNull(task.cancelledAt),
+          topic === "question" ? eq(taskState.latestEventId, job.eventId!) : undefined,
+          channelEnabled(db, userId, "email", "all", taskEvent.occurredAt),
         ),
       );
-    if (!source || (topic === "question" && source.latest !== job.eventId))
-      return;
-    return notice(recipient.email, taskBody(source.id));
+    const [source] = await sources;
+    if (!source) return;
+    return notice(recipient.email, taskBody(source.id),
+      sql`${exists(recipients)} AND ${exists(sources)}`);
   }
 }
 
@@ -177,16 +191,19 @@ export async function deliverPending(db: TaskDatabase, options: Options) {
     // Expire stale notifications after an outage.
     const expiresAt = job.firstAttemptAt!.getTime() + maxAge;
     if (job.attempts <= maxAttempts && now < expiresAt) {
-      const mail = await message(db, job, options, now);
-      if (!mail) outcome = "skipped";
+      const prepared = await message(db, job, options, now);
+      if (!prepared) outcome = "skipped";
       else {
         if (options.authSchema === "d1") {
           // Cloudflare Email Sending has no idempotency key. Before handing
-          // off, extend our lease to expiry. A crash after acceptance must
-          // not trigger another send. A rejected send schedules a retry below.
+          // off, recheck the same recipient and source queries atomically with
+          // the lease extension. A crash after acceptance must not resend.
           const [reserved] = await db
             .update(table)
-            .set({ nextAttemptAt: new Date(expiresAt) })
+            .set({
+              nextAttemptAt: new Date(expiresAt),
+              status: sql`CASE WHEN ${prepared.eligible} THEN 'pending' ELSE 'skipped' END`,
+            })
             .where(
               and(
                 eq(table.id, job.id),
@@ -194,11 +211,15 @@ export async function deliverPending(db: TaskDatabase, options: Options) {
                 eq(table.status, "pending"),
               ),
             )
-            .returning({ id: table.id });
+            .returning({ status: table.status });
           if (!reserved) continue;
+          if (reserved.status === "skipped") {
+            counts.skipped++;
+            continue;
+          }
         }
         try {
-          await options.send(mail);
+          await options.send(prepared.mail);
           outcome = "sent";
         } catch {
           if (job.attempts < maxAttempts) outcome = "retry";

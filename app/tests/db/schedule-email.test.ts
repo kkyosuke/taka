@@ -63,6 +63,17 @@ test("未着手メールは初期オフで、通知時刻の後にオンにし�
   assert.equal(sqlite.prepare("SELECT * FROM schedule_email").get(), undefined);
 });
 
+test("メール全体の停止中の未着手メールは、個別設定がオンでも再開後に予約しない", async t => {
+  const { db, deliver, enable, sqlite, messages } = await fixture(t);
+  await enable(slot);
+  await setChannelPreference(db, owner, { channel: "email", enabled: false }, slot);
+  await deliver(due);
+  await setChannelPreference(db, owner, { channel: "email", enabled: true }, due + 1);
+  await deliver(due + 60_000);
+  assert.equal(sqlite.prepare("SELECT * FROM schedule_email").get(), undefined);
+  assert.deepEqual(messages, []);
+});
+
 test("端末登録がなくても、23時の回は翌0時から所有者に1通。重複Cronでも本文と件名にタスク名を含めない", async t => {
   const { db, id, deliver, enable, messages, sqlite } = await fixture(t);
   await setChannelPreference(db, owner, { channel: "push", topic: "schedule_overdue", enabled: false }, slot);
@@ -94,12 +105,16 @@ test("未着手メールは1分後に同じ配信IDで再試行し、滞留集�
 });
 
 test("再試行前にメールの許可、認証・同意、タスクの現在状態を確認する", async t => {
-  for (const state of ["off", "reenable", "unverified", "consent", "withdrawn", "claim", "pause", "cancel"]) {
+  for (const state of ["off", "reenable", "mail_off", "mail_reenable", "unverified", "consent", "withdrawn", "claim", "pause", "cancel"]) {
     const { db, id, sqlite, plan, deliver, enable, messages } = await fixture(t);
     await enable(slot);
     assert.equal((await deliver(due, true)).retry, 1);
     if (state === "off" || state === "reenable") await enable(due + 1, false);
     if (state === "reenable") await enable(due + 2);
+    if (state === "mail_off" || state === "mail_reenable")
+      await setChannelPreference(db, owner, { channel: "email", enabled: false }, due + 1);
+    if (state === "mail_reenable")
+      await setChannelPreference(db, owner, { channel: "email", enabled: true }, due + 2);
     if (state === "unverified") sqlite.exec("UPDATE user SET emailVerified=0");
     if (state === "consent") sqlite.exec("INSERT INTO legal_document SELECT 'terms',max(version)+1,'2026-12-20','変更','変更' FROM legal_document WHERE kind='terms'");
     if (state === "withdrawn") sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES('u','withdrawn',1)");

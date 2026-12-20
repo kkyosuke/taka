@@ -75,8 +75,8 @@ unset TAKA_API_KEY
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。確認必須の指定がないタスクは完了時に任意の `artifactUrl`（HTTPS）が使える |
 | POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
 | POST /:id/retry | 人 | `version` を照合し、中止・完了後に未着手の単発依頼を1件作る。再送すると同じ依頼を返す |
-| GET /notifications/channels | 人 | [通知設定](notifications.md) を取得。`push` と `email` がそれぞれ `question`、`completion`、`schedule_start`、`schedule_overdue`、`announcement` の真偽値を返す |
-| PATCH /notifications/channels | 人 | `{"channel":"push","topic":"completion","enabled":true}` の形式で 1 件を保存し、保存した設定を同じ形式で返す。端末の[プッシュ通知の登録](web-push.md)は別に行う |
+| GET /notifications/channels | 人 | [通知設定](notifications.md) を取得。`emailEnabled` はメール通知全体の真偽値（既定は true）。`push` と `email` は全体のオン・オフにかかわらず、それぞれ `question`、`completion`、`schedule_start`、`schedule_overdue`、`announcement` の真偽値を返す |
+| PATCH /notifications/channels | 人 | 種類別には `{"channel":"push","topic":"completion","enabled":true}` の形式で 1 件を保存する。メール全体の切り替えだけは `topic` を省き、`{"channel":"email","enabled":false}` で種類別の選択を保ったまま停止する。保存した設定を同じ形式で返す。端末の[プッシュ通知の登録](web-push.md)は別に行う |
 | GET /notifications | 人 | 従来のメール設定 4 種類（`schedule_overdue` を除く）を種類ごとの真偽値で取得 |
 | PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で上記のメール設定 1 項目を保存。`/notifications/channels` の `email` と同じ設定を使う |
 | GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告、定期予定一覧と日本時間の対象日 |

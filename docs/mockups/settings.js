@@ -65,6 +65,7 @@ const preferences = (() => {
   ];
   const channels = { push: "プッシュ", email: "メール" };
   const demoChoices = live ? null : {
+    emailEnabled: true, pushEnabled: false,
     push: { question: true, schedule_overdue: true },
     email: { question: true, completion: true, announcement: true },
   };
@@ -266,7 +267,7 @@ const preferences = (() => {
     return pendingSettings("通知の設定", alerts.length, "notifications");
   }
   async function loadNotices() {
-    const panel = get("#channel-preferences");
+    const panel = get("#channel-options");
     if (!panel) return;
     if (!panel.querySelector("[data-settings-pending]"))
       panel.innerHTML = pendingNotices();
@@ -274,10 +275,11 @@ const preferences = (() => {
       await saving;
       const choices = await liveBoard.api(noticePath);
       if (!panel.isConnected) return;
-      if (!alerts.every(([topic]) => Object.keys(channels).every(
+      if (typeof choices.emailEnabled !== "boolean" || !alerts.every(([topic]) => Object.keys(channels).every(
         (key) => typeof choices?.[key]?.[topic] === "boolean",
       ))) throw Error("Invalid notification settings");
       panel.innerHTML = channelTable(choices);
+      arrangeNotices();
     } catch {
       if (!panel.isConnected) return;
       panel.innerHTML =
@@ -285,11 +287,29 @@ const preferences = (() => {
       panel.querySelector("button").onclick = loadNotices;
     }
   }
+  function channelTitle(channel) {
+    const push = channel === "push";
+    return `<span class="channel-symbol">${glyph(push ? "notifications" : "mail")}</span>
+      <span class="channel-copy"><strong>${channels[channel]}通知</strong>
+      <small>${push ? "この端末で受け取る" : "確認済みのアドレスに送信"}</small></span>`;
+  }
+  function channelGroup(channel, enabled) {
+    return `<section id="${channel}-group" class="channel-group">
+      <label class="channel-master">${channelTitle(channel)}
+        <input type="checkbox" role="switch" aria-label="${channels[channel]}通知"
+          data-master="${channel}" ${enabled ? "checked" : ""}>
+      </label>
+      <div class="topic-list" id="${channel}-topics"></div>
+    </section>`;
+  }
   function notificationsView() {
     return `<div id="notices">
       <div class="channel-heading"><h3 id="channels-heading">受け取る通知</h3></div>
-      ${live ? '<p class="channel-guide">選択はすべての端末で共通です。メールは確認済みのアドレスに届きます。</p>' : ""}
-      <div id="channel-preferences">${live ? pendingNotices() : channelTable(demoChoices)}</div>
+      ${live ? '<p class="channel-guide">種類ごとの選択は、すべての端末で共通です。</p>' : ""}
+      <div id="channel-preferences">
+        ${live ? "" : channelGroup("push", demoChoices.pushEnabled)}
+        <div id="channel-options">${live ? pendingNotices() : channelTable(demoChoices)}</div>
+      </div>
     </div>`;
   }
   function channelTable(choices) {
@@ -299,13 +319,47 @@ const preferences = (() => {
         `<th scope="col">${title}</th>`).join("")}</tr></thead>
       <tbody>${alerts.map(([topic, title, sub]) =>
         `<tr><th scope="row">${title}<small>${sub}</small></th>${columns.map(([key, label]) =>
-          `<td><label><input type="checkbox" role="switch" aria-label="${title}の${label}通知"
-            data-notice="${topic}" data-channel="${key}" ${choices[key][topic] ? "checked" : ""}></label></td>`,
+          `<td data-slot="${key}-${topic}"><label class="topic-choice">
+            <span>${title}${topic === "schedule_overdue" ? `<small>${sub}</small>` : ""}</span>
+            <input type="checkbox" role="switch" aria-label="${title}の${label}通知"
+              data-notice="${topic}" data-channel="${key}" ${choices[key][topic] ? "checked" : ""}>
+          </label></td>`,
         ).join("")}</tr>`,
       ).join("")}</tbody>
     </table>
+    ${channelGroup("email", choices.emailEnabled)}
     <p class="s-note" id="notice-status" role="status">${live ? "変更は自動で保存されます。" : "デモでは通知は送信されません。"}</p>`;
   }
+  function updateMasters(panel) {
+    for (const master of panel.querySelectorAll("[data-master]")) {
+      // A layout change during a save must not unlock controls or reveal unsaved choices.
+      if (master.disabled) continue;
+      const channel = master.dataset.master;
+      master.closest(".channel-group").dataset.enabled = String(master.checked);
+      for (const input of panel.querySelectorAll(`[data-channel="${channel}"]`))
+        input.disabled = !master.checked && (channel === "email" || phone.matches);
+    }
+  }
+  // Move the same controls between the two layouts, preserving edits on rotation.
+  function arrangeNotices() {
+    const panel = get("#channel-preferences");
+    if (!panel) return;
+    const failure = panel.querySelector("#notice-status[data-failed]");
+    if (failure) panel.querySelector("#channel-options").append(failure);
+    const device = panel.querySelector(".device-push");
+    if (device) {
+      if (phone.matches) panel.prepend(device);
+      else panel.append(device);
+    }
+    for (const input of panel.querySelectorAll("[data-notice]")) {
+      const { channel, notice } = input.dataset;
+      const host = panel.querySelector(phone.matches
+        ? `#${channel}-topics` : `[data-slot="${channel}-${notice}"]`);
+      host?.append(input.closest("label"));
+    }
+    updateMasters(panel);
+  }
+  phone.addEventListener("change", arrangeNotices);
   function mcpView(i) {
     const agent = agents[i];
     if (live) {
@@ -412,9 +466,12 @@ const preferences = (() => {
       displayForm.dispatchEvent(new Event("display-settings"));
     }
     if (agentState) restoreAgentFocus(agentState);
-    if (live && key === "notifications") {
-      void setupPush(get("#notices"));
-      void loadNotices();
+    if (key === "notifications") {
+      if (live) {
+        void setupPush(get("#notices"), channelTitle("push"));
+        void loadNotices();
+      }
+      arrangeNotices();
     }
     const host = get("#account-controls");
     if (live && host) loadAccount(host);
@@ -644,43 +701,48 @@ const preferences = (() => {
       }
       return;
     }
-    if (!input.matches("[data-notice]")) return;
-    const { notice: topic, channel } = input.dataset;
+    if (!input.matches("[data-notice], [data-master]")) return;
+    const { notice: topic, master } = input.dataset;
+    const channel = master || input.dataset.channel;
     const { checked: enabled } = input;
+    const panel = input.closest("#channel-preferences");
     if (!live) {
-      demoChoices[channel][topic] = enabled;
+      if (master) demoChoices[channel + "Enabled"] = enabled;
+      else demoChoices[channel][topic] = enabled;
+      updateMasters(panel);
       return;
     }
     const status = get("#notice-status");
     if (status.hasAttribute("data-failed")) {
       delete status.dataset.failed;
-      get("#channel-preferences").append(status);
+      get("#channel-options").append(status);
     }
     const focused = document.activeElement === input;
-    const switches = content.querySelectorAll("[data-notice]");
-    switches.forEach((el) => (el.disabled = true));
     status.textContent = "保存中…";
+    const change = master ? { channel, enabled } : { channel, topic, enabled };
+    const switches = panel.querySelectorAll("[data-notice], [data-master]");
+    switches.forEach((el) => (el.disabled = true));
     saving = liveBoard
-      .api(noticePath, "PATCH", { channel, topic, enabled })
+      .api(noticePath, "PATCH", change)
       .then((result) => {
         if (result.channel !== channel || result.topic !== topic || result.enabled !== enabled)
           throw Error("Notification setting not confirmed");
-        const [, title] = alerts.find(([key]) => key === topic);
-        status.textContent = `「${title}」の${channels[channel]}通知を${enabled ? "オン" : "オフ"}にしました。`;
+        const title = master ? "" : "「" + alerts.find(([key]) => key === topic)[1] + "」の";
+        status.textContent = `${title}${channels[channel]}通知を${enabled ? "オン" : "オフ"}にしました。`;
       })
       .catch(() => {
         input.checked = !enabled;
         if (!input.isConnected) return;
-        // Keep the failed choice and retry instructions together on short screens.
         const row = input.closest("tr");
-        row.querySelector("th").append(status);
+        if (row) row.querySelector("th").append(status);
+        else input.closest("label").after(status);
         status.dataset.failed = "";
-        status.textContent =
-          "保存を確認できませんでした。もう一度お試しください。";
-        row.scrollIntoView({ block: "nearest" });
+        status.textContent = "保存を確認できませんでした。もう一度お試しください。";
+        (row ?? status).scrollIntoView({ block: "nearest" });
       })
       .finally(() => {
         switches.forEach((el) => (el.disabled = false));
+        updateMasters(panel);
         if (focused && document.activeElement === document.body && input.isConnected)
           input.focus({ preventScroll: true });
       });

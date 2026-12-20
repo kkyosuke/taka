@@ -137,8 +137,10 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #settings-content .s-code { color:var(--ink); }
     & #settings-content :is(.s-list,#notices) { --muted:var(--soft); --line:var(--edge); color:var(--bright); }
     & #notices .channel-table thead { background:var(--header-shortcut-active); color:var(--bright); }
-    & #notices .channel-table input[role=switch] { color:var(--accent); background:#536787; }
-    & #notices .channel-table input[role=switch]:checked { background:#347aff; }
+    & #notices { --switch-track:#536787; --switch-on:#347aff; }
+    & #notices .channel-group input[role=switch] { color:var(--accent); }
+    & #notices #email-group .channel-symbol { color:#75decb; }
+    & #notices #notice-status[data-failed] { color:var(--danger); }
     & #settings-content .s-tile { --accent:var(--blue); }
     & #settings-content :is(.s-state,.s-line > svg:last-child) { color:var(--soft); }
     & #settings-content .s-list .s-state.online { color:#78eac0; }

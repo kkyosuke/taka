@@ -2306,7 +2306,7 @@
       "checkConstraints": {
         "channel_topic": {
           "name": "channel_topic",
-          "value": "(\"notification_channel_preference\".\"channel\" = 'email' AND \"notification_channel_preference\".\"topic\" = 'schedule_overdue') OR\n      (\"notification_channel_preference\".\"channel\" = 'push' AND \"notification_channel_preference\".\"topic\" IN ('question','completion','schedule_start','announcement','schedule_overdue'))"
+          "value": "(\"notification_channel_preference\".\"channel\" = 'email' AND \"notification_channel_preference\".\"topic\" IN ('schedule_overdue','all')) OR\n      (\"notification_channel_preference\".\"channel\" = 'push' AND \"notification_channel_preference\".\"topic\" IN ('question','completion','schedule_start','announcement','schedule_overdue'))"
         },
         "channel_enabled": {
           "name": "channel_enabled",

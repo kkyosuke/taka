@@ -32,7 +32,7 @@ CREATE TABLE `notification_channel_preference` (
 	`updated_at` integer NOT NULL,
 	PRIMARY KEY(`user_id`, `channel`, `topic`),
 	FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade,
-	CONSTRAINT "channel_topic" CHECK(("notification_channel_preference"."channel" = 'email' AND "notification_channel_preference"."topic" = 'schedule_overdue') OR
+	CONSTRAINT "channel_topic" CHECK(("notification_channel_preference"."channel" = 'email' AND "notification_channel_preference"."topic" IN ('schedule_overdue','all')) OR
       ("notification_channel_preference"."channel" = 'push' AND "notification_channel_preference"."topic" IN ('question','completion','schedule_start','announcement','schedule_overdue'))),
 	CONSTRAINT "channel_enabled" CHECK("notification_channel_preference"."enabled" IN (0,1)),
 	CONSTRAINT "channel_updated_at" CHECK(typeof("notification_channel_preference"."updated_at") = 'integer' AND "notification_channel_preference"."updated_at" >= 0)
@@ -56,6 +56,18 @@ CREATE TABLE `schedule_email` (
 CREATE UNIQUE INDEX `schedule_email_task_uidx` ON `schedule_email` (`task_id`);--> statement-breakpoint
 CREATE INDEX `schedule_email_due_idx` ON `schedule_email` (`status`,`next_attempt_at`);--> statement-breakpoint
 CREATE INDEX `schedule_email_expiry_idx` ON `schedule_email` (`due_at`);
+--> statement-breakpoint
+-- Filter each recipient of the original mail triggers without affecting
+-- other recipients, the source event, or push delivery.
+CREATE TRIGGER email_switch BEFORE INSERT ON notification_delivery
+WHEN EXISTS (
+  SELECT 1 FROM notification_channel_preference
+  WHERE user_id=NEW.user_id AND channel='email' AND topic='all'
+    AND (enabled=0 OR updated_at>NEW.next_attempt_at)
+)
+BEGIN
+  SELECT RAISE(IGNORE);
+END;
 --> statement-breakpoint
 -- Disabled questions must not replace a previous pending subscription event.
 DROP TRIGGER push_question;

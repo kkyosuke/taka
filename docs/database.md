@@ -125,7 +125,7 @@ erDiagram
 | user / session / account / passkey | Better Auth の本人情報、ログインセッション、外部 ID、パスキー公開鍵。公開鍵の credential_id は一意。生体情報を保存しない |
 | verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
 | notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。この 4 種類は新旧 API で同じ行を使う |
-| notification_channel_preference | (user_id, channel, topic) が主キー。プッシュ全 5 種類と未着手メールの設定。未設定なら[種類別の初期値](notifications.md)を使う。有効にした時刻より前の通知を後から送らない |
+| notification_channel_preference | (user_id, channel, topic) が主キー。プッシュ全 5 種類と未着手メールの設定、メール全体のスイッチ（`email` の `all`、既定はオン）を保存する。種類別の選択には[初期値](notifications.md)がある。`email_switch` トリガーが停止中の配信予約を除外し、送信前にも設定を照合する。再開前の通知は後から送らない |
 | notification_delivery | [メール通知](notifications.md) の予約・結果。タスクイベントごと、またはお知らせと受信者の組ごとに一意。送信時に宛先を解決し、本文は保存しない |
 | schedule_email | 未着手メールの予約・結果。定期タスクの実行回ごとに一意。配信済みの記録も通知予定から 24 時間保持し、重複を防ぐ |
 | push_subscription | [Web Push](web-push.md) の端末ごとの購読先、所有者、登録時刻、最新の質問の配信状態。購読先は機密情報として扱う |

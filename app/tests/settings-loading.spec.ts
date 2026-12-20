@@ -83,7 +83,7 @@ test("アカウントと通知設定は画面の枠を保ち、遅い通知が�
     await expect(main.getByRole("heading", { name: "通知設定", exact: true })).toBeVisible();
     const title = main.getByRole("heading", { name: "受け取る通知", exact: true });
     await expect(title).toBeVisible();
-    const options = main.locator("#channel-preferences");
+    const options = main.locator("#channel-options");
     await expect(options.locator("[data-settings-pending=notifications]")).toBeVisible();
     await expect(options.getByRole("switch")).toHaveCount(0);
     await capture(page, "settings-email-wait");
@@ -101,7 +101,8 @@ test("アカウントと通知設定は画面の枠を保ち、遅い通知が�
     await expect(main.locator(".profile-editor")).toBeVisible();
     await expect(main.locator("[data-settings-pending]")).toHaveCount(0);
     await openSetting(page, "notifications");
-    await expect(options.getByRole("switch")).toHaveCount(10);
+    await expect(main.locator("#channel-preferences .channel-table").getByRole("switch")).toHaveCount(10);
+    await expect(main.getByRole("switch", { name: "メール通知", exact: true })).toBeChecked();
     await expect(title).toHaveCount(1);
   } finally {
     notices.release();

@@ -137,6 +137,7 @@ test("D1 の通知設定の移行で既存メール・登録端末を引き継�
   const actor = { boardId: "b", userId: "u" };
   const initial = await channelPreferences(store, actor);
   assert.deepEqual(initial, {
+    emailEnabled: true,
     email: { question: true, completion: false, schedule_start: true, schedule_overdue: false, announcement: true },
     push: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: false },
   });
@@ -144,6 +145,7 @@ test("D1 の通知設定の移行で既存メール・登録端末を引き継�
   await setChannelPreference(store, actor, { channel: "push", topic: "completion", enabled: true });
   await setChannelPreference(store, actor, { channel: "email", topic: "schedule_overdue", enabled: true });
   assert.deepEqual(await channelPreferences(store, actor), {
+    emailEnabled: true,
     push: { ...initial.push, completion: true }, email: { ...initial.email, schedule_overdue: true },
   });
   await assert.rejects(exec("INSERT INTO notification_channel_preference VALUES ('u','email','question',1,0)"), /channel_topic/);
@@ -160,6 +162,15 @@ test("D1 の通知設定の移行で既存メール・登録端末を引き継�
   const take = () => takeEventNotice(store, actor, { endpoint: "device" }, now);
   assert.deepEqual(await take(), { topic: "completion", taskId: task.id });
   assert.equal(await take(), null);
+  await setChannelPreference(store, actor, { channel: "email", enabled: false }, now);
+  await setChannelPreference(store, actor, { channel: "push", topic: "announcement", enabled: true }, now);
+  assert.equal((await channelPreferences(store, actor)).emailEnabled, false);
+  await binding.prepare(`INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at)
+    VALUES ('news','u','news','お知らせ','内容',0,0,?)`).bind(now).run();
+  assert.equal(await binding.prepare("SELECT count(*) AS n FROM notification_delivery").first("n"), 0);
+  const [publication] = await pendingEventPush(store, now);
+  assert.ok(await claimEventPush(store, publication, now));
+  assert.deepEqual(await take(), { topic: "announcement", taskId: null });
 });
 
 test("D1 の既存端末を維持し、1時間未着手の定期タスクをプッシュ・メールで各1回配信できる", async () => {

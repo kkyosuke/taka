@@ -116,7 +116,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
     if (key === "agents")
       await expect(page.locator(".agent-summary").first()).toBeVisible();
     if (key === "notifications")
-      await expect(page.locator("#notices input").first()).toBeVisible();
+      await expect(page.locator("#notices input:visible").first()).toBeVisible();
     if (key === "account") break;
     await capture(page, key + "-mobile");
     await page.locator(up).click();

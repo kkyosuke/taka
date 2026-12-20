@@ -46,7 +46,7 @@
 
 ### ユーザー設定
 
-[アカウントメニュー](mockups/notification-channels/menu-390.png) · [スマホの通知設定](mockups/notification-channels/notification-channels-390.png) · [PC の通知設定](mockups/notification-channels/notification-channels-1280.png)
+[アカウントメニュー](mockups/notification-channels/menu-390.png) · [スマホで両方オフ](mockups/notification-channels/notification-channels-off-390.png) · [メールのみ](mockups/notification-channels/notification-channels-email-390.png) · [プッシュのみ](mockups/notification-channels/notification-channels-push-390.png) · [両方オン](mockups/notification-channels/notification-channels-390.png) · [PC の通知設定](mockups/notification-channels/notification-channels-1280.png)
 
 ヘッダー右上のアカウントアイコンで W09「設定」を開く。「個人設定」「ボード管理」「ログアウト」の順に並び、区切り線で分かれている。PC では設定画面の左にも同じメニューを表示する。
 
@@ -59,7 +59,7 @@
 | メニュー | 遷移先・操作 |
 | --- | --- |
 | アカウント設定 | W08 で表示名やパスキーを管理する |
-| 通知設定 | W13 の「受け取る通知」で 5 種類それぞれのプッシュとメールを選ぶ。選択は全端末で共通。プッシュを受け取る端末ごとに「通知をオンにする」を押す |
+| 通知設定 | W13 の「受け取る通知」で、スマホは「プッシュ通知」「メール通知」を個別にオンにしてから各 5 種類を選ぶ。オフにすると選択を保持して詳細を閉じる。PC は一覧表で選ぶ。プッシュの登録は端末ごと、種類別の選択とメール全体の設定は全端末で共通 |
 | 表示と振動 | 端末ごとにスマホの配色、空の天気、操作時の振動を設定する |
 | プロジェクト管理 | W10 でタスクに付けるプロジェクトタグを管理する。追加ボタンは一覧より上に配置し、短い画面でも探しやすくする。色は作成・編集の両方で 4 色とカラーパレットから選択でき、既存のパレット外の色も編集時に維持できる |
 | AIエージェント管理 | W11 で最終通信と担当タスクの件数を確認する。件数を押すとタスク一覧が展開される。タスクを押すと W02、エージェントを押すと W12「MCP接続設定」を開く |
