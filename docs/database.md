@@ -96,6 +96,10 @@ erDiagram
     }
     user ||--o{ notification_preference : chooses
     user ||--o{ notification_delivery : receives
+    user ||--o{ push_subscription : registers
+    task_event o|--o{ push_subscription : latest_question
+    push_subscription ||--o{ schedule_push : receives
+    task ||--o{ schedule_push : unclaimed
     task_event o|--o| notification_delivery : triggers
     announcement o|--o{ notification_delivery : publishes
     user ||--o| user_restriction : restricted
@@ -115,6 +119,8 @@ erDiagram
 | verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
 | notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。未設定時は画面案に合わせ、定期開始だけオフ |
 | notification_delivery | [メール通知](notifications.md) の予約・結果。タスクイベントごと、またはお知らせと受信者の組ごとに一意。送信時に宛先を解決し、本文は保存しない |
+| push_subscription | [Web Push](web-push.md) の端末ごとの購読先、所有者、登録時刻、最新の質問の配信状態。購読先は機密情報として扱う |
+| schedule_push | 定期タスク未着手の配信状態。実行回と端末の組が主キー。通知予定時刻、再試行時刻、試行回数、端末照合用の時刻を保持し、購読解除時または通知予定から24時間後に削除する |
 | connection_history | 鍵の交換時に過去の有効期間だけを保存する。ID は独立した連番でユーザーや鍵には紐付けない |
 | user_restriction | 行なしは利用可。停止理由は reason に保存する。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
 | operator | 1 人 1 ロール。granted_at は権限の版、last_accessed_at は管理 API の最終閲覧時刻。viewer は閲覧、editor は加えて利用停止・解除と告知の編集公開、admin はさらに運営権限を変更可能 |

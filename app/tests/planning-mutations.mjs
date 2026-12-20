@@ -33,12 +33,20 @@ const files = {
   sql: "drizzle/0007_task_planning.sql",
   options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
+  reminder: "src/server/notifications/schedule-push.ts",
+  pushWorker: "public/push-sw.js",
 };
 const cases = [
   ["graph", "t.blocked.size === 1", "t.blocked.size >= 1", "dependency-graph"],
   ["graph", "t.state === 0 && t.blocked.has(id)", "t.blocked.has(id)", "dependency-graph"],
   ["graph", "Number(task.blocked.has(preview))", "Number(Boolean(preview))", "dependency-graph"],
   ["graph", "if (indegree.get(id)) layers", "if (false) layers", "dependency-graph"],
+  ["reminder", "lte(task.scheduledAt, new Date(now - HOUR))", "lte(task.scheduledAt, new Date(now - HOUR - 1))", "push"],
+  ["reminder", "gt(task.scheduledAt, new Date(now - HOUR - DAY))", "gte(task.scheduledAt, new Date(now - HOUR - DAY))", "push"],
+  ["reminder", "readyCandidate(new Date(now), scope)", "scope", "push"],
+  ["reminder", 'lte(sub.registeredAt, sql`${task.scheduledAt} + ${HOUR}`)', "undefined", "push"],
+  ["reminder", "gte(queue.signalAt, now - pushTtlSeconds * 1000)", "isNotNull(queue.signalAt)", "push"],
+  ["pushWorker", "taskLink(event.notification.data?.taskId)", "null", "push-sw"],
   ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
   ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
   ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
@@ -112,7 +120,7 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
   cpSync(files.graph, join(dir, files.graph));
   symlinkSync(
@@ -120,7 +128,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["dependency-graph", "ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
+  const baseline = run(["dependency-graph", "ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks", "push", "push-sw"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {

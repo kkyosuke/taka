@@ -1,11 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112">
   <title>飛行中のアカネの横顔</title>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .wing { transform-origin: 54px 68px; animation: beat 400ms ease-in-out infinite; }
+    }
+    @keyframes beat {
+      0%, 100% { transform: rotate(17deg); }
+      42% { transform: rotate(-54deg) scale(.98,1); }
+      70% { transform: rotate(-18deg) scale(.88,.93); }
+    }
+  </style>
   <g stroke="#182853" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round">
     <path d="M42 62C28 61 14 66 8 73c-5 6 1 10 9 8-1 6 8 6 16 1l14-11z" fill="#ed6e9f"/>
     <path d="M36 56c-12 5-16 16-11 26 6 12 26 14 41 6 13-8 20-23 12-34-9-12-31-5-42 2z" fill="#fff8f6"/>
     <path d="M44 84c-6 0-10 5-7 9 3 5 11 3 16-3 1-3-2-6-9-6z" fill="#ffce87"/>
-    <path d="M53 75c-12 0-17-5-21-13-12-1-22-7-24-14-1-5 4-7 10-4 7 3 13 4 17 5-1-7 4-8 10-4 9 6 18 17 17 23 0 4-4 7-9 7z" fill="#f589ae"/>
-    <path d="M37 57c-7-6-10-8-19-12 4 9 9 13 18 14 4 8 12 13 17 12" fill="none" stroke="#fff8f6" stroke-width="2.3"/>
+    <g class="wing">
+      <path d="M53 75c-12 0-17-5-21-13-12-1-22-7-24-14-1-5 4-7 10-4 7 3 13 4 17 5-1-7 4-8 10-4 9 6 18 17 17 23 0 4-4 7-9 7z" fill="#f589ae"/>
+      <path d="M37 57c-7-6-10-8-19-12 4 9 9 13 18 14 4 8 12 13 17 12" fill="none" stroke="#fff8f6" stroke-width="2.3"/>
+    </g>
     <path d="M46 42c0-14 13-23 28-23 20 0 31 13 29 31-1 13-11 21-24 21-18 0-33-13-33-29z" fill="#fff8f6"/>
     <path d="M45 36c-4-6-6-16-3-20 3-5 11 3 17 4-1-4 0-8 3-9 4-1 9 7 17 9 6 2 12 5 15 9-12-2-17 5-26 7-10 2-16-1-23 0z" fill="#ed6e9f"/>
     <path d="M68 17l1.4 4.2 4.1 1.3-4.1 1.4-1.4 4.1-1.4-4.1-4.1-1.4 4.1-1.3z" fill="#ffda91" stroke-width="1"/>
