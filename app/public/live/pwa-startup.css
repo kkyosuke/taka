@@ -15,14 +15,31 @@
   position: absolute;
   inset: 0;
   background: #f5f8fd;
+  /* Cover any stable scrollbar gutter reserved by the board. */
+  box-shadow: 0 0 0 32px #f5f8fd;
 }
 .pwa-startup-content {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 15px;
 }
-.pwa-startup-content img { width: 88px; height: 88px; object-fit: contain; }
+.pwa-startup-content :is(img, svg) {
+  display: block;
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  fill: initial;
+  stroke: none;
+  stroke-linecap: initial;
+  stroke-linejoin: initial;
+}
+/* Keep the companion at the OS launch center as the status appears. */
+.pwa-startup-label {
+  position: absolute;
+  top: calc(100% + 15px);
+  white-space: nowrap;
+}
+.pwa-startup-content [data-companion-art]:empty + .pwa-startup-label { visibility: hidden; }
 .pwa-startup-target { opacity: 0 !important; }
 @keyframes startup-failsafe { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
@@ -30,12 +47,13 @@
 }
 
 @media (max-width: 800px) {
-  /* Data can arrive after land() measured the page. Mask newly inserted
-     artwork too, but only while the startup bird is actually on screen. */
-  body:has(.pwa-startup[data-startup-running]) #page-todo :is(.todo-perched-bird, #todo-greeting-replay svg, .hero img) {
-    opacity: 0 !important;
+  /* Measure the resting pose. Start the idle motion at the handoff. */
+  body:has(.pwa-startup[data-startup-running]) :is(#todo-greeting-replay *, .home-icon .bird, .home-icon .flap) {
+    animation: none !important;
   }
   body:has(.pwa-startup:not([hidden])) #page-todo[data-todo-loading]::before {
     visibility: hidden;
   }
+  /* The loading bird takes over in front of the fading background. */
+  body:has(.pwa-startup[data-startup-running]) .todo-flight-stage { z-index: 91; }
 }

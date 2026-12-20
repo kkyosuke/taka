@@ -5,23 +5,37 @@ function setupPwaStartup() {
   if (!stage) return;
   const board = stage.dataset.startup === "board";
   const startupTodo = board && (!location.hash || location.hash === "#todo");
-  if (board && !startupTodo) {
+  // Keep notification deep links and settings out of the launch sequence.
+  if (board && !startupTodo && ![...document.querySelectorAll("nav a")].some(a => a.hash === location.hash)) {
     stage.hidden = true;
     return;
   }
   const wash = stage.querySelector(".pwa-startup-wash");
   const label = stage.querySelector(".pwa-startup-label");
-  const bird = stage.querySelector("img");
+  const bird = stage.querySelector("svg, img");
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let started = false;
   let finished = false;
+  let handedOff = false;
   let masked, animations = [];
-  const deadline = setTimeout(ready, 1450);
+  // The CSS failsafe can already be ticking when a slow script arrives.
+  // Count from the same first paint so the wash cannot fade ahead of us.
+  const fallback = stage.getAnimations?.().find(a => a.animationName === "startup-failsafe");
+  const elapsed = Number(fallback?.currentTime) || 0;
+  const deadline = setTimeout(ready, Math.max(0, 1450 - elapsed));
   const interaction = ["pointerdown", "keydown", "focusin", "hashchange", "pagehide"];
   for (const event of interaction) window.addEventListener(event, finish, true);
   still.addEventListener("change", finish);
 
-  function finish() {
+  function resumeLoading() {
+    if (!startupTodo || handedOff || !document.querySelector("#page-todo[data-todo-loading]:not([hidden])")) return false;
+    handedOff = true;
+    window.takaTodoFlight?.resumeLoading(bird?.getBoundingClientRect());
+    return true;
+  }
+  function finish(event) {
+    // The router focuses the heading on first paint of these two tabs.
+    if (event?.type === "focusin" && !started && event.target.matches("#create-heading, #notice-heading")) return;
     if (finished) return;
     finished = true;
     started = true;
@@ -30,16 +44,13 @@ function setupPwaStartup() {
     still.removeEventListener("change", finish);
     for (const animation of animations) animation.cancel();
     masked?.classList.remove("pwa-startup-target");
-    if (board) stage.remove();
-    else stage.hidden = true;
     if (board) {
+      resumeLoading();
+      stage.remove();
       const url = new URL(location.href);
       url.searchParams.delete("launch");
       history.replaceState(history.state, "", url);
-      // The board may still be loading when the splash expires or is dismissed.
-      if (document.querySelector("#page-todo[data-todo-loading]:not([hidden])"))
-        window.takaTodoFlight?.resumeLoading();
-    }
+    } else stage.hidden = true;
   }
   function ready() {
     if (started) return;
@@ -48,46 +59,54 @@ function setupPwaStartup() {
     // One paint of the launch surface when it was loaded from warm cache.
     requestAnimationFrame(() => requestAnimationFrame(land));
   }
+  function visible(el) {
+    const rect = el?.getBoundingClientRect();
+    return rect?.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
+      rect.right > 0 && rect.left < innerWidth && getComputedStyle(el).visibility === "visible";
+  }
+  function destination() {
+    if (!board) return document.querySelector("main .sky img");
+    if (document.querySelector('#cards[data-todo-state="error"]')) return;
+    // The orb shell is present even when its bird lives on Todo. Measure
+    // the actual front artwork, including the paused and snoozed views.
+    const hosts = document.querySelectorAll(
+      '#page-todo :is([data-companion-image="front"], #todo-greeting-replay svg):not(.outgoing *), #overview > img',
+    );
+    return [...hosts].find(visible) ?? document.querySelector("nav .home-icon .bird");
+  }
   function land() {
-    if (finished || !stage.isConnected || document.hidden || getComputedStyle(stage).visibility === "hidden" || !bird.complete || !bird.naturalWidth ||
-        typeof bird.animate !== "function") return finish();
+    if (finished || !stage.isConnected || document.hidden || getComputedStyle(stage).visibility === "hidden" ||
+        !bird || (bird instanceof HTMLImageElement && !bird.naturalWidth) || typeof bird.animate !== "function")
+      return finish();
     stage.dataset.startupRunning = "";
     stage.setAttribute("aria-hidden", "true");
-    const visible = (el) => {
-      const rect = el?.getBoundingClientRect();
-      return rect?.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
-        getComputedStyle(el).visibility === "visible";
-    };
-    const orb = board ? document.querySelector("nav .home-icon") : null;
-    const host = (board
-      ? ["#cards .deck:not(.outgoing) .todo-perched-bird", "#todo-greeting-replay svg", "#page-todo .hero img"]
-      : ["main .sky img"]).map(selector => document.querySelector(selector)).find(visible);
-    const intoOrb = visible(orb);
-    const target = intoOrb ? orb : host;
-    const to = target?.getBoundingClientRect();
-    const from = bird.getBoundingClientRect();
-    const moving = !still.matches && from.width && to?.width && to.height;
     const fade = (element, duration) => element.animate([{opacity:1},{opacity:0}],
       {duration, easing:"ease-out", fill:"forwards"});
     animations = [fade(wash, still.matches ? 110 : 230), fade(label, still.matches ? 110 : 150)];
-    if (moving) {
-      // The orb itself stays visible. Reveal the existing Todo pose only
-      // once the startup bird has gone into the orb, not during the arc.
-      masked = host;
-      masked?.classList.add("pwa-startup-target");
-      stage.dataset.startupDestination = intoOrb ? "todo-orb" : board ? "todo" : "auth";
+    const target = destination();
+    const from = bird.getBoundingClientRect();
+    // The desktop heading is already visible while Todo is loading.
+    if (!still.matches && from.height && visible(target)) {
+      masked = target;
+      masked.classList.add("pwa-startup-target");
+      stage.dataset.startupDestination = target.closest(".home-icon") ? "todo-orb" : board ? "todo" : "auth";
+      const to = target.getBoundingClientRect();
       const x = to.x + to.width / 2 - from.x - from.width / 2;
       const y = to.y + to.height / 2 - from.y - from.height / 2;
-      const scale = (intoOrb ? Math.min(to.width, to.height) * .38 : to.width) / from.width;
-      const bend = Math.min(60, innerWidth * .15);
+      // Square perches and natural-aspect images both use a contained front pose.
+      const art = bird.viewBox?.baseVal;
+      const ratio = art ? art.width / art.height : bird.naturalWidth / bird.naturalHeight;
+      const scale = Math.min(to.width / ratio, to.height) / from.height;
       const flight = bird.animate([
         { transform: "none" },
-        { transform: `translate(${x * .6 - bend}px,${y * .55}px) scale(${(1 + scale) / 2}) rotate(-13deg)`, offset: .57 },
-        { transform: `translate(${x * .94}px,${y * .94}px) scale(${scale + .12})`, opacity: 1, offset: .85 },
-        { transform: `translate(${x}px,${y}px) scale(${scale})`, opacity: intoOrb ? 0 : 1 },
-      ], {duration: 420, easing:"cubic-bezier(.33,0,.22,1)", fill:"forwards"});
+        { transform: `translate(${x}px,${y}px) scale(${scale})` },
+      ], {duration: Math.min(440, 290 + Math.hypot(x, y) * .4), easing:"cubic-bezier(.35,0,.2,1)", fill:"forwards"});
       flight.id = "pwa-hayate-land";
       animations.push(flight);
+    } else if (!still.matches && resumeLoading()) {
+      // The phone's loading flight can retarget itself even if the
+      // response arrives while the wash is fading.
+      bird.style.visibility = "hidden";
     } else animations.push(fade(bird, still.matches ? 110 : 210));
     Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
   }
@@ -98,7 +117,7 @@ function setupPwaStartup() {
   window.takaPwaStartup = {
     ready,
     suppressTodoFlight() {
-      return startupTodo && !finished && !document.querySelector("#page-todo")?.hidden;
+      return startupTodo && !finished && !handedOff && !document.querySelector("#page-todo")?.hidden;
     },
   };
 }

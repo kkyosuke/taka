@@ -32,6 +32,8 @@ test.describe("iPhone", () => {
     page,
   }) => {
     await login(page, "install-safari@example.test");
+    await expect(page.locator('link[rel="apple-touch-startup-image"][media*="390px"][media*="portrait"]'))
+      .toHaveAttribute("href", "/brand/launch-1170x2532.png");
     const { token } = await registerAgent(page, "調査 AI");
     const api = agentClient(page, token);
     const task = await api("", { title: "今週のレポート" }, 201);

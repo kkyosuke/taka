@@ -233,7 +233,7 @@ window.takaTodoFlight = (() => {
     Promise.allSettled(trail.getAnimations({subtree:true}).map(a => a.finished)).then(() => trail.remove());
   }
 
-  function launch(fromCenter) {
+  function launch(start) {
     const top = header.getBoundingClientRect().bottom;
     const bottom = nav.getBoundingClientRect().top || innerHeight;
     const [x] = center(todo.getBoundingClientRect());
@@ -256,9 +256,8 @@ window.takaTodoFlight = (() => {
     const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
     const orbit = () => animate("orbit", arc, duration, orientation);
     if (motion) return redirect("resume", arc(0), velocity, orbit);
-    if (fromCenter) {
-      // Settings and the question dialog return to the static loading bird.
-      const path = bridge(pose(innerWidth / 2, innerHeight / 2, 1), quiet, arc(0), velocity, 240);
+    if (start) {
+      const path = bridge(start, quiet, arc(0), velocity, 240);
       return animate("resume", path, 240, follow(path, 240, { toOrbit: true }), orbit);
     }
     flyFromOrb("launch", arc(0), velocity, orbit);
@@ -280,6 +279,7 @@ window.takaTodoFlight = (() => {
   }
 
   function destination(state) {
+    if (state === "later") return todo.querySelector(".later-note-companion img");
     return state === "card"
       ? cards.querySelector(".deck:not(.outgoing) .todo-perched-bird")
       : replay;
@@ -334,11 +334,14 @@ window.takaTodoFlight = (() => {
   }
 
   function land(state) {
-    const perch = destination(state)?.getBoundingClientRect();
+    const target = destination(state);
+    const perch = target?.getBoundingClientRect();
     if (!perch?.width || perch.bottom < 0 || perch.top > innerHeight) return clearFlight();
     const [x, y] = center(perch);
-    const contact = pose(x, y, perch.width / birdSize);
-    const kind = state === "card" ? "land" : "greet";
+    const size = state === "later" && target.naturalWidth
+      ? Math.min(perch.width * target.naturalHeight / target.naturalWidth, perch.height) : perch.width;
+    const contact = pose(x, y, size / birdSize);
+    const kind = state === "card" ? "land" : state === "later" ? "later" : "greet";
     if (!motion) {
       // A tab switch can already have data. Skip the loading loop.
       return flyFromOrb(kind, contact);
@@ -451,19 +454,21 @@ window.takaTodoFlight = (() => {
     return bounds;
   }
 
-  let resumeAtCenter = false;
-  function resumeLoading() {
+  let resumePose;
+  function resumeLoading(bounds) {
     if (!todo.hidden && !motion && cards.dataset.todoState === "loading") {
       phase = "";
-      resumeAtCenter = true;
+      // The splash is larger than the static loading bird used by dialogs.
+      resumePose = bounds?.width ? pose(...center(bounds), bounds.width / birdSize)
+        : pose(innerWidth / 2, innerHeight / 2, 1);
     }
     update();
   }
 
   function render() {
     if (stage?.dataset.phase === "swipe") return;
-    const fromCenter = resumeAtCenter;
-    resumeAtCenter = false;
+    const start = resumePose;
+    resumePose = undefined;
     const entering = !inTodo && !todo.hidden;
     inTodo = !todo.hidden;
     const suppress = window.takaPwaStartup?.suppressTodoFlight?.();
@@ -478,6 +483,7 @@ window.takaTodoFlight = (() => {
       !cards.contains(document.activeElement) && !document.body.classList.contains("todo-keyboard-open");
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"
       : cards.querySelector(".deck:not(.outgoing) article.card") ? "card"
+      : todo.hasAttribute("data-todo-later-featured") ? "later"
       : todo.hasAttribute("data-todo-compact") ? "zero" : "";
     if (next !== "zero") stopCelebrating();
     if (phase === next) {
@@ -486,7 +492,7 @@ window.takaTodoFlight = (() => {
     }
     const arriving = entering || (phase === "loading" && motion);
     phase = next;
-    if (next === "loading") launch(fromCenter);
+    if (next === "loading") launch(start);
     else if (next && arriving) land(next);
     else clearFlight();
   }

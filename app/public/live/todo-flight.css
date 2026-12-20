@@ -155,7 +155,8 @@
     opacity: 0;
     will-change: transform, opacity;
   }
-  #page-todo:has(.todo-flight-stage[data-phase="greet"]) #todo-greeting-replay {
+  #page-todo:has(.todo-flight-stage[data-phase="greet"]) #todo-greeting-replay,
+  #page-todo:has(.todo-flight-stage[data-phase="later"]) .later-note-companion img {
     visibility: hidden;
   }
   /* The sticky app chrome covers the card as it scrolls beneath it. */
