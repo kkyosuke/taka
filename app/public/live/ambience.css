@@ -210,7 +210,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     }
     & #work-inbox > div { border-color:var(--edge); }
     & #work-inbox b { background:#483922; color:#fff0c7; }
-    & #work-inbox summary, & #todo-later button { color:var(--accent); }
+    /* The featured return button defines its own foreground/background pair. */
+    & #work-inbox summary, & #todo-later button:where(:not(.later-note-return)) { color:var(--accent); }
     & #todo-later small, & taka-install button:last-child { color:var(--soft); }
     & #work-inbox .detail-utility-action, & #cards :is(.artifact-open,.later-trigger),
     & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }
