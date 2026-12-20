@@ -52,6 +52,8 @@ Bun ワークスペースで [Web アプリ](app)、[MCP サーバー](mcp)、[C
 
 セットアップ後はルートの `bun run dev` で Web と MCP が同時に起動します。[接続ガイド](docs/mcp.md) から [本番プラグイン](https://taka.kyosuke.dev/?view=plugins#plugins)（Codex・Claude Code）と ChatGPT の OAuth の手順を確認できます。従来の API キーも利用できます。
 
+[プラグインの配布・更新](https://github.com/kkyosuke/taka-plugin) は独立しています。MCP のツール定義と stdio は `mcp/`、本番の HTTP エンドポイントと認証は `app/` で管理します。ツールの契約が変わるときは、配布側のスキルや接続手順も確認してください。
+
 ルートで `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run test:e2e` を実行できます。アプリ・MCP・インフラのミューテーションテストは [ローカル検証](docs/deployment.md#ローカル検証) を参照してください。
 
 [機能一覧](docs/features.md) · [画面一覧と遷移図](docs/screens.md) · [初期要件と受け入れ条件](docs/requirements.md) · [MCP ツール設計](docs/mcp.md) · [技術構成案と参考プロジェクト](docs/tech-stack.md)

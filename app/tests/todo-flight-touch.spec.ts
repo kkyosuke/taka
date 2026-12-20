@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({
@@ -98,12 +99,41 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
   await expect(birds).toHaveCount(1);
   await expect(page.locator("#badge")).toHaveText("2");
 
-  for (const target of ["land", "greet"]) {
-    if (target === "greet") {
-      await page.evaluate(() => {
-        (window as Window & { takaCompanion?: { choose(id: string): void } }).takaCompanion?.choose("nagi");
+  const choose = (id: string) => page.evaluate(value => {
+    (window as typeof window & { takaCompanion: { choose(id: string): void } }).takaCompanion.choose(value);
+  }, id);
+  // Check the kicking toes separately from the jump of the whole courier.
+  // Two more skips restore the original order of the remaining cards.
+  for (const id of ["nagi", "akane"]) {
+    await choose(id);
+    await deck.locator(".skip").tap();
+    const foot = outgoing.locator(".hawk .kick-foot");
+    await expect(foot).toHaveCSS("animation-name", "strike");
+    if (id === "nagi") await expect(foot.locator("path")).toHaveCount(2);
+    const kick = await foot.evaluate(el => {
+      const node = el as SVGGraphicsElement;
+      const box = node.getBBox();
+      const center = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const strike = node.getAnimations()[0];
+      const at = (ms: number) => {
+        strike.currentTime = ms;
+        return center.matrixTransform(node.getScreenCTM()!).x;
+      };
+      return at(0) - at(255);
+    });
+    expect(kick).toBeGreaterThan(1);
+    expect(kick).toBeLessThan(9);
+    if (process.env.TAKA_SCREENSHOTS) {
+      await outgoing.evaluate(el => {
+        for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = 255;
       });
+      await capture(page, id + "-kick", "allow");
     }
+    await finish();
+  }
+
+  for (const target of ["land", "greet"]) {
+    await choose(target === "land" ? "hayate" : "nagi");
     const input = deck.locator("textarea");
     const submit = deck.locator('button[type="submit"]');
     const perched = deck.locator(".todo-perched-bird");
@@ -125,7 +155,9 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
       const bird = el.querySelector(".todo-perched-bird")!.getBoundingClientRect().toJSON();
       const paper = el.querySelector(".card")!.getBoundingClientRect().toJSON();
       const duration = el.querySelector(".parcel")!.getAnimations()[0].effect!.getComputedTiming().duration;
-      return { time: at, bird, paper, duration };
+      const style = getComputedStyle(el.querySelector(".todo-perched-bird")!);
+      return { time: at, bird, paper, duration, profile: style.backgroundImage,
+        side: style.backgroundPositionX, grip: style.backgroundPositionY, front: style.objectPosition };
     }, time);
     const poses = [];
     for (const time of [0, 100, 204, 220, 236, 500, 690, 875, 1000]) {
@@ -136,6 +168,11 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     }
     const [pickup, early, beforeCrouch, crouch, afterCrouch, lift, liftLate, nearExit, exit] = poses;
     expect(pickup.duration).toBe(1000);
+    expect(pickup.front).toBe("50% 50%");
+    expect(lift.profile).toContain(target === "land" ? "hayate-profile.svg" : "nagi-profile.svg");
+    expect(lift.side).toBe("50%");
+    expect(lift.grip).toBe(target === "land" ? "calc(50% + 1px)" : "calc(50% - 4px)");
+    expect(lift.front).not.toBe(pickup.front);
     expect(pickup.bird.x).toBeCloseTo(start.x, 0);
     expect(pickup.bird.y).toBeCloseTo(start.y, 0);
     expect(pickup.bird.width).toBeCloseTo(start.width, 0);
@@ -161,6 +198,14 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     await expect(birds).toHaveCount(1);
     const landing = target === "land" ? deck.locator(".todo-perched-bird") : greeting;
     await expect(landing).toBeHidden();
+    // Seek the actual trip in both directions, including the last reply.
+    const facing = await stage.evaluate(el => [160, 315, 495, 675].map(at => {
+      for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = at;
+      return Array.from(el.querySelectorAll<HTMLElement>("[data-facing]"))
+        .filter(face => Number(getComputedStyle(face).opacity) > .9)
+        .map(face => face.dataset.facing);
+    }));
+    expect(facing).toEqual([["left"], ["left"], ["right"], ["front"]]);
     const end = await stage.locator(".todo-flight-bird").evaluate((bird) => {
       const flight = bird.getAnimations()[0];
       const frames = (flight.effect as KeyframeEffect).getKeyframes();

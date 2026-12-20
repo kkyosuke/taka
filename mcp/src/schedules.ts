@@ -13,6 +13,13 @@ const rule = z.discriminatedUnion("frequency", [
     minute,
     iso_weekday: z.number().int().min(1).max(7).describe("月曜=1、日曜=7"),
   }),
+  z.strictObject({
+    frequency: z.literal("monthly"),
+    hour,
+    minute,
+    day_of_month: z.union([z.number().int().min(1).max(31), z.literal("last")])
+      .describe("1〜31日（存在しない月はスキップ）、または last（月末）"),
+  }),
 ]);
 const workflow = z.strictObject({
   overlap: z.enum(["parallel","serial"]).describe("serial は前回の終了まで着手しない"),

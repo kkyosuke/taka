@@ -140,6 +140,8 @@ function renderTodo() {
   $("#inbox").hidden = mobileTodo;
   window.takaTodoFlight?.update();
   if (liveBoard?.showTodoLoading()) {
+    $("#page-todo").removeAttribute("data-todo-later-featured");
+    if ($("#todo-later")) $("#todo-later").hidden = true;
     placeTodoDeckTools(false);
     setTodoReplyHistory(false);
     $("#badge").hidden = true;
@@ -565,6 +567,7 @@ function leaveCreate() {
   }
 }
 let restoreTodoDownstreamFocus;
+let dependencyOrigin;
 function detailIsOpen() {
   return liveBoard ? !dialog.hidden : dialog.open;
 }
@@ -630,6 +633,7 @@ document.addEventListener("click", (e) => {
     }
     if (a.closest(".todo-downstream"))
       restoreTodoDownstreamFocus = captureTodoDownstreamFocus($("#cards"), a);
+    if (a.closest("#page-dependencies") && !a.matches(".df-item")) dependencyOrigin = a;
     e.preventDefault();
     openBoardLink(a.hash);
   }
@@ -669,11 +673,15 @@ function route() {
     }
     bindDrafts($("#cards"));
     if (page === "todo") restoreTodoDownstreamFocus?.();
+    if (page === "dependencies" && dependencyOrigin?.isConnected)
+      dependencyOrigin.focus({ preventScroll: true });
+    dependencyOrigin = undefined;
     restoreTodoDownstreamFocus = undefined;
     if (page === "notices" && currentPage === page)
       $("#notice-heading").focus({ preventScroll: true });
   }
   document.title = "taka | " + (setting || pages[page]);
+  if (page === "dependencies" && currentPage === page && !task) renderDependencies();
   if (currentPage !== page) {
     if (currentPage === "todo" && !landing) window.takaTodoFlight?.leave();
     const leftCreate = currentPage === "create";

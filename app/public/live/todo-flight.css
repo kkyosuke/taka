@@ -1,3 +1,43 @@
+/* Separate the perch hit area from the artwork, which doubles as the courier. */
+.todo-perched-react { display: none; }
+@media (max-width: 800px) {
+  #page-todo .todo-perched-react {
+    display: block;
+    position: absolute;
+    z-index: 1;
+    inset-block-start: -44px;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    inline-size: 54px;
+    block-size: 54px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #page-todo:has(.todo-flight-stage, .outgoing, [data-todo-state="loading"]) .todo-perched-react,
+  body[data-settings-flight] #page-todo .todo-perched-react {
+    visibility: hidden;
+  }
+  #page-todo :is(.todo-perched-react, #todo-greeting-replay):focus-visible {
+    outline: 2px solid var(--world-ink, #194783);
+    outline-offset: 2px;
+  }
+  #page-todo [data-todo-reacting]::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: -7px;
+    inset-block-start: 0;
+    inline-size: 18px;
+    block-size: 18px;
+    background: #ffcb38;
+    clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+    pointer-events: none;
+  }
+}
 @media (max-width: 800px) {
   /* A static first paint also serves people who reduce motion. The shared
      sky already supplies the quiet clouds, so no second panel is needed. */
@@ -67,6 +107,13 @@
     clip-path: polygon(50% 0, 64% 35%, 100% 50%, 64% 64%, 50% 100%, 35% 64%, 0 50%, 35% 35%);
   }
   .todo-trail .spark:nth-child(odd) { background: #68afff; }
+  .todo-trail .starlight {
+    width: 11px;
+    height: 11px;
+    background: #ff91ba;
+    clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+  }
+  .todo-trail .starlight:nth-child(3n) { background: #ffdc90; }
   .todo-trail .wind {
     width: 3px;
     height: 68px;
@@ -149,8 +196,15 @@
   body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
     --orb-motion: paused;
   }
-  /* Keep the visible front artwork inside the paper through the pickup.
-     Two separate mascots or grip tracks would break the contact point. */
+  #page-todo .deck:not(.outgoing) .todo-perched-bird:has(+ [data-todo-reacting]),
+  #todo-greeting-replay[data-todo-reacting] .hayate-lift {
+    background: var(--companion-profile) var(--hop-side, 160px) center / contain no-repeat;
+    object-position: var(--hop-front, center) center;
+  }
+  #todo-greeting-replay[data-todo-reacting] .hayate-lift svg {
+    clip-path: var(--hop-clip, none);
+  }
+  /* Keep the image anchored by its feet and switch views at push-off. */
   body[data-authenticated] #page-todo #cards { --mobile-carry-trip: 1000ms; }
   body[data-authenticated] #page-todo .deliver.outgoing { --trip: var(--mobile-carry-trip); }
   body:not([data-authenticated]) #page-todo .deliver .hawk {
@@ -165,12 +219,17 @@
   }
   body[data-authenticated] #page-todo .deliver .todo-perched-bird {
     transform-origin: 50% 81%;
-    animation: clutch-mobile var(--trip) both;
+    background: var(--companion-profile) 60px center / contain no-repeat;
+    animation: clutch-mobile var(--trip) both, face-delivery var(--trip) steps(1, end) both;
   }
   #page-todo .skip-card { --trip: 760ms; }
   #page-todo .skip-card .hawk { animation: spring-kick var(--trip) both; }
   #page-todo .skip-card .flap { animation: lift .26s ease-in-out 3; }
-  #page-todo .skip-card .bird > .foot { animation: strike var(--trip) both; }
+  /* The legacy courier has a direct .foot. Other birds mark the kicking
+     foot inside the pair so the planted foot stays on the card. */
+  #page-todo .skip-card .kick-foot { transform-box: fill-box; transform-origin: 50% 0; }
+  #page-todo .skip-card .bird > .foot,
+  #page-todo .skip-card .kick-foot { animation: strike var(--trip) both; }
   #page-todo .skip-card .card { animation: kicked-away var(--trip) both; }
   #page-todo .skip-card .hawk::after {
     content: "";
@@ -227,10 +286,21 @@
   }
   to { transform: scale(.34,.32); }
 }
+@keyframes face-delivery {
+  0% { object-position: center; background-position: 60px center; }
+  20%, 100% {
+    object-position: 60px center;
+    background-position: center calc(50% + var(--profile-grip, 0px));
+  }
+}
 @keyframes clutch-mobile {
-  0%, 100% { transform: translateX(-50%) scaleY(1); }
-  22% { transform: translateX(-50%) scaleY(.94); }
-  40% { transform: translateX(-50%) scaleY(1.06); }
+  0% { transform: translateX(-50%); }
+  15% { transform: translateX(-50%) rotate(6deg) scale(.96,.94); }
+  22% { transform: translateX(-50%) rotate(3deg) scale(.88,.91); }
+  35% { transform: translateX(-50%) rotate(-10deg) scale(1.09,1.15); }
+  48% { transform: translateX(-50%) rotate(-3deg) scale(1.13,1.09); }
+  63% { transform: translateX(-50%) rotate(-8deg) scale(1.2,1.24); }
+  100% { transform: translateX(-50%) rotate(-4deg) scale(1.36); }
 }
 @keyframes take-hold {
   0% { transform: translate(-50%, 10%); }
@@ -240,15 +310,22 @@
 }
 @keyframes spring-kick {
   0%, 100% { transform: translate(-50%, 10%); }
+  9% { transform: translate(-45%, 15%) rotate(4deg) scale(1.06,.91); }
   19% { transform: translate(-15%, -6%) rotate(14deg) scale(1.17); }
   32% { transform: translate(-42%, 10%) rotate(-22deg) scale(1.32); }
-  52% { transform: translate(30%, -9%) rotate(12deg) scale(1.16); }
-  85% { transform: translate(-55%, 14%) scale(1.06,.92); }
+  49% { transform: translate(17%, -22%) rotate(10deg) scale(1.15); }
+  62% { transform: translate(7%, -24%) rotate(8deg) scale(1.12); }
+  83% { transform: translate(-51%, 14%) scale(1.06,.92); }
+  92% { transform: translate(-50%, 7%) scale(.99,1.02); }
 }
 @keyframes strike {
   0%, 60% { transform: none; }
-  19% { transform: translate(32px, -26px) rotate(-28deg); }
-  32%, 40% { transform: translate(-25px, -6px) rotate(49deg) scale(1.35,1.72); }
+  19% {
+    transform: translate(calc(32 * var(--pose-unit, 1px)), calc(-26 * var(--pose-unit, 1px))) rotate(-28deg);
+  }
+  32%, 40% {
+    transform: translate(calc(-25 * var(--pose-unit, 1px)), calc(-6 * var(--pose-unit, 1px))) rotate(49deg) scale(1.35,1.72);
+  }
 }
 @keyframes kick-flash {
   0%, 27% { opacity: 0; transform: scale(.1); }

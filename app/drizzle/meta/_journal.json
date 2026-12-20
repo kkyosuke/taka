@@ -285,8 +285,43 @@
     {
       "idx": 40,
       "version": "6",
-      "when": 1797720580000,
-      "tag": "0040_profile_icon",
+      "when": 1797721776710,
+      "tag": "0040_hayate_legal_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797728217921,
+      "tag": "0041_schedule_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797731862412,
+      "tag": "0042_assignment_clock",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797732398886,
+      "tag": "0043_support_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1797734790000,
+      "tag": "0044_monthly_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1797741959997,
+      "tag": "0045_profile_icon",
       "breakpoints": true
     }
   ]

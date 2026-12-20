@@ -1,3 +1,37 @@
+#display-settings .text-size-control { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+#display-settings .text-size-control label { margin: 0; }
+#text-size-current { color: var(--accent); font-weight: 700; }
+#text-size-slider {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  accent-color: var(--accent, #205bda);
+}
+.text-size-endpoints {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--sub);
+  font-size: .875rem;
+}
+/* Increase text, not the viewport or the size of touch targets. */
+body[data-authenticated] :is(main, #w02, #request-editor, .work-dialog) {
+  font-size: calc(14px * var(--taka-text-scale, 1));
+}
+body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stack strong) {
+  overflow-wrap: anywhere;
+}
+#display-settings .text-size-preview {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.text-size-preview strong { font-size: calc(18px * var(--taka-text-scale, 1)); }
+.text-size-preview p { margin: 2px 0 0; font-size: calc(14px * var(--taka-text-scale, 1)); }
 #display-settings { width:100%; color:var(--bright,var(--ink)); }
 #display-settings label { display:block; margin-top:14px; font-weight:650; }
 #display-settings select {
@@ -6,7 +40,7 @@
 }
 #display-settings small, #display-settings output { display:block; margin-top:6px; color:var(--muted); font-size:13px; }
 #display-settings .vibration { display:flex; align-items:center; gap:8px; min-height:44px; }
-#display-settings input { width:21px; height:21px; accent-color:#2651cf; }
+#display-settings input[type="checkbox"] { width:21px; height:21px; accent-color:#2651cf; }
 #display-settings .s-primary { width:100%; justify-content:center; margin-top:18px; }
 
 .agent[data-connection] { position:relative; }
@@ -176,7 +210,8 @@
     }
     & #work-inbox > div { border-color:var(--edge); }
     & #work-inbox b { background:#483922; color:#fff0c7; }
-    & #work-inbox summary, & #todo-later button { color:var(--accent); }
+    /* The featured return button defines its own foreground/background pair. */
+    & #work-inbox summary, & #todo-later button:where(:not(.later-note-return)) { color:var(--accent); }
     & #todo-later small, & taka-install button:last-child { color:var(--soft); }
     & #work-inbox .detail-utility-action, & #cards :is(.artifact-open,.later-trigger),
     & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }

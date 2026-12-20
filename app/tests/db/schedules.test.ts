@@ -308,6 +308,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     minute: 30,
     hour: 2,
     isoWeekday: null,
+    monthDay: null,
   };
   const runs = (date: string, r: Revision) =>
     occurrences([r], dayStart(date), dayStart(date) + DAY);
@@ -468,4 +469,31 @@ test("Webからの予定管理は所有者のみ、他ボードのAIを指定で
   await assert.rejects(manageSchedule(db,{boardId:"other",userId:"v"},patch),{status:404});
   assert.equal((await manageSchedule(db,owner,patch)).enabled,false);
   await assert.rejects(manageSchedule(db,owner,patch),{status:409});
+});
+
+test("毎月31日は短い月を飛ばし、月末はうるう年・通常年・年またぎに対応する", async (t) => {
+  const { db, tasks } = fixture(t);
+  const january = new Date("2024-01-30T00:00:00+09:00");
+  const base = { ...input, title: "月次確認" };
+  const fixedRule = { frequency: "monthly", day_of_month: 31, hour: 7, minute: 0 } as const;
+  const monthEndRule = { ...fixedRule, day_of_month: "last" } as const;
+  const save = (rule: typeof fixedRule | typeof monthEndRule) =>
+    saveSchedule(db, actor, { ...base, rule }, january);
+  const fixed = await save(fixedRule);
+  const end = await save(monthEndRule);
+  assert.notEqual(fixed.id, end.id);
+  assert.equal((await save(fixedRule)).id, fixed.id);
+  assert.equal((await save(monthEndRule)).id, end.id);
+  const afterJanuary = await listSchedules(db, actor, true, new Date("2024-02-01T00:00:00+09:00"));
+  assert.deepEqual(afterJanuary.find(x => x.id === fixed.id)?.nextRunAt, new Date("2024-03-31T07:00:00+09:00"));
+  assert.deepEqual(afterJanuary.find(x => x.id === end.id)?.nextRunAt, new Date("2024-02-29T07:00:00+09:00"));
+  assert.equal((await generateDay(db, "2024-02-29")).written, 1);
+  assert.equal((await generateDay(db, "2024-02-29")).written, 0);
+  assert.ok((await tasks()).some(x => x.scheduleId === end.id));
+  const afterDecember = await listSchedules(db, actor, true, new Date("2024-12-31T08:00:00+09:00"));
+  assert.deepEqual(afterDecember.find(x => x.id === end.id)?.nextRunAt, new Date("2025-01-31T07:00:00+09:00"));
+  assert.equal((await generateDay(db, "2025-02-28")).written, 1);
+  const edited = await saveSchedule(db, actor, { schedule_id: end.id, version: end.version, title: "月末チェック" }, new Date("2025-03-01T00:00+09:00"));
+  assert.equal(edited.rule.day_of_month, "last");
+  assert.deepEqual(edited.nextRunAt, new Date("2025-03-31T07:00:00+09:00"));
 });

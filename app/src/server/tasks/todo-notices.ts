@@ -6,8 +6,9 @@ import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import type { Actor } from "./identity.ts";
 import { bad, fields, forbidden, value, type Input } from "./validation.ts";
-import { dependencyEligibility } from "./dependency-readiness.ts";
+import { dependencyEligibility } from "../../shared/dependency-eligibility.ts";
 import { HOUR } from "../schedules/clock.ts";
+import { stalledWork } from "./activity.ts";
 
 const expiry = 7 * 24 * HOUR;
 const maxNotices = 30;
@@ -23,9 +24,8 @@ function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
   const stalled = db.select({
     taskId: task.id, eventId: taskState.latestEventId, title: task.title, at: taskState.stallAt, minutes: sql<number>`(${taskState.stallAt} - ${taskState.updatedAt}) / 60000`,
   }).from(taskState).innerJoin(task, eq(task.id, taskState.taskId))
-    .where(and(eq(taskState.boardId, boardId), eq(taskState.status, "in_progress"), isNotNull(taskState.latestEventId),
-      sql`NOT EXISTS (SELECT 1 FROM work_proposal p WHERE p.task_id=${task.id} AND p.decision IS NULL)`,
-      eq(taskState.paused, false), gte(taskState.stallAt, from), lte(taskState.stallAt, now),
+    .where(and(eq(taskState.boardId, boardId), stalledWork(now), isNotNull(taskState.latestEventId),
+      gte(taskState.stallAt, from),
       key ? and(eq(task.id, key.taskId), eq(taskState.latestEventId, key.eventId)) : noAck(task.id, taskState.latestEventId, "stalled")))
     .orderBy(desc(taskState.stallAt), task.id).limit(key ? 1 : maxNotices);
   const reservation = alias(agent, "todo_reservation");

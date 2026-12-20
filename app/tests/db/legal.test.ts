@@ -33,17 +33,19 @@ function fixture(t: TestContext) {
       .run(kind, version);
   const userList = () =>
     readPage(db, new URLSearchParams("section=users&q=a@example.test"));
-  return { db, sql, publish, userList };
+  const latest = (kind: string) =>
+    Number(sql.prepare("SELECT max(version) AS v FROM legal_document WHERE kind=?").get(kind)!.v);
+  const first = {
+    subject: "a",
+    terms: latest("terms"),
+    privacy: latest("privacy"),
+    confirmed: ["terms", "privacy"],
+  };
+  return { db, sql, publish, userList, first };
 }
-const first = {
-  subject: "a",
-  terms: 1,
-  privacy: 1,
-  confirmed: ["terms", "privacy"],
-};
 
 test("初回は両方の同意が必須。改ざん、他人、片方だけの同意を拒否する", async (t) => {
-  const { db } = fixture(t);
+  const { db, first } = fixture(t);
   assert.equal(await accepted(db, { userId: "a" }), false);
   assert.equal(await accepted(db, { boardId: "one" }), false);
   await assert.rejects(accept(db, "b", first), { status: 403 });
@@ -64,7 +66,7 @@ test("初回は両方の同意が必須。改ざん、他人、片方だけの�
   await assert.rejects(accept(db, "a", { ...first, acceptedAt: 1 }), {
     status: 400,
   });
-  for (const version of [0, 2, "1", null]) {
+  for (const version of [0, first.terms - 1, first.terms + 1, String(first.terms), null]) {
     await assert.rejects(accept(db, "a", { ...first, terms: version }), {
       status: 409,
     });
@@ -84,48 +86,49 @@ test("初回は両方の同意が必須。改ざん、他人、片方だけの�
 });
 
 test("独立した改定で停止し、最新版のみ再同意。旧版、日時、管理者向け履歴を維持", async (t) => {
-  const { db, publish, userList } = fixture(t);
+  const { db, publish, userList, first } = fixture(t);
   const original = await document(db, "terms");
   assert.ok(original.body.includes("TAKA"));
   await accept(db, "a", first);
   const before = await consentHistory(db, "a");
-  publish("privacy", 2);
-  assert.equal((await document(db, "terms")).version, 1);
+  publish("privacy", first.privacy + 1);
+  assert.equal((await document(db, "terms")).version, first.terms);
   assert.equal(await accepted(db, { userId: "a" }), false);
   assert.equal(await accepted(db, { boardId: "one" }), false);
   const check = await consentStatus(db, "a");
   assert.deepEqual(
-    check.map((d) => [d.kind, d.version, !!d.acceptedAt]),
+    check.map((d) => [d.kind, d.version, !!d.acceptedAt, d.previouslyAccepted]),
     [
-      ["terms", 1, true],
-      ["privacy", 2, false],
+      ["terms", first.terms, true, false],
+      ["privacy", first.privacy + 1, false, true],
     ],
   );
+  assert.ok((await consentStatus(db, "b")).every((d) => !d.previouslyAccepted));
   assert.match(JSON.stringify(await userList()), /"current":false/);
   await assert.rejects(accept(db, "a", first), { status: 409 });
-  await accept(db, "a", { ...first, privacy: 2, confirmed: ["privacy"] });
+  await accept(db, "a", { ...first, privacy: first.privacy + 1, confirmed: ["privacy"] });
   assert.equal(await accepted(db, { boardId: "one" }), true);
-  publish("terms", 2);
-  await assert.rejects(accept(db, "a", { ...first, privacy: 2 }), {
+  publish("terms", first.terms + 1);
+  await assert.rejects(accept(db, "a", { ...first, privacy: first.privacy + 1 }), {
     status: 409,
   });
   assert.equal(await accepted(db, { userId: "a" }), false);
   await accept(db, "a", {
     ...first,
-    terms: 2,
-    privacy: 2,
+    terms: first.terms + 1,
+    privacy: first.privacy + 1,
     confirmed: ["terms"],
   });
   assert.equal(await accepted(db, { userId: "a" }), true);
-  assert.deepEqual(await document(db, "terms", 1), original);
-  assert.equal((await document(db, "terms")).version, 2);
+  assert.deepEqual(await document(db, "terms", first.terms), original);
+  assert.equal((await document(db, "terms")).version, first.terms + 1);
   assert.deepEqual(
     (await editions(db, "terms")).map((x) => x.version),
-    [2, 1],
+    Array.from({ length: first.terms + 1 }, (_, i) => first.terms + 1 - i),
   );
   const history = await consentHistory(db, "a");
   assert.deepEqual(
-    history.filter((h) => h.version === 1),
+    history.filter((h) => h.version === first[h.kind]),
     before,
   );
   const [person] = JSON.parse(JSON.stringify(await userList()));
@@ -135,21 +138,21 @@ test("独立した改定で停止し、最新版のみ再同意。旧版、日�
 });
 
 test("公開済み本文と同意記録は変更・削除できず、改定と競合した保存は全件失敗する", async (t) => {
-  const { db, sql, publish } = fixture(t);
-  publish("privacy", 2);
-  assert.equal((await document(db, "terms")).version, 1);
+  const { db, sql, publish, first } = fixture(t);
+  publish("privacy", first.privacy + 1);
+  assert.equal((await document(db, "terms")).version, first.terms);
   assert.throws(
     () =>
-      sql.exec(
-        "INSERT INTO legal_acceptance VALUES('a','terms',1,123),('a','privacy',1,123)",
-      ),
+      sql.prepare(
+        "INSERT INTO legal_acceptance VALUES('a','terms',?,123),('a','privacy',?,123)",
+      ).run(first.terms, first.privacy),
     /stale/,
   );
   assert.deepEqual(await consentHistory(db, "a"), []);
-  assert.throws(() => publish("terms", 3), /version/);
+  assert.throws(() => publish("terms", first.terms + 2), /version/);
   assert.throws(() => publish("terms", 1), /version/);
   assert.throws(() => publish("fake", 1));
-  await accept(db, "a", { ...first, privacy: 2 });
+  await accept(db, "a", { ...first, privacy: first.privacy + 1 });
   for (const q of [
     "UPDATE legal_document SET body='x'",
     "DELETE FROM legal_document",
@@ -159,6 +162,6 @@ test("公開済み本文と同意記録は変更・削除できず、改定と�
     assert.throws(() => sql.exec(q), /immutable/);
   }
   const before = await consentHistory(db, "a");
-  sql.exec("INSERT OR REPLACE INTO legal_acceptance VALUES('a','terms',1,123)");
+  sql.prepare("INSERT OR REPLACE INTO legal_acceptance VALUES('a','terms',?,123)").run(first.terms);
   assert.deepEqual(await consentHistory(db, "a"), before);
 });

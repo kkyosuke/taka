@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { generateKeyPairSync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { decodeJwt } from "jose";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
+import { health } from "../../src/server/health.ts";
 import { configurePush, deliverPush, testPush } from "../../src/server/notifications/push.ts";
+import { pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
+import { saveSchedule } from "../../src/server/schedules/service.ts";
 import { recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
 function fixture(t: TestContext) {
@@ -15,7 +19,7 @@ function fixture(t: TestContext) {
   );
   migrateDomain(sqlite);
   sqlite.exec(
-    "INSERT INTO board VALUES ('b','u',0),('c','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0); INSERT INTO legal_acceptance SELECT 'u',kind,version,123 FROM legal_document",
+    "INSERT INTO board VALUES ('b','u',0),('c','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0); INSERT INTO legal_acceptance SELECT 'u',kind,max(version),123 FROM legal_document GROUP BY kind",
   );
   const db = localDatabase(sqlite),
     owner = { boardId: "b", userId: "u" },
@@ -33,6 +37,142 @@ function fixture(t: TestContext) {
   return { db, sqlite, owner, ai, secret, input, ask, endpoint };
 }
 
+const slot = Date.parse("2025-02-03T23:00:00+09:00");
+const due = slot + 3_600_000;
+const daily = {
+  title: "社外秘の定期作業",
+  brief: { goal: "定期点検", work: "点検する", done: "結果を報告" },
+  time_zone: "Asia/Tokyo",
+  rule: { frequency: "daily" as const, hour: 23, minute: 0 },
+};
+
+async function scheduled(t: TestContext) {
+  const f = fixture(t);
+  const { db, sqlite, ai, owner, secret, input } = f;
+  const plan = await saveSchedule(db, ai, daily, new Date(slot - 12 * 3_600_000));
+  const id = sqlite.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot)!.id as string;
+  await configurePush(db, owner, secret, input);
+  sqlite.prepare("UPDATE push_subscription SET registered_at=?").run(slot);
+  const calls: Request[] = [];
+  const flush = (time: number, status = 201) =>
+    deliverPush(db, secret, "https://example.org", async (url, init) => {
+      calls.push(new Request(url, init));
+      return new Response(null, { status });
+    }, time);
+  return { ...f, plan, id, flush, calls };
+}
+
+test("23時の回は翌0時に初めて端末ごとに1回。重複Cron・別ボード・後からの登録を除く", async t => {
+  const { db, sqlite, owner, ai, secret, input, endpoint, flush, calls, id } = await scheduled(t);
+  const second = endpoint + "-second";
+  await configurePush(db, owner, secret, { ...input, endpoint: second });
+  await configurePush(db, { boardId: "c", userId: "v" }, secret, { ...input, endpoint: endpoint + "-other" });
+  sqlite.prepare("UPDATE push_subscription SET registered_at=?").run(slot);
+  await configurePush(db, owner, secret, { ...input, endpoint: endpoint + "-new" });
+  await saveRequest(db, owner, { title: "通常の依頼", requestId: crypto.randomUUID() });
+  assert.equal((await flush(due - 1)).sent, 0);
+  await Promise.all([flush(due), flush(due)]);
+  assert.deepEqual(calls.map(c => c.url).sort(), [endpoint, second]);
+  for (const call of calls) assert.equal(call.body, null);
+  await assert.rejects(takeScheduleNotice(db, ai, { endpoint }, due), { status: 403 });
+  const other = { boardId: "c", userId: "v" };
+  assert.equal((await takeScheduleNotice(db, other, { endpoint }, due)).taskId, null);
+  assert.equal((await takeScheduleNotice(db, owner, { endpoint }, due)).taskId, id);
+  assert.equal((await takeScheduleNotice(db, owner, { endpoint }, due)).taskId, null);
+  assert.equal((await takeScheduleNotice(db, owner, { endpoint: second }, due + 901_000)).taskId, null);
+  assert.equal((await flush(due + 60_000)).sent, 0);
+  await flush(due + 86_400_000);
+  assert.equal(calls.length, 2);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM schedule_push").get()!.n, 0);
+});
+
+test("同時刻の別の予定を区別し、配信の滞留を数え、端末が並行取得しても同じ回を返さない", async t => {
+  const { db, sqlite, owner, ai, endpoint, flush, id } = await scheduled(t);
+  const second = await saveSchedule(db, ai, { ...daily, title: "別の定期点検" }, new Date(slot));
+  const otherId = sqlite.prepare("SELECT id FROM task WHERE schedule_id=?").get(second.id)!.id;
+  await pendingSchedulePush(db, due);
+  assert.equal((await health(db, new Date(due + 299_999))).push, 0);
+  assert.equal((await health(db, new Date(due + 300_000))).push, 2);
+  const now = due + 300_000;
+  assert.equal((await flush(now)).sent, 2);
+  assert.equal((await health(db, new Date(now))).push, 0);
+  const notices = await Promise.all([1, 2].map(() => takeScheduleNotice(db, owner, { endpoint }, now)));
+  assert.deepEqual(notices.map(n => n.taskId).sort(), [id, otherId].sort());
+});
+
+test("通知処理の再開が遅れても直近24時間だけ補い、配信後に着手した回の詳細は返さない", async t => {
+  const { db, ai, owner, id, endpoint, flush } = await scheduled(t);
+  const now = due + 86_399_999;
+  assert.equal((await flush(now)).sent, 1);
+  await recordEvent(db, ai, id, "claim", {});
+  assert.equal((await takeScheduleNotice(db, owner, { endpoint }, now)).taskId, null);
+  const expired = await scheduled(t);
+  assert.equal((await expired.flush(due + 86_400_000)).sent, 0);
+  assert.equal(expired.calls.length, 0);
+});
+
+test("定期タスクの配信処理が失敗しても質問は配信する", async t => {
+  const { sqlite, ask, flush, calls } = await scheduled(t);
+  await ask();
+  sqlite.prepare("UPDATE push_subscription SET next_at=?").run(due);
+  sqlite.exec(`CREATE TRIGGER fail_schedule_push BEFORE INSERT ON schedule_push
+    BEGIN SELECT RAISE(ABORT,'schedule error'); END`);
+  await assert.rejects(flush(due), /schedule_push/);
+  assert.equal(calls.length, 1);
+  sqlite.exec("DROP TRIGGER fail_schedule_push");
+  assert.equal((await flush(due + 60_000)).sent, 1);
+  assert.equal(calls.length, 2);
+});
+
+test("再送前にも着手・中止・停止・利用制限・規約と登録を再確認する", async t => {
+  for (const state of ["claim", "cancel", "pause", "suspend", "consent", "unsubscribe"]) {
+    const { db, sqlite, ai, owner, secret, plan, id, endpoint, flush, calls } = await scheduled(t);
+    assert.equal((await flush(due, 503)).retry, 1);
+    assert.equal((await takeScheduleNotice(db, owner, { endpoint }, due)).taskId, null);
+    if (state === "claim") await recordEvent(db, ai, id, "claim", {});
+    if (state === "cancel") sqlite.prepare("UPDATE task SET cancelled_at=? WHERE id=?").run(due, id);
+    if (state === "pause") await saveSchedule(db, ai, { schedule_id: plan.id, version: plan.version, enabled: false }, new Date(due));
+    if (state === "suspend") sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
+    if (state === "consent") sqlite.exec("INSERT INTO legal_document VALUES ('terms',3,'2026-01-01','変更','変更')");
+    if (state === "unsubscribe") await configurePush(db, owner, secret, { endpoint, enabled: false });
+    await flush(due + 60_000);
+    assert.equal(calls.length, 1, state);
+  }
+});
+
+test("質問配信とは別に未着手を再試行し、期限切れの端末と配信記録を削除する", async t => {
+  const { sqlite, ask, calls, flush } = await scheduled(t);
+  await ask();
+  sqlite.prepare("UPDATE push_subscription SET next_at=?").run(due);
+  assert.equal((await flush(due, 429)).retry, 2);
+  assert.equal((await flush(due + 59_999)).sent, 0);
+  assert.equal((await flush(due + 60_000)).retry, 0);
+  assert.equal(calls.length, 4);
+  const expired = await scheduled(t);
+  assert.equal((await expired.flush(due, 410)).skipped, 1);
+  assert.equal(expired.sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
+  assert.equal(expired.sqlite.prepare("SELECT * FROM schedule_push").get(), undefined);
+});
+
+test("先行タスク待ち・前回待ちと引き受け済みの回は知らせない", async t => {
+  const { db, ai, sqlite, owner, id, calls, flush } = await scheduled(t);
+  const before = await saveRequest(db, owner, { title: "先行", requestId: crypto.randomUUID() });
+  await saveSchedule(db, ai, {
+    ...daily, title: "先行あり", workflow: { overlap: "parallel", depends_on: [before.id], steps: [] },
+  }, new Date(slot - 60_000));
+  await saveSchedule(db, ai, {
+    ...daily, title: "直列", rule: { frequency: "hourly", minute: 0 },
+    workflow: { overlap: "serial", depends_on: [], steps: [] },
+  }, new Date(slot - 3_600_000));
+  const first = sqlite.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot - 3_600_000)!.id as string;
+  await recordEvent(db, ai, first, "claim", {});
+  await recordEvent(db, ai, id, "claim", {});
+  await flush(due);
+  assert.equal(calls.length, 0);
+  await recordEvent(db, ai, first, "complete", { version: 1, message: "完了" });
+  assert.equal((await flush(due + 60_000)).sent, 1);
+});
+
 test("Web Pushは所有者の質問だけを本文なしで通知し、期限切れの端末を解除", async (t) => {
   const { db, sqlite, owner, ai, secret, input, ask, endpoint } = fixture(t);
   await assert.rejects(configurePush(db, ai, secret, input), { status: 403 });
@@ -41,11 +181,11 @@ test("Web Pushは所有者の質問だけを本文なしで通知し、期限切
       ...input,
       endpoint: "https://fcm.googleapis.com.example.org/fcm/send/abc",
     }),
-    { status: 400 },
+    { status: 400, code: "PUSH_ENDPOINT_UNSUPPORTED" },
   );
   await configurePush(db, owner, secret, input);
   await assert.rejects(configurePush(db, { boardId: "c", userId: "v" }, secret, input), {
-    status: 403,
+    status: 403, code: "PUSH_DEVICE_IN_USE",
   });
   const q = await ask();
   await recordEvent(db, owner, q.id, "replies", {
@@ -67,6 +207,58 @@ test("Web Pushは所有者の質問だけを本文なしで通知し、期限切
   assert.equal(requests[0].url, endpoint);
   assert.equal(requests[0].body, null);
   assert.match(requests[0].headers.get("Authorization")!, /^vapid t=.+, k=/);
+  assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
+});
+
+test("Chrome Beta・Devの購読を本人の端末に登録し、発行元のままテストと質問を配信する", async (t) => {
+  const { db, owner, secret, ask } = fixture(t);
+  const endpoint = "https://jmt17.google.com/fcm/send/abc-DEF_123:APA91test";
+  const origin = "https://taka.example.org";
+  const check = () => configurePush(db, owner, secret, { endpoint, check: true });
+  assert.deepEqual(await check(), { enabled: false });
+  await configurePush(db, owner, secret, { endpoint, enabled: true });
+  assert.deepEqual(await check(), { enabled: true });
+  const calls: Request[] = [];
+  const send: typeof fetch = async (url, init) => {
+    calls.push(new Request(url, init));
+    return new Response(null, { status: 201 });
+  };
+  await testPush(db, owner, secret, origin, { endpoint }, async () => true, send);
+  await ask();
+  assert.equal((await deliverPush(db, secret, origin, send)).sent, 1);
+  assert.equal(calls.length, 2);
+  for (const request of calls) {
+    assert.equal(request.url, endpoint);
+    assert.equal(request.redirect, "manual");
+    assert.equal(request.body, null);
+    const token = /^vapid t=([^,]+), k=/.exec(request.headers.get("Authorization")!);
+    assert.ok(token);
+    assert.equal(decodeJwt(token[1]).aud, "https://jmt17.google.com");
+  }
+  await configurePush(db, owner, secret, { endpoint, enabled: false });
+  assert.deepEqual(await check(), { enabled: false });
+});
+
+test("Chrome Beta・Devの通知先は指定ホストのHTTPSとFCMの購読パスに限定する", async (t) => {
+  const { db, owner, secret, sqlite } = fixture(t);
+  for (const endpoint of [
+    "http://jmt17.google.com/fcm/send/device",
+    "https://jmt17.google.com.example.org/fcm/send/device",
+    "https://other.google.com/fcm/send/device",
+    "https://user@jmt17.google.com/fcm/send/device",
+    "https://jmt17.google.com:444/fcm/send/device",
+    "https://jmt17.google.com/fcm/send/device#fragment",
+    "https://jmt17.google.com/anything/device",
+    "https://jmt17.google.com/fcm/send/",
+    "https://jmt17.google.com/fcm/send/device/extra",
+    "https://jmt17.google.com/fcm/send/device?extra=1",
+  ]) {
+    await assert.rejects(
+      configurePush(db, owner, secret, { endpoint, enabled: true }),
+      { status: 400, code: "PUSH_ENDPOINT_UNSUPPORTED" },
+      endpoint,
+    );
+  }
   assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
 });
 
@@ -185,10 +377,10 @@ test("再試行は2回まで。新しい質問と重複起動を区別し、配�
   await ask();
   assert.equal((await flush(11)).retry, 1);
   sqlite.exec(
-    "INSERT INTO legal_document VALUES ('privacy',2,'2026-12-20','改定','プライバシー改定')",
+    "INSERT INTO legal_document SELECT 'privacy',max(version)+1,'2026-12-20','改定','プライバシー改定' FROM legal_document WHERE kind='privacy'",
   );
   assert.equal((await flush(12)).skipped, 1);
-  sqlite.exec("INSERT INTO legal_acceptance VALUES ('u','privacy',2,234)");
+  sqlite.exec("INSERT INTO legal_acceptance SELECT 'u','privacy',max(version),234 FROM legal_document WHERE kind='privacy'");
   await ask();
   sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
   assert.equal((await flush(13)).skipped, 1);
@@ -201,5 +393,18 @@ test("不正な鍵は表示せず停止し、端末数の上限は5件で同じ�
   for (let i = 0; i < 5; i++)
     await configurePush(db, owner, secret, { ...input, endpoint: endpoint + i });
   await configurePush(db, owner, secret, { ...input, endpoint: endpoint + "0" });
-  await assert.rejects(configurePush(db, owner, secret, input), { status: 409 });
+  await assert.rejects(configurePush(db, owner, secret, input), {
+    status: 409, code: "PUSH_DEVICE_LIMIT",
+  });
+});
+
+test("一時的に端末保存できない場合は安全なエラーを返し、復旧後は登録できる", async (t) => {
+  const { db, sqlite, owner, secret, input } = fixture(t);
+  sqlite.exec(`CREATE TRIGGER test_push_outage BEFORE INSERT ON push_subscription
+    BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END;`);
+  await assert.rejects(configurePush(db, owner, secret, input), {
+    status: 503, code: "PUSH_SAVE_UNAVAILABLE", message: "TAKAの端末保存が一時的に利用できません。",
+  });
+  sqlite.exec("DROP TRIGGER test_push_outage");
+  assert.deepEqual(await configurePush(db, owner, secret, input), { enabled: true });
 });

@@ -127,7 +127,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
   await profile.locator("summary").click();
   await profile.getByLabel("名前").fill("青空");
   await profile.getByRole("button", { name: "名前を保存" }).click();
-  await expect(profile.locator("strong")).toHaveText("青空");
+  await expect(profile.locator("summary strong")).toHaveText("青空");
   await expect(page.locator("#profile-name")).toHaveText("青空");
   await expect(profile.getByRole("status")).toHaveText("名前を保存しました。");
   await capture(page, "profile");
@@ -182,10 +182,13 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   const response = await page.request.get(endpoint);
   expect(response.status()).toBe(200);
   expect(response.headers()["cache-control"]).toContain("no-store");
-  expect(Object.keys(await response.json()).sort()).toEqual([
+  const settings = await response.json();
+  expect(settings.iconRevision).toBeNull();
+  expect(Object.keys(settings).sort()).toEqual([
     "boardId",
     "email",
     "history",
+    "iconRevision",
     "keys",
     "name",
     "plan",
@@ -208,23 +211,22 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   await expect(page.locator(menu)).toBeHidden();
 });
 
+async function holdCard(page: Page, name: string) {
+  const { ask } = await setup(page, name);
+  await ask("今朝届いた確認");
+  let release!: () => void;
+  const hold = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/tasks/board", async (route) => {
+    await hold;
+    await route.continue();
+  }, { times: 1 });
+  return release;
+}
+
 test("設定中に取得が終わったTodoへ戻ると新しいカードに着く", async ({
   page,
 }) => {
-  const { ask } = await setup(page, "meadow-arrival");
-  await ask("今朝届いた確認");
-  let release!: () => void;
-  const hold = new Promise<void>((done) => {
-    release = done;
-  });
-  await page.route(
-    "**/api/tasks/board",
-    async (route) => {
-      await hold;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  const release = await holdCard(page, "meadow-arrival");
   try {
     await page.goto("/?loading#todo");
     await expect(page.locator("#page-todo")).toHaveAttribute(
@@ -274,6 +276,133 @@ test("設定中に取得が終わったTodoへ戻ると新しいカードに着�
   await expect(
     page.locator("#account-controls, .settings-traveler, .todo-flight-stage"),
   ).toHaveCount(0);
+});
+
+test("取得待ちで設定を往復すると進行方向を向き、オーブを経由せず旋回を再開する", async ({ page }) => {
+  const release = await holdCard(page, "meadow-still-loading");
+  const stage = page.locator(".todo-flight-stage");
+  try {
+    await page.goto("/?settings-orbit#todo");
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+    await expect(stage.locator('[data-facing="right"]')).toHaveAttribute("src", "/brand/hayate-profile.svg");
+
+    // Record every change, including a second launch that would already be
+    // gone by the time we see the orbit again.
+    const trip = await page.evaluateHandle(() => {
+      const turns = new Set<string>();
+      const phases: string[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const { target } of records) {
+          if (!(target instanceof HTMLElement)) continue;
+          if (target.matches(".settings-traveler"))
+            turns.add(document.body.dataset.settingsFlight + "-" + target.dataset.facing);
+          if (target.matches(".todo-flight-stage")) phases.push(target.dataset.phase!);
+        }
+      });
+      observer.observe(document.body, {
+        attributes: true, subtree: true, attributeFilter: ["data-facing", "data-phase"],
+      });
+      return { turns, phases, observer };
+    });
+    await page.locator(".mcp-link").click();
+    await expect(page).toHaveURL(/#agents$/);
+    await expect(page.locator(".settings-traveler, .todo-flight-stage")).toHaveCount(0);
+    await page.locator(up).click();
+    await expect(page).toHaveURL(/#todo$/);
+    await expect(page.locator(traveler)).toHaveCount(0);
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+    await expect(page.locator("#cards")).toHaveAttribute("aria-busy", "true");
+    const result = await trip.evaluate(({ turns, phases, observer }) => {
+      observer.disconnect();
+      return { turns: [...turns], phases };
+    });
+    expect(result.turns).toEqual(expect.arrayContaining(["in-right", "out-left"]));
+    expect(result.turns).not.toContain("in-left");
+    expect(result.turns).not.toContain("out-right");
+    expect(result.phases).toContain("orbit");
+    expect(result.phases).not.toContain("launch");
+  } finally {
+    release();
+  }
+  await expect(page.locator(card)).toBeVisible();
+  await expect(stage).toHaveCount(0);
+});
+
+test("設定から戻る直前にカードが届いても、座標が飛ばず逆を向かない", async ({ page }) => {
+  const release = await holdCard(page, "meadow-late-arrival");
+  const bird = page.locator(traveler);
+  const location = () => bird.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  });
+  try {
+    await page.goto("/?late-arrival#todo");
+    await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
+    await page.locator(".mcp-link").click();
+    await expect(page).toHaveURL(/#agents$/);
+    await expect(bird).toHaveCount(0);
+
+    // Advance the return just past three quarters before delivering the card.
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 2000);
+    await page.locator(up).evaluate(el => (el as HTMLElement).click());
+    await expect(page.locator("body")).toHaveAttribute("data-settings-flight", "out");
+    await page.clock.runFor(512);
+    await expect(bird).toHaveAttribute("data-facing", "left");
+    const [x, y] = await location();
+    await capture(page, "settings-return-loading", "allow");
+    release();
+    await expect(page.locator(card)).toHaveCount(1);
+    await page.clock.runFor(16);
+    const [nextX, nextY] = await location();
+    expect(Math.hypot(nextX - x, nextY - y)).toBeLessThan(24);
+    await page.clock.runFor(192);
+    await expect(bird).toHaveAttribute("data-facing", "left");
+    await capture(page, "settings-return-card", "allow");
+    await page.clock.runFor(80);
+    await expect(bird).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator(card)).toBeVisible();
+});
+
+test("オーブへの帰還中に設定に入り、途中でタップしても前の相棒が残らない", async ({ page }) => {
+  await setup(page, "meadow-takeover");
+  await page.goto("/?settings-takeover#todo");
+  await expect(page.locator(center)).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  // Hold the outgoing bird halfway, independent of the test runner's speed.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const stage = document.querySelector('.todo-flight-stage[data-phase="return"]');
+      if (!stage) return;
+      observer.disconnect();
+      for (const animation of stage.getAnimations({ subtree: true })) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator('nav a[href="#tasks"]').click();
+  const returning = page.locator('.todo-flight-stage[data-phase="return"] .todo-flight-bird');
+  const jump = await returning.evaluate((bird) => {
+    const source = bird.getBoundingClientRect();
+    const link = document.querySelector<HTMLAnchorElement>(".mcp-link")!;
+    link.click();
+    const start = document.querySelector(".settings-traveler")!.getBoundingClientRect();
+    link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    return Math.hypot(
+      start.left + start.width / 2 - source.left - source.width / 2,
+      start.top + start.height / 2 - source.top - source.height / 2,
+    );
+  });
+  expect(jump).toBeLessThan(2);
+  await expect(page.locator(".settings-traveler, .todo-flight-stage")).toHaveCount(0);
+  await expect(page.locator("[data-settings-companion-anchor]")).toHaveCSS("opacity", "1");
+  await expect(page.locator(orb)).toBeHidden();
 });
 
 test("スマホとPCでメニューは左のアイコンだけを表示し、一覧の追加位置を揃える", async ({ page }) => {

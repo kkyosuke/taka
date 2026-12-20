@@ -48,6 +48,8 @@ export const task = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     createdBy: text("created_by"),
     assignedAgentId: text("assigned_agent_id").references(() => agent.id),
+    // Initial reservations start at creation. Later changes are stamped by the DB.
+    assignedAt: integer("assigned_at", { mode: "timestamp_ms" }),
     assignmentVersion: integer("assignment_version").notNull().default(0),
     duplicateOf: text("duplicate_of").references((): AnySQLiteColumn => task.id, {
       onDelete: "set null",
@@ -97,6 +99,7 @@ export const task = sqliteTable(
     index("task_board_time_idx").on(t.boardId, t.createdAt),
     index("task_project_idx").on(t.boardId, t.projectId),
     index("task_due_idx").on(t.boardId, t.scheduledAt),
+    index("task_schedule_due_idx").on(t.scheduledAt).where(sql`${t.scheduledAt} IS NOT NULL`),
     check("task_title", sql`length(trim(${t.title})) > 0`),
     check(
       "task_source",

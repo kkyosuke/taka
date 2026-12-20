@@ -1,0 +1,56 @@
+import { expect, type Locator, type Page } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
+import { localDatabase } from "../src/server/db/local.ts";
+import { askBoard } from "../src/server/tasks/ask.ts";
+
+export const call = (name: string, args: object) => ({functionCall:{name,args}});
+function fixture(question: string, name: string) {
+  switch (question) {
+    case "こんにちは": case "こんにちは！": return {text:"こんにちは！" + name + "です。"};
+    case "ありがとう": case "ありがとう！": return {text:"どういたしまして。"};
+    case "タスクはどうやって作成できますか？":
+    case "何ができるの？": return {text:"タスクを作成したり、検索したりできます。"};
+    case "今日の判断待ち": case "今日の判断待ちは？": case "判断待ち":
+    case "返事が必要なのは？": return call("aggregate_tasks",{group:"判断待ち"});
+    case "AIの再開待ち": return call("aggregate_tasks",{group:question});
+    case "止まっている仕事は？": return call("aggregate_tasks",{group:"AIの停滞"});
+    case "朝のレポート": return call("aggregate_tasks",{by:"morning"});
+    case "架空資料を探して": return call("search_tasks",{keyword:"架空資料"});
+    default: return call("propose_task",{quickText:question});
+  }
+}
+
+// Test-only transport. Exercise the real tool loop and the local test board,
+// without adding a mock or a provider key to Next's runtime.
+export async function stubHayate(page: Page, respond: (question:string,name:string)=>object = fixture) {
+  const sent: Array<{question:string; boardId:string; conversationId:string; history?: {question:string; answer:string}[];
+    summary?:string; focus?:string; projectId?:string}> = [];
+  await page.route("**/api/tasks/board", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini:true } });
+  });
+  await page.route("**/api/tasks/ask", async route => {
+    const input = route.request().postDataJSON();
+    sent.push(input);
+    const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+    try {
+      const board = sqlite.prepare("SELECT owner_id FROM board WHERE id=?").get(input.boardId)!;
+      const result = await askBoard(localDatabase(sqlite), {userId:String(board.owner_id), boardId:input.boardId}, input, {
+        TAKA_STAGE:"dev", INTAKE_GATEWAY:"taka-intake-dev", GEMINI_API_KEY:"test",
+        AI:{gateway:()=>({run:async ({query})=>{
+          const first=(query as {contents:{parts:{text:string}[]}[]}).contents[0].parts[0].text;
+          const {name,question}=JSON.parse(first);
+          const part=question ? respond(question,name) : {text:"通知についての相談を継続中"};
+          return Response.json({candidates:[{finishReason:"STOP",content:{parts:[part]}}]});
+        }})},
+      });
+      await route.fulfill({json:result});
+    } finally { sqlite.close(); }
+  });
+  return sent;
+}
+
+export async function confirmAsk(dialog: Locator) {
+  await dialog.locator("[data-gemini]").click();
+  await expect(dialog.locator(".hayate-thinking")).toHaveCount(0);
+}

@@ -6,6 +6,7 @@ const states = [
   ["完了", "#cceee4", "#078362"],
   ["中止", "#ececf1", "#69667b"],
 ];
+const statusLabels = Object.fromEntries(taskStatuses.map((status, i) => [status, states[i][0]]));
 const priorityLabels = {
   urgent: "緊急",
   high: "高",
@@ -108,6 +109,7 @@ window.takaBoard = (() => {
       location.replace("/consent" + location.hash);
     if (!response.ok) {
       const failure = Error(json.error || "操作に失敗しました。");
+      failure.code = json.code;
       failure.receipt = response.headers.get("X-Taka-Trace");
       throw failure;
     }
@@ -179,14 +181,21 @@ window.takaBoard = (() => {
   }
   let progress = new Map();
   function apply(snapshot) {
+    if (data && data.boardId !== snapshot.boardId) document.querySelector(".hayate-ask[open]")?.close();
     if (historyQuery && !sameConversationScope(snapshot)) invalidateConversationSearch();
     progress = childProgress(snapshot.tasks);
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
     names.length = colors.length = 1;
-    const icons = new Map(projects.filter(p => p.defaults?.icon).map(p => [
-      p.id, `<img width="16" height="16" alt="" src="${escapeHtml(p.defaults.icon)}">`,
-    ]));
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const projectLabel = (id, name = projectById.get(id)?.name) => {
+      if (!name) return "";
+      const iconUrl = projectById.get(id)?.defaults?.icon;
+      const image = iconUrl
+        ? `<img width="16" height="16" alt="" src="${escapeHtml(iconUrl)}">`
+        : "";
+      return `<span class="project-label">${image}${escapeHtml(name)}</span>`;
+    };
     const agentIndexes = new Map();
     for (const a of agents) {
       agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
@@ -229,6 +238,7 @@ window.takaBoard = (() => {
         .get(report.taskId)
         .push([formatTime(report.at), escapeHtml(report.body), report.body]);
     }
+    const snapshotTime = new Date();
     rows = tasks.map((t) => {
       const text =
         t.status === "cancelled"
@@ -246,23 +256,16 @@ window.takaBoard = (() => {
       const row = {
         id: t.id,
         number: t.number,
+        readiness: t.status === "pending" ? snapshotEligibility(t, agentIndexes, snapshotTime) : null,
         shortId: escapeHtml(t.id.slice(0, 8)),
         raw: t,
         title: escapeHtml(t.title),
         text: escapeHtml(text),
         messageText: text,
         a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
-        k: [
-          "pending",
-          "in_progress",
-          "waiting_for_input",
-          "completed",
-          "cancelled",
-        ].indexOf(t.status),
+        k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
-        tag: t.projectName
-          ? `<span class="project-label">${icons.get(t.projectId) || ""}${escapeHtml(t.projectName)}</span>`
-          : "",
+        tag: projectLabel(t.projectId, t.projectName ?? ""),
         time: formatTime(t.updatedAt),
         due: t.scheduledAt ? formatTime(t.scheduledAt) : "",
         reports: details.get(t.id) || [],
@@ -285,7 +288,6 @@ window.takaBoard = (() => {
       if (!grouped.has(id)) grouped.set(id, []);
       grouped.get(id).push(row);
     }
-    const tags = new Map(projects.map((p) => [p.id, p.name]));
     plans.length = 0;
     for (const schedule of data.schedules) {
       const all = (grouped.get(schedule.id) || []).sort((a, b) =>
@@ -299,14 +301,13 @@ window.takaBoard = (() => {
       const past = all
         .filter((r) => Date.parse(r.raw.scheduledAt) < day)
         .reverse();
-      const tag = tags.get(schedule.projectId);
       plans.push({
         ...schedule,
         creator: agentIndexes.get(schedule.createdBy),
         when: scheduleText(schedule),
         today,
         runs: [...today, ...past],
-        tag: tag ? `<span class="project-label">${escapeHtml(tag)}</span>` : "",
+        tag: projectLabel(schedule.projectId),
       });
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -778,7 +779,9 @@ window.takaBoard = (() => {
         ? "毎時 " + pad(rule.minute) + " 分"
         : (rule.frequency === "weekly"
             ? "毎週" + " 月火水木金土日"[rule.iso_weekday] + "曜"
-            : "毎日") +
+            : rule.frequency === "monthly"
+              ? (rule.day_of_month === "last" ? "毎月末" : "毎月" + rule.day_of_month + "日")
+              : "毎日") +
           " " +
           pad(rule.hour) +
           ":" +

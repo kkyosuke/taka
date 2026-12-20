@@ -530,7 +530,7 @@ const preferences = (() => {
       ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
       <label>作業・レビューのルール<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
       <small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
-    const reviewFirst = isTag && project && (phone.matches || matchMedia("(pointer: coarse)").matches);
+    const reviewFirst = phone.matches || matchMedia("(pointer: coarse)").matches;
     modal(
       title,
       `<label>${label}<input name="name" maxlength="48" required></label>${colors}`,

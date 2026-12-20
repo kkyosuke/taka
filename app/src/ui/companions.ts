@@ -1,4 +1,4 @@
-import { breeze, glide, spin, spreadWings, type Takeoff, type Celebrate } from "./companion-effects.ts";
+import { breeze, glide, spin, spreadWings, starlight, type Takeoff, type Celebrate } from "./companion-effects.ts";
 
 type Illustration = `/brand/${string}.svg`;
 type Scenery = `/live/${string}.svg`;
@@ -10,6 +10,8 @@ export interface Companion {
   readonly name: string;
   readonly front: Illustration;
   readonly profile: Illustration;
+  // Vertical offset in the 54px courier frame to keep the toes at the paper edge.
+  readonly profileGrip?: number;
   readonly courier?: string;
   readonly greeting: string;
   readonly cheer: string;
@@ -31,7 +33,7 @@ export interface Companion {
 }
 
 export const hayate: Companion = {
-  id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", courier: "courier",
+  id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", profileGrip: 1, courier: "courier",
   greeting: "お疲れさま！", cheer: "やったね！",
   scene: { landscape: "/live/settings-hills.svg", accent: "#164dca", ink: "#133c84" },
   orb: {
@@ -42,7 +44,7 @@ export const hayate: Companion = {
 };
 
 export const nagi: Companion = {
-  id: "nagi", name: "ナギ", front: "/brand/nagi.svg", profile: "/brand/nagi-profile.svg",
+  id: "nagi", name: "ナギ", front: "/brand/nagi.svg", profile: "/brand/nagi-profile.svg", profileGrip: -4,
   greeting: "ひと休みしよう。", cheer: "よく頑張ったね。",
   scene: {
     landscape: "/live/settings-coast.svg", accent: "#007686", ink: "#094d64",
@@ -55,6 +57,20 @@ export const nagi: Companion = {
     horizon: "/live/todo-orb-waves.svg", highlights: "/live/todo-orb-bubbles.svg",
   },
   idle: "sway", takeoff: glide, celebrate: spreadWings,
+};
+
+export const akane: Companion = {
+  id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg", profileGrip: -3.25,
+  greeting: "ひと息つこう！", cheer: "きらっと完了！",
+  scene: {
+    landscape: "/live/settings-flower-field.svg", accent: "#aa275f", ink: "#772145",
+    daylight: "linear-gradient(#ffa9ca, #ffd7d9 55%, #fff1d6)",
+  },
+  orb: {
+    background: "radial-gradient(ellipse at 50% 108%, #ffb2ba, #d74985 56%, #87326a 92%)",
+    horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
+  },
+  idle: "wave", takeoff: starlight, celebrate: spin,
 };
 
 export function createCatalog(characters: readonly Companion[], defaultId: string) {
@@ -72,4 +88,4 @@ export function createCatalog(characters: readonly Companion[], defaultId: strin
   return { options, fallback, resolve, step };
 }
 
-export const catalog = createCatalog([hayate, nagi], hayate.id);
+export const catalog = createCatalog([hayate, nagi, akane], hayate.id);

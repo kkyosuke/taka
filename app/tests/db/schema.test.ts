@@ -1,4 +1,13 @@
+import {
+  accept,
+  accepted,
+  consentHistory,
+  consentStatus,
+  document as legalDocument,
+} from "../../src/server/legal.ts";
 import { manage } from "../../src/server/tasks/identity.ts";
+import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
+import { claimSchedulePush, pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
 import {
@@ -20,6 +29,8 @@ import {
 } from "../../src/server/db/queries.ts";
 import type { taskEvent } from "../../src/server/db/schema/task.ts";
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { configurePush } from "../../src/server/notifications/push.ts";
 import { after, before, test } from "node:test";
 import { readdir, readFile } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -36,7 +47,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP"],
+    d1Databases: ["DB", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -79,6 +90,130 @@ before(async () => {
   await run(
     "INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','one','AI',0),('b','one','AI',0),('c','two','AI',0)",
   );
+});
+
+test("D1 の初期担当は作成時刻を使い、過去の割り振り時刻が不明なものだけ移行から1時間待つ", async () => {
+  const binding = await mf.getD1Database("INBOX_UPGRADE");
+  await migrate(binding, 0, 41);
+  const exec = (statement: string) => binding.prepare(statement).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','inbox@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','AI',0),('b','b','別担当',0)");
+  await exec(`INSERT INTO task(id,board_id,title,description,created_at,created_by,assigned_agent_id,assignment_version,cancelled_at)
+    VALUES ('initial','b','初期','',1,'a','a',0,NULL), ('changed','b','変更','',1,'a','a',1,NULL),
+           ('stopped','b','中止','',1,'a','a',1,2)`);
+  const before = Date.now();
+  await migrate(binding, 42, Infinity);
+  const stamp = await binding.prepare("SELECT assigned_at FROM task WHERE id='changed'").first<number>("assigned_at");
+  assert.ok(stamp && stamp >= before && stamp <= Date.now());
+  const store = createAppDatabase(binding);
+  const ai = { boardId: "b", agentId: "a" };
+  const page = await getPendingActions(store, ai, { limit: 20, offset: 0 }, new Date(stamp + 3_599_999));
+  assert.deepEqual(page.actions.map(a => [a.id, a.reason, a.since.getTime()]), [
+    ["initial", "assigned_overdue", 1], ["changed", "assigned_ready", stamp],
+  ]);
+  assert.equal(page.agent_inbox.assigned_overdue, 1);
+  assert.equal((await agentInbox(store, ai, new Date(stamp + 3_600_000))).assigned_overdue, 2);
+  await exec("UPDATE task SET assigned_agent_id='b' WHERE id='initial'");
+  const peer = await getPendingActions(store, { ...ai, agentId: "b" }, { limit: 1, offset: 0 });
+  assert.equal(peer.actions[0].reason, "assigned_ready");
+  assert.ok(peer.actions[0].since.getTime() >= stamp);
+  assert.equal((await agentInbox(store, ai)).assigned_ready, 1);
+});
+
+test("D1 の既存端末を維持し、1時間未着手の定期タスクを1回だけ配信予約できる", async () => {
+  const binding = await mf.getD1Database("PUSH_UPGRADE");
+  await migrate(binding, 0, 40);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','old@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','AI',0)");
+  await exec("INSERT INTO push_subscription(endpoint,user_id) VALUES ('device','u')");
+  await migrate(binding, 41, Infinity);
+  await exec("INSERT INTO legal_acceptance SELECT 'u',kind,max(version),123 FROM legal_document GROUP BY kind");
+  const store = createAppDatabase(binding);
+  const slot = Math.ceil(Date.now() / 3_600_000) * 3_600_000;
+  const due = slot + 3_600_000;
+  const planAt = (time: number) => saveSchedule(store, { boardId: "b", agentId: "a" }, {
+    title: "朝の点検", brief: { goal: "目的", work: "作業", done: "報告" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: new Date(time + 9 * 3_600_000).getUTCHours(), minute: 0 },
+  }, new Date(time));
+  await planAt(slot - 3 * 3_600_000); // Already overdue before the upgrade.
+  await planAt(slot);
+  assert.deepEqual(await pendingSchedulePush(store, due - 1), []);
+  const [job] = await pendingSchedulePush(store, due);
+  assert.equal(job.job.endpoint, "device");
+  assert.equal(job.job.dueAt, due);
+  assert.ok(await claimSchedulePush(store, job, due));
+  assert.equal(await claimSchedulePush(store, job, due), undefined);
+  assert.deepEqual(await pendingSchedulePush(store, due + 60_000), []);
+  const notice = await takeScheduleNotice(store, { boardId: "b", userId: "u" }, { endpoint: "device" }, due);
+  assert.equal(notice.taskId, job.job.taskId);
+  await exec("DELETE FROM push_subscription");
+  assert.equal(await binding.prepare("SELECT COUNT(*) AS n FROM schedule_push").first("n"), 0);
+});
+
+test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、本人の再同意後に復帰する", async () => {
+  const previous = await mf.getD1Database("LEGAL_UPGRADE");
+  await migrate(previous, 0, 39);
+  await previous.prepare(
+    "INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('owner','A','owner@example.test',0,0)",
+  ).run();
+  await previous.prepare(
+    "INSERT INTO board(id,owner_id,created_at) VALUES ('legacy','owner',0)",
+  ).run();
+  const legal = createAppDatabase(previous);
+  const first = { subject: "owner", terms: 1, privacy: 1, confirmed: ["terms", "privacy"] };
+  await accept(legal, "owner", first);
+  const history = await consentHistory(legal, "owner");
+  const before = await Promise.all([
+    legalDocument(legal, "terms"),
+    legalDocument(legal, "privacy"),
+  ]);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+
+  await migrate(previous, 40, 40);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  const pending = await consentStatus(legal, "owner");
+  assert.deepEqual(
+    pending.map((d) => [d.kind, d.version, d.previouslyAccepted, d.acceptedAt]),
+    [["terms", 2, true, null], ["privacy", 2, true, null]],
+  );
+  for (const original of before) {
+    assert.deepEqual(await legalDocument(legal, original.kind, 1), original);
+    const revised = await legalDocument(legal, original.kind);
+    assert.match(revised.body, /「ハヤテに聞く」/);
+    assert.match(revised.summary, /Gemini|Google/);
+  }
+  const revised = { ...first, terms: 2, privacy: 2 };
+  await assert.rejects(accept(legal, "owner", first), { status: 409 });
+  await assert.rejects(accept(legal, "owner", { ...revised, confirmed: ["terms"] }), { status: 400 });
+  assert.deepEqual(await consentHistory(legal, "owner"), history);
+  await accept(legal, "owner", revised);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  const after = await consentHistory(legal, "owner");
+  assert.equal(after.length, 4);
+  assert.deepEqual(after.filter((record) => record.version === 1), history);
+});
+
+test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const secret = JSON.stringify(
+    generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ format: "jwk" }),
+  );
+  const endpoint = "https://fcm.googleapis.com/wp/synthetic-d1-push";
+  const save = (i: number) => configurePush(appDb, owner, secret, { endpoint: endpoint + i, enabled: true });
+  try {
+    for (let i = 0; i < 5; i++) assert.deepEqual(await save(i), { enabled: true });
+    assert.deepEqual(await save(0), { enabled: true });
+    assert.deepEqual(await configurePush(appDb, owner, secret, { endpoint: endpoint + 0, check: true }), { enabled: true });
+    await assert.rejects(save(5), { status: 409, code: "PUSH_DEVICE_LIMIT" });
+  } finally {
+    await run("DELETE FROM push_subscription WHERE user_id = ? AND endpoint LIKE ?", owner.userId, endpoint + "%");
+  }
 });
 
 test("D1 上で Better Auth が確認コードを照合しセッションを発行する", async () => {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({
@@ -241,7 +242,7 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await expect(page.locator("#board .board-load")).toHaveCount(0);
   await orb.tap();
   const greeting = page.locator(".todo-compact-banner");
-  const bird = greeting.getByRole("button", { name: "ハヤテにもう一度手を振ってもらう" });
+  const bird = greeting.getByRole("button", { name: "ハヤテに声をかける" });
   await expect(bird).toBeVisible();
   await expect(orb.locator(".bird")).toBeHidden();
   await expect(greeting.getByRole("heading")).toHaveText("お疲れさま！");
@@ -260,6 +261,20 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   }
   const wave = bird.locator(".hayate-wave");
   await expect(wave).toHaveCSS("animation-name", "hayate-wave");
+  // The chat dots used to replace these keyframes under the same name.
+  const waveFrames = await wave.evaluate(el => {
+    const animation = el.getAnimations()[0];
+    const frames = (animation.effect as KeyframeEffect).getKeyframes();
+    const original = animation.currentTime;
+    const duration = Number(animation.effect!.getComputedTiming().duration);
+    const samples = [0, .12, .27, .55, .74].map(at => {
+      animation.currentTime = duration * at;
+      return getComputedStyle(el).opacity;
+    });
+    animation.currentTime = original;
+    return { samples, rotates: frames.some(frame => String(frame.transform).includes("rotate(")) };
+  });
+  expect(waveFrames).toEqual({ samples: ["1", "1", "1", "1", "1"], rotates: true });
   await expect(bird.locator(".hayate-lift")).toHaveCSS("animation-name", "hayate-lift");
   const before = await link.boundingBox();
   for (const replay of [() => bird.tap(), () => bird.press("Enter")]) {
@@ -282,9 +297,96 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await expect(bird).toBeVisible();
   expect((await phases(page)).slice(-2)).toEqual(["return", "greet"]);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(bird).toBeDisabled();
-  expect(await greeting.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await expect(bird).toBeEnabled();
+  await expect(bird).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  // Observe the short-lived star in the browser while the click is dispatched.
+  // The CI runner can return from press() after the marker has already expired.
+  await bird.evaluate(el => {
+    document.addEventListener("click", event => {
+      if (!(event.target instanceof Node) || !el.contains(event.target)) return;
+      const banner = el.closest(".todo-compact-banner")!;
+      el.setAttribute("data-test-keyboard-reaction", JSON.stringify({
+        active: el.hasAttribute("data-todo-reacting"),
+        star: getComputedStyle(el, "::after").content,
+        animations: banner.getAnimations({ subtree: true }).length,
+      }));
+    }, { once: true });
+  });
+  await bird.press("Enter");
+  expect(JSON.parse((await bird.getAttribute("data-test-keyboard-reaction"))!)).toEqual({
+    active: true,
+    star: '""',
+    animations: 0,
+  });
+  await expect(bird).not.toHaveAttribute("data-todo-reacting");
   await link.click();
   await expect(page).toHaveURL(/#tasks$/);
   await expect(greeting).toBeHidden();
+});
+
+test("オーブに戻る途中でTodoを開き直しても同じ位置と姿勢から飛ぶ", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.231" });
+  await login(page, "todo-interrupt@example.test");
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.closest(".todo-flight-stage")) animation.pause();
+      return animation;
+    };
+  });
+  await page.locator('nav a[href="#tasks"]').tap();
+  const bird = page.locator(".todo-flight-bird");
+  await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "return");
+  const pose = (ms: number) => bird.evaluate((node, at) => {
+    for (const a of node.getAnimations({ subtree: true })) a.currentTime = at;
+    const box = node.getBoundingClientRect();
+    const face = Array.from(node.querySelectorAll<HTMLElement>("[data-facing]"))
+      .find(el => getComputedStyle(el).opacity === "1");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, size: box.height, face: face?.dataset.facing };
+  }, ms);
+  const mid = await pose(180);
+  expect(mid.face).toBe("right");
+  await capture(page, "orb-return-180ms", "allow");
+  await page.locator("nav .home-icon").tap();
+  await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "greet");
+  const start = await pose(0);
+  expect(start.face).toBe(mid.face);
+  for (const key of ["x", "y", "size"] as const) expect(start[key]).toBeCloseTo(mid[key], 1);
+  await bird.evaluate(el => el.getAnimations()[0].finish());
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+});
+
+test("初回の横絵が失敗しても正面を保ち、通信復帰時に旋回中の横絵を取り直す", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.232" });
+  await login(page, "todo-profile-retry@example.test");
+  const pending = gate();
+  // Keep interception active while the board request is parked. Removing
+  // the last handler can resume every paused Chromium request, including it.
+  let offline = true;
+  await page.route("**/brand/hayate-profile.svg", request => offline ? request.abort() : request.continue());
+  await page.route(route, async request => {
+    await pending.waiting;
+    await request.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/?profile-retry#todo");
+    const stage = page.locator(".todo-flight-stage");
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+    const images = stage.locator('[data-facing="right"], [data-facing="left"]');
+    const sources = () => images.evaluateAll(nodes => nodes.map(node =>
+      (node as HTMLImageElement).naturalWidth ? node.getAttribute("src") : null));
+    await expect.poll(sources).toEqual(["/brand/mascot.svg", "/brand/mascot.svg"]);
+    offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(sources).toEqual(["/brand/hayate-profile.svg", "/brand/hayate-profile.svg"]);
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+  } finally {
+    pending.release();
+  }
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
 });

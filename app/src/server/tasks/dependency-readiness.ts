@@ -1,19 +1,4 @@
-// Shared by owner-facing dependency notices and the dependency graph. This is
-// a read-only view of assignment rules, not permission to claim as the owner.
-export function dependencyEligibility(input: {
-  candidate: unknown;
-  scheduledAt: Date | null;
-  intake: boolean;
-  assignedAgentId: string | null;
-  activeReservation: unknown;
-  hasAgent: unknown;
-}, now: Date) {
-  if (input.scheduledAt && input.scheduledAt > now) return "scheduled";
-  if (input.intake && !input.assignedAgentId) return "intake";
-  if (!input.candidate || (input.assignedAgentId ? !input.activeReservation : !input.hasAgent))
-    return "unavailable";
-  return input.activeReservation ? "reserved" : "available";
-}
+import { snapshotEligibility } from "../../shared/dependency-eligibility.ts";
 
 type SnapshotTask = {
   id: string;
@@ -41,12 +26,7 @@ export function readyPrerequisites(
     const count = counts.get(task.id);
     if (!count || task.status !== "pending" || task.blockedBy.length) return [];
     const assignedAgent = task.assignedAgentId;
-    const eligibility = dependencyEligibility({
-      ...task,
-      candidate: true,
-      activeReservation: assignedAgent && active.has(assignedAgent),
-      hasAgent: active.size > 0,
-    }, now);
+    const eligibility = snapshotEligibility(task, active, now);
     if (eligibility !== "available" && eligibility !== "reserved") return [];
     return [{ id: task.id, count, assignee: assignedAgent ? active.get(assignedAgent) ?? null : null }];
   }).sort((a, b) => b.count - a.count).slice(0, 3);

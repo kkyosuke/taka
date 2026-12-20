@@ -9,15 +9,46 @@ window.takaTodoFlight = (() => {
   const replay = todo.querySelector("#todo-greeting-replay");
   const greeting = todo.querySelector("#todo-greeting-text");
   const companion = window.takaCompanion;
-  function syncReplay() {
-    replay.disabled = reducedMotion.matches;
+  let reaction;
+  function stopReaction() {
+    if (!reaction) return;
+    reaction.motion?.cancel();
+    clearTimeout(reaction.timeout);
+    reaction.button.removeAttribute("data-todo-reacting");
+    reaction = undefined;
   }
-  syncReplay();
-  reducedMotion.addEventListener("change", syncReplay);
-  replay.addEventListener("click", () => {
-    for (const animation of replay.closest(".todo-compact-banner").getAnimations({ subtree: true })) {
-      animation.currentTime = 0;
+  todo.addEventListener("click", (event) => {
+    const button = event.target.closest("#todo-greeting-replay, .todo-perched-react");
+    if (!button?.getClientRects().length || !phone.matches || todo.hidden ||
+        motion || celebration || cards.querySelector(".outgoing") ||
+        document.body.hasAttribute("data-settings-flight") ||
+        document.querySelector("dialog[open]")) return;
+    const image = button === replay
+      ? replay.querySelector(".hayate-lift") : button.previousElementSibling;
+    if (!image) return;
+    prepareProfile();
+    stopReaction();
+    if (button === replay && !reducedMotion.matches) {
+      // Keep the greeting’s existing wave while adding the same hop as the perch.
+      for (const animation of replay.closest(".todo-compact-banner").getAnimations({ subtree: true }))
+        animation.currentTime = 0;
     }
+    button.dataset.todoReacting = "";
+    // The perch is an img, the greeting an inline SVG. Switch the artwork
+    // on the hop's own timeline so cancelling also restores the front.
+    const front = { "--hop-side": "160px", "--hop-front": "center", "--hop-clip": "none" };
+    const profile = { "--hop-side": "center", "--hop-front": "160px", "--hop-clip": "inset(50%)" };
+    const move = reducedMotion.matches ? undefined : image.animate([
+      { translate: "0", rotate: "0deg", scale: "1", easing: "ease-in" },
+      { ...front, translate: "-2px 2px", rotate: "-5deg", scale: "1.06 .9", offset: .16, easing: "ease-out" },
+      { ...profile, translate: "1px -9px", rotate: "-12deg", scale: ".97 1.05", offset: .26, easing: "ease-out" },
+      { ...profile, translate: "8px -17px", rotate: "3deg", scale: "1", offset: .47, easing: "ease-in" },
+      { ...front, translate: "0 1px", rotate: "-2deg", scale: "1.06 .92", offset: .78, easing: "ease-out" },
+      { translate: "0 -2px", rotate: "0deg", scale: ".99 1.02", offset: .9 },
+      { translate: "0", rotate: "0deg", scale: "1" },
+    ], 500);
+    if (move) move.id = "todo-companion-hop";
+    reaction = { button, motion: move, timeout: setTimeout(stopReaction, 620) };
   });
   const birdSize = 54;
   const quiet = [0, 0, 0, 0, 0];
@@ -43,8 +74,38 @@ window.takaTodoFlight = (() => {
   let phase = "";
   let inTodo = false;
   let stage, bird, faces, motion;
+  // A PWA launch can skip the first flight. Fetch the profile before a tap
+  // or pickup and keep the front visible if the image is slow or unavailable.
+  let profileImage;
+  function prepareProfile() {
+    const { profile } = companion.current;
+    if (!phone.matches || reducedMotion.matches) return;
+    if (profileImage?.getAttribute("src") === profile) return profileImage;
+    const image = new Image();
+    profileImage = image;
+    todo.style.removeProperty("--profile-grip");
+    image.onerror = () => {
+      if (image === profileImage) profileImage = undefined;
+    };
+    todo.style.setProperty("--companion-profile", "var(--companion-front)");
+    image.onload = () => {
+      if (image !== profileImage) return;
+      todo.style.setProperty("--companion-profile", `url("${profile}")`);
+      todo.style.setProperty("--profile-grip", (companion.current.profileGrip ?? 0) + "px");
+      for (const face of faces ?? []) {
+        if (face.dataset.facing !== "front") face.src = profile;
+      }
+    };
+    image.src = profile;
+    return image;
+  }
+  prepareProfile();
+  window.addEventListener("online", prepareProfile);
+  cards.addEventListener("submit", prepareProfile, true);
+
   function ensureBird() {
     if (stage) return;
+    prepareProfile();
     stage = document.createElement("div");
     stage.className = "todo-flight-stage";
     stage.setAttribute("aria-hidden", "true");
@@ -54,10 +115,10 @@ window.takaTodoFlight = (() => {
       const image = new Image(birdSize, birdSize);
       image.className = "todo-flight-face";
       image.dataset.facing = side;
-      const companion = window.takaCompanion.current;
-      const view = side === "front" ? "front" : "profile";
-      image.dataset.companionImage = view;
-      image.src = companion[view];
+      // These transient layers own their fallback. A later DOMContentLoaded
+      // repaint of the persistent artwork must not assign an unready URL.
+      image.src = side !== "front" && profileImage?.naturalWidth
+        ? companion.current.profile : companion.current.front;
       image.alt = "";
       image.draggable = false;
       bird.append(image);
@@ -94,9 +155,13 @@ window.takaTodoFlight = (() => {
     });
     animation.id = `todo-flight-${kind}`;
     animation.currentTime = 0;
+    const views = times.map(facing);
     const faceAnimations = faces.map((image, index) => {
-      const flight = image.animate(times.map((time) => ({
-        ...facing(time)[index], offset: time / duration,
+      const flight = image.animate(times.map((time, i) => ({
+        ...views[i][index], offset: time / duration,
+        // Swap silhouettes at the turn without two translucent sets of eyes.
+        easing: views[i + 1] && views[i][index].opacity !== views[i + 1][index].opacity
+          ? "step-end" : "linear",
       })), { duration, fill: "both", iterations: kind === "orbit" ? Infinity : 1 });
       flight.currentTime = 0;
       return flight;
@@ -118,14 +183,47 @@ window.takaTodoFlight = (() => {
       const point = travel(t);
       const u = clamp(t / duration, 0, 1);
       point[0] += bend * Math.sin(Math.PI * u) ** 2;
-      point[3] += 16 * Math.sin(2 * Math.PI * u) ** 3;
+      point[3] += 6 * Math.sin(2 * Math.PI * u) ** 3;
       return point;
     };
   }
   const homePose = () => pose(...center(orb.getBoundingClientRect()), orb.querySelector(".bird").clientHeight / birdSize);
-  const forward = (weight = 1) => [1 - weight, 0, weight].map((opacity) => ({
-    opacity, transform: "none",
-  }));
+  // Images are ordered right, left, front. Keep the head upright on steep
+  // climbs and foreshorten each profile as it turns through the vertical.
+  function viewsFor(direction, pitch = 0, width = 1, front = "none") {
+    return [
+      { opacity: Number(direction === 1), transform: `rotate(${pitch}deg) scaleX(${width})` },
+      { opacity: Number(direction === -1), transform: `rotate(${-pitch}deg) scaleX(${-width})` },
+      { opacity: Number(direction === 0), transform: front },
+    ];
+  }
+
+  function follow(path, duration, { initial, airborne = false, toOrbit = false } = {}) {
+    // Horizontal drift under a quarter pixel per sample is too small to
+    // justify flipping the entire silhouette during a nearly vertical landing.
+    let direction = initial?.[0].opacity ? 1 : initial?.[1].opacity ? -1 : 0;
+    return t => {
+      const u = t / duration;
+      if (initial && t <= 2) return initial;
+      if (toOrbit && t === duration) return viewsFor(1);
+      if (!airborne && u < .09) return viewsFor(0, 0, 1, `scaleX(${1 - u * 1.6})`);
+      if (!toOrbit && u >= .84) {
+        // Open out to brake, compress briefly on contact and recover.
+        const settle = (u - .84) / .16;
+        const squash = .07 * Math.sin(Math.PI * settle) ** 2;
+        return viewsFor(0, 0, 1, `scale(${.88 + .12 * settle + squash},${1 - squash})`);
+      }
+      const [x0, y0] = path(Math.max(0, t - 8));
+      const [x1, y1] = path(Math.min(duration, t + 8));
+      const dx = x1 - x0, dy = y1 - y0;
+      // Level the beak before changing sides so a steep climb cannot
+      // reverse its tilt by 60 degrees in a single frame.
+      const pitch = Math.atan2(dy, Math.abs(dx)) * 20 * Math.min(1, Math.abs(dx) / 1.4);
+      const width = .8 + .2 * Math.min(1, Math.abs(dx) / 3);
+      if (!direction || Math.abs(dx) >= .25) direction = dx < 0 ? -1 : 1;
+      return viewsFor(direction, pitch, width);
+    };
+  }
 
   // Sample the same takeoff path for the trail. It shares the flight stage,
   // so interrupted flights cannot leave particles behind on another screen.
@@ -133,7 +231,7 @@ window.takaTodoFlight = (() => {
     const takeoff = companion.current.takeoff;
     const { duration } = takeoff;
     const path = swoop(homePose(), target, duration, takeoff.bend(innerWidth), velocity);
-    animate(kind, path, duration, t => forward(onArrival ? clamp(3 - 4 * t / duration, 0, 1) : 1), onArrival);
+    animate(kind, path, duration, follow(path, duration, { toOrbit: !!onArrival }), onArrival);
     const trail = document.createElement("div");
     trail.className = "todo-trail";
     bird.before(trail);
@@ -141,7 +239,7 @@ window.takaTodoFlight = (() => {
     Promise.allSettled(trail.getAnimations({subtree:true}).map(a => a.finished)).then(() => trail.remove());
   }
 
-  function launch() {
+  function launch(fromCenter) {
     const top = header.getBoundingClientRect().bottom;
     const bottom = nav.getBoundingClientRect().top || innerHeight;
     const [x] = center(todo.getBoundingClientRect());
@@ -158,20 +256,18 @@ window.takaTodoFlight = (() => {
     const orientation = (t) => {
       const u = 2 * Math.PI * (t % duration) / duration - Math.PI / 2;
       const horizontal = -Math.sin(u), vertical = Math.cos(u);
-      // Near a vertical tangent, swap between two shallow three-quarter
-      // profiles rather than snapping or rotating the mascot upside down.
-      const handing = clamp((horizontal + .36) / .72, 0, 1);
-      const weight = handing * handing * (3 - 2 * handing);
-      const width = .80 + .20 * Math.abs(horizontal);
-      const bank = 22 * vertical;
-      return [
-        { opacity: weight, transform: `rotate(${bank}deg) scaleX(${width})` },
-        { opacity: 1 - weight, transform: `rotate(${-bank}deg) scaleX(${-width})` },
-        { opacity: 0, transform: "none" },
-      ];
+      const pitch = 22 * vertical * Math.min(1, Math.abs(horizontal) / .22);
+      return viewsFor(horizontal < 0 ? -1 : 1, pitch, .78 + .22 * Math.abs(horizontal));
     };
     const velocity = [radius * 2 * Math.PI / duration, 0, 0, 16 * Math.PI / duration, 0];
-    flyFromOrb("launch", arc(0), velocity, () => animate("orbit", arc, duration, orientation));
+    const orbit = () => animate("orbit", arc, duration, orientation);
+    if (motion) return redirect("resume", arc(0), velocity, orbit);
+    if (fromCenter) {
+      // Settings and the question dialog return to the static loading bird.
+      const path = bridge(pose(innerWidth / 2, innerHeight / 2, 1), quiet, arc(0), velocity, 240);
+      return animate("resume", path, 240, follow(path, 240, { toOrbit: true }), orbit);
+    }
+    flyFromOrb("launch", arc(0), velocity, orbit);
   }
 
   function currentFlight() {
@@ -205,26 +301,28 @@ window.takaTodoFlight = (() => {
       // A tab switch can already have data. Skip the loading loop.
       return flyFromOrb(kind, contact);
     }
-    // The result may arrive before takeoff finishes. Do not paint the
-    // yet-to-be-flown part of the loading path after changing destination.
+    redirect(kind, contact);
+  }
+
+  // Reuse the same stage on a direction change. Read the exact rendered pose
+  // before moving the layer between Todo and the viewport.
+  function redirect(kind, contact, endSpeed = quiet, onArrival) {
     stage.querySelector(".todo-trail")?.remove();
     const [start, velocity] = currentFlight();
-    const duration = clamp(180 + Math.hypot(x - start[0], y - start[1]) * .36, 240, 400);
+    const distance = Math.hypot(contact[0] - start[0], contact[1] - start[1]);
+    const duration = clamp(180 + distance * .36, 240, 400);
     const views = faces.map((image) => {
       const style = getComputedStyle(image);
       return { opacity: Number(style.opacity), transform: style.transform };
     });
-    const orientation = (time) => {
-      const u = clamp((time / duration - .35) / .53, 0, 1);
-      const turn = u * u * (3 - 2 * u);
-      return views.map(({ opacity, transform }, i) => ({
-        opacity: i === 2 ? turn : opacity * (1 - turn), transform,
-      }));
-    };
-    // Neither result is delayed or moved. The front-facing image on the
-    // real card / greeting replaces the flight at the exact final pose.
-    animate(kind,
-      bridge(start, velocity, contact, quiet, duration), duration, orientation);
+    // Keep all three starting opacities, even when a fast result interrupts
+    // takeoff before the first profile is visible.
+    const path = bridge(start, velocity, contact, endSpeed, duration);
+    const parent = kind === "return" ? document.body : todo;
+    if (stage.parentNode !== parent) parent.append(stage);
+    animate(kind, path, duration, follow(path, duration, {
+      initial: views, airborne: true, toOrbit: kind === "resume",
+    }), onArrival);
   }
 
   let celebration;
@@ -254,6 +352,7 @@ window.takaTodoFlight = (() => {
   // The courier has left the viewport with the reply. Sweep back from the
   // same edge, bank past the perch and settle at the real target position.
   function afterCard(sending) {
+    stopReaction();
     if (!phone.matches || reducedMotion.matches || document.hidden || todo.hidden ||
         detailIsOpen() || motion || document.querySelector("dialog[open]")) return;
     const perch = destination("card");
@@ -265,25 +364,19 @@ window.takaTodoFlight = (() => {
     const contact = pose(x, y, rect.width / birdSize);
     const top = header.getBoundingClientRect().bottom + 37;
     if (paused) {
-      animate("paused", swoop(pose(x, top), contact, 340, 38), 340, () => forward());
+      const path = swoop(pose(x, top), contact, 340, 38);
+      animate("paused", path, 340, follow(path, 340));
       return;
     }
 
     // Return below the greeting so the message stays readable.
     const start = pose(innerWidth + 42, y + 58, 1.18, 10);
     const turn = pose(x - Math.min(48, innerWidth * .12), Math.max(top, y - 18), 1.24, -12);
-    const speed = [0, .23, 0, .08, 0];
+    const speed = [0, .16, 0, .08, 0];
     const inbound = bridge(start, [-.64, -.36, 0, 0, 0], turn, speed, 380);
     const settle = bridge(turn, speed, contact, quiet, 310);
-    function facing(t) {
-      const front = clamp((t - 230) / 50, 0, 1);
-      return [
-        { opacity: 0, transform: "none" },
-        { opacity: 1 - front, transform: "scaleX(-1)" },
-        { opacity: front, transform: "none" },
-      ];
-    }
-    animate(perch ? "land" : "greet", t => t < 380 ? inbound(t) : settle(t - 380), 690, facing, () => {
+    const path = t => t < 380 ? inbound(t) : settle(t - 380);
+    animate(perch ? "land" : "greet", path, 690, follow(path, 690, { airborne: true }), () => {
       clearFlight();
       if (sending && !perch) celebrate();
     });
@@ -291,40 +384,66 @@ window.takaTodoFlight = (() => {
 
   // Called before routing hides Todo, while the current bird can still be measured.
   function leave() {
+    stopReaction();
     stopCelebrating();
     if (!inTodo || !phone.matches || reducedMotion.matches || document.hidden || detailIsOpen()) return;
+    phase = "";
+    if (motion) return redirect("return", homePose());
     // Editing a reply stops the flight, but the perched bird is still there.
     const resting = todo.hasAttribute("data-todo-compact")
-      ? replay.querySelector(".hayate-lift") : destination("card");
+      ? replay.querySelector(".hayate-lift") : destination("card") || cards.querySelector(".paused img");
     const rect = resting?.getBoundingClientRect();
-    const from = motion ? currentFlight()[0] : rect?.width && pose(...center(rect), rect.width / birdSize);
-    clearFlight();
-    phase = "";
+    const from = rect?.width && pose(...center(rect), rect.width / birdSize);
     if (!from || from[1] < 0 || from[1] > innerHeight) return;
     const path = swoop(from, homePose(), 480, Math.min(90, innerWidth * .23));
-    animate("return", path, 480, () => forward());
+    animate("return", path, 480, follow(path, 480));
     document.body.append(stage);
   }
 
+  function takeOver() {
+    const bounds = bird?.getBoundingClientRect();
+    stopReaction();
+    stopCelebrating();
+    clearFlight();
+    phase = "";
+    return bounds;
+  }
+
+  let resumeAtCenter = false;
+  function resumeLoading() {
+    if (!todo.hidden && !motion && cards.dataset.todoState === "loading") {
+      phase = "";
+      resumeAtCenter = true;
+    }
+    update();
+  }
+
   function render() {
+    const fromCenter = resumeAtCenter;
+    resumeAtCenter = false;
     const entering = !inTodo && !todo.hidden;
     inTodo = !todo.hidden;
-    if (window.takaPwaStartup?.suppressTodoFlight?.()) return;
-    const enabled = phone.matches && !reducedMotion.matches && !document.hidden;
-    if (!inTodo && enabled && stage?.dataset.phase === "return") return;
-    if (stage?.dataset.phase === "return") clearFlight();
-    const allowed = enabled && inTodo && !answered && !detailIsOpen() &&
-      !document.body.hasAttribute("data-settings-flight") &&
+    const suppress = window.takaPwaStartup?.suppressTodoFlight?.();
+    if (!phone.matches || reducedMotion.matches || document.hidden ||
+        document.body.hasAttribute("data-settings-flight")) {
+      takeOver();
+      return;
+    }
+    if (suppress || (!inTodo && stage?.dataset.phase === "return")) return;
+    const allowed = inTodo && !answered && !detailIsOpen() &&
       !document.querySelector("dialog[open]") &&
       !cards.contains(document.activeElement) && !document.body.classList.contains("todo-keyboard-open");
     const next = !allowed ? "" : cards.dataset.todoState === "loading" ? "loading"
       : cards.querySelector(".deck:not(.outgoing) article.card") ? "card"
       : todo.hasAttribute("data-todo-compact") ? "zero" : "";
     if (next !== "zero") stopCelebrating();
-    if (phase === next) return;
+    if (phase === next) {
+      if (stage?.dataset.phase === "return") clearFlight();
+      return;
+    }
     const arriving = entering || (phase === "loading" && motion);
     phase = next;
-    if (next === "loading") launch();
+    if (next === "loading") launch(fromCenter);
     else if (next && arriving) land(next);
     else clearFlight();
   }
@@ -345,11 +464,17 @@ window.takaTodoFlight = (() => {
   // Android's toolbar changes the visual viewport mid-flight. The fixed
   // layer and all path coordinates are in the layout viewport; do not cancel
   // a flight on a toolbar resize. Actual focus/navigation gets priority.
-  for (const event of [reducedMotion, phone]) event.addEventListener("change", update);
+  for (const event of [reducedMotion, phone]) event.addEventListener("change", () => {
+    stopReaction();
+    prepareProfile();
+    update();
+  });
   document.addEventListener("visibilitychange", update);
   document.addEventListener("taka-companion-change", () => {
+    stopReaction();
     stopCelebrating();
     clearFlight();
+    prepareProfile();
   });
-  return { update, leave, afterCard };
+  return { update, leave, afterCard, resumeLoading, takeOver, prepareProfile, follow, bridge };
 })();

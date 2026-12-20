@@ -365,6 +365,44 @@ main:has(.legal-document) {
   font-size: 13px;
   margin-top: 20px;
 }
+/* Use the board's frame without showing actions that need prior consent. */
+body:has(.legal-form) > .account-shell-header {
+  display: none;
+}
+main:has(.legal-form) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.consent-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  height: auto;
+  padding-block-start: var(--taka-header-safe-top);
+  border-color: var(--taka-header-line);
+}
+.consent-header-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--taka-brand-gap);
+  width: var(--taka-header-width);
+  max-width: var(--taka-header-max);
+  min-height: var(--taka-header-height);
+  padding-inline: var(--taka-header-inset);
+}
+.consent-header-inner img:first-child {
+  width: var(--taka-brand-icon);
+  height: var(--taka-brand-icon);
+}
+.consent-header-inner img:last-child {
+  width: var(--taka-brand-wordmark);
+}
+.consent-content {
+  max-width: 520px;
+  margin: 36px auto;
+  padding-inline: 18px;
+}
 .legal-form h1,
 .legal-form .identity {
   text-align: center;

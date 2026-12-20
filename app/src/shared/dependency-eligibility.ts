@@ -1,0 +1,32 @@
+// Shared by owner-facing dependency notices and the dependency graph. This is
+// a read-only view of assignment rules, not permission to claim as the owner.
+export function dependencyEligibility(input: {
+  candidate: unknown;
+  scheduledAt: Date | null;
+  intake: boolean;
+  assignedAgentId: string | null;
+  activeReservation: unknown;
+  hasAgent: unknown;
+}, now: Date) {
+  if (input.scheduledAt && input.scheduledAt > now) return "scheduled";
+  if (input.intake && !input.assignedAgentId) return "intake";
+  if (!input.candidate || (input.assignedAgentId ? !input.activeReservation : !input.hasAgent))
+    return "unavailable";
+  return input.activeReservation ? "reserved" : "available";
+}
+
+// Apply the same non-dependency conditions to a board snapshot and its browser preview.
+export function snapshotEligibility(
+  task: { scheduledAt: Date | string | null; intake: boolean; assignedAgentId: string | null },
+  active: ReadonlyMap<string, unknown>,
+  now: Date,
+) {
+  return dependencyEligibility({
+    scheduledAt: typeof task.scheduledAt === "string" ? new Date(task.scheduledAt) : task.scheduledAt,
+    intake: task.intake,
+    assignedAgentId: task.assignedAgentId,
+    candidate: true,
+    activeReservation: task.assignedAgentId && active.has(task.assignedAgentId),
+    hasAgent: active.size > 0,
+  }, now);
+}

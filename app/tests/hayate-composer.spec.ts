@@ -1,5 +1,8 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
-import { setup } from "./workflow";
+import { capture, setup } from "./workflow";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ isMobile: true, hasTouch: true, reducedMotion: "reduce" });
 
@@ -59,7 +62,7 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
       const area = (await form.boundingBox())!;
       await page.screenshot({
         path: process.env.TAKA_COMPOSER_EVIDENCE,
-        clip: { x: 0, y: Math.floor(area.y - 36), width, height: 130 },
+        clip: { x: 0, y: Math.floor(area.y - 36), width, height: Math.ceil(area.height + 42) },
         animations: "disabled",
       });
     }
@@ -70,7 +73,9 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     await expect(voice).toHaveCSS("display", "flex");
     const baseline = await layout();
     const [row, input, mic, action] = baseline;
-    expect(input.y + input.height / 2).toBe(mic.y + mic.height / 2);
+    expect(input.height).toBeGreaterThanOrEqual(75);
+    expect(input.y + input.height).toBeLessThanOrEqual(mic.y);
+    await expect(form.getByRole("combobox", { name: "プロジェクト" })).toHaveValue("");
     expect(mic.y).toBe(action.y);
     expect(mic.height).toBe(action.height);
     expect(mic.width).toBeGreaterThanOrEqual(44);
@@ -92,7 +97,16 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     expect(await layout()).toEqual(baseline);
 
     await field.press("Tab");
+    await expect(form.getByRole("combobox", { name: "プロジェクト" })).toBeFocused();
+    await field.press("End");
+    await field.press("Shift+Enter");
+    await expect(field).toHaveValue("今日\n");
+    const picker = form.getByRole("combobox", { name: "プロジェクト" });
+    await picker.focus();
+    await picker.press("Tab");
     await expect(voice).toBeFocused();
+    await field.fill("今日");
+    await voice.focus();
     page.once("dialog", (prompt) => prompt.accept());
     await voice.press("Space");
     await expect(form.getByRole("button", { name: "停止" })).toBeVisible();
@@ -103,8 +117,61 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     expect(await layout()).toEqual(baseline);
     await field.fill("今日の判断待ち");
     await field.press("Enter");
+    await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("資料の仕上がり確認");
     await dialog.getByRole("button", { name: "閉じる" }).tap();
     await expect(dialog).toHaveCount(0);
   });
 }
+
+test("B案の未設定と指定を送信し、確認後だけ選んだプロジェクトに登録する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, "hayate-project-picker");
+  const api = page.request;
+  const origin = new URL(page.url()).origin;
+  const result = await api.post("/api/tasks/projects", {
+    headers: { origin },
+    data: { name: "画面改善", color: "#205bda" },
+  });
+  expect(result.ok()).toBe(true);
+  const project = await result.json();
+  const payloads: (string | undefined)[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/api/tasks/ask") && request.method() === "POST")
+      payloads.push(request.postDataJSON().projectId);
+  });
+  await page.goto("/?project-composer#tasks");
+  const launch = page.locator("#ask-hayate");
+  await launch.click();
+  const dialog = page.locator(".hayate-ask");
+  const field = dialog.getByRole("textbox");
+  const picker = dialog.getByRole("combobox", { name: "プロジェクト" });
+  await expect(picker.getByRole("option", { name: "画面改善" })).toBeAttached();
+  await expect(picker).toHaveValue("");
+  await capture(page, "hayate-project-b-unset");
+  await field.fill("こんにちは");
+  await field.press("Enter");
+  await confirmAsk(dialog);
+  expect(payloads).toEqual([undefined]);
+  await dialog.getByRole("button", { name: "閉じる" }).click();
+  await launch.click();
+  await picker.selectOption(project.id);
+  await capture(page, "hayate-project-b-selected");
+  await field.fill("通知設定を直すタスクを作成して");
+  await field.press("Enter");
+  await confirmAsk(dialog);
+  expect(payloads).toEqual([undefined, project.id]);
+  await expect(picker).toBeHidden();
+  await expect(dialog.locator(".ask-project-context")).toHaveText("画面改善");
+  await expect(dialog.locator(".hayate-task-confirm")).toContainText("プロジェクト： 画面改善");
+  const matching = async () => (await (await api.get("/api/tasks/board")).json()).tasks
+    .filter((t: { title: string }) => t.title === "通知設定を直すタスクを作成して");
+  expect(await matching()).toHaveLength(0);
+  await dialog.getByRole("button", { name: "タスクを作成", exact: true }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "タスクを作成しました" })).toBeVisible();
+  expect(await matching()).toMatchObject([{ projectId: project.id, quickProjectLocked: true }]);
+  await field.fill("ありがとう");
+  await field.press("Enter");
+  await confirmAsk(dialog);
+  expect(payloads).toEqual([undefined, project.id, project.id]);
+});

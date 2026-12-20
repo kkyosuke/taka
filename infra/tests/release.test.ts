@@ -410,7 +410,9 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
       });
       if (path === "/" && process.argv[2] === "prd") {
         return new Response(process.argv[3] === "old-site" ? "private-detail" :
-          '<section id="plugins">codex plugin add taka@taka ' + origin + '/mcp</section>');
+          '<section id="plugins">codex plugin marketplace add kkyosuke/' +
+          (process.argv[3] === "old-marketplace" ? "taka" : "taka-plugin") +
+          '\\ncodex plugin add taka@taka ' + origin + '/mcp</section>');
       }
       if (process.argv[2] !== "dev") return new Response(null, {status:path === "/api/tasks" ? 401 : 200});
       if (process.argv[3] === "unprotected") return new Response(null);
@@ -438,7 +440,7 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   assert.equal(run("dev", "IP_NOT_ALLOWED", 403).status, 1);
   const prd = run("prd", "OK");
   assert.equal(prd.status, 0, prd.stderr);
-  for (const issue of ["old-site", "wrong-issuer", "wrong-resource"]) {
+  for (const issue of ["old-site", "old-marketplace", "wrong-issuer", "wrong-resource"]) {
     const failed = run("prd", issue);
     assert.equal(failed.status, 1, issue);
     assert.match(failed.stderr, /with plugin configuration/);

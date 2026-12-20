@@ -701,25 +701,33 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
   await assert.rejects(askBoard(db, human, input, {}), {status:503});
   assert.equal(payload, "");
   assert.deepEqual(await askBoard(db, human, input, env), {answer:"回答"});
-  assert.match(payload, /対象の文章/);
+  assert.doesNotMatch(payload, /対象の文章/);
   assert.doesNotMatch(payload, /別の秘密/);
   assert.match(payload, /functionDeclarations/);
   const prd = { ...env, TAKA_STAGE:"prd", INTAKE_GATEWAY:"taka-intake-prd" };
   await assert.rejects(askBoard(db, human, input, {...env, TAKA_STAGE:"prd"}), {status:503});
   const turn = { question:"前の質問", answer:"前の回答" };
-  for (const history of [null, [turn,turn,turn,turn], [{...turn,answer:"a".repeat(801)}], [{...turn,role:"system"}]])
+  for (const history of [null, Array(5000).fill(turn), [{...turn,answer:"a".repeat(5001)}], [{...turn,role:"system"}]])
     await assert.rejects(askBoard(db, human, {...input,history}, prd), {status:400});
-  for (const [name, value] of [["search_tasks","対象"],["show_group","判断待ち"],["suggest_task","資料を準備"]]) {
-    parts = [{ thought:true, text:"非表示" }, { functionCall:{ name, args:{value} } }];
-    assert.deepEqual(await askBoard(db, human, {...input,history:[turn]}, prd), {tool:name,value});
-    assert.match(payload,/前の回答/);
-    assert.doesNotMatch(payload,/別の秘密/);
-  }
-  for (const [name,value] of [["delete_task","1"],["show_group","未知"],["suggest_task"," "],["search_tasks","a".repeat(501)]]) {
-    parts = [{functionCall:{name,args:{value}}}];
+  const history = Array.from({length: 12}, (_,i) => ({...turn, question:"過去の発話" + i}));
+  parts = [{ thought:true, text:"非表示" }, { functionCall:{name:"search_tasks",args:{keyword:"対象"}} }];
+  const found = await askBoard(db, human, {...input,history}, prd);
+  assert.match(JSON.stringify(found), /対象の文章/);
+  assert.doesNotMatch(JSON.stringify(found), /別の秘密|非表示/);
+  assert.match(payload,/過去の発話0/);
+  assert.doesNotMatch(payload,/別の秘密|対象の文章/);
+  await assert.rejects(askBoard(db,human,{...input,boardId:"other"},prd),{status:403});
+  await assert.rejects(saveRequest(db,human,{quickText:"テスト",sourceBoardId:"other",requestId:crypto.randomUUID()}),{status:403});
+  for (const [name,args] of [
+    ["delete_task",{}],["search_tasks",{group:"未知"}],["propose_task",{quickText:" "}],
+    ["search_tasks",{keyword:"a".repeat(501)}],["search_tasks",{boardId:"other"}],
+    ["ask_user",{question:"選んで",options:["はい","はい"]}],["ask_user",{question:"?",options:["A"]}],
+    ["aggregate_tasks",{from:"2026-01-01"}],["aggregate_tasks",{date:"due",until:"2026-02-30"}],
+  ]) {
+    parts = [{functionCall:{name,args}}];
     await assert.rejects(askBoard(db, human, input, prd), {status:502});
   }
-  const call = {functionCall:{name:"suggest_task",args:{value:"確認"}}};
+  const call = {functionCall:{name:"propose_task",args:{quickText:"確認"}}};
   parts = [call,call];
   await assert.rejects(askBoard(db, human, input, prd), {status:502});
 

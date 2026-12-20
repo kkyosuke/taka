@@ -87,7 +87,7 @@ test("プラグインの接続手順をスマホとPCからコピーし、拒否
 }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const commands = [
-    "codex plugin marketplace add kkyosuke/taka",
+    "codex plugin marketplace add kkyosuke/taka-plugin",
     "codex plugin add taka@taka",
     "codex mcp login taka",
   ].join("\n");
@@ -105,6 +105,9 @@ test("プラグインの接続手順をスマホとPCからコピーし、拒否
       .click();
     await expect(page).toHaveURL(/#plugins$/);
     const guide = page.locator("#plugins");
+    await expect(
+      guide.getByRole("link", { name: "詳しい接続手順をGitHubで見る" }),
+    ).toHaveAttribute("href", "https://github.com/kkyosuke/taka-plugin#readme");
     await expect(
       guide.getByRole("heading", { name: "AIとつなぐ" }),
     ).toBeInViewport();

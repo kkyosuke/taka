@@ -17,7 +17,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import { priorities } from "@taka/mcp/task-values";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
-import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
@@ -45,12 +45,6 @@ import {
   TaskError,
   type Input,
 } from "./validation.ts";
-
-// Only static enum values go into this expression. Keep the D1 bind budget for filters.
-const priorityOrder = sql`CASE ${task.priority} ${sql.join(
-  priorities.map((priority, index) => sql`WHEN ${priority} THEN ${index}`),
-  sql` `,
-)} ELSE ${priorities.length} END`.inlineParams();
 
 export async function listTasks(
   db: TaskDatabase,
@@ -248,13 +242,14 @@ export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
     .orderBy(asc(project.createdAt));
 }
 
-export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input) {
+export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input, projectId?: string) {
   if (!actor.userId) forbidden();
   fields(input,"q");
   const q = value(input.q,500);
   const matches = await db.select({id:task.id}).from(task)
     .innerJoin(taskEvent,eq(taskEvent.taskId,task.id))
-    .where(and(eq(task.boardId,actor.boardId),sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
+    .where(and(eq(task.boardId,actor.boardId), projectId ? eq(task.projectId, projectId) : undefined,
+      sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
   return [...new Set(matches.map(row => row.id))];
 }
 
@@ -639,18 +634,21 @@ export async function saveRequest(
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const quick = !id && Object.hasOwn(input, "quickText");
+  const fixedQuickProject = quick && Object.hasOwn(input, "projectId");
   // Legacy QUICK clients omitted the choice and still route automatically.
   const autoAssign = quick && input.autoAssign !== false && input.assignedAgentId == null;
   const useGemini = autoAssign && Object.hasOwn(input, "geminiBoardId");
   if (quick) {
-    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign");
+    fields(input, "quickText", "requestId", "geminiBoardId", "assignedAgentId", "autoAssign", "sourceBoardId", "projectId");
+    if ("sourceBoardId" in input && input.sourceBoardId !== boardId) forbidden();
     if ("autoAssign" in input && typeof input.autoAssign !== "boolean") bad();
     if (useGemini && input.geminiBoardId !== boardId) bad();
     const text = value(input.quickText, 10000);
     // Preserve the full brief; use only the first line as a readable title.
     const title = text.split(/\r?\n|\r|\u2028|\u2029/, 1)[0].trim()
       .slice(0, 160).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-    input = { requestId: input.requestId, title, description: text, intake: autoAssign, assignedAgentId: input.assignedAgentId };
+    input = { requestId: input.requestId, title, description: text, intake: autoAssign, assignedAgentId: input.assignedAgentId,
+      ...(fixedQuickProject ? { projectId: input.projectId } : {}) };
   }
   fields(
     input,
@@ -688,6 +686,7 @@ export async function saveRequest(
         requestId,
         intake,
         quickRequest: quick,
+        quickProjectLocked: fixedQuickProject,
         assignedAgentId,
         hayateUntil: autoAssign && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
         hayateDecision: autoAssign && onQuickCreated
@@ -716,7 +715,7 @@ export async function saveRequest(
       saved.quickRequest !== quick ||
       (assignedAgentId !== null && saved.assignedAgentId !== assignedAgentId) ||
       saved.description !== attrs.description ||
-      (!quick && saved.projectId !== (attrs.projectId ?? null)) ||
+      ((!quick || fixedQuickProject) && saved.projectId !== (attrs.projectId ?? null)) ||
       saved.priority !== (attrs.priority ?? "normal") ||
       saved.dueOn !== (attrs.dueOn ?? null) ||
       saved.parentId !== (attrs.parentId ?? null) ||

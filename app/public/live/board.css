@@ -255,7 +255,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   padding: 0;
   border: 0;
   gap: 7px;
-  font-size: 15px;
+  font-size: calc(15px * var(--taka-text-scale, 1));
 }
 /* The heading receives focus on navigation, never on Tab. */
 #w-title:focus { outline: none; }
@@ -400,7 +400,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 .todo-empty-card h2 {
   margin: 0;
   color: #162a4d;
-  font-size: clamp(18px, 2vw, 23px);
+  font-size: calc(clamp(18px, 2vw, 23px) * var(--taka-text-scale, 1));
 }
 .todo-empty-card p {
   margin: 5px 0 1px;
@@ -412,7 +412,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   align-items: center;
   min-block-size: 44px;
   color: #2049af;
-  font-size: .88rem;
+  font-size: calc(.88rem * var(--taka-text-scale, 1));
   font-weight: 600;
 }
 
@@ -423,7 +423,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   padding: 12px 18px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
   line-height: 1.65;
 }
 .plan .schedule-brief {
@@ -437,14 +437,14 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   padding: 14px 18px;
   white-space: pre-wrap;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
 }
 .plan .runs a {
   min-height: 50px;
   height: auto;
   gap: 10px;
   padding-block: 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
 }
 .plan .runs a span:not(.tag) {
   overflow: hidden;
@@ -466,7 +466,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   .plan .runs a {
     padding-inline: 12px;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--taka-text-scale, 1));
   }
   .plan .runs small {
     display: none;
@@ -509,7 +509,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 5px;
-    font-size: 13px;
+    font-size: calc(13px * var(--taka-text-scale, 1));
   }
   #w02 dt {
     display: block;
@@ -793,7 +793,7 @@ dialog:not(.hayate-ask) {
   background: white;
   padding: 11px 12px;
   border-radius: 10px;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--taka-text-scale, 1)));
   font-weight: normal;
   resize: vertical;
 }
@@ -1111,14 +1111,6 @@ taka-install {
   taka-install button:first-child {
     padding: 0 2px 0 8px;
     font-size: 11px;
-  }
-}
-/* Reserve the install label and all three 44px controls without moving
-   the brand when the optional install prompt appears or is dismissed. */
-@media (max-width: 400px) {
-  .bar .brand { gap: 0; }
-  .bar .brand img:last-child {
-    width: clamp(36px, calc(100vw - 348px), 66px);
   }
 }
 @media (max-width: 360px) {
@@ -1888,7 +1880,7 @@ taka-install {
   }
   #list .mobile-task-group-header h2 {
     min-height: 36px;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
   }
   #list .row {
     padding-block: 11px;
@@ -1913,7 +1905,7 @@ taka-install {
   }
   #page-tasks h1, #page-schedules h1, #page-notices h1,
   #settings-content h1, .dependency-header h1 {
-    font-size: 20px;
+    font-size: calc(20px * var(--taka-text-scale, 1));
     line-height: 1.4;
   }
   #page-tasks .task-list-actions {
@@ -1921,7 +1913,7 @@ taka-install {
   }
   .dependency-entry {
     padding-inline: 9px;
-    font-size: 13px;
+    font-size: calc(13px * var(--taka-text-scale, 1));
   }
   #page-schedules #overview {
     padding: 10px 12px;
@@ -1935,7 +1927,7 @@ taka-install {
     object-fit: contain;
   }
   #overview strong {
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
   }
   #plans > .empty, #page-notices .empty {
     background: #ffffffed;
@@ -1952,7 +1944,7 @@ taka-install {
   }
 
   #page-todo #cards .deck h1 {
-    font-size: clamp(17px, 4.8vw, 21px);
+    font-size: calc(clamp(17px, 4.8vw, 21px) * var(--taka-text-scale, 1));
   }
   #cards .deck .author {
     margin-bottom: 8px;
@@ -1962,7 +1954,7 @@ taka-install {
     background: #fff5d6;
   }
   #page-todo #cards .deck .question {
-    font-size: clamp(15px, 4vw, 17px);
+    font-size: calc(clamp(15px, 4vw, 17px) * var(--taka-text-scale, 1));
   }
 }
 
@@ -2068,7 +2060,7 @@ taka-install {
     margin-bottom: 12px;
   }
   #create-heading {
-    font-size: 21px;
+    font-size: calc(21px * var(--taka-text-scale, 1));
     line-height: 44px;
   }
   #create-editor form, #cards .deck .card {
@@ -2128,7 +2120,7 @@ taka-install {
   }
   #w02 .w-info .related { padding: 0 14px; }
   #w02 .task-actions { margin-top: 14px; padding: 8px 12px; }
-  #w02 .reply textarea { font-size: 16px; }
+  #w02 .reply textarea { font-size: max(16px, calc(16px * var(--taka-text-scale, 1))); }
   #w02 .w-summary > .detail-labels:has(> .normal:only-child) { display: none; }
   #cards .todo-context { border-top: 1px solid var(--line); margin-top: 12px; }
   #cards .todo-context summary { width: 100%; }
@@ -2235,7 +2227,7 @@ taka-install {
   border-radius: 16px;
   background: #fffffff2;
   color: #284875;
-  font-size: .87rem;
+  font-size: calc(.87rem * var(--taka-text-scale, 1));
 }
 #work-queue summary { padding: 13px 0; cursor: pointer; font-weight: 650; }
 #work-queue a { display: block; padding: 10px 0; border-top: 1px solid #e6eef9; overflow-wrap: anywhere; }

@@ -1,5 +1,8 @@
+import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
-import { setup } from "./workflow";
+import { setup, capture } from "./workflow";
+
+test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ isMobile: true, hasTouch: true });
 
@@ -14,6 +17,103 @@ async function pressOrb(page: Page) {
   await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await session.detach();
 }
+
+// Pause only the dialog. Background board updates and Todo flight must stay live.
+async function pauseQuestion(page: Page) {
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const effect = animate.call(this, frames, options);
+      if (this.closest(".from-orb")) effect.pause();
+      return effect;
+    };
+  });
+}
+
+async function finishQuestion(page: Page) {
+  await page.locator(".from-orb").evaluate(el => {
+    for (const a of el.getAnimations({ subtree: true })) if (!(a instanceof CSSAnimation)) a.finish();
+  });
+}
+
+async function returnPose(page: Page, ms: number) {
+  return page.locator(".from-orb .ask-bird").evaluate((bird, time) => {
+    const motion = bird.getAnimations().find(a => a.id === "hayate-ask-return")!;
+    motion.currentTime = time;
+    const box = bird.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2, box.height];
+  }, ms);
+}
+
+test("一覧からの初回送信中も送信後も、今の大きさと位置からオーブへ帰る", async ({ page }) => {
+  await setup(page, "orb-chat-return");
+  await page.goto("/?orb-chat-return#tasks");
+  await pauseQuestion(page);
+  const dialog = page.locator(".from-orb");
+  const orb = page.locator("nav .home-icon");
+  for (const midShift of [true, false]) {
+    await pressOrb(page);
+    await finishQuestion(page);
+    await expect(dialog.locator("form")).not.toHaveAttribute("inert");
+    const field = dialog.getByRole("textbox");
+    await field.fill("判断待ち");
+    await field.press("Enter");
+    const bird = dialog.locator(".ask-bird");
+    if (midShift) await bird.evaluate(el => {
+      el.getAnimations().find(a => a.id === "hayate-chat-shift")!.currentTime = 310;
+    });
+    else await finishQuestion(page);
+    const before = (await bird.boundingBox())!;
+    if (midShift) expect(before.height).toBeGreaterThan(100);
+    else expect(before.height).toBeCloseTo(46, 0);
+    await page.keyboard.press("Escape");
+    const start = await returnPose(page, 0);
+    expect(start[0]).toBeCloseTo(before.x + before.width / 2, 0);
+    expect(start[1]).toBeCloseTo(before.y + before.height / 2, 0);
+    expect(start[2]).toBeCloseTo(before.height, 0);
+    if (midShift) await capture(page, "question-return-chat", "allow");
+    const home = (await orb.boundingBox())!;
+    const end = await returnPose(page, 460);
+    expect(end[0]).toBeCloseTo(home.x + home.width / 2, 0);
+    expect(end[1]).toBeCloseTo(home.y + home.height / 2, 0);
+    expect(end[2]).toBeCloseTo(49, 0);
+    await finishQuestion(page);
+    await expect(dialog).toHaveCount(0);
+    await expect(orb.locator(".bird")).toBeVisible();
+  }
+});
+
+test("Todoの読み込み中に質問を閉じると中央の相棒へ戻り、旋回を再開する", async ({ page }) => {
+  await setup(page, "orb-loading-return");
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    await pending;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/?orb-loading-return#todo");
+    const stage = page.locator(".todo-flight-stage");
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+    await pauseQuestion(page);
+    await pressOrb(page);
+    await finishQuestion(page);
+    await expect(stage).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const end = await returnPose(page, 460);
+    const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
+    expect(end[0]).toBeCloseTo(width / 2, 0);
+    expect(end[1]).toBeCloseTo(height / 2, 0);
+    expect(end[2]).toBeCloseTo(54, 0);
+    await finishQuestion(page);
+    await expect(page.locator(".from-orb")).toHaveCount(0);
+    await expect(stage).toHaveAttribute("data-phase", "orbit");
+  } finally {
+    release();
+  }
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+});
 
 test("長押しでオーブから1体が飛び出し、判断待ちを調べて元の一覧に戻る", async ({ page }) => {
   const { ask } = await setup(page, "orb-question");
@@ -34,6 +134,7 @@ test("長押しでオーブから1体が飛び出し、判断待ちを調べて�
   await expect(send).toBeDisabled();
   await field.fill("判断待ち");
   await send.tap();
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("週末のお知らせを準備する");
   await dialog.getByRole("button", {name:"閉じる"}).tap();
   await expect(dialog).toHaveCount(0);
@@ -70,6 +171,7 @@ test("ドラッグは長押しにならず、動きを減らす設定でも質�
   expect(await dialog.evaluate(d => d.getAnimations({subtree:true}).length)).toBe(0);
   await dialog.getByRole("textbox").fill("朝のレポート");
   await dialog.getByRole("textbox").press("Enter");
+  await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -80,14 +182,7 @@ test("離陸はオーブの中心から始まり、入力欄の後に送信ボ�
   await page.goto("/#tasks");
   const orb = page.locator("nav .home-icon");
   const box = (await orb.boundingBox())!;
-  await page.evaluate(() => {
-    const animate = Element.prototype.animate;
-    Element.prototype.animate = function (frames, options) {
-      const animation = animate.call(this, frames, options);
-      if (this.closest(".from-orb")) animation.pause();
-      return animation;
-    };
-  });
+  await pauseQuestion(page);
   await pressOrb(page);
   const dialog = page.locator(".from-orb");
   const bird = dialog.locator(".ask-bird");
@@ -142,14 +237,7 @@ test("Todoの長押しは上の1体から始まり、飛行途中のEscでも元
     expect(a!.y + a!.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
     expect(Math.abs(a!.height - b.height)).toBeLessThan(2);
   };
-  await page.evaluate(() => {
-    const animate = Element.prototype.animate;
-    Element.prototype.animate = function (frames, options) {
-      const effect = animate.call(this, frames, options);
-      if (this.closest(".from-orb")) effect.pause();
-      return effect;
-    };
-  });
+  await pauseQuestion(page);
   const shot = async (name: string) => {
     if (process.env.TAKA_HAYATE_EVIDENCE) {
       await page.screenshot({ path: test.info().outputPath(name + ".png") });
@@ -199,14 +287,7 @@ test("返信0件でも上から往復し、見切れた位置や動きを減ら�
   const orb = page.locator("nav .home-icon");
   await expect(source).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
-  await page.evaluate(() => {
-    const animate = Element.prototype.animate;
-    Element.prototype.animate = function (frames, options) {
-      const effect = animate.call(this, frames, options);
-      if (this.closest(".from-orb")) effect.pause();
-      return effect;
-    };
-  });
+  await pauseQuestion(page);
   const seek = (id: string, ms: number) => dialog.evaluate((el, position) => {
     const animation = el.getAnimations({ subtree: true }).find(a => a.id === position.id)!;
     animation.currentTime = position.ms;
@@ -276,6 +357,7 @@ test.describe("質問画面の空", () => {
       if (light === "evening") await page.screenshot({path:test.info().outputPath("evening.png"), animations:"disabled"});
     }
     await dialog.getByRole("button", { name:"質問する" }).tap();
+    await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("週末のお知らせを準備する");
     const surface = await page.evaluate(() => getComputedStyle(document.querySelector("body > header")!).backgroundColor);
     for (const selector of ["form", "section"]) {

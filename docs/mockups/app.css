@@ -7,7 +7,7 @@
   --blue: #064ac3;
   --line: #dce5f2;
   --tint: #edf4ff;
-  --board-header-offset: 71px;
+  --board-header-offset: calc(var(--taka-header-height) + var(--taka-header-safe-top) + 1px);
 }
 html {
   scroll-padding-block-start: var(--board-header-offset);
@@ -120,7 +120,10 @@ main {
   max-width: 1376px;
 }
 .bar {
-  height: 70px;
+  width: var(--taka-header-width);
+  max-width: var(--taka-header-max);
+  height: var(--taka-header-height);
+  padding-inline: var(--taka-header-inset);
   font-weight: bold;
 }
 nav {
@@ -186,7 +189,7 @@ main {
   margin-bottom: 18px;
 }
 h1 {
-  font-size: 28px;
+  font-size: calc(28px * var(--taka-text-scale, 1));
   letter-spacing: 0.01em;
 }
 time,
@@ -194,7 +197,7 @@ time,
 .meta,
 .hint,
 .due {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   color: var(--muted);
   font-weight: normal;
 }
@@ -210,7 +213,7 @@ time,
   width: 72px;
 }
 .hero strong {
-  font-size: 19px;
+  font-size: calc(19px * var(--taka-text-scale, 1));
 }
 .hero strong b {
   font: bold 27px Arial;
@@ -218,7 +221,7 @@ time,
 }
 .hero small {
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
   margin-top: 5px;
   color: #3d5d8b;
 }
@@ -243,9 +246,14 @@ time,
 #cards,
 #plans {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: start;
+}
+#cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#plans {
+  grid-template-columns: minmax(0, 1fr);
 }
 .card {
   background: white;
@@ -258,10 +266,10 @@ time,
 }
 .cardtitle {
   min-height: 44px;
-  font-size: 19px;
+  font-size: calc(19px * var(--taka-text-scale, 1));
 }
 .cardtitle span {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   color: var(--blue);
   gap: 2px;
   font-weight: bold;
@@ -272,7 +280,7 @@ time,
   width: 16px;
 }
 .author {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   font-weight: bold;
 }
 .author time {
@@ -297,7 +305,7 @@ time,
   border-radius: 3px 13px 13px 13px;
   color: #503b12;
   padding: 13px 16px;
-  font-size: 16px;
+  font-size: calc(16px * var(--taka-text-scale, 1));
   line-height: 1.75;
 }
 .reply {
@@ -313,8 +321,8 @@ select {
 }
 .reply textarea {
   flex: 1;
-  line-height: 22px;
-  font-size: 16px;
+  line-height: max(22px, calc(22px * var(--taka-text-scale, 1)));
+  font-size: max(16px, calc(16px * var(--taka-text-scale, 1)));
   padding: 11px 12px;
   max-height: 155px;
   resize: none;
@@ -433,7 +441,7 @@ input {
 }
 h2 {
   border-bottom: 3px solid var(--pale);
-  font-size: 16px;
+  font-size: calc(16px * var(--taka-text-scale, 1));
   padding: 0 4px 11px;
   margin-bottom: 14px;
 }
@@ -470,14 +478,14 @@ h2 b {
   height: 16px;
 }
 .stack strong {
-  font-size: 16px;
+  font-size: calc(16px * var(--taka-text-scale, 1));
   display: block;
   margin: 11px 0 6px;
 }
 .stack p,
 .row p,
 .task-list-message {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   color: #4f6383;
   line-height: 1.7;
 }
@@ -511,9 +519,6 @@ h2 b {
   font-weight: bold;
   padding: 2px 7px;
 }
-.plan:first-child {
-  grid-column: 1/-1;
-}
 summary {
   list-style: none;
   padding: 18px 22px;
@@ -522,7 +527,7 @@ summary::-webkit-details-marker {
   display: none;
 }
 .plan-title {
-  font-size: 17px;
+  font-size: calc(17px * var(--taka-text-scale, 1));
 }
 .plan-title svg {
   color: var(--muted);
@@ -634,21 +639,16 @@ nav .nav-short-label {
   }
 }
 @media (max-width: 800px) {
-  :root {
-    --board-header-offset: calc(54px + env(safe-area-inset-top));
-  }
-  .bar,
   main {
     width: 100%;
     max-width: 560px;
     padding: 0 16px;
   }
   .bar {
-    height: 56px;
     gap: 7px;
   }
   .brand img:last-child {
-    width: 66px;
+    width: var(--taka-brand-wordmark);
   }
   .demo {
     margin-left: auto;
@@ -883,12 +883,12 @@ nav .nav-short-label {
     margin-bottom: 11px;
   }
   h1 {
-    font-size: 23px;
+    font-size: calc(23px * var(--taka-text-scale, 1));
   }
   time,
   .meta,
   .hint {
-    font-size: 12px;
+    font-size: calc(12px * var(--taka-text-scale, 1));
   }
   .hero {
     padding: 11px 12px;
@@ -896,7 +896,7 @@ nav .nav-short-label {
     border-radius: 15px;
   }
   .hero strong {
-    font-size: 15px;
+    font-size: calc(15px * var(--taka-text-scale, 1));
   }
   .hero strong b {
     font-size: 21px;
@@ -905,7 +905,7 @@ nav .nav-short-label {
     width: 53px;
   }
   .hero small {
-    font-size: 12px;
+    font-size: calc(12px * var(--taka-text-scale, 1));
     margin-top: 3px;
   }
   .tabs {
@@ -915,7 +915,7 @@ nav .nav-short-label {
   .tabs button {
     flex: 1;
     padding: 0 5px;
-    font-size: 13px;
+    font-size: calc(13px * var(--taka-text-scale, 1));
   }
   #cards,
   #plans {
@@ -926,7 +926,7 @@ nav .nav-short-label {
     padding: 5px 15px 16px;
   }
   .cardtitle {
-    font-size: 16px;
+    font-size: calc(16px * var(--taka-text-scale, 1));
   }
   .cardtitle span {
     font-size: 12px;
@@ -937,10 +937,10 @@ nav .nav-short-label {
   .agent {
     width: 25px;
     height: 25px;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
   }
   .question {
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     padding: 10px 13px;
   }
   .reply {
@@ -952,7 +952,7 @@ nav .nav-short-label {
   }
   .reply button {
     height: 44px;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     padding: 0 11px;
   }
   .reply textarea::placeholder {
@@ -1016,7 +1016,7 @@ nav .nav-short-label {
     flex: 1;
   }
   .row strong {
-    font-size: 15px;
+    font-size: calc(15px * var(--taka-text-scale, 1));
   }
   .row p,
   .row .task-list-message {
@@ -1047,7 +1047,6 @@ nav .nav-short-label {
   }
 }
 @media (max-width: 365px) {
-  .bar,
   main {
     padding-left: 10px;
     padding-right: 10px;

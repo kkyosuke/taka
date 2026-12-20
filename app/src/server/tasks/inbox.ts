@@ -1,8 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, inArray, or, sql } from "drizzle-orm";
 import { isPatrol } from "./filters.ts";
-import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import { agent } from "../db/schema/board.ts";
+import { HOUR } from "../schedules/clock.ts";
+import { stalledWork } from "./activity.ts";
+import { forbidden } from "./validation.ts";
 import type { Actor } from "./identity.ts";
 
 // Only the authenticated assignee's latest, still-unacknowledged human reply.
@@ -27,28 +30,94 @@ export async function hasPendingReplies(db: TaskDatabase, actor: Actor) {
   return reply !== undefined;
 }
 
-// Counts only. No task titles, replies or other agents' activity in the signal.
-export async function agentInbox(db: TaskDatabase, actor: Actor) {
+// The order is also the priority of a patrol. Each task has exactly one reason.
+const actions = ["pending_reply", "stalled", "scheduled_overdue", "assigned_overdue", "assigned_ready"] as const;
+type Bucket = typeof actions[number] | "in_progress" | "paused";
+
+function inboxQueries(db: TaskDatabase, actor: Actor, now: Date) {
   const { agentId, boardId } = actor;
-  if (!agentId) return {has_pending_replies:false};
-  const [counts] = await db.select({
-    pending_replies: sql<number>`count(*) filter (where ${ownPendingReply(actor)})`,
-    assigned_ready: sql<number>`count(*) filter (where ${readyCandidate(new Date())}
-      and ${task.assignedAgentId} = ${agentId})`,
-    in_progress: sql<number>`count(*) filter (where ${taskState.status}='in_progress'
-      and ${taskState.assigneeId}=${agentId} and not ${taskState.paused})`,
-    paused: sql<number>`count(*) filter (where ${taskState.status}='in_progress'
-      and ${taskState.assigneeId}=${agentId} and ${taskState.paused})`,
-  }).from(task).innerJoin(taskState,eq(taskState.taskId,task.id))
-    .leftJoin(taskCandidate,eq(taskCandidate.taskId,task.id))
-    .where(and(eq(task.boardId,boardId),sql`(${taskState.assigneeId}=${agentId} or ${task.assignedAgentId}=${agentId})`));
-  return {has_pending_replies: counts.pending_replies > 0,
-    ...Object.fromEntries(Object.entries(counts).filter(([,count])=>count>0))};
+  if (!agentId) forbidden();
+  const reservation = and(eq(task.boardId, boardId), eq(task.assignedAgentId, agentId));
+  const cutoff = now.getTime() - HOUR;
+  const assignedAt = sql`coalesce(${task.assignedAt}, ${task.createdAt})`;
+  // A run may have been generated days before its slot. Only the slot counts.
+  const reason = sql<Bucket>`CASE
+    WHEN ${taskState.status} = 'waiting_for_input' THEN 'pending_reply'
+    WHEN ${taskState.paused} THEN 'paused'
+    WHEN ${stalledWork(now)} THEN 'stalled'
+    WHEN ${taskState.status} = 'in_progress' THEN 'in_progress'
+    WHEN ${task.scheduledAt} <= ${cutoff} THEN 'scheduled_overdue'
+    WHEN ${task.scheduledAt} IS NULL AND ${assignedAt} <= ${cutoff} THEN 'assigned_overdue'
+    ELSE 'assigned_ready' END`;
+  const since = sql<Date>`CASE
+    WHEN ${taskState.status} = 'waiting_for_input' THEN ${taskState.updatedAt}
+    WHEN ${taskState.status} = 'in_progress' THEN ${taskState.stallAt}
+    ELSE coalesce(${task.scheduledAt}, ${assignedAt}) END`.mapWith(task.createdAt);
+
+  const work = db.select({
+    id: task.id, title: task.title, priority: task.priority, version: taskState.version,
+    scheduleId: task.scheduleId, scheduledAt: task.scheduledAt,
+    reason: reason.as("reason"), since: since.as("since"), rank: priorityOrder.as("priority_rank"),
+  }).from(task)
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+    .where(and(eq(task.boardId, boardId), or(
+      ownPendingReply(actor),
+      and(eq(taskState.assigneeId, agentId), eq(taskState.status, "in_progress")),
+      readyCandidate(now, reservation),
+    ))).as("work");
+  const counts = db.select({ reason: work.reason, n: count() }).from(work).groupBy(({ reason }) => reason);
+  return { work, counts };
 }
 
-export async function recordPatrol(db:TaskDatabase, actor:Actor, params:URLSearchParams) {
-  if (!actor.agentId || !isPatrol(params)) return;
-  await db.update(agent).set({lastPatrolAt:new Date()}).where(and(
-    eq(agent.boardId,actor.boardId),eq(agent.id,actor.agentId),
+function summarize(groups: { reason: Bucket; n: number }[]) {
+  const n: Partial<Record<Bucket, number>> = {};
+  for (const group of groups) n[group.reason] = group.n;
+  // Preserve the original totals. The new overdue counts are subsets.
+  const ready = (n.assigned_ready ?? 0) + (n.assigned_overdue ?? 0) + (n.scheduled_overdue ?? 0);
+  const running = (n.in_progress ?? 0) + (n.stalled ?? 0);
+  return {
+    has_pending_replies: !!n.pending_reply,
+    has_pending_actions: !!(n.pending_reply || n.stalled || ready),
+    ...(n.pending_reply && { pending_replies: n.pending_reply }),
+    ...(n.stalled && { stalled_tasks: n.stalled }),
+    ...(n.scheduled_overdue && { scheduled_overdue: n.scheduled_overdue }),
+    ...(n.assigned_overdue && { assigned_overdue: n.assigned_overdue }),
+    ...(ready && { assigned_ready: ready }),
+    ...(running && { in_progress: running }),
+    ...(n.paused && { paused: n.paused }),
+  };
+}
+
+// Routine tool results carry counts only, never titles, IDs or message text.
+export async function agentInbox(db: TaskDatabase, actor: Actor, now = new Date()) {
+  if (!actor.agentId) return summarize([]);
+  return summarize(await inboxQueries(db, actor, now).counts);
+}
+
+export async function getPendingActions(
+  db: TaskDatabase, actor: Actor, { limit, offset }: { limit: number; offset: number }, now = new Date(),
+) {
+  const { work, counts } = inboxQueries(db, actor, now);
+  const order = sql`CASE ${work.reason} ${sql.join(
+    actions.map((action, index) => sql`WHEN ${action} THEN ${index}`), sql` `,
+  )} END`;
+  // One atomic batch for the page and its full counts, with the same cutoff.
+  const [groups, rows] = await db.batch([counts, db.select({
+    id: work.id, title: work.title, priority: work.priority, version: work.version,
+    reason: work.reason, since: work.since, scheduleId: work.scheduleId, scheduledAt: work.scheduledAt,
+  }).from(work).where(inArray(work.reason, [...actions]))
+    .orderBy(order, sql`${work.rank}`, sql`${work.since}`, work.id).limit(limit + 1).offset(offset)]);
+  return {
+    actions: rows.slice(0, limit),
+    nextOffset: rows.length > limit ? offset + limit : null,
+    agent_inbox: summarize(groups),
+  };
+}
+
+export async function recordPatrol(db: TaskDatabase, actor: Actor, params: URLSearchParams | "get_pending_actions") {
+  if (!actor.agentId || (params !== "get_pending_actions" && !isPatrol(params))) return;
+  await db.update(agent).set({ lastPatrolAt: new Date() }).where(and(
+    eq(agent.boardId, actor.boardId), eq(agent.id, actor.agentId),
   ));
 }

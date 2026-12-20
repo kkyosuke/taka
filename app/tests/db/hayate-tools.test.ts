@@ -1,0 +1,219 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { migrateDomain } from "../../scripts/domain.ts";
+import { localDatabase } from "../../src/server/db/local.ts";
+import { askBoard } from "../../src/server/tasks/ask.ts";
+import { boardTools, declarations } from "../../src/server/tasks/hayate-tools.ts";
+import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
+import { saveProject } from "../../src/server/tasks/projects.ts";
+import { recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
+import type { GatewayRun } from "../../src/server/intake-runner/gemini-gateway.ts";
+
+async function fixture(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'), ('v','v@example.test')");
+  migrateDomain(sqlite);
+  const db = localDatabase(sqlite);
+  const owner = (id:string) => resolveActor(db,null,async()=>id);
+  const actor = await owner("u");
+  const add = (title:string) => saveRequest(db,actor,{title,description:"改善のメモ",requestId:crypto.randomUUID()});
+  await saveRequest(db,await owner("v"),{title:"他人の秘密",requestId:crypto.randomUUID()});
+  return { db, actor, add, sqlite };
+}
+
+function provider(parts: object[]) {
+  const queries: string[] = [];
+  const run: GatewayRun = async (request, options) => {
+    queries.push(JSON.stringify(request.query));
+    assert.equal(options.gateway.skipCache, true);
+    assert.equal(options.gateway.collectLog, false);
+    return Response.json({candidates:[{finishReason:"STOP",content:{parts:[parts.shift()]}}]});
+  };
+  return { queries, env:{ TAKA_STAGE:"dev", INTAKE_GATEWAY:"taka-intake-dev", GEMINI_API_KEY:"test",
+    AI:{gateway:()=>({ run })} } };
+}
+const input = { question:"調べて",consent:true };
+
+test("関数定義に質問の下限を反映し、引数が省略できるのは全件検索・集計だけ", async t=>{
+  const {db,actor,add}=await fixture(t);
+  await add("件数を確認");
+  const run=boardTools(db, actor, new Date());
+  const schema=declarations.find(d=>d.name==="ask_user")!.parametersJsonSchema;
+  assert.match(JSON.stringify(schema),/"minItems":2/);
+  for(const {name} of declarations) {
+    const result=await run({name});
+    if (name==="aggregate_tasks" || name==="search_tasks") assert.equal(result?.view?.total,1);
+    else assert.equal(result,undefined);
+  }
+});
+
+test("検索・全件集計・ページ送りは条件を共有し、同じ発話だけ読み取りを再利用", async t => {
+  const { db,actor,add } = await fixture(t);
+  for(let i=0;i<29;i++) await add("依頼"+i);
+  const run = boardTools(db,actor,new Date());
+  const args = {keyword:"改善",unassigned:true,status:"pending"};
+  const first = await run({name:"search_tasks",args});
+  assert.equal(first?.view?.items.length,25);
+  assert.equal(first?.view?.total,29);
+  assert.ok(first?.view?.more);
+  const last = await run({name:"search_tasks",args:{...args,offset:25}});
+  assert.equal(last?.view?.items.length,4);
+  assert.equal(new Set([...first.view.items,...last.view.items].map(t=>t.number)).size,29);
+  await add("追加分");
+  const stats = await run({name:"aggregate_tasks",args:{...args,by:"agent"}});
+  assert.deepEqual(stats?.view?.counts,[{label:"未割当",count:29}]);
+  const next = boardTools(db,actor,new Date());
+  assert.equal((await next({name:"aggregate_tasks",args}))?.view?.total,30);
+  assert.equal((await next({name:"search_tasks",args:{number:1}}))?.view?.items[0].title,"依頼0");
+  assert.equal((await next({name:"search_tasks",args:{keyword:"秘密"}}))?.view?.total,0);
+});
+
+test("ツール結果は署名と呼出IDを保ってモデルへ戻し、検索から詳細、回答まで続ける",async t=>{
+  const {db,actor,add} = await fixture(t);
+  const saved = await add("通知を改善");
+  const {queries,env} = provider([
+    {functionCall:{name:"search_tasks",args:{keyword:"通知",explain:true},id:"a"},thoughtSignature:"opaque"},
+    {functionCall:{name:"get_task",args:{number:1}}},
+    {text:"通知の依頼は #1 です。"},
+  ]);
+  const result=await askBoard(db,actor,input,env);
+  assert.match(JSON.stringify(result),/通知の依頼は #1/);
+  assert.equal(queries.length,3);
+  assert.doesNotMatch(queries[0],/通知を改善/);
+  assert.match(queries[1],/通知を改善/);
+  assert.match(queries[1],/opaque/);
+  assert.match(queries[1],/"functionResponse":\{"name":"search_tasks","id":"a"/);
+  assert.doesNotMatch(queries[1],/改善のメモ/);
+  assert.match(queries[2],/改善のメモ/);
+  assert.doesNotMatch(queries.join(""),/他人の秘密/);
+  assert.ok(!queries.join("").includes(saved.id));
+});
+
+test("選択・自由入力・一言の依頼は確認で停止し、データベースを変更しない",async t=>{
+  const {db,actor}=await fixture(t);
+  for(const [name,args] of [
+    ["ask_user",{question:"どの画面ですか？"}],
+    ["ask_user",{question:"どちらですか？",options:["一覧","通知"]}],
+    ["propose_task",{quickText:"通知をわかりやすくしたい"}],
+  ] as const) {
+    const {env,queries}=provider([{functionCall:{name,args}}]);
+    assert.deepEqual(await askBoard(db,actor,input,env),{tool:name,...args});
+    assert.equal(queries.length,1);
+  }
+  assert.equal((await boardTools(db,actor,new Date())({name:"search_tasks",args:{}}))?.view?.total,0);
+});
+
+test("長い会話は古い発話だけ要約し、参照順と最近の発話を残して次回は再利用", async t=>{
+  const {db,actor}=await fixture(t);
+  const history=Array.from({length:40},(_,i)=>({question:"発話"+i,answer:"例".repeat(710)}));
+  const focus = JSON.stringify({ numbers:[9,4] });
+  const {env,queries}=provider([{text:"最初は通知について相談"}, {text:"2番は #4"}, {text:"続き"}]);
+  const {memory}=await askBoard(db,actor,{...input,history,focus},env);
+  assert.ok(memory && memory.consumed>0 && memory.consumed<history.length);
+  assert.match(queries[0],/発話0/);
+  assert.doesNotMatch(queries[0],/発話39/);
+  assert.match(queries[1],/最初は通知について相談/);
+  assert.match(queries[1],/発話39/);
+  assert.match(queries[1],/\[9,4\]/);
+  assert.doesNotMatch(queries[1],/発話0/);
+  await askBoard(db,actor,{...input,history:history.slice(memory.consumed),summary:memory.summary,focus},env);
+  assert.equal(queries.length,3);
+  assert.match(queries[2],/最初は通知について相談/);
+});
+
+test("繰り返し詳細を求め続ける応答は4回で止まり、存在しない番号で別ボードを参照しない",async t=>{
+  const {db,actor}=await fixture(t);
+  const {env,queries}=provider(Array(6).fill({functionCall:{name:"get_task",args:{number:1}}}));
+  await assert.rejects(askBoard(db,actor,input,env),{status:502});
+  assert.equal(queries.length,4);
+  assert.match(queries[1],/"found":false/);
+  assert.doesNotMatch(queries.join(""),/他人の秘密/);
+});
+
+test("履歴検索のキャッシュは会話・イベントの版・有効期限で分け、同じ条件だけ再利用",async t=>{
+  const {db,actor,add,sqlite}=await fixture(t);
+  const task=await add("案件");
+  const agent=await manage(db,actor,["agents"],"POST",{name:"開発"});
+  assert.ok("id" in agent);
+  const worker={agentId:agent.id,boardId:actor.boardId};
+  await recordEvent(db,worker,task.id,"claim",{});
+  const now=Date.now();
+  t.mock.timers.enable({apis:["Date"],now});
+  const prepare=t.mock.method(sqlite,"prepare");
+  const scans=()=>prepare.mock.calls.filter(({arguments:args})=>String(args[0]).includes("instr(lower(")).length;
+  const search=async(session:string, keyword="進捗")=>{
+    const run=boardTools(db,actor,new Date(),session);
+    return (await run({name:"search_tasks",args:{keyword}}))?.view?.total;
+  };
+  assert.equal(await search("A"),0);
+  assert.equal(await search("A"),0);
+  assert.equal(scans(),1);
+  assert.equal(await search("B"),0);
+  assert.equal(scans(),2);
+  await recordEvent(db,worker,task.id,"progress",{version:1,message:"進捗のお知らせ"});
+  assert.equal(await search("A"),1);
+  assert.equal(scans(),3);
+  assert.equal(await search("A"),1);
+  assert.equal(scans(),3);
+  assert.equal(await search("A","別の検索"),0);
+  assert.equal(scans(),4);
+  t.mock.timers.tick(60_000);
+  assert.equal(await search("A"),1);
+  assert.equal(scans(),5);
+});
+
+test("期間集計は日本時間の半開区間で完了・期限を区別し、担当条件も反映する",async t=>{
+  const {db,actor}=await fixture(t);
+  const agent=await manage(db,actor,["agents"],"POST",{name:"開発"});
+  assert.ok("id" in agent);
+  for(const [index,dueOn] of ["2026-12-20","2026-12-21","2026-12-22"].entries()) {
+    await saveRequest(db,actor,{requestId:crypto.randomUUID(),title:"期限"+index,dueOn,
+      ...(index===1 && {assignedAgentId:agent.id})});
+  }
+  const run=boardTools(db,actor,new Date("2026-12-20T15:00:00Z"));
+  const args={date:"due",from:"2026-12-21",until:"2026-12-22"};
+  const result=await run({name:"aggregate_tasks",args:{...args,by:"agent"}});
+  assert.deepEqual(result?.view?.counts,[{label:"開発",count:1}]);
+  assert.deepEqual(result?.view?.items,(await run({name:"search_tasks",args:{group:"今日の期限"}}))?.view?.items);
+  assert.equal((await run({name:"search_tasks",args:{...args,agent:"開発"}}))?.view?.total,1);
+  assert.equal((await run({name:"aggregate_tasks",args:{...args,unassigned:true}}))?.view?.total,0);
+  assert.equal((await run({name:"aggregate_tasks",args:{...args,date:"completed"}}))?.view?.total,0);
+});
+
+test("ハヤテの対象プロジェクトは検索・集計・直接取得を絞り、別ボードは扱わない", async t => {
+  const { db, actor, add } = await fixture(t);
+  const project = await saveProject(db, actor, { name: "鷹", color: "#205bda" });
+  const other = await resolveActor(db, null, async () => "v");
+  const foreign = await saveProject(db, other, { name: "別のボード", color: "#205bda" });
+  await add("対象外のタスク");
+  const unscoped = boardTools(db, actor, new Date());
+  const outside = (await unscoped({ name: "search_tasks" }))!.view!.items[0];
+  await saveRequest(db, actor, { title: "対象のタスク", projectId: project.id, requestId: crypto.randomUUID() });
+  const scoped = boardTools(db, actor, new Date(), "test", project.id);
+  const first = await scoped({ name: "search_tasks", args: {} });
+  assert.deepEqual(first?.view?.items.map(item => item.title), ["対象のタスク"]);
+  assert.equal((await scoped({ name: "aggregate_tasks" }))?.view?.total, 1);
+  assert.deepEqual((await scoped({ name: "get_task", args: { number: outside.number } }))?.data, { found: false });
+  const { env, queries } = provider([{ functionCall: { name:"search_tasks", args:{} } }]);
+  await assert.rejects(askBoard(db, actor, { ...input, projectId: foreign.id }, env), { status: 404 });
+  assert.equal(queries.length, 0);
+  assert.equal((await askBoard(db, actor, { ...input, projectId: project.id }, env) as { view?: { total: number } }).view?.total, 1);
+  assert.ok(!queries[0].includes(project.id));
+  assert.equal((await boardTools(db, actor, new Date())({ name: "search_tasks" }))?.view?.total, 2);
+});
+
+test("確認後のざっくり依頼は明示プロジェクトを固定し、再送で勝手に変えない", async t => {
+  const { db, actor } = await fixture(t);
+  const first = await saveProject(db, actor, { name: "鷹", color: "#205bda" });
+  const second = await saveProject(db, actor, { name: "別プロジェクト", color: "#205bda" });
+  const payload = { quickText: "通知を修正", requestId: crypto.randomUUID(), autoAssign: false, projectId: first.id };
+  const saved = await saveRequest(db, actor, payload);
+  assert.equal(saved.projectId, first.id);
+  assert.equal(saved.quickProjectLocked, true);
+  assert.equal((await saveRequest(db, actor, payload)).id, saved.id);
+  await assert.rejects(saveRequest(db, actor, { ...payload, projectId: second.id }), { status: 409 });
+  const unset = await saveRequest(db, actor, { quickText: "一般の依頼", requestId: crypto.randomUUID(), autoAssign: false });
+  assert.equal(unset.projectId, null);
+});

@@ -37,6 +37,24 @@ const companionTemplates = `<div id="companion-artwork" hidden>
 </div>`;
 const displaySettings = `<form id="display-settings" hidden>
     <input type="hidden" name="companion">
+    <div class="text-size-control">
+      <label for="text-size-slider">文字サイズ</label><span id="text-size-current" aria-hidden="true">標準</span>
+      <input id="text-size-slider" name="textSize" type="range" min="1" max="5" step="1" value="2"
+        list="text-size-stops" aria-valuetext="標準" aria-describedby="text-size-help">
+      <datalist id="text-size-stops">
+        <option value="1" data-size="small" data-scale=".94" label="小さめ"></option>
+        <option value="2" data-size="standard" data-scale="1" label="標準"></option>
+        <option value="3" data-size="medium" data-scale="1.08" label="やや大きめ"></option>
+        <option value="4" data-size="large" data-scale="1.16" label="大きめ"></option>
+        <option value="5" data-size="largest" data-scale="1.24" label="最大"></option>
+      </datalist>
+      <div class="text-size-endpoints" aria-hidden="true"><span>小さめ</span><span>最大</span></div>
+    </div>
+    <small id="text-size-help">保存すると、この端末の Todo やタスク一覧・詳細などの文字に反映します。</small>
+    <div class="text-size-preview" aria-label="文字サイズのプレビュー">
+      <strong>タスクの確認</strong>
+      <p>確認した内容を担当 AI に返信します。</p>
+    </div>
     <label>スマホの配色<select name="theme">
       <option value="auto">時刻に合わせる（19時〜翌5時は夜）</option>
       <option value="light">ライト</option><option value="dark">ダーク</option>
@@ -135,7 +153,7 @@ const todoCompact = `<div id="todo-compact-status">
     </div>
     <div class="hayate-scene">
       <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <button type="button" id="todo-greeting-replay" data-companion-label="{name}にもう一度手を振ってもらう" aria-label="${defaultArtwork.name}にもう一度手を振ってもらう">
+      <button type="button" id="todo-greeting-replay" data-companion-label="{name}に声をかける" aria-label="${defaultArtwork.name}に声をかける">
         <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.svg}</span></span>
       </button>
     </div>
@@ -181,7 +199,7 @@ ${filterCss}</style>`)
       <script type="module" src="/live/install.js"></script></head>`,
   )
   .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/demo/app.js">')
-  .replace("/demo/data.js", "/live/model.js")
+  .replace('<script src="/demo/data.js">', '<script src="/live/board.bundle.js"></script><script src="/live/model.js">')
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
@@ -306,4 +324,9 @@ execFileSync("bun", [
 execFileSync("bun", [
   "build", "src/ui/companion.ts", "--target=browser", "--format=iife",
   "--production", "--minify", "--outfile=public/live/companion.bundle.js",
+]);
+
+execFileSync("bun", [
+  "build", "src/ui/board.ts", "--target=browser", "--format=iife",
+  "--production", "--minify", "--outfile=public/live/board.bundle.js",
 ]);
