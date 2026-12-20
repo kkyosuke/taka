@@ -888,6 +888,8 @@ window.takaBoard = (() => {
         <span class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></span>`;
           const id = encodeURIComponent(p.id);
           if (!planId) return `<a class="card plan plan-summary" id="plan-${id}" href="#schedules/plan/${id}">${summary}</a>`;
+          const body = scheduleBody(p);
+          const label = p.structuredBrief ? "目的・作業・完了条件" : "作業内容";
           return `<article class="card plan" id="plan-${id}">
         <div class="plan-summary">${summary}</div>
         <div class="plan-tools">
@@ -896,8 +898,10 @@ window.takaBoard = (() => {
           <small>${connection(data.agents[p.creator - 1]).label}</small></a>` : ""}
         <button type="button" class="plan-edit icon-button" aria-label="予定を編集" title="予定を編集" data-edit-plan="${escapeHtml(p.id)}">${actionIcons.edit}</button>
         </div>
-        ${scheduleBody(p)}
         ${planPreview(p.workflow)}
+        ${body ? `<details class="plan-brief"${p.workflow?.steps.length ? "" : " open"}>
+          <summary>${label}</summary>${body}</details>` : ""}
+        <h2 class="plan-history">実行履歴</h2>
         <div class="runs">
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></article>`;
         })
@@ -907,7 +911,11 @@ window.takaBoard = (() => {
     if (markup === lastPlanMarkup) return;
     lastPlanMarkup = markup;
     const runsScroll = container.querySelector(".runs")?.scrollTop ?? 0;
+    const brief = container.querySelector(".plan-brief");
+    const samePlan = selected && brief?.closest("article").id === "plan-" + planId;
     container.innerHTML = markup;
+    const nextBrief = container.querySelector(".plan-brief");
+    if (samePlan && nextBrief) nextBrief.open = brief.open;
     if (selected) {
       container.querySelector(".runs").scrollTop = runsScroll;
       const targets = scheduleBodyTargets(container, selected);

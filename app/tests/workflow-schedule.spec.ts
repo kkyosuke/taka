@@ -43,6 +43,8 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await form.locator("[type=submit]").click();
   const plan = page.locator(".plan");
   await plan.click();
+  await expect(plan.locator(".plan-start")).toContainText("前回の完了を待つ");
+  await expect(plan.locator(".plan-flow strong")).toHaveText(["集計","検算","報告"]);
   const pencil = plan.getByRole("button", { name: "予定を編集" });
   await expect(pencil).toHaveAttribute("title", "予定を編集");
   await expect(pencil).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
@@ -241,4 +243,71 @@ test.describe("定期予定の詳細", () => {
     await expect(page).toHaveURL(/#schedules$/);
     await expect(card).toBeVisible();
   });
+});
+
+test("予定詳細は親の開始条件と工程を分け、本文をキーボードで開閉できる", async ({ page }) => {
+  const { agent, api } = await setup(page, "plan-flow-read");
+  const before = await api("", { title: "資料の準備" }, 201);
+  const steps = ["前日の記録を集める", "集計して差分を確認する", "レポートを共有する"];
+  const long = "記録を確認" + "a".repeat(155);
+  for (const [title, names, deps] of [
+    ["朝のレポート", steps, []],
+    ["個別の点検", [long], [before.id]],
+    ["手順なし", [], []],
+  ] as const) {
+    const response = await page.request.post("/api/tasks/schedules", {
+      headers: { origin: new URL(page.url()).origin },
+      data: {
+        title, agentId: agent.id, time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 7, minute: 0 },
+        brief: { goal: "前日の状況を把握する", work: "対象の記録を確認する", done: "結果を共有する" },
+        workflow: { overlap: "parallel", depends_on: deps, steps: names },
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  await page.reload();
+  await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
+  const card = page.locator("#plans article");
+  const flow = card.getByRole("region", { name: "実行フロー" });
+  const summary = card.locator(".plan-brief > summary");
+  const back = page.getByRole("button", { name: "定期タスク一覧に戻る" });
+  await page.getByRole("link", { name: /朝のレポート/ }).press("Enter");
+  await expect(flow.locator("strong")).toHaveText(steps);
+  await expect(flow.locator("li span")).toHaveText(["01", "02", "03"]);
+  await expect(flow).toContainText("順番に実行");
+  await expect(flow).not.toContainText(/完了|並行|先行/);
+  await expect(card.locator(".schedule-brief")).toBeHidden();
+  await expect(card.getByRole("heading", { name: "実行履歴" })).toBeVisible();
+  await expect(card.locator(".runs")).toContainText("表示できる実行回はありません");
+  for (const width of [390, 1280, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    if (width === 320) {
+      await setDarkMode(page);
+      await page.reload();
+    }
+    await readable(flow.locator("li span").first());
+    await readable(flow.getByText("順番に実行"));
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await capture(page, "recurring-flow-" + width);
+  }
+  await summary.press("Enter");
+  await expect(card.locator(".schedule-brief dt")).toHaveText(["目的", "作業", "完了条件"]);
+  await expect(card.locator(".schedule-brief")).toBeVisible();
+  await capture(page, "recurring-flow-expanded-320");
+  await summary.press("Space");
+  await expect(card.locator(".schedule-brief")).toBeHidden();
+  await back.click();
+  await page.getByRole("link", { name: /個別の点検/ }).click();
+  await expect(card.locator(".plan-start")).toContainText("先行タスク1件の完了を待つ");
+  await expect(flow.locator("strong")).toHaveText([long]);
+  await expect(flow).not.toContainText(/順番に実行|先行/);
+  expect(await flow.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await back.click();
+  await page.getByRole("link", { name: /手順なし/ }).click();
+  await expect(summary).toBeVisible();
+  await expect(flow).toHaveCount(0);
+  await expect(card.locator(".schedule-brief")).toBeVisible();
+  await card.locator(".plan-agent").click();
+  await expect(page).toHaveURL(new RegExp("#mcp/" + agent.id + "$"));
 });

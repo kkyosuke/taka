@@ -55,8 +55,51 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 .project-label img { vertical-align:middle; margin-right:4px; border-radius:4px; object-fit:cover; }
 :is(#list,#board) .deadline.today { color:#744100; background:#ffeca8; font-weight:bold; }
 :is(#list,#board) .deadline.late { color:#a32329; background:#ffe0e1; font-weight:bold; }
-.plan-flow { font-size:13px; margin:10px 16px; overflow-wrap:anywhere; }
-.plan-flow ol { padding-left:22px; margin:6px 0; }
+#plans .plan-start {
+  margin:0 16px 14px; font-size:calc(13px * var(--taka-text-scale,1)); line-height:1.6;
+}
+.plan-start b { margin-right:6px; }
+.plan-flow, .plan-brief, .plan-history { border-top:1px solid var(--line); }
+.plan-flow { padding:16px; overflow-wrap:anywhere; }
+.plan-flow-heading {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;
+}
+#plans .plan-flow-heading h2, #plans .plan-history {
+  margin:0; font-size:calc(16px * var(--taka-text-scale,1)); font-weight:700;
+}
+#plans .plan-flow-heading h2 { padding:0; }
+.plan-flow-heading span {
+  padding:4px 10px; border-radius:20px; background:#e2f2ff; color:#1355ad;
+  font-size:calc(13px * var(--taka-text-scale,1)); font-weight:600;
+}
+.plan-flow ol { list-style:none; margin:14px 0 0; padding:0; }
+.plan-flow li {
+  position:relative; display:grid; grid-template-columns:32px minmax(0,1fr); gap:12px;
+  font-size:calc(15px * var(--taka-text-scale,1)); line-height:1.5;
+}
+.plan-flow li:not(:last-child) { padding-bottom:18px; }
+.plan-flow li:not(:last-child)::after {
+  content:""; position:absolute; top:32px; bottom:0; left:15px; width:2px; background:#bfddfa;
+}
+.plan-flow li span {
+  display:grid; place-items:center; height:32px; border-radius:50%;
+  font-size:14px; font-weight:700; font-variant-numeric:tabular-nums;
+  background:#e2f2ff; color:#1355ad;
+}
+.plan-flow strong { align-self:center; font-weight:600; }
+.plan-brief > summary {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; list-style:none;
+  padding:14px 16px; cursor:pointer; font-weight:600; font-size:calc(14px * var(--taka-text-scale,1));
+}
+.plan-brief > summary::-webkit-details-marker { display:none; }
+.plan-brief > summary::after {
+  content:""; width:8px; height:8px; flex:none; margin-right:4px;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) translate(-2px,-2px);
+}
+.plan-brief[open] > summary::after { transform:rotate(225deg) translate(-2px,-2px); }
+.plan-brief > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+.plan .plan-brief .schedule-description { border:0; padding-top:0; }
+.plan-history { padding:14px 16px; }
 
 @media (max-width:800px) {
   #mobile-sky[data-weather=clear] .mobile-sky__clouds { opacity:.16; }
@@ -122,6 +165,9 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #create-editor footer { background:transparent; border-color:var(--edge); }
     & #plans .plan-edit, & .request-composer .voice-button:not(.voice-active),
     & :is(#w02,#cards) .review-decision .voice-button:not(.voice-active) { color:var(--accent); }
+    & #plans :is(.plan-flow,.plan-brief,.plan-history) { border-color:var(--edge); }
+    & #plans .plan-flow :is(li span,.plan-flow-heading span) { background:#203f66; color:#b5deff; }
+    & #plans .plan-flow li::after { background:#466790; }
     & #plans .runs { background:#10213d; }
     & #plans .runs a:hover, & .tabs button[aria-pressed=false]:hover { background:#23395b; }
     & #plans :is(.schedule-description,.runs a) { border-color:var(--edge); }

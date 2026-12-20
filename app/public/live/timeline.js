@@ -43,11 +43,22 @@ function attachRunSteps(rows) {
 
 function planPreview(flow) {
   if (!flow) return "";
-  return `<div class="plan-flow">
-    <b>実行順</b> · ${flow.overlap === "serial" ? "前回の完了を待つ" : "並行実行可"}
-    ${flow.depends_on.length ? " · 先行 " + flow.depends_on.length + "件" : ""}
-    ${flow.steps.length ? `<ol>${flow.steps.map(name => `<li>${escapeHtml(name)}</li>`).join("")}</ol>` : ""}
-  </div>`;
+  // These conditions gate the parent run. Child tasks always follow array order.
+  const conditions = [
+    flow.depends_on.length && `先行タスク${flow.depends_on.length}件の完了を待つ`,
+    flow.overlap === "serial" && "前回の完了を待つ",
+  ].filter(Boolean);
+  const start = conditions.length
+    ? `<p class="plan-start"><b>開始条件</b> ${conditions.join("、")}</p>` : "";
+  if (!flow.steps.length) return start;
+  return `${start}<section class="plan-flow" aria-labelledby="plan-flow-title">
+    <div class="plan-flow-heading"><h2 id="plan-flow-title">実行フロー</h2>
+      ${flow.steps.length > 1 ? "<span>順番に実行</span>" : ""}
+    </div>
+    <ol role="list">${flow.steps.map((name, index) =>
+      `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(name)}</strong></li>`
+    ).join("")}</ol>
+  </section>`;
 }
 
 function runStops(row) {

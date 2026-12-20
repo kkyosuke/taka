@@ -37,3 +37,22 @@ test("明示的な先行と前回待ちを区別し、同じ親の工程だけ�
     [["先行","external"],["前回待ち","previous"],["工程 1","child"],["工程 2",undefined]]);
   assert.equal(run.stops[3].fallback,"報告 · 未生成");
 });
+
+test("予定の親の開始条件と、子の作成順を切り分ける", () => {
+  const preview = runInNewContext(readFileSync("public/live/timeline.js","utf8")+"\nplanPreview", {
+    escapeHtml: (s: string) => s.replaceAll("<", "&lt;"),
+  });
+  const empty = { overlap:"parallel", depends_on:[], steps:[] };
+  assert.equal(preview(null), "");
+  assert.equal(preview(empty), "");
+  const waiting = preview({ ...empty, overlap:"serial", depends_on:["a","b"] });
+  assert.match(waiting, /先行タスク2件の完了を待つ、前回の完了を待つ/);
+  assert.doesNotMatch(waiting, /実行フロー|順番に実行/);
+  const single = preview({ ...empty, steps:["<img>"] });
+  assert.match(single, /01.*&lt;img>/);
+  assert.doesNotMatch(single, /<img>|順番に実行|開始条件/);
+  const full = preview({ ...empty, steps:Array.from({length:20}, (_, i) => "処理" + i) });
+  assert.match(full, /順番に実行/);
+  assert.match(full, /09.*処理8.*10.*処理9.*20.*処理19/);
+  assert.doesNotMatch(full, /並行|前回|完了/);
+});
