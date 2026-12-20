@@ -105,7 +105,7 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   await page.goto("/?tools#todo");
   await expect(page.locator("#cards h1")).toBeVisible();
   const dialog = page.locator(".hayate-ask");
-  const field = dialog.locator("form input");
+  const field = dialog.locator("form textarea");
   const submit = async (text:string) => {
     await field.fill(text);
     await field.press("Enter");
@@ -168,8 +168,8 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
   await page.locator("#ask-hayate").click();
   const dialog=page.locator(".hayate-ask");
   const submit=async(text:string)=>{
-    await dialog.locator("form input").fill(text);
-    await dialog.locator("form input").press("Enter");
+    await dialog.locator("form textarea").fill(text);
+    await dialog.locator("form textarea").press("Enter");
     await confirmAsk(dialog);
   };
   await submit("通知を改善したい");
@@ -318,7 +318,7 @@ test("前の会話の遅い作成案を破棄し、開き直した画面は状�
   await page.goto("/?reopen#tasks");
   const dialog=page.locator(".hayate-ask");
   const open=page.locator("#ask-hayate");
-  const field=dialog.locator("form input");
+  const field=dialog.locator("form textarea");
   const start=async (q:string)=>{
     await field.fill(q);
     await field.press("Enter");

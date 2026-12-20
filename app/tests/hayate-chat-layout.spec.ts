@@ -91,7 +91,7 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
   const dialog=page.locator(".hayate-ask");
   const wait=dialog.locator(".hayate-thinking");
   const votes=dialog.getByRole("group",{name:"回答の評価"});
-  const field=dialog.locator("form input");
+  const field=dialog.locator("form textarea");
   const enter=async (pause=false)=>{
     await field.fill("何ができるの？");
     return dialog.evaluate((el,pause)=>{
