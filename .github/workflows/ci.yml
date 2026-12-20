@@ -31,12 +31,12 @@ env:
   WRANGLER_SEND_METRICS: "false"
 
 jobs:
-  verify:
-    if: github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'
-    # Only fresh pushes share a group. Retrying an old run must not cancel a newer push.
-    # Keep cancellation local to verify so an active deployment can finish.
+  # Cancel only the matching job/shard on a newer main push. Re-runs and
+  # manual runs stay isolated, and a deployment in progress must finish.
+  checks:
+    if: &run-checks github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'
     concurrency:
-      group: taka-verify-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
+      group: taka-checks-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -56,20 +56,70 @@ jobs:
           bun-version: 1.4.5
       - &install
         run: bun install --frozen-lockfile
-      - run: bun run lint && bun run typecheck
-      - run: bun run test && bun run build
-      - name: アプリのミューテーションテスト
-        working-directory: app
-        run: node tests/planning-mutations.mjs
-      - run: bun run --cwd mcp test:mutation && bun run --cwd infra test:mutation
-      - run: node_modules/.bin/playwright install --with-deps chromium
-      - run: bun run test:e2e
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
       - run: cd app && ../node_modules/.bin/wrangler d1 migrations apply DB --local
       - &worker
         run: bun run --cwd app build:worker && bun run --cwd app test:worker
       - &pulumi
         run: bash infra/install-cli.sh
       - run: bash infra/test-preview.sh
+
+  mutations:
+    if: *run-checks
+    concurrency:
+      group: taka-mutations-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - name: アプリのミューテーションテスト
+        working-directory: app
+        run: node tests/planning-mutations.mjs
+      - run: bun run --cwd mcp test:mutation
+      - run: bun run --cwd infra test:mutation
+
+  e2e:
+    if: *run-checks
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    concurrency:
+      group: taka-e2e-${{ matrix.shard }}-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - run: node_modules/.bin/playwright install --with-deps chromium
+      - run: bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # Keep the required check visible even if a dependency failed or was skipped.
+  verify:
+    needs: [checks, mutations, e2e]
+    if: >-
+      always() && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: すべての検証が成功したことを確認
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          MUTATIONS: ${{ needs.mutations.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "checks=$CHECKS mutations=$MUTATIONS e2e=$E2E"
+          [[ "$CHECKS" == success && "$MUTATIONS" == success && "$E2E" == success ]]
 
   gateway_check:
     if: >-
