@@ -260,6 +260,20 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   }
   const wave = bird.locator(".hayate-wave");
   await expect(wave).toHaveCSS("animation-name", "hayate-wave");
+  // The chat dots used to replace these keyframes under the same name.
+  const waveFrames = await wave.evaluate(el => {
+    const animation = el.getAnimations()[0];
+    const frames = (animation.effect as KeyframeEffect).getKeyframes();
+    const original = animation.currentTime;
+    const duration = Number(animation.effect!.getComputedTiming().duration);
+    const samples = [0, .12, .27, .55, .74].map(at => {
+      animation.currentTime = duration * at;
+      return getComputedStyle(el).opacity;
+    });
+    animation.currentTime = original;
+    return { samples, rotates: frames.some(frame => String(frame.transform).includes("rotate(")) };
+  });
+  expect(waveFrames).toEqual({ samples: ["1", "1", "1", "1", "1"], rotates: true });
   await expect(bird.locator(".hayate-lift")).toHaveCSS("animation-name", "hayate-lift");
   const before = await link.boundingBox();
   for (const replay of [() => bird.tap(), () => bird.press("Enter")]) {

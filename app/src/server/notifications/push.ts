@@ -1,13 +1,14 @@
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { SignJWT, importJWK } from "jose";
 import type { TaskDatabase } from "../db/queries.ts";
-import { pushSubscription as sub, userRestriction } from "../db/schema/operations.ts";
+import { pushSubscription as sub, schedulePush, userRestriction } from "../db/schema/operations.ts";
 import { board } from "../db/schema/board.ts";
 import { taskState } from "../db/schema/task.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { accepted } from "../legal.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, value, TaskError, type Input } from "../tasks/validation.ts";
+import { claimSchedulePush, pendingSchedulePush, pushTtlSeconds } from "./schedule-push.ts";
 
 async function keys(raw: string) {
   try {
@@ -67,7 +68,7 @@ export async function configurePush(
   if (input.enabled !== true || !secret) bad();
   await keys(secret);
   try {
-    await db.insert(sub).values({ endpoint, userId }).onConflictDoNothing();
+    await db.insert(sub).values({ endpoint, userId, registeredAt: Date.now() }).onConflictDoNothing();
   } catch (error) {
     if (error instanceof Error && String(error.cause ?? error.message).includes("push device limit"))
       throw new TaskError(409, "通知は5台までです。ほかの端末の通知をオフにしてください。");
@@ -99,7 +100,7 @@ async function transmit(
       method: "POST",
       redirect: "manual",
       signal: AbortSignal.timeout(4000),
-      headers: { TTL: "900", Authorization: `vapid t=${token}, k=${publicKey}` },
+      headers: { TTL: String(pushTtlSeconds), Authorization: `vapid t=${token}, k=${publicKey}` },
     });
     await res.body?.cancel().catch(() => {});
     return res.status;
@@ -136,6 +137,19 @@ export async function testPush(
   return { enabled: true };
 }
 
+function retryAt(status: number, attempts: number, now: number) {
+  return (status === 429 || status >= 500) && attempts < 2 ? now + 60_000 * 2 ** attempts : null;
+}
+
+type PushBatch = {
+  db: TaskDatabase;
+  now: number;
+  credentials: () => ReturnType<typeof keys>;
+  origin: string;
+  send: typeof fetch;
+  counts: { sent: number; skipped: number; retry: number; failed: number };
+};
+
 export async function deliverPush(
   db: TaskDatabase,
   secret: string,
@@ -144,6 +158,15 @@ export async function deliverPush(
   now = Date.now(),
 ) {
   const counts = { sent: 0, skipped: 0, retry: 0, failed: 0 };
+  let key: ReturnType<typeof keys> | undefined;
+  const batch = { db, now, credentials: () => key ??= keys(secret), origin, send, counts };
+  // Keep the two queues independent, including when one of their queries fails.
+  const results = await Promise.allSettled([deliverQuestions(batch), deliverReminders(batch)]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  return counts;
+}
+
+async function deliverQuestions({ db, now, credentials, origin, send, counts }: PushBatch) {
   // Read the current snooze before limiting the batch. A shortened or cancelled
   // snooze then takes effect on the next run without rewriting retry times.
   const jobs = await db
@@ -153,8 +176,8 @@ export async function deliverPush(
     .where(and(lte(sub.nextAt, now), or(isNull(snooze.until), lte(snooze.until, new Date(now)))))
     .orderBy(sub.nextAt)
     .limit(5);
-  if (!jobs.length) return counts;
-  const credentials = await keys(secret);
+  if (!jobs.length) return;
+  const signingKeys = await credentials();
   for (const { job } of jobs) {
     if (!job.eventId) continue;
     const own = and(
@@ -189,18 +212,43 @@ export async function deliverPush(
       .where(due)
       .returning({ id: sub.userId });
     if (!claimed) continue;
-    const status = await transmit(target(job.endpoint), credentials, origin, send);
+    const status = await transmit(target(job.endpoint), signingKeys, origin, send);
     if (status === 404 || status === 410) {
       await db.delete(sub).where(own);
       counts.skipped++;
-    } else if ((status === 429 || status >= 500) && job.attempts < 2) {
-      await db
-        .update(sub)
-        .set({ nextAt: now + 60000 * 2 ** job.attempts })
-        .where(own);
-      counts.retry++;
     } else if (status >= 200 && status < 300) counts.sent++;
-    else counts.failed++;
+    else {
+      const nextAt = retryAt(status, job.attempts, now);
+      if (nextAt) {
+        await db.update(sub).set({ nextAt }).where(own);
+        counts.retry++;
+      } else counts.failed++;
+    }
   }
-  return counts;
+}
+
+async function deliverReminders({ db, now, credentials, origin, send, counts }: PushBatch) {
+  const reminders = await pendingSchedulePush(db, now);
+  if (!reminders.length) return;
+  const signingKeys = await credentials();
+  for (const reminder of reminders) {
+    const { job, userId } = reminder;
+    const claimed = await claimSchedulePush(db, reminder, now);
+    if (!claimed) {
+      counts.skipped++;
+      continue;
+    }
+    const status = await transmit(target(job.endpoint), signingKeys, origin, send);
+    if (status === 404 || status === 410) {
+      await db.delete(sub).where(and(eq(sub.endpoint, job.endpoint), eq(sub.userId, userId)));
+      counts.skipped++;
+    } else if (status >= 200 && status < 300) {
+      counts.sent++;
+    } else {
+      const nextAt = retryAt(status, job.attempts, now);
+      await db.update(schedulePush).set({ nextAt, signalAt: null }).where(claimed);
+      if (nextAt) counts.retry++;
+      else counts.failed++;
+    }
+  }
 }

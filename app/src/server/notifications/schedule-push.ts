@@ -1,0 +1,106 @@
+import { and, asc, eq, exists, gt, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { board } from "../db/schema/board.ts";
+import { pushSubscription as sub, schedulePush as queue, userRestriction } from "../db/schema/operations.ts";
+import { task, taskCandidate } from "../db/schema/task.ts";
+import { accepted } from "../legal.ts";
+import { DAY, HOUR } from "../schedules/clock.ts";
+import type { Actor } from "../tasks/identity.ts";
+import { fields, forbidden, value, type Input } from "../tasks/validation.ts";
+
+export const pushTtlSeconds = 900;
+
+// Use the same revision, cancellation, dependency and serial-run rules as the
+// agent inbox. Only occurrences have a scheduled time. Assignment is not a claim.
+function occurrences(db: TaskDatabase, now: number, taskId?: string) {
+  const scope = and(
+    taskId ? eq(task.id, taskId) : undefined,
+    gt(task.scheduledAt, new Date(now - HOUR - DAY)),
+    lte(task.scheduledAt, new Date(now - HOUR)),
+  );
+  return db.select({
+    taskId: task.id, scheduledAt: task.scheduledAt, endpoint: sub.endpoint,
+    boardId: task.boardId, userId: sub.userId,
+  })
+    .from(task)
+    .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+    .innerJoin(board, eq(board.id, task.boardId))
+    .innerJoin(sub, eq(sub.userId, board.ownerId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(and(
+      isNull(userRestriction.userId),
+      isNotNull(task.scheduleId),
+      lte(sub.registeredAt, sql`${task.scheduledAt} + ${HOUR}`),
+      readyCandidate(new Date(now), scope),
+    )).as("unclaimed");
+}
+
+// Catch up after missed ticks, including across JST midnight. Receipts expire
+// only once their slot is outside the discovery window.
+export async function pendingSchedulePush(db: TaskDatabase, now: number) {
+  await db.delete(queue).where(lte(queue.dueAt, now - DAY));
+  // Select and insert in a single statement so unsubscribe cannot race the FK.
+  const slot = occurrences(db, now);
+  const dueAt = sql<number>`${slot.scheduledAt} + ${HOUR}`;
+  const unseen = db.select({
+    taskId: slot.taskId,
+    endpoint: slot.endpoint,
+    dueAt: dueAt.as("due_at"),
+    nextAt: dueAt.as("next_at"),
+    attempts: sql`0`.as("attempts"),
+    signalAt: sql`NULL`.as("signal_at"),
+  })
+    .from(slot)
+    .leftJoin(queue, and(eq(queue.taskId, slot.taskId), eq(queue.endpoint, slot.endpoint)))
+    .where(isNull(queue.taskId))
+    .orderBy(asc(slot.scheduledAt), asc(slot.taskId), asc(slot.endpoint))
+    .limit(10);
+  await db.insert(queue).select(unseen).onConflictDoNothing();
+  return db.select({ job: queue, userId: sub.userId })
+    .from(queue)
+    .innerJoin(sub, eq(sub.endpoint, queue.endpoint))
+    .where(lte(queue.nextAt, now))
+    .orderBy(asc(queue.nextAt), asc(queue.taskId), asc(queue.endpoint))
+    .limit(5);
+}
+
+type Pending = Awaited<ReturnType<typeof pendingSchedulePush>>[number];
+
+export async function claimSchedulePush(db: TaskDatabase, { job, userId }: Pending, now: number) {
+  const same = and(eq(queue.taskId, job.taskId), eq(queue.endpoint, job.endpoint));
+  const due = and(same, eq(queue.attempts, job.attempts), lte(queue.nextAt, now));
+  // Recheck the task and current subscription in the reservation itself.
+  const slot = occurrences(db, now, job.taskId);
+  const valid = db.select({ id: slot.taskId }).from(slot).where(and(
+    eq(slot.endpoint, job.endpoint), eq(slot.userId, userId),
+  ));
+  if (await accepted(db, { userId })) {
+    const [claimed] = await db.update(queue)
+      .set({ nextAt: null, attempts: job.attempts + 1, signalAt: now })
+      .where(and(due, exists(valid)))
+      .returning({ id: queue.taskId });
+    if (claimed) return and(same, eq(queue.attempts, job.attempts + 1));
+  }
+  await db.update(queue).set({ nextAt: null }).where(due);
+}
+
+// Push providers receive an empty signal. Only the signed-in owner on that
+// device can resolve a recent reminder, once, to an internal task link.
+export async function takeScheduleNotice(db: TaskDatabase, actor: Actor, input: Input, now = Date.now()) {
+  if (!actor.userId) forbidden();
+  fields(input, "endpoint");
+  const endpoint = value(input.endpoint, 2048);
+  const slot = occurrences(db, now);
+  const pending = db.select({ id: slot.taskId }).from(slot)
+    .innerJoin(queue, and(eq(queue.taskId, slot.taskId), eq(queue.endpoint, slot.endpoint)))
+    .where(and(
+      eq(slot.userId, actor.userId), eq(slot.boardId, actor.boardId),
+      eq(slot.endpoint, endpoint), gte(queue.signalAt, now - pushTtlSeconds * 1000),
+    ))
+    .orderBy(asc(queue.signalAt), asc(queue.taskId)).limit(1);
+  // Concurrent push events for two different slots must consume different signals.
+  const [taken] = await db.update(queue).set({ signalAt: null })
+    .where(and(eq(queue.endpoint, endpoint), eq(queue.taskId, pending)))
+    .returning({ taskId: queue.taskId });
+  return taken ?? { taskId: null };
+}

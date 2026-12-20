@@ -125,7 +125,9 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
       const bird = el.querySelector(".todo-perched-bird")!.getBoundingClientRect().toJSON();
       const paper = el.querySelector(".card")!.getBoundingClientRect().toJSON();
       const duration = el.querySelector(".parcel")!.getAnimations()[0].effect!.getComputedTiming().duration;
-      return { time: at, bird, paper, duration };
+      const style = getComputedStyle(el.querySelector(".todo-perched-bird")!);
+      return { time: at, bird, paper, duration, profile: style.backgroundImage,
+        side: style.backgroundPositionX, front: style.objectPosition };
     }, time);
     const poses = [];
     for (const time of [0, 100, 204, 220, 236, 500, 690, 875, 1000]) {
@@ -136,6 +138,10 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     }
     const [pickup, early, beforeCrouch, crouch, afterCrouch, lift, liftLate, nearExit, exit] = poses;
     expect(pickup.duration).toBe(1000);
+    expect(pickup.front).toBe("50% 50%");
+    expect(lift.profile).toContain(target === "land" ? "hayate-profile.svg" : "nagi-profile.svg");
+    expect(lift.side).toBe("50%");
+    expect(lift.front).not.toBe(pickup.front);
     expect(pickup.bird.x).toBeCloseTo(start.x, 0);
     expect(pickup.bird.y).toBeCloseTo(start.y, 0);
     expect(pickup.bird.width).toBeCloseTo(start.width, 0);
@@ -161,6 +167,14 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     await expect(birds).toHaveCount(1);
     const landing = target === "land" ? deck.locator(".todo-perched-bird") : greeting;
     await expect(landing).toBeHidden();
+    // Seek the actual trip in both directions, including the last reply.
+    const facing = await stage.evaluate(el => [160, 315, 495, 675].map(at => {
+      for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = at;
+      return Array.from(el.querySelectorAll<HTMLElement>("[data-facing]"))
+        .filter(face => Number(getComputedStyle(face).opacity) > .9)
+        .map(face => face.dataset.facing);
+    }));
+    expect(facing).toEqual([["left"], ["left"], ["right"], ["front"]]);
     const end = await stage.locator(".todo-flight-bird").evaluate((bird) => {
       const flight = bird.getAnimations()[0];
       const frames = (flight.effect as KeyframeEffect).getKeyframes();

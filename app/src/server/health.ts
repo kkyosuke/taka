@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, lte, sql } from "drizzle-orm";
 import type { TaskDatabase } from "./db/queries.ts";
-import { notificationDelivery as mail, pushSubscription as push } from "./db/schema/operations.ts";
+import { notificationDelivery as mail, pushSubscription as push, schedulePush } from "./db/schema/operations.ts";
 import { heartbeat as beats } from "./db/schema/telemetry.ts";
 import { taskState as state } from "./db/schema/task.ts";
 import { DAY, HOUR } from "./schedules/clock.ts";
@@ -55,13 +55,14 @@ export async function jobHealth(db:TaskDatabase, now=Date.now()) {
 
 export async function health(db:TaskDatabase, now=new Date()) {
   const cutoff = now.getTime()-limits.notifications;
-  const [jobs,active,[emails],[web]] = await Promise.all([
+  const [jobs,active,[emails],[web],[reminders]] = await Promise.all([
     jobHealth(db,now.getTime()),
     db.select({status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
       paused:state.paused, stallAt:state.stallAt, pendingProposal})
       .from(state).where(inArray(state.status,["in_progress","waiting_for_input"])),
     db.select({n:count()}).from(mail).where(and(eq(mail.status,"pending"),lte(mail.nextAttemptAt,new Date(cutoff)))),
     db.select({n:count()}).from(push).where(and(sql`${push.eventId} IS NOT NULL`,lte(push.nextAt,cutoff))),
+    db.select({n:count()}).from(schedulePush).where(lte(schedulePush.nextAt, cutoff)),
   ]);
   let waiting=0, stalled=0, longestMs=0;
   for (const item of active) {
@@ -71,5 +72,5 @@ export async function health(db:TaskDatabase, now=new Date()) {
       longestMs=Math.max(longestMs,now.getTime()-item.updatedAt.getTime());
     }
   }
-  return {jobs,waiting,stalled,longestMs,mail:emails.n,push:web.n};
+  return {jobs,waiting,stalled,longestMs,mail:emails.n,push:web.n+reminders.n};
 }

@@ -288,6 +288,13 @@
       "when": 1797721776710,
       "tag": "0040_hayate_legal_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797728217921,
+      "tag": "0041_schedule_push",
+      "breakpoints": true
     }
   ]
 }
