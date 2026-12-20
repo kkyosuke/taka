@@ -1,3 +1,4 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { authenticate } from "./task-client";
@@ -23,9 +24,8 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
     await route.fulfill({response,json:{...await response.json(),hayateUsesGemini:true}});
   });
   await page.goto("/");
-  await expect(page.locator("#ask-hayate")).toBeVisible();
   await page.waitForFunction(() => (window as Window & {takaBoard?:{boardId:()=>string}}).takaBoard?.boardId());
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
   await dialog.getByRole("textbox").fill("今から何を始めよう？");
   await dialog.getByRole("textbox").press("Enter");
@@ -72,10 +72,8 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   const samples:Record<string,unknown>[]=[];
   page.on("request",r=>{if (r.url().endsWith("/api/tasks/signal")) samples.push(r.postDataJSON());});
   await page.goto("/");
-  const open=page.locator("#ask-hayate");
-  await expect(open).toBeVisible();
   await page.waitForFunction(() => (window as Window & {takaBoard?:{boardId:()=>string}}).takaBoard?.boardId());
-  await open.click();
+  await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
   const ask=async(text:string)=>{
     await dialog.getByRole("textbox").fill(text);
@@ -130,7 +128,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   expect(samples).toHaveLength(9);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await open.click();
+  await openHayateShortcut(page);
   await ask("こんにちは！");
   await expect(up).toBeEnabled();
   await expect(dialog.locator("[data-stop],[data-enable]")).toHaveCount(0);
