@@ -234,7 +234,13 @@ export default function AccountContent({
         名前
         <input
           value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
+          onChange={(e) => {
+            setDisplayName(e.target.value);
+            if (editingProfile) {
+              setNotice("");
+              setError("");
+            }
+          }}
           autoComplete="name"
           required
           maxLength={64}
