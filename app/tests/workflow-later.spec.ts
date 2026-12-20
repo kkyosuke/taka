@@ -34,3 +34,44 @@ test("長押しのあとでを再読み込みしても維持し、手動で戻�
   await page.locator("#todo-later button").click();
   await expect(page.locator("#cards h1")).toHaveText("イベント日程を確認");
 });
+
+test("全件があとで確認なら相棒の預かりメモ、返信待ちもあれば元のTodoを出す", async ({ page }) => {
+  const { ask } = await setup(page, "later-note");
+  const first = "Androidで通知端末を保存できない問題を修正する";
+  const second = "設定を変えたときの表示を確認";
+  await ask(first);
+  await ask(second);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-20T02:31:00Z"));
+  await page.goto("/?later-design=1#todo");
+  const postpone = async () => {
+    await page.locator("#cards .later-trigger").click();
+    await page.getByRole("dialog", { name: "あとで確認" }).getByRole("button", { name: "30分後" }).click();
+  };
+  await postpone();
+  await expect(page.locator("#todo-later")).toBeVisible();
+  await expect(page.locator("#todo-later")).not.toHaveAttribute("data-featured");
+  await expect(page.locator("#cards article.card")).toHaveCount(1);
+  await postpone();
+  const panel = page.locator("#todo-later[data-featured]");
+  await expect(panel.getByRole("heading", { name: "預かっておくね。" })).toBeVisible();
+  await expect(panel.getByText("あとで確認　2件")).toBeVisible();
+  await expect(panel.locator("time").first()).toHaveText("今日 12:01");
+  await expect(panel.getByRole("link", { name: first })).toBeVisible();
+  await expect(page.locator("#page-todo > .hero")).toBeHidden();
+  await expect(panel.getByRole("button", { name: "今すぐ戻す" })).toHaveCount(2);
+  await capture(page, "later-note-390");
+  await setDarkMode(page);
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: "今すぐ戻す" })).toHaveCount(2);
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await readable(panel.getByRole("link", { name: first }));
+  await readable(panel.getByRole("button", { name: "今すぐ戻す" }).first());
+  await capture(page, "later-note-night-320");
+  await panel.locator("li").filter({ hasText: first }).getByRole("button", { name: "今すぐ戻す" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator("#cards h1")).toHaveText(first);
+  await expect(page.locator("#todo-later summary")).toContainText("1件");
+});

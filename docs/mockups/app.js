@@ -140,6 +140,8 @@ function renderTodo() {
   $("#inbox").hidden = mobileTodo;
   window.takaTodoFlight?.update();
   if (liveBoard?.showTodoLoading()) {
+    $("#page-todo").removeAttribute("data-todo-later-featured");
+    if ($("#todo-later")) $("#todo-later").hidden = true;
     placeTodoDeckTools(false);
     setTodoReplyHistory(false);
     $("#badge").hidden = true;
