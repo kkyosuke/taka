@@ -30,6 +30,11 @@
 }
 
 @media (max-width: 800px) {
+  /* Data can arrive after land() measured the page. Mask newly inserted
+     artwork too, but only while the startup bird is actually on screen. */
+  body:has(.pwa-startup[data-startup-running]) #page-todo :is(.todo-perched-bird, #todo-greeting-replay svg, .hero img) {
+    opacity: 0 !important;
+  }
   body:has(.pwa-startup:not([hidden])) #page-todo[data-todo-loading]::before {
     visibility: hidden;
   }

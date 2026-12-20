@@ -40,12 +40,15 @@ function setupTodoHawk(icon) {
     !phone.matches || reducedMotion.matches || document.hidden ||
     (window.takaTodoFlight && isTodo()) ||
     document.body.classList.contains("todo-keyboard-open") ||
-    document.activeElement?.matches(".reply :is(textarea, input, select)") ||
+    document.activeElement?.matches("textarea, input, select, [contenteditable=true]") ||
     icon.classList.contains("steering");
   const stopFlight = () => icon.classList.remove("is-flying");
   const fly = () => {
     const pool = moves[icon.dataset.flight];
-    if (blocked() || !pool || icon.classList.contains("is-flying")) return;
+    if (blocked() || !pool || icon.classList.contains("is-flying") || icon.classList.contains("asking")) return;
+    // A return trip can still own the visible bird after the tab changes.
+    if (window.takaTodoFlight && (document.body.hasAttribute("data-settings-flight") ||
+        getComputedStyle(icon.querySelector(".bird")).visibility !== "visible")) return;
     const choices = pool.filter((move) => move !== previousMove);
     previousMove = choices[Math.floor(Math.random() * choices.length)];
     icon.dataset.hawkMotion = previousMove;
@@ -57,7 +60,9 @@ function setupTodoHawk(icon) {
       stopFlight();
       return;
     }
-    if (!isTodo()) return;
+    // On the live board blocked() already excludes Todo, where the orb
+    // is empty. Only the demo keeps its idle bird inside the active tab.
+    if (!window.takaTodoFlight && !isTodo()) return;
     idleTimer = setTimeout(() => {
       fly();
       reschedule();

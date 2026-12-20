@@ -225,7 +225,11 @@
   #page-todo .skip-card { --trip: 760ms; }
   #page-todo .skip-card .hawk { animation: spring-kick var(--trip) both; }
   #page-todo .skip-card .flap { animation: lift .26s ease-in-out 3; }
-  #page-todo .skip-card .bird > .foot { animation: strike var(--trip) both; }
+  /* The legacy courier has a direct .foot. Other birds mark the kicking
+     foot inside the pair so the planted foot stays on the card. */
+  #page-todo .skip-card .kick-foot { transform-box: fill-box; transform-origin: 50% 0; }
+  #page-todo .skip-card .bird > .foot,
+  #page-todo .skip-card .kick-foot { animation: strike var(--trip) both; }
   #page-todo .skip-card .card { animation: kicked-away var(--trip) both; }
   #page-todo .skip-card .hawk::after {
     content: "";
@@ -284,7 +288,10 @@
 }
 @keyframes face-delivery {
   0% { object-position: center; background-position: 60px center; }
-  20%, 100% { object-position: 60px center; background-position: center; }
+  20%, 100% {
+    object-position: 60px center;
+    background-position: center calc(50% + var(--profile-grip, 0px));
+  }
 }
 @keyframes clutch-mobile {
   0% { transform: translateX(-50%); }
@@ -313,8 +320,12 @@
 }
 @keyframes strike {
   0%, 60% { transform: none; }
-  19% { transform: translate(32px, -26px) rotate(-28deg); }
-  32%, 40% { transform: translate(-25px, -6px) rotate(49deg) scale(1.35,1.72); }
+  19% {
+    transform: translate(calc(32 * var(--pose-unit, 1px)), calc(-26 * var(--pose-unit, 1px))) rotate(-28deg);
+  }
+  32%, 40% {
+    transform: translate(calc(-25 * var(--pose-unit, 1px)), calc(-6 * var(--pose-unit, 1px))) rotate(49deg) scale(1.35,1.72);
+  }
 }
 @keyframes kick-flash {
   0%, 27% { opacity: 0; transform: scale(.1); }

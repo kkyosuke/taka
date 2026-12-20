@@ -1,21 +1,33 @@
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./workflow";
 import { login, submitEmailCode } from "./task-client";
 
 const startup = (page: Page) => page.locator(".pwa-startup");
 const todo = (page: Page) => page.locator("#page-todo");
-async function observeLanding(page: Page) {
-  await page.addInitScript(() => {
+async function holdBoard(page: Page) {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    await waiting;
+    await route.continue();
+  }, { times: 1 });
+  return release;
+}
+
+async function observeLanding(page: Page, pause = false) {
+  await page.addInitScript(hold => {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const animation = animate.apply(this, args);
       queueMicrotask(() => {
-        if (animation.id === "pwa-hayate-land")
-          document.documentElement.setAttribute("data-test-startup-landed",
-            document.querySelector(".pwa-startup")?.getAttribute("data-startup-destination") ?? "unknown");
+        if (animation.id !== "pwa-hayate-land") return;
+        if (hold) animation.pause();
+        document.documentElement.setAttribute("data-test-startup-landed",
+          document.querySelector(".pwa-startup")?.getAttribute("data-startup-destination") ?? "unknown");
       });
       return animation;
     };
-  });
+  }, pause);
 }
 
 test("ホーム画面からログイン・同意しても通常画面を操作でき、Todoへ戻る", async ({ page }) => {
@@ -71,6 +83,65 @@ test("起動中の一羽がTodoオーブに着地し、通常の一覧には出�
   await page.goto("/?launch=invalid#tasks");
   await expect(page.locator("#page-tasks")).toBeVisible();
   await expect(startup(page)).toHaveCount(0);
+});
+
+test("オーブへの降下中に取得した挨拶の相棒は、着地まで表示しない", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.215" });
+  await login(page, "pwa-late-greeting@example.test");
+  await observeLanding(page, true);
+  const release = await holdBoard(page);
+  try {
+    await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveAttribute("data-test-startup-landed", "todo-orb");
+    await expect(todo(page)).toHaveAttribute("data-todo-loading", "");
+  } finally { release(); }
+  const art = page.locator("#todo-greeting-replay svg");
+  await expect(todo(page)).toHaveAttribute("data-todo-compact", "");
+  await expect(art).toHaveCSS("opacity", "0");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  if (process.env.TAKA_SCREENSHOTS) {
+    await startup(page).locator("img").evaluate(el => {
+      el.getAnimations().find(a => a.id === "pwa-hayate-land")!.currentTime = 240;
+    });
+    await capture(page, "startup-late-greeting", "allow");
+  }
+  await startup(page).locator("img").evaluate(el => el.getAnimations().forEach(a => a.finish()));
+  await expect(startup(page)).toHaveCount(0);
+  await expect(art).toHaveCSS("opacity", "1");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+});
+
+test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.218" });
+  await login(page, "pwa-pending-flight@example.test");
+  await observeLanding(page, true);
+  const release = await holdBoard(page);
+  try {
+    await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+    await expect(startup(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(startup(page)).toHaveCount(0);
+    await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
+  } finally { release(); }
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+});
+
+test("起動中に初回取得が失敗しても、再試行の待機中は旋回する", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.216" });
+  await login(page, "pwa-retry-flight@example.test");
+  await page.route("**/api/tasks/board", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto("/?launch=home");
+  const retry = page.locator("#cards [data-board-retry]");
+  await expect(retry).toBeVisible();
+  await expect(startup(page)).toHaveCount(0);
+  const release = await holdBoard(page);
+  try {
+    await retry.click();
+    await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
+  } finally { release(); }
+  await expect(page.locator("#todo-greeting-replay")).toBeVisible();
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
 });
 
 test("視差を減らす設定では飛ばず、通常URLもインストール先も保つ", async ({ page }) => {
