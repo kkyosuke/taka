@@ -108,7 +108,18 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   ).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(1);
   await page.locator(".consent-header-inner img").last().evaluate((img: HTMLImageElement) => img.decode());
-  expect(await headerGeometry(page, ".consent-header")).toEqual(desktopHeader);
+  const desktopConsent = await headerGeometry(page, ".consent-header");
+  // Different document shells can place the centered container at a subpixel offset.
+  // The logo dimensions, vertical alignment and icon-to-wordmark gap stay exact.
+  expect(desktopConsent.height).toBe(desktopHeader.height);
+  for (const part of ["icon", "wordmark"] as const) {
+    const { x, ...box } = desktopConsent[part];
+    const { x: expectedX, ...expectedBox } = desktopHeader[part];
+    expect(box).toEqual(expectedBox);
+    expect(Math.abs(x - expectedX)).toBeLessThan(1);
+  }
+  expect(desktopConsent.wordmark.x - desktopConsent.icon.x)
+    .toBe(desktopHeader.wordmark.x - desktopHeader.icon.x);
   expect(
     (
       await api.post("/api/auth/update-user", {
