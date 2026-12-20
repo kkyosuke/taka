@@ -416,6 +416,15 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   font-weight: 600;
 }
 
+#page-schedules:not([data-plan-detail]) .plan-back,
+#page-schedules[data-plan-detail] > :is(#overview, #day-timeline, #active),
+#page-schedules[data-plan-detail] > .title :is(time, #new-plan) {
+  display: none;
+}
+.plan-summary { display: block; padding: 18px 22px; }
+@media (max-width: 800px) {
+  .plan-summary { padding: 14px 15px; }
+}
 .plan .meta {
   justify-content: space-between;
 }

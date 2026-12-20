@@ -13,7 +13,16 @@ function planControls(data) {
   add.innerHTML = actionIcons.add;
   add.className = "icon-button";
   add.onclick = () => editPlan();
-  $("#page-schedules > .title").append(add);
+  const title = $("#page-schedules > .title");
+  title.append(add);
+  const back = document.createElement("button");
+  back.className = "plan-back icon-button";
+  back.setAttribute("aria-label", "定期タスク一覧に戻る");
+  back.innerHTML = actionIcons.back;
+  back.onclick = goBack;
+  title.prepend(back);
+  title.querySelector("h1").id = "plan-heading";
+  title.querySelector("h1").tabIndex = -1;
   $("#plans").addEventListener("click", event => {
     const id = event.target.closest("[data-edit-plan]")?.dataset.editPlan;
     if (id) editPlan(liveBoard.overview()?.schedules.find(p=>p.id===id));

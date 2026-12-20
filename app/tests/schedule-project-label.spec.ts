@@ -30,7 +30,7 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
   }
   await page.goto("/?project-label#schedules");
   const card = page.locator("#plans .plan").filter({ hasText: "プロジェクト付きの毎朝の処理" });
-  const badge = card.locator("summary .project-label");
+  const badge = card.locator(".project-label");
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(badge).toHaveText(name);
