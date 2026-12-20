@@ -1,6 +1,6 @@
 import { readObject, removeObject, stageObject, type AttachmentBucket } from "./storage.ts";
 import { Buffer } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
@@ -109,13 +109,30 @@ export async function saveAttachment(
   const bytes = prepareAttachment(await readAttachmentBody(request), media);
   const marks = imageMarks(request.headers.get("X-Image-Marks"));
   if (marks && (!actor.userId || media !== "image/jpeg")) bad();
+  const retryId = request.headers.get("X-Attachment-Retry-Id");
+  if (retryId !== null && (!actor.userId || !validAttachmentId.test(retryId) || marks || media === "text/html")) bad();
   const size = bytes.length;
+  // Idempotent only for exactly the same owner's image on the same task.
+  // Scope the lookup before comparing the name and digest. Never read cross-board data.
+  async function existing() {
+    if (retryId === null) return;
+    const [row] = await db.select({ ...metadata, sha256: files.sha256 }).from(files)
+      .where(and(scope(actor, taskId), eq(files.id, retryId)));
+    if (!row) return;
+    const { sha256, ...stored } = row;
+    if (stored.submittedBy || stored.name !== name || stored.media !== media || stored.size !== size ||
+        sha256 !== createHash("sha256").update(bytes).digest("hex"))
+      throw new TaskError(409, "添付の内容が変わっています。画像を選び直してください。");
+    return stored;
+  }
+  const saved = await existing();
+  if (saved) return saved;
   const limit = plan.attachmentStorageLimitBytes;
   const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。");
   if (!allowsAttachmentStorageChange(plan, 0, size)) throw quotaError();
   // The capacity predicate is evaluated in the same INSERT as the write, so independent
   // concurrent uploads cannot both claim the same remaining capacity once configured.
-  const id = randomUUID();
+  const id = retryId ?? randomUUID();
   const { key, sha256 } = await stageObject(db, bucket, bytes);
   const [stored] = await db.insert(files).select(
     db.select({
@@ -140,8 +157,10 @@ export async function saveAttachment(
       limit === null ? undefined :
         sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) <= ${limit - size}`,
     )),
-  ).returning(metadata);
+  ).onConflictDoNothing({ target: files.id }).returning(metadata);
   if (!stored) {
+    const replay = await existing();
+    if (replay) return replay;
     await verifyTask(db, actor, taskId, version);
     throw quotaError();
   }
