@@ -526,6 +526,26 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const notice = async () => (await ownerPost("push/notice", {endpoint})).json();
   assert.deepEqual(await notice(), {taskId:occurrenceId});
   assert.deepEqual(await notice(), {taskId:null});
+  // Owner push delivery is independent of who may pick up this occurrence.
+  async function pending() {
+    const response = await check("/mcp", 200, {
+      ...mcp, headers: { ...mcp.headers, authorization: "Bearer " + token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call",
+        params: { name: "get_pending_actions", arguments: {} } }),
+    });
+    const { result } = await response.json();
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    return result.structuredContent;
+  }
+  assert.deepEqual((await pending()).actions, []);
+  await db.prepare("UPDATE task SET assigned_agent_id=? WHERE id=?").bind(actor.id, occurrenceId).run();
+  const due = await pending();
+  assert.deepEqual(due.agent_inbox, {
+    has_pending_replies: false, has_pending_actions: true, assigned_ready: 1, scheduled_overdue: 1,
+  });
+  assert.deepEqual(due.actions.map(a => [a.id, a.reason, a.since]), [
+    [occurrenceId, "scheduled_overdue", new Date(slot).toISOString()],
+  ]);
   for (const push of pushes) {
     assert.equal(push.method,"POST");
     assert.equal(push.body,"");
