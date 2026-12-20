@@ -88,7 +88,7 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
   await capture(page, "plan-error");
   await expect(title).toHaveValue("週末の集計");
   await submit.click();
-  await page.locator(".plan summary").click();
+  await page.locator(".plan.plan-summary").click();
   await page.getByRole("button", { name: "予定を編集" }).click();
   await expect(dialog.locator("[name=step]").last()).toHaveValue("報告");
   await surface(dialog);

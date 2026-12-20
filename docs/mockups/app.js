@@ -642,7 +642,7 @@ function route() {
   // This also covers pushState navigation, which emits no popstate event.
   liveBoard?.resetPullRefresh();
   window.takaTodoFlight?.update();
-  let [target, id] = location.hash.slice(1).split("/");
+  let [target, id, planId] = location.hash.slice(1).split("/");
   if (liveBoard && target === "todo-notices") {
     target = "notices";
     history.replaceState(history.state, "", "#notices" + (id ? "/" + id : ""));
@@ -659,7 +659,9 @@ function route() {
       : "todo";
   const landing = window.takaSettings?.before(target, currentPage);
   window.takaMobileSky?.route(page);
-  const task = !setting && page !== "create" && findTask(liveBoard ? id : Number(id));
+  // #schedules/<taskId> still addresses a single run.
+  const planRoute = liveBoard && page === "schedules" && id === "plan" && planId;
+  const task = !planRoute && !setting && page !== "create" && findTask(liveBoard ? id : Number(id));
   preferences.route(target, id, currentPage);
   $("#sent").hidden = true;
   if (detailIsOpen() && !task) {
@@ -715,6 +717,8 @@ function route() {
     }
     if (page === "notices" && !task && !returnToOrigin) $("#notice-heading").focus({ preventScroll: true });
   }
+  if (liveBoard && !task)
+    liveBoard.routePlan(planRoute || null);
   if (task) showDetail(task);
   else if (liveBoard?.isReady() && target === "tasks" && id) {
     // A mail link can arrive in a tab whose last snapshot predates the task.
