@@ -74,15 +74,21 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .ask-sky i:nth-child(4) { top:40%; right:3%; background:#ffc100; width:18px; }
 .hayate-ask form {
   --ask-control-size:48px;
+  --hayate-control-radius:14px;
+  --hayate-composer-inset:8px;
   width:100%; display:grid; grid-template-columns:minmax(0,1fr) var(--ask-control-size) max-content;
-  align-items:center; gap:6px; padding:8px;
-  border-radius:32px; background:white; box-shadow:0 8px 28px #194e9b17,0 0 0 1px #b8d7f4;
+  align-items:center; gap:6px; padding:var(--hayate-composer-inset);
+  border-radius:calc(var(--hayate-control-radius) + var(--hayate-composer-inset)); background:white; box-shadow:0 8px 28px #194e9b17,0 0 0 1px #b8d7f4;
   margin-bottom:4vh; z-index:1;
 }
-.hayate-ask form:focus-within { outline:2px solid #356ee7; }
+.hayate-ask form :is(.ask-message:focus-within, button:focus-visible) {
+  outline:2px solid var(--accent,#356ee7); outline-offset:1px;
+}
+.hayate-ask .ask-message { border-radius:var(--hayate-control-radius); }
 .hayate-ask label { min-width:0; padding-inline-start:12px; }
+.hayate-ask form .ask-message textarea:focus-visible { outline:none; }
 .hayate-ask textarea {
-  width:100%; min-width:0; padding:0; margin:0; border:none; outline:none;
+  width:100%; min-width:0; padding:0; margin:0; border:none; outline:none; border-radius:var(--hayate-control-radius);
   display:block; background:transparent; height:var(--ask-control-size); font-size:16px;
   color:inherit; resize:none; font-family:inherit; padding-block:12px; line-height:1.45;
 }
@@ -93,28 +99,15 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask:not([data-conversation]) .ask-message textarea {
   height:calc(4.35em + 16px); padding-block:8px;
 }
-.hayate-ask .ask-project {
-  position:relative; justify-self:start; display:flex; align-items:center; gap:5px;
-  max-width:100%; min-width:0; min-height:44px; padding-inline:8px;
-  border:1px solid var(--edge,#d6e4f8); border-radius:13px;
-  background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
-}
-.ask-project select {
-  appearance:none; flex:1 1 auto; min-width:0; min-height:42px;
-  border:0; background:transparent; color:inherit;
-  font-size:14px; font-weight:700; text-overflow:ellipsis;
-}
-.ask-project svg { width:16px; height:16px; flex:none; pointer-events:none; }
-.ask-project:focus-within { outline:2px solid #356ee7; outline-offset:1px; }
 .hayate-ask[data-conversation] .ask-project { display:none; }
 .ask-heading { display:grid; justify-items:center; min-width:0; max-width:100%; }
 .ask-project-context { max-width:100%; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hayate-proposal-project { font-weight:700; }
 @media (max-width:360px) {
-  .hayate-ask .ask-project { gap:3px; padding-inline:6px; }
+  .hayate-ask form .ask-project button { gap:3px; padding-inline:6px; }
 }
 
-.hayate-ask form button { height:var(--ask-control-size); min-width:var(--ask-control-size); }
+.hayate-ask form button { height:var(--ask-control-size); min-width:var(--ask-control-size); border-radius:var(--hayate-control-radius); }
 /* A grid also places the accessible text (font-size:0) in an implicit row. */
 .hayate-ask form .voice-button {
   display:flex; align-items:center; justify-content:center;
@@ -221,7 +214,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 .from-orb.has-answer .ask-sparks { display:none; }
 .from-orb form { max-width:540px; }
 .hayate-ask form [type=submit] {
-  display:flex; gap:5px; align-items:center; justify-content:center; padding:0 12px; border-radius:16px;
+  display:flex; gap:5px; align-items:center; justify-content:center; padding:0 12px;
   font-size:14px; font-weight:bold; background:linear-gradient(150deg,#1666ef,#0643bd);
 }
 .hayate-ask form [type=submit] svg { width:18px; height:18px; }

@@ -75,7 +75,7 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     const [row, input, mic, action] = baseline;
     expect(input.height).toBeGreaterThanOrEqual(75);
     expect(input.y + input.height).toBeLessThanOrEqual(mic.y);
-    await expect(form.getByRole("combobox", { name: "プロジェクト" })).toHaveValue("");
+    await expect(form.getByRole("combobox", { name: /^プロジェクト/ })).toHaveText("未設定");
     expect(mic.y).toBe(action.y);
     expect(mic.height).toBe(action.height);
     expect(mic.width).toBeGreaterThanOrEqual(44);
@@ -97,12 +97,20 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
     expect(await layout()).toEqual(baseline);
 
     await field.press("Tab");
-    await expect(form.getByRole("combobox", { name: "プロジェクト" })).toBeFocused();
+    await expect(form.getByRole("combobox", { name: /^プロジェクト/ })).toBeFocused();
     await field.press("End");
     await field.press("Shift+Enter");
     await expect(field).toHaveValue("今日\n");
-    const picker = form.getByRole("combobox", { name: "プロジェクト" });
+    const picker = form.getByRole("combobox", { name: /^プロジェクト/ });
     await picker.focus();
+    await picker.press("ArrowDown");
+    await expect(picker).toHaveAttribute("aria-expanded", "true");
+    await expect(picker).toHaveAttribute("aria-activedescendant", /^hayate-project-options-/);
+    await expect(picker).toHaveCSS("outline-style", "solid");
+    await expect(form).toHaveCSS("outline-style", "none");
+    await picker.press("Escape");
+    await expect(picker).toBeFocused();
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
     await picker.press("Tab");
     await expect(voice).toBeFocused();
     await field.fill("今日");
@@ -131,7 +139,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   const origin = new URL(page.url()).origin;
   const result = await api.post("/api/tasks/projects", {
     headers: { origin },
-    data: { name: "画面改善", color: "#205bda" },
+    data: { name: "画面改善", color: "#205bda", defaults: { icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAATElEQVR4nJXLSQ0AIAwEwLrAEQbQXEcI4AHhKD22yXyHOtcUKo3TIXVWwM8J4HkCcmQIjxL8owfnmME6XlBPEP4TB3GgcB807JMI8wwFdZ2QBedH9gAAAABJRU5ErkJggg==" } },
   });
   expect(result.ok()).toBe(true);
   const project = await result.json();
@@ -145,9 +153,9 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await launch.click();
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
-  const picker = dialog.getByRole("combobox", { name: "プロジェクト" });
-  await expect(picker.getByRole("option", { name: "画面改善" })).toBeAttached();
-  await expect(picker).toHaveValue("");
+  const picker = dialog.getByRole("combobox", { name: /^プロジェクト/ });
+  await expect(picker).toHaveText("未設定");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
   await capture(page, "hayate-project-b-unset");
   await field.fill("こんにちは");
   await field.press("Enter");
@@ -155,7 +163,17 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   expect(payloads).toEqual([undefined]);
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await launch.click();
-  await picker.selectOption(project.id);
+  await picker.tap();
+  await expect(picker).toHaveAttribute("aria-expanded", "true");
+  const options = dialog.getByRole("listbox", { name: "プロジェクト" });
+  await expect(options.getByRole("option", { name: "未設定" })).toHaveAttribute("aria-selected", "true");
+  await expect(options.getByRole("option", { name: "画面改善" }).locator(".ask-project-icon img")).toBeVisible();
+  await capture(page, "hayate-project-picker-open");
+  await options.getByRole("option", { name: "画面改善" }).tap();
+  await expect(field).not.toBeFocused();
+  await expect(options).toBeHidden();
+  await expect(picker).toHaveText("画面改善");
+  await expect(picker.locator("img")).toBeVisible();
   await capture(page, "hayate-project-b-selected");
   await field.fill("通知設定を直すタスクを作成して");
   await field.press("Enter");

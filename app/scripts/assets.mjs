@@ -186,6 +186,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/workflow.css">
       <link rel="stylesheet" href="/live/todo-greeting.css">
       <link rel="stylesheet" href="/live/hayate.css">
+      <link rel="stylesheet" href="/live/project-choice.css">
       <script src="/live/hayate-quick.js" defer></script>
       <link rel="stylesheet" href="/live/settings-landing.css">
       <link rel="stylesheet" href="/live/companion-picker.css">
@@ -203,7 +204,7 @@ ${filterCss}</style>`)
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
-    '<script src="/live/collaboration.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
+    '<script src="/live/collaboration.js"></script><script src="/live/project-choice.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
     '<!-- live-request-action -->',

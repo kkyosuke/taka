@@ -2357,3 +2357,29 @@ taka-install {
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-hint { display: block; }
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
 }
+
+#request-editor.request-edit { --request-control-radius:14px; }
+.request-edit :is(input:not([type=checkbox]), textarea, select, footer button) {
+  border-radius:var(--request-control-radius);
+}
+.request-edit select[hidden] { display:none; }
+.request-edit .request-project .ask-project { width:100%; justify-self:stretch; margin-top:7px; }
+.request-edit .request-project .ask-project button {
+  justify-content:start; width:100%; min-height:46px; text-align:start;
+  padding-inline:12px; font-size:inherit; font-weight:normal;
+  background:var(--field,#fff); color:var(--ink,#143568); border-color:var(--field-edge,#becfe7);
+}
+.request-edit .request-project .ask-project button > svg { margin-inline-start:auto; }
+.request-edit .request-project [role=listbox]:not([hidden]) { width:100%; }
+.request-edit .request-unclassified {
+  display:flex; align-items:center; gap:9px; min-height:44px; width:100%;
+  overflow-wrap:anywhere; font-weight:normal;
+}
+.request-edit .plan-inputs { grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); }
+.request-edit .plan-inputs > label { display:flex; min-width:0; flex-direction:column; }
+.request-edit .plan-inputs .request-plan-caption { display:block; margin-bottom:7px; }
+.request-edit .plan-inputs :is(input,select) { margin-top:auto; box-sizing:border-box; }
+@media (max-width:360px) {
+  .request-edit .plan-inputs { gap:8px; }
+  .request-edit .plan-inputs input[type=date] { padding-inline:8px; }
+}
