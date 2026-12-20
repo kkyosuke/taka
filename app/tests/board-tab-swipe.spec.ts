@@ -197,6 +197,36 @@ test("追加画面が指について現れてから確定し、固定バーと�
   await expect(draft).toHaveValue("未送信の下書き");
 });
 
+test("作成フォームの編集中でない欄から左右に移動でき、タップと編集中の操作を保つ", async ({ page }) => {
+  await setup(page, "swipe-create-fields");
+  await page.goto("/?swipe=fields#create");
+  const form = page.locator("#create-editor");
+  const draft = form.locator("textarea");
+  const project = form.locator("select[name=projectId]");
+  const middle = async (field: typeof draft) => {
+    const box = (await field.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  await expect(draft).toBeVisible();
+  await draft.tap();
+  await expect(draft).toBeFocused();
+  await draft.fill("保存前の内容");
+  await finger(page, await middle(draft), -140, 0);
+  await expect(draft).toBeFocused();
+  await expect(page).toHaveURL(/#create$/);
+  await draft.blur();
+  await finger(page, await middle(draft), -140, 0, async () => {
+    await expect(page.locator("#page-todo")).toHaveAttribute("data-tab-swipe-neighbor", "");
+    await capture(page, "swipe-create-description-390", "allow");
+  });
+  await expect(page).toHaveURL(/#todo$/);
+  await page.goBack();
+  await expect(draft).toHaveValue("保存前の内容");
+  await expect(project).toBeVisible();
+  await finger(page, await middle(project), 140, 0);
+  await expect(page).toHaveURL(/#tasks$/);
+});
+
 test("短い横操作と端からの操作、指の中断は移動しない。縦引きと動きを減らす設定を保つ", async ({ page }) => {
   await setup(page, "safe-board-tab");
   await page.emulateMedia({ reducedMotion: "no-preference" });
