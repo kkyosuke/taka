@@ -327,7 +327,7 @@ function hayateFeedback(dialog, board) {
     },
     clear(){ root.hidden=true; current=undefined; },
     show(route,items){
-      const field=dialog.querySelector("form input");
+      const field=dialog.querySelector("form textarea");
       const device=(innerWidth<768?"small":"large")+"_"+(field.dataset.dictated?"voice":"text");
       delete field.dataset.dictated;
       current={route,device,nonce:crypto.randomUUID(),outcome:items ? (items.length?"some":"zero") : "shown"};
@@ -351,7 +351,10 @@ function openHayate(orb = null) {
       ${orb ? '<div class="ask-trail"></div>' : ""}
     </div>
     <header>
-      <h2 id="hayate-heading">${companion.name}に聞く</h2>
+      <div class="ask-heading">
+        <h2 id="hayate-heading">${companion.name}に聞く</h2>
+        <span class="ask-project-context" hidden></span>
+      </div>
       <button type="button" aria-label="閉じる" autofocus>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
       </button>
@@ -366,8 +369,14 @@ function openHayate(orb = null) {
       <div class="hayate-answer" aria-live="polite"></div>
     </section>
     <form>
-      <label>
-        <input required maxlength="10000" aria-label="${companion.name}へのメッセージ" enterkeyhint="send" autocomplete="off">
+      <label class="ask-message">
+        <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
+          enterkeyhint="send" autocomplete="off" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
+      </label>
+      <label class="ask-project">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/></svg>
+        <select aria-label="プロジェクト"><option value="">未設定</option></select>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </label>
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
@@ -385,15 +394,22 @@ function openHayate(orb = null) {
   }
   document.body.append(dialog);
   const form = dialog.querySelector("form");
-  const field = form.querySelector("input");
+  const field = form.querySelector("textarea");
+  const projectSelect = form.querySelector("select");
+  const projectContext = dialog.querySelector(".ask-project-context");
+  let selectedProject;
+  function showProjects(data) {
+    if (!dialog.open || selectedProject || (board && data?.boardId !== board)) return;
+    for (const project of data?.projects ?? []) {
+      if (!project.archivedAt) projectSelect.add(new Option(project.name, project.id));
+    }
+  }
   const submit = form.querySelector("button");
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
   const chat = hayateChat(dialog, section, answer);
-  if (orb) {
-    submit.removeAttribute("aria-label");
-    submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
-  }
+  if (orb) submit.removeAttribute("aria-label");
+  submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
   const close = () => dialog.close();
   let flight = [];
   let returning = false;
@@ -429,6 +445,11 @@ function openHayate(orb = null) {
   function syncSubmit() {
     submit.disabled = field.readOnly || composing || !field.value.trim();
   }
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!submit.disabled && !form.inert) form.requestSubmit();
+  });
   field.addEventListener("compositionstart", () => {
     composing = true;
     syncSubmit();
@@ -462,7 +483,7 @@ function openHayate(orb = null) {
   function showResult(result, turn) {
     answer.replaceChildren();
     if (result.tool === "propose_task") {
-      quick.propose(result.quickText, turn);
+      quick.propose(result.quickText, turn, undefined, selectedProject);
       feedback.show("ai_create");
       return;
     }
@@ -560,6 +581,13 @@ function openHayate(orb = null) {
     question = text;
     const ticket = ++generation;
     field.blur();
+    if (!selectedProject) {
+      selectedProject = { id: projectSelect.value, name: projectSelect.selectedOptions[0]?.textContent ?? "" };
+      if (selectedProject.id) {
+        projectContext.textContent = selectedProject.name;
+        projectContext.hidden = false;
+      }
+    }
     chat.start(question, retry);
     if (consent) consent.hidden = true;
     if (!board && !liveBoard.boardId()) {
@@ -597,6 +625,7 @@ function openHayate(orb = null) {
     try {
       const result = await liveBoard.api("ask", "POST", {
         question, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus,
+        ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
       if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
@@ -655,6 +684,9 @@ function openHayate(orb = null) {
     window.takaTodoFlight?.resumeLoading();
   };
   dialog.showModal();
+  const snapshot = liveBoard.overview();
+  if (snapshot) showProjects(snapshot);
+  else void Promise.resolve(liveBoard.initialRead()).then(() => showProjects(liveBoard.overview())).catch(() => {});
   if (orb) {
     flight = animateHayate(dialog, orb, false, origin);
     if (flight.length) {

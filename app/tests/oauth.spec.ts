@@ -131,8 +131,8 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     }),
   );
   const tools = (await client.listTools()).tools;
-  expect(tools).toHaveLength(21);
-  expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
+  expect(tools).toHaveLength(22);
+  expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["get_pending_actions", "list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
   const createProject = () => client.callTool({ name: "create_project", arguments: { name: "OAuth", color: "#205bda" } });
   expect((await createProject()).isError).toBe(true);
   await page.goto("/#mcp/" + agent.id);
@@ -148,8 +148,12 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   expect((await createProject()).isError).toBe(true);
   const inbox = await client.callTool({ name: "list_tasks", arguments: { awaiting_agent_only: true } });
   expect(inbox.isError).toBeFalsy();
-  expect(inbox.structuredContent).toEqual({ tasks: [], agent_inbox: { has_pending_replies: false } });
+  expect(inbox.structuredContent).toEqual({ tasks: [], agent_inbox: { has_pending_replies: false, has_pending_actions: false } });
   expect(inbox.content).toEqual([{ type: "text", text: JSON.stringify(inbox.structuredContent) }]);
+  const pending = await client.callTool({ name: "get_pending_actions", arguments: {} });
+  expect(pending.structuredContent).toEqual({
+    actions: [], nextOffset: null, agent_inbox: { has_pending_replies: false, has_pending_actions: false },
+  });
   await client.close();
   await page.goto("/#mcp/" + agent.id);
   page.once("dialog", (d) => d.accept());

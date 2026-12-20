@@ -49,7 +49,8 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await openHayate(page);
     await expect(dialog.getByRole("textbox")).toHaveCount(1);
-    await expect(dialog.getByRole("checkbox").or(dialog.getByRole("switch")).or(dialog.getByRole("combobox"))).toHaveCount(0);
+    await expect(dialog.getByRole("checkbox").or(dialog.getByRole("switch"))).toHaveCount(0);
+    await expect(dialog.getByRole("combobox", { name: "プロジェクト" })).toHaveValue("");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
   const submit = async () => {

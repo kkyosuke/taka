@@ -8,7 +8,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { taskEvent } from "./task.ts";
+import { task, taskEvent } from "./task.ts";
 import { user } from "./auth.ts";
 
 export const notificationTopics = [
@@ -181,7 +181,23 @@ export const connectionHistory = sqliteTable(
 export const pushSubscription = sqliteTable("push_subscription",{
   endpoint:text("endpoint").primaryKey(),
   userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"}),
+  registeredAt:integer("registered_at").notNull().default(0),
   eventId:text("event_id").references(()=>taskEvent.id,{onDelete:"set null"}),
   nextAt:integer("next_at"),
   attempts:integer("attempts").notNull().default(0),
 },t=>[index("push_user_idx").on(t.userId),index("push_due_idx").on(t.nextAt)]);
+
+// Each occurrence and device gets its own receipt, independent of the latest question.
+export const schedulePush = sqliteTable("schedule_push", {
+  taskId: text("task_id").notNull().references(() => task.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().references(() => pushSubscription.endpoint, { onDelete: "cascade" }),
+  dueAt: integer("due_at").notNull(),
+  nextAt: integer("next_at"),
+  attempts: integer("attempts").notNull().default(0),
+  signalAt: integer("signal_at"),
+}, (t) => [
+  primaryKey({ columns: [t.taskId, t.endpoint] }),
+  index("schedule_push_next_idx").on(t.nextAt),
+  index("schedule_push_due_idx").on(t.dueAt),
+  index("schedule_push_device_idx").on(t.endpoint, t.signalAt),
+]);

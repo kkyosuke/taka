@@ -243,9 +243,14 @@ time,
 #cards,
 #plans {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: start;
+}
+#cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#plans {
+  grid-template-columns: minmax(0, 1fr);
 }
 .card {
   background: white;
@@ -510,9 +515,6 @@ h2 b {
   font-size: 12px;
   font-weight: bold;
   padding: 2px 7px;
-}
-.plan:first-child {
-  grid-column: 1/-1;
 }
 summary {
   list-style: none;

@@ -12,7 +12,7 @@ import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
 import { resolveActor } from "@/server/tasks/identity";
 import { listIntake, routeIntake } from "@/server/tasks/intake";
-import { recordPatrol, agentInbox, hasPendingReplies } from "@/server/tasks/inbox";
+import { recordPatrol, agentInbox, getPendingActions, hasPendingReplies } from "@/server/tasks/inbox";
 import { proposeFollowup } from "@/server/tasks/followups";
 import { saveProject } from "@/server/tasks/projects";
 import {
@@ -69,6 +69,11 @@ async function respond(request: Request) {
     return await handleMcp(request, {
       observeTool: (name, failed, elapsed) => sampleServer(db,{channel:"mcp",result:name+(failed?"/error":"/ok"),elapsed}),
       inbox: () => agentInbox(db, actor),
+      pendingActions: async (page) => {
+        const result = await getPendingActions(db, actor, page);
+        await recordPatrol(db, actor, "get_pending_actions").catch(() => undefined);
+        return result;
+      },
       hasPendingReplies: () => hasPendingReplies(db, actor),
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),

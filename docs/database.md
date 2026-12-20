@@ -96,6 +96,10 @@ erDiagram
     }
     user ||--o{ notification_preference : chooses
     user ||--o{ notification_delivery : receives
+    user ||--o{ push_subscription : registers
+    task_event o|--o{ push_subscription : latest_question
+    push_subscription ||--o{ schedule_push : receives
+    task ||--o{ schedule_push : unclaimed
     task_event o|--o| notification_delivery : triggers
     announcement o|--o{ notification_delivery : publishes
     user ||--o| user_restriction : restricted
@@ -115,6 +119,8 @@ erDiagram
 | verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
 | notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。未設定時は画面案に合わせ、定期開始だけオフ |
 | notification_delivery | [メール通知](notifications.md) の予約・結果。タスクイベントごと、またはお知らせと受信者の組ごとに一意。送信時に宛先を解決し、本文は保存しない |
+| push_subscription | [Web Push](web-push.md) の端末ごとの購読先、所有者、登録時刻、最新の質問の配信状態。購読先は機密情報として扱う |
+| schedule_push | 定期タスク未着手の配信状態。実行回と端末の組が主キー。通知予定時刻、再試行時刻、試行回数、端末照合用の時刻を保持し、購読解除時または通知予定から24時間後に削除する |
 | connection_history | 鍵の交換時に過去の有効期間だけを保存する。ID は独立した連番でユーザーや鍵には紐付けない |
 | user_restriction | 行なしは利用可。停止理由は reason に保存する。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
 | operator | 1 人 1 ロール。granted_at は権限の版、last_accessed_at は管理 API の最終閲覧時刻。viewer は閲覧、editor は加えて利用停止・解除と告知の編集公開、admin はさらに運営権限を変更可能 |
@@ -124,6 +130,10 @@ erDiagram
 [運営管理](admin.md)では admin_user ビューで認証 DB ごとの列名と登録時刻の違いを吸収する。書き込み時は同じバッチの先頭で運営権限と対象の版を再確認する。不一致なら監査の audit_actor 制約で失敗し、変更を含めてロールバックする。最後の管理者の剥奪は拒否する。停止・退会時はセッションと AI の鍵を無効化し、新規ログイン・既存セッション・MCP・バッチの全経路で制限を確認する。ユーザー削除で業務履歴を連鎖削除しない。退会後の保持期限・匿名化・消去の手順は公開前に確定し、通常の履歴更新と区別した管理用移行で実施する。
 
 ## 3. タスクと「次は誰の番か」
+
+単発の未着手タスクは、作成時の担当なら `created_at`、後から担当を割り振った場合は `assigned_at` から待ち時間を計る。`0042_assignment_clock` のトリガーが手動設定・受付の振り分け・ハヤテによる割り当てで `assigned_agent_id` が変わった時刻をミリ秒で記録し、解除時に NULL に戻す。同じ担当の保存と依頼文の編集では計り直さない。移行時点で既に担当が変更済みの未着手の単発タスクは、過去の変更時刻を復元できないため移行時刻から計る。定期実行の回は常に `scheduled_at` を使う。
+
+[対応待ちの一覧と件数](mcp.md#自分の対応待ちを確認する)は、認証済み AI ごとに `task_state` と `task_candidate` から読み取り時に計算する。新しいタスク状態や既読記録は作らない。
 
 ![状態遷移図。確認待ちの中で、人の返信待ちから担当 AI の再開待ちに移る](task-lifecycle.svg)
 

@@ -6,6 +6,7 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { askBoard } from "../../src/server/tasks/ask.ts";
 import { boardTools, declarations } from "../../src/server/tasks/hayate-tools.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
+import { saveProject } from "../../src/server/tasks/projects.ts";
 import { recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 import type { GatewayRun } from "../../src/server/intake-runner/gemini-gateway.ts";
 
@@ -179,4 +180,40 @@ test("期間集計は日本時間の半開区間で完了・期限を区別し�
   assert.equal((await run({name:"search_tasks",args:{...args,agent:"開発"}}))?.view?.total,1);
   assert.equal((await run({name:"aggregate_tasks",args:{...args,unassigned:true}}))?.view?.total,0);
   assert.equal((await run({name:"aggregate_tasks",args:{...args,date:"completed"}}))?.view?.total,0);
+});
+
+test("ハヤテの対象プロジェクトは検索・集計・直接取得を絞り、別ボードは扱わない", async t => {
+  const { db, actor, add } = await fixture(t);
+  const project = await saveProject(db, actor, { name: "鷹", color: "#205bda" });
+  const other = await resolveActor(db, null, async () => "v");
+  const foreign = await saveProject(db, other, { name: "別のボード", color: "#205bda" });
+  await add("対象外のタスク");
+  const unscoped = boardTools(db, actor, new Date());
+  const outside = (await unscoped({ name: "search_tasks" }))!.view!.items[0];
+  await saveRequest(db, actor, { title: "対象のタスク", projectId: project.id, requestId: crypto.randomUUID() });
+  const scoped = boardTools(db, actor, new Date(), "test", project.id);
+  const first = await scoped({ name: "search_tasks", args: {} });
+  assert.deepEqual(first?.view?.items.map(item => item.title), ["対象のタスク"]);
+  assert.equal((await scoped({ name: "aggregate_tasks" }))?.view?.total, 1);
+  assert.deepEqual((await scoped({ name: "get_task", args: { number: outside.number } }))?.data, { found: false });
+  const { env, queries } = provider([{ functionCall: { name:"search_tasks", args:{} } }]);
+  await assert.rejects(askBoard(db, actor, { ...input, projectId: foreign.id }, env), { status: 404 });
+  assert.equal(queries.length, 0);
+  assert.equal((await askBoard(db, actor, { ...input, projectId: project.id }, env) as { view?: { total: number } }).view?.total, 1);
+  assert.ok(!queries[0].includes(project.id));
+  assert.equal((await boardTools(db, actor, new Date())({ name: "search_tasks" }))?.view?.total, 2);
+});
+
+test("確認後のざっくり依頼は明示プロジェクトを固定し、再送で勝手に変えない", async t => {
+  const { db, actor } = await fixture(t);
+  const first = await saveProject(db, actor, { name: "鷹", color: "#205bda" });
+  const second = await saveProject(db, actor, { name: "別プロジェクト", color: "#205bda" });
+  const payload = { quickText: "通知を修正", requestId: crypto.randomUUID(), autoAssign: false, projectId: first.id };
+  const saved = await saveRequest(db, actor, payload);
+  assert.equal(saved.projectId, first.id);
+  assert.equal(saved.quickProjectLocked, true);
+  assert.equal((await saveRequest(db, actor, payload)).id, saved.id);
+  await assert.rejects(saveRequest(db, actor, { ...payload, projectId: second.id }), { status: 409 });
+  const unset = await saveRequest(db, actor, { quickText: "一般の依頼", requestId: crypto.randomUUID(), autoAssign: false });
+  assert.equal(unset.projectId, null);
 });

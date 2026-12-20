@@ -502,6 +502,50 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.deepEqual(await dispatch(), {sent:1,skipped:1,retry:0,failed:0});
   assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
   assert.equal(pushes.length,4);
+  // Backdate a device and occurrence. Exercise the deployed Cron route,
+  // subscription lookup and owner-only handoff without waiting an hour.
+  const slot = (Math.floor(Date.now() / 60000) - 61) * 60000;
+  const jst = new Date(slot + 9 * 3600000);
+  const scheduleId = crypto.randomUUID();
+  const occurrenceId = crypto.randomUUID();
+  await db.batch([
+    db.prepare("UPDATE push_subscription SET registered_at=? WHERE endpoint=?").bind(slot, endpoint),
+    db.prepare("INSERT INTO schedule(id,board_id,created_by,created_at) VALUES (?,?,?,?)")
+      .bind(scheduleId, stored.board_id, actor.id, slot),
+    db.prepare(`INSERT INTO schedule_revision
+      (schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,hour)
+      VALUES (?,?,?,?,1,'定期点検','非公開','Asia/Tokyo','daily',?,?)`)
+      .bind(scheduleId, slot, stored.board_id, actor.id, jst.getUTCMinutes(), jst.getUTCHours()),
+    db.prepare(`INSERT INTO task(id,board_id,title,description,created_at,schedule_id,revision_at,scheduled_at)
+      VALUES (?,?,'定期点検','非公開',?,?,?,?)`)
+      .bind(occurrenceId, stored.board_id, slot, scheduleId, slot, slot),
+  ]);
+  assert.deepEqual(await dispatch(), {sent:1,skipped:0,retry:0,failed:0});
+  assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
+  assert.equal(pushes.length,5);
+  const notice = async () => (await ownerPost("push/notice", {endpoint})).json();
+  assert.deepEqual(await notice(), {taskId:occurrenceId});
+  assert.deepEqual(await notice(), {taskId:null});
+  // Owner push delivery is independent of who may pick up this occurrence.
+  async function pending() {
+    const response = await check("/mcp", 200, {
+      ...mcp, headers: { ...mcp.headers, authorization: "Bearer " + token },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call",
+        params: { name: "get_pending_actions", arguments: {} } }),
+    });
+    const { result } = await response.json();
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    return result.structuredContent;
+  }
+  assert.deepEqual((await pending()).actions, []);
+  await db.prepare("UPDATE task SET assigned_agent_id=? WHERE id=?").bind(actor.id, occurrenceId).run();
+  const due = await pending();
+  assert.deepEqual(due.agent_inbox, {
+    has_pending_replies: false, has_pending_actions: true, assigned_ready: 1, scheduled_overdue: 1,
+  });
+  assert.deepEqual(due.actions.map(a => [a.id, a.reason, a.since]), [
+    [occurrenceId, "scheduled_overdue", new Date(slot).toISOString()],
+  ]);
   for (const push of pushes) {
     assert.equal(push.method,"POST");
     assert.equal(push.body,"");
