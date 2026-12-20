@@ -1113,14 +1113,6 @@ taka-install {
     font-size: 11px;
   }
 }
-/* Reserve the install label and all three 44px controls without moving
-   the brand when the optional install prompt appears or is dismissed. */
-@media (max-width: 400px) {
-  .bar .brand { gap: 0; }
-  .bar .brand img:last-child {
-    width: clamp(36px, calc(100vw - 348px), 66px);
-  }
-}
 @media (max-width: 360px) {
   .bar { column-gap: 2px; }
   taka-install button:first-child {

@@ -1,0 +1,34 @@
+/* Header geometry shared by the board and the signed-in consent step. */
+:root {
+  --taka-header-width: 92%;
+  --taka-header-max: 1376px;
+  --taka-header-height: 70px;
+  --taka-header-inset: 0px;
+  --taka-header-safe-top: 0px;
+  --taka-brand-icon: 34px;
+  --taka-brand-wordmark: 79px;
+  --taka-brand-gap: 8px;
+  --taka-header-line: #dce5f2;
+}
+@media (max-width: 800px) {
+  :root {
+    --taka-header-width: 100%;
+    --taka-header-max: 560px;
+    --taka-header-height: 53px;
+    --taka-header-inset: 16px;
+    --taka-header-safe-top: env(safe-area-inset-top);
+    --taka-brand-icon: 30px;
+    --taka-brand-wordmark: 66px;
+  }
+}
+
+@media (max-width: 365px) {
+  :root { --taka-header-inset: 10px; }
+}
+@media (max-width: 400px) {
+  body[data-authenticated],
+  .consent-header {
+    --taka-brand-gap: 0px;
+    --taka-brand-wordmark: clamp(36px, calc(100vw - 348px), 66px);
+  }
+}
