@@ -1,7 +1,16 @@
 // The model can propose a brief. Only the active card can submit it.
-function installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit }) {
+function installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments }) {
   let offer;
   let pending = false;
+  let attachmentNote;
+  const syncAttachmentNote = () => {
+    const count = attachments?.count() ?? 0;
+    if (attachmentNote?.isConnected) {
+      attachmentNote.hidden = !count;
+      attachmentNote.textContent = count ? "画像 " + count + " 枚は非共有で添付します。担当AIに見せるには、作成後のタスク詳細から「AI に共有」を選んでください。" : "";
+    }
+  };
+  form.addEventListener("hayate:attachments", syncAttachmentNote);
   function edited() {
     if (!offer) return;
     feedback.creation("edit");
@@ -19,6 +28,9 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         <button type="button">今回は作らない</button>
       </div><p role="status" hidden></p>`;
     const snapshot = offer = { text, turn };
+    attachmentNote = document.createElement("p");
+    attachmentNote.className = "hayate-task-attachment-note";
+    card.querySelector(".hayate-task-choices").before(attachmentNote);
     const brief = card.querySelector(".hayate-task-snapshot");
     brief.textContent = text;
     if (project?.id) {
@@ -31,6 +43,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     const [create, edit, cancel] = card.querySelectorAll("button");
     const status = card.querySelector("[role=status]");
     answer.replaceChildren(card);
+    syncAttachmentNote();
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
       offer === snapshot && card.isConnected;
     cancel.onclick = () => {
@@ -59,6 +72,8 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     };
     // A lost response may mean the server has already saved this proposal.
     // Keep the registration key through edits so changed text yields a conflict.
+    let savedTask;
+    let savedAttachments = false;
     let payload = attempted && { ...attempted, quickText: text };
     create.onclick = async () => {
       if (!current() || pending || create.hidden) return;
@@ -68,10 +83,22 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         ...(project?.id ? { projectId: project.id } : {}),
       };
       create.disabled = edit.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
-      status.textContent = "タスクを登録しています…";
+      attachments?.lock(true);
+      status.textContent = savedTask ? "画像を保存しています…" : "タスクを登録しています…";
       status.hidden = false;
       try {
-        const saved = await liveBoard.api("requests", "POST", payload);
+        if (!savedTask) savedTask = await liveBoard.api("requests", "POST", payload);
+        if (!current()) return;
+        const saved = savedTask;
+        if (attachments?.count()) {
+          status.textContent = "画像を保存しています…";
+          const pendingImages = attachments.count();
+          try {
+            await attachments.save(saved.id, current);
+          } finally {
+            savedAttachments ||= attachments.count() < pendingImages;
+          }
+        }
         if (!current()) return;
         feedback.creation("save");
         const loaded = await liveBoard.sync(true).catch(() => false);
@@ -87,16 +114,34 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         detail.textContent = "作成したタスクを見る";
         const result = document.createElement("div");
         result.setAttribute("role", "status");
-        result.append(heading, detail);
+        result.append(heading);
+        if (savedAttachments) {
+          const sharing = document.createElement("p");
+          sharing.className = "hayate-task-attachment-note";
+          sharing.textContent = "画像は非共有で保存しました。担当AIに見せるには、タスク詳細で「AI に共有」を選んでください。";
+          result.append(sharing);
+        }
+        result.append(detail);
         answer.replaceChildren(result);
       } catch (cause) {
         if (current()) {
           feedback.creation("error");
-          status.textContent = cause instanceof TypeError
-            ? "通信に失敗しました。接続を確認してもう一度お試しください。" : cause.message;
+          if (savedTask) {
+            edit.hidden = cancel.hidden = true;
+            create.textContent = "残りの添付を再確認";
+            status.textContent = "タスクは作成済みです。画像を保存できませんでした。添付を外すか、もう一度お試しください。";
+            const detail = document.createElement("a");
+            detail.href = link(savedTask, "tasks");
+            detail.textContent = "作成したタスクを見る";
+            status.append(" ", detail);
+          } else {
+            status.textContent = cause instanceof TypeError
+              ? "通信に失敗しました。接続を確認してもう一度お試しください。" : cause.message;
+          }
         }
       } finally {
         pending = field.readOnly = create.disabled = edit.disabled = cancel.disabled = false;
+        attachments?.lock(false);
         syncSubmit();
       }
     };

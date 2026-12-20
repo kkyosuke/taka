@@ -29,24 +29,18 @@ window.takaTodoFlight = (() => {
     prepareProfile();
     stopReaction();
     if (button === replay && !reducedMotion.matches) {
-      // Keep the greeting’s existing wave while adding the same hop as the perch.
-      for (const animation of replay.closest(".todo-compact-banner").getAnimations({ subtree: true }))
+      // Replay the wave without resetting the idle lift or drift under the hop.
+      for (const animation of replay.querySelector(".hayate-wave")?.getAnimations() ?? [])
         animation.currentTime = 0;
     }
     button.dataset.todoReacting = "";
-    // The perch is an img, the greeting an inline SVG. Switch the artwork
-    // on the hop's own timeline so cancelling also restores the front.
-    const front = { "--hop-side": "160px", "--hop-front": "center", "--hop-clip": "none" };
-    const profile = { "--hop-side": "center", "--hop-front": "160px", "--hop-clip": "inset(50%)" };
     const move = reducedMotion.matches ? undefined : image.animate([
-      { translate: "0", rotate: "0deg", scale: "1", easing: "ease-in" },
-      { ...front, translate: "-2px 2px", rotate: "-5deg", scale: "1.06 .9", offset: .16, easing: "ease-out" },
-      { ...profile, translate: "1px -9px", rotate: "-12deg", scale: ".97 1.05", offset: .26, easing: "ease-out" },
-      { ...profile, translate: "8px -17px", rotate: "3deg", scale: "1", offset: .47, easing: "ease-in" },
-      { ...front, translate: "0 1px", rotate: "-2deg", scale: "1.06 .92", offset: .78, easing: "ease-out" },
-      { translate: "0 -2px", rotate: "0deg", scale: ".99 1.02", offset: .9 },
-      { translate: "0", rotate: "0deg", scale: "1" },
-    ], 500);
+      { translate: "0", scale: "1", easing: "ease-in" },
+      { translate: "0 2px", scale: "1.04 .94", offset: .17, easing: "ease-out" },
+      { translate: "0 -17px", scale: "1", offset: .45, easing: "ease-in" },
+      { translate: "0", scale: "1.04 .95", offset: .83, easing: "ease-out" },
+      { translate: "0", scale: "1" },
+    ], 420);
     if (move) move.id = "todo-companion-hop";
     reaction = { button, motion: move, timeout: setTimeout(stopReaction, 620) };
   });

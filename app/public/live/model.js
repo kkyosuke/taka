@@ -579,7 +579,7 @@ window.takaBoard = (() => {
         const [target, id] = location.hash.slice(1).split("/");
         if (currentPage === "settings") {
           preferences.route(target, id, "");
-        } else if (id && !document.querySelector("dialog[open]")) {
+        } else if (!planId && id && !document.querySelector("dialog[open]")) {
           const requested = findTask(id);
           if (requested) showDetail(requested);
         }
@@ -822,6 +822,26 @@ window.takaBoard = (() => {
     if (agent.connected) return {state:"idle", label:"直近5分に通信なし"};
     return {state:"offline", label:"未接続"};
   }
+  let planId = null;
+  let planReturnScroll = 0;
+  function routePlan(id) {
+    const previous = planId;
+    planId = id;
+    if (planId) document.title = "taka | 定期タスクの詳細";
+    if (previous === planId) return;
+    if (!previous) planReturnScroll = window.scrollY;
+    $("#plan-heading").textContent = planId ? "定期タスクの詳細" : "定期タスク";
+    $("#page-schedules").toggleAttribute("data-plan-detail", !!planId);
+    renderRuns();
+    if (planId) {
+      scrollTo(0, 0);
+      $("#plan-heading").focus({ preventScroll: true });
+    } else if (currentPage === "schedules") {
+      scrollTo(0, planReturnScroll);
+      const card = document.getElementById("plan-" + previous);
+      (card || $("#active button[aria-pressed=true]")).focus({ preventScroll: true });
+    }
+  }
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
@@ -848,7 +868,8 @@ window.takaBoard = (() => {
       return;
     }
     const container = $("#plans");
-    const visible = plans.filter((p) => matches(p, planFilter));
+    const visible = plans.filter(p => planId ? encodeURIComponent(p.id) === planId : matches(p, planFilter));
+    const selected = planId && visible[0];
     const markup =
       visible
         .map((p) => {
@@ -862,10 +883,13 @@ window.takaBoard = (() => {
             p.today.length > 1
               ? `<div class="slots" aria-hidden="true">${p.today.map((r) => `<i class="${r.k === 3 ? "finished" : ""}"></i>`).join("")}</div>`
               : "";
-          return `<details class="card plan" id="plan-${escapeHtml(p.id)}"><summary>
-        <span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${icon("M5 9l7 7 7-7")}</span>
+          const summary = `<span class="plan-title"><strong>${escapeHtml(p.title)}${p.tag}</strong>${planId ? "" : arrow}</span>
         <span class="hint">${repeat}${p.when}</span>${bar}
-        <div class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></div></summary>
+        <span class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></span>`;
+          const id = encodeURIComponent(p.id);
+          if (!planId) return `<a class="card plan plan-summary" id="plan-${id}" href="#schedules/plan/${id}">${summary}</a>`;
+          return `<article class="card plan" id="plan-${id}">
+        <div class="plan-summary">${summary}</div>
         <div class="plan-tools">
         ${p.creator ? `<a class="plan-agent" href="#mcp/${escapeHtml(p.createdBy)}">${avatar(p.creator)}
           <span>新規実行の担当 · ${names[p.creator]}</span>
@@ -875,36 +899,19 @@ window.takaBoard = (() => {
         ${scheduleBody(p)}
         ${planPreview(p.workflow)}
         <div class="runs">
-        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></details>`;
+        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></article>`;
         })
         .join("") ||
-      `<div class="empty">${plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;
-    // An unrelated board update must not replace an expanded plan or its links.
+      `<div class="empty">${planId ? "この定期タスクは見つかりません。" : plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;
+    // Preserve focus, scroll and hydrated links on unrelated board updates.
     if (markup === lastPlanMarkup) return;
     lastPlanMarkup = markup;
-    const plansById = new Map(visible.map((p) => ["plan-" + p.id, p]));
-    const opened = new Map(
-      Array.from(container.querySelectorAll("details[open]"), (el) => [
-        el.id,
-        el.lastElementChild.scrollTop,
-      ]),
-    );
+    const runsScroll = container.querySelector(".runs")?.scrollTop ?? 0;
     container.innerHTML = markup;
-    for (const el of container.querySelectorAll("details")) {
-      if (opened.has(el.id)) {
-        el.open = true;
-        el.lastElementChild.scrollTop = opened.get(el.id);
-      }
-      const targets = scheduleBodyTargets(el, plansById.get(el.id));
-      if (!targets.length) continue;
-      let started = false;
-      const renderDescription = () => {
-        if (!el.open || started) return;
-        started = true;
-        void hydrateTaskMessageTargets(container, targets);
-      };
-      el.addEventListener("toggle", renderDescription);
-      renderDescription();
+    if (selected) {
+      container.querySelector(".runs").scrollTop = runsScroll;
+      const targets = scheduleBodyTargets(container, selected);
+      if (targets.length) void hydrateTaskMessageTargets(container, targets);
     }
   }
   function emptyInbox() {
@@ -1069,6 +1076,7 @@ window.takaBoard = (() => {
     readyPrerequisites: () => data?.readyPrerequisites ?? [],
     todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
     bindReplyOptions,
+    routePlan,
     renderRuns,
     renderCreate() {
       const host = $("#create-editor");

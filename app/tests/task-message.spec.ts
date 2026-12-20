@@ -170,7 +170,7 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
   }
 });
 
-test("定期タスクの作業内容をスマホで展開し、入力はプレーンテキストのままにする", async ({ page }) => {
+test("定期タスクの作業内容をスマホの詳細で開き、入力はプレーンテキストのままにする", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.190" });
   await page.setViewportSize({ width: 320, height: 800 });
   await login(page, "schedule-message@example.test");
@@ -221,26 +221,25 @@ test("定期タスクの作業内容をスマホで展開し、入力はプレ�
     });
     await page.goto("/?schedule-text-test=1#schedules");
     const card = page.locator("#plan-" + id);
-    const summary = card.locator("summary");
-    await summary.focus();
-    await summary.press("Enter");
+    await card.press("Enter");
+    const heading = page.getByRole("heading", { name: "定期タスクの詳細" });
     const work = card.locator(".schedule-description");
     await expect(work).toBeVisible();
     expect(await work.textContent()).toContain("確認する\n  2.");
-    await summary.evaluate((node) => node.setAttribute("data-test-original", "true"));
+    await heading.evaluate((node) => node.setAttribute("data-test-original", "true"));
     releaseWasm();
 
     await expect(work.locator(".jiku-fence .jk-str").first()).toContainText("定期作業の説明");
-    await expect(summary).toBeFocused();
-    await expect(summary).toHaveAttribute("data-test-original", "true");
-    await expect(card).toHaveAttribute("open", "");
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveAttribute("data-test-original", "true");
+    await expect(card).toHaveRole("article");
     await page.evaluate(() =>
       (window as typeof window & {
         takaBoard: { sync(force: boolean): Promise<unknown> };
       }).takaBoard.sync(true),
     );
-    await expect(summary).toBeFocused();
-    await expect(summary).toHaveAttribute("data-test-original", "true");
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveAttribute("data-test-original", "true");
     await expect(work.getByRole("link")).toHaveCount(2);
     await expect(work.locator("img, script")).toHaveCount(0);
     expect(await work.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -343,17 +342,16 @@ test("構造化した定期作業を3つの見出しで安全に表示する", a
     const { id } = created.structuredContent as { id: string };
     await page.goto("/?schedule-brief-test=1#schedules");
     const card = page.locator("#plan-" + id);
-    const summary = card.locator("summary");
-    await summary.focus();
-    await summary.press("Enter");
+    await card.press("Enter");
+    const heading = page.getByRole("heading", { name: "定期タスクの詳細" });
     const body = card.locator(".schedule-brief");
     await expect(body.locator("dt")).toHaveText(["目的", "作業", "完了条件"]);
     await expect(body.locator("dd").first()).toContainText("定期結果を確認 <img src=x>");
     await expect(body.locator("dd").last()).toContainText("結果の差分を記録");
     await expect(body.getByRole("link")).toHaveCount(1);
     await expect(body.locator("img, script")).toHaveCount(0);
-    await expect(summary).toBeFocused();
-    await expect(card).toHaveAttribute("open", "");
+    await expect(heading).toBeFocused();
+    await expect(card).toHaveRole("article");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await card.screenshot({ path: test.info().outputPath("schedule-brief-320.png") });
     await expectNewTab(page, body.getByRole("link", { name: "作業手順" }), "https://example.com/checklist");

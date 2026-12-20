@@ -494,7 +494,8 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     });
     await page.reload();
     await expect(page.locator("#active")).toContainText("有効 2");
-    await check.locator("summary").click();
+    await check.click();
+    await expect(page).toHaveURL(/#schedules\/plan\/check$/);
     await expect(check.locator(".runs a")).toHaveCount(24);
     for (const [device, width, height] of [
       ["sp", 390, 844],
@@ -511,6 +512,12 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     }
     await check.locator(".runs a").filter({ hasText: "進行中" }).click();
     await expect(page.locator("#w02")).toContainText(task_id);
+    await expect(page).toHaveURL(new RegExp("#schedules/" + task_id + "$"));
+    await detail.getByRole("button", { name: "定期タスクに戻る" }).click();
+    await expect(page).toHaveURL(/#schedules\/plan\/check$/);
+    await expect(check.locator(".runs a")).toHaveCount(24);
+    await page.getByRole("button", { name: "定期タスク一覧に戻る" }).click();
+    await expect(check).toBeFocused();
   } finally {
     await Promise.all([client.close(), stdio.close()]);
   }
