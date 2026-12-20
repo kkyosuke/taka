@@ -1,3 +1,4 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { capture, setup } from "./workflow";
@@ -9,8 +10,7 @@ test.use({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true
 test("最初の送信で相棒が上へ移動し、履歴だけがスクロールする", async ({ page }, info) => {
   await setup(page, "hayate-scroll-chat");
   await page.goto("/#todo");
-  const launch = page.locator("#ask-hayate");
-  await launch.click();
+  await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const pane = dialog.getByRole("region", { name: "会話の履歴" });
   const input = dialog.getByRole("textbox");
@@ -68,7 +68,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await dialog.getByRole("button", { name:"閉じる" }).click();
   await expect(dialog).toHaveCount(0);
   await page.emulateMedia({ reducedMotion:"reduce" });
-  await launch.click();
+  await openHayateShortcut(page);
   await expect(pane).toBeHidden();
   await input.fill("ありがとう");
   await input.press("Enter");
@@ -101,7 +101,7 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
       return animations.map(a=>({id:a.id,duration:a.effect?.getTiming().duration}));
     },pause);
   };
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   try {
     const initial=await enter();
     expect(initial).toContainEqual({id:"hayate-chat-shift",duration:920});
@@ -133,13 +133,13 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
   await dialog.getByRole("button",{name:"閉じる"}).click();
   await expect(dialog).toHaveCount(0);
   // Freeze the transition so a slow run cannot pass by waiting for it to finish.
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   expect(await enter(true)).toHaveLength(3);
   await page.emulateMedia({reducedMotion:"reduce"});
   await expect.poll(()=>dialog.evaluate(el=>el.getAnimations({subtree:true})
     .filter(a=>a.id.startsWith("hayate-chat-")).length)).toBe(0);
   await dialog.getByRole("button",{name:"閉じる"}).click();
   await expect(dialog).toHaveCount(0);
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   expect(await enter()).toHaveLength(0);
 });

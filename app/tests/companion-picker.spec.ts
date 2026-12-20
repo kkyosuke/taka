@@ -1,3 +1,4 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { login } from "./task-client";
@@ -20,7 +21,16 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     const home = header.getByRole("link", {name:"taka ホーム"});
     const brand = home.locator("img.brand-icon");
     const brandImage = await brand.getAttribute("src");
-    const ask = (name: string) => header.getByRole("button", {name: name + "に聞く", exact:true});
+    const checkShortcut = async (name: string) => {
+      const mobile = width === 320;
+      const menu = page.locator("#settings-menu");
+      if (mobile) await header.getByRole("button", { name: "設定を開く" }).click();
+      await expect((mobile ? menu : header).getByRole("button", { name: name + "に聞く", exact: true })).toBeVisible();
+      if (mobile) {
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+      }
+    };
     const group = page.getByRole("group", {name:"相棒キャラクター"});
     const previous = group.getByRole("button", {name:"前のキャラクター"});
     const next = group.getByRole("button", {name:"次のキャラクター"});
@@ -35,7 +45,7 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     };
     const save = page.getByRole("button", {name:"この端末に保存"});
     const orbBird = page.locator("nav .home-icon svg.bird");
-    await expect(ask("ハヤテ")).toBeVisible();
+    await checkShortcut("ハヤテ");
     await page.getByRole("button", { name: "設定を開く" }).click();
     await page.locator('#settings-menu a[href="#projects"]').click();
     const scene = page.locator(".settings-scene");
@@ -89,7 +99,7 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await expect(name).toHaveText("ハヤテ");
     await checkPosition(0);
     await next.click();
-    await expect(ask("ハヤテ")).toBeVisible();
+    await checkShortcut("ハヤテ");
     await home.click();
     await expect(page).toHaveURL(/#todo$/);
     await openDisplay(page);
@@ -99,20 +109,20 @@ for (const [width, ip] of [[320, "192.0.2.231"], [1366, "192.0.2.232"]] as const
     await next.click();
     await save.click();
     await expect(body).toHaveAttribute("data-companion", "nagi");
-    await expect(ask("ナギ")).toBeVisible();
+    await checkShortcut("ナギ");
     await expect(brand).toHaveAttribute("src", brandImage!);
     if (width === 320) await expect(orbBird).toHaveAttribute("data-companion-id", "nagi");
     await home.click();
     await expect(page).toHaveURL(/#todo$/);
     await page.reload();
-    await expect(ask("ナギ")).toBeVisible();
+    await checkShortcut("ナギ");
     await openDisplay(page);
     await expect(name).toHaveText("ナギ");
     await checkPosition(1);
     await capture(page, `companion-picker-${width}-nagi`);
     await previous.click();
     await save.click();
-    await expect(ask("ハヤテ")).toBeVisible();
+    await checkShortcut("ハヤテ");
     await expect(brand).toHaveAttribute("src", brandImage!);
   });
 }
@@ -130,7 +140,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await expect(page.getByRole("heading", { name: "相棒表示を確認" })).toBeVisible();
   await expect(page.locator(".todo-perched-bird")).toHaveAttribute("src", "/brand/nagi.svg");
   await expect(page.locator("nav .home-icon svg.bird")).toHaveAttribute("data-companion-id", "nagi");
-  await page.getByRole("button", { name: "ナギに聞く" }).click();
+  await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", { name: "ナギに聞く" });
   await expect(dialog.getByRole("textbox", { name: "ナギへのメッセージ" })).not.toBeFocused();
   await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/nagi.svg");
@@ -276,7 +286,7 @@ test("アカネを保存するとTodoの挨拶と質問に反映し、再読み�
   await expect(page.locator("#todo-greeting-replay svg")).toHaveAttribute("data-companion-id", "akane");
   await expect(page.locator(".todo-flight-stage, .todo-trail")).toHaveCount(0);
   await capture(page, "companion-akane-todo");
-  await page.getByRole("button", { name: "アカネに聞く" }).click();
+  await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", { name: "アカネに聞く" });
   await expect(dialog.getByRole("textbox", { name: "アカネへのメッセージ" })).toBeVisible();
   await expect(dialog.locator(".ask-sky img")).toHaveAttribute("src", "/brand/akane.svg");

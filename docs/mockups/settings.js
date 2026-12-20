@@ -92,7 +92,7 @@ const preferences = (() => {
     ["個人設定", ["account", "notifications", ...(live ? ["display"] : [])]],
     ["ボード管理", ["projects", "agents"]],
   ];
-  function list(current) {
+  function list(current, { mobileShortcut = false } = {}) {
     const trailing = current ? arrow : "";
     const link = (key) =>
       `<a href="#${key}" ${key === "display" ? "data-display" : ""} ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${trailing}</a>`;
@@ -100,13 +100,16 @@ const preferences = (() => {
       `<div class="preference-group" role="group" aria-label="${name}">
         <div class="preference-heading" aria-hidden="true">${name}</div>
         ${keys.map(link).join("")}
+        ${mobileShortcut && name === "個人設定" ? '<button type="button" data-ask-companion aria-haspopup="dialog">' + glyph("question") + '<span data-ask-companion-label>ハヤテに聞く</span></button>' : ""}
       </div>`,
     );
     return groups.join("") + `<button type="button" data-action="logout">${glyph("logout")}ログアウト</button>`;
   }
   function init() {
-    get("#settings-menu .preferences-list").innerHTML = list();
+    get("#settings-menu .preferences-list").innerHTML = list(undefined, { mobileShortcut: live });
     profile.onclick = () => {
+      const askLabel = menu.querySelector("[data-ask-companion-label]");
+      if (askLabel) askLabel.textContent = `${window.takaCompanion.current.name}に聞く`;
       const rect = profile.getBoundingClientRect();
       menu.style.setProperty(
         "--menu-right",
@@ -131,7 +134,9 @@ const preferences = (() => {
         }
       });
     menu.addEventListener("click", (e) => {
+      const askCompanion = e.target.closest("[data-ask-companion]");
       if (e.target.closest("a,button")) menu.close();
+      if (askCompanion) openHayate();
     });
     if (live) {
       fetch("/api/auth/get-session")

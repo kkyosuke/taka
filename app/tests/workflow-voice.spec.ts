@@ -1,7 +1,7 @@
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
-import { openHayate } from "./hayate-quick";
+import { openHayate, openHayateShortcut } from "./hayate-quick";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -72,7 +72,7 @@ test("マイクの停止と開始失敗で操作名が戻り、キーボード�
   await expect(mic).toHaveText("");
   await expect(requestText).toHaveValue("カレンダーを追加する");
 
-  await page.locator("#ask-hayate").click();
+  await openHayateShortcut(page);
   const ask = page.locator(".hayate-ask");
   const askMic = ask.getByRole("button", { name: "音声入力" });
   await expect(askMic).toBeVisible();
