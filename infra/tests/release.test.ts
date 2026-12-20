@@ -16,6 +16,16 @@ import { parse } from "yaml";
 
 const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
 
+test("main への連続 push は検証だけを置き換え、PR・手動実行・再実行は分離する", () => {
+  // A workflow-wide cancellation could interrupt Pulumi or a D1 migration.
+  assert.equal(flow.concurrency, undefined);
+  assert.deepEqual(flow.on.push.branches, ["main"]);
+  assert.deepEqual(flow.jobs.verify.concurrency, {
+    group: "taka-verify-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}",
+    "cancel-in-progress": true,
+  });
+});
+
 test("main の dev 反映成功後だけ本番に自動反映し、停止時も手動実行を維持する", () => {
   const { verify, deploy } = flow.jobs;
   assert.ok("pull_request" in flow.on);
@@ -25,7 +35,6 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     deploy.if.trim().replace(/\s+/g, " "),
     "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
   );
-  assert.deepEqual(flow.on.push.branches, ["main"]);
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
   assert.equal(deploy.environment, target);
   const release = deploy.steps.at(-1);
