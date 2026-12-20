@@ -28,9 +28,8 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
   await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
   await dialog.getByRole("textbox").fill("今から何を始めよう？");
-  await dialog.getByRole("textbox").press("Enter");
   const answer=page.waitForResponse(r=>r.url().endsWith("/api/tasks/ask"));
-  await dialog.locator("[data-gemini]").click();
+  await dialog.getByRole("textbox").press("Enter");
   const response=await answer;
   expect(response.status()).toBe(503);
   const id=response.headers()["x-taka-trace"];
