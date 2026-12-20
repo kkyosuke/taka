@@ -338,6 +338,123 @@ function hayateFeedback(dialog, board) {
   };
 }
 
+// Private image drafts: only the explicitly confirmed task can receive these files.
+function hayateAttachmentDraft(form) {
+  const select = form.querySelector(".hayate-attach-input");
+  const pick = form.querySelector(".hayate-attach-button");
+  const list = form.querySelector(".hayate-attach-list");
+  const note = form.querySelector(".hayate-attach-note");
+  const error = form.querySelector(".hayate-attach-error");
+  const field = form.querySelector("textarea");
+  const items = [];
+  let locked = false, closed = false;
+  function fail(message = "") {
+    error.textContent = message;
+    error.hidden = !message;
+  }
+  function remove(item) {
+    items.splice(items.indexOf(item), 1);
+    item.row.remove();
+    list.hidden = note.hidden = !items.length;
+    form.dispatchEvent(new Event("hayate:attachments"));
+  }
+  function lock(flag) {
+    locked = pick.disabled = flag;
+    for (const item of items) item.button.disabled = flag;
+  }
+  function add(files) {
+    if (locked || closed) return;
+    fail();
+    for (const file of files) {
+      if (items.length === 3) {
+        fail("一度に添付できる画像は3枚までです。");
+        break;
+      }
+      const pickedName = file.name.trim();
+      const media = /\.png$/i.test(pickedName) ? "image/png" : /\.jpe?g$/i.test(pickedName) ? "image/jpeg" : "";
+      if (!media || (file.type && file.type !== media) || !pickedName.isWellFormed() ||
+          pickedName.length > 160 || /[/\\\x00-\x1f\x7f]/.test(pickedName) ||
+          !file.size || file.size > 512 * 1024) {
+        fail("1枚512 KiB以下のPNGまたはJPEGを選んでください。");
+        continue;
+      }
+      const row = document.createElement("li");
+      const image = document.createElement("img");
+      image.alt = "";
+      const name = document.createElement("span");
+      name.textContent = pickedName;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "×";
+      button.setAttribute("aria-label", pickedName + " を添付から外す");
+      const item = { file, media, name: pickedName, id: crypto.randomUUID(), row, button };
+      button.onclick = () => {
+        if (locked) return;
+        remove(item);
+        pick.focus({ preventScroll:true });
+        fail();
+      };
+      items.push(item);
+      row.append(image, name, button);
+      list.append(row);
+      list.hidden = note.hidden = false;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (closed || !row.isConnected || typeof reader.result !== "string") return;
+        // Use the checked media type even when the OS provided no file type.
+        const comma = reader.result.indexOf(",");
+        image.src = "data:" + media + ";base64," + reader.result.slice(comma + 1);
+      };
+      reader.readAsDataURL(file);
+    }
+    form.dispatchEvent(new Event("hayate:attachments"));
+  }
+  pick.onclick = () => select.click();
+  select.onchange = () => {
+    add([...select.files]);
+    select.value = "";
+  };
+  field.addEventListener("paste", event => {
+    if (locked) return;
+    const data = event.clipboardData;
+    if (!data) return;
+    const files = [...data.files].filter(file => file.type.startsWith("image/"));
+    if (!files.length) for (const item of data.items ?? []) {
+      if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    if (!files.length) return; // Browser inserts ordinary pasted text.
+    if (!data.getData("text/plain")) event.preventDefault();
+    add(files.map((file, index) => {
+      const ext = file.type === "image/png" ? ".png" : file.type === "image/jpeg" ? ".jpg" : "";
+      return ext ? new File([file], "貼り付け画像-" + (index + 1) + ext, { type:file.type }) : file;
+    }));
+  });
+  return {
+    count: () => items.length,
+    lock,
+    close() { closed = true; },
+    async save(taskId, current) {
+      for (const item of [...items]) {
+        if (!current()) return;
+        const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
+          method:"POST",
+          headers:{
+            "Content-Type":item.media,
+            "X-Attachment-Name":encodeURIComponent(item.name),
+            "X-Attachment-Retry-Id":item.id,
+          },
+          body:item.file,
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !payload?.id) throw new Error(payload?.error || "画像を保存できませんでした。");
+        if (current()) remove(item);
+      }
+    },
+  };
+}
+
 function openHayate(orb = null) {
   const companion = window.takaCompanion.current;
   const fromScene = !!orb && !detailIsOpen() &&
@@ -369,6 +486,10 @@ function openHayate(orb = null) {
       <div class="hayate-answer" aria-live="polite"></div>
     </section>
     <form>
+      <input class="hayate-attach-input" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple hidden>
+      <button type="button" class="hayate-attach-button" aria-label="ファイルを添付" title="ファイルを添付（PNG・JPEG）">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
       <label class="ask-message">
         <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
           enterkeyhint="send" autocomplete="off" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
@@ -381,6 +502,9 @@ function openHayate(orb = null) {
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
+      <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
+      <p class="hayate-attach-note" hidden>画像はタスクを作成するときだけ保存します。Geminiには送信しません。</p>
+      <p class="hayate-attach-error" role="alert" hidden></p>
     </form>`;
   if (orb) {
     dialog.classList.add("from-orb");
@@ -404,7 +528,8 @@ function openHayate(orb = null) {
       if (!project.archivedAt) projectSelect.add(new Option(project.name, project.id));
     }
   }
-  const submit = form.querySelector("button");
+  const submit = form.querySelector("button[type=submit]");
+  const attachments = hayateAttachmentDraft(form);
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
   const chat = hayateChat(dialog, section, answer);
@@ -478,7 +603,7 @@ function openHayate(orb = null) {
       consent.querySelector("[data-gemini]").onclick = askGemini;
     }
     feedback = hayateFeedback(dialog, board);
-    quick = installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit });
+    quick = installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
   }
   function showResult(result, turn) {
     answer.replaceChildren();
@@ -674,6 +799,7 @@ function openHayate(orb = null) {
   window.addEventListener("hashchange", close);
   dialog.onclose = () => {
     generation++;
+    attachments.close();
     history.length = 0;
     summary = focus = undefined;
     window.visualViewport?.removeEventListener("resize", fitViewport);

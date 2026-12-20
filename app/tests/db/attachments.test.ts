@@ -103,3 +103,39 @@ test("スクショの座標は左上を含み右端以降と半径0を拒否す�
   assert.throws(()=>marks(1,0),{status:400});
   assert.throws(()=>imageMarks("null"),{status:400});
 });
+
+
+test("ハヤテの添付は同じ入力の再試行だけを重複なく保存し、既定では共有しない", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'),('v','v@example.test')");
+  migrateDomain(sqlite);
+  const db = localDatabase(sqlite);
+  const owner = await resolveActor(db, null, async () => "u");
+  const other = await resolveActor(db, null, async () => "v");
+  const task = await saveRequest(db, owner, { title:"Synthetic", requestId:crypto.randomUUID() });
+  const retryId = crypto.randomUUID();
+  const png = new PNG({ width:1, height:1 });
+  png.data.fill(255);
+  const bytes = PNG.sync.write(png);
+  const request = (name = "test.png", content = bytes, id = retryId) => new Request("https://taka.example.test", {
+    method:"POST",
+    headers: { "x-attachment-retry-id":id, "x-attachment-name":name, "content-type":"image/png" },
+    body:new Uint8Array(content),
+  });
+  const root = mkdtempSync(join(tmpdir(), "taka-files-"));
+  t.after(() => rmSync(root, { recursive:true, force:true }));
+  const bucket = localAttachments(root);
+  const [first, replay] = await Promise.all([
+    saveAttachment(db, owner, task.id, request(), bucket),
+    saveAttachment(db, owner, task.id, request(), bucket),
+  ]);
+  assert.equal(first.id, retryId);
+  assert.deepEqual(replay, first);
+  assert.equal(first.shared, false);
+  assert.deepEqual((await listAttachments(db, owner, task.id, null)).attachments, [first]);
+  await assert.rejects(saveAttachment(db, owner, task.id, request("changed.png"), bucket), { status:409 });
+  png.data.fill(0);
+  await assert.rejects(saveAttachment(db, owner, task.id, request("test.png", PNG.sync.write(png)), bucket), { status:409 });
+  await assert.rejects(saveAttachment(db, other, task.id, request(), bucket), { status:404 });
+});
