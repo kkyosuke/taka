@@ -70,10 +70,11 @@ function summary({ createdBy, revisions }: History, now: Date) {
     ...(r.workflow && {workflow:r.workflow}),
     timeZone: r.timeZone,
     rule: {
-      frequency: r.frequency,
+      frequency: r.monthDay === null ? r.frequency : "monthly",
       minute: r.minute,
       hour: r.hour ?? undefined,
       iso_weekday: r.isoWeekday ?? undefined,
+      ...(r.monthDay !== null && { day_of_month: r.monthDay === 0 ? "last" : r.monthDay }),
     },
     nextRunAt: nextRun(revisions, now),
   };
@@ -158,6 +159,7 @@ function activeDuplicateId(r: Revision) {
       AND latest.minute = ${r.minute}
       AND latest.hour IS ${r.hour}
       AND latest.iso_weekday IS ${r.isoWeekday}
+      AND latest.month_day IS ${r.monthDay}
       AND latest.enabled = 1
       AND latest.effective_at = (
         SELECT max(revision.effective_at) FROM schedule_revision AS revision
@@ -244,7 +246,11 @@ export async function saveSchedule(
     description,
     structuredBrief,
     timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
-    frequency: rule?.frequency ?? prior!.frequency,
+    // Monthly still uses a daily wall-clock tuple, narrowed by monthDay.
+    frequency: rule?.frequency === "monthly" ? "daily" : rule?.frequency ?? prior!.frequency,
+    monthDay: rule ? (rule.frequency === "monthly"
+      ? (rule.day_of_month === "last" ? 0 : rule.day_of_month)
+      : null) : prior!.monthDay,
     minute: rule?.minute ?? prior!.minute,
     hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
     isoWeekday: rule
@@ -307,7 +313,8 @@ export async function saveSchedule(
           latest.frequency === revision.frequency &&
           latest.minute === revision.minute &&
           latest.hour === revision.hour &&
-          latest.isoWeekday === revision.isoWeekday
+          latest.isoWeekday === revision.isoWeekday &&
+          latest.monthDay === revision.monthDay
         ) {
           return { ...summary(existing, now), duplicate: true as const };
         }

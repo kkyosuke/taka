@@ -1,3 +1,4 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { capture, setup } from "./workflow";
@@ -6,7 +7,7 @@ test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ isMobile: true, hasTouch: true, reducedMotion: "reduce" });
 
-for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
+for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
   test(`質問入力の位置を保ち、変換・録音後も編集できる ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 580 });
     await page.addInitScript(() => {
@@ -40,7 +41,7 @@ for (const [width, launch] of [[320, "header"], [390, "orb"]] as const) {
       await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await session.detach();
     } else {
-      await page.locator("#ask-hayate").tap();
+      await openHayateShortcut(page);
     }
 
     const dialog = page.getByRole("dialog", { name: "ハヤテに聞く", exact: true });
@@ -149,8 +150,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
       payloads.push(request.postDataJSON().projectId);
   });
   await page.goto("/?project-composer#tasks");
-  const launch = page.locator("#ask-hayate");
-  await launch.click();
+  await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
   const picker = dialog.getByRole("combobox", { name: /^プロジェクト/ });
@@ -162,7 +162,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await confirmAsk(dialog);
   expect(payloads).toEqual([undefined]);
   await dialog.getByRole("button", { name: "閉じる" }).click();
-  await launch.click();
+  await openHayateShortcut(page);
   await picker.tap();
   await expect(picker).toHaveAttribute("aria-expanded", "true");
   const options = dialog.getByRole("listbox", { name: "プロジェクト" });

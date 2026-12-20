@@ -1,3 +1,8 @@
+// No fetch handler or page cache. Activate new notification formats immediately.
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
 // Push messages carry no app data. Resolve reminders only on TAKA itself.
 self.addEventListener("push", (event) => {
   event.waitUntil(showNotice());
@@ -5,6 +10,32 @@ self.addEventListener("push", (event) => {
 
 function taskLink(id) {
   return typeof id === "string" && /^[a-z0-9-]{1,128}$/i.test(id) ? "#tasks/" + id : null;
+}
+
+function noticeOptions({ topic, taskId, eventTaskId }) {
+  // Older workers treat any taskId as an overdue reminder.
+  if (taskId !== undefined) {
+    if (topic !== undefined || eventTaskId !== undefined || !taskLink(taskId)) return null;
+    return {
+      body: "予定時刻から1時間以上、定期タスクが引き受けられていません。",
+      tag: "taka-schedule-" + taskId,
+      data: { taskId },
+    };
+  }
+  if (topic === "announcement" && eventTaskId === null) {
+    return {
+      body: "運営からのお知らせが届いています。",
+      tag: "taka-announcement",
+      data: { topic },
+    };
+  }
+  if (!taskLink(eventTaskId)) return null;
+  const data = { taskId: eventTaskId };
+  if (topic === "completion")
+    return { body: "タスクが完了しました。", tag: "taka-completion-" + eventTaskId, data };
+  if (topic === "schedule_start")
+    return { body: "定期タスクが始まりました。", tag: "taka-start-" + eventTaskId, data };
+  return null;
 }
 
 async function showNotice() {
@@ -23,15 +54,8 @@ async function showNotice() {
         signal: AbortSignal.timeout(4000),
       });
       if (!response.ok) throw Error();
-      const { taskId } = await response.json();
-      if (taskLink(taskId)) {
-        return self.registration.showNotification("TAKA", {
-          body: "予定時刻から1時間以上、定期タスクが引き受けられていません。",
-          icon,
-          tag: "taka-schedule-" + taskId,
-          data: { taskId },
-        });
-      }
+      const notice = noticeOptions(await response.json());
+      if (notice) return self.registration.showNotification("TAKA", { ...notice, icon });
     }
   } catch {
     // The browser still requires a visible notification if offline or signed out.
@@ -47,11 +71,15 @@ async function showNotice() {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(openNotice(taskLink(event.notification.data?.taskId) ?? "#todo"));
+  const hash = event.notification.data?.topic === "announcement"
+    ? "#news"
+    : taskLink(event.notification.data?.taskId) ?? "#todo";
+  event.waitUntil(openNotice(hash));
 });
 
 async function openNotice(hash) {
   // Never navigate a tab with a draft away from the user's work.
+  const news = hash === "#news";
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const existing = windows.find((client) => {
     const url = new URL(client.url);
@@ -59,7 +87,7 @@ async function openNotice(hash) {
       url.origin === self.location.origin &&
       url.pathname === "/" &&
       url.hash === hash &&
-      url.searchParams.get("view") !== "plugins"
+      (url.searchParams.get("view") === "plugins") === news
     );
   });
   if (existing) {
@@ -70,6 +98,6 @@ async function openNotice(hash) {
       /* The tab closed while the notification was being opened. */
     }
   }
-  // This entry point also routes expired sessions through login.
-  await self.clients.openWindow("/?launch=home" + hash);
+  // News is public. Only the board routes expired sessions through login.
+  await self.clients.openWindow(news ? "/?view=plugins#news" : "/?launch=home" + hash);
 }

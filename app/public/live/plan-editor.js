@@ -13,7 +13,16 @@ function planControls(data) {
   add.innerHTML = actionIcons.add;
   add.className = "icon-button";
   add.onclick = () => editPlan();
-  $("#page-schedules > .title").append(add);
+  const title = $("#page-schedules > .title");
+  title.append(add);
+  const back = document.createElement("button");
+  back.className = "plan-back icon-button";
+  back.setAttribute("aria-label", "定期タスク一覧に戻る");
+  back.innerHTML = actionIcons.back;
+  back.onclick = goBack;
+  title.prepend(back);
+  title.querySelector("h1").id = "plan-heading";
+  title.querySelector("h1").tabIndex = -1;
   $("#plans").addEventListener("click", event => {
     const id = event.target.closest("[data-edit-plan]")?.dataset.editPlan;
     if (id) editPlan(liveBoard.overview()?.schedules.find(p=>p.id===id));
@@ -44,10 +53,14 @@ function editPlan(plan) {
     ${plan ? '<label>実行状態<select name="enabled"><option value="yes">有効</option><option value="no">停止中</option></select></label>'
       : `<label>担当AI<select name="agentId" required>${options(data.agents,[])}</select></label>`}
     <label>プロジェクト<select name="project"><option value="">タグなし</option>${options(data.projects,[plan?.projectId])}</select></label>
-    <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekly">毎週</option></select></label>
+    <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
     <label>曜日<select name="day">${[..."月火水木金土日"].map((d,i)=>`<option value="${i+1}">${d}曜</option>`).join("")}</select></label>
+    <label>日にち<select name="monthDay">
+      ${Array.from({length:31},(_,i)=>`<option value="${i+1}">${i+1}日</option>`).join("")}<option value="last">月末</option>
+    </select></label>
     <label>時刻<input type="time" name="clock" required value="${pad(rule.hour??0)}:${pad(rule.minute)}"></label>
     <label>分<input name="minute" type="number" min="0" max="59" value="${rule.minute}" required></label></div>
+    <small class="plan-month-hint" hidden>指定日がない月はスキップします。毎月の最終日に実行する場合は「月末」を選んでください。</small>
     <small>${escapeHtml(plan?.timeZone ?? "Asia/Tokyo")} ・ 変更は次回以降に適用</small>
     ${plan && !plan.structuredBrief ? '<small>登録済みの作業内容を引き継ぎます。</small>' :
       [["goal","目的",100],["work","作業",160],["done","完了条件",100]].map(([key,label,max])=>
@@ -70,9 +83,11 @@ function editPlan(plan) {
   setupPlanSteps(form, flow.steps);
   f.frequency.value = rule.frequency;
   f.day.value = rule.iso_weekday ?? 1;
+  f.monthDay.value = rule.day_of_month ?? 1;
   f.frequency.onchange = () => {
-    for (const [field,show] of [[f.day,f.frequency.value==="weekly"],[f.clock,f.frequency.value!=="hourly"],[f.minute,f.frequency.value==="hourly"]])
+    for (const [field,show] of [[f.day,f.frequency.value==="weekly"],[f.monthDay,f.frequency.value==="monthly"],[f.clock,f.frequency.value!=="hourly"],[f.minute,f.frequency.value==="hourly"]])
       field.disabled = field.parentElement.hidden = !show;
+    form.querySelector(".plan-month-hint").hidden = f.frequency.value !== "monthly";
   };
   f.frequency.onchange();
   form.onsubmit = async event => {
@@ -85,7 +100,8 @@ function editPlan(plan) {
       ...(plan ? {schedule_id:plan.id,version:plan.version,enabled:f.enabled.value==="yes"} : {agentId:f.agentId.value}),
       title:f.title.value, project_id:f.project.value || null, time_zone:plan?.timeZone ?? "Asia/Tokyo",
       rule: frequency==="hourly" ? {frequency,minute:+f.minute.value} :
-        {frequency,hour,minute,...(frequency==="weekly" && {iso_weekday:+f.day.value})},
+        {frequency,hour,minute,...(frequency==="weekly" && {iso_weekday:+f.day.value}),
+          ...(frequency==="monthly" && {day_of_month:f.monthDay.value==="last" ? "last" : +f.monthDay.value})},
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
         steps:Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},

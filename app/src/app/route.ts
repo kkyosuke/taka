@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { accepted } from "@/server/legal";
 import pages from "../../.generated/pages.json";
+import { getProfileIconRevision, profileIconRevision } from "@/server/profile-icon";
 import { renderNews } from "@/server/admin/news";
 import { publicNews } from "@/server/admin/read";
 import { getSession, getTaskDatabase } from "@/lib/auth";
@@ -30,6 +31,11 @@ export async function GET(request: Request) {
           </div>
         </div>`)
       .replace('<script src="/live/todo-flight.js">', '<script src="/live/pwa-startup.js"></script><script src="/live/todo-flight.js">');
+  }
+  if (page === "board" && session) {
+    const revision = await getProfileIconRevision(getTaskDatabase(), session.user.id);
+    if (revision && profileIconRevision.test(revision))
+      html = html.replace("<body data-authenticated>", `<body data-authenticated data-profile-icon="${revision}">`);
   }
   if (page === "site") {
     html = html.replace(

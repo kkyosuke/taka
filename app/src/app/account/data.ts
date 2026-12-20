@@ -3,6 +3,7 @@ import { getAuth, getTaskDatabase } from "@/lib/auth";
 import { consentHistory } from "@/server/legal";
 import { resolveBoardPlan } from "@/server/plans/policy";
 import { resolveActor } from "@/server/tasks/identity";
+import { getProfileIconRevision } from "@/server/profile-icon";
 import { TaskError } from "@/server/tasks/validation";
 
 // Both callers check the current session and consent before reading account data.
@@ -12,7 +13,7 @@ export async function accountData(user: {
   email: string;
 }) {
   const db = getTaskDatabase();
-  const history = await consentHistory(db, user.id);
+  const [history, iconRevision] = await Promise.all([consentHistory(db, user.id), getProfileIconRevision(db, user.id)]);
   const keys = await getAuth().api.listPasskeys({ headers: await headers() });
   let boardId: string | undefined;
   try {
@@ -24,6 +25,7 @@ export async function accountData(user: {
   return {
     boardId,
     email: user.email,
+    iconRevision,
     name: user.name,
     plan: resolveBoardPlan(),
     history: history.map(({ kind, version, acceptedAt }) => ({

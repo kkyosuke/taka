@@ -22,7 +22,11 @@ function fixture(question: string, name: string) {
 
 // Test-only transport. Exercise the real tool loop and the local test board,
 // without adding a mock or a provider key to Next's runtime.
-export async function stubHayate(page: Page, respond: (question:string,name:string)=>object = fixture) {
+export async function stubHayate(
+  page: Page,
+  respond: (question:string,name:string)=>object = fixture,
+  inspectQuery?: (query: unknown) => void,
+) {
   const sent: Array<{question:string; boardId:string; conversationId:string; history?: {question:string; answer:string}[];
     summary?:string; focus?:string; projectId?:string}> = [];
   await page.route("**/api/tasks/board", async route => {
@@ -38,6 +42,7 @@ export async function stubHayate(page: Page, respond: (question:string,name:stri
       const result = await askBoard(localDatabase(sqlite), {userId:String(board.owner_id), boardId:input.boardId}, input, {
         TAKA_STAGE:"dev", INTAKE_GATEWAY:"taka-intake-dev", GEMINI_API_KEY:"test",
         AI:{gateway:()=>({run:async ({query})=>{
+          inspectQuery?.(query);
           const first=(query as {contents:{parts:{text:string}[]}[]}).contents[0].parts[0].text;
           const {name,question}=JSON.parse(first);
           const part=question ? respond(question,name) : {text:"通知についての相談を継続中"};
@@ -50,7 +55,7 @@ export async function stubHayate(page: Page, respond: (question:string,name:stri
   return sent;
 }
 
+// Wait for the response triggered by the composer; there is no second send action.
 export async function confirmAsk(dialog: Locator) {
-  await dialog.locator("[data-gemini]").click();
   await expect(dialog.locator(".hayate-thinking")).toHaveCount(0);
 }

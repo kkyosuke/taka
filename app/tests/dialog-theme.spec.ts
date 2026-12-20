@@ -55,13 +55,19 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
   await surface(dialog);
   await fields(dialog);
   await readable(dialog.getByRole("heading"));
-  await readable(dialog.locator("small").first());
+  await readable(dialog.getByText("Asia/Tokyo ・ 変更は次回以降に適用", { exact: true }));
+  const monthlyHint = dialog.getByText(/指定日がない月はスキップします/);
+  await expect(monthlyHint).toBeHidden();
   await capture(page, "plan-night");
   await page.setViewportSize({ width: 320, height: 740 });
   await surface(dialog);
   await clockFits(dialog);
   await capture(page, "plan-weekly");
+  await dialog.locator("[name=frequency]").selectOption("monthly");
+  await fields(dialog);
+  await readable(monthlyHint);
   await dialog.locator("[name=frequency]").selectOption("hourly");
+  await expect(monthlyHint).toBeHidden();
   await fields(dialog);
   for (const [field, value] of [["goal", "週末の売上を確認"], ["work", "日別に集計"], ["done", "結果を共有"]])
     await dialog.locator("[name=" + field + "]").fill(value);
@@ -82,7 +88,7 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
   await capture(page, "plan-error");
   await expect(title).toHaveValue("週末の集計");
   await submit.click();
-  await page.locator(".plan summary").click();
+  await page.locator(".plan.plan-summary").click();
   await page.getByRole("button", { name: "予定を編集" }).click();
   await expect(dialog.locator("[name=step]").last()).toHaveValue("報告");
   await surface(dialog);

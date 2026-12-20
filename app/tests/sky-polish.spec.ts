@@ -163,7 +163,7 @@ test("一覧にAI通信と期限、当日の実行回には作成時点の先行
   await expect(stops.locator("a").last()).toHaveAttribute("href","#schedules/"+child.id);
   await expect(stops).toContainText("担当者へ報告 · 未生成");
   await expect(stops).not.toContainText("新版の工程");
-  await page.locator("#plans summary").click();
+  await page.locator("#plans .plan-summary").click();
   await expect(page.locator(".plan-flow")).toContainText("新版の工程");
   await capture(page,"rail");
   await page.locator(".plan-agent").evaluate(el => el.scrollIntoView({block:"center",behavior:"instant"}));

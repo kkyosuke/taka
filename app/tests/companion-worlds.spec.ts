@@ -1,3 +1,4 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { expect, test } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
@@ -42,7 +43,11 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await expect(picker.locator("[data-current]")).toHaveCSS("width", "14px");
   await page.getByRole("button", { name: "この端末に保存" }).click();
   await expect(greeting).toHaveAccessibleName(/ひと休みしよう。.*返信待ち 0件/);
-  await expect(page.getByRole("button", { name: "ナギに聞く", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "設定を開く" }).click();
+  const menu = page.locator("#settings-menu");
+  await expect(menu.getByRole("button", { name: "ナギに聞く", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
   expect(await landscape()).toContain("settings-coast.svg#still");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("taka.display.v1")!))).toMatchObject({
     companion: "nagi", theme: "dark", sky: "snow", haptics: false, textSize: "small",
@@ -147,7 +152,8 @@ for (const coast of [false, true]) {
     if (coast) {
       const sky = await page.locator("#mobile-sky").evaluate(el => getComputedStyle(el).backgroundImage);
       expect(sky).toContain("rgb(150, 223, 234)");
-      await page.getByRole("button", { name: "ナギに聞く" }).click();
+      await openHayateShortcut(page);
+      await expect(page.getByRole("dialog", { name: "ナギに聞く" })).toBeVisible();
       await expect(page.locator(".hayate-ask[open] .ask-weather")).toHaveCSS("background-image", sky);
     }
   });

@@ -5,6 +5,7 @@ import { client, signOut } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
 import KeyIcon from "../key-icon";
 import AccountHeading from "./heading";
+import ProfileIcon, { IconImage, iconUrl } from "./profile-icon";
 import type { accountData } from "./data";
 
 export type AccountData = Awaited<ReturnType<typeof accountData>>;
@@ -152,7 +153,9 @@ export default function AccountContent({
   boardId,
   compact = false,
   refresh,
-}: AccountData & { compact?: boolean; refresh: () => void }) {
+  iconRevision,
+  onIconSaved,
+}: AccountData & { compact?: boolean; refresh: () => void; onIconSaved?: (revision: string | null) => void }) {
   const id = loginId(email);
   // Avoid offering actions before the form has hydrated.
   const [busy, setBusy] = useState(true);
@@ -160,6 +163,8 @@ export default function AccountContent({
     setBusy(false);
   }, []);
   const [displayName, setDisplayName] = useState(name);
+  const [iconOverride, setIconOverride] = useState<string | null>();
+  const revision = iconOverride === undefined ? iconRevision : iconOverride;
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -209,6 +214,11 @@ export default function AccountContent({
     }
   }
   const identifier = id ? "ログインID　" + id : email;
+  const initials = Array.from(name || identifier).slice(0, 2).join("").toUpperCase();
+  const iconEditor = <ProfileIcon revision={revision} initials={initials} onSaved={(value) => {
+    setIconOverride(value);
+    onIconSaved?.(value);
+  }} />;
   const profile = (
     <form
       onSubmit={(e) => {
@@ -244,10 +254,8 @@ export default function AccountContent({
         <details className="account-group profile-editor">
           <summary aria-label="プロフィールを編集">
             <span className="account-avatar" aria-hidden="true">
-              {Array.from(name || identifier)
-                .slice(0, 2)
-                .join("")
-                .toUpperCase()}
+              {initials}
+              {revision && <IconImage key={revision} src={iconUrl(revision)} />}
             </span>
             <span>
               <strong>{name || "プロフィール"}</strong>
@@ -256,6 +264,7 @@ export default function AccountContent({
             <SymbolIcon icon="edit" />
           </summary>
           <div className="account-fields">
+            {iconEditor}
             {profile}
             {editingProfile && feedback}
           </div>
@@ -372,6 +381,7 @@ export default function AccountContent({
         <section className="account-section">
           <h2>プロフィール</h2>
           <p>{identifier}</p>
+          {iconEditor}
           {profile}
         </section>
       )}
