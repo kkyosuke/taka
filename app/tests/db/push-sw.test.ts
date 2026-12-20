@@ -17,6 +17,9 @@ test("通知は固定文面に限定。タップ時はTodoを再利用し、別�
   const self = {
     location: { origin },
     addEventListener: callbacks.set.bind(callbacks),
+    async skipWaiting() {
+      actions.push("activate");
+    },
     registration: {
       async showNotification(title: string, options: NotificationOptions) {
         assert.equal(title, "TAKA");
@@ -36,12 +39,12 @@ test("通知は固定文面に限定。タップ時はTodoを再利用し、別�
     },
   };
   runInNewContext(readFileSync("public/push-sw.js", "utf8"), { self, URL });
-  async function emit(type: string) {
+  async function emit(type: string, data: object = { url: "https://private.example" }) {
     let done: Promise<unknown> | undefined;
     callbacks.get(type)!({
       data: { text: () => "private" },
       notification: {
-        data: { url: "https://private.example" },
+        data,
         close() {
           actions.push("close");
         },
@@ -53,14 +56,19 @@ test("通知は固定文面に限定。タップ時はTodoを再利用し、別�
     assert.ok(done);
     await done;
   }
+  await emit("install");
+  assert.equal(actions.pop(), "activate");
   await emit("push");
   await emit("notificationclick");
   windows.pop();
   await emit("notificationclick");
   assert.deepEqual(actions, ["show", "close", "focus /#todo", "close", "open /?launch=home#todo"]);
+  windows.push(tab("/#news"), tab("/?view=plugins#news"));
+  await emit("notificationclick", { topic: "announcement", url: "https://private.example" });
+  assert.equal(actions.at(-1), "focus /?view=plugins#news");
 });
 
-test("未着手は本人の端末で照合したタスクだけを開き、通信障害や外部URLはTodoへ戻す", async () => {
+test("端末で照合した通知の種類ごとに固定文面でタスクまたは公開のお知らせを開き、不正な値や通信障害はTodoへ戻す", async () => {
   const callbacks = new Map<string, (event: object) => void>();
   const endpoint = "https://fcm.googleapis.com/fcm/send/private";
   const opened: string[] = [];
@@ -81,13 +89,14 @@ test("未着手は本人の端末で照合したタスクだけを開き、通�
       openWindow: async (path: string) => opened.push(path),
     },
   };
-  let taskId = "task-1";
+  let notice: { taskId?: string | null; topic?: string; eventTaskId?: string | null } | null =
+    { taskId: "task-1" };
   const requests: RequestInit[] = [];
   async function fetch(url: string, init: RequestInit) {
     assert.equal(url, "/api/tasks/push/notice");
     requests.push(init);
-    if (!taskId) throw Error("offline");
-    return Response.json({ taskId });
+    if (!notice) throw Error("offline");
+    return Response.json({ ...notice, body: "private", url: "https://private.example" });
   }
   runInNewContext(readFileSync("public/push-sw.js", "utf8"), { self, URL, fetch, AbortSignal });
   function emit(type: string, data?: unknown) {
@@ -104,14 +113,47 @@ test("未着手は本人の端末で照合したタスクだけを開き、通�
   assert.equal(requests[0].body, JSON.stringify({ endpoint }));
   assert.equal(options.tag, "taka-schedule-task-1");
   assert.match(options.body!, /1時間/);
+  assert.deepEqual({ ...options.data }, { taskId: "task-1" });
   await emit("notificationclick", options.data);
-  taskId = "https://private.example.org";
+  for (const [topic, body, tag] of [
+    ["completion", "タスクが完了しました。", "taka-completion-task-1"],
+    ["schedule_start", "定期タスクが始まりました。", "taka-start-task-1"],
+  ]) {
+    notice = { topic, eventTaskId: "task-1" };
+    await emit("push");
+    assert.equal(options.body, body);
+    assert.equal(options.tag, tag);
+    assert.deepEqual({ ...options.data }, { taskId: "task-1" });
+    await emit("notificationclick", options.data);
+  }
+  assert.deepEqual(opened, Array(3).fill("/?launch=home#tasks/task-1"));
+  notice = { topic: "announcement", eventTaskId: null };
+  await emit("push");
+  assert.equal(options.body, "運営からのお知らせが届いています。");
+  assert.equal(options.tag, "taka-announcement");
+  assert.deepEqual({ ...options.data }, { topic: "announcement" });
+  await emit("notificationclick", options.data);
+  assert.equal(opened.at(-1), "/?view=plugins#news");
+
+  // An event ID is never an overdue reminder, even if its topic is missing.
+  for (const invalid of [
+    { eventTaskId: "task-1" },
+    { topic: "unknown", eventTaskId: "task-1" },
+    { topic: "completion", taskId: "task-1" },
+    { topic: "schedule_start", eventTaskId: "https://private.example" },
+  ]) {
+    notice = invalid;
+    await emit("push");
+    assert.equal(options.tag, "taka-question");
+    assert.equal(options.data, undefined);
+  }
+  notice = { taskId: "https://private.example.org" };
   await emit("push");
   assert.equal(options.tag, "taka-question");
-  await emit("notificationclick", { taskId });
-  taskId = "";
+  await emit("notificationclick", notice);
+  notice = null;
   await emit("push");
   assert.match(options.body!, /Todoと定期タスク/);
   await emit("notificationclick", options.data);
-  assert.deepEqual(opened, ["/?launch=home#tasks/task-1", "/?launch=home#todo", "/?launch=home#todo"]);
+  assert.deepEqual(opened.slice(4), ["/?launch=home#todo", "/?launch=home#todo"]);
 });

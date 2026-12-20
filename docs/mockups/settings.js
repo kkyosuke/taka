@@ -57,23 +57,17 @@ const preferences = (() => {
         { name: "Gemini CLI", a: 3, last: "昨日 18:42", active: false },
       ];
   const alerts = [
-    ["question", "返信待ち", "AI から質問が届いたとき", true, "question"],
-    ["check", "タスクの完了", "担当 AI が作業を終えたとき", true, "completion"],
-    [
-      "clock",
-      "定期タスクの開始",
-      "予定していた作業が始まったとき",
-      false,
-      "schedule_start",
-    ],
-    [
-      "notifications",
-      "運営からのお知らせ",
-      "新機能やメンテナンスのご案内",
-      true,
-      "announcement",
-    ],
+    ["question", "返信待ち", "AIから質問が届いたとき"],
+    ["completion", "タスクの完了", "AIが作業を終えたとき"],
+    ["schedule_start", "定期タスクの開始", "AIが作業を始めたとき"],
+    ["schedule_overdue", "定期タスクの未着手", "予定から1時間後も未着手"],
+    ["announcement", "運営からのお知らせ", "新機能やメンテナンス情報"],
   ];
+  const channels = { push: "プッシュ", email: "メール" };
+  const demoChoices = live ? null : {
+    push: { question: true, schedule_overdue: true },
+    email: { question: true, completion: true, announcement: true },
+  };
   let origin = "todo",
     demoName = "Kyosuke",
     passkey = "自分のスマホ";
@@ -93,17 +87,21 @@ const preferences = (() => {
             Array.from(name.trim()).slice(0, 2).join("").toUpperCase() || ""),
       );
   }
+  const menuGroups = [
+    ["個人設定", ["account", "notifications", ...(live ? ["display"] : [])]],
+    ["ボード管理", ["projects", "agents"]],
+  ];
   function list(current) {
     const trailing = current ? arrow : "";
-    return (
-      ["projects", "agents", "notifications", "account", ...(live ? ["display"] : [])]
-        .map(
-          (key) =>
-            `<a href="#${key}" ${key === "display" ? "data-display" : ""} ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${trailing}</a>`,
-        )
-        .join("") +
-      `<button data-action="logout">${glyph("logout")}ログアウト</button>`
+    const link = (key) =>
+      `<a href="#${key}" ${key === "display" ? "data-display" : ""} ${key === current ? 'aria-current="page"' : ""}>${glyph(key)}${labels[key]}${trailing}</a>`;
+    const groups = menuGroups.map(([name, keys]) =>
+      `<div class="preference-group" role="group" aria-label="${name}">
+        <div class="preference-heading" aria-hidden="true">${name}</div>
+        ${keys.map(link).join("")}
+      </div>`,
     );
+    return groups.join("") + `<button type="button" data-action="logout">${glyph("logout")}ログアウト</button>`;
   }
   function init() {
     get("#settings-menu .preferences-list").innerHTML = list();
@@ -263,36 +261,50 @@ const preferences = (() => {
     );
   }
   let saving;
+  const noticePath = "notifications/channels";
+  function pendingNotices() {
+    return pendingSettings("通知の設定", alerts.length, "notifications");
+  }
   async function loadNotices() {
-    const panel = get("#email-preferences");
+    const panel = get("#channel-preferences");
     if (!panel) return;
     if (!panel.querySelector("[data-settings-pending]"))
-      panel.innerHTML = pendingSettings("メール通知の設定", 4, "notifications");
+      panel.innerHTML = pendingNotices();
     try {
       await saving;
-      const settings = await liveBoard.api("notifications");
+      const choices = await liveBoard.api(noticePath);
       if (!panel.isConnected) return;
-      for (const item of alerts) item[3] = settings[item[4]];
-      panel.innerHTML = notificationsView();
+      if (!alerts.every(([topic]) => Object.keys(channels).every(
+        (key) => typeof choices?.[key]?.[topic] === "boolean",
+      ))) throw Error("Invalid notification settings");
+      panel.innerHTML = channelTable(choices);
     } catch {
       if (!panel.isConnected) return;
       panel.innerHTML =
-        '<div class="settings-fetch-error"><p role="alert">メール通知の設定を読み込めませんでした。</p><button class="s-primary" type="button">再読み込み</button></div>';
+        '<div class="settings-fetch-error"><p role="alert">通知の設定を読み込めませんでした。</p><button class="s-primary" type="button">再読み込み</button></div>';
       panel.querySelector("button").onclick = loadNotices;
     }
   }
   function notificationsView() {
-    return `${live ? "" : "<h3>メール通知</h3>"}
-      <div class="s-list">${alerts
-        .map(
-          (
-            [g, title, sub, on],
-            i,
-          ) => `<label class="s-line"><span class="s-tile">${glyph(g)}</span><div><strong>${title}</strong><small>${sub}</small></div>
-      <input type="checkbox" role="switch" aria-label="${title}" data-notice="${i}" ${on ? "checked" : ""}></label>`,
-        )
-        .join("")}</div>
-      ${live ? `<p class="s-note">${glyph("mail")}登録済みのメールアドレスに届きます。</p><p class="s-note" id="notice-status" role="status">変更は自動で保存されます。</p>` : `<p class="s-note">${glyph("mail")}デモではメールは送信されません。</p>`}`;
+    return `<div id="notices">
+      <div class="channel-heading"><h3 id="channels-heading">受け取る通知</h3></div>
+      ${live ? '<p class="channel-guide">選択はすべての端末で共通です。メールは確認済みのアドレスに届きます。</p>' : ""}
+      <div id="channel-preferences">${live ? pendingNotices() : channelTable(demoChoices)}</div>
+    </div>`;
+  }
+  function channelTable(choices) {
+    const columns = Object.entries(channels);
+    return `<table class="channel-table" aria-labelledby="channels-heading">
+      <thead><tr><th scope="col">通知の種類</th>${columns.map(([, title]) =>
+        `<th scope="col">${title}</th>`).join("")}</tr></thead>
+      <tbody>${alerts.map(([topic, title, sub]) =>
+        `<tr><th scope="row">${title}<small>${sub}</small></th>${columns.map(([key, label]) =>
+          `<td><label><input type="checkbox" role="switch" aria-label="${title}の${label}通知"
+            data-notice="${topic}" data-channel="${key}" ${choices[key][topic] ? "checked" : ""}></label></td>`,
+        ).join("")}</tr>`,
+      ).join("")}</tbody>
+    </table>
+    <p class="s-note" id="notice-status" role="status">${live ? "変更は自動で保存されます。" : "デモでは通知は送信されません。"}</p>`;
   }
   function mcpView(i) {
     const agent = agents[i];
@@ -386,10 +398,7 @@ const preferences = (() => {
     const views = {
       projects: projectsView,
       agents: () => agentsView(agentState?.expanded),
-      notifications: live
-        ? () =>
-            `<div id="notices"><h3>メール通知</h3><div id="email-preferences">${pendingSettings("メール通知の設定", 4, "notifications")}</div></div>`
-        : notificationsView,
+      notifications: notificationsView,
       account: () => accountView(key),
       support: () => accountView(key),
       display: () => "",
@@ -636,28 +645,44 @@ const preferences = (() => {
       return;
     }
     if (!input.matches("[data-notice]")) return;
-    const item = alerts[input.dataset.notice];
+    const { notice: topic, channel } = input.dataset;
+    const { checked: enabled } = input;
     if (!live) {
-      item[3] = input.checked;
+      demoChoices[channel][topic] = enabled;
       return;
     }
     const status = get("#notice-status");
+    if (status.hasAttribute("data-failed")) {
+      delete status.dataset.failed;
+      get("#channel-preferences").append(status);
+    }
+    const focused = document.activeElement === input;
     const switches = content.querySelectorAll("[data-notice]");
     switches.forEach((el) => (el.disabled = true));
     status.textContent = "保存中…";
     saving = liveBoard
-      .api("notifications", "PATCH", { topic: item[4], enabled: input.checked })
+      .api(noticePath, "PATCH", { channel, topic, enabled })
       .then((result) => {
-        item[3] = result.enabled;
-        status.textContent = `「${item[1]}」を${result.enabled ? "オン" : "オフ"}にしました。`;
+        if (result.channel !== channel || result.topic !== topic || result.enabled !== enabled)
+          throw Error("Notification setting not confirmed");
+        const [, title] = alerts.find(([key]) => key === topic);
+        status.textContent = `「${title}」の${channels[channel]}通知を${enabled ? "オン" : "オフ"}にしました。`;
       })
       .catch(() => {
-        input.checked = item[3];
+        input.checked = !enabled;
+        if (!input.isConnected) return;
+        // Keep the failed choice and retry instructions together on short screens.
+        const row = input.closest("tr");
+        row.querySelector("th").append(status);
+        status.dataset.failed = "";
         status.textContent =
           "保存を確認できませんでした。もう一度お試しください。";
+        row.scrollIntoView({ block: "nearest" });
       })
       .finally(() => {
         switches.forEach((el) => (el.disabled = false));
+        if (focused && document.activeElement === document.body && input.isConnected)
+          input.focus({ preventScroll: true });
       });
   });
   document.addEventListener("click", async (e) => {

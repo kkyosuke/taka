@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { setDarkMode } from "./contrast";
 import { setup, capture } from "./workflow";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
@@ -60,8 +61,107 @@ async function browser(
     { endpoint: deviceEndpoint, permission },
   );
   await page.goto("/?settings#notifications");
-  await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "受け取る通知" })).toBeVisible();
 }
+
+test("5種類のプッシュとメールを別々に保存し、再読込・端末解除・別アカウントを区別する", async ({ page }) => {
+  await setup(page, "notify-channels");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-channels");
+  const panel = page.locator("#channel-preferences");
+  const status = page.locator("#notice-status");
+  const toggle = (name: string) => panel.getByRole("switch", { name, exact: true });
+  const push = toggle("タスクの完了のプッシュ通知");
+  const email = toggle("タスクの完了のメール通知");
+  const reminder = toggle("定期タスクの未着手のメール通知");
+  const question = toggle("返信待ちのプッシュ通知");
+  await expect(panel.getByRole("switch")).toHaveCount(10);
+  for (const [name, pushOn, emailOn] of [
+    ["返信待ち", true, true],
+    ["タスクの完了", false, true],
+    ["定期タスクの開始", false, false],
+    ["定期タスクの未着手", true, false],
+    ["運営からのお知らせ", false, true],
+  ] as const) {
+    await expect(toggle(name + "のプッシュ通知")).toBeChecked({ checked: pushOn });
+    await expect(toggle(name + "のメール通知")).toBeChecked({ checked: emailOn });
+  }
+
+  const shortcut = page.getByRole("button", { name: /端末の設定へ/ });
+  await expect(shortcut).toContainText("オフ");
+  await shortcut.click();
+  await expect(page.locator(".device-push h3")).toBeFocused();
+  await page.getByRole("button", { name: "通知をオンにする" }).click();
+  const disable = page.getByRole("button", { name: "通知をオフにする" });
+  await expect(disable).toBeEnabled();
+  await expect(shortcut).toContainText("オン");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route("**/api/tasks/notifications/channels",
+    route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await push.click();
+  await expect(status).toContainText("保存を確認できません");
+  await expect(status).toBeInViewport();
+  await expect(push).toBeInViewport({ ratio: 1 });
+  await expect(push).toBeFocused();
+  await expect(push).not.toBeChecked();
+  await expect(email).toBeChecked();
+  await push.press("Space");
+  await expect(status).toContainText("オンにしました");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(email).toBeChecked();
+  await email.click();
+  await expect(status).toContainText("オフにしました");
+  await expect(push).toBeChecked();
+  await reminder.click();
+  await expect(status).toContainText("オンにしました");
+  await question.focus();
+  await question.press("Space");
+  await expect(status).toContainText("オフにしました");
+  await expect(question).toBeFocused();
+  await page.reload();
+  await expect(disable).toBeEnabled();
+  await expect(push).toBeChecked();
+  await expect(email).not.toBeChecked();
+  await expect(reminder).toBeChecked();
+  await expect(question).not.toBeChecked();
+  await expect(toggle("返信待ちのメール通知")).toBeChecked();
+  expect(await (await page.request.get("/api/tasks/notifications/channels")).json()).toEqual({
+    push: { question: false, completion: true, schedule_start: false, schedule_overdue: true, announcement: false },
+    email: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: true },
+  });
+  expect(await page.evaluate(() => sessionStorage.getItem("test-subscribe-count"))).toBe("1");
+
+  for (const width of [390, 320, 1280]) {
+    await page.setViewportSize({ width, height: width < 400 ? 1050 : 960 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const labels = panel.locator("label:has([role=switch])");
+    await expect(labels).toHaveCount(10);
+    expect(await labels.evaluateAll(items => items.every(item => {
+      const rect = item.getBoundingClientRect();
+      return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+    }))).toBe(true);
+    await capture(page, "notification-channels-" + width);
+  }
+  await page.setViewportSize({ width: 390, height: 1050 });
+  await setDarkMode(page);
+  await page.reload();
+  await expect(disable).toBeEnabled();
+  await expect(push).toBeChecked();
+  await capture(page, "notification-channels-dark-390");
+  await disable.click();
+  await expect(page.getByRole("button", { name: "通知をオンにする" })).toBeEnabled();
+  await page.reload();
+  await expect(push).toBeChecked();
+  await expect(email).not.toBeChecked();
+  await page.context().clearCookies();
+  await setup(page, "notify-other-owner");
+  await page.goto("/?other#notifications");
+  await expect(push).not.toBeChecked();
+  await expect(email).toBeChecked();
+  await expect(reminder).not.toBeChecked();
+  await expect(question).toBeChecked();
+});
 
 test("プッシュの登録・テスト・再表示・解除とサーバー側の失効を端末ごとに確認", async ({ page }) => {
   const { api } = await setup(page, "device-notify");
@@ -117,17 +217,19 @@ test("プッシュの登録・テスト・再表示・解除とサーバー側�
   await capture(page, "push-off-320");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route(
-    "**/api/tasks/notifications",
+    "**/api/tasks/notifications/channels",
     (route) => route.fulfill({ status: 503, json: {} }),
     { times: 1 },
   );
   await page.reload();
-  await expect(page.getByText("メール通知の設定を読み込めませんでした。")).toBeVisible();
+  await expect(page.getByText("通知の設定を読み込めませんでした。")).toBeVisible();
   await enable.click();
-  await expect(page.getByText("この端末に返信待ちと定期タスクの未着手を通知します。")).toBeVisible();
-  await expect(page.locator(".device-push")).toContainText("予定から1時間");
+  await expect(page.getByText("この端末でプッシュ通知をオンにしました。")).toBeVisible();
+  await expect(page.locator(".device-push")).toContainText("タスク名や本文は表示しません");
   await page.getByRole("button", { name: "再読み込み", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "メール通知" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "受け取る通知" })).toBeVisible();
+  await expect(page.locator("#channel-preferences").getByRole("switch")).toHaveCount(10);
+  await expect(page.locator("#channel-preferences")).toContainText("1時間");
   await expect(disable).toBeEnabled();
   expect(await check()).toEqual({ enabled: true });
   expect(
@@ -202,7 +304,7 @@ test("端末で通知を拒否した場合もメール通知を操作できる",
   await browser(page, "denied");
   await expect(page.getByText(/端末またはブラウザの設定/)).toBeVisible();
   await expect(page.locator(".device-push button:visible")).toHaveCount(0);
-  await page.getByRole("switch", { name: "返信待ち" }).click();
+  await page.getByRole("switch", { name: "返信待ちのメール通知", exact: true }).click();
   await expect(page.locator("#notice-status")).toContainText("オフにしました");
   await capture(page, "push-denied");
 });
@@ -261,7 +363,7 @@ test("通知をオンにできないとき、ブラウザ登録とTAKA保存の�
   await capture(page, "push-server-enablement-error");
 
   await enable.click();
-  await expect(status).toContainText("この端末に返信待ちと定期タスクの未着手を通知します");
+  await expect(status).toContainText("この端末でプッシュ通知をオンにしました。");
   await expect(section.locator("small")).toHaveText("オン");
   await expect(page.getByRole("button", { name: "テスト送信" })).toBeEnabled();
   expect(saves).toBe(2);

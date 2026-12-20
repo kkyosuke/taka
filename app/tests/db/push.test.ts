@@ -6,6 +6,7 @@ import { decodeJwt } from "jose";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { health } from "../../src/server/health.ts";
+import { setChannelPreference } from "../../src/server/notifications/preferences.ts";
 import { configurePush, deliverPush, testPush } from "../../src/server/notifications/push.ts";
 import { pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
 import { saveSchedule } from "../../src/server/schedules/service.ts";
@@ -61,6 +62,52 @@ async function scheduled(t: TestContext) {
     }, time);
   return { ...f, plan, id, flush, calls };
 }
+
+test("質問のプッシュだけを止めてもメール・未着手の通知・端末登録を維持する", async t => {
+  const { db, owner, sqlite, ask, flush, secret, endpoint } = await scheduled(t);
+  await setChannelPreference(db, owner, { channel: "push", topic: "question", enabled: false }, slot);
+  const q = await ask();
+  assert.equal(sqlite.prepare("SELECT next_at FROM push_subscription").get()!.next_at, null);
+  assert.equal(sqlite.prepare("SELECT topic FROM notification_delivery WHERE event_id=?").get(q.latestEventId)!.topic, "question");
+  assert.equal((await flush(due)).sent, 1);
+  assert.deepEqual(await configurePush(db, owner, secret, { endpoint, check: true }), { enabled: true });
+});
+
+test("質問の再送をオフにして再度オンにしても過去の質問は再送しない", async t => {
+  const { db, owner, secret, input, ask } = fixture(t);
+  await configurePush(db, owner, secret, input);
+  await ask();
+  let calls = 0;
+  const send = async () => {
+    calls++;
+    return new Response(null, { status: 503 });
+  };
+  const now = Date.now() + 1_000;
+  const flush = (time: number) => deliverPush(db, secret, "https://example.org", send, time);
+  assert.equal((await flush(now)).retry, 1);
+  const setting = { channel: "push", topic: "question" };
+  await setChannelPreference(db, owner, { ...setting, enabled: false }, now + 1);
+  await setChannelPreference(db, owner, { ...setting, enabled: true }, now + 2);
+  assert.equal((await flush(now + 60_000)).skipped, 1);
+  assert.equal(calls, 1);
+});
+
+test("未着手のプッシュは通知予定時刻までにオンの回だけを予約し、再送時にも設定を確認する", async t => {
+  const setting = { channel: "push", topic: "schedule_overdue" };
+  const early = await scheduled(t);
+  await setChannelPreference(early.db, early.owner, { ...setting, enabled: false }, slot);
+  await setChannelPreference(early.db, early.owner, { ...setting, enabled: true }, due);
+  assert.equal((await early.flush(due, 503)).retry, 1);
+  await setChannelPreference(early.db, early.owner, { ...setting, enabled: false }, due + 1);
+  assert.equal((await early.flush(due + 60_000)).skipped, 1);
+  assert.equal(early.calls.length, 1);
+
+  const late = await scheduled(t);
+  await setChannelPreference(late.db, late.owner, { ...setting, enabled: false }, slot);
+  assert.deepEqual(await pendingSchedulePush(late.db, due), []);
+  await setChannelPreference(late.db, late.owner, { ...setting, enabled: true }, due + 1);
+  assert.deepEqual(await pendingSchedulePush(late.db, due + 60_000), []);
+});
 
 test("23時の回は翌0時に初めて端末ごとに1回。重複Cron・別ボード・後からの登録を除く", async t => {
   const { db, sqlite, owner, ai, secret, input, endpoint, flush, calls, id } = await scheduled(t);

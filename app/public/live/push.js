@@ -33,8 +33,8 @@ async function preparePushWorker() {
 async function setupPush(panel) {
   const section = document.createElement("section");
   section.className = "device-push";
-  section.innerHTML = `<h3>プッシュ通知 <small>確認中</small></h3>
-    <p class="s-lead">AIからの質問と、予定から1時間たっても未着手の定期タスクを通知します。タスク名や本文は表示しません。</p>
+  section.innerHTML = `<h3 tabindex="-1">この端末のプッシュ通知 <small></small></h3>
+    <p class="s-lead">オンにすると、選んだ通知がこの端末に届きます。タスク名や本文は表示しません。</p>
     <div class="push-actions">
       <button class="s-primary" type="button" disabled>通知をオンにする</button>
       <button class="s-primary" type="button" data-push-test hidden disabled>
@@ -43,10 +43,24 @@ async function setupPush(panel) {
       </button>
     </div>
     <p role="status" class="s-note"></p>`;
-  panel.prepend(section);
+  panel.append(section);
+  const shortcut = document.createElement("button");
+  shortcut.type = "button";
+  shortcut.className = "device-shortcut";
+  shortcut.onclick = () => {
+    section.querySelector("h3").focus({ preventScroll: true });
+    section.scrollIntoView({ block: "nearest" });
+  };
+  panel.querySelector(".channel-heading")?.append(shortcut);
   const [toggle, test] = section.querySelectorAll("button");
   const note = section.querySelector("[role=status]");
   const badge = section.querySelector("small");
+  function showState(label) {
+    badge.textContent = label;
+    shortcut.textContent = "プッシュ " + label;
+    shortcut.setAttribute("aria-label", "この端末のプッシュ通知は" + label + "。端末の設定へ");
+  }
+  showState("確認中");
   const ios =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -54,7 +68,7 @@ async function setupPush(panel) {
     navigator.standalone ||
     matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
   function explain(label, message) {
-    badge.textContent = label;
+    showState(label);
     toggle.hidden = true;
     note.textContent = message;
   }
@@ -74,9 +88,10 @@ async function setupPush(panel) {
   }
   try {
     const { publicKey } = await liveBoard.api("push");
-    let subscription = await (
-      await navigator.serviceWorker.getRegistration("/")
-    )?.pushManager.getSubscription();
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    let subscription = await registration?.pushManager.getSubscription();
+    // Existing subscriptions also need the worker that understands the new topics.
+    if (subscription && registration.update) void registration.update().catch(() => {});
     if (!publicKey && !subscription) {
       explain("準備中", "この環境ではまだ利用できません。");
       return;
@@ -103,7 +118,7 @@ async function setupPush(panel) {
     function render() {
       const blocked = Notification.permission === "denied";
       const remove = enabled || (subscription && (!key || blocked));
-      badge.textContent = enabled ? "オン" : blocked ? "許可が必要" : "オフ";
+      showState(enabled ? "オン" : blocked ? "許可が必要" : "オフ");
       section.dataset.enabled = String(enabled);
       toggle.disabled = false;
       toggle.hidden = !remove && (blocked || !key);
@@ -158,7 +173,7 @@ async function setupPush(panel) {
           if (!(await checkSaved(subscription).catch(() => false))) throw error;
         }
         enabled = true;
-        note.textContent = "この端末に返信待ちと定期タスクの未着手を通知します。";
+        note.textContent = "この端末でプッシュ通知をオンにしました。";
       } catch (error) {
         if (stage !== "save") {
           note.textContent = pushFailure[stage];

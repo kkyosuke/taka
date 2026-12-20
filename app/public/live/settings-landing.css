@@ -335,8 +335,26 @@
   html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
 }
 
-/* Device and email opt-ins are independent. */
-.device-push { padding-block: 4px 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+/* Device registration is independent of account-wide channel choices. */
+.device-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--accent, var(--blue));
+  font-size: 13px;
+  font-weight: 600;
+}
+.device-shortcut::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 4px 0;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.device-push { padding-top: 18px; border-top: 1px solid var(--line); margin-top: 18px; }
 #notices .device-push h3 { display:flex; align-items:center; gap:10px; margin:0; }
 .device-push h3 small {
   padding: 3px 9px;
@@ -374,7 +392,6 @@
     opacity:1;
   }
 }
-#notices .s-list { margin-top:10px; }
 
 /* Keep the page frame visible without painting switches or counts before the
    actual values arrive. These placeholders never require motion. */

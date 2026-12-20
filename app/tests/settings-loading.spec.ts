@@ -63,13 +63,13 @@ test("設定の一覧は枠を先に表示し、取得失敗を空にせず再�
   }
 });
 
-test("アカウントとメール通知は設定画面の枠を保ち、遅い通知が別画面を上書きしない", async ({ page }) => {
+test("アカウントと通知設定は画面の枠を保ち、遅い通知が別画面を上書きしない", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await setup(page, "settings-loading-switch");
   const notices = gate(), account = gate();
   // Keep both routes installed. Expiring the last one while the other is
   // paused can make Playwright resume the pending request before release().
-  await page.route("**/api/tasks/notifications", async route => {
+  await page.route("**/api/tasks/notifications/channels", async route => {
     await notices.wait;
     await route.continue();
   });
@@ -81,8 +81,9 @@ test("アカウントとメール通知は設定画面の枠を保ち、遅い�
   try {
     await page.goto("/?settings-fetch#notifications");
     await expect(main.getByRole("heading", { name: "通知設定", exact: true })).toBeVisible();
-    await expect(main.getByRole("heading", { name: "メール通知", exact: true })).toBeVisible();
-    const options = main.locator("#email-preferences");
+    const title = main.getByRole("heading", { name: "受け取る通知", exact: true });
+    await expect(title).toBeVisible();
+    const options = main.locator("#channel-preferences");
     await expect(options.locator("[data-settings-pending=notifications]")).toBeVisible();
     await expect(options.getByRole("switch")).toHaveCount(0);
     await capture(page, "settings-email-wait");
@@ -90,18 +91,18 @@ test("アカウントとメール通知は設定画面の枠を保ち、遅い�
     await expect(main.locator("[data-settings-pending=account]")).toBeVisible();
     await expect(main.getByRole("heading", { name: "アカウント設定", exact: true })).toBeVisible();
     await expect(main.getByRole("link", { name: "元の画面に戻る" })).toBeVisible();
-    const notificationResponse = page.waitForResponse("**/api/tasks/notifications");
+    const notificationResponse = page.waitForResponse("**/api/tasks/notifications/channels");
     notices.release();
     expect((await notificationResponse).ok()).toBe(true);
-    await expect(main.locator("#email-preferences")).toHaveCount(0);
+    await expect(options).toHaveCount(0);
     await expect(main.locator("[data-settings-pending=account]")).toBeVisible();
     await capture(page, "settings-account-wait");
     account.release();
     await expect(main.locator(".profile-editor")).toBeVisible();
     await expect(main.locator("[data-settings-pending]")).toHaveCount(0);
     await openSetting(page, "notifications");
-    await expect(main.locator("#email-preferences").getByRole("switch")).toHaveCount(4);
-    await expect(main.getByRole("heading", { name: "メール通知", exact: true })).toHaveCount(1);
+    await expect(options.getByRole("switch")).toHaveCount(10);
+    await expect(title).toHaveCount(1);
   } finally {
     notices.release();
     account.release();

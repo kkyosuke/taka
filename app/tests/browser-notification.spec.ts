@@ -6,7 +6,7 @@ import { deliverPush } from "../src/server/notifications/push.ts";
 import { saveSchedule } from "../src/server/schedules/service.ts";
 import { setup } from "./workflow";
 
-test("ChromiumのService Workerが質問と定期タスクの未着手を区別する", async ({ baseURL }) => {
+test("ChromiumのService Workerが質問と定期タスクの未着手・開始・完了を区別する", async ({ baseURL }) => {
   // Exercise notifications outside incognito mode. Playwright creates and
   // removes a temporary, empty profile for this test.
   const context = await chromium.launchPersistentContext("", {
@@ -60,7 +60,7 @@ test("ChromiumのService Workerが質問と定期タスクの未着手を区別�
       for (const item of await (await navigator.serviceWorker.ready).getNotifications()) item.close();
     });
     await expect.poll(messages).toEqual([]);
-    const { agent } = await setup(page, "schedule-push");
+    const { agent, api } = await setup(page, "schedule-push");
     const endpoint = "https://fcm.googleapis.com/fcm/send/test-schedule";
     const register = (enabled: boolean) =>
       page.request.post("/api/tasks/push", { headers: { origin }, data: { endpoint, enabled } });
@@ -83,10 +83,11 @@ test("ChromiumのService Workerが質問と定期タスクの未着手を区別�
       const id = sqlite.prepare("SELECT id FROM task WHERE schedule_id=?").get(plan.id)!.id;
       const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
       const sends: Request[] = [];
-      await deliverPush(db, JSON.stringify(key.export({ format: "jwk" })), origin, async (url, init) => {
+      const dispatch = () => deliverPush(db, JSON.stringify(key.export({ format: "jwk" })), origin, async (url, init) => {
         sends.push(new Request(url, init));
         return new Response(null, { status: 201 });
       });
+      await dispatch();
       expect(sends.filter(r => r.url === endpoint).map(r => r.body)).toEqual([null]);
       await context.serviceWorkers()[0].evaluate((endpoint) => {
         const { registration } = globalThis as unknown as { registration: ServiceWorkerRegistration };
@@ -104,6 +105,20 @@ test("ChromiumのService Workerが質問と定期タスクの未着手を区別�
       expect(await consumed.json()).toEqual({ taskId: null });
       await page.goto("/?launch=home#tasks/" + id);
       await expect(page.getByRole("region", { name: "非公開の予定" })).toBeVisible();
+      for (const topic of ["schedule_start", "completion"]) {
+        const saved = await page.request.patch("/api/tasks/notifications/channels", {
+          headers: { origin }, data: { channel: "push", topic, enabled: true },
+        });
+        expect(saved.ok()).toBe(true);
+      }
+      await api("/" + id + "/claim", {});
+      await api("/" + id + "/complete", { version: 1, message: "非公開の報告" });
+      await dispatch();
+      expect(sends.filter(r => r.url === endpoint).map(r => r.body)).toEqual([null, null, null]);
+      for (const [kind, body] of [["start", "定期タスクが始まりました。"], ["completion", "タスクが完了しました。"]]) {
+        await session.send("ServiceWorker.deliverPushMessage", { origin, registrationId, data: "" });
+        await expect.poll(messages).toContainEqual({ title: "TAKA", body, tag: "taka-" + kind + "-" + id });
+      }
     } finally {
       sqlite.close();
       await register(false);

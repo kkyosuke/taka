@@ -11,7 +11,7 @@
 
 ## AI から質問を送り、スマホで返信する
 
-1. 既存の環境でも `app/` で `bun run db:migrate` を実行してから起動する。ログインし、ヘッダーの鷹から「AIエージェント管理」を開く。
+1. 既存の環境でも `app/` で `bun run db:migrate` を実行してから起動する。ログインし、右上のアカウントアイコンから「ボード管理」の「AIエージェント管理」を開く。
 2. 「エージェントを追加」で名前を付け、「MCP接続設定」内の「API キーを発行」を押す。表示は一度だけ。キーを持つ AI はこのボードの全タスク、報告、返信を読める。AI ごとに別のエージェントを登録する。
 3. ローカルで次を実行する。Bash、curl、jq が必要。キーはシェル履歴やコードに残さない。リモートでは HTTPS を使う。
 
@@ -75,8 +75,10 @@ unset TAKA_API_KEY
 | POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。確認必須の指定がないタスクは完了時に任意の `artifactUrl`（HTTPS）が使える |
 | POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
 | POST /:id/retry | 人 | `version` を照合し、中止・完了後に未着手の単発依頼を1件作る。再送すると同じ依頼を返す |
-| GET /notifications | 人 | [通知設定](notifications.md) を種類ごとの真偽値で取得 |
-| PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で 1 項目を保存 |
+| GET /notifications/channels | 人 | [通知設定](notifications.md) を取得。`push` と `email` がそれぞれ `question`、`completion`、`schedule_start`、`schedule_overdue`、`announcement` の真偽値を返す |
+| PATCH /notifications/channels | 人 | `{"channel":"push","topic":"completion","enabled":true}` の形式で 1 件を保存し、保存した設定を同じ形式で返す。端末の[プッシュ通知の登録](web-push.md)は別に行う |
+| GET /notifications | 人 | 従来のメール設定 4 種類（`schedule_overdue` を除く）を種類ごとの真偽値で取得 |
+| PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で上記のメール設定 1 項目を保存。`/notifications/channels` の `email` と同じ設定を使う |
 | GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告、定期予定一覧と日本時間の対象日 |
 | POST /agents | 人 | `name` で登録 |
 | PATCH /agents/:id | 人 | `{ "manageProjects": true }` で当該 AI の MCP タグ作成・編集を許可。`false` で取り消し。新規・既存とも既定はオフ |

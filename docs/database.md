@@ -26,7 +26,7 @@
 
 ## 2. ER 図と物理モデル
 
-21 テーブルと 4 ビュー（SQL で追加した announcement_recipient、admin_user を含む）。ID はアプリで発行する不透明な TEXT。業務 ID は UUID を推奨し、認証の ID は Better Auth が発行した値を保つ。日時は UTC の Unix ミリ秒で D1 の INTEGER に保存し、Drizzle では原則 Date に変換する。時刻の同値や時計のずれを考慮し、会話は連番順で読む。
+テーブルとビューの定義は [SQL マイグレーション](../app/drizzle/)を参照。ID は不透明な TEXT。業務 ID は UUID を推奨し、認証の ID は Better Auth が発行した値を保つ。日時は UTC の Unix ミリ秒で D1 の INTEGER に保存し、Drizzle では原則 Date に変換する。時刻の同値や時計のずれを考慮し、会話は連番順で読む。
 
 ### ボード・タスク・予定
 
@@ -95,11 +95,18 @@ erDiagram
         integer last_request
     }
     user ||--o{ notification_preference : chooses
+    user ||--o{ notification_channel_preference : chooses
     user ||--o{ notification_delivery : receives
+    user ||--o{ schedule_email : receives
+    task ||--o| schedule_email : unclaimed
     user ||--o{ push_subscription : registers
     task_event o|--o{ push_subscription : latest_question
     push_subscription ||--o{ schedule_push : receives
     task ||--o{ schedule_push : unclaimed
+    user ||--o{ event_push : receives
+    push_subscription ||--o{ event_push : receives
+    task_event o|--o{ event_push : triggers
+    announcement o|--o{ event_push : publishes
     task_event o|--o| notification_delivery : triggers
     announcement o|--o{ notification_delivery : publishes
     user ||--o| user_restriction : restricted
@@ -117,9 +124,12 @@ erDiagram
 | --- | --- |
 | user / session / account / passkey | Better Auth の本人情報、ログインセッション、外部 ID、パスキー公開鍵。公開鍵の credential_id は一意。生体情報を保存しない |
 | verification / rate_limit | 未登録時にも必要な検証用データと試行制限。ユーザー外部キーは持たない。OTP はハッシュで保存 |
-| notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。未設定時は画面案に合わせ、定期開始だけオフ |
+| notification_preference | (user_id, topic) が主キー。質問・完了・定期開始・お知らせのメール設定。この 4 種類は新旧 API で同じ行を使う |
+| notification_channel_preference | (user_id, channel, topic) が主キー。プッシュ全 5 種類と未着手メールの設定。未設定なら[種類別の初期値](notifications.md)を使う。有効にした時刻より前の通知を後から送らない |
 | notification_delivery | [メール通知](notifications.md) の予約・結果。タスクイベントごと、またはお知らせと受信者の組ごとに一意。送信時に宛先を解決し、本文は保存しない |
+| schedule_email | 未着手メールの予約・結果。定期タスクの実行回ごとに一意。配信済みの記録も通知予定から 24 時間保持し、重複を防ぐ |
 | push_subscription | [Web Push](web-push.md) の端末ごとの購読先、所有者、登録時刻、最新の質問の配信状態。購読先は機密情報として扱う |
+| event_push | 定期開始・完了・お知らせのプッシュ配信状態。イベントまたはお知らせと端末の組ごとに一意。購読解除時に削除する |
 | schedule_push | 定期タスク未着手の配信状態。実行回と端末の組が主キー。通知予定時刻、再試行時刻、試行回数、端末照合用の時刻を保持し、購読解除時または通知予定から24時間後に削除する |
 | connection_history | 鍵の交換時に過去の有効期間だけを保存する。ID は独立した連番でユーザーや鍵には紐付けない |
 | user_restriction | 行なしは利用可。停止理由は reason に保存する。停止と退会を区別し、停止解除時は行を削除。退会の復活は許可しない。履歴は監査ログに記録 |
@@ -191,7 +201,8 @@ bun run lint
 
 - [テスト](../app/tests/db/schema.test.ts) は使い捨ての Miniflare D1 に SQL を順番に適用する。Cloudflare アカウントやリモート DB は不要。確認コードによる認証、所有者の分離、競合、返信、定期予定を検証する。日次バッチの時刻列挙や MCP 通信自体は対象外。
 - 定義変更後は `bun run db:generate --name 変更名`。初期定義とトリガーは [0000](../app/drizzle/0000_initial.sql) → [0001](../app/drizzle/0001_domain_guards.sql) → [0002](../app/drizzle/0002_notification_delivery.sql) → [0003](../app/drizzle/0003_admin.sql) → [0004](../app/drizzle/0004_web_requests.sql) の順で適用する。Drizzle Kit は独自トリガーを再生成しない。テーブル再作成時はトリガー・ビューの再作成も含む追加マイグレーションとテストを用意する。
-- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と 0001〜0022 を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+- Node.js の `bun run db:migrate` では Better Auth の認証テーブルを維持し、[業務マイグレーション](../app/scripts/domain.ts) で 0000 の agent 以降の定義と後続の変更を同じ SQLite に追加する。適用済みの段階は taka_migration に記録する。D1 用の認証テーブルを重ねて作らない。
+- [0045](../app/drizzle/0045_notification_channels.sql) は既存のメール設定と登録端末を維持する。新しい配信経路は初期状態でオフ。`event_push_recipient` ビューで登録端末、受信設定、利用制限を照合し、予約・配信・端末での通知取得に同じ条件を使う。
 
 0004 では task の登録元の制約を変更するためテーブルを再作成する。適用前にバックアップし、作業用のコピーを置ける空き容量を確認する。履歴からの参照を保持するため、各 SQL 文は同一トランザクション（D1 は同一 batch）で実行する。移行後は `PRAGMA foreign_key_check` が空であることを確認する。
 

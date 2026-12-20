@@ -38,6 +38,27 @@ export const notificationPreference = sqliteTable(
   ],
 );
 
+// Existing mail topics keep their original table and enqueue triggers. A
+// preference for those topics must never have a second source of truth here.
+export const notificationChannelTopics = [...notificationTopics, "schedule_overdue"] as const;
+export const notificationChannelPreference = sqliteTable(
+  "notification_channel_preference",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    channel: text("channel", { enum: ["push", "email"] }).notNull(),
+    topic: text("topic", { enum: notificationChannelTopics }).notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.channel, t.topic] }),
+    check("channel_topic", sql`(${t.channel} = 'email' AND ${t.topic} = 'schedule_overdue') OR
+      (${t.channel} = 'push' AND ${t.topic} IN ('question','completion','schedule_start','announcement','schedule_overdue'))`),
+    check("channel_enabled", sql`${t.enabled} IN (0,1)`),
+    check("channel_updated_at", sql`typeof(${t.updatedAt}) = 'integer' AND ${t.updatedAt} >= 0`),
+  ],
+);
+
 // No row means active. These restrictions are independent of login credentials.
 export const userRestriction = sqliteTable(
   "user_restriction",
