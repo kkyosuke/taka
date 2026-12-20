@@ -625,7 +625,7 @@ document.addEventListener("click", (e) => {
     route();
     return;
   }
-  if ((liveBoard && a.hash === "#notices") || a.hash.includes("/")) {
+  if ((liveBoard && (a.hash === "#notices" || boardTabSwipe.committing)) || a.hash.includes("/")) {
     if (a.hash === "#notices" && a.hash === location.hash) {
       e.preventDefault();
       $("#notice-heading").focus({ preventScroll: true });
@@ -640,6 +640,7 @@ document.addEventListener("click", (e) => {
 });
 function route() {
   // This also covers pushState navigation, which emits no popstate event.
+  const swiped = boardTabSwipe?.committing;
   boardTabSwipe?.reset();
   liveBoard?.resetPullRefresh();
   window.takaTodoFlight?.update();
@@ -710,7 +711,7 @@ function route() {
     }
     const returnToOrigin = leftCreate && createOrigin?.hash === (location.hash || "#todo");
     scrollTo(0, returnToOrigin ? createOrigin.y : 0);
-    if (returnToOrigin && !task && $("#mobile-new-request").getClientRects().length)
+    if (returnToOrigin && !swiped && !task && $("#mobile-new-request").getClientRects().length)
       $("#mobile-new-request").focus({ preventScroll: true });
     if (page === "create") {
       liveBoard?.renderCreate();

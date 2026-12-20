@@ -642,7 +642,9 @@ nav .nav-short-label {
   main {
     width: 100%;
     max-width: 560px;
-    padding: 0 16px;
+    --board-gutter: 16px;
+    --todo-gutter: 10px;
+    padding: 0 var(--board-gutter);
   }
   .bar {
     gap: 7px;
@@ -1048,8 +1050,7 @@ nav .nav-short-label {
 }
 @media (max-width: 365px) {
   main {
-    padding-left: 10px;
-    padding-right: 10px;
+    --board-gutter: 10px;
   }
   #list {
     margin: 0 -10px;

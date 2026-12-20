@@ -86,7 +86,7 @@
       animation: none;
     }
   }
-  html:has(#page-todo:not([hidden])) {
+  html:has(#page-todo:is(:not([hidden]), [data-tab-swipe-neighbor])) {
     --todo-nav-clearance: calc(105px + var(--mobile-nav-extra-gap, 0px) + var(--mobile-tab-lift, 0px) + env(safe-area-inset-bottom));
   }
   .todo-flight-stage {
@@ -95,6 +95,16 @@
     overflow: clip;
     pointer-events: none;
     z-index: 3;
+  }
+  body:has(> .todo-flight-stage[data-phase="swipe"]) {
+    & > header { z-index: 2; }
+    & .home-icon .bird, & .todo-perched-bird, & #todo-greeting-replay { visibility: hidden; }
+    & #page-todo[data-tab-swipe-neighbor] .hayate-drift,
+    & #page-todo[data-tab-swipe-neighbor] .hayate-lift { animation: none; }
+    & .todo-compact-banner .hayate-bubble, & .hayate-sparks,
+    & #todo-greeting-count, & #todo-compact-help, & #todo-compact-actions {
+      opacity: var(--swipe-greeting);
+    }
   }
   .todo-trail i {
     position: absolute;
