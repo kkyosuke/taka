@@ -135,7 +135,12 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     }
     & #settings-content .s-line:is(a,label,button):hover { background:#23395b; color:var(--bright); }
     & #settings-content .s-code { color:var(--ink); }
-    & #settings-content .s-list { --muted:var(--soft); --line:var(--edge); color:var(--bright); }
+    & #settings-content :is(.s-list,#notices) { --muted:var(--soft); --line:var(--edge); color:var(--bright); }
+    & #notices .channel-table thead { background:var(--header-shortcut-active); color:var(--bright); }
+    & #notices { --switch-track:#536787; --switch-on:#347aff; }
+    & #notices .channel-group input[role=switch] { color:var(--accent); }
+    & #notices #email-group .channel-symbol { color:#75decb; }
+    & #notices #notice-status[data-failed] { color:var(--danger); }
     & #settings-content .s-tile { --accent:var(--blue); }
     & #settings-content :is(.s-state,.s-line > svg:last-child) { color:var(--soft); }
     & #settings-content .s-list .s-state.online { color:#78eac0; }
@@ -216,11 +221,17 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #work-inbox .detail-utility-action, & #cards :is(.artifact-open,.later-trigger),
     & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }
     & .later-popup p { color:var(--soft); }
-    & #settings-menu .identity, & #settings-menu .preferences-list a:is(:hover,[aria-current=page]) {
+    & #settings-menu .identity {
+      background:linear-gradient(115deg,#192f51 15%,#233c63 68%,#294672);
+    }
+    & #settings-menu .identity::before { filter:brightness(.57); }
+    & #settings-menu .preferences-list a:is(:hover,[aria-current=page]) {
       color:var(--bright);
       background:var(--header-shortcut-active);
     }
-    & #settings-menu .preferences-list a svg { color:var(--accent); }
+    & #settings-menu .preferences-list a svg {
+      color:color-mix(in srgb, var(--menu-icon, var(--blue)) 42%, white);
+    }
     & #settings-menu [data-action=logout] { color:var(--danger); }
     & #edit-setting {
       & .s-top button:hover { background:var(--header-shortcut-active); color:var(--accent); }

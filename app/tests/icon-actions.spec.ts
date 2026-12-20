@@ -131,7 +131,7 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
       if (name === "agents") await expect(page.locator('#settings-content a[href^="#mcp/"]').first()).toBeVisible();
       if (name === "mcp") await expect(page.locator(".s-code button").first()).toBeVisible();
       if (name === "schedules") await expect(page.getByRole("button", {name:"定期予定を追加"})).toBeEnabled();
-      if (name === "notifications") await expect(page.locator("#notices input").first()).toBeVisible();
+      if (name === "notifications") await expect(page.locator("#notices input:visible").first()).toBeVisible();
       await checkLayout(page, name, width);
       if (width === 390) {
         await page.clock.setFixedTime(new Date(2026,11,19,21));

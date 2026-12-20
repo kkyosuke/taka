@@ -5,6 +5,7 @@ import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import {
   preferences,
+  setChannelPreference,
   setPreference,
 } from "../../src/server/notifications/preferences.ts";
 import {
@@ -181,6 +182,76 @@ test("通知オフの間は予約しない。配信直前にも設定・利用�
   assert.deepEqual(await deliver(), { ...zero, skipped: 1 });
   assert.deepEqual(messages, []);
 });
+test("メール全体の停止中は4種類とも予約せず、質問のプッシュと他の人のお知らせは維持する", async (t) => {
+  const { sqlite, db, deliver, question, messages } = fixture(t);
+  await setPreference(db, owner, { topic: "schedule_start", enabled: true });
+  await setChannelPreference(db, owner, { channel: "email", enabled: false });
+  sqlite.exec("INSERT INTO push_subscription(endpoint,user_id,registered_at) VALUES ('device','u',0)");
+  const q = await question();
+  assert.equal(sqlite.prepare("SELECT event_id FROM push_subscription").get()!.event_id, q.latestEventId);
+  await saveSchedule(db, agent, {
+    title: "定期", brief: { goal: "運用", work: "確認", done: "報告" },
+    time_zone: "Asia/Tokyo", rule: { frequency: "hourly", minute: 0 },
+  }, new Date("2025-01-01T00:00:00+09:00"));
+  const id = String(sqlite.prepare("SELECT id FROM task WHERE schedule_id IS NOT NULL").get()!.id);
+  await recordEvent(db, agent, id, "claim", {});
+  await recordEvent(db, agent, id, "complete", { version: 1, message: "完了" });
+  sqlite.exec(`INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at)
+    VALUES ('news','u','news','更新','内容',0,0,1)`);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notification_delivery WHERE user_id='u'").get()!.n, 0);
+  assert.deepEqual(await deliver(), { ...zero, sent: 1 });
+  assert.deepEqual(messages.map((m) => m.to), ["other@example.test"]);
+  await setChannelPreference(db, owner, { channel: "email", enabled: true });
+  await question();
+  assert.deepEqual(await deliver(), { ...zero, sent: 1 });
+  assert.equal(messages[1].to, "user@example.test");
+});
+
+test("停止前の質問・お知らせをメール再開後に再送せず、停止中に公開時刻を迎えた予約も送らない", async (t) => {
+  const { db, sqlite, deliver, question, messages, advance } = fixture(t);
+  await setPreference(db, { userId: "v", boardId: "c" }, { topic: "announcement", enabled: false });
+  await question();
+  const start = Date.now();
+  sqlite.prepare(`INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at)
+    VALUES ('now','u','news','即時','内容',0,0,?), ('later','u','news','予約','内容',0,0,?)`).run(start, start + 90_000);
+  assert.deepEqual(await deliver(async () => { throw Error("temporary"); }), { ...zero, retry: 2 });
+  await setChannelPreference(db, owner, { channel: "email", enabled: false }, start + 70_000);
+  await setChannelPreference(db, owner, { channel: "email", enabled: true }, start + 100_000);
+  advance(150_000);
+  assert.deepEqual(await deliver(), { ...zero, skipped: 3 });
+  assert.deepEqual(messages, []);
+});
+
+test("D1の宛先確認直後にメールを停止したら最終予約で取り消す", async (t) => {
+  for (const change of ["off", "reenable", "topic"]) {
+    const { sqlite, db, question, messages } = fixture(t);
+    sqlite.exec("ALTER TABLE user ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1");
+    const q = await question();
+    const now = Date.now() + 60_000;
+    let updates = 0;
+    const racing = new Proxy(db, {
+      get(target, key, receiver) {
+        // The first UPDATE claims the job. The next one reserves the D1 send.
+        if (key === "update" && ++updates === 2) {
+          if (change === "topic")
+            sqlite.exec("INSERT INTO notification_preference VALUES ('u','question',0)");
+          else
+            sqlite.prepare("INSERT INTO notification_channel_preference VALUES ('u','email','all',?,?)")
+              .run(Number(change === "reenable"), now);
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const result = await deliverPending(racing, {
+      origin: "https://taka.example", authSchema: "d1", now: () => now,
+      send: async (mail) => { messages.push(mail); },
+    });
+    assert.deepEqual(messages, [], change);
+    assert.deepEqual(result, { ...zero, skipped: 1 }, change);
+    assert.equal(sqlite.prepare("SELECT status FROM notification_delivery WHERE event_id=?").get(q.latestEventId!)!.status, "skipped");
+  }
+});
+
 test("お知らせは下書き・公開取消・予約を区別し、再公開しても重複しない", async (t) => {
   const { db, sqlite, deliver, messages, advance } = fixture(t);
   await setPreference(db, owner, { topic: "announcement", enabled: false });

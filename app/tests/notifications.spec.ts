@@ -7,6 +7,7 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   page,
 }) => {
   const endpoint = "/api/tasks/notifications";
+  const channels = endpoint + "/channels";
   const batch = "/api/internal/notifications";
   const address = "notify@example.test";
   const dir = process.env.TAKA_TEST_DIR + "/notifications";
@@ -26,9 +27,22 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
     return result.json();
   };
   expect((await page.request.get(endpoint)).status()).toBe(401);
+  expect((await page.request.get(channels)).status()).toBe(401);
   await login(page, address);
   const { token } = await registerAgent(page, "Codex");
   const api = agentClient(page, token);
+  const push = { channel: "push", topic: "question", enabled: false };
+  const mute = { channel: "email", enabled: false };
+  await api("/notifications/channels", undefined, 403);
+  for (const data of [push, mute]) {
+    await api("/notifications/channels", data, 403, "PATCH");
+    expect((await page.request.patch(channels, {
+      headers: { origin: "https://other.example" }, data,
+    })).status()).toBe(403);
+    expect((await page.request.patch(channels, {
+      headers: { origin: new URL(page.url()).origin }, data: { ...data, userId: "another-owner" },
+    })).status()).toBe(400);
+  }
   await api("/notifications", undefined, 403);
   await api(
     "/notifications",
@@ -62,16 +76,20 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
     .toBe(0);
   await page.locator("#profile").click();
   await page.getByRole("link", { name: "通知設定" }).click();
+  const master = page.getByRole("switch", { name: "メール通知", exact: true });
+  await expect(master).toBeChecked();
+  await expect(page.locator("#email-group #email-topics").getByRole("switch")).toHaveCount(5);
   const toggle = (name: string) =>
-    page.getByRole("switch", { name, exact: true });
+    page.getByRole("switch", { name: name + "のメール通知", exact: true });
   const completion = toggle("タスクの完了");
   const scheduled = toggle("定期タスクの開始");
   await expect(toggle("返信待ち")).toBeChecked();
   await expect(scheduled).not.toBeChecked();
+  await expect(toggle("定期タスクの未着手")).not.toBeChecked();
   await expect(toggle("運営からのお知らせ")).toBeChecked();
   await expect(completion).toBeChecked();
   await page.route(
-    "**/api/tasks/notifications",
+    "**/api/tasks/notifications/channels",
     (route) => route.fulfill({ status: 500, json: { error: "failed" } }),
     { times: 1 },
   );
@@ -85,10 +103,35 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   await scheduled.click();
   await expect(page.locator("#notice-status")).toContainText("オンにしました");
   await page.screenshot({ path: test.info().outputPath("notify-sp.png") });
+  const saved = page.waitForResponse(response =>
+    response.url().endsWith(channels) && response.request().method() === "PATCH");
+  await master.click();
+  const response = await saved;
+  expect(response.request().postDataJSON()).toEqual(mute);
+  expect(await response.json()).toEqual(mute);
+  await expect(page.locator("#email-topics")).toBeHidden();
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.reload();
+  await expect(master).not.toBeChecked();
+  await expect(page.locator(".channel-table")).toBeVisible();
   await expect(scheduled).toBeChecked();
   await expect(completion).not.toBeChecked();
+  await expect(toggle("返信待ち")).toBeChecked();
+  await expect(toggle("返信待ち")).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "返信待ちのプッシュ通知" })).toBeEnabled();
+  const muted = await api("", { title: "メール停止中の確認" }, 201);
+  await api("/" + muted.id + "/claim", {});
+  await api("/" + muted.id + "/questions", { version: 1, message: "停止中の質問" });
+  expect((await dispatch()).sent).toBe(0);
+  await master.click();
+  await expect(page.locator("#notice-status")).toContainText("オンにしました");
+  await expect(toggle("返信待ち")).toBeEnabled();
+  await expect(scheduled).toBeChecked();
+  await expect(completion).not.toBeChecked();
+  // A legacy client sees the same four mail choices without any push keys.
+  expect(await (await page.request.get(endpoint)).json()).toEqual({
+    question: true, completion: false, schedule_start: true, announcement: true,
+  });
   await page.screenshot({ path: test.info().outputPath("notify-pc.png") });
   const { id } = await api("", { title: "対象の確認" }, 201);
   await api("/" + id + "/claim", {});

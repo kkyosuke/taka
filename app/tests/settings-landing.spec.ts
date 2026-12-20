@@ -116,7 +116,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
     if (key === "agents")
       await expect(page.locator(".agent-summary").first()).toBeVisible();
     if (key === "notifications")
-      await expect(page.locator("#notices input").first()).toBeVisible();
+      await expect(page.locator("#notices input:visible").first()).toBeVisible();
     if (key === "account") break;
     await capture(page, key + "-mobile");
     await page.locator(up).click();
@@ -408,6 +408,7 @@ test("オーブへの帰還中に設定に入り、途中でタップしても�
 test("スマホとPCでメニューは左のアイコンだけを表示し、一覧の追加位置を揃える", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { agent } = await setup(page, "settings-actions");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
   await page.goto("/?actions#tasks");
   const response = await page.request.get("/api/release");
   expect(response.ok()).toBe(true);
@@ -440,17 +441,38 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
     ] as const) {
       await profile.click();
       await expect(popup).toBeVisible();
+      expect(await popup.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
+      })).toBe(true);
       const version = popup.locator(".board-version");
       await expect(version).toBeInViewport({ ratio: 1 });
       await expect(version).toHaveText(expectedVersion);
       const links = popup.getByRole("link");
-      await expect(links).toHaveCount(5);
+      const personal = ["アカウント設定", "通知設定", "表示と振動"];
+      const management = ["プロジェクト管理", "AIエージェント管理"];
+      const items = [...personal, ...management, "ログアウト"];
+      await expect(popup.locator(".preferences-list :is(a,button)")).toHaveText(items);
+      for (const [name, entries] of [["個人設定", personal], ["ボード管理", management]] as const) {
+        const group = popup.getByRole("group", { name });
+        await expect(group.getByRole("link")).toHaveText(entries);
+        await expect(group).toHaveCSS("border-bottom-style", "solid");
+        await expect(group.getByText(name)).toBeVisible();
+      }
+      expect(await links.evaluateAll(nodes => nodes.every(node =>
+        node.getBoundingClientRect().height >= 44,
+      ))).toBe(true);
       await expect(links.locator("svg:only-child")).toHaveCount(5);
       if (section === "projects") await capture(page, "menu-" + width);
       await popup.locator('a[href="#' + section + '"]').click();
       await expect(settings.locator("h1")).toHaveText(
         section === "projects" ? "プロジェクト管理" : "AIエージェント管理",
       );
+      if (width === 1280) {
+        const sidebar = page.locator("#page-settings aside");
+        await expect(sidebar.locator(".preferences-list :is(a,button)")).toHaveText(items);
+        await expect(sidebar.locator('[aria-current="page"]')).toHaveAttribute("href", "#" + section);
+      }
       const add = settings.getByRole("button", { name: label + "を追加" });
       await expect(add).toBeEnabled();
       await expect(add).toHaveText("");
@@ -482,6 +504,14 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       await expect(profile).toHaveAttribute("aria-expanded", "false");
     }
   }
+  await page.setViewportSize({ width: 320, height: 480 });
+  await profile.click();
+  const logout = popup.getByRole("button", { name: "ログアウト" });
+  await logout.focus();
+  await expect(logout).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(profile).toBeFocused();
 });
 
 test("タスク詳細からエージェントを追加し、接続設定と一覧を経て同じ詳細に戻る", async ({ page }) => {

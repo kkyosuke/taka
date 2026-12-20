@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "90153b92-0644-4dbb-b6cb-f1479c560f42",
+  "id": "fc0054ab-e229-4663-8c5c-6986bf33f93c",
   "prevId": "6c710364-1d0c-4851-b3de-5703ca83edb5",
   "tables": {
     "attachment_cleanup": {
@@ -1425,6 +1425,189 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "event_push": {
+      "name": "event_push",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "endpoint": {
+          "name": "endpoint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "topic": {
+          "name": "topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "announcement_id": {
+          "name": "announcement_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "next_at": {
+          "name": "next_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "signal_at": {
+          "name": "signal_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "event_push_task_uidx": {
+          "name": "event_push_task_uidx",
+          "columns": [
+            "event_id",
+            "endpoint"
+          ],
+          "isUnique": true
+        },
+        "event_push_announcement_uidx": {
+          "name": "event_push_announcement_uidx",
+          "columns": [
+            "announcement_id",
+            "endpoint"
+          ],
+          "isUnique": true
+        },
+        "event_push_next_idx": {
+          "name": "event_push_next_idx",
+          "columns": [
+            "next_at"
+          ],
+          "isUnique": false
+        },
+        "event_push_due_idx": {
+          "name": "event_push_due_idx",
+          "columns": [
+            "due_at"
+          ],
+          "isUnique": false,
+          "where": "\"event_push\".\"event_id\" IS NOT NULL"
+        },
+        "event_push_device_idx": {
+          "name": "event_push_device_idx",
+          "columns": [
+            "endpoint",
+            "signal_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "event_push_user_id_user_id_fk": {
+          "name": "event_push_user_id_user_id_fk",
+          "tableFrom": "event_push",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "event_push_endpoint_push_subscription_endpoint_fk": {
+          "name": "event_push_endpoint_push_subscription_endpoint_fk",
+          "tableFrom": "event_push",
+          "tableTo": "push_subscription",
+          "columnsFrom": [
+            "endpoint"
+          ],
+          "columnsTo": [
+            "endpoint"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "event_push_event_id_task_event_id_fk": {
+          "name": "event_push_event_id_task_event_id_fk",
+          "tableFrom": "event_push",
+          "tableTo": "task_event",
+          "columnsFrom": [
+            "event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "event_push_announcement_id_announcement_id_fk": {
+          "name": "event_push_announcement_id_announcement_id_fk",
+          "tableFrom": "event_push",
+          "tableTo": "announcement",
+          "columnsFrom": [
+            "announcement_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "event_push_source": {
+          "name": "event_push_source",
+          "value": "\n    (\"event_push\".\"topic\" = 'announcement' AND \"event_push\".\"announcement_id\" IS NOT NULL AND \"event_push\".\"event_id\" IS NULL) OR\n    (\"event_push\".\"topic\" IN ('completion','schedule_start') AND \"event_push\".\"event_id\" IS NOT NULL AND \"event_push\".\"announcement_id\" IS NULL)"
+        },
+        "event_push_attempts": {
+          "name": "event_push_attempts",
+          "value": "\"event_push\".\"attempts\" >= 0"
+        }
+      }
+    },
     "followup_proposal": {
       "name": "followup_proposal",
       "columns": {
@@ -2051,6 +2234,87 @@
         "connection_duration": {
           "name": "connection_duration",
           "value": "\"connection_history\".\"ended_at\" > \"connection_history\".\"started_at\""
+        }
+      }
+    },
+    "notification_channel_preference": {
+      "name": "notification_channel_preference",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "topic": {
+          "name": "topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "notification_channel_preference_user_id_user_id_fk": {
+          "name": "notification_channel_preference_user_id_user_id_fk",
+          "tableFrom": "notification_channel_preference",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "notification_channel_preference_user_id_channel_topic_pk": {
+          "columns": [
+            "user_id",
+            "channel",
+            "topic"
+          ],
+          "name": "notification_channel_preference_user_id_channel_topic_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "channel_topic": {
+          "name": "channel_topic",
+          "value": "(\"notification_channel_preference\".\"channel\" = 'email' AND \"notification_channel_preference\".\"topic\" IN ('schedule_overdue','all')) OR\n      (\"notification_channel_preference\".\"channel\" = 'push' AND \"notification_channel_preference\".\"topic\" IN ('question','completion','schedule_start','announcement','schedule_overdue'))"
+        },
+        "channel_enabled": {
+          "name": "channel_enabled",
+          "value": "\"notification_channel_preference\".\"enabled\" IN (0,1)"
+        },
+        "channel_updated_at": {
+          "name": "channel_updated_at",
+          "value": "typeof(\"notification_channel_preference\".\"updated_at\") = 'integer' AND \"notification_channel_preference\".\"updated_at\" >= 0"
         }
       }
     },
@@ -2684,6 +2948,133 @@
         }
       }
     },
+    "schedule_email": {
+      "name": "schedule_email",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "first_attempt_at": {
+          "name": "first_attempt_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "schedule_email_task_uidx": {
+          "name": "schedule_email_task_uidx",
+          "columns": [
+            "task_id"
+          ],
+          "isUnique": true
+        },
+        "schedule_email_due_idx": {
+          "name": "schedule_email_due_idx",
+          "columns": [
+            "status",
+            "next_attempt_at"
+          ],
+          "isUnique": false
+        },
+        "schedule_email_expiry_idx": {
+          "name": "schedule_email_expiry_idx",
+          "columns": [
+            "due_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "schedule_email_task_id_task_id_fk": {
+          "name": "schedule_email_task_id_task_id_fk",
+          "tableFrom": "schedule_email",
+          "tableTo": "task",
+          "columnsFrom": [
+            "task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "schedule_email_user_id_user_id_fk": {
+          "name": "schedule_email_user_id_user_id_fk",
+          "tableFrom": "schedule_email",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "schedule_email_status": {
+          "name": "schedule_email_status",
+          "value": "\"schedule_email\".\"status\" IN ('pending','sent','skipped','failed')"
+        },
+        "schedule_email_attempts": {
+          "name": "schedule_email_attempts",
+          "value": "\"schedule_email\".\"attempts\" >= 0"
+        }
+      }
+    },
     "schedule": {
       "name": "schedule",
       "columns": {
@@ -2943,6 +3334,10 @@
       },
       "uniqueConstraints": {},
       "checkConstraints": {
+        "revision_month_day": {
+          "name": "revision_month_day",
+          "value": "\"schedule_revision\".\"month_day\" IS NULL OR (\"schedule_revision\".\"frequency\" = 'daily' AND typeof(\"schedule_revision\".\"month_day\") = 'integer' AND \"schedule_revision\".\"month_day\" BETWEEN 0 AND 31)"
+        },
         "revision_enabled": {
           "name": "revision_enabled",
           "value": "\"schedule_revision\".\"enabled\" IN (0,1)"
@@ -2954,10 +3349,6 @@
         "revision_clock": {
           "name": "revision_clock",
           "value": "\n    typeof(\"schedule_revision\".\"minute\") = 'integer' AND \"schedule_revision\".\"minute\" BETWEEN 0 AND 59 AND (\n      (\"schedule_revision\".\"frequency\" = 'hourly' AND \"schedule_revision\".\"hour\" IS NULL AND \"schedule_revision\".\"iso_weekday\" IS NULL)\n      OR (typeof(\"schedule_revision\".\"hour\") = 'integer' AND \"schedule_revision\".\"hour\" BETWEEN 0 AND 23 AND (\n        (\"schedule_revision\".\"frequency\" = 'daily' AND \"schedule_revision\".\"iso_weekday\" IS NULL)\n        OR (\"schedule_revision\".\"frequency\" = 'weekly' AND typeof(\"schedule_revision\".\"iso_weekday\") = 'integer' AND \"schedule_revision\".\"iso_weekday\" BETWEEN 1 AND 7)\n      ))\n    )"
-        },
-        "revision_month_day": {
-          "name": "revision_month_day",
-          "value": "\"schedule_revision\".\"month_day\" IS NULL OR (\"schedule_revision\".\"frequency\" = 'daily' AND typeof(\"schedule_revision\".\"month_day\") = 'integer' AND \"schedule_revision\".\"month_day\" BETWEEN 0 AND 31)"
         }
       }
     },
@@ -3079,6 +3470,94 @@
             "id"
           ],
           "name": "support_inquiry_user_id_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "support_reply": {
+      "name": "support_reply",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "inquiry_id": {
+          "name": "inquiry_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "author_id": {
+          "name": "author_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "support_reply_thread_time_idx": {
+          "name": "support_reply_thread_time_idx",
+          "columns": [
+            "user_id",
+            "inquiry_id",
+            "sent_at",
+            "id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "support_reply_inquiry_fk": {
+          "name": "support_reply_inquiry_fk",
+          "tableFrom": "support_reply",
+          "tableTo": "support_inquiry",
+          "columnsFrom": [
+            "user_id",
+            "inquiry_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "support_reply_user_id_inquiry_id_id_pk": {
+          "columns": [
+            "user_id",
+            "inquiry_id",
+            "id"
+          ],
+          "name": "support_reply_user_id_inquiry_id_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -4529,144 +5008,6 @@
       },
       "uniqueConstraints": {},
       "checkConstraints": {}
-    },
-    "support_reply": {
-      "name": "support_reply",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "inquiry_id": {
-          "name": "inquiry_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "author_id": {
-          "name": "author_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "support_reply_thread_time_idx": {
-          "name": "support_reply_thread_time_idx",
-          "columns": [
-            "user_id",
-            "inquiry_id",
-            "sent_at",
-            "id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "support_reply_inquiry_fk": {
-          "name": "support_reply_inquiry_fk",
-          "tableFrom": "support_reply",
-          "tableTo": "support_inquiry",
-          "columnsFrom": [
-            "user_id",
-            "inquiry_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "support_reply_user_id_inquiry_id_id_pk": {
-          "columns": [
-            "user_id",
-            "inquiry_id",
-            "id"
-          ],
-          "name": "support_reply_user_id_inquiry_id_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "profile_icon": {
-      "name": "profile_icon",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "jpeg": {
-          "name": "jpeg",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "profile_icon_user_id_user_id_fk": {
-          "name": "profile_icon_user_id_user_id_fk",
-          "tableFrom": "profile_icon",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "profile_icon_size": {
-          "name": "profile_icon_size",
-          "value": "length(\"profile_icon\".\"jpeg\") BETWEEN 1 AND 65536"
-        }
-      }
     }
   },
   "views": {

@@ -335,8 +335,26 @@
   html:has(#page-settings:not([hidden]) .settings-scene) { scroll-padding-block-start:var(--board-header-offset); }
 }
 
-/* Device and email opt-ins are independent. */
-.device-push { padding-block: 4px 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+/* Device registration is independent of account-wide channel choices. */
+.device-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--accent, var(--blue));
+  font-size: 13px;
+  font-weight: 600;
+}
+.device-shortcut::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 4px 0;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.device-push { padding-top: 18px; border-top: 1px solid var(--line); margin-top: 18px; }
 #notices .device-push h3 { display:flex; align-items:center; gap:10px; margin:0; }
 .device-push h3 small {
   padding: 3px 9px;
@@ -356,7 +374,7 @@
   min-height:44px;
   border-radius:11px;
 }
-.device-push[data-enabled=true] button:first-child { background:#ebf1fd; color:#1649b7; }
+.device-push[data-enabled=true] .push-actions button:first-child { background:#ebf1fd; color:#1649b7; }
 .device-push button[hidden], .device-push .s-note:empty { display:none; }
 .device-push .s-note { margin-top:8px; }
 .device-push .push-test-short { display:none; }
@@ -364,17 +382,18 @@
   .device-push[data-enabled=false] [data-push-test] { display:none; }
 }
 @media (max-width:800px) {
-  .device-push .push-actions { flex-wrap:nowrap; column-gap:8px; }
-  .device-push .s-primary { flex:1 1 0; min-width:0; padding-inline:4px; }
-  .device-push .push-test-full { display:none; }
+  #notices .device-push { margin-top:0; }
+  #notices .device-push h3, .device-push .s-lead, .device-push .push-test-full,
+  .device-push:not([data-cleanup]) .push-actions button:first-child,
+  .device-push:not([data-enabled=true]) [data-push-test] { display:none; }
   .device-push .push-test-short { display:inline; }
-  .device-push[data-enabled=false] [data-push-test] {
-    color:var(--soft, var(--muted));
-    background:color-mix(in srgb, currentColor 10%, transparent);
-    opacity:1;
+  .device-push .s-note { margin:0 0 14px; line-height:1.6; }
+  .device-push .push-actions .s-primary {
+    margin:4px 0 12px;
+    color:var(--accent,var(--blue));
+    background:color-mix(in srgb,currentColor 9%,transparent);
   }
 }
-#notices .s-list { margin-top:10px; }
 
 /* Keep the page frame visible without painting switches or counts before the
    actual values arrive. These placeholders never require motion. */

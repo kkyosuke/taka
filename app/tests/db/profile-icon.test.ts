@@ -9,7 +9,7 @@ import { getProfileIcon, getProfileIconRevision, removeProfileIcon, saveProfileI
 test("プロフィール画像は所有者単位で置換・解除され、不正形式や大きさは保存されない", async () => {
   using sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE user(id TEXT PRIMARY KEY); INSERT INTO user VALUES('owner'),('other');");
-  sql.exec(readFileSync(new URL("../../drizzle/0045_profile_icon.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../../drizzle/0046_profile_icon.sql", import.meta.url), "utf8"));
   const db = localDatabase(sql);
   const image = (size: number, color: number) =>
     new Uint8Array(encode({ data: Buffer.alloc(size * size * 4, color), width: size, height: size }, 85).data);

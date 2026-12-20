@@ -7,31 +7,45 @@ import { accepted } from "../legal.ts";
 import { DAY, HOUR } from "../schedules/clock.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { fields, forbidden, value, type Input } from "../tasks/validation.ts";
+import { channelEnabled } from "./preferences.ts";
 
 export const pushTtlSeconds = 900;
 
 // Use the same revision, cancellation, dependency and serial-run rules as the
 // agent inbox. Only occurrences have a scheduled time. Assignment is not a claim.
-function occurrences(db: TaskDatabase, now: number, taskId?: string) {
+export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: string) {
   const scope = and(
     taskId ? eq(task.id, taskId) : undefined,
     gt(task.scheduledAt, new Date(now - HOUR - DAY)),
     lte(task.scheduledAt, new Date(now - HOUR)),
   );
   return db.select({
-    taskId: task.id, scheduledAt: task.scheduledAt, endpoint: sub.endpoint,
-    boardId: task.boardId, userId: sub.userId,
+    taskId: task.id, scheduledAt: task.scheduledAt,
+    dueAt: sql<number>`${task.scheduledAt} + ${HOUR}`.as("remind_at"),
+    boardId: task.boardId, userId: board.ownerId,
   })
     .from(task)
     .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
     .innerJoin(board, eq(board.id, task.boardId))
-    .innerJoin(sub, eq(sub.userId, board.ownerId))
     .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
     .where(and(
       isNull(userRestriction.userId),
       isNotNull(task.scheduleId),
-      lte(sub.registeredAt, sql`${task.scheduledAt} + ${HOUR}`),
       readyCandidate(new Date(now), scope),
+    )).as("overdue");
+}
+
+function occurrences(db: TaskDatabase, now: number, taskId?: string) {
+  const slot = overdueOccurrences(db, now, taskId);
+  return db.select({
+    taskId: slot.taskId, dueAt: slot.dueAt, endpoint: sub.endpoint,
+    boardId: slot.boardId, userId: slot.userId,
+  })
+    .from(slot)
+    .innerJoin(sub, eq(sub.userId, slot.userId))
+    .where(and(
+      lte(sub.registeredAt, slot.dueAt),
+      channelEnabled(db, slot.userId, "push", "schedule_overdue", slot.dueAt),
     )).as("unclaimed");
 }
 
@@ -41,19 +55,18 @@ export async function pendingSchedulePush(db: TaskDatabase, now: number) {
   await db.delete(queue).where(lte(queue.dueAt, now - DAY));
   // Select and insert in a single statement so unsubscribe cannot race the FK.
   const slot = occurrences(db, now);
-  const dueAt = sql<number>`${slot.scheduledAt} + ${HOUR}`;
   const unseen = db.select({
     taskId: slot.taskId,
     endpoint: slot.endpoint,
-    dueAt: dueAt.as("due_at"),
-    nextAt: dueAt.as("next_at"),
+    dueAt: slot.dueAt,
+    nextAt: slot.dueAt,
     attempts: sql`0`.as("attempts"),
     signalAt: sql`NULL`.as("signal_at"),
   })
     .from(slot)
     .leftJoin(queue, and(eq(queue.taskId, slot.taskId), eq(queue.endpoint, slot.endpoint)))
     .where(isNull(queue.taskId))
-    .orderBy(asc(slot.scheduledAt), asc(slot.taskId), asc(slot.endpoint))
+    .orderBy(asc(slot.dueAt), asc(slot.taskId), asc(slot.endpoint))
     .limit(10);
   await db.insert(queue).select(unseen).onConflictDoNothing();
   return db.select({ job: queue, userId: sub.userId })

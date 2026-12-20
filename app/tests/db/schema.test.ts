@@ -31,6 +31,9 @@ import type { taskEvent } from "../../src/server/db/schema/task.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { configurePush } from "../../src/server/notifications/push.ts";
+import { deliverPending } from "../../src/server/notifications/delivery.ts";
+import { claimEventPush, pendingEventPush, takeEventNotice } from "../../src/server/notifications/event-push.ts";
+import { channelPreferences, setChannelPreference } from "../../src/server/notifications/preferences.ts";
 import { after, before, test } from "node:test";
 import { readdir, readFile } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -47,7 +50,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE"],
+    d1Databases: ["DB", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -121,7 +124,56 @@ test("D1 の初期担当は作成時刻を使い、過去の割り振り時刻�
   assert.equal((await agentInbox(store, ai)).assigned_ready, 1);
 });
 
-test("D1 の既存端末を維持し、1時間未着手の定期タスクを1回だけ配信予約できる", async () => {
+test("D1 の通知設定の移行で既存メール・登録端末を引き継ぎ、新しい配信経路は自動で有効にしない", async () => {
+  const binding = await mf.getD1Database("CHANNEL_UPGRADE");
+  await migrate(binding, 0, 44);
+  const exec = (sql: string) => binding.prepare(sql).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES ('u','A','old@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO notification_preference VALUES ('u','completion',0), ('u','schedule_start',1)");
+  await exec("INSERT INTO push_subscription(endpoint,user_id,registered_at) VALUES ('device','u',123)");
+  await migrate(binding, 45, Infinity);
+  const store = createAppDatabase(binding);
+  const actor = { boardId: "b", userId: "u" };
+  const initial = await channelPreferences(store, actor);
+  assert.deepEqual(initial, {
+    emailEnabled: true,
+    email: { question: true, completion: false, schedule_start: true, schedule_overdue: false, announcement: true },
+    push: { question: true, completion: false, schedule_start: false, schedule_overdue: true, announcement: false },
+  });
+  assert.equal(await binding.prepare("SELECT registered_at FROM push_subscription WHERE endpoint='device'").first("registered_at"), 123);
+  await setChannelPreference(store, actor, { channel: "push", topic: "completion", enabled: true });
+  await setChannelPreference(store, actor, { channel: "email", topic: "schedule_overdue", enabled: true });
+  assert.deepEqual(await channelPreferences(store, actor), {
+    emailEnabled: true,
+    push: { ...initial.push, completion: true }, email: { ...initial.email, schedule_overdue: true },
+  });
+  await assert.rejects(exec("INSERT INTO notification_channel_preference VALUES ('u','email','question',1,0)"), /channel_topic/);
+  await exec("INSERT INTO legal_acceptance SELECT 'u',kind,max(version),123 FROM legal_document GROUP BY kind");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','AI',0)");
+  const ai = { boardId: "b", agentId: "a" };
+  const task = await writeTask(store, ai, { title: "プッシュのみ" });
+  await recordEvent(store, ai, task.id, "claim", {});
+  await recordEvent(store, ai, task.id, "complete", { version: 1, message: "完了" });
+  assert.equal(await binding.prepare("SELECT count(*) AS n FROM notification_delivery").first("n"), 0);
+  const now = Date.now();
+  const [job] = await pendingEventPush(store, now);
+  assert.ok(await claimEventPush(store, job, now));
+  const take = () => takeEventNotice(store, actor, { endpoint: "device" }, now);
+  assert.deepEqual(await take(), { topic: "completion", taskId: task.id });
+  assert.equal(await take(), null);
+  await setChannelPreference(store, actor, { channel: "email", enabled: false }, now);
+  await setChannelPreference(store, actor, { channel: "push", topic: "announcement", enabled: true }, now);
+  assert.equal((await channelPreferences(store, actor)).emailEnabled, false);
+  await binding.prepare(`INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at)
+    VALUES ('news','u','news','お知らせ','内容',0,0,?)`).bind(now).run();
+  assert.equal(await binding.prepare("SELECT count(*) AS n FROM notification_delivery").first("n"), 0);
+  const [publication] = await pendingEventPush(store, now);
+  assert.ok(await claimEventPush(store, publication, now));
+  assert.deepEqual(await take(), { topic: "announcement", taskId: null });
+});
+
+test("D1 の既存端末を維持し、1時間未着手の定期タスクをプッシュ・メールで各1回配信できる", async () => {
   const binding = await mf.getD1Database("PUSH_UPGRADE");
   await migrate(binding, 0, 40);
   const exec = (sql: string) => binding.prepare(sql).run();
@@ -152,6 +204,18 @@ test("D1 の既存端末を維持し、1時間未着手の定期タスクを1回
   assert.equal(notice.taskId, job.job.taskId);
   await exec("DELETE FROM push_subscription");
   assert.equal(await binding.prepare("SELECT COUNT(*) AS n FROM schedule_push").first("n"), 0);
+  await exec("UPDATE user SET email_verified=1 WHERE id='u'");
+  await setChannelPreference(store, { boardId: "b", userId: "u" }, {
+    channel: "email", topic: "schedule_overdue", enabled: true,
+  }, slot);
+  const mails: string[] = [];
+  const dispatch = () => deliverPending(store, {
+    origin: "https://taka.example", authSchema: "d1", now: () => due,
+    send: async mail => { mails.push(mail.to); },
+  });
+  await dispatch();
+  await dispatch();
+  assert.deepEqual(mails, ["old@example.test"]);
 });
 
 test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、本人の再同意後に復帰する", async () => {
@@ -746,9 +810,6 @@ test("D1 schedule sweep isolates failed batches across boards and resumes bounde
 });
 
 test("D1 の確認済みユーザーの通知を配信し、同じイベントの重複登録を拒否する", async () => {
-  const { deliverPending } = await import(
-    "../../src/server/notifications/delivery.ts"
-  );
   const actor = { boardId: "two", agentId: "c" };
   const task = await writeTask(appDb, actor, { title: "メール確認" });
   await recordEvent(appDb, actor, task.id, "claim", {});

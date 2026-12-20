@@ -35,6 +35,9 @@ const files = {
   sql: "drizzle/0007_task_planning.sql",
   options: "drizzle/0010_question_reply_options.sql",
   delivery: "src/server/notifications/delivery.ts",
+  channelPreferences: "src/server/notifications/preferences.ts",
+  emailSwitch: "drizzle/0045_notification_channels.sql",
+  eventPush: "src/server/notifications/event-push.ts",
   reminder: "src/server/notifications/schedule-push.ts",
   push: "src/server/notifications/push.ts",
   pushWorker: "public/push-sw.js",
@@ -57,8 +60,20 @@ const cases = [
   ["reminder", "lte(task.scheduledAt, new Date(now - HOUR))", "lte(task.scheduledAt, new Date(now - HOUR - 1))", "push"],
   ["reminder", "gt(task.scheduledAt, new Date(now - HOUR - DAY))", "gte(task.scheduledAt, new Date(now - HOUR - DAY))", "push"],
   ["reminder", "readyCandidate(new Date(now), scope)", "scope", "push"],
-  ["reminder", 'lte(sub.registeredAt, sql`${task.scheduledAt} + ${HOUR}`)', "undefined", "push"],
+  ["reminder", "lte(sub.registeredAt, slot.dueAt)", "undefined", "push"],
+  ["reminder", 'channelEnabled(db, slot.userId, "push", "schedule_overdue", slot.dueAt)', "undefined", "push"],
   ["reminder", "gte(queue.signalAt, now - pushTtlSeconds * 1000)", "isNotNull(queue.signalAt)", "push"],
+  ["channelPreferences", "setWhere: ne(setting.enabled, enabled)", "setWhere: undefined", "channel-preferences"],
+  ["emailSwitch", "AND (enabled=0 OR updated_at>NEW.next_attempt_at)", "AND 0", "notifications"],
+  ["channelPreferences", 'and(enabled("all"), enabled(topic))', "enabled(topic)", "schedule-email"],
+  ["delivery", 'channelEnabled(db, userId, "email", "all", taskEvent.occurredAt)', "undefined", "notifications"],
+  ["delivery", 'channelEnabled(db, userId, "email", "all", announcement.publishedAt)', "undefined", "notifications"],
+  ["delivery", "CASE WHEN ${prepared.eligible}", "CASE WHEN 1", "notifications"],
+  ["eventPush", "gt(queue.dueAt, now - DAY)", "gte(queue.dueAt, now - DAY)", "event-push"],
+  ["eventPush", "eq(board.id, actor.boardId)", "undefined", "event-push"],
+  ["eventPush", "asc(queue.signalAt), asc(queue.dueAt), asc(taskEvent.sequence)", "asc(queue.signalAt)", "event-push"],
+  ["health", "web.n+reminders.n+events.n", "web.n+reminders.n", "event-push"],
+  ["push", 'channelEnabled(db, job.userId, "push", "question", taskEvent.occurredAt)', "undefined", "push"],
   ["push", 'url.hostname === "jmt17.google.com"', 'url.hostname.endsWith(".google.com")', "push"],
   ["push", "[A-Za-z0-9_:-]+$", "[A-Za-z0-9_:-]*$", "push"],
   ["pushWorker", "taskLink(event.notification.data?.taskId)", "null", "push-sw"],
@@ -124,6 +139,13 @@ const cases = [
   ["sql", "WHERE id=NEW.task_id AND cancelled_at IS NOT NULL", "WHERE 0"],
   ["sql", "previous.value=p.id", "0"],
   ["delivery", "isNull(task.cancelledAt)", "undefined", "notifications"],
+  ["delivery", 'channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt)', "undefined", "schedule-email"],
+  [
+    "delivery",
+    'channelEnabled(db, slot.userId, "email", "schedule_overdue", slot.dueAt)',
+    'channelEnabled(db, slot.userId, "email", "schedule_overdue")',
+    "schedule-email",
+  ],
 ];
 const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
 const dir = join(temp, "app");
@@ -143,7 +165,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["dependency-graph", "ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks", "push", "push-sw", "pending-actions"]);
+  const baseline = run([...new Set(cases.map(([, , , suite = "planning"]) => suite))]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {
