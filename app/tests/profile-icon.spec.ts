@@ -14,7 +14,7 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
   const [file] = await Promise.all([page.waitForEvent("filechooser"), choose.click()]);
   const png = new PNG({ width: 4, height: 2 });
   png.data.fill(170);
-  await file.setInputFiles({ name: "test.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
+  await file.setFiles({ name: "test.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
   const save = region.getByRole("button", { name: "アイコンを保存" });
   const header = page.locator("#profile .initials img");
   await expect(region.locator("img")).toHaveAttribute("src", /^data:image\/jpeg/);
