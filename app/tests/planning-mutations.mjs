@@ -12,6 +12,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  evaluation: "scripts/ai-eval/run.ts",
+  transport: "scripts/ai-eval/gemini.ts",
+  grading: "scripts/ai-eval/cases.ts",
+  pricing: "scripts/ai-eval/cost.ts",
   legal: "src/server/legal.ts",
   groups: "src/shared/hayate-groups.ts",
   tools: "src/server/tasks/hayate-tools.ts",
@@ -30,6 +34,13 @@ const files = {
   delivery: "src/server/notifications/delivery.ts",
 };
 const cases = [
+  ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
+  ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
+  ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
+  ["pricing", "usage.input - cached + tool", "usage.input + tool", "ai-eval"],
+  ["pricing", "(sample.output + sample.thoughts) * rate.output", "sample.output * rate.output", "ai-eval"],
+  ["pricing", "priced < calls", "false", "ai-eval"],
+  ["grading", "item.number === n", "true", "ai-eval"],
   ["legal", "lt(prior.version, d.version)", "eq(prior.version, d.version)", "legal"],
   ["legal", "input[row.kind] !== row.version", "false", "legal"],
   ["alerts","errors*10>=total","errors*10>total","monitor"],
@@ -102,7 +113,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
+  const baseline = run(["ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {
