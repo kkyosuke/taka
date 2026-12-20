@@ -779,7 +779,9 @@ window.takaBoard = (() => {
         ? "毎時 " + pad(rule.minute) + " 分"
         : (rule.frequency === "weekly"
             ? "毎週" + " 月火水木金土日"[rule.iso_weekday] + "曜"
-            : "毎日") +
+            : rule.frequency === "monthly"
+              ? (rule.day_of_month === "last" ? "毎月末" : "毎月" + rule.day_of_month + "日")
+              : "毎日") +
           " " +
           pad(rule.hour) +
           ":" +

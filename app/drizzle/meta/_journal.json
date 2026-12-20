@@ -309,6 +309,13 @@
       "when": 1797732398886,
       "tag": "0043_support_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1797734790000,
+      "tag": "0044_monthly_schedules",
+      "breakpoints": true
     }
   ]
 }

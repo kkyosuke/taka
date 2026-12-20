@@ -63,6 +63,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0041_schedule_push", read("0041_schedule_push.sql")],
     ["0042_assignment_clock", read("0042_assignment_clock.sql")],
     ["0043_support_replies", read("0043_support_replies.sql")],
+    ["0044_monthly_schedules", read("0044_monthly_schedules.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {
