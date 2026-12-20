@@ -54,20 +54,37 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
   await input.blur();
   await expect(page.locator("body")).not.toHaveClass(/todo-keyboard-open/);
   const bird = page.locator(".todo-flight-stage[data-phase=swipe] .todo-flight-bird");
+  const center = (selector: string) => page.locator(selector).evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const orb = await center("nav .home-icon");
+  const perch = await center(".todo-perched-bird");
+  const checkFlight = async () => {
+    const box = (await bird.boundingBox())!;
+    const t = (box.y + box.height / 2 - perch.y) / (orb.y - perch.y);
+    expect(t).toBeGreaterThan(0);
+    expect(t).toBeLessThan(1);
+    expect(box.x + box.width / 2).toBeCloseTo(perch.x + (orb.x - perch.x) * t, 1);
+    await expect(bird).toHaveCSS("pointer-events", "none");
+  };
+  const todo = page.locator("#page-todo");
+  const left = (await todo.boundingBox())!.x;
   for (const [other, direction] of [["schedules", -1], ["create", 1]] as const) {
-    const perch = (await page.locator(".todo-perched-bird").boundingBox())!;
     await finger(page, { x: direction < 0 ? 274 : 116, y: 270 }, direction * 108, 0, async () => {
-      // The bird should already be descending diagonally through the gap.
-      const box = (await bird.boundingBox())!;
-      expect((perch.x - box.x) * direction).toBeGreaterThan(perch.width);
-      expect(box.y).toBeGreaterThan(perch.y + perch.height);
+      await checkFlight();
+      expect((await todo.boundingBox())!.x).toBeCloseTo(left + direction * 108, 1);
       await capture(page, "swipe-card-depart-" + other + "-390", "allow");
     });
     await expect(page).toHaveURL(new RegExp("#" + other + "$"));
     await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
     const y = await top(page, other);
     const sky = await skyPosition(page);
-    await finger(page, { x: direction < 0 ? 70 : 320, y }, -direction * 195, 0, async () => {
+    const start = { x: direction < 0 ? 70 : 320, y };
+    await finger(page, start, -direction * 120, 0, checkFlight, "touchCancel");
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(page).toHaveURL(new RegExp("#" + other + "$"));
+    await finger(page, start, -direction * 195, 0, async () => {
       expect(await nav.boundingBox()).toEqual(bounds);
       expect(await top(page, other)).toBe(y);
       expect(await top(page, "todo")).toBe(y);
@@ -76,9 +93,8 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
       expect((mid.clouds - sky.clouds) * -direction).toBeCloseTo(27.3, 0);
       await expect(bird).toBeVisible();
       await expect(page.locator(".todo-perched-bird, .home-icon .bird").filter({ visible: true })).toHaveCount(0);
-      const box = (await bird.boundingBox())!;
-      const field = (await input.boundingBox())!;
-      expect(box.x + box.width <= field.x || box.x >= field.x + field.width).toBe(true);
+      await checkFlight();
+      expect((await todo.boundingBox())!.x).toBeCloseTo(left + direction * 195, 1);
       await capture(page, "swipe-card-" + other + "-390", "allow");
     });
     await expect(page).toHaveURL(/#todo$/);
