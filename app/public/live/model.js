@@ -186,9 +186,15 @@ window.takaBoard = (() => {
     data = snapshot;
     const { agents, projects, tasks, reports, replies } = data;
     names.length = colors.length = 1;
-    const icons = new Map(projects.filter(p => p.defaults?.icon).map(p => [
-      p.id, `<img width="16" height="16" alt="" src="${escapeHtml(p.defaults.icon)}">`,
-    ]));
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const projectLabel = (id, name = projectById.get(id)?.name) => {
+      if (!name) return "";
+      const iconUrl = projectById.get(id)?.defaults?.icon;
+      const image = iconUrl
+        ? `<img width="16" height="16" alt="" src="${escapeHtml(iconUrl)}">`
+        : "";
+      return `<span class="project-label">${image}${escapeHtml(name)}</span>`;
+    };
     const agentIndexes = new Map();
     for (const a of agents) {
       agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
@@ -256,9 +262,7 @@ window.takaBoard = (() => {
         a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
         k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
-        tag: t.projectName
-          ? `<span class="project-label">${icons.get(t.projectId) || ""}${escapeHtml(t.projectName)}</span>`
-          : "",
+        tag: projectLabel(t.projectId, t.projectName ?? ""),
         time: formatTime(t.updatedAt),
         due: t.scheduledAt ? formatTime(t.scheduledAt) : "",
         reports: details.get(t.id) || [],
@@ -281,7 +285,6 @@ window.takaBoard = (() => {
       if (!grouped.has(id)) grouped.set(id, []);
       grouped.get(id).push(row);
     }
-    const tags = new Map(projects.map((p) => [p.id, p.name]));
     plans.length = 0;
     for (const schedule of data.schedules) {
       const all = (grouped.get(schedule.id) || []).sort((a, b) =>
@@ -295,14 +298,13 @@ window.takaBoard = (() => {
       const past = all
         .filter((r) => Date.parse(r.raw.scheduledAt) < day)
         .reverse();
-      const tag = tags.get(schedule.projectId);
       plans.push({
         ...schedule,
         creator: agentIndexes.get(schedule.createdBy),
         when: scheduleText(schedule),
         today,
         runs: [...today, ...past],
-        tag: tag ? `<span class="project-label">${escapeHtml(tag)}</span>` : "",
+        tag: projectLabel(schedule.projectId),
       });
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
