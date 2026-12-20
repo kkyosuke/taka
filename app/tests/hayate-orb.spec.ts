@@ -1,6 +1,6 @@
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
-import { setup } from "./workflow";
+import { setup, capture } from "./workflow";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -71,6 +71,7 @@ test("一覧からの初回送信中も送信後も、今の大きさと位置�
     expect(start[0]).toBeCloseTo(before.x + before.width / 2, 0);
     expect(start[1]).toBeCloseTo(before.y + before.height / 2, 0);
     expect(start[2]).toBeCloseTo(before.height, 0);
+    if (midShift) await capture(page, "question-return-chat", "allow");
     const home = (await orb.boundingBox())!;
     const end = await returnPose(page, 460);
     expect(end[0]).toBeCloseTo(home.x + home.width / 2, 0);

@@ -97,7 +97,7 @@ window.takaSettings = (() => {
     // completes. Keep the real scroll position and never clone personal data.
     const pose = rect => [rect.left + rect.width / 2, rect.top + rect.height / 2, rect.height, 0];
     const source = pose(start);
-    let target = pose(destination());
+    const target = pose(destination());
     // Choose the bend once. Clipping it against the moving position made the
     // beak reverse twice on a narrow phone. A centred trip still needs an arc.
     const span = Math.abs(target[0] - source[0]);
@@ -133,22 +133,24 @@ window.takaSettings = (() => {
     let facing = flight.follow(path, duration);
     let groundStart = entering ? 0 : 1;
     function draw(now) {
-      let t = Math.min(duration, now - begin);
+      let t = Math.max(0, Math.min(duration, now - begin));
       if (!entering) {
         const next = pose(destination());
         if (next.some((v, i) => Math.abs(v - target[i]) > 12)) {
           // A late response can replace the loading bird with a card or a
           // greeting. Continue from this frame with its current velocity.
+          const initial = facing(t);
           const current = path(t), before = path(t - .5), after = path(t + .5);
           const velocity = after.map((value, i) => value - before[i]);
           groundStart *= 1 - smooth(elapsed(t));
           duration = Math.max(240, duration - t);
           begin = now;
           t = 0;
-          path = time => flight.bridge(current, velocity, target, [0, 0, 0, 0], duration)(time);
-          facing = flight.follow(path, duration, { airborne: true });
+          path = flight.bridge(current, velocity, target, [0, 0, 0, 0], duration);
+          facing = flight.follow(path, duration, { initial, airborne: !initial[2].opacity });
         }
-        target = next;
+        // Both paths read the same live endpoint as the card settles.
+        for (let i = 0; i < next.length; i++) target[i] = next[i];
       }
       const [x, y, size, bank] = path(t);
       const u = smooth(elapsed(t)), arc = Math.sin(Math.PI * u);

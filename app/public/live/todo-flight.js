@@ -199,6 +199,9 @@ window.takaTodoFlight = (() => {
   }
 
   function follow(path, duration, { initial, airborne = false, toOrbit = false } = {}) {
+    // Horizontal drift under a quarter pixel per sample is too small to
+    // justify flipping the entire silhouette during a nearly vertical landing.
+    let direction = initial?.[0].opacity ? 1 : initial?.[1].opacity ? -1 : 0;
     return t => {
       const u = t / duration;
       if (initial && t <= 2) return initial;
@@ -217,7 +220,8 @@ window.takaTodoFlight = (() => {
       // reverse its tilt by 60 degrees in a single frame.
       const pitch = Math.atan2(dy, Math.abs(dx)) * 20 * Math.min(1, Math.abs(dx) / 1.4);
       const width = .8 + .2 * Math.min(1, Math.abs(dx) / 3);
-      return viewsFor(dx < 0 ? -1 : 1, pitch, width);
+      if (!direction || Math.abs(dx) >= .25) direction = dx < 0 ? -1 : 1;
+      return viewsFor(direction, pitch, width);
     };
   }
 

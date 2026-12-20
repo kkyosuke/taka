@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./workflow";
 import { login, submitEmailCode } from "./task-client";
 
 const startup = (page: Page) => page.locator(".pwa-startup");
@@ -98,6 +99,12 @@ test("オーブへの降下中に取得した挨拶の相棒は、着地まで�
   await expect(todo(page)).toHaveAttribute("data-todo-compact", "");
   await expect(art).toHaveCSS("opacity", "0");
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  if (process.env.TAKA_SCREENSHOTS) {
+    await startup(page).locator("img").evaluate(el => {
+      el.getAnimations().find(a => a.id === "pwa-hayate-land")!.currentTime = 240;
+    });
+    await capture(page, "startup-late-greeting", "allow");
+  }
   await startup(page).locator("img").evaluate(el => el.getAnimations().forEach(a => a.finish()));
   await expect(startup(page)).toHaveCount(0);
   await expect(art).toHaveCSS("opacity", "1");

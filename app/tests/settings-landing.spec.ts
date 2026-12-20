@@ -208,23 +208,22 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   await expect(page.locator(menu)).toBeHidden();
 });
 
+async function holdCard(page: Page, name: string) {
+  const { ask } = await setup(page, name);
+  await ask("今朝届いた確認");
+  let release!: () => void;
+  const hold = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/tasks/board", async (route) => {
+    await hold;
+    await route.continue();
+  }, { times: 1 });
+  return release;
+}
+
 test("設定中に取得が終わったTodoへ戻ると新しいカードに着く", async ({
   page,
 }) => {
-  const { ask } = await setup(page, "meadow-arrival");
-  await ask("今朝届いた確認");
-  let release!: () => void;
-  const hold = new Promise<void>((done) => {
-    release = done;
-  });
-  await page.route(
-    "**/api/tasks/board",
-    async (route) => {
-      await hold;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  const release = await holdCard(page, "meadow-arrival");
   try {
     await page.goto("/?loading#todo");
     await expect(page.locator("#page-todo")).toHaveAttribute(
@@ -277,14 +276,7 @@ test("設定中に取得が終わったTodoへ戻ると新しいカードに着�
 });
 
 test("取得待ちで設定を往復すると進行方向を向き、オーブを経由せず旋回を再開する", async ({ page }) => {
-  const { ask } = await setup(page, "meadow-still-loading");
-  await ask("設定から戻ったあとに届く確認");
-  let release!: () => void;
-  const hold = new Promise<void>((done) => { release = done; });
-  await page.route("**/api/tasks/board", async (route) => {
-    await hold;
-    await route.continue();
-  }, { times: 1 });
+  const release = await holdCard(page, "meadow-still-loading");
   const stage = page.locator(".todo-flight-stage");
   try {
     await page.goto("/?settings-orbit#todo");
@@ -331,6 +323,46 @@ test("取得待ちで設定を往復すると進行方向を向き、オーブ�
   }
   await expect(page.locator(card)).toBeVisible();
   await expect(stage).toHaveCount(0);
+});
+
+test("設定から戻る直前にカードが届いても、座標が飛ばず逆を向かない", async ({ page }) => {
+  const release = await holdCard(page, "meadow-late-arrival");
+  const bird = page.locator(traveler);
+  const location = () => bird.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  });
+  try {
+    await page.goto("/?late-arrival#todo");
+    await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
+    await page.locator(".mcp-link").click();
+    await expect(page).toHaveURL(/#agents$/);
+    await expect(bird).toHaveCount(0);
+
+    // Advance the return just past three quarters before delivering the card.
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 2000);
+    await page.locator(up).evaluate(el => (el as HTMLElement).click());
+    await expect(page.locator("body")).toHaveAttribute("data-settings-flight", "out");
+    await page.clock.runFor(512);
+    await expect(bird).toHaveAttribute("data-facing", "left");
+    const [x, y] = await location();
+    await capture(page, "settings-return-loading", "allow");
+    release();
+    await expect(page.locator(card)).toHaveCount(1);
+    await page.clock.runFor(16);
+    const [nextX, nextY] = await location();
+    expect(Math.hypot(nextX - x, nextY - y)).toBeLessThan(24);
+    await page.clock.runFor(192);
+    await expect(bird).toHaveAttribute("data-facing", "left");
+    await capture(page, "settings-return-card", "allow");
+    await page.clock.runFor(80);
+    await expect(bird).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator(card)).toBeVisible();
 });
 
 test("オーブへの帰還中に設定に入り、途中でタップしても前の相棒が残らない", async ({ page }) => {

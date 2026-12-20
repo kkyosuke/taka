@@ -166,14 +166,15 @@ test("ログイン済みのPWA起動と静止表示も保存済みのナギか�
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
 });
 
-async function holdOrb(page: Page, id: string) {
+async function holdOrb(page: Page, id: string, name: string) {
   const orb = await page.locator("nav .home-icon").boundingBox();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart", touchPoints: [{ x: orb!.x + orb!.width / 2, y: orb!.y + orb!.height / 2 }],
   });
   try {
-    await expect(page.locator("dialog[open] svg.ask-bird")).toHaveAttribute("data-companion-id", id);
+    const dialog = page.getByRole("dialog", { name: name + "に聞く" });
+    await expect(dialog.locator("svg.ask-bird")).toHaveAttribute("data-companion-id", id);
   } finally {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await cdp.detach();
@@ -214,9 +215,12 @@ test("アカネは挨拶と長押しの質問で頭と足が胴から離れな�
   const poses = await sample("#todo-greeting-replay svg", [0, 840, 1080, 1710, 3420]);
   expect(poses[1].feet).toBeGreaterThan(poses[0].feet);
   expect(poses[4].head).toBeGreaterThan(poses[0].head);
-  await holdOrb(page, "akane");
+  await capture(page, "akane-greeting-nod", "allow");
+  await holdOrb(page, "akane", "アカネ");
   await expect(page.locator("dialog[open] .hayate-nod")).toHaveCSS("animation-name", "ask-nod");
   const question = await sample("dialog[open] svg.ask-bird", [1700]);
+  await expect(page.locator("dialog[open] form")).not.toHaveAttribute("inert");
+  await capture(page, "akane-question-nod", "allow");
   for (const { head, feet } of [...poses, ...question]) {
     expect(head).toBeGreaterThan(.28);
     expect(head).toBeLessThan(.46);
@@ -246,7 +250,7 @@ test("ナギの横向きの飛行から正面に着地し、長押しでもナ�
     await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/nagi.svg");
   } finally { release(); }
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
-  await holdOrb(page, "nagi");
+  await holdOrb(page, "nagi", "ナギ");
   await expect(page.getByRole("textbox", { name: "ナギへのメッセージ" })).not.toBeFocused();
   await capture(page, "companion-nagi-question");
 });

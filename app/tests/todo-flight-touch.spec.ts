@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({
@@ -122,6 +123,12 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     });
     expect(kick).toBeGreaterThan(1);
     expect(kick).toBeLessThan(9);
+    if (process.env.TAKA_SCREENSHOTS) {
+      await outgoing.evaluate(el => {
+        for (const animation of el.getAnimations({ subtree: true })) animation.currentTime = 255;
+      });
+      await capture(page, id + "-kick", "allow");
+    }
     await finish();
   }
 

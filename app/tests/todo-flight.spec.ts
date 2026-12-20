@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { capture } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({
@@ -333,6 +334,7 @@ test("オーブに戻る途中でTodoを開き直しても同じ位置と姿勢�
   }, ms);
   const mid = await pose(180);
   expect(mid.face).toBe("right");
+  await capture(page, "orb-return-180ms", "allow");
   await page.locator("nav .home-icon").tap();
   await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "greet");
   const start = await pose(0);
@@ -347,8 +349,10 @@ test("初回の横絵が失敗しても正面を保ち、通信復帰時に旋�
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.232" });
   await login(page, "todo-profile-retry@example.test");
   const pending = gate();
-  const profile = "**/brand/hayate-profile.svg";
-  await page.route(profile, request => request.abort());
+  // Keep interception active while the board request is parked. Removing
+  // the last handler can resume every paused Chromium request, including it.
+  let offline = true;
+  await page.route("**/brand/hayate-profile.svg", request => offline ? request.abort() : request.continue());
   await page.route(route, async request => {
     await pending.waiting;
     await request.continue();
@@ -361,7 +365,7 @@ test("初回の横絵が失敗しても正面を保ち、通信復帰時に旋�
     const sources = () => images.evaluateAll(nodes => nodes.map(node =>
       (node as HTMLImageElement).naturalWidth ? node.getAttribute("src") : null));
     await expect.poll(sources).toEqual(["/brand/mascot.svg", "/brand/mascot.svg"]);
-    await page.unroute(profile);
+    offline = false;
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect.poll(sources).toEqual(["/brand/hayate-profile.svg", "/brand/hayate-profile.svg"]);
     await expect(stage).toHaveAttribute("data-phase", "orbit");
