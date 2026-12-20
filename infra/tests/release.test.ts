@@ -15,15 +15,63 @@ import { spawnSync } from "node:child_process";
 import { parse } from "yaml";
 
 const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
+const suites = ["checks", "mutations", "e2e"];
+const runChecks = "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'";
 
 test("main への連続 push は検証だけを置き換え、PR・手動実行・再実行は分離する", () => {
   // A workflow-wide cancellation could interrupt Pulumi or a D1 migration.
   assert.equal(flow.concurrency, undefined);
   assert.deepEqual(flow.on.push.branches, ["main"]);
-  assert.deepEqual(flow.jobs.verify.concurrency, {
-    group: "taka-verify-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}",
-    "cancel-in-progress": true,
+  const scope = "${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}";
+  for (const name of suites) {
+    const shard = name === "e2e" ? "${{ matrix.shard }}-" : "";
+    assert.deepEqual(flow.jobs[name].concurrency, {
+      group: `taka-${name}-${shard}${scope}`,
+      "cancel-in-progress": true,
+    });
+  }
+});
+
+test("通常検証、変異、E2E は独立に開始し、全シャードを実行する", () => {
+  const { checks, e2e } = flow.jobs;
+  for (const name of suites) {
+    const job = flow.jobs[name];
+    assert.equal(job.needs, undefined);
+    assert.equal(job.if, runChecks);
+    assert.equal(job.environment, undefined);
+    assert.equal(job["continue-on-error"], undefined);
+    assert.doesNotMatch(JSON.stringify(job), /secrets\./);
+    assert.deepEqual(job.steps.slice(0, 4), checks.steps.slice(0, 4));
+  }
+  assert.deepEqual(e2e.strategy, {
+    "fail-fast": false,
+    matrix: { shard: [1, 2, 3, 4] },
   });
+  assert.equal(e2e.steps.at(-1).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+});
+
+test("必須の verify は全検証の成功時だけ通り、失敗・中断・スキップを見逃さない", () => {
+  const { verify } = flow.jobs;
+  assert.deepEqual(verify.needs, suites);
+  assert.equal(verify.if, `always() && (${runChecks})`);
+  assert.equal(verify.steps.length, 1);
+  const [gate] = verify.steps;
+  assert.equal(gate.if, undefined);
+  assert.deepEqual(gate.env, {
+    CHECKS: "${{ needs.checks.result }}",
+    MUTATIONS: "${{ needs.mutations.result }}",
+    E2E: "${{ needs.e2e.result }}",
+  });
+  const success = { CHECKS: "success", MUTATIONS: "success", E2E: "success" };
+  function run(results: Record<string, string>) {
+    return spawnSync("bash", ["-e", "-c", gate.run], { env: results }).status;
+  }
+  assert.equal(run(success), 0);
+  for (const name of Object.keys(success)) {
+    for (const result of ["failure", "cancelled", "skipped"]) {
+      assert.equal(run({ ...success, [name]: result }), 1, `${name}=${result}`);
+    }
+  }
 });
 
 test("main の dev 反映成功後だけ本番に自動反映し、停止時も手動実行を維持する", () => {
@@ -85,12 +133,11 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
 test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
   assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
-  assert.equal(others.verify.if, "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'");
   assert.equal(check.if.trim().replace(/\s+/g, " "),
     "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))");
   assert.equal(check.environment, "${{ inputs.target }}");
   assert.equal(check.steps.length, 3);
-  assert.deepEqual(check.steps.slice(0, 2), others.verify.steps.slice(0, 2));
+  assert.deepEqual(check.steps.slice(0, 2), others.checks.steps.slice(0, 2));
   assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
   assert.deepEqual(check.steps[2].env, {
     TAKA_STAGE: "${{ inputs.target }}",
