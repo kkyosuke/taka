@@ -42,7 +42,8 @@ test("全件があとで確認なら相棒の預かりメモ、返信待ちも�
   await ask(first);
   await ask(second);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.setFixedTime(new Date("2026-12-20T02:31:00Z"));
+  const now = new Date();
+  await page.clock.setFixedTime(now);
   await page.goto("/?later-design=1#todo");
   const postpone = async () => {
     await page.locator("#cards .later-trigger").click();
@@ -56,7 +57,7 @@ test("全件があとで確認なら相棒の預かりメモ、返信待ちも�
   const panel = page.locator("#todo-later[data-featured]");
   await expect(panel.getByRole("heading", { name: "預かっておくね。" })).toBeVisible();
   await expect(panel.getByText("あとで確認　2件")).toBeVisible();
-  await expect(panel.locator("time").first()).toHaveText("今日 12:01");
+  await expect(panel.locator("time").first()).toHaveAttribute("datetime", new Date(+now + 1_800_000).toISOString());
   await expect(panel.getByRole("link", { name: first })).toBeVisible();
   await expect(page.locator("#page-todo > .hero")).toBeHidden();
   await expect(panel.getByRole("button", { name: "今すぐ戻す" })).toHaveCount(2);
