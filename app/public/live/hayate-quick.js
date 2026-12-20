@@ -7,7 +7,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     const count = attachments?.count() ?? 0;
     if (attachmentNote?.isConnected) {
       attachmentNote.hidden = !count;
-      attachmentNote.textContent = count ? "入力欄の画像 " + count + " 枚もこのタスクに添付します。" : "";
+      attachmentNote.textContent = count ? "画像 " + count + " 枚は非共有で添付します。担当AIに見せるには、作成後のタスク詳細から「AI に共有」を選んでください。" : "";
     }
   };
   form.addEventListener("hayate:attachments", syncAttachmentNote);
@@ -73,6 +73,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     // A lost response may mean the server has already saved this proposal.
     // Keep the registration key through edits so changed text yields a conflict.
     let savedTask;
+    let savedAttachments = false;
     let payload = attempted && { ...attempted, quickText: text };
     create.onclick = async () => {
       if (!current() || pending || create.hidden) return;
@@ -91,7 +92,12 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         const saved = savedTask;
         if (attachments?.count()) {
           status.textContent = "画像を保存しています…";
-          await attachments.save(saved.id, current);
+          const pendingImages = attachments.count();
+          try {
+            await attachments.save(saved.id, current);
+          } finally {
+            savedAttachments ||= attachments.count() < pendingImages;
+          }
         }
         if (!current()) return;
         feedback.creation("save");
@@ -108,7 +114,14 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         detail.textContent = "作成したタスクを見る";
         const result = document.createElement("div");
         result.setAttribute("role", "status");
-        result.append(heading, detail);
+        result.append(heading);
+        if (savedAttachments) {
+          const sharing = document.createElement("p");
+          sharing.className = "hayate-task-attachment-note";
+          sharing.textContent = "画像は非共有で保存しました。担当AIに見せるには、タスク詳細で「AI に共有」を選んでください。";
+          result.append(sharing);
+        }
+        result.append(detail);
         answer.replaceChildren(result);
       } catch (cause) {
         if (current()) {
