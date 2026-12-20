@@ -572,11 +572,7 @@ function openHayate(orb = null) {
         <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
           enterkeyhint="send" autocomplete="off" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
       </label>
-      <label class="ask-project">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/></svg>
-        <select aria-label="プロジェクト"><option value="">未設定</option></select>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </label>
+      ${projectChoiceMarkup("hayate")}
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
@@ -597,15 +593,13 @@ function openHayate(orb = null) {
   document.body.append(dialog);
   const form = dialog.querySelector("form");
   const field = form.querySelector("textarea");
+  const projectPicker = mountProjectChoice(form.querySelector("[data-project-choice]"));
   form.addEventListener("focusin", () => { dialog.querySelector(".ask-data-info").open = false; });
-  const projectSelect = form.querySelector("select");
   const projectContext = dialog.querySelector(".ask-project-context");
   let selectedProject;
   function showProjects(data) {
     if (!dialog.open || selectedProject || (board && data?.boardId !== board)) return;
-    for (const project of data?.projects ?? []) {
-      if (!project.archivedAt) projectSelect.add(new Option(project.name, project.id));
-    }
+    projectPicker.update(data?.projects?.filter(project => !project.archivedAt));
   }
   const submit = form.querySelector("button[type=submit]");
   const attachments = hayateAttachmentDraft(form);
@@ -777,7 +771,8 @@ function openHayate(orb = null) {
     const ticket = ++generation;
     field.blur();
     if (!selectedProject) {
-      selectedProject = { id: projectSelect.value, name: projectSelect.selectedOptions[0]?.textContent ?? "" };
+      projectPicker.close();
+      selectedProject = projectPicker.value();
       if (selectedProject.id) {
         projectContext.textContent = selectedProject.name;
         projectContext.hidden = false;

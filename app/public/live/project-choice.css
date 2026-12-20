@@ -1,0 +1,44 @@
+.ask-project {
+  position:relative; justify-self:start; max-width:100%; min-width:0;
+}
+.ask-project-prefix {
+  position:absolute; width:1px; height:1px; clip-path:inset(50%);
+  overflow:hidden; white-space:nowrap;
+}
+.ask-project button[role=combobox] {
+  display:flex; align-items:center; gap:5px; min-width:min(100%,44px); max-width:100%;
+  min-height:44px; border-radius:var(--hayate-control-radius, var(--request-control-radius, 14px));
+  padding:0 8px; border:1px solid var(--edge,#d6e4f8);
+  background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
+  font-size:14px; font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+.ask-project .ask-project-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ask-project .ask-project-icon {
+  width:24px; height:24px; flex:none; display:grid; place-items:center;
+  color:var(--ask-project-color,currentColor);
+}
+.ask-project img { width:20px; height:20px; object-fit:contain; border-radius:5px; }
+.ask-project svg { width:16px; height:16px; flex:none; pointer-events:none; fill:none;
+  stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.ask-project [role=listbox]:not([hidden]) {
+  position:absolute; z-index:3; inset-inline-start:0; bottom:calc(100% + 7px);
+  width:min(260px,calc(100vw - 56px)); max-height:min(220px,34dvh); overflow:auto;
+  padding:4px; border:1px solid var(--edge,#d6e4f8); border-radius:var(--hayate-control-radius, var(--request-control-radius, 14px));
+  background:var(--ask-picker-panel,#fff); color:var(--ask-picker-text,#143568); box-shadow:0 8px 24px #12346a33;
+  overscroll-behavior:contain;
+}
+.ask-project [role=option] {
+  display:flex; gap:8px; align-items:center; padding:0 8px; min-height:44px;
+  cursor:pointer; border-radius:10px;
+}
+.ask-project [role=option]:is(.is-active,:hover) {
+  background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
+}
+.ask-project [role=option][aria-selected=true] { font-weight:700; }
+.ask-project [role=option][aria-selected=true]::after { content:"✓"; margin-inline-start:auto; }
+.ask-project button[role=combobox]:focus-visible {
+  outline:2px solid var(--accent,#356ee7); outline-offset:1px;
+}
+body:has(> #mobile-sky[data-light=night]) .ask-project {
+  --ask-picker-panel:#182a4a; --ask-picker-text:#eef4ff;
+}

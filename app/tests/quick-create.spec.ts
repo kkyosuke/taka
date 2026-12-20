@@ -50,7 +50,9 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
     await openHayate(page);
     await expect(dialog.getByRole("textbox")).toHaveCount(1);
     await expect(dialog.getByRole("checkbox").or(dialog.getByRole("switch"))).toHaveCount(0);
-    await expect(dialog.getByRole("combobox", { name: "プロジェクト" })).toHaveValue("");
+    const picker = dialog.getByRole("combobox", { name: /^プロジェクト/ });
+    await expect(picker).toHaveText("未設定");
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   };
   const submit = async () => {
@@ -226,7 +228,20 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
     const edit = page.locator("#request-editor");
     await expect(edit.getByRole("heading", { name: "依頼を編集" })).toBeFocused();
     await expect(edit.getByLabel("タイトル")).not.toBeFocused();
-    await edit.getByLabel("プロジェクト").selectOption(wrong);
+    await edit.getByRole("combobox", { name: /^プロジェクト/ }).click();
+    await edit.getByRole("option", { name: "別分類" }).click();
+    await expect(edit.locator("select[name=projectId]")).toHaveValue(wrong);
+    await expect(edit.getByRole("combobox", { name: /^プロジェクト/ })).toHaveText("別分類");
+    await expect(edit.getByLabel("タイトル")).not.toBeFocused();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const priority = await edit.locator("select[name=priority]").boundingBox();
+      const deadline = await edit.locator("input[name=dueOn]").boundingBox();
+      expect(Math.abs(priority!.y - deadline!.y)).toBeLessThan(1);
+      expect(priority!.height).toBe(deadline!.height);
+      expect(await edit.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await edit.getByRole("button", { name: "変更を保存" }).click();
     await expect(detail.getByText("別分類", { exact: true })).toBeVisible();
     await expect(detail.getByText(route.reason, { exact: true })).toHaveCount(0);

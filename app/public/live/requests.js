@@ -39,7 +39,7 @@ function editRequest(projects, task, parentId, createHost) {
   const editor = createHost ?? document.createElement("dialog");
   if (!createHost) {
     editor.id = "request-editor";
-    editor.className = "request-composer";
+    editor.className = task ? "request-composer request-edit" : "request-composer";
     editor.setAttribute("aria-labelledby", "request-heading");
   }
   editor.innerHTML = `<form>
@@ -51,13 +51,17 @@ function editRequest(projects, task, parentId, createHost) {
     <label>タイトル<input required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
-    <label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>
+    ${task
+      ? `<div class="request-project"><strong>プロジェクト</strong> <small>任意</small>
+        <select name="projectId" tabindex="-1" hidden><option value="">タグなし</option></select>
+        ${projectChoiceMarkup("request-edit")}</div>`
+      : '<label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>'}
     ${task ? "" : `<label>担当 AI <small>任意</small><select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
-      ? '<label><input type="checkbox" name="keepUnclassified">未分類のままにする（AIで分類しない）</label>' : ""}
+      ? '<label class="request-unclassified"><input type="checkbox" name="keepUnclassified"><span>未分類のままにする（AIで分類しない）</span></label>' : ""}
     <div class="plan-inputs">
-      <label>優先度<select name="priority"></select></label>
-      <label>期限 <small>日本時間</small><input type="date" name="dueOn" max="9999-12-31"></label>
+      <label>${task ? '<span class="request-plan-caption">優先度</span>' : "優先度"}<select name="priority"></select></label>
+      <label>${task ? '<span class="request-plan-caption">期限 <small>日本時間</small></span>' : '期限 <small>日本時間</small>'}<input type="date" name="dueOn" max="9999-12-31"></label>
     </div>
     ${fromMobileAdd ? "</div>" : ""}
     <details class="task-links" ${parentId || task?.parentId || task?.dependencyIds.length ? "open" : ""}>
@@ -88,6 +92,19 @@ function editRequest(projects, task, parentId, createHost) {
       new Option(task.projectName + "（アーカイブ済み）", selected),
     );
   if (selected && selected !== "none") projectId.value = selected;
+  const picker = task ? mountProjectChoice(form.querySelector("[data-project-choice]"), {
+    unsetName: "タグなし",
+    onChange(id) {
+      projectId.value = id;
+      projectId.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+  }) : null;
+  if (picker) {
+    const options = [...projectId.options].slice(1).map(option =>
+      projects.find(project => project.id === option.value) ?? { id: option.value, name: option.text });
+    picker.update(options, projectId.value);
+    projectId.addEventListener("change", () => picker.setValue(projectId.value));
+  }
   for (const [key, label] of Object.entries(priorityLabels))
     form.elements.priority.add(new Option(label, key));
   form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
@@ -141,7 +158,9 @@ function editRequest(projects, task, parentId, createHost) {
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
   const choice = form.elements.keepUnclassified;
   if (choice) {
-    choice.onchange = () => { if (choice.checked) projectId.value = ""; };
+    choice.onchange = () => {
+      if (choice.checked) { projectId.value = ""; picker?.setValue(""); }
+    };
     projectId.onchange = () => { if (projectId.value) choice.checked = false; };
   }
   const cancel = () => {
@@ -151,7 +170,7 @@ function editRequest(projects, task, parentId, createHost) {
     if (task) liveBoard.sync(true);
   };
   form
-    .querySelectorAll('button[type="button"]')
+    .querySelectorAll('header button[type="button"], footer button[type="button"]')
     .forEach((b) => (b.onclick = cancel));
   enableVoice(description, description.closest("label").parentElement, true);
   const drawing = task ? null : attachDrawing(form);
