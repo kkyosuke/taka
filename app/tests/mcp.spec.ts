@@ -6,8 +6,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { login, registerAgent } from "./task-client";
 
-const emptyInbox = { agent_inbox: { has_pending_replies: false } };
-const pendingInbox = { agent_inbox: { has_pending_replies: true, pending_replies: 1 } };
+const emptyInbox = { agent_inbox: { has_pending_replies: false, has_pending_actions: false } };
+const pendingInbox = { agent_inbox: { has_pending_replies: true, has_pending_actions: true, pending_replies: 1 } };
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.43" } });
 
@@ -66,8 +66,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(21);
-    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
+    expect(tools).toHaveLength(22);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["get_pending_actions", "list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
     const attrs = { name: "開発", color: "#123abc" };
     const permission = "/api/tasks/agents/" + creator.id;
     const setPermission = (manageProjects: boolean) =>
@@ -161,6 +161,14 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     });
     expect(await call(stdio, "list_projects")).toMatchObject(pendingInbox);
     expect(await call(http, "list_projects")).toMatchObject(emptyInbox);
+    const pageOne = await call(stdio, "get_pending_actions");
+    expect(pageOne).toMatchObject({
+      actions: [{ id: task_id, reason: "pending_reply", version: 3 }],
+      nextOffset: null, ...pendingInbox,
+    });
+    expect(JSON.stringify(pageOne)).not.toContain("全件お願いします");
+    expect(await call(http, "get_pending_actions")).toEqual({ actions: [], nextOffset: null, ...emptyInbox });
+    expect((await http.callTool({ name: "get_pending_actions", arguments: { agent_id: worker.id } })).isError).toBe(true);
     expect(await call(stdio, "list_tasks", { awaiting_agent_only: true })).toMatchObject({
       tasks: [{ id: task_id, latestKind: "reply" }], ...pendingInbox,
     });
@@ -181,6 +189,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       expect(await call(foreignClient, "list_projects")).toEqual({
         projects: [], ...emptyInbox,
       });
+      expect(await call(foreignClient, "get_pending_actions")).toEqual({ actions: [], nextOffset: null, ...emptyInbox });
       expect(await call(foreignClient, "list_tasks", {
         awaiting_agent_only: true, agent_id: worker.id,
       })).toEqual({ tasks: [], ...emptyInbox });
@@ -203,6 +212,9 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
         version: after.version,
       }),
     ).toMatchObject({ latestKind: "resume", version: 4, ...emptyInbox });
+    expect(await call(stdio, "get_pending_actions")).toEqual({
+      actions: [], nextOffset: null, agent_inbox: { ...emptyInbox.agent_inbox, in_progress: 1 },
+    });
     const result = await call(stdio, "complete_task", {
       task_id,
       version: 4,
@@ -452,6 +464,12 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await expect(detail.getByRole("button", { name: /担当予定: Schedule runner/ })).toBeVisible();
     expect((await client.callTool({ name: "claim_task", arguments: { task_id, ...own } })).isError).toBe(true);
     const stdioList = await call(stdio, "list_tasks", { ...own, q: "稼働チェック" });
+    expect(await call(stdio, "get_pending_actions")).toMatchObject({
+      actions: expect.arrayContaining([expect.objectContaining({
+        id: task_id, scheduledAt: occurrence.scheduledAt, since: occurrence.scheduledAt,
+      })]),
+      agent_inbox: { has_pending_actions: true }, scheduledRunGuidance: note,
+    });
     expect(stdioList.tasks).toEqual([{ ...occurrence, assignedAgentId: worker.id,
       assignedAgentName: "Schedule runner", assignmentVersion: 1 }]);
     for (const transport of [client, stdio]) {
@@ -495,5 +513,47 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await expect(page.locator("#w02")).toContainText(task_id);
   } finally {
     await Promise.all([client.close(), stdio.close()]);
+  }
+});
+
+test("MCP の共通件数と対応待ちの順序が一致し、報告・引き受け後は対象から外れる", async ({ page }) => {
+  await login(page, "mcp-pending@example.test");
+  const worker = await registerAgent(page, "担当");
+  const client = new Client({ name: "pending-actions", version: "1" });
+  const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", page.url()), {
+      requestInit: { headers: { authorization: "Bearer " + worker.token } },
+    }));
+    db.exec("PRAGMA busy_timeout = 5000");
+    const past = Date.now() - 2 * 3_600_000;
+    const assigned = crypto.randomUUID(), stalled = crypto.randomUUID();
+    for (const id of [assigned, stalled]) {
+      db.prepare(`INSERT INTO task(id,board_id,title,description,created_at,created_by,assigned_agent_id)
+        SELECT ?,board_id,'点検','点検の内容',?,id,id FROM agent WHERE id=?`).run(id, past, worker.id);
+    }
+    db.prepare(`INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id)
+      VALUES (?,?,1,'claim',?,?)`).run(crypto.randomUUID(), stalled, past, worker.id);
+    const totals = {
+      has_pending_actions: true, has_pending_replies: false,
+      assigned_ready: 1, assigned_overdue: 1, in_progress: 1, stalled_tasks: 1,
+    };
+    const lastPatrol = () => db.prepare("SELECT last_patrol_at FROM agent WHERE id=?").get(worker.id)!.last_patrol_at;
+    expect((await call(client, "list_projects")).agent_inbox).toEqual(totals);
+    expect(lastPatrol()).toBeNull();
+    expect(await call(client, "get_pending_actions", { limit: 1 })).toMatchObject({
+      actions: [{ id: stalled, reason: "stalled" }], nextOffset: 1, agent_inbox: totals,
+    });
+    expect(lastPatrol()).toEqual(expect.any(Number));
+    expect(await call(client, "get_pending_actions", { limit: 1, offset: 1 })).toMatchObject({
+      actions: [{ id: assigned, reason: "assigned_overdue" }], nextOffset: null, agent_inbox: totals,
+    });
+    await call(client, "report_progress", { task_id: stalled, status: "in_progress", version: 1, message: "再確認" });
+    expect((await call(client, "claim_task", { task_id: assigned, assigned_only: true })).agent_inbox)
+      .toEqual({ ...emptyInbox.agent_inbox, in_progress: 2 });
+    expect((await call(client, "get_pending_actions")).actions).toEqual([]);
+  } finally {
+    db.close();
+    await client.close();
   }
 });

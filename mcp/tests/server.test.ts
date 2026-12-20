@@ -7,6 +7,10 @@ import { handleMcp, type TaskOperations } from "../src/server.ts";
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
 const tasks: TaskOperations = {
   hasPendingReplies: async () => false,
+  pendingActions: async () => ({
+    actions: [], nextOffset: null,
+    agent_inbox: { has_pending_replies: false, has_pending_actions: false },
+  }),
   schedules: async (enabled) => [{ enabled }],
   saveSchedule: async (args) => args,
   projects: async () => [{ id: "p" }],
@@ -135,6 +139,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "create_schedule",
     "create_task",
     "get_attachment",
+    "get_pending_actions",
     "get_task",
     "list_attachments",
     "list_intake",
@@ -167,6 +172,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   for (const { name, annotations } of result.tools) {
     const readOnly = [
       "list_attachments", "get_attachment",
+      "get_pending_actions",
       "list_intake",
       "list_projects",
       "list_tasks",
@@ -579,6 +585,38 @@ test("返信候補は確認待ちの質問でのみ指定できる", async () =>
     ).isError,
     true,
   );
+});
+
+test("対応待ちは自分の一覧と同時点の件数を返し、余分な入力と範囲外のページを拒否する", async () => {
+  const pages: { limit: number; offset: number }[] = [];
+  const agent_inbox = { has_pending_replies: false, has_pending_actions: true, scheduled_overdue: 1, assigned_ready: 1 };
+  const actions = [{ id: "run", reason: "scheduled_overdue", scheduleId: "plan" }];
+  let lookups = 0;
+  const backend: TaskOperations = {
+    ...tasks,
+    inbox: async () => { lookups++; return agent_inbox; },
+    pendingActions: async (page) => {
+      pages.push(page);
+      return { actions, nextOffset: null, agent_inbox };
+    },
+  };
+  const page = (await call("get_pending_actions", {}, backend)).structuredContent;
+  assert.deepEqual(page.agent_inbox, agent_inbox);
+  assert.deepEqual(page.actions, actions);
+  assert.match(page.scheduledRunGuidance, /今回の実行回/);
+  assert.match(page.boardGuidance, /assigned_only=true/);
+  await call("get_pending_actions", { limit: 50, offset: 3 }, backend);
+  for (const args of [{ limit: 0 }, { limit: 51 }, { offset: -1 }, { limit: 1.5 }, { offset: "0" }, { agent_id: "peer" }, { board_id: "other" }]) {
+    assert.equal((await call("get_pending_actions", args, backend)).isError, true);
+  }
+  assert.deepEqual(pages, [{ limit: 20, offset: 0 }, { limit: 50, offset: 3 }]);
+  assert.equal(lookups, 0);
+  assert.deepEqual((await call("list_projects", {}, backend)).structuredContent, { projects: [{ id: "p" }], agent_inbox });
+  assert.equal(lookups, 1);
+  const broken = { ...backend, pendingActions: async () => { throw Error("secret failure"); } };
+  const failure = await call("get_pending_actions", {}, broken);
+  assert.equal(failure.isError, true);
+  assert.doesNotMatch(JSON.stringify(failure), /secret failure/);
 });
 
 test("全MCP成功応答の inbox を表示し、追加の確認失敗後も確定した書き込みの結果を返す", async () => {

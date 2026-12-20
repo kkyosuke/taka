@@ -1,4 +1,5 @@
 import { and, asc, eq, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { priorities } from "@taka/mcp/task-values";
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { agent, board } from "./schema/board.ts";
 import { userRestriction } from "./schema/operations.ts";
@@ -36,6 +37,12 @@ export function unansweredQuestions(db: TaskDatabase, ownerId: string) {
     )
     .orderBy(asc(taskEvent.occurredAt), asc(taskEvent.id));
 }
+
+// Only static enum values go into this expression. Keep the D1 bind budget for filters.
+export const priorityOrder = sql`CASE ${task.priority} ${sql.join(
+  priorities.map((priority, index) => sql`WHEN ${priority} THEN ${index}`),
+  sql` `,
+)} ELSE ${priorities.length} END`.inlineParams();
 
 // The caller joins task_candidate and scopes the board and assignee.
 // Keep the time boundary identical for lists and the agent inbox.

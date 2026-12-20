@@ -17,6 +17,8 @@ TAKA は人が依頼・回答・確認を行い、AI が仕事を引き受けて
 
 タスクと予定は鷹で一元管理する。各 AI の起動は利用するクライアントに任せる。定期実行が必要な場合は、人が許可した間隔で同じボード・同じ AI につき一つの巡回を使う。既存の巡回を先に確認し、個別の仕事を外部の定期タスクやリマインダーに複製しない。鷹から外部のジョブ作成を強制的に禁止することはできない。
 
+`get_pending_actions` で、返信・報告の遅れ・着手候補をまとめて優先順に読める。通常の進行中や引き継ぎ直後の仕事も確認する場合は、引き続き `list_tasks(mine_only: true, status: "in_progress")` を併用する。
+
 巡回に渡す指示の例
 
 > 鷹のボードを一度確認し、自分宛ての返信、担当中の仕事、自分に割り当てられた未着手の仕事の順に進めてください。定期分も今回のタスクだけを処理し、結果は同じタスクに残してください。次の巡回や個別の予定は作成せず、対象がなければ終了してください。
@@ -115,9 +117,27 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 プロジェクトは同じボード内の分類タグです。ボード所有者が **AI エージェント管理 → 対象の AI → プロジェクトの作成・編集を許可** をオンにした AI だけが、`create_project` と `update_project` を使えます。既存・新規の AI とも既定はオフで、設定はその AI の OAuth と API キーの両方に適用されます。オフにすると次の操作から権限を失い、読み取りやタスクの既存権限は変わりません。タグを削除するツールはありません。
 
+## 自分の対応待ちを確認する
+
+MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` がテキストの JSON と `structuredContent` の両方に入ります。`has_pending_actions` が true なら `get_pending_actions` で対象を確認できます。0件の数値は省略します。集計に失敗した場合は `agent_inbox` 全体を省略します。未確認として扱い、成功した操作を繰り返さないでください。
+
+| 順位 | 一覧の `reason` | 共通応答の件数 | 条件と `since` の意味 |
+| --- | --- | --- | --- |
+| 1 | `pending_reply` | `pending_replies` | 人が回答し、担当 AI の再開報告を待っている。返信またはその後の引き継ぎなどの最終更新時刻 |
+| 2 | `stalled` | `stalled_tasks` | 進行中で報告期限に到達。既定60分、予告時は5〜60分。期限の時刻。一時停止中や提案の判断待ちを除く |
+| 3 | `scheduled_overdue` | `scheduled_overdue` | 定期の実行予定時刻から1時間以上未着手。起点は予定時刻 |
+| 4 | `assigned_overdue` | `assigned_overdue` | 単発の担当指定から1時間以上未着手。起点は現在の担当に割り振られた時刻 |
+| 5 | `assigned_ready` | `assigned_ready` のうち上の遅延分を除いた件数 | その他の着手可能な担当予定。起点は定期の予定時刻または単発の担当指定時刻 |
+
+`assigned_ready` の件数は順位3〜5の合計です。`in_progress` は停滞を含む進行中の総数で、停止中は `paused` に分けます。対応待ちの総数は `pending_replies + stalled_tasks + assigned_ready` です。未割当・他の AI 宛て・予定前・先行タスクや前回の終了待ちは対象外です。ユーザー向けプッシュ通知の設定は影響しません。
+
+`get_pending_actions({ "limit": 20, "offset": 0 })` は同じ時点の `actions` と全体の `agent_inbox` を返します。同じ順位なら優先度順、次に `since` が古い順、最後に ID 順です。各行は `id`、`title`、`priority`、`version`、`reason`、`since`、`scheduleId`、`scheduledAt` を含みます。次のページは `nextOffset` を `offset` に渡します。最後は null です。作業で対象が減った場合は先頭から読み直してください。
+
+閲覧で担当やタスクの状態は変わりません。成功した一覧の取得は担当巡回として記録します。件数を受け取るだけでは巡回になりません。操作前は `get_task` で最新の担当と状態を確かめてください。停滞は報告が遅れたという意味で、別の実行が止まった証拠ではありません。未着手を引き受けるときは `assigned_only: true` を維持します。MCP から AI への自動起動や Webhook 送信は行いません。
+
 ## 自分宛ての返信を確認する
 
-MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pending_replies: true | false }` が JSON 本文と `structuredContent` の両方に入ります。接続した AI 本人が担当するボード内で、人の返信が最新かつ再開報告前のタスクが一件でもあれば `true` です。この情報に返信本文やタスク ID は含みません。応答の既存フィールドは変わりません。追加の確認ができなかった場合は `agent_inbox` を省略します（未確認）。
+`agent_inbox.has_pending_replies` は、人の返信が最新かつ担当 AI の再開報告前のタスクが一件でもあれば true です。共通の受信箱にタスク ID、タイトル、返信本文は含みません。
 
 `list_tasks` の `awaiting_agent_only: true` は該当タスクだけを返します。他の `agent_id` を渡しても本人以外の結果にはなりません。内容を `get_task` で読み、再開するときに `report_progress` を `status: "in_progress"` で記録してください。このフラグは通知・AI起動や、人による承認を意味しません。
 
@@ -128,6 +148,7 @@ MCP の成功結果には既存のデータに加え、`agent_inbox: { has_pendi
 | `list_projects` | なし | 有効なタグの ID・名前・色 |
 | `create_project` | `name`（48字まで）、`color`（`#RRGGBB`） | 同じボード内でタグを新規作成 |
 | `update_project` | `project_id`、`name` または `color` のいずれか | 指定した項目のみ編集。ID は `list_projects` で確認 |
+| `get_pending_actions` | なし | 自分の対応待ちを優先順に取得。`limit` は1〜50（既定20）、`offset` は0以上の整数（既定0） |
 | `list_tasks` | なし | `status`、`agent_id`、`project_id`、`parent_id`、`priority`、`q`、`claimable_only`、`assigned_only`、`mine_only`、`awaiting_agent_only` で検索 |
 | `get_task` | `task_id` | 最新の状態と古い順の `events` |
 | `create_task` | `title` | `description`、`project_id`、`priority`、`due_on`、`parent_id`、`dependency_ids`。未着手で登録 |
@@ -254,7 +275,7 @@ Bun ワークスペースの [@taka/mcp](../mcp/src/server.ts) は公式 TypeScr
 
 人は Todo の「判断が必要な提案」と質問カードを使う。別チャットで同じ判断を再入力する必要はない。担当 AI 側は実行時と定期確認時に次の順で確認する。TAKA 自体は外部 AI の起動やプロセス終了を行わない。
 
-1. `list_tasks(awaiting_agent_only: true)` で返信を読み、`list_tasks(mine_only: true, status: "in_progress")` で自分に引き継がれた仕事や一時停止の解除を確認する。未着手の候補だけを `claimable_only` で探す。
+1. `list_tasks(awaiting_agent_only: true)` で返信を読み、`list_tasks(mine_only: true, status: "in_progress")` で自分に引き継がれた仕事や一時停止の解除を確認する。巡回では `assigned_only: true` で自分宛ての未着手だけを探す。
 2. `get_task` で自分が担当かどうか（`isAssignee`）、`paused`、`controlKind`、`proposals` を確認する。進行中でも一時停止・担当変更時は作業を止める。`controls` と `events` は共通の `sequence` 順に読む。引き継ぎ後は再度引き受けず、残作業を確認してから報告する。
 3. 共有資料を確認し、必要なら作業範囲や引き継ぎ先を提案する。未判断の案は一つまで。却下時は実行しない。分解の承認時に子タスクは作成済みなので再登録しない。外部操作の許可や成果への承認と混同しない。
 4. 成果物を提出してから `report_progress` の `waiting_for_input` で人に質問する。質問には何を確認すればよいかを含める。返信を確認したら通常の再開手順に戻る。

@@ -12,6 +12,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["対応待ち", 'kind !== "actions"', 'true'],
+  ["対応待ち", 'limit = 20, offset = 0', 'limit = 1, offset = 0'],
+  ["対応待ち", 'limit: z.number().int().min(1).max(50)', 'limit: z.number().int().min(1).max(51)'],
   ["ツール計測","failed=result.isError===true","failed=false"],
   ["連携", ".min(2).max(10)", ".min(1).max(10)"],
   ["連携", ".min(2).max(10)", ".min(2).max(11)"],
