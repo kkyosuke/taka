@@ -1,6 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq, exists, gt, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import {
+  notificationChannelPreference as setting,
+  notificationChannelTopics,
   notificationPreference,
   notificationTopics,
 } from "../db/schema/operations.ts";
@@ -14,6 +16,25 @@ export const defaults: Record<Topic, boolean> = {
   schedule_start: false,
   announcement: true,
 };
+
+type ChannelTopic = (typeof notificationChannelTopics)[number];
+const channelDefaults: Record<"email" | "push", Record<ChannelTopic, boolean>> = {
+  email: { ...defaults, schedule_overdue: false },
+  push: {
+    question: true,
+    completion: false,
+    schedule_start: false,
+    schedule_overdue: true,
+    announcement: false,
+  },
+};
+
+// The account starts with mail enabled, including when every individual
+// topic is off. Toggling the account switch never changes those choices.
+const emailDefault = true;
+function defaultEnabled(channel: "email" | "push", topic: ChannelTopic | "all") {
+  return topic === "all" ? emailDefault : channelDefaults[channel][topic];
+}
 
 export async function preferences(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
@@ -44,4 +65,81 @@ export async function setPreference(
       set: { enabled },
     });
   return { topic, enabled };
+}
+
+export async function channelPreferences(db: TaskDatabase, actor: Actor) {
+  if (!actor.userId) forbidden();
+  const [email, rows] = await Promise.all([
+    preferences(db, actor),
+    db.select().from(setting).where(eq(setting.userId, actor.userId)),
+  ]);
+  const result = {
+    emailEnabled: emailDefault,
+    email: { ...channelDefaults.email, ...email },
+    push: { ...channelDefaults.push },
+  };
+  for (const row of rows) {
+    if (row.topic === "all") result.emailEnabled = row.enabled;
+    else result[row.channel][row.topic] = row.enabled;
+  }
+  return result;
+}
+
+export async function setChannelPreference(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  now = Date.now(),
+) {
+  if (!actor.userId) forbidden();
+  fields(input, "channel", "topic", "enabled");
+  const { channel, enabled } = input;
+  const topic = channel === "email" && !("topic" in input)
+    ? "all"
+    : notificationChannelTopics.find((t) => t === input.topic);
+  if (!topic || (channel !== "email" && channel !== "push") || typeof enabled !== "boolean")
+    bad();
+  if (channel === "email" && topic !== "schedule_overdue" && topic !== "all") {
+    await setPreference(db, actor, { topic, enabled });
+  } else {
+    // An idempotent save must not restart the opt-in window and suppress
+    // already queued reminders. Existing defaults apply since the beginning.
+    const updatedAt = enabled === defaultEnabled(channel, topic) ? 0 : now;
+    await db.insert(setting)
+      .values({ userId: actor.userId, channel, topic, enabled, updatedAt })
+      .onConflictDoUpdate({
+        target: [setting.userId, setting.channel, setting.topic],
+        set: { enabled, updatedAt: now },
+        setWhere: ne(setting.enabled, enabled),
+      });
+  }
+  return topic === "all" ? { channel, enabled } : { channel, topic, enabled };
+}
+
+// Check the current setting in the same statement that queues or claims a
+// delivery. Enabling a channel later must never replay an earlier occurrence.
+export function channelEnabled(
+  db: TaskDatabase,
+  userId: string | SQLWrapper,
+  ...rule:
+    | ["push", ChannelTopic, (number | SQLWrapper)?]
+    | ["email", "all", (number | SQLWrapper)?]
+    | ["push" | "email", "schedule_overdue", (number | SQLWrapper)?]
+) {
+  const [channel, topic, at] = rule;
+  function enabled(key: ChannelTopic | "all") {
+    const defaultOn = defaultEnabled(channel, key);
+    const matches = db.select({ one: sql`1` }).from(setting).where(and(
+      eq(setting.userId, userId),
+      eq(setting.channel, channel),
+      eq(setting.topic, key),
+      defaultOn
+        ? or(eq(setting.enabled, false), at === undefined ? undefined : gt(setting.updatedAt, at))
+        : and(eq(setting.enabled, true), at === undefined ? undefined : lte(setting.updatedAt, at)),
+    ));
+    return defaultOn ? notExists(matches) : exists(matches);
+  }
+  return channel === "email" && topic !== "all"
+    ? and(enabled("all"), enabled(topic))
+    : enabled(topic);
 }

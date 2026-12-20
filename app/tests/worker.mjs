@@ -347,11 +347,13 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     },
     body: JSON.stringify({ date: "2026-01-01" }),
   });
-  await db
+  const publish = (id) => db
     .prepare(
-      "INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at) SELECT 'news',id,'news','更新','お知らせ本文',0,0,1 FROM user",
+      "INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at) SELECT ?,id,'news','更新','お知らせ本文',0,0,? FROM user",
     )
+    .bind(id, Date.now())
     .run();
+  await publish("news");
   await check("/api/internal/notifications", 401, { method: "POST" });
   const dispatch = async () =>
     (
@@ -486,7 +488,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   await ownerPost("push", {endpoint,enabled:true});
   const actor = await (await ownerPost("agents",{name:"Push test"})).json();
   const {token} = await (await ownerPost("agents/"+actor.id+"/key",{})).json();
-  const report = (action, body) => check("/api/tasks/"+createdTask+"/"+action, 200, {
+  const report = (action, body, taskId = createdTask) => check("/api/tasks/"+taskId+"/"+action, 200, {
     method:"POST", headers:{authorization:"Bearer "+token,"content-type":"application/json"}, body:JSON.stringify(body),
   });
   await report("claim",{});
@@ -546,6 +548,53 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.deepEqual(due.actions.map(a => [a.id, a.reason, a.since]), [
     [occurrenceId, "scheduled_overdue", new Date(slot).toISOString()],
   ]);
+  // Keep the previous email preference, then opt in to completion on push only.
+  const channelsPath = "/api/tasks/notifications/channels";
+  const channels = async () => (await check(channelsPath, 200, { headers: { cookie } })).json();
+  const initialChannels = await channels();
+  assert.equal(initialChannels.emailEnabled, true);
+  assert.equal(initialChannels.email.question, false);
+  assert.equal(initialChannels.push.question, true);
+  assert.equal(initialChannels.email.completion, true);
+  assert.equal(initialChannels.push.completion, false);
+  await check(channelsPath, 403, { headers: { authorization: "Bearer " + token } });
+  const saveChannel = async (change) => {
+    const saved = await check(channelsPath, 200, {
+      method: "PATCH",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify(change),
+    });
+    assert.deepEqual(await saved.json(), change);
+  };
+  await saveChannel({ channel: "email", topic: "completion", enabled: false });
+  await saveChannel({ channel: "push", topic: "completion", enabled: true });
+  const selected = await channels();
+  assert.equal(selected.email.completion, false);
+  assert.equal(selected.push.completion, true);
+  await report("claim", { assignedOnly: true }, occurrenceId);
+  await report("complete", { version: 1, message: "非公開の報告" }, occurrenceId);
+  assert.deepEqual(await dispatch(), { sent: 1, skipped: 0, retry: 0, failed: 0 });
+  assert.deepEqual(await dispatch(), { sent: 0, skipped: 0, retry: 0, failed: 0 });
+  assert.equal(pushes.length, 6);
+  // Older workers treat any taskId as an overdue reminder.
+  assert.deepEqual(await notice(), { topic: "completion", eventTaskId: occurrenceId });
+  assert.deepEqual(await notice(), { taskId: null });
+  // The email switch suppresses queued and new announcements without clearing
+  // topic choices. Re-enabling it only allows new mail.
+  assert.equal(selected.email.announcement, true);
+  await publish("queued");
+  await saveChannel({ channel: "email", enabled: false });
+  assert.deepEqual(await channels(), { ...selected, emailEnabled: false });
+  await publish("muted");
+  assert.deepEqual(await dispatch(), { sent: 0, skipped: 1, retry: 0, failed: 0 });
+  await received(2);
+  await saveChannel({ channel: "email", enabled: true });
+  assert.deepEqual(await channels(), selected);
+  assert.deepEqual(await dispatch(), { sent: 0, skipped: 0, retry: 0, failed: 0 });
+  await publish("resumed");
+  assert.deepEqual(await dispatch(), { sent: 1, skipped: 0, retry: 0, failed: 0 });
+  await received(3);
+  assert.equal(pushes.length, 6);
   for (const push of pushes) {
     assert.equal(push.method,"POST");
     assert.equal(push.body,"");

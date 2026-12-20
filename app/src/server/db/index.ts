@@ -8,6 +8,8 @@ import * as task from "./schema/task.ts";
 import { mcpGrant } from "./schema/oauth.ts";
 import * as telemetry from "./schema/telemetry.ts";
 import * as operations from "./schema/operations.ts";
+import { eventPush } from "./schema/event-push.ts";
+import { scheduleEmail } from "./schema/schedule-email.ts";
 import * as legal from "./schema/legal.ts";
 
 export const appSchema = {
@@ -17,6 +19,8 @@ export const appSchema = {
   ...schedule,
   ...task,
   ...operations,
+  eventPush,
+  scheduleEmail,
   ...telemetry,
   ...legal,
 };
