@@ -302,6 +302,13 @@
       "when": 1797731862412,
       "tag": "0042_assignment_clock",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797734790000,
+      "tag": "0043_monthly_schedules",
+      "breakpoints": true
     }
   ]
 }
