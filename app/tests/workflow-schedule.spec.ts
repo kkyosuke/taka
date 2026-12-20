@@ -311,3 +311,53 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
   await card.locator(".plan-agent").click();
   await expect(page).toHaveURL(new RegExp("#mcp/" + agent.id + "$"));
 });
+
+test("同じ予定の実行履歴更新で本文の開閉とフォーカスを維持する", async ({ page }) => {
+  const { api, agent } = await setup(page, "plan-brief-focus");
+  const run = await api("", { title: "定期点検" }, 201);
+  let hasRun = false;
+  await page.route("**/api/tasks/board", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.schedules = [{
+      id: "inspection", title: "定期点検", createdBy: agent.id, enabled: true, timeZone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 7, minute: 0 },
+      structuredBrief: { goal: "確認", work: "点検", done: "報告" },
+      workflow: { overlap: "parallel", depends_on: [], steps: ["準備", "確認", "共有"] },
+    }];
+    if (hasRun) {
+      const task = data.tasks.find((t: { id: string }) => t.id === run.id);
+      Object.assign(task, { scheduleId: "inspection", scheduledAt: data.today + "T07:00:00+09:00" });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.setViewportSize({ width: 390, height: 400 });
+  await page.reload();
+  await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
+  await page.locator("#plan-inspection").press("Enter");
+  const summary = page.locator("#plans .plan-brief > summary");
+  const body = page.locator("#plans .schedule-brief");
+  const refresh = async () => {
+    hasRun = !hasRun;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("#plans .runs a")).toHaveCount(hasRun ? 1 : 0);
+  };
+  await summary.press("Enter");
+  await expect(body).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(summary).not.toBeInViewport();
+  await expect(summary).toBeFocused();
+  await refresh();
+  await expect(body).toBeVisible();
+  expect(await summary.evaluate(el => document.activeElement === el)).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.keyboard.press("Space");
+  await expect(body).toBeHidden();
+  await refresh();
+  await expect(summary).toBeFocused();
+  await expect(body).toBeHidden();
+  const back = page.getByRole("button", { name: "定期タスク一覧に戻る" });
+  await back.focus();
+  await refresh();
+  await expect(back).toBeFocused();
+});

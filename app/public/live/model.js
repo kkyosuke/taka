@@ -913,9 +913,13 @@ window.takaBoard = (() => {
     const runsScroll = container.querySelector(".runs")?.scrollTop ?? 0;
     const brief = container.querySelector(".plan-brief");
     const samePlan = selected && brief?.closest("article").id === "plan-" + planId;
+    const restoreFocus = samePlan && document.activeElement === brief.querySelector(":scope > summary");
     container.innerHTML = markup;
     const nextBrief = container.querySelector(".plan-brief");
-    if (samePlan && nextBrief) nextBrief.open = brief.open;
+    if (samePlan && nextBrief) {
+      nextBrief.open = brief.open;
+      if (restoreFocus) nextBrief.querySelector(":scope > summary").focus({ preventScroll: true });
+    }
     if (selected) {
       container.querySelector(".runs").scrollTop = runsScroll;
       const targets = scheduleBodyTargets(container, selected);
