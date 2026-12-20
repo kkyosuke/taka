@@ -1,3 +1,4 @@
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
 import { setup, capture } from "./workflow";
@@ -338,11 +339,11 @@ test("返信0件でも上から往復し、見切れた位置や動きを減ら�
 
 test.describe("質問画面の空", () => {
   test.use({ timezoneId: "UTC" });
-  test("ヘッダーから開いた空は入力を保って朝・昼・夕・夜に切り替わる", async ({ page }) => {
+  test("アカウントメニューから開いた空は入力を保って朝・昼・夕・夜に切り替わる", async ({ page }) => {
     const { ask } = await setup(page, "ask-sky");
     await ask("週末のお知らせを準備する");
     await page.goto("/?ask-sky#tasks");
-    await page.locator("#ask-hayate").tap();
+    await openHayateShortcut(page);
     const dialog = page.locator(".hayate-ask");
     const field = dialog.getByRole("textbox");
     await field.fill("判断待ち");

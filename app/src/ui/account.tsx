@@ -5,7 +5,7 @@ import SupportForm from "@/app/account/support/support-form";
 // This bundle is fetched only when someone opens the account tab.
 export function mount(
   host: HTMLElement,
-  identity: (name: string, email: string) => void,
+  identity: (name: string, email: string, iconRevision: string | null) => void,
 ) {
   const root = createRoot(host);
   const controller = new AbortController();
@@ -25,10 +25,10 @@ export function mount(
       if (!response.ok) throw new Error();
       const props: AccountData = await response.json();
       if (signal.aborted) return;
-      identity(props.name, props.email);
+      identity(props.name, props.email, props.iconRevision);
       root.render(host.dataset.view === "support"
         ? <SupportForm />
-        : <AccountContent {...props} refresh={refresh} compact />);
+        : <AccountContent {...props} refresh={refresh} onIconSaved={(revision) => identity(props.name, props.email, revision)} compact />);
     } catch {
       if (!signal.aborted)
         root.render(

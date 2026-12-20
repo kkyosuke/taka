@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { generateKeyPairSync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { decodeJwt } from "jose";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { health } from "../../src/server/health.ts";
+import { setChannelPreference } from "../../src/server/notifications/preferences.ts";
 import { configurePush, deliverPush, testPush } from "../../src/server/notifications/push.ts";
 import { pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
 import { saveSchedule } from "../../src/server/schedules/service.ts";
@@ -60,6 +62,52 @@ async function scheduled(t: TestContext) {
     }, time);
   return { ...f, plan, id, flush, calls };
 }
+
+test("質問のプッシュだけを止めてもメール・未着手の通知・端末登録を維持する", async t => {
+  const { db, owner, sqlite, ask, flush, secret, endpoint } = await scheduled(t);
+  await setChannelPreference(db, owner, { channel: "push", topic: "question", enabled: false }, slot);
+  const q = await ask();
+  assert.equal(sqlite.prepare("SELECT next_at FROM push_subscription").get()!.next_at, null);
+  assert.equal(sqlite.prepare("SELECT topic FROM notification_delivery WHERE event_id=?").get(q.latestEventId)!.topic, "question");
+  assert.equal((await flush(due)).sent, 1);
+  assert.deepEqual(await configurePush(db, owner, secret, { endpoint, check: true }), { enabled: true });
+});
+
+test("質問の再送をオフにして再度オンにしても過去の質問は再送しない", async t => {
+  const { db, owner, secret, input, ask } = fixture(t);
+  await configurePush(db, owner, secret, input);
+  await ask();
+  let calls = 0;
+  const send = async () => {
+    calls++;
+    return new Response(null, { status: 503 });
+  };
+  const now = Date.now() + 1_000;
+  const flush = (time: number) => deliverPush(db, secret, "https://example.org", send, time);
+  assert.equal((await flush(now)).retry, 1);
+  const setting = { channel: "push", topic: "question" };
+  await setChannelPreference(db, owner, { ...setting, enabled: false }, now + 1);
+  await setChannelPreference(db, owner, { ...setting, enabled: true }, now + 2);
+  assert.equal((await flush(now + 60_000)).skipped, 1);
+  assert.equal(calls, 1);
+});
+
+test("未着手のプッシュは通知予定時刻までにオンの回だけを予約し、再送時にも設定を確認する", async t => {
+  const setting = { channel: "push", topic: "schedule_overdue" };
+  const early = await scheduled(t);
+  await setChannelPreference(early.db, early.owner, { ...setting, enabled: false }, slot);
+  await setChannelPreference(early.db, early.owner, { ...setting, enabled: true }, due);
+  assert.equal((await early.flush(due, 503)).retry, 1);
+  await setChannelPreference(early.db, early.owner, { ...setting, enabled: false }, due + 1);
+  assert.equal((await early.flush(due + 60_000)).skipped, 1);
+  assert.equal(early.calls.length, 1);
+
+  const late = await scheduled(t);
+  await setChannelPreference(late.db, late.owner, { ...setting, enabled: false }, slot);
+  assert.deepEqual(await pendingSchedulePush(late.db, due), []);
+  await setChannelPreference(late.db, late.owner, { ...setting, enabled: true }, due + 1);
+  assert.deepEqual(await pendingSchedulePush(late.db, due + 60_000), []);
+});
 
 test("23時の回は翌0時に初めて端末ごとに1回。重複Cron・別ボード・後からの登録を除く", async t => {
   const { db, sqlite, owner, ai, secret, input, endpoint, flush, calls, id } = await scheduled(t);
@@ -206,6 +254,58 @@ test("Web Pushは所有者の質問だけを本文なしで通知し、期限切
   assert.equal(requests[0].url, endpoint);
   assert.equal(requests[0].body, null);
   assert.match(requests[0].headers.get("Authorization")!, /^vapid t=.+, k=/);
+  assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
+});
+
+test("Chrome Beta・Devの購読を本人の端末に登録し、発行元のままテストと質問を配信する", async (t) => {
+  const { db, owner, secret, ask } = fixture(t);
+  const endpoint = "https://jmt17.google.com/fcm/send/abc-DEF_123:APA91test";
+  const origin = "https://taka.example.org";
+  const check = () => configurePush(db, owner, secret, { endpoint, check: true });
+  assert.deepEqual(await check(), { enabled: false });
+  await configurePush(db, owner, secret, { endpoint, enabled: true });
+  assert.deepEqual(await check(), { enabled: true });
+  const calls: Request[] = [];
+  const send: typeof fetch = async (url, init) => {
+    calls.push(new Request(url, init));
+    return new Response(null, { status: 201 });
+  };
+  await testPush(db, owner, secret, origin, { endpoint }, async () => true, send);
+  await ask();
+  assert.equal((await deliverPush(db, secret, origin, send)).sent, 1);
+  assert.equal(calls.length, 2);
+  for (const request of calls) {
+    assert.equal(request.url, endpoint);
+    assert.equal(request.redirect, "manual");
+    assert.equal(request.body, null);
+    const token = /^vapid t=([^,]+), k=/.exec(request.headers.get("Authorization")!);
+    assert.ok(token);
+    assert.equal(decodeJwt(token[1]).aud, "https://jmt17.google.com");
+  }
+  await configurePush(db, owner, secret, { endpoint, enabled: false });
+  assert.deepEqual(await check(), { enabled: false });
+});
+
+test("Chrome Beta・Devの通知先は指定ホストのHTTPSとFCMの購読パスに限定する", async (t) => {
+  const { db, owner, secret, sqlite } = fixture(t);
+  for (const endpoint of [
+    "http://jmt17.google.com/fcm/send/device",
+    "https://jmt17.google.com.example.org/fcm/send/device",
+    "https://other.google.com/fcm/send/device",
+    "https://user@jmt17.google.com/fcm/send/device",
+    "https://jmt17.google.com:444/fcm/send/device",
+    "https://jmt17.google.com/fcm/send/device#fragment",
+    "https://jmt17.google.com/anything/device",
+    "https://jmt17.google.com/fcm/send/",
+    "https://jmt17.google.com/fcm/send/device/extra",
+    "https://jmt17.google.com/fcm/send/device?extra=1",
+  ]) {
+    await assert.rejects(
+      configurePush(db, owner, secret, { endpoint, enabled: true }),
+      { status: 400, code: "PUSH_ENDPOINT_UNSUPPORTED" },
+      endpoint,
+    );
+  }
   assert.equal(sqlite.prepare("SELECT * FROM push_subscription").get(), undefined);
 });
 

@@ -34,8 +34,24 @@ const localDate = (ms: number, zone: string) =>
     .toZonedDateTimeISO(zone)
     .toPlainDate();
 
+function* eligibleDates(from: Temporal.PlainDate, until: Temporal.PlainDate, monthDay: number | null) {
+  if (monthDay === null) {
+    for (let date = from; Temporal.PlainDate.compare(date, until) <= 0; date = date.add({ days: 1 }))
+      yield date;
+    return;
+  }
+  // Monthly rules need only one candidate per month, including next-run lookahead.
+  for (let month = from.with({ day: 1 }); Temporal.PlainDate.compare(month, until) <= 0; month = month.add({ months: 1 })) {
+    const day = monthDay === 0 ? month.daysInMonth : monthDay;
+    if (day > month.daysInMonth) continue;
+    const date = month.with({ day });
+    if (Temporal.PlainDate.compare(date, from) >= 0 && Temporal.PlainDate.compare(date, until) <= 0)
+      yield date;
+  }
+}
+
 // Enumerate wall times within each revision's half-open interval. On a fold,
-// hourly rules use both instants, daily and weekly rules only the first.
+// only hourly rules use both instants.
 function candidates(revisions: Revision[], start: number, end: number) {
   const result: Slot[] = [];
   for (const [index, r] of revisions.entries()) {
@@ -47,11 +63,7 @@ function candidates(revisions: Revision[], start: number, end: number) {
     );
     if (from >= until) continue;
     const last = localDate(until - 1, r.timeZone);
-    for (
-      let date = localDate(from, r.timeZone);
-      Temporal.PlainDate.compare(date, last) <= 0;
-      date = date.add({ days: 1 })
-    ) {
+    for (const date of eligibleDates(localDate(from, r.timeZone), last, r.monthDay)) {
       if (r.isoWeekday !== null && r.isoWeekday !== date.dayOfWeek) continue;
       for (let hour = r.hour ?? 0; hour <= (r.hour ?? 23); hour++) {
         const wall = date.toPlainDateTime({ hour, minute: r.minute });
@@ -99,10 +111,9 @@ export function occurrences(revisions: Revision[], start: number, end: number) {
 export function nextRun(revisions: Revision[], now: Date) {
   const last = revisions.at(-1)!;
   if (!last.enabled) return null;
-  // A weekly slot may be skipped by the spring clock change.
-  const horizon = { hourly: 4 * HOUR, daily: 3 * DAY, weekly: 16 * DAY }[
-    last.frequency
-  ];
+  // Monthly dates may skip short months and non-existent local times.
+  const horizon = last.monthDay !== null ? 153 * DAY
+    : { hourly: 4 * HOUR, daily: 3 * DAY, weekly: 16 * DAY }[last.frequency];
   const start = now.getTime() + 1;
   const next = occurrences(revisions, start, start + horizon)[0];
   return next ? new Date(next.at) : null;

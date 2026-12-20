@@ -3,6 +3,7 @@ import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
 import { configurePush, PushError, testPush } from "@/server/notifications/push";
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
+import { takeEventNotice } from "@/server/notifications/event-push";
 import { allowPushTest, pushSecret } from "@/lib/runtime";
 import { manageSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
@@ -12,7 +13,12 @@ import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
 import { accepted, consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
-import { preferences, setPreference } from "@/server/notifications/preferences";
+import {
+  channelPreferences,
+  preferences,
+  setChannelPreference,
+  setPreference,
+} from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
 import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
@@ -87,8 +93,15 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     }
     if (id === "push" && path.length === 1 && (method==="GET" || method==="POST"))
       return json(await configurePush(db,actor,pushSecret(),method==="POST"?await parseBody(request):undefined));
-    if (id === "push" && path.length === 2 && action === "notice" && method === "POST")
-      return json(await takeScheduleNotice(db, actor, await parseBody(request)));
+    if (id === "push" && path.length === 2 && action === "notice" && method === "POST") {
+      const input = await parseBody(request);
+      // Each empty push signal can consume at most one pending notification.
+      const reminder = await takeScheduleNotice(db, actor, input);
+      if (reminder.taskId) return json(reminder);
+      const event = await takeEventNotice(db, actor, input);
+      // Installed legacy workers interpret any taskId as an overdue reminder.
+      return json(event ? { topic: event.topic, eventTaskId: event.taskId } : reminder);
+    }
     if (id === "push" && path.length === 2 && action === "test" && method === "POST")
       return json(await testPush(db, actor, pushSecret(), new URL(process.env.BETTER_AUTH_URL!).origin,
         await parseBody(request), allowPushTest));
@@ -126,6 +139,12 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await snoozeQuestion(db, actor, await parseBody(request)));
     if (id === "todo-notices" && path.length === 1 && method === "POST")
       return json(await markTodoNoticeRead(db, actor, await parseBody(request)));
+    if (id === "notifications" && action === "channels" && path.length === 2) {
+      if (method === "GET") return json(await channelPreferences(db, actor));
+      if (method === "PATCH")
+        return json(await setChannelPreference(db, actor, await parseBody(request)));
+      missing();
+    }
     if (id === "notifications" && path.length === 1) {
       if (method === "GET") return json(await preferences(db, actor));
       if (method === "PATCH")

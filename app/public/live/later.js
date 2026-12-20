@@ -13,23 +13,90 @@ async function setLater(task, until, button, dialog) {
   }
 }
 
+function laterReturnTime(value) {
+  const until = new Date(value);
+  const jst = { timeZone: "Asia/Tokyo" };
+  const date = new Intl.DateTimeFormat("ja-JP", { ...jst, month: "numeric", day: "numeric" });
+  const day = new Intl.DateTimeFormat("ja-JP", { ...jst, year: "numeric", month: "numeric", day: "numeric" });
+  const time = new Intl.DateTimeFormat("ja-JP", { ...jst, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const now = new Date();
+  const label = day.format(until) === day.format(now) ? "今日"
+    : day.format(until) === day.format(new Date(+now + 86400000)) ? "明日" : date.format(until);
+  return { iso: until.toISOString(), label: label + " " + time.format(until) };
+}
+
 function showLater(open) {
-  let panel = $("#todo-later");
-  if (!panel) {
-    panel = document.createElement("details");
-    panel.id = "todo-later";
-    $("#cards").before(panel);
-  }
   const delayed = new Map(liveBoard.snoozed().map(t => [t.questionId, t.until]));
   const later = open.filter(t => delayed.has(todoQueueKey(t)));
-  panel.hidden = answered || !later.length;
-  if (later.length === open.length) panel.open = true;
-  panel.innerHTML = `<summary>あとで確認　${later.length}件</summary>`;
-  for (const task of later) {
-    const button = document.createElement("button");
-    button.innerHTML = `<span>${task.title}<small>${formatTime(delayed.get(todoQueueKey(task)))}（日本時間）</small></span>今すぐ戻す`;
-    button.onclick = () => setLater(task, null, button);
-    panel.append(button);
+  const visible = !answered && later.length > 0;
+  const featured = visible && phone.matches && later.length === open.length;
+  const page = $("#page-todo");
+  page.toggleAttribute("data-todo-later-featured", featured);
+  let panel = $("#todo-later");
+  if (!visible) {
+    if (panel) panel.hidden = true;
+    return open.filter(t => !delayed.has(todoQueueKey(t)));
+  }
+  const focused = panel?.contains(document.activeElement) ? document.activeElement : null;
+  if (!panel || panel.hasAttribute("data-featured") !== featured) {
+    const next = document.createElement(featured ? "section" : "details");
+    next.id = "todo-later";
+    next.toggleAttribute("data-featured", featured);
+    if (panel) panel.replaceWith(next);
+    else $("#cards").before(next);
+    panel = next;
+  }
+  panel.hidden = false;
+  if (!featured && later.length === open.length) panel.open = true;
+  const key = JSON.stringify(later.map(t => [todoQueueKey(t), t.title, delayed.get(todoQueueKey(t))]));
+  if (panel.dataset.snapshot !== key) {
+    panel.dataset.snapshot = key;
+    const buttonIcon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5v5h5M5 10l2-2a7 7 0 1 1-1 8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    panel.innerHTML = featured
+      ? `<div class="later-note-hero">
+          <div class="later-note-bubble">
+            <small id="todo-later-label">あとで確認　${later.length}件</small>
+            <h2>預かっておくね。</h2>
+          </div>
+          <div class="later-note-companion"><img data-companion-image="front" alt=""></div>
+        </div><ul class="later-notes"></ul>`
+      : `<summary>あとで確認　${later.length}件</summary>`;
+    if (featured) {
+      panel.setAttribute("aria-labelledby", "todo-later-label");
+      panel.querySelector("img").src = window.takaCompanion.current.front;
+    }
+    const entries = featured ? [...later].sort((a, b) =>
+      +new Date(delayed.get(todoQueueKey(a))) - +new Date(delayed.get(todoQueueKey(b)))) : later;
+    for (const task of entries) {
+      const question = todoQueueKey(task);
+      const when = delayed.get(question);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.laterQuestion = question;
+      button.onclick = () => setLater(task, null, button);
+      if (!featured) {
+        button.innerHTML = `<span>${task.title}<small>${formatTime(when)}（日本時間）</small></span>今すぐ戻す`;
+        panel.append(button);
+        continue;
+      }
+      const item = document.createElement("li");
+      item.className = "later-note";
+      const stamp = laterReturnTime(when);
+      const url = link(task, "todo");
+      item.innerHTML = `<div class="later-note-time">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round"/></svg>
+        <time datetime="${stamp.iso}">${stamp.label}</time> にTodoへ戻る<span class="later-note-star" aria-hidden="true">✦</span></div>
+        <a class="later-note-title" href="${escapeHtml(url)}" data-later-question="${escapeHtml(question)}">${task.title}</a>`;
+      button.className = "later-note-return";
+      button.innerHTML = buttonIcon + "今すぐ戻す";
+      item.append(button);
+      panel.querySelector(".later-notes").append(item);
+    }
+    if (focused?.dataset.laterQuestion) {
+      [...panel.querySelectorAll("[data-later-question]")].find(node =>
+        node.tagName === focused.tagName && node.dataset.laterQuestion === focused.dataset.laterQuestion
+      )?.focus({ preventScroll: true });
+    }
   }
   return open.filter(t => !delayed.has(todoQueueKey(t)));
 }

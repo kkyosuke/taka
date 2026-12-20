@@ -30,11 +30,16 @@ async function preparePushWorker() {
   }
 }
 
-async function setupPush(panel) {
+async function setupPush(panel, title) {
   const section = document.createElement("section");
-  section.className = "device-push";
-  section.innerHTML = `<h3>プッシュ通知 <small>確認中</small></h3>
-    <p class="s-lead">AIからの質問と、予定から1時間たっても未着手の定期タスクを通知します。タスク名や本文は表示しません。</p>
+  section.className = "device-push channel-group";
+  section.innerHTML = `<button type="button" class="channel-master" role="switch"
+      aria-label="この端末のプッシュ通知" aria-checked="false" aria-controls="push-topics" disabled>
+      ${title}<span class="device-switch" aria-hidden="true"></span>
+    </button>
+    <h3 tabindex="-1">この端末のプッシュ通知 <small></small></h3>
+    <div id="push-topics" class="topic-list"></div>
+    <p class="s-lead">オンにすると、選んだ通知がこの端末に届きます。タスク名や本文は表示しません。</p>
     <div class="push-actions">
       <button class="s-primary" type="button" disabled>通知をオンにする</button>
       <button class="s-primary" type="button" data-push-test hidden disabled>
@@ -43,10 +48,26 @@ async function setupPush(panel) {
       </button>
     </div>
     <p role="status" class="s-note"></p>`;
-  panel.prepend(section);
-  const [toggle, test] = section.querySelectorAll("button");
+  (panel.querySelector("#channel-preferences") ?? panel).append(section);
+  const shortcut = document.createElement("button");
+  shortcut.type = "button";
+  shortcut.className = "device-shortcut";
+  shortcut.onclick = () => {
+    section.querySelector("h3").focus({ preventScroll: true });
+    section.scrollIntoView({ block: "nearest" });
+  };
+  panel.querySelector(".channel-heading")?.append(shortcut);
+  const [master, toggle, test] = section.querySelectorAll("button");
   const note = section.querySelector("[role=status]");
-  const badge = section.querySelector("small");
+  const badge = section.querySelector("h3 small");
+  function showState(label) {
+    badge.textContent = label;
+    const detail = master.querySelector("small");
+    if (detail) detail.textContent = ["オン", "オフ"].includes(label) ? "この端末で受け取る" : label;
+    shortcut.textContent = "プッシュ " + label;
+    shortcut.setAttribute("aria-label", "この端末のプッシュ通知は" + label + "。端末の設定へ");
+  }
+  showState("確認中");
   const ios =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -54,7 +75,7 @@ async function setupPush(panel) {
     navigator.standalone ||
     matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
   function explain(label, message) {
-    badge.textContent = label;
+    showState(label);
     toggle.hidden = true;
     note.textContent = message;
   }
@@ -74,9 +95,10 @@ async function setupPush(panel) {
   }
   try {
     const { publicKey } = await liveBoard.api("push");
-    let subscription = await (
-      await navigator.serviceWorker.getRegistration("/")
-    )?.pushManager.getSubscription();
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    let subscription = await registration?.pushManager.getSubscription();
+    // Existing subscriptions also need the worker that understands the new topics.
+    if (subscription && registration.update) void registration.update().catch(() => {});
     if (!publicKey && !subscription) {
       explain("準備中", "この環境ではまだ利用できません。");
       return;
@@ -100,22 +122,28 @@ async function setupPush(panel) {
       Notification.permission === "granted" &&
       (await checkSaved(subscription))
     );
-    function render() {
+    function render(removing = false) {
       const blocked = Notification.permission === "denied";
+      if (blocked) enabled = false;
       const remove = enabled || (subscription && (!key || blocked));
-      badge.textContent = enabled ? "オン" : blocked ? "許可が必要" : "オフ";
+      showState(enabled ? "オン" : blocked ? "許可が必要" : "オフ");
       section.dataset.enabled = String(enabled);
+      master.setAttribute("aria-checked", String(enabled));
+      master.disabled = blocked || !key;
+      // Keep the removal action reachable when permission or the key was revoked.
+      section.toggleAttribute("data-cleanup", !!remove && !enabled);
       toggle.disabled = false;
       toggle.hidden = !remove && (blocked || !key);
       toggle.textContent = remove ? "通知をオフにする" : "通知をオンにする";
       test.hidden = blocked || !key;
       test.disabled = !enabled;
-      if (blocked)
+      if (blocked && !removing)
         note.textContent = "端末またはブラウザの設定でTAKAの通知を許可し、画面を開き直してください。";
     }
     render();
-    toggle.onclick = async () => {
-      toggle.disabled = test.disabled = true;
+    master.onclick = toggle.onclick = async () => {
+      const focused = document.activeElement === master;
+      master.disabled = toggle.disabled = test.disabled = true;
       note.textContent = "";
       let stage = "permission";
       try {
@@ -158,7 +186,7 @@ async function setupPush(panel) {
           if (!(await checkSaved(subscription).catch(() => false))) throw error;
         }
         enabled = true;
-        note.textContent = "この端末に返信待ちと定期タスクの未着手を通知します。";
+        note.textContent = "この端末でプッシュ通知をオンにしました。";
       } catch (error) {
         if (stage !== "save") {
           note.textContent = pushFailure[stage];
@@ -179,11 +207,13 @@ async function setupPush(panel) {
             : message;
         }
       } finally {
-        render();
+        render(stage === "remove");
+        if (focused && document.activeElement === document.body && master.isConnected)
+          master.focus({ preventScroll: true });
       }
     };
     test.onclick = async () => {
-      toggle.disabled = test.disabled = true;
+      master.disabled = toggle.disabled = test.disabled = true;
       note.textContent = "テスト通知を送信中…";
       try {
         const result = await liveBoard.api("push/test", "POST", { endpoint: subscription.endpoint });

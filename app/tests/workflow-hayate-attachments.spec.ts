@@ -1,18 +1,13 @@
+import { openHayateShortcut } from "./hayate-quick";
+import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
 test("ハヤテの画像選択・貼付は端末内に保持し、タスクを明示作成した場合のみ添付する", async ({ page }) => {
   await setup(page, "hayate-attachment");
   await page.setViewportSize({ width:390,height:844 });
-  await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json:{ ...await response.json(), hayateUsesGemini:true } });
-  });
-  const asks: Record<string,unknown>[] = [];
-  await page.route("**/api/tasks/ask", route => {
-    asks.push(route.request().postDataJSON());
-    return route.fulfill({ json:{ tool:"propose_task", quickText:"架空の通知画面を修正する" } });
-  });
+  const queries: unknown[] = [];
+  const asks = await stubHayate(page, undefined, query => queries.push(query));
   let creates = 0;
   page.on("request", request => {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/tasks/requests") creates++;
@@ -37,13 +32,13 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
     new URL(response.url()).pathname === "/api/tasks/board" && response.ok());
   await page.goto("/?hayate-attachments#todo");
   await boardReady;
-  const openHayate = page.locator("#ask-hayate");
-  await expect(openHayate).toBeVisible();
-  await openHayate.click();
+  await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.locator(".ask-message textarea");
   const button = dialog.getByRole("button", { name:"ファイルを添付",exact:true });
   await expect(field).not.toBeFocused();
+  const note = dialog.locator(".hayate-attach-note");
+  await expect(note).toBeHidden();
   const image = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1080; canvas.height = 2400;
@@ -63,6 +58,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData:transfer, bubbles:true, cancelable:true }));
   }, image);
   await expect(dialog.getByText("貼り付け画像-1.jpg")).toBeVisible();
+  await capture(page, "attachment-paste");
   await dialog.getByRole("button", { name:"貼り付け画像-1.jpg を添付から外す" }).click();
   await expect(dialog.getByText("貼り付け画像-1.jpg")).toHaveCount(0);
   await expect(field).not.toBeFocused();
@@ -79,19 +75,37 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await dialog.locator("form button[type=submit]").click();
   const confirm = dialog.locator("[data-gemini]");
   const create = dialog.getByRole("button", {name:"タスクを作成",exact:true});
-  await expect(confirm.or(create)).toBeVisible();
-  if (await confirm.isVisible()) await confirm.click();
+  await expect(confirm).toHaveCount(0);
   await expect(create).toBeVisible();
   expect(asks).toHaveLength(1);
   expect(asks[0]).toMatchObject({ question:"通知画面を修正したい" });
   expect(JSON.stringify(asks[0])).not.toMatch(/attachment|架空の通知画面|data:image/);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
+  await capture(page, "attachment-confirm");
+  await dialog.getByRole("button", { name: "今回は作らない" }).click();
+  await expect(dialog.locator(".hayate-answer")).toContainText("見送り");
+  expect(creates).toBe(0);
+  expect(uploads).toHaveLength(0);
+  await expect(note).toBeVisible();
+  await field.fill("通知画面の修正を依頼");
+  await field.press("Enter");
+  await expect(create).toBeVisible();
+  expect(asks).toHaveLength(2);
+  expect(queries.length).toBeGreaterThanOrEqual(2);
+  for (const payload of [...queries, ...asks]) {
+    expect(JSON.stringify(payload)).not.toMatch(/架空の通知画面|貼り付け画像|data:image|inlineData|inline_data|image\/(png|jpeg)|fileData/);
+  }
+  expect(creates).toBe(0);
+  expect(uploads).toHaveLength(0);
   await create.click();
   await expect(dialog.getByText(/タスクは作成済みです。画像を保存できませんでした/)).toBeVisible();
   await expect(dialog.getByText("架空の通知画面.jpg")).toBeVisible();
+  await capture(page, "attachment-retry");
   await dialog.getByRole("button",{name:"残りの添付を再確認"}).click();
   await expect(dialog.getByText("タスクを作成しました",{exact:false})).toBeVisible();
+  await expect(note).toBeHidden();
+  await capture(page, "attachment-saved");
   expect(creates).toBe(1);
   expect(uploads).toHaveLength(2);
   expect(uploads[0]).toBe(uploads[1]);

@@ -1,14 +1,17 @@
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { SignJWT, importJWK } from "jose";
 import type { TaskDatabase } from "../db/queries.ts";
 import { pushSubscription as sub, schedulePush, userRestriction } from "../db/schema/operations.ts";
 import { board } from "../db/schema/board.ts";
-import { taskState } from "../db/schema/task.ts";
+import { taskEvent, taskState } from "../db/schema/task.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { accepted } from "../legal.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, value, TaskError, type Input } from "../tasks/validation.ts";
 import { claimSchedulePush, pendingSchedulePush, pushTtlSeconds } from "./schedule-push.ts";
+import { channelEnabled } from "./preferences.ts";
+import { eventPush } from "../db/schema/event-push.ts";
+import { claimEventPush, pendingEventPush } from "./event-push.ts";
 
 export type PushFailureCode = "PUSH_ENDPOINT_UNSUPPORTED" | "PUSH_DEVICE_LIMIT" |
   "PUSH_DEVICE_IN_USE" | "PUSH_SAVE_UNAVAILABLE";
@@ -45,6 +48,15 @@ async function keys(raw: string) {
   }
 }
 
+function supportedEndpoint(url: URL) {
+  // Chromium's non-stable channels can use a separate FCM send endpoint.
+  if (url.hostname === "jmt17.google.com")
+    return !url.search && /^\/fcm\/send\/[A-Za-z0-9_:-]+$/.test(url.pathname);
+  return ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].includes(
+    url.hostname,
+  ) && url.pathname.length >= 8;
+}
+
 function target(raw: unknown) {
   const url = URL.parse(value(raw, 2048));
   if (
@@ -54,10 +66,7 @@ function target(raw: unknown) {
     url.password ||
     url.port ||
     url.hash ||
-    !["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].includes(
-      url.hostname,
-    ) ||
-    url.pathname.length < 8
+    !supportedEndpoint(url)
   )
     throw new PushError(400, "この通知サービスには対応していません。", "PUSH_ENDPOINT_UNSUPPORTED");
   return url;
@@ -180,8 +189,12 @@ export async function deliverPush(
   const counts = { sent: 0, skipped: 0, retry: 0, failed: 0 };
   let key: ReturnType<typeof keys> | undefined;
   const batch = { db, now, credentials: () => key ??= keys(secret), origin, send, counts };
-  // Keep the two queues independent, including when one of their queries fails.
-  const results = await Promise.allSettled([deliverQuestions(batch), deliverReminders(batch)]);
+  // Each queue can make progress even if another fails.
+  const results = await Promise.allSettled([
+    deliverQuestions(batch),
+    deliverNotices(batch, schedulePush, pendingSchedulePush, claimSchedulePush),
+    deliverNotices(batch, eventPush, pendingEventPush, claimEventPush),
+  ]);
   for (const result of results) if (result.status === "rejected") throw result.reason;
   return counts;
 }
@@ -205,10 +218,11 @@ async function deliverQuestions({ db, now, credentials, origin, send, counts }: 
       eq(sub.userId, job.userId),
       eq(sub.eventId, job.eventId),
     );
-    const [valid] = await db
+    const valid = db
       .select({ id: board.id })
       .from(board)
       .innerJoin(taskState, eq(taskState.boardId, board.id))
+      .innerJoin(taskEvent, eq(taskEvent.id, taskState.latestEventId))
       .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
       .where(
         and(
@@ -217,21 +231,22 @@ async function deliverQuestions({ db, now, credentials, origin, send, counts }: 
           eq(taskState.latestEventId, job.eventId),
           eq(taskState.status, "waiting_for_input"),
           eq(taskState.latestKind, "question"),
+          channelEnabled(db, job.userId, "push", "question", taskEvent.occurredAt),
         ),
       );
     const due = and(own, lte(sub.nextAt, now));
-    if (!valid || !(await accepted(db, { userId: job.userId }))) {
-      await db.update(sub).set({ nextAt: null }).where(due);
-      counts.skipped++;
+    // Recheck the subscription and opt-in at claim time, including retries.
+    const [claimed] = await accepted(db, { userId: job.userId })
+      ? await db.update(sub)
+          .set({ nextAt: null, attempts: sql`attempts+1` })
+          .where(and(due, exists(valid)))
+          .returning({ id: sub.userId })
+      : [];
+    if (!claimed) {
+      const [skipped] = await db.update(sub).set({ nextAt: null }).where(due).returning({ id: sub.userId });
+      if (skipped) counts.skipped++;
       continue;
     }
-    // Claim only the same, still subscribed device and event after all checks.
-    const [claimed] = await db
-      .update(sub)
-      .set({ nextAt: null, attempts: sql`attempts+1` })
-      .where(due)
-      .returning({ id: sub.userId });
-    if (!claimed) continue;
     const status = await transmit(target(job.endpoint), signingKeys, origin, send);
     if (status === 404 || status === 410) {
       await db.delete(sub).where(own);
@@ -247,13 +262,18 @@ async function deliverQuestions({ db, now, credentials, origin, send, counts }: 
   }
 }
 
-async function deliverReminders({ db, now, credentials, origin, send, counts }: PushBatch) {
-  const reminders = await pendingSchedulePush(db, now);
-  if (!reminders.length) return;
+async function deliverNotices<T extends { job: { endpoint: string; attempts: number }; userId: string }>(
+  { db, now, credentials, origin, send, counts }: PushBatch,
+  queue: typeof schedulePush | typeof eventPush,
+  pending: (db: TaskDatabase, now: number) => Promise<T[]>,
+  claim: (db: TaskDatabase, notice: T, now: number) => Promise<SQL | undefined>,
+) {
+  const notices = await pending(db, now);
+  if (!notices.length) return;
   const signingKeys = await credentials();
-  for (const reminder of reminders) {
-    const { job, userId } = reminder;
-    const claimed = await claimSchedulePush(db, reminder, now);
+  for (const notice of notices) {
+    const { job, userId } = notice;
+    const claimed = await claim(db, notice, now);
     if (!claimed) {
       counts.skipped++;
       continue;
@@ -266,7 +286,7 @@ async function deliverReminders({ db, now, credentials, origin, send, counts }: 
       counts.sent++;
     } else {
       const nextAt = retryAt(status, job.attempts, now);
-      await db.update(schedulePush).set({ nextAt, signalAt: null }).where(claimed);
+      await db.update(queue).set({ nextAt, signalAt: null }).where(claimed);
       if (nextAt) counts.retry++;
       else counts.failed++;
     }

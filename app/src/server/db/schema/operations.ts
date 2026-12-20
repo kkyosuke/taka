@@ -11,6 +11,13 @@ import {
 import { task, taskEvent } from "./task.ts";
 import { user } from "./auth.ts";
 
+// The icon is private account presentation, separate from authentication and board files.
+export const profileIcon = sqliteTable("profile_icon", {
+  userId: text("user_id").primaryKey().notNull().references(() => user.id, { onDelete: "cascade" }),
+  revision: text("revision").notNull(),
+  jpeg: text("jpeg").notNull(),
+}, (t) => [check("profile_icon_size", sql`length(${t.jpeg}) BETWEEN 1 AND 65536`)]);
+
 export const notificationTopics = [
   "question",
   "completion",
@@ -35,6 +42,28 @@ export const notificationPreference = sqliteTable(
       sql`${t.topic} IN ('question','completion','schedule_start','announcement')`,
     ),
     check("notification_enabled", sql`${t.enabled} IN (0,1)`),
+  ],
+);
+
+// Existing mail topics keep their original table and enqueue triggers. A
+// preference for those topics must never have a second source of truth here.
+// "all" stores the email switch separately from the five selectable topics.
+export const notificationChannelTopics = [...notificationTopics, "schedule_overdue"] as const;
+export const notificationChannelPreference = sqliteTable(
+  "notification_channel_preference",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    channel: text("channel", { enum: ["push", "email"] }).notNull(),
+    topic: text("topic", { enum: [...notificationChannelTopics, "all"] }).notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.channel, t.topic] }),
+    check("channel_topic", sql`(${t.channel} = 'email' AND ${t.topic} IN ('schedule_overdue','all')) OR
+      (${t.channel} = 'push' AND ${t.topic} IN ('question','completion','schedule_start','announcement','schedule_overdue'))`),
+    check("channel_enabled", sql`${t.enabled} IN (0,1)`),
+    check("channel_updated_at", sql`typeof(${t.updatedAt}) = 'integer' AND ${t.updatedAt} >= 0`),
   ],
 );
 
