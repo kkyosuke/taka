@@ -82,10 +82,14 @@ function burstPieces(layer: HTMLElement, bubbles: boolean): Animation[] {
 
 export const spin: Celebrate = (bird, burst) => [
   bird.animate([
-    { transform: "translateY(0) rotate(0deg)" },
-    { transform: "translateY(-26px) rotate(180deg)" },
-    { transform: "translateY(0) rotate(360deg)" },
-  ], { id: "todo-celebrate", duration: 740, endDelay: 800, easing: "ease-in-out" }),
+    { transform: "translateY(0) rotate(0deg) scale(1)", easing: "ease-in" },
+    { transform: "translateY(4px) rotate(-8deg) scale(1.04,.94)", offset: .13, easing: "ease-out" },
+    { transform: "translateY(-19px) rotate(80deg) scale(1)", offset: .33 },
+    { transform: "translateY(-26px) rotate(180deg) scale(1)", offset: .5 },
+    { transform: "translateY(-20px) rotate(285deg) scale(1)", offset: .68, easing: "ease-out" },
+    { transform: "translateY(2px) rotate(360deg) scale(1.05,.94)", offset: .87, easing: "ease-out" },
+    { transform: "translateY(0) rotate(360deg) scale(1)" },
+  ], { id: "todo-celebrate", duration: 740, endDelay: 800 }),
   ...burstPieces(burst, false),
 ];
 

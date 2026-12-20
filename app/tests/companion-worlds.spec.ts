@@ -107,6 +107,9 @@ for (const coast of [false, true]) {
     await expect(page.locator(coast ? ".todo-trail .bubble" : ".todo-trail .spark").first()).toBeVisible();
     expect(await layers()).toEqual(before);
     await expect(orb.locator(".bird")).toBeHidden();
+    // At 320ms the slower arc is still climbing left, the faster one has banked right.
+    const direction = coast ? "left" : "right";
+    await expect(page.locator(`.todo-flight-face[data-facing="${direction}"]`)).toHaveCSS("opacity", "1");
     await shot("takeoff");
     await resume();
     await expect(page.locator(".todo-perched-bird")).toBeVisible();
