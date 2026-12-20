@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["MCP 入力上限", "maxToolInputElements: 256,", ""],
   ["対応待ち", 'kind !== "actions"', 'true'],
   ["対応待ち", 'limit = 20, offset = 0', 'limit = 1, offset = 0'],
   ["対応待ち", 'limit: z.number().int().min(1).max(50)', 'limit: z.number().int().min(1).max(51)'],
