@@ -159,6 +159,8 @@ export function createServer(tasks: TaskOperations) {
   const server = new McpServer(
     { name: "taka", version: "0.1.0" },
     {
+      // Tool schemas have small collections; attachment bytes are bounded separately.
+      maxToolInputElements: 256,
       instructions: [
         boardGuidance,
         "接続だけで巡回は始まりません。巡回を設定する明示的な依頼がある場合だけ、同じボードと AI の既存設定を確認して重複を避けます。返信は awaiting_agent_only=true、担当中は mine_only=true と status=in_progress で確認します。",
