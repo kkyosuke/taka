@@ -7,7 +7,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "companion-switch");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
-    companion: "retired", theme: "dark", sky: "snow", haptics: false,
+    companion: "retired", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   })));
   await page.goto("/?companion-switch#todo");
   const status = page.locator("#todo-compact-status");
@@ -20,12 +20,14 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   const next = picker.getByRole("button", { name: "次のキャラクター" });
   const landscape = () => status.evaluate(el => getComputedStyle(el, "::before").backgroundImage);
   await expect(greeting).toHaveText("お疲れさま！");
+  await expect(greeting).toHaveCSS("font-size", "19.74px");
   expect(await landscape()).toContain("settings-hills.svg#still");
   await expect(status.getByRole("button")).toHaveCount(1);
   await expect(status.locator("#todo-greeting-replay")).toBeVisible();
   await expect(status.locator(".companion-preview, [data-companion-step]")).toHaveCount(0);
   await openDisplay();
   await page.locator("#display-settings [name=theme]").selectOption("light");
+  await page.getByRole("slider", { name: "文字サイズ" }).press("End");
   await next.click();
   await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
   await expect(page.locator("body")).toHaveAttribute("data-companion", "hayate");
@@ -43,7 +45,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await expect(page.getByRole("button", { name: "ナギに聞く", exact: true })).toBeVisible();
   expect(await landscape()).toContain("settings-coast.svg#still");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("taka.display.v1")!))).toMatchObject({
-    companion: "nagi", theme: "dark", sky: "snow", haptics: false,
+    companion: "nagi", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   });
   await page.reload();
   await expect(greeting).toHaveText("ひと休みしよう。");
@@ -105,6 +107,9 @@ for (const coast of [false, true]) {
     await expect(page.locator(coast ? ".todo-trail .bubble" : ".todo-trail .spark").first()).toBeVisible();
     expect(await layers()).toEqual(before);
     await expect(orb.locator(".bird")).toBeHidden();
+    // At 320ms the slower arc is still climbing left, the faster one has banked right.
+    const direction = coast ? "left" : "right";
+    await expect(page.locator(`.todo-flight-face[data-facing="${direction}"]`)).toHaveCSS("opacity", "1");
     await shot("takeoff");
     await resume();
     await expect(page.locator(".todo-perched-bird")).toBeVisible();
@@ -147,3 +152,34 @@ for (const coast of [false, true]) {
     }
   });
 }
+
+test("アカネの花畑を設定でプレビューし、保存後のTodoにも表示する", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await setup(page, "akane-flower-field");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+    companion: "nagi", theme: "light", sky: "off", haptics: false,
+  })));
+  await page.goto("/?flower-field#todo");
+  const greeting = page.locator("#todo-greeting-text");
+  const landscape = () => page.locator("#todo-compact-status").evaluate(el =>
+    getComputedStyle(el, "::before").backgroundImage);
+  await expect(greeting).toHaveText("ひと休みしよう。");
+  expect(await landscape()).toContain("settings-coast.svg#still");
+  await page.getByRole("button", { name: "設定を開く" }).click();
+  await page.locator("[data-display]:visible").click();
+  const picker = page.getByRole("group", { name: "相棒キャラクター" });
+  await picker.getByRole("button", { name: "次のキャラクター" }).click();
+  await expect(picker.getByRole("status")).toHaveText("アカネ");
+  await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-flower-field\.svg#settings-still/);
+  await expect(page.locator("body")).toHaveAttribute("data-companion", "nagi");
+  await page.getByRole("button", { name: "この端末に保存" }).click();
+  await expect(greeting).toHaveText("ひと息つこう！");
+  expect(await landscape()).toContain("settings-flower-field.svg#still");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.reload();
+  await expect(greeting).toHaveText("ひと息つこう！");
+  expect(await landscape()).toContain("settings-flower-field.svg#still");
+  const asset = await page.request.get("/live/settings-flower-field.svg");
+  expect(asset.ok()).toBeTruthy();
+  expect(asset.headers()["content-type"]).toContain("image/svg+xml");
+});

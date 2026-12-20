@@ -66,7 +66,7 @@ dialog#w02 {
 }
 #w02 .w-return {
   color: #1854bc;
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
   font-weight: 600;
   gap: 4px;
   margin-left: auto;
@@ -86,7 +86,7 @@ dialog#w02 {
   margin: 32px 0 24px;
 }
 #w-title {
-  font-size: 27px;
+  font-size: calc(27px * var(--taka-text-scale, 1));
   margin: 0;
   line-height: 1.4;
 }
@@ -123,7 +123,7 @@ dialog#w02 {
   font-weight: bold;
   gap: 8px;
   color: #0645ba;
-  font-size: 16px;
+  font-size: calc(16px * var(--taka-text-scale, 1));
 }
 .w-text {
   margin-top: 12px;
@@ -135,7 +135,7 @@ dialog#w02 {
   justify-content: space-between;
 }
 .w-count {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   color: #51617e;
   margin: 18px 0 6px;
 }
@@ -167,7 +167,7 @@ dialog#w02 {
   border-top: 1px solid #e7ecf4;
   padding: 13px 0;
   margin: 0 24px;
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
 }
 #w02 dl div {
   min-height: 42px;
@@ -200,13 +200,13 @@ dialog#w02 {
   padding: 22px 24px;
 }
 .w-heading {
-  font-size: 17px;
+  font-size: calc(17px * var(--taka-text-scale, 1));
   padding-bottom: 16px;
   border-bottom: 1px solid #e7ecf4;
 }
 .w-heading small,
 .w-author time {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   color: #607390;
   font-weight: normal;
 }
@@ -218,7 +218,7 @@ dialog#w02 {
 .w-author {
   gap: 10px;
   font-weight: bold;
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
 }
 .w-message {
   margin-top: 6px;
@@ -233,7 +233,7 @@ dialog#w02 {
 }
 .w-ask strong {
   display: block;
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   margin-bottom: 3px;
   color: #825400;
 }
@@ -241,7 +241,7 @@ dialog#w02 {
   margin: 20px 0 0 52px;
   gap: 11px;
   color: #506485;
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
 }
 @media (max-width: 800px) {
   #w02 .w-max {
@@ -273,7 +273,7 @@ dialog#w02 {
     margin: 17px 0 14px;
   }
   #w-title {
-    font-size: 20px;
+    font-size: calc(20px * var(--taka-text-scale, 1));
   }
   .w-status {
     font-size: 12px;
@@ -290,16 +290,16 @@ dialog#w02 {
     padding: 14px 16px;
   }
   .w-caption {
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
   }
   .w-text {
     margin-top: 6px;
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     line-height: 1.7;
   }
   .w-count {
     margin: 8px 0 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--taka-text-scale, 1));
   }
   .w-count b {
     font-size: 16px;
@@ -311,7 +311,7 @@ dialog#w02 {
     gap: 4px;
     padding: 11px 0;
     flex-wrap: wrap;
-    font-size: 12px;
+    font-size: calc(12px * var(--taka-text-scale, 1));
   }
   #w02 dl div {
     min-height: 20px;
@@ -330,7 +330,7 @@ dialog#w02 {
     padding: 0;
     margin-top: 20px;
     border: 0;
-    font-size: 15px;
+    font-size: calc(15px * var(--taka-text-scale, 1));
   }
   .w-row {
     margin-top: 14px;
@@ -343,14 +343,14 @@ dialog#w02 {
     border-radius: 12px;
   }
   .w-author {
-    font-size: 13px;
+    font-size: calc(13px * var(--taka-text-scale, 1));
   }
   .w-author time,
   .w-heading small {
-    font-size: 12px;
+    font-size: calc(12px * var(--taka-text-scale, 1));
   }
   .w-message {
-    font-size: 14px;
+    font-size: calc(14px * var(--taka-text-scale, 1));
     padding: 11px 13px;
     line-height: 1.7;
     background: #fff;

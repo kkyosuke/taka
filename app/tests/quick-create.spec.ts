@@ -223,6 +223,8 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
     await expect(detail.getByText(route.reason, { exact: true })).toBeVisible();
     await detail.getByRole("button", { name: "依頼を編集" }).click();
     const edit = page.locator("#request-editor");
+    await expect(edit.getByRole("heading", { name: "依頼を編集" })).toBeFocused();
+    await expect(edit.getByLabel("タイトル")).not.toBeFocused();
     await edit.getByLabel("プロジェクト").selectOption(wrong);
     await edit.getByRole("button", { name: "変更を保存" }).click();
     await expect(detail.getByText("別分類", { exact: true })).toBeVisible();

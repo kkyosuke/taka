@@ -112,16 +112,16 @@
   letter-spacing: 0.04em;
 }
 .deck .cardtitle span {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
 }
 .deck h1 {
-  font-size: clamp(21px, 5.8vw, 25px);
+  font-size: calc(clamp(21px, 5.8vw, 25px) * var(--taka-text-scale, 1));
   line-height: 1.4;
   letter-spacing: 0.015em;
 }
 #cards .deck .author {
   margin: 13px 0 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--taka-text-scale, 1));
   gap: 9px;
 }
 .deck .agent {
@@ -132,7 +132,7 @@
 }
 .deck .due {
   font-weight: 500;
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
 }
 .context {
   margin: clamp(14px, 2.25svh, 24px) 0;
@@ -188,7 +188,7 @@
 }
 .deck .question {
   padding: 14px 16px;
-  font-size: clamp(16px, 4.45vw, 18px);
+  font-size: calc(clamp(16px, 4.45vw, 18px) * var(--taka-text-scale, 1));
   line-height: 1.68;
   line-break: strict;
   text-wrap: balance;
@@ -196,7 +196,7 @@
   color: #483412;
 }
 .ask-label {
-  font-size: 13px;
+  font-size: calc(13px * var(--taka-text-scale, 1));
   font-weight: bold;
   color: #855100;
   display: flex;
@@ -231,17 +231,17 @@
   line-height: 1.65;
   padding: 13px 14px;
   border-radius: 14px;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--taka-text-scale, 1)));
   scroll-margin-bottom: 165px;
 }
 .deck textarea::placeholder {
-  font-size: 15px;
+  font-size: calc(15px * var(--taka-text-scale, 1));
 }
 .deck .reply button,
 .paused button {
   height: 52px;
   font-weight: bold;
-  font-size: 16px;
+  font-size: calc(16px * var(--taka-text-scale, 1));
   border-radius: 14px;
   gap: 8px;
 }
