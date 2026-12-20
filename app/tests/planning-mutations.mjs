@@ -22,6 +22,8 @@ const files = {
   tools: "src/server/tasks/hayate-tools.ts",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
+  inbox: "src/server/tasks/inbox.ts",
+  assignmentClock: "drizzle/0042_assignment_clock.sql",
   alerts: "src/server/alerts.ts",
   health: "src/server/health.ts",
   monitor: "src/server/admin/service.ts",
@@ -37,6 +39,16 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["inbox", "${task.scheduledAt} <= ${cutoff}", "${task.scheduledAt} < ${cutoff}", "pending-actions"],
+  ["inbox", "${assignedAt} <= ${cutoff}", "${assignedAt} < ${cutoff}", "pending-actions"],
+  ["inbox", "${task.scheduledAt} IS NULL AND", "", "pending-actions"],
+  ["inbox", "readyCandidate(now, reservation)", "readyCandidate(now)", "pending-actions"],
+  ["inbox", "n.pending_reply || n.stalled || ready", "n.pending_reply || ready", "pending-actions"],
+  ["inbox", "order, sql`${work.rank}`", "sql`${work.rank}`, order", "pending-actions"],
+  ["inbox", "rows.length > limit", "rows.length >= limit", "pending-actions"],
+  ["activity", "lte(taskState.stallAt, now)", "lte(taskState.stallAt, new Date(now.getTime() - 1))", "pending-actions"],
+  ["activity", "sql`NOT ${pendingProposal}`", "undefined", "pending-actions"],
+  ["assignmentClock", "NEW.assigned_agent_id IS NOT OLD.assigned_agent_id", "1", "pending-actions"],
   ["graph", "t.blocked.size === 1", "t.blocked.size >= 1", "dependency-graph"],
   ["graph", "t.state === 0 && t.blocked.has(id)", "t.blocked.has(id)", "dependency-graph"],
   ["graph", "Number(task.blocked.has(preview))", "Number(Boolean(preview))", "dependency-graph"],
@@ -83,7 +95,7 @@ const cases = [
   ["activity", 'item.latestKind === "reply"', 'item.latestKind === "question"'],
   ["service", "< 5 * 60_000", "< 10 * 60_000"],
   ["service", "connected &&", "true &&"],
-  ["service", "priorities.map(", "[...priorities].reverse().map("],
+  ["queries", "priorities.map(", "[...priorities].reverse().map("],
   ["service", "asc(task.dueOn)", "desc(task.dueOn)"],
   ["service", "item.dueOn < today", "item.dueOn > today"],
   ["service", "dayStart(attrs.dueOn)", "String(attrs.dueOn)"],
@@ -128,7 +140,7 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run(["dependency-graph", "ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks", "push", "push-sw"]);
+  const baseline = run(["dependency-graph", "ai-eval", "legal", "planning", "notifications", "task-contracts", "monitor", "hayate", "hayate-tools", "tasks", "push", "push-sw", "pending-actions"]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
   let detected = 0;
   for (const [key, before, after, suite = "planning"] of cases) {
