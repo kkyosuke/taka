@@ -29,6 +29,12 @@ header {
 @media (max-width: 370px) {
   .header-actions { gap: 0; }
 }
+/* The board's phone layout keeps the header clear; the account menu is an accessible alternative to long press. */
+#settings-menu [data-ask-companion] { display:none; }
+@media (max-width: 800px) {
+  .header-actions #ask-hayate { display:none; }
+  #settings-menu [data-ask-companion] { display:flex; }
+}
 .brand {
   flex: none;
   min-height: 44px;
@@ -209,7 +215,7 @@ body[data-authenticated] .identity::after {
   font-weight: 600;
   width: 100%;
 }
-.preferences-list button {
+.preferences-list button[data-action=logout] {
   margin-top: 6px;
   color: #b43528;
 }
@@ -224,7 +230,7 @@ body[data-authenticated] .identity::after {
   stroke-width: 1.85;
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
-.preferences-list a svg:first-child {
+.preferences-list :is(a, [data-ask-companion]) svg:first-child {
   color: var(--menu-icon, var(--blue));
 }
 .preferences-list [href="#notifications"] { --menu-icon: #ad6100; }
