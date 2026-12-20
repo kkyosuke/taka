@@ -2357,3 +2357,20 @@ taka-install {
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-hint { display: block; }
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
 }
+
+@media (max-width: 800px) {
+  html[data-tab-swipe] {
+    overflow-x: clip;
+  }
+  html[data-tab-swipe] body[data-authenticated] main > section {
+    translate: var(--tab-swipe-x, 0px) 0;
+  }
+  html[data-tab-swipe] body[data-authenticated] main > section[data-tab-swipe-neighbor][hidden] {
+    display: block !important;
+    position: fixed;
+    inset: var(--tab-swipe-top) auto 0 var(--tab-swipe-left);
+    width: var(--tab-swipe-width);
+    overflow: clip;
+    pointer-events: none;
+  }
+}

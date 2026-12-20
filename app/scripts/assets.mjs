@@ -198,7 +198,7 @@ ${filterCss}</style>`)
       <script type="module" src="/live/release-notice.js"></script>` : ""}
       <script type="module" src="/live/install.js"></script></head>`,
   )
-  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/demo/app.js">')
+  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/live/board-tab-swipe.js"></script><script src="/demo/app.js">')
   .replace('<script src="/demo/data.js">', '<script src="/live/board.bundle.js"></script><script src="/live/model.js">')
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
