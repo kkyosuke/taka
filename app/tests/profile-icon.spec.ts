@@ -51,6 +51,8 @@ test("個人アイコンをプレビューして保存し、再読み込み後�
 
 test("プロフィールはアイコンと名前が横に並び、それぞれの変更だけを保存する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  // Isolate this login from the shared local mail-code quota in the full suite.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.233" });
   await login(page, "row@example.test");
   const header = page.locator("#profile");
   const editor = page.locator(".profile-editor");
