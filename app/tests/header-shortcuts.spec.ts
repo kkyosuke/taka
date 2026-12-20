@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const) {
   test.describe(`ヘッダー ${width}px`, () => {
     test.use({ viewport: { width, height: 850 }, extraHTTPHeaders: { "x-forwarded-for": ip } });
 
     test("ロゴはTodo、ロボットはMCP接続へ進み、設定も使える", async ({ page }) => {
-      await login(page, `header-shortcuts-${width}@example.test`);
+      await loginByAPI(page.request, `header-shortcuts-${width}@example.test`);
       const agent = await registerAgent(page, "端末接続確認");
       await page.goto("/?header-shortcuts=1#tasks");
       const header = page.getByRole("banner");
@@ -48,7 +48,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
     });
 
     test("タスク詳細の直リンクでも同じヘッダーから一覧・MCP・設定・Todoへ移動できる", async ({ page }) => {
-      await login(page, `detail-header-${width}@example.test`);
+      await loginByAPI(page.request, `detail-header-${width}@example.test`);
       const { token } = await registerAgent(page, "詳細表示確認");
       const api = agentClient(page, token);
       const task = await api("", { title: "共通ヘッダーの詳細" }, 201);

@@ -34,6 +34,14 @@ try {
       console.log("Detected", from);
     }
   }
+  check("ci-scope", [
+    ['event !== "pull_request"', 'event === "pull_request"'],
+    ['.trim() !== base', '.trim() === base'],
+    ['"--no-renames"', '"--find-renames"'],
+    ['!paths.length', 'false'],
+    ['changes.every', 'changes.some'],
+    ['return "no-browser"', 'return "docs"'],
+  ]);
   check("config", [
     ['"taka-intake-" + stack', '"taka-intake-dev"'],
     ['const geminiApiKey = env.GEMINI_API_KEY', 'const geminiApiKey = stack === "dev" && env.GEMINI_API_KEY'],

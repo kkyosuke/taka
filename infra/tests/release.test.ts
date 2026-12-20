@@ -10,7 +10,7 @@ import {
   readdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse } from "yaml";
 
@@ -23,7 +23,7 @@ test("main への連続 push は検証だけを置き換え、PR・手動実行�
   assert.equal(flow.concurrency, undefined);
   assert.deepEqual(flow.on.push.branches, ["main"]);
   const scope = "${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}";
-  for (const name of suites) {
+  for (const name of ["plan", ...suites]) {
     const shard = name === "e2e" ? "${{ matrix.shard }}-" : "";
     assert.deepEqual(flow.jobs[name].concurrency, {
       group: `taka-${name}-${shard}${scope}`,
@@ -32,12 +32,25 @@ test("main への連続 push は検証だけを置き換え、PR・手動実行�
   }
 });
 
-test("通常検証、変異、E2E は独立に開始し、全シャードを実行する", () => {
-  const { checks, e2e } = flow.jobs;
+test("plan の後に対象の検証を並列で開始し、E2E は全シャードを実行する", () => {
+  const { plan, checks, mutations, e2e } = flow.jobs;
+  assert.equal(plan.if, runChecks);
+  assert.equal(plan.steps[0].with["fetch-depth"], 2);
+  assert.equal(plan.steps[0].with["persist-credentials"], false);
+  assert.equal(plan.steps.at(-1).env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(plan.steps.at(-1).run, "node infra/ci-scope.ts");
+  assert.equal(plan.outputs.scope, "${{ steps.scope.outputs.scope }}");
+  assert.doesNotMatch(JSON.stringify(plan), /secrets\./);
+  assert.equal(checks.if, "needs.plan.outputs.scope != 'docs'");
+  assert.equal(mutations.if, checks.if + " && needs.plan.outputs.scope != 'playwright'");
+  assert.equal(e2e.if, checks.if + " && needs.plan.outputs.scope != 'no-browser'");
+  assert.deepEqual(checks.steps.find((step: { run?: string }) => step.run?.includes("--grep @api")), {
+    if: "needs.plan.outputs.scope == 'no-browser'",
+    run: "bun run test:e2e --grep @api",
+  });
   for (const name of suites) {
     const job = flow.jobs[name];
-    assert.equal(job.needs, undefined);
-    assert.equal(job.if, runChecks);
+    assert.equal(job.needs, "plan");
     assert.equal(job.environment, undefined);
     assert.equal(job["continue-on-error"], undefined);
     assert.doesNotMatch(JSON.stringify(job), /secrets\./);
@@ -50,28 +63,90 @@ test("通常検証、変異、E2E は独立に開始し、全シャードを実�
   assert.equal(e2e.steps.at(-1).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
 });
 
-test("必須の verify は全検証の成功時だけ通り、失敗・中断・スキップを見逃さない", () => {
+test("必須の verify は PR で明示したスキップだけを認め、失敗・中断を見逃さない", () => {
   const { verify } = flow.jobs;
-  assert.deepEqual(verify.needs, suites);
+  assert.deepEqual(verify.needs, ["plan", ...suites]);
   assert.equal(verify.if, `always() && (${runChecks})`);
   assert.equal(verify.steps.length, 1);
   const [gate] = verify.steps;
   assert.equal(gate.if, undefined);
   assert.deepEqual(gate.env, {
+    PLAN: "${{ needs.plan.result }}",
+    SCOPE: "${{ needs.plan.outputs.scope }}",
     CHECKS: "${{ needs.checks.result }}",
     MUTATIONS: "${{ needs.mutations.result }}",
     E2E: "${{ needs.e2e.result }}",
   });
-  const success = { CHECKS: "success", MUTATIONS: "success", E2E: "success" };
-  function run(results: Record<string, string>) {
-    return spawnSync("bash", ["-e", "-c", gate.run], { env: results }).status;
+  const success = { PLAN: "success", CHECKS: "success", MUTATIONS: "success", E2E: "success" };
+  function run(results: Record<string, string>, event = "pull_request") {
+    const env = { GITHUB_EVENT_NAME: event, ...results };
+    return spawnSync("bash", ["-e", "-c", gate.run], { env }).status;
   }
-  assert.equal(run(success), 0);
-  for (const name of Object.keys(success)) {
-    for (const result of ["failure", "cancelled", "skipped"]) {
-      assert.equal(run({ ...success, [name]: result }), 1, `${name}=${result}`);
+  for (const SCOPE of ["", "unknown"]) assert.equal(run({ ...success, SCOPE }), 1);
+  for (const expected of [
+    { ...success, SCOPE: "full" },
+    { ...success, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped" },
+    { ...success, SCOPE: "playwright", MUTATIONS: "skipped" },
+    { ...success, SCOPE: "no-browser", E2E: "skipped" },
+  ]) {
+    assert.equal(run(expected), 0);
+    for (const event of ["push", "workflow_dispatch"])
+      assert.equal(run(expected, event), expected.SCOPE === "full" ? 0 : 1);
+    for (const name of Object.keys(success) as (keyof typeof success)[]) {
+      for (const result of ["failure", "cancelled", "skipped", "success", ""]) {
+        if (result !== expected[name])
+          assert.equal(run({ ...expected, [name]: result }), 1, `${expected.SCOPE} ${name}=${result}`);
+      }
     }
   }
+});
+
+test("検証済みの配布物だけを復元し、dev と prd は同じ ID で再ビルドしない", (t) => {
+  const { checks, verify, deploy, deploy_prd } = flow.jobs;
+  const [pack, upload] = checks.steps.slice(-2);
+  assert.equal(checks.steps.at(-3).run, "bash infra/test-preview.sh");
+  assert.equal(checks.steps.at(-5).run, "bun run --cwd app build:worker && bun run --cwd app test:worker");
+  assert.equal(upload.id, "bundle");
+  assert.equal(upload.if, "github.event_name != 'pull_request'");
+  assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/);
+  assert.equal(upload.with.name, "release-${{ github.sha }}-${{ github.run_attempt }}");
+  assert.equal(upload.with.path, "${{ runner.temp }}/release.tar");
+  assert.equal(upload.with["if-no-files-found"], "error");
+  assert.equal(checks.outputs.artifact, "${{ steps.bundle.outputs.artifact-id }}");
+  assert.equal(verify.outputs.artifact, "${{ needs.checks.outputs.artifact }}");
+  assert.deepEqual(deploy.steps, deploy_prd.steps);
+  assert.doesNotMatch(JSON.stringify(deploy.steps), /\bbuild\b|test:worker/);
+  const [guard, download, unpack] = deploy.steps.slice(4, 7);
+  const id = "${{ needs.verify.outputs.artifact }}";
+  assert.equal(guard.env.ARTIFACT_ID, id);
+  assert.match(download.uses, /^actions\/download-artifact@[0-9a-f]{40}$/);
+  assert.deepEqual(download.with, {
+    "artifact-ids": id, "digest-mismatch": "error", "merge-multiple": true, path: "${{ runner.temp }}",
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "taka-bundle-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "source"), dest = join(dir, "dest");
+  mkdirSync(dest);
+  const run = (cmd: string, cwd: string, ARTIFACT_ID = "") =>
+    spawnSync("bash", ["-e", "-c", cmd], { cwd, env: { RUNNER_TEMP: dir, ARTIFACT_ID } }).status;
+  for (const invalid of ["", "0", "12,34"]) assert.equal(run(guard.run, dest, invalid), 1);
+  assert.equal(run(guard.run, dest, "123"), 0);
+  const files = [
+    "app/.open-next/upload/worker.js", "app/.open-next/assets/.well-known/example",
+    "cron/dist/index.js", "infra/dist/index.js",
+  ];
+  for (const file of [...files, "app/.env.local", "app/.open-next/upload/worker.js.map", "infra/dist/keys/test"]) {
+    mkdirSync(dirname(join(source, file)), { recursive: true });
+    writeFileSync(join(source, file), file);
+  }
+  assert.equal(run(pack.run, source), 0);
+  assert.equal(run(unpack.run, dest), 0);
+  for (const file of files) assert.equal(readFileSync(join(dest, file), "utf8"), file);
+  const restored = readdirSync(dest, { recursive: true, withFileTypes: true });
+  assert.equal(restored.filter(entry => entry.isFile()).length, files.length);
+  rmSync(join(source, files[0]));
+  assert.notEqual(run(pack.run, source), 0);
 });
 
 test("main の dev 反映成功後だけ本番に自動反映し、停止時も手動実行を維持する", () => {
@@ -98,7 +173,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     "${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}",
   );
   const prod = flow.jobs.deploy_prd;
-  assert.equal(prod.needs, "deploy");
+  assert.deepEqual(prod.needs, ["verify", "deploy"]);
   assert.equal(
     prod.if.trim().replace(/\s+/g, " "),
     "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')",
