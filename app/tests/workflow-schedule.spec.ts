@@ -250,6 +250,9 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
   const before = await api("", { title: "資料の準備" }, 201);
   const steps = ["前日の記録を集める", "集計して差分を確認する", "レポートを共有する"];
   const long = "記録を確認" + "a".repeat(155);
+  // 登録時に当日分が生成されるため、日付をまたいでも履歴が空になるよう日本時間の明後日を使う。
+  const jstDay = new Date(Date.now() + 9 * 3_600_000).getUTCDay();
+  const isoWeekday = (jstDay + 2) % 7 || 7;
   for (const [title, names, deps] of [
     ["朝のレポート", steps, []],
     ["個別の点検", [long], [before.id]],
@@ -259,7 +262,7 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
       headers: { origin: new URL(page.url()).origin },
       data: {
         title, agentId: agent.id, time_zone: "Asia/Tokyo",
-        rule: { frequency: "daily", hour: 7, minute: 0 },
+        rule: { frequency: "weekly", iso_weekday: isoWeekday, hour: 7, minute: 0 },
         brief: { goal: "前日の状況を把握する", work: "対象の記録を確認する", done: "結果を共有する" },
         workflow: { overlap: "parallel", depends_on: deps, steps: names },
       },

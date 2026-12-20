@@ -73,7 +73,12 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     if (!available() || event.touches.length !== 1) return;
     const { identifier, clientX: x, clientY: y } = event.touches[0];
     const target = continuing ? document.elementFromPoint(x, y) : event.target;
-    if (!(target instanceof Element) || target.closest(controls)) return;
+    if (!(target instanceof Element)) return;
+    // Fields and their labels cover most of Create. While editing, available()
+    // blocks navigation. Otherwise only a horizontal drag takes over from a tap.
+    const control = target.closest(controls);
+    const createField = control?.matches("#create-editor :is(label, input:not([type]), input[type=date], textarea, select)");
+    if (control && !createField) return;
     const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
     if (!page) return;
     if (target === main || target === document.body || target === document.documentElement) {
