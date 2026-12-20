@@ -309,13 +309,13 @@ window.takaTodoFlight = (() => {
       draw(progress) {
         if (stage !== preview) return 0;
         const p = entering ? progress : 1 - progress;
-        // With a card, climb in the gutter while it passes the reply field.
-        // An empty sky leaves room for a wider arc and a larger greeting.
-        const through = smooth(.05, .30, p) * (1 - smooth(.71, .97, p));
-        const rise = compact ? smooth(.015, .96, p) : smooth(.265, .73, p);
+        // Leave the perch diagonally and follow the moving gap past the
+        // reply field. Only curve back to the center near either endpoint.
+        const through = smooth(0, .2, Math.min(p, 1 - p));
+        const rise = compact ? smooth(.015, .96, p) : smooth(.02, .98, p);
         const arc = Math.sin(Math.PI * p);
         const x = home[0] + side * width * (compact ? -.18 * arc : (p - .5) * through);
-        const y = home[1] + (top - home[1]) * rise - (compact ? 15 * arc : 7 * through);
+        const y = home[1] + (top - home[1]) * rise - (compact ? 15 * arc : 0);
         const scale = home[2] + (rect.width / birdSize - home[2]) * rise;
         bird.style.transform = frame(pose(x, y, scale), 0).transform;
         const heading = p < .18 || p > .82 ? 0 : compact ? -side : dir;
