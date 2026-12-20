@@ -15,8 +15,14 @@
     <g transform="translate(1118 6) scale(-1 1)"><use class="hayate-wave" style="transform-origin:454px 650px" href="#wing"/></g>
     <path d="M508 585c-14 43-32 89-71 125 40-3 80-48 96-105z" fill="#fcf8ef" stroke-width="7"/>
     <path d="M548 641c29 44 83 43 108 0 8 38-21 70-55 70s-60-30-53-70z" fill="#ffe589" stroke-width="7"/>
-    <path class="hayate-feet" d="M503 785c-25-11-37 6-39 27-6 25 13 37 29 26 12 27 38 18 48-1 11-24-1-40-16-42zm88 13c-20 5-24 21-19 38 7 21 27 27 41 9 20 7 32-14 30-33-2-21-15-31-31-20z" fill="#ffe589"/>
-    <path d="M493 838c8-6 12-17 16-26m104 33c4-9 2-22-1-32" fill="none" stroke-width="7"/>
+    <g class="hayate-feet" fill="#ffe589">
+      <g class="kick-foot">
+        <path d="M503 785c-25-11-37 6-39 27-6 25 13 37 29 26 12 27 38 18 48-1 11-24-1-40-16-42z"/>
+        <path d="M493 838c8-6 12-17 16-26" fill="none" stroke-width="7"/>
+      </g>
+      <path d="M591 798c-20 5-24 21-19 38 7 21 27 27 41 9 20 7 32-14 30-33-2-21-15-31-31-20z"/>
+      <path d="M613 845c4-9 2-22-1-32" fill="none" stroke-width="7"/>
+    </g>
     <g class="hayate-nod">
       <path d="M334 380c19-75 75-132 156-158 81-28 161-17 226 30 55 38 84 83 97 145 18 68 12 117-30 154-49 44-135 62-221 63-91 2-181-21-224-68-35-37-33-106-4-166z" fill="#fcf8ef"/>
       <path d="M493 225c27 24 45 55 61 94m140-84c-25 30-39 58-50 90" fill="none" stroke-width="7"/>

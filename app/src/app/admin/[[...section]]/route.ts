@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { identify } from "@/server/admin/service";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 
-const sections = new Set(["users", "logs", "announcements", "operators"]);
+const sections = new Set(["users", "logs", "announcements", "operators", "support"]);
 
 export async function GET(
   _request: Request,
@@ -22,8 +22,9 @@ export async function GET(
   const actor = await identify(
     getTaskDatabase(),
     session.user.id,
-    process.env.TAKA_ADMIN_EMAILS,
+    section[0] === "support" ? undefined : process.env.TAKA_ADMIN_EMAILS,
   );
+  if (section[0] === "support" && actor?.role !== "admin") notFound();
   if (!actor) {
     return new Response("この画面を開くには運営権限が必要です。", {
       status: 403,

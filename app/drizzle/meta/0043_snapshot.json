@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6c710364-1d0c-4851-b3de-5703ca83edb5",
+  "id": "58ea73e3-c2bc-4a8a-a09b-dfdbc42561d1",
   "prevId": "ff7e54a8-c2f9-42f4-be19-c1fd5371c3a7",
   "tables": {
     "attachment_cleanup": {
@@ -2875,13 +2875,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "month_day": {
-          "name": "month_day",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -2954,10 +2947,6 @@
         "revision_clock": {
           "name": "revision_clock",
           "value": "\n    typeof(\"schedule_revision\".\"minute\") = 'integer' AND \"schedule_revision\".\"minute\" BETWEEN 0 AND 59 AND (\n      (\"schedule_revision\".\"frequency\" = 'hourly' AND \"schedule_revision\".\"hour\" IS NULL AND \"schedule_revision\".\"iso_weekday\" IS NULL)\n      OR (typeof(\"schedule_revision\".\"hour\") = 'integer' AND \"schedule_revision\".\"hour\" BETWEEN 0 AND 23 AND (\n        (\"schedule_revision\".\"frequency\" = 'daily' AND \"schedule_revision\".\"iso_weekday\" IS NULL)\n        OR (\"schedule_revision\".\"frequency\" = 'weekly' AND typeof(\"schedule_revision\".\"iso_weekday\") = 'integer' AND \"schedule_revision\".\"iso_weekday\" BETWEEN 1 AND 7)\n      ))\n    )"
-        },
-        "revision_month_day": {
-          "name": "revision_month_day",
-          "value": "\"schedule_revision\".\"month_day\" IS NULL OR (\"schedule_revision\".\"frequency\" = 'daily' AND typeof(\"schedule_revision\".\"month_day\") = 'integer' AND \"schedule_revision\".\"month_day\" BETWEEN 0 AND 31)"
         }
       }
     },
@@ -4525,6 +4514,94 @@
             "kind"
           ],
           "name": "todo_notice_read_board_id_task_id_event_id_kind_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "support_reply": {
+      "name": "support_reply",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "inquiry_id": {
+          "name": "inquiry_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "author_id": {
+          "name": "author_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "support_reply_thread_time_idx": {
+          "name": "support_reply_thread_time_idx",
+          "columns": [
+            "user_id",
+            "inquiry_id",
+            "sent_at",
+            "id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "support_reply_inquiry_fk": {
+          "name": "support_reply_inquiry_fk",
+          "tableFrom": "support_reply",
+          "tableTo": "support_inquiry",
+          "columnsFrom": [
+            "user_id",
+            "inquiry_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "support_reply_user_id_inquiry_id_id_pk": {
+          "columns": [
+            "user_id",
+            "inquiry_id",
+            "id"
+          ],
+          "name": "support_reply_user_id_inquiry_id_id_pk"
         }
       },
       "uniqueConstraints": {},

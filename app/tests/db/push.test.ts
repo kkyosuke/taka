@@ -180,11 +180,11 @@ test("Web Pushは所有者の質問だけを本文なしで通知し、期限切
       ...input,
       endpoint: "https://fcm.googleapis.com.example.org/fcm/send/abc",
     }),
-    { status: 400 },
+    { status: 400, code: "PUSH_ENDPOINT_UNSUPPORTED" },
   );
   await configurePush(db, owner, secret, input);
   await assert.rejects(configurePush(db, { boardId: "c", userId: "v" }, secret, input), {
-    status: 403,
+    status: 403, code: "PUSH_DEVICE_IN_USE",
   });
   const q = await ask();
   await recordEvent(db, owner, q.id, "replies", {
@@ -340,5 +340,18 @@ test("不正な鍵は表示せず停止し、端末数の上限は5件で同じ�
   for (let i = 0; i < 5; i++)
     await configurePush(db, owner, secret, { ...input, endpoint: endpoint + i });
   await configurePush(db, owner, secret, { ...input, endpoint: endpoint + "0" });
-  await assert.rejects(configurePush(db, owner, secret, input), { status: 409 });
+  await assert.rejects(configurePush(db, owner, secret, input), {
+    status: 409, code: "PUSH_DEVICE_LIMIT",
+  });
+});
+
+test("一時的に端末保存できない場合は安全なエラーを返し、復旧後は登録できる", async (t) => {
+  const { db, sqlite, owner, secret, input } = fixture(t);
+  sqlite.exec(`CREATE TRIGGER test_push_outage BEFORE INSERT ON push_subscription
+    BEGIN SELECT RAISE(ABORT,'synthetic-private-error'); END;`);
+  await assert.rejects(configurePush(db, owner, secret, input), {
+    status: 503, code: "PUSH_SAVE_UNAVAILABLE", message: "TAKAの端末保存が一時的に利用できません。",
+  });
+  sqlite.exec("DROP TRIGGER test_push_outage");
+  assert.deepEqual(await configurePush(db, owner, secret, input), { enabled: true });
 });

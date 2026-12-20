@@ -1,5 +1,5 @@
 import { consentStatus } from "@/server/legal";
-import ConsentForm from "../consent/form";
+import ConsentPanel from "../consent/panel";
 import { redirect } from "next/navigation";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import Settings from "./settings";
@@ -12,7 +12,7 @@ export default async function Account() {
   const documents = await consentStatus(db, session.user.id);
   if (documents.some((d) => !d.acceptedAt))
     return (
-      <ConsentForm
+      <ConsentPanel
         documents={documents}
         email={session.user.email}
         subject={session.user.id}

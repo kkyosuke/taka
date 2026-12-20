@@ -13,7 +13,6 @@ function setupPwaStartup() {
   const label = stage.querySelector(".pwa-startup-label");
   const bird = stage.querySelector("img");
   const still = matchMedia("(prefers-reduced-motion: reduce)");
-  let skipInitial = startupTodo;
   let started = false;
   let finished = false;
   let masked, animations = [];
@@ -37,6 +36,9 @@ function setupPwaStartup() {
       const url = new URL(location.href);
       url.searchParams.delete("launch");
       history.replaceState(history.state, "", url);
+      // The board may still be loading when the splash expires or is dismissed.
+      if (document.querySelector("#page-todo[data-todo-loading]:not([hidden])"))
+        window.takaTodoFlight?.resumeLoading();
     }
   }
   function ready() {
@@ -96,8 +98,7 @@ function setupPwaStartup() {
   window.takaPwaStartup = {
     ready,
     suppressTodoFlight() {
-      if (document.querySelector("#page-todo")?.hidden) skipInitial = false;
-      return skipInitial;
+      return startupTodo && !finished && !document.querySelector("#page-todo")?.hidden;
     },
   };
 }

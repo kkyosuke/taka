@@ -6,6 +6,31 @@ test.use({
   extraHTTPHeaders: { "x-forwarded-for": "198.51.100.211" },
 });
 
+test("認証後の一覧でオーブの相棒が再び動き、動きを減らすと停止する", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.217" });
+  await login(page, "idle-orb@example.test");
+  await page.clock.install();
+  await page.goto("/?idle-orb#tasks");
+  const orb = page.locator("nav .home-icon");
+  const bird = orb.locator(".bird");
+  await expect(bird).toBeVisible();
+  await expect(orb).toHaveAttribute("data-flight", "rest");
+  await expect(orb).toHaveAttribute("data-hawk-motion", /^(bob|look|settle)$/);
+  const first = await orb.getAttribute("data-hawk-motion");
+  await bird.evaluate(el => el.getAnimations().forEach(a => a.finish()));
+  await expect(orb).not.toHaveClass(/is-flying/);
+  // Allow one complete idle interval. A routine board poll must not restart it.
+  await page.clock.runFor(26_000);
+  await expect(orb).toHaveAttribute("data-hawk-motion", /^(bob|look|settle)$/);
+  expect(await orb.getAttribute("data-hawk-motion")).not.toBe(first);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(orb).not.toHaveClass(/is-flying/);
+  const stopped = await orb.getAttribute("data-hawk-motion");
+  await page.clock.runFor(26_000);
+  expect(await orb.getAttribute("data-hawk-motion")).toBe(stopped);
+  await expect(bird).toHaveCSS("animation-name", "none");
+});
+
 test("オーブの雲と星は留守の間だけ動き、帰着時に位置を保つ", async ({ page }) => {
   await login(page, "persistent-orb@example.test");
   await page.goto("/?persistent-orb#tasks");

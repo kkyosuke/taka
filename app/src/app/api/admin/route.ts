@@ -5,7 +5,8 @@ import { change, identify } from "@/server/admin/service";
 import { readPage } from "@/server/admin/read";
 import { operator } from "@/server/db/schema/operations";
 import { eq } from "drizzle-orm";
-import { forbidden, parseBody, TaskError } from "@/server/tasks/validation";
+import { inquiryReplies, readInquiry, sendInquiryReply, supportInbox } from "@/server/support/service";
+import { forbidden, missing, parseBody, TaskError } from "@/server/tasks/validation";
 
 export const runtime = "nodejs";
 function json(data: unknown, status = 200) {
@@ -38,17 +39,31 @@ async function respond(request: Request) {
       process.env.TAKA_ADMIN_EMAILS,
     );
     if (!actor) forbidden();
-    if (request.method === "POST")
-      return json(
-        await change(db, actor, await parseBody(request), authSchema),
-      );
+    if (request.method === "POST") {
+      const input = await parseBody(request);
+      if (input.action === "support.reply") {
+        if (actor.role !== "admin") forbidden();
+        return json(await sendInquiryReply(db, actor.id, input));
+      }
+      return json(await change(db, actor, input, authSchema));
+    }
+    const params = new URL(request.url).searchParams;
+    if (params.get("section") === "support" || params.get("section") === "support-detail") {
+      if (actor.role !== "admin") forbidden();
+      if (params.get("section") === "support") return json({ actor, data: await supportInbox(db, params) });
+      const sender = params.get("sender"), id = params.get("id");
+      if (!sender || !id) missing();
+      const inquiry = await readInquiry(db, sender, id);
+      if (!inquiry) missing();
+      return json({ actor, data: { ...inquiry, replies: await inquiryReplies(db, sender, id) } });
+    }
     await db
       .update(operator)
       .set({ lastAccessedAt: new Date() })
       .where(eq(operator.userId, actor.id));
     return json({
       actor,
-      data: await readPage(db, new URL(request.url).searchParams, actor.role === "admin"),
+      data: await readPage(db, params, actor.role === "admin"),
     });
   } catch (error) {
     const result =

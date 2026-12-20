@@ -15,7 +15,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="ja">
       <body>
-        <header>
+        <header className="account-shell-header">
           <a href="/" aria-label="taka ホーム">
             <img width="34" src="/brand/icon.svg" alt="" />
             <img width="76" src="/brand/wordmark.svg" alt="taka" />

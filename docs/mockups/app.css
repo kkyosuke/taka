@@ -7,7 +7,7 @@
   --blue: #064ac3;
   --line: #dce5f2;
   --tint: #edf4ff;
-  --board-header-offset: 71px;
+  --board-header-offset: calc(var(--taka-header-height) + var(--taka-header-safe-top) + 1px);
 }
 html {
   scroll-padding-block-start: var(--board-header-offset);
@@ -120,7 +120,10 @@ main {
   max-width: 1376px;
 }
 .bar {
-  height: 70px;
+  width: var(--taka-header-width);
+  max-width: var(--taka-header-max);
+  height: var(--taka-header-height);
+  padding-inline: var(--taka-header-inset);
   font-weight: bold;
 }
 nav {
@@ -636,21 +639,16 @@ nav .nav-short-label {
   }
 }
 @media (max-width: 800px) {
-  :root {
-    --board-header-offset: calc(54px + env(safe-area-inset-top));
-  }
-  .bar,
   main {
     width: 100%;
     max-width: 560px;
     padding: 0 16px;
   }
   .bar {
-    height: 56px;
     gap: 7px;
   }
   .brand img:last-child {
-    width: 66px;
+    width: var(--taka-brand-wordmark);
   }
   .demo {
     margin-left: auto;
@@ -1049,7 +1047,6 @@ nav .nav-short-label {
   }
 }
 @media (max-width: 365px) {
-  .bar,
   main {
     padding-left: 10px;
     padding-right: 10px;

@@ -3,6 +3,7 @@
 window.takaSettings = (() => {
   const content = document.querySelector("#settings-content");
   const profile = document.querySelector("#profile");
+  const flight = window.takaTodoFlight;
   const artwork = () => window.takaCompanion.clone().outerHTML;
   const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
   let origin, motion;
@@ -55,6 +56,14 @@ window.takaSettings = (() => {
   function destination() {
     const todo = window.todoHayateOrigin?.();
     if (todo) return todo;
+    // A long card can leave only part of the perched bird below the header.
+    // Keep that contact point instead of flying from the empty orb.
+    if (!detailIsOpen()) {
+      const perch = document.querySelector("#page-todo:not([hidden]) .deck:not(.outgoing) .todo-perched-bird");
+      const box = perch?.getBoundingClientRect();
+      if (box?.width && box.bottom > document.querySelector("body > header").getBoundingClientRect().bottom &&
+          box.top < innerHeight && getComputedStyle(perch).visibility === "visible") return box;
+    }
     if (document.querySelector("#page-todo[data-todo-loading]:not([hidden])"))
       return new DOMRect(innerWidth / 2 - 27, innerHeight / 2 - 27, 54, 54);
     const orb = document.querySelector("nav .home-icon .bird");
@@ -63,6 +72,7 @@ window.takaSettings = (() => {
   function finish() {
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
+    motion.side?.remove();
     motion.bird.remove();
     for (const animation of motion.animations) animation.cancel();
     if (motion.departure) {
@@ -72,19 +82,28 @@ window.takaSettings = (() => {
     }
     motion = null;
     delete document.body.dataset.settingsFlight;
-    window.takaTodoFlight.update();
+    flight.resumeLoading();
   }
   function fly(start, entering, scroll) {
     const bird = document.createElement("div");
     bird.className = "settings-traveler";
     bird.setAttribute("aria-hidden", "true");
-    bird.dataset.companionArt = "front";
+    const side = flight.prepareProfile();
     bird.append(window.takaCompanion.clone());
+    if (side) bird.append(side);
     document.body.append(bird);
-    const duration = entering ? 810 : 650;
+    let duration = entering ? 810 : 650;
     // The outgoing settings page is inert and remains painted until its slide
     // completes. Keep the real scroll position and never clone personal data.
-    const landing = entering && destination();
+    const pose = rect => [rect.left + rect.width / 2, rect.top + rect.height / 2, rect.height, 0];
+    const source = pose(start);
+    const target = pose(destination());
+    // Choose the bend once. Clipping it against the moving position made the
+    // beak reverse twice on a narrow phone. A centred trip still needs an arc.
+    const span = Math.abs(target[0] - source[0]);
+    const room = ([x, , size]) => (entering ? innerWidth - x : x) - size / 2 - 8;
+    const bend = Math.max(0, Math.min(58, room(source), room(target), span > 60 ? span * .24 : 58));
+    const sweep = entering ? bend : -bend;
     const departure = !entering && document.querySelector("#page-settings");
     if (departure) {
       departure.inert = true;
@@ -100,24 +119,52 @@ window.takaSettings = (() => {
       document.querySelector("#mobile-sky .mobile-sky__clouds").animate(
         [{ translate:"0 0" }, { translate:"0 -35%" }], { duration, direction, easing:"ease-in-out" }),
     ];
-    motion = { bird, animations, departure };
-    const begin = performance.now();
-    function draw(now) {
-      const p = Math.min(1, Math.max(0, (now - begin) / duration));
-      const u = p * p * (3 - 2 * p);
-      const end = landing || destination();
-      const arc = Math.sin(Math.PI * u);
-      const x = (start.left + start.width / 2) * (1 - u) + (end.left + end.width / 2) * u;
-      const y = (start.top + start.height / 2) * (1 - u) + (end.top + end.height / 2) * u;
-      const size = start.height * (1 - u) + end.height * u + 16 * arc;
+    motion = { bird, side, animations, departure };
+    let begin = performance.now();
+    const elapsed = t => Math.min(1, Math.max(0, t / duration));
+    const smooth = p => p * p * (3 - 2 * p);
+    let path = t => {
+      const p = elapsed(t), u = smooth(p), arc = Math.sin(Math.PI * u);
+      const [x, y, height] = source.map((v, i) => v + (target[i] - v) * u);
+      const size = height + 16 * arc;
       const rise = Math.min(82, Math.max(0, y - 115) * .63);
-      const sweep = Math.min(58, innerWidth - x - size * .66);
-      const ground = entering ? u : 1 - u;
-      bird.style.transform = `translate3d(${x + sweep * arc}px,${y - rise * arc}px,0)
-        translate(-50%,-50%) scale(${size / 100}) rotate(${Math.sin(p * Math.PI * 2) * 10}deg)`;
-      bird.style.setProperty("--wing", (34 * ground + arc * (24 + Math.sin(p * 7 * Math.PI) * 20)) + "deg");
+      return [x + sweep * arc, y - rise * arc, size, Math.sin(p * Math.PI * 2) * 10];
+    };
+    let facing = flight.follow(path, duration);
+    let groundStart = entering ? 0 : 1;
+    function draw(now) {
+      let t = Math.max(0, Math.min(duration, now - begin));
+      if (!entering) {
+        const next = pose(destination());
+        if (next.some((v, i) => Math.abs(v - target[i]) > 12)) {
+          // A late response can replace the loading bird with a card or a
+          // greeting. Continue from this frame with its current velocity.
+          const initial = facing(t);
+          const current = path(t), before = path(t - .5), after = path(t + .5);
+          const velocity = after.map((value, i) => value - before[i]);
+          groundStart *= 1 - smooth(elapsed(t));
+          duration = Math.max(240, duration - t);
+          begin = now;
+          t = 0;
+          path = flight.bridge(current, velocity, target, [0, 0, 0, 0], duration);
+          facing = flight.follow(path, duration, { initial, airborne: !initial[2].opacity });
+        }
+        // Both paths read the same live endpoint as the card settles.
+        for (let i = 0; i < next.length; i++) target[i] = next[i];
+      }
+      const [x, y, size, bank] = path(t);
+      const u = smooth(elapsed(t)), arc = Math.sin(Math.PI * u);
+      const ground = entering ? u : groundStart * (1 - u);
+      bird.style.transform = `translate3d(${x}px,${y}px,0)
+        translate(-50%,-50%) scale(${size / 100}) rotate(${bank}deg)`;
+      const views = facing(t);
+      const index = side?.naturalWidth ? views.findIndex(view => view.opacity) : 2;
+      const direction = ["right", "left", "front"][index];
+      if (bird.dataset.facing !== direction) bird.dataset.facing = direction;
+      if (index < 2) side.style.transform = views[index].transform;
+      bird.style.setProperty("--wing", (34 * ground + arc * (24 + Math.sin(elapsed(t) * 7 * Math.PI) * 20)) + "deg");
       bird.style.setProperty("--thrust", 1 - ground);
-      if (p < 1) motion.frame = requestAnimationFrame(draw);
+      if (t < duration) motion.frame = requestAnimationFrame(draw);
       else finish();
     }
     draw(begin);
@@ -130,7 +177,8 @@ window.takaSettings = (() => {
       return;
     }
     const scroll = scrollY;
-    const start = motion?.bird.getBoundingClientRect() || destination();
+    const takeover = entering && !leaving && flight.takeOver();
+    const start = motion?.bird.getBoundingClientRect() || takeover || destination();
     finish();
     const animate = previous && entering !== leaving && phone.matches &&
       !reducedMotion.matches && !document.hidden && start.height;

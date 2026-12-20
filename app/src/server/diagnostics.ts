@@ -1,3 +1,4 @@
+import type { PushFailureCode } from "./notifications/push.ts";
 import { lte } from "drizzle-orm";
 import type { TaskDatabase } from "./db/queries.ts";
 import { diagnostic } from "./db/schema/telemetry.ts";
@@ -10,14 +11,14 @@ export function purgeDiagnostics(db: TaskDatabase, now = Date.now()) {
 type Stage = "request" | "access" | "board" | "gateway" | "decode" | "tool";
 type Fault = "AI_NOT_CONFIGURED" | "BOARD_READ_FAILED" | "AI_DEADLINE_EXCEEDED"
   | "AI_UPSTREAM_429" | "AI_UPSTREAM_HTTP" | "AI_TRANSPORT" | "AI_INVALID_JSON"
-  | "AI_RESPONSE_TOO_LARGE" | "AI_INCOMPLETE" | "AI_TOOL_REJECTED";
+  | "AI_RESPONSE_TOO_LARGE" | "AI_INCOMPLETE" | "AI_TOOL_REJECTED" | PushFailureCode;
 export type Source = "auth" | "tasks" | "admin" | "mcp";
 
 // Mutable only for the lifetime of one request. Never copy arbitrary strings into a row.
 export class Diagnostic {
   started = Date.now();
   stage: Stage = "request";
-  operation: Source | "tasks.ask" | "tasks.requests" | "tasks.board";
+  operation: Source | "tasks.ask" | "tasks.requests" | "tasks.board" | "tasks.push";
   reason?: Fault;
   upstream?: number;
   private since = this.started;

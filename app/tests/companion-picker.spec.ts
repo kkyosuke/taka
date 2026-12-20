@@ -166,6 +166,69 @@ test("ログイン済みのPWA起動と静止表示も保存済みのナギか�
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
 });
 
+async function holdOrb(page: Page, id: string, name: string) {
+  const orb = await page.locator("nav .home-icon").boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: orb!.x + orb!.width / 2, y: orb!.y + orb!.height / 2 }],
+  });
+  try {
+    const dialog = page.getByRole("dialog", { name: name + "に聞く" });
+    await expect(dialog.locator("svg.ask-bird")).toHaveAttribute("data-companion-id", id);
+  } finally {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await cdp.detach();
+  }
+}
+
+test("アカネは挨拶と長押しの質問で頭と足が胴から離れない", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "akane" })));
+  await setup(page, "akane-geometry");
+  const greeting = page.locator("#todo-greeting-replay svg");
+  await expect(greeting).toBeVisible();
+  await expect(greeting).toHaveAttribute("data-companion-id", "akane");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+
+  // Read the painted parts in the artwork's coordinates, removing the
+  // motion of the entire bird and its ancestors from the measurement.
+  const sample = (selector: string, times: number[]) => page.locator(selector).evaluate((el, ticks) => {
+    const svg = el as SVGSVGElement;
+    const part = (name: string, edge: number) => {
+      const node = svg.querySelector<SVGGraphicsElement>(name)!;
+      const box = node.getBBox();
+      const relative = svg.getScreenCTM()!.inverse().multiply(node.getScreenCTM()!);
+      const point = new DOMPoint(box.x + box.width / 2, box.y + box.height * edge).matrixTransform(relative);
+      return (point.y - svg.viewBox.baseVal.y) / svg.viewBox.baseVal.height;
+    };
+    return ticks.map(time => {
+      for (const animation of svg.getAnimations({ subtree: true })) {
+        if (!(animation instanceof CSSAnimation)) continue;
+        animation.pause();
+        animation.currentTime = time;
+      }
+      return { head: part(".hayate-nod", .5), feet: part(".hayate-feet", 1) };
+    });
+  }, times);
+  await expect(greeting.locator(".hayate-nod")).toHaveCSS("animation-name", "hayate-nod");
+  const poses = await sample("#todo-greeting-replay svg", [0, 840, 1080, 1710, 3420]);
+  expect(poses[1].feet).toBeGreaterThan(poses[0].feet);
+  expect(poses[4].head).toBeGreaterThan(poses[0].head);
+  await capture(page, "akane-greeting-nod", "allow");
+  await holdOrb(page, "akane", "アカネ");
+  await expect(page.locator("dialog[open] .hayate-nod")).toHaveCSS("animation-name", "ask-nod");
+  const question = await sample("dialog[open] svg.ask-bird", [1700]);
+  await expect(page.locator("dialog[open] form")).not.toHaveAttribute("inert");
+  await capture(page, "akane-question-nod", "allow");
+  for (const { head, feet } of [...poses, ...question]) {
+    expect(head).toBeGreaterThan(.28);
+    expect(head).toBeLessThan(.46);
+    expect(feet).toBeGreaterThan(.76);
+    expect(feet).toBeLessThan(.84);
+  }
+});
+
 test("ナギの横向きの飛行から正面に着地し、長押しでもナギが現れる", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -187,17 +250,7 @@ test("ナギの横向きの飛行から正面に着地し、長押しでもナ�
     await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/nagi.svg");
   } finally { release(); }
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
-  const orb = await page.locator("nav .home-icon").boundingBox();
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", {
-    type: "touchStart", touchPoints: [{ x: orb!.x + orb!.width / 2, y: orb!.y + orb!.height / 2 }],
-  });
-  try {
-    await expect(page.getByRole("dialog", { name: "ナギに聞く" }).locator("svg.ask-bird")).toHaveAttribute("data-companion-id", "nagi");
-  } finally {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await cdp.detach();
-  }
+  await holdOrb(page, "nagi", "ナギ");
   await expect(page.getByRole("textbox", { name: "ナギへのメッセージ" })).not.toBeFocused();
   await capture(page, "companion-nagi-question");
 });

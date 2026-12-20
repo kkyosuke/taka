@@ -1,7 +1,7 @@
 import { readSignal, sampleServer, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
-import { configurePush, testPush } from "@/server/notifications/push";
+import { configurePush, PushError, testPush } from "@/server/notifications/push";
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { allowPushTest, pushSecret } from "@/lib/runtime";
 import { manageSchedule } from "@/server/schedules/service";
@@ -57,6 +57,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     const [id, action] = path;
     if (path.length === 1 && (id === "ask" || id === "requests" || id === "board"))
       trace.operation = `tasks.${id}`;
+    if (id === "push") trace.operation = "tasks.push";
     trace.enter("access");
     const method = request.method;
     const authorization = request.headers.get("authorization");
@@ -179,6 +180,10 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await recordEvent(db, actor, id, action, input));
     missing();
   } catch (error) {
+    if (error instanceof PushError) {
+      trace.reason = error.code;
+      return json({ error: error.message, code: error.code }, error.status);
+    }
     if (error instanceof TaskError)
       return json({ error: error.message }, error.status);
     if (taskErrorStatus(error) === 400)
