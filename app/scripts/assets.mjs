@@ -2,7 +2,7 @@
 import { boardRelease } from "./board-version.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { catalog } from "../src/ui/companions.ts";
+import { catalog, landscapes } from "../src/ui/companions.ts";
 import {
   copyFile,
   mkdir,
@@ -37,6 +37,10 @@ const companionTemplates = `<div id="companion-artwork" hidden>
 </div>`;
 const displaySettings = `<form id="display-settings" hidden>
     <input type="hidden" name="companion">
+    <label>設定画面の背景<select name="landscape">
+      <option value="auto">自動（相棒に合わせる）</option>
+      ${landscapes.map(({ id, name }) => `<option value="${id}">${name}</option>`).join("")}
+    </select></label>
     <div class="text-size-control">
       <label for="text-size-slider">文字サイズ</label><span id="text-size-current" aria-hidden="true">標準</span>
       <input id="text-size-slider" name="textSize" type="range" min="1" max="5" step="1" value="2"
@@ -76,6 +80,7 @@ const displaySettings = `<form id="display-settings" hidden>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
 const mobileSky = `<div id="mobile-sky" aria-hidden="true">
+  <div class="mobile-sky__horizon"></div>
   <div class="precipitation"></div>
   <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
     <defs>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { accessSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { catalog, createCatalog, akane, hayate, nagi, type Companion } from "../../src/ui/companions.ts";
+import { catalog, createCatalog, landscapeFor, landscapes, akane, hayate, nagi, type Companion } from "../../src/ui/companions.ts";
 
 test("相棒の個性を組み替えた3体目も登録・選択・循環できる", () => {
   const visitor: Companion = {
@@ -26,9 +26,9 @@ test("不正なID・重複・未登録の既定値はビルド前に検出する
 });
 
 test("登録された相棒の画像が揃い、飛び出しが狭い画面でも画面内に収まる", () => {
-  for (const { front, profile, scene, orb, takeoff } of catalog.options) {
+  for (const { front, profile, orb, takeoff } of catalog.options) {
     for (const file of [front, profile]) accessSync("../assets" + file);
-    for (const file of [scene.landscape, orb.horizon, orb.highlights]) accessSync("public" + file);
+    for (const file of [orb.horizon, orb.highlights]) accessSync("public" + file);
     assert.ok(takeoff.duration > 0 && Number.isFinite(takeoff.duration));
     for (const width of [320, 390, 800]) assert.ok(Math.abs(takeoff.bend(width)) < width / 2 - 27);
   }
@@ -57,4 +57,15 @@ test("本番カタログでアカネがナギの次に選べ、既定値はハ�
   assert.equal(catalog.step(hayate.id, -1), akane);
   assert.equal(catalog.resolve("akane"), akane);
   assert.equal(catalog.resolve(), hayate);
+});
+
+test("背景を固定すると相棒を替えても維持し、未設定や未知の背景は相棒に合わせる", () => {
+  for (const { image } of landscapes) accessSync("public" + image);
+  for (const [companion, expected] of [[hayate, "meadow"], [nagi, "shore"], [akane, "flowers"]] as const) {
+    for (const value of [undefined, "auto", "retired", "__proto__"])
+      assert.equal(landscapeFor(companion, value).id, expected);
+    assert.equal(landscapeFor(companion, "shore").image, "/live/settings-coast.svg");
+    assert.equal(landscapeFor(companion, "flowers").image, "/live/settings-flower-field.svg");
+    assert.equal(landscapeFor(companion, "meadow").image, "/live/settings-hills.svg");
+  }
 });
