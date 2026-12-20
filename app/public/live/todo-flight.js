@@ -73,6 +73,26 @@ window.takaTodoFlight = (() => {
   let phase = "";
   let inTodo = false;
   let stage, bird, faces, motion;
+  // A PWA launch can skip the first flight. Fetch the profile before a tap
+  // or pickup and keep the front visible if the image is slow or unavailable.
+  let profileImage;
+  function prepareProfile() {
+    const { profile } = companion.current;
+    if (!phone.matches || reducedMotion.matches || profileImage?.getAttribute("src") === profile) return;
+    const image = new Image();
+    profileImage = image;
+    todo.style.setProperty("--companion-profile", "var(--companion-front)");
+    image.onload = () => {
+      if (image !== profileImage) return;
+      todo.style.setProperty("--companion-profile", `url("${profile}")`);
+      for (const face of faces ?? []) {
+        if (face.dataset.companionImage === "profile") face.src = profile;
+      }
+    };
+    image.src = profile;
+  }
+  prepareProfile();
+
   function ensureBird() {
     if (stage) return;
     stage = document.createElement("div");
@@ -87,7 +107,7 @@ window.takaTodoFlight = (() => {
       const companion = window.takaCompanion.current;
       const view = side === "front" ? "front" : "profile";
       image.dataset.companionImage = view;
-      image.src = companion[view];
+      image.src = view === "profile" && !profileImage?.naturalWidth ? companion.front : companion[view];
       image.alt = "";
       image.draggable = false;
       bird.append(image);
@@ -390,6 +410,7 @@ window.takaTodoFlight = (() => {
   // a flight on a toolbar resize. Actual focus/navigation gets priority.
   for (const event of [reducedMotion, phone]) event.addEventListener("change", () => {
     stopReaction();
+    prepareProfile();
     update();
   });
   document.addEventListener("visibilitychange", update);
@@ -397,6 +418,7 @@ window.takaTodoFlight = (() => {
     stopReaction();
     stopCelebrating();
     clearFlight();
+    prepareProfile();
   });
   return { update, leave, afterCard };
 })();
