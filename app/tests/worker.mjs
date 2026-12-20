@@ -32,8 +32,27 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
   assert.equal(png.readUInt32BE(20), 180);
 });
 
+const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
+
+// Miniflare counts requests in fixed windows aligned to the Unix epoch.
+// Leave five seconds for the whole burst, including local Worker startup.
+function rateLimitWaitMs(name, now) {
+  const { simple } = config.ratelimits.find((rule) => rule.name === name);
+  const period = simple.period * 1000;
+  const remaining = period - (now % period);
+  return remaining < 5000 ? remaining : 0;
+}
+
+test("レート制限の検証は集計期間の残りが5秒未満なら次の期間まで待つ", () => {
+  for (const name of ["AUTH_LIMIT", "PUSH_TEST_LIMIT"]) {
+    assert.equal(rateLimitWaitMs(name, 55_000), 0);
+    assert.equal(rateLimitWaitMs(name, 55_001), 4999);
+    assert.equal(rateLimitWaitMs(name, 119_999), 1);
+    assert.equal(rateLimitWaitMs(name, 120_000), 0);
+  }
+});
+
 async function worker(t, signupPolicy, stage = "prd") {
-  const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
@@ -224,6 +243,7 @@ test("prd で認証の上限に達したら 429 を返し、通常の Web と MC
   const { check } = await worker(t, "open");
   await check("/api/internal/intake-gateway-check", 401, { method: "POST" });
   // A GET exercises the auth bucket without creating clients or sending mail.
+  await delay(rateLimitWaitMs("AUTH_LIMIT", Date.now()));
   const responses = await Promise.all(
     Array.from({ length: 31 }, () => check("/oauth/authorize", [200, 429])),
   );
@@ -498,6 +518,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     body:JSON.stringify({topic:"question",enabled:false}),
   });
   // Testing the subscription must not consume the queued notification.
+  await delay(rateLimitWaitMs("PUSH_TEST_LIMIT", Date.now()));
   for (let i=0;i<3;i++) await ownerPost("push/test",{endpoint});
   await ownerPost("push/test",{endpoint},429);
   assert.equal(pushes.length,3);
