@@ -15,7 +15,7 @@ export default async function Consent({
   if (!session) redirect(startup ? "/login?launch=home#todo" : "/login");
   const resume =
     typeof next === "string" &&
-    /^\/admin(?:\/(?:users|announcements|operators|logs))?$/.test(next)
+    /^\/admin(?:\/(?:users|announcements|operators|logs|support))?$/.test(next)
       ? next
       : startup ? "/?launch=home" : "/";
   const documents = await consentStatus(getTaskDatabase(), session.user.id);
