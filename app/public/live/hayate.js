@@ -338,6 +338,62 @@ function hayateFeedback(dialog, board) {
   };
 }
 
+
+function hayateImageDimensions(bytes, media) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (media === "image/png") {
+    if (bytes.length < 33 || data.getUint32(0) !== 0x89504e47 || data.getUint32(4) !== 0x0d0a1a0a ||
+        data.getUint32(8) !== 13 || data.getUint32(12) !== 0x49484452) throw new Error();
+    return [data.getUint32(16), data.getUint32(20)];
+  }
+  if (bytes.length < 4 || data.getUint16(0) !== 0xffd8) throw new Error();
+  // Read the header before decoding so a tiny file cannot allocate an enormous bitmap.
+  for (let index = 2; index + 3 < bytes.length;) {
+    if (bytes[index++] !== 0xff) break;
+    while (bytes[index] === 0xff) index++;
+    const marker = bytes[index++];
+    if (marker === 0xda || marker === 0xd9 || index + 1 >= bytes.length) break;
+    const length = data.getUint16(index);
+    if (length < 2 || index + length > bytes.length) break;
+    if ([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker) && length >= 7)
+      return [data.getUint16(index + 5), data.getUint16(index + 3)];
+    index += length;
+  }
+  throw new Error();
+}
+
+async function prepareHayateImage(file, media, name) {
+  const [width, height] = hayateImageDimensions(new Uint8Array(await file.arrayBuffer()), media);
+  if (!width || !height || width > 8192 || height > 8192 || width * height > 16000000) throw new Error();
+  // Match the existing task attachment API. Resize locally so a typical phone
+  // screenshot fits without relaxing server limits or sending the original.
+  const maxBytes = 512 * 1024;
+  const scale = Math.min(1, 2048 / Math.max(width,height), Math.sqrt(1000000 / (width * height)));
+  const decoded = await createImageBitmap(file);
+  try {
+    if (file.size <= maxBytes && scale === 1) return { file, media, name };
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { alpha:false });
+    if (!context) throw new Error();
+    for (let ratio = scale, attempt = 0; attempt < 6; attempt++, ratio *= .78) {
+      canvas.width = Math.max(1, Math.floor(decoded.width * ratio));
+      canvas.height = Math.max(1, Math.floor(decoded.height * ratio));
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(decoded, 0, 0, canvas.width, canvas.height);
+      const encoded = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .86));
+      if (!encoded || encoded.type !== "image/jpeg") throw new Error();
+      if (encoded.size <= maxBytes) {
+        const safeName = name.replace(/\.[^.]+$/, "").slice(0, 150) + ".jpg";
+        return { file:new File([encoded], safeName, { type:encoded.type }), media:encoded.type, name:safeName };
+      }
+    }
+    throw new Error();
+  } finally {
+    decoded.close();
+  }
+}
+
 // Private image drafts: only the explicitly confirmed task can receive these files.
 function hayateAttachmentDraft(form) {
   const select = form.querySelector(".hayate-attach-input");
@@ -374,8 +430,8 @@ function hayateAttachmentDraft(form) {
       const media = /\.png$/i.test(pickedName) ? "image/png" : /\.jpe?g$/i.test(pickedName) ? "image/jpeg" : "";
       if (!media || (file.type && file.type !== media) || !pickedName.isWellFormed() ||
           pickedName.length > 160 || /[/\\\x00-\x1f\x7f]/.test(pickedName) ||
-          !file.size || file.size > 512 * 1024) {
-        fail("1枚512 KiB以下のPNGまたはJPEGを選んでください。");
+          !file.size || file.size > 10 * 1024 * 1024) {
+        fail("1枚10 MiB以下のPNGまたはJPEGを選んでください。");
         continue;
       }
       const row = document.createElement("li");
@@ -387,7 +443,7 @@ function hayateAttachmentDraft(form) {
       button.type = "button";
       button.textContent = "×";
       button.setAttribute("aria-label", pickedName + " を添付から外す");
-      const item = { file, media, name: pickedName, id: crypto.randomUUID(), row, button };
+      const item = { id:crypto.randomUUID(), row, button, ready:null };
       button.onclick = () => {
         if (locked) return;
         remove(item);
@@ -398,14 +454,24 @@ function hayateAttachmentDraft(form) {
       row.append(image, name, button);
       list.append(row);
       list.hidden = note.hidden = false;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (closed || !row.isConnected || typeof reader.result !== "string") return;
-        // Use the checked media type even when the OS provided no file type.
-        const comma = reader.result.indexOf(",");
-        image.src = "data:" + media + ";base64," + reader.result.slice(comma + 1);
-      };
-      reader.readAsDataURL(file);
+      item.ready = prepareHayateImage(file, media, pickedName).then(prepared => {
+        if (closed || !row.isConnected) return null;
+        name.textContent = prepared.name;
+        button.setAttribute("aria-label", prepared.name + " を添付から外す");
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (closed || !row.isConnected || typeof reader.result !== "string") return;
+          image.src = "data:" + prepared.media + ";base64," + reader.result.slice(reader.result.indexOf(",") + 1);
+        };
+        reader.readAsDataURL(prepared.file);
+        return prepared;
+      }).catch(() => {
+        if (!closed && row.isConnected) {
+          fail("画像を読み込めませんでした。別のPNGまたはJPEGを選んでください。");
+          if (!locked) remove(item);
+        }
+        return null;
+      });
     }
     form.dispatchEvent(new Event("hayate:attachments"));
   }
@@ -438,14 +504,17 @@ function hayateAttachmentDraft(form) {
     async save(taskId, current) {
       for (const item of [...items]) {
         if (!current()) return;
+        const prepared = await item.ready;
+        if (!current()) return;
+        if (!prepared) throw new Error("画像を読み込めませんでした。添付を外すか選び直してください。");
         const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
           method:"POST",
           headers:{
-            "Content-Type":item.media,
-            "X-Attachment-Name":encodeURIComponent(item.name),
+            "Content-Type":prepared.media,
+            "X-Attachment-Name":encodeURIComponent(prepared.name),
             "X-Attachment-Retry-Id":item.id,
           },
-          body:item.file,
+          body:prepared.file,
         });
         const payload = await response.json().catch(() => null);
         if (!response.ok || !payload?.id) throw new Error(payload?.error || "画像を保存できませんでした。");

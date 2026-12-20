@@ -40,25 +40,25 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await expect(field).not.toBeFocused();
   const image = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 80; canvas.height = 48;
+    canvas.width = 1080; canvas.height = 2400;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#1752ba"; ctx.fillRect(0,0,80,48);
+    ctx.fillStyle = "#1752ba"; ctx.fillRect(0,0,1080,2400);
     ctx.fillStyle = "#fff"; ctx.fillRect(6,6,68,12); ctx.fillRect(6,23,40,4); ctx.fillRect(6,31,54,4);
     return canvas.toDataURL("image/png");
   });
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
   await chooser.setFiles({ name:"架空の通知画面.png", mimeType:"image/png", buffer:Buffer.from(image.split(",")[1],"base64") });
   await expect(field).not.toBeFocused();
-  await expect(dialog.getByText("架空の通知画面.png")).toBeVisible();
+  await expect(dialog.getByText("架空の通知画面.jpg")).toBeVisible();
   await field.evaluate((el, dataUrl) => {
     const transfer = new DataTransfer();
     const bytes = Uint8Array.from(atob(dataUrl.split(",")[1]), c => c.charCodeAt(0));
     transfer.items.add(new File([bytes], "clipboard.png", {type:"image/png"}));
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData:transfer, bubbles:true, cancelable:true }));
   }, image);
-  await expect(dialog.getByText("貼り付け画像-1.png")).toBeVisible();
-  await dialog.getByRole("button", { name:"貼り付け画像-1.png を添付から外す" }).click();
-  await expect(dialog.getByText("貼り付け画像-1.png")).toHaveCount(0);
+  await expect(dialog.getByText("貼り付け画像-1.jpg")).toBeVisible();
+  await dialog.getByRole("button", { name:"貼り付け画像-1.jpg を添付から外す" }).click();
+  await expect(dialog.getByText("貼り付け画像-1.jpg")).toHaveCount(0);
   await expect(field).not.toBeFocused();
   expect(await field.evaluate(el => {
     const transfer = new DataTransfer();
@@ -83,7 +83,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   expect(creates).toBe(0);
   await create.click();
   await expect(dialog.getByText(/タスクは作成済みです。画像を保存できませんでした/)).toBeVisible();
-  await expect(dialog.getByText("架空の通知画面.png")).toBeVisible();
+  await expect(dialog.getByText("架空の通知画面.jpg")).toBeVisible();
   await dialog.getByRole("button",{name:"残りの添付を再確認"}).click();
   await expect(dialog.getByText("タスクを作成しました",{exact:false})).toBeVisible();
   expect(creates).toBe(1);
@@ -91,6 +91,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   expect(uploads[0]).toBe(uploads[1]);
   const saved = await page.request.get(taskPath);
   expect(saved.ok()).toBe(true);
-  expect((await saved.json()).attachments).toMatchObject([{name:"架空の通知画面.png", shared:false}]);
-  expect((await saved.json()).attachments).toHaveLength(1);
+  const { attachments } = await saved.json();
+  expect(attachments).toHaveLength(1);
+  expect(attachments).toMatchObject([{name:"架空の通知画面.jpg", media:"image/jpeg", shared:false}]);
 });
