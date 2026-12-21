@@ -1,6 +1,7 @@
 import { openHayate, openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Locator } from "@playwright/test";
+import { PNG } from "pngjs";
 import { capture, setup } from "./workflow";
 
 async function checkCorners(form: Locator, first: boolean) {
@@ -295,4 +296,75 @@ test("最初の質問でもキーボード直上に着地し、閉じると元�
   await expect(dialog).not.toHaveAttribute("data-keyboard");
   await expect.poll(gap).toBe(initial);
   await expect(field).toHaveValue("下書き");
+});
+
+for (const width of [320, 390]) test("キーボードの途中で反転しても入力欄が跳ねず、閉じた後に余分な動きが残らない "+width, async ({ page }) => {
+  const height = width === 320 ? 640 : 844;
+  await page.setViewportSize({width, height});
+  await page.emulateMedia({ reducedMotion: width === 320 ? "reduce" : "no-preference" });
+  await setup(page, "keyboard-motion-"+width);
+  await page.goto("/?motion#todo");
+  const dialog = await openHayate(page);
+  const field = dialog.getByRole("textbox");
+  await expect(field).not.toBeFocused();
+  await field.tap();
+  await field.fill("週末の予定を相談したい");
+  // Model a keyboard that resizes only the visual viewport, including iOS-style panning.
+  const sweep = () => dialog.evaluate(async el => {
+    const view = visualViewport!;
+    const form = el.querySelector("form")!;
+    const send = form.querySelector("[type=submit]")!;
+    const rows = [];
+    for (const drop of [0,40,80,120,160,120,160,200,240,280,320,320,280,240,200,160,120,80,40,0]) {
+      const top = drop / 8;
+      Object.defineProperties(view, {
+        height: { configurable:true, value:innerHeight-drop },
+        offsetTop: { configurable:true, value:top },
+      });
+      view.dispatchEvent(new Event("resize"));
+      view.dispatchEvent(new Event("scroll"));
+      await new Promise(requestAnimationFrame);
+      const bottom = form.getBoundingClientRect().bottom-top;
+      rows.push({drop, bottom, gap:view.height-bottom, sendGap:view.height+top-send.getBoundingClientRect().bottom});
+    }
+    Reflect.deleteProperty(view,"height");
+    Reflect.deleteProperty(view,"offsetTop");
+    view.dispatchEvent(new Event("resize"));
+    return rows;
+  });
+  const rows = await sweep();
+  for (const [i, row] of rows.entries()) {
+    expect(row.sendGap).toBeGreaterThanOrEqual(0);
+    if (!i) continue;
+    const delta = rows[i-1].drop-row.drop;
+    const travel = row.bottom-rows[i-1].bottom;
+    expect(travel).toBeGreaterThanOrEqual(Math.min(0,delta)-1);
+    expect(travel).toBeLessThanOrEqual(Math.max(0,delta)+1);
+  }
+  expect(rows[10].gap).toBeLessThanOrEqual(12);
+  expect(rows.at(-1)!.bottom).toBeCloseTo(rows[0].bottom, 1);
+  await expect(field).toHaveValue("週末の予定を相談したい");
+  // Exercise real layout viewport resizes too, crossing the 600px and 540px breakpoints.
+  const image = new PNG({width:32,height:32});
+  for (let i=0; i<image.data.length; i+=4) image.data.set([40,118,203,255],i);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"),
+    dialog.getByRole("button",{name:"ファイルを添付",exact:true}).tap()]);
+  await chooser.setFiles({name:"案内.png",mimeType:"image/png",buffer:PNG.sync.write(image)});
+  await expect(dialog.locator(".hayate-mark-button")).toBeEnabled();
+  await expect(field).not.toBeFocused();
+  await field.tap();
+  for (const drop of [0,160,300,0]) {
+    await page.setViewportSize({width,height:height-drop});
+    await expect.poll(()=>dialog.evaluate(el=>Math.round(el.getBoundingClientRect().height))).toBe(height-drop);
+    await expect(dialog.locator(".hayate-mark-button")).toBeInViewport({ratio:1});
+    await expect(field).toBeInViewport({ratio:1});
+    await expect(dialog.locator("[type=submit]")).toBeInViewport({ratio:1});
+    await capture(page,"keyboard-"+width+"-"+drop);
+  }
+  await expect(field).toHaveValue("週末の予定を相談したい");
+  await dialog.getByRole("button",{name:"閉じる"}).tap();
+  await expect(dialog).toHaveCount(0);
+  await openHayate(page);
+  await expect(field).not.toBeFocused();
+  await expect(dialog).not.toHaveAttribute("data-keyboard");
 });
