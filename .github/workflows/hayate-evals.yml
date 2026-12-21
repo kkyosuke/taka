@@ -10,6 +10,7 @@ on:
       - app/src/server/ai-usage.ts
       - app/src/server/intake-runner/**
       - app/src/server/tasks/ask.ts
+      - app/src/server/tasks/hayate-prompt.ts
       - app/src/server/tasks/hayate-tools.ts
       - app/src/server/tasks/intake.ts
       - app/src/server/tasks/service.ts

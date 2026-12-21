@@ -7,6 +7,7 @@ import { hayateGroups, morningGroups } from "../../shared/hayate-groups.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { taskEvent } from "../db/schema/task.ts";
 import { dayStart, jstDate } from "../schedules/clock.ts";
+import { filterGuidance, guidance, instructions } from "./hayate-prompt.ts";
 import type { Actor } from "./identity.ts";
 import { listTasks, searchHistory } from "./service.ts";
 
@@ -55,10 +56,27 @@ type Item = Awaited<ReturnType<typeof listTasks>>[number];
 type Call = { name?: string; args?: unknown; id?: string };
 
 // Generate the model contract and the runtime allowlist from the same schemas.
-export const declarations = Object.entries(schemas).map(([name, schema]) => {
+const declarations = (Object.keys(schemas) as Name[]).map(name => {
+  const schema = schemas[name];
   const { $schema: _schema, description, ...parametersJsonSchema } = z.toJSONSchema(schema, { target: "draft-7" });
   return { name, description, parametersJsonSchema };
 });
+
+// Build once per server configuration. Schema order keeps Gemini's cache prefix
+// identical for equivalent selections, including reordered or repeated names.
+export function selectHayateTools(enabled?: readonly Name[]) {
+  const selected = enabled === undefined ? declarations : declarations.filter(d => enabled.includes(d.name));
+  const allows = (name?: string) => selected.some(d => d.name === name);
+  const sections = [instructions, ...selected.map(d => guidance[d.name])];
+  if (allows("search_tasks") || allows("aggregate_tasks")) sections.push(filterGuidance);
+  return {
+    allows,
+    prefix: {
+      systemInstruction: { parts: [{ text: sections.join("\n\n") }] },
+      ...(selected.length ? { tools: [{ functionDeclarations: selected }] } : {}),
+    },
+  };
+}
 
 function parse<K extends Name>(key: K, args: unknown) {
   return schemas[key].safeParse(args).data as z.infer<(typeof schemas)[K]> | undefined;
