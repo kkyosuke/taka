@@ -15,10 +15,18 @@ async function headerGeometry(page: Page, selector: string) {
 }
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
-test("第2版でハヤテの利用と送信内容を公開し、第1版も引き続き閲覧できる", async ({ page }) => {
+test("プライバシーポリシー第3版で画像の送信範囲を公開し、第1版と第2版も閲覧できる", async ({ page }) => {
   await page.goto("/terms?v=2");
   await expect(page.getByRole("heading", { name: /「ハヤテに聞く」の利用/ })).toBeVisible();
   await expect(page.getByText(/規約への同意だけで会話が送信されることはありません/)).toBeVisible();
+  await page.setViewportSize({width:390,height:900});
+  await page.goto("/privacy");
+  await expect(page.getByText(/質問に添付した画像は、送信操作/)).toBeVisible();
+  await expect(page.getByText(/添付ファイル自体は送りません/)).toHaveCount(0);
+  const heading = page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ });
+  await heading.evaluate(el => el.scrollIntoView({block:"start", behavior:"instant"}));
+  await expect(heading).toBeInViewport();
+  await capture(page, "privacy-images-390");
   await page.goto("/privacy?v=2");
   await expect(page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ })).toBeVisible();
   await expect(page.getByText(/添付ファイル自体は送りません/)).toBeVisible();

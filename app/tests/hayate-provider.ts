@@ -49,7 +49,7 @@ export async function stubHayate(
           inspectQuery?.(query);
           const first=(query as {contents:{parts:{text:string}[]}[]}).contents[0].parts[0].text;
           const {name,question}=JSON.parse(first);
-          const part=question ? respond(question,name) : {text:"通知についての相談を継続中"};
+          const part=typeof question === "string" ? respond(question,name) : {text:"通知についての相談を継続中"};
           return Response.json({candidates:[{finishReason:"STOP",content:{parts:[part]}}]});
         }})},
       });

@@ -67,6 +67,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0045_notification_channels", read("0045_notification_channels.sql")],
     ["0046_profile_icon", read("0046_profile_icon.sql")],
     ["0047_revision_image", read("0047_revision_image.sql")],
+    ["0048_hayate_image_privacy", read("0048_hayate_image_privacy.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

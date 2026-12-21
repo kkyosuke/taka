@@ -39,7 +39,7 @@ test("画像枠と作成中の相棒 "+width+(reduced?" 動き軽減":""), async
   for (const stage of ["初回","会話中"]) {
     if (stage==="会話中") {
       await field.fill("こんにちは");
-      await field.press("Enter");
+      await field.press("Control+Enter");
       await expect(chat.locator(".hayate-answer")).toContainText("こんにちは");
       await expect.poll(()=>chat.evaluate(el=>el.getAnimations({subtree:true}).filter(a=>a.id.startsWith("hayate-chat-") && a.playState==="running").length)).toBe(0);
     }
@@ -218,7 +218,7 @@ test("画像枠と作成中の相棒 "+width+(reduced?" 動き軽減":""), async
   await readable(saved);
   await capture(page,"created-"+shot);
   await field.fill("ありがとう");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await expect(chat.locator(".hayate-answer")).toContainText("どういたしまして");
   expect(await gap()).toBeGreaterThanOrEqual(8);
 });

@@ -1,4 +1,4 @@
-import { finishOf, gatewayModel, usageOf, type AdviceObserver } from "../ai-usage.ts";
+import { finishOf, gatewayModel, thinkingConfig, usageOf, type AdviceObserver } from "../ai-usage.ts";
 import { isRoutingDecision, routingTopics, type IntakeAdvisor } from "./routing.ts";
 
 type GatewayConfig = Readonly<{ model: string; geminiApiKey: string }>;
@@ -90,6 +90,7 @@ export function createGeminiGatewayAdvisor(config: GatewayConfig, send: GatewayR
         contents: [{ role: "user", parts: [{ text: JSON.stringify({ topics, candidates }) }] }],
         generationConfig: {
           candidateCount: 1,
+          thinkingConfig,
           maxOutputTokens: 1024,
           responseMimeType: "application/json",
           responseSchema: {
