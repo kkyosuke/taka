@@ -155,10 +155,19 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     memory = { summary, consumed };
     history = history.slice(consumed);
   }
-  const contents: Content[] = [{ role: "user", parts: [{
-    text: JSON.stringify({ summary, history, name, screen, today: jstDate(now), timeZone: "Asia/Tokyo",
-      ...(projectId ? { projectScoped: true } : {}), focus, question }),
-  }, ...images] }];
+  // Replay completed text turns in their original order so a follow-up extends
+  // the previous prompt. The server supplies roles and never replays tool calls.
+  const contents: Content[] = [];
+  const context = { summary, name, screen, today: jstDate(now), timeZone: "Asia/Tokyo",
+    ...(projectId ? { projectScoped: true } : {}) };
+  function userText(question: string, focus?: string) {
+    return { text: JSON.stringify({ ...(!contents.length && context), question, focus }) };
+  }
+  for (const turn of history) {
+    contents.push({ role: "user", parts: [userText(turn.question)] },
+      { role: "model", parts: [{ text: turn.answer }] });
+  }
+  contents.push({ role: "user", parts: [userText(question, focus), ...images] });
   const extra = memory ? { memory } : {};
   let view;
   for (let step = 0; step < 4; step++) {

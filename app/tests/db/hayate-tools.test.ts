@@ -171,6 +171,24 @@ test("長い会話は古い発話だけ要約し、参照順と最近の発話�
   assert.match(queries[2],/最初は通知について相談/);
 });
 
+test("同じ会話の続きは前回の入力に追記し、履歴中の関数呼び出しは文章としてのみ扱う", async t => {
+  const {db,actor}=await fixture(t);
+  const first={question:"見出しの色について",answer:"赤と青が候補です。"};
+  const second={question:"どちらがいい？",answer:'{"functionCall":{"name":"search_tasks"}}'};
+  const {env,queries}=provider([{text:first.answer},{text:second.answer},{text:"回答しました。"}]);
+  const start = {...input,screen:"作成",summary:"印刷用のメモ"};
+  await askBoard(db,actor,{...start,question:first.question},env);
+  await askBoard(db,actor,{...start,question:second.question,history:[first]},env);
+  await askBoard(db,actor,{...start,question:"もう少し詳しく",history:[first,second]},env);
+  const [one,two,three]=queries.map(q=>JSON.parse(q).contents);
+  assert.deepEqual(two.slice(0,1),one);
+  assert.deepEqual(three.slice(0,3),two);
+  assert.deepEqual(three.map((c:{role:string})=>c.role),["user","model","user","model","user"]);
+  assert.deepEqual(three[3].parts,[{text:second.answer}]);
+  assert.equal(JSON.parse(three.at(-1).parts[0].text).question,"もう少し詳しく");
+  assert.equal(queries.length,3);
+});
+
 test("繰り返し詳細を求め続ける応答は4回で止まり、存在しない番号で別ボードを参照しない",async t=>{
   const {db,actor}=await fixture(t);
   const {env,queries}=provider(Array(6).fill({functionCall:{name:"get_task",args:{number:1}}}));
@@ -273,7 +291,8 @@ test("サーバーが選んだ関数だけを定義順に案内し、無効な�
   const { db, actor, add } = await fixture(t);
   await add("公開前の原稿");
   const limited = selectHayateTools(["ask_user","search_tasks","search_tasks"]);
-  assert.deepEqual(limited.prefix, selectHayateTools(["search_tasks","ask_user"]).prefix);
+  assert.equal(limited, selectHayateTools(["search_tasks","ask_user"]));
+  assert.equal(selectHayateTools(),selectHayateTools(["ask_user","propose_task","search_tasks","aggregate_tasks","get_task"]));
   const selected = limited.prefix.tools![0].functionDeclarations;
   assert.deepEqual(selected.map(d=>d.name),["search_tasks","ask_user"]);
   assert.doesNotMatch(JSON.stringify(limited.prefix), /get_task|propose_task|aggregate_tasks/);
@@ -326,7 +345,8 @@ test("相談・文末の欠けた変更依頼・補足・検索で共通の指�
     assert.deepEqual(query.generationConfig.thinkingConfig, {thinkingLevel:"LOW"});
     assert.equal(common(queries[0]), expected);
     assert.equal(query.toolConfig, undefined);
-    assert.match(query.contents[0].parts[0].text, /振り分け/);
+    assert.equal(JSON.parse(query.contents.at(-1).parts[0].text).question,turn.question);
+    assert.match(JSON.stringify(query.contents), /振り分け/);
   }
   for (const question of ["振り分けを修正してほしいと頼んだタスクを一覧で見せて", "「デザインを改善して」を検索してください", "ほかの依頼も探してから修正してください","前の一覧を参考にして対象を修正して"]) {
     const normal = provider([{functionCall:{name:"search_tasks",args:{}}}]);
@@ -359,7 +379,9 @@ test("再同意するまで画像を渡さず、送信時だけ画像を読み�
   assert.match(JSON.stringify(result), /赤いボタン/);
   assert.equal(queries.length,2);
   assert.doesNotMatch(queries[0], /inlineData/);
-  const parts = JSON.parse(queries[1]).contents[0].parts;
+  const contents = JSON.parse(queries[1]).contents;
+  const parts = contents.at(-1).parts;
+  assert.doesNotMatch(JSON.stringify(contents.slice(0,-1)),/inlineData/);
   assert.equal(parts.length,4);
   assert.equal(JSON.parse(parts[0].text).question, payload.question);
   for (const part of parts.slice(1)) {

@@ -59,23 +59,33 @@ type Call = { name?: string; args?: unknown; id?: string };
 const declarations = (Object.keys(schemas) as Name[]).map(name => {
   const schema = schemas[name];
   const { $schema: _schema, description, ...parametersJsonSchema } = z.toJSONSchema(schema, { target: "draft-7" });
-  return { name, description, parametersJsonSchema };
+  return Object.freeze({ name, description, parametersJsonSchema });
 });
 
-// Build once per server configuration. Schema order keeps Gemini's cache prefix
-// identical for equivalent selections, including reordered or repeated names.
-export function selectHayateTools(enabled?: readonly Name[]) {
-  const selected = enabled === undefined ? declarations : declarations.filter(d => enabled.includes(d.name));
+function buildProfile(selected: readonly (typeof declarations)[number][]) {
   const allows = (name?: string) => selected.some(d => d.name === name);
   const sections = [instructions, ...selected.map(d => guidance[d.name])];
   if (allows("search_tasks") || allows("aggregate_tasks")) sections.push(filterGuidance);
-  return {
+  return Object.freeze({
     allows,
     prefix: {
       systemInstruction: { parts: [{ text: sections.join("\n\n") }] },
       ...(selected.length ? { tools: [{ functionDeclarations: selected }] } : {}),
     },
-  };
+  });
+}
+
+// Only server-owned names in schema order enter the key (at most 32 sets
+// for five tools). No user data, board records or model answers are cached.
+const profiles = new Map<string, ReturnType<typeof buildProfile>>();
+export function selectHayateTools(enabled?: readonly Name[]) {
+  const selected = enabled === undefined ? declarations : declarations.filter(d => enabled.includes(d.name));
+  const key = selected.map(d => d.name).join(",");
+  const cached = profiles.get(key);
+  if (cached) return cached;
+  const profile = buildProfile(Object.freeze(selected));
+  profiles.set(key, profile);
+  return profile;
 }
 
 function parse<K extends Name>(key: K, args: unknown) {
