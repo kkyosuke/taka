@@ -728,6 +728,65 @@ function hayateAttachmentDraft(form) {
   };
 }
 
+function crossesAskPull(distance, height) {
+  return distance >= Math.min(120, height * .16);
+}
+
+// Only the non-interactive part of the phone header owns this gesture.
+function bindAskPull(dialog, available, release) {
+  const header = dialog.querySelector("header");
+  const screen = matchMedia("(max-width:600px)");
+  const events = new AbortController();
+  let drag, motion;
+  function settle(close = false) {
+    const distance = drag?.distance;
+    drag = null;
+    dialog.style.removeProperty("translate");
+    if (!distance) return;
+    const target = close ? window.innerHeight : 0;
+    if (reducedMotion.matches) {
+      if (close) dialog.close();
+      return;
+    }
+    motion = dialog.animate([{ translate:"0 " + distance + "px" }, { translate:"0 " + target + "px" }],
+      { duration:close ? 210 : 170, fill:close ? "forwards" : "none", easing:"cubic-bezier(.2,.7,.25,1)" });
+    motion.onfinish = () => {
+      if (close) dialog.close();
+      else motion = null;
+    };
+  }
+  document.addEventListener("pointerdown", event => {
+    if (drag) settle();
+    if (motion || event.pointerType !== "touch" || !event.isPrimary || !screen.matches ||
+        !header.contains(event.target) || event.target.closest("button, details, a") ||
+        event.clientX < 28 || event.clientX > innerWidth - 28 || !available()) return;
+    header.setPointerCapture(event.pointerId);
+    drag = { id:event.pointerId, x:event.clientX, y:event.clientY, distance:0 };
+  }, { capture:true, signal:events.signal });
+  header.onpointermove = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = Math.abs(event.clientX - drag.x);
+    const dy = event.clientY - drag.y;
+    if (!drag.distance && Math.hypot(dx, dy) < 6) return;
+    if (!available() || (!drag.distance && dy <= dx)) return settle();
+    drag.distance = Math.max(0, dy);
+    dialog.style.translate = "0 " + drag.distance + "px";
+  };
+  header.onpointerup = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!screen.matches || !available() || !crossesAskPull(drag.distance, innerHeight)) return settle();
+    release(settle);
+  };
+  header.onpointercancel = header.onlostpointercapture = event => {
+    if (event.pointerId === drag?.id) settle();
+  };
+  dialog.addEventListener("close", event => {
+    if (event.target !== dialog) return;
+    events.abort();
+    motion?.cancel();
+  });
+}
+
 function openHayate(orb = null) {
   const companion = window.takaCompanion.current;
   const screen = detailIsOpen() ? "タスク詳細" : currentPage === "settings" ? "設定" : pages[currentPage];
@@ -868,6 +927,19 @@ function openHayate(orb = null) {
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
+  bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing &&
+    !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, [aria-expanded=true]") &&
+    !document.querySelector("dialog[open]:not(.hayate-ask)"), settle => {
+      if (hasDraft()) {
+        settle();
+        requestDismiss();
+        return;
+      }
+      returning = true;
+      generation++;
+      form.inert = section.inert = true;
+      settle(true);
+    });
   function syncSubmit() {
     submit.disabled = sending || field.readOnly || composing || !field.value.trim();
   }
@@ -1147,6 +1219,8 @@ function openHayate(orb = null) {
     dialog.remove();
     window.takaTodoFlight?.resumeLoading();
   };
+  // Native dialog focus restoration needs a focusable origin even on touch.
+  if (orb) orb.closest("a")?.focus({ preventScroll:true });
   dialog.showModal();
   const snapshot = liveBoard.overview();
   if (snapshot) showProjects(snapshot);

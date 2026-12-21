@@ -731,3 +731,11 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-discard::backdrop { background:#091b3a66; backdrop-filter:blur(3px); }
 .hayate-discard h3 { text-align:center; font-size:17px; margin:0 0 18px; }
 .hayate-ask .hayate-discard .hayate-task-choices button { font-size:14px; }
+
+@media (max-width:600px) {
+  .hayate-ask header { touch-action:pan-x pinch-zoom; user-select:none; }
+  .hayate-ask header::before {
+    content:""; position:absolute; top:4px; left:calc(50% - 17px);
+    width:34px; height:4px; border-radius:4px; background:currentColor; opacity:.35;
+  }
+}

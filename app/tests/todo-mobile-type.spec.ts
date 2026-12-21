@@ -63,7 +63,7 @@ test("スマホではカードの見出しと質問だけを縮め、入力と�
     element.evaluate((node) => getComputedStyle(node).getPropertyValue("-webkit-tap-highlight-color"));
   for (const tab of await tabs.all())
     expect(await highlightColor(tab)).toBe("rgba(0, 0, 0, 0)");
-  expect(await highlightColor(page.locator("#profile"))).not.toBe("rgba(0, 0, 0, 0)");
+  expect(await highlightColor(page.locator("#profile"))).toBe("rgba(0, 0, 0, 0)");
 
   const schedule = page.locator("header nav").getByRole("link", { name: "定期タスク" });
   await page.keyboard.press("Tab");

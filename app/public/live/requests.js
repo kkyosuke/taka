@@ -51,7 +51,7 @@ function editRequest(projects, task, parentId, createHost) {
     <div data-detailed-fields>
     <label>タイトル${fromMobileAdd ? ' <small class="required-mark" aria-hidden="true">必須</small>' : ""}<input aria-label="タイトル" required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
     <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
-    ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
+    ${fromMobileAdd || task ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
     <label>プロジェクト${optional}<select name="projectId"><option value="">タグなし</option></select></label>
     ${task ? "" : `<label>担当 AI${optional}<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
@@ -60,7 +60,7 @@ function editRequest(projects, task, parentId, createHost) {
       <label>${task ? '<span class="request-plan-caption">優先度</span>' : "優先度"}<select name="priority"></select></label>
       <label>${task ? '<span class="request-plan-caption">期限 <small>日本時間</small></span>' : '期限 <small>日本時間</small>'}<input type="date" name="dueOn" max="9999-12-31"></label>
     </div>
-    ${fromMobileAdd ? "</div>" : ""}
+    ${fromMobileAdd || task ? "</div>" : ""}
     <details class="task-links" ${parentId || task?.parentId || task?.dependencyIds.length ? "open" : ""}>
       <summary>${icon("M5 3h6v6H5zM8 9v8h5M13 14h6v6h-6z")}親タスク・先行タスク<span class="link-count" hidden></span>${arrow}</summary>
       <label>親タスク<select name="parentId"><option value="">なし</option></select></label>
