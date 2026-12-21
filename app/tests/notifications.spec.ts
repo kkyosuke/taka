@@ -1,14 +1,58 @@
 import { test, expect } from "@playwright/test";
 import { readFile, readdir } from "node:fs/promises";
-import { login, agentClient, registerAgent } from "./task-client";
+import { login, loginByAPI, agentClient, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.48" } });
+const endpoint = "/api/tasks/notifications";
+const channels = endpoint + "/channels";
+const batch = "/api/internal/notifications";
+const mute = { channel: "email", enabled: false };
+
+test("通知設定と一括配信は未認証・AI・別オリジンや他人の ID を拒否する", { tag: "@api" }, async ({ request, baseURL }) => {
+  expect((await request.get(endpoint)).status()).toBe(401);
+  expect((await request.get(channels)).status()).toBe(401);
+  await loginByAPI(request, "notification-access@example.test");
+  const { token } = await registerAgent({ request }, "Codex");
+  const api = agentClient({ request }, token);
+  const push = { channel: "push", topic: "question", enabled: false };
+  await api("/notifications/channels", undefined, 403);
+  for (const data of [push, mute]) {
+    await api("/notifications/channels", data, 403, "PATCH");
+    expect((await request.patch(channels, {
+      headers: { origin: "https://other.example" }, data,
+    })).status()).toBe(403);
+    expect((await request.patch(channels, {
+      headers: { origin: baseURL! }, data: { ...data, userId: "another-owner" },
+    })).status()).toBe(400);
+  }
+  await api("/notifications", undefined, 403);
+  await api(
+    "/notifications",
+    { topic: "question", enabled: false },
+    403,
+    "PATCH",
+  );
+  expect(
+    (
+      await request.patch(endpoint, {
+        headers: { origin: "https://other.example" },
+        data: { topic: "question", enabled: false },
+      })
+    ).status(),
+  ).toBe(403);
+  expect((await request.post(batch)).status()).toBe(401);
+  expect(
+    (
+      await request.post(batch, {
+        headers: { authorization: "Bearer " + token },
+      })
+    ).status(),
+  ).toBe(401);
+});
+
 test("スマホとPCで通知設定を共有し、AIの質問メールから詳細に移動する", async ({
   page,
 }) => {
-  const endpoint = "/api/tasks/notifications";
-  const channels = endpoint + "/channels";
-  const batch = "/api/internal/notifications";
   const address = "notify@example.test";
   const dir = process.env.TAKA_TEST_DIR + "/notifications";
   const mailbox = async () => {
@@ -26,46 +70,9 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
     expect(result.status()).toBe(200);
     return result.json();
   };
-  expect((await page.request.get(endpoint)).status()).toBe(401);
-  expect((await page.request.get(channels)).status()).toBe(401);
   await login(page, address);
   const { token } = await registerAgent(page, "Codex");
   const api = agentClient(page, token);
-  const push = { channel: "push", topic: "question", enabled: false };
-  const mute = { channel: "email", enabled: false };
-  await api("/notifications/channels", undefined, 403);
-  for (const data of [push, mute]) {
-    await api("/notifications/channels", data, 403, "PATCH");
-    expect((await page.request.patch(channels, {
-      headers: { origin: "https://other.example" }, data,
-    })).status()).toBe(403);
-    expect((await page.request.patch(channels, {
-      headers: { origin: new URL(page.url()).origin }, data: { ...data, userId: "another-owner" },
-    })).status()).toBe(400);
-  }
-  await api("/notifications", undefined, 403);
-  await api(
-    "/notifications",
-    { topic: "question", enabled: false },
-    403,
-    "PATCH",
-  );
-  expect(
-    (
-      await page.request.patch(endpoint, {
-        headers: { origin: "https://other.example" },
-        data: { topic: "question", enabled: false },
-      })
-    ).status(),
-  ).toBe(403);
-  expect((await page.request.post(batch)).status()).toBe(401);
-  expect(
-    (
-      await page.request.post(batch, {
-        headers: { authorization: "Bearer " + token },
-      })
-    ).status(),
-  ).toBe(401);
   // Each dispatch handles at most five jobs from the shared E2E database.
   await expect
     .poll(async () => {

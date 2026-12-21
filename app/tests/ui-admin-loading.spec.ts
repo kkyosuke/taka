@@ -1,23 +1,13 @@
 import { test, expect } from "@playwright/test";
-import { authenticate } from "./task-client";
+import { loginByAPI } from "./task-client";
 
 test.use({ viewport: { width: 1366, height: 930 } });
 
 test("管理画面は固定部分を先に表示し、絞り込み・再試行中も操作できる", async ({
   page,
 }) => {
-  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.99" });
-  await authenticate(page, "operator@example.test");
+  await loginByAPI(page.request, "operator@example.test");
   const title = page.getByRole("heading", { level: 1 });
-  await expect(title).toHaveText(
-    /アカウント設定|ご利用前の確認|改定内容のご確認/,
-  );
-  if ((await title.textContent()) !== "アカウント設定") {
-    for (const checkbox of await page.getByRole("checkbox").all())
-      await checkbox.check();
-    await page.getByRole("button", { name: "同意して続ける" }).click();
-    await expect(title).toHaveText("アカウント設定");
-  }
   await page.request.get("/admin");
   const { actor } = await (
     await page.request.get("/api/admin?section=users")

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
 
-test("認証付き定期生成 API は失敗を分離し、ページを継続・再送できる", async ({ request }) => {
+test("認証付き定期生成 API は失敗を分離し、ページを継続・再送できる", { tag: "@api" }, async ({ request }) => {
   const date = "2020-01-02";
   const start = Date.parse(date + "T00:00:00+09:00");
   const endpoint = "/api/internal/schedules";

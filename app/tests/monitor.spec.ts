@@ -1,24 +1,11 @@
 import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
-import { expect, test, type Page } from "@playwright/test";
-import { authenticate } from "./task-client";
+import { expect, test } from "@playwright/test";
+import { loginByAPI } from "./task-client";
 import { capture } from "./workflow";
 
-async function operator(page:Page, ip:number) {
-  await page.setExtraHTTPHeaders({"x-forwarded-for":"192.0.2."+ip});
-  await authenticate(page,"operator@example.test");
-  const title=page.getByRole("heading",{level:1});
-  await expect(title).toHaveText(/アカウント設定|ご利用前の確認|改定内容のご確認/);
-  if ((await title.textContent()) !== "アカウント設定") {
-    // A previous legal revision can require consent to only one document.
-    for (const box of await page.getByRole("checkbox").all()) await box.check();
-    await page.getByRole("button",{name:"同意して続ける"}).click();
-    await expect(title).toHaveText("アカウント設定");
-  }
-}
-
 test("質問失敗時の番号で障害を調査し、会話本文をログに残さない",async ({page})=>{
-  await operator(page,191);
+  await loginByAPI(page.request, "operator@example.test");
   await page.route("**/api/tasks/board",async route=>{
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),hayateUsesGemini:true}});
@@ -51,7 +38,7 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
 });
 
 test("管理画面で定期処理と返信後の再開待ちを確認できる",async ({page})=>{
-  await operator(page,192);
+  await loginByAPI(page.request, "operator@example.test");
   await page.goto("/admin");
   const panel=page.locator(".operations");
   await expect(panel).toContainText("通知配信");
@@ -67,7 +54,7 @@ test("管理画面で定期処理と返信後の再開待ちを確認できる",
 
 test("端末の改善統計は任意で質問を含まず、閉じたら選択をリセットする",async ({page})=>{
   await stubHayate(page);
-  await operator(page,193);
+  await loginByAPI(page.request, "operator@example.test");
   const samples:Record<string,unknown>[]=[];
   page.on("request",r=>{if (r.url().endsWith("/api/tasks/signal")) samples.push(r.postDataJSON());});
   await page.goto("/");
@@ -141,7 +128,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
 });
 
 test("相談と担当振り分けの概算を単価から別々に試算する",async ({page})=>{
-  await operator(page,194);
+  await loginByAPI(page.request, "operator@example.test");
   await page.route("**/api/admin?section=dashboard*",async route=>{
     const response=await route.fetch();
     const json=await response.json();
@@ -167,7 +154,7 @@ test("相談と担当振り分けの概算を単価から別々に試算する",
 });
 
 test("通知処理と独立して異常と復旧を表示し、監視取得失敗は不明にする",async ({page})=>{
-  await operator(page,195);
+  await loginByAPI(page.request, "operator@example.test");
   let phase=0;
   await page.route("**/api/admin?section=alerts",async route=>{
     if (phase===2) return route.fulfill({status:503,json:{}});

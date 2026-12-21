@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login } from "./task-client";
+import { loginByAPI } from "./task-client";
 
 test.describe("スマホの新規依頼", () => {
   test.use({
@@ -14,7 +14,7 @@ test.describe("スマホの新規依頼", () => {
   ]) {
     test(`${width}px の「${name}」は入力欄を触るまで編集フォーカスしない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      await login(page, `request-focus-${width}@example.test`);
+      await loginByAPI(page.request, `request-focus-${width}@example.test`);
       await page.goto(route);
       const trigger = page.getByRole("link", { name, exact: true });
       const editor = page.locator("#page-create");
@@ -76,7 +76,7 @@ test.describe("スマホの新規依頼", () => {
 test("PCはタイトルから入力でき、Tab移動とEscapeで開いたボタンへ戻る", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.244" });
   await page.setViewportSize({ width: 1280, height: 850 });
-  await login(page, "request-focus-desktop@example.test");
+  await loginByAPI(page.request, "request-focus-desktop@example.test");
   await page.goto("/#tasks");
   const trigger = page.getByRole("button", { name: "依頼する", exact: true });
   await expect(trigger).toBeEnabled();
@@ -95,7 +95,7 @@ test("作成への直リンクは他のページを覆わず、保存前のス�
   await page.setViewportSize({ width: 390, height: 660 });
   // Keep the direct-entry signup separate from the CI suite’s shared OTP throttle.
   await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.190" });
-  await login(page, "request-direct-create@example.test");
+  await loginByAPI(page.request, "request-direct-create@example.test");
   await page.goto("/#create");
   const create = page.locator("#page-create");
   const nav = page.getByRole("navigation", { name: "メイン" });

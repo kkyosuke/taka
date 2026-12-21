@@ -1,12 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
-// Keep the independent synthetic sign-ins off the shared localhost auth rate-limit bucket.
-test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.221" } });
-
-test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, browser, baseURL }) => {
-  await login(page, "attachment-owner@example.test");
+test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, request, baseURL }) => {
+  await loginByAPI(page.request, "attachment-owner@example.test");
   const agent = await registerAgent(page, "添付確認");
   const { id } = await agentClient(page, agent.token)("", { title: "合成ファイル添付" }, 201);
   const path = "/api/tasks/" + id + "/attachments";
@@ -23,7 +20,6 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
 
   await page.setViewportSize({ width: 320, height: 650 });
   await page.goto("/#tasks/" + id);
-  await page.reload();
   const section = page.getByRole("region", { name: "添付ファイル" });
   const input = section.getByLabel("ファイルを選ぶ");
   const submit = section.getByRole("button", { name: "添付する" });
@@ -87,14 +83,11 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(directTab.locator("script, img, form")).toHaveCount(0);
   await directTab.close();
 
-  const guest = await browser.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.222" } });
-  const guestPage = await guest.newPage();
-  expect((await guestPage.request.get(direct)).status()).toBe(401);
-  await login(guestPage, "attachment-foreign@example.test");
-  expect((await guestPage.request.get(path)).status()).toBe(404);
-  expect((await guestPage.request.get(direct)).status()).toBe(404);
-  expect((await guestPage.request.delete(direct, { headers: { origin } })).status()).toBe(404);
-  await guest.close();
+  expect((await request.get(direct)).status()).toBe(401);
+  await loginByAPI(request, "attachment-foreign@example.test");
+  expect((await request.get(path)).status()).toBe(404);
+  expect((await request.get(direct)).status()).toBe(404);
+  expect((await request.delete(direct, { headers: { origin } })).status()).toBe(404);
 
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.reload();

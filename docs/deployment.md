@@ -114,11 +114,11 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## CI の検証
 
-PR、main への push、手動の `preview` と `up` では次のジョブを並列に開始する。ブランチ保護の必須チェックは引き続き `verify`。失敗・キャンセル・スキップがあると `verify` は通らず、デプロイに進まない。手動の `gateway-check` は疎通確認だけを行う。
+`plan` が[テスト方針](testing.md#pr-の検証範囲)に沿って PR の検証範囲を決め、対象のジョブを並列に開始する。main への push、手動の `preview` と `up` は常に全件実行する。ブランチ保護では `verify` を必須にする。計画や検証の失敗・キャンセル・予定外のスキップがあると `verify` は通らず、デプロイに進まない。手動の `gateway-check` は疎通確認だけを行う。
 
 | ジョブ | 検証内容 |
 | --- | --- |
-| `checks` | Lint、型、単体・結合テスト、ビルド、ローカル D1 移行、Worker のビルドとテスト、dev・prd のローカル Pulumi プレビュー |
+| `checks` | Lint、型、単体・結合テスト、ビルド、ローカル D1 移行、Worker のビルドとテスト、dev・prd のローカル Pulumi プレビュー、配布ファイルの確認。`no-browser` の場合は Playwright の `@api` も実行 |
 | `mutations` | アプリ、MCP、インフラのミューテーションテスト |
 | `e2e` | Playwright がテストファイルを4組に分け、組ごとに別のランナーで実行する。SQLite とテストメールを共有するため、各組の中は1ワーカーで実行する |
 
@@ -129,6 +129,8 @@ PR、main への push、手動の `preview` と `up` では次のジョブを並
 ## リリース
 
 - PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。
+- `checks` は検証した `app/.open-next/upload/worker.js`、`app/.open-next/assets`、`cron/dist/index.js`、`infra/dist/index.js` だけを `release.tar` にまとめる。PR では内容の照合まで行う。push と手動の差分確認・反映では GitHub Actions に7日間保存する。秘密情報は各環境の反映時に渡す。
+- `deploy` と `deploy_prd` は `verify` が渡す同一実行の成果物 ID で取得し、ダイジェストを照合して展開する。ID の欠落・取得失敗・不一致では反映を中止する。期限切れならブランチの先頭を確認して **Re-run all jobs** で検証からやり直す。手動実行は実行ごとに新たに検証する。
 - main への次の push で、前の push の検証をジョブ・E2E の組ごとにキャンセルする。PR、**Run workflow**、**Re-run jobs** の検証は実行 ID ごとに分け、古い実行の再試行でも最新の検証を止めない。
 - `deploy` と `deploy_prd` は手動実行と同じ環境別の排他制御を使う。各環境で実行中の1件は中断せず、待機中は最後にキューに入った1件だけを残す。反映直前にブランチの先頭が変わっていれば **Deployment superseded** としてスキップする。
 - 初回構築や手動の差分確認は GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。

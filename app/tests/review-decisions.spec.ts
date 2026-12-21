@@ -3,11 +3,11 @@ import { resolve } from "node:path";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.186" } });
 
-test("Todo と詳細では、人が明示的に送信した確認結果だけを記録する", async ({ page, browser, baseURL }) => {
+test("Todo と詳細では、人が明示的に送信した確認結果だけを記録する", async ({ page, request, baseURL }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await login(page, "review-decisions@example.test");
   const agent = await registerAgent(page, "確認結果のテスト");
@@ -52,18 +52,12 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   await expect(send).toBeEnabled();
   expect((await api(path)).version).toBe(5);
   await api(path + "/replies", { version: 5, questionId: q.latestEventId, reviewDecision: "approve" }, 403);
-  const foreign = await browser.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.187" } });
-  try {
-    const other = await foreign.newPage();
-    await login(other, "review-decisions-other@example.test");
-    const denied = await other.request.post("/api/tasks" + path + "/replies", {
-      headers: { origin: new URL(other.url()).origin },
-      data: { version: 5, questionId: q.latestEventId, reviewDecision: "approve" },
-    });
-    expect(denied.status()).toBe(404);
-  } finally {
-    await foreign.close();
-  }
+  await loginByAPI(request, "review-decisions-other@example.test");
+  const denied = await request.post("/api/tasks" + path + "/replies", {
+    headers: { origin: baseURL! },
+    data: { version: 5, questionId: q.latestEventId, reviewDecision: "approve" },
+  });
+  expect(denied.status()).toBe(404);
   await send.click();
   await expect(todo.locator("form")).toHaveCount(0);
   expect(await api(path)).toMatchObject({ status: "waiting_for_input", latestKind: "reply", reviewDecision: "approve" });
