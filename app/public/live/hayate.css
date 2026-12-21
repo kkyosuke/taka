@@ -347,6 +347,22 @@ nav .home-icon.asking .ask-ring { display:block; }
 @media (max-width:600px) {
   .hayate-ask dialog.hayate-task-confirm { margin-bottom:max(12px,env(safe-area-inset-bottom)); }
 }
+/* Keep the courier outside the sheet before the user starts a submission.
+   Scroll the brief, leaving the actions and the attachment buttons stationary. */
+@media (min-height:480px) and (max-width:600px) {
+  .hayate-ask dialog.hayate-task-confirm {
+    max-height:calc(100dvh - 76px - max(12px,env(safe-area-inset-bottom)));
+  }
+}
+@media (min-height:480px) and (min-width:601px) {
+  .hayate-ask dialog.hayate-task-confirm { max-height:calc(100dvh - 152px); }
+}
+@media (max-height:680px) {
+  .hayate-ask dialog.hayate-task-confirm { padding-block:10px 12px; }
+  .hayate-task-confirm .hayate-proposal-label { margin-bottom:6px; }
+  .hayate-task-confirm .hayate-task-snapshot dd:first-of-type { margin-bottom:8px; }
+  .hayate-ask .hayate-answer .hayate-proposal-question { margin-block:10px 6px; padding-top:8px; }
+}
 @media (prefers-reduced-motion:no-preference) {
   .hayate-task-confirm[open]:not([data-send-swipe]) { transition:translate .18s ease-out; }
   .hayate-task-confirm[open] { animation:hayate-sheet-in .18s ease-out; }
