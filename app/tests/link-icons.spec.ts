@@ -73,5 +73,5 @@ test("夜のハヤテは本文をリンク化せず、URLの横にだけアイ�
   await expect(prompt.locator("svg.web-link")).toHaveCount(1);
   await expect(prompt.locator("svg.github-link,img,a")).toHaveCount(0);
   await expect(dialog.locator(".hayate-chat-history svg.github-link")).toHaveCount(1);
-  await expect(reply).toHaveText(answer);
+  await expect(reply).toHaveText([answer, answer]);
 });
