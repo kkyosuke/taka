@@ -166,8 +166,9 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     const courier = modal.locator(".hayate-delivery[data-carrying]");
     await expect(courier).toBeVisible();
     const seek = (ms:number) => modal.evaluate((el,ms) => {
-      const animations = el.getAnimations({subtree:true}).filter(a => a.id.endsWith("-delivery") ||
-        (a instanceof CSSAnimation && a.animationName === "hayate-paper"));
+      // Seek the 180ms turn from the lap as well as the sheet and courier.
+      // Otherwise a fast runner can measure a 440ms grip on a still-turning bird.
+      const animations = el.getAnimations({subtree:true});
       for (const a of animations) { a.pause(); a.currentTime = ms; }
       return animations.filter(a => a.id.endsWith("-delivery")).length;
     },ms);
