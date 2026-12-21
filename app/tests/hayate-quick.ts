@@ -12,8 +12,8 @@ export async function openHayateShortcut(page: Page) {
   }
 }
 
-export async function openHayate(page: Page, viaOrb = true) {
-  const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
+export async function openHayate(page: Page, viaOrb = true, name = "ハヤテ") {
+  const dialog = page.getByRole("dialog", { name: name + "に聞く" });
   if (viaOrb) {
     const orb = page.locator("nav .home-icon");
     const box = (await orb.boundingBox())!;
