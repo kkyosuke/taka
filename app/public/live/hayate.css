@@ -515,12 +515,12 @@ nav .home-icon.asking .ask-ring { display:block; }
   background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
 }
 .hayate-attach-button svg { width:20px; height:20px; }
-.hayate-attach-list,.hayate-attach-note,.hayate-attach-error { grid-column:1/-1; margin:0; }
+.hayate-attach-list,.hayate-attach-error { grid-column:1/-1; margin:0; }
 .hayate-attach-list:not([hidden]) {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr)); gap:6px; padding:0; list-style:none;
 }
 .hayate-attach-list li {
-  display:grid; grid-template-columns:24px minmax(0,1fr) 44px; align-items:center; gap:6px; min-width:0;
+  display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:6px; min-width:0;
   padding-inline-start:6px; border-radius:var(--hayate-control-radius,14px);
   background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
 }
@@ -530,5 +530,33 @@ nav .home-icon.asking .ask-ring { display:block; }
   width:44px; min-width:44px; height:44px; padding:0; background:none; color:inherit;
   border-radius:var(--hayate-control-radius,14px); font-size:20px;
 }
-.hayate-attach-note,.hayate-attach-error { padding:2px 8px 4px; font-size:12px; }
+.hayate-attach-error { padding:2px 8px 4px; font-size:12px; }
 .hayate-attach-error { font-weight:700; }
+
+.hayate-ask form .hayate-attach-list .hayate-mark-button {
+  display:flex; gap:6px; align-items:center; justify-content:start; width:100%; min-width:0;
+}
+.hayate-mark-button::after { content:"✎"; font-size:16px; }
+.hayate-markup {
+  width:min(94vw,720px); max-width:none; max-height:96dvh; margin:auto;
+  padding:14px; border:0; border-radius:20px; background:#f7faff; color:#132f60;
+}
+.hayate-markup::backdrop { background:#091935c9; }
+.hayate-markup h2 { margin:0; font-size:18px; }
+.hayate-markup p { margin:4px 0; font-size:14px; }
+.hayate-markup canvas {
+  display:block; margin:14px auto; max-width:100%; max-height:max(100px,calc(94dvh - 168px));
+  background:white; box-shadow:0 1px 8px #14356820; touch-action:none; cursor:crosshair;
+}
+.hayate-markup div { display:flex; flex-wrap:wrap; gap:6px; }
+.hayate-markup button {
+  touch-action:manipulation;
+  min-height:44px; flex:auto; border-radius:12px; padding:6px;
+  font-size:14px; font-weight:bold; background:#e4edff; color:#174293;
+}
+.hayate-markup button:last-child { background:#1555ca; color:white; }
+.hayate-markup button:disabled { opacity:.5; }
+.hayate-attach-list li:only-child .hayate-mark-button::after {
+  content:"✎ 書き込む"; margin-inline-start:auto; white-space:nowrap; font-size:12px;
+}
+.hayate-mark-button:disabled::after { display:none; }
