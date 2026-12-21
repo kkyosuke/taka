@@ -50,7 +50,7 @@ select.taka-choice-source, select.taka-choice-source[hidden] + .taka-select { di
   width:100%; min-height:46px; height:auto; padding:8px 10px; justify-content:flex-start;
   margin:0; text-align:start; font:inherit; font-weight:500;
   background:var(--field,#fff); color:var(--bright,var(--ink,#143568)); border:1px solid var(--field-edge,#becfe7);
-  box-shadow:none; border-radius:12px;
+  box-shadow:none; border-radius:var(--request-control-radius,12px);
 }
 .taka-select.ask-project button[role=combobox]:disabled { cursor:default; opacity:.6; }
 .taka-select.ask-project button[role=combobox][aria-expanded=true] { border-color:var(--accent,#356ee7); }

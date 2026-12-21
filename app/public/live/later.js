@@ -156,12 +156,27 @@ function bindLater(cards, visible) {
     if (!skip) continue;
     skip.title = "長押しであとで確認";
     let timer, held;
-    const clear = () => clearTimeout(timer);
+    const clear = () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", interrupt, true);
+      skip.onpointermove = null;
+    };
+    function interrupt() {
+      held = true; // Also suppress the click from an interrupted touch.
+      clear();
+    }
     skip.onpointerdown = event => {
       if (event.button !== 0 || !event.isPrimary) return;
       held = false;
       clear();
+      if (event.pointerType === "touch") {
+        document.addEventListener("pointerdown", interrupt, true);
+        skip.onpointermove = move => {
+          if (!withinTodoHold(move.clientX - event.clientX, move.clientY - event.clientY)) interrupt();
+        };
+      }
       timer = setTimeout(() => {
+        clear();
         if (!skip.isConnected || skip.closest("[inert]")) return;
         held = true;
         window.takaPulse?.("hold");

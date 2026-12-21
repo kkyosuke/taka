@@ -3,6 +3,11 @@ const phone = matchMedia("(max-width: 800px)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const courier = document.querySelector("#courier").content.firstElementChild.cloneNode(true);
 // The orb and the courier need distinct SVG references even when hidden.
+// The Todo orb and the card's Skip button share one touch tolerance.
+function withinTodoHold(dx, dy) {
+  return Math.hypot(dx, dy) <= 14;
+}
+
 function setupTodoHawk(icon) {
   const companion = window.takaCompanion;
   if (companion) {
@@ -105,6 +110,12 @@ function setupTodoHawk(icon) {
     clearTimeout(hold);
     icon.classList.remove("asking");
   }
+  document.addEventListener("pointerdown", event => {
+    if (event.pointerType === "touch" && !event.isPrimary && icon.classList.contains("asking")) {
+      dragged = true;
+      cancelHold();
+    }
+  }, true);
   icon.addEventListener("pointerup", cancelHold);
   icon.addEventListener("pointercancel", cancelHold);
   icon.addEventListener("contextmenu", event => {
@@ -138,8 +149,19 @@ function setupTodoHawk(icon) {
   };
   icon.onpointermove = (event) => {
     if (!icon.hasPointerCapture(event.pointerId)) return;
-    if (Math.abs(event.clientY - startY) > 12) cancelHold();
-    if (!dragged && Math.abs(event.clientX - startX) < 6) return;
+    const dx = Math.abs(event.clientX - startX);
+    const dy = Math.abs(event.clientY - startY);
+    if (event.pointerType === "touch") {
+      if (withinTodoHold(dx, dy)) return;
+      if (dy > dx) {
+        dragged = true;
+        cancelHold();
+        return;
+      }
+    } else {
+      if (dy > 12) cancelHold();
+      if (!dragged && dx < 6) return;
+    }
     cancelHold();
     dragged = true;
     if (reducedMotion.matches) return;
