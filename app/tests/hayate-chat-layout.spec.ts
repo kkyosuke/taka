@@ -1,4 +1,5 @@
-import { openHayateShortcut } from "./hayate-quick";
+import { openHayate, openHayateShortcut } from "./hayate-quick";
+import { readable } from "./contrast";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { capture, setup } from "./workflow";
@@ -78,8 +79,9 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   expect(await bird.evaluate(el => el.getAnimations().some(a => a.id === "hayate-chat-shift"))).toBe(false);
 });
 
-test("初回はゆっくり移動し、星と点が回答中だけ動く。視差効果の軽減時は静止", async ({page})=>{
+test("初回はゆっくり移動し、相棒の横で点が回答中だけ動く。視差効果の軽減時は静止", async ({page})=>{
   await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
   await setup(page,"hayate-thinking");
   let release!:()=>void;
   const hold=new Promise<void>(resolve=>{ release=resolve; });
@@ -107,6 +109,9 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
     expect(initial).toContainEqual({id:"hayate-chat-shift",duration:920});
     expect(initial).toHaveLength(3);
     await expect(wait).toHaveText("ハヤテが考えています");
+    await expect(wait.locator("img")).toHaveAttribute("src", "/brand/mascot.svg");
+    await expect(wait.locator("img")).toHaveAttribute("alt", "");
+    await readable(wait.locator("b"));
     await expect(field).toHaveValue("");
     await expect(dialog.locator("form [type=submit]")).toBeDisabled();
     await expect(votes).toHaveCount(0);
@@ -141,4 +146,41 @@ test("初回はゆっくり移動し、星と点が回答中だけ動く。視�
   await expect(dialog).toHaveCount(0);
   await openHayateShortcut(page);
   expect(await enter()).toHaveLength(0);
+});
+
+test("Todo長押しから開いた会話の回答待ちは選択中の相棒を表示し、名前は一度だけ読み上げ対象にする", async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+    companion:"nagi", theme:"dark",
+  })));
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await setup(page,"todo-thinking-nagi");
+  await page.goto("/?thinking-nagi#todo");
+  const dialog = await openHayate(page, true, "ナギ");
+  const field = dialog.getByRole("textbox");
+  const answer = dialog.locator(".hayate-answer");
+  const wait = answer.locator(".hayate-thinking");
+  let release!:()=>void;
+  const hold = new Promise<void>(resolve => { release=resolve; });
+  await page.route("**/api/tasks/ask", async route => { await hold; await route.fallback(); }, {times:1});
+  try {
+    await field.fill("こんにちは");
+    await dialog.locator("form [type=submit]").tap();
+    await expect(wait).toHaveText("ナギが考えています");
+    await expect(answer).toHaveAttribute("aria-live","polite");
+    const icon = wait.locator("img");
+    await expect(icon).toHaveAttribute("src","/brand/nagi.svg");
+    await expect(icon).toHaveAttribute("alt","");
+    await expect.poll(() => icon.evaluate(img => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBeGreaterThan(0);
+    await expect(wait.getByRole("img")).toHaveCount(0);
+    await expect(wait).toMatchAriaSnapshot('- text: ナギが考えています');
+    await readable(wait.locator("b"));
+    expect(await wait.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(icon).toBeInViewport({ratio:1});
+    await capture(page,"thinking-nagi-320");
+    await page.setViewportSize({width:1280, height:850});
+    await expect(icon).toBeInViewport({ratio:1});
+    expect(await wait.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  } finally { release(); }
+  await expect(answer).toContainText("こんにちは！ナギです");
+  await expect(wait).toHaveCount(0);
 });

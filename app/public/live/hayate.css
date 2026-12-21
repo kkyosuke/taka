@@ -311,7 +311,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-vote-panel button { min-width:0; height:44px; padding:0 14px; font:inherit; font-weight:600; border-radius:12px; }
 .hayate-vote-panel [data-dismiss] { background:none; color:inherit; }
 
-/* Keep the status in the reply area; only the decorative lights move. */
+/* Keep the status in the reply area; only the decorative dots move. */
 .hayate-ask[data-conversation] .hayate-answer:has(.hayate-thinking) {
   width:fit-content; max-width:100%; padding:10px 16px 10px 10px;
 }
@@ -319,28 +319,13 @@ nav .home-icon.asking .ask-ring { display:block; }
   display:flex; align-items:center; gap:9px; min-height:32px; color:var(--accent,#2752a6);
 }
 .hayate-thinking b { font-size:14px; letter-spacing:.025em; font-weight:600; }
-.thinking-stars {
-  flex:none; position:relative; width:34px; height:34px; border-radius:50%;
-  background:radial-gradient(circle,#88caff66,transparent 70%);
-}
-.thinking-stars::before,.thinking-stars::after {
-  content:""; position:absolute; inset:7px 9px 4px 3px;
-  clip-path:polygon(50% 0,59% 25%,69% 37%,100% 50%,72% 60%,60% 73%,50% 100%,40% 73%,28% 60%,0 50%,31% 37%,41% 25%);
-  background:linear-gradient(145deg,#69d6ff 7%,#2374f4 55%,#7855ee);
-}
-.thinking-stars::after { inset:1px 1px auto auto; width:13px; height:13px; background:#f3ad19; }
+.hayate-thinking img { flex:none; object-fit:contain; }
 .thinking-dots { display:flex; gap:4px; flex:none; }
 .thinking-dots i { width:4px; height:4px; border-radius:50%; background:currentColor; }
 @media (prefers-reduced-motion:no-preference) {
-  .thinking-stars::before { animation:hayate-twinkle 2.4s ease-in-out infinite; }
-  .thinking-stars::after { animation:hayate-twinkle 2.4s -.95s ease-in-out infinite reverse; }
   .thinking-dots i { animation:hayate-thinking-dot 1.4s ease-in-out infinite; }
   .thinking-dots i:nth-child(2) { animation-delay:.16s; }
   .thinking-dots i:nth-child(3) { animation-delay:.32s; }
-}
-@keyframes hayate-twinkle {
-  0%,100% { transform:scale(.82) rotate(-12deg); opacity:.72; }
-  50% { transform:scale(1.09) rotate(10deg); opacity:1; }
 }
 @keyframes hayate-thinking-dot {
   0%,55%,100% { transform:translateY(1px); opacity:.36; }
