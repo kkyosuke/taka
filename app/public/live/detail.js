@@ -184,7 +184,7 @@ async function openTask(row, origin) {
         ${task.intakeRoutingReason && !task.hayateDecision?.reserved ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
         ${task.quickProjectReason && task.quickProjectReason !== task.hayateDecision?.reason && task.quickProjectReason !== task.intakeRoutingReason ? `<div><dt>分類理由</dt><dd>${escapeHtml(task.quickProjectReason)}</dd></div>` : ""}
-        ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${escapeHtml(task.projectName)}</dd></div>` : ""}
+        ${task.projectName ? `<div><dt>プロジェクト</dt><dd>${row.tag || escapeHtml(task.projectName)}</dd></div>` : ""}
         ${row.due ? `<div><dt>実行予定</dt><dd>${row.due}</dd></div>` : ""}
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>

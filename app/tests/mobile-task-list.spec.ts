@@ -1,9 +1,11 @@
+import { capture } from "./workflow";
+import { PNG } from "pngjs";
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.125" } });
 
-test("スマホのタスク本文は約3行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
+test("スマホのタスク本文は2行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   await login(page, "mobile-list-preview@example.test");
   const agent = await registerAgent(page, "モバイル本文の確認 AI");
@@ -32,7 +34,7 @@ test("スマホのタスク本文は約3行に収まり、展開すると本来�
     const excerpt = card.locator(".mobile-task-excerpt");
     expect(await excerpt.evaluate((node) =>
       node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)
-    )).toBeLessThanOrEqual(3.1);
+    )).toBeLessThanOrEqual(2.1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await card.locator("summary").focus();
     await page.keyboard.press("Enter");
@@ -57,4 +59,67 @@ test("スマホのタスク本文は約3行に収まり、展開すると本来�
   const desktop = page.locator("#board .card").filter({ has: page.getByRole("link", { name: "長い本文のタスク" }) });
   await expect(desktop.getByRole("link", { name: "関連資料" })).toBeVisible();
   await expect(desktop.locator("details")).toHaveCount(0);
+});
+
+test("右上で本文だけを開閉し、タイトルから同じプロジェクト画像の詳細へ進む", async ({ page }) => {
+  await login(page,"compact-list@example.test");
+  const api = agentClient(page,(await registerAgent(page,"編集担当")).token);
+  const png = new PNG({width:64,height:64});
+  for (let y=0;y<64;y++) for (let x=0;x<64;x++) {
+    const sun = (x-42)**2+(y-18)**2 < 72;
+    const mountain = y>25+Math.abs(x-22)*.9 || y>33+Math.abs(x-45)*.8;
+    png.data.set(sun ? [255,214,66,255] : mountain ? [22,139,115,255] : [156,224,255,255],(y*64+x)*4);
+  }
+  const icon = "data:image/png;base64," + PNG.sync.write(png).toString("base64");
+  const origin = new URL(page.url()).origin;
+  const project = async (name:string, defaults:object) => {
+    const response = await page.request.post("/api/tasks/projects",{headers:{origin},data:{name,color:"#205bda",defaults}});
+    expect(response.ok()).toBe(true);
+    return (await response.json()).id;
+  };
+  const plain = await api("",{title:"出展の申請",projectId:await project("事務局",{})},201);
+  const title = "週末のマルシェで配布する会場マップと案内ポスターの印刷データを確認する";
+  const task = await api("",{title,projectId:await project("森のマルシェ",{icon}),
+    description:"会場マップの入口と休憩所の位置を確認してください。案内ポスターは入口と受付の2か所に掲示します。印刷前に日付と開場時間も確認してください。"},201);
+  for (const width of [320,390,1280]) {
+    await page.setViewportSize({width,height:844});
+    await page.evaluate(small => localStorage.setItem("taka.display.v1",JSON.stringify(
+      small ? {theme:"dark",textSize:"largest"} : {theme:"light"})),width===320);
+    await page.goto("/?compact="+width+"#tasks");
+    const card = page.locator(width===1280 ? "#board .card" : "#list .row").filter({hasText:title});
+    const link = card.getByRole("link",{name:title});
+    await expect(link).toBeVisible();
+    if (width!==1280) {
+      const toggle = card.locator("summary");
+      await expect(toggle).toBeVisible();
+      const box = (await toggle.boundingBox())!, row = (await card.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.y-row.y).toBeLessThan(14);
+      expect(row.x+row.width-box.x-box.width).toBeLessThan(18);
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await capture(page,"list-"+width);
+      await toggle.click();
+      await expect(card.locator("details")).toHaveAttribute("open","");
+      await expect(page).toHaveURL(/#tasks$/);
+      await capture(page,"expanded-"+width);
+      await toggle.press("Space");
+      await expect(card.locator("details")).not.toHaveAttribute("open","");
+    }
+    expect(await card.evaluate(el => el.scrollWidth<=el.clientWidth)).toBe(true);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(task.id+"$"));
+    const detail = page.locator("#w02 .w-info .project-label");
+    await expect(detail).toHaveText("森のマルシェ");
+    await expect(detail.locator("img")).toHaveAttribute("src",icon);
+    await expect(detail.locator("img")).toHaveJSProperty("naturalWidth",64);
+    expect(await page.locator("#w02").evaluate(el => el.scrollWidth<=el.clientWidth)).toBe(true);
+    await detail.scrollIntoViewIfNeeded();
+    await capture(page,"detail-"+width);
+    await page.goBack();
+    await expect(link).toBeVisible();
+  }
+  await page.goto("/#tasks/"+plain.id);
+  await expect(page.locator("#w02 .w-info .project-label")).toHaveText("事務局");
+  await expect(page.locator("#w02 .w-info .project-label img")).toHaveCount(0);
 });
