@@ -1,3 +1,4 @@
+import { homeLaunch } from "@/ui/home-screen";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import LoginForm from "../login-form";
@@ -8,7 +9,7 @@ export default async function Register({
 }: {
   searchParams: Promise<{ launch?: string }>;
 }) {
-  const startup = (await searchParams).launch === "home";
-  if (await getSession()) redirect(startup ? "/?launch=home#todo" : "/");
-  return <LoginForm registering startup={startup ? await startupCompanion() : undefined} />;
+  const startup = homeLaunch((await searchParams).launch);
+  if (await getSession()) redirect(startup ? "/" + startup.entry : "/");
+  return <LoginForm registering startup={startup ? await startupCompanion(startup.entry) : undefined} />;
 }

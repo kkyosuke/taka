@@ -1,9 +1,34 @@
+// Pick the tab before the board router starts. Consume the action once so a
+// reload, Back, or a later data refresh cannot reopen the chat or timeline.
+function applyHomeShortcut() {
+  const url = new URL(location.href);
+  const action = url.searchParams.get("launch");
+  if (!action || action === "home") return;
+  const linked = !!url.hash;
+  if (!linked) url.hash = action === "today" ? "schedules" : action === "create" ? "create" : "todo";
+  url.searchParams.delete("launch");
+  history.replaceState(history.state, "", url);
+  if (linked || (action !== "ask" && action !== "today")) return;
+
+  // The chat script is deferred. The timeline exists even before its data arrives.
+  document.addEventListener("DOMContentLoaded", () => {
+    if (location.hash !== url.hash) return;
+    if (action === "ask" && !document.querySelector("dialog[open]"))
+      document.querySelector("#ask-hayate")?.click();
+    if (action === "today") {
+      const timeline = document.querySelector("#day-timeline");
+      if (timeline) timeline.open = true;
+    }
+  }, { once: true });
+}
+
 // Startup is decorative: never delay hydration, touch, keyboard or auth.
 function setupPwaStartup() {
   if (window.takaPwaStartup) return;
   const stage = document.querySelector(".pwa-startup");
   if (!stage) return;
   const board = stage.dataset.startup === "board";
+  if (board) applyHomeShortcut();
   const startupTodo = board && (!location.hash || location.hash === "#todo");
   // Keep notification deep links and settings out of the launch sequence.
   if (board && !startupTodo && ![...document.querySelectorAll("nav a")].some(a => a.hash === location.hash)) {

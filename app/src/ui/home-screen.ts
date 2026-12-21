@@ -5,6 +5,14 @@ import { catalog, type Companion } from "./companions.ts";
 export const homeCookie = "taka-home";
 export const homeChoice = (id?: string) => catalog.options.find(entry => entry.id === id);
 
+// Only known launch actions survive login or consent. Never accept a redirect URL.
+export function homeLaunch(action: unknown) {
+  if (action !== "home" && action !== "ask" && action !== "create" &&
+      action !== "reply" && action !== "today") return;
+  const query = "?launch=" + action;
+  return { query, entry: action === "home" ? query + "#todo" : query };
+}
+
 export function homeScreen(choice?: Companion) {
   const companion = choice ?? catalog.fallback;
   const custom = companion.id !== catalog.fallback.id;
