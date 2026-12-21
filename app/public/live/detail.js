@@ -21,7 +21,7 @@ function structuredReportHtml(report, fallback, renderMessage) {
   const links = (report.links ?? []).map(({ url, label }) => {
     const parsed = URL.parse(url);
     return parsed?.protocol === "https:" && !parsed.username && !parsed.password
-      ? withPullRequestIcons(`<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>`) : "";
+      ? withMessageLinkIcons(`<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>`) : "";
   }).filter(Boolean);
   return `<div class="structured-report">
     <p class="structured-summary">${escapeHtml(report.summary)}</p>
@@ -132,7 +132,7 @@ async function openTask(row, origin) {
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
       ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${structuredReportHtml(task.structuredReport, task.message, renderMessage)}</div>
-      ${url?.protocol === "https:" ? withPullRequestIcons(`<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>`) : ""}`
+      ${url?.protocol === "https:" ? withMessageLinkIcons(`<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>`) : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
     const description = structuredBriefHtml(task.structuredBrief, task.description, renderMessage);

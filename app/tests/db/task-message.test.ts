@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTaskMessageRenderer } from "../../src/ui/task-message.ts";
+import { createTaskMessageRenderer, messageUrls } from "../../src/ui/task-message.ts";
 
 test("legacy text, Markdown links and HTTPS URLs remain readable", async () => {
   const render = await createTaskMessageRenderer([]);
@@ -29,4 +29,12 @@ test("uses the released Jiku engine to recognize and highlight fenced blocks", a
   assert.match(html, /<\/pre>\n後文/);
   assert.doesNotMatch(html, /<img|<a.*href|\x60{3}/);
   assert.doesNotMatch(render('```jiku\n[[overview #bad]]'), /<pre/);
+});
+
+test("chat URL ranges keep exact text and reject credentials and non-web schemes", () => {
+  const urls = ["https://github.com/example/demo?q=a&b=2", "http://example.org/read"];
+  const text = "(" + urls[0] + ") " + urls[1] + " https://github.com@other.example ftp://example.org";
+  const found = messageUrls(text);
+  assert.deepEqual(found.map(m => text.slice(m.index, m.lastIndex)), urls);
+  assert.deepEqual(messageUrls("javascript:alert(1) //example.org /settings"), []);
 });
