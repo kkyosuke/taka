@@ -25,9 +25,9 @@ const metadata = { modelVersion: "gemini-3.5-flash-lite", usageMetadata, private
 // Independent scripted provider responses, in scenario order including get_task's follow-up.
 const answers = [
   text, text, text, text,
-  call("propose_task", { quickText: "ログイン画面を直す" }),
-  call("propose_task", { quickText: "通知音を選ぶ" }),
-  call("propose_task", { quickText: "手順書を更新する" }),
+  call("propose_task", { title: "ログイン画面を直す", description: "ログイン画面で起きている問題を修正する。" }),
+  call("propose_task", { title: "通知音を選ぶ", description: "利用者が通知音を選択できるようにする。" }),
+  call("propose_task", { title: "手順書を更新する", description: "オンライン手順書と印刷版の両方に最新の手順を反映する。" }),
   call("ask_user", { question: "どの画面ですか？" }),
   call("search_tasks", { keyword: "通知" }),
   call("search_tasks", { keyword: "宇宙船" }),
@@ -38,7 +38,7 @@ const answers = [
   call("aggregate_tasks", { keyword: "通知" }),
   call("search_tasks", { keyword: "通知", priority: "high" }),
   call("get_task", { number: 2 }), text,
-  call("propose_task", { quickText: "設定画面にヘルプを追加" }),
+  call("propose_task", { title: "設定画面にヘルプを追加", description: "アカウントの設定画面でヘルプを参照できるようにする。" }),
   { text: JSON.stringify({ candidate: "c1", reason: "related_completions" }) },
   { text: JSON.stringify({ candidate: "abstain", reason: "insufficient_evidence" }) },
 ];
@@ -82,18 +82,20 @@ test("全ケースで本物の検索・集計・提案・担当判定を通し�
 
 test("誤ったツール、引数、結果、参照順を区別し、回答本文を出力せず警告する", async () => {
   const wrong = [...answers];
-  wrong[0] = call("propose_task", { quickText: "依頼していない" });
-  wrong[4] = call("propose_task", { quickText: "無関係" });
+  wrong[0] = call("propose_task", { title: "依頼していない", description: "依頼していない作業。" });
+  wrong[18] = call("propose_task", { title: "設定画面の更新", description: "そこを調整する。" });
+  wrong[4] = call("propose_task", { title: "無関係", description: "無関係な内容。" });
+  wrong[6] = call("propose_task", { title: "手順書を更新する", description: "印刷版の手順書を更新する。" });
   wrong[8] = call("search_tasks", { priority: "high" }); // Same count, different numbers.
   wrong[13] = call("aggregate_tasks", { by: "status" });
   wrong[16] = call("get_task", { number: 1 });
   let index = 0;
   const result = await evaluate(key, async () => response(wrong[index++]), noPause);
   assert.equal(result.failure, "");
-  assert.deepEqual(result.rows.flatMap((row, i) => row.pass ? [] : [i]), [0, 4, 8, 13, 16]);
-  assert.match(report(result).annotation, /^::warning::.*15\/20/);
+  assert.deepEqual(result.rows.flatMap((row, i) => row.pass ? [] : [i]), [0, 4, 6, 8, 13, 16, 17]);
+  assert.match(report(result).annotation, /^::warning::.*13\/20/);
   const { summary } = report(result);
-  assert.match(summary, /75%.*不明/);
+  assert.match(summary, /65%.*不明/);
   assert.match(summary, /挨拶 \| 文章で回答 \| 作成を提案/);
   assert.match(summary, /キーワード検索.*引数・結果が不一致/);
   assert.ok(summary.indexOf("確認が必要なケース") < summary.indexOf("利用量と費用"));

@@ -43,7 +43,9 @@ const schemas = {
     options: replyOptionsSchema.min(2).optional().describe("選択肢がある場合のみ2〜4件。省略時は自由入力"),
   }).describe("対象を特定できない時だけ会話で一つ確認。タスク作成の確認には使わない。"),
   propose_task: z.strictObject({
-    quickText: line(1000).describe("利用者の言葉を生かした具体的で短い依頼文"),
+    title: line(160).describe("対象と変更を示す一行のタイトル"),
+    description: z.string().trim().min(1).max(3000).refine(v => !v.includes("\0"))
+      .describe("会話から分かる対象、要望と完了時の状態を、担当者に伝わる概要にまとめる"),
   }).describe("やってほしいことを受け付けて確認カードを表示する。登録はしない。"),
 };
 
@@ -139,7 +141,8 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
     const { name, args = {} } = call;
     if (name === "propose_task") {
       const proposal = parse(name, args);
-      return proposal && { card: { tool: name, ...proposal } };
+      // Already-open clients still display quickText in their confirmation card.
+      return proposal && { card: { tool: name, ...proposal, quickText: proposal.title + "\n" + proposal.description } };
     }
     if (name === "ask_user") {
       const prompt = parse(name, args);

@@ -96,13 +96,32 @@ test("選択・自由入力・一言の依頼は確認で停止し、データ�
   for(const [name,args] of [
     ["ask_user",{question:"どの画面ですか？"}],
     ["ask_user",{question:"どちらですか？",options:["一覧","通知"]}],
-    ["propose_task",{quickText:"通知をわかりやすくしたい"}],
+    ["propose_task",{title:"通知設定の改善",description:"通知設定で音を選べるようにする。"}],
   ] as const) {
     const {env,queries}=provider([{functionCall:{name,args}}]);
-    assert.deepEqual(await askBoard(db,actor,input,env),{tool:name,...args});
+    assert.deepEqual(await askBoard(db,actor,input,env),{tool:name,...args,
+      ...("title" in args && { quickText: args.title + "\n" + args.description })});
     assert.equal(queries.length,1);
   }
   assert.equal((await boardTools(db,actor,new Date())({name:"search_tasks",args:{}}))?.view?.total,0);
+});
+
+test("確認したタイトルと概要を別々に保存し、どちらを変更した再送も拒否する", async t => {
+  const { db, actor } = await fixture(t);
+  const proposal = { title: "通知音の選択", description: "通知設定で音を選べるようにする。\n選択後に試聴できる。" };
+  const run = boardTools(db, actor, new Date());
+  for (const args of [{ title: proposal.title }, { description: proposal.description },
+    { ...proposal, title: " " }, { ...proposal, description: " " }, { ...proposal, title: "行\n違い" }]) {
+    assert.equal(await run({ name: "propose_task", args }), undefined);
+  }
+  const payload = { title: proposal.title, quickText: proposal.description, requestId: crypto.randomUUID(), autoAssign: false };
+  const saved = await saveRequest(db, actor, payload);
+  assert.equal(saved.title, proposal.title);
+  assert.equal(saved.description, proposal.description);
+  assert.equal((await saveRequest(db, actor, payload)).id, saved.id);
+  for (const change of [{ title: "別の題名" }, { quickText: "修正した概要" }]) {
+    await assert.rejects(saveRequest(db, actor, { ...payload, ...change }), { status: 409 });
+  }
 });
 
 test("長い会話は古い発話だけ要約し、参照順と最近の発話を残して次回は再利用", async t=>{

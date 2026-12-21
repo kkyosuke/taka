@@ -727,7 +727,7 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
     parts = [{functionCall:{name,args}}];
     await assert.rejects(askBoard(db, human, input, prd), {status:502});
   }
-  const call = {functionCall:{name:"propose_task",args:{quickText:"確認"}}};
+  const call = {functionCall:{name:"propose_task",args:{title:"確認",description:"日程を確認する。"}}};
   parts = [call,call];
   await assert.rejects(askBoard(db, human, input, prd), {status:502});
 

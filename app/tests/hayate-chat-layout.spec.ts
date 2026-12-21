@@ -46,7 +46,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await input.press("Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveCount(1);
-  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の資料を準備するタスクを作成して");
+  await expect(dialog.locator(".hayate-task-snapshot dd").first()).toHaveText("来週の資料を準備するタスクを作成して");
   await expect(pane.locator(".hayate-chat-history")).toContainText("来週の案内を準備するタスクを作成して");
   await input.fill("ありがとう");
   await input.press("Enter");

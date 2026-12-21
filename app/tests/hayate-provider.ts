@@ -16,7 +16,11 @@ function fixture(question: string, name: string) {
     case "止まっている仕事は？": return call("aggregate_tasks",{group:"AIの停滞"});
     case "朝のレポート": return call("aggregate_tasks",{by:"morning"});
     case "架空資料を探して": return call("search_tasks",{keyword:"架空資料"});
-    default: return call("propose_task",{quickText:question});
+    case "スマホで検索したあと、一覧に戻っても検索条件を残してほしい":
+      return call("propose_task", { title:"スマホの一覧で検索条件を保持", description:"スマホで検索結果を開いたあと、一覧に戻っても同じ条件で結果を確認できるようにする。" });
+    case "来週の案内を準備したい":
+      return call("propose_task", { title:"来週の案内を準備", description:"来週使う案内を用意する。" });
+    default: return call("propose_task",{title:question, description:question + "。"});
   }
 }
 
@@ -28,7 +32,7 @@ export async function stubHayate(
   inspectQuery?: (query: unknown) => void,
 ) {
   const sent: Array<{question:string; boardId:string; conversationId:string; history?: {question:string; answer:string}[];
-    summary?:string; focus?:string; projectId?:string}> = [];
+    summary?:string; focus?:string; screen?:string; projectId?:string}> = [];
   await page.route("**/api/tasks/board", async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini:true } });
