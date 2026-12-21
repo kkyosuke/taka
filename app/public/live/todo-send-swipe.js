@@ -5,8 +5,23 @@ function todoSwipeState(dx, up) {
   return up >= 80 ? "armed" : "lifting";
 }
 
+// Use the same text node for the visible action and its accessible name.
+function todoSendLabel(action, state) {
+  if (state === "armed") return "↑ 離して" + (action || "送信");
+  if (state === "lifting") return "↑ 上にスワイプ";
+  if (state === "sending") return "送信中…";
+  return action ? action + "する" : "送信";
+}
+
+function setSendSwipe(card, state) {
+  if (state) card.dataset.sendSwipe = state;
+  else delete card.dataset.sendSwipe;
+  const label = card.querySelector("[data-send-label]");
+  if (label) label.textContent = todoSendLabel(label.dataset.action, state);
+}
+
 function clearSendSwipe(card) {
-  delete card.dataset.sendSwipe;
+  setSendSwipe(card);
   card.style.removeProperty("--reply-lift");
 }
 
@@ -42,7 +57,7 @@ function installTodoSendSwipe() {
     if (state === "cancel" || (state === "idle" && swipe.card.dataset.sendSwipe)) return reset();
     if (state === "idle") return;
     event.preventDefault();
-    swipe.card.dataset.sendSwipe = state;
+    if (swipe.card.dataset.sendSwipe !== state) setSendSwipe(swipe.card, state);
     if (!reducedMotion.matches) {
       const lift = swipe.proposal ? Math.min(50, up * .4, swipe.room) :
         Math.min(up, 80) + Math.min(70, Math.max(0, up - 80) * .6);
@@ -86,7 +101,7 @@ function installTodoSendSwipe() {
     // Retain the release position until the server accepts the reply.
     swipe = null;
     document.removeEventListener("touchmove", move, true);
-    card.dataset.sendSwipe = "sending";
+    setSendSwipe(card, "sending");
     form.requestSubmit(button);
     if (!button.disabled) clearSendSwipe(card);
   }, {capture:true, passive:true});

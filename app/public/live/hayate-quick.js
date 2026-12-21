@@ -57,14 +57,18 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
   // registration key if a reply revises it before the next attempt.
   let registration;
   let pending = false;
-  let attachmentNote;
-  const syncAttachmentNote = () => {
-    const count = attachments?.count() ?? 0;
-    if (attachmentNote?.isConnected) {
-      attachmentNote.hidden = !count;
-      attachmentNote.textContent = count ? "画像" + count + "枚を担当 AI と引き継ぎ先に共有" : "";
-    }
-  };
+  function syncAttachmentNote() {
+    // Keep the sheet and its action buttons stationary while files are saved.
+    const card = answer.querySelector(".hayate-task-confirm");
+    if (pending || !card) return;
+    const note = card.querySelector(".hayate-task-attachment-note");
+    const images = card.querySelector(".hayate-confirm-images");
+    const choices = attachments.choices();
+    const count = attachments.count();
+    images.hidden = note.hidden = !choices.length;
+    images.replaceChildren(...choices);
+    note.textContent = count ? "画像" + count + "枚を担当 AI と引き継ぎ先に共有" : "下書き ・ この案には添付しません";
+  }
   form.addEventListener("hayate:attachments", syncAttachmentNote);
   function clear() {
     field.placeholder = placeholder;
@@ -99,6 +103,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
           <dt class="hayate-title-label">タイトル</dt><dd></dd>
           <dt>概要</dt><dd></dd>
         </dl>
+        <p class="hayate-task-attachment-note" hidden></p>
+        <div class="hayate-confirm-images" hidden></div>
         <div role="status"></div>
       </div>
       <h3 class="hayate-proposal-question">この内容でタスクを作成しますか？</h3>
@@ -106,11 +112,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         <button type="button" data-swipe-create>${actionIcons.add}タスクを作成</button>
         <button type="button">今回は作らない</button>
       </div>`;
-    attachmentNote = document.createElement("p");
-    attachmentNote.className = "hayate-task-attachment-note";
     const question = card.querySelector(".hayate-proposal-question");
     const brief = card.querySelector(".hayate-task-snapshot");
-    brief.after(attachmentNote);
     const [heading, overview] = brief.querySelectorAll("dd");
     heading.textContent = title;
     overview.textContent = description;
@@ -121,7 +124,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       brief.before(tag);
     }
     turn.answer = "作成案（未登録） " + text;
-    const [back, create, cancel] = card.querySelectorAll("button");
+    const back = card.querySelector(".hayate-proposal-close");
+    const [create, cancel] = card.querySelectorAll(".hayate-task-choices button");
     const status = card.querySelector("[role=status]");
     answer.replaceChildren(preview, card);
     syncAttachmentNote();
@@ -149,11 +153,14 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         result.append(sharing);
       }
       card.close();
+      // Draft buttons are reused. Release their link to the previous proposal and saved files.
+      card.querySelector(".hayate-confirm-images").replaceChildren();
       answer.replaceChildren(result);
     }
     cancel.onclick = () => {
       if (!current() || !card.open || pending || savedTask) return;
       feedback.creation("cancel");
+      attachments.deferAll();
       clear();
       const skipped = taskRow("div", "作成を見送りました", actionIcons.close);
       skipped.dataset.outcome = "skipped";
@@ -163,7 +170,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     create.onclick = async () => {
       if (!current() || !card.open || pending) return;
       back.disabled = create.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
-      attachments?.lock(true);
+      attachments.lock(true);
       showHayateThinking(status, companion, savedTask ? "画像を保存中" : "登録中");
       status.scrollIntoView({ block: "nearest" });
       const courier = startTaskDelivery(card, companion, paper);
@@ -179,7 +186,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         }
         if (!current()) return;
         const saved = savedTask;
-        if (attachments?.count()) {
+        if (attachments.count()) {
           showHayateThinking(status, companion, "画像を保存中");
           const pendingImages = attachments.count();
           try {
@@ -225,7 +232,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       } finally {
         courier?.remove();
         pending = field.readOnly = back.disabled = create.disabled = cancel.disabled = false;
-        attachments?.lock(false);
+        attachments.lock(false);
+        syncAttachmentNote();
         syncSubmit();
       }
     };

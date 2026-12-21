@@ -189,6 +189,10 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await checkTwoLines();
     await capture(page, "composer-two-lines-" + width);
     await dialog.getByRole("button", { name: "閉じる" }).tap();
+    await page.getByRole("button", { name: "編集に戻る" }).tap();
+    await expect(field).toHaveValue("来週の\n予定は？");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "破棄して閉じる" }).tap();
     await expect(dialog).toHaveCount(0);
   });
 }
@@ -295,4 +299,24 @@ test("最初の質問でもキーボード直上に着地し、閉じると元�
   await expect(dialog).not.toHaveAttribute("data-keyboard");
   await expect.poll(gap).toBe(initial);
   await expect(field).toHaveValue("下書き");
+});
+
+test("同じボード内の戻る操作でも未送信の本文を保ち、破棄後は空の状態で開く",async ({page})=>{
+  await setup(page,"hayate-back");
+  await page.goto("/?draft=back#todo");
+  await page.getByRole("link",{name:"タスク一覧",exact:true}).click();
+  await expect(page).toHaveURL(/#tasks$/);
+  const chat = await openHayate(page,false);
+  const field = chat.getByRole("textbox");
+  await field.fill("未送信の依頼");
+  await page.goBack();
+  await page.getByRole("button",{name:"編集に戻る"}).click();
+  await expect(field).toHaveValue("未送信の依頼");
+  await chat.getByRole("button",{name:"閉じる",exact:true}).click();
+  await page.getByRole("button",{name:"破棄して閉じる"}).click();
+  await expect(chat).toHaveCount(0);
+  await openHayate(page,false);
+  await expect(field).toHaveValue("");
+  await chat.getByRole("button",{name:"閉じる",exact:true}).click();
+  await expect(chat).toHaveCount(0);
 });

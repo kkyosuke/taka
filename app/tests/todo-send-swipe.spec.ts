@@ -76,6 +76,7 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
   expect(posts).toEqual([]);
   await swipe(page,start,up,async ()=>{
     await expect(deck).toHaveAttribute("data-send-swipe","armed");
+    await expect(deck.locator('.reply button[type="submit"]')).toHaveAccessibleName("↑ 離して送信");
     expect(posts).toEqual([]);
     const shift = await deck.evaluate(el => el.getBoundingClientRect().top -
       el.querySelector(".parcel")!.getBoundingClientRect().top);
@@ -129,6 +130,7 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
   await swipe(page,deck.locator(".question"),[24,60,90,110],async()=>{
     await expect(deck).toHaveAttribute("data-send-swipe","armed");
+    await expect(deck.locator('.reply button[type="submit"]')).toHaveAccessibleName("↑ 離して拒否");
     await expect(deck.locator(".parcel")).toHaveCSS("translate","0px");
   });
   await expect(deck).toHaveCount(0);
@@ -176,4 +178,91 @@ test("ハヤテのタスク案は概要のスクロールを優先し、上に�
   } finally { gate.resolve(); }
   await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
   expect(posts).toBe(1);
+});
+
+test("見送った画像は別の案で上スワイプしても共有されない", async ({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await setup(page,"swipe-private");
+  const asks = await stubHayate(page);
+  await page.goto("/?private#todo");
+  const chat = await openHayate(page);
+  const uploads:string[] = [];
+  page.on("request", request => {
+    if (request.method()==="POST" && request.url().endsWith("/attachments"))
+      uploads.push(decodeURIComponent(request.headers()["x-attachment-name"]));
+  });
+  const image = async (title:string,color:string) => {
+    const png = await page.evaluate(({title,color})=>{
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = color;
+      ctx.fillRect(0,0,300,150);
+      ctx.fillStyle = "white";
+      ctx.font = "bold 40px sans-serif";
+      ctx.fillText(title,60,90);
+      return canvas.toDataURL().split(",")[1];
+    },{title,color});
+    return {name:title+".png", mimeType:"image/png", buffer:Buffer.from(png,"base64")};
+  };
+  await chat.locator("input[type=file]").setInputFiles(await image("会場案内","#2358be"));
+  await proposeQuick(chat,"会場の案内を作る");
+  const card = chat.locator(".hayate-task-confirm");
+  await expect(card.locator(".hayate-task-attachment-note")).toContainText("画像1枚");
+  await card.getByRole("button",{name:"今回は作らない"}).click();
+  await proposeQuick(chat,"来月の予算を整理する");
+  await expect(card.getByText(/担当 AI と引き継ぎ先に共有/)).toBeHidden();
+  await expect(card.getByRole("button",{name:"会場案内.png をこの案に追加"})).toBeVisible();
+  await capture(page,"private-draft");
+  expect(JSON.stringify(asks)).not.toMatch(/会場案内.png|data:image/);
+  await swipe(page,card.locator(".hayate-task-snapshot"),[22,52,84,115]);
+  await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
+  expect(uploads).toEqual([]);
+  await expect(chat.locator(".hayate-attach-list li")).toHaveCount(1);
+  await chat.locator("input[type=file]").setInputFiles(await image("配布資料","#08755b"));
+  await proposeQuick(chat,"配布資料を点検する");
+  await expect(card.locator(".hayate-task-attachment-note")).toContainText("画像1枚");
+  await expect(card.getByRole("button",{name:"配布資料.png をこの案から外す"})).toBeVisible();
+  await capture(page,"mixed-draft");
+  await card.getByRole("button",{name:"タスクを作成",exact:true}).click();
+  const saved = chat.getByRole("link",{name:/配布資料を点検する 作成したタスクを見る/});
+  await expect(saved).toBeVisible();
+  expect(uploads).toEqual(["配布資料.png"]);
+  await expect(chat.getByText("画像をタスクに添付しました。")).toBeVisible();
+  await saved.click();
+  await page.getByRole("button",{name:"編集に戻る"}).click();
+  await expect(chat.locator(".hayate-attach-list")).toHaveText("会場案内.png");
+  await saved.click();
+  await page.getByRole("button",{name:"破棄して閉じる"}).click();
+  await expect(chat).toHaveCount(0);
+  await expect(page.locator("#w-title")).toHaveText("配布資料を点検する");
+});
+
+test("判断を選んで上に引くと確定内容が分かり、戻すと選択を維持する", async ({page})=>{
+  const {api}=await setup(page,"swipe-labels");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const deck = page.locator("#cards .deck:not(.outgoing)");
+  const button = deck.locator('.reply button[type="submit"]');
+  for (const [type,labels] of [["review",["修正依頼","承認"]],["permission",["拒否","許可"]]] as const) {
+    const {id}=await api("",{title:"イベント告知の確認"},201);
+    await api("/"+id+"/claim",{});
+    await api("/"+id+"/questions",{version:1,questionType:type,message:"この内容で案内を出してもよいですか？"});
+    await page.goto("/?swipe="+type+"#todo");
+    for (const label of labels) {
+      const radio = deck.getByRole("radio",{name:label,exact:true});
+      await radio.check();
+      await expect(button).toHaveAccessibleName(label+"する");
+      await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+      await swipe(page,deck.locator(".question"),[22,55,88,110],async()=>{
+        await expect(button).toHaveAccessibleName("↑ 離して"+label);
+        await expect(button).toHaveText("↑ 離して"+label);
+        if (label==="承認") await capture(page,"swipe-approve");
+      },true);
+      await expect(radio).toBeChecked();
+      await expect(button).toHaveAccessibleName(label+"する");
+    }
+    expect((await api("/"+id)).events.at(-1).kind).toBe("question");
+    await swipe(page,deck.locator(".question"),[22,55,88,110]);
+    await expect(deck).toHaveCount(0);
+    expect((await api("/"+id)).events.at(-1)).toMatchObject(type==="review" ? {reviewDecision:"approve"} : {permissionDecision:"allow"});
+  }
 });

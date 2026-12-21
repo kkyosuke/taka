@@ -458,7 +458,7 @@ function renderDeck(waiting) {
       <form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
        <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
-       <button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}送信</button>
+       <button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}<span data-send-label>送信</span></button>
       </form>
       ${todoContext(task)}
     </article>

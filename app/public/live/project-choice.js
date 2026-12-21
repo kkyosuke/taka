@@ -91,7 +91,8 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
   function open() {
     if (!items.length || trigger.disabled) return;
     openBoardChoice?.close();
-    openBoardChoice = { picker, list, close };
+    const bounds = trigger.getBoundingClientRect();
+    openBoardChoice = { picker, list, close, trigger, bounds };
     // Large parent and dependency lists need DOM nodes only while open.
     list.replaceChildren(...items.map((item,i) => {
       const option = document.createElement("div");
@@ -115,7 +116,6 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     list.hidden = false;
     if (select) list.setAttribute("aria-labelledby",trigger.id);
     if (list.popover) {
-      const bounds = trigger.getBoundingClientRect();
       const view = window.visualViewport;
       const top = view?.offsetTop || 0;
       const bottom = top + (view?.height || innerHeight);
@@ -182,7 +182,18 @@ for (const type of ["focusin","pointerdown","close","wheel","touchmove"]) {
     current.close();
   }, { capture:true, passive:true });
 }
+// A fixed popover loses its anchor on keyboard, momentum and scripted scrolls.
+// Scrolls inside the options or unrelated board panels must not dismiss it.
+document.addEventListener("scroll", event => {
+  const current = openBoardChoice;
+  if (!current || !event.target.contains(current.picker)) return;
+  // A scroll that brought the button into view may be dispatched after open.
+  const now = current.trigger.getBoundingClientRect();
+  if (now.top !== current.bounds.top || now.left !== current.bounds.left) current.close();
+}, { capture:true, passive:true });
 window.addEventListener("resize", () => openBoardChoice?.close());
+window.visualViewport?.addEventListener("resize", () => openBoardChoice?.close());
+window.visualViewport?.addEventListener("scroll", () => openBoardChoice?.close());
 window.addEventListener("hashchange", () => openBoardChoice?.close());
 
 function mountBoardChoices(root, projects = liveBoard.overview()?.projects ?? []) {

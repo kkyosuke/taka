@@ -119,13 +119,13 @@ function editRequest(projects, task, parentId, createHost) {
   function populateLinks() {
     const parents = document.createDocumentFragment();
     const prerequisites = document.createDocumentFragment();
+    const candidates = [];
     const selected = new Set(task?.dependencyIds ?? draft?.detailed?.dependencyIds);
     for (const row of rows) {
       const t = row.raw;
       if (t.id === task?.id || (t.scheduleId && t.status === "pending")) continue;
       const label = taskCode(row) + " " + t.title;
-      if (!["completed", "cancelled"].includes(t.status))
-        parents.append(new Option(label, t.id));
+      const canParent = !["completed", "cancelled"].includes(t.status);
       const checked = selected.has(t.id);
       if (t.status === "cancelled" && !checked) continue;
       const input = document.createElement("input");
@@ -136,6 +136,11 @@ function editRequest(projects, task, parentId, createHost) {
       const option = document.createElement("label");
       option.append(input, (t.status === "cancelled" ? "中止済み · " : "") + label);
       prerequisites.append(option);
+      if (canParent) {
+        const parent = new Option(label, t.id);
+        parents.append(parent);
+        candidates.push({ input, parent, label });
+      }
     }
     if (!prerequisites.childElementCount)
       prerequisites.textContent = "選択できるタスクはありません";
@@ -144,14 +149,30 @@ function editRequest(projects, task, parentId, createHost) {
     form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
     const links = form.querySelector(".task-links");
     const count = links.querySelector(".link-count");
-    function updateCount() {
-      const total = Number(!!form.elements.parentId.value) + deps().length;
+    function updateLinks() {
+      const parentId = form.elements.parentId.value;
+      for (const { input, parent, label } of candidates) {
+        const isParent = parentId === input.value;
+        if (input.disabled !== isParent) {
+          input.disabled = isParent;
+          if (isParent) {
+            const hint = document.createElement("small");
+            hint.textContent = "親に選択中";
+            input.parentElement.append(hint);
+          } else input.parentElement.querySelector("small")?.remove();
+        }
+        if (parent.disabled !== input.checked) {
+          parent.disabled = input.checked;
+          parent.text = input.checked ? "先行に選択中 · " + label : label;
+        }
+      }
+      const total = Number(!!parentId) + deps().length;
       count.hidden = !total;
       count.textContent = total ? total + "件" : "";
     }
+    links.addEventListener("change", updateLinks);
+    updateLinks();
     form.elements.parentId.refreshChoice?.();
-    links.addEventListener("change", updateCount);
-    updateCount();
   }
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
   const choice = form.elements.keepUnclassified;
