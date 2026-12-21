@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { test,expect } from "@playwright/test";
 import { setup,capture } from "./workflow";
 import { readable, setDarkMode } from "./contrast";
@@ -10,7 +11,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   const form = page.locator(".plan-form");
   for (const [key,value] of Object.entries({title:"朝の分析",goal:"週末の売上を確認",work:"日別に集計",done:"結果を共有"}))
     await form.locator("[name="+key+"]").fill(value);
-  await form.locator("[name=overlap]").selectOption("serial");
+  await chooseOption(form.locator("[name=overlap]"), "serial");
   const add = form.getByRole("button",{name:"＋ 子タスクを追加"});
   const steps = form.locator("[name=step]");
   for (const text of ["集計","報告","検算","不要"]) {
@@ -61,7 +62,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
     await expect(steps).toHaveCount(3);
     for (const [i,label] of ["集計","検算","報告"].entries())
       await expect(steps.nth(i)).toHaveValue(label);
-    await form.locator("[name=enabled]").selectOption(state);
+    await chooseOption(form.locator("[name=enabled]"), state);
     await form.locator("[type=submit]").click();
     await expect(plan.locator(".plan-summary")).toContainText(state==="no"?"停止中":"次回");
   }
@@ -172,8 +173,8 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
   for (const [key, value] of Object.entries({ title: "月次点検", goal: "運用状態を確認", work: "記録を読む", done: "結果を共有" }))
     await form.locator("[name=" + key + "]").fill(value);
   await expect(form.getByLabel("日にち")).toBeHidden();
-  await form.getByLabel("繰り返し").selectOption("monthly");
-  await form.getByLabel("日にち").selectOption("last");
+  await chooseOption(form.getByLabel("繰り返し"), "monthly");
+  await chooseOption(form.getByLabel("日にち"), "last");
   await form.getByLabel("時刻").fill("07:00");
   await expect(form.getByText(/指定日がない月はスキップ/)).toBeVisible();
   await capture(page, "monthly-schedule-editor");
@@ -182,9 +183,9 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
   await expect(card).toContainText("毎月末 07:00");
   await card.click();
   await card.getByRole("button", { name: "予定を編集" }).click();
-  await expect(form.getByLabel("繰り返し")).toHaveValue("monthly");
-  await expect(form.getByLabel("日にち")).toHaveValue("last");
-  await form.getByLabel("日にち").selectOption("31");
+  await expect(form.getByLabel("繰り返し")).toHaveAttribute("data-value", "monthly");
+  await expect(form.getByLabel("日にち")).toHaveAttribute("data-value", "last");
+  await chooseOption(form.getByLabel("日にち"), "31");
   await form.locator("[type=submit]").click();
   await expect(card).toContainText("毎月31日 07:00");
 });

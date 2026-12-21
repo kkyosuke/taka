@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { devices, expect, test, type Page } from "@playwright/test";
 import { login, registerAgent } from "./task-client";
@@ -395,7 +396,7 @@ test.describe("Androidの「すべて」一覧", () => {
     await expect(completed).toContainText("境界の直前に完了");
     await page.getByRole("button", { name: "絞り込み", exact: true }).tap();
     const sheet = page.getByRole("dialog", { name: "絞り込み" });
-    await sheet.getByRole("combobox", { name: "ステータス" }).selectOption("3");
+    await chooseOption(sheet.getByRole("combobox", { name: "ステータス" }), "3");
     await sheet.getByRole("button", { name: "適用" }).tap();
     await expect(page.locator("#list .row")).toHaveCount(4);
     await expect(page.locator("#list")).not.toContainText("未着手");

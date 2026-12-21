@@ -12,7 +12,7 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveRequest } from "../../src/server/tasks/service.ts";
 import { MAX_ATTACHMENT_BYTES, prepareAttachment, readAttachmentBody } from "../../src/server/attachments/content.ts";
-import { deleteAttachment, listAttachments, readAttachment, saveAttachment } from "../../src/server/attachments/service.ts";
+import { deleteAttachment, listAttachments, readAttachment, saveAttachment, shareAttachment } from "../../src/server/attachments/service.ts";
 import { resolveBoardPlan } from "../../src/server/plans/policy.ts";
 
 function htmlRequest(text: string) {
@@ -133,7 +133,22 @@ test("ハヤテの添付は同じ入力の再試行だけを重複なく保存�
   assert.equal(first.id, retryId);
   assert.deepEqual(replay, first);
   assert.equal(first.shared, false);
+  const existing = request();
+  existing.headers.set("X-Attachment-Share", "assigned");
+  assert.equal((await saveAttachment(db, owner, task.id, existing, bucket)).shared, false);
   assert.deepEqual((await listAttachments(db, owner, task.id, null)).attachments, [first]);
+  const sharedId = crypto.randomUUID();
+  const sharedRequest = () => {
+    const upload = request("share.png", bytes, sharedId);
+    upload.headers.set("X-Attachment-Share", "assigned");
+    return upload;
+  };
+  assert.equal((await saveAttachment(db, owner, task.id, sharedRequest(), bucket)).shared, true);
+  await shareAttachment(db, owner, task.id, sharedId, false);
+  assert.equal((await saveAttachment(db, owner, task.id, sharedRequest(), bucket)).shared, false);
+  const invalid = request();
+  invalid.headers.set("X-Attachment-Share", "public");
+  await assert.rejects(saveAttachment(db, owner, task.id, invalid, bucket), {status:400});
   await assert.rejects(saveAttachment(db, owner, task.id, request("changed.png"), bucket), { status:409 });
   png.data.fill(0);
   await assert.rejects(saveAttachment(db, owner, task.id, request("test.png", PNG.sync.write(png)), bucket), { status:409 });

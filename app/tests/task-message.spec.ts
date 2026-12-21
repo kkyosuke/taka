@@ -61,6 +61,8 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
   const links = feed.getByRole("link");
   await expect(links).toHaveCount(3);
   await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toHaveAttribute("href", oldUrl);
+  await expect(feed.locator("a.github-pr")).toHaveText("taka #36");
+  await expect(feed.locator("a.github-pr svg")).toBeVisible();
   await expectNewTab(page, feed.getByRole("link", { name: oldUrl, exact: true }), oldUrl);
   await expectNewTab(page, feed.getByRole("link", { name: "プルリク" }), "https://example.com/pr");
   await expect(feed.locator(".jiku-fence .jk-str")).toContainText("変更 <img src=x>");

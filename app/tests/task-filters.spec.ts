@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
@@ -48,9 +49,14 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     await page.keyboard.press("Enter");
     await expect(sheet.getByRole("heading")).toBeFocused();
     await expect(sheet.getByRole("button", { name: "適用" })).toBeInViewport();
-    await project.selectOption(projectId);
-    await assignee.selectOption(agent.id);
-    await stage.selectOption("1");
+    await project.click();
+    // A history result or search update can re-read filters while the menu is open.
+    await search.evaluate(input => input.dispatchEvent(new Event("input", { bubbles:true })));
+    const choice = sheet.getByRole("option", {name:"長いプロジェクト名の表示確認用"});
+    await expect(choice).toBeVisible();
+    await choice.click();
+    await chooseOption(assignee, agent.id);
+    await chooseOption(stage, "1");
     // Editing the draft does not mutate the real selects or the list count.
     await expect(page.locator("#project-filter")).toHaveValue("");
     await expect(list.locator("[data-mobile-task]")).toHaveCount(3);
@@ -60,12 +66,12 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     await expect(visibleTitle("レビュー 未担当")).toBeVisible();
 
     await toggle.click();
-    await expect(project).toHaveValue("");
-    await expect(assignee).toHaveValue("");
-    await expect(stage).toHaveValue("");
-    await project.selectOption(projectId);
-    await assignee.selectOption(agent.id);
-    await stage.selectOption("1");
+    await expect(project).toHaveAttribute("data-value", "");
+    await expect(assignee).toHaveAttribute("data-value", "");
+    await expect(stage).toHaveAttribute("data-value", "");
+    await chooseOption(project, projectId);
+    await chooseOption(assignee, agent.id);
+    await chooseOption(stage, "1");
     if (width === 390) await page.screenshot({ path: test.info().outputPath("mobile-filter-sheet.png") });
     await sheet.getByRole("button", { name: "適用" }).click();
     await expect(toggle).toBeFocused();
@@ -103,11 +109,11 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
 
 
     await toggle.click();
-    await expect(project).toHaveValue(projectId);
-    await expect(assignee).toHaveValue(agent.id);
-    await expect(stage).toHaveValue("1");
+    await expect(project).toHaveAttribute("data-value", projectId);
+    await expect(assignee).toHaveAttribute("data-value", agent.id);
+    await expect(stage).toHaveAttribute("data-value", "1");
     await sheet.getByRole("button", { name: "リセット" }).click();
-    await expect(stage).toHaveValue("");
+    await expect(stage).toHaveAttribute("data-value", "");
     await sheet.getByRole("button", { name: "キャンセル" }).click();
     await expect(toggle).toBeFocused();
     await expect(list.locator("[data-mobile-task]")).toHaveCount(1);
@@ -122,7 +128,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     await expect(list.locator("[data-mobile-task]")).toHaveCount(4);
 
     await toggle.click();
-    await stage.selectOption("0");
+    await chooseOption(stage, "0");
     await sheet.getByRole("button", { name: "適用" }).click();
     await expect(visibleTitle("レビュー 未担当")).toBeVisible();
     await toggle.click();
@@ -148,8 +154,8 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   await page.keyboard.press("Tab");
   await expect(desktopProject).toBeFocused();
   await search.fill("レビュー");
-  await desktopAssignee.selectOption(agent.id);
-  await desktopProject.selectOption(projectId);
+  await chooseOption(desktopAssignee, agent.id);
+  await chooseOption(desktopProject, projectId);
   await page.locator("#filters").getByRole("button", { name: "進行中", exact: true }).click();
   await expect(page.locator("#board .task-list-detail")).toHaveText("レビュー 本命");
 });
@@ -194,7 +200,7 @@ test("中止済みタスクは過去分の表示か中止の絞り込みで確�
     if (mobile) {
       await page.getByRole("button", { name: /^絞り込み/ }).click();
       const sheet = page.getByRole("dialog", { name: "絞り込み" });
-      await sheet.getByLabel("ステータス").selectOption({ label: "中止" });
+      await chooseOption(sheet.getByLabel("ステータス"), { label: "中止" });
       await sheet.getByRole("button", { name: "適用" }).click();
     } else {
       await tabs.getByRole("button", { name: "中止" }).click();

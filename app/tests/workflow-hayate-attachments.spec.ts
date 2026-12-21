@@ -104,7 +104,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   expect(JSON.stringify(asks[0])).not.toMatch(/attachment|架空の通知画面|data:image/);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
-  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText("画像1枚（非共有）");
+  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText("画像1枚を担当 AI と引き継ぎ先に共有");
   await capture(page, "attachment-confirm");
   await dialog.getByRole("button", { name: "今回は作らない" }).click();
   await expect(dialog.locator(".hayate-answer")).toContainText("見送り");
@@ -131,7 +131,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await dialog.getByRole("button",{name:"残りの添付を再確認"}).click();
   await expect(dialog.getByText("タスクを作成しました",{exact:false})).toBeVisible();
   await expect(note).toBeHidden();
-  await expect(dialog.getByText("画像を非共有で保存しました。",{exact:true})).toBeVisible();
+  await expect(dialog.getByText("画像をタスクに添付しました。",{exact:true})).toBeVisible();
   await capture(page, "attachment-saved");
   expect(creates).toBe(1);
   expect(uploads).toHaveLength(2);
@@ -141,7 +141,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   expect(saved.ok()).toBe(true);
   const { attachments } = await saved.json();
   expect(attachments).toHaveLength(1);
-  expect(attachments).toMatchObject([{name:"架空の通知画面.jpg", media:"image/jpeg", shared:false}]);
+  expect(attachments).toMatchObject([{name:"架空の通知画面.jpg", media:"image/jpeg", shared:true}]);
 });
 
 test.describe("Todo の画像に手描き", () => {
@@ -191,7 +191,18 @@ test.describe("Todo の画像に手描き", () => {
     }
     await edit.tap();
     await expect(apply).toBeDisabled();
+    await editor.getByRole("button",{name:"丸",exact:true}).tap();
+    await canvas.tap();
+    await expect(apply).toBeEnabled();
+    await editor.getByRole("button",{name:"取り消す"}).tap();
+    await expect(apply).toBeDisabled();
+    await editor.getByRole("button",{name:"やり直す"}).tap();
+    await expect(apply).toBeEnabled();
+    await capture(page,"circle-"+width);
+    await editor.getByRole("button",{name:"取り消す"}).tap();
+    await editor.getByRole("button",{name:"ペン",exact:true}).tap();
     await circle();
+    await expect(editor.getByRole("button",{name:"やり直す"})).toBeDisabled();
     await editor.getByRole("button",{name:"取り消す"}).tap();
     await expect(apply).toBeDisabled();
     await circle();

@@ -90,6 +90,7 @@ function editPlan(plan) {
     form.querySelector(".plan-month-hint").hidden = f.frequency.value !== "monthly";
   };
   f.frequency.onchange();
+  mountBoardChoices(form, data.projects);
   form.onsubmit = async event => {
     event.preventDefault();
     const button = form.querySelector("[type=submit]");

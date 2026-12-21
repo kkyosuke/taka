@@ -48,13 +48,9 @@
   #board-pull-refresh[data-state=armed] i::before { content: "↑"; }
   #board-pull-refresh[data-state=success] i::before { content: "✓"; }
   #board-pull-refresh[data-state=error] i::before { content: "!"; }
-  #board-pull-refresh[data-state=loading] i {
-    block-size: 15px;
-    border: 2px solid currentColor;
-    border-inline-end-color: transparent;
-    border-radius: 50%;
-  }
-  #board-pull-refresh[data-state=loading] i::before { content: none; }
+  #board-pull-refresh .loading-flight { width:40px; display:none; }
+  #board-pull-refresh[data-state=loading] i { display:none; }
+  #board-pull-refresh[data-state=loading] .loading-flight { display:block; }
   #board-pull-refresh button {
     border: 0;
     background: transparent;
@@ -72,10 +68,8 @@
       scale: var(--pull-progress, 1);
       opacity: var(--pull-progress, 1);
     }
-    #board-pull-refresh[data-state=loading] i { animation: board-pull-spin .7s linear infinite; }
   }
 }
-@keyframes board-pull-spin { to { rotate: 360deg; } }
 
 #load-state,
 .awaiting,
@@ -225,6 +219,65 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 #w02 .w-context + .w-titlebar {
   margin-top: 6px;
 }
+/* Only the pending detail uses this space. Never delay a ready response. */
+#w02 .detail-loading {
+  display:grid; justify-items:center; gap:18px; padding-block:clamp(24px,12dvh,128px);
+  font-size:14px; font-weight:600; letter-spacing:.04em; color:var(--bright,var(--ink));
+}
+/* Travel around a true circle. Counter-rotate the frame to keep the bird
+   upright, and show its front briefly at each change of direction. */
+.loading-flight {
+  --lap:1.68s;
+  position:relative; width:148px; aspect-ratio:1; pointer-events:none;
+}
+.loading-flight .flight-bird { position:absolute; inset:26%; transform:scale(1.18); }
+.loading-flight .flight-bird img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:contain;
+  filter:drop-shadow(0 3px 4px #05277929);
+}
+.loading-flight [data-companion-image=profile] { opacity:0; }
+@media (prefers-reduced-motion:no-preference) {
+  #w02 .detail-loading { animation:detail-appear .18s .12s backwards ease-out; }
+  .loading-flight::before {
+    content:""; position:absolute; inset:0;
+    background:radial-gradient(circle at 29% 33%,#ffd154 2.2%,transparent 2.8%),
+      radial-gradient(circle at 24% 42%,#70baff 1.8%,transparent 2.4%),
+      radial-gradient(circle at 23% 51%,#88c2ffbf 1.45%,transparent 2%),
+      radial-gradient(circle at 25% 60%,#78baff80 1.1%,transparent 1.65%),
+      radial-gradient(circle at 29% 67%,#6abaff59 .8%,transparent 1.35%);
+    animation:flight-trail var(--lap) linear infinite;
+  }
+  .loading-flight .flight-bird { animation:flight-lap var(--lap) linear infinite; }
+  .loading-flight [data-companion-image=profile] { animation:flight-bank var(--lap) linear infinite, flight-profile var(--lap) step-end infinite; }
+  .loading-flight [data-companion-image=front] { animation:flight-turn var(--lap) step-end infinite; }
+}
+@keyframes flight-trail { to { transform:rotate(1turn); } }
+@keyframes flight-lap {
+  from { transform:rotate(0turn) translateY(-56.25%) rotate(0turn); }
+  to   { transform:rotate(1turn) translateY(-56.25%) rotate(-1turn); }
+}
+@keyframes flight-bank {
+  0%,100% { transform:rotate(0deg) scaleX(1); }
+  19% { transform:rotate(26deg) scaleX(.94); }
+  24% { transform:rotate(8deg) scaleX(.76); }
+  26% { transform:rotate(-8deg) scaleX(-.76); }
+  31% { transform:rotate(-26deg) scaleX(-.94); }
+  50% { transform:rotate(0deg) scaleX(-1); }
+  69% { transform:rotate(26deg) scaleX(-.94); }
+  74% { transform:rotate(8deg) scaleX(-.76); }
+  76% { transform:rotate(-8deg) scaleX(.76); }
+  81% { transform:rotate(-26deg) scaleX(.94); }
+}
+/* Change poses in one frame so the two faces never overlap. */
+@keyframes flight-profile {
+  0%,28%,78%,100% { opacity:1; }
+  22%,72% { opacity:0; }
+}
+@keyframes flight-turn {
+  0%,28%,78%,100% { opacity:0; }
+  22%,72% { opacity:1; }
+}
+@keyframes detail-appear { from { opacity:0; transform:translateY(4px); } }
 #w02 .w-summary:has(#edit-request) {
   padding-top: 5px;
 }
@@ -465,6 +518,10 @@ article.plan .project-label {
 }
 @media (max-width: 800px) {
   .plan-summary { padding: 14px 15px; }
+  a.plan-summary .plan-title strong, #page-notices #todo-notices li a, #cards .deck h1 {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+    overflow-wrap:anywhere;
+  }
 }
 .plan .meta {
   justify-content: space-between;
@@ -898,6 +955,43 @@ dialog:not(.hayate-ask) {
   font-weight: bold;
   padding: 9px 0;
 }
+.request-composer .required-mark, .task-links .link-count {
+  display:inline-block; padding:2px 7px; border-radius:8px;
+  color:var(--accent,#234fb2); background:var(--header-shortcut-tint,#eaf2ff);
+  font-size:12px; font-weight:650; white-space:nowrap;
+}
+.task-links .link-count[hidden] { display:none; }
+.request-composer :is(.task-links,.drawing) {
+  margin:0; min-width:0; border-radius:15px; border:1px solid var(--edge,#d4e2f5);
+}
+.request-composer :is(.task-links,.drawing) > summary {
+  display:flex; align-items:center; gap:8px; min-height:50px; padding:8px 12px;
+  border-radius:14px; color:var(--accent,#234fb2); list-style:none;
+  background:linear-gradient(100deg,var(--header-shortcut-tint,#edf4ff),transparent);
+}
+.request-composer summary::-webkit-details-marker { display:none; }
+.request-composer summary svg:first-child {
+  width:30px; height:30px; flex:none; padding:5px; border-radius:9px;
+  background:var(--surface,#fff); box-shadow:0 1px 4px #102d6a14;
+}
+.request-composer summary svg:last-child {
+  margin-inline-start:auto; width:16px; height:16px; flex:none; transform:rotate(90deg);
+}
+.request-composer details[open] > summary svg:last-child { transform:rotate(-90deg); }
+.request-composer summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.request-composer :is(.task-links,.drawing)[open] { padding:0 12px 12px; }
+.request-composer :is(.task-links,.drawing)[open] > summary {
+  margin:0 -12px 12px; border-radius:14px 14px 0 0; border-bottom:1px solid var(--edge,#d4e2f5);
+}
+.request-composer .task-links > summary { text-wrap:balance; }
+@media (max-width:360px) {
+  .request-composer .task-links > summary { gap:5px; padding-inline:8px; }
+  .task-links .link-count { white-space:nowrap; }
+}
+.request-composer .task-links select { min-width:0; max-width:100%; text-overflow:ellipsis; }
+.request-composer .prerequisites label:has(:checked) {
+  color:var(--accent,#234fb2); background:var(--header-shortcut-tint,#eef5ff);
+}
 .task-links fieldset {
   border: 0;
   padding: 0;
@@ -914,6 +1008,7 @@ dialog:not(.hayate-ask) {
   font-size: 14px;
 }
 .request-composer .prerequisites label {
+  padding:6px 8px; border-radius:10px; cursor:pointer;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1722,6 +1817,7 @@ taka-install {
   padding-inline: .6rem;
 }
 
+#todo-notices li button svg { display:none; }
 #page-notices > .title { margin-block-end: 8px; }
 #page-notices #todo-notices summary { display: none; }
 #page-notices #todo-notices ul { margin-block-start: .6rem; }
@@ -2183,6 +2279,18 @@ taka-install {
   #w02 .detail-utility-action { min-height: 44px; }
   #w02 .detail-utility-head h2 { font-size: 14px; }
   #w-title { min-width: 0; overflow-wrap: anywhere; }
+  #page-notices #todo-notices li {
+    display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center;
+    column-gap:8px; border-color:var(--edge,#d4e2f8);
+  }
+  #page-notices #todo-notices li:first-child { border-top:0; }
+  #page-notices #todo-notices li p { font-size:inherit; }
+  #page-notices #todo-notices li button {
+    grid-area:1 / 2 / 3; padding:0; width:44px; display:grid; place-items:center;
+    color:var(--accent,#2449b6); background:var(--header-shortcut-tint,#edf4ff); border-radius:14px;
+  }
+  #page-notices #todo-notices li button svg { display:block; width:22px; height:22px; }
+  #page-notices #todo-notices li button span { display:none; }
   #page-notices #todo-notices {
     background: white;
     padding: 2px 14px;
@@ -2268,7 +2376,14 @@ taka-install {
   font-weight: 700;
   cursor: pointer;
 }
-.attachment-share[aria-pressed="true"] { color: #1751b7; background: #ecf4ff; }
+#w02 .task-attachments .attachment-delete {
+  width:44px; min-height:44px; flex:none; display:grid; place-items:center;
+  color:var(--soft,#526481); background:transparent; border:0;
+}
+#w02 .task-attachments .attachment-delete:is(:hover,:focus-visible) { color:var(--danger,#af2432); }
+.attachment-delete svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+.attachment-sharing { display:inline-flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; }
+.attachment-sharing input { width:18px; height:18px; accent-color:var(--blue); }
 @media (max-width: 800px) {
   #work-inbox:not([hidden]) { margin-top: 12px; }
   .task-attachments .detail-utility-quiet { padding-inline: .35rem; }
@@ -2427,6 +2542,7 @@ taka-install {
   /* The backdrop below a short list is the root itself. Form controls can
      have a native scrolling box of their own, independent of the root. */
   html:has(> body[data-authenticated] > main > :is(#page-tasks, #page-create, #page-todo, #page-schedules, #page-notices):not([hidden])),
+  body[data-authenticated] #day-timeline .timeline-list,
   body[data-authenticated] #create-editor :is(input, textarea, select):not(:focus) {
     touch-action: pan-y pinch-zoom;
   }
@@ -2466,15 +2582,6 @@ taka-install {
 .request-edit :is(input:not([type=checkbox]), textarea, select, footer button) {
   border-radius:var(--request-control-radius);
 }
-.request-edit select[hidden] { display:none; }
-.request-edit .request-project .ask-project { width:100%; justify-self:stretch; margin-top:7px; }
-.request-edit .request-project .ask-project button {
-  justify-content:start; width:100%; min-height:46px; text-align:start;
-  padding-inline:12px; font-size:inherit; font-weight:normal;
-  background:var(--field,#fff); color:var(--ink,#143568); border-color:var(--field-edge,#becfe7);
-}
-.request-edit .request-project .ask-project button > svg { margin-inline-start:auto; }
-.request-edit .request-project [role=listbox]:not([hidden]) { width:100%; }
 .request-edit .request-unclassified {
   display:flex; align-items:center; gap:9px; min-height:44px; width:100%;
   overflow-wrap:anywhere; font-weight:normal;
@@ -2483,6 +2590,7 @@ taka-install {
 .request-edit .plan-inputs > label { display:flex; min-width:0; flex-direction:column; }
 .request-edit .plan-inputs .request-plan-caption { display:block; margin-bottom:7px; }
 .request-edit .plan-inputs :is(input,select) { margin-top:auto; box-sizing:border-box; }
+.request-edit .plan-inputs .taka-select { margin-top:auto; }
 @media (max-width:360px) {
   .request-edit .plan-inputs { gap:8px; }
   .request-edit .plan-inputs input[type=date] { padding-inline:8px; }
@@ -2490,7 +2598,7 @@ taka-install {
 
 /* Keep the disclosure separate from the title link and the body links. */
 @media (max-width:800px) {
-  #list .row { position:relative; padding-block:3px; gap:7px; }
+  #list .row { position:relative; padding-block:6px 11px; gap:8px; }
   #list .mobile-task-group { border-color:transparent; box-shadow:0 2px 8px #18335c08; }
   #list .row .agent { width:24px; height:24px; font-size:13px; border-radius:50%; margin-top:9px; }
   #list .row .assignment-button { font-weight:500; margin-bottom:-3px; }
@@ -2505,12 +2613,14 @@ taka-install {
     font-size:calc(13px * var(--taka-text-scale,1)); overflow-wrap:anywhere;
   }
   #list .row .task-list-message { margin:0 0 4px; }
-  #list .row .meta { gap:3px 5px; min-width:0; }
+  #list .mobile-pull-requests { display:flex; flex-wrap:wrap; gap:4px 6px; margin:3px 0 6px; }
+  #list .row:has(.mobile-task-message[open]) :is(.mobile-pull-requests,.mobile-task-excerpt) { display:none; }
+  #list .row .meta { margin-top:6px; gap:4px 6px; min-width:0; }
   #list .row .meta > * { max-width:100%; min-width:0; }
   #list .row .project-label { margin:0; }
   #list .row .task-times { white-space:normal; }
   #list .mobile-task-message summary {
-    position:absolute; inset:3px 4px auto auto; display:grid; place-items:center;
+    position:absolute; inset:6px 4px auto auto; display:grid; place-items:center;
     width:44px; height:44px; padding:0; border-radius:14px;
     background:transparent; color:var(--soft,#4c6488);
   }
@@ -2527,7 +2637,36 @@ taka-install {
   #list .mobile-task-message[open] summary::after { transform:translateY(2px) rotate(225deg); }
 }
 #w02 .w-info .project-label {
+  display:inline-flex; align-items:center; text-align:start;
   max-width:100%; margin:0; padding:0; white-space:normal; overflow-wrap:anywhere;
   color:inherit; background:none;
 }
-#w02 .w-info .project-label img { width:24px; height:24px; border-radius:6px; margin-right:6px; }
+#w02 .w-info .project-label img { flex:none; width:24px; height:24px; border-radius:6px; margin-right:6px; }
+
+@media (max-width:800px) and (prefers-reduced-motion:no-preference) {
+  #cards .deck:not([data-send-swipe], .outgoing) .parcel { transition:translate .18s ease-out; }
+}
+/* The action remains in the send button's slot. No moving target for the next tap. */
+@media (max-width:800px) {
+  #cards .deck[data-send-swipe]:not(.outgoing) .parcel { translate:0 var(--reply-lift,0); }
+  #cards .deck[data-send-swipe] .reply button[type=submit] {
+    position:relative; color:transparent; background:#2358be;
+  }
+  #cards .deck[data-send-swipe] .reply button[type=submit]::after {
+    content:"↑ 上にスワイプ"; position:absolute; inset:0; display:grid; place-items:center;
+    color:white; font-size:14px;
+  }
+  #cards .deck[data-send-swipe=sending] .reply button[type=submit]::after { content:"送信中…"; }
+  #cards .deck[data-send-swipe=armed] .reply button[type=submit] { background:#08755b; }
+  #cards .deck[data-send-swipe=armed] .reply button[type=submit]::after { content:"↑ 離して送信"; }
+}
+
+:is(.task-message,.mobile-pull-requests,.todo-question-links,#w02) a.github-pr {
+  display:inline-flex; align-items:center; gap:5px; max-width:100%; min-height:28px;
+  padding:3px 8px; border-radius:9px; vertical-align:middle; overflow-wrap:anywhere;
+  background:var(--header-shortcut-tint,#e9f1ff); color:var(--accent,#1c4ca8);
+  font-size:13px; font-weight:600; line-height:1.4; text-decoration:none;
+}
+a.github-pr svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor;
+  stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+a.github-pr:is(:hover,:focus-visible) { text-decoration:underline; }

@@ -1,14 +1,14 @@
 function attachDrawing(form) {
   const panel = document.createElement("details");
   panel.className = "drawing";
-  panel.innerHTML = `<summary>スクショを添付</summary>
+  panel.innerHTML = `<summary>${icon("M3 4h18v16H3zM3 16l5-5 4 4 4-4 5 5M15 8h.01")}スクショを添付${arrow}</summary>
     <input type="file" aria-label="スクリーンショット" accept="image/png,image/jpeg,image/webp">
     <div hidden>
       <p>タップで丸印、中心からドラッグで大きさを調整</p>
       <canvas aria-label="丸印をつける画像"></canvas>
       <output></output>
       <button type="button">1つ戻す</button><button type="button">画像を外す</button>
-      <label><input type="checkbox">画像と座標を現在・引き継ぎ後の担当 AI に共有</label>
+      <p>登録時に画像と座標を担当 AI と引き継ぎ先に共有します。</p>
     </div><p role="status"></p>`;
   form.querySelector("[data-detailed-fields]").append(panel);
   const input = panel.querySelector("input");
@@ -16,7 +16,6 @@ function attachDrawing(form) {
   const view = panel.querySelector("div");
   const ctx = canvas.getContext("2d");
   const [undo, remove] = panel.querySelectorAll("button");
-  const share = panel.querySelector("[type=checkbox]");
   const status = panel.querySelector("[role=status]");
   let source, pending, generation = 0;
   const circles = [];
@@ -26,7 +25,6 @@ function attachDrawing(form) {
     source = pending = null;
     circles.length = 0;
     view.hidden = true;
-    share.checked = false;
     status.textContent = "";
   }
   function draw() {
@@ -97,17 +95,14 @@ function attachDrawing(form) {
       if (!input.files.length) return;
       if (!source) throw Error("画像の読み込みをお待ちください。");
       const marks = JSON.stringify({width:source.width,height:source.height,circles});
-      const shared = share.checked;
       const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",.78));
       if (!blob || blob.size > 524288) throw Error("画像が大きすぎます。必要な部分だけに切り取ってください。");
       return async id => {
         const base = `/api/tasks/${id}/attachments`;
         const response = await fetch(base, {method:"POST", headers:{
-          "Content-Type":"image/jpeg","X-Attachment-Name":"screenshot.jpg","X-Image-Marks":marks,
+          "Content-Type":"image/jpeg","X-Attachment-Name":"screenshot.jpg","X-Image-Marks":marks,"X-Attachment-Share":"assigned",
         }, body:blob });
         if (!response.ok) throw Error();
-        const file = await response.json();
-        if (shared) await liveBoard.api(`${id}/attachments/${file.id}`, "PATCH", {shared:true});
       };
     }
   };

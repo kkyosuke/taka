@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -101,11 +102,16 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     await expect(detail.getByRole("button", { name: "一時停止", exact: true })).toBeVisible();
     await expect(detail.locator(".attachment-selection")).toContainText("資料.html");
     await detail.getByText("添付する", { exact: true }).click();
-    const share = detail.getByRole("button", { name: "資料.html を担当 AI に共有" });
-    await expect(share).toHaveAttribute("aria-pressed", "false");
+    await expect(detail.getByRole("button", { name: /AI に共有/ })).toHaveCount(0);
+    await detail.getByRole("button", { name:"資料.html をプレビュー" }).click();
+    const share = detail.getByRole("checkbox", { name:"資料.html の担当 AI への共有" });
+    await expect(share).toBeChecked();
+    expect(await call(1, "list_attachments", {})).toMatchObject({ attachments: [{ name:"資料.html" }] });
+    await share.uncheck();
+    await expect(share).toBeEnabled();
     expect(await call(1, "list_attachments", {})).toMatchObject({ attachments: [] });
-    await share.click();
-    await expect(share).toHaveAttribute("aria-pressed", "true");
+    await share.check();
+    await expect(share).toBeEnabled();
     const list = (await call(1, "list_attachments", {})) as { attachments: { id: string }[] };
     expect(await call(1, "get_attachment", { attachment_id: list.attachments[0].id })).toMatchObject({
       html: expect.stringContaining("依頼仕様"),
@@ -223,7 +229,7 @@ test("PCで却下した案は登録せず、回答後に担当を変更しても
   await page.goto("/?replied#tasks/" + id);
   const controls = page.locator("[data-work-controls]");
   await controls.getByText("担当を引き継ぐ").click();
-  await controls.getByLabel("次の担当 AI").selectOption(second.id);
+  await chooseOption(controls.getByLabel("次の担当 AI"), second.id);
   await controls.getByLabel("引き継ぎメモ").fill("表を作成してください");
   page.once("dialog", (d) => d.accept());
   await controls.getByText("引き継ぎを確定").click();

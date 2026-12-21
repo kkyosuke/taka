@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
@@ -20,7 +21,7 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   const submit = form.locator("button[type=submit]");
   const title = form.getByLabel("タイトル");
   await title.fill("公開前のリンク確認");
-  await assignee.selectOption(agent.id);
+  await chooseOption(assignee, agent.id);
   const hayate = await openHayate(page, false);
   await proposeQuick(hayate, "スマホの検索欄を改善したい");
   await capture(page, "text-only");
@@ -34,7 +35,7 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await expect(page).toHaveURL(/#create$/);
   await expect(title).toHaveValue("公開前のリンク確認");
   await expect(assignee).toHaveValue(agent.id);
-  await assignee.scrollIntoViewIfNeeded();
+  await form.getByRole("combobox",{name:"担当 AI"}).scrollIntoViewIfNeeded();
   await capture(page, "assignment");
   const detailedSaved = page.waitForResponse(r => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
   await submit.click();
@@ -48,7 +49,7 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await page.getByRole("button", { name: "依頼する", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "AI にタスクを依頼" });
   const desktopAssignee = dialog.getByRole("combobox", { name: /担当 AI/ });
-  await desktopAssignee.selectOption(agent.id);
-  await expect(desktopAssignee).toHaveValue(agent.id);
+  await chooseOption(desktopAssignee, agent.id);
+  await expect(desktopAssignee).toHaveAttribute("data-value", agent.id);
   await capture(page, "assignment-desktop");
 });

@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -83,13 +84,13 @@ test("同名の完了タスクを履歴から番号で探し代表に選べる",
   await detail.getByRole("button", { name: "同じ作業のタスクをまとめる" }).click();
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
   const query = picker.getByRole("searchbox", { name: "タスク名・番号で検索" });
-  const target = picker.getByLabel("代表タスク", { exact: true });
+  const target = picker.locator("#duplicate-target");
   await query.fill(title);
   await expect(target.locator("option")).toHaveText(["代表タスクを選択", title + " · #2 · 未着手", title + " · #1 · 完了"]);
   expect(await target.locator("option").evaluateAll((options) => options.map((node) => (node as HTMLOptionElement).value))).toEqual(["", active.id, old]);
   await query.fill("#1");
   await expect(target.locator("option")).toHaveCount(2);
-  await target.selectOption(old);
+  await chooseOption(target, old);
   await picker.getByRole("button", { name: "まとめる", exact: true }).click();
   await expect(detail.locator('a[href="#tasks/' + old + '"]')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { test, expect, type Locator } from "@playwright/test";
 import { readable, setDarkMode } from "./contrast";
 import { capture, setup } from "./workflow";
@@ -27,7 +28,7 @@ async function surface(dialog: Locator, dark = true) {
 }
 
 async function fields(dialog: Locator) {
-  const controls = dialog.locator("input:not([type]):visible, input:is([type=time],[type=date],[type=search],[type=number]):visible, select:visible, textarea:visible");
+  const controls = dialog.locator("input:not([type]):visible, input:is([type=time],[type=date],[type=search],[type=number]):visible, [role=combobox]:visible, textarea:visible");
   expect(await controls.count()).toBeGreaterThan(0);
   const unexpected = await controls.evaluateAll(nodes => nodes.filter(el => {
     const css = getComputedStyle(el);
@@ -44,7 +45,7 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
   const dialog = page.getByRole("dialog", { name: /定期予定を/ });
   const title = dialog.getByLabel("タイトル");
   await title.fill("週末の集計");
-  await dialog.locator("[name=frequency]").selectOption("weekly");
+  await chooseOption(dialog.locator("[name=frequency]"), "weekly");
   await surface(dialog, false);
   await clockFits(dialog);
   await capture(page, "plan-light");
@@ -63,10 +64,10 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
   await surface(dialog);
   await clockFits(dialog);
   await capture(page, "plan-weekly");
-  await dialog.locator("[name=frequency]").selectOption("monthly");
+  await chooseOption(dialog.locator("[name=frequency]"), "monthly");
   await fields(dialog);
   await readable(monthlyHint);
-  await dialog.locator("[name=frequency]").selectOption("hourly");
+  await chooseOption(dialog.locator("[name=frequency]"), "hourly");
   await expect(monthlyHint).toBeHidden();
   await fields(dialog);
   for (const [field, value] of [["goal", "週末の売上を確認"], ["work", "日別に集計"], ["done", "結果を共有"]])

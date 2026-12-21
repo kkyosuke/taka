@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { test, expect } from "@playwright/test";
 import { agentClient, registerAgent, login } from "./task-client";
 
@@ -122,9 +123,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await page.goto("/#tasks");
   await page.reload();
   await page.getByLabel("タスクを検索").fill("日次");
-  await page.locator("#task-filter-options")
-    .getByRole("combobox", { name: "プロジェクト", exact: true })
-    .selectOption(projectId);
+  await chooseOption(page.locator("#task-filter-options").getByRole("combobox", { name: "プロジェクト", exact: true }), projectId);
   await page.locator("#board .card").click();
   await expect(page.locator("#w02")).toContainText("除外します");
   await page.locator("#w02 textarea").fill("お願いします");

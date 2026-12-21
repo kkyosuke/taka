@@ -18,9 +18,17 @@
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
+  /* Lend the companion to the refresh indicator. The reduced-motion
+     indicator also covers the perch during the pull and the result. */
+  #board-pull-refresh[data-state=loading] ~ main #page-todo
+    :is(.deck:not(.outgoing) .todo-perched-bird, .todo-perched-react, #todo-greeting-replay),
   #page-todo:has(.todo-flight-stage, .outgoing, [data-todo-state="loading"]) .todo-perched-react,
   body[data-settings-flight] #page-todo .todo-perched-react {
     visibility: hidden;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #board-pull-refresh:not([hidden]) ~ main #page-todo
+      :is(.deck:not(.outgoing) .todo-perched-bird, .todo-perched-react) { visibility: hidden; }
   }
   #page-todo :is(.todo-perched-react, #todo-greeting-replay):focus-visible {
     outline: 2px solid var(--world-ink, #194783);
@@ -211,6 +219,9 @@
   }
   /* Keep the image anchored by its feet and switch views at push-off. */
   body[data-authenticated] #page-todo #cards { --mobile-carry-trip: 1000ms; }
+  body[data-authenticated] #page-todo #cards:has(.outgoing[data-send-swipe=sending]) {
+    --mobile-carry-trip:570ms;
+  }
   body[data-authenticated] #page-todo .deliver.outgoing { --trip: var(--mobile-carry-trip); }
   body:not([data-authenticated]) #page-todo .deliver .hawk {
     animation: take-hold var(--trip) both;
@@ -218,6 +229,9 @@
   body[data-authenticated] #page-todo .deliver .hawk { display: none; }
   body[data-authenticated] #page-todo .deliver .parcel {
     animation: carry-side-mobile var(--trip) both, carry-rise-mobile var(--trip) both;
+  }
+  body[data-authenticated] #page-todo .deliver[data-send-swipe=sending] .parcel {
+    animation:send-up-mobile var(--trip) cubic-bezier(.4,0,.74,.92) both;
   }
   body[data-authenticated] #page-todo .deliver .card {
     animation: gather-mobile var(--trip) both;
@@ -265,6 +279,10 @@
 }
 /* Both axes start at rest after the crouch. Gain more speed sideways
    than upwards, so the bird clears the right edge before the sticky header. */
+@keyframes send-up-mobile {
+  from { transform:translateY(var(--carry-start,0px)); }
+  to { transform:translateY(calc(var(--carry-start,0px) - max(110svh,110%))); }
+}
 @keyframes carry-side-mobile {
   0%, 22% { translate: 0 0; animation-timing-function: cubic-bezier(.40,0,.68,.92); }
   100% { translate: 113vw 0; }

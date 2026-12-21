@@ -161,6 +161,7 @@ async function showArtifacts(id) {
       if (!cursor) {
         body.replaceChildren(list, more, compare, before, scrubber, preview);
         list.onchange();
+        mountBoardChoices(body);
       }
       cursor = data.cursor;
       more.hidden = !cursor;

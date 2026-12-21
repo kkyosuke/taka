@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -38,7 +39,7 @@ test("スマホの詳細作成から、振り分け、別の担当の着手、�
     await page.goto("/#tasks");
     await page.reload();
     await page.getByRole("link", { name: "タスクを追加" }).click();
-    await page.getByLabel("受付方法").selectOption("true");
+    await chooseOption(page.getByLabel("受付方法"), "true");
     await page.getByLabel("タイトル").fill("検索の表示を改善");
     await page.getByLabel("作業内容").fill("スマホでも使いやすくしたい");
     await page.getByRole("button", { name: "依頼を登録" }).click();

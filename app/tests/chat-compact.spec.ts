@@ -28,7 +28,7 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
   const field = chat.getByRole("textbox");
   const form = chat.locator("form");
   const pick = chat.getByRole("button",{name:"ファイルを添付",exact:true});
-  const positions = () => form.evaluate(el=>[el,...el.querySelectorAll(".hayate-attach-button,.voice-button,[type=submit]")].map(node=>{
+  const positions = () => form.evaluate(el=>[...el.querySelectorAll("textarea,.hayate-attach-button,.voice-button,[type=submit]")].map(node=>{
     const {x,y,width,height}=node.getBoundingClientRect();
     return [x,y,width,height].map(Math.round);
   }));
@@ -56,6 +56,11 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
       await expect(field).not.toBeFocused();
     }
     const strip=chat.locator(".hayate-attach-list");
+    const outer=(await form.boundingBox())!;
+    const inner=(await strip.boundingBox())!;
+    expect(inner.y).toBeGreaterThanOrEqual(outer.y+6);
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x+6);
+    expect(inner.x+inner.width).toBeLessThanOrEqual(outer.x+outer.width-6);
     expect(await strip.evaluate(el=>el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await field.boundingBox())!.y);
     if (width===320) {
       const box=(await strip.boundingBox())!;
@@ -116,6 +121,13 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
   try {
     await create.click();
     await expect(loading).toBeVisible();
+    const courier = modal.locator(".hayate-delivery");
+    await expect(courier).toBeVisible();
+    expect((await courier.boundingBox())!.y).toBeLessThan((await modal.boundingBox())!.y);
+    const bird = courier.locator(".flight-bird");
+    await expect(bird).toHaveCSS("animation-name", dark ? "none" : "flight-lap", {timeout:2000});
+    await expect(bird.locator("[data-companion-image=profile]")).toHaveAttribute("src",
+      dark ? "/brand/nagi-profile.svg" : "/brand/hayate-profile.svg");
     await expect(loading).toContainText(name);
     await expect(loading.locator("img")).toHaveAttribute("src", dark ? "/brand/nagi.svg" : "/brand/mascot.svg");
     await expect(create).toBeDisabled();
@@ -124,10 +136,17 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     await expect(loading.locator(".thinking-dots i").first()).toHaveCSS("animation-name",dark ? "none" : "hayate-thinking-dot");
     expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     expect(await bounds()).toEqual(initial);
-    await capture(page,"saving-"+width);
+    if (!dark) await courier.evaluate(el => {
+      for (const a of el.getAnimations({subtree:true})) {
+        a.pause();
+        a.currentTime = Number(a.effect!.getComputedTiming().duration) / 8;
+      }
+    });
+    await capture(page,"saving-"+width,"allow");
   } finally { gate.resolve(); }
   await expect(modal.getByRole("status")).toContainText("通信に失敗");
   await expect(loading).toHaveCount(0);
+  await expect(modal.locator(".hayate-delivery")).toHaveCount(0);
   await expect(create).toBeEnabled();
   expect(await bounds()).toEqual(initial);
   try {
@@ -136,6 +155,39 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     expect(await bounds()).toEqual(initial);
     await capture(page,"upload-"+width);
   } finally { upload.resolve(); }
+  if (!dark) {
+    await expect(modal.locator(".hayate-delivery[data-carrying] svg")).toBeVisible();
+    const courier = modal.locator(".hayate-delivery");
+    await courier.evaluate(el => {
+      const flight = el.getAnimations().find(a => a.id === "hayate-task-delivery")!;
+      flight.pause();
+      flight.currentTime = 440;
+    });
+    try {
+      // The pickup and flight are separate animations. Inspect the held paper
+      // after the pickup ends, while the courier is still over the sheet.
+      const paper = courier.locator("svg");
+      await expect(paper).toHaveCSS("opacity","1");
+      const held = (await paper.boundingBox())!;
+      const bird = (await courier.locator(".flight-bird").boundingBox())!;
+      expect(held.y).toBeLessThan(bird.y + bird.height);
+      expect(held.y).toBeGreaterThan(bird.y + bird.height / 2);
+      await capture(page,"carrying-"+width,"allow");
+    } finally {
+      await courier.evaluate(el => el.getAnimations().forEach(a => a.play()));
+    }
+  }
   await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
   expect(posts).toBe(2);
+  const saved = chat.getByText("画像をタスクに添付しました。", { exact:true });
+  await expect(saved).toBeVisible();
+  const gap = () => saved.evaluate(node => node.getBoundingClientRect().top -
+    node.previousElementSibling!.getBoundingClientRect().bottom);
+  expect(await gap()).toBeGreaterThanOrEqual(8);
+  await readable(saved);
+  await capture(page,"created-"+width);
+  await field.fill("ありがとう");
+  await field.press("Enter");
+  await expect(chat.locator(".hayate-answer")).toContainText("どういたしまして");
+  expect(await gap()).toBeGreaterThanOrEqual(8);
 });

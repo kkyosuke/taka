@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
@@ -86,7 +87,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   expect(samples).toMatchObject([{kind:"feedback",route:"ask",outcome:"positive"}]);
   await ask("こんにちは！");
   await down.click();
-  await dialog.getByLabel("本来の目的").selectOption("help");
+  await chooseOption(dialog.getByLabel("本来の目的"), "help");
   await dialog.getByText("改善用の統計（任意）",{exact:true}).click();
   await expect(dialog.locator("[data-enable]")).not.toBeChecked();
   await dialog.locator("[data-enable]").check();

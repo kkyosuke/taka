@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
@@ -18,7 +19,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   const action = detail.getByRole("button", { name: "同じ作業のタスクをまとめる" });
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
   const query = picker.getByRole("searchbox", { name: "タスク名・番号で検索" });
-  const target = picker.getByLabel("代表タスク", { exact: true });
+  const target = picker.locator("#duplicate-target");
   const submit = picker.getByRole("button", { name: "まとめる", exact: true });
   const open = async (narrow = false) => {
     await action.focus();
@@ -48,7 +49,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
     await expect(target.locator("option")).toHaveCount(1);
     await expect(submit).toBeDisabled();
     await query.fill("販売前");
-    await target.selectOption(representative.id);
+    await chooseOption(target, representative.id);
     await expect(submit).toBeEnabled();
     await picker.getByRole("button", { name: "キャンセル" }).click();
     await expect(picker).toHaveCount(0);
@@ -57,7 +58,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   }
   await open();
   await query.fill("販売前");
-  await target.selectOption(representative.id);
+  await chooseOption(target, representative.id);
   await submit.click();
   await expect(picker).toHaveCount(0);
   const primaryLink = detail.getByRole("link", { name: /販売前に集計する/ });

@@ -109,6 +109,10 @@ export async function saveAttachment(
   const bytes = prepareAttachment(await readAttachmentBody(request), media);
   const marks = imageMarks(request.headers.get("X-Image-Marks"));
   if (marks && (!actor.userId || media !== "image/jpeg")) bad();
+  const sharing = request.headers.get("X-Attachment-Share");
+  if (sharing !== null && (!actor.userId || sharing !== "assigned")) bad();
+  // Share only on insert. A retried upload must not undo a later revocation.
+  const shared = !!actor.agentId || sharing === "assigned";
   const retryId = request.headers.get("X-Attachment-Retry-Id");
   if (retryId !== null && (!actor.userId || !validAttachmentId.test(retryId) || marks || media === "text/html")) bad();
   const size = bytes.length;
@@ -139,7 +143,7 @@ export async function saveAttachment(
       id: sql<string>`${id}`.as("id"),
       boardId: task.boardId,
       taskId: task.id,
-      shared: sql<boolean>`${actor.agentId ? 1 : 0}`.as("shared"),
+      shared: sql<boolean>`${shared ? 1 : 0}`.as("shared"),
       submittedBy: sql<string | null>`${actor.agentId ?? null}`.as("submitted_by"),
       submittedAt: sql<Date | null>`${actor.agentId ? Date.now() : null}`.as("submitted_at"),
       name: sql<string>`${name}`.as("name"),

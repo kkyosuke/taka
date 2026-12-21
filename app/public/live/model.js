@@ -13,6 +13,14 @@ const priorityLabels = {
   normal: "通常",
   low: "低",
 };
+function loadingFlight(companion = window.takaCompanion.current) {
+  return `<div class="loading-flight" aria-hidden="true">
+    <div class="flight-bird">
+      <img alt="" data-companion-image="profile" src="${companion.profile}">
+      <img alt="" data-companion-image="front" src="${companion.front}">
+    </div>
+  </div>`;
+}
 function geminiStatus(t) {
   const running = t.hayate === "classifying";
   return {
@@ -213,6 +221,7 @@ window.takaBoard = (() => {
     ]);
     $(".search select").disabled = false;
     $("#project-filter").disabled = false;
+    mountBoardChoices($("#task-filter-options"),projects);
     preferences.update(agents, projects, tasks);
     const stalled = tasks.filter((t) => t.stalled);
     const notice = $("#stall-alert");
@@ -471,8 +480,8 @@ window.takaBoard = (() => {
     };
     list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
       <a href="${escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"))}">${escapeHtml(item.title)}</a>
-      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスクがすべて完了しました。 " + labels[item.eligibility]}</p>
-      <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}">確認済みにする</button>
+      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスク完了 · " + labels[item.eligibility]}</p>
+      <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
     </li>`).join("");
     if (focusedKey) {
       const replacement = [...list.children].find((li) => li.dataset.noticeKey === focusedKey)?.querySelector(focusedKind);
@@ -719,6 +728,7 @@ window.takaBoard = (() => {
       });
     } catch (error) {
       const alert = document.createElement("p");
+      if (deck) clearSendSwipe(deck);
       alert.className = "reply-error";
       alert.setAttribute("role", "alert");
       alert.textContent =
@@ -904,7 +914,7 @@ window.takaBoard = (() => {
         ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></article>`;
         })
         .join("") ||
-      `<div class="empty">${planId ? "この定期タスクは見つかりません。" : plans.length ? "該当する予定はありません。" : "定期予定はまだありません。AI に MCP から登録を依頼できます。"}</div>`;
+      `<div class="empty">${planId ? "この定期タスクは見つかりません。" : plans.length ? "該当する予定はありません。" : "定期予定はまだありません。"}</div>`;
     // Preserve focus, scroll and hydrated links on unrelated board updates.
     if (markup === lastPlanMarkup) return;
     lastPlanMarkup = markup;
@@ -1042,6 +1052,7 @@ window.takaBoard = (() => {
     refresh();
     route();
     pullRefresh = installBoardPullRefresh(() => sync(false, { manual: true }));
+    installTodoSendSwipe();
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());

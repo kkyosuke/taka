@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
+import { capture } from "./workflow";
 import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, request, baseURL }) => {
@@ -29,7 +30,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(submit).toBeHidden();
   await expect(section.getByText("添付ファイルはありません。")).toBeHidden();
   await section.getByText("添付形式・共有について").click();
-  await expect(section.getByText("共有中のファイルは引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
+  await expect(section.getByText("添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
   const png = new PNG({ width: 2, height: 2 });
   png.data.fill(255);
   const filename = "週次確認のスクリーンショット_" + "集計".repeat(30) + ".png";
@@ -64,6 +65,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await page.setViewportSize({ width: 390, height: 844 });
   await section.getByRole("button", { name: "プレビューを閉じる" }).click();
   await expect(section.getByRole("button", { name: "集計.html をプレビュー" })).toBeFocused();
+  await capture(page, "detail-files-390");
   await section.screenshot({ path: test.info().outputPath("attachments-390.png") });
   await related.screenshot({ path: test.info().outputPath("duplicates-390.png") });
   await section.getByRole("button", { name: "集計.html をプレビュー" }).click();

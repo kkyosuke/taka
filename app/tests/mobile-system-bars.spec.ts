@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
 import { capture, setup } from "./workflow";
 
@@ -46,7 +47,7 @@ for (const width of [320, 390]) {
 
     await page.goto("/#display");
     const settings = page.getByRole("main");
-    await settings.getByLabel("スマホの配色").selectOption("light");
+    await chooseOption(settings.getByLabel("スマホの配色"), "light");
     await settings.getByRole("button", { name: "この端末に保存" }).tap();
     await expect(sky).toHaveAttribute("data-light", "day");
     await expect(bar).toHaveAttribute("content", "#ffffff");
@@ -54,20 +55,20 @@ for (const width of [320, 390]) {
     await expect(sky).toHaveAttribute("data-light", "day");
     await expect(bar).toHaveAttribute("content", "#ffffff");
     await page.goto("/#display");
-    await expect(settings.getByLabel("スマホの配色")).toHaveValue("light");
+    await expect(settings.getByLabel("スマホの配色")).toHaveAttribute("data-value", "light");
     await page.goto("/#todo");
     await expect(page.getByText("お疲れさま！", { exact: true })).toBeVisible();
     await capture(page, `mobile-system-bars-${width}-day`);
 
     await page.goto("/#display");
-    await settings.getByLabel("スマホの配色").selectOption("dark");
+    await chooseOption(settings.getByLabel("スマホの配色"), "dark");
     await settings.getByRole("button", { name: "この端末に保存" }).tap();
     await page.clock.setFixedTime(new Date("2026-12-19T03:30:00Z"));
     await page.reload();
     await expect(bar).toHaveAttribute("content", "#182a4a");
     await page.goto("/#display");
-    await expect(settings.getByLabel("スマホの配色")).toHaveValue("dark");
-    await settings.getByLabel("スマホの配色").selectOption("auto");
+    await expect(settings.getByLabel("スマホの配色")).toHaveAttribute("data-value", "dark");
+    await chooseOption(settings.getByLabel("スマホの配色"), "auto");
     await settings.getByRole("button", { name: "この端末に保存" }).tap();
     await expect(bar).toHaveAttribute("content", "#ffffff");
     await page.clock.setFixedTime(new Date("2026-12-19T10:30:00Z"));

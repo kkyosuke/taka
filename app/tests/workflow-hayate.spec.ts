@@ -18,7 +18,7 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await expect(submit).toBeVisible();
   await expect(submit).toBeDisabled();
   await expect(field).toHaveValue("");
-  await expect(field).toHaveAttribute("placeholder", /^例：/);
+  await expect(field).toHaveAttribute("placeholder", "メッセージ");
   await expect(dialog.getByRole("button",{name:"音声入力"})).toBeVisible();
   await dialog.locator("img").evaluate((image:HTMLImageElement)=>image.decode());
   for (const width of [390,320,1280]) {

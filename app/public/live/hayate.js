@@ -293,6 +293,7 @@ function hayateFeedback(dialog, board) {
         </details>`}
         <div><button type="button" data-rate>評価を送る</button>
         <button type="button" data-dismiss>やめる</button></div>`;
+        mountBoardChoices(panel);
         panel.querySelector("[data-dismiss]").onclick=render;
         panel.querySelector("[data-rate]").onclick=async()=>{
           if (current!==item || item.sending || item.rated || !panel.isConnected) return;
@@ -401,13 +402,18 @@ function openHayateMarkup(image, prepared, commit) {
   editor.className = "hayate-markup";
   editor.setAttribute("aria-label", "画像に書き込む");
   editor.innerHTML = `<h2>画像に書き込む</h2>
-    <p>指やマウスで丸や線を描けます</p>
+    <div class="hayate-markup-tools" role="group" aria-label="描画ツール">
+      <button type="button" aria-label="ペン" aria-pressed="true">${actionIcons.edit}</button>
+      <button type="button" aria-label="丸" aria-pressed="false">${icon("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0")}</button>
+      <button type="button" aria-label="取り消す" disabled>${icon("M9 5l-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2")}</button>
+      <button type="button" aria-label="やり直す" disabled>${icon("M15 5l6 6-6 6M20 11H10a6 6 0 0 0-6 6v2")}</button>
+    </div>
+    <p>指やマウスで線を描けます</p>
     <canvas aria-label="赤いペンで手描き"></canvas>
     <p role="alert" hidden></p>
     <div><button type="button" autofocus>キャンセル</button>
-      <button type="button" disabled>取り消す</button>
       <button type="button" disabled>反映</button></div>`;
-  const [cancel, undo, apply] = editor.querySelectorAll("button");
+  const [pen, circle, undo, redo, cancel, apply] = editor.querySelectorAll("button");
   const error = editor.querySelector("[role=alert]");
   const canvas = editor.querySelector("canvas");
   canvas.width = image.naturalWidth;
@@ -416,10 +422,27 @@ function openHayateMarkup(image, prepared, commit) {
   ctx.strokeStyle = "#ed2540";
   ctx.lineWidth = Math.max(2, Math.min(canvas.width, canvas.height) / 80);
   ctx.lineCap = ctx.lineJoin = "round";
-  const strokes = [];
-  let active = null, last, saving = false;
+  const strokes = [], undone = [];
+  let active = null, last, saving = false, round = false;
+  function tool(useCircle) {
+    if (active !== null || saving) return;
+    round = useCircle;
+    pen.setAttribute("aria-pressed", String(!round));
+    circle.setAttribute("aria-pressed", String(round));
+    editor.querySelector("p").textContent = round ? "タップで丸を付け、ドラッグで大きさを指定" : "指やマウスで線を描けます";
+    canvas.setAttribute("aria-label", round ? "赤い丸を描く" : "赤いペンで手描き");
+  }
+  pen.onclick = () => tool(false);
+  circle.onclick = () => tool(true);
+  function drawCircle(radius) {
+    const path = new Path2D();
+    path.arc(...last, Math.max(radius, Math.min(canvas.width,canvas.height) * .075), 0, 2 * Math.PI);
+    strokes[strokes.length - 1] = path;
+    redraw();
+  }
   function sync() {
     undo.disabled = apply.disabled = saving || active !== null || !strokes.length;
+    redo.disabled = saving || active !== null || !undone.length;
   }
   function redraw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -444,12 +467,14 @@ function openHayateMarkup(image, prepared, commit) {
     path.moveTo(x, y);
     path.lineTo(x + .01, y);
     strokes.push(path);
+    if (round) return drawCircle(0);
     ctx.stroke(path);
     sync();
   };
   canvas.onpointermove = event => {
     if (event.pointerId !== active) return;
     const next = point(event);
+    if (round) return drawCircle(Math.hypot(next[0] - last[0], next[1] - last[1]));
     strokes.at(-1).lineTo(...next);
     ctx.beginPath();
     ctx.moveTo(...last);
@@ -460,6 +485,7 @@ function openHayateMarkup(image, prepared, commit) {
   canvas.onpointerup = event => {
     if (event.pointerId !== active) return;
     active = null;
+    undone.length = 0;
     redraw();
   };
   canvas.onlostpointercapture = canvas.onpointercancel = event => {
@@ -468,7 +494,8 @@ function openHayateMarkup(image, prepared, commit) {
     strokes.pop();
     redraw();
   };
-  undo.onclick = () => { strokes.pop(); redraw(); };
+  undo.onclick = () => { undone.push(strokes.pop()); redraw(); };
+  redo.onclick = () => { strokes.push(undone.pop()); redraw(); };
   cancel.onclick = () => editor.close();
   editor.onclose = () => editor.remove();
   apply.onclick = async () => {
@@ -555,13 +582,14 @@ function hayateAttachmentDraft(form) {
       name.textContent = pickedName;
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = "×";
+      button.innerHTML = actionIcons.close;
       button.setAttribute("aria-label", pickedName + " を添付から外す");
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "hayate-mark-button";
       edit.disabled = true;
       edit.append(image, name);
+      edit.insertAdjacentHTML("beforeend", actionIcons.edit);
       const item = { id:crypto.randomUUID(), row, button, edit, ready:null, loaded:false, attempted:false };
       function preview(prepared, url) {
         name.textContent = prepared.name;
@@ -647,7 +675,7 @@ function hayateAttachmentDraft(form) {
           headers:{
             "Content-Type":prepared.media,
             "X-Attachment-Name":encodeURIComponent(prepared.name),
-            "X-Attachment-Retry-Id":item.id,
+            "X-Attachment-Retry-Id":item.id, "X-Attachment-Share":"assigned",
           },
           body:prepared.file,
         });
@@ -700,19 +728,19 @@ function openHayate(orb = null) {
       <div class="hayate-answer" aria-live="polite"></div>
     </section>
     <form>
+      <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
       <input class="hayate-attach-input" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple hidden>
       <button type="button" class="hayate-attach-button" aria-label="ファイルを添付" title="ファイルを添付（PNG・JPEG）">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
       <label class="ask-message">
         <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
-          enterkeyhint="send" autocomplete="off" placeholder="例：通知設定をもう少しわかりやすくしたい"></textarea>
+          enterkeyhint="send" autocomplete="off" placeholder="メッセージ"></textarea>
       </label>
       ${projectChoiceMarkup("hayate")}
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
-      <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
       <p class="hayate-attach-error" role="alert" hidden></p>
     </form>`;
   if (orb) {
@@ -874,7 +902,15 @@ function openHayate(orb = null) {
       answer.append(range);
     }
     const list = document.createElement("div");
-    list.innerHTML = hayateLinks(view.items);
+    const preview = 4;
+    list.innerHTML = hayateLinks(view.items.slice(0, preview));
+    if (view.items.length > preview) {
+      const more = document.createElement("details");
+      more.className = "hayate-search-more";
+      more.innerHTML = `<summary>ほか${view.items.length - preview}件</summary>` +
+        hayateLinks(view.items.slice(preview));
+      list.append(more);
+    }
     answer.append(list);
     for (const item of view.items) lines.push("#" + item.number + " " + item.title);
     focus = JSON.stringify({ filter: view.filter, numbers: view.items.map(t => t.number), more: view.more });
@@ -984,11 +1020,26 @@ function openHayate(orb = null) {
   };
   dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
+  let normalHeight = 0, lastWidth = 0;
   function fitViewport() {
-    dialog.style.setProperty("--ask-height", window.visualViewport.height+"px");
-    dialog.style.setProperty("--ask-top", window.visualViewport.offsetTop+"px");
+    const {height, width, offsetTop, scale} = window.visualViewport;
+    dialog.style.setProperty("--ask-height", height+"px");
+    dialog.style.setProperty("--ask-top", offsetTop+"px");
+    if (scale > 1.02) return;
+    if (Math.abs(width - lastWidth) > 60) normalHeight = 0;
+    lastWidth = width;
+    normalHeight = Math.max(normalHeight, height, document.documentElement.clientHeight);
+    const wasOpen = dialog.hasAttribute("data-keyboard");
+    const keyboard = phone.matches && (wasOpen || document.activeElement === field) &&
+      normalHeight - height > Math.max(96, normalHeight * .15);
+    dialog.toggleAttribute("data-keyboard", keyboard);
+    if (keyboard && !wasOpen && !reducedMotion.matches) {
+      form.animate([{translate:"0 12px"},{translate:"0 0"}],
+        {duration:220, easing:"cubic-bezier(.2,.8,.25,1)"}).id = "hayate-keyboard";
+    }
   }
   if (window.visualViewport) {
+    field.addEventListener("focus", fitViewport);
     fitViewport();
     window.visualViewport.addEventListener("resize", fitViewport);
     window.visualViewport.addEventListener("scroll", fitViewport);

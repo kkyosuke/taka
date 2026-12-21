@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
@@ -162,7 +163,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   await expect(editor.getByRole("textbox", { name: "やりたいこと" })).toHaveCount(0);
   await editor.screenshot({ path: test.info().outputPath("mobile-detailed.png"), animations: "disabled" });
   await title.fill("送っていない詳細下書き");
-  await editor.getByLabel("プロジェクト").selectOption(wrong);
+  await chooseOption(editor.getByLabel("プロジェクト"), wrong);
   await page.goBack();
   await expect(page).toHaveURL(beforeCreate);
   const hayate = await openHayate(page);
@@ -177,7 +178,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   await page.goForward();
   await expect(page).toHaveURL(/#create$/);
   await expect(title).toHaveValue("送っていない詳細下書き");
-  await expect(editor.getByLabel("プロジェクト")).toHaveValue(wrong);
+  await expect(editor.getByLabel("プロジェクト")).toHaveAttribute("data-value", wrong);
   await page.goBack();
   await openHayate(page);
   await expect(hayate.getByRole("textbox")).toHaveValue("");
@@ -238,7 +239,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
     await expect(edit.getByLabel("タイトル")).not.toBeFocused();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      const priority = await edit.locator("select[name=priority]").boundingBox();
+      const priority = await edit.getByRole("combobox", { name: "優先度" }).boundingBox();
       const deadline = await edit.locator("input[name=dueOn]").boundingBox();
       expect(Math.abs(priority!.y - deadline!.y)).toBeLessThan(1);
       expect(priority!.height).toBe(deadline!.height);

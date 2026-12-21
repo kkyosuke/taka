@@ -143,6 +143,7 @@
       : "長押し・スキップ・返信時に振動します。動きを減らす設定では停止します。";
     preview();
     form.hidden = false;
+    mountBoardChoices(form);
   }
   form.addEventListener("display-settings", showPreferences);
   if (form.closest("#settings-content")) showPreferences();

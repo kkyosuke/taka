@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { test, expect, type Page } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
@@ -26,9 +27,9 @@ test("予報は選択後だけ取得、地域と配色を保存、失敗時も�
   const sky = page.locator("#mobile-sky");
   await expect(sky).toHaveAttribute("data-weather","off");
   const panel = await preferences(page);
-  await panel.locator("[name=theme]").selectOption("dark");
-  await panel.locator("[name=sky]").selectOption("forecast");
-  await panel.locator("[name=region]").selectOption("270000");
+  await chooseOption(panel.locator("[name=theme]"), "dark");
+  await chooseOption(panel.locator("[name=sky]"), "forecast");
+  await chooseOption(panel.locator("[name=region]"), "270000");
   await capture(page, "settings");
   expect(requests).toBe(0);
   await panel.locator("[value=save]").click();
@@ -43,8 +44,8 @@ test("予報は選択後だけ取得、地域と配色を保存、失敗時も�
   await preferences(page);
   await expect(panel.locator("output")).toContainText("取得できない");
   await expect(panel.locator("[name=region]")).toHaveValue("270000");
-  await panel.locator("[name=sky]").selectOption("snow");
-  await panel.locator("[name=theme]").selectOption("light");
+  await chooseOption(panel.locator("[name=sky]"), "snow");
+  await chooseOption(panel.locator("[name=theme]"), "light");
   await panel.locator("[value=save]").click();
   await expect(sky).toHaveAttribute("data-weather","snow");
   await expect(sky).toHaveAttribute("data-light","day");
