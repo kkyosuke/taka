@@ -217,12 +217,12 @@ function hayateChat(dialog, section, answer) {
       reply.className = "hayate-chat-reply";
       reply.removeAttribute("aria-live");
       // History keeps readable text/links, not stale approval or retry actions.
-      reply.querySelectorAll("button, input, textarea, select, [hidden], [id], .hayate-proposal-question").forEach(node => {
+      reply.querySelectorAll("button, input, textarea, select, dialog, [hidden], [id]").forEach(node => {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
         else node.remove();
       });
-      for (const node of reply.querySelectorAll(".hayate-answer, .hayate-task-confirm, .hayate-task-snapshot, [role=status]")) {
-        node.classList.remove("hayate-answer", "hayate-task-confirm", "hayate-task-snapshot");
+      for (const node of reply.querySelectorAll(".hayate-answer, [role=status]")) {
+        node.classList.remove("hayate-answer");
         if (node.getAttribute("role") === "status") node.removeAttribute("role");
       }
       if (reply.textContent.trim()) turn.append(reply);
@@ -755,7 +755,11 @@ function openHayate(orb = null) {
     question = "";
     if (!field.value) delete field.dataset.dictated;
     if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
-    if (answer.querySelector(".hayate-task-confirm")) feedback?.creation("edit");
+    const preview = answer.querySelector(".hayate-task-trigger");
+    if (preview) {
+      preview.disabled = !!field.value.trim();
+      feedback?.creation("edit");
+    }
     feedback?.clear();
     syncSubmit();
     if (dialog.hasAttribute("data-conversation")) section.toggleAttribute("data-editing", !!field.value.trim());

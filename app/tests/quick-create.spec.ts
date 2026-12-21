@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { openHayate, proposeQuick } from "./hayate-quick";
+import { openHayate, openProposal, proposeQuick } from "./hayate-quick";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
@@ -171,6 +171,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   const expectedDescription = "スマホで検索結果を開いたあと、一覧に戻っても同じ条件で結果を確認できるようにする。";
   await proposeQuick(hayate, brief);
   await expect(hayate.locator(".hayate-task-snapshot dd")).toHaveText([expectedTitle, expectedDescription]);
+  await hayate.getByRole("button", {name:"チャットに戻る"}).click();
   await hayate.getByRole("button", { name: "閉じる" }).click();
   await expect(hayate).toHaveCount(0);
   await page.goForward();
@@ -303,6 +304,7 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await expect(create).toHaveCount(0);
   await expect(dialog.locator(".hayate-answer")).not.toContainText("この内容でタスクを作成しますか？");
   await proposeQuick(dialog, "公開前にリンクを確認して");
+  await page.keyboard.press("Escape");
   await field.fill("来週の案内を準備したい");
   await expect(create).toBeHidden();
   await field.press("Enter");
@@ -310,12 +312,15 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
   expect(payloads).toHaveLength(0);
   expect(providerTraffic).toHaveLength(5);
+  await openProposal(dialog);
   await page.screenshot({ path: test.info().outputPath("desktop-confirmation.png"), animations: "disabled" });
   await create.click();
   await expect(dialog.getByRole("status")).toContainText("通信に失敗");
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
+  await page.keyboard.press("Escape");
   await field.fill("タイトルを変えよう");
   await field.clear();
+  await openProposal(dialog);
   await expect(create).toBeVisible();
   await create.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(dialog.getByRole("status")).toContainText("タスクを作成しました");

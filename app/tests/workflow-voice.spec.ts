@@ -1,7 +1,7 @@
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
-import { openHayate, openHayateShortcut } from "./hayate-quick";
+import { openHayate, openHayateShortcut, openProposal } from "./hayate-quick";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -32,6 +32,7 @@ test("音声を追記し、返信と依頼は送信前に編集できる", async
   await hayate.getByRole("textbox").fill("公開前にリンクを確認して");
   await hayate.getByRole("textbox").press("Enter");
   await confirmAsk(hayate);
+  await openProposal(hayate);
   await expect(hayate.getByRole("button", { name: "タスクを作成" })).toBeVisible();
 });
 

@@ -1,4 +1,4 @@
-import { openHayateShortcut } from "./hayate-quick";
+import { openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Locator } from "@playwright/test";
 import { capture, setup } from "./workflow";
@@ -222,6 +222,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   expect(payloads).toEqual([undefined, project.id]);
   await expect(picker).toBeHidden();
   await expect(dialog.locator(".ask-project-context")).toHaveText("画面改善");
+  await openProposal(dialog);
   await expect(dialog.locator(".hayate-task-confirm")).toContainText("プロジェクト： 画面改善");
   const matching = async () => (await (await api.get("/api/tasks/board")).json()).tasks
     .filter((t: { title: string }) => t.title === "通知設定を直すタスクを作成して");

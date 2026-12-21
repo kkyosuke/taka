@@ -1,4 +1,4 @@
-import { openHayateShortcut } from "./hayate-quick";
+import { openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate, confirmAsk, call } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { readable, setDarkMode } from "./contrast";
@@ -119,11 +119,21 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
   await input.fill("通知設定で音を選べるようにして");
   await input.press("Enter");
   const card = dialog.locator(".hayate-task-confirm");
+  const preview = dialog.getByRole("button", { name: /タスク案を確認/ });
+  await expect(preview).toContainText(title);
+  await expect(card).toBeHidden();
   await expect(card.locator("dd")).toHaveText([title, description]);
-  await expect(card.getByRole("button")).toHaveCount(2);
   await expect(input).toHaveAttribute("placeholder", "修正点を返信");
   for (const width of [1280,390,320]) {
-    await page.setViewportSize({width,height:860});
+    await page.setViewportSize({width,height:width === 320 ? 600 : 844});
+    await readable(preview);
+    await expect(preview).toHaveAttribute("aria-haspopup","dialog");
+    await dialog.screenshot({path:info.outputPath("chat-" + width + ".png"),animations:"disabled"});
+    const position = await preview.boundingBox();
+    await openProposal(dialog);
+    await expect(card.getByRole("button",{name:"チャットに戻る"})).toBeFocused();
+    await expect(card.locator(".hayate-task-choices button")).toHaveCount(2);
+    await dialog.screenshot({path:info.outputPath("modal-" + width + ".png"),animations:"disabled"});
     const titleBox = await card.locator("dd").first().boundingBox();
     const question = await card.getByRole("heading").boundingBox();
     expect(titleBox!.y).toBeLessThan(question!.y);
@@ -134,13 +144,16 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
       expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await card.screenshot({path:info.outputPath("proposal-" + width + ".png"),animations:"disabled"});
-    if (width === 320) await dialog.locator("form").screenshot({path:info.outputPath("composer-320.png"),animations:"disabled"});
+    if (width === 320) await page.keyboard.press("Escape");
+    else await card.getByRole("button",{name:"チャットに戻る"}).click();
+    await expect(preview).toBeFocused();
+    expect(await preview.boundingBox()).toEqual(position);
   }
   await page.setViewportSize({width:390,height:844});
   await input.fill("タイトルを短くして");
-  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(preview).toBeDisabled();
   await input.clear();
-  await expect(card.getByRole("button")).toHaveCount(2);
+  await expect(preview).toBeEnabled();
   expect(sent).toHaveLength(1);
   await input.fill("タイトルを短くして");
   await input.press("Enter");
@@ -152,9 +165,39 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
   await dialog.screenshot({path:info.outputPath("revised-390.png"),animations:"disabled"});
   expect(sent[2].history?.at(-1)?.answer).toContain(shorter);
   expect(sent[2].history?.at(-1)?.answer).toContain(description);
-  await expect(dialog.locator(".hayate-chat-history button, .hayate-chat-history .hayate-proposal-question")).toHaveCount(0);
+  await expect(dialog.locator(".hayate-chat-history :is(button, dialog, .hayate-task-snapshot)")).toHaveCount(0);
+  await expect(dialog.locator(".hayate-chat-history")).not.toContainText(description);
+  await openProposal(dialog);
+  await dialog.screenshot({path:info.outputPath("revised-modal-390.png"),animations:"disabled"});
   await card.getByRole("button",{name:"今回は作らない"}).click();
   await expect(input).not.toHaveAttribute("placeholder", "修正点を返信");
+});
+
+test("長い案でもチャットは一行のタイトルに収め、確認画面で全文を読める", async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  await setup(page,"hayate-long-proposal");
+  const title = "通知設定の改善".repeat(22);
+  const description = "通知音を選択できるようにする。".repeat(150);
+  await stubHayate(page, () => call("propose_task", {title, description}));
+  await page.goto("/?long-card#tasks");
+  await openHayateShortcut(page);
+  const dialog = page.locator(".hayate-ask");
+  await dialog.getByRole("textbox").fill("通知設定の改善");
+  await dialog.getByRole("textbox").press("Enter");
+  const preview = dialog.getByRole("button",{name:/タスク案を確認/});
+  await expect(preview).toBeVisible();
+  expect(await preview.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().height === 64)).toBe(true);
+  await openProposal(dialog);
+  const body = dialog.locator(".hayate-proposal-body");
+  await expect(body.locator("dd")).toHaveText([title,description]);
+  expect(await body.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await body.evaluate(el => { el.scrollTop=el.scrollHeight; });
+  for (const name of ["チャットに戻る","タスクを作成","今回は作らない"]) {
+    await expect(dialog.getByRole("button",{name,exact:true})).toBeInViewport({ratio:1});
+  }
+  await page.mouse.click(5,5);
+  await expect(dialog.locator(".hayate-task-confirm")).toBeHidden();
+  await expect(preview).toBeVisible();
 });
 
 test("10往復前からの話を参照し、検索、選択、修正、作成後の会話を続けて閉じる", async ({page}) => {
@@ -202,12 +245,15 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   expect(sent.at(-1)?.screen).toBe("Todo");
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["公開資料の表紙を改善","公開資料の表紙の見出しを読みやすくする。"]);
   await expect(dialog.locator(".hayate-chat-history button")).toHaveCount(0);
+  await openProposal(dialog);
   await expect(dialog.getByRole("button",{name:"今回は作らない"})).toBeInViewport();
   await capture(page,"proposal");
+  await page.keyboard.press("Escape");
   await submit("見出しをもっと大きく");
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText([
     "公開資料の表紙の見出しを拡大", "表紙の見出しを大きくして読みやすくする。",
   ]);
+  await openProposal(dialog);
   await capture(page,"edit");
   expect(writes).toHaveLength(0);
   await dialog.getByRole("button",{name:"タスクを作成",exact:true}).click();
@@ -248,6 +294,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
     await confirmAsk(dialog);
   };
   await submit("通知を改善したい");
+  await openProposal(dialog);
   await capture(page,"desktop");
   await dialog.getByRole("button",{name:"今回は作らない"}).click();
   await submit("はい");
@@ -310,6 +357,7 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
   await input.fill("週末の資料を作成して");
   await input.press("Enter");
   await confirmAsk(dialog);
+  await openProposal(dialog);
   await expect(dialog.getByRole("button", { name: "タスクを作成" })).toBeVisible();
   expect(external).toHaveLength(2);
 });
