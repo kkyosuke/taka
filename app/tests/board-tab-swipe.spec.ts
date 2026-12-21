@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { expect, test, type Page } from "@playwright/test";
 import { capture, setup } from "./workflow";
 
@@ -204,7 +205,7 @@ test("小さな横移動から追従し、往復中は追加のフォームを�
   await expect(candidate).toBeVisible();
   await candidate.check();
   await candidate.blur();
-  await form.locator("select[name=parentId]").selectOption(parent.id);
+  await chooseOption(form.locator("select[name=parentId]"), parent.id);
   await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
   await finger(page, { x: 274, y: await top(page, "create") }, -148, 0);
   await expect(page).toHaveURL(/#todo$/);
@@ -438,7 +439,7 @@ test("作成フォームの編集中でない欄から左右に移動でき、�
   await page.goto("/?swipe=fields#create");
   const form = page.locator("#create-editor");
   const draft = form.locator("textarea");
-  const project = form.locator("select[name=projectId]");
+  const project = form.getByRole("combobox", { name:"プロジェクト" });
   const middle = async (field: typeof draft) => {
     const box = (await field.boundingBox())!;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -491,4 +492,75 @@ test("短い横操作と端からの操作、指の中断は移動しない。�
   });
   await expect(page).toHaveURL(/#notices$/);
   await expect(notice).toBeVisible();
+});
+
+test("定期予定のカードを左右にスワイプでき、短い操作では移動せずタップは詳細を開く", async ({ page }) => {
+  const { agent } = await setup(page, "swipe-schedule-card-" + test.info().repeatEachIndex);
+  const response = await page.request.post("/api/tasks/schedules", {
+    headers: { origin: new URL(page.url()).origin },
+    data: {
+      title: "明日の予約を確認", agentId: agent.id, time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 7, minute: 0 },
+      brief: { goal: "予約を確認", work: "予約表を集計", done: "件数を報告" },
+    },
+  });
+  expect(response.ok()).toBe(true);
+  await page.goto("/?swipe=plan#schedules");
+  const card = page.locator("#plans a.plan-summary");
+  await expect(card).toBeVisible();
+  await card.tap();
+  await expect(page).toHaveURL(/#schedules\/plan\//);
+  await page.goBack();
+  await expect(card).toBeVisible();
+  const center = async () => {
+    const box = (await card.boundingBox())!;
+    return { x: 192, y: box.y + 29 };
+  };
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await finger(page, await center(), -48, 0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe", "");
+  await expect(page).toHaveURL(/#schedules$/);
+  await finger(page, await center(), -144, 4, async () => {
+    await expect(page.locator("#page-notices")).toHaveAttribute("data-tab-swipe-neighbor", "");
+    await capture(page, "schedule-swipe-390", "allow");
+  });
+  await expect(page).toHaveURL(/#notices$/);
+  const tab = page.getByRole("link", { name: "定期タスク", exact: true });
+  await tab.click();
+  await expect(card).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await finger(page, await center(), 138, 6);
+  await expect(page).toHaveURL(/#todo$/);
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  await expect(card).toBeVisible();
+  await card.tap();
+  await expect(page).toHaveURL(/#schedules\/plan\//);
+});
+
+test("定期の長いタイムラインは縦スクロールし、予定を横に引くとタブが動く", async ({page}) => {
+  const {api} = await setup(page, "swipe-day-timeline-" + test.info().repeatEachIndex);
+  for (let i=1; i<=5; i++) await api("", {title:"会場のチェック " + i}, 201);
+  await page.route("**/api/tasks/board",async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.schedules = data.tasks.map((task:{id:string;title:string;scheduleId:string;scheduledAt:string}, i:number) => {
+      task.scheduleId = task.id;
+      task.scheduledAt = data.today + "T" + (10+i) + ":00:00+09:00";
+      return {id:task.id,title:task.title,enabled:true,timeZone:"Asia/Tokyo",rule:{frequency:"daily",minute:0,hour:10+i}};
+    });
+    await route.fulfill({response,json:data});
+  });
+  await page.setViewportSize({width:390,height:660});
+  await page.goto("/?motion=day#schedules");
+  await page.locator("#day-timeline summary").tap();
+  const list = page.locator(".timeline-list");
+  await expect(list).toBeVisible();
+  const top = (await list.boundingBox())!.y;
+  await finger(page, {x:190,y:top+124}, 4, -96);
+  await expect.poll(() => list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/#schedules$/);
+  await expect(list.locator("a").last()).toBeAttached();
+  await finger(page, {x:225,y:top+78}, -148, 0);
+  await expect(page).toHaveURL(/#notices$/);
 });

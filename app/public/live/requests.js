@@ -42,21 +42,18 @@ function editRequest(projects, task, parentId, createHost) {
     editor.className = task ? "request-composer request-edit" : "request-composer";
     editor.setAttribute("aria-labelledby", "request-heading");
   }
+  const optional = fromMobileAdd ? "" : " <small>任意</small>";
   editor.innerHTML = `<form>
     ${fromMobileAdd ? "" : `<header><img src="/brand/icon.svg" width="40" height="40" alt="">
       <h2 id="request-heading" ${focusHeading ? 'tabindex="-1" autofocus' : ""}>${task ? "依頼を編集" : parentId ? "サブタスクを追加" : "AI にタスクを依頼"}</h2>
       <button type="button" aria-label="閉じる">${icon("M6 6l12 12M18 6 6 18")}</button>
     </header>`}
     <div data-detailed-fields>
-    <label>タイトル<input required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
-    <label>作業内容 <small>任意</small><textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
+    <label>タイトル${fromMobileAdd ? ' <small class="required-mark" aria-hidden="true">必須</small>' : ""}<input aria-label="タイトル" required autocomplete="off" name="title" maxlength="160" placeholder="例　今週の変更をレビュー" ${focusHeading || fromMobileAdd ? "" : "autofocus"}></label>
+    <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
-    ${task
-      ? `<div class="request-project"><strong>プロジェクト</strong> <small>任意</small>
-        <select name="projectId" tabindex="-1" hidden><option value="">タグなし</option></select>
-        ${projectChoiceMarkup("request-edit")}</div>`
-      : '<label>プロジェクト <small>任意</small><select name="projectId"><option value="">タグなし</option></select></label>'}
-    ${task ? "" : `<label>担当 AI <small>任意</small><select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
+    <label>プロジェクト${optional}<select name="projectId"><option value="">タグなし</option></select></label>
+    ${task ? "" : `<label>担当 AI${optional}<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
       ? '<label class="request-unclassified"><input type="checkbox" name="keepUnclassified"><span>未分類のままにする（AIで分類しない）</span></label>' : ""}
     <div class="plan-inputs">
@@ -65,12 +62,12 @@ function editRequest(projects, task, parentId, createHost) {
     </div>
     ${fromMobileAdd ? "</div>" : ""}
     <details class="task-links" ${parentId || task?.parentId || task?.dependencyIds.length ? "open" : ""}>
-      <summary>親タスク・先行タスク</summary>
+      <summary>${icon("M5 3h6v6H5zM8 9v8h5M13 14h6v6h-6z")}親タスク・先行タスク<span class="link-count" hidden></span>${arrow}</summary>
       <label>親タスク<select name="parentId"><option value="">なし</option></select></label>
-      <fieldset><legend>先行タスク</legend><small>選んだすべてのタスクが完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
+      <fieldset><legend>先行タスク</legend><small>すべて完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
     </details>
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
-    <p>AI が MCP で引き受けるまで、依頼内容を変更できます。</p>
+    <p>AIが引き受けるまで編集できます。</p>
     </div>
     <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
@@ -92,19 +89,6 @@ function editRequest(projects, task, parentId, createHost) {
       new Option(task.projectName + "（アーカイブ済み）", selected),
     );
   if (selected && selected !== "none") projectId.value = selected;
-  const picker = task ? mountProjectChoice(form.querySelector("[data-project-choice]"), {
-    unsetName: "タグなし",
-    onChange(id) {
-      projectId.value = id;
-      projectId.dispatchEvent(new Event("change", { bubbles: true }));
-    },
-  }) : null;
-  if (picker) {
-    const options = [...projectId.options].slice(1).map(option =>
-      projects.find(project => project.id === option.value) ?? { id: option.value, name: option.text });
-    picker.update(options, projectId.value);
-    projectId.addEventListener("change", () => picker.setValue(projectId.value));
-  }
   for (const [key, label] of Object.entries(priorityLabels))
     form.elements.priority.add(new Option(label, key));
   form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
@@ -136,9 +120,10 @@ function editRequest(projects, task, parentId, createHost) {
     const parents = document.createDocumentFragment();
     const prerequisites = document.createDocumentFragment();
     const selected = new Set(task?.dependencyIds ?? draft?.detailed?.dependencyIds);
-    for (const { raw: t } of rows) {
+    for (const row of rows) {
+      const t = row.raw;
       if (t.id === task?.id || (t.scheduleId && t.status === "pending")) continue;
-      const label = t.title + " · " + t.id.slice(0, 6);
+      const label = taskCode(row) + " " + t.title;
       if (!["completed", "cancelled"].includes(t.status))
         parents.append(new Option(label, t.id));
       const checked = selected.has(t.id);
@@ -157,12 +142,22 @@ function editRequest(projects, task, parentId, createHost) {
     form.querySelector(".prerequisites").append(prerequisites);
     form.elements.parentId.append(parents);
     form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
+    const links = form.querySelector(".task-links");
+    const count = links.querySelector(".link-count");
+    function updateCount() {
+      const total = Number(!!form.elements.parentId.value) + deps().length;
+      count.hidden = !total;
+      count.textContent = total ? total + "件" : "";
+    }
+    form.elements.parentId.refreshChoice?.();
+    links.addEventListener("change", updateCount);
+    updateCount();
   }
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
   const choice = form.elements.keepUnclassified;
   if (choice) {
     choice.onchange = () => {
-      if (choice.checked) { projectId.value = ""; picker?.setValue(""); }
+      if (choice.checked) { projectId.value = ""; projectId.syncChoice(); }
     };
     projectId.onchange = () => { if (projectId.value) choice.checked = false; };
   }
@@ -284,5 +279,6 @@ function editRequest(projects, task, parentId, createHost) {
       error.hidden = false;
     }
   };
+  mountBoardChoices(form, projects);
   if (!createHost) editor.showModal();
 }

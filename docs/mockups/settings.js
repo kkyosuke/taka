@@ -557,6 +557,7 @@ const preferences = (() => {
     };
     // Choose the initial target before showModal to avoid briefly raising the keyboard.
     editor.querySelector(focusName ? "[name=name]" : "[data-action=close]").autofocus = true;
+    if (live) mountBoardChoices(editor);
     editor.showModal();
   }
   function projectColors(current) {

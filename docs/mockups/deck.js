@@ -346,6 +346,7 @@ function bindTodoQuestions(cards) {
         a.rel = "noopener noreferrer";
         a.textContent = label;
         a.title = href;
+        if (liveBoard) decoratePullRequest(a);
         return a;
       }));
     }

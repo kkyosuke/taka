@@ -29,7 +29,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(submit).toBeHidden();
   await expect(section.getByText("添付ファイルはありません。")).toBeHidden();
   await section.getByText("添付形式・共有について").click();
-  await expect(section.getByText("共有中のファイルは引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
+  await expect(section.getByText("添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
   const png = new PNG({ width: 2, height: 2 });
   png.data.fill(255);
   const filename = "週次確認のスクリーンショット_" + "集計".repeat(30) + ".png";

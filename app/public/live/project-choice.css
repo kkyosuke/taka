@@ -42,3 +42,31 @@
 body:has(> #mobile-sky[data-light=night]) .ask-project {
   --ask-picker-panel:#182a4a; --ask-picker-text:#eef4ff;
 }
+
+/* Keep native values in the form, including multiple schedule dependencies. */
+select.taka-choice-source, select.taka-choice-source[hidden] + .taka-select { display:none !important; }
+.taka-select.ask-project { display:block; width:100%; margin-block-start:6px; font-weight:400; }
+.taka-select.ask-project button[role=combobox] {
+  width:100%; min-height:46px; height:auto; padding:8px 10px; justify-content:flex-start;
+  margin:0; text-align:start; font:inherit; font-weight:500;
+  background:var(--field,#fff); color:var(--bright,var(--ink,#143568)); border:1px solid var(--field-edge,#becfe7);
+  box-shadow:none; border-radius:12px;
+}
+.taka-select.ask-project button[role=combobox]:disabled { cursor:default; opacity:.6; }
+.taka-select.ask-project button[role=combobox][aria-expanded=true] { border-color:var(--accent,#356ee7); }
+.taka-select.ask-project button[role=combobox] > svg { margin-inline-start:auto; }
+.taka-select.ask-project [role=listbox][popover] {
+  position:fixed; inset:auto; margin:0; font-size:16px; font-weight:400;
+}
+.taka-select.ask-project [role=option] { padding-block:7px; line-height:1.45; }
+.taka-select.ask-project [role=option] .ask-project-name { white-space:normal; overflow-wrap:anywhere; }
+.taka-select.ask-project [role=option][aria-disabled=true] { opacity:.55; cursor:default; }
+.taka-select.ask-project .ask-project-icon { color:var(--ask-project-color,var(--accent,#2955ac)); }
+.taka-select.ask-project .ask-project-icon svg { width:18px; height:18px; }
+.plan-inputs .taka-select.ask-project button[role=combobox] {
+  min-height:46px; padding-inline:6px; gap:3px;
+}
+.plan-inputs .taka-select.ask-project .ask-project-icon { width:18px; }
+#task-filter-options .taka-select { flex:1 1 0; min-width:0; margin:0; }
+#task-filter-options .taka-select button { height:44px; min-height:44px; }
+#task-filter-sheet .taka-select { margin:0; font-size:16px; }

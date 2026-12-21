@@ -79,7 +79,8 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     for (let node = target; node && node !== page; node = node.parentElement) {
       const { overflowX, overflowY } = getComputedStyle(node);
       if ((node.scrollWidth > node.clientWidth && /auto|scroll/.test(overflowX)) ||
-          (node.scrollHeight > node.clientHeight && /auto|scroll/.test(overflowY))) return true;
+          (!node.matches("#day-timeline .timeline-list") &&
+            node.scrollHeight > node.clientHeight && /auto|scroll/.test(overflowY))) return true;
     }
     return false;
   }
@@ -106,8 +107,11 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       gesture.frame = undefined;
     } else {
       const control = target.closest(controls);
-      const createField = control?.matches("#create-editor :is(label, input:not([type]), input[type=date], textarea, select)");
-      if (control && !createField) return;
+      const createField = control?.matches("#create-editor :is(label, input:not([type]), input[type=date], textarea, select, [role=combobox][aria-expanded=false])");
+      // The whole schedule card is a link. A tap still opens it. Horizontal
+      // strokes anywhere on the card or a timeline entry can change tabs.
+      const scheduleEntry = control?.matches("#page-schedules:not([data-plan-detail]) :is(a.plan-summary, #day-timeline a, #day-timeline summary, #active button)");
+      if (control && !createField && !scheduleEntry) return;
       const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
       if (!page || (main.contains(target) && target !== main &&
           (!page.contains(target) || nestedScroller(target, page)))) return;
@@ -243,6 +247,11 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     release(state, event.timeStamp - state.time > 80 ? 0 : state.velocity);
   }
 
+  // A horizontal flick over an actionable schedule row is handled here.
+  // Avoid leaving a native fling that would swallow the next tap on return.
+  document.getElementById("page-schedules").addEventListener("touchmove", event => {
+    if (gesture?.dragging && event.touches.length === 1 && event.cancelable) event.preventDefault();
+  }, { passive:false });
   document.addEventListener("pointermove", move, { passive: true, capture: true });
   document.addEventListener("pointerup", settle, { passive: true, capture: true });
   document.addEventListener("pointercancel", settle, { passive: true, capture: true });

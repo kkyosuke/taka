@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { openHayateShortcut } from "./hayate-quick";
 import { expect, test, type Page } from "@playwright/test";
 import { setup, capture } from "./workflow";
@@ -40,7 +41,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await expect(status.locator("#todo-greeting-replay")).toBeVisible();
   await expect(status.locator(".companion-preview, [data-companion-step]")).toHaveCount(0);
   await openDisplay();
-  await page.locator("#display-settings [name=theme]").selectOption("light");
+  await chooseOption(page.locator("#display-settings [name=theme]"), "light");
   await page.getByRole("slider", { name: "文字サイズ" }).press("End");
   await next.click();
   await expect(page.locator(".settings-hills")).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
@@ -221,11 +222,11 @@ test("背景だけの変更は相棒の動きを変えず、海辺を固定す�
   const save = page.getByRole("button", { name: "この端末に保存" });
   const light = () => sky.evaluate(el => getComputedStyle(el, "::before").opacity);
   await open();
-  await expect(ground).toHaveValue("auto");
+  await expect(ground).toHaveAttribute("data-value", "auto");
   await expect(sky).toHaveAttribute("data-light", "night");
   expect(await light()).toBe("0");
   const bird = await page.locator(".settings-hayate svg").elementHandle();
-  await ground.selectOption("shore");
+  await chooseOption(ground, "shore");
   await expect(scene).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
   expect(await bird.evaluate(el => el === document.querySelector(".settings-hayate svg"))).toBe(true);
   await capture(page, "akane-coast");
@@ -238,9 +239,9 @@ test("背景だけの変更は相棒の動きを変えず、海辺を固定す�
   })).toBe(true);
   await page.locator(".settings-up").click();
   await open();
-  await expect(ground).toHaveValue("auto");
+  await expect(ground).toHaveAttribute("data-value", "auto");
   await expect(scene).toHaveCSS("background-image", /settings-flower-field.svg/);
-  await ground.selectOption("shore");
+  await chooseOption(ground, "shore");
   await page.evaluate(() => document.addEventListener("taka-companion-change", () => {
     document.body.dataset.changedBird = "yes";
   }));
@@ -257,10 +258,10 @@ test("背景だけの変更は相棒の動きを変えず、海辺を固定す�
   await expect(page.locator("#todo-greeting-text")).toHaveText("お疲れさま！");
   await page.reload();
   await open();
-  await expect(ground).toHaveValue("shore");
+  await expect(ground).toHaveAttribute("data-value", "shore");
   await expect(page.locator(".settings-hayate svg")).toHaveAttribute("data-companion-id", "hayate");
   await expect(scene).toHaveCSS("background-image", /settings-coast.svg#settings-still/);
   await expect(sky).toHaveAttribute("data-weather", "snow");
-  await ground.selectOption("auto");
+  await chooseOption(ground, "auto");
   await expect(scene).toHaveCSS("background-image", /settings-hills.svg/);
 });

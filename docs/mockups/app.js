@@ -281,12 +281,14 @@ function compactMobileTaskMessages(list) {
     if ((liveBoard && !node.hasAttribute("data-mobile-message-ready")) || !node.getClientRects().length ||
         node.closest("details") || node.contains(document.activeElement)) continue;
     const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
-    if (node.getBoundingClientRect().height <= lineHeight * 3 + 1) continue;
+    const completed = node.closest('[data-board-stage="3"]');
+    if (node.getBoundingClientRect().height <= lineHeight * (completed ? 1 : 3) + 1) continue;
     const id = node.closest("[data-mobile-task]").dataset.mobileTask;
     const excerpt = document.createElement("div");
     excerpt.className = "mobile-task-excerpt";
-    const text = Array.from(node.innerText.trim());
-    excerpt.textContent = text.slice(0, 180).join("") + (text.length > 180 ? "…" : "");
+    // The first line is the report summary. Keep checks, URLs and details in the disclosure.
+    const text = node.innerText.trim();
+    excerpt.textContent = cutQuestionText(completed ? text.split("\n", 1)[0] : text, 180).result;
     const disclosure = document.createElement("details");
     disclosure.className = "mobile-task-message";
     disclosure.innerHTML = '<summary><span class="mobile-task-message__show">本文を表示</span><span class="mobile-task-message__hide">本文を閉じる</span></summary>';
@@ -296,7 +298,14 @@ function compactMobileTaskMessages(list) {
       if (disclosure.open) openMobileMessages.add(id);
       else openMobileMessages.delete(id);
     });
-    node.before(excerpt, disclosure);
+    const pulls = [...new Map(Array.from(node.querySelectorAll("a.github-pr"), a => [a.href,a])).values()];
+    if (pulls.length) {
+      const links = document.createElement("div");
+      links.className = "mobile-pull-requests";
+      links.append(...pulls.slice(0,2).map(a => a.cloneNode(true)));
+      node.before(excerpt, links);
+    } else node.before(excerpt);
+    node.before(disclosure);
     disclosure.append(node);
   }
 }
@@ -723,6 +732,8 @@ function route() {
   }
   if (liveBoard && !task)
     liveBoard.routePlan(planRoute || null);
+  // A snapshot hydrated on another tab had no visible rows to measure.
+  if (page === "tasks" && !task && phone.matches) compactMobileTaskMessages($("#list"));
   if (task) showDetail(task);
   else if (liveBoard?.isReady() && target === "tasks" && id) {
     // A mail link can arrive in a tab whose last snapshot predates the task.

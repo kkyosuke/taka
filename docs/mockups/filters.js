@@ -3,6 +3,7 @@
 function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
   const search = root.querySelector("input[type=search]");
   const selects = [...root.querySelectorAll(".task-filter-bar__options select")];
+  if (liveBoard) mountBoardChoices(root.querySelector(".task-filter-bar__options"), []);
   const [assignee] = selects;
   const toggle = root.querySelector(".task-filter-bar__toggle");
   const countBadge = toggle.querySelector(".task-filter-bar__count");
@@ -27,8 +28,12 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
         destination.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
         destination.value = options.some(([id]) => id === value) ? value : "";
         destination.dataset.options = signature;
+        if (sheet.open && liveBoard && destination === drafts[1]) {
+          const projects = liveBoard.overview()?.projects || [];
+          destination.refreshChoice?.(new Map(projects.map(project => [project.id, project])));
+        }
       }
-      destination.disabled = source.disabled;
+      if (destination.disabled !== source.disabled) destination.disabled = source.disabled;
     });
   }
   toggle.addEventListener("click", () => {
@@ -36,6 +41,7 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
     syncDraftOptions();
     selects.forEach((select, i) => { drafts[i].value = select.value; });
     stageDraft.value = getStage() === -1 ? "" : String(getStage());
+    if (liveBoard) mountBoardChoices(sheet);
     sheet.showModal();
     toggle.setAttribute("aria-expanded", "true");
     sheet.querySelector("h2").focus({ preventScroll: true });
@@ -49,19 +55,19 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
     if (!event.matches && sheet.open) sheet.close();
   });
   sheet.querySelector("[data-filter-reset]").onclick = () => {
-    [...drafts, stageDraft].forEach((select) => { select.value = ""; });
+    [...drafts, stageDraft].forEach((select) => { select.value = ""; select.syncChoice?.(); });
   };
   sheet.querySelector("[data-filter-cancel]").onclick = () => sheet.close();
   sheet.querySelector("form").onsubmit = (event) => {
     event.preventDefault();
-    selects.forEach((select, i) => { select.value = drafts[i].value; });
+    selects.forEach((select, i) => { select.value = drafts[i].value; select.syncChoice?.(); });
     setStage(stageDraft.value);
     sheet.close();
     onChange();
   };
   active.querySelector("button").addEventListener("click", () => {
     search.value = "";
-    selects.forEach((select) => { select.value = ""; });
+    selects.forEach((select) => { select.value = ""; select.syncChoice?.(); });
     setStage("");
     toggle.focus({ preventScroll: true });
     onChange();

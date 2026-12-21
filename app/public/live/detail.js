@@ -21,7 +21,7 @@ function structuredReportHtml(report, fallback, renderMessage) {
   const links = (report.links ?? []).map(({ url, label }) => {
     const parsed = URL.parse(url);
     return parsed?.protocol === "https:" && !parsed.username && !parsed.password
-      ? `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>` : "";
+      ? withPullRequestIcons(`<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>`) : "";
   }).filter(Boolean);
   return `<div class="structured-report">
     <p class="structured-summary">${escapeHtml(report.summary)}</p>
@@ -94,7 +94,10 @@ async function openTask(row, origin) {
   if (!same) {
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}${titleBar(row.title)}
-      <p class="empty" role="status">履歴を読み込んでいます…</p></div>`;
+      <div class="detail-loading" role="status">
+        <span aria-hidden="true"><img alt="" data-companion-image="front" src="${window.takaCompanion.current.front}"></span>
+        履歴を読み込んでいます
+      </div></div>`;
     dialog.hidden = false;
     scrollTo(0, 0);
   }
@@ -129,7 +132,7 @@ async function openTask(row, origin) {
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
       ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${structuredReportHtml(task.structuredReport, task.message, renderMessage)}</div>
-      ${url?.protocol === "https:" ? `<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>` : ""}`
+      ${url?.protocol === "https:" ? withPullRequestIcons(`<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>`) : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
     const description = structuredBriefHtml(task.structuredBrief, task.description, renderMessage);
@@ -213,6 +216,7 @@ async function openTask(row, origin) {
     bindDuplicateActions(task, row, origin);
     bindTaskActions(task);
     bindWork(dialog, task);
+    mountBoardChoices(dialog);
     if (upload) dialog.querySelector(".task-attachments").replaceWith(upload);
     else bindAttachments(task);
     bindFollowups(task);
@@ -361,11 +365,12 @@ function openDuplicatePicker(task, save, opener) {
       alert.textContent = error.message;
       alert.hidden = false;
       submit.disabled = target.disabled = input.disabled = cancel.disabled = false;
-      target.focus();
+      target.nextElementSibling.querySelector("button").focus();
     }
   };
   selectCandidates();
   document.body.append(picker);
+  mountBoardChoices(picker);
   picker.showModal();
 }
 
@@ -510,7 +515,7 @@ function bindTaskActions(task) {
 }
 
 function attachmentSection(helpOpen) {
-  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB<br>共有中のファイルは引き継ぎ先の AI も閲覧できます。";
+  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。";
   return `<section class="task-attachments detail-utility" aria-labelledby="task-attachments-heading">
     <form>
       ${detailUtilityHeader("task-attachments-heading", "添付ファイル", "file", "—",
@@ -598,7 +603,7 @@ function bindAttachments(task) {
         open.focus();
       };
       preview.dataset.file = file.id;
-      preview.replaceChildren(close, element);
+      preview.replaceChildren(close, sharing, element);
       if (file.annotations) {
         const note = document.createElement("p");
         const {width, height, circles} = file.annotations;
@@ -611,8 +616,9 @@ function bindAttachments(task) {
     };
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "detail-utility-quiet";
-    remove.textContent = "削除";
+    remove.className = "detail-utility-quiet icon-button attachment-delete";
+    remove.title = "削除";
+    remove.innerHTML = icon("M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6");
     remove.setAttribute("aria-label", file.name + " を削除");
     remove.onclick = async () => {
       if (!confirm(file.name + " を削除しますか？")) return;
@@ -632,29 +638,26 @@ function bindAttachments(task) {
       }
     };
     row.dataset.file = file.id;
-    const share = document.createElement("button");
-    share.type = "button";
-    share.className = "detail-utility-quiet attachment-share";
-    const update = () => {
-      share.setAttribute("aria-pressed", String(file.shared));
-      share.setAttribute("aria-label", file.name + " を担当 AI に共有");
-      share.textContent = file.shared ? "共有中" : "AI に共有";
-    };
-    update();
-    share.onclick = async () => {
+    const sharing = document.createElement("label");
+    sharing.className = "attachment-sharing";
+    const share = document.createElement("input");
+    share.type = "checkbox";
+    share.checked = file.shared;
+    share.setAttribute("aria-label",file.name + " の担当 AI への共有");
+    sharing.append(share, "担当 AI と共有");
+    share.onchange = async () => {
       share.disabled = true;
       alert.hidden = true;
       try {
-        const saved = await api(path, { method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ shared: !file.shared }) });
+        const saved = await api(path, { method:"PATCH", headers:{ "Content-Type":"application/json" },
+          body:JSON.stringify({ shared:share.checked }) });
         file.shared = saved.shared;
-        update();
-        setStatus(file.shared ? "現在と引き継ぎ後の担当 AI が閲覧できます。" : "担当 AI への共有を解除しました。");
+        setStatus(file.shared ? "担当 AI に共有しました。" : "共有を解除しました。");
       } catch (error) { fail(error); }
-      finally { share.disabled = false; }
+      finally { share.checked = file.shared; share.disabled = false; }
     };
     if (file.submittedBy) open.querySelector(".attachment-view-label").textContent = "成果物";
-    row.append(open, share, remove);
+    row.append(open, remove);
     return row;
   }
   async function load(after = null) {
@@ -695,7 +698,7 @@ function bindAttachments(task) {
     try {
       const stored = await api(base, {
         method: "POST",
-        headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name) },
+        headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name), "X-Attachment-Share":"assigned" },
         body: file,
       });
       if (!section.isConnected) return;

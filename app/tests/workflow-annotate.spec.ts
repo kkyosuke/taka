@@ -16,7 +16,7 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
   png.data.fill(255);
   await panel.locator("input[type=file]").setInputFiles({name:"example.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
   await expect(panel.locator("canvas")).toBeVisible();
-  await panel.locator("[type=checkbox]").check();
+  await expect(panel.getByText(/画像と座標を担当 AI/)).toBeVisible();
   const uploads: string[] = [];
   page.on("request", req => {
     if (req.method() === "POST" && req.url().endsWith("/attachments")) uploads.push(req.url());
@@ -46,10 +46,10 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await panel.locator("canvas").click();
   await panel.locator("button").first().click();
   await panel.locator("canvas").click();
-  await panel.locator("[type=checkbox]").check();
+  await expect(panel.locator("[type=checkbox]")).toHaveCount(0);
   const hayate = await openHayate(page, false);
   await hayate.getByRole("button", { name: "閉じる" }).click();
-  await expect(panel.locator("[type=checkbox]")).toBeChecked();
+  await expect(panel.getByText(/画像と座標を担当 AI/)).toBeVisible();
   await panel.locator("canvas").scrollIntoViewIfNeeded();
   await capture(page,"annotate");
   await form.locator("button[type=submit]").click();

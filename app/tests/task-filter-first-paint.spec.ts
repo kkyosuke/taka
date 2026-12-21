@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { devices, expect, test, type Page } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
@@ -105,7 +106,7 @@ for (const width of [320, 390]) {
         await expect(search).toBeFocused();
         await expect(options).toBeHidden();
         await toggle.click();
-        await sheet.getByRole("combobox", { name: "プロジェクト" }).selectOption(projectId);
+        await chooseOption(sheet.getByRole("combobox", { name: "プロジェクト" }), projectId);
         await sheet.getByRole("button", { name: "適用", exact: true }).click();
         await expect(toggle).toBeFocused();
         await expect(options).toBeHidden();

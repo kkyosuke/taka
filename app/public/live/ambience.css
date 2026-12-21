@@ -335,7 +335,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & :is(dl,.detail-utility-list li) { border-color:var(--edge); }
       & :is(.w-message strong,.hayate-result span) { color:var(--soft); }
       & .w-message:not(.w-ask) { background:#10213d; }
-      & .w-ask { background:#483922; color:#fff0c7; }
+      & .w-ask, & .revision-history div p { background:#483922; color:#fff0c7; }
+      & .revision-history div p + p { background:#213b62; color:var(--bright); }
       & .w-ask :is(strong,#detail-current-question,a) { color:#ffe49f; }
       & #detail-current-question:focus { outline-color:#ffdc80; }
       & :is(.hayate-result,.attachment-selection,.mine .task-message,.detail-utility-count,.plan-label.normal) {

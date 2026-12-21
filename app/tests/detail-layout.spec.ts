@@ -175,3 +175,38 @@ test("題名だけの依頼は繰り返さず、同じ内容がリンクの場�
     await page.keyboard.press("Escape");
   }
 });
+
+test("一覧から詳細を開くとハヤテが履歴を待ち、通信後は題名の位置が変わらない", async ({ page }) => {
+  const { api } = await setup(page, "detail-loading-bird");
+  const title = "新しい会場の案内を準備";
+  const { id } = await api("", { title }, 201);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark"})));
+  await page.goto("/?detail-loading#tasks");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/" + id, async route => {
+    await gate;
+    await route.continue();
+  });
+  const loader = page.locator("#w02 .detail-loading");
+  const heading = page.locator("#w-title");
+  let before;
+  try {
+    await page.locator("#list .task-list-detail").filter({ hasText: title }).first().click();
+    await expect(loader).toHaveAttribute("role", "status", {timeout:2500});
+    await expect(loader.locator("img")).toBeVisible();
+    await expect(loader.locator("img")).toHaveCSS("animation-name","detail-hover");
+    await expect(heading).toHaveText(title);
+    await expect(page.locator("#w02 .w-return")).toBeEnabled();
+    before = await heading.boundingBox();
+    await expect(loader).toHaveCSS("opacity", "1");
+    await capture(page,"detail-loading-390","allow");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(loader.locator("img")).toHaveCSS("animation-name","none");
+  } finally { release(); }
+  await expect(page.locator("#w02 .w-summary")).toBeVisible();
+  await expect(loader).toHaveCount(0);
+  expect(await heading.boundingBox()).toEqual(before);
+});

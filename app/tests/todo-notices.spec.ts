@@ -1,3 +1,4 @@
+import { capture } from "./workflow";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -56,6 +57,8 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   await expect(dependency).toContainText("引き受け候補になりました");
   await expect(dependency.getByRole("link")).toHaveAttribute("href", new RegExp("#notices/" + next.id + "$"));
   await expect(stalled).toContainText("1時間以上、進捗の報告がありません");
+  await capture(page, "notices-320");
+  await expect(dependency.getByRole("button")).toHaveCSS("width", "44px");
   expect((await region.boundingBox())!.width).toBeLessThanOrEqual(320);
   await api("/todo-notices", { kind: "dependency", taskId: next.id, eventId: "not-owner" }, 403);
 

@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
 import { agentClient, registerAgent, login } from "./task-client";
@@ -44,9 +45,9 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
     await btn("＋ サブタスクを追加").click();
     const form = page.locator("#request-editor");
     await form.getByLabel("タイトル").fill("実装する");
-    await form.getByLabel("優先度").selectOption("urgent");
+    await chooseOption(form.getByLabel("優先度"), "urgent");
     await form.getByLabel("期限").fill("2028-04-30");
-    await expect(form.getByRole("combobox", { name: "親タスク" })).toHaveValue(
+    await expect(form.getByRole("combobox", { name: "親タスク" })).toHaveAttribute("data-value",
       root.id,
     );
     await form.getByRole("checkbox", { name: /先行調査/ }).check();

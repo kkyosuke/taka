@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readable, setDarkMode } from "./contrast";
 import { setup, capture } from "./workflow";
 test("修正依頼とその後の報告を同じ回で読める", async ({page}) => {
   const {api,ask} = await setup(page,"revision");
@@ -10,9 +11,15 @@ test("修正依頼とその後の報告を同じ回で読める", async ({page})
   });
   expect(response.ok()).toBe(true);
   await api("/"+id+"/resume",{version:3,message:"日付を太字にしました"});
+  await setDarkMode(page);
   await page.goto("/#tasks/"+id);
   await page.reload();
-  await page.locator(".revision-history summary").click();
+  const history = page.locator(".revision-history");
+  await expect(history).toHaveCSS("background-color", "rgb(24, 42, 74)");
+  await readable(history.locator("summary"));
+  await capture(page,"revision-closed");
+  await history.locator("summary").click();
+  for (const side of await history.locator("div p").all()) await readable(side);
   await expect(page.locator(".revision-history")).toContainText("日付を太字にしました");
   await capture(page,"revision");
 });

@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
@@ -69,7 +70,7 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   options = form.getByRole("slider", { name: "文字サイズ" });
   await expect(options).toHaveValue("2");
   await options.press("End");
-  await form.getByLabel("スマホの配色").selectOption("dark");
+  await chooseOption(form.getByLabel("スマホの配色"), "dark");
   await form.getByRole("button", { name: "この端末に保存" }).click();
   await page.goto("/#todo");
   await expect(heading).toBeVisible();

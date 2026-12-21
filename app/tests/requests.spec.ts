@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { test, expect } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -49,10 +50,10 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     });
   await button("絞り込み").click();
   const filterSheet = page.getByRole("dialog", { name: "絞り込み" });
-  await filterSheet.getByRole("combobox", { name: "プロジェクト", exact: true }).selectOption(projectId);
+  await chooseOption(filterSheet.getByRole("combobox", { name: "プロジェクト", exact: true }), projectId);
   await filterSheet.getByRole("button", { name: "適用", exact: true }).click();
   await page.getByRole("link", { name: "タスクを追加" }).click();
-  await expect(project).toHaveValue(projectId);
+  await expect(project).toHaveAttribute("data-value", projectId);
   await title.fill("　");
   await button("依頼を登録").click();
   await expect(create).toBeVisible();

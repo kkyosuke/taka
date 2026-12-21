@@ -1,4 +1,4 @@
-import { openHayateShortcut, openProposal } from "./hayate-quick";
+import { openHayate, openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Locator } from "@playwright/test";
 import { capture, setup } from "./workflow";
@@ -167,6 +167,27 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await expect(dialog.locator(".hayate-answer")).toContainText("資料の仕上がり確認");
     await checkCorners(form, false);
     await capture(page, "composer-reply-" + width);
+    // The keyboard shortens the visible viewport without making the field one line.
+    await page.setViewportSize({ width, height: 410 });
+    await field.focus();
+    await expect(form.locator(".ask-message")).toHaveCSS("outline-style", "none");
+    await expect(form).toHaveCSS("outline-style", "solid");
+    await expect(field).toHaveAttribute("placeholder", "メッセージ");
+    const checkTwoLines = async () => {
+      const dims = await field.evaluate(el => {
+        const css = getComputedStyle(el);
+        return { visible: el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom),
+          line: parseFloat(css.lineHeight), overflow: el.scrollHeight - el.clientHeight, bottom: el.getBoundingClientRect().bottom };
+      });
+      expect(dims.visible).toBeGreaterThanOrEqual(2 * dims.line - 1);
+      expect(dims.overflow).toBeLessThanOrEqual(1);
+      expect(dims.bottom).toBeLessThan(410);
+    };
+    await checkTwoLines();
+    await capture(page, "composer-focused-" + width);
+    await field.fill("来週の\n予定は？");
+    await checkTwoLines();
+    await capture(page, "composer-two-lines-" + width);
     await dialog.getByRole("button", { name: "閉じる" }).tap();
     await expect(dialog).toHaveCount(0);
   });
@@ -251,4 +272,27 @@ test.describe("PCの質問欄", () => {
     await checkCorners(form, false);
     await capture(page, "composer-reply-1280");
   });
+});
+
+test("最初の質問でもキーボード直上に着地し、閉じると元の位置に戻る", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,"chat-keyboard-fit");
+  await stubHayate(page);
+  await page.goto("/?keyboard#todo");
+  const dialog = await openHayate(page);
+  const field = dialog.getByRole("textbox");
+  const form = dialog.locator("form");
+  const gap = () => form.evaluate(el => Math.round(visualViewport!.height - el.getBoundingClientRect().bottom));
+  await field.tap();
+  const initial = await gap();
+  await page.setViewportSize({width:390,height:490});
+  await expect(dialog).toHaveAttribute("data-keyboard","");
+  await expect.poll(gap).toBeLessThanOrEqual(12);
+  expect(await gap()).toBeGreaterThanOrEqual(0);
+  await capture(page,"chat-keyboard-390");
+  await field.fill("下書き");
+  await page.setViewportSize({width:390,height:844});
+  await expect(dialog).not.toHaveAttribute("data-keyboard");
+  await expect.poll(gap).toBe(initial);
+  await expect(field).toHaveValue("下書き");
 });

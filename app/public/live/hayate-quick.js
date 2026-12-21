@@ -1,3 +1,46 @@
+// A manual popover keeps the courier above the native sheet, even when its body scrolls.
+function startTaskDelivery(card, companion, paper) {
+  const courier = document.createElement("div");
+  if (!courier.showPopover) return;
+  courier.className = "hayate-delivery";
+  courier.popover = "manual";
+  courier.setAttribute("aria-hidden", "true");
+  courier.innerHTML = '<img alt="">' + paper;
+  courier.querySelector("img").src = companion.front;
+  card.append(courier);
+  function place() {
+    const { top } = card.getBoundingClientRect();
+    // On a short screen, use the free space in the sheet header.
+    const size = Math.min(96, Math.max(48, top - 22));
+    courier.style.width = size + "px";
+    courier.style.top = (top >= 70 ? top - size - 8 : top + 6) + "px";
+    courier.classList.toggle("compact", top < 70);
+  }
+  place();
+  try { courier.showPopover(); }
+  catch { courier.remove(); return; }
+  window.addEventListener("resize", place);
+  return {
+    async deliver() {
+      if (!courier.isConnected || reducedMotion.matches || document.hidden) return;
+      courier.dataset.carrying = "";
+      const flight = courier.animate([
+        { transform:"translate(0,0) scale(1)" },
+        { transform:"translate(-5px,6px) scale(.94) rotate(-5deg)", offset:.22 },
+        { transform:"translate(18px,-6px) rotate(8deg)", offset:.48 },
+        { transform:"translate(29vw,-12vh) scale(.74) rotate(15deg)", opacity:1, offset:.8 },
+        { transform:"translate(55vw,-28vh) scale(.38) rotate(12deg)", opacity:0 },
+      ], { duration:800, easing:"ease-in", fill:"forwards" });
+      flight.id = "hayate-task-delivery";
+      await flight.finished.catch(() => {});
+    },
+    remove() {
+      window.removeEventListener("resize", place);
+      courier.remove();
+    },
+  };
+}
+
 // The model can propose a brief. Only the active card can submit it.
 function installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments }) {
   const placeholder = field.placeholder;
@@ -10,7 +53,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     const count = attachments?.count() ?? 0;
     if (attachmentNote?.isConnected) {
       attachmentNote.hidden = !count;
-      attachmentNote.textContent = count ? "画像" + count + "枚（非共有）" : "";
+      attachmentNote.textContent = count ? "画像" + count + "枚を担当 AI と引き継ぎ先に共有" : "";
     }
   };
   form.addEventListener("hayate:attachments", syncAttachmentNote);
@@ -92,7 +135,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       if (savedAttachments) {
         const sharing = document.createElement("p");
         sharing.className = "hayate-task-attachment-note";
-        sharing.textContent = "画像を非共有で保存しました。";
+        sharing.textContent = "画像をタスクに添付しました。";
+        sharing.insertAdjacentHTML("afterbegin", icon("M5 12l4 4L19 6"));
         result.append(sharing);
       }
       card.close();
@@ -113,6 +157,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       attachments?.lock(true);
       showHayateThinking(status, companion, savedTask ? "画像を保存中" : "登録中");
       status.scrollIntoView({ block: "nearest" });
+      const courier = startTaskDelivery(card, companion, paper);
       try {
         if (!savedTask) {
           registration ??= {
@@ -146,7 +191,9 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         detail.setAttribute("aria-label", heading + " " + title + " 作成したタスクを見る");
         detail.href = loaded ? link(saved, currentPage === "todo" ? "todo" : "tasks")
           : "/" + link(saved, "tasks");
-        finish(detail);
+        status.textContent = "作成しました";
+        await courier?.deliver().catch(() => {});
+        if (current()) finish(detail);
       } catch (cause) {
         if (current()) {
           feedback.creation("error");
@@ -166,6 +213,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
           status.scrollIntoView({ block: "nearest" });
         }
       } finally {
+        courier?.remove();
         pending = field.readOnly = back.disabled = create.disabled = cancel.disabled = false;
         attachments?.lock(false);
         syncSubmit();

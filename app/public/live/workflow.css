@@ -149,8 +149,21 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
   .work-dialog.comparing .attachment-preview :is(img,iframe) { margin:0 auto; height:40dvh; width:100%; object-fit:contain; }
   .comparing .attachment-preview::after { content:""; position:absolute; inset:0 auto 0 var(--split); width:2px; background:#2a55d4; pointer-events:none; }
 }
-.revision-history { margin:12px 0; background:white; padding:14px; border-radius:16px; }
-.revision-history summary { color:#1e45b3; cursor:pointer; font-weight:bold; }
+.revision-history {
+  margin:12px 0; background:var(--surface,#fff); padding:2px 14px;
+  border:1px solid var(--edge,#dae5f8); border-radius:16px; color:var(--bright,#142c50);
+}
+.revision-history summary {
+  display:flex; align-items:center; min-height:46px; list-style:none;
+  color:var(--accent,#1e45b3); cursor:pointer; font-weight:600; font-size:14px;
+}
+.revision-history summary::-webkit-details-marker { display:none; }
+.revision-history summary::after {
+  content:""; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0;
+  transform:rotate(45deg); margin-inline:auto 6px;
+}
+.revision-history[open] summary::after { transform:rotate(225deg); }
+.revision-history[open] { padding-bottom:12px; }
 .revision-history section { margin-top:15px; }
 .revision-history div { display:grid; gap:6px; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); }
 .revision-history b { display:block; margin-bottom:6px; }

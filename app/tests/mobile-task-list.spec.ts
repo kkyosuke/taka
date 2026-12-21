@@ -5,6 +5,47 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.125" } });
 
+test("Todoから開いた完了一覧は要約だけを見せ、短い報告も長い報告も展開できる", async ({ page }) => {
+  await login(page, "todo-list-preview@example.test");
+  const api = agentClient(page, (await registerAgent(page, "案内係")).token);
+  const url = "https://example.test/review/map";
+  const summary = "会場マップを更新しました。";
+  for (const [title, result] of [
+    ["出店者に連絡", { message: "全員に連絡しました。" }],
+    ["印刷部数の確認", { message: "部数を確定しました。\n合計300部です。" }],
+    ["会場マップを更新", { report: { summary, links: [{ label: "印刷用データ", url }, { label: "会場図", url: "https://github.com/example/map/pull/42" }],
+      checks: ["休憩所の位置", "入口からの順路"], details: "案内所の場所も追記しました。" } }],
+  ] as const) {
+    const task = await api("", { title }, 201);
+    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/complete", { version: 1, ...result });
+  }
+  await page.goto("/?from-todo#todo");
+  const rows = page.locator('#list [data-board-stage="3"] .row');
+  await expect(rows.locator("[data-mobile-message-ready]")).toHaveCount(3);
+  await page.getByRole("link", { name: "タスク一覧", exact: true }).click();
+  const map = rows.filter({ hasText: "会場マップを更新" });
+  await expect(map.locator(".mobile-task-excerpt")).toHaveText(summary);
+  await expect(map.getByRole("link", { name: url })).toBeHidden();
+  const print = rows.filter({ hasText: "印刷部数の確認" });
+  await expect(print.locator(".mobile-task-excerpt")).toHaveText("部数を確定しました。");
+  await expect(rows.filter({ hasText: "出店者に連絡" }).locator("details")).toHaveCount(0);
+  await expect(map.locator(".mobile-pull-requests a")).toHaveText("map #42");
+  await expect(map.locator(".mobile-pull-requests svg")).toBeVisible();
+  expect(await print.evaluate(el=>parseFloat(getComputedStyle(el).paddingBottom))).toBeGreaterThanOrEqual(10);
+  await capture(page, "completed-390");
+  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark"})));
+  await page.reload();
+  await expect(map.locator(".mobile-pull-requests svg")).toBeVisible();
+  await capture(page, "completed-night-390");
+  await map.locator("summary").click();
+  await expect(map.locator(".mobile-pull-requests")).toBeHidden();
+  await expect(map.getByRole("link", { name: url })).toHaveAttribute("href", url);
+  await expect(map.locator(".task-list-message")).toContainText("案内所の場所も追記しました。");
+  await print.locator("summary").click();
+  await expect(print.locator(".task-list-message")).toContainText("合計300部です。");
+});
+
 test("スマホのタスク本文は1行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   await login(page, "mobile-list-preview@example.test");
