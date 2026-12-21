@@ -226,6 +226,40 @@ test("長い案でもチャットは一行のタイトルに収め、確認画�
   await expect(preview).toBeVisible();
 });
 
+test("文章の推敲を頼んだ後、本人が依頼した時点で同じ会話から作成案を出す", async ({page}) => {
+  await setup(page,"hayate-context");
+  const edit = "タスクにはしないで、「編集画面の振り分けを他に合わせる」を分かりやすく直して";
+  const revised = "依頼の編集画面で、振り分け欄の余白と文字の大きさを他の項目に揃える。";
+  const title = "編集画面の振り分け欄を整える";
+  const queries: unknown[] = [];
+  const sent = await stubHayate(page, question => question === edit ? {text:revised} :
+    call("propose_task",{title,description:revised}), query => queries.push(query));
+  await setDarkMode(page);
+  await page.goto("/?context#todo");
+  await openHayateShortcut(page);
+  const dialog = page.locator(".hayate-ask");
+  const field = dialog.getByRole("textbox");
+  const send = async (text:string) => {
+    await field.fill(text);
+    await field.press("Control+Enter");
+    await confirmAsk(dialog);
+  };
+  await send(edit);
+  await expect(dialog.locator(".hayate-answer")).toHaveText(revised);
+  await expect(dialog.getByRole("button",{name:/タスク案を確認/})).toHaveCount(0);
+  await send("その内容でタスク作成してください");
+  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText([title,revised]);
+  expect(sent[1].history).toEqual([{question:edit,answer:revised}]);
+  expect(queries).toHaveLength(2);
+  for (const query of queries) {
+    expect(query).not.toHaveProperty("toolConfig");
+    expect(query).toHaveProperty("tools.0.functionDeclarations.length",5);
+  }
+  await capture(page,"context-chat-390");
+  await openProposal(dialog);
+  await expect(dialog.locator(".hayate-proposal-body dd")).toHaveText([title,revised]);
+});
+
 test("10往復前からの話を参照し、検索、選択、修正、作成後の会話を続けて閉じる", async ({page}) => {
   const { ask } = await setup(page, "hayate-tools");
   await ask("公開資料");

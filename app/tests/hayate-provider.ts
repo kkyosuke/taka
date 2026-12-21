@@ -47,8 +47,9 @@ export async function stubHayate(
         TAKA_STAGE:"dev", INTAKE_GATEWAY:"taka-intake-dev", GEMINI_API_KEY:"test",
         AI:{gateway:()=>({run:async ({query})=>{
           inspectQuery?.(query);
-          const first=(query as {contents:{parts:{text:string}[]}[]}).contents[0].parts[0].text;
-          const {name,question}=JSON.parse(first);
+          const {contents}=query as {contents:{parts:{text:string}[]}[]};
+          const {name}=JSON.parse(contents[0].parts[0].text);
+          const {question}=JSON.parse(contents.at(-1)!.parts[0].text);
           const part=typeof question === "string" ? respond(question,name) : {text:"通知についての相談を継続中"};
           return Response.json({candidates:[{finishReason:"STOP",content:{parts:[part]}}]});
         }})},

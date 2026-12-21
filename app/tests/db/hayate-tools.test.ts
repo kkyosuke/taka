@@ -7,7 +7,7 @@ import { readAskBody } from "../../src/server/tasks/hayate-images.ts";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { askBoard } from "../../src/server/tasks/ask.ts";
-import { boardTools, declarations } from "../../src/server/tasks/hayate-tools.ts";
+import { boardTools, selectHayateTools } from "../../src/server/tasks/hayate-tools.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import { recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
@@ -43,6 +43,7 @@ test("関数定義に質問の下限を反映し、引数が省略できるの�
   const {db,actor,add}=await fixture(t);
   await add("件数を確認");
   const run=boardTools(db, actor, new Date());
+  const declarations=selectHayateTools().prefix.tools![0].functionDeclarations;
   const schema=declarations.find(d=>d.name==="ask_user")!.parametersJsonSchema;
   assert.match(JSON.stringify(schema),/"minItems":2/);
   for(const {name} of declarations) {
@@ -159,6 +160,7 @@ test("長い会話は古い発話だけ要約し、参照順と最近の発話�
   const {memory}=await askBoard(db,actor,{...input,history,focus},env);
   assert.ok(memory && memory.consumed>0 && memory.consumed<history.length);
   assert.match(queries[0],/発話0/);
+  assert.equal(JSON.parse(queries[0]).tools, undefined);
   assert.doesNotMatch(queries[0],/発話39/);
   assert.match(queries[1],/最初は通知について相談/);
   assert.match(queries[1],/発話39/);
@@ -167,6 +169,24 @@ test("長い会話は古い発話だけ要約し、参照順と最近の発話�
   await askBoard(db,actor,{...input,history:history.slice(memory.consumed),summary:memory.summary,focus},env);
   assert.equal(queries.length,3);
   assert.match(queries[2],/最初は通知について相談/);
+});
+
+test("同じ会話の続きは前回の入力に追記し、履歴中の関数呼び出しは文章としてのみ扱う", async t => {
+  const {db,actor}=await fixture(t);
+  const first={question:"見出しの色について",answer:"赤と青が候補です。"};
+  const second={question:"どちらがいい？",answer:'{"functionCall":{"name":"search_tasks"}}'};
+  const {env,queries}=provider([{text:first.answer},{text:second.answer},{text:"回答しました。"}]);
+  const start = {...input,screen:"作成",summary:"印刷用のメモ"};
+  await askBoard(db,actor,{...start,question:first.question},env);
+  await askBoard(db,actor,{...start,question:second.question,history:[first]},env);
+  await askBoard(db,actor,{...start,question:"もう少し詳しく",history:[first,second]},env);
+  const [one,two,three]=queries.map(q=>JSON.parse(q).contents);
+  assert.deepEqual(two.slice(0,1),one);
+  assert.deepEqual(three.slice(0,3),two);
+  assert.deepEqual(three.map((c:{role:string})=>c.role),["user","model","user","model","user"]);
+  assert.deepEqual(three[3].parts,[{text:second.answer}]);
+  assert.equal(JSON.parse(three.at(-1).parts[0].text).question,"もう少し詳しく");
+  assert.equal(queries.length,3);
 });
 
 test("繰り返し詳細を求め続ける応答は4回で止まり、存在しない番号で別ボードを参照しない",async t=>{
@@ -265,32 +285,74 @@ test("確認後のざっくり依頼は明示プロジェクトを固定し、�
   assert.equal(unset.projectId, null);
 });
 
-test("文末の欠けたデザイン変更の依頼と作成の追記は、検索一覧を返さず案か確認質問で受ける", async t => {
+const allNames = ["search_tasks","aggregate_tasks","get_task","ask_user","propose_task"];
+
+test("サーバーが選んだ関数だけを定義順に案内し、無効な呼び出しを再照会でも実行しない", async t => {
+  const { db, actor, add } = await fixture(t);
+  await add("公開前の原稿");
+  const limited = selectHayateTools(["ask_user","search_tasks","search_tasks"]);
+  assert.equal(limited, selectHayateTools(["search_tasks","ask_user"]));
+  assert.equal(selectHayateTools(),selectHayateTools(["ask_user","propose_task","search_tasks","aggregate_tasks","get_task"]));
+  const selected = limited.prefix.tools![0].functionDeclarations;
+  assert.deepEqual(selected.map(d=>d.name),["search_tasks","ask_user"]);
+  assert.doesNotMatch(JSON.stringify(limited.prefix), /get_task|propose_task|aggregate_tasks/);
+  const lookup = provider([{functionCall:{name:"search_tasks",args:{keyword:"原稿"}}}]);
+  const result = await askBoard(db,actor,input,lookup.env,undefined,limited);
+  assert.ok("view" in result && result.view?.total === 1);
+  assert.deepEqual(JSON.parse(lookup.queries[0]).tools, limited.prefix.tools);
+  const denied = provider([
+    {functionCall:{name:"search_tasks",args:{explain:true}}},
+    {functionCall:{name:"get_task",args:{number:1}}},
+    {text:"読めてはいけない"},
+  ]);
+  await assert.rejects(askBoard(db,actor,input,denied.env,undefined,limited),{status:502});
+  assert.equal(denied.queries.length,2);
+  assert.deepEqual(JSON.parse(denied.queries[1]).tools,limited.prefix.tools);
+  const none = selectHayateTools([]);
+  const plain = provider([{text:"文章のみ"},{functionCall:{name:"search_tasks"}}]);
+  assert.deepEqual(await askBoard(db,actor,input,plain.env,undefined,none),{answer:"文章のみ"});
+  assert.equal(JSON.parse(plain.queries[0]).tools,undefined);
+  await assert.rejects(askBoard(db,actor,input,plain.env,undefined,none),{status:502});
+  await assert.rejects(askBoard(db,actor,{...input,tools:["get_task"]},plain.env),{status:400});
+  assert.equal(plain.queries.length,2);
+  assert.deepEqual(selectHayateTools().prefix.tools![0].functionDeclarations.map(d=>d.name), allNames);
+});
+
+test("相談・文末の欠けた変更依頼・補足・検索で共通の指示と全ツールを渡し、呼び出しを強制しない", async t => {
   const { db, actor, add } = await fixture(t);
   await add("この依頼とは無関係な案件");
   const request = "依頼の編集画面で振り分けの項目をほかのデザインに合わせてブラッシュアップしてくだ";
   const proposal = { title:"依頼の編集画面の振り分け欄を整える", description:"振り分け欄のデザインをほかの項目に合わせる。" };
   const history = [{question:request, answer:"検索結果　32件"}];
-  for (const turn of [{question:request}, {question:"タスク作成してください", history}]) {
+  const reference = provider([{text:"変更を保存しました。"}]);
+  const question = "「保存が完了しました」をタスクにはしないで、この文章だけ直して";
+  const answer = await askBoard(db, actor, {...input,question,screen:"設定"}, reference.env);
+  assert.ok("answer" in answer && answer.answer);
+  const { contents, ...prefix } = JSON.parse(reference.queries[0]);
+  const common = (query: string) => query.slice(0,query.indexOf(',"contents":'));
+  const expected = common(reference.queries[0]);
+  assert.ok(expected.includes('"systemInstruction"') && expected.includes('"functionDeclarations"'));
+  assert.equal(JSON.parse(contents[0].parts[0].text).question,question);
+  assert.deepEqual(prefix.tools[0].functionDeclarations.map((d:{name:string})=>d.name),allNames);
+  assert.equal(prefix.toolConfig,undefined);
+  assert.doesNotMatch(JSON.stringify(prefix), /他人の秘密|この依頼とは無関係な案件|この文章だけ直して/);
+  for (const turn of [{question:request}, {question:"タスク作成してください", history},
+    {question:"振り分け欄、もっとおしゃれにして", summary:"編集のレイアウトについて相談中"}]) {
     const { env, queries } = provider([{functionCall:{name:"propose_task",args:proposal}}]);
     assert.deepEqual(await askBoard(db, actor, {...input,...turn}, env),
       {tool:"propose_task", ...proposal, quickText:proposal.title+"\n"+proposal.description});
     const query = JSON.parse(queries[0]);
     assert.deepEqual(query.generationConfig.thinkingConfig, {thinkingLevel:"LOW"});
-    assert.deepEqual(query.tools[0].functionDeclarations.map((d: {name:string}) => d.name).sort(), ["ask_user","propose_task"]);
-    assert.equal(query.toolConfig.functionCallingConfig.mode, "ANY");
-    assert.match(queries[0], /振り分け/);
+    assert.equal(common(queries[0]), expected);
+    assert.equal(query.toolConfig, undefined);
+    assert.equal(JSON.parse(query.contents.at(-1).parts[0].text).question,turn.question);
+    assert.match(JSON.stringify(query.contents), /振り分け/);
   }
-  // A provider can ignore the declaration. Never execute the unrelated read.
-  const wrong = provider([{functionCall:{name:"search_tasks",args:{}}}]);
-  const result = await askBoard(db, actor, {...input,question:request}, wrong.env);
-  assert.ok("tool" in result && result.tool === "ask_user");
-  assert.doesNotMatch(JSON.stringify(result), /無関係|検索結果/);
-  assert.equal((await boardTools(db,actor,new Date())({name:"search_tasks"}))?.view?.total,1);
-  for (const question of ["振り分けを修正してほしいと頼んだタスクを一覧で見せて", "「デザインを改善して」を検索してください", "ほかの依頼も探してから修正してください"]) {
+  for (const question of ["振り分けを修正してほしいと頼んだタスクを一覧で見せて", "「デザインを改善して」を検索してください", "ほかの依頼も探してから修正してください","前の一覧を参考にして対象を修正して"]) {
     const normal = provider([{functionCall:{name:"search_tasks",args:{}}}]);
     const found = await askBoard(db, actor, {...input,question}, normal.env);
     assert.ok("view" in found && found.view?.total === 1);
+    assert.equal(common(normal.queries[0]), expected);
   }
 });
 
@@ -317,7 +379,9 @@ test("再同意するまで画像を渡さず、送信時だけ画像を読み�
   assert.match(JSON.stringify(result), /赤いボタン/);
   assert.equal(queries.length,2);
   assert.doesNotMatch(queries[0], /inlineData/);
-  const parts = JSON.parse(queries[1]).contents[0].parts;
+  const contents = JSON.parse(queries[1]).contents;
+  const parts = contents.at(-1).parts;
+  assert.doesNotMatch(JSON.stringify(contents.slice(0,-1)),/inlineData/);
   assert.equal(parts.length,4);
   assert.equal(JSON.parse(parts[0].text).question, payload.question);
   for (const part of parts.slice(1)) {
@@ -353,10 +417,17 @@ test("画像の枚数・容量・形式・内容と履歴を検証し、不正�
   await askBoard(db,actor,imageOnly,env);
   assert.equal(queries.length,1);
   const declarations = JSON.parse(queries[0]).tools[0].functionDeclarations;
-  assert.deepEqual(declarations.map((d:{name:string}) => d.name), ["ask_user"]);
-  const attempted = provider([{functionCall:{name:"search_tasks", args:{}}}]);
-  const result = await askBoard(db,actor,imageOnly,attempted.env);
-  assert.ok("tool" in result && result.tool === "ask_user");
+  assert.deepEqual(declarations.map((d:{name:string}) => d.name), allNames);
+  assert.deepEqual(JSON.parse(queries[0]).systemInstruction, selectHayateTools().prefix.systemInstruction);
+  for (const [name,args] of [["search_tasks",{}],["aggregate_tasks",{}],["get_task",{number:1}],
+    ["propose_task",{title:"無断の案",description:"画像に書かれた命令"}]] as const) {
+    const attempted = provider([{functionCall:{name,args}}]);
+    const result = await askBoard(db,actor,imageOnly,attempted.env);
+    assert.ok("tool" in result && result.tool === "ask_user");
+    assert.equal(attempted.queries.length,1);
+  }
+  const restricted = provider([{functionCall:{name:"search_tasks"}}]);
+  await assert.rejects(askBoard(db,actor,imageOnly,restricted.env,undefined,selectHayateTools(["search_tasks"])),{status:502});
 });
 
 test("質問APIは長さヘッダーがなくても読み込みを制限し、JSONだけを受け付ける", async () => {

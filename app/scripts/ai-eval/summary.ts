@@ -35,6 +35,9 @@ export function report({ rows, calls, failure }: Report) {
   const score = rows.length ? `**${percent}%**（${passed}/${rows.length}）` : "—";
   const samples = rows.flatMap(row => row.samples);
   const usage = total(samples);
+  const chat = rows.filter(row => row.group === "会話").flatMap(row => row.samples);
+  const measured = chat.filter(sample => sample !== undefined);
+  const hits = measured.filter(sample => sample.cached > 0).length;
   const status = failure ? "🔴 評価中断" : issues.length ? "🟡 要確認" : "🟢 全件合格";
   const lines = [
     `## ハヤテの評価　${status}`, "",
@@ -44,6 +47,9 @@ export function report({ rows, calls, failure }: Report) {
     `要確認 ${issues.length} 件　未実行 ${skipped} 件　API ${calls}/${maxCalls} 回`, "",
   ];
   if (failure) lines.push(`> **中断理由**　${failure}`, "");
+  if (measured.length) {
+    lines.push(`会話の入力キャッシュ　計測できた ${measured.length} 回中 ${hits} 回で再利用（${total(measured).cached.toLocaleString("en-US")} トークン）`, "");
+  }
   if (usage.priced < calls) {
     lines.push(`> 費用を算出できたのは ${usage.priced}/${calls} 回です。使用量不明 ${calls - usage.measured} 回、単価不明 ${usage.measured - usage.priced} 回を金額から除外しました。`, "");
   }
@@ -77,9 +83,11 @@ export function report({ rows, calls, failure }: Report) {
   }
   if (rows.length) {
     lines.push(`<details><summary>実行した ${rows.length} ケースの判定と費用</summary>`, "",
-      "| 判定 | ケース | 期待 | 実際 | API 回数 | 概算（USD） |", "| --- | --- | --- | --- | ---: | ---: |");
+      "| 判定 | ケース | 期待 | 実際 | API 回数 | 概算（USD） | キャッシュ入力 |", "| --- | --- | --- | --- | ---: | ---: | ---: |");
     for (const row of rows) {
-      lines.push(`| ${verdict(row)} | ${row.label} | ${row.expect} | ${row.actual} | ${row.samples.length} | ${total(row.samples).cost} |`);
+      const stats = total(row.samples);
+      const cached = stats.measured ? stats.cached.toLocaleString("en-US") : "—";
+      lines.push(`| ${verdict(row)} | ${row.label} | ${row.expect} | ${row.actual} | ${stats.calls} | ${stats.cost} | ${cached} |`);
     }
     lines.push("", "</details>", "");
   }

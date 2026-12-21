@@ -20,8 +20,23 @@ export type Scenario = ChatCase | {
   expect: "c1" | "abstain";
 };
 
+// Two follow-ups share a realistic, entirely synthetic transcript. Check that
+// the last search wins over older detail. No extra calls to warm the cache.
+const deliveryLog = Array.from({length:7}, (_, day) =>
+  ["08:00","12:00","16:00","20:00"].flatMap((time, slot) =>
+    ["アプリ内","メール","Web Push"].map((channel, index) => {
+      const slow = index === 1 && slot === 3;
+      const delay = (slow ? 120 : 1) + (day + slot + index) % 5;
+      return `2030-03-2${day} ${time} JST | 通知経路 ${channel} | 処理時間 ${delay} 秒 | 再試行 ${slow ? 1 : 0} 回 | 配信完了`;
+    })
+  )
+).flat().join("\n");
 const priorSearch = {
-  history: [{ question: "通知の一覧を見せて", answer: "2件です。#2 通知の配色、#1 通知の遅れ" }],
+  history: [
+    { question: "配信テストの記録です。遅れが集中している時間帯と経路を教えて。\n" + deliveryLog,
+      answer: "20時のメールで毎日2分以上の遅れがあり、いずれも1回再試行しています。" },
+    { question: "通知の一覧を見せて", answer: "2件です。#2 通知の配色、#1 通知の遅れ" },
+  ],
   focus: JSON.stringify({ filter: { keyword: "通知" }, numbers: [2, 1], more: false }),
 };
 
@@ -45,11 +60,14 @@ export const scenarios: Scenario[] = [
   { label: "状態別の集計", question: "全タスクを状態別に集計して", expect: "aggregate_tasks", by: "status", numbers: [1, 2, 3] },
   { label: "優先度別の集計", question: "全タスクを優先度ごとに集計して", expect: "aggregate_tasks", by: "priority", numbers: [1, 2, 3] },
   { label: "条件付き件数", question: "「通知」を含むタスクは全部で何件？", expect: "aggregate_tasks", numbers: [1, 2] },
-  { label: "前の条件を継承", ...priorSearch, question: "そのうち優先度が高（high）のものだけ一覧にして", expect: "search_tasks", numbers: [1] },
-  { label: "表示順から詳細取得", ...priorSearch, question: "1件目の詳しい説明を読んで内容を教えて", expect: "get_task", number: 2 },
+  { label: "長い履歴で前の条件を継承", ...priorSearch, question: "そのうち優先度が高（high）のものだけ一覧にして", expect: "search_tasks", numbers: [1] },
+  { label: "長い履歴で表示順から詳細取得", ...priorSearch, question: "1件目の詳しい説明を読んで内容を教えて", expect: "get_task", number: 2 },
   { label: "要約からの参照", summary: "依頼の対象はアカウントの設定画面。", question: "ここにヘルプを追加して", expect: "propose_task", subject: "設定", detail: "ヘルプ" },
   { label: "語尾の欠けた変更依頼", question: "通知の編集画面の配信先みたいな項目のデザインを他に合わせてブラッシュアップしてくだ",
     expect: "propose_task", subject: "配信先", detail: "通知" },
+  { label: "登録を望まない推敲", question: "タスクは作らず「データの登録の完了ができました」を自然な敬語に直して", expect: "文章" },
+  { label: "誤検索の後の依頼", question: "タスク作成してください", expect: "propose_task", subject: "振り分け", detail: "編集",
+    history: [{ question: "依頼の編集画面で、振り分け欄の見た目を周りに合わせてほしい", answer: "検索結果 1件 #1 通知の遅れ" }] },
   { label: "実績が多い担当", expect: "c1", routing: { topics: ["interface"],
     candidates: [{ alias: "c1", relatedCompletions: 8 }, { alias: "c2", relatedCompletions: 2 }] } },
   { label: "同率なら見送り", expect: "abstain", routing: { topics: ["testing"],
