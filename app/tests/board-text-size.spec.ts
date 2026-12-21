@@ -1,3 +1,4 @@
+import { capture } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
@@ -17,7 +18,7 @@ const size = (node: Locator) => node.evaluate(el => parseFloat(getComputedStyle(
 const noOverflow = (page: Page) => page.evaluate(() =>
   document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
 
-test("文字サイズは5段階をプレビューでき、保存した端末でTodo・一覧・詳細に反映する", async ({ page }, info) => {
+test("文字サイズは6段階をプレビューでき、保存した端末でTodo・一覧・詳細に反映する", async ({ page }, info) => {
   await login(page, "board-type-scale@example.test");
   const quiet = await page.request.patch("/api/tasks/notifications", {
     headers: { origin: new URL(page.url()).origin },
@@ -50,13 +51,13 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   const preview = form.locator(".text-size-preview strong");
   const observed: number[] = [];
   await options.press("Home");
-  for (const [i, label] of ["小さめ", "標準", "やや大きめ", "大きめ", "最大"].entries()) {
-    await expect(options).toHaveValue(String(i + 1));
+  for (const [i, label] of ["極小", "小さめ", "標準", "やや大きめ", "大きめ", "最大"].entries()) {
+    await expect(options).toHaveValue(String(i));
     await expect(options).toHaveAttribute("aria-valuetext", label);
     observed.push(await size(preview));
-    if (i < 4) await options.press("ArrowRight");
+    if (i < 5) await options.press("ArrowRight");
   }
-  expect(observed.map(x => Math.round(x * 100))).toEqual([1692, 1800, 1944, 2088, 2232]);
+  expect(observed.map(x => Math.round(x * 100))).toEqual([1584, 1692, 1800, 1944, 2088, 2232]);
   expect(await noOverflow(page)).toBe(true);
   if (process.env.TAKA_TEXT_SIZE_EVIDENCE) {
     await options.scrollIntoViewIfNeeded();
@@ -69,6 +70,24 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   form = await display(page);
   options = form.getByRole("slider", { name: "文字サイズ" });
   await expect(options).toHaveValue("2");
+  await options.press("Home");
+  await chooseOption(form.getByLabel("スマホの配色"), "dark");
+  await options.scrollIntoViewIfNeeded();
+  await capture(page, "tiny-slider-320");
+  await form.getByRole("button", { name: "この端末に保存" }).click();
+  await page.goto("/?tiny#todo");
+  await expect(heading).toBeVisible();
+  expect(await size(heading)).toBeCloseTo(baseline * .88, 2);
+  expect(await size(question)).toBeCloseTo(baselineQuestion * .88, 2);
+  expect(await size(deck.getByRole("textbox"))).toBeGreaterThanOrEqual(16);
+  expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await navBox()).toEqual(navBefore);
+  expect(await noOverflow(page)).toBe(true);
+  await capture(page, "tiny-todo-320");
+  form = await display(page);
+  options = form.getByRole("slider", { name: "文字サイズ" });
+  await expect(options).toHaveValue("0");
+  await expect(options).toHaveAttribute("aria-valuetext", "極小");
   await options.press("End");
   await chooseOption(form.getByLabel("スマホの配色"), "dark");
   await form.getByRole("button", { name: "この端末に保存" }).click();
@@ -108,11 +127,37 @@ test("文字サイズは5段階をプレビューでき、保存した端末でT
   const choice = setting.getByRole("slider", { name: "文字サイズ" });
   await expect(choice).toHaveValue("5");
   await choice.press("Home");
+  await choice.press("ArrowRight");
+  await expect(choice).toHaveAttribute("aria-valuetext", "小さめ");
   await setting.getByRole("button", { name: "この端末に保存" }).click();
   await page.goto("/#tasks");
   await expect(desktop).toBeVisible();
   expect(await size(desktop)).toBeCloseTo(16 * .94, 2);
   expect(await noOverflow(page)).toBe(true);
+
+  const desktopSettings = await display(page);
+  const slider = desktopSettings.getByRole("slider", { name: "文字サイズ" });
+  await expect(slider).toHaveValue("1");
+  await slider.press("Home");
+  await chooseOption(desktopSettings.getByLabel("スマホの配色"), "light");
+  await desktopSettings.getByRole("button", { name: "この端末に保存" }).click();
+  await page.goto("/?tiny-pc#tasks");
+  await expect(desktop).toBeVisible();
+  expect(await size(desktop)).toBeCloseTo(16 * .88, 2);
+  expect(await noOverflow(page)).toBe(true);
+  await capture(page, "tiny-list-1280");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(taskList).toBeVisible();
+  expect(await size(taskList.locator("strong"))).toBeCloseTo(15 * .88, 2);
+  await capture(page, "tiny-list-390");
+  await taskList.click();
+  await expect(detail).toHaveText(title);
+  await expect(page.locator("#w02 .w-info")).toBeVisible();
+  await expect(detail).toHaveCSS("font-size", "17.6px");
+  expect(await noOverflow(page)).toBe(true);
+  await capture(page, "tiny-detail-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#tasks");
 
   await page.evaluate(() => {
     const key = "taka.display.v1";
