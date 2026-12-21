@@ -83,9 +83,11 @@ export function report({ rows, calls, failure }: Report) {
   }
   if (rows.length) {
     lines.push(`<details><summary>実行した ${rows.length} ケースの判定と費用</summary>`, "",
-      "| 判定 | ケース | 期待 | 実際 | API 回数 | 概算（USD） |", "| --- | --- | --- | --- | ---: | ---: |");
+      "| 判定 | ケース | 期待 | 実際 | API 回数 | 概算（USD） | キャッシュ入力 |", "| --- | --- | --- | --- | ---: | ---: | ---: |");
     for (const row of rows) {
-      lines.push(`| ${verdict(row)} | ${row.label} | ${row.expect} | ${row.actual} | ${row.samples.length} | ${total(row.samples).cost} |`);
+      const stats = total(row.samples);
+      const cached = stats.measured ? stats.cached.toLocaleString("en-US") : "—";
+      lines.push(`| ${verdict(row)} | ${row.label} | ${row.expect} | ${row.actual} | ${stats.calls} | ${stats.cost} | ${cached} |`);
     }
     lines.push("", "</details>", "");
   }

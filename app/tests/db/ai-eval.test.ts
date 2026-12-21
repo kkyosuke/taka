@@ -67,10 +67,10 @@ test("全ケースで本物の検索・集計・提案・担当判定を通し�
   assert.match(output.summary, /会話の入力キャッシュ.*22 回中 22 回.*4,400 トークン/);
   assert.match(output.summary, /担当振り分け \| 2 \| \$0\.003030/);
   assert.match(output.summary, /担当振り分け \| 1,600 \| 400 \| 60 \| 20/);
-  assert.match(output.summary, /表示順から詳細取得.*2 \| \$0\.003030/);
+  assert.match(output.summary, /長い履歴で表示順から詳細取得.*2 \| \$0\.003030 \| 400/);
   assert.match(output.annotation, /概算 \$0\.036360/);
   assert.doesNotMatch(output.summary, /確認が必要なケース|使用量不明|単価不明/);
-  assert.doesNotMatch(JSON.stringify(output), /dummy-key|出力禁止|未読の通知|example.test/);
+  assert.doesNotMatch(JSON.stringify(output), /dummy-key|出力禁止|未読の通知|example.test|配信テストの記録|再試行 1 回/);
   for (const { url, init } of requests) {
     assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/${gatewayModel}:generateContent`);
     assert.equal(init.method, "POST");
@@ -82,6 +82,10 @@ test("全ケースで本物の検索・集計・提案・担当判定を通し�
   }
   assert.match(String(requests[0].init.body), /functionDeclarations/);
   assert.match(String(requests[15].init.body), /通知の遅れ/);
+  const [filter, detail] = requests.slice(15,17).map(r=>JSON.parse(String(r.init.body)).contents);
+  assert.deepEqual(filter.slice(0,-1),detail.slice(0,-1));
+  assert.notDeepEqual(filter.at(-1),detail.at(-1));
+  assert.match(filter[0].parts[0].text,/配信テストの記録/);
   assert.match(String(requests[17].init.body), /未読の通知/);
   assert.match(String(requests[18].init.body), /アカウントの設定画面/);
   const prefixes = requests.slice(0,-2).map(({init}) => {
