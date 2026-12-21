@@ -164,6 +164,94 @@ test("本文と余白から下部5タブを順に往復でき、両端で折り�
   }
 });
 
+test("小さな横移動から追従し、往復中は追加のフォームを使い回して確定時に選択肢を用意する", async ({ page }) => {
+  const { api } = await setup(page, "swipe-track");
+  const parent = await api("", { title: "来月の予定" }, 201);
+  const dependency = await api("", { title: "資料の確認" }, 201);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/?swipe=track#todo");
+  const todo = page.locator("#page-todo");
+  await expect(todo).toHaveAttribute("data-todo-compact", "");
+  const y = await top(page, "todo");
+  const origin = (await todo.boundingBox())!.x;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", dx = 0) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: 195 + dx, y }] });
+  const form = page.locator("#create-editor form");
+  const candidate = form.locator('input[name="dependency"][value="' + dependency.id + '"]');
+  await touch("touchStart");
+  await touch("touchMove", -2);
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await touch("touchMove", -6);
+  await expect.poll(async () => (await todo.boundingBox())!.x, { timeout: 1500 }).toBeCloseTo(origin - 6, 1);
+  await touch("touchMove", 112);
+  await expect(form).toBeVisible();
+  const firstForm = await form.elementHandle();
+  for (const dx of [65, 12, 0, -32, -105, -24, 4, 60, 140]) {
+    await touch("touchMove", dx);
+    await expect.poll(async () => (await todo.boundingBox())!.x).toBeCloseTo(origin + dx, 1);
+    expect(await firstForm!.evaluate(el => el.isConnected)).toBe(true);
+    await expect(candidate).toHaveCount(0);
+  }
+  await touch("touchEnd");
+  await expect(page).toHaveURL(/#create$/);
+  expect(await firstForm!.evaluate(el => el.isConnected)).toBe(true);
+  await form.locator(".task-links summary").tap();
+  await expect(candidate).toBeVisible();
+  await candidate.check();
+  await candidate.blur();
+  await form.locator("select[name=parentId]").selectOption(parent.id);
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await finger(page, { x: 274, y: await top(page, "create") }, -148, 0);
+  await expect(page).toHaveURL(/#todo$/);
+  await finger(page, { x: 80, y }, 145, 0, undefined, "touchCancel");
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await expect(form).toHaveCount(0);
+  await finger(page, { x: 80, y }, 145, 0);
+  await expect(page).toHaveURL(/#create$/);
+  await expect(candidate).toBeChecked();
+  await expect(form.locator("select[name=parentId]")).toHaveValue(parent.id);
+  await cdp.detach();
+});
+
+test("横移動中に2本目の指が触れたらプレビューを閉じ、次の操作で再び動かせる", async ({ page }) => {
+  await setup(page, "swipe-multi-touch");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/?swipe=pinch#todo");
+  const y = await top(page, "todo");
+  const cdp = await page.context().newCDPSession(page);
+  const first = { id: 0, x: 290, y };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...first, x: 145 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [first] });
+  await expect(page.locator("#create-editor form")).toBeVisible();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, { id: 1, x: 75, y }] });
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+  await expect(page.locator("#create-editor form, [data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+  await expect(page).toHaveURL(/#todo$/);
+  await finger(page, { x: 270, y }, -143, 0);
+  await expect(page).toHaveURL(/#schedules$/);
+});
+
+test.describe("マウスでの操作", () => {
+  test.use({ isMobile: false, hasTouch: false });
+  test("狭いウィンドウでもマウスドラッグをタブ移動にしない", async ({ page }) => {
+    await setup(page, "board-drag-desktop");
+    await page.goto("/?swipe=desktop#todo");
+    const y = await top(page, "todo");
+    await page.mouse.move(195, y);
+    await page.mouse.down();
+    for (const x of [50, 340, 50, 340]) {
+      await page.mouse.move(x, y, { steps: 12 });
+      await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    }
+    await page.mouse.up();
+    await expect(page).toHaveURL(/#todo$/);
+    await expect(page.locator("#page-todo")).toBeVisible();
+  });
+});
+
 test("指を離さず左右に何度切り返しても、最初の方向に関係なく最後の側に着地する", async ({page}) => {
   await setup(page, "swipe-reverse-direction");
   await page.emulateMedia({reducedMotion:"no-preference"});
@@ -180,7 +268,7 @@ test("指を離さず左右に何度切り返しても、最初の方向に関�
     for (const direction of [first,-first,first,-first]) {
       const dx = direction * 142;
       await session.send("Input.dispatchTouchEvent", {type:"touchMove",touchPoints:[{x:195+dx,y}]});
-      expect((await todo.boundingBox())!.x).toBeCloseTo(initial + dx, 1);
+      await expect.poll(async () => (await todo.boundingBox())!.x).toBeCloseTo(initial + dx, 1);
       await expect(page.locator("[data-tab-swipe-neighbor]")).toHaveAttribute("id","page-"+side(direction));
       await expect(page.locator("#page-"+side(-direction))).toBeHidden();
       await expect(page).toHaveURL(/#todo$/);
@@ -223,7 +311,7 @@ test("移動中の画面をその位置でつかみ、連続で送っても通�
   await page.clock.runFor(120);
   expect(await left()).toBeCloseTo(moving, 1);
   await touch("touchMove", 78);
-  expect(await left()).toBeCloseTo(moving - 232, 1);
+  await expect.poll(left).toBeCloseTo(moving - 232, 1);
   await expect(page.locator("#page-todo")).toHaveAttribute("data-tab-swipe-neighbor", "");
   await expect(page.locator(".todo-flight-stage[data-phase=swipe]")).toHaveCount(1);
   await expect(page).toHaveURL(/#tasks$/);
@@ -243,7 +331,7 @@ test("移動中の画面をその位置でつかみ、連続で送っても通�
   const partial = await todo.evaluate(el => el.getBoundingClientRect().left);
   await touch("touchStart", 70);
   await touch("touchMove", 195);
-  expect(await todo.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(partial + 125, 1);
+  await expect.poll(async () => todo.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(partial + 125, 1);
   await touch("touchEnd");
   await page.clock.runFor(500);
   expect(await todo.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(x, 1);

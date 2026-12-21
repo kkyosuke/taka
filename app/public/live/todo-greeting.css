@@ -1,3 +1,5 @@
+@property --swipe-distance { syntax: "<number>"; initial-value: 0; inherits: false; }
+@property --tab-swipe-x { syntax: "<length>"; initial-value: 0px; inherits: false; }
 @media (max-width: 800px) {
   #todo-compact-status {
     position: relative;
@@ -32,6 +34,8 @@
      Bring the distant bank up first, independently of the companion. */
   html[data-tab-swipe] #todo-compact-status::before,
   html[data-tab-swipe] #todo-compact-status::after {
+    --swipe-distance: inherit;
+    --tab-swipe-x: inherit;
     translate: calc(-50% - var(--tab-swipe-x, 0px)) 0;
     transform: translateY(calc(100% * var(--swipe-distance, 0)));
   }

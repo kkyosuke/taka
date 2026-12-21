@@ -33,9 +33,9 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
 
   function endFlight(state, committed) {
     state.flight?.finish(committed);
-    state.todo?.style.removeProperty("--swipe-distance");
-    state.todo?.style.removeProperty("--tab-swipe-x");
-    state.flight = state.todo = undefined;
+    state.greeting?.style.removeProperty("--swipe-distance");
+    state.greeting?.style.removeProperty("--tab-swipe-x");
+    state.flight = state.greeting = undefined;
   }
 
   function hidePreview(state, index, committed = false) {
@@ -46,23 +46,24 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     element.style.removeProperty("--tab-swipe-left");
     element.removeAttribute("data-tab-swipe-neighbor");
     element.inert = wasInert;
-    // route() can use the already mounted destination (including a draft form).
-    if (!committed) finish(destination);
+    // Keep a single form alive across reversals. Only the visible pair is laid out.
+    if (!committed && destination !== "create") finish(destination);
   }
 
   function reset() {
     const state = gesture;
     gesture = undefined;
-    document.removeEventListener("touchmove", move, true);
     if (!state?.previews) return;
     cancelAnimationFrame(state.frame);
     const committed = state.committing && location.hash === state.links[state.target].hash;
     endFlight(state, committed);
     sky?.style.removeProperty("--sky-index");
-    for (const key of ["marker-x", "bar-opacity", "arc-opacity"])
+    for (const key of ["marker-x", "shift", "bar-opacity", "arc-opacity"])
       nav.style.removeProperty("--mobile-nav-" + key);
     state.page.style.removeProperty("translate");
     for (const index of state.previews.keys()) hidePreview(state, index, committed && index === state.target);
+    if (state.previewedCreate && (!committed || state.links[state.target].hash !== "#create"))
+      finish("create");
     document.documentElement.removeAttribute("data-tab-swipe");
   }
 
@@ -83,9 +84,12 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     return false;
   }
 
-  document.addEventListener("touchstart", event => {
-    if (event.touches.length !== 1 || !available()) return reset();
-    const { identifier, clientX: x, clientY: y } = event.touches[0];
+  // Listen to the primary touch pointer. The browser dispatches pointer moves
+  // before the legacy touch slop, and owns vertical panning and pinch zoom.
+  document.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "touch") return;
+    if (!event.isPrimary || !available()) return reset();
+    const { pointerId, clientX: x, clientY: y } = event;
     const width = document.documentElement.clientWidth;
     // Reserve both sides for the system back gesture.
     if (x < 28 || x > width - 28) return;
@@ -112,9 +116,8 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (index < 0) return;
       gesture = { width, page, links, index, origin: location.hash, position: index, target: index };
     }
-    Object.assign(gesture, { identifier, x, y, start: gesture.position, dragging: false,
+    Object.assign(gesture, { pointerId, x, y, start: gesture.position, dragging: false,
       time: event.timeStamp, velocity: 0 });
-    document.addEventListener("touchmove", move, { capture: true, passive: false });
   }, { passive: true });
 
   function begin(state) {
@@ -127,12 +130,13 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     state.top = header.getBoundingClientRect().bottom + 10 + "px";
     state.todoIndex = state.links.findIndex(link => link.hash === "#todo");
     state.previews = new Map();
-    document.documentElement.setAttribute("data-tab-swipe", "");
     if (state.index === state.todoIndex) startFlight(state, state.page);
+    document.documentElement.setAttribute("data-tab-swipe", "");
   }
 
   function startFlight(state, todo) {
-    state.todo = todo;
+    if (todo.hasAttribute("data-todo-compact"))
+      state.greeting = todo.querySelector("#todo-compact-status");
     state.flight = window.takaTodoFlight?.beginSwipe(state.width);
   }
 
@@ -144,6 +148,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     state.previews.set(index, { element, destination, wasInert: element.inert });
     element.inert = true;
     prepare(destination);
+    if (destination === "create") state.previewedCreate = true;
     element.style.setProperty("--tab-swipe-left", state.left);
     element.style.setProperty("--tab-swipe-top", state.top);
     element.setAttribute("data-tab-swipe-neighbor", "");
@@ -155,18 +160,20 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   function paint(state, position) {
     const { page, width, index, markers, todoIndex } = state;
     const left = Math.floor(position), right = Math.ceil(position);
-    for (const i of state.previews.keys()) {
-      if (i === left || i === right) continue;
-      if (i === todoIndex) endFlight(state, false);
-      hidePreview(state, i);
+    if (left !== Math.floor(state.position) || right !== Math.ceil(state.position)) {
+      for (const i of state.previews.keys()) {
+        if (i === left || i === right) continue;
+        if (i === todoIndex) endFlight(state, false);
+        hidePreview(state, i);
+      }
+      preview(state, left);
+      if (left !== right) preview(state, right);
     }
-    preview(state, left);
-    preview(state, right);
     state.position = position;
     const distance = Math.min(1, Math.abs(position - todoIndex));
-    if (state.todo?.hasAttribute("data-todo-compact")) {
-      state.todo.style.setProperty("--swipe-distance", distance);
-      state.todo.style.setProperty("--tab-swipe-x", (todoIndex - position) * width + "px");
+    if (state.greeting) {
+      state.greeting.style.setProperty("--swipe-distance", distance);
+      state.greeting.style.setProperty("--tab-swipe-x", (todoIndex - position) * width + "px");
     }
     state.flight?.draw(position - todoIndex);
     // Avoid changing inherited custom properties down the entire task list on every frame.
@@ -175,37 +182,39 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       element.style.translate = (i - position) * width + "px";
     sky?.style.setProperty("--sky-index", position);
     const marker = markers[left] + (markers[right] - markers[left]) * (position - left);
-    nav.style.setProperty("--mobile-nav-marker-x", marker + "px");
+    // Keep left fixed during the drag. Hand the marker back at the exact
+    // destination so normal nav taps still get their existing CSS transition.
+    if (state.markerBase !== state.target) {
+      state.markerBase = state.target;
+      nav.style.setProperty("--mobile-nav-marker-x", markers[state.target] + "px");
+    }
+    nav.style.setProperty("--mobile-nav-shift", marker - markers[state.target] + "px");
     nav.style.setProperty("--mobile-nav-bar-opacity", Math.max(0, 2 * distance - 1));
     nav.style.setProperty("--mobile-nav-arc-opacity", .88 * Math.max(0, 1 - 2 * distance));
   }
 
   function move(event) {
     const state = gesture;
-    const touch = event.touches[0];
-    if (!state || state.frame != null) return;
-    if (!available() || state.origin !== location.hash ||
-        event.touches.length !== 1 || touch.identifier !== state.identifier) return reset();
-    const dx = touch.clientX - state.x;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(touch.clientY - state.y);
+    if (!state || state.frame != null || state.pointerId !== event.pointerId) return;
+    if (state.origin !== location.hash) return reset();
+    const dx = event.clientX - state.x;
     if (!state.dragging) {
-      if (absY >= 10 && absY >= absX * 1.2) return release(state, 0);
-      if (absX < (state.previews ? 2 : 12) || absX <= absY * 1.25) return;
+      const absX = Math.abs(dx), absY = Math.abs(event.clientY - state.y);
+      if (absY >= 6 && absY >= absX * 1.2) return release(state, 0);
+      if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
+      if (!available()) return reset();
       state.dragging = true;
       resetPull();
       if (!motion.matches && !state.previews) begin(state);
     }
-    if (event.cancelable) event.preventDefault();
     const position = Math.min(state.links.length - 1, Math.max(0, state.start - dx / state.width));
     const dt = event.timeStamp - state.time;
     if (dt > 0) state.velocity = (position - state.position) / dt;
     state.time = event.timeStamp;
-    if (state.previews) paint(state, position);
+    if (state.previews && position !== state.position) paint(state, position);
   }
 
   function release(state, velocity) {
-    document.removeEventListener("touchmove", move, true);
     const start = state.position, end = state.target;
     function complete() {
       if (gesture !== state) return;
@@ -227,17 +236,16 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
 
   function settle(event) {
     const state = gesture;
-    if (!state || state.frame != null) return;
-    const touch = [...event.changedTouches].find(t => t.identifier === state.identifier);
-    if (!touch) return;
-    if (event.type === "touchend" && state.dragging)
-      state.target = boardTabTarget(state.target, touch.clientX - state.x, touch.clientY - state.y,
+    if (!state || state.frame != null || state.pointerId !== event.pointerId) return;
+    if (event.type === "pointerup" && state.dragging)
+      state.target = boardTabTarget(state.target, event.clientX - state.x, event.clientY - state.y,
         state.width, state.links.length);
     release(state, event.timeStamp - state.time > 80 ? 0 : state.velocity);
   }
 
-  document.addEventListener("touchend", settle, { passive: true, capture: true });
-  document.addEventListener("touchcancel", settle, { passive: true, capture: true });
+  document.addEventListener("pointermove", move, { passive: true, capture: true });
+  document.addEventListener("pointerup", settle, { passive: true, capture: true });
+  document.addEventListener("pointercancel", settle, { passive: true, capture: true });
   document.addEventListener("visibilitychange", reset);
   window.addEventListener("resize", reset);
   phone.addEventListener("change", reset);

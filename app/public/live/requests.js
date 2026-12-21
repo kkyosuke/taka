@@ -132,29 +132,32 @@ function editRequest(projects, task, parentId, createHost) {
     assignee.onchange();
     suggestAgent();
   }
-  const prerequisites = form.querySelector(".prerequisites");
-  for (const { raw: t } of rows) {
-    if (t.id === task?.id || (t.scheduleId && t.status === "pending")) continue;
-    const label = t.title + " · " + t.id.slice(0, 6);
-    if (!["completed", "cancelled"].includes(t.status))
-      form.elements.parentId.add(new Option(label, t.id));
-    const checked = task?.dependencyIds.includes(t.id) ?? draft?.detailed?.dependencyIds.includes(t.id) ?? false;
-    if (t.status === "cancelled" && !checked) continue;
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.name = "dependency";
-    input.value = t.id;
-    input.checked = checked;
-    const option = document.createElement("label");
-    option.append(
-      input,
-      (t.status === "cancelled" ? "中止済み · " : "") + label,
-    );
-    prerequisites.append(option);
+  function populateLinks() {
+    const parents = document.createDocumentFragment();
+    const prerequisites = document.createDocumentFragment();
+    const selected = new Set(task?.dependencyIds ?? draft?.detailed?.dependencyIds);
+    for (const { raw: t } of rows) {
+      if (t.id === task?.id || (t.scheduleId && t.status === "pending")) continue;
+      const label = t.title + " · " + t.id.slice(0, 6);
+      if (!["completed", "cancelled"].includes(t.status))
+        parents.append(new Option(label, t.id));
+      const checked = selected.has(t.id);
+      if (t.status === "cancelled" && !checked) continue;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = "dependency";
+      input.value = t.id;
+      input.checked = checked;
+      const option = document.createElement("label");
+      option.append(input, (t.status === "cancelled" ? "中止済み · " : "") + label);
+      prerequisites.append(option);
+    }
+    if (!prerequisites.childElementCount)
+      prerequisites.textContent = "選択できるタスクはありません";
+    form.querySelector(".prerequisites").append(prerequisites);
+    form.elements.parentId.append(parents);
+    form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
   }
-  if (!prerequisites.childElementCount)
-    prerequisites.textContent = "選択できるタスクはありません";
-  form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
   const choice = form.elements.keepUnclassified;
   if (choice) {
@@ -175,8 +178,15 @@ function editRequest(projects, task, parentId, createHost) {
   enableVoice(description, description.closest("label").parentElement, true);
   const drawing = task ? null : attachDrawing(form);
   if (createHost) {
-    editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
+    // The collapsed choices can contain the entire board. A swipe preview
+    // neither needs those nodes nor owns the draft until it becomes interactive.
+    editor.activateRequest = () => {
+      populateLinks();
+      delete editor.activateRequest;
+      editor.saveRequestDraft = () => { if (!savedOnce) rememberDraft(); };
+    };
   } else {
+    populateLinks();
     editor.oncancel = (event) => {
       event.preventDefault();
       cancel();

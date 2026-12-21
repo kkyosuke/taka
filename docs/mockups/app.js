@@ -752,7 +752,7 @@ const boardTabSwipe = liveBoard && installBoardTabSwipe({
   activePage: () => currentPage,
   resetPull: () => liveBoard.resetPullRefresh(),
   prepare(destination) {
-    if (destination === "create") liveBoard.renderCreate();
+    if (destination === "create") liveBoard.renderCreate({ preview: true });
     if (destination === "notices" || destination === "todo")
       liveBoard.setNoticeDestination(destination === "notices");
   },

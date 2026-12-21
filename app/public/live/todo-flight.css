@@ -101,10 +101,12 @@
     & .home-icon .bird, & .todo-perched-bird, & #todo-greeting-replay { visibility: hidden; }
     & #page-todo[data-tab-swipe-neighbor] .hayate-drift,
     & #page-todo[data-tab-swipe-neighbor] .hayate-lift { animation: none; }
-    & .todo-compact-banner .hayate-bubble, & .hayate-sparks,
-    & #todo-greeting-count, & #todo-compact-help, & #todo-compact-actions {
-      opacity: var(--swipe-greeting);
+    /* The flight layer takes over the artwork for the duration of the swipe. */
+    & #page-todo #todo-compact-status .todo-compact-banner *,
+    & nav .home-icon::before, & nav .home-icon::after {
+      animation-play-state: paused;
     }
+    & .todo-compact-banner, & #todo-compact-actions { will-change: opacity; }
   }
   .todo-trail i {
     position: absolute;

@@ -290,6 +290,7 @@ window.takaTodoFlight = (() => {
   function beginSwipe(width) {
     const entering = todo.hidden;
     const compact = todo.hasAttribute("data-todo-compact");
+    const layers = compact ? todo.querySelectorAll(".todo-compact-banner, #todo-compact-actions") : [];
     const target = destination(compact ? "zero" : "card");
     const rest = compact && !entering ? target.querySelector(".hayate-lift") : target;
     const rect = rest?.getBoundingClientRect();
@@ -320,11 +321,17 @@ window.takaTodoFlight = (() => {
         bird.style.transform = frame(pose(x, y, scale), 0).transform;
         const heading = p < .18 || p > .82 ? 0 : compact || !entering ? -side : side;
         const views = viewsFor(heading, (entering ? -34 : 29) * arc);
-        faces.forEach((image, i) => Object.assign(image.style, views[i]));
-        if (compact) todo.style.setProperty("--swipe-greeting", smooth(.65, .94, p));
+        faces.forEach((image, i) => {
+          image.style.opacity = views[i].opacity;
+          if (views[i].opacity) image.style.transform = views[i].transform;
+        });
+        if (compact) {
+          const opacity = smooth(.65, .94, p);
+          for (const layer of layers) layer.style.opacity = opacity;
+        }
       },
       finish(committed) {
-        todo.style.removeProperty("--swipe-greeting");
+        for (const layer of layers) layer.style.removeProperty("opacity");
         if (stage !== preview) return;
         clearFlight();
         // route() can now bind drafts and refresh the deck without launching
