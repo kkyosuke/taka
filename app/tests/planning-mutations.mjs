@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  revisionGuard: "drizzle/0047_revision_image.sql",
+  attachments: "src/server/attachments/service.ts",
   reasons: "public/live/reasons.js",
   graph: "../docs/mockups/dependencygraph.js",
   evaluation: "scripts/ai-eval/run.ts",
@@ -44,6 +46,10 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["revisionGuard", "a.shared=1", "1", "revision-image"],
+  ["attachments", "marks.width !== size.width", "false", "revision-image"],
+  ["service", "attachmentScope(actor, id),", "undefined,", "revision-image"],
+  ["service", "reply?.reviewDecision !== \"request_changes\"", "false", "revision-image"],
   ["reasons", ".repeat(done)", ".repeat(1)", "reasons"],
   ["reasons", ".repeat(total - done)", ".repeat(total)", "reasons"],
   ["inbox", "${task.scheduledAt} <= ${cutoff}", "${task.scheduledAt} < ${cutoff}", "pending-actions"],

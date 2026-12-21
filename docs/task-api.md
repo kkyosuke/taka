@@ -48,6 +48,25 @@ unset TAKA_API_KEY
 
 種類を省略した質問では、通常返信と任意の `reviewDecision` を受け付けます。判断を選ぶと `message` は任意で、空なら判断のラベルが本文になります。MCP の `get_task` では reply イベントの `reviewDecision` と `permissionDecision` を確認します。両方が `null` の場合が通常返信です。本文から判断を推定しません。承認だけで自動完了することもありません。
 
+### 画像に丸印を付けた修正依頼
+
+`POST /:id/replies` の `reviewDecision` が `request_changes` の場合に、任意で `revisionImage` を1件指定できます。
+
+```json
+{
+  "questionId": "質問イベントのID",
+  "version": 2,
+  "reviewDecision": "request_changes",
+  "message": "①の日付を太字にしてください",
+  "revisionImage": {
+    "attachmentId": "同じタスクで共有中の提出画像のID",
+    "marks": { "width": 960, "height": 540, "circles": [{ "x": 125, "y": 290, "radius": 60 }] }
+  }
+}
+```
+
+対象は担当 AI の提出した PNG・JPEG です。保存済み画像の幅・高さと、左上を (0, 0) とした中心座標・半径を整数ピクセルで渡します。中心は画像内、半径は1以上で長辺以下、円は配列順に1〜20個です。サイズや座標の不正は400、対象の共有解除や版の競合は409で返信を保存しません。タスク詳細の該当する返信に `revisionImage` として画像の ID、`name`、`submittedAt`、`marks` を返します。添付の閲覧権限がない場合や画像の削除後はこの項目を省略します。
+
 ### 承認を必須にする成果確認
 
 担当 AI は `POST /:id/questions` で `reviewRequired: true` を指定します。MCP では `report_progress` の `review_required: true` に対応します。作業途中の質問では省略します。

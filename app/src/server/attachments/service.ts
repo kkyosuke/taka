@@ -1,3 +1,4 @@
+import { access, attachmentScope as scope } from "./access.ts";
 import { readObject, removeObject, stageObject, type AttachmentBucket } from "./storage.ts";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
@@ -7,8 +8,8 @@ import { task } from "../db/schema/task.ts";
 import { taskAttachment as files } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
 import type { Actor } from "../tasks/identity.ts";
-import { bad, forbidden, missing, TaskError } from "../tasks/validation.ts";
-import { mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
+import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
+import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
 
 const pageSize = 30;
 export function imageMarks(raw: string | null) {
@@ -30,19 +31,6 @@ export function imageMarks(raw: string | null) {
 const metadata = { annotations:files.annotations, id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
 const validAttachmentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-// Recheck assignment inside each file operation so handoffs take effect even
-// between the task lookup and the read/insert. The HTTP route remains owner-only.
-function access(actor: Actor, taskId: string, version?: number) {
-  if (actor.userId) return undefined;
-  if (!actor.agentId) forbidden();
-  return sql`EXISTS (SELECT 1 FROM task_state s WHERE s.task_id=${taskId} AND s.board_id=${actor.boardId}
-    AND s.assignee_id=${actor.agentId} AND s.status IN ('in_progress','waiting_for_input') AND s.paused=0
-    ${version === undefined ? sql`` : sql`AND s.version=${version} AND s.status='in_progress'`})`;
-}
-function scope(actor: Actor, taskId: string) {
-  return and(eq(files.boardId, actor.boardId), eq(files.taskId, taskId),
-    actor.agentId ? eq(files.shared, true) : undefined, access(actor, taskId));
-}
 async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
   const [row] = await db.select({ id: task.id }).from(task).where(
     and(eq(task.boardId, actor.boardId), eq(task.id, taskId), access(actor, taskId, version)),
@@ -193,4 +181,28 @@ export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: s
   if (!row) missing();
   // D1 revoked access and durably queued deletion in the same statement.
   if (row.key) await removeObject(db, bucket, row.key).catch(() => {});
+}
+
+// The coordinates refer to the saved preview, not the size of the DOM element.
+export async function validateRevisionImage(
+  db: TaskDatabase, actor: Actor, taskId: string, raw: unknown, bucket: AttachmentBucket,
+) {
+  if (!actor.userId) forbidden();
+  if (!raw || typeof raw !== "object") bad();
+  const { attachmentId, marks: input } = raw as Input;
+  if (typeof attachmentId !== "string" || !validAttachmentId.test(attachmentId) || !input) bad();
+  const marks = imageMarks(JSON.stringify(input));
+  if (!marks?.circles.length) bad("修正箇所に丸印を付けてください。");
+  const [file] = await db.select({ shared: files.shared, by: files.submittedBy, media: files.media })
+    .from(files).where(and(scope(actor, taskId), eq(files.id, attachmentId)));
+  if (!file?.shared || !file.by || file.media === "text/html")
+    throw new TaskError(409, "共有中の画像の成果物を選び直すか、丸印を外してください。");
+  const { bytes, media } = await readAttachment(db, actor, taskId, attachmentId, bucket);
+  const data = Buffer.from(bytes);
+  const size = media === "image/png"
+    ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+    : jpegDimensions(data);
+  if (marks.width !== size.width || marks.height !== size.height)
+    bad("画像のサイズが一致しません。成果物を開き直してください。");
+  return { attachmentId, marks };
 }

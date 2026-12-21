@@ -4,7 +4,7 @@ import { getForecast } from "@/server/forecast";
 import { configurePush, PushError, testPush } from "@/server/notifications/push";
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { takeEventNotice } from "@/server/notifications/event-push";
-import { allowPushTest, pushSecret } from "@/lib/runtime";
+import { allowPushTest, getAttachmentBucket, pushSecret } from "@/lib/runtime";
 import { manageSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
@@ -196,7 +196,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     )
       return json(await controlTask(db, actor, id, action, input));
     if (method === "POST" && path.length === 2)
-      return json(await recordEvent(db, actor, id, action, input));
+      return json(await recordEvent(db, actor, id, action, input,
+        action === "replies" && input.revisionImage !== undefined ? getAttachmentBucket() : undefined));
     missing();
   } catch (error) {
     if (error instanceof PushError) {

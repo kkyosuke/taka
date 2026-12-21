@@ -687,6 +687,8 @@ window.takaBoard = (() => {
     choices.append(legend);
     if (buttons.childElementCount) choices.append(buttons);
     form.prepend(choices);
+    if (decisions.request_changes && !row.raw.paused)
+      revisionImages.bind(form, choices, field, row.raw.latestEventId);
     enableVoice(field, choices);
     if (focused !== null)
       Array.from(form.elements.namedItem("reviewDecision"))
@@ -735,6 +737,7 @@ window.takaBoard = (() => {
         version: row.raw.version,
         message,
         ...(decision ? { [decisionKey]: decision } : {}),
+        ...(decision === "request_changes" ? revisionImages.payload(row.raw.latestEventId) : {}),
       });
     } catch (error) {
       const alert = document.createElement("p");
@@ -756,6 +759,7 @@ window.takaBoard = (() => {
       window.takaPulse?.("sent");
       drafts.delete(row.raw.latestEventId);
       reviewDrafts.delete(row.raw.latestEventId);
+      revisionImages.clear(row.raw.latestEventId);
       const { events, ...summary } = result;
       const reply = events.find((e) => e.questionId === row.raw.latestEventId);
       // Reply details omit the board-only occurrence metadata until the next sync.
