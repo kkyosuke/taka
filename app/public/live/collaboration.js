@@ -317,3 +317,24 @@ document.addEventListener("click", async (event) => {
     body.textContent = e.message;
   }
 });
+
+function confirmDraftDiscard(dialog, title, proceed) {
+  const guard = document.createElement("dialog");
+  guard.className = "draft-discard";
+  guard.setAttribute("aria-label", title);
+  guard.innerHTML = `<h3>${escapeHtml(title)}</h3>
+    <div class="hayate-task-choices">
+      <button type="button" autofocus>編集に戻る</button>
+      <button type="button">破棄して閉じる</button>
+    </div>`;
+  dialog.append(guard);
+  const [edit, discard] = guard.querySelectorAll("button");
+  guard.oncancel = event => event.stopPropagation();
+  guard.onclose = () => guard.remove();
+  edit.onclick = () => guard.close();
+  discard.onclick = () => {
+    guard.close();
+    proceed();
+  };
+  guard.showModal();
+}

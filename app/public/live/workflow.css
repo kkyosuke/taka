@@ -121,8 +121,17 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .drawing summary { font-weight:700; color:#1e49bd; cursor:pointer; padding-block:10px; }
 .drawing canvas { display:block; max-width:100%; max-height:48dvh; margin:auto; touch-action:none; cursor:crosshair; }
 .drawing output { display:block; font-size:13px; color:#39517a; margin:8px 0; }
-.request-composer .drawing input[type=file] { max-width:100%; height:auto; }
-.request-composer .drawing input[type=checkbox] { width:18px; height:18px; }
+.request-composer .drawing-pick {
+  position:relative; display:flex; gap:9px; align-items:center; justify-content:center; padding:10px;
+  border:1px dashed var(--edge,#abbee3); border-radius:12px; min-height:46px;
+  color:var(--accent,#2451ad); background:var(--header-shortcut-tint,#edf4ff); overflow:hidden;
+}
+.drawing-pick span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.drawing-pick svg { width:18px; height:18px; flex:none; }
+.request-composer .drawing-pick input[type=file] {
+  position:absolute; inset:0; opacity:0; height:100%; width:100%; margin:0; cursor:pointer;
+}
+.drawing-pick:focus-within { outline:2px solid currentColor; outline-offset:2px; }
 .request-composer .drawing button { color:#2449bd; background:#edf3ff; border-radius:10px; padding:10px; margin:0 6px 10px 0; }
 #morning-report { margin:14px auto 24px; max-width:560px; padding:20px; background:linear-gradient(135deg,#fff 65%,#fff5d3); color:#172d55; border-radius:20px; box-shadow:0 6px 30px #184fb11a; }
 #morning-report strong { font-size:18px; }
@@ -356,4 +365,26 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
     --later-cloud:#b8cce957; --later-star:#f4cc6f; --later-action:#a9cdff;
     --later-action-text:#11264f; --later-focus:#ade0ff;
   }
+}
+
+.drawing .drawing-actions { display:flex; align-items:center; gap:4px; margin-top:10px; flex-wrap:wrap; }
+.drawing-actions b { font-size:13px; margin-inline-end:auto; }
+.request-composer .drawing-actions button {
+  display:inline-flex; align-items:center; gap:5px; justify-content:center; font-size:13px;
+  min-height:44px; min-width:44px; padding:0 8px; margin:0;
+}
+.request-composer .drawing-actions button:disabled { opacity:.5; }
+.drawing .mark-details summary { font-size:13px; min-height:44px; }
+.drawing .mark-details output { color:var(--soft,#39517a); overflow-wrap:anywhere; }
+.plan-timing { display:grid; gap:3px; margin-top:-5px; }
+.plan-timing .plan-next:not([hidden]) {
+  display:flex; align-items:center; padding:9px 11px; border-radius:12px;
+  font-weight:650; font-size:14px; font-variant-numeric:tabular-nums;
+  color:var(--header-shortcut-ink,#1a4388); background:var(--header-shortcut-tint,#eef5ff);
+}
+.plan-timing .plan-next::before { content:""; flex:none; margin-inline-end:9px; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.plan-dependencies:not([hidden]) { display:flex; gap:6px; align-items:center; margin-top:-6px; font-size:13px; }
+.plan-dependencies span {
+  padding:5px 10px; background:var(--header-shortcut-tint,#edf5ff); color:var(--header-shortcut-ink,#1a4388);
+  border-radius:10px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }

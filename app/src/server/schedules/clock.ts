@@ -28,7 +28,8 @@ export function timeZone(name: string) {
   }
 }
 
-type Slot = { at: number; revision: Revision };
+type Timing = Pick<Revision,"effectiveAt"|"timeZone"|"enabled"|"frequency"|"monthDay"|"minute"|"hour"|"isoWeekday">;
+type Slot<T> = { at: number; revision: T };
 const localDate = (ms: number, zone: string) =>
   Temporal.Instant.fromEpochMilliseconds(ms)
     .toZonedDateTimeISO(zone)
@@ -52,8 +53,8 @@ function* eligibleDates(from: Temporal.PlainDate, until: Temporal.PlainDate, mon
 
 // Enumerate wall times within each revision's half-open interval. On a fold,
 // only hourly rules use both instants.
-function candidates(revisions: Revision[], start: number, end: number) {
-  const result: Slot[] = [];
+function candidates<T extends Timing>(revisions: T[], start: number, end: number) {
+  const result: Slot<T>[] = [];
   for (const [index, r] of revisions.entries()) {
     if (!r.enabled) continue;
     const from = Math.max(start, r.effectiveAt.getTime());
@@ -88,7 +89,7 @@ function candidates(revisions: Revision[], start: number, end: number) {
 
 // Look across midnight and revisions. Only a chain of candidates separated
 // by less than an hour can affect the first accepted occurrence.
-export function occurrences(revisions: Revision[], start: number, end: number) {
+export function occurrences<T extends Timing>(revisions: T[], start: number, end: number) {
   const slots = candidates(revisions, start, end);
   if (!slots.length) return [];
   let first = slots[0].at;
@@ -98,7 +99,7 @@ export function occurrences(revisions: Revision[], start: number, end: number) {
     slots.unshift(...prior);
     first = prior[0].at;
   }
-  const accepted: Slot[] = [];
+  const accepted: Slot<T>[] = [];
   let previous = -Infinity;
   for (const slot of slots) {
     if (slot.at - previous < HOUR) continue;
@@ -108,7 +109,7 @@ export function occurrences(revisions: Revision[], start: number, end: number) {
   return accepted;
 }
 
-export function nextRun(revisions: Revision[], now: Date) {
+export function nextRun(revisions: Timing[], now: Date) {
   const last = revisions.at(-1)!;
   if (!last.enabled) return null;
   // Monthly dates may skip short months and non-existent local times.
@@ -117,4 +118,13 @@ export function nextRun(revisions: Revision[], now: Date) {
   const start = now.getTime() + 1;
   const next = occurrences(revisions, start, start + horizon)[0];
   return next ? new Date(next.at) : null;
+}
+
+// Only name a skipped month between now and the next occurrence.
+export function skippedMonth(r: Timing, now: Date, next: Date | null) {
+  if (!next || !r.monthDay || r.monthDay < 29) return null;
+  const previous = localDate(+next,r.timeZone).with({day:1}).subtract({months:1});
+  const start = localDate(+now,r.timeZone).with({day:1});
+  return Temporal.PlainDate.compare(previous,start) >= 0 && previous.daysInMonth < r.monthDay
+    ? previous.month : null;
 }

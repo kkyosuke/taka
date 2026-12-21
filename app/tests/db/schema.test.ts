@@ -1199,6 +1199,18 @@ test("D1 Todo notices fire once on real last completion and active-work episodes
   await Promise.all([markTodoNoticeRead(appDb, owner, key, new Date(base + 1000)), markTodoNoticeRead(appDb, owner, key, new Date(base + 1000))]);
   assert.deepEqual(await linkage(next), []);
   assert.deepEqual(await linkage(slot, base + 8 * 24 * hour), []);
+  const undo = {...key,read:false};
+  const stamp = new Date(base+1000);
+  await assert.rejects(markTodoNoticeRead(appDb,worker,undo,stamp),{status:403});
+  await assert.rejects(markTodoNoticeRead(appDb,owner,{...key,read:"false"},stamp),{status:400});
+  await markTodoNoticeRead(appDb,foreign,undo,stamp);
+  await markTodoNoticeRead(appDb,owner,{...undo,eventId:"notice-a-done"},stamp);
+  await markTodoNoticeRead(appDb,owner,{...undo,kind:"stalled"},stamp);
+  assert.deepEqual(await linkage(next),[]);
+  await markTodoNoticeRead(appDb,owner,undo,stamp);
+  await markTodoNoticeRead(appDb,owner,undo,stamp);
+  assert.equal((await linkage(next)).length,1);
+  await markTodoNoticeRead(appDb,owner,key,stamp);
 
   // Cancellation is not completion. Repointing the link to already-completed work is not a notice.
   await seed("notice-cancel");

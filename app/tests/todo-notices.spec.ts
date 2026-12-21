@@ -68,6 +68,22 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   await expect(dependency).toHaveCount(0);
   await expect(heading).toBeFocused();
   await expect(badge).toHaveText("1");
+  await expect(page.locator("#notice-unread")).toHaveText("未確認 1件");
+  const undo = page.getByRole("button",{name:"元に戻す",exact:true});
+  await capture(page,"undo-notice");
+  await page.route("**/api/tasks/todo-notices",r=>r.fulfill({status:503,json:{error:"もう一度お試しください"}}),{times:1});
+  await undo.click();
+  await expect(page.getByText("もう一度お試しください")).toBeVisible();
+  await expect(badge).toHaveText("1");
+  await undo.click();
+  await expect(dependency).toBeVisible();
+  await expect(badge).toHaveText("2");
+  await expect(page.locator("#notice-unread")).toHaveText("未確認 2件");
+  await expect(stalled).toBeVisible();
+  await page.reload();
+  await expect(dependency).toBeVisible();
+  await dismiss.click();
+  await expect(badge).toHaveText("1");
   const other = await page.context().newPage();
   try {
     await other.setViewportSize({ width: 1280, height: 844 });

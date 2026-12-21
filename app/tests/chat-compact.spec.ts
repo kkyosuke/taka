@@ -48,6 +48,7 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     let firstWidth;
     for (let n=1;n<=3;n++) {
       const [chooser]=await Promise.all([page.waitForEvent("filechooser"),pick.click()]);
+      png.data[0] = n; // Each fixture represents a different page.
       await chooser.setFiles({name:"資料-"+n+".png",mimeType:"image/png",buffer:PNG.sync.write(png)});
       await expect(files.nth(n-1).locator(".hayate-mark-button")).toBeEnabled();
       firstWidth ??= (await files.first().boundingBox())!.width;

@@ -120,7 +120,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     if (project?.id) {
       const tag = document.createElement("p");
       tag.className = "hayate-proposal-project";
-      tag.textContent = "プロジェクト： " + project.name;
+      tag.append(project.badge.cloneNode(true),"プロジェクト： " + project.name);
       brief.before(tag);
     }
     turn.answer = "作成案（未登録） " + text;
@@ -132,7 +132,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
       answer.contains(card) && !field.value.trim();
     preview.onclick = () => {
-      if (current() && !pending && !card.open) card.showModal();
+      if (current() && !pending && !attachments.busy() && !card.open) card.showModal();
     };
     back.onclick = () => card.close();
     card.oncancel = event => {

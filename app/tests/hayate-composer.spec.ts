@@ -240,6 +240,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await expect(options).toBeHidden();
   await expect(picker).toHaveText("画面改善");
   await expect(picker.locator("img")).toBeVisible();
+  const icon = await picker.locator("img").getAttribute("src");
   expect(await checkCorners(dialog.locator("form"), true)).toEqual(initial);
   await capture(page, "hayate-project-b-selected");
   await field.fill("通知設定を直すタスクを作成して");
@@ -250,12 +251,16 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await expect(dialog.locator(".ask-project-context")).toHaveText("画面改善");
   await openProposal(dialog);
   await expect(dialog.locator(".hayate-task-confirm")).toContainText("プロジェクト： 画面改善");
+  await expect(dialog.locator(".ask-project-context img")).toHaveAttribute("src",icon!);
+  await expect(dialog.locator(".hayate-proposal-project img")).toHaveAttribute("src",icon!);
+  await capture(page,"hayate-project-confirm");
   const matching = async () => (await (await api.get("/api/tasks/board")).json()).tasks
     .filter((t: { title: string }) => t.title === "通知設定を直すタスクを作成して");
   expect(await matching()).toHaveLength(0);
   await dialog.getByRole("button", { name: "タスクを作成", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "タスクを作成しました" })).toBeVisible();
   expect(await matching()).toMatchObject([{ projectId: project.id, quickProjectLocked: true }]);
+  await capture(page,"hayate-project-chat");
   await field.fill("ありがとう");
   await field.press("Enter");
   await confirmAsk(dialog);
@@ -392,4 +397,38 @@ for (const width of [320, 390]) test("キーボードの途中で反転しても
   await openHayate(page);
   await expect(field).not.toBeFocused();
   await expect(dialog).not.toHaveAttribute("data-keyboard");
+});
+
+test("3枚目に自動移動し、重複を確認しても本文と同名の別画像を保つ",async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  await setup(page,"hayate-tray");
+  await page.goto("/?tray#todo");
+  const dialog = await openHayate(page);
+  const field = dialog.getByRole("textbox");
+  await field.fill("会場図を見直す");
+  await field.evaluate(e=>(e as HTMLTextAreaElement).setSelectionRange(3,3));
+  const list = dialog.locator(".hayate-attach-list");
+  const input = dialog.locator("input[type=file]");
+  function sample(value:number, name="会場図.png") {
+    const png=new PNG({width:64,height:64});
+    for(let i=0;i<png.data.length;i+=4) png.data.set([value,119,180,255],i);
+    return {name,mimeType:"image/png",buffer:PNG.sync.write(png)};
+  }
+  await input.setInputFiles([sample(36),sample(225)]);
+  await expect(list.locator("li")).toHaveCount(2);
+  await input.setInputFiles(sample(36,"コピー.png"));
+  const duplicate=page.getByRole("dialog",{name:"同じ画像があります"});
+  await expect(duplicate.getByRole("img")).toBeVisible();
+  await capture(page,"duplicate-320");
+  await duplicate.getByRole("button",{name:"追加しない"}).click();
+  await expect(list.locator("li")).toHaveCount(2);
+  await input.setInputFiles(sample(36,"コピー.png"));
+  await duplicate.getByRole("button",{name:"追加する"}).click();
+  await expect(list.locator("li").last()).toBeInViewport({ratio:1});
+  await expect(dialog.locator(".hayate-attach-count")).toHaveText("3/3");
+  await capture(page,"third-image-320");
+  await list.getByRole("button",{name:"コピー.png を添付から外す"}).click();
+  await expect(dialog.locator(".hayate-attach-count")).toHaveText("2/2");
+  await expect(field).toHaveValue("会場図を見直す");
+  expect(await field.evaluate(el=>(el as HTMLTextAreaElement).selectionStart)).toBe(3);
 });

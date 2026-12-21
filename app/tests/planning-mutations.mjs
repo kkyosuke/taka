@@ -30,6 +30,7 @@ const files = {
   monitor: "src/server/admin/service.ts",
   diagnostic: "src/server/tasks/ask.ts",
   service: "src/server/tasks/service.ts",
+  schedules: "src/server/schedules/service.ts",
   questions: "src/server/tasks/questions.ts",
   filters: "src/server/tasks/filters.ts",
   queries: "src/server/db/queries.ts",
@@ -44,6 +45,8 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["schedules", "nextRun([...revisions,draft],now)", "nextRun([draft],now)", "schedules"],
+  ["schedules", "skippedMonth:skippedMonth(draft,now,nextRunAt)", "skippedMonth:null", "schedules"],
   ["reasons", ".repeat(done)", ".repeat(1)", "reasons"],
   ["reasons", ".repeat(total - done)", ".repeat(total)", "reasons"],
   ["inbox", "${task.scheduledAt} <= ${cutoff}", "${task.scheduledAt} < ${cutoff}", "pending-actions"],

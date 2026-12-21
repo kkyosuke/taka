@@ -397,7 +397,8 @@ async function prepareHayateImage(file, media, name) {
 }
 
 // Work on a canvas copy. The draft changes only after encoding succeeds.
-function openHayateMarkup(image, prepared, commit) {
+function openHayateMarkup(original, history, commit) {
+  const { image, prepared } = original;
   const editor = document.createElement("dialog");
   editor.className = "hayate-markup";
   editor.setAttribute("aria-label", "画像に書き込む");
@@ -422,7 +423,8 @@ function openHayateMarkup(image, prepared, commit) {
   ctx.strokeStyle = "#ed2540";
   ctx.lineWidth = Math.max(2, Math.min(canvas.width, canvas.height) / 80);
   ctx.lineCap = ctx.lineJoin = "round";
-  const strokes = [], undone = [];
+  // Paths already committed to the draft never change. Only edit new paths.
+  const strokes = [...history.strokes], undone = [...history.undone];
   let active = null, last, saving = false, round = false;
   function tool(useCircle) {
     if (active !== null || saving) return;
@@ -441,7 +443,10 @@ function openHayateMarkup(image, prepared, commit) {
     redraw();
   }
   function sync() {
-    undo.disabled = apply.disabled = saving || active !== null || !strokes.length;
+    const busy = saving || active !== null;
+    undo.disabled = busy || !strokes.length;
+    apply.disabled = busy || (strokes.length === history.strokes.length &&
+      strokes.every((path,i) => path === history.strokes[i]));
     redo.disabled = saving || active !== null || !undone.length;
   }
   function redraw() {
@@ -502,13 +507,18 @@ function openHayateMarkup(image, prepared, commit) {
     saving = true;
     sync();
     try {
+      if (!strokes.length) {
+        commit(prepared, original.url, {strokes,undone});
+        editor.close();
+        return;
+      }
       const blob = await new Promise(resolve => canvas.toBlob(resolve, prepared.media, .92));
       if (!blob || blob.type !== prepared.media) throw new Error();
       const file = new File([blob], prepared.name, { type:blob.type });
       const next = await prepareHayateImage(file, file.type, file.name);
       const url = await hayatePreviewUrl(next);
       if (!editor.open) return;
-      commit(next, url);
+      commit(next, url, {strokes,undone});
       editor.close();
     } catch {
       error.textContent = "反映できませんでした。元の画像は変更されていません。";
@@ -540,7 +550,48 @@ function hayateAttachmentDraft(form) {
   const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
-  let locked = false, closed = false, editor;
+  let locked = false, closed = false, editor, duplicate;
+  const counter = document.createElement("span");
+  counter.className = "hayate-attach-count";
+  counter.hidden = true;
+  pick.append(counter);
+  function position() {
+    counter.hidden = items.length < 2;
+    if (counter.hidden) return;
+    const right = list.getBoundingClientRect().right;
+    const index = items.findLastIndex(item => item.row.getBoundingClientRect().right <= right+1);
+    counter.textContent = Math.max(1,index+1) + "/" + items.length;
+  }
+  list.addEventListener("scroll",position,{passive:true});
+  function revealLast() {
+    list.scrollLeft = list.scrollWidth;
+    position();
+  }
+  function confirmDuplicate(item) {
+    const dialog = document.createElement("dialog");
+    duplicate = dialog;
+    dialog.className = "hayate-duplicate";
+    dialog.setAttribute("aria-label","同じ画像があります");
+    dialog.innerHTML = `<h3>同じ画像があります</h3><figure></figure>
+      <div class="hayate-task-choices"><button type="button" autofocus>追加しない</button>
+      <button type="button">追加する</button></div>`;
+    const sample = item.edit.querySelector("img").cloneNode();
+    sample.alt = item.name.textContent;
+    dialog.querySelector("figure").append(sample);
+    const [skip,add] = dialog.querySelectorAll("button");
+    skip.onclick = () => dialog.close();
+    add.onclick = () => dialog.close("add");
+    dialog.oncancel = event => event.stopPropagation();
+    form.closest("dialog").append(dialog);
+    return new Promise(resolve => {
+      dialog.onclose = () => {
+        duplicate = null;
+        dialog.remove();
+        resolve(dialog.returnValue === "add");
+      };
+      dialog.showModal();
+    });
+  }
   function fail(message = "") {
     error.textContent = message;
     error.hidden = !message;
@@ -564,6 +615,7 @@ function hayateAttachmentDraft(form) {
     items.splice(items.indexOf(item), 1);
     item.row.remove();
     list.hidden = !items.length;
+    revealLast();
     changed();
   }
   function lock(flag) {
@@ -574,7 +626,16 @@ function hayateAttachmentDraft(form) {
       item.edit.disabled = flag || !item.loaded || item.attempted;
     }
   }
+  let additions = Promise.resolve(), pending = 0;
   function add(files) {
+    if (!files.length || locked || closed) return;
+    pending++;
+    changed();
+    additions = additions.then(() => prepareFiles(files)).catch(() => {
+      if (!closed) fail("画像を読み込めませんでした。");
+    }).finally(() => { pending--; changed(); });
+  }
+  async function prepareFiles(files) {
     if (locked || closed) return;
     fail();
     for (const file of files) {
@@ -590,8 +651,18 @@ function hayateAttachmentDraft(form) {
         fail("1枚10 MiB以下のPNGまたはJPEGを選んでください。");
         continue;
       }
+      // Compare original file bytes locally, even if names differ or a preview has marks.
+      const digest = await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+      if (closed || locked) return;
+      const fingerprint = new Uint8Array(digest).join("-");
+      const match = items.find(item=>item.fingerprint === fingerprint);
+      if (match && await match.ready && items.includes(match)) {
+        if (closed || locked) return;
+        if (!await confirmDuplicate(match)) continue;
+        if (closed || locked) return;
+      }
       const row = document.createElement("li");
-      const image = document.createElement("img");
+      let image = document.createElement("img");
       image.alt = "";
       const name = document.createElement("span");
       name.textContent = pickedName;
@@ -612,7 +683,7 @@ function hayateAttachmentDraft(form) {
       const filename = document.createElement("small");
       filename.textContent = pickedName;
       toggle.append(thumbnail, filename, caption);
-      const item = { id:crypto.randomUUID(), row, button, edit, name, toggle, caption,
+      const item = { id:crypto.randomUUID(), fingerprint, row, button, edit, name, toggle, caption,
         ready:null, loaded:false, attempted:false };
       setIncluded(item, true);
       toggle.onclick = () => {
@@ -621,7 +692,15 @@ function hayateAttachmentDraft(form) {
         changed();
         toggle.focus({ preventScroll:true });
       };
+      let history = {strokes:[],undone:[]}, original;
       function preview(prepared, url) {
+        if (!original) original = {image,prepared,url};
+        else if (image === original.image) {
+          // Keep the decoded original separate from the flattened thumbnail.
+          image = new Image();
+          image.alt = "";
+          original.image.replaceWith(image);
+        }
         name.textContent = filename.textContent = prepared.name;
         thumbnail.src = url;
         setIncluded(item, item.included);
@@ -636,8 +715,9 @@ function hayateAttachmentDraft(form) {
         image.src = url;
         edit.onclick = () => {
           edit.focus({ preventScroll:true });
-          editor = openHayateMarkup(image, prepared, (next, nextUrl) => {
+          editor = openHayateMarkup(original, history, (next, nextUrl, nextHistory) => {
             if (closed || locked || !row.isConnected) return;
+            history = nextHistory;
             item.ready = Promise.resolve(next);
             preview(next, nextUrl);
           });
@@ -653,6 +733,7 @@ function hayateAttachmentDraft(form) {
       row.append(edit, button);
       list.append(row);
       list.hidden = false;
+      revealLast();
       item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
         const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
@@ -691,12 +772,13 @@ function hayateAttachmentDraft(form) {
     }));
   });
   return {
-    hasDraft: () => items.length > 0,
+    busy: () => pending > 0,
+    hasDraft: () => items.length > 0 || pending > 0,
     count: () => attached().length,
     choices: () => items.map(item => item.toggle),
     deferAll,
     lock,
-    close() { closed = true; editor?.close(); },
+    close() { closed = true; editor?.close(); duplicate?.close(); },
     async save(taskId, current) {
       for (const item of attached()) {
         if (!current()) return;
@@ -831,26 +913,9 @@ function openHayate(orb = null) {
   }
   const hasDraft = () => !!field.value.trim() || attachments.hasDraft();
   function requestDismiss(proceed = dismiss) {
-    if (!dialog.open || returning || dialog.querySelector(".hayate-discard[open]")) return;
+    if (!dialog.open || returning || dialog.querySelector(".draft-discard[open]")) return;
     if (!hasDraft()) return proceed();
-    const guard = document.createElement("dialog");
-    guard.className = "hayate-discard";
-    guard.setAttribute("aria-labelledby", "discard-title");
-    guard.innerHTML = `<h3 id="discard-title">下書きを破棄しますか？</h3>
-      <div class="hayate-task-choices">
-        <button type="button" autofocus>編集に戻る</button>
-        <button type="button">破棄して閉じる</button>
-      </div>`;
-    dialog.append(guard);
-    const [edit, discard] = guard.querySelectorAll("button");
-    guard.oncancel = event => event.stopPropagation();
-    guard.onclose = () => guard.remove();
-    edit.onclick = () => guard.close();
-    discard.onclick = () => {
-      guard.close();
-      proceed();
-    };
-    guard.showModal();
+    confirmDraftDiscard(dialog,"下書きを破棄しますか？",proceed);
   }
   dialog.querySelector("header button").onclick = () => requestDismiss();
   dialog.oncancel = event => {
@@ -859,11 +924,12 @@ function openHayate(orb = null) {
   };
   enableVoice(field, form);
   submit.before(form.querySelector(".voice-button"));
+  form.addEventListener("hayate:attachments",syncSubmit);
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
   function syncSubmit() {
-    submit.disabled = sending || field.readOnly || composing || !field.value.trim();
+    submit.disabled = sending || attachments.busy() || field.readOnly || composing || !field.value.trim();
   }
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing || event.keyCode === 229) return;
@@ -997,7 +1063,7 @@ function openHayate(orb = null) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (sending || composing || form.inert || field.readOnly) return;
+    if (sending || attachments.busy() || composing || form.inert || field.readOnly) return;
     const text = field.value.trim();
     if (!text) return field.focus();
     const retry = text === question;
@@ -1008,7 +1074,12 @@ function openHayate(orb = null) {
       projectPicker.close();
       selectedProject = projectPicker.value();
       if (selectedProject.id) {
-        projectContext.textContent = selectedProject.name;
+        const label = document.createElement("span");
+        label.textContent = selectedProject.name;
+        projectContext.append(selectedProject.badge.cloneNode(true),label);
+        projectContext.title = selectedProject.name;
+        dialog.querySelector(".ask-data-info-panel").insertAdjacentHTML("beforeend",
+          "<p>プロジェクトを変えるには、この相談を閉じて新しく始めてください。</p>");
         projectContext.hidden = false;
       }
     }

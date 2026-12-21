@@ -79,17 +79,30 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
     close() { if (sheet.open) sheet.close(); },
     read() {
       if (sheet.open) syncDraftOptions();
-      const names = selects.filter((select) => select.value)
-        .map((select) => select.selectedOptions[0]?.text ?? "");
+      const applied = selects.flatMap((select, index) => select.value ? [{
+        kind: index ? "プロジェクト" : "担当 AI", name:select.selectedOptions[0].text,
+        clear:() => { select.value = ""; select.syncChoice?.(); },
+      }] : []);
       const stage = stages.find(([key]) => key === getStage());
-      if (stage) names.push(stage[1]);
-      labels.toggleAttribute("data-stage", !!stage);
-      const count = names.length;
-      if (labels.childElementCount !== count ||
-          names.some((name, index) => labels.children[index]?.textContent !== name)) {
-        labels.replaceChildren(...names.map((name) => {
+      if (stage) applied.push({kind:"ステータス",name:stage[1],clear:() => setStage("")});
+      const count = applied.length;
+      const signature = JSON.stringify(applied);
+      if (signature !== labels.dataset.applied) {
+        labels.dataset.applied = signature;
+        labels.replaceChildren(...applied.map(({kind,name,clear}) => {
           const item = document.createElement("li");
-          item.textContent = name;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.setAttribute("aria-label",kind + "「" + name + "」を解除");
+          const text = document.createElement("span");
+          text.textContent = name;
+          button.append(text);
+          button.onclick = () => {
+            clear();
+            toggle.focus({preventScroll:true});
+            onChange();
+          };
+          item.append(button);
           return item;
         }));
       }

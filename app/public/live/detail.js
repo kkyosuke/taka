@@ -525,7 +525,9 @@ function attachmentSection(helpOpen) {
           <span class="detail-utility-affordance" aria-hidden="true">${icon(detailUtilityIcons.plus)}</span>
         </label>`, undefined, "clip")}
       <div class="attachment-selection" hidden>
-        <span class="attachment-filename"></span><button class="detail-utility-action" type="submit">添付する</button>
+        <span class="attachment-filename"></span>
+        <button type="button" class="attachment-clear icon-button" aria-label="選択を解除" title="選択を解除">${actionIcons.close}</button>
+        <button class="detail-utility-action" type="submit">添付する</button>
       </div>
       <p class="detail-utility-muted attachment-hint">${hint}</p>
       <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式・共有について</summary>
@@ -546,7 +548,8 @@ function bindAttachments(task) {
   const list = section.querySelector("ul");
   const form = section.querySelector("form");
   const input = section.querySelector("input");
-  const submit = form.querySelector("button");
+  const submit = form.querySelector("[type=submit]");
+  const clear = form.querySelector(".attachment-clear");
   const selection = section.querySelector(".attachment-selection");
   const filename = selection.querySelector(".attachment-filename");
   const count = section.querySelector(".detail-utility-count");
@@ -555,7 +558,19 @@ function bindAttachments(task) {
     filename.textContent = file?.name || "";
     selection.hidden = !file;
   };
-  input.onchange = syncSelection;
+  input.onchange = () => {
+    alert.hidden = true;
+    syncSelection();
+    if (!selection.hidden && selection.getBoundingClientRect().bottom > innerHeight - 118)
+      selection.scrollIntoView({block:"center",behavior:"instant"});
+  };
+  clear.onclick = () => {
+    if (submit.disabled) return;
+    input.value = "";
+    alert.hidden = true;
+    syncSelection();
+    input.focus({preventScroll:true});
+  };
   const updateCount = () => {
     count.textContent = list.childElementCount + (cursor ? "件以上" : "件");
   };
@@ -694,7 +709,7 @@ function bindAttachments(task) {
       return;
     }
     submit.disabled = true;
-    input.disabled = true;
+    input.disabled = clear.disabled = true;
     try {
       const stored = await api(base, {
         method: "POST",
@@ -712,7 +727,7 @@ function bindAttachments(task) {
       fail(error);
     } finally {
       submit.disabled = false;
-      input.disabled = false;
+      input.disabled = clear.disabled = false;
       if (selection.hidden && section.isConnected) input.focus({ preventScroll: true });
     }
   };

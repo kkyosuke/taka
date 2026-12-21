@@ -80,6 +80,8 @@ unset TAKA_API_KEY
 | GET /notifications | 人 | 従来のメール設定 4 種類（`schedule_overdue` を除く）を種類ごとの真偽値で取得 |
 | PATCH /notifications | 人 | `{"topic":"question","enabled":false}` の形式で上記のメール設定 1 項目を保存。`/notifications/channels` の `email` と同じ設定を使う |
 | GET /board | 人 | 画面用のタスク、エージェント、タグ、返信履歴、質問前の報告、定期予定一覧と日本時間の対象日 |
+| POST /schedules/preview | 人 | `rule` と `time_zone` から次回日時 `nextRunAt` と飛ばす月 `skippedMonth` を返す。編集時は `schedule_id` と `version` を指定し、同じボードの履歴を考慮する。予定やタスクは作成しない |
+| POST /todo-notices | 人 | `kind`、`taskId`、`eventId` に一致するボードのお知らせを確認済みにする。`read` は省略時 true。false で確認を取り消す。解消・失効した通知は復活しない |
 | POST /agents | 人 | `name` で登録 |
 | PATCH /agents/:id | 人 | `{ "manageProjects": true }` で当該 AI の MCP タグ作成・編集を許可。`false` で取り消し。新規・既存とも既定はオフ |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
@@ -91,7 +93,7 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 
 エラーは `{error: "..."}`。入力不備は 400、未認証・無効なキーは 401、権限不足は 403、別ボードや存在しない対象は 404、競合・不正な状態遷移は 409。通信切断や競合時は詳細を再取得し、最新の版、質問 ID と履歴を確認してから再試行する。
 
-同じタスクを [MCP サーバー](mcp.md) からも操作できる。 タスク一覧・詳細・引き受け結果には `taskOrigin` があり、`scheduled_occurrence` の `scheduleId` は元予定の ID、`scheduledAt` は実行回の予定時刻を示す。単発は `one_off`。定期予定は MCP で管理する。[子タスクの日次生成](schedules.md) には専用の認証が必要。タスク API 自体は AI を起動しない。
+同じタスクを [MCP サーバー](mcp.md) からも操作できる。 タスク一覧・詳細・引き受け結果には `taskOrigin` があり、`scheduled_occurrence` の `scheduleId` は元予定の ID、`scheduledAt` は実行回の予定時刻を示す。単発は `one_off`。定期予定は Web または MCP で管理する。[子タスクの日次生成](schedules.md) には専用の認証が必要。タスク API 自体は AI を起動しない。
 
 ## 計画と進捗
 

@@ -66,6 +66,8 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
   await capture(page, "plan-weekly");
   await chooseOption(dialog.locator("[name=frequency]"), "monthly");
   await fields(dialog);
+  await expect(monthlyHint).toBeHidden();
+  await chooseOption(dialog.locator("[name=monthDay]"), "31");
   await readable(monthlyHint);
   await chooseOption(dialog.locator("[name=frequency]"), "hourly");
   await expect(monthlyHint).toBeHidden();
@@ -184,6 +186,7 @@ test("定期の曜日・月末・31日は最大文字でも省略せずに表示
   ]) {
     await chooseOption(time.locator("[name=frequency]"),frequency);
     await chooseOption(time.locator("[name="+field+"]"),value);
+    await expect(form.locator(".plan-next")).toContainText(/次回.*月.*日/);
     for (const width of [390,320,430,1280]) {
       await page.setViewportSize({width,height:844});
       for (const scale of ["1","1.24"]) {

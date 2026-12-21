@@ -403,7 +403,52 @@ window.takaBoard = (() => {
   }
   let notices = [];
   let latestNoticeProjection = "";
-  const acknowledgedThisSession = new Set();
+  // A read started before an acknowledgement or undo can only update other panels.
+  let noticeVersion = 0;
+  let closeNoticeUndo;
+  function offerNoticeUndo(notice) {
+    closeNoticeUndo?.();
+    const bar = document.createElement("div");
+    bar.className = "notice-undo";
+    bar.innerHTML = `<span role="status">確認済み</span><button type="button">${icon("M9 5l-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2")}元に戻す</button>`;
+    const text = bar.querySelector("span");
+    const undo = bar.querySelector("button");
+    const {kind,taskId,eventId} = notice;
+    const dismiss = () => {
+      clearTimeout(timer);
+      bar.remove();
+      if (closeNoticeUndo === dismiss) closeNoticeUndo = null;
+      window.removeEventListener("hashchange",dismiss);
+    };
+    const expire = () => {
+      if (!bar.contains(document.activeElement) && !undo.disabled) dismiss();
+    };
+    let timer = setTimeout(expire,8000);
+    bar.onfocusout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(expire,8000);
+    };
+    undo.onclick = async () => {
+      if (undo.disabled) return;
+      undo.disabled = true;
+      try {
+        await api("todo-notices","POST",{kind,taskId,eventId,read:false});
+        noticeVersion++;
+        dismiss();
+        // Re-read eligibility. A resolved or expired notice must not reappear.
+        await activeBoardRead?.result;
+        await sync();
+      } catch (error) {
+        text.textContent = error.message;
+        undo.disabled = false;
+        clearTimeout(timer);
+        timer = setTimeout(expire,8000);
+      }
+    };
+    window.addEventListener("hashchange",dismiss);
+    document.body.append(bar);
+    closeNoticeUndo = dismiss;
+  }
   const noticeKey = (n) => [n.kind, n.taskId, n.eventId].join(":");
   const dedicatedNoticePage = () => $("#notice-page-list").contains($("#todo-notices"));
   let todoNoticesExpanded = false;
@@ -417,6 +462,9 @@ window.takaBoard = (() => {
     showMorning(data, showNoticePresence);
     const unread = count + ($("#morning-report").hidden ? 0 : 1);
     const badge = $("#mobile-notice-count");
+    const total = $("#notice-unread");
+    total.hidden = !unread;
+    total.textContent = "未確認 " + unread + "件";
     badge.hidden = !unread;
     badge.textContent = unread > 99 ? "99+" : unread;
     $("#mobile-notices-link").setAttribute("aria-label", unread ? `お知らせ 未確認 ${unread}件` : "お知らせ");
@@ -456,7 +504,6 @@ window.takaBoard = (() => {
       : null;
   }
   function renderNotices(items) {
-    items = items.filter((item) => !acknowledgedThisSession.has(noticeKey(item)));
     const projection = JSON.stringify(items);
     if (projection === latestNoticeProjection) {
       showNoticePresence();
@@ -479,6 +526,7 @@ window.takaBoard = (() => {
       unavailable: "引き受け可能なAIがいません。",
     };
     list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
+      <span aria-hidden="true" class="notice-kind ${item.kind === "stalled" ? "stalled" : "ready"}">${icon(item.kind === "stalled" ? "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2" : "M5 3v10a4 4 0 0 0 4 4h10m-4-4 4 4-4 4M10 7l3 3 6-6")}</span>
       <a href="${escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"))}">${escapeHtml(item.title)}</a>
       <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスク完了 · " + labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
@@ -496,13 +544,14 @@ window.takaBoard = (() => {
     const { taskId, eventId, kind } = notice;
     const alert = $("#todo-notices [role=alert]");
     alert.hidden = true;
+    const source = location.hash;
     button.disabled = true;
     try {
       await api("todo-notices", "POST", { taskId, eventId, kind });
       const hadFocus = document.activeElement === button || document.activeElement === document.body;
-      // A poll that started before the POST may still carry the old unread row.
-      acknowledgedThisSession.add(noticeKey(notice));
-      renderNotices(notices);
+      noticeVersion++;
+      renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+      if (location.hash === source) offerNoticeUndo(notice);
       if (hadFocus && document.activeElement === document.body) {
         const panel = $("#todo-notices");
         noticeReturnFocus(panel)?.focus({ preventScroll: true });
@@ -549,6 +598,7 @@ window.takaBoard = (() => {
   }
   async function fetchSnapshot(force, read) {
     const ticket = ++generation;
+    const noticesAtStart = noticeVersion;
     loading = true;
     if (!data && initialError) {
       initialError = false;
@@ -563,7 +613,8 @@ window.takaBoard = (() => {
       clearTimeout(hayatePoll);
       if (snapshot.tasks.some((task) => task.hayate === "classifying"))
         hayatePoll = setTimeout(() => sync(), 2000);
-      renderNotices(todoNotices);
+      if (data && data.boardId !== snapshot.boardId) closeNoticeUndo?.();
+      if (noticeVersion === noticesAtStart || data?.boardId !== snapshot.boardId) renderNotices(todoNotices);
       const serialized = JSON.stringify(snapshotContent);
       $("#load-state").hidden = true;
       pullRefresh?.recovered();
@@ -903,7 +954,7 @@ window.takaBoard = (() => {
               : "";
           const summary = `<span class="plan-title"><strong>${escapeHtml(p.title)}</strong>${planId ? "" : arrow}</span>
         <span class="hint"><span class="plan-when">${repeat}${p.when}</span>${p.tag}</span>${bar}
-        <span class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${next}</span></span>`;
+        <span class="meta"><b>本日 ${done} / ${p.today.length} 件完了</b><span>${icon(p.enabled ? "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2" : "M8 5v14M16 5v14")}${next}</span></span>`;
           const id = encodeURIComponent(p.id);
           if (!planId) return `<a class="card plan plan-summary" id="plan-${id}" href="#schedules/plan/${id}">${summary}</a>`;
           const body = scheduleBody(p);

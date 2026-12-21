@@ -2,16 +2,25 @@ function attachDrawing(form) {
   const panel = document.createElement("details");
   panel.className = "drawing";
   panel.innerHTML = `<summary>${icon("M3 4h18v16H3zM3 16l5-5 4 4 4-4 5 5M15 8h.01")}スクショを添付${arrow}</summary>
-    <input type="file" aria-label="スクリーンショット" accept="image/png,image/jpeg,image/webp">
+    <label class="drawing-pick">
+      ${icon("M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5")}
+      <span>画像を選ぶ</span>
+      <input type="file" aria-label="スクリーンショット" accept="image/png,image/jpeg,image/webp">
+    </label>
     <div hidden>
       <p>タップで丸印、中心からドラッグで大きさを調整</p>
       <canvas aria-label="丸印をつける画像"></canvas>
-      <output></output>
-      <button type="button">1つ戻す</button><button type="button">画像を外す</button>
+      <div class="drawing-actions">
+        <b data-marks></b>
+        <button type="button">${icon("M9 5l-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2")}1つ戻す</button>
+        <button type="button" aria-label="画像を外す" title="画像を外す">${actionIcons.close}</button>
+      </div>
+      <details class="mark-details"><summary>座標の詳細</summary><output></output></details>
       <p>登録時に画像と座標を担当 AI と引き継ぎ先に共有します。</p>
     </div><p role="status"></p>`;
   form.querySelector("[data-detailed-fields]").append(panel);
   const input = panel.querySelector("input");
+  const picked = panel.querySelector(".drawing-pick span");
   const canvas = panel.querySelector("canvas");
   const view = panel.querySelector("div");
   const ctx = canvas.getContext("2d");
@@ -25,6 +34,8 @@ function attachDrawing(form) {
     source = pending = null;
     circles.length = 0;
     view.hidden = true;
+    picked.textContent = "画像を選ぶ";
+    panel.querySelector(".mark-details").open = false;
     status.textContent = "";
   }
   function draw() {
@@ -41,6 +52,7 @@ function attachDrawing(form) {
       ctx.stroke();
       ctx.fillText(String(i+1),x*ratio+radius*ratio,y*ratio);
     });
+    panel.querySelector("[data-marks]").textContent = "丸印 " + circles.length + "か所";
     panel.querySelector("output").textContent = `${source.width}×${source.height}px　` +
       circles.map((c,i) => `${i+1}番 (${c.x}, ${c.y}) 半径${c.radius}`).join(" / ");
     undo.disabled = !circles.length;
@@ -55,6 +67,7 @@ function attachDrawing(form) {
       if (ticket !== generation) return image.close();
       if (Math.max(image.width,image.height)>32768) { image.close(); throw Error(); }
       source = image;
+      picked.textContent = file.name;
       const ratio = Math.min(1, 1600 / Math.max(source.width,source.height), Math.sqrt(850000/(source.width*source.height)));
       canvas.width = Math.max(1,Math.floor(source.width*ratio));
       canvas.height = Math.max(1,Math.floor(source.height*ratio));

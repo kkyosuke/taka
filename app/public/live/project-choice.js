@@ -170,7 +170,7 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     selected = Math.max(0, items.findIndex(item => item.id === id));
     display();
     close();
-  }, value: () => ({ id: items[selected].id, name: items[selected].name }) };
+  }, value: () => ({ id: items[selected].id, name: items[selected].name, badge:badge.cloneNode(true) }) };
 }
 
 // A document listener per menu would retain every closed editor.

@@ -11,7 +11,7 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await panel.locator("summary").click();
+  await panel.locator(":scope > summary").click();
   const png = new PNG({width:16,height:16});
   png.data.fill(255);
   await panel.locator("input[type=file]").setInputFiles({name:"example.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
@@ -34,9 +34,9 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await expect(panel.locator("summary")).toBeVisible();
+  await expect(panel.locator(":scope > summary")).toBeVisible();
   await form.getByLabel("タイトル").fill("丸印のボタンをもう少し大きく");
-  await panel.locator("summary").click();
+  await panel.locator(":scope > summary").click();
   const png = new PNG({width:640,height:320});
   for (let y=0;y<320;y++) for(let x=0;x<640;x++) {
     const i = 4*(640*y+x);
@@ -47,10 +47,16 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await panel.locator("button").first().click();
   await panel.locator("canvas").click();
   await expect(panel.locator("[type=checkbox]")).toHaveCount(0);
+  await expect(panel.getByText("丸印 1か所")).toBeVisible();
+  await expect(panel.locator("output")).toBeHidden();
+  await panel.getByText("座標の詳細").click();
+  await expect(panel.locator("output")).toContainText("1番");
+  await panel.getByText("座標の詳細").click();
   const hayate = await openHayate(page, false);
   await hayate.getByRole("button", { name: "閉じる" }).click();
   await expect(panel.getByText(/画像と座標を担当 AI/)).toBeVisible();
-  await panel.locator("canvas").scrollIntoViewIfNeeded();
+  await expect(panel.locator(".drawing-pick span")).toHaveText("example.png");
+  await panel.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture(page,"annotate");
   await form.locator("button[type=submit]").click();
   await expect(page).toHaveURL(/#tasks\//);

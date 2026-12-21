@@ -399,6 +399,11 @@ test("引いて失敗した表示は再取得成功時と追加画面への移�
   };
   await failOnce();
   await capture(page, "pull-error");
+  await expect.poll(async()=> {
+    const bottom = (await indicator(page).boundingBox())!;
+    const heading = (await page.locator("#page-tasks h1").boundingBox())!;
+    return heading.y >= bottom.y+bottom.height;
+  }).toBe(true);
   await api("", { title: "取得成功後の作業" }, 201);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.locator("#list")).toContainText("取得成功後の作業");
