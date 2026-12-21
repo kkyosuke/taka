@@ -2487,3 +2487,47 @@ taka-install {
   .request-edit .plan-inputs { gap:8px; }
   .request-edit .plan-inputs input[type=date] { padding-inline:8px; }
 }
+
+/* Keep the disclosure separate from the title link and the body links. */
+@media (max-width:800px) {
+  #list .row { position:relative; padding-block:3px; gap:7px; }
+  #list .mobile-task-group { border-color:transparent; box-shadow:0 2px 8px #18335c08; }
+  #list .row .agent { width:24px; height:24px; font-size:13px; border-radius:50%; margin-top:9px; }
+  #list .row .assignment-button { font-weight:500; margin-bottom:-3px; }
+  #list .row .author { margin-block:0; }
+  #list .row .author:has(~ .mobile-task-message) { padding-inline-end:42px; }
+  #list .row .task-list-detail {
+    display:flex; align-items:center; min-height:44px; flex:1;
+  }
+  #list .row .task-list-detail strong { line-height:1.35; }
+  #list .row .mobile-task-excerpt {
+    -webkit-line-clamp:1; margin:0 0 3px; line-height:1.45;
+    font-size:calc(13px * var(--taka-text-scale,1)); overflow-wrap:anywhere;
+  }
+  #list .row .task-list-message { margin:0 0 4px; }
+  #list .row .meta { gap:3px 5px; min-width:0; }
+  #list .row .meta > * { max-width:100%; min-width:0; }
+  #list .row .project-label { margin:0; }
+  #list .row .task-times { white-space:normal; }
+  #list .mobile-task-message summary {
+    position:absolute; inset:3px 4px auto auto; display:grid; place-items:center;
+    width:44px; height:44px; padding:0; border-radius:14px;
+    background:transparent; color:var(--soft,#4c6488);
+  }
+  #list .mobile-task-message summary:is(:focus-visible,:active) {
+    background:var(--header-shortcut-tint,#edf4ff); color:var(--accent,#204fb4);
+  }
+  #list .mobile-task-message summary span {
+    position:absolute; inset:0; overflow:hidden; white-space:nowrap; text-indent:100%;
+  }
+  #list .mobile-task-message summary::after {
+    content:""; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg); pointer-events:none;
+  }
+  #list .mobile-task-message[open] summary::after { transform:translateY(2px) rotate(225deg); }
+}
+#w02 .w-info .project-label {
+  max-width:100%; margin:0; padding:0; white-space:normal; overflow-wrap:anywhere;
+  color:inherit; background:none;
+}
+#w02 .w-info .project-label img { width:24px; height:24px; border-radius:6px; margin-right:6px; }
