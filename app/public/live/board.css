@@ -2422,15 +2422,15 @@ taka-install {
   html[data-tab-swipe] body[data-authenticated] nav::after {
     transition: none;
   }
-  html[data-tab-swipe] body[data-authenticated] main > section {
-    translate: var(--tab-swipe-x, 0px) 0;
+  html[data-tab-swipe] body[data-authenticated] main > section:is(:not([hidden]), [data-tab-swipe-neighbor]) {
+    will-change: translate;
+    pointer-events: none;
   }
   html[data-tab-swipe] body[data-authenticated] main > section[data-tab-swipe-neighbor][hidden] {
     display: block !important;
     position: fixed;
     inset: var(--tab-swipe-top) calc(var(--tab-swipe-left) + var(--board-gutter)) 0;
     overflow: clip;
-    pointer-events: none;
   }
   /* Override the deck's #page-todo position and use its own resting width.
      A relative preview would push the current tab and the fixed nav away. */

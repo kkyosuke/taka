@@ -287,7 +287,8 @@ window.takaTodoFlight = (() => {
 
   // The preview and the real route share one sprite. Read both resting
   // positions before the pages start moving, then only write transforms.
-  function beginSwipe(entering, dir, width) {
+  function beginSwipe(width) {
+    const entering = todo.hidden;
     const compact = todo.hasAttribute("data-todo-compact");
     const target = destination(compact ? "zero" : "card");
     const rest = compact && !entering ? target.querySelector(".hayate-lift") : target;
@@ -295,7 +296,6 @@ window.takaTodoFlight = (() => {
     if (!rect?.width || rect.bottom < header.getBoundingClientRect().bottom || rect.top > innerHeight) return;
     const home = homePose();
     const [restX, top] = center(rect);
-    const side = entering ? dir : -dir;
     const smooth = (a, b, p) => {
       const t = clamp((p - a) / (b - a), 0, 1);
       return t * t * (3 - 2 * t);
@@ -306,9 +306,10 @@ window.takaTodoFlight = (() => {
     preview.dataset.phase = "swipe";
     document.body.append(preview);
     return {
-      draw(progress) {
+      draw(offset) {
         if (stage !== preview) return;
-        const p = entering ? progress : 1 - progress;
+        const side = Math.sign(offset);
+        const p = 1 - Math.min(1, Math.abs(offset));
         // Interpolate both axes between the resting centers for a direct
         // card flight. Only the empty greeting sweeps out in an arc.
         const rise = compact ? smooth(.015, .96, p) : smooth(.02, .98, p);
@@ -317,7 +318,7 @@ window.takaTodoFlight = (() => {
         const y = home[1] + (top - home[1]) * rise - (compact ? 15 * arc : 0);
         const scale = home[2] + (rect.width / birdSize - home[2]) * rise;
         bird.style.transform = frame(pose(x, y, scale), 0).transform;
-        const heading = p < .18 || p > .82 ? 0 : compact ? -side : dir;
+        const heading = p < .18 || p > .82 ? 0 : compact || !entering ? -side : side;
         const views = viewsFor(heading, (entering ? -34 : 29) * arc);
         faces.forEach((image, i) => Object.assign(image.style, views[i]));
         if (compact) todo.style.setProperty("--swipe-greeting", smooth(.65, .94, p));

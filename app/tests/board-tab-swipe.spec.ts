@@ -164,6 +164,112 @@ test("本文と余白から下部5タブを順に往復でき、両端で折り�
   }
 });
 
+test("指を離さず左右に何度切り返しても、最初の方向に関係なく最後の側に着地する", async ({page}) => {
+  await setup(page, "swipe-reverse-direction");
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  const session = await page.context().newCDPSession(page);
+  for (const first of [-1, 1]) {
+    await page.goto("/?reverse="+first+"#todo");
+    const todo = page.locator("#page-todo");
+    await expect(todo).toBeVisible();
+    const initial = (await todo.boundingBox())!.x;
+    const history = await page.evaluate(() => window.history.length);
+    const y = await top(page,"todo");
+    const side = (direction:number) => direction < 0 ? "schedules" : "create";
+    await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[{x:195,y}]});
+    for (const direction of [first,-first,first,-first]) {
+      const dx = direction * 142;
+      await session.send("Input.dispatchTouchEvent", {type:"touchMove",touchPoints:[{x:195+dx,y}]});
+      expect((await todo.boundingBox())!.x).toBeCloseTo(initial + dx, 1);
+      await expect(page.locator("[data-tab-swipe-neighbor]")).toHaveAttribute("id","page-"+side(direction));
+      await expect(page.locator("#page-"+side(-direction))).toBeHidden();
+      await expect(page).toHaveURL(/#todo$/);
+      await expect(page.locator(".todo-flight-stage[data-phase=swipe]")).toHaveCount(1);
+      expect(+await page.locator("#mobile-sky").evaluate(el => el.style.getPropertyValue("--sky-index")))
+        .toBeCloseTo(2 - dx / 390, 3);
+    }
+    await session.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+    await expect(page).toHaveURL(new RegExp("#" + side(-first) + "$"));
+    await expect(page.locator("[data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+    expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+  }
+  await session.detach();
+});
+
+test("移動中の画面をその位置でつかみ、連続で送っても通過したタブを開かない", async ({ page }) => {
+  await setup(page, "swipe-continuous");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/?swipe=continuous#tasks");
+  const list = page.locator("#page-tasks");
+  await expect(list).toBeVisible();
+  const y = 530;
+  const history = await page.evaluate(() => window.history.length);
+  const left = () => list.evaluate(el => el.getBoundingClientRect().left);
+  const origin = await left();
+  // Advance the settling frames explicitly so even a slow CI runner re-grabs mid-flight.
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 250));
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await touch("touchStart", 310);
+  await touch("touchMove", 128);
+  await touch("touchEnd");
+  await page.clock.runFor(64);
+  const moving = await left();
+  expect(moving).toBeLessThan(origin - 182);
+  expect(moving).toBeGreaterThan(origin - 390);
+  await touch("touchStart", 310);
+  await page.clock.runFor(120);
+  expect(await left()).toBeCloseTo(moving, 1);
+  await touch("touchMove", 78);
+  expect(await left()).toBeCloseTo(moving - 232, 1);
+  await expect(page.locator("#page-todo")).toHaveAttribute("data-tab-swipe-neighbor", "");
+  await expect(page.locator(".todo-flight-stage[data-phase=swipe]")).toHaveCount(1);
+  await expect(page).toHaveURL(/#tasks$/);
+  await touch("touchEnd");
+  await page.clock.runFor(500);
+  await expect(page).toHaveURL(/#todo$/);
+  expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+  await expect(page.locator("[data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+
+  // Reversing a second swipe must take the same route back without an extra history entry.
+  const todo = page.locator("#page-todo");
+  const x = await todo.evaluate(el => el.getBoundingClientRect().left);
+  await touch("touchStart", 295);
+  await touch("touchMove", 150);
+  await touch("touchEnd");
+  await page.clock.runFor(48);
+  const partial = await todo.evaluate(el => el.getBoundingClientRect().left);
+  await touch("touchStart", 70);
+  await touch("touchMove", 195);
+  expect(await todo.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(partial + 125, 1);
+  await touch("touchEnd");
+  await page.clock.runFor(500);
+  expect(await todo.evaluate(el => el.getBoundingClientRect().left)).toBeCloseTo(x, 1);
+  await expect(page).toHaveURL(/#todo$/);
+  expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+  await expect(page.locator("[data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+  // Move freely through the center in a single stroke, then continue to the last tab.
+  await touch("touchStart", 188);
+  await touch("touchMove", 320);
+  await expect(page.locator("#page-create")).toHaveAttribute("data-tab-swipe-neighbor", "");
+  await touch("touchMove", 47);
+  await expect(page.locator("#page-create")).toBeHidden();
+  await expect(page.locator("#page-schedules")).toHaveAttribute("data-tab-swipe-neighbor", "");
+  await touch("touchEnd");
+  await page.clock.runFor(70);
+  await touch("touchStart", 314);
+  await touch("touchMove", 62);
+  await touch("touchEnd");
+  await page.clock.runFor(500);
+  await expect(page).toHaveURL(/#notices$/);
+  await expect(page.locator("[data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+  await expect(page.locator("#notice-page-list #todo-notices")).toHaveCount(1);
+  expect(await page.evaluate(() => window.history.length)).toBe(history + 2);
+  await cdp.detach();
+});
+
 test("追加画面が指について現れてから確定し、固定バーと履歴を保つ", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await setup(page, "adjacent-board-tab");

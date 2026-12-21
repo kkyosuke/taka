@@ -2,19 +2,24 @@ function crossesBoardTab(dx, dy, width, direction) {
   return direction * dx >= Math.min(100, width * .25) && Math.abs(dx) > Math.abs(dy) * 1.25;
 }
 
-// Continue the last drag velocity and arrive at rest. Limit the initial
-// tangent so even a flick cannot overshoot or reverse the return path.
+// Count consecutive strokes from the previous destination, not the last URL.
+function boardTabTarget(target, dx, dy, width, count) {
+  const dir = Math.sign(dx);
+  if (!crossesBoardTab(dx, dy, width, dir)) return target;
+  return Math.min(count - 1, Math.max(0, target - dir));
+}
+
+// Continue the drag velocity. Cap travel time even when several flicks overlap.
 function settleTabProgress(start, end, elapsed, velocity) {
   if (elapsed <= 0) return start;
   const distance = end - start;
-  const duration = 180 + 240 * Math.abs(distance);
+  const duration = 145 + 185 * Math.min(1.4, Math.abs(distance));
   const t = Math.min(1, elapsed / duration);
   if (t === 1 || !distance) return end;
-  const slope = Math.max(0, Math.min(2, velocity * duration / distance));
+  const slope = Math.max(0, Math.min(2.5, velocity * duration / distance));
   return start + distance * (t * t * (3 - 2 * t) + slope * t * (1 - t) ** 2);
 }
 
-// Animate adjacent main tabs without creating a second interactive board.
 function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   const main = document.querySelector("main");
   const header = document.querySelector("body > header");
@@ -26,26 +31,39 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   const tabs = () => [...nav.querySelectorAll("a[href^='#']:not([hidden])")];
   let gesture;
 
+  function endFlight(state, committed) {
+    state.flight?.finish(committed);
+    state.todo?.style.removeProperty("--swipe-distance");
+    state.todo?.style.removeProperty("--tab-swipe-x");
+    state.flight = state.todo = undefined;
+  }
+
+  function hidePreview(state, index, committed = false) {
+    const { element, destination, wasInert } = state.previews.get(index);
+    state.previews.delete(index);
+    element.style.removeProperty("translate");
+    element.style.removeProperty("--tab-swipe-top");
+    element.style.removeProperty("--tab-swipe-left");
+    element.removeAttribute("data-tab-swipe-neighbor");
+    element.inert = wasInert;
+    // route() can use the already mounted destination (including a draft form).
+    if (!committed) finish(destination);
+  }
+
   function reset() {
     const state = gesture;
     gesture = undefined;
     document.removeEventListener("touchmove", move, true);
-    if (!state?.neighbor) return;
+    if (!state?.previews) return;
     cancelAnimationFrame(state.frame);
-    state.flight?.finish(state.committing && location.hash === state.link.hash);
-    state.todo?.style.removeProperty("--swipe-distance");
+    const committed = state.committing && location.hash === state.links[state.target].hash;
+    endFlight(state, committed);
     sky?.style.removeProperty("--sky-index");
     for (const key of ["marker-x", "bar-opacity", "arc-opacity"])
       nav.style.removeProperty("--mobile-nav-" + key);
-    const { page, neighbor, destination, wasInert } = state;
-    page.style.removeProperty("--tab-swipe-x");
-    neighbor.style.removeProperty("--tab-swipe-x");
-    neighbor.style.removeProperty("--tab-swipe-top");
-    neighbor.style.removeProperty("--tab-swipe-left");
-    neighbor.removeAttribute("data-tab-swipe-neighbor");
-    neighbor.inert = wasInert;
+    state.page.style.removeProperty("translate");
+    for (const index of state.previews.keys()) hidePreview(state, index, committed && index === state.target);
     document.documentElement.removeAttribute("data-tab-swipe");
-    finish(destination);
   }
 
   function available() {
@@ -66,46 +84,98 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   }
 
   document.addEventListener("touchstart", event => {
-    // A new stroke may arrive during the last few frames of the previous one.
-    const continuing = gesture?.complete && !gesture.committing;
-    if (continuing) gesture.complete();
-    if (gesture) return reset();
-    if (!available() || event.touches.length !== 1) return;
+    if (event.touches.length !== 1 || !available()) return reset();
     const { identifier, clientX: x, clientY: y } = event.touches[0];
-    const target = continuing ? document.elementFromPoint(x, y) : event.target;
-    if (!(target instanceof Element)) return;
-    // Fields and their labels cover most of Create. While editing, available()
-    // blocks navigation. Otherwise only a horizontal drag takes over from a tap.
-    const control = target.closest(controls);
-    const createField = control?.matches("#create-editor :is(label, input:not([type]), input[type=date], textarea, select)");
-    if (control && !createField) return;
-    const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
-    if (!page) return;
-    if (target === main || target === document.body || target === document.documentElement) {
-      // A short list or empty notices can leave most of the sky uncovered.
-      if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
-    } else if (!page.contains(target) || nestedScroller(target, page)) return;
-    const links = tabs();
-    const index = links.findIndex(link => link.hash === "#" + activePage());
-    if (index < 0) return;
     const width = document.documentElement.clientWidth;
-    // Reserve both sides for Android's system back gesture.
+    // Reserve both sides for the system back gesture.
     if (x < 28 || x > width - 28) return;
-    gesture = { identifier, x, y, width, page, links, index, origin: location.hash,
-      progress: 0, time: event.timeStamp, velocity: 0 };
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target === main || target === document.body || target === document.documentElement) {
+      if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
+    } else if (!main.contains(target)) return;
+
+    if (gesture) {
+      // Pick up the last painted frame. No navigation, remount or rounding here.
+      if (gesture.frame == null || gesture.committing) return;
+      cancelAnimationFrame(gesture.frame);
+      gesture.frame = undefined;
+    } else {
+      const control = target.closest(controls);
+      const createField = control?.matches("#create-editor :is(label, input:not([type]), input[type=date], textarea, select)");
+      if (control && !createField) return;
+      const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
+      if (!page || (main.contains(target) && target !== main &&
+          (!page.contains(target) || nestedScroller(target, page)))) return;
+      const links = tabs();
+      const index = links.findIndex(link => link.hash === "#" + activePage());
+      if (index < 0) return;
+      gesture = { width, page, links, index, origin: location.hash, position: index, target: index };
+    }
+    Object.assign(gesture, { identifier, x, y, start: gesture.position, dragging: false,
+      time: event.timeStamp, velocity: 0 });
     document.addEventListener("touchmove", move, { capture: true, passive: false });
   }, { passive: true });
 
-  function paint(state, progress) {
-    const { page, neighbor, dir, width, index, startX, endX, todoIndex } = state;
-    const slot = index - dir * progress;
-    const distance = Math.min(1, Math.abs(slot - todoIndex));
-    state.todo?.style.setProperty("--swipe-distance", distance);
-    state.flight?.draw(progress);
-    page.style.setProperty("--tab-swipe-x", dir * width * progress + "px");
-    neighbor.style.setProperty("--tab-swipe-x", dir * width * (progress - 1) + "px");
-    sky?.style.setProperty("--sky-index", slot);
-    nav.style.setProperty("--mobile-nav-marker-x", startX + (endX - startX) * progress + "px");
+  function begin(state) {
+    const navLeft = nav.getBoundingClientRect().left;
+    state.markers = state.links.map(link => {
+      const box = link.getBoundingClientRect();
+      return box.left - navLeft + box.width / 2;
+    });
+    state.left = main.getBoundingClientRect().left + "px";
+    state.top = header.getBoundingClientRect().bottom + 10 + "px";
+    state.todoIndex = state.links.findIndex(link => link.hash === "#todo");
+    state.previews = new Map();
+    document.documentElement.setAttribute("data-tab-swipe", "");
+    if (state.index === state.todoIndex) startFlight(state, state.page);
+  }
+
+  function startFlight(state, todo) {
+    state.todo = todo;
+    state.flight = window.takaTodoFlight?.beginSwipe(state.width);
+  }
+
+  function preview(state, index) {
+    if (index === state.index || state.previews.has(index)) return;
+    const destination = state.links[index].hash.slice(1);
+    const element = document.getElementById("page-" + destination);
+    if (!element?.hidden) return;
+    state.previews.set(index, { element, destination, wasInert: element.inert });
+    element.inert = true;
+    prepare(destination);
+    element.style.setProperty("--tab-swipe-left", state.left);
+    element.style.setProperty("--tab-swipe-top", state.top);
+    element.setAttribute("data-tab-swipe-neighbor", "");
+    if (index === state.todoIndex) startFlight(state, element);
+  }
+
+  // One continuous coordinate drives the visible pair, sky, companion and marker.
+  // Keep the real page mounted for scroll, selection, touch targeting and drafts.
+  function paint(state, position) {
+    const { page, width, index, markers, todoIndex } = state;
+    const left = Math.floor(position), right = Math.ceil(position);
+    for (const i of state.previews.keys()) {
+      if (i === left || i === right) continue;
+      if (i === todoIndex) endFlight(state, false);
+      hidePreview(state, i);
+    }
+    preview(state, left);
+    preview(state, right);
+    state.position = position;
+    const distance = Math.min(1, Math.abs(position - todoIndex));
+    if (state.todo?.hasAttribute("data-todo-compact")) {
+      state.todo.style.setProperty("--swipe-distance", distance);
+      state.todo.style.setProperty("--tab-swipe-x", (todoIndex - position) * width + "px");
+    }
+    state.flight?.draw(position - todoIndex);
+    // Avoid changing inherited custom properties down the entire task list on every frame.
+    page.style.translate = (index - position) * width + "px";
+    for (const [i, { element }] of state.previews)
+      element.style.translate = (i - position) * width + "px";
+    sky?.style.setProperty("--sky-index", position);
+    const marker = markers[left] + (markers[right] - markers[left]) * (position - left);
+    nav.style.setProperty("--mobile-nav-marker-x", marker + "px");
     nav.style.setProperty("--mobile-nav-bar-opacity", Math.max(0, 2 * distance - 1));
     nav.style.setProperty("--mobile-nav-arc-opacity", .88 * Math.max(0, 1 - 2 * distance));
   }
@@ -113,86 +183,57 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   function move(event) {
     const state = gesture;
     const touch = event.touches[0];
-    if (!state || state.complete) return;
+    if (!state || state.frame != null) return;
     if (!available() || state.origin !== location.hash ||
         event.touches.length !== 1 || touch.identifier !== state.identifier) return reset();
     const dx = touch.clientX - state.x;
     const absX = Math.abs(dx);
     const absY = Math.abs(touch.clientY - state.y);
-    if (!state.link) {
-      if (absY >= 10 && absY >= absX * 1.2) return reset();
-      if (absX < 12 || absX <= absY * 1.25) return;
-      state.dir = dx < 0 ? -1 : 1;
-      state.link = state.links[state.index - state.dir];
-      if (!state.link) return reset();
+    if (!state.dragging) {
+      if (absY >= 10 && absY >= absX * 1.2) return release(state, 0);
+      if (absX < (state.previews ? 2 : 12) || absX <= absY * 1.25) return;
+      state.dragging = true;
       resetPull();
-      if (!motion.matches) {
-        const destination = state.link.hash.slice(1);
-        const neighbor = document.getElementById("page-" + destination);
-        if (!neighbor?.hidden) return reset();
-        state.destination = destination;
-        state.neighbor = neighbor;
-        state.wasInert = neighbor.inert;
-        neighbor.inert = true;
-        prepare(destination);
-        const { left } = main.getBoundingClientRect();
-        const navLeft = nav.getBoundingClientRect().left;
-        const marker = link => {
-          const box = link.getBoundingClientRect();
-          return box.left - navLeft + box.width / 2;
-        };
-        state.startX = marker(state.links[state.index]);
-        state.endX = marker(state.link);
-        state.todoIndex = state.links.findIndex(link => link.hash === "#todo");
-        neighbor.style.setProperty("--tab-swipe-left", left + "px");
-        neighbor.style.setProperty("--tab-swipe-top", header.getBoundingClientRect().bottom + 10 + "px");
-        document.documentElement.setAttribute("data-tab-swipe", "");
-        neighbor.setAttribute("data-tab-swipe-neighbor", "");
-        if (destination === "todo" || state.index === state.todoIndex) {
-          state.todo = destination === "todo" ? neighbor : state.page;
-          state.flight = window.takaTodoFlight?.beginSwipe(destination === "todo", state.dir, state.width);
-        }
-      }
+      if (!motion.matches && !state.previews) begin(state);
     }
     if (event.cancelable) event.preventDefault();
-    const progress = Math.min(1, Math.max(0, state.dir * dx / state.width));
+    const position = Math.min(state.links.length - 1, Math.max(0, state.start - dx / state.width));
     const dt = event.timeStamp - state.time;
-    if (dt > 0) state.velocity = (progress - state.progress) / dt;
+    if (dt > 0) state.velocity = (position - state.position) / dt;
     state.time = event.timeStamp;
-    state.progress = progress;
-    if (state.neighbor) paint(state, progress);
+    if (state.previews) paint(state, position);
+  }
+
+  function release(state, velocity) {
+    document.removeEventListener("touchmove", move, true);
+    const start = state.position, end = state.target;
+    function complete() {
+      if (gesture !== state) return;
+      if (end === state.index || !available() || state.origin !== location.hash) return reset();
+      state.committing = true;
+      state.links[end].click();
+      if (gesture === state) reset();
+    }
+    if (!state.previews || start === end) return complete();
+    const released = performance.now();
+    function step(now) {
+      const position = settleTabProgress(start, end, now - released, velocity);
+      paint(state, position);
+      // Let the endpoint paint before handing transitions back to CSS.
+      state.frame = requestAnimationFrame(position === end ? complete : step);
+    }
+    state.frame = requestAnimationFrame(step);
   }
 
   function settle(event) {
     const state = gesture;
-    if (!state || state.complete) return;
-    const release = [...event.changedTouches].find(touch => touch.identifier === state.identifier);
-    if (!release) return;
-    const dx = release.clientX - state.x;
-    const advance = event.type === "touchend" && state.link && available() &&
-      state.origin === location.hash && crossesBoardTab(dx, release.clientY - state.y, state.width, state.dir);
-    state.complete = () => {
-      if (gesture !== state) return;
-      if (!advance || !available() || state.origin !== location.hash ||
-          state.link.getAttribute("aria-current") === "page") return reset();
-      // Keep the final pose until route() takes ownership of the same frame.
-      state.committing = true;
-      state.link.click();
-      if (gesture === state) reset();
-    };
-    if (!state.neighbor || motion.matches) return state.complete();
-    document.removeEventListener("touchmove", move, true);
-    const start = state.progress, end = advance ? 1 : 0;
-    const velocity = event.timeStamp - state.time > 80 ? 0 : state.velocity;
-    const released = performance.now();
-    function step(now) {
-      const progress = settleTabProgress(start, end, now - released, velocity);
-      paint(state, progress);
-      // Paint the endpoint before re-enabling CSS transitions, or the
-      // previous frame's residual distance would ease a second time.
-      state.frame = requestAnimationFrame(progress === end ? state.complete : step);
-    }
-    state.frame = requestAnimationFrame(step);
+    if (!state || state.frame != null) return;
+    const touch = [...event.changedTouches].find(t => t.identifier === state.identifier);
+    if (!touch) return;
+    if (event.type === "touchend" && state.dragging)
+      state.target = boardTabTarget(state.target, touch.clientX - state.x, touch.clientY - state.y,
+        state.width, state.links.length);
+    release(state, event.timeStamp - state.time > 80 ? 0 : state.velocity);
   }
 
   document.addEventListener("touchend", settle, { passive: true, capture: true });

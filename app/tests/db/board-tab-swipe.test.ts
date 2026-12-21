@@ -16,10 +16,20 @@ test("タブ移動は横向きで距離を超えた指に限る", () => {
   assert.equal(crosses(130, 4, 390, -1), false);
 });
 
+test("次のスワイプは直前の到着予定から数え、短い操作で取り消さず両端を越えない", () => {
+  const target = runInNewContext(source + "\nboardTabTarget");
+  assert.equal(target(1, -150, 3, 390, 5), 2);
+  assert.equal(target(1, 150, 3, 390, 5), 0);
+  assert.equal(target(1, 35, 2, 390, 5), 1);
+  assert.equal(target(1, 115, 105, 390, 5), 1);
+  assert.equal(target(4, -150, 0, 390, 5), 4);
+  assert.equal(target(0, 150, 0, 390, 5), 0);
+});
+
 test("離した位置を起点に確定と取消のどちらも減速し、終点で止まる", () => {
   const settle = runInNewContext(source + "\nsettleTabProgress");
-  for (const start of [0, .16, .5, .84, 1]) {
-    for (const end of [0, 1]) {
+  for (const start of [0, .16, .5, .84, 1, 1.3, 3.8]) {
+    for (const end of [0, 1, 2, 4]) {
       for (const velocity of [-.1, 0, .001, .1]) {
         assert.equal(settle(start, end, 0, velocity), start);
         let previous = start;
