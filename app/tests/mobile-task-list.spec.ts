@@ -5,7 +5,7 @@ import { agentClient, login, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.125" } });
 
-test("スマホのタスク本文は2行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
+test("スマホのタスク本文は1行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   await login(page, "mobile-list-preview@example.test");
   const agent = await registerAgent(page, "モバイル本文の確認 AI");
@@ -92,6 +92,8 @@ test("右上で本文だけを開閉し、タイトルから同じプロジェ�
     if (width!==1280) {
       const toggle = card.locator("summary");
       await expect(toggle).toBeVisible();
+      await expect(toggle).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+      expect((await card.locator(".assignment-button").boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const box = (await toggle.boundingBox())!, row = (await card.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);
