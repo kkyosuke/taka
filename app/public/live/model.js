@@ -1088,10 +1088,11 @@ window.takaBoard = (() => {
     bindReplyOptions,
     routePlan,
     renderRuns,
-    renderCreate() {
+    renderCreate({ preview = false } = {}) {
       const host = $("#create-editor");
-      if (!host || host.querySelector("form")) return;
-      if (!data) {
+      if (!host) return;
+      const form = host.querySelector("form");
+      if (!form && !data) {
         const markup = initialPanel();
         if (host.dataset.loading !== markup) {
           host.dataset.loading = markup;
@@ -1099,9 +1100,11 @@ window.takaBoard = (() => {
         }
         return;
       }
-      host.replaceChildren();
-      delete host.dataset.loading;
-      editRequest(data.projects, undefined, undefined, host);
+      if (!form) {
+        delete host.dataset.loading;
+        editRequest(data.projects, undefined, undefined, host);
+      }
+      if (!preview) host.activateRequest?.();
     },
     unmountCreate() {
       const host = $("#create-editor");
@@ -1110,6 +1113,7 @@ window.takaBoard = (() => {
       if (!host || host.querySelector("form")?.inert) return;
       host.saveRequestDraft?.();
       host.replaceChildren();
+      delete host.activateRequest;
       delete host.saveRequestDraft;
     },
     edit(task, parentId) {

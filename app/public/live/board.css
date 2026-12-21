@@ -2414,7 +2414,22 @@ taka-install {
 .initials { position:relative; }
 .initials > img { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; object-fit:cover; }
 
+/* Only the two nav pseudo-elements need per-frame changes. */
+@property --mobile-nav-shift { syntax: "<length>"; initial-value: 0px; inherits: false; }
+@property --mobile-nav-bar-opacity { syntax: "<number>"; initial-value: 1; inherits: false; }
+@property --mobile-nav-arc-opacity { syntax: "<number>"; initial-value: 0; inherits: false; }
 @media (max-width: 800px) {
+  body[data-authenticated] nav::before {
+    --mobile-nav-shift: inherit;
+    --mobile-nav-bar-opacity: inherit;
+  }
+  body[data-authenticated] nav::after { --mobile-nav-arc-opacity: inherit; }
+  /* The backdrop below a short list is the root itself. Form controls can
+     have a native scrolling box of their own, independent of the root. */
+  html:has(> body[data-authenticated] > main > :is(#page-tasks, #page-create, #page-todo, #page-schedules, #page-notices):not([hidden])),
+  body[data-authenticated] #create-editor :is(input, textarea, select):not(:focus) {
+    touch-action: pan-y pinch-zoom;
+  }
   html[data-tab-swipe], html[data-tab-swipe] body[data-authenticated] main {
     overflow-x: clip;
   }
@@ -2422,15 +2437,19 @@ taka-install {
   html[data-tab-swipe] body[data-authenticated] nav::after {
     transition: none;
   }
-  html[data-tab-swipe] body[data-authenticated] main > section {
-    translate: var(--tab-swipe-x, 0px) 0;
+  html[data-tab-swipe] body[data-authenticated] nav::before {
+    transform: translateX(var(--mobile-nav-shift, 0px));
+    will-change: transform, opacity;
+  }
+  html[data-tab-swipe] body[data-authenticated] main > section:is(:not([hidden]), [data-tab-swipe-neighbor]) {
+    will-change: translate;
+    pointer-events: none;
   }
   html[data-tab-swipe] body[data-authenticated] main > section[data-tab-swipe-neighbor][hidden] {
     display: block !important;
     position: fixed;
     inset: var(--tab-swipe-top) calc(var(--tab-swipe-left) + var(--board-gutter)) 0;
     overflow: clip;
-    pointer-events: none;
   }
   /* Override the deck's #page-todo position and use its own resting width.
      A relative preview would push the current tab and the fixed nav away. */

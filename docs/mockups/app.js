@@ -752,12 +752,14 @@ const boardTabSwipe = liveBoard && installBoardTabSwipe({
   activePage: () => currentPage,
   resetPull: () => liveBoard.resetPullRefresh(),
   prepare(destination) {
-    if (destination === "create") liveBoard.renderCreate();
-    if (destination === "notices") liveBoard.setNoticeDestination(true);
+    if (destination === "create") liveBoard.renderCreate({ preview: true });
+    if (destination === "notices" || destination === "todo")
+      liveBoard.setNoticeDestination(destination === "notices");
   },
   finish(destination) {
     if (destination === "create") liveBoard.unmountCreate();
-    if (destination === "notices") liveBoard.setNoticeDestination(false);
+    if (destination === "notices" || destination === "todo")
+      liveBoard.setNoticeDestination(currentPage === "notices");
   },
 });
 preferences.init();
