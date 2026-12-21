@@ -8,7 +8,7 @@ function attachDrawing(form) {
       <input type="file" aria-label="スクリーンショット" accept="image/png,image/jpeg,image/webp">
     </label>
     <div hidden>
-      <p>タップで丸印、中心からドラッグで大きさを調整</p>
+      <p>タップで丸印、ドラッグでサイズ調整</p>
       <canvas aria-label="丸印をつける画像"></canvas>
       <div class="drawing-actions">
         <b data-marks></b>
