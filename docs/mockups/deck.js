@@ -273,7 +273,7 @@ function todoQuestionSummary(message) {
     if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password)
       continue;
     const label = todoLinkLabel(link, url);
-    if (!safe.has(href)) safe.set(href, label);
+    if (!safe.has(href)) safe.set(href, {label, pr:link.dataset.prNumber});
     compacted ||= link.textContent.trim() !== label;
     link.textContent = label;
   }
@@ -339,7 +339,7 @@ function bindTodoQuestions(cards) {
     const signature = JSON.stringify(primary.concat(extra));
     if (links.dataset.signature !== signature) {
       links.dataset.signature = signature;
-      links.replaceChildren(...primary.map(([href, label]) => {
+      links.replaceChildren(...primary.map(([href, {label, pr}]) => {
         const a = document.createElement("a");
         a.setAttribute("href", href);
         a.target = "_blank";
@@ -347,6 +347,9 @@ function bindTodoQuestions(cards) {
         a.textContent = label;
         a.title = href;
         if (liveBoard) decoratePullRequest(a);
+        // Keep the destination and visible repository name, and announce
+        // the kind of link even when the pull request icon is not seen.
+        if (pr) a.setAttribute("aria-label", "GitHub PR #" + pr + " · " + label);
         return a;
       }));
     }

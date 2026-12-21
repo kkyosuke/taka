@@ -52,7 +52,10 @@ test("現在の確認と短いリンクを先に表示し、前回の確認と�
       partial: text.slice(0, -1).endsWith("\u200d") };
   })).toEqual({ length: 121, partial: false });
   await expect(primary.getByRole("link")).toHaveCount(2);
-  await expect(primary.getByRole("link", { name: "GitHub PR #66" })).toHaveAttribute("href", pr);
+  const pull = primary.getByRole("link", { name: "GitHub PR #66" });
+  await expect(pull).toHaveAttribute("href", pr);
+  await expect(pull).toHaveText("repo #66");
+  await expect(pull.locator("svg")).toBeVisible();
   const reference = primary.getByRole("link", { name: "検証資料" });
   await expect(reference).toHaveAttribute("href", named);
   await expect(reference).toHaveAttribute("target", "_blank");

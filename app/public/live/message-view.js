@@ -10,6 +10,7 @@ function decoratePullRequest(link) {
   link.title = url.href;
   if (plain) {
     link.setAttribute("aria-label", label);
+    link.dataset.prNumber = match[2];
     link.textContent = match[1] + " #" + match[2];
   }
   link.insertAdjacentHTML("afterbegin", icon("M6 8v8M14 6h1a3 3 0 0 1 3 3v7M16 3l-3 3 3 3M8.5 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M8.5 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M20.5 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"));

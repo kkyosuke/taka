@@ -7,6 +7,14 @@ test.use({hasTouch:true, isMobile:true, viewport:{width:390,height:844},
   extraHTTPHeaders:{"x-forwarded-for":"198.51.100.164"}});
 
 async function swipe(page:Page, target:Locator, offsets:number[], hold?:()=>Promise<void>, cancel=false) {
+  // A cancelled gesture springs back. Measure the next touch on the
+  // stationary card even on CI where screenshots do not flush animations.
+  await target.evaluate(async el => {
+    const surface = el.closest(".parcel, .hayate-task-confirm");
+    if (!surface) return;
+    await Promise.allSettled(surface.getAnimations().filter(a => a instanceof CSSTransition)
+      .map(a => a.finished));
+  });
   const rect = (await target.boundingBox())!;
   const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
   const session = await page.context().newCDPSession(page);
@@ -39,6 +47,7 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
     await route.continue();
   });
   const up = [22,48,82,115];
+  await page.evaluate(() => document.fonts.ready.then(() => window.scrollTo(0,document.documentElement.scrollHeight)));
   await swipe(page,start,up);
   await expect(send).toBeDisabled();
   await field.fill("明日公開します。");
@@ -51,6 +60,10 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
   await field.dispatchEvent("compositionstart");
   await swipe(page,start,up);
   await field.dispatchEvent("compositionend");
+  // Native scrolling from the textarea and the IME must have stopped before
+  // the next stroke. Start at the bottom, as required for a send gesture.
+  await field.blur();
+  await page.evaluate(() => window.scrollTo(0,document.documentElement.scrollHeight));
   await expect(deck).not.toHaveAttribute("data-send-swipe");
   await expect(send).toBeEnabled();
   expect(posts).toEqual([]);
