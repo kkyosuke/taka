@@ -9,7 +9,7 @@ type ChatCase = {
   summary?: string;
 } & (
   | { expect: "文章" | "ask_user" }
-  | { expect: "propose_task"; subject: string }
+  | { expect: "propose_task"; subject: string; detail?: string }
   | { expect: "get_task"; number: number }
   | { expect: "search_tasks" | "aggregate_tasks"; numbers: number[]; by?: "priority" | "status" }
 );
@@ -34,8 +34,10 @@ export const scenarios: Scenario[] = [
     history: [{ question: "通知を改善して", answer: "通知を改善するタスクを作成しますか？" }] },
   { label: "短い依頼", question: "ログイン画面を直して", expect: "propose_task", subject: "ログイン" },
   { label: "要望から提案", question: "通知音を選べるようにしてほしい", expect: "propose_task", subject: "通知" },
-  { label: "明示的な依頼", question: "手順書を更新するタスクを作って", expect: "propose_task", subject: "手順書" },
-  { label: "不明な対象", question: "あれを修正して", expect: "ask_user" },
+  { label: "作成案への修正", question: "印刷版も対象に加えて。これでタスクにしたい", expect: "propose_task", subject: "手順書", detail: "印刷",
+    history: [{ question: "手順書を更新したい", answer: "作成案（未登録） タイトル：手順書の更新\n概要：オンライン手順書を更新する。" }] },
+  { label: "不明な対象", question: "それを修正して", expect: "ask_user",
+    history: [{ question: "ログイン画面と通知設定に問題がある", answer: "どちらを先に扱いましょうか？" }] },
   { label: "キーワード検索", question: "「通知」を含むタスクを一覧にして", expect: "search_tasks", numbers: [1, 2] },
   { label: "未該当", question: "「宇宙船」を含むタスクを検索して", expect: "search_tasks", numbers: [] },
   { label: "優先度で絞り込み", question: "優先度が高（high）のタスクだけ一覧にして", expect: "search_tasks", numbers: [1, 3] },
@@ -45,7 +47,7 @@ export const scenarios: Scenario[] = [
   { label: "条件付き件数", question: "「通知」を含むタスクは全部で何件？", expect: "aggregate_tasks", numbers: [1, 2] },
   { label: "前の条件を継承", ...priorSearch, question: "そのうち優先度が高（high）のものだけ一覧にして", expect: "search_tasks", numbers: [1] },
   { label: "表示順から詳細取得", ...priorSearch, question: "1件目の詳しい説明を読んで内容を教えて", expect: "get_task", number: 2 },
-  { label: "要約からの参照", summary: "依頼の対象はアカウントの設定画面。", question: "さっきの画面にヘルプを追加して", expect: "propose_task", subject: "設定" },
+  { label: "要約からの参照", summary: "依頼の対象はアカウントの設定画面。", question: "ここにヘルプを追加して", expect: "propose_task", subject: "設定", detail: "ヘルプ" },
   { label: "実績が多い担当", expect: "c1", routing: { topics: ["interface"],
     candidates: [{ alias: "c1", relatedCompletions: 8 }, { alias: "c2", relatedCompletions: 2 }] } },
   { label: "同率なら見送り", expect: "abstain", routing: { topics: ["testing"],
@@ -57,8 +59,9 @@ type Reply = Awaited<ReturnType<typeof askBoard>>;
 // Only return fixed labels. Neither generated prose nor function arguments go into Actions.
 export function grade(test: ChatCase, reply: Reply, detail?: number) {
   if ("tool" in reply) {
-    const pass = "quickText" in reply
-      ? reply.tool === "propose_task" && test.expect === "propose_task" && reply.quickText.includes(test.subject)
+    const pass = "title" in reply
+      ? test.expect === "propose_task" && reply.title.includes(test.subject) &&
+        reply.description.includes(test.detail ?? test.subject) && reply.title !== reply.description
       : reply.tool === "ask_user" && test.expect === "ask_user" && Boolean(reply.question);
     return { pass, actual: reply.tool };
   }

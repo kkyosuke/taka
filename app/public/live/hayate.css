@@ -277,7 +277,13 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 
 .hayate-task-confirm .hayate-task-snapshot {
-  margin:0 0 12px; max-height:7lh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+  margin:0 0 12px; overflow-wrap:anywhere;
+}
+.hayate-task-snapshot dt,.hayate-proposal-editor label {
+  display:block; font-size:13px; font-weight:700;
+}
+.hayate-task-snapshot dd {
+  margin:0 0 8px; white-space:pre-wrap;
 }
 .hayate-task-choices { display:flex; flex-wrap:wrap; gap:8px; }
 .hayate-ask .hayate-task-choices button {
@@ -379,8 +385,8 @@ nav .home-icon.asking .ask-ring { display:block; }
 
 .hayate-text { white-space:pre-line; }
 .hayate-text + h3 { margin-top:14px; }
-.hayate-task-confirm textarea {
-  display:block; width:100%; resize:vertical; padding:10px; font:inherit; font-size:16px;
+.hayate-proposal-editor :is(input,textarea) {
+  display:block; width:100%; box-sizing:border-box; resize:vertical; padding:10px; font:inherit; font-size:16px;
   color:inherit; border:1px solid var(--accent,#3154b4); border-radius:12px; background:transparent;
   margin-bottom:12px;
 }

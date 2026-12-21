@@ -107,7 +107,7 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
     switch (q) {
       case "公開資料を探して": return call("search_tasks",{keyword:"公開"});
       case "それを改善したい": return call("ask_user",{question:"どこを改善しますか？",options:["表紙","見出し","全体"]});
-      case "表紙": return call("propose_task",{quickText:"公開資料の表紙を改善したい"});
+      case "表紙": return call("propose_task",{title:"公開資料の表紙を改善",description:"公開資料の表紙の見出しを読みやすくする。"});
       case "登録できた？": return {text:"登録済みです。"};
       default: return {text:"引き続き相談できます。"};
     }
@@ -139,20 +139,24 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   await confirmAsk(dialog);
   expect(sent.at(-1)?.question).toBe("表紙");
   expect(sent.at(-1)?.history?.at(-1)?.answer).toContain("どこを改善");
-  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("公開資料の表紙を改善したい");
+  expect(sent.at(-1)?.screen).toBe("Todo");
+  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["公開資料の表紙を改善","公開資料の表紙の見出しを読みやすくする。"]);
   await expect(dialog.locator(".hayate-chat-history button")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"今回は作らない"})).toBeInViewport();
   await capture(page,"proposal");
   await dialog.getByRole("button",{name:"内容を直す"}).click();
-  await dialog.getByLabel("依頼内容").fill("表紙を読みやすくしたい");
+  await dialog.getByLabel("タイトル",{exact:true}).fill("公開資料の表紙を修正");
+  await dialog.getByLabel("概要",{exact:true}).fill("");
+  await expect(dialog.getByRole("button",{name:"変更を確認"})).toBeDisabled();
+  await dialog.getByLabel("概要",{exact:true}).fill("表紙を読みやすくしたい");
   await expect(dialog.getByRole("button",{name:"タスクを作成",exact:true})).toHaveCount(0);
   await capture(page,"edit");
   await dialog.getByRole("button",{name:"変更を確認"}).click();
-  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("表紙を読みやすくしたい");
+  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["公開資料の表紙を修正","表紙を読みやすくしたい"]);
   expect(writes).toHaveLength(0);
   await dialog.getByRole("button",{name:"タスクを作成",exact:true}).click();
   await expect(dialog.getByRole("status")).toContainText("#2");
-  expect(writes).toMatchObject([{quickText:"表紙を読みやすくしたい"}]);
+  expect(writes).toMatchObject([{title:"公開資料の表紙を修正",quickText:"表紙を読みやすくしたい"}]);
   await capture(page,"saved");
   await submit("登録できた？");
   expect(sent.at(-1)?.history?.at(-1)?.answer).toContain("#2");
@@ -175,7 +179,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
   await page.setViewportSize({width:1280,height:850});
   await setup(page,"hayate-memory");
   const sent=await stubHayate(page,q=>{
-    if(q==="通知を改善したい") return call("propose_task",{quickText:q});
+    if(q==="通知を改善したい") return call("propose_task",{title:"通知の改善",description:q});
     if(q==="はい") return call("ask_user",{question:"どの画面についてですか？"});
     return {text:"確認しました。"};
   });
@@ -325,7 +329,7 @@ test("前の会話の遅い作成案を破棄し、開き直した画面は状�
   const gate=new Promise<void>(resolve=>{release=resolve;});
   await page.route("**/api/tasks/ask",async route=>{
     await gate;
-    await route.fulfill({json:{tool:"propose_task",quickText:"前の会話の依頼"}});
+    await route.fulfill({json:{tool:"propose_task",title:"前の会話",description:"前の会話の依頼"}});
   },{times:1});
   await page.goto("/?reopen#tasks");
   const dialog=page.locator(".hayate-ask");

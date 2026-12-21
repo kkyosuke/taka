@@ -14,14 +14,18 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
   function edited() {
     if (!offer) return;
     feedback.creation("edit");
-    offer.turn.answer = "未登録の作成案を取り下げました。 " + offer.text;
+    offer.turn.answer = "直前の作成案（未登録） " + offer.text;
     offer = undefined;
   }
-  function propose(text, turn, attempted, project) {
+  function propose({ title, description }, turn, attempted, project) {
+    const text = "タイトル：" + title + "\n概要：" + description;
     const card = document.createElement("div");
     card.className = "hayate-task-confirm";
     card.innerHTML = `<h3>この内容でタスクを作成しますか？</h3>
-      <p class="hayate-task-snapshot"></p>
+      <dl class="hayate-task-snapshot">
+        <dt>タイトル</dt><dd></dd>
+        <dt>概要</dt><dd></dd>
+      </dl>
       <div class="hayate-task-choices">
         <button type="button">タスクを作成</button>
         <button type="button">内容を直す</button>
@@ -32,7 +36,9 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     attachmentNote.className = "hayate-task-attachment-note";
     card.querySelector(".hayate-task-choices").before(attachmentNote);
     const brief = card.querySelector(".hayate-task-snapshot");
-    brief.textContent = text;
+    const [heading, overview] = brief.querySelectorAll("dd");
+    heading.textContent = title;
+    overview.textContent = description;
     if (project?.id) {
       const tag = document.createElement("p");
       tag.className = "hayate-proposal-project";
@@ -56,30 +62,34 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     edit.onclick = () => {
       if (!current() || pending) return;
       feedback.creation("edit");
-      const editor = document.createElement("textarea");
-      editor.setAttribute("aria-label", "依頼内容");
-      editor.rows = 3;
-      editor.maxLength = 10000;
-      editor.value = text;
+      const editor = document.createElement("div");
+      editor.className = "hayate-proposal-editor";
+      editor.innerHTML = `<label>タイトル<input maxlength="160"></label>
+        <label>概要<textarea rows="3" maxlength="3000"></textarea></label>`;
+      const titleField = editor.querySelector("input");
+      const descriptionField = editor.querySelector("textarea");
+      titleField.value = title;
+      descriptionField.value = description;
       brief.replaceWith(editor);
       status.hidden = create.hidden = true;
       edit.textContent = "変更を確認";
-      editor.oninput = () => { edit.disabled = !editor.value.trim(); };
+      editor.oninput = () => { edit.disabled = !titleField.value.trim() || !descriptionField.value.trim(); };
       edit.onclick = () => {
-        if (current() && editor.value.trim()) propose(editor.value.trim(), turn, payload, project);
+        if (!current() || edit.disabled) return;
+        propose({ title: titleField.value.trim(), description: descriptionField.value.trim() }, turn, payload, project);
       };
-      editor.focus();
+      titleField.focus();
     };
     // A lost response may mean the server has already saved this proposal.
     // Keep the registration key through edits so changed text yields a conflict.
     let savedTask;
     let savedAttachments = false;
-    let payload = attempted && { ...attempted, quickText: text };
+    let payload = attempted && { ...attempted, title, quickText: description };
     create.onclick = async () => {
       if (!current() || pending || create.hidden) return;
       // Reuse the exact request after a lost response, even if preferences change.
       payload ??= {
-        quickText: text, requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference(),
+        title, quickText: description, requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference(),
         ...(project?.id ? { projectId: project.id } : {}),
       };
       create.disabled = edit.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;

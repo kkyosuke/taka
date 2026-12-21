@@ -87,6 +87,8 @@ const cases = [
   ["pricing", "(sample.output + sample.thoughts) * rate.output", "sample.output * rate.output", "ai-eval"],
   ["pricing", "priced < calls", "false", "ai-eval"],
   ["grading", "item.number === n", "true", "ai-eval"],
+  ["service", 'value(input.title, 160) : text.split', 'text : text.split', "hayate-tools"],
+  ["grading", "reply.description.includes(test.detail ?? test.subject)", "true", "ai-eval"],
   ["legal", "lt(prior.version, d.version)", "eq(prior.version, d.version)", "legal"],
   ["legal", "input[row.kind] !== row.version", "false", "legal"],
   ["alerts","errors*10>=total","errors*10>total","monitor"],

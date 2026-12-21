@@ -166,9 +166,11 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   await page.goBack();
   await expect(page).toHaveURL(beforeCreate);
   const hayate = await openHayate(page);
-  const brief = "スマホの検索を改善したい";
+  const brief = "スマホで検索したあと、一覧に戻っても検索条件を残してほしい";
+  const expectedTitle = "スマホの一覧で検索条件を保持";
+  const expectedDescription = "スマホで検索結果を開いたあと、一覧に戻っても同じ条件で結果を確認できるようにする。";
   await proposeQuick(hayate, brief);
-  await expect(hayate.locator(".hayate-task-snapshot")).toHaveText(brief);
+  await expect(hayate.locator(".hayate-task-snapshot dd")).toHaveText([expectedTitle, expectedDescription]);
   await hayate.getByRole("button", { name: "閉じる" }).click();
   await expect(hayate).toHaveCount(0);
   await page.goForward();
@@ -184,9 +186,9 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   await hayate.getByRole("button", { name: "タスクを作成", exact: true }).click();
   await hayate.getByRole("link", { name: "作成したタスクを見る" }).click();
   const detail = page.locator("#w02");
-  await expect(detail.getByRole("heading", { name: brief, exact: true })).toBeVisible();
+  await expect(detail.getByRole("heading", { name: expectedTitle, exact: true })).toBeVisible();
   expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({ quickText: brief, autoAssign: true });
+  expect(requests[0]).toMatchObject({ title: expectedTitle, quickText: expectedDescription, autoAssign: true });
   expect(requests[0]).not.toHaveProperty("projectId");
   const task_id = new URL(page.url()).hash.split("/")[1];
 
@@ -201,7 +203,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
     expect(allowed.ok()).toBe(true);
     const list = await call("list_intake");
     expect(list.structuredContent).toMatchObject({
-      requests: [expect.objectContaining({ id: task_id, quickProjectOpen: true, projectId: null, description: brief })],
+      requests: [expect.objectContaining({ id: task_id, quickProjectOpen: true, projectId: null, description: expectedDescription })],
       projects: expect.arrayContaining([{ id: web, name: "Web" }, { id: wrong, name: "別分類" }]),
     });
     const [entry] = (list.structuredContent as { requests: { assignmentVersion: number; requestVersion: number }[] }).requests;
@@ -219,7 +221,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
     expect((await call("route_intake", route)).isError).toBe(true);
     const replay = await submit("requests", requests[0]);
     expect(replay.ok()).toBe(true);
-    expect(await replay.json()).toMatchObject({ id: task_id, projectId: web, description: brief });
+    expect(await replay.json()).toMatchObject({ id: task_id, projectId: web, description: expectedDescription });
     expect((await submit("requests", { ...requests[0], quickText: "変更した本文" })).status()).toBe(409);
 
     await page.reload();
@@ -305,22 +307,22 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await expect(create).toBeHidden();
   await field.press("Enter");
   await confirmAsk(dialog);
-  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の案内を準備したい");
+  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
   expect(payloads).toHaveLength(0);
   expect(providerTraffic).toHaveLength(5);
   await page.screenshot({ path: test.info().outputPath("desktop-confirmation.png"), animations: "disabled" });
   await create.click();
   await expect(dialog.getByRole("status")).toContainText("通信に失敗");
-  await expect(dialog.locator(".hayate-task-snapshot")).toHaveText("来週の案内を準備したい");
+  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
   await dialog.getByRole("button", {name:"内容を直す"}).click();
   await dialog.getByRole("button", {name:"変更を確認"}).click();
   await create.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(dialog.getByRole("status")).toContainText("タスクを作成しました");
   expect(payloads).toHaveLength(2);
   expect(payloads[1]).toEqual(payloads[0]);
-  expect(payloads[1]).toMatchObject({ quickText: "来週の案内を準備したい", autoAssign: false });
+  expect(payloads[1]).toMatchObject({ title: "来週の案内を準備", quickText: "来週使う案内を用意する。", autoAssign: false });
   await dialog.getByRole("link", { name: "作成したタスクを見る" }).click();
-  await expect(page.locator("#w-title")).toHaveText("来週の案内を準備したい");
+  await expect(page.locator("#w-title")).toHaveText("来週の案内を準備");
   await page.goBack();
   await expect(page).toHaveURL(/#todo$/);
   expect(providerTraffic).toHaveLength(5);

@@ -527,6 +527,7 @@ function hayateAttachmentDraft(form) {
 
 function openHayate(orb = null) {
   const companion = window.takaCompanion.current;
+  const screen = detailIsOpen() ? "タスク詳細" : currentPage === "settings" ? "設定" : pages[currentPage];
   const fromScene = !!orb && !detailIsOpen() &&
     !!document.querySelector("#page-todo:not([hidden]), #page-settings:not([hidden]) [data-settings-companion-anchor]");
   const origin = fromScene ? todoHayateOrigin() : null;
@@ -544,7 +545,7 @@ function openHayate(orb = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容と会話（長い場合は要約）、必要に応じて関連するタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。添付ファイルは送信しません。</p>
+          <p>送信すると、入力内容、開いている画面名、会話（長い場合は要約）、必要に応じて関連するタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。添付ファイルは送信しません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -674,7 +675,7 @@ function openHayate(orb = null) {
   function showResult(result, turn) {
     answer.replaceChildren();
     if (result.tool === "propose_task") {
-      quick.propose(result.quickText, turn, undefined, selectedProject);
+      quick.propose(result, turn, undefined, selectedProject);
       feedback.show("ai_create");
       return;
     }
@@ -805,7 +806,7 @@ function openHayate(orb = null) {
     showHayateThinking(answer, companion);
     try {
       const result = await liveBoard.api("ask", "POST", {
-        question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus,
+        question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
