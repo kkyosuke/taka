@@ -34,7 +34,7 @@ test("スマホのタスク本文は2行に収まり、展開すると本来の�
     const excerpt = card.locator(".mobile-task-excerpt");
     expect(await excerpt.evaluate((node) =>
       node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)
-    )).toBeLessThanOrEqual(2.1);
+    )).toBeLessThanOrEqual(1.1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await card.locator("summary").focus();
     await page.keyboard.press("Enter");
