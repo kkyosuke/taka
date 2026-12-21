@@ -6,10 +6,10 @@ export async function savedHomeCompanion() {
   return homeChoice((await cookies()).get(homeCookie)?.value);
 }
 
-// Only presentation data crosses into the login and consent client components.
-export async function startupCompanion() {
+// Only presentation data and the validated launch suffix cross into the client.
+export async function startupCompanion(entry: string) {
   const { name, front, launchColor } = await savedHomeCompanion() ?? catalog.fallback;
-  return { name, front, launchColor };
+  return { name, front, launchColor, entry };
 }
 
 export type StartupCompanion = Awaited<ReturnType<typeof startupCompanion>>;

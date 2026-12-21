@@ -141,7 +141,7 @@ export default function ConsentForm({
           try {
             const res = await signOut();
             if (!res.error) {
-              location.replace(startup ? "/login?launch=home#todo" : "/login");
+              location.replace(startup ? "/login" + startup.entry : "/login");
               return;
             }
           } catch {}
