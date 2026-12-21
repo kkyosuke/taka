@@ -311,6 +311,9 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & .task-filter-bar__active button { color:var(--accent); }
     & .request-composer {
       --muted:var(--soft);
+      & :is(.drawing-actions button, footer button[type=button]) {
+        color:var(--accent); background:var(--header-shortcut-tint);
+      }
       & summary { color:var(--accent); }
       & [role=alert] { color:var(--danger); }
     }

@@ -126,6 +126,7 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
   border:1px dashed var(--edge,#abbee3); border-radius:12px; min-height:46px;
   color:var(--accent,#2451ad); background:var(--header-shortcut-tint,#edf4ff); overflow:hidden;
 }
+.drawing-pick + div > p { margin:8px 0; font-size:13px; }
 .drawing-pick span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .drawing-pick svg { width:18px; height:18px; flex:none; }
 .request-composer .drawing-pick input[type=file] {

@@ -1,4 +1,5 @@
 import { stubHayate } from "./hayate-provider";
+import { readable, setDarkMode } from "./contrast";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 import { PNG } from "pngjs";
@@ -31,6 +32,8 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
 
 test("縮小した画像に丸を描いて元座標と共有設定を保持する", async ({page}) => {
   await setup(page,"drawing");
+  await setDarkMode(page);
+  await page.reload();
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
@@ -56,6 +59,10 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await hayate.getByRole("button", { name: "閉じる" }).click();
   await expect(panel.getByText(/画像と座標を担当 AI/)).toBeVisible();
   await expect(panel.locator(".drawing-pick span")).toHaveText("example.png");
+  for (const button of [panel.getByText("1つ戻す"), panel.getByRole("button",{name:"画像を外す"}), form.locator("footer button[type=button]")]) {
+    expect.soft(await button.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe("rgb(34, 57, 91)");
+    await readable(button);
+  }
   await panel.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture(page,"annotate");
   await form.locator("button[type=submit]").click();
