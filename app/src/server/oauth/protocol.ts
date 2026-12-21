@@ -71,17 +71,20 @@ export function equal(value: string, expected: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-// RFC 9207 lets ChatGPT use its stable redirect. Never accept a host wildcard.
-const chatGptRedirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+// ChatGPT and the submission portal use distinct, exact HTTPS callbacks.
+const hostedRedirects = new Set([
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+  "https://platform.openai.com/apps-manage/oauth",
+]);
 export const clientMethods = [
   "none",
   "client_secret_post",
   "client_secret_basic",
 ];
 function callback(value: unknown): value is string {
-  if (value === chatGptRedirect) return true;
+  if (typeof value !== "string") return false;
+  if (hostedRedirects.has(value)) return true;
   if (
-    typeof value !== "string" ||
     value.length > 256 ||
     !/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}\/[\w./~-]*$/.test(
       value,
@@ -105,10 +108,9 @@ export function register(input: Record<string, unknown>) {
     !urls.every(callback)
   )
     return null;
-  // Keep public native registrations compatible. Never mix loopback and hosted
-  // redirects in a single registration, even with the same client_name.
-  const hosted = urls.includes(chatGptRedirect);
-  if (hosted && urls.length !== 1) return null;
+  // Bind a hosted client to one callback, separate from other hosts and CLI.
+  if (urls.length !== 1 && urls.some((url) => hostedRedirects.has(url)))
+    return null;
   const method =
     input.token_endpoint_auth_method === undefined
       ? "none"
@@ -206,7 +208,7 @@ export function authorization(p: URLSearchParams) {
   if (
     !/^[\w-]{43}$/.test(challenge) ||
     !callback(redirect) ||
-    (redirect === chatGptRedirect && !state) ||
+    (hostedRedirects.has(redirect) && !state) ||
     (state?.length ?? 0) > 1024
   )
     return null;
