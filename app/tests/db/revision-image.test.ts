@@ -54,7 +54,7 @@ async function setup(t: TestContext, jpeg = false) {
     revisionImage: image, ...changes,
   }, storage);
   const share = (shared: boolean) => shareAttachment(db, owner, id, file.id, shared);
-  return { db, owner, ai, register, start, id, bucket, file, html, reply, image, share };
+  return { sqlite, db, owner, ai, register, start, id, bucket, file, html, reply, image, share };
 }
 
 for (const jpeg of [false, true]) test((jpeg ? "JPEG" : "PNG") + " の修正依頼は提出した版を保持し、現在の閲覧権限に従う", async t => {
@@ -110,4 +110,31 @@ test("ストレージ読み出し中の共有解除では返信ごとロール�
   assert.equal((await detail(db, owner, id)).version, 2);
   await share(true);
   assert.equal((await reply()).version, 3);
+});
+
+test("ペンだけでも修正を依頼でき、線の数・合計点数・座標を検証する", async t => {
+  const { db, ai, id, reply, image, share } = await setup(t);
+  const send = (strokes: unknown) => reply({ revisionImage: { ...image, marks: { ...marks, circles: [], strokes } } });
+  const dot = [[31, 19]];
+  for (const invalid of [null, {}, [], [[]], [[1]], [[[1]]], [[[1, 2, 3]]], [[[0, -1]]], [[[1.5, 2]]],
+    [[[32, 0]]], [[[0, 20]]], Array(65).fill(dot), [dot, Array(2048).fill([0, 1])]]) {
+    await assert.rejects(send(invalid), { status: 400 });
+  }
+  const strokes = Array(64).fill(Array(32).fill([31, 19]));
+  await send(strokes);
+  const read = async () => (await detail(db, ai, id)).events.at(-1)?.revisionImage;
+  assert.deepEqual((await read())?.marks, { ...marks, circles: [], strokes });
+  await share(false);
+  assert.equal(await read(), undefined);
+});
+
+test("丸印のみの既存データを再移行しても保持し、空の書き込みを DB で拒否する", async t => {
+  const { sqlite, db, ai, id, reply } = await setup(t);
+  await reply();
+  sqlite.exec("DELETE FROM taka_migration WHERE name='0049_revision_pen'");
+  migrateDomain(sqlite);
+  assert.deepEqual((await detail(db, ai, id)).events.at(-1)?.revisionImage?.marks, marks);
+  for (const invalid of [{}, { circles: [], strokes: [] }, { circles: [], strokes: Array(65).fill([[0, 0]]) }]) {
+    assert.throws(() => sqlite.prepare("UPDATE revision_image SET marks=?").run(JSON.stringify(invalid)), /revision_image_marks/);
+  }
 });

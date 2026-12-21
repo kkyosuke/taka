@@ -641,45 +641,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   animation:hayate-paper .13s .19s backwards ease-out;
 }
 @keyframes hayate-paper { from { opacity:0; } }
-.hayate-markup {
-  width:min(94vw,720px); max-width:none; max-height:96dvh; margin:auto;
-  padding:14px; border:0; border-radius:20px; background:var(--surface,#f7faff); color:var(--bright,#132f60);
-}
-.hayate-markup::backdrop { background:#091935c9; }
-.hayate-markup h2 { margin:0; font-size:18px; }
-.hayate-markup p { margin:4px 0; font-size:14px; }
-.hayate-markup canvas {
-  display:block; margin:14px auto; max-width:100%; max-height:max(90px,calc(94dvh - 230px));
-  background:white; box-shadow:0 1px 8px #14356820; touch-action:none; cursor:crosshair;
-}
-.hayate-markup div { display:flex; flex-wrap:wrap; gap:6px; }
-.hayate-markup button {
-  touch-action:manipulation;
-  min-height:44px; flex:auto; border-radius:12px; padding:6px;
-  font-size:14px; font-weight:bold; background:#e4edff; color:#174293;
-}
-.hayate-markup .hayate-markup-tools { align-items:center; justify-content:center; margin-top:8px; }
-.hayate-markup h2 { text-align:center; font-size:16px; }
-.hayate-markup p { text-align:center; font-size:13px; min-height:1.5em; }
-.hayate-markup .hayate-markup-tools button:nth-child(3) { margin-inline-start:12px; }
-.hayate-markup-tools button { flex:none; width:44px; display:grid; place-items:center; }
-.hayate-markup-tools svg {
-  width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;
-}
-.hayate-markup [aria-pressed=true], .hayate-markup div:last-child button:last-child { background:#1555ca; color:white; }
-.hayate-markup button:disabled { opacity:.5; }
 .hayate-mark-button:disabled svg { display:none; }
-
-@media (min-width:680px) and (orientation:landscape) {
-  .hayate-markup[open] {
-    display:grid; grid-template-columns:minmax(0,1fr) 52px;
-    gap:6px; align-items:center;
-  }
-  .hayate-markup > :not(canvas,.hayate-markup-tools) { grid-column:1/-1; }
-  .hayate-markup .hayate-markup-tools { grid-column:2; grid-row:3; margin:0; }
-  .hayate-markup .hayate-markup-tools button:nth-child(3) { margin-inline-start:0; }
-  .hayate-markup canvas { grid-row:3; margin-block:4px; max-height:max(140px,calc(94dvh - 170px)); }
-}
 .hayate-ask[data-fitting]:not([data-conversation]) {
   padding-bottom:max(var(--ask-gap-bottom),env(safe-area-inset-bottom));
 }

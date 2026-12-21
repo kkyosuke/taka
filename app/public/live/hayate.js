@@ -389,8 +389,8 @@ async function prepareHayateImage(file, media, name) {
   if (!width || !height || width > 8192 || height > 8192 || width * height > 16000000) throw new Error();
   // Match the existing task attachment API. Resize locally so a typical phone
   // screenshot fits without relaxing server limits or sending the original.
-  const maxBytes = 512 * 1024;
-  const scale = Math.min(1, 2048 / Math.max(width,height), Math.sqrt(1000000 / (width * height)));
+  const maxBytes = attachmentLimits.bytes;
+  const scale = previewScale(width, height);
   const decoded = await createImageBitmap(file);
   try {
     if (file.size <= maxBytes && scale === 1) return { file, media, name };
@@ -416,133 +416,6 @@ async function prepareHayateImage(file, media, name) {
   }
 }
 
-// Work on a canvas copy. The draft changes only after encoding succeeds.
-function openHayateMarkup(image, prepared, commit) {
-  const editor = document.createElement("dialog");
-  editor.className = "hayate-markup";
-  editor.setAttribute("aria-label", "画像に書き込む");
-  editor.innerHTML = `<h2>画像に書き込む</h2>
-    <div class="hayate-markup-tools" role="group" aria-label="描画ツール">
-      <button type="button" aria-label="ペン" aria-pressed="true">${actionIcons.edit}</button>
-      <button type="button" aria-label="丸" aria-pressed="false">${icon("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0")}</button>
-      <button type="button" aria-label="取り消す" disabled>${icon("M9 5l-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2")}</button>
-      <button type="button" aria-label="やり直す" disabled>${icon("M15 5l6 6-6 6M20 11H10a6 6 0 0 0-6 6v2")}</button>
-    </div>
-    <p>指やマウスで線を描けます</p>
-    <canvas aria-label="赤いペンで手描き"></canvas>
-    <p role="alert" hidden></p>
-    <div><button type="button" autofocus>キャンセル</button>
-      <button type="button" disabled>反映</button></div>`;
-  const [pen, circle, undo, redo, cancel, apply] = editor.querySelectorAll("button");
-  const error = editor.querySelector("[role=alert]");
-  const canvas = editor.querySelector("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const ctx = canvas.getContext("2d");
-  ctx.strokeStyle = "#ed2540";
-  ctx.lineWidth = Math.max(2, Math.min(canvas.width, canvas.height) / 80);
-  ctx.lineCap = ctx.lineJoin = "round";
-  const strokes = [], undone = [];
-  let active = null, last, saving = false, round = false;
-  function tool(useCircle) {
-    if (active !== null || saving) return;
-    round = useCircle;
-    pen.setAttribute("aria-pressed", String(!round));
-    circle.setAttribute("aria-pressed", String(round));
-    editor.querySelector("p").textContent = round ? "タップで丸を付け、ドラッグで大きさを指定" : "指やマウスで線を描けます";
-    canvas.setAttribute("aria-label", round ? "赤い丸を描く" : "赤いペンで手描き");
-  }
-  pen.onclick = () => tool(false);
-  circle.onclick = () => tool(true);
-  function drawCircle(radius) {
-    const path = new Path2D();
-    path.arc(...last, Math.max(radius, Math.min(canvas.width,canvas.height) * .075), 0, 2 * Math.PI);
-    strokes[strokes.length - 1] = path;
-    redraw();
-  }
-  function sync() {
-    undo.disabled = apply.disabled = saving || active !== null || !strokes.length;
-    redo.disabled = saving || active !== null || !undone.length;
-  }
-  function redraw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0);
-    for (const stroke of strokes) ctx.stroke(stroke);
-    sync();
-  }
-  function point(event) {
-    const rect = canvas.getBoundingClientRect();
-    return [(event.clientX - rect.left) * canvas.width / rect.width,
-      (event.clientY - rect.top) * canvas.height / rect.height];
-  }
-  // Keep a drawn gesture from suppressing the next tap as a fling.
-  canvas.addEventListener("touchstart", event => event.preventDefault(), { passive:false });
-  canvas.onpointerdown = event => {
-    if (saving || active !== null || event.button !== 0 || !event.isPrimary) return;
-    canvas.setPointerCapture(event.pointerId);
-    active = event.pointerId;
-    const path = new Path2D();
-    const [x, y] = point(event);
-    last = [x, y];
-    path.moveTo(x, y);
-    path.lineTo(x + .01, y);
-    strokes.push(path);
-    if (round) return drawCircle(0);
-    ctx.stroke(path);
-    sync();
-  };
-  canvas.onpointermove = event => {
-    if (event.pointerId !== active) return;
-    const next = point(event);
-    if (round) return drawCircle(Math.hypot(next[0] - last[0], next[1] - last[1]));
-    strokes.at(-1).lineTo(...next);
-    ctx.beginPath();
-    ctx.moveTo(...last);
-    ctx.lineTo(...next);
-    ctx.stroke();
-    last = next;
-  };
-  canvas.onpointerup = event => {
-    if (event.pointerId !== active) return;
-    active = null;
-    undone.length = 0;
-    redraw();
-  };
-  canvas.onlostpointercapture = canvas.onpointercancel = event => {
-    if (event.pointerId !== active) return;
-    active = null;
-    strokes.pop();
-    redraw();
-  };
-  undo.onclick = () => { undone.push(strokes.pop()); redraw(); };
-  redo.onclick = () => { strokes.push(undone.pop()); redraw(); };
-  cancel.onclick = () => editor.close();
-  editor.onclose = () => editor.remove();
-  apply.onclick = async () => {
-    saving = true;
-    sync();
-    try {
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, prepared.media, .92));
-      if (!blob || blob.type !== prepared.media) throw new Error();
-      const file = new File([blob], prepared.name, { type:blob.type });
-      const next = await prepareHayateImage(file, file.type, file.name);
-      const url = await hayatePreviewUrl(next);
-      if (!editor.open) return;
-      commit(next, url);
-      editor.close();
-    } catch {
-      error.textContent = "反映できませんでした。元の画像は変更されていません。";
-      error.hidden = false;
-      saving = false;
-      sync();
-    }
-  };
-  redraw();
-  document.body.append(editor);
-  editor.showModal();
-  return editor;
-}
-
 function hayatePreviewUrl({ file, media }) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -561,6 +434,7 @@ function hayateAttachmentDraft(form) {
   const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
+  const notes = imageEditor.notes();
   let locked = false, closed = false, editor;
   function fail(message = "") {
     error.textContent = message;
@@ -577,7 +451,11 @@ function hayateAttachmentDraft(form) {
   }
   const attached = () => candidates().filter(item => item.included);
   const pending = () => attached().filter(item => !item.sent && !item.attempted);
+  function syncNotes() {
+    if (!closed && !locked) notes.update(field, pending().map(item => item.history), { restore:true });
+  }
   function syncList() {
+    syncNotes();
     list.hidden = items.every(item => item.row.hidden);
     changed();
   }
@@ -663,9 +541,12 @@ function hayateAttachmentDraft(form) {
       toggle.onclick = () => {
         if (closed || locked) return;
         setIncluded(item, !item.included);
+        syncNotes();
         changed();
         toggle.focus({ preventScroll:true });
       };
+      // Reopen against the first prepared image to avoid baking edits into later edits.
+      let original;
       function preview(prepared, url) {
         item.url = url;
         item.sent = false;
@@ -682,17 +563,34 @@ function hayateAttachmentDraft(form) {
           edit.disabled = locked || item.attempted;
         };
         image.src = url;
-        edit.onclick = () => {
-          edit.focus({ preventScroll:true });
-          editor = openHayateMarkup(image, prepared, (next, nextUrl) => {
-            if (closed || locked || !row.isConnected) return;
-            item.ready = Promise.resolve(next);
-            setIncluded(item, true);
-            preview(next, nextUrl);
-            changed();
-          });
-        };
       }
+      edit.onclick = () => {
+        edit.focus({ preventScroll:true });
+        notes.read(field);
+        const dialog = imageEditor.open({
+          name:original.prepared.name, source:original.url, history:item.history, initialTool:"pen",
+          async apply({ canvas, history:updated }) {
+            let { prepared, url } = original;
+            if (updated.steps.length) {
+              const blob = await new Promise(resolve => canvas.toBlob(resolve, prepared.media, .92));
+              if (!blob || blob.type !== prepared.media) throw new Error();
+              const file = new File([blob], prepared.name, { type:blob.type });
+              prepared = await prepareHayateImage(file, file.type, file.name);
+              url = await hayatePreviewUrl(prepared);
+            }
+            if (!dialog.open || closed || locked || item.attempted || !row.isConnected) return false;
+            const active = candidates().filter(entry => entry === item || (entry.included && !entry.sent && !entry.attempted));
+            notes.update(field, active.map(entry => entry === item ? updated : entry.history));
+            item.history = updated;
+            item.ready = Promise.resolve(prepared);
+            setIncluded(item, true);
+            preview(prepared, url);
+            changed();
+          },
+        });
+        editor = dialog;
+        dialog.addEventListener("close", () => { if (editor === dialog) editor = null; }, { once:true });
+      };
       button.onclick = () => {
         if (locked) return;
         remove(item);
@@ -706,6 +604,7 @@ function hayateAttachmentDraft(form) {
       item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
         const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
+        original = { prepared, url };
         preview(prepared, url);
         return prepared;
       }).catch(() => {
@@ -716,6 +615,7 @@ function hayateAttachmentDraft(form) {
         return null;
       });
     }
+    syncNotes();
     changed();
   }
   pick.onclick = () => select.click();
@@ -751,6 +651,7 @@ function hayateAttachmentDraft(form) {
       }));
     },
     sent(selected, tool) {
+      notes.forget();
       if (selected.length) keepCandidates();
       for (const item of selected) {
         item.sent = true;

@@ -98,7 +98,7 @@ async function showArtifacts(button) {
   const annotate = document.createElement("button");
   annotate.type = "button";
   annotate.className = "detail-utility-action revision-start";
-  const annotationLabel = icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z") + "丸印で修正を依頼";
+  const annotationLabel = actionIcons.edit + "修正箇所を書き込む";
   annotate.onclick = () => revisionImages.edit(form, files[list.selectedIndex], box);
   const actions = document.createElement("div");
   actions.className = "artifact-actions";
@@ -133,7 +133,7 @@ async function showArtifacts(button) {
     const file = files[list.selectedIndex];
     annotate.hidden = !before.hidden || !revisionImages.canEdit(form) || file.media === "text/html";
     annotate.disabled = !file.shared;
-    annotate.innerHTML = file.shared ? annotationLabel : "担当 AI に画像を共有すると丸印を付けられます";
+    annotate.innerHTML = file.shared ? annotationLabel : "担当 AI に画像を共有すると書き込めます";
     if (before.hidden) {
       preview.replaceChildren(previewElement(file, base + "/" + encodeURIComponent(file.id)));
       return;

@@ -220,7 +220,7 @@ ${filterCss}</style>`)
       <script type="module" src="/live/release-notice.js"></script>` : ""}
       <script type="module" src="/live/install.js"></script></head>`,
   )
-  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/live/todo-send-swipe.js"></script><script src="/live/board-tab-swipe.js"></script><script src="/demo/app.js">')
+  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/image-editor.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/live/todo-send-swipe.js"></script><script src="/live/board-tab-swipe.js"></script><script src="/demo/app.js">')
   .replace('<script src="/demo/data.js">', '<script src="/live/board.bundle.js"></script><script src="/live/model.js">')
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
@@ -260,7 +260,7 @@ ${filterCss}</style>`)
   .replace("<body data-authenticated>", () => `<body data-authenticated>
 ${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.bundle.js"></script>`)
   .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />')
-  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><script src="/live/ambience.js" defer></script></head>')
+  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><link rel="stylesheet" href="/live/image-editor.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
     '<script src="/demo/app.js">',
     '<script src="/live/mobile-sky.js"></script><script src="/live/settings-landing.js"></script><script src="/demo/app.js">',

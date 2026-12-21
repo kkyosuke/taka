@@ -297,6 +297,6 @@ Bun ワークスペースの [@taka/mcp](../mcp/src/server.ts) は公式 TypeScr
 
 静的 HTML は本文、見出し、箇条書き、表などを抽出し、TAKA の書式で安全に表示する。送信元のスクリプトや CSS は使えない。デザインを確認してほしいときは PNG または JPEG も提出する。画像は一辺2,048ピクセル以内かつ100万画素以内で、PNG は非インターレースに限る。
 
-画像の修正依頼では、`get_task` の `events` で該当する返信の `reviewDecision` が `request_changes` か確認する。`revisionImage` があれば、同じタスクの `get_attachment` に `attachment_id` としてその `attachmentId` を渡す。同名の再提出があっても指定された版を使う。`marks.width` × `marks.height` の画像に対し、`marks.circles` の配列順が丸印の番号（1〜20）になる。中心 (x, y) は左上原点で右・下が正、半径は `radius`、単位はピクセル。番号と返信本文を照らし合わせて修正する。画像の共有解除、一時停止、担当変更などで画像を取得できない場合は丸印の情報も返らない。
+画像の修正依頼では、`get_task` の `events` で該当する返信の `reviewDecision` が `request_changes` か確認する。`revisionImage` があれば、同じタスクの `get_attachment` に `attachment_id` としてその `attachmentId` を渡す。同名の再提出があっても指定された版を使う。`marks.width` × `marks.height` の画像に対し、`marks.circles` の配列順が丸印の番号（1〜20）になる。中心 (x, y) は左上原点で右・下が正、半径は `radius`、単位はピクセル。`marks.strokes` があれば線ごとに `[x, y]` を順に結んで読む。ペンだけの指示では `marks.circles` は空配列になる。書き込みと返信本文を照らし合わせて修正する。画像の共有解除、一時停止、担当変更などで画像を取得できない場合は書き込みの情報も返らない。
 
 タスク番号から開くには `get_task({ "task_number": 103 })` を使います。更新は返されたIDと最新版で行います。

@@ -2,11 +2,10 @@ import { Buffer } from "node:buffer";
 import { decode, encode } from "@jimp/jpeg-js";
 import { PNG } from "pngjs";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
+import { attachmentLimits } from "../../shared/attachments.ts";
 import { TaskError } from "../tasks/validation.ts";
 
-export const MAX_ATTACHMENT_BYTES = 512 * 1024;
-const MAX_PIXELS = 1_000_000;
-const MAX_SIDE = 2048;
+export const MAX_ATTACHMENT_BYTES = attachmentLimits.bytes;
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 export const mediaTypes = ["image/png", "image/jpeg", "text/html"] as const;
 export type MediaType = typeof mediaTypes[number];
@@ -41,7 +40,7 @@ pre,table{max-width:100%;overflow:auto}pre{white-space:pre-wrap}table{border-col
 </style><body>`;
 
 function boundedImage(width: number, height: number) {
-  if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS)
+  if (width < 1 || height < 1 || Math.max(width, height) > attachmentLimits.side || width * height > attachmentLimits.pixels)
     throw new Error("Image dimensions exceed preview limits");
 }
 

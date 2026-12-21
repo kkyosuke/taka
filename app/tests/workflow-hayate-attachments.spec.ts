@@ -81,7 +81,8 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   const preview = dialog.getByRole("button", { name:"架空の通知画面.jpg に書き込む" });
   const before = await preview.locator("img").getAttribute("src");
   await preview.click();
-  const canvas = page.locator(".hayate-markup canvas");
+  const canvas = page.locator(".image-editor canvas");
+  await expect(canvas).toBeVisible();
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + 15, box.y + 20);
   await page.mouse.down();
@@ -198,6 +199,7 @@ test.describe("Todo の画像に手描き", () => {
     const apply = editor.getByRole("button",{name:"反映",exact:true});
     const session = await page.context().newCDPSession(page);
     async function circle() {
+      await expect(canvas).toBeVisible();
       const box = (await canvas.boundingBox())!;
       for (let i=0; i<=32; i++) {
         const angle = i * Math.PI / 16;
@@ -210,7 +212,7 @@ test.describe("Todo の画像に手描き", () => {
     }
     await edit.tap();
     await expect(apply).toBeDisabled();
-    await editor.getByRole("button",{name:"丸",exact:true}).tap();
+    await editor.getByRole("button",{name:"丸印",exact:true}).tap();
     await canvas.tap();
     await expect(apply).toBeEnabled();
     await editor.getByRole("button",{name:"取り消す"}).tap();
@@ -218,6 +220,33 @@ test.describe("Todo の画像に手描き", () => {
     await editor.getByRole("button",{name:"やり直す"}).tap();
     await expect(apply).toBeEnabled();
     await capture(page,"circle-"+width);
+    await editor.getByRole("button",{name:"①にメモ"}).tap();
+    await editor.getByRole("textbox").fill("見出しを変更");
+    await capture(page,"memo-"+width);
+    await editor.getByRole("button",{name:"完了",exact:true}).tap();
+    await apply.tap();
+    await expect(field).toHaveValue("この部分を直したい\n① 見出しを変更");
+    if (width === 390) {
+      const second = { name:"別案.png", mimeType:"image/png", buffer:Buffer.from(png.split(",")[1],"base64") };
+      await chat.locator(".hayate-attach-input").setInputFiles(second);
+      await expect(field).toHaveValue("この部分を直したい\n画像1 ① 見出しを変更");
+      await chat.getByRole("button",{name:"別案.png に書き込む"}).tap();
+      await editor.getByRole("button",{name:"丸印",exact:true}).tap();
+      await canvas.tap();
+      await editor.getByRole("button",{name:"①にメモ"}).tap();
+      await editor.getByRole("textbox").fill("余白を詰める");
+      await apply.tap();
+      await expect(field).toHaveValue("この部分を直したい\n画像1 ① 見出しを変更\n画像2 ① 余白を詰める");
+      await chat.getByRole("button",{name:"別案.png を添付から外す"}).tap();
+      await expect(field).toHaveValue("この部分を直したい\n① 見出しを変更");
+    }
+    await edit.tap();
+    await editor.getByRole("button",{name:"取り消す"}).tap();
+    await apply.tap();
+    await expect(field).toHaveValue("この部分を直したい");
+    await expect(edit.locator("img")).toHaveAttribute("src",original!);
+    await edit.tap();
+    await canvas.tap();
     await editor.getByRole("button",{name:"取り消す"}).tap();
     await editor.getByRole("button",{name:"ペン",exact:true}).tap();
     await circle();
@@ -229,6 +258,7 @@ test.describe("Todo の画像に手描き", () => {
     await expect(editor).toBeHidden();
     await expect(edit.locator("img")).toHaveAttribute("src",original!);
     await edit.tap();
+    await editor.getByRole("button",{name:"ペン",exact:true}).tap();
     await circle();
     await capture(page,"draw-" + width);
     await apply.tap();
@@ -238,11 +268,30 @@ test.describe("Todo の画像に手描き", () => {
     await expect(field).not.toBeFocused();
     await capture(page,"applied-" + width);
     await edit.tap();
-    const red = await canvas.evaluate(el => {
+    const red = () => canvas.evaluate(el => {
       const pixels = (el as HTMLCanvasElement).getContext("2d")!.getImageData(360,440,12,16).data;
       return pixels.some((v,i) => i%4===0 && v>200 && pixels[i+1]<100);
     });
-    expect(red).toBe(true);
+    await expect(editor.locator("textarea")).toHaveCount(0);
+    await expect(canvas).toBeVisible();
+    expect(await red()).toBe(true);
+    const compare = editor.locator("[data-compare]");
+    await compare.focus();
+    await page.keyboard.down("Space");
+    expect(await red()).toBe(false);
+    await page.keyboard.up("Space");
+    expect(await red()).toBe(true);
+    await editor.getByRole("button",{name:"取り消す"}).tap();
+    expect(await red()).toBe(false);
+    await expect(apply).toBeEnabled();
+    await editor.getByRole("button",{name:"やり直す"}).tap();
+    expect(await red()).toBe(true);
+    await expect(apply).toBeDisabled();
+    await page.setViewportSize({ width:844,height:390 });
+    await expect(canvas).toBeInViewport({ ratio:1 });
+    await expect(apply).toBeInViewport({ ratio:1 });
+    await capture(page, "draw-landscape-" + width);
+    await page.setViewportSize({ width,height:width === 320 ? 568 : 844 });
     await page.keyboard.press("Escape");
     await expect(editor).toBeHidden();
     await expect(chat).toBeVisible();
