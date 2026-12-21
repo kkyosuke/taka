@@ -100,6 +100,41 @@ test("音声認識の結果を編集してから質問できる",async ({page})=
   await expect(dialog).toHaveCount(0);
 });
 
+test("タスク案はタイトル、概要、確認の順に読み、スマホとPCで三つの操作を選べる", async ({page}, info) => {
+  await setup(page, "hayate-draft-card");
+  await stubHayate(page, () => call("propose_task", {
+    title: "通知設定に通知音の選択を追加",
+    description: "通知設定画面で、利用者が通知音を選べるようにする。",
+  }));
+  await page.setViewportSize({width:1280,height:860});
+  await page.goto("/?draft-card#tasks");
+  await openHayateShortcut(page);
+  const dialog = page.locator(".hayate-ask");
+  const input = dialog.locator("form textarea");
+  await input.fill("通知設定で音を選べるようにして");
+  await input.press("Enter");
+  const card = dialog.locator(".hayate-task-confirm");
+  await expect(card.locator("dd")).toHaveText(["通知設定に通知音の選択を追加","通知設定画面で、利用者が通知音を選べるようにする。"]);
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:860});
+    const title = await card.locator("dd").first().boundingBox();
+    const question = await card.getByRole("heading").boundingBox();
+    expect(title!.y).toBeLessThan(question!.y);
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    for (const name of ["タスクを作成","内容を直す","今回は作らない"]) {
+      const button = card.getByRole("button",{name,exact:true});
+      await readable(button);
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await card.screenshot({path:info.outputPath("proposal-" + width + ".png"),animations:"disabled"});
+  }
+  await card.getByRole("button",{name:"内容を直す"}).click();
+  await expect(card.getByRole("heading")).toBeHidden();
+  await expect(card.getByLabel("タイトル")).toBeFocused();
+  await card.getByRole("button",{name:"変更を確認"}).click();
+  await expect(card.getByRole("heading")).toBeVisible();
+});
+
 test("10往復前からの話を参照し、検索、選択、修正、作成後の会話を続けて閉じる", async ({page}) => {
   const { ask } = await setup(page, "hayate-tools");
   await ask("公開資料");

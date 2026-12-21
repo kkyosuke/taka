@@ -21,20 +21,24 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     const text = "タイトル：" + title + "\n概要：" + description;
     const card = document.createElement("div");
     card.className = "hayate-task-confirm";
-    card.innerHTML = `<h3>この内容でタスクを作成しますか？</h3>
+    card.innerHTML = `<div class="hayate-proposal-label">
+        ${icon("M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5")}タスク案
+      </div>
       <dl class="hayate-task-snapshot">
-        <dt>タイトル</dt><dd></dd>
+        <dt class="hayate-title-label">タイトル</dt><dd></dd>
         <dt>概要</dt><dd></dd>
       </dl>
+      <h3 class="hayate-proposal-question">この内容でタスクを作成しますか？</h3>
       <div class="hayate-task-choices">
-        <button type="button">タスクを作成</button>
-        <button type="button">内容を直す</button>
+        <button type="button">${actionIcons.add}タスクを作成</button>
+        <button type="button">${actionIcons.edit}内容を直す</button>
         <button type="button">今回は作らない</button>
       </div><p role="status" hidden></p>`;
     const snapshot = offer = { text, turn };
     attachmentNote = document.createElement("p");
     attachmentNote.className = "hayate-task-attachment-note";
-    card.querySelector(".hayate-task-choices").before(attachmentNote);
+    const question = card.querySelector(".hayate-proposal-question");
+    question.before(attachmentNote);
     const brief = card.querySelector(".hayate-task-snapshot");
     const [heading, overview] = brief.querySelectorAll("dd");
     heading.textContent = title;
@@ -71,7 +75,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
       titleField.value = title;
       descriptionField.value = description;
       brief.replaceWith(editor);
-      status.hidden = create.hidden = true;
+      status.hidden = create.hidden = question.hidden = true;
       edit.textContent = "変更を確認";
       editor.oninput = () => { edit.disabled = !titleField.value.trim() || !descriptionField.value.trim(); };
       edit.onclick = () => {
