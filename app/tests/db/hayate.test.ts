@@ -5,6 +5,21 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const source = readFileSync("public/live/hayate.js", "utf8");
+test("返答への飛行は前の返答から始まり、余った幅だけ使って最新の左端に着地する", () => {
+  const route = runInNewContext(source + "\nhayateReplyPath");
+  for (const [space, expected] of [[-10,0], [0,0], [14,14], [300,44]]) {
+    const points: { x: number; y: number }[] = route(160, space);
+    assert.equal(points[0].y, -160);
+    assert.equal(points[0].x, 0);
+    assert.equal(points.at(-1)?.x, 0);
+    assert.equal(points.at(-1)?.y, 0);
+    assert.equal(Math.max(...points.map(p => p.x)), expected);
+    assert.ok(points.every(p => p.y >= -80 || p.x === 0));
+  }
+  assert.equal(route(0, 60).length, 0);
+  assert.equal(route(-10, 60).length, 0);
+});
+
 const query = (data: Parameters<typeof hayateGroups>[0], key: keyof ReturnType<typeof hayateGroups>) => hayateGroups(data)[key];
 test("昨夜はJST18時以上6時未満、回答後は人の判断に含めない", () => {
   const data = { today: "2026-12-21", tasks: [

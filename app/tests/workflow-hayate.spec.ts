@@ -560,4 +560,8 @@ test("回答中の連打は送信を重ねず、失敗した質問は再試行�
   await submit.click();
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
   expect(sent.map(row => row.question)).toEqual(["こんにちは"]);
+  await expect(dialog.locator(".hayate-chat-history")).toBeEmpty();
+  await expect(dialog.locator(".hayate-current .ask-sky")).toHaveCount(1);
+  expect(await dialog.evaluate(el => el.getAnimations({subtree:true})
+    .filter(a => a.id === "hayate-reply-flight"))).toHaveLength(0);
 });

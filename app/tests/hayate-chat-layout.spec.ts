@@ -8,7 +8,7 @@ test.beforeEach(async ({page}) => { await stubHayate(page); });
 
 test.use({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true });
 
-test("最初の送信で相棒が上へ移動し、履歴だけがスクロールする", async ({ page }, info) => {
+test("最初の送信で相棒が返答の左に移動し、履歴だけがスクロールする", async ({ page }, info) => {
   await setup(page, "hayate-scroll-chat");
   await page.goto("/#todo");
   await openHayateShortcut(page);
@@ -16,7 +16,8 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   const pane = dialog.getByRole("region", { name: "会話の履歴" });
   const input = dialog.getByRole("textbox");
   const bird = dialog.locator(".ask-sky img");
-  const before = (await bird.boundingBox())!;
+  const infoButton = dialog.getByLabel("送信データについて", {exact:true});
+  const before = (await infoButton.boundingBox())!;
   await input.fill("こんにちは");
   await expect(dialog).not.toHaveAttribute("data-conversation");
   await expect(pane).toBeHidden();
@@ -29,8 +30,17 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await expect(dialog).toHaveAttribute("data-conversation", "");
   await expect(pane).toBeVisible();
   await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは");
-  await expect.poll(async () => (await bird.boundingBox())!.height).toBeLessThan(50);
-  expect((await bird.boundingBox())!.y).toBeLessThan(before.y);
+  await expect(pane.locator(".ask-sky")).toBeVisible();
+  expect((await bird.boundingBox())!.height).toBeLessThan(50);
+  const first = (await pane.locator(".hayate-answer").boundingBox())!;
+  const landed = (await bird.boundingBox())!;
+  expect(landed.x+landed.width).toBeLessThan(first.x);
+  expect(Math.abs(landed.y-first.y)).toBeLessThan(5);
+  expect((await infoButton.boundingBox())!.x).toBe(before.x);
+  expect(before.x).toBeLessThan(30);
+  await infoButton.click();
+  await expect(dialog.locator(".ask-data-info-panel")).toBeInViewport({ratio:1});
+  await infoButton.click();
   for (const text of Array.from({ length: 9 }, (_, i) => i % 2 ? "ありがとう" : "何ができるの？")) {
     await input.fill(text);
     await expect(pane.getByText("こんにちは", { exact:true })).toBeVisible();
@@ -91,6 +101,9 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   expect(await pane.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   await pane.evaluate(el => { el.scrollTop = 0; });
   await expect(pane.getByText("こんにちは", { exact:true })).toBeInViewport();
+  await expect(bird).not.toBeInViewport();
+  await expect(pane.locator(".hayate-chat-history .ask-sky")).toHaveCount(0);
+  expect((await infoButton.boundingBox())!.x).toBe(before.x);
   expect((await input.boundingBox())!.y).toBeGreaterThan((await pane.boundingBox())!.y);
   if (process.env.TAKA_SCREENSHOTS) {
     await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
@@ -112,6 +125,85 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await expect(pane).toBeVisible();
   await expect(pane.locator(".hayate-chat-history")).toBeEmpty();
   expect(await bird.evaluate(el => el.getAnimations().some(a => a.id === "hayate-chat-shift"))).toBe(false);
+});
+
+test("前の返答から星を残して飛び、最新の返答の横に1体だけ着地する", async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark"})));
+  await setup(page, "hayate-reply-flight");
+  await page.goto("/?reply-flight#tasks");
+  const dialog = await openHayate(page, false);
+  const input = dialog.getByRole("textbox");
+  const info = dialog.getByLabel("送信データについて", {exact:true});
+  const before = await info.boundingBox();
+  const sky = dialog.locator(".hayate-current .ask-sky");
+  const history = dialog.locator(".hayate-chat-history");
+  const reply = dialog.locator(".hayate-answer");
+  const send = async (text:string) => {
+    await input.fill(text);
+    const flights = await dialog.evaluate(el => {
+      el.querySelector("form")!.requestSubmit();
+      const moves = el.getAnimations({subtree:true}).filter(a => !(a instanceof CSSAnimation));
+      for (const motion of moves) motion.pause();
+      return moves.filter(a => a.id === "hayate-reply-flight").length;
+    });
+    await confirmAsk(dialog);
+    return flights;
+  };
+  const frame = (time:number|null) => dialog.evaluate((el, time) => {
+    for (const motion of el.getAnimations({subtree:true})) {
+      if (motion instanceof CSSAnimation) continue;
+      if (time === null) motion.finish();
+      else motion.currentTime = time;
+    }
+  }, time);
+  expect(await send("こんにちは")).toBe(0);
+  await frame(null);
+  await expect(sky).toBeVisible();
+  const first = (await reply.boundingBox())!;
+  expect(await send("何ができるの？")).toBe(1);
+  await frame(0);
+  const old = (await history.locator(".hayate-chat-reply").boundingBox())!;
+  expect(old).toEqual(first);
+  expect((await sky.boundingBox())!.y).toBeCloseTo(old.y, 0);
+  await frame(580);
+  await expect(sky.locator(".ask-profile")).toHaveCSS("opacity","1");
+  await expect(sky.locator("img")).toHaveCSS("opacity","0");
+  const mid = (await sky.boundingBox())!;
+  const latest = (await reply.boundingBox())!;
+  expect(mid.y).toBeGreaterThan(old.y + old.height);
+  expect(mid.y).toBeLessThan(latest.y);
+  expect(mid.x + mid.width).toBeLessThan((await dialog.locator("section > .hayate-chat-prompt").boundingBox())!.x);
+  const stars = dialog.locator(".reply-stars i");
+  await expect(stars.first()).not.toHaveCSS("opacity","0");
+  await capture(page,"reply-in-flight","allow");
+  await frame(null);
+  await expect(sky.locator("img")).toHaveCSS("opacity","1");
+  await expect(sky.locator(".ask-profile")).toHaveCSS("opacity","0");
+  expect((await sky.boundingBox())!.y).toBeCloseTo(latest.y,0);
+  expect(latest.x).toBe(first.x);
+  expect(await info.boundingBox()).toEqual(before);
+  expect(await send("来週の案内を準備したい")).toBe(1);
+  await frame(520);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await expect.poll(() => sky.evaluate(el => el.getAnimations({subtree:true}).length)).toBe(0);
+  expect(await stars.evaluateAll(nodes => nodes.every(n => getComputedStyle(n).opacity === "0"))).toBe(true);
+  await expect(dialog.locator(".ask-sky")).toHaveCount(1);
+  await expect(history.locator(".ask-sky, .reply-stars")).toHaveCount(0);
+  await expect(reply.getByRole("button",{name:/タスク案を確認/})).toBeVisible();
+  for (const width of [390,320,1280]) {
+    await page.setViewportSize({width,height:844});
+    const target = (await reply.boundingBox())!;
+    const bird = (await sky.boundingBox())!;
+    expect(bird.y).toBeCloseTo(target.y,0);
+    expect(bird.x + bird.width).toBeLessThan(target.x);
+    expect(await dialog.locator("section").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await capture(page,"reply-landed-"+width);
+  }
+  expect(await send("ありがとう")).toBe(0);
+  await expect(history.locator("button, .ask-sky, dialog")).toHaveCount(0);
+  await expect(history).toContainText("来週の案内を準備");
+  await expect(reply).toContainText("どういたしまして");
 });
 
 test("初回はゆっくり移動し、回答中だけ相棒が首を傾げて星が光る。視差効果の軽減時は静止", async ({page})=>{
@@ -144,25 +236,28 @@ test("初回はゆっくり移動し、回答中だけ相棒が首を傾げて�
     expect(initial).toContainEqual({id:"hayate-chat-shift",duration:920});
     expect(initial).toHaveLength(3);
     await expect(wait).toHaveText("ハヤテが考えています");
-    await expect(wait.locator("img")).toHaveAttribute("src", "/brand/mascot.svg");
-    await expect(wait.locator("img")).toHaveAttribute("alt", "");
+    const bird=dialog.locator(".ask-sky img");
+    await expect(bird).toHaveAttribute("src", "/brand/mascot.svg");
+    await expect(bird).toHaveAttribute("alt", "");
+    await expect(wait.locator("img")).toHaveCount(0);
     await readable(wait.locator("b"));
     await expect(field).toHaveValue("");
     await expect(dialog.locator("form [type=submit]")).toBeDisabled();
     await expect(votes).toHaveCount(0);
     const moving=()=>wait.evaluate(el=>el.getAnimations({subtree:true}).length);
     await expect.poll(moving).toBeGreaterThanOrEqual(3);
-    await expect(wait.locator("img")).toHaveCSS("animation-name","hayate-ponder");
-    await expect(wait.locator(".thought-sky")).toHaveAttribute("aria-hidden","true");
+    await expect(bird).toHaveCSS("animation-name","hayate-ponder");
+    await expect(dialog.locator(".ask-sky")).toHaveAttribute("aria-hidden","true");
     await dialog.evaluate(el=>Promise.allSettled(el.getAnimations({subtree:true}).filter(a=>a.id.startsWith("hayate-chat-")).map(a=>a.finished)));
     const box=await wait.boundingBox();
     for (const ms of [0,1020]) {
-      await wait.evaluate((el,time)=>el.getAnimations({subtree:true}).forEach(a=>{a.pause();a.currentTime=time;}),ms);
+      await dialog.locator(".hayate-current").evaluate((el,time)=>el.getAnimations({subtree:true}).forEach(a=>{a.pause();a.currentTime=time;}),ms);
       expect(await wait.boundingBox()).toEqual(box);
       await capture(page,"thinking-"+ms,"allow");
     }
     await page.emulateMedia({reducedMotion:"reduce"});
     await expect.poll(moving).toBe(0);
+    await expect(bird).toHaveCSS("animation-name","none");
     await expect(wait).toBeVisible();
   } finally { release(); }
   await expect(wait).toHaveCount(0);
@@ -210,10 +305,11 @@ test("Todo長押しから開いた会話の回答待ちは選択中の相棒を�
     await dialog.locator("form [type=submit]").tap();
     await expect(wait).toHaveText("ナギが考えています");
     await expect(answer).toHaveAttribute("aria-live","polite");
-    const icon = wait.locator("img");
-    await expect(icon).toHaveAttribute("src","/brand/nagi.svg");
-    await expect(icon).toHaveAttribute("alt","");
-    await expect.poll(() => icon.evaluate(img => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBeGreaterThan(0);
+    const icon = dialog.locator(".hayate-current svg.ask-bird");
+    await expect(icon).toHaveAttribute("data-companion-id","nagi");
+    await expect(icon).toHaveAttribute("aria-hidden","true");
+    await expect(wait.locator("img")).toHaveCount(0);
+    await expect(dialog.locator(".ask-sky")).toHaveCount(1);
     await expect(wait.getByRole("img")).toHaveCount(0);
     await expect(wait).toMatchAriaSnapshot('- text: ナギが考えています');
     await readable(wait.locator("b"));

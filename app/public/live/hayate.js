@@ -142,18 +142,27 @@ function returnHayate(dialog, flight, home) {
     ...wings.map(([node, transform]) => node.animate([{ transform }, { transform: "rotate(0deg)" }], options))];
 }
 
-// Move the same companion from its rendered (object-fit:contain) position.
-// Keep the large pose for the first beat, then let the conversation rise behind it.
-function enterHayateChat(dialog, section, bird) {
+// Cross the scroll boundary only for the opening and return flights.
+function floatHayate(dialog, sky, target) {
+  const frame = dialog.getBoundingClientRect();
+  dialog.append(sky);
+  sky.style.left = target.left - frame.left + "px";
+  sky.style.top = target.top - frame.top + "px";
+}
+
+function enterHayateChat(dialog, section, sky, current) {
+  const bird = sky.querySelector("img, .ask-bird");
   const form = dialog.querySelector("form");
   const from = bird.getBoundingClientRect();
   const inputTop = form.getBoundingClientRect().top;
   dialog.dataset.conversation = "";
   dialog.classList.add("has-answer");
   section.hidden = false;
-  if (reducedMotion.matches) return;
+  section.scrollTop = section.scrollHeight;
+  if (reducedMotion.matches) return [];
+  floatHayate(dialog, sky, current.getBoundingClientRect());
   const to = bird.getBoundingClientRect();
-  if (!from.width || !from.height || !to.width || !to.height) return;
+  if (!from.width || !from.height || !to.width || !to.height) return [];
   const x = from.left + from.width / 2 - to.left - to.width / 2;
   const y = from.top + from.height / 2 - to.top - to.height / 2;
   const scale = Math.min(from.width / to.width, from.height / to.height);
@@ -174,32 +183,69 @@ function enterHayateChat(dialog, section, bird) {
     { transform:`translateY(${inputTop - form.getBoundingClientRect().top}px)` },
     { transform:"none" },
   ], { id:"hayate-chat-composer", duration:760, easing:"cubic-bezier(.4,0,.2,1)" });
-  // The media query in CSS cannot stop Web Animations already in flight.
-  const transition = [shift, reveal, composer];
-  const stop = () => transition.forEach(animation => animation.cancel());
-  reducedMotion.addEventListener("change", stop, { once: true });
-  Promise.allSettled(transition.map(animation => animation.finished)).then(() =>
-    reducedMotion.removeEventListener("change", stop),
-  );
+  return [shift, reveal, composer];
+}
+
+// Coordinates relative to the new reply. Stay in the gutter until the
+// previous bubble has cleared, then bank into space beside the question.
+function hayateReplyPath(distance, space) {
+  if (distance <= 0) return [];
+  const bend = Math.min(44, Math.max(0, space));
+  return [
+    { offset:0, x:0, y:-distance, angle:0, star:0 },
+    { offset:.12, x:0, y:-distance - 4, angle:14, star:1 },
+    { offset:.43, x:0, y:-Math.min(78, distance * .7), angle:42, star:.9 },
+    { offset:.61, x:bend, y:-Math.min(51, distance * .46), angle:8, star:.64 },
+    { offset:.78, x:0, y:-Math.min(35, distance * .32), angle:-5, star:0 },
+    { offset:.91, x:0, y:2, angle:0, star:0 },
+    { offset:1, x:0, y:0, angle:0, star:0 },
+  ];
+}
+
+function flyToHayateReply(section, sky, previous, prompt) {
+  if (!previous || reducedMotion.matches) return [];
+  const to = sky.getBoundingClientRect();
+  const distance = Math.min(to.top - previous.getBoundingClientRect().top, section.clientHeight);
+  const path = hayateReplyPath(distance, prompt.getBoundingClientRect().left - to.right - 8);
+  if (!path.length) return [];
+  const duration = 960;
+  const frames = path.map(({offset,x,y}) => ({
+    offset, transform:"translate(" + x + "px," + y + "px)", easing:"ease-in-out",
+  }));
+  const front = sky.querySelector("img, .ask-bird");
+  const profile = sky.querySelector(".ask-profile");
+  const turn = (rest, flying) => path.map(({offset}) => ({
+    offset, opacity:offset >= .12 && offset < .78 ? flying : rest, easing:"steps(1,end)",
+  }));
+  const animations = [
+    sky.animate(frames, {id:"hayate-reply-flight", duration}),
+    front.animate(turn(1,0), duration),
+    profile.animate(turn(0,1), duration),
+    profile.animate(path.map(({offset,angle}) => ({offset,transform:"rotate("+angle+"deg)"})), duration),
+  ];
+  const trail = frames.map((frame,n) => ({ ...frame, opacity:path[n].star }));
+  for (const [i,star] of sky.parentElement.querySelectorAll(".reply-stars i").entries()) {
+    animations.push(star.animate(trail, {duration,delay:55+i*52}));
+  }
+  return animations;
 }
 
 function showHayateThinking(answer, companion, action) {
   const status = document.createElement("div");
   status.className = "hayate-thinking";
-  status.innerHTML = '<img alt="" width="34" height="34"><b></b>';
+  status.innerHTML = '<b></b><i class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
   if (action) {
-    status.insertAdjacentHTML("beforeend", '<i class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></i>');
+    status.insertAdjacentHTML("afterbegin", '<img alt="" width="34" height="34">');
+    status.querySelector("img").src = companion.front;
   } else {
     status.classList.add("pondering");
-    status.insertAdjacentHTML("afterbegin", '<i class="thought-sky" aria-hidden="true"><i></i><i></i><i></i></i>');
   }
-  status.querySelector("img").src = companion.front;
   status.querySelector("b").textContent = companion.name + "が" + (action ?? "考えています");
   answer.replaceChildren(status);
 }
 
 // Keep the complete transcript on screen. Only the current card is interactive.
-function hayateChat(dialog, section, answer) {
+function hayateChat(dialog, section, answer, companion) {
   const past = section.querySelector(".hayate-chat-history");
   const prompt = section.querySelector(".hayate-chat-prompt");
   const photos = document.createElement("div");
@@ -214,7 +260,35 @@ function hayateChat(dialog, section, answer) {
       photos.append(image);
     }
   }
-  const bird = dialog.querySelector(".ask-sky :is(img, .ask-bird)");
+  const sky = dialog.querySelector(".ask-sky");
+  const current = section.querySelector(".hayate-current");
+  const profile = document.createElement("span");
+  profile.className = "ask-profile";
+  profile.style.backgroundImage = "url(" + companion.profile + ")";
+  sky.append(profile);
+  // Keep just one moving companion, outside the copied answer and its live region.
+  let transition = [];
+  function settle() {
+    for (const animation of transition) animation.cancel();
+    transition = [];
+    if (dialog.open && !section.inert && !current.contains(sky)) {
+      sky.style.left = sky.style.top = "";
+      current.prepend(sky);
+    }
+  }
+  function play(animations) {
+    transition = animations;
+    if (!animations.length) return settle();
+    Promise.allSettled(animations.map(a => a.finished)).then(() => {
+      if (transition === animations) settle();
+    });
+  }
+  function lift() {
+    if (!current.contains(sky)) return;
+    const rect = sky.getBoundingClientRect();
+    settle();
+    floatHayate(dialog, sky, rect);
+  }
   let prior = false;
   let follow = true;
   const bottom = () => { section.scrollTop = section.scrollHeight; };
@@ -223,10 +297,17 @@ function hayateChat(dialog, section, answer) {
   }, { passive: true });
   const changes = new MutationObserver(() => { if (follow) bottom(); });
   changes.observe(answer, { childList: true, subtree: true, characterData: true });
-  dialog.addEventListener("close", () => changes.disconnect(), { once: true });
+  const stopMotion = () => { if (transition.length) settle(); };
+  reducedMotion.addEventListener("change", stopMotion);
+  dialog.addEventListener("close", () => {
+    changes.disconnect();
+    reducedMotion.removeEventListener("change", stopMotion);
+    stopMotion();
+  }, { once: true });
 
   function start(text, retry) {
-    if (!dialog.hasAttribute("data-conversation")) enterHayateChat(dialog, section, bird);
+    stopMotion();
+    let previous;
     if (prior && !retry) {
       const turn = document.createElement("div");
       turn.className = "hayate-chat-turn";
@@ -235,6 +316,8 @@ function hayateChat(dialog, section, answer) {
       const reply = answer.cloneNode(true);
       reply.className = "hayate-chat-reply";
       reply.removeAttribute("aria-live");
+      const proposal = reply.querySelector("button.hayate-task-row");
+      if (proposal) proposal.replaceWith(proposal.querySelector("strong").textContent);
       // History keeps readable text/links, not stale approval or retry actions.
       reply.querySelectorAll("button, input, textarea, select, dialog, [hidden], [id]").forEach(node => {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
@@ -244,18 +327,23 @@ function hayateChat(dialog, section, answer) {
         node.classList.remove("hayate-answer");
         if (node.getAttribute("role") === "status") node.removeAttribute("role");
       }
-      if (reply.textContent.trim()) turn.append(reply);
+      if (reply.textContent.trim()) {
+        turn.append(reply);
+        previous = reply;
+      }
       past.append(turn);
     }
     answer.replaceChildren();
     photos.replaceChildren();
     setChatText(prompt, text);
-    prior = true;
     delete section.dataset.editing;
     follow = true;
+    if (!prior) play(enterHayateChat(dialog, section, sky, current));
+    else if (!retry) play(flyToHayateReply(section, sky, previous, prompt));
+    prior = true;
     bottom();
   }
-  return { start, showImages };
+  return { start, showImages, lift, stopMotion };
 }
 
 // Exists only inside this dialog. Never send the question, response or a task ID.
@@ -789,7 +877,7 @@ function openHayate(orb = null) {
     <header>
       <details class="ask-data-info">
         <summary aria-label="送信データについて" title="送信データについて">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.4M12 16.5h.01"/></svg>
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
@@ -811,7 +899,10 @@ function openHayate(orb = null) {
     <section hidden tabindex="0" aria-label="会話の履歴">
       <div class="hayate-chat-history"></div>
       <p class="hayate-chat-prompt"></p>
-      <div class="hayate-answer" aria-live="polite"></div>
+      <div class="hayate-current">
+        <div class="reply-stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="hayate-answer" aria-live="polite"></div>
+      </div>
     </section>
     <form>
       <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
@@ -854,7 +945,7 @@ function openHayate(orb = null) {
   const attachments = hayateAttachmentDraft(form);
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
-  const chat = hayateChat(dialog, section, answer);
+  const chat = hayateChat(dialog, section, answer, companion);
   if (orb) submit.setAttribute("aria-label", "送信");
   submit.title = "送信（Ctrl / ⌘ + Enter）";
   submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
@@ -868,9 +959,9 @@ function openHayate(orb = null) {
     generation++;
     form.inert = section.inert = true;
     if (fromScene || dialog.hasAttribute("data-conversation")) {
-      // The chat header is much smaller than the opening pose. Keep the
-      // current transform even when the user closes during the first send.
+      // Leave the scroll container before returning to the orb.
       field.blur();
+      chat.lift();
       const home = fromScene ? todoHayateOrigin(dialog) : orb.querySelector(".bird").getBoundingClientRect();
       const shift = dialog.getAnimations({ subtree: true }).filter(a => a.id.startsWith("hayate-chat-"));
       flight = returnHayate(dialog, [...flight, ...shift], home);
@@ -1072,7 +1163,10 @@ function openHayate(orb = null) {
     generation++;
     question = undefined;
     if (!field.value) delete field.dataset.dictated;
-    if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
+    if (answer.querySelector(".hayate-thinking")) {
+      chat.stopMotion();
+      answer.replaceChildren();
+    }
     const preview = answer.querySelector("button.hayate-task-row");
     if (preview) {
       preview.disabled = !!field.value.trim();
