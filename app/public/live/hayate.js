@@ -757,24 +757,35 @@ function bindAskPull(dialog, available, release) {
   }
   document.addEventListener("pointerdown", event => {
     if (drag) settle();
-    if (motion || event.pointerType !== "touch" || !event.isPrimary || !screen.matches ||
+    if (event.pointerType !== "touch" || !event.isPrimary || !screen.matches ||
         !header.contains(event.target) || event.target.closest("button, details, a") ||
         event.clientX < 28 || event.clientX > innerWidth - 28 || !available()) return;
+    // Pick up a returning sheet at its painted offset. Only the new stroke
+    // counts toward dismissal, so tapping a moving handle cannot close it.
+    let offset = 0;
+    if (motion) {
+      offset = Math.max(0, dialog.getBoundingClientRect().top - dialog.offsetTop);
+      motion.onfinish = null;
+      motion.cancel();
+      motion = null;
+      dialog.style.translate = "0 " + offset + "px";
+    }
     header.setPointerCapture(event.pointerId);
-    drag = { id:event.pointerId, x:event.clientX, y:event.clientY, distance:0 };
+    drag = { id:event.pointerId, x:event.clientX, y:event.clientY, offset, distance:offset, moving:false };
   }, { capture:true, signal:events.signal });
   header.onpointermove = event => {
     if (!drag || event.pointerId !== drag.id) return;
     const dx = Math.abs(event.clientX - drag.x);
     const dy = event.clientY - drag.y;
-    if (!drag.distance && Math.hypot(dx, dy) < 6) return;
-    if (!available() || (!drag.distance && dy <= dx)) return settle();
-    drag.distance = Math.max(0, dy);
+    if (!drag.moving && Math.hypot(dx, dy) < 6) return;
+    if (!available() || (!drag.moving && dy <= dx)) return settle();
+    drag.moving = true;
+    drag.distance = Math.max(0, drag.offset + dy);
     dialog.style.translate = "0 " + drag.distance + "px";
   };
   header.onpointerup = event => {
     if (!drag || event.pointerId !== drag.id) return;
-    if (!screen.matches || !available() || !crossesAskPull(drag.distance, innerHeight)) return settle();
+    if (!screen.matches || !available() || !crossesAskPull(drag.distance - drag.offset, innerHeight)) return settle();
     release(settle);
   };
   header.onpointercancel = header.onlostpointercapture = event => {

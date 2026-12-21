@@ -199,7 +199,7 @@ test.describe("指で操作", () => {
     test("上端を引いて戻す・下書き保護・閉じる " + width, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await stubHayate(page);
-      await setup(page, "touch-close-" + width);
+      await setup(page, "touch-close-" + width + "-" + test.info().repeatEachIndex);
       if (width === 320) {
         await setDarkMode(page);
         await page.emulateMedia({ reducedMotion: "reduce" });
@@ -231,6 +231,23 @@ test.describe("指で操作", () => {
         await expect(input).toHaveValue("会場を調べる");
       }
       await input.fill("");
+      if (width === 390) {
+        // Hold the return animation midway so a second stroke always interrupts it.
+        await ask.evaluate((el) => {
+          const animate = el.animate.bind(el);
+          el.animate = (frames, options) => {
+            const animation = animate(frames, options);
+            animation.pause();
+            animation.currentTime = 40;
+            delete (el as Partial<HTMLElement>).animate;
+            return animation;
+          };
+        });
+        const short = await finger(page, header);
+        await short.move(0, 70);
+        await short.end();
+        await expect.poll(top).toBeGreaterThan(start + 1);
+      }
       const finish = await finger(page, header);
       await finish.move(0, 170);
       await finish.end();
