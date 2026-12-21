@@ -401,7 +401,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
 }
 .hayate-attach-button svg { width:20px; height:20px; }
-.hayate-attach-list,.hayate-attach-note,.hayate-attach-error { grid-column:1/-1; margin:0; }
+.hayate-attach-list,.hayate-attach-error { grid-column:1/-1; margin:0; }
 .hayate-attach-list:not([hidden]) {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr)); gap:6px; padding:0; list-style:none;
 }
@@ -416,7 +416,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   width:44px; min-width:44px; height:44px; padding:0; background:none; color:inherit;
   border-radius:var(--hayate-control-radius,14px); font-size:20px;
 }
-.hayate-attach-note,.hayate-attach-error { padding:2px 8px 4px; font-size:12px; }
+.hayate-attach-error { padding:2px 8px 4px; font-size:12px; }
 .hayate-attach-error { font-weight:700; }
 
 .hayate-ask form .hayate-attach-list .hayate-mark-button {

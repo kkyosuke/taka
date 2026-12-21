@@ -39,7 +39,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   const field = dialog.locator(".ask-message textarea");
   const button = dialog.getByRole("button", { name:"ファイルを添付",exact:true });
   await expect(field).not.toBeFocused();
-  const note = dialog.locator(".hayate-attach-note");
+  const note = dialog.getByText(/画像はタスクを作成するときだけ保存/);
   await expect(note).toBeHidden();
   const image = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -71,7 +71,10 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   })).toBe(true);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
-  await expect(dialog.getByText("画像はタスクを作成するときだけ保存します。Geminiには送信しません。")).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await dialog.getByLabel("送信データについて").click();
+  await expect(dialog.locator(".ask-data-info-panel")).toContainText("添付ファイルは送信しません");
+  await dialog.getByLabel("送信データについて").click();
   await page.setViewportSize({ width:1280,height:900 });
   const preview = dialog.getByRole("button", { name:"架空の通知画面.jpg に書き込む" });
   const before = await preview.locator("img").getAttribute("src");
@@ -100,12 +103,14 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   expect(JSON.stringify(asks[0])).not.toMatch(/attachment|架空の通知画面|data:image/);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
+  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText("画像1枚（非共有）");
   await capture(page, "attachment-confirm");
   await dialog.getByRole("button", { name: "今回は作らない" }).click();
   await expect(dialog.locator(".hayate-answer")).toContainText("見送り");
   expect(creates).toBe(0);
   expect(uploads).toHaveLength(0);
-  await expect(note).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await expect(preview).toBeEnabled();
   await field.fill("通知画面の修正を依頼");
   await field.press("Enter");
   await expect(create).toBeVisible();
@@ -124,6 +129,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await dialog.getByRole("button",{name:"残りの添付を再確認"}).click();
   await expect(dialog.getByText("タスクを作成しました",{exact:false})).toBeVisible();
   await expect(note).toBeHidden();
+  await expect(dialog.getByText("画像を非共有で保存しました。",{exact:true})).toBeVisible();
   await capture(page, "attachment-saved");
   expect(creates).toBe(1);
   expect(uploads).toHaveLength(2);

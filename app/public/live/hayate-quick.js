@@ -7,7 +7,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     const count = attachments?.count() ?? 0;
     if (attachmentNote?.isConnected) {
       attachmentNote.hidden = !count;
-      attachmentNote.textContent = count ? "画像 " + count + " 枚は非共有で添付します。担当AIに見せるには、作成後のタスク詳細から「AI に共有」を選んでください。" : "";
+      attachmentNote.textContent = count ? "画像" + count + "枚（非共有）" : "";
     }
   };
   form.addEventListener("hayate:attachments", syncAttachmentNote);
@@ -118,7 +118,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         if (savedAttachments) {
           const sharing = document.createElement("p");
           sharing.className = "hayate-task-attachment-note";
-          sharing.textContent = "画像は非共有で保存しました。担当AIに見せるには、タスク詳細で「AI に共有」を選んでください。";
+          sharing.textContent = "画像を非共有で保存しました。";
           result.append(sharing);
         }
         result.append(detail);

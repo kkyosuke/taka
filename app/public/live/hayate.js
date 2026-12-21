@@ -510,7 +510,6 @@ function hayateAttachmentDraft(form) {
   const select = form.querySelector(".hayate-attach-input");
   const pick = form.querySelector(".hayate-attach-button");
   const list = form.querySelector(".hayate-attach-list");
-  const note = form.querySelector(".hayate-attach-note");
   const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
@@ -522,7 +521,7 @@ function hayateAttachmentDraft(form) {
   function remove(item) {
     items.splice(items.indexOf(item), 1);
     item.row.remove();
-    list.hidden = note.hidden = !items.length;
+    list.hidden = !items.length;
     form.dispatchEvent(new Event("hayate:attachments"));
   }
   function lock(flag) {
@@ -593,7 +592,7 @@ function hayateAttachmentDraft(form) {
       items.push(item);
       row.append(edit, button);
       list.append(row);
-      list.hidden = note.hidden = false;
+      list.hidden = false;
       item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
         const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
@@ -713,7 +712,6 @@ function openHayate(orb = null) {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
       <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
-      <p class="hayate-attach-note" hidden>画像はタスクを作成するときだけ保存します。Geminiには送信しません。</p>
       <p class="hayate-attach-error" role="alert" hidden></p>
     </form>`;
   if (orb) {
