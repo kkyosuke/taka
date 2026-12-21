@@ -42,11 +42,19 @@ function startTaskDelivery(card, companion) {
       const width = origin.width * .43;
       const path = [
         { offset:.42, x:0, y:6, scale:1 },
-        { offset:.58, x:12, y:0, scale:1 },
-        { offset:.8, x:innerWidth*.25, y:-origin.top*.35, scale:.78 },
-        { offset:1, x:innerWidth*.58, y:-origin.top*.7, scale:.48 },
+        { offset:.58, x:-12, y:0, scale:1 },
+        { offset:.8, x:-innerWidth*.25, y:-origin.top*.35, scale:.78 },
+        { offset:1, x:-origin.right, y:-origin.top*.7, scale:.48 },
       ];
       const timing = { duration:800, fill:"forwards" };
+      // Face forward during pickup, then turn the selected companion toward
+      // the task list. Flip only the profile, never the text on the sheet.
+      const turn = { ...timing, duration:timing.duration * .45, delay:timing.duration * .55 };
+      profile.animate([
+        { opacity:1, transform:"scaleX(-.8)" },
+        { opacity:1, transform:"rotate(12deg) scaleX(-1)" },
+      ], turn);
+      bird.lastElementChild.animate([{ opacity:0 }, { opacity:0 }], turn);
       const flight = courier.animate([
         { transform:"none", easing:"ease-in-out" },
         ...path.map(({offset,x,y,scale}) => ({
@@ -58,7 +66,7 @@ function startTaskDelivery(card, companion) {
         { transform:"none", easing:"ease-in-out" },
         ...path.map(({offset,x,y,scale}) => ({
           offset, transform:"translate("+(gripX+x)+"px,"+(gripY+y+origin.height*.28*scale)+"px) " +
-            "rotate(-7deg) scale("+width*scale/sheet.width+","+width*.72*scale/sheet.height+")",
+            "rotate(7deg) scale("+width*scale/sheet.width+","+width*.72*scale/sheet.height+")",
         })),
       ], timing);
       fold.id = "hayate-sheet-delivery";
