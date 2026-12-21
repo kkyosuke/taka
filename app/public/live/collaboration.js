@@ -76,7 +76,9 @@ function workDialog(title) {
   return box;
 }
 
-async function showArtifacts(id) {
+async function showArtifacts(button) {
+  const id = button.dataset.artifacts;
+  const form = button.closest("article.card, .w-feed")?.querySelector("form.reply");
   const box = workDialog("成果物");
   const body = box.querySelector(".work-body");
   const base = "/api/tasks/" + encodeURIComponent(id) + "/attachments";
@@ -93,6 +95,14 @@ async function showArtifacts(id) {
   compare.className = "detail-utility-action";
   compare.textContent = "変更前と比較";
   compare.hidden = true;
+  const annotate = document.createElement("button");
+  annotate.type = "button";
+  annotate.className = "detail-utility-action revision-start";
+  const annotationLabel = icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z") + "丸印で修正を依頼";
+  annotate.onclick = () => revisionImages.edit(form, files[list.selectedIndex], box);
+  const actions = document.createElement("div");
+  actions.className = "artifact-actions";
+  actions.append(compare, annotate);
   const before = document.createElement("select");
   before.setAttribute("aria-label", "比較元の成果物");
   before.hidden = true;
@@ -121,6 +131,9 @@ async function showArtifacts(id) {
   };
   before.onchange = list.onchange = () => {
     const file = files[list.selectedIndex];
+    annotate.hidden = !before.hidden || !revisionImages.canEdit(form) || file.media === "text/html";
+    annotate.disabled = !file.shared;
+    annotate.innerHTML = file.shared ? annotationLabel : "担当 AI に画像を共有すると丸印を付けられます";
     if (before.hidden) {
       preview.replaceChildren(previewElement(file, base + "/" + encodeURIComponent(file.id)));
       return;
@@ -159,7 +172,7 @@ async function showArtifacts(id) {
         return;
       }
       if (!cursor) {
-        body.replaceChildren(list, more, compare, before, scrubber, preview);
+        body.replaceChildren(list, more, actions, before, scrubber, preview);
         list.onchange();
         mountBoardChoices(body);
       }
@@ -303,7 +316,7 @@ function bindWork(root, task, modal) {
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-artifacts], [data-view-work]");
   if (!button) return;
-  if (button.dataset.artifacts) return showArtifacts(button.dataset.artifacts);
+  if (button.dataset.artifacts) return showArtifacts(button);
   const box = workDialog("提案を確認");
   const body = box.querySelector(".work-body");
   try {

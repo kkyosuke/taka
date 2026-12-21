@@ -17,12 +17,12 @@ function attachDrawing(form) {
   const ctx = canvas.getContext("2d");
   const [undo, remove] = panel.querySelectorAll("button");
   const status = panel.querySelector("[role=status]");
-  let source, pending, generation = 0;
+  let source, generation = 0;
   const circles = [];
   function reset() {
     generation++;
     source?.close();
-    source = pending = null;
+    source = null;
     circles.length = 0;
     view.hidden = true;
     status.textContent = "";
@@ -67,27 +67,7 @@ function attachDrawing(form) {
       }
     }
   };
-  const point = e => {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x:Math.min(source.width-1,Math.max(0,Math.floor((e.clientX-rect.left)*source.width/rect.width))),
-      y:Math.min(source.height-1,Math.max(0,Math.floor((e.clientY-rect.top)*source.height/rect.height))),
-    };
-  };
-  canvas.onpointerdown = e => {
-    if (!e.isPrimary || e.button !== 0 || circles.length >= 20) return;
-    canvas.setPointerCapture(e.pointerId);
-    pending = { ...point(e), radius: Math.max(1,Math.round(source.width*.08)) };
-    circles.push(pending);
-    draw();
-  };
-  canvas.onpointermove = e => {
-    if (!pending || !canvas.hasPointerCapture(e.pointerId)) return;
-    const p = point(e);
-    pending.radius = Math.min(Math.max(source.width, source.height), Math.max(1, Math.round(Math.hypot(p.x-pending.x,p.y-pending.y))));
-    draw();
-  };
-  canvas.onlostpointercapture = () => { pending = null; };
+  bindCircleDrawing(canvas, () => source, circles, draw, () => Math.max(1, Math.round(source.width * .08)));
   undo.onclick = () => { circles.pop(); draw(); };
   remove.onclick = () => { reset(); input.value = ""; };
   return {
@@ -106,4 +86,41 @@ function attachDrawing(form) {
       };
     }
   };
+}
+
+// Store circles in source pixels, independent of the displayed or encoded size.
+function bindCircleDrawing(canvas, dimensions, circles, draw, tapRadius) {
+  let pending;
+  const point = e => {
+    const rect = canvas.getBoundingClientRect();
+    const { width, height } = dimensions();
+    return {
+      x: Math.min(width - 1, Math.max(0, Math.floor((e.clientX - rect.left) * width / rect.width))),
+      y: Math.min(height - 1, Math.max(0, Math.floor((e.clientY - rect.top) * height / rect.height))),
+    };
+  };
+  canvas.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0 || circles.length >= 20) return;
+    canvas.setPointerCapture(e.pointerId);
+    pending = { ...point(e), radius: tapRadius() };
+    circles.push(pending);
+    draw();
+  };
+  canvas.onpointermove = e => {
+    if (!pending || !canvas.hasPointerCapture(e.pointerId)) return;
+    const p = point(e);
+    const { width, height } = dimensions();
+    const radius = Math.round(Math.hypot(p.x - pending.x, p.y - pending.y));
+    // A small finger movement should still place a visible tap-sized circle.
+    if (radius * canvas.getBoundingClientRect().width / width < 3) return;
+    pending.radius = Math.min(Math.max(width, height), radius);
+    draw();
+  };
+  canvas.onpointercancel = e => {
+    if (e.isPrimary && pending && circles.at(-1) === pending) {
+      circles.pop();
+      draw();
+    }
+  };
+  canvas.onlostpointercapture = e => { if (e.isPrimary) pending = null; };
 }
