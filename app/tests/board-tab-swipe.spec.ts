@@ -256,6 +256,42 @@ test.describe("マウスでの操作", () => {
   });
 });
 
+test("Todoの初回取得中も定期へ移動でき、戻ると届いた確認に返信を入力できる", async ({ page }) => {
+  const { ask } = await setup(page, "swipe-loading");
+  await ask("会場の確認");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/tasks/board", async route => {
+    await gate.promise;
+    await route.continue();
+  }, { times: 1 });
+  const todo = page.locator("#page-todo");
+  try {
+    await page.goto("/?swipe=loading#todo");
+    await expect(todo).toHaveAttribute("data-todo-loading", "");
+    await expect(page.locator(".todo-flight-stage")).toHaveCount(1);
+    await finger(page, { x: 260, y: await top(page, "todo") }, -166, 0, async () => {
+      await expect(page.locator("[data-tab-swipe-neighbor]")).toHaveAttribute("id", "page-schedules");
+      await expect(page).toHaveURL(/#todo$/);
+    });
+    await expect(page).toHaveURL(/#schedules$/);
+    await expect(page.locator("#page-schedules")).toBeVisible();
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(page.locator("[data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.locator("#badge")).toHaveText("1");
+  await expect(page).toHaveURL(/#schedules$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#todo$/);
+  await expect(todo).not.toHaveAttribute("data-todo-loading");
+  await expect(todo.locator(".deck h1")).toHaveText("会場の確認");
+  const reply = todo.locator(".reply textarea");
+  await reply.fill("確認しました");
+  await expect(reply).toHaveValue("確認しました");
+});
+
 test("指を離さず左右に何度切り返しても、最初の方向に関係なく最後の側に着地する", async ({page}) => {
   await setup(page, "swipe-reverse-direction");
   await page.emulateMedia({reducedMotion:"no-preference"});
@@ -264,6 +300,8 @@ test("指を離さず左右に何度切り返しても、最初の方向に関�
     await page.goto("/?reverse="+first+"#todo");
     const todo = page.locator("#page-todo");
     await expect(todo).toBeVisible();
+    // The empty Todo's flight destination exists only after the board has loaded.
+    await expect(todo).toHaveAttribute("data-todo-compact", "");
     const initial = (await todo.boundingBox())!.x;
     const history = await page.evaluate(() => window.history.length);
     const y = await top(page,"todo");
