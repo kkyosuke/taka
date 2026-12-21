@@ -217,7 +217,7 @@ function hayateChat(dialog, section, answer) {
       reply.className = "hayate-chat-reply";
       reply.removeAttribute("aria-live");
       // History keeps readable text/links, not stale approval or retry actions.
-      reply.querySelectorAll("button, input, textarea, select, [hidden], [id]").forEach(node => {
+      reply.querySelectorAll("button, input, textarea, select, [hidden], [id], .hayate-proposal-question").forEach(node => {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
         else node.remove();
       });
@@ -675,10 +675,11 @@ function openHayate(orb = null) {
   function showResult(result, turn) {
     answer.replaceChildren();
     if (result.tool === "propose_task") {
-      quick.propose(result, turn, undefined, selectedProject);
+      quick.propose(result, turn, selectedProject);
       feedback.show("ai_create");
       return;
     }
+    quick.clear();
     if (result.tool === "ask_user") {
       const prompt = document.createElement("p");
       prompt.textContent = result.question;
@@ -754,10 +755,10 @@ function openHayate(orb = null) {
     question = "";
     if (!field.value) delete field.dataset.dictated;
     if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
-    quick?.edited();
+    if (answer.querySelector(".hayate-task-confirm")) feedback?.creation("edit");
     feedback?.clear();
     syncSubmit();
-    if (dialog.hasAttribute("data-conversation")) section.dataset.editing = "";
+    if (dialog.hasAttribute("data-conversation")) section.toggleAttribute("data-editing", !!field.value.trim());
     else {
       section.hidden = true;
       dialog.classList.remove("has-answer");

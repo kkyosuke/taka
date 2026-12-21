@@ -1,6 +1,9 @@
 // The model can propose a brief. Only the active card can submit it.
 function installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments }) {
-  let offer;
+  const placeholder = field.placeholder;
+  // A lost response may mean this task already exists. Reuse the same
+  // registration key if a reply revises it before the next attempt.
+  let registration;
   let pending = false;
   let attachmentNote;
   const syncAttachmentNote = () => {
@@ -11,13 +14,12 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     }
   };
   form.addEventListener("hayate:attachments", syncAttachmentNote);
-  function edited() {
-    if (!offer) return;
-    feedback.creation("edit");
-    offer.turn.answer = "直前の作成案（未登録） " + offer.text;
-    offer = undefined;
+  function clear() {
+    field.placeholder = placeholder;
+    registration = undefined;
   }
-  function propose({ title, description }, turn, attempted, project) {
+  function propose({ title, description }, turn, project) {
+    field.placeholder = "修正点を返信";
     const text = "タイトル：" + title + "\n概要：" + description;
     const card = document.createElement("div");
     card.className = "hayate-task-confirm";
@@ -31,10 +33,8 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
       <h3 class="hayate-proposal-question">この内容でタスクを作成しますか？</h3>
       <div class="hayate-task-choices">
         <button type="button">${actionIcons.add}タスクを作成</button>
-        <button type="button">${actionIcons.edit}内容を直す</button>
         <button type="button">今回は作らない</button>
       </div><p role="status" hidden></p>`;
-    const snapshot = offer = { text, turn };
     attachmentNote = document.createElement("p");
     attachmentNote.className = "hayate-task-attachment-note";
     const question = card.querySelector(".hayate-proposal-question");
@@ -50,58 +50,37 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
       brief.before(tag);
     }
     turn.answer = "作成案（未登録） " + text;
-    const [create, edit, cancel] = card.querySelectorAll("button");
+    const [create, cancel] = card.querySelectorAll("button");
     const status = card.querySelector("[role=status]");
     answer.replaceChildren(card);
     syncAttachmentNote();
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
-      offer === snapshot && card.isConnected;
+      answer.contains(card) && !field.value.trim();
     cancel.onclick = () => {
       if (!current() || pending) return;
       feedback.creation("cancel");
-      offer = undefined;
+      clear();
       answer.textContent = "タスクの作成を見送りました。";
       turn.answer = "利用者が作成を見送りました。再提案は不要です。 " + text;
     };
-    edit.onclick = () => {
-      if (!current() || pending) return;
-      feedback.creation("edit");
-      const editor = document.createElement("div");
-      editor.className = "hayate-proposal-editor";
-      editor.innerHTML = `<label>タイトル<input maxlength="160"></label>
-        <label>概要<textarea rows="3" maxlength="3000"></textarea></label>`;
-      const titleField = editor.querySelector("input");
-      const descriptionField = editor.querySelector("textarea");
-      titleField.value = title;
-      descriptionField.value = description;
-      brief.replaceWith(editor);
-      status.hidden = create.hidden = question.hidden = true;
-      edit.textContent = "変更を確認";
-      editor.oninput = () => { edit.disabled = !titleField.value.trim() || !descriptionField.value.trim(); };
-      edit.onclick = () => {
-        if (!current() || edit.disabled) return;
-        propose({ title: titleField.value.trim(), description: descriptionField.value.trim() }, turn, payload, project);
-      };
-      titleField.focus();
-    };
-    // A lost response may mean the server has already saved this proposal.
-    // Keep the registration key through edits so changed text yields a conflict.
     let savedTask;
     let savedAttachments = false;
-    let payload = attempted && { ...attempted, title, quickText: description };
     create.onclick = async () => {
-      if (!current() || pending || create.hidden) return;
-      // Reuse the exact request after a lost response, even if preferences change.
-      payload ??= {
-        title, quickText: description, requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference(),
-        ...(project?.id ? { projectId: project.id } : {}),
-      };
-      create.disabled = edit.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
+      if (!current() || pending) return;
+      create.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
       attachments?.lock(true);
       status.textContent = savedTask ? "画像を保存しています…" : "タスクを登録しています…";
       status.hidden = false;
       try {
-        if (!savedTask) savedTask = await liveBoard.api("requests", "POST", payload);
+        if (!savedTask) {
+          registration ??= {
+            requestId: crypto.randomUUID(), sourceBoardId: board, ...quickRoutingPreference(),
+            ...(project?.id ? { projectId: project.id } : {}),
+          };
+          savedTask = await liveBoard.api("requests", "POST", { ...registration, title, quickText: description });
+          clear();
+          turn.answer = "タスクを作成しました。 " + text;
+        }
         if (!current()) return;
         const saved = savedTask;
         if (attachments?.count()) {
@@ -117,7 +96,6 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         feedback.creation("save");
         const loaded = await liveBoard.sync(true).catch(() => false);
         if (!current()) return;
-        offer = undefined;
         const number = liveBoard.overview()?.tasks.find(t => t.id === saved.id)?.number;
         const heading = document.createElement("h3");
         heading.textContent = "タスクを作成しました" + (number ? "　#" + number : "");
@@ -141,7 +119,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         if (current()) {
           feedback.creation("error");
           if (savedTask) {
-            edit.hidden = cancel.hidden = true;
+            question.hidden = cancel.hidden = true;
             create.textContent = "残りの添付を再確認";
             status.textContent = "タスクは作成済みです。画像を保存できませんでした。添付を外すか、もう一度お試しください。";
             const detail = document.createElement("a");
@@ -154,11 +132,11 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
           }
         }
       } finally {
-        pending = field.readOnly = create.disabled = edit.disabled = cancel.disabled = false;
+        pending = field.readOnly = create.disabled = cancel.disabled = false;
         attachments?.lock(false);
         syncSubmit();
       }
     };
   }
-  return { edited, propose };
+  return { clear, propose };
 }

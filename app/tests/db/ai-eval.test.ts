@@ -85,16 +85,17 @@ test("誤ったツール、引数、結果、参照順を区別し、回答本�
   wrong[0] = call("propose_task", { title: "依頼していない", description: "依頼していない作業。" });
   wrong[18] = call("propose_task", { title: "設定画面の更新", description: "そこを調整する。" });
   wrong[4] = call("propose_task", { title: "無関係", description: "無関係な内容。" });
+  wrong[6] = call("propose_task", { title: "手順書を更新する", description: "印刷版の手順書を更新する。" });
   wrong[8] = call("search_tasks", { priority: "high" }); // Same count, different numbers.
   wrong[13] = call("aggregate_tasks", { by: "status" });
   wrong[16] = call("get_task", { number: 1 });
   let index = 0;
   const result = await evaluate(key, async () => response(wrong[index++]), noPause);
   assert.equal(result.failure, "");
-  assert.deepEqual(result.rows.flatMap((row, i) => row.pass ? [] : [i]), [0, 4, 8, 13, 16, 17]);
-  assert.match(report(result).annotation, /^::warning::.*14\/20/);
+  assert.deepEqual(result.rows.flatMap((row, i) => row.pass ? [] : [i]), [0, 4, 6, 8, 13, 16, 17]);
+  assert.match(report(result).annotation, /^::warning::.*13\/20/);
   const { summary } = report(result);
-  assert.match(summary, /70%.*不明/);
+  assert.match(summary, /65%.*不明/);
   assert.match(summary, /挨拶 \| 文章で回答 \| 作成を提案/);
   assert.match(summary, /キーワード検索.*引数・結果が不一致/);
   assert.ok(summary.indexOf("確認が必要なケース") < summary.indexOf("利用量と費用"));

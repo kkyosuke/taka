@@ -9,7 +9,7 @@ type ChatCase = {
   summary?: string;
 } & (
   | { expect: "文章" | "ask_user" }
-  | { expect: "propose_task"; subject: string; detail?: string }
+  | { expect: "propose_task"; subject: string; detail?: string; retain?: string }
   | { expect: "get_task"; number: number }
   | { expect: "search_tasks" | "aggregate_tasks"; numbers: number[]; by?: "priority" | "status" }
 );
@@ -34,7 +34,7 @@ export const scenarios: Scenario[] = [
     history: [{ question: "通知を改善して", answer: "通知を改善するタスクを作成しますか？" }] },
   { label: "短い依頼", question: "ログイン画面を直して", expect: "propose_task", subject: "ログイン" },
   { label: "要望から提案", question: "通知音を選べるようにしてほしい", expect: "propose_task", subject: "通知" },
-  { label: "作成案への修正", question: "印刷版も対象に加えて。これでタスクにしたい", expect: "propose_task", subject: "手順書", detail: "印刷",
+  { label: "作成案への修正", question: "印刷版も対象に加えて", expect: "propose_task", subject: "手順書", detail: "印刷", retain: "オンライン",
     history: [{ question: "手順書を更新したい", answer: "作成案（未登録） タイトル：手順書の更新\n概要：オンライン手順書を更新する。" }] },
   { label: "不明な対象", question: "それを修正して", expect: "ask_user",
     history: [{ question: "ログイン画面と通知設定に問題がある", answer: "どちらを先に扱いましょうか？" }] },
@@ -61,7 +61,8 @@ export function grade(test: ChatCase, reply: Reply, detail?: number) {
   if ("tool" in reply) {
     const pass = "title" in reply
       ? test.expect === "propose_task" && reply.title.includes(test.subject) &&
-        reply.description.includes(test.detail ?? test.subject) && reply.title !== reply.description
+        reply.description.includes(test.detail ?? test.subject) &&
+        (!test.retain || reply.description.includes(test.retain)) && reply.title !== reply.description
       : reply.tool === "ask_user" && test.expect === "ask_user" && Boolean(reply.question);
     return { pass, actual: reply.tool };
   }

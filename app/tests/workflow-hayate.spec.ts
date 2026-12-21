@@ -100,12 +100,17 @@ test("音声認識の結果を編集してから質問できる",async ({page})=
   await expect(dialog).toHaveCount(0);
 });
 
-test("タスク案はタイトル、概要、確認の順に読み、スマホとPCで三つの操作を選べる", async ({page}, info) => {
+test("タスク案は作成と見送りの二択で、チャットの返信で修正を重ねられる", async ({page}, info) => {
   await setup(page, "hayate-draft-card");
-  await stubHayate(page, () => call("propose_task", {
-    title: "通知設定に通知音の選択を追加",
-    description: "通知設定画面で、利用者が通知音を選べるようにする。",
-  }));
+  const title = "通知設定に通知音の選択を追加";
+  const description = "通知設定画面で、利用者が通知音を選べるようにする。";
+  const shorter = "通知音の選択";
+  const revised = "通知設定画面で、通知音を試聴してから選べるようにする。";
+  const sent = await stubHayate(page, question => {
+    if (question === "タイトルを短くして") return call("propose_task", { title: shorter, description });
+    if (question === "試聴もできるように") return call("propose_task", { title: shorter, description: revised });
+    return call("propose_task", { title, description });
+  });
   await page.setViewportSize({width:1280,height:860});
   await page.goto("/?draft-card#tasks");
   await openHayateShortcut(page);
@@ -114,25 +119,42 @@ test("タスク案はタイトル、概要、確認の順に読み、スマホ�
   await input.fill("通知設定で音を選べるようにして");
   await input.press("Enter");
   const card = dialog.locator(".hayate-task-confirm");
-  await expect(card.locator("dd")).toHaveText(["通知設定に通知音の選択を追加","通知設定画面で、利用者が通知音を選べるようにする。"]);
+  await expect(card.locator("dd")).toHaveText([title, description]);
+  await expect(card.getByRole("button")).toHaveCount(2);
+  await expect(input).toHaveAttribute("placeholder", "修正点を返信");
   for (const width of [1280,390,320]) {
     await page.setViewportSize({width,height:860});
-    const title = await card.locator("dd").first().boundingBox();
+    const titleBox = await card.locator("dd").first().boundingBox();
     const question = await card.getByRole("heading").boundingBox();
-    expect(title!.y).toBeLessThan(question!.y);
+    expect(titleBox!.y).toBeLessThan(question!.y);
     expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    for (const name of ["タスクを作成","内容を直す","今回は作らない"]) {
+    for (const name of ["タスクを作成","今回は作らない"]) {
       const button = card.getByRole("button",{name,exact:true});
       await readable(button);
       expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await card.screenshot({path:info.outputPath("proposal-" + width + ".png"),animations:"disabled"});
+    if (width === 320) await dialog.locator("form").screenshot({path:info.outputPath("composer-320.png"),animations:"disabled"});
   }
-  await card.getByRole("button",{name:"内容を直す"}).click();
-  await expect(card.getByRole("heading")).toBeHidden();
-  await expect(card.getByLabel("タイトル")).toBeFocused();
-  await card.getByRole("button",{name:"変更を確認"}).click();
-  await expect(card.getByRole("heading")).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await input.fill("タイトルを短くして");
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await input.clear();
+  await expect(card.getByRole("button")).toHaveCount(2);
+  expect(sent).toHaveLength(1);
+  await input.fill("タイトルを短くして");
+  await input.press("Enter");
+  await expect(card.locator("dd")).toHaveText([shorter, description]);
+  expect(sent[1].history?.at(-1)?.answer).toContain(title);
+  await input.fill("試聴もできるように");
+  await input.press("Enter");
+  await expect(card.locator("dd")).toHaveText([shorter, revised]);
+  await dialog.screenshot({path:info.outputPath("revised-390.png"),animations:"disabled"});
+  expect(sent[2].history?.at(-1)?.answer).toContain(shorter);
+  expect(sent[2].history?.at(-1)?.answer).toContain(description);
+  await expect(dialog.locator(".hayate-chat-history button, .hayate-chat-history .hayate-proposal-question")).toHaveCount(0);
+  await card.getByRole("button",{name:"今回は作らない"}).click();
+  await expect(input).not.toHaveAttribute("placeholder", "修正点を返信");
 });
 
 test("10往復前からの話を参照し、検索、選択、修正、作成後の会話を続けて閉じる", async ({page}) => {
@@ -143,6 +165,9 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
       case "公開資料を探して": return call("search_tasks",{keyword:"公開"});
       case "それを改善したい": return call("ask_user",{question:"どこを改善しますか？",options:["表紙","見出し","全体"]});
       case "表紙": return call("propose_task",{title:"公開資料の表紙を改善",description:"公開資料の表紙の見出しを読みやすくする。"});
+      case "見出しをもっと大きく": return call("propose_task",{
+        title:"公開資料の表紙の見出しを拡大", description:"表紙の見出しを大きくして読みやすくする。",
+      });
       case "登録できた？": return {text:"登録済みです。"};
       default: return {text:"引き続き相談できます。"};
     }
@@ -179,23 +204,19 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   await expect(dialog.locator(".hayate-chat-history button")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"今回は作らない"})).toBeInViewport();
   await capture(page,"proposal");
-  await dialog.getByRole("button",{name:"内容を直す"}).click();
-  await dialog.getByLabel("タイトル",{exact:true}).fill("公開資料の表紙を修正");
-  await dialog.getByLabel("概要",{exact:true}).fill("");
-  await expect(dialog.getByRole("button",{name:"変更を確認"})).toBeDisabled();
-  await dialog.getByLabel("概要",{exact:true}).fill("表紙を読みやすくしたい");
-  await expect(dialog.getByRole("button",{name:"タスクを作成",exact:true})).toHaveCount(0);
+  await submit("見出しをもっと大きく");
+  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText([
+    "公開資料の表紙の見出しを拡大", "表紙の見出しを大きくして読みやすくする。",
+  ]);
   await capture(page,"edit");
-  await dialog.getByRole("button",{name:"変更を確認"}).click();
-  await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["公開資料の表紙を修正","表紙を読みやすくしたい"]);
   expect(writes).toHaveLength(0);
   await dialog.getByRole("button",{name:"タスクを作成",exact:true}).click();
   await expect(dialog.getByRole("status")).toContainText("#2");
-  expect(writes).toMatchObject([{title:"公開資料の表紙を修正",quickText:"表紙を読みやすくしたい"}]);
+  expect(writes).toMatchObject([{title:"公開資料の表紙の見出しを拡大",quickText:"表紙の見出しを大きくして読みやすくする。"}]);
   await capture(page,"saved");
   await submit("登録できた？");
   expect(sent.at(-1)?.history?.at(-1)?.answer).toContain("#2");
-  for (let i=0;i<6;i++) await submit("追加の相談" + i);
+  for (let i=0;i<5;i++) await submit("追加の相談" + i);
   await submit("最初に探した資料は？");
   expect(sent[10].history).toHaveLength(10);
   expect(sent[10].history![0].answer).toContain("公開資料");

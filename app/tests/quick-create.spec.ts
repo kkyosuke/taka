@@ -314,8 +314,9 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await create.click();
   await expect(dialog.getByRole("status")).toContainText("通信に失敗");
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
-  await dialog.getByRole("button", {name:"内容を直す"}).click();
-  await dialog.getByRole("button", {name:"変更を確認"}).click();
+  await field.fill("タイトルを変えよう");
+  await field.clear();
+  await expect(create).toBeVisible();
   await create.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(dialog.getByRole("status")).toContainText("タスクを作成しました");
   expect(payloads).toHaveLength(2);
