@@ -395,16 +395,125 @@ async function prepareHayateImage(file, media, name) {
   }
 }
 
+// Work on a canvas copy. The draft changes only after encoding succeeds.
+function openHayateMarkup(image, prepared, commit) {
+  const editor = document.createElement("dialog");
+  editor.className = "hayate-markup";
+  editor.setAttribute("aria-label", "画像に書き込む");
+  editor.innerHTML = `<h2>画像に書き込む</h2>
+    <p>指やマウスで丸や線を描けます</p>
+    <canvas aria-label="赤いペンで手描き"></canvas>
+    <p role="alert" hidden></p>
+    <div><button type="button" autofocus>キャンセル</button>
+      <button type="button" disabled>取り消す</button>
+      <button type="button" disabled>反映</button></div>`;
+  const [cancel, undo, apply] = editor.querySelectorAll("button");
+  const error = editor.querySelector("[role=alert]");
+  const canvas = editor.querySelector("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.strokeStyle = "#ed2540";
+  ctx.lineWidth = Math.max(2, Math.min(canvas.width, canvas.height) / 80);
+  ctx.lineCap = ctx.lineJoin = "round";
+  const strokes = [];
+  let active = null, last, saving = false;
+  function sync() {
+    undo.disabled = apply.disabled = saving || active !== null || !strokes.length;
+  }
+  function redraw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0);
+    for (const stroke of strokes) ctx.stroke(stroke);
+    sync();
+  }
+  function point(event) {
+    const rect = canvas.getBoundingClientRect();
+    return [(event.clientX - rect.left) * canvas.width / rect.width,
+      (event.clientY - rect.top) * canvas.height / rect.height];
+  }
+  // Keep a drawn gesture from suppressing the next tap as a fling.
+  canvas.addEventListener("touchstart", event => event.preventDefault(), { passive:false });
+  canvas.onpointerdown = event => {
+    if (saving || active !== null || event.button !== 0 || !event.isPrimary) return;
+    canvas.setPointerCapture(event.pointerId);
+    active = event.pointerId;
+    const path = new Path2D();
+    const [x, y] = point(event);
+    last = [x, y];
+    path.moveTo(x, y);
+    path.lineTo(x + .01, y);
+    strokes.push(path);
+    ctx.stroke(path);
+    sync();
+  };
+  canvas.onpointermove = event => {
+    if (event.pointerId !== active) return;
+    const next = point(event);
+    strokes.at(-1).lineTo(...next);
+    ctx.beginPath();
+    ctx.moveTo(...last);
+    ctx.lineTo(...next);
+    ctx.stroke();
+    last = next;
+  };
+  canvas.onpointerup = event => {
+    if (event.pointerId !== active) return;
+    active = null;
+    redraw();
+  };
+  canvas.onlostpointercapture = canvas.onpointercancel = event => {
+    if (event.pointerId !== active) return;
+    active = null;
+    strokes.pop();
+    redraw();
+  };
+  undo.onclick = () => { strokes.pop(); redraw(); };
+  cancel.onclick = () => editor.close();
+  editor.onclose = () => editor.remove();
+  apply.onclick = async () => {
+    saving = true;
+    sync();
+    try {
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, prepared.media, .92));
+      if (!blob || blob.type !== prepared.media) throw new Error();
+      const file = new File([blob], prepared.name, { type:blob.type });
+      const next = await prepareHayateImage(file, file.type, file.name);
+      const url = await hayatePreviewUrl(next);
+      if (!editor.open) return;
+      commit(next, url);
+      editor.close();
+    } catch {
+      error.textContent = "反映できませんでした。元の画像は変更されていません。";
+      error.hidden = false;
+      saving = false;
+      sync();
+    }
+  };
+  redraw();
+  document.body.append(editor);
+  editor.showModal();
+  return editor;
+}
+
+function hayatePreviewUrl({ file, media }) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve("data:" + media + ";base64," + reader.result.split(",")[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 // Private image drafts: only the explicitly confirmed task can receive these files.
 function hayateAttachmentDraft(form) {
   const select = form.querySelector(".hayate-attach-input");
   const pick = form.querySelector(".hayate-attach-button");
   const list = form.querySelector(".hayate-attach-list");
-  const note = form.querySelector(".hayate-attach-note");
   const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
-  let locked = false, closed = false;
+  let locked = false, closed = false, editor;
   function fail(message = "") {
     error.textContent = message;
     error.hidden = !message;
@@ -412,12 +521,16 @@ function hayateAttachmentDraft(form) {
   function remove(item) {
     items.splice(items.indexOf(item), 1);
     item.row.remove();
-    list.hidden = note.hidden = !items.length;
+    list.hidden = !items.length;
     form.dispatchEvent(new Event("hayate:attachments"));
   }
   function lock(flag) {
     locked = pick.disabled = flag;
-    for (const item of items) item.button.disabled = flag;
+    if (flag) editor?.close();
+    for (const item of items) {
+      item.button.disabled = flag;
+      item.edit.disabled = flag || !item.loaded || item.attempted;
+    }
   }
   function add(files) {
     if (locked || closed) return;
@@ -444,7 +557,32 @@ function hayateAttachmentDraft(form) {
       button.type = "button";
       button.textContent = "×";
       button.setAttribute("aria-label", pickedName + " を添付から外す");
-      const item = { id:crypto.randomUUID(), row, button, ready:null };
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "hayate-mark-button";
+      edit.disabled = true;
+      edit.append(image, name);
+      const item = { id:crypto.randomUUID(), row, button, edit, ready:null, loaded:false, attempted:false };
+      function preview(prepared, url) {
+        name.textContent = prepared.name;
+        edit.setAttribute("aria-label", prepared.name + " に書き込む");
+        button.setAttribute("aria-label", prepared.name + " を添付から外す");
+        item.loaded = false;
+        edit.disabled = true;
+        image.onload = () => {
+          item.loaded = true;
+          edit.disabled = locked || item.attempted;
+        };
+        image.src = url;
+        edit.onclick = () => {
+          edit.focus({ preventScroll:true });
+          editor = openHayateMarkup(image, prepared, (next, nextUrl) => {
+            if (closed || locked || !row.isConnected) return;
+            item.ready = Promise.resolve(next);
+            preview(next, nextUrl);
+          });
+        };
+      }
       button.onclick = () => {
         if (locked) return;
         remove(item);
@@ -452,19 +590,13 @@ function hayateAttachmentDraft(form) {
         fail();
       };
       items.push(item);
-      row.append(image, name, button);
+      row.append(edit, button);
       list.append(row);
-      list.hidden = note.hidden = false;
-      item.ready = prepareHayateImage(file, media, pickedName).then(prepared => {
+      list.hidden = false;
+      item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
+        const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
-        name.textContent = prepared.name;
-        button.setAttribute("aria-label", prepared.name + " を添付から外す");
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (closed || !row.isConnected || typeof reader.result !== "string") return;
-          image.src = "data:" + prepared.media + ";base64," + reader.result.slice(reader.result.indexOf(",") + 1);
-        };
-        reader.readAsDataURL(prepared.file);
+        preview(prepared, url);
         return prepared;
       }).catch(() => {
         if (!closed && row.isConnected) {
@@ -501,13 +633,15 @@ function hayateAttachmentDraft(form) {
   return {
     count: () => items.length,
     lock,
-    close() { closed = true; },
+    close() { closed = true; editor?.close(); },
     async save(taskId, current) {
       for (const item of [...items]) {
         if (!current()) return;
         const prepared = await item.ready;
         if (!current()) return;
         if (!prepared) throw new Error("画像を読み込めませんでした。添付を外すか選び直してください。");
+        // A lost response may already have saved these bytes under this retry ID.
+        item.attempted = true;
         const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
           method:"POST",
           headers:{
@@ -579,7 +713,6 @@ function openHayate(orb = null) {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
       <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
-      <p class="hayate-attach-note" hidden>画像はタスクを作成するときだけ保存します。Geminiには送信しません。</p>
       <p class="hayate-attach-error" role="alert" hidden></p>
     </form>`;
   if (orb) {
