@@ -29,10 +29,10 @@ const conditions = {
   from: day.describe("日本時間 YYYY-MM-DD 以上").optional(),
   until: day.describe("日本時間 YYYY-MM-DD 未満").optional(),
   offset: z.int().nonnegative().optional(),
-  explain: z.boolean().describe("追加調査や説明・比較が必要な場合のみtrue。省略時は実際の一覧で回答を終了").optional(),
+  explain: z.boolean().describe("調査や説明・比較が必要ならtrue。省略時は短い返事と実際の一覧を表示").optional(),
 };
 const schemas = {
-  search_tasks: z.strictObject(conditions).describe("ボード全体から検索。番号の指定や定番一覧の表示にも使う。"),
+  search_tasks: z.strictObject(conditions).describe("既存のタスクを探す質問や一覧の表示に使う。画面の変更や新しい依頼に使わない。"),
   aggregate_tasks: z.strictObject({
     ...conditions,
     by: z.enum(["status", "agent", "project", "priority", "morning"]).optional(),
@@ -70,6 +70,19 @@ const publicItem = (t: Item) => ({
   agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
 });
 const pageSize = 25;
+
+// Simple lookups can answer from the verified result without a second model call.
+function lookupMessage(f: Filter, total: number, scoped: boolean) {
+  const scope = scoped ? "選択中のプロジェクトで、" : "";
+  const term = f.keyword && /^[\p{L}\p{M}\p{N}ー 　]{1,32}$/u.test(f.keyword)
+    ? "「" + f.keyword + "」に関連する" : f.group ? "「" + f.group + "」の" : "条件に合う";
+  if (f.by === "morning") return "おはようございます！" + (scoped ? "選択中のプロジェクトの朝のレポートです。" : "");
+  if (!total) return scope + term + "タスクは見つかりませんでした。条件を変えて探してみますか？";
+  if (f.offset) return f.offset < total ? "続きを表示します。" : "これで最後です。";
+  if (f.by) return scope + "タスクを" + ({ agent:"担当", status:"状態", project:"プロジェクト", priority:"優先度" })[f.by] + "別にまとめました。";
+  return scope + term + "タスクが" + total + "件見つかりました。" +
+    (total > 1 ? "どのタスクを詳しく見ますか？" : "");
+}
 
 // Events are append-only. Reuse just the positions of matching tasks while the
 // complete ordered (task, event revision) vector is unchanged. No input, task
@@ -180,6 +193,7 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
       moreGroups: counts.size > 50, more: offset + page.length < matches.length };
     // Model responses use public numbers. Internal IDs stay in first-party links.
     return {
+      message: lookupMessage(f, summary.total, !!projectId),
       data: { ...summary, items: page.map(publicItem) },
       view: { ...summary, tool: name, filter: f, items: page.map(t => ({ id: t.id, title: t.title, number: t.number })) },
       explain,

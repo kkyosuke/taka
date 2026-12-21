@@ -224,7 +224,7 @@ ${filterCss}</style>`)
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
-    '<script src="/live/collaboration.js"></script><script src="/live/project-choice.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
+    '<script src="/live/collaboration.js"></script><script src="/live/revision-image.js"></script><script src="/live/project-choice.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
     '<!-- live-request-action -->',

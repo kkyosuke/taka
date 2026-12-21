@@ -166,6 +166,8 @@ test.describe("指で操作", () => {
     });
     await field.fill("来週の案内を準備したい");
     await field.press("Enter");
+    await expect(field).toHaveValue("来週の案内を準備したい\n");
+    await ask.getByRole("button", { name: "質問する", exact: true }).tap();
     try {
       await expect(ask.locator(".hayate-thinking")).toBeVisible();
       const drag = await finger(page, header);

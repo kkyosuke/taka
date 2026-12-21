@@ -261,6 +261,23 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   const after = await consentHistory(legal, "owner");
   assert.equal(after.length, 4);
   assert.deepEqual(after.filter((record) => record.version === 1), history);
+
+  const oldPrivacy = await legalDocument(legal, "privacy", 2);
+  await migrate(previous, 41, 47);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  await migrate(previous, 48, 48);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.deepEqual((await consentStatus(legal, "owner")).map(d => [d.kind, d.version, !!d.acceptedAt]),
+    [["terms", 2, true], ["privacy", 3, false]]);
+  assert.deepEqual(await legalDocument(legal, "privacy", 2), oldPrivacy);
+  const next = await legalDocument(legal, "privacy");
+  assert.match(next.body, /質問に添付した画像/);
+  assert.doesNotMatch(next.body, /添付ファイル自体は送りません/);
+  await assert.rejects(accept(legal, "owner", revised), { status: 409 });
+  await accept(legal, "owner", { ...revised, privacy: 3, confirmed: ["privacy"] });
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 5);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
@@ -1588,4 +1605,42 @@ test("D1 0021 の既存添付を R2 で照合してから移行し、競合・�
     /missing attachment reservation/,
   );
   assert.equal((await maintainAttachments(db, bucket, tomorrow)).removed, 0);
+});
+
+test("D1 と R2 では修正の丸印を返信と一括で保存し、引き継ぎと停止で対象を切り替える", async () => {
+  const { PNG } = await import("pngjs");
+  const { changeWork } = await import("../../src/server/tasks/collaboration.ts");
+  const { submitArtifact, shareAttachment } = await import("../../src/server/attachments/service.ts");
+  const bucket = await mf.getR2Bucket("ATTACHMENTS");
+  const owner = { boardId: "one", userId: "u" };
+  const a = { boardId: "one", agentId: "a" };
+  const b = { boardId: "one", agentId: "b" };
+  const { id } = await writeTask(appDb, a, { title: "画像の引き継ぎ" });
+  await recordEvent(appDb, a, id, "claim", {});
+  const png = new PNG({ width: 8, height: 6 });
+  png.data.fill(255);
+  const file = await submitArtifact(appDb, a, id, 1, "案.png", PNG.sync.write(png).toString("base64"), bucket);
+  const q = await recordEvent(appDb, a, id, "questions", { version: 1, questionType: "review", message: "初稿です" });
+  const marks = { width: 8, height: 6, circles: [{ x: 3, y: 2, radius: 1 }] };
+  const input = { version: 2, questionId: q.latestEventId, reviewDecision: "request_changes",
+    message: "丸印を直してください", revisionImage: { attachmentId: file.id, marks } };
+  await assert.rejects(recordEvent(appDb, owner, id, "replies", input, {
+    put: bucket.put.bind(bucket), delete: bucket.delete.bind(bucket),
+    async get(key) {
+      await shareAttachment(appDb, owner, id, file.id, false);
+      return bucket.get(key);
+    },
+  }), e => taskErrorStatus(e) === 409);
+  assert.equal((await detail(appDb, owner, id)).version, 2);
+  await shareAttachment(appDb, owner, id, file.id, true);
+  await recordEvent(appDb, owner, id, "replies", input, bucket);
+  const read = async (actor: typeof a) => (await detail(appDb, actor, id)).events.find(e => e.kind === "reply")?.revisionImage;
+  assert.deepEqual((await read(a))?.marks, marks);
+  assert.equal(await read(b), undefined);
+  await changeWork(appDb, owner, id, { kind: "handoff", version: 3, note: "画像を調整", targetId: "b" });
+  assert.equal(await read(a), undefined);
+  assert.equal((await read(b))?.attachmentId, file.id);
+  await recordEvent(appDb, b, id, "resume", { version: 4, message: "画像を確認しました" });
+  await changeWork(appDb, owner, id, { kind: "pause", version: 5 });
+  assert.equal(await read(b), undefined);
 });

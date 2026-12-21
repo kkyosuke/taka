@@ -42,7 +42,7 @@ export function artifact(raw: unknown) {
     bad("成果物には HTTPS の URL を指定してください。");
   return url.href;
 }
-export async function parseBody(request: Request): Promise<Input> {
+export async function parseBody(request: Request, body?: string): Promise<Input> {
   if (
     !/^application\/json(?:;|$)/i.test(
       request.headers.get("content-type") ?? "",
@@ -51,7 +51,7 @@ export async function parseBody(request: Request): Promise<Input> {
     bad();
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = body === undefined ? await request.json() : JSON.parse(body);
   } catch {
     bad();
   }

@@ -21,10 +21,10 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await expect(dialog).not.toHaveAttribute("data-conversation");
   await expect(pane).toBeHidden();
   await input.dispatchEvent("compositionstart");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await expect(dialog).not.toHaveAttribute("data-conversation");
   await input.dispatchEvent("compositionend");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog).toHaveAttribute("data-conversation", "");
   await expect(pane).toBeVisible();
@@ -34,7 +34,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   for (const text of Array.from({ length: 9 }, (_, i) => i % 2 ? "ありがとう" : "何ができるの？")) {
     await input.fill(text);
     await expect(pane.getByText("こんにちは", { exact:true })).toBeVisible();
-    await input.press("Enter");
+    await input.press("Control+Enter");
     await confirmAsk(dialog);
   }
   await expect(pane.locator(".hayate-chat-history .hayate-chat-turn")).toHaveCount(9);
@@ -42,12 +42,13 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   const hold = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/ask", async route => { await hold; await route.fallback(); }, {times:1});
   await input.fill("来週の案内を準備するタスクを作成して");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   const position = () => pane.evaluate(async el => {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const form = el.parentElement!.querySelector("form")!.getBoundingClientRect();
     const y = (selector:string) => el.querySelector(selector)!.getBoundingClientRect().y;
     return { prompt:y(":scope > .hayate-chat-prompt"), answer:y(".hayate-answer"),
-      scroll:el.scrollTop, composer:el.parentElement!.querySelector("form")!.getBoundingClientRect().y };
+      scroll:el.scrollTop, composer:form.top, bottom:form.bottom };
   });
   await expect(pane.locator(".hayate-thinking")).toBeVisible();
   const initial = await position();
@@ -71,17 +72,19 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await page.keyboard.press("Escape");
   await expect(preview).toBeFocused();
   expect(await position()).toEqual(initial);
-  await input.fill("来週の資料を準備するタスクを作成して");
-  expect(await position()).toEqual(initial);
   expect(await shifts.evaluate(({values,observer}) => { observer.disconnect(); return values; })).toEqual([]);
   await shifts.dispose();
-  await input.press("Enter");
+  await input.fill("来週の資料を準備するタスクを作成して");
+  const expanded = await position();
+  expect(expanded.composer).toBeLessThan(initial.composer);
+  expect(expanded).toEqual({...initial, composer:expanded.composer});
+  await input.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveCount(1);
   await expect(dialog.locator(".hayate-task-snapshot dd").first()).toHaveText("来週の資料を準備するタスクを作成して");
   await expect(pane.locator(".hayate-chat-history")).toContainText("来週の案内を準備するタスクを作成して");
   await input.fill("ありがとう");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toHaveCount(1);
 
@@ -104,7 +107,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   await openHayateShortcut(page);
   await expect(pane).toBeHidden();
   await input.fill("ありがとう");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(pane).toBeVisible();
   await expect(pane.locator(".hayate-chat-history")).toBeEmpty();

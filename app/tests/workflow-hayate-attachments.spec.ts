@@ -1,9 +1,9 @@
 import { openHayate, openHayateShortcut, openProposal } from "./hayate-quick";
-import { stubHayate } from "./hayate-provider";
+import { call, stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
-test("ハヤテの画像選択・貼付は端末内に保持し、タスクを明示作成した場合のみ添付する", async ({ page }) => {
+test("送信操作で書き込み済み画像をハヤテに送り、作成確認で選んだ画像をタスクに保存する", async ({ page }) => {
   await setup(page, "hayate-attachment");
   await page.setViewportSize({ width:390,height:844 });
   const queries: unknown[] = [];
@@ -71,9 +71,11 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   })).toBe(true);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
+  expect(asks).toHaveLength(0);
+  expect(queries).toHaveLength(0);
   await expect(note).toHaveCount(0);
   await dialog.getByLabel("送信データについて").click();
-  await expect(dialog.locator(".ask-data-info-panel")).toContainText("添付ファイルは送信しません");
+  await expect(dialog.locator(".ask-data-info-panel")).toContainText("今回の添付画像（書き込みを含む）");
   await dialog.getByLabel("送信データについて").click();
   await page.setViewportSize({ width:1280,height:900 });
   const preview = dialog.getByRole("button", { name:"架空の通知画面.jpg に書き込む" });
@@ -100,6 +102,9 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await openProposal(dialog);
   await expect(create).toBeVisible();
   expect(asks).toHaveLength(1);
+  expect(asks[0]).toMatchObject({images:[{mimeType:"image/jpeg", data:marked!.split(",")[1]}]});
+  await expect(dialog.locator(".hayate-chat-images img")).toHaveAttribute("src",marked!);
+  await expect(dialog.locator(".hayate-attach-list")).toBeHidden();
   expect(asks[0]).toMatchObject({ question:"通知画面を修正したい" });
   expect(JSON.stringify(asks[0])).not.toMatch(/attachment|架空の通知画面|data:image/);
   expect(uploads).toHaveLength(0);
@@ -113,7 +118,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await expect(note).toHaveCount(0);
   await expect(preview).toBeEnabled();
   await field.fill("通知画面の修正を依頼");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await openProposal(dialog);
   const proposal = dialog.locator(".hayate-task-confirm");
   await expect(proposal.getByText(/担当 AI と引き継ぎ先に共有/)).toBeHidden();
@@ -128,9 +133,13 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await expect(create).toBeVisible();
   expect(asks).toHaveLength(2);
   expect(queries.length).toBeGreaterThanOrEqual(2);
-  for (const payload of [...queries, ...asks]) {
-    expect(JSON.stringify(payload)).not.toMatch(/架空の通知画面|貼り付け画像|data:image|inlineData|inline_data|image\/(png|jpeg)|fileData/);
-  }
+  for (const payload of [...queries, ...asks])
+    expect(JSON.stringify(payload)).not.toMatch(/架空の通知画面|貼り付け画像|data:image|fileData/);
+  expect(queries[0]).toMatchObject({contents:[{parts:[{text:expect.any(String)},
+    {inlineData:{mimeType:"image/jpeg",data:expect.any(String)}}]}]});
+  expect(asks[1]).not.toHaveProperty("images");
+  expect(JSON.stringify(queries[1])).not.toContain("inlineData");
+  await expect(dialog.locator(".hayate-chat-history .hayate-chat-images img")).toHaveAttribute("src",marked!);
   expect(creates).toBe(0);
   expect(uploads).toHaveLength(0);
   await create.click();
@@ -260,4 +269,72 @@ test.describe("Todo の画像に手描き", () => {
     await expect(chat).toHaveCount(0);
     await session.detach();
   });
+});
+
+test("スマホで画像と複数行を送り、失敗時は復元し、成功後の画像はその発言だけに残す", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page, "hayate-send-markup");
+  const sent = await stubHayate(page, q => {
+    if (q === "別件のタスクを作成して") return call("propose_task", {title:"会場予約",description:"会場を予約する。"});
+    return q ? {text:"「受付方法」で「AI に担当の振り分けを依頼」を選べます。"} : {text:"作成画面の画像ですね。どこを変更しますか？"};
+  });
+  await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
+  await page.goto("/?hayate-send-markup#create");
+  await expect(page.locator("#create-editor form")).toBeVisible();
+  const file = {name:"見本.png",mimeType:"image/png",buffer:await page.screenshot()};
+  const chat = await openHayate(page, false);
+  const field = chat.locator("textarea");
+  const send = chat.locator("form [type=submit]");
+  await chat.locator("input[type=file]").setInputFiles(file);
+  await expect(chat.locator(".hayate-mark-button")).toBeEnabled();
+  await expect(send).toBeEnabled();
+  await field.fill("タスクの作成画面です");
+  await field.press("End");
+  await field.press("Enter");
+  await field.pressSequentially("担当の振り分けはどこですか？");
+  await expect(field).toHaveValue("タスクの作成画面です\n担当の振り分けはどこですか？");
+  expect(sent).toHaveLength(0);
+  await capture(page, "image-chat-ready");
+  const errors: unknown[] = [];
+  await page.route("**/api/tasks/ask", async route => {
+    errors.push(route.request().postDataJSON());
+    await route.abort();
+  }, {times:1});
+  await send.click();
+  await expect(chat.locator(".hayate-answer")).toContainText("回答を取得できませんでした");
+  expect(errors).toHaveLength(1);
+  await expect(field).toHaveValue("タスクの作成画面です\n担当の振り分けはどこですか？");
+  await expect(chat.locator(".hayate-mark-button")).toBeEnabled();
+  await send.click();
+  await expect(chat.locator(".hayate-answer")).toContainText("AI に担当の振り分けを依頼");
+  expect(sent[0]).toEqual(errors[0]);
+  await expect(chat.locator(".hayate-chat-images img")).toHaveCount(1);
+  await expect(chat.locator(".hayate-attach-list")).toBeHidden();
+  await expect(send).toBeDisabled();
+  await capture(page, "image-chat-sent");
+  await field.fill("もう少し詳しく");
+  await field.press("Meta+Enter");
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(chat.locator(".hayate-answer")).toContainText("AI に担当の振り分けを依頼");
+  expect(sent[1]).not.toHaveProperty("images");
+  expect(JSON.stringify(sent[1])).not.toMatch(/image\/png|見本.png/);
+  await expect(chat.locator(".hayate-chat-history .hayate-chat-images img")).toHaveCount(1);
+  await chat.locator("input[type=file]").setInputFiles([file,file,file]);
+  await expect(chat.locator(".hayate-attach-list li:visible")).toHaveCount(3);
+  await chat.getByRole("button",{name:"見本.png を添付から外す"}).first().click();
+  await send.click();
+  await expect(chat.locator(".hayate-answer")).toContainText("どこを変更");
+  expect(sent[2]).toMatchObject({question:"",images:[{mimeType:"image/png"},{mimeType:"image/png"}]});
+  await expect(chat.locator(".hayate-chat-images img")).toHaveCount(3);
+  await chat.locator("input[type=file]").setInputFiles({...file, buffer:Buffer.from("invalid png")});
+  await expect(chat.locator(".hayate-attach-error")).toContainText("読み込めませんでした");
+  await field.fill("別件のタスクを作成して");
+  await send.click();
+  await openProposal(chat);
+  expect(sent[3]).not.toHaveProperty("images");
+  await expect(chat.locator(".hayate-confirm-images button")).toHaveCount(3);
+  await expect(chat.locator(".hayate-task-attachment-note")).toContainText("添付しません");
+  await page.keyboard.press("Escape");
+  await chat.getByRole("button",{name:"閉じる",exact:true}).click();
+  await expect(chat).toHaveCount(0);
 });
