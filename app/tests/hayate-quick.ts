@@ -39,5 +39,11 @@ export async function proposeQuick(dialog: Locator, text: string) {
   await input.fill(text);
   await input.press("Enter");
   await confirmAsk(dialog);
+  await openProposal(dialog);
+}
+
+export async function openProposal(dialog: Locator) {
+  await dialog.getByRole("button", { name: /タスク案を確認/ }).click();
+  await expect(dialog.getByRole("dialog", { name: "タスク案の確認" })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "この内容でタスクを作成しますか？" })).toBeVisible();
 }

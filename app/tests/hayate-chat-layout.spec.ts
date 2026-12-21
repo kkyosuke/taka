@@ -38,11 +38,43 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
     await confirmAsk(dialog);
   }
   await expect(pane.locator(".hayate-chat-history .hayate-chat-turn")).toHaveCount(9);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/tasks/ask", async route => { await hold; await route.fallback(); }, {times:1});
   await input.fill("来週の案内を準備するタスクを作成して");
   await input.press("Enter");
+  const position = () => pane.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const y = (selector:string) => el.querySelector(selector)!.getBoundingClientRect().y;
+    return { prompt:y(":scope > .hayate-chat-prompt"), answer:y(".hayate-answer"),
+      scroll:el.scrollTop, composer:el.parentElement!.querySelector("form")!.getBoundingClientRect().y };
+  });
+  await expect(pane.locator(".hayate-thinking")).toBeVisible();
+  const initial = await position();
+  const shifts = await page.evaluateHandle(() => {
+    const values:number[] = [];
+    const observer = new PerformanceObserver(entries => {
+      for (const entry of entries.getEntries()) values.push((entry as PerformanceEntry & {value:number}).value);
+    });
+    observer.observe({type:"layout-shift"});
+    return { values, observer };
+  });
+  release();
   await confirmAsk(dialog);
-  await expect(dialog.locator(".hayate-task-snapshot")).toBeVisible();
+  const preview = dialog.getByRole("button", {name:/タスク案を確認/});
+  await expect(preview).toBeVisible();
+  expect(await position()).toEqual(initial);
+  await expect(dialog.locator(".hayate-task-snapshot")).toBeHidden();
+  await preview.click();
+  await expect(dialog.locator(".hayate-task-confirm")).toBeVisible();
+  expect(await position()).toEqual(initial);
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeFocused();
+  expect(await position()).toEqual(initial);
   await input.fill("来週の資料を準備するタスクを作成して");
+  expect(await position()).toEqual(initial);
+  expect(await shifts.evaluate(({values,observer}) => { observer.disconnect(); return values; })).toEqual([]);
+  await shifts.dispose();
   await input.press("Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot")).toHaveCount(1);

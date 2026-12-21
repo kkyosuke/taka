@@ -1,4 +1,4 @@
-import { openHayate, openHayateShortcut } from "./hayate-quick";
+import { openHayate, openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
@@ -97,6 +97,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   const confirm = dialog.locator("[data-gemini]");
   const create = dialog.getByRole("button", {name:"タスクを作成",exact:true});
   await expect(confirm).toHaveCount(0);
+  await openProposal(dialog);
   await expect(create).toBeVisible();
   expect(asks).toHaveLength(1);
   expect(asks[0]).toMatchObject({ question:"通知画面を修正したい" });
@@ -113,6 +114,7 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   await expect(preview).toBeEnabled();
   await field.fill("通知画面の修正を依頼");
   await field.press("Enter");
+  await openProposal(dialog);
   await expect(create).toBeVisible();
   expect(asks).toHaveLength(2);
   expect(queries.length).toBeGreaterThanOrEqual(2);
