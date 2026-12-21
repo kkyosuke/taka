@@ -42,6 +42,13 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     image.src = url;
     target.append(image);
   }
+  function makeIcon(item) {
+    const mark = document.createElement("span");
+    mark.className = "ask-project-icon";
+    mark.setAttribute("aria-hidden", "true");
+    setIcon(mark, item);
+    return mark;
+  }
   function close() {
     if (openBoardChoice?.picker === picker) openBoardChoice = null;
     if (list.popover && list.matches(":popover-open")) list.hidePopover();
@@ -101,10 +108,7 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
       option.dataset.value = item.id;
       option.tabIndex = -1;
       if (item.disabled) option.setAttribute("aria-disabled","true");
-      const mark = document.createElement("span");
-      mark.className = "ask-project-icon";
-      mark.setAttribute("aria-hidden", "true");
-      setIcon(mark, item);
+      const mark = makeIcon(item);
       const text = document.createElement("span");
       text.className = "ask-project-name";
       text.textContent = item.name;
@@ -170,7 +174,10 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     selected = Math.max(0, items.findIndex(item => item.id === id));
     display();
     close();
-  }, value: () => ({ id: items[selected].id, name: items[selected].name }) };
+  }, value() {
+    const item = items[selected];
+    return { id:item.id, name:item.name, makeIcon:() => makeIcon(item) };
+  } };
 }
 
 // A document listener per menu would retain every closed editor.

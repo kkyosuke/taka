@@ -1,11 +1,11 @@
 // A manual popover keeps the courier above the native sheet, even when its body scrolls.
-function startTaskDelivery(card, companion, paper) {
+function startTaskDelivery(card, companion) {
   const courier = document.createElement("div");
   if (!courier.showPopover) return;
   courier.className = "hayate-delivery";
   courier.popover = "manual";
   courier.setAttribute("aria-hidden", "true");
-  courier.innerHTML = loadingFlight(companion) + paper;
+  courier.innerHTML = loadingFlight(companion);
   card.append(courier);
   function place() {
     const top = card.offsetTop;
@@ -33,15 +33,36 @@ function startTaskDelivery(card, companion, paper) {
       bird.animate([{transform:start},{transform:"scale(1.18)"}], pickup);
       profile.animate([{opacity,transform:facing},{opacity:0,transform:facing}], pickup);
       bird.lastElementChild.animate([{opacity:1-opacity},{opacity:1}], pickup);
+      // Both top-layer elements use viewport coordinates. Move the real
+      // dialog to the bird's feet, then keep the same grip throughout takeoff.
+      const sheet = card.getBoundingClientRect();
+      const origin = courier.getBoundingClientRect();
+      const gripX = origin.left + origin.width / 2 - sheet.left - sheet.width / 2;
+      const gripY = origin.top + origin.height / 2 - sheet.top - sheet.height / 2;
+      const width = origin.width * .43;
+      const path = [
+        { offset:.42, x:0, y:6, scale:1 },
+        { offset:.58, x:12, y:0, scale:1 },
+        { offset:.8, x:innerWidth*.25, y:-origin.top*.35, scale:.78 },
+        { offset:1, x:innerWidth*.58, y:-origin.top*.7, scale:.48 },
+      ];
+      const timing = { duration:800, fill:"forwards" };
       const flight = courier.animate([
-        { transform:"translate(0,0) scale(1)" },
-        { transform:"translate(-5px,6px) scale(.94) rotate(-5deg)", offset:.22 },
-        { transform:"translate(18px,-6px) rotate(8deg)", offset:.48 },
-        { transform:"translate(29vw,-12vh) scale(.74) rotate(15deg)", opacity:1, offset:.8 },
-        { transform:"translate(55vw,-28vh) scale(.38) rotate(12deg)", opacity:0 },
-      ], { duration:800, easing:"ease-in", fill:"forwards" });
+        { transform:"none", easing:"ease-in-out" },
+        ...path.map(({offset,x,y,scale}) => ({
+          offset, transform:"translate("+x+"px,"+y+"px) scale("+scale+")",
+        })),
+      ], timing);
       flight.id = "hayate-task-delivery";
-      await flight.finished.catch(() => {});
+      const fold = card.animate([
+        { transform:"none", easing:"ease-in-out" },
+        ...path.map(({offset,x,y,scale}) => ({
+          offset, transform:"translate("+(gripX+x)+"px,"+(gripY+y+origin.height*.28*scale)+"px) " +
+            "rotate(-7deg) scale("+width*scale/sheet.width+","+width*.72*scale/sheet.height+")",
+        })),
+      ], timing);
+      fold.id = "hayate-sheet-delivery";
+      await Promise.allSettled([flight.finished, fold.finished]);
     },
     remove() {
       window.removeEventListener("resize", place);
@@ -105,8 +126,8 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         </dl>
         <p class="hayate-task-attachment-note" hidden></p>
         <div class="hayate-confirm-images" hidden></div>
-        <div role="status"></div>
       </div>
+      <div role="status"></div>
       <h3 class="hayate-proposal-question">この内容でタスクを作成しますか？</h3>
       <div class="hayate-task-choices">
         <button type="button" data-swipe-create>${actionIcons.add}タスクを作成</button>
@@ -117,11 +138,13 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     const [heading, overview] = brief.querySelectorAll("dd");
     heading.textContent = title;
     overview.textContent = description;
-    if (project?.id) {
+    if (project) {
       const tag = document.createElement("p");
       tag.className = "hayate-proposal-project";
-      tag.textContent = "プロジェクト： " + project.name;
-      brief.before(tag);
+      tag.append(project.makeIcon(), project.id ? "プロジェクト： " + project.name : "未設定");
+      if (!project.id) tag.title = "プロジェクト未設定";
+      if (project.id) brief.before(tag);
+      else card.querySelector(".hayate-proposal-close").before(tag);
     }
     turn.answer = "作成案（未登録） " + text;
     const back = card.querySelector(".hayate-proposal-close");
@@ -173,7 +196,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       attachments.lock(true);
       showHayateThinking(status, companion, savedTask ? "画像を保存中" : "登録中");
       status.scrollIntoView({ block: "nearest" });
-      const courier = startTaskDelivery(card, companion, paper);
+      const courier = startTaskDelivery(card, companion);
       try {
         if (!savedTask) {
           registration ??= {

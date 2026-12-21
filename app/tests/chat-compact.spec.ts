@@ -117,6 +117,9 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
   }));
   await modal.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
   const initial=await bounds();
+  await expect(modal.locator(".hayate-proposal-project")).toHaveText("未設定");
+  await expect(modal.locator(".ask-project-icon svg")).toBeVisible();
+
   await capture(page,"confirm-"+width);
   try {
     await create.click();
@@ -133,6 +136,8 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     await expect(loading).toContainText(name);
     await expect(loading.locator("img")).toHaveAttribute("src", dark ? "/brand/nagi.svg" : "/brand/mascot.svg");
     await expect(create).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(modal).toBeVisible();
     await create.dispatchEvent("click");
     await expect.poll(()=>posts).toBe(1);
     await expect(loading.locator(".thinking-dots i").first()).toHaveCSS("animation-name",dark ? "none" : "hayate-thinking-dot");
@@ -158,25 +163,37 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     await capture(page,"upload-"+width);
   } finally { upload.resolve(); }
   if (!dark) {
-    await expect(modal.locator(".hayate-delivery[data-carrying] svg")).toBeVisible();
-    const courier = modal.locator(".hayate-delivery");
-    await courier.evaluate(el => {
-      const flight = el.getAnimations().find(a => a.id === "hayate-task-delivery")!;
-      flight.pause();
-      flight.currentTime = 440;
-    });
+    const courier = modal.locator(".hayate-delivery[data-carrying]");
+    await expect(courier).toBeVisible();
+    const seek = (ms:number) => modal.evaluate((el,ms) => {
+      const animations = el.getAnimations({subtree:true}).filter(a => a.id.endsWith("-delivery") ||
+        (a instanceof CSSAnimation && a.animationName === "hayate-paper"));
+      for (const a of animations) { a.pause(); a.currentTime = ms; }
+      return animations.filter(a => a.id.endsWith("-delivery")).length;
+    },ms);
     try {
-      // The pickup and flight are separate animations. Inspect the held paper
-      // after the pickup ends, while the courier is still over the sheet.
-      const paper = courier.locator("svg");
-      await expect(paper).toHaveCSS("opacity","1");
-      const held = (await paper.boundingBox())!;
+      expect(await seek(0)).toBe(2);
+      expect(await bounds()).toEqual(initial);
+      await seek(175);
+      const folding = (await modal.boundingBox())!;
+      expect(folding.width).toBeLessThan(initial[0][2]);
+      expect(folding.y).toBeLessThan(initial[0][1]);
+      await capture(page,"folding-"+width,"allow");
+      await seek(440);
+      const held = (await modal.boundingBox())!;
       const bird = (await courier.locator(".flight-bird").boundingBox())!;
+      expect(held.width).toBeLessThan(folding.width);
       expect(held.y).toBeLessThan(bird.y + bird.height);
       expect(held.y).toBeGreaterThan(bird.y + bird.height / 2);
+      expect(Math.abs(held.x+held.width/2-bird.x-bird.width/2)).toBeLessThan(2);
       await capture(page,"carrying-"+width,"allow");
+      await seek(640);
+      const leaving = (await modal.boundingBox())!;
+      expect(leaving.x).toBeGreaterThan(held.x);
+      expect(leaving.y).toBeLessThan(held.y);
+      await capture(page,"takeoff-"+width,"allow");
     } finally {
-      await courier.evaluate(el => el.getAnimations().forEach(a => a.play()));
+      await modal.evaluate(el => el.getAnimations({subtree:true}).forEach(a => a.play()));
     }
   }
   await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();

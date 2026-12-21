@@ -111,7 +111,7 @@ test("最初の送信で相棒が上へ移動し、履歴だけがスクロー�
   expect(await bird.evaluate(el => el.getAnimations().some(a => a.id === "hayate-chat-shift"))).toBe(false);
 });
 
-test("初回はゆっくり移動し、相棒の横で点が回答中だけ動く。視差効果の軽減時は静止", async ({page})=>{
+test("初回はゆっくり移動し、回答中だけ相棒が首を傾げて星が光る。視差効果の軽減時は静止", async ({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
   await setup(page,"hayate-thinking");
@@ -149,7 +149,15 @@ test("初回はゆっくり移動し、相棒の横で点が回答中だけ動�
     await expect(votes).toHaveCount(0);
     const moving=()=>wait.evaluate(el=>el.getAnimations({subtree:true}).length);
     await expect.poll(moving).toBeGreaterThanOrEqual(3);
-    await capture(page,"thinking");
+    await expect(wait.locator("img")).toHaveCSS("animation-name","hayate-ponder");
+    await expect(wait.locator(".thought-sky")).toHaveAttribute("aria-hidden","true");
+    await dialog.evaluate(el=>Promise.allSettled(el.getAnimations({subtree:true}).filter(a=>a.id.startsWith("hayate-chat-")).map(a=>a.finished)));
+    const box=await wait.boundingBox();
+    for (const ms of [0,1020]) {
+      await wait.evaluate((el,time)=>el.getAnimations({subtree:true}).forEach(a=>{a.pause();a.currentTime=time;}),ms);
+      expect(await wait.boundingBox()).toEqual(box);
+      await capture(page,"thinking-"+ms,"allow");
+    }
     await page.emulateMedia({reducedMotion:"reduce"});
     await expect.poll(moving).toBe(0);
     await expect(wait).toBeVisible();
@@ -208,8 +216,10 @@ test("Todo長押しから開いた会話の回答待ちは選択中の相棒を�
     await readable(wait.locator("b"));
     expect(await wait.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(icon).toBeInViewport({ratio:1});
+    expect(await wait.evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0);
     await capture(page,"thinking-nagi-320");
     await page.setViewportSize({width:1280, height:850});
+    await capture(page,"thinking-nagi-pc");
     await expect(icon).toBeInViewport({ratio:1});
     expect(await wait.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
   } finally { release(); }
