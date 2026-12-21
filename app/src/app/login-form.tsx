@@ -4,15 +4,16 @@ import { client } from "@/lib/client";
 import { loginAddress } from "@/lib/login-id";
 import KeyIcon from "./key-icon";
 import PwaStartup from "./pwa-startup";
+import type { StartupCompanion } from "./startup-companion";
 
 export default function LoginForm({
   registering,
   oauth = false,
-  startup = false,
+  startup,
 }: {
   registering: boolean;
   oauth?: boolean;
-  startup?: boolean;
+  startup?: StartupCompanion;
 }) {
   // Keep pre-hydration input from being lost when React takes over the form.
   const [ready, setReady] = useState(false);
@@ -148,9 +149,9 @@ export default function LoginForm({
   }
   return (
     <section className="panel login">
-      {startup && <PwaStartup />}
+      {startup && <PwaStartup companion={startup} />}
       <div className="sky">
-        <img width="86" src="/brand/mascot.svg" alt="ハヤテ" />
+        <img width="86" src={startup?.front ?? "/brand/mascot.svg"} alt={startup?.name ?? "ハヤテ"} />
       </div>
       <h1>
         {passwordStep

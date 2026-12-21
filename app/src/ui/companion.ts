@@ -1,4 +1,5 @@
 import { catalog, landscapeFor, type Companion } from "./companions.ts";
+import { homeChoice, homeCookie, homeScreen } from "./home-screen.ts";
 
 function showScene(container: HTMLElement, companion: Companion, choice?: string) {
   const { id, image } = landscapeFor(companion, choice);
@@ -16,12 +17,39 @@ function createCompanionUI() {
   const root = document.body;
   const { options, resolve, step } = catalog;
   const key = "taka.display.v1";
-  let saved: { companion?: string; landscape?: string } | null = null;
+  let saved: { companion?: string; landscape?: string; homeIcon?: boolean } | null = null;
   try { saved = JSON.parse(localStorage.getItem(key) ?? "null"); }
   catch { /* An unavailable preference does not block loading the board. */ }
-  let active = resolve(saved?.companion);
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!;
+  // A newly installed web app can inherit cookies without browser storage.
+  const installed = homeChoice(manifest.dataset.homeCompanion);
+  const stored = saved ? homeChoice(saved.companion) : installed;
+  let active = stored ?? catalog.fallback;
+  let homeIcon = !!stored && (!saved || saved.homeIcon === true);
   let landscape = saved?.landscape;
   let serial = 0;
+
+  function applyHomeIcon(enabled: boolean) {
+    homeIcon = enabled;
+    const choice = enabled ? active : undefined;
+    const home = homeScreen(choice);
+    root.style.setProperty("--launch-background", home.background);
+    if (manifest.dataset.homeCompanion === choice?.id) return;
+    // Store only the allowlisted ID. Private browsing can block cookies.
+    try {
+      document.cookie = `${homeCookie}=${choice?.id ?? ""}; Path=/; Max-Age=${enabled ? 31536000 : 0}; SameSite=Lax` +
+        (location.protocol === "https:" ? "; Secure" : "");
+    } catch { /* The current document still has the correct install links. */ }
+    if (choice) manifest.dataset.homeCompanion = choice.id;
+    else delete manifest.dataset.homeCompanion;
+    document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')!.href = home.appleIcon;
+    for (const link of document.querySelectorAll<HTMLLinkElement>("link[data-launch-size]"))
+      link.href = home.launchPrefix + link.dataset.launchSize + ".png";
+    if (manifest.getAttribute("href") !== home.manifest) {
+      manifest.href = home.manifest;
+      document.dispatchEvent(new Event("taka-manifest-change"));
+    }
+  }
 
   function clone(role = "front", id = active.id) {
     const entry = resolve(id);
@@ -96,9 +124,14 @@ function createCompanionUI() {
     paint();
     document.dispatchEvent(new Event("taka-companion-change"));
   }
+  applyHomeIcon(homeIcon);
   paint();
   document.addEventListener("DOMContentLoaded", paint, { once: true });
-  return Object.freeze({ get current() { return active; }, normalize: (id: string) => resolve(id).id, choose, clone, step, options, key, showScene });
+  return Object.freeze({
+    get current() { return active; }, get homeIcon() { return homeIcon; },
+    normalize: (id: string) => resolve(id).id, choose, clone, step, options, key, showScene,
+    homeScreen, applyHomeIcon,
+  });
 }
 
 Object.assign(window, { takaCompanion: createCompanionUI() });

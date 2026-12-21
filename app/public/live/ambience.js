@@ -2,7 +2,7 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion, landscape, textSize} = form.elements;
+  const {theme, region, haptics, companion, homeIcon, landscape, textSize} = form.elements;
   const weather = form.elements.sky;
   const typePreview = form.querySelector(".text-size-preview");
   // Keep existing string IDs in saved settings; the native range uses numbered stops.
@@ -18,7 +18,8 @@
   const character = window.takaCompanion;
   const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
-  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id, landscape:"auto", textSize:defaultStop.dataset.size};
+  const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id,
+    homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -78,6 +79,22 @@
     } catch { /* Haptics must not interrupt a successful reply. */ }
   };
   const settings = document.querySelector("#settings-content");
+  function showHomePreview(choice) {
+    const image = form.querySelector("[data-home-preview]");
+    image.src = character.homeScreen(choice).appleIcon;
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const help = form.querySelector("#home-icon-help");
+    const description = homeIcon.checked ? `起動画面も${choice.name}に合わせます。`
+      : preferences.homeIcon ? "保存すると標準のアイコンと起動画面に戻ります。"
+        : "オンにすると、起動画面も相棒に合わせます。";
+    const guide = apple
+      ? navigator.standalone || matchMedia("(display-mode: standalone)").matches
+        ? "Safariでも同じ設定を保存し、共有メニューからホーム画面に追加し直してください。"
+        : "保存後、Safariの共有から「ホーム画面に追加」を選びます。追加済みなら再追加してください。"
+      : "反映に時間がかかる場合や、変更の承認・再追加が必要な場合があります。";
+    help.textContent = description + (homeIcon.checked || preferences.homeIcon ? "\n" + guide : "");
+  }
   function showChoice(picker, choice) {
     if (!picker.querySelector(".companion-preview")) {
       picker.insertAdjacentHTML("beforeend", `
@@ -104,6 +121,7 @@
     const image = picker.querySelector(".settings-hayate svg");
     if (image.dataset.companionId !== choice.id) image.replaceWith(character.clone("front", choice.id));
     showChoice(picker, choice);
+    showHomePreview(choice);
   }
   settings.addEventListener("click", event => {
     const button = event.target.closest("button[data-companion-step]");
@@ -114,6 +132,7 @@
     region.value = preferences.region;
     weather.value = preferences.sky;
     haptics.checked = preferences.haptics;
+    homeIcon.checked = preferences.homeIcon;
     textSize.value = textById.get(preferences.textSize).value;
     companion.value = preferences.companion;
     landscape.value = preferences.landscape;
@@ -129,15 +148,20 @@
   if (form.closest("#settings-content")) showPreferences();
   textSize.addEventListener("input", preview);
   landscape.addEventListener("change", () => previewCompanion(0));
+  homeIcon.addEventListener("change", () => showHomePreview(character.step(companion.value, 0)));
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
     preferences = {
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
-      companion:character.normalize(companion.value), landscape:landscape.value, textSize:pickText().dataset.size,
+      companion:character.normalize(companion.value), homeIcon:homeIcon.checked,
+      landscape:landscape.value, textSize:pickText().dataset.size,
     };
     character.choose(preferences.companion, preferences.landscape);
-    try { localStorage.setItem(key, JSON.stringify(preferences)); }
+    try {
+      localStorage.setItem(key, JSON.stringify(preferences));
+      character.applyHomeIcon(preferences.homeIcon);
+    }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     setTextScale(document.body, preferences.textSize);
     refresh();

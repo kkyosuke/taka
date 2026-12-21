@@ -14,9 +14,9 @@
 .pwa-startup-wash {
   position: absolute;
   inset: 0;
-  background: #f5f8fd;
+  background: var(--launch-background, #f5f8fd);
   /* Cover any stable scrollbar gutter reserved by the board. */
-  box-shadow: 0 0 0 32px #f5f8fd;
+  box-shadow: 0 0 0 32px var(--launch-background, #f5f8fd);
 }
 .pwa-startup-content {
   position: relative;

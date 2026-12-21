@@ -1,18 +1,29 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
+import { homeScreen } from "../src/ui/home-screen.ts";
 
-// The OS launches before localStorage is available. Both platforms start
-// with the default front pose, independently of the site and push icons.
-export async function launchImages(svg, output = "public") {
-  const { icons, background_color: background } = JSON.parse(
-    await readFile("public/taka.webmanifest", "utf8"),
-  );
-  const front = sharp(Buffer.from(svg));
-  for (const { sizes, src } of icons) {
+// Each manifest can be fetched by an installer without a session or cookies.
+// All variants keep the default app ID, scope and start URL.
+export async function launchImages(companion, output = "public") {
+  const { manifest, appleIcon, launchPrefix, background } = homeScreen(companion);
+  const original = homeScreen().manifest;
+  const base = JSON.parse(await readFile("public" + original, "utf8"));
+  if (manifest !== original) {
+    base.background_color = background;
+    for (const icon of base.icons) icon.src = `/brand/${companion.id}-${icon.sizes.split("x")[0]}.png`;
+    for (const app of base.related_applications) if (app.platform === "webapp") app.url = manifest;
+    await writeFile(output + manifest, JSON.stringify(base));
+  }
+  const front = sharp(Buffer.from(companion.svg));
+  for (const { sizes, src } of base.icons) {
     const [width, height] = sizes.split("x").map(Number);
     await front.clone().resize(width, height, { fit: "contain", background: "transparent" })
       .png().toFile(output + src);
   }
+  // Opaque, with room for the rounded home screen mask.
+  await front.clone().resize(152, 152, { fit: "contain", background })
+    .extend({ top: 14, bottom: 14, left: 14, right: 14, background })
+    .flatten({ background }).png().toFile(output + appleIcon);
 
   // WebKit requires a full-screen PNG matching the device and orientation.
   // Dimensions are portrait CSS pixels, followed by the device pixel ratio.
@@ -27,11 +38,12 @@ export async function launchImages(svg, output = "public") {
     const bird = await front.clone().resize(side, side, { fit: "contain", background }).png().toBuffer();
     for (const orientation of ["portrait", "landscape"]) {
       const [width, height] = orientation === "portrait" ? [w * dpr, h * dpr] : [h * dpr, w * dpr];
-      const href = `/brand/launch-${width}x${height}.png`;
+      const size = `${width}x${height}`;
+      const href = `${launchPrefix}${size}.png`;
       await sharp({ create: { width, height, channels: 3, background } })
         .composite([{ input: bird }]).png().toFile(output + href);
       const media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`;
-      links.push(`<link rel="apple-touch-startup-image" media="${media}" href="${href}">`);
+      links.push(`<link rel="apple-touch-startup-image" media="${media}" data-launch-size="${size}" href="${href}">`);
     }
   }
   return links.join("\n");
