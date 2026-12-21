@@ -123,7 +123,9 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     await expect(loading).toBeVisible();
     const courier = modal.locator(".hayate-delivery");
     await expect(courier).toBeVisible();
-    expect((await courier.boundingBox())!.y).toBeLessThan((await modal.boundingBox())!.y);
+    const orbit = (await courier.boundingBox())!;
+    expect(orbit.y).toBeGreaterThanOrEqual(0);
+    expect(orbit.y + orbit.height).toBeLessThan((await modal.boundingBox())!.y);
     const bird = courier.locator(".flight-bird");
     await expect(bird).toHaveCSS("animation-name", dark ? "none" : "flight-lap", {timeout:2000});
     await expect(bird.locator("[data-companion-image=profile]")).toHaveAttribute("src",

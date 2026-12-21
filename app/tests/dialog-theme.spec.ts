@@ -171,3 +171,31 @@ test("夜のタスク一覧と詳細で絞り込み・担当選択・編集・�
   await fields(dialog);
   await capture(page, "duplicate");
 });
+
+test("定期の曜日・月末・31日は最大文字でも省略せずに表示する", async ({page}) => {
+  await setup(page,"plan-time-width");
+  await page.goto("/?date=width#schedules");
+  await page.locator("#new-plan").click();
+  const form = page.locator(".plan-form");
+  const time = form.locator(".plan-time");
+  await form.getByLabel("タイトル").fill("月次レポート");
+  for (const [frequency,field,value,label] of [
+    ["monthly","monthDay","last","月末"], ["monthly","monthDay","31","31日"], ["weekly","day","3","水曜"],
+  ]) {
+    await chooseOption(time.locator("[name=frequency]"),frequency);
+    await chooseOption(time.locator("[name="+field+"]"),value);
+    for (const width of [390,320,430,1280]) {
+      await page.setViewportSize({width,height:844});
+      for (const scale of ["1","1.24"]) {
+        await page.evaluate(value=>document.body.style.setProperty("--taka-text-scale",value),scale);
+        const names = time.locator('[role=combobox]:visible .ask-project-name');
+        await expect(names).toHaveText([frequency === "weekly" ? "毎週" : "毎月",label]);
+        const clipped = await names.evaluateAll(nodes=>nodes.filter(n=>n.clientWidth<n.scrollWidth).map(n=>n.textContent));
+        expect(clipped, width+"px × "+scale).toEqual([]);
+        await clockFits(form);
+        expect(await form.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      }
+      if (label==="月末") await capture(page,"month-end-"+width);
+    }
+  }
+});

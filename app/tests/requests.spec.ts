@@ -1,3 +1,4 @@
+import { capture } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { test, expect } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -148,4 +149,78 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
   } finally {
     await mcp.close();
   }
+});
+
+test("親と先行は指定順によらず同じタスクを選べず、解除後は再選択できる",async ({page})=>{
+  await login(page,"links-order@example.test");
+  const api = agentClient(page,(await registerAgent(page,"Codex")).token);
+  const root = await api("",{title:"公開の準備"},201);
+  const other = await api("",{title:"写真の確認"},201);
+  await page.goto("/?links#create");
+  const links = page.locator("#page-create .task-links");
+  await links.locator("summary").click();
+  const parent = links.getByRole("combobox");
+  const dependency = links.getByRole("checkbox",{name:/公開の準備/});
+  const count = links.locator(".link-count");
+  await chooseOption(parent,root.id);
+  await expect(dependency).toBeDisabled();
+  await expect(links.locator(".prerequisites")).toContainText("親に選択中");
+  await expect(count).toHaveText("1件");
+  await links.getByRole("checkbox",{name:/写真の確認/}).check();
+  await expect(count).toHaveText("2件");
+  await chooseOption(parent,"");
+  await dependency.check();
+  await parent.click();
+  const blocked = links.getByRole("option",{name:/公開の準備/});
+  await expect(blocked).toHaveAttribute("aria-disabled","true");
+  await blocked.dispatchEvent("click");
+  await expect(parent).toHaveAttribute("data-value","");
+  await expect(dependency).toBeChecked();
+  await expect(blocked).toContainText("先行に選択中");
+  await parent.press("End");
+  await parent.press("Enter");
+  await expect(parent).toHaveAttribute("data-value","");
+  await parent.press("Escape");
+  await dependency.uncheck();
+  await chooseOption(parent,root.id);
+  await expect(count).toHaveText("2件");
+  await expect(links.locator('input[value="'+other.id+'"]')).toBeChecked();
+  await links.evaluate(el=>el.scrollIntoView({block:"center"}));
+  await capture(page,"links-exclusive");
+  await page.locator("#page-create").getByLabel("タイトル",{exact:true}).fill("お知らせを仕上げる");
+  const saving = page.waitForResponse(r=>r.url().endsWith("/api/tasks/requests") && r.request().method()==="POST");
+  await page.getByRole("button",{name:"依頼を登録"}).click();
+  const response = await saving;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toMatchObject({parentId:root.id,dependencyIds:[other.id]});
+});
+
+test("選択メニューは外側のスクロールで閉じ、候補内の移動では開いたまま",async ({page})=>{
+  await login(page,"choice-scroll@example.test");
+  await registerAgent(page,"Codex");
+  await page.goto("/?menu#create");
+  const form = page.locator("#page-create");
+  const project = form.getByRole("combobox",{name:/プロジェクト/});
+  await project.click();
+  await expect(project).toHaveAttribute("aria-expanded","true");
+  await capture(page,"menu-open");
+  await project.press("PageDown");
+  await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(0);
+  await expect(project).toHaveAttribute("aria-expanded","false");
+  await capture(page,"menu-page-down");
+  await page.goto("/#schedules");
+  await page.locator("#new-plan").click();
+  const sheet = page.locator(".plan-form");
+  await chooseOption(sheet.locator("[name=frequency]"),"monthly");
+  const day = sheet.getByRole("combobox",{name:"日にち"});
+  await day.click();
+  const list = sheet.getByRole("listbox");
+  await day.press("End");
+  await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await expect(day).toHaveAttribute("aria-expanded","true");
+  await sheet.evaluate(el=>el.closest("dialog")!.scrollBy(0,100));
+  await expect(day).toHaveAttribute("aria-expanded","false");
+  await day.click();
+  await page.setViewportSize({width:390,height:600});
+  await expect(day).toHaveAttribute("aria-expanded","false");
 });

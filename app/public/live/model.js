@@ -648,7 +648,17 @@ window.takaBoard = (() => {
     buttons.className = "review-decision__choices";
     const selected = reviewDrafts.get(row.raw.latestEventId) || "";
     const replyPlaceholder = field.dataset.replyPlaceholder ??= field.placeholder;
+    const sendLabel = form.querySelector("[data-send-label]");
+    const desktopReply = form.closest("#cards") && form.querySelector("button.icon-button[type=submit]");
     const updateField = (value) => {
+      const action = value ? decisions[value] : "";
+      if (sendLabel) {
+        sendLabel.dataset.action = action;
+        sendLabel.textContent = todoSendLabel(action);
+      } else if (desktopReply) {
+        desktopReply.title = action ? todoSendLabel(action) : "返信";
+        desktopReply.setAttribute("aria-label", desktopReply.title);
+      }
       field.required = !binary && !value;
       field.placeholder = binary
         ? value === "request_changes" ? "修正内容を入力（任意）" : "メモを添える（任意）"

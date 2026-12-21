@@ -545,17 +545,32 @@ function hayateAttachmentDraft(form) {
     error.textContent = message;
     error.hidden = !message;
   }
+  const attached = () => items.filter(item => item.included);
+  const changed = () => form.dispatchEvent(new Event("hayate:attachments"));
+  function setIncluded(item, included) {
+    item.included = included;
+    item.row.toggleAttribute("data-draft", !included);
+    const action = included ? "この案から外す" : "この案に追加";
+    item.toggle.setAttribute("aria-label", item.name.textContent + " を" + action);
+    item.toggle.title = item.name.textContent;
+    item.toggle.toggleAttribute("data-draft", !included);
+    item.caption.innerHTML = (included ? actionIcons.close : actionIcons.add) + (included ? "外す" : "追加");
+  }
+  function deferAll() {
+    for (const item of items) setIncluded(item, false);
+    changed();
+  }
   function remove(item) {
     items.splice(items.indexOf(item), 1);
     item.row.remove();
     list.hidden = !items.length;
-    form.dispatchEvent(new Event("hayate:attachments"));
+    changed();
   }
   function lock(flag) {
     locked = pick.disabled = flag;
     if (flag) editor?.close();
     for (const item of items) {
-      item.button.disabled = flag;
+      item.button.disabled = item.toggle.disabled = flag;
       item.edit.disabled = flag || !item.loaded || item.attempted;
     }
   }
@@ -590,9 +605,26 @@ function hayateAttachmentDraft(form) {
       edit.disabled = true;
       edit.append(image, name);
       edit.insertAdjacentHTML("beforeend", actionIcons.edit);
-      const item = { id:crypto.randomUUID(), row, button, edit, ready:null, loaded:false, attempted:false };
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      const thumbnail = image.cloneNode();
+      const caption = document.createElement("span");
+      const filename = document.createElement("small");
+      filename.textContent = pickedName;
+      toggle.append(thumbnail, filename, caption);
+      const item = { id:crypto.randomUUID(), row, button, edit, name, toggle, caption,
+        ready:null, loaded:false, attempted:false };
+      setIncluded(item, true);
+      toggle.onclick = () => {
+        if (closed || locked) return;
+        setIncluded(item, !item.included);
+        changed();
+        toggle.focus({ preventScroll:true });
+      };
       function preview(prepared, url) {
-        name.textContent = prepared.name;
+        name.textContent = filename.textContent = prepared.name;
+        thumbnail.src = url;
+        setIncluded(item, item.included);
         edit.setAttribute("aria-label", prepared.name + " に書き込む");
         button.setAttribute("aria-label", prepared.name + " を添付から外す");
         item.loaded = false;
@@ -634,7 +666,7 @@ function hayateAttachmentDraft(form) {
         return null;
       });
     }
-    form.dispatchEvent(new Event("hayate:attachments"));
+    changed();
   }
   pick.onclick = () => select.click();
   select.onchange = () => {
@@ -659,11 +691,14 @@ function hayateAttachmentDraft(form) {
     }));
   });
   return {
-    count: () => items.length,
+    hasDraft: () => items.length > 0,
+    count: () => attached().length,
+    choices: () => items.map(item => item.toggle),
+    deferAll,
     lock,
     close() { closed = true; editor?.close(); },
     async save(taskId, current) {
-      for (const item of [...items]) {
+      for (const item of attached()) {
         if (!current()) return;
         const prepared = await item.ready;
         if (!current()) return;
@@ -794,10 +829,33 @@ function openHayate(orb = null) {
     }
     Promise.allSettled(flight.map(a => a.finished)).then(close);
   }
-  dialog.querySelector("header button").onclick = dismiss;
+  const hasDraft = () => !!field.value.trim() || attachments.hasDraft();
+  function requestDismiss(proceed = dismiss) {
+    if (!dialog.open || returning || dialog.querySelector(".hayate-discard[open]")) return;
+    if (!hasDraft()) return proceed();
+    const guard = document.createElement("dialog");
+    guard.className = "hayate-discard";
+    guard.setAttribute("aria-labelledby", "discard-title");
+    guard.innerHTML = `<h3 id="discard-title">下書きを破棄しますか？</h3>
+      <div class="hayate-task-choices">
+        <button type="button" autofocus>編集に戻る</button>
+        <button type="button">破棄して閉じる</button>
+      </div>`;
+    dialog.append(guard);
+    const [edit, discard] = guard.querySelectorAll("button");
+    guard.oncancel = event => event.stopPropagation();
+    guard.onclose = () => guard.remove();
+    edit.onclick = () => guard.close();
+    discard.onclick = () => {
+      guard.close();
+      proceed();
+    };
+    guard.showModal();
+  }
+  dialog.querySelector("header button").onclick = () => requestDismiss();
   dialog.oncancel = event => {
     event.preventDefault();
-    dismiss();
+    requestDismiss();
   };
   enableVoice(field, form);
   submit.before(form.querySelector(".voice-button"));
@@ -1018,7 +1076,14 @@ function openHayate(orb = null) {
       syncSubmit();
     }
   };
-  dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
+  dialog.addEventListener("click", event => {
+    const link = event.target.closest("a");
+    if (!link || !dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!hasDraft()) return close();
+    event.preventDefault();
+    event.stopPropagation();
+    requestDismiss(() => { close(); link.click(); });
+  });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
   let normalHeight = 0, lastWidth = 0, restGap;
   function fitViewport() {
@@ -1062,7 +1127,8 @@ function openHayate(orb = null) {
     window.visualViewport.addEventListener("resize", fitViewport);
     window.visualViewport.addEventListener("scroll", fitViewport);
   }
-  window.addEventListener("hashchange", close);
+  const onNavigate = () => requestDismiss(close);
+  window.addEventListener("hashchange", onNavigate);
   dialog.onclose = () => {
     generation++;
     attachments.close();
@@ -1070,7 +1136,7 @@ function openHayate(orb = null) {
     summary = focus = undefined;
     window.visualViewport?.removeEventListener("resize", fitViewport);
     window.visualViewport?.removeEventListener("scroll", fitViewport);
-    window.removeEventListener("hashchange", close);
+    window.removeEventListener("hashchange", onNavigate);
     flight.forEach(animation => animation.cancel());
     dialog.remove();
     window.takaTodoFlight?.resumeLoading();

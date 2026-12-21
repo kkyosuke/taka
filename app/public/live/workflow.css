@@ -296,10 +296,11 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .plan-form { display:grid; gap:12px; padding:2px; }
 .plan-form label:not([hidden]) { display:grid; gap:5px; min-width:0; font-weight:650; font-size:14px; }
 .plan-form :is(input,select,textarea) { width:100%; min-width:0; max-width:100%; margin:0; padding:9px 10px; border:1px solid #becfe7; border-radius:10px; background:white; font-size:16px; font-weight:400; color:inherit; min-height:46px; }
-/* Keep the hour, minutes and native picker visible when a weekday is selected. */
+/* Budget for both icons and the longest day label. Wrap the clock first. */
 .plan-time { display:flex; flex-wrap:wrap; gap:8px; }
-.plan-time label { flex:1 0 4.75rem; }
-.plan-time label:has([type=time]) { flex-basis:8.5rem; }
+.plan-time label { flex:1 0 min(8rem,calc(50% - 4px)); }
+.plan-time label:has([type=time]) { flex-basis:min(100%,8.5rem); }
+.plan-time .taka-select.ask-project { margin-block-start:0; font-size:calc(14px * var(--taka-text-scale,1)); }
 .plan-form small { color:var(--muted); }
 .plan-form p {margin:0;color:#a22512}
 

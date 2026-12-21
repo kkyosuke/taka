@@ -992,6 +992,11 @@ dialog:not(.hayate-ask) {
 .request-composer .prerequisites label:has(:checked) {
   color:var(--accent,#234fb2); background:var(--header-shortcut-tint,#eef5ff);
 }
+.request-composer .prerequisites label:has(:disabled) { cursor:default; color:var(--soft,#526580); }
+.request-composer .prerequisites small {
+  flex:none; margin-inline-start:auto; padding:3px 6px; border-radius:8px;
+  color:var(--header-shortcut-ink,#17438a); background:var(--header-shortcut-tint,#eef5ff);
+}
 .task-links fieldset {
   border: 0;
   padding: 0;
@@ -2650,15 +2655,10 @@ taka-install {
 @media (max-width:800px) {
   #cards .deck[data-send-swipe]:not(.outgoing) .parcel { translate:0 var(--reply-lift,0); }
   #cards .deck[data-send-swipe] .reply button[type=submit] {
-    position:relative; color:transparent; background:#2358be;
+    padding-inline:3px; background:#2358be; color:white; font-size:14px;
   }
-  #cards .deck[data-send-swipe] .reply button[type=submit]::after {
-    content:"↑ 上にスワイプ"; position:absolute; inset:0; display:grid; place-items:center;
-    color:white; font-size:14px;
-  }
-  #cards .deck[data-send-swipe=sending] .reply button[type=submit]::after { content:"送信中…"; }
+  #cards .deck[data-send-swipe] .reply button[type=submit] svg { display:none; }
   #cards .deck[data-send-swipe=armed] .reply button[type=submit] { background:#08755b; }
-  #cards .deck[data-send-swipe=armed] .reply button[type=submit]::after { content:"↑ 離して送信"; }
 }
 
 :is(.task-message,.mobile-pull-requests,.todo-question-links,#w02) a.github-pr {

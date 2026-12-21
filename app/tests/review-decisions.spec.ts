@@ -23,7 +23,8 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   const choice = todo.getByRole("group", { name: "確認結果", exact: true });
   const ordinaryChoice = choice.getByRole("radio", { name: "通常返信" });
   const approve = choice.getByRole("radio", { name: "承認" });
-  const send = todo.getByRole("button", { name: "送信", exact: true });
+  const send = todo.locator('.reply button[type="submit"]');
+  await expect(send).toHaveAccessibleName("送信");
   await expect(send).toBeDisabled();
   await todo.getByRole("button", { name: "承認", exact: true }).click();
   await expect(field).toHaveValue("承認");
@@ -48,6 +49,7 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   await page.keyboard.press("ArrowRight");
   await expect(approve).toBeFocused();
   await expect(approve).toBeChecked();
+  await expect(send).toHaveAccessibleName("承認する");
   await expect(field).toHaveValue("");
   await expect(send).toBeEnabled();
   expect((await api(path)).version).toBe(5);
@@ -85,6 +87,7 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   await memo.fill("見出しを短くしてください。");
   await page.goto("/#todo");
   await expect(choice.getByRole("radio", { name: "修正依頼" })).toBeChecked();
+  await expect(send).toHaveAccessibleName("修正依頼する");
   await expect(field).toHaveValue("見出しを短くしてください。");
   await page.goto("/#tasks/" + task.id);
   await expect(revise).toBeChecked();
