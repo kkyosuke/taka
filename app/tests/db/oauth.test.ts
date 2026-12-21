@@ -308,6 +308,8 @@ test("ChatGPT の接続 ID の長さ・文字と HTTPS のホスト・パスを�
     uri + "\n",
     uri.replace("AA", "%41A"),
     uri.replace("https:", "http:"),
+    uri.replace("chatgpt.com", "example.com"),
+    uri.replace("oauth", "other"),
     uri.replace(".com", ".com.example.org"),
     uri.replace(".com", ".com:443"),
     uri.replace(".com", ".com@other.example"),
