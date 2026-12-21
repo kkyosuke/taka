@@ -475,7 +475,11 @@ function hayateAttachmentDraft(form) {
     }
     form.dispatchEvent(new Event("hayate:attachments"));
   }
-  pick.onclick = () => select.click();
+  pick.onclick = () => {
+    // Touch browsers may leave the textarea active when opening the picker.
+    field.blur();
+    select.click();
+  };
   select.onchange = () => {
     add([...select.files]);
     select.value = "";

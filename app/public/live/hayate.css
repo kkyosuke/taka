@@ -411,6 +411,22 @@ nav .home-icon.asking .ask-ring { display:block; }
   grid-template-columns:var(--ask-control-size) minmax(0,1fr) var(--ask-control-size) max-content;
 }
 .hayate-ask:not([data-conversation]) form:has(.hayate-attach-button) .ask-message { grid-row:1; }
+/* Keep the draft readable above the controls, even after the first send.
+   The visual viewport can shrink while dvh still includes the keyboard. */
+@media (max-width:600px) {
+  .hayate-ask form:has(.hayate-attach-list:not([hidden])) {
+    margin-bottom:0;
+    & .ask-message {
+      grid-column:1/-1; grid-row:1; padding-inline:9px;
+      background:var(--header-shortcut-tint,#f1f6ff);
+    }
+    & .ask-message textarea {
+      height:clamp(48px, calc(var(--ask-height,100dvh) - 320px), 4.35em + 16px);
+      padding-block:8px;
+    }
+    & .voice-button { grid-column:3; }
+  }
+}
 .hayate-ask form .hayate-attach-button {
   display:grid; place-items:center;
   background:var(--header-shortcut-tint,#edf4ff); color:var(--header-shortcut-ink,#17438a);
