@@ -37,7 +37,7 @@ export async function openHayate(page: Page, viaOrb = true, name = "ハヤテ") 
 export async function proposeQuick(dialog: Locator, text: string) {
   const input = dialog.getByRole("textbox");
   await input.fill(text);
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await confirmAsk(dialog);
   await openProposal(dialog);
 }

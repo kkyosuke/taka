@@ -40,7 +40,7 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await page.keyboard.press("Enter");
   await expect(dataPanel).toBeVisible();
   await expect(dataPanel).toContainText("Gemini（Google）");
-  await expect(dataPanel).toContainText("添付ファイルは送信しません");
+  await expect(dataPanel).toContainText("今回の添付画像（書き込みを含む）");
   expect(sent).toEqual([]);
   await field.focus();
   await expect(dataPanel).toBeHidden();
@@ -51,16 +51,16 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   await expect(dialog.locator(".hayate-answer")).toContainText("タスクを作成したり");
   expect(sent).toMatchObject([{question:"何ができるの？",consent:true}]);
   await field.fill("止まっている仕事は？");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("AIの停滞　0件");
   expect(sent.map(({question}) => question)).toEqual(["何ができるの？", "止まっている仕事は？"]);
   await field.fill("朝のレポート");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer").first()).toContainText("おはようございます");
   await field.fill("判断待ち");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("判断待ち　1件");
   await capture(page,"ask-reply");
@@ -117,7 +117,7 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
   const dialog = page.locator(".hayate-ask");
   const input = dialog.locator("form textarea");
   await input.fill("通知設定で音を選べるようにして");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   const card = dialog.locator(".hayate-task-confirm");
   const preview = dialog.getByRole("button", { name: /タスク案を確認/ });
   await expect(preview).toContainText(title);
@@ -156,11 +156,11 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
   await expect(preview).toBeEnabled();
   expect(sent).toHaveLength(1);
   await input.fill("タイトルを短くして");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await expect(card.locator("dd")).toHaveText([shorter, description]);
   expect(sent[1].history?.at(-1)?.answer).toContain(title);
   await input.fill("試聴もできるように");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await expect(card.locator("dd")).toHaveText([shorter, revised]);
   await dialog.screenshot({path:info.outputPath("revised-390.png"),animations:"disabled"});
   expect(sent[2].history?.at(-1)?.answer).toContain(shorter);
@@ -183,7 +183,7 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
   await skipped.screenshot({path:info.outputPath("skipped-390.png")});
 
   await input.fill("通知設定で音を選べるようにして");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await expect(preview.locator("strong")).toHaveText(title);
   const before = await preview.boundingBox();
   const beforeTitle = await preview.locator("strong").boundingBox();
@@ -209,7 +209,7 @@ test("長い案でもチャットは一行のタイトルに収め、確認画�
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   await dialog.getByRole("textbox").fill("通知設定の改善");
-  await dialog.getByRole("textbox").press("Enter");
+  await dialog.getByRole("textbox").press("Control+Enter");
   const preview = dialog.getByRole("button",{name:/タスク案を確認/});
   await expect(preview).toBeVisible();
   expect(await preview.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().height === 64)).toBe(true);
@@ -252,15 +252,17 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
   const field = dialog.locator("form textarea");
   const submit = async (text:string) => {
     await field.fill(text);
-    await field.press("Enter");
+    await field.press("Control+Enter");
     await confirmAsk(dialog);
   };
   await openHayateShortcut(page);
   await submit("公開資料を探して");
   await expect(dialog.locator(".hayate-answer a")).toContainText("公開資料");
+  await expect(dialog.locator(".hayate-answer .hayate-text")).toContainText("1件見つかりました");
   await capture(page,"search");
   await submit("それを改善したい");
   expect(JSON.parse(sent[1].focus!)).toMatchObject({numbers:[1]});
+  expect(sent[1].history?.[0].answer).toContain("1件見つかりました");
   for (const name of ["表紙","見出し","全体"]) await readable(dialog.getByRole("button",{name}));
   await capture(page,"choice");
   await page.setViewportSize({width:320,height:720});
@@ -316,7 +318,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
   const dialog=page.locator(".hayate-ask");
   const submit=async(text:string)=>{
     await dialog.locator("form textarea").fill(text);
-    await dialog.locator("form textarea").press("Enter");
+    await dialog.locator("form textarea").press("Control+Enter");
     await confirmAsk(dialog);
   };
   await submit("通知を改善したい");
@@ -341,7 +343,7 @@ test("Gemini未設定時は入力を残し、挨拶・検索・作成依頼を�
   const field = dialog.getByRole("textbox");
   for (const input of ["こんにちは！","存在しない資料を探して","通知を改善して"]) {
     await field.fill(input);
-    await field.press("Enter");
+    await field.press("Control+Enter");
     await expect(dialog.locator(".hayate-answer")).toContainText("今はGeminiに接続できません");
     await expect(dialog.locator("[data-gemini],.hayate-task-confirm")).toHaveCount(0);
     await expect(field).toHaveValue(input);
@@ -366,7 +368,7 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
   try {
     await openHayateShortcut(page);
     await input.fill("判断待ち");
-    await input.press("Enter");
+    await input.press("Control+Enter");
     await expect(answer).toContainText("読み込み後");
     expect(external).toHaveLength(0);
     await expect(input).toHaveValue("判断待ち");
@@ -381,7 +383,7 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
   await input.blur();
   expect(external).toHaveLength(1);
   await input.fill("週末の資料を作成して");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await confirmAsk(dialog);
   await openProposal(dialog);
   await expect(dialog.getByRole("button", { name: "タスクを作成" })).toBeVisible();
@@ -436,7 +438,7 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
     await page.goto("/?editing#tasks");
     await openHayateShortcut(page);
     await field.fill("資料を探して");
-    await field.press("Enter");
+    await field.press("Control+Enter");
     await expect(answer).toContainText("読み込み後");
     await field.fill("ありがとう");
     expect(sent).toEqual([]);
@@ -445,7 +447,7 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
   await expect(field).toHaveValue("ありがとう");
   expect(sent).toEqual([]);
   await field.fill("何から始める？");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await expect(answer).toHaveText("テスト回答");
   expect(sent).toMatchObject([{ question: "何から始める？", consent: true }]);
   expect(sent[0]).not.toHaveProperty("history");
@@ -467,7 +469,7 @@ test("前の会話の遅い作成案を破棄し、開き直した画面は状�
   const field=dialog.locator("form textarea");
   const start=async (q:string)=>{
     await field.fill(q);
-    await field.press("Enter");
+    await field.press("Control+Enter");
   };
   await open();
   const first=page.waitForRequest(r=>r.url().endsWith("/api/tasks/ask"));

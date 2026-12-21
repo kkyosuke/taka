@@ -337,6 +337,13 @@
       "when": 1797887751843,
       "tag": "0047_revision_image",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797890517746,
+      "tag": "0048_hayate_image_privacy",
+      "breakpoints": true
     }
   ]
 }

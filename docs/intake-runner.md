@@ -31,7 +31,7 @@ API は新規依頼に自動振り分けを許可していて、明示された 
 3. 同じワークフローを同じ対象環境で `action=gateway-check` にして手動実行する。prd は反映も疎通確認も main 限定。追加のデプロイは行わない。環境ごとの既存の Cron 鍵から、環境・用途・送信先・時刻を限定した署名を作成する。Worker は60秒以内の署名だけを受け付け、固定の合成例1件で確認する。任意入力や実ボードは使わず、合成例の問い合わせにも利用料金が発生し得る。
 4. 成功時は HTTP 204。401 は署名、404 は反映先、503 は Worker の鍵、502 は Gateway・プロバイダー・利用制限・応答形式を確認する。エラー本文や資格情報を Actions に出力しない。
 
-[Workers の AI バインディング](https://developers.cloudflare.com/ai-gateway/usage/universal/#workers-binding-example)から `AI.gateway(INTAKE_GATEWAY).run(...)` で Google AI Studio の `gemini-flash-lite-latest` を呼ぶ。Google のキーはプロバイダー用の `x-goog-api-key` にだけ渡す。8秒で打ち切り、応答は16 KiB まで。
+[Workers の AI バインディング](https://developers.cloudflare.com/ai-gateway/usage/universal/#workers-binding-example)から `AI.gateway(INTAKE_GATEWAY).run(...)` で Google AI Studio の `gemini-4-hydrogen` を呼ぶ。Google のキーはプロバイダー用の `x-goog-api-key` にだけ渡す。8秒で打ち切り、応答は16 KiB まで。
 
 ## 運用上の注意
 

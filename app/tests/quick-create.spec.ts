@@ -291,12 +291,12 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
     return route.continue();
   });
   await field.fill("朝のレポート");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
   await expect(create).toHaveCount(0);
   await field.fill("タスクはどうやって作成できますか？");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toBeVisible();
   await expect(create).toHaveCount(0);
@@ -308,7 +308,7 @@ test("PCでも普段の質問はそのまま。意図の確認と再送は明示
   await page.keyboard.press("Escape");
   await field.fill("来週の案内を準備したい");
   await expect(create).toBeHidden();
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-task-snapshot dd")).toHaveText(["来週の案内を準備", "来週使う案内を用意する。"]);
   expect(payloads).toHaveLength(0);
