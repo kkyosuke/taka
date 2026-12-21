@@ -182,6 +182,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     "/login",
     "/api/tasks",
     "/api/release",
+    "/.well-known/openai-apps-challenge",
     "/oauth/authorize",
     "/favicon.ico",
     "/brand/icon.svg",
@@ -285,6 +286,9 @@ test("登録設定が欠けた Worker は新規登録を拒否する", async (t)
 test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", async (t) => {
   const email = "user@example.org";
   const { origin, secret, check, db, post, received, bucket, pushes, vapid } = await worker(t, "open");
+  const challenge = await check("/.well-known/openai-apps-challenge", 200);
+  assert.match(challenge.headers.get("content-type"), /^text\/plain\b/);
+  assert.equal(challenge.headers.get("set-cookie"), null);
   await check("/", 200);
   const login = await check("/login", 200);
   assert.equal(login.headers.get("x-content-type-options"), "nosniff");
