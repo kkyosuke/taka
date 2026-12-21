@@ -644,14 +644,12 @@ nav .home-icon.asking .ask-ring { display:block; }
   .hayate-markup .hayate-markup-tools button:nth-child(3) { margin-inline-start:0; }
   .hayate-markup canvas { grid-row:3; margin-block:4px; max-height:max(140px,calc(94dvh - 170px)); }
 }
-.hayate-ask[data-keyboard] { padding-bottom:max(10px,env(safe-area-inset-bottom)); }
-.hayate-ask[data-keyboard] form { margin-bottom:0; }
-.hayate-ask[data-keyboard]:not([data-conversation]) .ask-sky { margin-bottom:8px; }
-@media (prefers-reduced-motion:no-preference) {
-  .hayate-ask:not([data-conversation]) form,
-  .hayate-ask:not([data-conversation]) .ask-sky {
-    transition:margin-bottom .2s cubic-bezier(.2,.8,.25,1);
-  }
+.hayate-ask[data-fitting]:not([data-conversation]) {
+  padding-bottom:max(var(--ask-gap-bottom),env(safe-area-inset-bottom));
+}
+.hayate-ask[data-fitting]:not([data-conversation]) form { margin-bottom:0; }
+.hayate-ask[data-fitting]:not([data-conversation]) .ask-sky {
+  margin-bottom:clamp(8px,calc(var(--ask-gap-bottom) - 10px),4vh);
 }
 
 /* A skipped image remains editable in this conversation until discarded. */
