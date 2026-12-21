@@ -74,6 +74,8 @@ for (const width of [320, 390, 1280]) {
       await capture(page, "touch-edit-" + width);
       await editor.getByText("変更を保存").click();
       await expect(editor).toBeHidden();
+      // Saving closes the editor before the detail GET finishes painting.
+      await expect(page.locator("#w02 .detail-labels .plan-label.high")).toHaveText("優先度 高");
       await page.locator("#edit-request").click();
       await expect(editor.locator("[name=priority]")).toHaveValue("high");
       await expect(choice).toHaveCount(0);
