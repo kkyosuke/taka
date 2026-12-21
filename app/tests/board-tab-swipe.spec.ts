@@ -70,10 +70,14 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
   };
   const todo = page.locator("#page-todo");
   const left = (await todo.boundingBox())!.x;
+  // CDP can acknowledge touchMove before the last pointermove is delivered.
+  // While the finger is down, wait for the card before sampling the sky and bird.
+  const expectTodoOffset = (dx: number) =>
+    expect.poll(async () => (await todo.boundingBox())?.x, { timeout: 1500 }).toBeCloseTo(left + dx, 1);
   for (const [other, direction] of [["schedules", -1], ["create", 1]] as const) {
     await finger(page, { x: direction < 0 ? 274 : 116, y: 270 }, direction * 108, 0, async () => {
+      await expectTodoOffset(direction * 108);
       await checkFlight();
-      expect((await todo.boundingBox())!.x).toBeCloseTo(left + direction * 108, 1);
       await capture(page, "swipe-card-depart-" + other + "-390", "allow");
     });
     await expect(page).toHaveURL(new RegExp("#" + other + "$"));
@@ -85,6 +89,7 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
     await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
     await expect(page).toHaveURL(new RegExp("#" + other + "$"));
     await finger(page, start, -direction * 195, 0, async () => {
+      await expectTodoOffset(direction * 195);
       expect(await nav.boundingBox()).toEqual(bounds);
       expect(await top(page, other)).toBe(y);
       expect(await top(page, "todo")).toBe(y);
@@ -94,7 +99,6 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
       await expect(bird).toBeVisible();
       await expect(page.locator(".todo-perched-bird, .home-icon .bird").filter({ visible: true })).toHaveCount(0);
       await checkFlight();
-      expect((await todo.boundingBox())!.x).toBeCloseTo(left + direction * 195, 1);
       await capture(page, "swipe-card-" + other + "-390", "allow");
     });
     await expect(page).toHaveURL(/#todo$/);
