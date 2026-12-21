@@ -95,7 +95,7 @@ async function openTask(row, origin) {
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}${titleBar(row.title)}
       <div class="detail-loading" role="status">
-        <span aria-hidden="true"><img alt="" data-companion-image="front" src="${window.takaCompanion.current.front}"></span>
+        ${loadingFlight()}
         履歴を読み込んでいます
       </div></div>`;
     dialog.hidden = false;

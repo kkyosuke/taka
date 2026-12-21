@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { capture, setup } from "./workflow";
+import { openHayate, proposeQuick } from "./hayate-quick";
+import { stubHayate } from "./hayate-provider";
 
 test.use({hasTouch:true, isMobile:true, viewport:{width:390,height:844},
   extraHTTPHeaders:{"x-forwarded-for":"198.51.100.164"}});
@@ -62,6 +64,9 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
   await swipe(page,start,up,async ()=>{
     await expect(deck).toHaveAttribute("data-send-swipe","armed");
     expect(posts).toEqual([]);
+    const shift = await deck.evaluate(el => el.getBoundingClientRect().top -
+      el.querySelector(".parcel")!.getBoundingClientRect().top);
+    expect(shift).toBeGreaterThan(80);
     await capture(page,"todo-swipe");
   });
   await expect(deck.getByRole("alert")).toContainText("送信できませんでした");
@@ -69,6 +74,21 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
   expect(posts).toHaveLength(1);
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
   await swipe(page,start,up);
+  const outgoing = page.locator("#cards .outgoing .parcel");
+  await expect(outgoing).toHaveCSS("animation-name","send-up-mobile",{timeout:2000});
+  const path = await outgoing.evaluate(el=>{
+    const flight=el.getAnimations().find(a=>a instanceof CSSAnimation && a.animationName==="send-up-mobile")!;
+    flight.pause();
+    const y = [0,.5,1].map(t=>{
+      flight.currentTime=Number(flight.effect!.getComputedTiming().duration)*t;
+      return el.getBoundingClientRect().top;
+    });
+    flight.play();
+    return y;
+  });
+  expect(path[0]).toBeLessThan(60);
+  expect(path[1]).toBeLessThan(path[0]-100);
+  expect(path[2]).toBeLessThan(-800);
   await expect(deck.locator("h1")).toHaveText("会場の地図を更新");
   await expect(field).toHaveValue("");
   expect(posts).toHaveLength(2);
@@ -100,4 +120,47 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
   });
   await expect(deck).toHaveCount(0);
   expect((await api("/"+id)).events.at(-1)).toMatchObject({kind:"reply",permissionDecision:"deny"});
+});
+
+test("ハヤテのタスク案は概要のスクロールを優先し、上に引いて離したときだけ1件作成", async ({page})=>{
+  await setup(page,"swipe-proposal-" + test.info().repeatEachIndex);
+  await stubHayate(page);
+  await page.goto("/?swipe=proposal#todo");
+  const chat=await openHayate(page);
+  await proposeQuick(chat,"来週の案内を準備したい");
+  const modal=chat.locator(".hayate-task-confirm");
+  await modal.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+  const body=modal.locator(".hayate-proposal-body");
+  const create=modal.getByRole("button",{name:"タスクを作成",exact:true});
+  let posts=0;
+  const gate=Promise.withResolvers<void>();
+  await page.route("**/api/tasks/requests",async route=>{
+    ++posts;
+    await gate.promise;
+    await route.continue();
+  });
+  const up=[22,52,84,117];
+  try {
+    await body.evaluate(el=>{el.style.maxHeight="85px";});
+    await swipe(page,body,up);
+    await expect.poll(()=>body.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    await body.evaluate(el=>{el.style.removeProperty("max-height");});
+    await swipe(page,body,[28,57]);
+    await swipe(page,body,[22,92,35]);
+    await swipe(page,body,up,undefined,true);
+    await swipe(page,create,up);
+    await expect(create).toBeEnabled();
+    expect(posts).toBe(0);
+    await swipe(page,body,up,async()=>{
+      await expect(modal).toHaveAttribute("data-send-swipe","armed",{timeout:2000});
+      await capture(page,"proposal-swipe-390");
+      expect(posts).toBe(0);
+    });
+    await expect(create).toBeDisabled();
+    await expect(modal.locator(".hayate-delivery")).toBeVisible();
+    await swipe(page,body,up);
+    await expect.poll(()=>posts).toBe(1);
+  } finally { gate.resolve(); }
+  await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
+  expect(posts).toBe(1);
 });

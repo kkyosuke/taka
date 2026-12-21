@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
+import { capture } from "./workflow";
 import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, request, baseURL }) => {
@@ -64,6 +65,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await page.setViewportSize({ width: 390, height: 844 });
   await section.getByRole("button", { name: "プレビューを閉じる" }).click();
   await expect(section.getByRole("button", { name: "集計.html をプレビュー" })).toBeFocused();
+  await capture(page, "detail-files-390");
   await section.screenshot({ path: test.info().outputPath("attachments-390.png") });
   await related.screenshot({ path: test.info().outputPath("duplicates-390.png") });
   await section.getByRole("button", { name: "集計.html をプレビュー" }).click();

@@ -14,7 +14,7 @@ function installBoardPullRefresh(refreshBoard) {
   const notice = document.createElement("div");
   notice.id = "board-pull-refresh";
   notice.hidden = true;
-  notice.innerHTML = '<i aria-hidden="true"></i><span aria-hidden="true"></span><button type="button" hidden>再試行</button>';
+  notice.innerHTML = `<i aria-hidden="true"></i>${loadingFlight()}<span aria-hidden="true"></span><button type="button" hidden>再試行</button>`;
   const status = notice.querySelector("span");
   const announcement = document.createElement("span");
   announcement.id = "board-pull-announcement";
@@ -29,8 +29,8 @@ function installBoardPullRefresh(refreshBoard) {
     error: "更新できませんでした",
   };
   const threshold = 64;
-  // A touch beginning on controls (including buttons inside cards) remains
-  // a native gesture. Never steal from a focused input or nested scroller.
+  // Schedule summaries are full-card links. Allow a pull from the card,
+  // while preserving taps, nested scrolling and other interactive controls.
   const controls = "a, button, input, textarea, select, label, summary, [contenteditable], [role=slider]";
   let gesture, inFlight = false, hideTimer, generation = 0, rebound;
 
@@ -112,9 +112,11 @@ function installBoardPullRefresh(refreshBoard) {
     if (gesture) cancel();
     const board = surface();
     if (!board || inFlight || event.touches.length !== 1 ||
-        !(event.target instanceof Element) || !board.contains(event.target) || event.target.closest(controls) ||
+        !(event.target instanceof Element) || !board.contains(event.target) ||
         document.activeElement?.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]") ||
         insideScroller(event.target, board) || getSelection()?.isCollapsed === false) return;
+    const control = event.target.closest(controls);
+    if (control && !control.matches("#page-schedules:not([data-plan-detail]) a.plan-summary")) return;
     const { identifier, clientX, clientY } = event.touches[0];
     const startsAtEdge = scrollY <= 1;
     gesture = { board, identifier, clientX, clientY, state: "",

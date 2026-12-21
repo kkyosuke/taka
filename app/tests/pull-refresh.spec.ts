@@ -54,6 +54,7 @@ test("4画面とも引いた本文だけが弾んで戻り、更新中はヘッ�
         expect(await fixedBounds(page)).toEqual(bars);
       });
       await expect(indicator(page)).toHaveAttribute("data-state", "loading");
+      await expect(indicator(page).locator(".flight-bird")).toHaveCSS("animation-name","flight-lap");
       const position = await indicator(page).evaluate(el => {
         const box = el.getBoundingClientRect();
         return { center: box.x + box.width / 2 - innerWidth / 2,
@@ -148,6 +149,9 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
     await expect(indicator(page).locator("span")).toHaveText("更新中…");
     await expect(page.getByRole("heading", { name: "下書きを残す" })).toBeVisible();
     await expect(draft).toHaveValue("送信していない下書き");
+    await expect(indicator(page).locator(".flight-bird")).toBeVisible();
+    await expect(page.locator("#cards .todo-perched-bird")).toBeHidden({timeout:1500});
+    await expect(page.locator("#cards .todo-perched-react")).toBeHidden({timeout:1500});
     await capture(page, "pull-todo-loading");
     await pull(start, 0, 96);
     expect(attempts).toBe(1);
@@ -157,6 +161,8 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
   await indicator(page).getByRole("button", { name: "再試行" }).tap();
   await expect(page.locator("#position")).toHaveText(/\/ 2$/);
   await expect(indicator(page).locator("span")).toHaveText("更新しました");
+  await expect(indicator(page)).toBeHidden();
+  await expect(page.locator("#cards .todo-perched-bird")).toBeVisible();
   await expect(draft).toHaveValue("送信していない下書き");
   expect(attempts).toBe(2);
   expect(await fixedBounds(page)).toEqual(guard);
@@ -427,4 +433,42 @@ test("ボードの応答が止まってもタイムアウトし、再試行で�
     await indicator(page).getByRole("button", { name: "再試行" }).tap();
     await expect(indicator(page)).toHaveAttribute("data-state", "success");
   } finally { release(); }
+});
+
+test("予定カード上で下に引いて更新し、有効の絞り込みとタップを保つ", async ({page}) => {
+  const {agent} = await setup(page,"pull-schedule-link");
+  const origin = new URL(page.url()).origin;
+  const add = async (title:string) => {
+    const saved = await page.request.post("/api/tasks/schedules", {
+      headers:{origin},data:{title,agentId:agent.id,time_zone:"Asia/Tokyo",
+        rule:{frequency:"daily",hour:7,minute:0},brief:{goal:"点検",work:"予約表を確認",done:"報告"}},
+    });
+    expect(saved.ok()).toBe(true);
+  };
+  await add("予約を確認");
+  await page.goto("/?refresh=card#schedules");
+  const filter=page.locator("#active button").filter({hasText:"有効"});
+  await filter.tap();
+  const card=page.locator("#plans a.plan-summary").first();
+  await expect(card).toBeVisible();
+  await add("在庫を確認");
+  const box=(await card.boundingBox())!;
+  const from={x:158,y:box.y+30};
+  const pull=await finger(page);
+  let reads=0;
+  await page.route(boardURL,route=>{reads++;return route.continue();});
+  await pull(from,0,38);
+  await pull(from,0,95,undefined,"touchCancel");
+  expect(reads).toBe(0);
+  await pull(from,3,115,async()=>{
+    await expect(indicator(page)).toHaveAttribute("data-state","armed",{timeout:1800});
+    await capture(page,"schedule-pull-card");
+  });
+  await expect(indicator(page)).toHaveAttribute("data-state","success");
+  await expect(page.locator("#plans")).toContainText("在庫を確認");
+  await expect(filter).toHaveAttribute("aria-pressed","true");
+  expect(reads).toBe(1);
+  await expect(page).toHaveURL(/#schedules$/);
+  await card.tap();
+  await expect(page).toHaveURL(/#schedules\/plan\//);
 });

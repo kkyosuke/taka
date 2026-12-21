@@ -13,6 +13,14 @@ const priorityLabels = {
   normal: "通常",
   low: "低",
 };
+function loadingFlight(companion = window.takaCompanion.current) {
+  return `<div class="loading-flight" aria-hidden="true">
+    <div class="flight-bird">
+      <img alt="" data-companion-image="profile" src="${companion.profile}">
+      <img alt="" data-companion-image="front" src="${companion.front}">
+    </div>
+  </div>`;
+}
 function geminiStatus(t) {
   const running = t.hayate === "classifying";
   return {
@@ -720,6 +728,7 @@ window.takaBoard = (() => {
       });
     } catch (error) {
       const alert = document.createElement("p");
+      if (deck) clearSendSwipe(deck);
       alert.className = "reply-error";
       alert.setAttribute("role", "alert");
       alert.textContent =

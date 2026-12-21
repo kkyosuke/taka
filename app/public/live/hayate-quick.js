@@ -5,13 +5,12 @@ function startTaskDelivery(card, companion, paper) {
   courier.className = "hayate-delivery";
   courier.popover = "manual";
   courier.setAttribute("aria-hidden", "true");
-  courier.innerHTML = '<img alt="">' + paper;
-  courier.querySelector("img").src = companion.front;
+  courier.innerHTML = loadingFlight(companion) + paper;
   card.append(courier);
   function place() {
-    const { top } = card.getBoundingClientRect();
+    const top = card.offsetTop;
     // On a short screen, use the free space in the sheet header.
-    const size = Math.min(96, Math.max(48, top - 22));
+    const size = Math.min(132, Math.max(48, top - 22));
     courier.style.width = size + "px";
     courier.style.top = (top >= 70 ? top - size - 8 : top + 6) + "px";
     courier.classList.toggle("compact", top < 70);
@@ -23,7 +22,17 @@ function startTaskDelivery(card, companion, paper) {
   return {
     async deliver() {
       if (!courier.isConnected || reducedMotion.matches || document.hidden) return;
+      // Start pickup at the current point of the lap, even for a fast response.
+      const bird = courier.querySelector(".flight-bird");
+      const start = getComputedStyle(bird).transform;
+      const profile = bird.querySelector("[data-companion-image=profile]");
+      const facing = getComputedStyle(profile).transform;
+      const opacity = Number(getComputedStyle(profile).opacity);
       courier.dataset.carrying = "";
+      const pickup = { duration:180, easing:"ease-out" };
+      bird.animate([{transform:start},{transform:"scale(1.18)"}], pickup);
+      profile.animate([{opacity,transform:facing},{opacity:0,transform:facing}], pickup);
+      bird.lastElementChild.animate([{opacity:1-opacity},{opacity:1}], pickup);
       const flight = courier.animate([
         { transform:"translate(0,0) scale(1)" },
         { transform:"translate(-5px,6px) scale(.94) rotate(-5deg)", offset:.22 },
@@ -94,7 +103,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       </div>
       <h3 class="hayate-proposal-question">この内容でタスクを作成しますか？</h3>
       <div class="hayate-task-choices">
-        <button type="button">${actionIcons.add}タスクを作成</button>
+        <button type="button" data-swipe-create>${actionIcons.add}タスクを作成</button>
         <button type="button">今回は作らない</button>
       </div>`;
     attachmentNote = document.createElement("p");
@@ -198,6 +207,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         if (current()) {
           feedback.creation("error");
           if (savedTask) {
+            create.removeAttribute("data-swipe-create");
             question.hidden = cancel.hidden = true;
             preview.querySelector("small").textContent = "添付を再確認";
             create.textContent = "残りの添付を再確認";

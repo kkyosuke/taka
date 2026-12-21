@@ -479,7 +479,8 @@ async function advanceCard(deck, action) {
   const sending = action === "deliver";
   const carryOnPhone = sending && liveBoard && phone.matches && !reducedMotion.matches;
   // Take the paper from where it was just drawn, even when Send required scrolling.
-  const launchTop = carryOnPhone ? deck.getBoundingClientRect().top : null;
+  const launch = deck.dataset.sendSwipe === "sending" ? deck.querySelector(".parcel") : deck;
+  const launchTop = carryOnPhone ? launch.getBoundingClientRect().top : null;
   if (!sending) window.takaPulse?.("skip");
   const cards = $("#cards");
   window.scrollTo(0, 0);

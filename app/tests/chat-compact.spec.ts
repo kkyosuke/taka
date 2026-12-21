@@ -124,7 +124,10 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     const courier = modal.locator(".hayate-delivery");
     await expect(courier).toBeVisible();
     expect((await courier.boundingBox())!.y).toBeLessThan((await modal.boundingBox())!.y);
-    await expect(courier.locator("img")).toHaveCSS("animation-name", dark ? "none" : "hayate-roll");
+    const bird = courier.locator(".flight-bird");
+    await expect(bird).toHaveCSS("animation-name", dark ? "none" : "flight-lap", {timeout:2000});
+    await expect(bird.locator("[data-companion-image=profile]")).toHaveAttribute("src",
+      dark ? "/brand/nagi-profile.svg" : "/brand/hayate-profile.svg");
     await expect(loading).toContainText(name);
     await expect(loading.locator("img")).toHaveAttribute("src", dark ? "/brand/nagi.svg" : "/brand/mascot.svg");
     await expect(create).toBeDisabled();
@@ -133,7 +136,13 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     await expect(loading.locator(".thinking-dots i").first()).toHaveCSS("animation-name",dark ? "none" : "hayate-thinking-dot");
     expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     expect(await bounds()).toEqual(initial);
-    await capture(page,"saving-"+width);
+    if (!dark) await courier.evaluate(el => {
+      for (const a of el.getAnimations({subtree:true})) {
+        a.pause();
+        a.currentTime = Number(a.effect!.getComputedTiming().duration) / 8;
+      }
+    });
+    await capture(page,"saving-"+width,"allow");
   } finally { gate.resolve(); }
   await expect(modal.getByRole("status")).toContainText("通信に失敗");
   await expect(loading).toHaveCount(0);
@@ -148,7 +157,25 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
   } finally { upload.resolve(); }
   if (!dark) {
     await expect(modal.locator(".hayate-delivery[data-carrying] svg")).toBeVisible();
-    await capture(page,"carrying-"+width,"allow");
+    const courier = modal.locator(".hayate-delivery");
+    await courier.evaluate(el => {
+      const flight = el.getAnimations().find(a => a.id === "hayate-task-delivery")!;
+      flight.pause();
+      flight.currentTime = 440;
+    });
+    try {
+      // The pickup and flight are separate animations. Inspect the held paper
+      // after the pickup ends, while the courier is still over the sheet.
+      const paper = courier.locator("svg");
+      await expect(paper).toHaveCSS("opacity","1");
+      const held = (await paper.boundingBox())!;
+      const bird = (await courier.locator(".flight-bird").boundingBox())!;
+      expect(held.y).toBeLessThan(bird.y + bird.height);
+      expect(held.y).toBeGreaterThan(bird.y + bird.height / 2);
+      await capture(page,"carrying-"+width,"allow");
+    } finally {
+      await courier.evaluate(el => el.getAnimations().forEach(a => a.play()));
+    }
   }
   await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
   expect(posts).toBe(2);
