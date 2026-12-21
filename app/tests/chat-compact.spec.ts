@@ -43,6 +43,7 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     }
     await field.fill("週末のお知らせを準備");
     const before=await positions();
+    const chatWidth=await chat.evaluate(el=>el.scrollWidth);
     const files = chat.locator(".hayate-attach-list li");
     let firstWidth;
     for (let n=1;n<=3;n++) {
@@ -53,6 +54,25 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
       expect((await files.first().boundingBox())!.width).toBe(firstWidth);
       expect(await positions()).toEqual(before);
       await expect(field).not.toBeFocused();
+    }
+    const strip=chat.locator(".hayate-attach-list");
+    expect(await strip.evaluate(el=>el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await field.boundingBox())!.y);
+    if (width===320) {
+      const box=(await strip.boundingBox())!;
+      const session=await page.context().newCDPSession(page);
+      const point=(x:number)=>[{x:box.x+x,y:box.y+22}];
+      await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:point(240)});
+      for (const x of [175,110,40,12]) await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:point(x)});
+      await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await session.detach();
+      await expect(files.last()).toBeInViewport({ratio:0.99});
+      await expect(files).toHaveCount(3);
+      await expect(page).toHaveURL(/#todo$/);
+      await expect(field).not.toBeFocused();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      expect(await chat.evaluate(el=>el.scrollWidth)).toBeLessThanOrEqual(chatWidth);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(width);
     }
     await capture(page,(stage==="初回"?"files-":"chat-")+width);
     for(let n=3;n>0;n--) {
@@ -65,6 +85,14 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     }
     await expect(field).toHaveValue("週末のお知らせを準備");
   }
+  const [chooser]=await Promise.all([page.waitForEvent("filechooser"),pick.click()]);
+  await chooser.setFiles({name:"資料.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
+  await expect(chat.locator(".hayate-mark-button")).toBeEnabled();
+  const upload=Promise.withResolvers<void>();
+  await page.route("**/api/tasks/*/attachments",async route=>{
+    if (route.request().method()==="POST") await upload.promise;
+    await route.continue();
+  });
   let posts=0;
   const gate=Promise.withResolvers<void>();
   await page.route("**/api/tasks/requests",async route=>{
@@ -78,6 +106,13 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
   const modal=chat.getByRole("dialog",{name:"タスク案の確認"});
   const create=modal.getByRole("button",{name:"タスクを作成",exact:true});
   const loading=modal.locator(".hayate-thinking");
+  const bounds=()=>modal.evaluate(el=>[el,...el.querySelectorAll("button")].map(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return [x,y,width,height];
+  }));
+  await modal.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+  const initial=await bounds();
+  await capture(page,"confirm-"+width);
   try {
     await create.click();
     await expect(loading).toBeVisible();
@@ -88,12 +123,19 @@ for (const width of [320,390,1280]) test("画像枠と作成中の相棒 "+width
     await expect.poll(()=>posts).toBe(1);
     await expect(loading.locator(".thinking-dots i").first()).toHaveCSS("animation-name",dark ? "none" : "hayate-thinking-dot");
     expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    expect(await bounds()).toEqual(initial);
     await capture(page,"saving-"+width);
   } finally { gate.resolve(); }
   await expect(modal.getByRole("status")).toContainText("通信に失敗");
   await expect(loading).toHaveCount(0);
   await expect(create).toBeEnabled();
-  await create.click();
+  expect(await bounds()).toEqual(initial);
+  try {
+    await create.click();
+    await expect(loading).toContainText("画像を保存中");
+    expect(await bounds()).toEqual(initial);
+    await capture(page,"upload-"+width);
+  } finally { upload.resolve(); }
   await expect(chat.getByRole("link",{name:/作成したタスクを見る/})).toBeVisible();
   expect(posts).toBe(2);
 });
