@@ -755,7 +755,7 @@ function openHayate(orb = null) {
     question = "";
     if (!field.value) delete field.dataset.dictated;
     if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
-    const preview = answer.querySelector(".hayate-task-trigger");
+    const preview = answer.querySelector("button.hayate-task-row");
     if (preview) {
       preview.disabled = !!field.value.trim();
       feedback?.creation("edit");

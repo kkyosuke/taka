@@ -167,10 +167,36 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
   expect(sent[2].history?.at(-1)?.answer).toContain(description);
   await expect(dialog.locator(".hayate-chat-history :is(button, dialog, .hayate-task-snapshot)")).toHaveCount(0);
   await expect(dialog.locator(".hayate-chat-history")).not.toContainText(description);
+  const proposalBox = await preview.boundingBox();
+  const titleBox = await preview.locator("strong").boundingBox();
   await openProposal(dialog);
   await dialog.screenshot({path:info.outputPath("revised-modal-390.png"),animations:"disabled"});
   await card.getByRole("button",{name:"今回は作らない"}).click();
   await expect(input).not.toHaveAttribute("placeholder", "修正点を返信");
+  const skipped = dialog.getByRole("status").locator('[data-outcome="skipped"]');
+  await expect(skipped.locator("small")).toHaveText("作成を見送りました");
+  await expect(skipped.locator("strong")).toHaveText(shorter);
+  await expect(skipped.locator("svg:last-child")).toBeVisible();
+  await expect(dialog.locator(".hayate-answer :is(button,a)")).toHaveCount(0);
+  expect(await skipped.boundingBox()).toEqual(proposalBox);
+  expect(await skipped.locator("strong").boundingBox()).toEqual(titleBox);
+  await skipped.screenshot({path:info.outputPath("skipped-390.png")});
+
+  await input.fill("通知設定で音を選べるようにして");
+  await input.press("Enter");
+  await expect(preview.locator("strong")).toHaveText(title);
+  const before = await preview.boundingBox();
+  const beforeTitle = await preview.locator("strong").boundingBox();
+  await preview.screenshot({path:info.outputPath("review-390.png")});
+  await openProposal(dialog);
+  await card.getByRole("button",{name:"タスクを作成",exact:true}).click();
+  const created = dialog.getByRole("status").getByRole("link",{name:/作成したタスクを見る/});
+  await expect(created).toHaveAttribute("data-outcome","created");
+  await expect(created.locator("strong")).toHaveText(title);
+  await expect(created.locator("svg:last-child")).toBeVisible();
+  expect(await created.boundingBox()).toEqual(before);
+  expect(await created.locator("strong").boundingBox()).toEqual(beforeTitle);
+  await created.screenshot({path:info.outputPath("created-390.png")});
 });
 
 test("長い案でもチャットは一行のタイトルに収め、確認画面で全文を読める", async ({page}) => {

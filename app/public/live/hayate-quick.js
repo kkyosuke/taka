@@ -22,12 +22,18 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
     field.placeholder = "修正点を返信";
     const text = "タイトル：" + title + "\n概要：" + description;
     const paper = icon("M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M14 3v5h5M9 14l2 2 4-4");
-    const preview = document.createElement("button");
+    // Keep the document icon, title and dimensions in all three states.
+    function taskRow(tag, label, mark) {
+      const row = document.createElement(tag);
+      row.className = "hayate-task-row";
+      row.innerHTML = `${paper}<small></small><strong></strong>${mark}`;
+      row.querySelector("small").textContent = label;
+      row.querySelector("strong").textContent = title;
+      return row;
+    }
+    const preview = taskRow("button", "タスク案を確認", arrow);
     preview.type = "button";
-    preview.className = "hayate-task-trigger";
     preview.setAttribute("aria-haspopup", "dialog");
-    preview.innerHTML = `${paper}<small>タスク案を確認</small><strong></strong>${arrow}`;
-    preview.querySelector("strong").textContent = title;
     const card = document.createElement("dialog");
     card.className = "hayate-task-confirm";
     card.setAttribute("aria-label", "タスク案の確認");
@@ -77,16 +83,30 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
       event.stopPropagation();
       if (pending) event.preventDefault();
     };
-    cancel.onclick = () => {
-      if (!current() || !card.open || pending) return;
-      feedback.creation("cancel");
-      card.close();
-      clear();
-      answer.textContent = "タスクの作成を見送りました。";
-      turn.answer = "利用者が作成を見送りました。再提案は不要です。 " + text;
-    };
     let savedTask;
     let savedAttachments = false;
+    function finish(row) {
+      const result = document.createElement("div");
+      result.setAttribute("role", "status");
+      result.append(row);
+      if (savedAttachments) {
+        const sharing = document.createElement("p");
+        sharing.className = "hayate-task-attachment-note";
+        sharing.textContent = "画像は非共有で保存しました。担当AIに見せるには、タスク詳細で「AI に共有」を選んでください。";
+        result.append(sharing);
+      }
+      card.close();
+      answer.replaceChildren(result);
+    }
+    cancel.onclick = () => {
+      if (!current() || !card.open || pending || savedTask) return;
+      feedback.creation("cancel");
+      clear();
+      const skipped = taskRow("div", "作成を見送りました", actionIcons.close);
+      skipped.dataset.outcome = "skipped";
+      finish(skipped);
+      turn.answer = "利用者が作成を見送りました。再提案は不要です。 " + text;
+    };
     create.onclick = async () => {
       if (!current() || !card.open || pending) return;
       back.disabled = create.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
@@ -119,25 +139,14 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         const loaded = await liveBoard.sync(true).catch(() => false);
         if (!current()) return;
         const number = liveBoard.overview()?.tasks.find(t => t.id === saved.id)?.number;
-        const heading = document.createElement("h3");
-        heading.textContent = "タスクを作成しました" + (number ? "　#" + number : "");
-        turn.answer = heading.textContent + " " + text;
-        const detail = document.createElement("a");
+        const heading = "タスクを作成しました" + (number ? " #" + number : "");
+        turn.answer = heading + " " + text;
+        const detail = taskRow("a", heading, icon("M5 12.5l4.5 4.5L19 7"));
+        detail.dataset.outcome = "created";
+        detail.setAttribute("aria-label", heading + " " + title + " 作成したタスクを見る");
         detail.href = loaded ? link(saved, currentPage === "todo" ? "todo" : "tasks")
           : "/" + link(saved, "tasks");
-        detail.textContent = "作成したタスクを見る";
-        const result = document.createElement("div");
-        result.setAttribute("role", "status");
-        result.append(heading);
-        if (savedAttachments) {
-          const sharing = document.createElement("p");
-          sharing.className = "hayate-task-attachment-note";
-          sharing.textContent = "画像は非共有で保存しました。担当AIに見せるには、タスク詳細で「AI に共有」を選んでください。";
-          result.append(sharing);
-        }
-        result.append(detail);
-        card.close();
-        answer.replaceChildren(result);
+        finish(detail);
       } catch (cause) {
         if (current()) {
           feedback.creation("error");
