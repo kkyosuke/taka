@@ -47,7 +47,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
           <dt class="hayate-title-label">タイトル</dt><dd></dd>
           <dt>概要</dt><dd></dd>
         </dl>
-        <p role="status" hidden></p>
+        <div role="status"></div>
       </div>
       <h3 class="hayate-proposal-question">この内容でタスクを作成しますか？</h3>
       <div class="hayate-task-choices">
@@ -112,7 +112,6 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
       back.disabled = create.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
       attachments?.lock(true);
       showHayateThinking(status, companion, savedTask ? "画像を保存中" : "登録中");
-      status.hidden = false;
       status.scrollIntoView({ block: "nearest" });
       try {
         if (!savedTask) {
