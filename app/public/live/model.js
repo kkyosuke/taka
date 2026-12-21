@@ -517,7 +517,7 @@ window.takaBoard = (() => {
   let hayatePoll, activeBoardRead, pullRefresh;
   function editingBoard() {
     return sending ||
-      $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
+      $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
       $("#cards .outgoing");
   }

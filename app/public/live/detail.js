@@ -223,7 +223,7 @@ async function openTask(row, origin) {
     bindDrafts(dialog);
     for (const button of dialog.querySelectorAll("[data-revision-id]")) {
       const request = task.events.find(e => e.id === button.dataset.revisionId);
-      button.onclick = () => revisionImages.view(task.id, request.revisionImage, request.body);
+      button.onclick = () => revisionImages.view(task.id, request.revisionImage);
     }
     if (restoreToggle) dialog.querySelector(workToggle)?.focus({ preventScroll: true });
   } catch {
@@ -744,7 +744,7 @@ function revisionHistory(events) {
       <strong>${i+1}回目　${formatTime(request.occurredAt)}</strong>
       <p>${escapeHtml(question?.body)}</p>
       <div><p><b>修正依頼</b>${escapeHtml(request.body || "メモなし")}${request.revisionImage ?
-        `<button type="button" class="detail-utility-action revision-view" data-revision-id="${escapeHtml(request.id)}">丸印を見る（${request.revisionImage.marks.circles.length}）　${escapeHtml(request.revisionImage.name)}</button>` : ""}</p>
+        `<button type="button" class="detail-utility-action revision-view" data-revision-id="${escapeHtml(request.id)}">書き込みを見る（${imageEditor.summary(request.revisionImage.marks)}）　${escapeHtml(request.revisionImage.name)}</button>` : ""}</p>
       <p><b>その後の報告</b>${escapeHtml(result?.body || "報告待ち")}</p></div></section>`).join("")}
     </details>`;
 }

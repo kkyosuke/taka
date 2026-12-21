@@ -244,7 +244,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #cards .question, & #list .row .question { background:#483922; color:#fff0c7; }
     /* Dialogs inherit from their DOM parent, even in the browser's top layer.
        The companion's full-screen dialog paints its own sky above. */
-    & dialog:not(.hayate-ask) {
+    & dialog:not(.hayate-ask,.image-editor) {
       --muted:var(--soft);
       --line:var(--edge);
       --tint:var(--header-shortcut-tint);

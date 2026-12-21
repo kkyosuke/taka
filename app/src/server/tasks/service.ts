@@ -563,7 +563,7 @@ export async function recordEvent(
   let image;
   if (input.revisionImage !== undefined) {
     if (reply?.reviewDecision !== "request_changes" || !bucket)
-      bad("画像への丸印は修正依頼のときだけ送信できます。");
+      bad("画像への書き込みは修正依頼のときだけ送信できます。");
     const { validateRevisionImage } = await import("../attachments/service.ts");
     image = await validateRevisionImage(db, actor, id, input.revisionImage, bucket);
   }

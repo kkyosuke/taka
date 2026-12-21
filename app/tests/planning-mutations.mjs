@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
-  revisionGuard: "drizzle/0047_revision_image.sql",
+  noteEditor: "public/live/image-editor.js",
+  revisionGuard: "drizzle/0049_revision_pen.sql",
   attachments: "src/server/attachments/service.ts",
   reasons: "public/live/reasons.js",
   graph: "../docs/mockups/dependencygraph.js",
@@ -49,7 +50,14 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["noteEditor", "0x2460 + index", "0x2460", "image-notes"],
+  ["noteEditor", "!owned.has(i)", "true", "image-notes"],
+  ["noteEditor", "rows.filter(identical).length < previous.filter(identical).length", "false", "image-notes"],
+  ["noteEditor", "histories.length > 1", "false", "image-notes"],
+  ["noteEditor", "value.length > limit", "value.length > limit + 1", "image-notes"],
   ["revisionGuard", "a.shared=1", "1", "revision-image"],
+  ["attachments", "total > attachmentLimits.points", "total > attachmentLimits.points + 1", "revision-image"],
+  ["attachments", "inRange(point[1], marks.height)", "inRange(point[1], marks.width)", "revision-image"],
   ["attachments", "marks.width !== size.width", "false", "revision-image"],
   ["service", "attachmentScope(actor, id),", "undefined,", "revision-image"],
   ["service", "reply?.reviewDecision !== \"request_changes\"", "false", "revision-image"],
@@ -190,7 +198,7 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.reasons, "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
   cpSync(files.graph, join(dir, files.graph));
   symlinkSync(

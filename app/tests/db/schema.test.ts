@@ -1621,7 +1621,7 @@ test("D1 と R2 では修正の丸印を返信と一括で保存し、引き継�
   png.data.fill(255);
   const file = await submitArtifact(appDb, a, id, 1, "案.png", PNG.sync.write(png).toString("base64"), bucket);
   const q = await recordEvent(appDb, a, id, "questions", { version: 1, questionType: "review", message: "初稿です" });
-  const marks = { width: 8, height: 6, circles: [{ x: 3, y: 2, radius: 1 }] };
+  const marks = { width: 8, height: 6, circles: [{ x: 3, y: 2, radius: 1 }], strokes: [[[1, 5], [7, 3]]] };
   const input = { version: 2, questionId: q.latestEventId, reviewDecision: "request_changes",
     message: "丸印を直してください", revisionImage: { attachmentId: file.id, marks } };
   await assert.rejects(recordEvent(appDb, owner, id, "replies", input, {

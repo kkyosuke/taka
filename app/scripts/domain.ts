@@ -68,6 +68,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0046_profile_icon", read("0046_profile_icon.sql")],
     ["0047_revision_image", read("0047_revision_image.sql")],
     ["0048_hayate_image_privacy", read("0048_hayate_image_privacy.sql")],
+    ["0049_revision_pen", read("0049_revision_pen.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -79,7 +80,7 @@ export function migrateDomain(db: DatabaseSync) {
         continue;
       // Only rename the new, unreferenced staging table. SQLite otherwise
       // rewrites unrelated auth views, even with a partial local auth schema.
-      if (name === "0022_r2_attachments") {
+      if (name === "0022_r2_attachments" || name === "0049_revision_pen") {
         const prior = db.prepare("PRAGMA legacy_alter_table").get()?.legacy_alter_table;
         db.exec("PRAGMA legacy_alter_table=ON");
         try { db.exec(sql); }

@@ -8,6 +8,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { attachmentLimits } from "../../../shared/attachments.ts";
 import { task, taskEvent } from "./task.ts";
 
 export type ImageMarks = {
@@ -15,6 +16,8 @@ export type ImageMarks = {
   height: number;
   circles: { x: number; y: number; radius: number }[];
 };
+
+export type RevisionMarks = ImageMarks & { strokes?: [number, number][][] };
 
 export const taskAttachment = sqliteTable(
   "task_attachment",
@@ -78,10 +81,15 @@ export const revisionImage = sqliteTable(
   {
     replyId: text("reply_id").primaryKey().references(() => taskEvent.id, { onDelete: "cascade" }),
     attachmentId: text("attachment_id").notNull().references(() => taskAttachment.id, { onDelete: "cascade" }),
-    marks: text("marks", { mode: "json" }).notNull().$type<ImageMarks>(),
+    marks: text("marks", { mode: "json" }).notNull().$type<RevisionMarks>(),
   },
   (r) => [
     index("revision_image_attachment_idx").on(r.attachmentId),
-    check("revision_image_marks", sql`json_valid(${r.marks}) AND coalesce(json_array_length(${r.marks}, '$.circles'), 0) BETWEEN 1 AND 20`),
+    check("revision_image_marks", sql`json_valid(${r.marks})
+      AND json_type(${r.marks}, '$.circles') IS 'array'
+      AND json_array_length(${r.marks}, '$.circles') <= ${sql.raw(String(attachmentLimits.circles))}
+      AND coalesce(json_type(${r.marks}, '$.strokes'), 'array') = 'array'
+      AND coalesce(json_array_length(${r.marks}, '$.strokes'), 0) <= ${sql.raw(String(attachmentLimits.strokes))}
+      AND (json_array_length(${r.marks}, '$.circles') > 0 OR coalesce(json_array_length(${r.marks}, '$.strokes'), 0) > 0)`),
   ],
 );

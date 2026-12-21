@@ -1,3 +1,4 @@
+import { attachmentLimits } from "../../shared/attachments.ts";
 import { access, attachmentScope as scope } from "./access.ts";
 import { readObject, removeObject, stageObject, type AttachmentBucket } from "./storage.ts";
 import { Buffer } from "node:buffer";
@@ -5,22 +6,23 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
-import { taskAttachment as files } from "../db/schema/attachment.ts";
+import { taskAttachment as files, type RevisionMarks } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
 import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
 
 const pageSize = 30;
+const inRange = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n < max;
+
 export function imageMarks(raw: string | null) {
   if (raw === null) return null;
   if (raw.length > 4096) bad();
   let data;
   try { data = JSON.parse(raw); } catch { bad(); }
   const { width, height, circles } = data ?? {};
-  const inRange = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n < max;
   if (!inRange(width, 32769) || !width || !inRange(height, 32769) || !height ||
-    !Array.isArray(circles) || circles.length > 20) bad();
+    !Array.isArray(circles) || circles.length > attachmentLimits.circles) bad();
   return { width, height, circles: circles.map(item => {
     const { x, y, radius } = item ?? {};
     if (!inRange(x,width) || !inRange(y,height) || !inRange(radius, Math.max(width,height)+1) || !radius) bad();
@@ -183,6 +185,29 @@ export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: s
   if (row.key) await removeObject(db, bucket, row.key).catch(() => {});
 }
 
+// Pen paths accompany revisions only. Uploaded screenshots already include the ink.
+function revisionMarks(input: unknown): RevisionMarks {
+  if (!input || typeof input !== "object" || JSON.stringify(input).length > 32768) bad();
+  const { width, height, circles, strokes = [] } = input as Input;
+  const marks = imageMarks(JSON.stringify({ width, height, circles }));
+  if (!marks || !Array.isArray(strokes) || strokes.length > attachmentLimits.strokes) bad();
+  if (!strokes.length) {
+    if (!marks.circles.length) bad("修正箇所に書き込んでください。");
+    return marks;
+  }
+  let total = 0;
+  for (const path of strokes) {
+    if (!Array.isArray(path) || !path.length) bad();
+    total += path.length;
+    if (total > attachmentLimits.points) bad();
+    for (const point of path) {
+      if (!Array.isArray(point) || point.length !== 2 ||
+        !inRange(point[0], marks.width) || !inRange(point[1], marks.height)) bad();
+    }
+  }
+  return { ...marks, strokes };
+}
+
 // The coordinates refer to the saved preview, not the size of the DOM element.
 export async function validateRevisionImage(
   db: TaskDatabase, actor: Actor, taskId: string, raw: unknown, bucket: AttachmentBucket,
@@ -191,12 +216,11 @@ export async function validateRevisionImage(
   if (!raw || typeof raw !== "object") bad();
   const { attachmentId, marks: input } = raw as Input;
   if (typeof attachmentId !== "string" || !validAttachmentId.test(attachmentId) || !input) bad();
-  const marks = imageMarks(JSON.stringify(input));
-  if (!marks?.circles.length) bad("修正箇所に丸印を付けてください。");
+  const marks = revisionMarks(input);
   const [file] = await db.select({ shared: files.shared, by: files.submittedBy, media: files.media })
     .from(files).where(and(scope(actor, taskId), eq(files.id, attachmentId)));
   if (!file?.shared || !file.by || file.media === "text/html")
-    throw new TaskError(409, "共有中の画像の成果物を選び直すか、丸印を外してください。");
+    throw new TaskError(409, "共有中の画像の成果物を選び直すか、書き込みを外してください。");
   const { bytes, media } = await readAttachment(db, actor, taskId, attachmentId, bucket);
   const data = Buffer.from(bytes);
   const size = media === "image/png"
