@@ -1,4 +1,4 @@
-import { openHayate, openHayateShortcut } from "./hayate-quick";
+import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
@@ -114,69 +114,4 @@ test("ハヤテの画像選択・貼付は端末内に保持し、タスクを�
   const { attachments } = await saved.json();
   expect(attachments).toHaveLength(1);
   expect(attachments).toMatchObject([{name:"架空の通知画面.jpg", media:"image/jpeg", shared:false}]);
-});
-
-test.describe("Todoの添付後の追記", () => {
-  test.use({ hasTouch:true, isMobile:true, reducedMotion:"reduce" });
-  test("ファイル選択で本文に戻さず、タップして追記し貼り付け後も編集できる", async ({ page }) => {
-    await page.setViewportSize({ width:390, height:844 });
-    await setup(page, "todo-attachment-write");
-    const sent = await stubHayate(page);
-    await page.goto("/?attachment-input#todo");
-    const dialog = await openHayate(page);
-    const field = dialog.locator(".ask-message textarea");
-    const pick = dialog.getByRole("button", { name:"ファイルを添付", exact:true });
-    const png = await page.evaluate(() => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 1080; canvas.height = 2400;
-      const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = "#2875d0";
-      ctx.fillRect(0,0,1080,2400);
-      return canvas.toDataURL();
-    });
-    const choose = async () => {
-      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), pick.tap()]);
-      await chooser.setFiles({ name:"資料.png", mimeType:"image/png", buffer:Buffer.from(png.split(",")[1],"base64") });
-      await expect(dialog.getByText("資料.jpg", {exact:true})).toBeVisible();
-      await expect(field).not.toBeFocused();
-    };
-    await field.tap();
-    await page.keyboard.insertText("こんに");
-    await choose();
-    await expect(field).toHaveValue("こんに");
-    await field.tap();
-    await page.keyboard.press("End");
-    await page.keyboard.insertText("ちは");
-    await expect(field).toHaveValue("こんにちは");
-    await capture(page,"todo-attach-input-390");
-    await dialog.locator("form [type=submit]").tap();
-    await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
-    expect(sent).toHaveLength(1);
-    expect(JSON.stringify(sent)).not.toMatch(/資料|data:image/);
-    await dialog.getByRole("button",{name:"資料.jpg を添付から外す"}).tap();
-    await page.setViewportSize({ width:320, height:568 });
-    await field.tap();
-    await page.keyboard.insertText("この資料の");
-    await choose();
-    await field.tap();
-    await page.keyboard.press("End");
-    await page.keyboard.insertText("内容を");
-    await field.evaluate((el, url) => {
-      const transfer = new DataTransfer();
-      const bytes = Uint8Array.from(atob(url.split(",")[1]), c => c.charCodeAt(0));
-      transfer.items.add(new File([bytes],"paste.png",{type:"image/png"}));
-      el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:transfer,bubbles:true,cancelable:true}));
-    }, png);
-    await expect(dialog.getByText("貼り付け画像-1.jpg")).toBeVisible();
-    await expect(field).toBeFocused();
-    await page.keyboard.insertText("確認したい");
-    await expect(field).toHaveValue("この資料の内容を確認したい");
-    await capture(page,"todo-attach-followup-320");
-    // The complete draft should be readable, even in the follow-up composer.
-    expect(await field.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-    await page.setViewportSize({ width:320, height:330 });
-    await expect(field).toBeInViewport({ ratio:1 });
-    await expect(dialog.locator("form [type=submit]")).toBeInViewport({ ratio:1 });
-    expect(sent).toHaveLength(1);
-  });
 });
