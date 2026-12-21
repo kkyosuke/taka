@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { capture, setup } from "./workflow";
 import { openHayate } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
@@ -6,6 +6,15 @@ import { setDarkMode } from "./contrast";
 
 const repo = "https://github.com/example/guide";
 const notes = "https://example.org/notes";
+async function expectInvertocat(mark: Locator, color: "black" | "white") {
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveAttribute("viewBox","0 0 16 16");
+  await expect(mark).toHaveAttribute("aria-hidden","true");
+  await expect(mark.locator("path")).toHaveAttribute("d",/^M6\.766 11\.328c-2\.063/);
+  await expect(mark.locator("path")).toHaveCSS("stroke","none");
+  await expect(mark.locator("path")).toHaveCSS("fill",color === "black" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)");
+}
+
 test("タスクのリンク先をアイコンで区別し、ラベル・遷移先・PR表示を保つ", async ({ page }) => {
   const { api } = await setup(page,"link-icons");
   const external: string[] = [];
@@ -25,7 +34,7 @@ test("タスクのリンク先をアイコンで区別し、ラベル・遷移�
   await page.reload();
   const question = page.locator("#cards .todo-question-links");
   await expect(question.locator("a").first()).toBeVisible({timeout:25000});
-  await expect(question.locator("svg.github-link")).toHaveCount(1);
+  await expectInvertocat(question.locator("svg.github-link"),"black");
   await expect(question.getByRole("link",{name:"github.com"})).toHaveAttribute("href",repo);
   await capture(page,"links-todo-390");
   await page.getByRole("link",{name:/詳細を見る/}).first().click();
@@ -40,9 +49,14 @@ test("タスクのリンク先をアイコンで区別し、ラベル・遷移�
   }
   for (const width of [390,1280]) {
     await page.setViewportSize({width,height:844});
-    await expect(feed.locator("svg.github-link")).toBeVisible();
+    await expectInvertocat(feed.locator("svg.github-link"),"black");
     await capture(page,"links-detail-"+width);
   }
+  await page.setViewportSize({width:390,height:844});
+  await setDarkMode(page);
+  await page.reload();
+  await expectInvertocat(feed.locator("svg.github-link"),"white");
+  await capture(page,"links-night-390");
   expect(external).toEqual([]);
 });
 
@@ -60,7 +74,10 @@ test("夜のハヤテは本文をリンク化せず、URLの横にだけアイ�
   const reply = dialog.locator(".hayate-text");
   await expect(reply).toHaveText(answer);
   await expect(reply.locator("svg.web-link")).toBeVisible();
-  await expect(dialog.locator(".hayate-chat-prompt svg.github-link")).toBeVisible();
+  const promptMark = dialog.locator(".hayate-chat-prompt svg.github-link");
+  await expectInvertocat(promptMark,"white");
+  await expect(dialog.locator(".hayate-chat-prompt")).toHaveText(question);
+  await expect(dialog.locator(".hayate-chat-prompt").getByRole("img")).toHaveCount(0);
   await expect(dialog.locator("section a")).toHaveCount(0);
   expect(sent[0].question).toBe(question);
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);

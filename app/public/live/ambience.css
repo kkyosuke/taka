@@ -127,6 +127,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 
   :root { --board-night-surface:#182a4a; }
   body:has(> #mobile-sky[data-light=night]) {
+    --github-mark:white;
+    & #cards :is(.todo-question-links,.mine .task-message) { --github-mark:black; }
     --board-sky:linear-gradient(#0a1434,#162d58 61%,#223e68);
     --surface:var(--board-night-surface);
     --edge:#354e76;
