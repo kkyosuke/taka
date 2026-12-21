@@ -346,7 +346,7 @@ function bindTodoQuestions(cards) {
         a.rel = "noopener noreferrer";
         a.textContent = label;
         a.title = href;
-        if (liveBoard) decoratePullRequest(a);
+        if (liveBoard) decorateMessageLink(a);
         // Keep the destination and visible repository name, and announce
         // the kind of link even when the pull request icon is not seen.
         if (pr) a.setAttribute("aria-label", "GitHub PR #" + pr + " · " + label);

@@ -229,7 +229,7 @@ function hayateChat(dialog, section, answer) {
       past.append(turn);
     }
     answer.replaceChildren();
-    prompt.textContent = text;
+    setChatText(prompt, text);
     prior = text;
     delete section.dataset.editing;
     follow = true;
@@ -843,7 +843,7 @@ function openHayate(orb = null) {
     quick.clear();
     if (result.tool === "ask_user") {
       const prompt = document.createElement("p");
-      prompt.textContent = result.question;
+      setChatText(prompt, result.question);
       answer.append(prompt);
       turn.answer = [result.question, ...(result.options ?? [])].join("\n");
       const choices = document.createElement("div");
@@ -868,7 +868,7 @@ function openHayate(orb = null) {
     if (result.answer) {
       const text = document.createElement("div");
       text.className = "hayate-text";
-      text.textContent = result.answer;
+      setChatText(text, result.answer);
       answer.append(text);
       turn.answer = result.answer;
     }
