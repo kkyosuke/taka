@@ -58,7 +58,7 @@ test("一覧からの初回送信中も送信後も、今の大きさと位置�
     await expect(dialog.locator("form")).not.toHaveAttribute("inert");
     const field = dialog.getByRole("textbox");
     await field.fill("判断待ち");
-    await field.press("Enter");
+    await field.press("Control+Enter");
     const bird = dialog.locator(".ask-bird");
     if (midShift) await bird.evaluate(el => {
       el.getAnimations().find(a => a.id === "hayate-chat-shift")!.currentTime = 310;
@@ -171,7 +171,7 @@ test("ドラッグは長押しにならず、動きを減らす設定でも質�
   const dialog = page.locator(".hayate-ask");
   expect(await dialog.evaluate(d => d.getAnimations({subtree:true}).length)).toBe(0);
   await dialog.getByRole("textbox").fill("朝のレポート");
-  await dialog.getByRole("textbox").press("Enter");
+  await dialog.getByRole("textbox").press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
   await page.keyboard.press("Escape");

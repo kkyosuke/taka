@@ -1,4 +1,6 @@
-export const gatewayModel = "gemini-flash-lite-latest";
+export const gatewayModel = "gemini-4-hydrogen";
+// Use the lowest supported level for the short chat and routing deadlines.
+export const thinkingConfig = { thinkingLevel: "LOW" } as const;
 export function isTokenCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 10_000_000;
 }

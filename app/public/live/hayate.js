@@ -202,8 +202,20 @@ function showHayateThinking(answer, companion, action) {
 function hayateChat(dialog, section, answer) {
   const past = section.querySelector(".hayate-chat-history");
   const prompt = section.querySelector(".hayate-chat-prompt");
+  const photos = document.createElement("div");
+  photos.className = "hayate-chat-images";
+  prompt.after(photos);
+  function showImages(urls) {
+    for (const [i, url] of urls.entries()) {
+      const image = document.createElement("img");
+      image.src = url;
+      image.alt = "送信した画像 " + (i + 1);
+      image.onload = () => { if (follow) bottom(); };
+      photos.append(image);
+    }
+  }
   const bird = dialog.querySelector(".ask-sky :is(img, .ask-bird)");
-  let prior = "";
+  let prior = false;
   let follow = true;
   const bottom = () => { section.scrollTop = section.scrollHeight; };
   section.addEventListener("scroll", () => {
@@ -218,7 +230,8 @@ function hayateChat(dialog, section, answer) {
     if (prior && !retry) {
       const turn = document.createElement("div");
       turn.className = "hayate-chat-turn";
-      turn.append(prompt.cloneNode(true));
+      if (prompt.textContent) turn.append(prompt.cloneNode(true));
+      if (photos.childElementCount) turn.append(photos.cloneNode(true));
       const reply = answer.cloneNode(true);
       reply.className = "hayate-chat-reply";
       reply.removeAttribute("aria-live");
@@ -235,13 +248,14 @@ function hayateChat(dialog, section, answer) {
       past.append(turn);
     }
     answer.replaceChildren();
+    photos.replaceChildren();
     setChatText(prompt, text);
-    prior = text;
+    prior = true;
     delete section.dataset.editing;
     follow = true;
     bottom();
   }
-  return { start };
+  return { start, showImages };
 }
 
 // Exists only inside this dialog. Never send the question, response or a task ID.
@@ -538,7 +552,8 @@ function hayatePreviewUrl({ file, media }) {
   });
 }
 
-// Private image drafts: only the explicitly confirmed task can receive these files.
+// New images go with one user message. Keep the same prepared files locally
+// for the separate, explicitly confirmed task upload and its retry path.
 function hayateAttachmentDraft(form) {
   const select = form.querySelector(".hayate-attach-input");
   const pick = form.querySelector(".hayate-attach-button");
@@ -551,7 +566,21 @@ function hayateAttachmentDraft(form) {
     error.textContent = message;
     error.hidden = !message;
   }
-  const attached = () => items.filter(item => item.included);
+  // A sent image stays available for the proposal, but is never sent to chat twice.
+  const limit = 3;
+  const visible = () => items.filter(item => !item.row.hidden);
+  function candidates() {
+    const drafts = visible();
+    const slots = limit - drafts.length;
+    const previous = slots ? items.filter(item => item.row.hidden).slice(-slots) : [];
+    return [...previous, ...drafts];
+  }
+  const attached = () => candidates().filter(item => item.included);
+  const pending = () => attached().filter(item => !item.sent && !item.attempted);
+  function syncList() {
+    list.hidden = items.every(item => item.row.hidden);
+    changed();
+  }
   const changed = () => form.dispatchEvent(new Event("hayate:attachments"));
   function setIncluded(item, included) {
     item.included = included;
@@ -562,15 +591,24 @@ function hayateAttachmentDraft(form) {
     item.toggle.toggleAttribute("data-draft", !included);
     item.caption.innerHTML = (included ? actionIcons.close : actionIcons.add) + (included ? "外す" : "追加");
   }
+  // Selecting, removing or failing to decode a new image must not evict one
+  // already sent. Only commit the three choices when the user takes action.
+  function keepCandidates() {
+    const retained = candidates();
+    for (const item of items.filter(entry => !retained.includes(entry))) remove(item);
+  }
   function deferAll() {
-    for (const item of items) setIncluded(item, false);
-    changed();
+    keepCandidates();
+    for (const item of items) {
+      setIncluded(item, false);
+      item.row.hidden = false;
+    }
+    syncList();
   }
   function remove(item) {
     items.splice(items.indexOf(item), 1);
     item.row.remove();
-    list.hidden = !items.length;
-    changed();
+    syncList();
   }
   function lock(flag) {
     locked = pick.disabled = flag;
@@ -584,7 +622,7 @@ function hayateAttachmentDraft(form) {
     if (locked || closed) return;
     fail();
     for (const file of files) {
-      if (items.length === 3) {
+      if (visible().length >= limit) {
         fail("一度に添付できる画像は3枚までです。");
         break;
       }
@@ -603,6 +641,7 @@ function hayateAttachmentDraft(form) {
       name.textContent = pickedName;
       const button = document.createElement("button");
       button.type = "button";
+      button.className = "hayate-remove-image";
       button.innerHTML = actionIcons.close;
       button.setAttribute("aria-label", pickedName + " を添付から外す");
       const edit = document.createElement("button");
@@ -628,7 +667,10 @@ function hayateAttachmentDraft(form) {
         toggle.focus({ preventScroll:true });
       };
       function preview(prepared, url) {
+        item.url = url;
+        item.sent = false;
         name.textContent = filename.textContent = prepared.name;
+        edit.title = prepared.name;
         thumbnail.src = url;
         setIncluded(item, item.included);
         edit.setAttribute("aria-label", prepared.name + " に書き込む");
@@ -645,7 +687,9 @@ function hayateAttachmentDraft(form) {
           editor = openHayateMarkup(image, prepared, (next, nextUrl) => {
             if (closed || locked || !row.isConnected) return;
             item.ready = Promise.resolve(next);
+            setIncluded(item, true);
             preview(next, nextUrl);
+            changed();
           });
         };
       }
@@ -697,13 +741,34 @@ function hayateAttachmentDraft(form) {
     }));
   });
   return {
-    hasDraft: () => items.length > 0,
+    hasDraft: () => items.some(item => !item.row.hidden),
+    pending,
+    async message(selected) {
+      return Promise.all(selected.map(async item => {
+        const prepared = await item.ready;
+        if (!prepared || !items.includes(item) || !item.included || closed) throw new Error();
+        return { mimeType:prepared.media, data:item.url.split(",")[1] };
+      }));
+    },
+    sent(selected, tool) {
+      if (selected.length) keepCandidates();
+      for (const item of selected) {
+        item.sent = true;
+        item.row.hidden = true;
+      }
+      // Images from a separate conversation topic need explicit selection on a later task.
+      if (tool !== "propose_task" && tool !== "ask_user") {
+        for (const item of items) if (item.row.hidden) setIncluded(item, false);
+      }
+      syncList();
+    },
     count: () => attached().length,
-    choices: () => items.map(item => item.toggle),
+    choices: () => candidates().map(item => item.toggle),
     deferAll,
     lock,
     close() { closed = true; editor?.close(); },
     async save(taskId, current) {
+      keepCandidates();
       for (const item of attached()) {
         if (!current()) return;
         const prepared = await item.ready;
@@ -711,18 +776,27 @@ function hayateAttachmentDraft(form) {
         if (!prepared) throw new Error("画像を読み込めませんでした。添付を外すか選び直してください。");
         // A lost response may already have saved these bytes under this retry ID.
         item.attempted = true;
-        const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
-          method:"POST",
-          headers:{
-            "Content-Type":prepared.media,
-            "X-Attachment-Name":encodeURIComponent(prepared.name),
-            "X-Attachment-Retry-Id":item.id, "X-Attachment-Share":"assigned",
-          },
-          body:prepared.file,
-        });
-        const payload = await response.json().catch(() => null);
-        if (!response.ok || !payload?.id) throw new Error(payload?.error || "画像を保存できませんでした。");
-        if (current()) remove(item);
+        try {
+          const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
+            method:"POST",
+            headers:{
+              "Content-Type":prepared.media,
+              "X-Attachment-Name":encodeURIComponent(prepared.name),
+              "X-Attachment-Retry-Id":item.id, "X-Attachment-Share":"assigned",
+            },
+            body:prepared.file,
+          });
+          const payload = await response.json().catch(() => null);
+          if (!response.ok || !payload?.id) throw new Error(payload?.error || "画像を保存できませんでした。");
+          if (current()) remove(item);
+        } catch (error) {
+          // A retry should expose the failed draft, without flashing it on success.
+          if (current()) {
+            item.row.hidden = false;
+            syncList();
+          }
+          throw error;
+        }
       }
     },
   };
@@ -748,7 +822,7 @@ function openHayate(orb = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、開いている画面名、会話（長い場合は要約）、必要に応じて関連するタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。添付ファイルは送信しません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -775,8 +849,8 @@ function openHayate(orb = null) {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
       <label class="ask-message">
-        <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
-          enterkeyhint="send" autocomplete="off" placeholder="メッセージ"></textarea>
+        <textarea rows="2" maxlength="10000" aria-label="${companion.name}へのメッセージ"
+          enterkeyhint="enter" autocomplete="off" placeholder="メッセージ"></textarea>
       </label>
       ${projectChoiceMarkup("hayate")}
       <button type="submit" aria-label="質問する" disabled>
@@ -810,8 +884,9 @@ function openHayate(orb = null) {
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
   const chat = hayateChat(dialog, section, answer);
-  if (orb) submit.removeAttribute("aria-label");
-  submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
+  if (orb) submit.setAttribute("aria-label", "送信");
+  submit.title = "送信（Ctrl / ⌘ + Enter）";
+  submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   const close = () => dialog.close();
   let flight = [];
   let returning = false;
@@ -868,11 +943,36 @@ function openHayate(orb = null) {
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
-  function syncSubmit() {
-    submit.disabled = sending || field.readOnly || composing || !field.value.trim();
+  // Leave one line of breathing room. CSS caps the height on short viewports.
+  function fitMessage() {
+    if (!field.value) {
+      field.style.removeProperty("height");
+      return;
+    }
+    const scroll = field.scrollTop;
+    field.style.height = "0px";
+    const css = getComputedStyle(field);
+    const content = field.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+    const lines = Math.max(1, Math.round(content / parseFloat(css.lineHeight)));
+    field.style.height = lines === 1 ? "" : "calc(" + field.scrollHeight + "px + 1lh)";
+    field.scrollTop = scroll;
   }
+  let fieldWidth = 0;
+  const measure = new ResizeObserver(() => {
+    if (fieldWidth === field.clientWidth) return;
+    fieldWidth = field.clientWidth;
+    fitMessage();
+  });
+  measure.observe(field);
+  dialog.addEventListener("close", () => measure.disconnect(), { once:true });
+  function syncSubmit() {
+    fitMessage();
+    submit.disabled = sending || field.readOnly || composing || (!field.value.trim() && !attachments.pending().length);
+  }
+  form.addEventListener("hayate:attachments", syncSubmit);
   field.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
+        event.isComposing || composing || event.keyCode === 229) return;
     event.preventDefault();
     if (!submit.disabled && !form.inert) form.requestSubmit();
   });
@@ -885,7 +985,7 @@ function openHayate(orb = null) {
     syncSubmit();
   });
   let generation = 0;
-  let question = "";
+  let question;
   let summary, focus;
   const history = [];
   const conversationId = crypto.randomUUID();
@@ -943,9 +1043,10 @@ function openHayate(orb = null) {
     }
     const heading = document.createElement("h3");
     heading.textContent = view.label + "　" + view.total + "件";
-    if (view.filter.by === "morning") answer.append("おはようございます！");
-    answer.append(heading);
-    const lines = [heading.textContent];
+    if (!result.answer && view.filter.by === "morning") answer.append("おはようございます！");
+    const compact = result.answer && view.tool === "search_tasks" && !view.filter.explain && !view.offset;
+    if (!compact) answer.append(heading);
+    const lines = compact ? [] : [heading.textContent];
     const labels = view.filter.by === "status" ? statusLabels : view.filter.by === "priority" ? priorityLabels : null;
     for (const {label,count} of view.counts) {
       const row = document.createElement("div");
@@ -956,9 +1057,9 @@ function openHayate(orb = null) {
     }
     if (view.label === "昨夜の完了" || view.filter.by === "morning")
       answer.append("昨夜は前日18時〜今日6時（日本時間）");
-    if (!view.total) answer.append("該当するタスクはありません。");
+    if (!view.total && !result.answer) answer.append("該当するタスクはありません。");
     if (view.moreGroups) answer.append("内訳は先頭50組を表示しています。");
-    if (view.more || view.offset) {
+    if ((view.more || view.offset) && (view.items.length || !result.answer)) {
       const range = document.createElement("p");
       range.textContent = view.items.length
         ? `${view.offset+1}〜${view.offset+view.items.length}件目を表示` + (view.more ? "。「続き」で次の一覧を確認できます。" : "")
@@ -985,7 +1086,7 @@ function openHayate(orb = null) {
   syncSubmit();
   field.oninput = () => {
     generation++;
-    question = "";
+    question = undefined;
     if (!field.value) delete field.dataset.dictated;
     if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
     const preview = answer.querySelector("button.hayate-task-row");
@@ -1005,7 +1106,8 @@ function openHayate(orb = null) {
     event.preventDefault();
     if (sending || composing || form.inert || field.readOnly) return;
     const text = field.value.trim();
-    if (!text) return field.focus();
+    const selected = attachments.pending();
+    if (!text && !selected.length) return field.focus();
     const retry = text === question;
     question = text;
     const ticket = ++generation;
@@ -1042,26 +1144,36 @@ function openHayate(orb = null) {
     field.value = "";
     syncSubmit();
     showHayateThinking(answer, companion);
+    attachments.lock(true);
+    let preparing = true;
     try {
+      const images = await attachments.message(selected);
+      if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
+      preparing = false;
       const result = await liveBoard.api("ask", "POST", {
+        ...(images.length ? { images } : {}),
         question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
-      if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
-      const turn = { question: text, answer: "" };
+      if (!dialog.open || liveBoard.boardId() !== board) return;
+      chat.showImages(selected.map(item => item.url));
+      attachments.sent(selected, ticket === generation ? result.tool : undefined);
+      if (ticket !== generation) return;
+      const turn = { question: text || "（画像のみ）", answer: "" };
       showResult(result, turn);
       if (result.memory) {
         summary = result.memory.summary;
         history.splice(0, result.memory.consumed);
       }
       history.push(turn);
-      question = "";
+      question = undefined;
     } catch (error) {
       if (ticket === generation && dialog.open) {
         field.value = text;
         syncSubmit();
-        answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
+        answer.textContent = preparing ? "画像を読み込めませんでした。選び直してください。"
+          : "回答を取得できませんでした。もう一度お試しください。";
         if (error?.receipt) {
           const code = document.createElement("small");
           code.textContent = "お問い合わせ番号　" + error.receipt;
@@ -1078,6 +1190,7 @@ function openHayate(orb = null) {
         }
       }
     } finally {
+      attachments.lock(false);
       sending = false;
       syncSubmit();
     }

@@ -48,6 +48,8 @@ export const scenarios: Scenario[] = [
   { label: "前の条件を継承", ...priorSearch, question: "そのうち優先度が高（high）のものだけ一覧にして", expect: "search_tasks", numbers: [1] },
   { label: "表示順から詳細取得", ...priorSearch, question: "1件目の詳しい説明を読んで内容を教えて", expect: "get_task", number: 2 },
   { label: "要約からの参照", summary: "依頼の対象はアカウントの設定画面。", question: "ここにヘルプを追加して", expect: "propose_task", subject: "設定", detail: "ヘルプ" },
+  { label: "語尾の欠けた変更依頼", question: "通知の編集画面の配信先みたいな項目のデザインを他に合わせてブラッシュアップしてくだ",
+    expect: "propose_task", subject: "配信先", detail: "通知" },
   { label: "実績が多い担当", expect: "c1", routing: { topics: ["interface"],
     candidates: [{ alias: "c1", relatedCompletions: 8 }, { alias: "c2", relatedCompletions: 2 }] } },
   { label: "同率なら見送り", expect: "abstain", routing: { topics: ["testing"],
@@ -69,7 +71,7 @@ export function grade(test: ChatCase, reply: Reply, detail?: number) {
   if ("view" in reply && reply.view) {
     const view = reply.view;
     const pass = (test.expect === "search_tasks" || test.expect === "aggregate_tasks") &&
-      view.tool === test.expect && view.total === test.numbers.length &&
+      Boolean(reply.answer?.trim()) && view.tool === test.expect && view.total === test.numbers.length &&
       test.numbers.every(n => view.items.some(item => item.number === n)) &&
       (!test.by || (view.filter.by === test.by &&
         view.counts.reduce((sum, group) => sum + group.count, 0) === view.total));

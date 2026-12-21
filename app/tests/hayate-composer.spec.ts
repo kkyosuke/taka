@@ -24,7 +24,10 @@ async function checkCorners(form: Locator, first: boolean) {
   expect(input.radius).toBeGreaterThan(0);
   expect(controls[0].x - outer.x).toBeCloseTo(inset, 0);
   for (const button of controls) {
-    expect(button.radius).toBe(input.radius);
+    if (button === controls.at(-1)) {
+      expect(button.radius).toBe(50);
+      expect(button.width).toBe(button.height);
+    } else expect(button.radius).toBe(input.radius);
     expect(button.height).toBe(controls[0].height);
     expect(Math.min(button.height, button.width)).toBeGreaterThanOrEqual(44);
     expect(button.y).toBeCloseTo(controls[0].y, 0);
@@ -108,7 +111,8 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     const corners = await checkCorners(form, true);
     await capture(page, "composer-empty-" + width);
     const [row, input, mic, action] = baseline;
-    expect(input.height).toBeGreaterThanOrEqual(75);
+    expect(input.height).toBeGreaterThanOrEqual(58);
+    await expect(field).toHaveAttribute("enterkeyhint","enter");
     expect(input.y + input.height).toBeLessThanOrEqual(mic.y);
     await expect(form.getByRole("combobox", { name: /^プロジェクト/ })).toHaveText("未設定");
     expect(await form.getByRole("combobox").locator(".ask-project-name").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -137,8 +141,13 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await field.press("Tab");
     await expect(form.getByRole("combobox", { name: /^プロジェクト/ })).toBeFocused();
     await field.press("End");
-    await field.press("Shift+Enter");
+    await field.press("Enter");
     await expect(field).toHaveValue("今日\n");
+    expect((await layout())[1].height).toBeGreaterThan(input.height + 15);
+    await expect(dialog.locator("section")).toBeHidden();
+    await field.press("Shift+Enter");
+    await expect(field).toHaveValue("今日\n\n");
+    await expect(dialog.locator("section")).toBeHidden();
     const picker = form.getByRole("combobox", { name: /^プロジェクト/ });
     await picker.focus();
     await picker.press("ArrowDown");
@@ -163,7 +172,7 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await expect(field).toHaveValue("今日の判断待ちは？");
     expect(await layout()).toEqual(baseline);
     await field.fill("今日の判断待ち");
-    await field.press("Enter");
+    await field.press("Control+Enter");
     await confirmAsk(dialog);
     await expect(dialog.locator(".hayate-answer")).toContainText("資料の仕上がり確認");
     await checkCorners(form, false);
@@ -189,6 +198,19 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     await field.fill("来週の\n予定は？");
     await checkTwoLines();
     await capture(page, "composer-two-lines-" + width);
+    const twoLines = await layout();
+    await field.press("End");
+    await field.press("Enter");
+    await expect(field).toHaveValue("来週の\n予定は？\n");
+    const threeLines = await layout();
+    expect(threeLines[1].height).toBeGreaterThan(twoLines[1].height);
+    expect(threeLines[1].y).toBeLessThan(twoLines[1].y);
+    expect(threeLines[3].y).toBe(twoLines[3].y);
+    await field.fill("折り返しの長文".repeat(80));
+    expect(await field.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expect(send).toBeInViewport({ratio:1});
+    await field.fill("来週の\n予定は？");
+    expect(await layout()).toEqual(twoLines);
     await dialog.getByRole("button", { name: "閉じる" }).tap();
     await page.getByRole("button", { name: "編集に戻る" }).tap();
     await expect(field).toHaveValue("来週の\n予定は？");
@@ -223,7 +245,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await expect(picker).toHaveAttribute("aria-expanded", "false");
   await capture(page, "hayate-project-b-unset");
   await field.fill("こんにちは");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   expect(payloads).toEqual([undefined]);
   await dialog.getByRole("button", { name: "閉じる" }).click();
@@ -244,7 +266,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   const projectIcon = await picker.locator("img").getAttribute("src");
   await capture(page, "hayate-project-b-selected");
   await field.fill("通知設定を直すタスクを作成して");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   expect(payloads).toEqual([undefined, project.id]);
   await expect(picker).toBeHidden();
@@ -265,7 +287,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
   await expect(dialog.getByRole("status").filter({ hasText: "タスクを作成しました" })).toBeVisible();
   expect(await matching()).toMatchObject([{ projectId: project.id, quickProjectLocked: true }]);
   await field.fill("ありがとう");
-  await field.press("Enter");
+  await field.press("Control+Enter");
   await confirmAsk(dialog);
   expect(payloads).toEqual([undefined, project.id, project.id]);
 });

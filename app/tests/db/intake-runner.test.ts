@@ -279,7 +279,9 @@ test("dev and prd checks isolate the environment signature, binding and fixed re
   assert.doesNotMatch(JSON.stringify([...sent.headers]), /s{32}|synthetic-gemini-key/);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].headers["x-goog-api-key"], config.geminiApiKey);
-  assert.equal(calls[0].endpoint, "v1beta/models/gemini-flash-lite-latest:generateContent");
+  assert.equal(calls[0].endpoint, "v1beta/models/gemini-4-hydrogen:generateContent");
+  assert.deepEqual((calls[0].query as {generationConfig:{thinkingConfig:unknown}}).generationConfig.thinkingConfig,
+    {thinkingLevel:"LOW"});
   assert.doesNotMatch(JSON.stringify(calls[0].query), /s{32}|synthetic-gemini-key/);
   const prd = { ...env, TAKA_STAGE: "prd", INTAKE_GATEWAY: "taka-intake-prd" };
   assert.equal((await probeGateway(sent, prd)).status, 401);

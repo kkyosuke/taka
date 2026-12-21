@@ -261,6 +261,23 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   const after = await consentHistory(legal, "owner");
   assert.equal(after.length, 4);
   assert.deepEqual(after.filter((record) => record.version === 1), history);
+
+  const oldPrivacy = await legalDocument(legal, "privacy", 2);
+  await migrate(previous, 41, 47);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  await migrate(previous, 48, 48);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.deepEqual((await consentStatus(legal, "owner")).map(d => [d.kind, d.version, !!d.acceptedAt]),
+    [["terms", 2, true], ["privacy", 3, false]]);
+  assert.deepEqual(await legalDocument(legal, "privacy", 2), oldPrivacy);
+  const next = await legalDocument(legal, "privacy");
+  assert.match(next.body, /質問に添付した画像/);
+  assert.doesNotMatch(next.body, /添付ファイル自体は送りません/);
+  await assert.rejects(accept(legal, "owner", revised), { status: 409 });
+  await accept(legal, "owner", { ...revised, privacy: 3, confirmed: ["privacy"] });
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 5);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
