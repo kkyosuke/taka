@@ -1020,26 +1020,44 @@ function openHayate(orb = null) {
   };
   dialog.addEventListener("click", e => { if (e.target.closest("a")) close(); });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
-  let normalHeight = 0, lastWidth = 0;
+  let normalHeight = 0, lastWidth = 0, restGap;
   function fitViewport() {
     const {height, width, offsetTop, scale} = window.visualViewport;
+    const layoutHeight = document.documentElement.clientHeight;
     dialog.style.setProperty("--ask-height", height+"px");
     dialog.style.setProperty("--ask-top", offsetTop+"px");
     if (scale > 1.02) return;
-    if (Math.abs(width - lastWidth) > 60) normalHeight = 0;
+    if (Math.abs(width - lastWidth) > 60) {
+      normalHeight = 0;
+      restGap = undefined;
+      dialog.removeAttribute("data-fitting");
+    }
     lastWidth = width;
-    normalHeight = Math.max(normalHeight, height, document.documentElement.clientHeight);
-    const wasOpen = dialog.hasAttribute("data-keyboard");
-    const keyboard = phone.matches && (wasOpen || document.activeElement === field) &&
-      normalHeight - height > Math.max(96, normalHeight * .15);
-    dialog.toggleAttribute("data-keyboard", keyboard);
-    if (keyboard && !wasOpen && !reducedMotion.matches) {
-      form.animate([{translate:"0 12px"},{translate:"0 0"}],
-        {duration:220, easing:"cubic-bezier(.2,.8,.25,1)"}).id = "hayate-keyboard";
+    normalHeight = Math.max(normalHeight, height, layoutHeight);
+    const loss = normalHeight - height;
+    const editing = phone.matches && (document.activeElement === field ||
+      dialog.hasAttribute("data-fitting") || dialog.hasAttribute("data-keyboard"));
+    dialog.toggleAttribute("data-keyboard", editing && loss > Math.max(96, normalHeight * .15));
+    if (!editing || !loss) {
+      dialog.removeAttribute("data-fitting");
+      if (document.activeElement !== field || !phone.matches) restGap = undefined;
+      return;
+    }
+    // Follow the viewport in both directions. Reclaim less than one pixel of
+    // whitespace per pixel lost so the field never moves against the keyboard.
+    if (restGap != null && !dialog.hasAttribute("data-conversation")) {
+      dialog.style.setProperty("--ask-gap-bottom", Math.max(10, restGap - loss * .8)+"px");
+      dialog.toggleAttribute("data-fitting", true);
     }
   }
   if (window.visualViewport) {
-    field.addEventListener("focus", fitViewport);
+    field.addEventListener("focus", () => {
+      // Read once before the keyboard can change dvh and the height breakpoints.
+      if (phone.matches && !dialog.hasAttribute("data-fitting")) {
+        restGap = parseFloat(getComputedStyle(dialog).paddingBottom) + parseFloat(getComputedStyle(form).marginBottom);
+      }
+      fitViewport();
+    });
     fitViewport();
     window.visualViewport.addEventListener("resize", fitViewport);
     window.visualViewport.addEventListener("scroll", fitViewport);
