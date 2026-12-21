@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { loginId } from "@/lib/login-id";
 import { signOut } from "@/lib/client";
 import PwaStartup from "../pwa-startup";
+import type { StartupCompanion } from "../startup-companion";
 import type { consentStatus, Kind } from "@/server/legal";
 
 const labels = { terms: "利用規約", privacy: "プライバシーポリシー" };
@@ -11,13 +12,13 @@ export default function ConsentForm({
   email,
   subject,
   resume,
-  startup = false,
+  startup,
 }: {
   documents: Awaited<ReturnType<typeof consentStatus>>;
   email: string;
   subject: string;
   resume?: string;
-  startup?: boolean;
+  startup?: StartupCompanion;
 }) {
   const [confirmed, setConfirmed] = useState<Kind[]>([]);
   const [busy, setBusy] = useState(true);
@@ -58,9 +59,9 @@ export default function ConsentForm({
   }
   return (
     <section className="legal-form">
-      {startup && <PwaStartup />}
+      {startup && <PwaStartup companion={startup} />}
       <div className="sky">
-        <img src="/brand/mascot.svg" width="72" alt="ハヤテ" />
+        <img src={startup?.front ?? "/brand/mascot.svg"} width="72" alt={startup?.name ?? "ハヤテ"} />
       </div>
       <h1>{update ? "改定内容のご確認" : "ご利用前の確認"}</h1>
       <p className="identity">{loginId(email) ?? email}</p>

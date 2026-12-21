@@ -4,6 +4,7 @@ import { launchImages } from "./launch-images.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { catalog, landscapes } from "../src/ui/companions.ts";
+import { homeScreen } from "../src/ui/home-screen.ts";
 import {
   copyFile,
   mkdir,
@@ -38,6 +39,14 @@ const companionTemplates = `<div id="companion-artwork" hidden>
 </div>`;
 const displaySettings = `<form id="display-settings" hidden>
     <input type="hidden" name="companion">
+    <div class="s-line home-icon-setting">
+      <label>
+        <img data-home-preview width="50" height="50" alt="">
+        <span>この相棒を<wbr>ホーム画面の<wbr>アイコンにも使う</span>
+        <input type="checkbox" role="switch" name="homeIcon" aria-describedby="home-icon-help">
+      </label>
+      <small id="home-icon-help"></small>
+    </div>
     <label>設定画面の背景<select name="landscape">
       <option value="auto">自動（相棒に合わせる）</option>
       ${landscapes.map(({ id, name }) => `<option value="${id}">${name}</option>`).join("")}
@@ -151,7 +160,8 @@ if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet
 const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
 // Inline the same mascot used in flight so its wings and head can move independently.
 const defaultArtwork = companionArt.find(({ id }) => id === defaultCompanion.id);
-const startupLinks = await launchImages(defaultArtwork.svg);
+const startupLinks = await launchImages(defaultArtwork);
+await Promise.all(companionArt.filter(entry => entry !== defaultArtwork).map(entry => launchImages(entry)));
 const todoCompact = `<div id="todo-compact-status">
   <div class="todo-compact-banner">
     <div class="hayate-bubble">
@@ -198,7 +208,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/settings-landing.css">
       <link rel="stylesheet" href="/live/companion-picker.css">
       <script src="/live/hayate.js" defer></script>
-      <link rel="manifest" href="/taka.webmanifest">
+      <link rel="manifest" href="${homeScreen().manifest}">
       <meta name="theme-color" content="#ffffff">
       <meta name="apple-mobile-web-app-title" content="TAKA">
       <meta name="mobile-web-app-capable" content="yes">

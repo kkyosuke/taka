@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { consentStatus } from "@/server/legal";
 import ConsentPanel from "./panel";
+import { startupCompanion } from "../startup-companion";
 
 export const metadata = { title: "ご利用前の確認 | TAKA" };
 export default async function Consent({
@@ -26,7 +27,7 @@ export default async function Consent({
       subject={session.user.id}
       email={session.user.email}
       resume={resume}
-      startup={startup}
+      startup={startup ? await startupCompanion() : undefined}
     />
   );
 }

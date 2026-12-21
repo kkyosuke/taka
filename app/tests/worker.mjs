@@ -30,6 +30,14 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
   const png = asset("apple-touch-icon.png");
   assert.equal(png.readUInt32BE(16), 180);
   assert.equal(png.readUInt32BE(20), 180);
+  for (const id of ["hayate", "nagi", "akane"]) {
+    const path = id === "hayate" ? "taka.webmanifest" : `brand/taka-${id}.webmanifest`;
+    const manifest = JSON.parse(asset(path));
+    for (const icon of manifest.icons) assert.ok(asset(icon.src.slice(1)).length);
+    assert.equal(asset(`brand/${id}-180.png`).readUInt32BE(16), 180);
+    const prefix = id === "hayate" ? "" : id + "-";
+    assert.equal(asset(`brand/${prefix}launch-1170x2532.png`).readUInt32BE(20), 2532);
+  }
 });
 
 const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
