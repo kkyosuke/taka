@@ -60,7 +60,7 @@ for (const width of [320, 390, 1280]) {
         data: { title: "春の展示会", quickText: "会場の配置を確認する", requestId: crypto.randomUUID() },
       });
       expect(response.status()).toBe(201);
-      await page.goto("/#tasks/" + (await response.json()).id);
+      await page.goto("/?edit=" + width + "#tasks/" + (await response.json()).id);
       await page.locator("#edit-request").click();
       const editor = page.locator("#request-editor");
       const choice = editor.locator("[name=keepUnclassified]");
