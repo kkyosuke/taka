@@ -229,6 +229,10 @@ test.describe("指で操作", () => {
           await expect(guard).toBeVisible();
           await capture(page, "touch-guard-" + width);
           await guard.getByText("編集に戻る").click();
+          // The draft prompt can close while the header is still moving back.
+          // Wait for its original position before measuring the next touch.
+          await expect(guard).toHaveCount(0);
+          await expect.poll(top).toBeCloseTo(start);
         } else await expect(guard).toHaveCount(0);
         await expect(input).toHaveValue("会場を調べる");
       }
@@ -247,11 +251,17 @@ test.describe("指で操作", () => {
         });
         const short = await finger(page, header);
         await short.move(0, 70);
+        await expect.poll(top).toBeGreaterThan(start + 60);
         await short.end();
+        await expect.poll(() => ask.evaluate(el =>
+          el.getAnimations().some(a => a.playState === "paused" && !a.pending),
+        )).toBe(true);
         await expect.poll(top).toBeGreaterThan(start + 1);
       }
+      const offset = await top();
       const finish = await finger(page, header);
       await finish.move(0, 170);
+      await expect.poll(top).toBeGreaterThan(offset + 160);
       await finish.end();
       await expect(ask).toBeHidden();
       await expect(page).toHaveURL(/#tasks$/);
