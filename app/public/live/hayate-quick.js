@@ -1,5 +1,5 @@
 // The model can propose a brief. Only the active card can submit it.
-function installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments }) {
+function installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments }) {
   const placeholder = field.placeholder;
   // A lost response may mean this task already exists. Reuse the same
   // registration key if a reply revises it before the next attempt.
@@ -111,8 +111,9 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
       if (!current() || !card.open || pending) return;
       back.disabled = create.disabled = cancel.disabled = field.readOnly = submit.disabled = pending = true;
       attachments?.lock(true);
-      status.textContent = savedTask ? "画像を保存しています…" : "タスクを登録しています…";
+      showHayateThinking(status, companion, savedTask ? "画像を保存中" : "登録中");
       status.hidden = false;
+      status.scrollIntoView({ block: "nearest" });
       try {
         if (!savedTask) {
           registration ??= {
@@ -126,7 +127,7 @@ function installHayateQuick({ dialog, form, field, section, answer, submit, boar
         if (!current()) return;
         const saved = savedTask;
         if (attachments?.count()) {
-          status.textContent = "画像を保存しています…";
+          showHayateThinking(status, companion, "画像を保存中");
           const pendingImages = attachments.count();
           try {
             await attachments.save(saved.id, current);

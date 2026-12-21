@@ -183,12 +183,12 @@ function enterHayateChat(dialog, section, bird) {
   );
 }
 
-function showHayateThinking(answer, companion) {
+function showHayateThinking(answer, companion, action = "考えています") {
   const status = document.createElement("div");
   status.className = "hayate-thinking";
   status.innerHTML = '<img alt="" width="34" height="34"><b></b><i class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
   status.querySelector("img").src = companion.front;
-  status.querySelector("b").textContent = companion.name + "が考えています";
+  status.querySelector("b").textContent = companion.name + "が" + action;
   answer.replaceChildren(status);
 }
 
@@ -803,7 +803,7 @@ function openHayate(orb = null) {
   function bindBoard(data) {
     board ??= data.boardId;
     feedback = hayateFeedback(dialog, board);
-    quick = installHayateQuick({ dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
+    quick = installHayateQuick({ companion, dialog, form, field, section, answer, submit, board, feedback, syncSubmit, attachments });
   }
   function showResult(result, turn) {
     answer.replaceChildren();

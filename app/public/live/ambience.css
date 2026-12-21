@@ -152,6 +152,9 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & header button, & form .voice-button:not(.voice-active), & .hayate-task-choices button + button,
       & form button[type=submit]:disabled { background:var(--header-shortcut-tint); color:var(--accent); }
       & summary, & .hayate-answer a, & .hayate-answer span { color:var(--accent); border-color:var(--edge); }
+      & .ask-data-info summary { background:var(--header-shortcut-tint); color:var(--accent); }
+      & .ask-data-info summary:focus-visible { outline-color:var(--accent); }
+      & .ask-data-info-panel { background:var(--surface); color:var(--bright); border-color:var(--edge); }
       & details p, & .hayate-answer small { color:var(--soft); }
       & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
     }
