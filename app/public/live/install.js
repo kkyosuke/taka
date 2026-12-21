@@ -87,10 +87,11 @@ function setup() {
     const dialog = document.createElement("dialog");
     dialog.className = "install-guide";
     dialog.setAttribute("aria-labelledby", "install-title");
-    dialog.innerHTML = `<img src="/brand/icon-192.png" width="48" height="48" alt="">
+    dialog.innerHTML = `<img width="48" height="48" alt="">
       <h2 id="install-title">ホーム画面に追加</h2>
       <ol><li>${steps[mode][0]}</li><li>${steps[mode][1]}</li></ol>
       <form method="dialog"><button>閉じる</button></form>`;
+    dialog.querySelector("img").src = document.querySelector('link[rel="apple-touch-icon"]').getAttribute("href");
     dialog.onclose = () => {
       dialog.remove();
       dismiss();
@@ -121,6 +122,12 @@ function setup() {
     }
   });
   if (dismissed) return;
+  // A deferred prompt belongs to the previous manifest. Use the browser's
+  // menu until it offers a new prompt for the saved character.
+  document.addEventListener("taka-manifest-change", () => {
+    promptEvent = null;
+    update();
+  });
   window.addEventListener("appinstalled", () => {
     document.querySelector(".install-guide")?.close();
     dismiss();

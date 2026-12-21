@@ -5,6 +5,8 @@ import { getProfileIconRevision, profileIconRevision } from "@/server/profile-ic
 import { renderNews } from "@/server/admin/news";
 import { publicNews } from "@/server/admin/read";
 import { getSession, getTaskDatabase } from "@/lib/auth";
+import { homeScreen } from "@/ui/home-screen";
+import { savedHomeCompanion } from "./startup-companion";
 
 export async function GET(request: Request) {
   const session = await getSession();
@@ -33,9 +35,21 @@ export async function GET(request: Request) {
       .replace('<script src="/live/todo-flight.js">', '<script src="/live/pwa-startup.js"></script><script src="/live/todo-flight.js">');
   }
   if (page === "board" && session) {
+    // Installers may read the original document before the UI initializes.
+    const choice = await savedHomeCompanion();
+    if (choice) {
+      const home = homeScreen(choice);
+      const original = homeScreen();
+      html = html
+        .replace(`href="${original.manifest}"`, `href="${home.manifest}" data-home-companion="${choice.id}"`)
+        .replace(`href="${original.appleIcon}"`, `href="${home.appleIcon}"`)
+        .replaceAll(`href="${original.launchPrefix}`, `href="${home.launchPrefix}`);
+    }
     const revision = await getProfileIconRevision(getTaskDatabase(), session.user.id);
-    if (revision && profileIconRevision.test(revision))
-      html = html.replace("<body data-authenticated>", `<body data-authenticated data-profile-icon="${revision}">`);
+    const icon = revision && profileIconRevision.test(revision) ? ` data-profile-icon="${revision}"` : "";
+    // Match the OS background while the board's first script is loading.
+    const tint = launch && choice ? ` style="--launch-background:${choice.launchColor}"` : "";
+    html = html.replace("<body data-authenticated>", `<body data-authenticated${icon}${tint}>`);
   }
   if (page === "site") {
     html = html.replace(

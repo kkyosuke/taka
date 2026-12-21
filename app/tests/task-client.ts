@@ -1,16 +1,22 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-export async function registerAgent(page: Page, name: string) {
-  const origin = new URL(page.url()).origin;
-  const headers = { origin };
-  const created = await page.request.post("/api/tasks/agents", {
+function localOrigin() {
+  const url = new URL(test.info().project.use.baseURL ?? "");
+  expect(url.hostname).toBe("localhost");
+  return url.origin;
+}
+
+export async function registerAgent({ request }: Pick<Page, "request">, name: string) {
+  const headers = { origin: localOrigin() };
+  const created = await request.post("/api/tasks/agents", {
     headers,
     data: { name },
   });
   expect(created.status()).toBe(200);
   const { id } = await created.json();
-  const issued = await page.request.post("/api/tasks/agents/" + id + "/key", {
+  const issued = await request.post("/api/tasks/agents/" + id + "/key", {
     headers,
     data: {},
   });
@@ -18,14 +24,14 @@ export async function registerAgent(page: Page, name: string) {
   return { id, token: (await issued.json()).token };
 }
 
-export function agentClient(page: Page, token: string) {
+export function agentClient({ request }: Pick<Page, "request">, token: string) {
   return async (
     path: string,
     data?: object,
     status = 200,
     method = data ? "POST" : "GET",
   ) => {
-    const response = await page.request.fetch("/api/tasks" + path, {
+    const response = await request.fetch("/api/tasks" + path, {
       method,
       headers: { authorization: "Bearer " + token },
       data,
@@ -36,15 +42,19 @@ export function agentClient(page: Page, token: string) {
   };
 }
 
-export async function submitEmailCode(page: Page, email: string) {
-  await page.getByLabel("メールアドレス").fill(email);
-  await page.getByRole("button", { name: "次へ" }).click();
-  await expect(page.getByLabel("確認コード")).toBeVisible();
+async function readCode(email: string) {
   const [to, otp] = (
     await readFile(process.env.TAKA_TEST_DIR + "/last-email.txt", "utf8")
   ).split("\n");
   expect(to).toBe(email);
-  await page.getByLabel("確認コード").fill(otp);
+  return otp;
+}
+
+export async function submitEmailCode(page: Page, email: string) {
+  await page.getByLabel("メールアドレス").fill(email);
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect(page.getByLabel("確認コード")).toBeVisible();
+  await page.getByLabel("確認コード").fill(await readCode(email));
   await page.getByRole("button", { name: "確認して続ける" }).click();
 }
 
@@ -65,9 +75,37 @@ export async function confirmPolicies(page: Page) {
   ).toBeVisible();
 }
 
+// Exercise the real session and consent endpoints, with a separate client per
+// test user. Page-level headers don't apply to APIRequestContext.
+export async function loginByAPI(request: APIRequestContext, email: string) {
+  // Better Auth groups IPv6 addresses by /64. Isolate repeated operator logins
+  // across scenarios without changing rate limits within a scenario.
+  const id = createHash("sha256").update(test.info().testId + email).digest("hex");
+  const headers = {
+    origin: localOrigin(),
+    "x-forwarded-for": `2001:db8:${id.slice(0, 4)}:${id.slice(4, 8)}::1`,
+  };
+  const post = async (path: string, data: object) => {
+    const response = await request.post(path, { headers, data });
+    expect(response.status(), path).toBe(200);
+  };
+  await post("/api/auth/email-otp/send-verification-otp", { email, type: "sign-in" });
+  await post("/api/auth/sign-in/email-otp", { email, otp: await readCode(email) });
+  const legal = await request.get("/api/legal");
+  expect(legal.status()).toBe(200);
+  const { subject, documents }: {
+    subject: string;
+    documents: { kind: string; version: number; acceptedAt: string | null }[];
+  } = await legal.json();
+  const confirmed = documents.filter(d => !d.acceptedAt).map(d => d.kind);
+  if (confirmed.length) {
+    const versions = Object.fromEntries(documents.map(d => [d.kind, d.version]));
+    await post("/api/legal", { subject, ...versions, confirmed });
+  }
+}
+
 export async function login(page: Page, email: string) {
-  await authenticate(page, email);
-  await confirmPolicies(page);
+  await loginByAPI(page.request, email);
   await page.goto("/");
   await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
 }

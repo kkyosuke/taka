@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authenticate, confirmPolicies, registerAgent } from "./task-client";
+import { authenticate, confirmPolicies, loginByAPI, registerAgent } from "./task-client";
 import { capture } from "./workflow";
 
 const widths = [320, 390, 800, 820, 1280];
@@ -109,12 +109,10 @@ test("ログイン前と同意・設定画面はスマホから PC まで画面�
   await expect(page.locator("#page-todo")).toBeVisible();
 });
 
-test("各タブと設定のアイコンは長い名前でも重ならず、キーボードでも操作できる", async ({ page }) => {
-  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.245" });
-  await authenticate(page, "space-board@example.test");
-  await confirmPolicies(page);
+test("各タブと設定のアイコンは長い名前でも重ならず、キーボードでも操作できる", async ({ page, baseURL }) => {
+  await loginByAPI(page.request, "space-board@example.test");
   const agent = await registerAgent(page, "DesignAssistantForInternationalExperiments");
-  const origin = new URL(page.url()).origin;
+  const origin = new URL(baseURL!).origin;
   const project = await page.request.post("/api/tasks/projects", {
     headers: { origin }, data: { name: "long-project-name-".repeat(2) + "abcdef", color:"#2758ca" },
   });

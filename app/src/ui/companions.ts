@@ -28,6 +28,7 @@ export interface Companion {
   readonly greeting: string;
   readonly cheer: string;
   readonly landscape: typeof landscapes[number]["id"];
+  readonly launchColor: string;
   readonly accent: string;
   readonly ink: string;
   readonly orb: {
@@ -43,7 +44,7 @@ export interface Companion {
 export const hayate: Companion = {
   id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", profileGrip: 1, courier: "courier",
   greeting: "お疲れさま！", cheer: "やったね！",
-  landscape: "meadow", accent: "#164dca", ink: "#133c84",
+  landscape: "meadow", launchColor: "#f5f8fd", accent: "#164dca", ink: "#133c84",
   orb: {
     background: "radial-gradient(ellipse at 50% 108%, #6dbdff, #266cf1 55%, #114ac7 91%)",
     horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
@@ -54,7 +55,7 @@ export const hayate: Companion = {
 export const nagi: Companion = {
   id: "nagi", name: "ナギ", front: "/brand/nagi.svg", profile: "/brand/nagi-profile.svg", profileGrip: -4,
   greeting: "ひと休みしよう。", cheer: "よく頑張ったね。",
-  landscape: "shore", accent: "#007686", ink: "#094d64",
+  landscape: "shore", launchColor: "#e7faf4", accent: "#007686", ink: "#094d64",
   orb: {
     background: "linear-gradient(#00648b, #05abb1 58%, #65dfd8)",
     horizon: "/live/todo-orb-waves.svg", highlights: "/live/todo-orb-bubbles.svg",
@@ -65,7 +66,7 @@ export const nagi: Companion = {
 export const akane: Companion = {
   id: "akane", name: "アカネ", front: "/brand/akane.svg", profile: "/brand/akane-profile.svg", profileGrip: -3.25,
   greeting: "ひと息つこう！", cheer: "きらっと完了！",
-  landscape: "flowers", accent: "#aa275f", ink: "#772145",
+  landscape: "flowers", launchColor: "#fff0f5", accent: "#aa275f", ink: "#772145",
   orb: {
     background: "radial-gradient(ellipse at 50% 108%, #ffb2ba, #d74985 56%, #87326a 92%)",
     horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",

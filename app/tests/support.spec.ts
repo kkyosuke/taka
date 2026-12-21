@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { authenticate, confirmPolicies, login, registerAgent } from "./task-client";
+import { login, loginByAPI, registerAgent } from "./task-client";
 import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.238" } });
@@ -57,7 +57,7 @@ test("ボードからの問い合わせは設定のヘッダーと昼夜の配�
 });
 
 test("以前のボード用リンクでも入力を初回読込で消さず、設定に戻れる", async ({ page }) => {
-  await login(page, "support-link@example.test");
+  await loginByAPI(page.request, "support-link@example.test");
   const pending = Promise.withResolvers<void>();
   await page.route("**/api/tasks/board", async route => {
     await pending.promise;
@@ -82,8 +82,8 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
     headers: { origin: baseURL! }, data: { id: randomUUID(), subject: "未認証", body: "入力" },
   })).status()).toBe(401);
   expect((await page.request.get("/admin/support", { maxRedirects: 0 })).status()).toBe(307);
-  await authenticate(page, "support-synthetic@example.test");
-  await confirmPolicies(page);
+  await loginByAPI(page.request, "support-synthetic@example.test");
+  await page.goto("/account");
   const agent = await registerAgent(page, "合成テスト");
   expect((await page.request.post("/api/support", {
     headers: { origin: baseURL!, authorization: "Bearer " + agent.token }, data: {},
@@ -119,8 +119,7 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
   const operator = await browser.newPage({ baseURL, viewport: { width: 1280, height: 850 },
     extraHTTPHeaders: { "x-forwarded-for": "198.51.100.239" } });
   try {
-    await authenticate(operator, "operator@example.test");
-    if (await operator.getByRole("checkbox", { name: "利用規約に同意する" }).count()) await confirmPolicies(operator);
+    await loginByAPI(operator.request, "operator@example.test");
     await operator.goto("/admin");
     await operator.getByRole("link", { name: "お問い合わせ", exact: true }).click();
     await expect(operator.getByRole("heading", { name: "お問い合わせ管理" })).toBeVisible();
@@ -147,8 +146,7 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
     // A global platform editor still cannot read private support.
     const editor = await browser.newPage({ baseURL, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.240" } });
     try {
-      await authenticate(editor, "support-editor@example.test");
-      await confirmPolicies(editor);
+      await loginByAPI(editor.request, "support-editor@example.test");
       const grant = await operator.request.post("/api/admin", {
         headers: { origin: baseURL! },
         data: { action: "add", email: "support-editor@example.test", role: "editor" },

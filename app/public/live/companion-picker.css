@@ -1,6 +1,36 @@
 /* Keep the same landing point as the other settings. Leave room for the
    right-hand touch target on narrow screens and the caption below the bird. */
 .settings-display-scene { min-height: 116px; }
+#display-settings .home-icon-setting {
+  display: block;
+  padding: 12px 14px;
+  background: var(--field, var(--tint));
+  border: 1px solid var(--edge, var(--line));
+  border-radius: 16px;
+}
+#display-settings .home-icon-setting label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  gap: 12px;
+}
+.home-icon-setting label span {
+  flex: 1;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.home-icon-setting img {
+  flex: none;
+  border-radius: 12px;
+  box-shadow: 0 1px 4px #10264c26;
+}
+#display-settings .home-icon-setting input[role="switch"] {
+  width: 46px;
+  height: 27px;
+  cursor: pointer;
+}
+#display-settings #home-icon-help { margin-top: 9px; line-height: 1.55; white-space: pre-line; }
 #settings-content .settings-display-scene h1 { flex: 0 1 auto; }
 .companion-picker {
   left: calc(100% - min(20%, 86px));

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { login, registerAgent } from "./task-client";
+import { login, loginByAPI, registerAgent } from "./task-client";
 
 const emptyInbox = { agent_inbox: { has_pending_replies: false, has_pending_actions: false } };
 const pendingInbox = { agent_inbox: { has_pending_replies: true, has_pending_actions: true, pending_replies: 1 } };
@@ -29,26 +29,14 @@ async function call(
 
 test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受けて再開する", async ({
   page,
-  browser,
+  request,
+  playwright,
 }) => {
   await login(page, "mcp@example.test");
   const url = new URL("/mcp", page.url());
   const creator = await registerAgent(page, "AI");
   const worker = await registerAgent(page, "AI");
   const authorization = "Bearer " + creator.token;
-  // The signed-in browser alone cannot act as an AI, even for discovery.
-  expect((await page.request.post("/mcp", { data: {} })).status()).toBe(401);
-  expect(
-    (
-      await page.request.post("/mcp", {
-        headers: { authorization, origin: "https://other.example" },
-        data: {},
-      })
-    ).status(),
-  ).toBe(403);
-  expect(
-    (await page.request.get("/mcp", { headers: { authorization } })).status(),
-  ).toBe(405);
   const http = new Client({ name: "http-client", version: "1" });
   const stdio = new Client({ name: "stdio-client", version: "1" });
   try {
@@ -175,14 +163,10 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     expect(await call(http, "list_tasks", { awaiting_agent_only: true, agent_id: worker.id })).toEqual({ tasks: [], ...emptyInbox });
     expect(await call(stdio, "list_tasks", { awaiting_agent_only: true, agent_id: creator.id })).toEqual({ tasks: [], ...pendingInbox });
     expect(await call(stdio, "get_task", { task_id })).toEqual(after);
-    const foreignPage = await browser.newPage({
-      baseURL: url.origin,
-      extraHTTPHeaders: { "x-forwarded-for": "192.0.2.46" },
-    });
     const foreignClient = new Client({ name: "foreign", version: "1" });
     try {
-      await login(foreignPage, "mcp-inbox-foreign@example.test");
-      const foreignAgent = await registerAgent(foreignPage, "AI");
+      await loginByAPI(request, "mcp-inbox-foreign@example.test");
+      const foreignAgent = await registerAgent({ request }, "AI");
       await foreignClient.connect(new StreamableHTTPClientTransport(url, {
         requestInit: { headers: { authorization: "Bearer " + foreignAgent.token } },
       }));
@@ -195,7 +179,6 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       })).toEqual({ tasks: [], ...emptyInbox });
     } finally {
       await foreignClient.close();
-      await foreignPage.close();
     }
     const resume = {
       ...report,
@@ -267,14 +250,11 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       (await call(http, "get_task", { task_id: race.id })).events,
     ).toHaveLength(1);
 
-    const otherPage = await browser.newPage({
-      baseURL: url.origin,
-      extraHTTPHeaders: { "x-forwarded-for": "192.0.2.44" },
-    });
+    const otherRequest = await playwright.request.newContext({ baseURL: url.origin });
     const other = new Client({ name: "http-client", version: "1" });
     try {
-      await login(otherPage, "mcp-other@example.test");
-      const outsider = await registerAgent(otherPage, "AI");
+      await loginByAPI(otherRequest, "mcp-other@example.test");
+      const outsider = await registerAgent({ request: otherRequest }, "AI");
       await other.connect(
         new StreamableHTTPClientTransport(url, {
           requestInit: {
@@ -283,7 +263,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
         }),
       );
       expect(await call(other, "list_tasks", { awaiting_agent_only: true, agent_id: worker.id })).toEqual({ tasks: [], ...emptyInbox });
-      expect((await otherPage.request.patch("/api/tasks/agents/" + outsider.id, {
+      expect((await otherRequest.patch("/api/tasks/agents/" + outsider.id, {
         headers: { origin: url.origin },
         data: { manageProjects: true },
       })).status()).toBe(200);
@@ -309,7 +289,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       );
     } finally {
       await other.close();
-      await otherPage.close();
+      await otherRequest.dispose();
     }
     const revoked = await page.request.delete(
       "/api/tasks/agents/" + creator.id + "/key",
@@ -523,14 +503,28 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
   }
 });
 
-test("MCP の共通件数と対応待ちの順序が一致し、報告・引き受け後は対象から外れる", async ({ page }) => {
-  await login(page, "mcp-pending@example.test");
-  const worker = await registerAgent(page, "担当");
+test("MCP の共通件数と対応待ちの順序が一致し、報告・引き受け後は対象から外れる", { tag: "@api" }, async ({ request, baseURL }) => {
+  await loginByAPI(request, "mcp-pending@example.test");
+  const worker = await registerAgent({ request }, "担当");
+  const authorization = "Bearer " + worker.token;
+  // The signed-in session alone cannot act as an AI, even for discovery.
+  expect((await request.post("/mcp", { data: {} })).status()).toBe(401);
+  expect(
+    (
+      await request.post("/mcp", {
+        headers: { authorization, origin: "https://other.example" },
+        data: {},
+      })
+    ).status(),
+  ).toBe(403);
+  expect(
+    (await request.get("/mcp", { headers: { authorization } })).status(),
+  ).toBe(405);
   const client = new Client({ name: "pending-actions", version: "1" });
   const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
   try {
-    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", page.url()), {
-      requestInit: { headers: { authorization: "Bearer " + worker.token } },
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", baseURL), {
+      requestInit: { headers: { authorization } },
     }));
     db.exec("PRAGMA busy_timeout = 5000");
     const past = Date.now() - 2 * 3_600_000;
