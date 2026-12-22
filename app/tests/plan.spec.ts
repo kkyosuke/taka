@@ -143,6 +143,8 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(accountPlan.getByText("上限まで残り 50 MB")).toBeVisible();
   const entry = accountPlan.getByRole("button", {name:"プランを選択"});
   await expect(accountPlan.getByRole("radio")).toHaveCount(0);
+  // Account actions stay disabled until hydration. press() does not wait for enabled.
+  await expect(entry).toBeEnabled();
   await entry.press("Enter");
   await expect(accountPlan.getByRole("button", { name: "プランを変更" })).toBeDisabled();
   await page.keyboard.press("Escape");
