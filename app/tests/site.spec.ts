@@ -2,6 +2,73 @@ import { test, expect } from "@playwright/test";
 import { login } from "./task-client";
 import { expectFavicon } from "./favicon";
 
+test("申請用デモをログインせずに開き、動画の再生とシークができる", async ({
+  page,
+}) => {
+  const response = await page.goto("/demo");
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/demo$/);
+  const video = page.locator("video");
+  await expect(video).toHaveAttribute("controls");
+  await expect(video).toHaveAttribute("playsinline");
+  await expect(video).toHaveAttribute("poster", "/demo.webp");
+  for (const format of ["mp4", "webm"]) {
+    await expect(video.locator(`source[type="video/${format}"]`)).toHaveAttribute(
+      "src",
+      `/demo.${format}`,
+    );
+  }
+  await expect(page.getByRole("link", { name: "MP4 を開く" })).toHaveAttribute(
+    "href",
+    "/demo.mp4",
+  );
+  await video.click();
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(0.5);
+  await video.evaluate((v: HTMLVideoElement) => v.pause());
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await expect(video).toBeInViewport({ ratio: 1 });
+    expect((await video.boundingBox())!.width).toBeGreaterThan(
+      Math.min(width - 48, 800),
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      width,
+    );
+    await page.screenshot({
+      path: test.info().outputPath(`demo-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.currentTime = v.duration - 1;
+    return v.play();
+  });
+  await expect(video).toHaveJSProperty("ended", true);
+  await page.getByText("English walkthrough").click();
+  await expect(page.getByText(/agent resumes the same task/)).toBeVisible();
+  const mp4 = await page.request.get("/demo.mp4", {
+    headers: { Range: "bytes=0-15" },
+  });
+  expect(mp4.status()).toBe(206);
+  expect(mp4.headers()["content-type"]).toMatch(/^video\/mp4\b/);
+  expect((await mp4.body()).toString("ascii", 4, 8)).toBe("ftyp");
+});
+
+test("MP4 を読み込めない場合は WebM でデモを再生できる", async ({ page }) => {
+  await page.route("**/demo.mp4", (route) => route.abort());
+  await page.goto("/demo");
+  const video = page.locator("video");
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc))
+    .toMatch(/\/demo\.webm$/);
+  await video.click();
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(0);
+});
+
 test("公開サイトからサンプルの Todo と MCP 設定を試せる", async ({ page }) => {
   await page.goto("/");
   const demo = page.frameLocator("#preview iframe");

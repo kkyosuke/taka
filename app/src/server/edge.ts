@@ -1,3 +1,5 @@
+import { demoVideo } from "./demo-video.ts";
+
 type Limiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
 interface WebEnv {
   TAKA_STAGE?: string;
@@ -82,7 +84,12 @@ export async function handleWebRequest(
   } else {
     return denied(503, "STAGE_UNAVAILABLE");
   }
-  const original = await next();
+  const original =
+    env.ASSETS &&
+    (method === "GET" || method === "HEAD") &&
+    (path === "/demo.mp4" || path === "/demo.webm")
+      ? await demoVideo(request, env.ASSETS)
+      : await next();
   const response = new Response(original.body, original);
   const headers = response.headers;
   headers.set("X-Content-Type-Options", "nosniff");

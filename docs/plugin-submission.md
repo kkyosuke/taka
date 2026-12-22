@@ -20,6 +20,12 @@
 | --- | --- |
 | ![一覧](https://raw.githubusercontent.com/kkyosuke/taka-plugin/main/plugins/taka/assets/tasks.png) | ![Todo](https://raw.githubusercontent.com/kkyosuke/taka-plugin/main/plugins/taka/assets/todo.png) |
 
+## デモ動画
+
+本番反映後、申請の **Demo recording URL** に [https://taka.kyosuke.dev/demo](https://taka.kyosuke.dev/demo) を入力する。ログアウトした状態でページを開き、再生とシークを確認する。[MP4](https://taka.kyosuke.dev/demo.mp4) も直接開ける。
+
+架空のタスクを使い、質問への返信と作業の再開を TAKA 側で実演した約 20 秒の無音動画。Codex での操作や OAuth の接続手順は映っていない。収録を更新する場合は `app/public/recordings/demo.mp4` と同じ内容で同じ場所の `demo.webm` と冒頭の `app/public/demo.webp` を作り直し、英語の説明も確認する。
+
 ## 審査時の操作例
 
 登録制限のある dev を審査先にしない。[管理画面から審査用の一般ユーザーを作成](admin.md#審査用の一般ユーザーを作成する)し、専用ボードに架空の未着手タスクを一つ用意する。手順中の認証情報や認可 URL は公開リポジトリに書かない。
