@@ -3,6 +3,8 @@ import { PNG } from "pngjs";
 import { capture } from "./workflow";
 import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
+const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
+
 test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビューし、他人や未ログインでは取得できない", async ({ page, request, baseURL }) => {
   await loginByAPI(page.request, "attachment-owner@example.test");
   const agent = await registerAgent(page, "添付確認");
@@ -23,14 +25,14 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await page.goto("/#tasks/" + id);
   const section = page.getByRole("region", { name: "添付ファイル" });
   const input = section.getByLabel("ファイルを選ぶ");
-  const submit = section.getByRole("button", { name: "添付する" });
+  const submit = section.getByRole("button", { name: deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する" });
   const related = page.getByRole("region", { name: "同じ作業のまとめ" });
   await expect(related.locator(".detail-utility-count")).toHaveText("0件");
   await expect(section.locator(".detail-utility-count")).toHaveText("0件");
   await expect(submit).toBeHidden();
   await expect(section.getByText("添付ファイルはありません。")).toBeHidden();
-  await section.getByText("添付形式・共有について").click();
-  await expect(section.getByText("添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
+  await section.getByText(deleteOnly ? "添付形式について" : "添付形式・共有について").click();
+  await expect(section.getByText(deleteOnly ? /最大 512 KiB/ : "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
   const png = new PNG({ width: 2, height: 2 });
   png.data.fill(255);
   const filename = "週次確認のスクリーンショット_" + "集計".repeat(30) + ".png";
@@ -40,6 +42,15 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(section.locator(".attachment-selection .attachment-filename")).toHaveText(filename);
   const row = section.locator(".attachment-selection");
   await expect.poll(()=>row.evaluate(el=>innerHeight-el.getBoundingClientRect().bottom)).toBeGreaterThan(100);
+  if (deleteOnly) {
+    await expect(section.getByRole("button",{name:"添付する"})).toHaveCount(0);
+    await expect(section.locator("[type=submit]")).toHaveCount(1);
+    await expect(section).not.toContainText("回収できません");
+    const clear = await row.locator(".attachment-clear").boundingBox();
+    expect((await submit.boundingBox())!.y).toBeGreaterThanOrEqual(clear!.y + clear!.height);
+    await row.evaluate(el => el.closest("form")!.requestSubmit());
+    await expect(submit).toBeEnabled();
+  }
   await capture(page,"pending-attachment-320");
   await section.getByRole("button",{name:"選択を解除"}).click();
   await expect(submit).toBeHidden();
@@ -103,8 +114,52 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await page.reload();
   await section.getByRole("button", { name: "集計.html をプレビュー" }).click();
   await expect(frame.contentFrame().getByRole("heading", { name: "今週の合計" })).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
+  if (deleteOnly) {
+    await expect(section.getByRole("checkbox")).toHaveCount(0);
+    await expect(section).not.toContainText("削除してください");
+    await capture(page, "policy-preview-pc");
+    expect((await page.request.patch(direct, { headers: { origin }, data: { shared: false } })).status()).toBe(404);
+    expect((await page.request.get(direct)).status()).toBe(200);
+  }
+  page.once("dialog", dialog => dialog.dismiss());
+  await section.getByRole("button", { name: "集計.html を削除" }).click();
+  expect((await page.request.get(direct)).status()).toBe(200);
+  let warning = "";
+  page.once("dialog", (dialog) => { warning = dialog.message(); return dialog.accept(); });
   await section.getByRole("button", { name: "集計.html を削除" }).click();
   await expect(section.getByRole("button", { name: "集計.html をプレビュー" })).toHaveCount(0);
+  if (deleteOnly) expect(warning).toContain("取得済みの内容は回収できません");
   expect((await page.request.get(direct)).status()).toBe(404);
+});
+
+test("旧形式の非共有・解除済みと共有中の添付は保存時の操作を保つ", async ({page}) => {
+  await loginByAPI(page.request, "legacy-attachments@example.test");
+  const agent = await registerAgent(page, "確認係");
+  const { id } = await agentClient(page, agent.token)("", { title:"合成の旧資料" }, 201);
+  const { DatabaseSync } = await import("node:sqlite");
+  const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+  try {
+    const html = Buffer.from("<p>架空の資料</p>");
+    for (const [index, name] of ["未共有.html","解除済み.html","共有中.html"].entries()) {
+      sqlite.prepare(`INSERT INTO task_attachment (id,board_id,task_id,name,shared,media,size,preview)
+        SELECT ?,board_id,id,?,?,'text/html',?,? FROM task WHERE id=?`)
+        .run(crypto.randomUUID(),name,Number(index===2),html.length,html.toString("base64"),id);
+    }
+  } finally { sqlite.close(); }
+  await page.goto("/#tasks/" + id);
+  const section = page.getByRole("region", {name:"添付ファイル"});
+  for (const name of ["未共有.html","解除済み.html","共有中.html"]) {
+    await section.getByRole("button",{name:name + " をプレビュー", exact:true}).click();
+    const checkbox = section.getByRole("checkbox",{name:name + " の担当 AI への共有",exact:true});
+    await expect(checkbox).toBeVisible();
+    await expect(checkbox).toBeChecked({checked:name === "共有中.html"});
+    if (name === "共有中.html") {
+      await checkbox.uncheck();
+      await expect(section.getByRole("status")).toHaveText("共有を解除しました。");
+    }
+    await section.getByRole("button",{name:"プレビューを閉じる"}).click();
+  }
+  const data = await (await page.request.get("/api/tasks/" + id + "/attachments")).json();
+  expect(data.attachments).toHaveLength(3);
+  for (const item of data.attachments) expect(item).toMatchObject({shared:false,deleteOnly:false});
 });

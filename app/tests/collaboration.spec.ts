@@ -8,6 +8,8 @@ import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.208" } });
 
+const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
+
 test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返信できる", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await login(page, "loop-owner@example.test");
@@ -20,7 +22,17 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
   const b = await registerAgent(page, "制作係");
   const api = agentClient(page, a.token);
   const { id } = await api("", { title: "新しい案内ページ" }, 201);
-  await api("/" + id + "/claim", {});
+  const path = "/api/tasks/" + id + "/attachments";
+  const upload = (policy: boolean) => page.request.post(path, {
+    headers: { origin, "content-type":"text/html", "x-attachment-name":"demo.html", "x-attachment-share":"assigned",
+      ...(policy ? {"x-attachment-policy":"delete-only-v1"} : {}) },
+    data:"<h1>合成資料</h1>",
+  });
+  expect((await upload(!deleteOnly)).status()).toBe(409); // Stale browser in either direction.
+  const original = await upload(deleteOnly);
+  expect(original.status()).toBe(201);
+  const fileId = (await original.json()).id;
+  const link = path + "/" + fileId;
   const clients = [new Client({ name: "one", version: "1" }), new Client({ name: "two", version: "1" })];
   const call = async (index: number, name: string, args: object) => {
     const result = await clients[index].callTool({ name, arguments: { task_id: id, ...args } });
@@ -34,6 +46,13 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
           requestInit: { headers: { authorization: "Bearer " + worker.token } },
         }),
       );
+    const read = (index: number) => clients[index].callTool({
+      name: "get_attachment", arguments: { task_id:id, attachment_id:fileId },
+    });
+    expect((await read(0)).isError).toBe(true);
+    await api("/" + id + "/claim", {});
+    expect((await read(0)).structuredContent).toMatchObject({ html:expect.stringContaining("合成資料") });
+    expect((await read(1)).isError).toBe(true);
     await call(0, "propose_task_plan", {
       version: 1,
       reason: "2工程に分けます",
@@ -85,12 +104,15 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
       version: 2,
       controls: [{ note: "構成は確定、残りは制作です" }],
     });
+    expect((await read(0)).isError).toBe(true);
+    expect((await read(1)).structuredContent).toMatchObject({ html:expect.stringContaining("合成資料") });
     await page.goto("/#tasks/" + id);
     const detail = page.locator("#w02");
     page.on("dialog", (d) => d.accept());
     await detail.getByRole("button", { name: "一時停止", exact: true }).click();
     await expect(detail.getByRole("button", { name: "作業を再開", exact: true })).toBeVisible();
     expect(await call(1, "get_task", {})).toMatchObject({ paused: true });
+    expect((await read(1)).isError).toBe(true);
     const file = detail.getByLabel("ファイルを選ぶ");
     await file.setInputFiles({
       name: "資料.html",
@@ -100,18 +122,27 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     // A refresh of the same task must not discard the selected file.
     await detail.getByRole("button", { name: "作業を再開", exact: true }).click();
     await expect(detail.getByRole("button", { name: "一時停止", exact: true })).toBeVisible();
+    expect((await read(1)).isError).toBeFalsy();
+    expect((await page.request.delete(link, {headers:{origin}})).status()).toBe(204);
+    expect((await page.request.get(link)).status()).toBe(404);
+    expect((await read(1)).isError).toBe(true);
+    expect(await call(1, "list_attachments", {})).toMatchObject({ attachments:[] });
     await expect(detail.locator(".attachment-selection")).toContainText("資料.html");
-    await detail.getByText("添付する", { exact: true }).click();
+    await detail.getByText(deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する", { exact: true }).click();
     await expect(detail.getByRole("button", { name: /AI に共有/ })).toHaveCount(0);
     await detail.getByRole("button", { name:"資料.html をプレビュー" }).click();
     const share = detail.getByRole("checkbox", { name:"資料.html の担当 AI への共有" });
-    await expect(share).toBeChecked();
-    expect(await call(1, "list_attachments", {})).toMatchObject({ attachments: [{ name:"資料.html" }] });
-    await share.uncheck();
-    await expect(share).toBeEnabled();
-    expect(await call(1, "list_attachments", {})).toMatchObject({ attachments: [] });
-    await share.check();
-    await expect(share).toBeEnabled();
+    if (deleteOnly) {
+      await expect(share).toHaveCount(0);
+    } else {
+      await expect(share).toBeChecked();
+      expect(await call(1, "list_attachments", {})).toMatchObject({ attachments: [{ name:"資料.html" }] });
+      await share.uncheck();
+      await expect(share).toBeEnabled();
+      expect(await call(1, "list_attachments", {})).toMatchObject({ attachments: [] });
+      await share.check();
+      await expect(share).toBeEnabled();
+    }
     const list = (await call(1, "list_attachments", {})) as { attachments: { id: string }[] };
     expect(await call(1, "get_attachment", { attachment_id: list.attachments[0].id })).toMatchObject({
       html: expect.stringContaining("依頼仕様"),

@@ -1,3 +1,4 @@
+import { previewDeleteOnly } from "./policy.ts";
 import { attachmentLimits } from "../../shared/attachments.ts";
 import { access, attachmentScope as scope } from "./access.ts";
 import { readObject, removeObject, stageObject, type AttachmentBucket } from "./storage.ts";
@@ -6,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
-import { taskAttachment as files, type RevisionMarks } from "../db/schema/attachment.ts";
+import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
@@ -30,7 +31,7 @@ export function imageMarks(raw: string | null) {
   }) };
 }
 
-const metadata = { annotations:files.annotations, id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
+const metadata = { deleteOnly:files.deleteOnly, annotations:files.annotations, id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
 const validAttachmentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
@@ -43,7 +44,7 @@ async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, versio
 export async function shareAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, shared: unknown) {
   if (!actor.userId) forbidden();
   if (typeof shared !== "boolean") bad();
-  const [updated] = await db.update(files).set({ shared }).where(and(scope(actor, taskId), eq(files.id, id)))
+  const [updated] = await db.update(files).set({ shared }).where(and(scope(actor, taskId), eq(files.id, id), eq(files.deleteOnly, false)))
     .returning(metadata);
   if (!updated) missing();
   return updated;
@@ -112,7 +113,13 @@ export async function saveAttachment(
     if (retryId === null) return;
     const [row] = await db.select({ ...metadata, sha256: files.sha256 }).from(files)
       .where(and(scope(actor, taskId), eq(files.id, retryId)));
-    if (!row) return;
+    if (!row) {
+      // Check before staging bytes and again atomically at INSERT.
+      const [retired] = await db.select({id:retiredAttachment.id}).from(retiredAttachment)
+        .where(eq(retiredAttachment.id, retryId));
+      if (retired) throw new TaskError(409, "削除済みの添付は再送できません。");
+      return;
+    }
     const { sha256, ...stored } = row;
     if (stored.submittedBy || stored.name !== name || stored.media !== media || stored.size !== size ||
         sha256 !== createHash("sha256").update(bytes).digest("hex"))
@@ -121,6 +128,11 @@ export async function saveAttachment(
   }
   const saved = await existing();
   if (saved) return saved;
+  // Exact replays above return the original policy, never an upgrade.
+  const deleteOnly = !!actor.userId && previewDeleteOnly();
+  const notice = request.headers.get("X-Attachment-Policy");
+  if (actor.userId && (notice !== (deleteOnly ? "delete-only-v1" : null) || (deleteOnly && !shared)))
+    throw new TaskError(409, "添付の共有方法が変わりました。再読み込みして内容を確認してください。");
   const limit = plan.attachmentStorageLimitBytes;
   const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。");
   if (!allowsAttachmentStorageChange(plan, 0, size)) throw quotaError();
@@ -134,6 +146,7 @@ export async function saveAttachment(
       boardId: task.boardId,
       taskId: task.id,
       shared: sql<boolean>`${shared ? 1 : 0}`.as("shared"),
+      deleteOnly: sql<boolean>`${deleteOnly ? 1 : 0}`.as("delete_only"),
       submittedBy: sql<string | null>`${actor.agentId ?? null}`.as("submitted_by"),
       submittedAt: sql<Date | null>`${actor.agentId ? Date.now() : null}`.as("submitted_at"),
       name: sql<string>`${name}`.as("name"),
@@ -148,6 +161,7 @@ export async function saveAttachment(
       eq(task.id, taskId),
       eq(task.boardId, actor.boardId),
       access(actor, taskId, version),
+      sql`NOT EXISTS (SELECT 1 FROM retired_attachment WHERE id = ${id})`,
       limit === null ? undefined :
         sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) <= ${limit - size}`,
     )),
@@ -178,8 +192,14 @@ export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: str
 export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {
   if (!validAttachmentId.test(id)) missing();
   if (!actor.userId) forbidden();
-  const [row] = await db.delete(files).where(and(scope(actor, taskId), eq(files.id, id)))
-    .returning({ key: files.objectKey });
+  const target = and(scope(actor, taskId), eq(files.id, id));
+  // Record only the random ID. D1 and the local adapter commit both statements together.
+  const [, [row]] = await db.batch([
+    db.insert(retiredAttachment).select(
+      db.select({id:files.id}).from(files).where(and(target, eq(files.deleteOnly, true))),
+    ),
+    db.delete(files).where(target).returning({ key: files.objectKey }),
+  ]);
   if (!row) missing();
   // D1 revoked access and durably queued deletion in the same statement.
   if (row.key) await removeObject(db, bucket, row.key).catch(() => {});

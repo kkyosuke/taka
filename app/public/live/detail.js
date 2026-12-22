@@ -519,7 +519,9 @@ function bindTaskActions(task) {
 }
 
 function attachmentSection(helpOpen) {
-  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。";
+  const { notice } = attachmentSharing;
+  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB" +
+    (notice ? "" : "<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
   return `<section class="task-attachments detail-utility" aria-labelledby="task-attachments-heading">
     <form>
       ${detailUtilityHeader("task-attachments-heading", "添付ファイル", "file", "—",
@@ -531,10 +533,10 @@ function attachmentSection(helpOpen) {
       <div class="attachment-selection" hidden>
         <span class="attachment-filename"></span>
         <button type="button" class="attachment-clear icon-button" aria-label="選択を解除" title="選択を解除">${actionIcons.close}</button>
-        <button class="detail-utility-action" type="submit">添付する</button>
+        <button class="detail-utility-action" type="submit">${notice ? notice + "して保存" : "添付する"}</button>
       </div>
       <p class="detail-utility-muted attachment-hint">${hint}</p>
-      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式・共有について</summary>
+      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式${notice ? "" : "・共有"}について</summary>
         <p class="detail-utility-muted">${hint}</p>
       </details>
     </form>
@@ -622,7 +624,7 @@ function bindAttachments(task) {
         open.focus();
       };
       preview.dataset.file = file.id;
-      preview.replaceChildren(close, sharing, element);
+      preview.replaceChildren(close, ...(sharing ? [sharing] : []), element);
       if (file.annotations) {
         const note = document.createElement("p");
         const {width, height, circles} = file.annotations;
@@ -640,7 +642,8 @@ function bindAttachments(task) {
     remove.innerHTML = icon("M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6");
     remove.setAttribute("aria-label", file.name + " を削除");
     remove.onclick = async () => {
-      if (!confirm(file.name + " を削除しますか？")) return;
+      const warning = file.deleteOnly ? "\n担当AIは今後取得できません。取得済みの内容は回収できません。" : "";
+      if (!confirm(file.name + " を削除しますか？" + warning)) return;
       remove.disabled = true;
       alert.hidden = true;
       try {
@@ -657,24 +660,26 @@ function bindAttachments(task) {
       }
     };
     row.dataset.file = file.id;
-    const sharing = document.createElement("label");
-    sharing.className = "attachment-sharing";
-    const share = document.createElement("input");
-    share.type = "checkbox";
-    share.checked = file.shared;
-    share.setAttribute("aria-label",file.name + " の担当 AI への共有");
-    sharing.append(share, "担当 AI と共有");
-    share.onchange = async () => {
-      share.disabled = true;
-      alert.hidden = true;
-      try {
-        const saved = await api(path, { method:"PATCH", headers:{ "Content-Type":"application/json" },
-          body:JSON.stringify({ shared:share.checked }) });
-        file.shared = saved.shared;
-        setStatus(file.shared ? "担当 AI に共有しました。" : "共有を解除しました。");
-      } catch (error) { fail(error); }
-      finally { share.checked = file.shared; share.disabled = false; }
-    };
+    const sharing = file.deleteOnly ? null : document.createElement("label");
+    if (sharing) {
+      sharing.className = "attachment-sharing";
+      const share = document.createElement("input");
+      share.type = "checkbox";
+      share.checked = file.shared;
+      share.setAttribute("aria-label",file.name + " の担当 AI への共有");
+      sharing.append(share, "担当 AI と共有");
+      share.onchange = async () => {
+        share.disabled = true;
+        alert.hidden = true;
+        try {
+          const saved = await api(path, { method:"PATCH", headers:{ "Content-Type":"application/json" },
+            body:JSON.stringify({ shared:share.checked }) });
+          file.shared = saved.shared;
+          setStatus(file.shared ? "担当 AI に共有しました。" : "共有を解除しました。");
+        } catch (error) { fail(error); }
+        finally { share.checked = file.shared; share.disabled = false; }
+      };
+    }
     if (file.submittedBy) open.querySelector(".attachment-view-label").textContent = "成果物";
     row.append(open, remove);
     return row;
@@ -704,7 +709,7 @@ function bindAttachments(task) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     const file = input.files?.[0];
-    if (!file || submit.disabled) return;
+    if (!file || submit.disabled || event.submitter !== submit) return;
     alert.hidden = true;
     const extension = file.name.toLowerCase().split(".").at(-1);
     const media = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", html: "text/html", htm: "text/html" }[extension];
@@ -717,7 +722,7 @@ function bindAttachments(task) {
     try {
       const stored = await api(base, {
         method: "POST",
-        headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name), "X-Attachment-Share":"assigned" },
+        headers: { "Content-Type": file.type || media, "X-Attachment-Name": encodeURIComponent(file.name), ...attachmentSharing.headers },
         body: file,
       });
       if (!section.isConnected) return;

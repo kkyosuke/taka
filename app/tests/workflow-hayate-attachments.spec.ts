@@ -3,6 +3,8 @@ import { call, stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 
+const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
+
 test("送信操作で書き込み済み画像をハヤテに送り、作成確認で選んだ画像をタスクに保存する", async ({ page }) => {
   await setup(page, "hayate-attachment");
   await page.setViewportSize({ width:390,height:844 });
@@ -111,7 +113,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   expect(JSON.stringify(asks[0])).not.toMatch(/attachment|架空の通知画面|data:image/);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
-  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText("画像1枚を担当 AI と引き継ぎ先に共有");
+  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText(deleteOnly ? "画像1枚を担当AI・引き継ぎ先と共有" : "画像1枚を担当 AI と引き継ぎ先に共有");
   await capture(page, "attachment-confirm");
   await dialog.getByRole("button", { name: "今回は作らない" }).click();
   await expect(dialog.locator(".hayate-answer")).toContainText("見送り");
@@ -123,11 +125,11 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   await field.press("Control+Enter");
   await openProposal(dialog);
   const proposal = dialog.locator(".hayate-task-confirm");
-  await expect(proposal.getByText(/担当 AI と引き継ぎ先に共有/)).toBeHidden();
+  await expect(proposal.getByText(/担当 AI と引き継ぎ先に共有|保存すると担当AIと共有/)).toBeHidden();
   const reuse = proposal.getByRole("button", { name:"架空の通知画面.jpg をこの案に追加" });
   await expect(reuse.locator("img")).toHaveAttribute("src",marked!);
   await reuse.click();
-  await expect(proposal.locator(".hayate-task-attachment-note")).toHaveText("画像1枚を担当 AI と引き継ぎ先に共有");
+  await expect(proposal.locator(".hayate-task-attachment-note")).toHaveText(deleteOnly ? "画像1枚を担当AI・引き継ぎ先と共有" : "画像1枚を担当 AI と引き継ぎ先に共有");
   await proposal.getByRole("button",{name:"架空の通知画面.jpg をこの案から外す"}).click();
   await expect(reuse).toBeVisible();
   await reuse.click();
@@ -162,7 +164,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   expect(saved.ok()).toBe(true);
   const { attachments } = await saved.json();
   expect(attachments).toHaveLength(1);
-  expect(attachments).toMatchObject([{name:"架空の通知画面.jpg", media:"image/jpeg", shared:true}]);
+  expect(attachments).toMatchObject([{name:"架空の通知画面.jpg", media:"image/jpeg", shared:true, deleteOnly}]);
 });
 
 test.describe("Todo の画像に手描き", () => {
