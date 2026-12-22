@@ -1,3 +1,5 @@
+import { openHayate } from "./hayate-quick";
+import { stubHayate } from "./hayate-provider";
 import { PNG } from "pngjs";
 import { chooseOption } from "./board-choice";
 import { expect, test, type Page } from "@playwright/test";
@@ -658,4 +660,94 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
   });
   await expect(page).toHaveURL(/#tasks$/);
   expect(pickers).toBe(1);
+});
+
+for (const width of [320, 390]) test("チャットのタスク一覧から左右へ移動し、短いドラッグではリンクや続きを開かない " + width, async ({page}) => {
+  await page.setViewportSize({width, height:width === 320 ? 640 : 780});
+  const {api} = await setup(page, "chat-tab-" + width + "-" + test.info().repeatEachIndex);
+  for (const label of ["受付表","配置図","案内板","出店者一覧","進行表","地図","当日メモ","持ち物"])
+    await api("", {title:"架空資料 · " + label}, 201);
+  await stubHayate(page);
+  await page.goto("/?chat-swipe#todo");
+  const chat = await openHayate(page);
+  const field = chat.getByRole("textbox");
+  let sends = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/ask")) sends++;
+  });
+  await field.fill("架空資料を探して");
+  await field.press("Control+Enter");
+  const region = chat.getByRole("region", {name:"会話の履歴"});
+  const links = region.getByRole("link");
+  await expect(links).toHaveCount(4);
+  const more = region.getByText("ほか4件");
+  const center = async (control: typeof more) => {
+    await control.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+    const box = (await control.boundingBox())!;
+    return { x:box.x+box.width/2, y:box.y+box.height/2 };
+  };
+  const html = page.locator("html");
+  const dir = width === 320 ? 1 : -1;
+  const destination = dir > 0 ? "create" : "schedules";
+  const row = links.nth(2);
+  const start = await center(row);
+  await capture(page, "results-" + width);
+  await finger(page, start, dir * 120, 5, async () => {
+    await expect(page.locator("#page-" + destination)).toHaveAttribute("data-tab-swipe-neighbor", "");
+    expect(Math.abs((await chat.boundingBox())!.x - dir * 120)).toBeLessThan(3);
+    await capture(page, "drag-" + width, "allow");
+  }, "touchCancel");
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await expect(chat).toBeVisible();
+  await expect(page).toHaveURL(/#todo$/);
+  const cdp = await page.context().newCDPSession(page);
+  const first = { id:0, ...await center(row) };
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[first]});
+  first.x -= 90;
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[first]});
+  await expect(html).toHaveAttribute("data-tab-swipe");
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[first, {id:1, x:250, y:first.y}]});
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await cdp.detach();
+  await expect(chat).toBeVisible();
+  await finger(page, await center(more), -40, 0);
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await expect(links).toHaveCount(4);
+  await more.tap();
+  await expect(links).toHaveCount(8);
+  const point = await center(links.nth(5));
+  const before = await region.evaluate(el => el.scrollTop);
+  await finger(page, point, 3, 126);
+  await expect.poll(() => region.evaluate(el => el.scrollTop)).toBeLessThan(before - 25);
+  await field.fill("未送信");
+  await field.dispatchEvent("compositionstart");
+  await field.press("Control+Enter");
+  await finger(page, await center(row), -128, 0, async () => {
+    await expect(html).not.toHaveAttribute("data-tab-swipe");
+  });
+  await expect(field).toHaveValue("未送信");
+  await field.dispatchEvent("compositionend");
+  await field.blur();
+  await finger(page, await center(row), 128, 0, async () => {
+    await expect(html).not.toHaveAttribute("data-tab-swipe");
+  });
+  await expect(field).toHaveValue("未送信");
+  await field.fill("ありがとう");
+  await field.press("Control+Enter");
+  await expect(chat.locator(".hayate-answer")).toContainText("どういたしまして");
+  await finger(page, {x:12, y:(await center(row)).y}, 120, 0);
+  await expect(page).toHaveURL(/#todo$/);
+  if (width === 390) await page.emulateMedia({ reducedMotion:"reduce" });
+  await finger(page, await center(row), 6, 0);
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await expect(chat).toBeVisible();
+  await finger(page, await center(links.last()), dir * 125, 2, async () => {
+    if (width === 390) await expect(html).not.toHaveAttribute("data-tab-swipe");
+    else await expect(html).toHaveAttribute("data-tab-swipe");
+  });
+  await expect(page).toHaveURL(new RegExp("#" + destination + "$"));
+  await expect(chat).toBeHidden();
+  await expect(page.locator("#w02")).toBeHidden();
+  expect(sends).toBe(2);
 });

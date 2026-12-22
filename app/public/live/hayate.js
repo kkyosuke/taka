@@ -1053,8 +1053,11 @@ function openHayate(orb = null) {
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
-  bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing &&
-    !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, [aria-expanded=true]") &&
+  const canLeaveChat = () => dialog.open && !returning && !sending && !composing &&
+    !field.readOnly && !form.inert && !dialog.querySelector(".voice-active, [aria-expanded=true]");
+  boardTabSwipe.bindChat(dialog, () => canLeaveChat() && !attachments.busy() && !hasDraft() &&
+    !dialog.querySelector("details[open]:not(.hayate-search-more), .hayate-task-row"));
+  bindAskPull(dialog, () => canLeaveChat() && !dialog.querySelector("details[open]") &&
     !document.querySelector("dialog[open]:not(.hayate-ask)"), settle => {
       if (hasDraft()) {
         settle();
@@ -1205,6 +1208,7 @@ function openHayate(orb = null) {
       answer.append(range);
     }
     const list = document.createElement("div");
+    list.className = "hayate-task-links";
     const preview = 4;
     list.innerHTML = hayateLinks(view.items.slice(0, preview));
     if (view.items.length > preview) {

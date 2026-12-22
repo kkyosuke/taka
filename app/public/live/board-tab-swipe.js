@@ -29,16 +29,18 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const controls = "a, button, input, textarea, select, label, summary, [contenteditable], [role=slider], [draggable=true]";
   const tabs = () => [...nav.querySelectorAll("a[href^='#']:not([hidden])")];
+  const chatGuards = new WeakMap();
   let gesture;
   let draggedAction;
   // A short drag can still generate a compatibility click, especially
   // without the animated preview. Never swallow a new tap or keyboard click.
-  main.addEventListener("click", event => {
+  function suppressDragClick(event) {
     if (!event.detail || !draggedAction?.contains(event.target)) return;
     draggedAction = undefined;
     event.preventDefault();
     event.stopImmediatePropagation();
-  }, true);
+  }
+  main.addEventListener("click", suppressDragClick, true);
 
   function endFlight(state, committed) {
     state.flight?.finish(committed);
@@ -70,16 +72,19 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     for (const key of ["marker-x", "shift", "bar-opacity", "arc-opacity"])
       nav.style.removeProperty("--mobile-nav-" + key);
     state.page.style.removeProperty("translate");
+    state.chat?.style.removeProperty("translate");
     for (const index of state.previews.keys()) hidePreview(state, index, committed && index === state.target);
     if (state.previewedCreate && (!committed || state.links[state.target].hash !== "#create"))
       finish("create");
     document.documentElement.removeAttribute("data-tab-swipe");
   }
 
-  function available() {
+  function available(chat) {
+    if (chat && !chatGuards.get(chat)?.()) return false;
     return phone.matches && !document.hidden && (visualViewport?.scale ?? 1) <= 1.02 &&
       !document.body.classList.contains("todo-keyboard-open") &&
-      !document.querySelector("dialog[open], #w02:not([hidden]), #cards .outgoing, #cards [data-send-swipe=sending]") &&
+      ![...document.querySelectorAll("dialog[open]")].some(dialog => dialog !== chat) &&
+      !document.querySelector("#w02:not([hidden]), #cards .outgoing, #cards [data-send-swipe=sending]") &&
       !document.activeElement?.matches("input, textarea, [contenteditable]") &&
       getSelection()?.isCollapsed !== false;
   }
@@ -99,21 +104,26 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   document.addEventListener("pointerdown", event => {
     draggedAction = undefined;
     if (event.pointerType !== "touch") return;
-    if (!event.isPrimary || !available()) return reset();
+    if (!event.isPrimary) return reset();
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    // Only links and disclosure rows in a task result (including an earlier
+    // turn) can move the modal with its underlying tab. Never opt in other dialogs.
+    const results = target.closest(".hayate-task-links");
+    const chat = results?.closest("dialog.hayate-ask[open]");
+    if (!available(chat)) return reset();
     const { pointerId, clientX: x, clientY: y } = event;
     const width = document.documentElement.clientWidth;
     // Reserve both sides for the system back gesture.
     if (x < 28 || x > width - 28) return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
     if (target === main || target === document.body || target === document.documentElement) {
       if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
-    } else if (!main.contains(target)) return;
+    } else if (!chat && !main.contains(target)) return;
 
     const createAction = target.closest("#create-editor :is(.task-links > summary, .drawing summary, .drawing button, footer button)");
     if (gesture) {
       // Pick up the last painted frame. No navigation, remount or rounding here.
-      if (gesture.frame == null || gesture.committing) return;
+      if (gesture.frame == null || gesture.committing || gesture.chat !== chat) return;
       cancelAnimationFrame(gesture.frame);
       gesture.frame = undefined;
     } else {
@@ -122,16 +132,16 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       // The whole schedule card is a link. A tap still opens it. Horizontal
       // strokes anywhere on the card or a timeline entry can change tabs.
       const scheduleEntry = control?.matches("#page-schedules:not([data-plan-detail]) :is(a.plan-summary, #day-timeline a, #day-timeline summary, #active button)");
-      if (control && !createField && !createAction && !scheduleEntry) return;
+      if (control && !chat && !createField && !createAction && !scheduleEntry) return;
       const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
       if (!page || (main.contains(target) && target !== main &&
           (!page.contains(target) || nestedScroller(target, page)))) return;
       const links = tabs();
       const index = links.findIndex(link => link.hash === "#" + activePage());
       if (index < 0) return;
-      gesture = { width, page, links, index, origin: location.hash, position: index, target: index };
+      gesture = { width, page, chat, links, index, origin: location.hash, position: index, target: index };
     }
-    Object.assign(gesture, { pointerId, createAction, x, y, start: gesture.position, dragging: false,
+    Object.assign(gesture, { pointerId, createAction, results, x, y, start: gesture.position, dragging: false,
       time: event.timeStamp, velocity: 0 });
   }, { passive: true });
 
@@ -193,6 +203,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     state.flight?.draw(position - todoIndex);
     // Avoid changing inherited custom properties down the entire task list on every frame.
     page.style.translate = (index - position) * width + "px";
+    if (state.chat) state.chat.style.translate = page.style.translate;
     for (const [i, { element }] of state.previews)
       element.style.translate = (i - position) * width + "px";
     sky?.style.setProperty("--sky-index", position);
@@ -217,9 +228,9 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       const absX = Math.abs(dx), absY = Math.abs(event.clientY - state.y);
       if (absY >= 6 && absY >= absX * 1.2) return release(state, 0);
       if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
-      if (!available()) return reset();
+      if (!available(state.chat)) return reset();
       state.dragging = true;
-      draggedAction = state.createAction;
+      draggedAction = state.results || state.createAction;
       resetPull();
       if (!motion.matches && !state.previews) begin(state);
     }
@@ -234,8 +245,9 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     const start = state.position, end = state.target;
     function complete() {
       if (gesture !== state) return;
-      if (end === state.index || !available() || state.origin !== location.hash) return reset();
+      if (end === state.index || !available(state.chat) || state.origin !== location.hash) return reset();
       state.committing = true;
+      state.chat?.close();
       state.links[end].click();
       if (gesture === state) reset();
     }
@@ -274,5 +286,15 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   window.addEventListener("resize", reset);
   phone.addEventListener("change", reset);
   motion.addEventListener("change", reset);
-  return { reset, get committing() { return Boolean(gesture?.committing); } };
+  function bindChat(dialog, canLeave) {
+    chatGuards.set(dialog, canLeave);
+    dialog.addEventListener("click", suppressDragClick, true);
+    dialog.addEventListener("touchmove", cancelNativeFling, { passive:false });
+    dialog.addEventListener("close", () => {
+      if (gesture?.chat === dialog) reset();
+      if (dialog.contains(draggedAction)) draggedAction = undefined;
+      chatGuards.delete(dialog);
+    }, { once:true });
+  }
+  return { reset, bindChat, get committing() { return Boolean(gesture?.committing); } };
 }
