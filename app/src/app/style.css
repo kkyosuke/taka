@@ -568,7 +568,7 @@ main:has(.legal-form) {
 .plan-summary-block {
   display: grid;
   gap: 6px;
-  padding: 0 0 16px;
+  padding: 18px 0 14px;
   border-bottom: 1px solid var(--line);
 }
 .plan-current-line {
@@ -612,8 +612,8 @@ main:has(.legal-form) {
 }
 .plan-upgrade-callout {
   display: grid;
-  gap: 10px;
-  padding: 16px 0 18px 14px;
+  gap: 6px;
+  padding: 10px 0 10px 10px;
   border-left: 3px solid #bc3929;
   border-bottom: 1px solid var(--line);
 }
@@ -635,7 +635,7 @@ main:has(.legal-form) {
   border: 0;
 }
 .plan-upgrade-button {
-  margin-top: 2px;
+  margin-top: 0;
 }
 .plan-stats-section {
   padding: 18px 0 4px;
