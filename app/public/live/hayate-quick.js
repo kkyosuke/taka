@@ -96,7 +96,9 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     const count = attachments.count();
     images.hidden = note.hidden = !choices.length;
     images.replaceChildren(...choices);
-    note.textContent = count ? "画像" + count + "枚を担当 AI と引き継ぎ先に共有" : "下書き ・ この案には添付しません";
+    note.textContent = count
+      ? "画像" + count + "枚" + (attachmentSharing.notice ? "。" + attachmentSharing.notice : "を担当 AI と引き継ぎ先に共有")
+      : "下書き ・ この案には添付しません";
   }
   form.addEventListener("hayate:attachments", syncAttachmentNote);
   function clear() {

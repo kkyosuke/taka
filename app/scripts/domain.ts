@@ -70,6 +70,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0048_hayate_image_privacy", read("0048_hayate_image_privacy.sql")],
     ["0049_revision_pen", read("0049_revision_pen.sql")],
     ["0050_github_connection", read("0050_github_connection.sql")],
+    ["0051_attachment_delete_only", read("0051_attachment_delete_only.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

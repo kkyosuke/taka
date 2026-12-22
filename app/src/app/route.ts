@@ -1,3 +1,4 @@
+import { previewDeleteOnly } from "@/server/attachments/policy";
 import { redirect } from "next/navigation";
 import { accepted } from "@/server/legal";
 import pages from "../../.generated/pages.json";
@@ -49,7 +50,8 @@ export async function GET(request: Request) {
     const icon = revision && profileIconRevision.test(revision) ? ` data-profile-icon="${revision}"` : "";
     // Match the OS background while the board's first script is loading.
     const tint = launch && choice ? ` style="--launch-background:${choice.launchColor}"` : "";
-    html = html.replace("<body data-authenticated>", `<body data-authenticated${icon}${tint}>`);
+    const policy = previewDeleteOnly() ? " data-attachment-delete-only" : "";
+    html = html.replace("<body data-authenticated>", `<body data-authenticated${policy}${icon}${tint}>`);
   }
   if (page === "site") {
     html = html.replace(

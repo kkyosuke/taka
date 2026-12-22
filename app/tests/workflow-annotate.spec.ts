@@ -7,6 +7,8 @@ import { openHayate, proposeQuick } from "./hayate-quick";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
+const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
+
 test("詳細で選んだ画像をざっくり依頼へ送らない", async ({page}) => {
   await setup(page, "drawing-quick");
   await page.locator("#mobile-new-request").click();
@@ -102,11 +104,17 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await expect(coordinates).toBeVisible();
   await panel.getByText("座標の詳細").click();
   await readable(panel.getByRole("button",{ name:"画像を外す" }));
+  if (deleteOnly) {
+    await expect(form.locator(".attachment-policy")).toBeVisible();
+    await expect(form.locator(".attachment-policy")).toContainText("共有の停止には削除");
+    await form.locator(".attachment-policy").scrollIntoViewIfNeeded();
+  }
   await capture(page,"annotate");
   await form.locator("button[type=submit]").click();
   await expect(page).toHaveURL(/#tasks\//);
   const result = await page.request.get("/api/tasks/"+page.url().split("/").pop()+"/attachments");
   const {attachments} = await result.json();
+  expect(attachments[0].deleteOnly).toBe(deleteOnly);
   expect(attachments[0].shared).toBe(true);
   expect(attachments[0].annotations.circles[0]).not.toHaveProperty("memo");
   expect(attachments[0].annotations.circles).toHaveLength(1);

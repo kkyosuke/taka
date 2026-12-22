@@ -26,6 +26,7 @@ export const taskAttachment = sqliteTable(
     boardId: text("board_id").notNull(),
     taskId: text("task_id").notNull(),
     shared: integer("shared", { mode: "boolean" }).notNull().default(false),
+    deleteOnly: integer("delete_only", { mode: "boolean" }).notNull().default(false),
     submittedBy: text("submitted_by"),
     submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
     name: text("name").notNull(),
@@ -93,3 +94,9 @@ export const revisionImage = sqliteTable(
       AND (json_array_length(${r.marks}, '$.circles') > 0 OR coalesce(json_array_length(${r.marks}, '$.strokes'), 0) > 0)`),
   ],
 );
+
+
+// Prevent delayed image retries from restoring a deleted attachment.
+export const retiredAttachment = sqliteTable("retired_attachment", {
+  id: text("id").primaryKey(),
+});

@@ -1,3 +1,14 @@
+// Only the authenticated page can opt in. Stale clients are rejected on upload.
+const attachmentSharing = (() => {
+  const active = document.body.hasAttribute("data-attachment-delete-only");
+  const headers = { "X-Attachment-Share":"assigned" };
+  if (active) headers["X-Attachment-Policy"] = "delete-only-v1";
+  return {
+    headers,
+    notice: active ? "保存すると担当AIと共有します。未割当時は担当決定後、交代後は後任が取得できます。共有の停止には削除が必要です。取得済みの内容は回収できません。" : "",
+  };
+})();
+
 function attachDrawing(form) {
   const panel = document.createElement("details");
   panel.className = "drawing";
@@ -17,6 +28,13 @@ function attachDrawing(form) {
     </div>
     <p role="status"></p>`;
   form.querySelector("[data-detailed-fields]").append(panel);
+  const notice = document.createElement("p");
+  if (attachmentSharing.notice) {
+    notice.className = "attachment-policy";
+    notice.textContent = attachmentSharing.notice;
+    panel.after(notice);
+    notice.hidden = true;
+  }
   const input = panel.querySelector("input");
   const canvas = panel.querySelector("canvas");
   const view = panel.querySelector("div");
@@ -29,6 +47,7 @@ function attachDrawing(form) {
   choose.onclick = () => input.click();
   function showPreview(visible) {
     view.hidden = remove.hidden = !visible;
+    notice.hidden = !visible;
     choose.querySelector("span").textContent = visible ? "画像を変更" : "画像を選ぶ";
   }
   function reset() {
@@ -99,7 +118,7 @@ function attachDrawing(form) {
       return async id => {
         const base = `/api/tasks/${id}/attachments`;
         const response = await fetch(base, {method:"POST", headers:{
-          "Content-Type":"image/jpeg","X-Attachment-Name":"screenshot.jpg","X-Image-Marks":metadata,"X-Attachment-Share":"assigned",
+          "Content-Type":"image/jpeg","X-Attachment-Name":"screenshot.jpg","X-Image-Marks":metadata,...attachmentSharing.headers,
         }, body:blob });
         if (!response.ok) throw Error();
       };

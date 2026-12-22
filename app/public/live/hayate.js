@@ -836,7 +836,7 @@ function hayateAttachmentDraft(form) {
             headers:{
               "Content-Type":prepared.media,
               "X-Attachment-Name":encodeURIComponent(prepared.name),
-              "X-Attachment-Retry-Id":item.id, "X-Attachment-Share":"assigned",
+              "X-Attachment-Retry-Id":item.id, ...attachmentSharing.headers,
             },
             body:prepared.file,
           });

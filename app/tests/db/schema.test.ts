@@ -1566,6 +1566,14 @@ test("D1 0021 の既存添付を R2 で照合してから移行し、競合・�
   await assert.rejects(readAttachment(db, agent, "t", other, bucket), { status: 404 });
   const key = result.object_key!;
   assert.deepEqual(Buffer.from(await (await bucket.get(key))!.arrayBuffer()), body);
+  // Exercise the upgrade with already published shared and private files.
+  await migrate(binding, 29, 50);
+  await migrate(binding, 51, Infinity);
+  for (const [fileId, shared] of [[id, 1], [other, 0]] as const) {
+    const flags = await binding.prepare("SELECT shared,delete_only FROM task_attachment WHERE id=?")
+      .bind(fileId).first();
+    assert.deepEqual(flags, { shared, delete_only:0 });
+  }
   // Revoking access during an in-flight R2 read takes effect before returning bytes.
   await assert.rejects(
     readAttachment(db, agent, "t", id, {

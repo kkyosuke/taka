@@ -2817,3 +2817,5 @@ dialog.draft-discard,dialog.hayate-duplicate {
 @media (max-width:800px) and (pointer:coarse) {
   :root { -webkit-tap-highlight-color: transparent; }
 }
+
+.attachment-policy { margin: 10px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
