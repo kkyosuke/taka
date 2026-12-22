@@ -259,10 +259,13 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     release(state, event.timeStamp - state.time > 80 ? 0 : state.velocity);
   }
 
-  // A horizontal flick over an actionable schedule row is handled here.
   // Avoid leaving a native fling that would swallow the next tap on return.
-  document.getElementById("page-schedules").addEventListener("touchmove", event => {
+  function cancelNativeFling(event) {
     if (gesture?.dragging && event.touches.length === 1 && event.cancelable) event.preventDefault();
+  }
+  document.getElementById("page-schedules").addEventListener("touchmove", cancelNativeFling, { passive:false });
+  document.getElementById("create-editor").addEventListener("touchmove", event => {
+    if (gesture?.createAction) cancelNativeFling(event);
   }, { passive:false });
   document.addEventListener("pointermove", move, { passive: true, capture: true });
   document.addEventListener("pointerup", settle, { passive: true, capture: true });

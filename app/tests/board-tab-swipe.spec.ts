@@ -568,7 +568,7 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
 
 for (const width of [320, 390]) test("作成ボタン上から縦スクロールと横移動を使い分ける " + width, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
-  await setup(page, "create-control-" + width);
+  await setup(page, "create-control-" + width + "-" + test.info().repeatEachIndex);
   await page.locator('nav a[href="#create"]').tap();
   const form = page.locator("#create-editor");
   const links = form.locator(".task-links > summary");
@@ -596,6 +596,7 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
   });
   await expect(page).toHaveURL(/#todo$/);
   await page.goBack();
+  await expect(page).toHaveURL(/#create$/);
   await expect(form.getByLabel("タイトル")).toHaveValue("週次メモの整理");
   await expect(form.locator(".task-links")).not.toHaveAttribute("open");
   await links.tap();
