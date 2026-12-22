@@ -269,10 +269,10 @@ const preferences = (() => {
     );
   }
   function integrationsView() {
-    return `<div id="integrations" class="s-list-heading">
+    return `<div id="integrations"><div class="s-list-heading">
       <h2>サービス <small>0</small></h2>
-      <button type="button" class="s-primary" data-action="add-integration" aria-label="サービスを追加" aria-haspopup="dialog">${glyph("plus")}追加</button>
-      <p class="s-note">追加したサービスはありません。</p>
+      <button type="button" class="s-primary" aria-label="サービスを追加" aria-haspopup="dialog">${glyph("plus")}追加</button>
+      <p class="s-note" role="status"></p>
     </div>
     <dialog id="integration-picker" closedby="any" aria-labelledby="integration-title" aria-describedby="integration-empty">
       <form method="dialog" class="s-top">
@@ -280,7 +280,7 @@ const preferences = (() => {
         <button type="submit" aria-label="閉じる">${glyph("close")}</button>
       </form>
       <p id="integration-empty">${glyph("integrations")}現在、連携できる<wbr>サービスはありません。</p>
-    </dialog>`;
+    </dialog></div>`;
   }
   function projectsView() {
     return (
@@ -516,6 +516,7 @@ const preferences = (() => {
       (content.querySelector(".settings-panel") ?? content).append(displayForm);
       displayForm.dispatchEvent(new Event("display-settings"));
     }
+    if (key === "integrations") mountIntegrations(get("#integrations"), pendingSettings(labels.integrations, 1));
     if (agentState) restoreAgentFocus(agentState);
     if (key === "notifications") {
       if (live) {
@@ -847,7 +848,6 @@ const preferences = (() => {
     if (!button) return;
     const { action, index } = button.dataset;
     if (action === "close") editor.close();
-    if (action === "add-integration") get("#integration-picker").showModal();
     if (live && action === "delete-agent") confirmDeleteAgent(button);
     if (["agent", "project", "key", "name"].includes(action))
       edit(action, Number(index));

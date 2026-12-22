@@ -66,6 +66,13 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     rateLimitingLimit: 5,
     rateLimitingTechnique: "fixed",
   };
+  const github = env.TAKA_GITHUB_CLIENT_ID || env.TAKA_GITHUB_CLIENT_SECRET || env.TAKA_GITHUB_APP_SLUG
+    ? {
+        clientId: required("TAKA_GITHUB_CLIENT_ID", /^[a-zA-Z0-9._-]{8,100}$/),
+        clientSecret: required("TAKA_GITHUB_CLIENT_SECRET", /^\S{16,512}$/),
+        slug: required("TAKA_GITHUB_APP_SLUG", /^[a-z0-9][a-z0-9-]{0,99}$/),
+      }
+    : undefined;
   const geminiApiKey = env.GEMINI_API_KEY
     ? required("GEMINI_API_KEY", /^[A-Za-z0-9._~-]{16,512}$/)
     : undefined;
@@ -75,6 +82,7 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     stage: stack,
     gateway,
     geminiApiKey,
+    github,
     attachmentBucket,
     whitelist,
     accountId,

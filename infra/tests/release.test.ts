@@ -235,6 +235,9 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)).replace("secrets.TAKA_RELEASE_IDENTITY", ""), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
+  assert.equal(release.env.TAKA_GITHUB_CLIENT_ID, "${{ vars.TAKA_GITHUB_CLIENT_ID }}");
+  assert.equal(release.env.TAKA_GITHUB_APP_SLUG, "${{ vars.TAKA_GITHUB_APP_SLUG }}");
+  assert.equal(release.env.TAKA_GITHUB_CLIENT_SECRET, "${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}");
 });
 test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
