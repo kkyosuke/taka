@@ -884,7 +884,7 @@ dialog:not(.hayate-ask) {
   background: white;
   color: var(--ink);
 }
-:is(.work-dialog, #request-editor, #edit-setting) h2 {
+:is(.work-dialog, #request-editor, #edit-setting, #integration-picker) h2 {
   padding: 0;
   margin: 0;
   border: 0;

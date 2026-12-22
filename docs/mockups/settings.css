@@ -73,6 +73,7 @@ header {
   outline-offset: 2px;
 }
 #settings-menu,
+#integration-picker,
 #edit-setting {
   color: var(--ink);
   border: 1px solid #dae4f4;
@@ -86,7 +87,7 @@ header {
   overflow: auto;
   overflow-wrap: anywhere;
 }
-body:has(#settings-menu[open], #edit-setting[open]) {
+body:has(#settings-menu[open], #integration-picker[open], #edit-setting[open]) {
   overflow: hidden;
 }
 #settings-menu {
@@ -110,6 +111,7 @@ body:has(#settings-menu[open], #edit-setting[open]) {
     from { opacity: 0; }
   }
 }
+#integration-picker::backdrop,
 #edit-setting::backdrop {
   background: #10264c63;
 }
@@ -235,6 +237,7 @@ body[data-authenticated] .identity::after {
 }
 .preferences-list [href="#notifications"] { --menu-icon: #ad6100; }
 .preferences-list [href="#display"] { --menu-icon: #7750bf; }
+.preferences-list [href="#integrations"] { --menu-icon: #167188; }
 .preferences-list [href="#projects"] { --menu-icon: #087d73; }
 .preferences-list [href="#agents"] { --menu-icon: #2461be; }
 .preferences-list a svg + svg,
@@ -442,6 +445,30 @@ body[data-authenticated] .identity::after {
 .s-list-heading .s-note {
   grid-column: 1 / -1;
   margin: 0;
+}
+#integrations .s-primary {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 15px;
+  gap: 5px;
+  font-size: 15px;
+}
+#integration-empty {
+  margin: 0 0 8px;
+  color: var(--muted);
+  text-align: center;
+  word-break: keep-all;
+}
+#integration-empty svg {
+  display: block;
+  margin: 0 auto 12px;
+  color: var(--accent, var(--blue));
+  background: var(--tint);
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  padding: 12px;
 }
 .s-list-heading + .s-list {
   margin: 10px 0 12px;
@@ -747,6 +774,7 @@ label.s-line {
   margin: 80px auto;
   text-align: center;
 }
+#integration-picker,
 #edit-setting {
   width: 410px;
   padding: 18px 22px 24px;

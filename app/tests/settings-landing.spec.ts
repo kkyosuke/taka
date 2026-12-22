@@ -104,6 +104,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
     "projects",
     "agents",
     "notifications",
+    "integrations",
     "display",
     "account",
   ]) {
@@ -449,7 +450,7 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       await expect(version).toBeInViewport({ ratio: 1 });
       await expect(version).toHaveText(expectedVersion);
       const links = popup.getByRole("link");
-      const personal = ["アカウント設定", "通知設定", "表示と振動"];
+      const personal = ["アカウント設定", "通知設定", "表示と振動", "外部連携"];
       const management = ["プロジェクト管理", "AIエージェント管理"];
       const items = [...personal, ...management, "ログアウト"];
       const menuItems = width <= 800
@@ -465,7 +466,7 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       expect(await links.evaluateAll(nodes => nodes.every(node =>
         node.getBoundingClientRect().height >= 44,
       ))).toBe(true);
-      await expect(links.locator("svg:only-child")).toHaveCount(5);
+      await expect(links.locator("svg:only-child")).toHaveCount(personal.length + management.length);
       if (section === "projects") await capture(page, "menu-" + width);
       await popup.locator('a[href="#' + section + '"]').click();
       await expect(settings.locator("h1")).toHaveText(
