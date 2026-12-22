@@ -206,6 +206,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/hayate.css">
       <link rel="stylesheet" href="/live/project-choice.css">
       <script src="/live/hayate-quick.js" defer></script>
+      <script src="/live/hayate-reviews.js" defer></script>
       <link rel="stylesheet" href="/live/settings-landing.css">
       <link rel="stylesheet" href="/live/integrations.css">
       <link rel="stylesheet" href="/live/companion-picker.css">

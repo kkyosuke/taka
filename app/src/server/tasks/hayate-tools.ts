@@ -9,6 +9,9 @@ import { taskEvent } from "../db/schema/task.ts";
 import { dayStart, jstDate } from "../schedules/clock.ts";
 import { filterGuidance, guidance, instructions } from "./hayate-prompt.ts";
 import type { Actor } from "./identity.ts";
+import { githubLinked } from "../integrations/github.ts";
+import { githubReviews, type GithubSource } from "./github-reviews.ts";
+import { TaskError } from "./validation.ts";
 import { listTasks, searchHistory } from "./service.ts";
 
 const line = (limit: number) => z.string().trim().min(1).max(limit).refine(v => !/\p{Cc}/u.test(v));
@@ -33,6 +36,9 @@ const conditions = {
   explain: z.boolean().describe("調査や説明・比較が必要ならtrue。省略時は短い返事と実際の一覧を表示").optional(),
 };
 const schemas = {
+  list_github_reviews: z.strictObject({
+    position: z.int().min(1).max(1000).optional().describe("直前のPR一覧からタスク案を開く場合のみ。表示順の1始まりの番号"),
+  }).describe("GitHubで本人に直接依頼されたレビュー待ちのPRを表示する。登録は行わない。"),
   search_tasks: z.strictObject(conditions).describe("既存のタスクを探す質問や一覧の表示に使う。画面の変更や新しい依頼に使わない。"),
   aggregate_tasks: z.strictObject({
     ...conditions,
@@ -75,11 +81,19 @@ function buildProfile(selected: readonly (typeof declarations)[number][]) {
   });
 }
 
-// Only server-owned names in schema order enter the key (at most 32 sets
-// for five tools). No user data, board records or model answers are cached.
+// Only server-owned names in schema order enter the key.
+// No user data, board records or model answers are cached.
 const profiles = new Map<string, ReturnType<typeof buildProfile>>();
 export function selectHayateTools(enabled?: readonly Name[]) {
-  const selected = enabled === undefined ? declarations : declarations.filter(d => enabled.includes(d.name));
+  return profile(declarations.filter(d => d.name !== "list_github_reviews" && (!enabled || enabled.includes(d.name))));
+}
+
+// No explicit list of names can grant access to a personal integration.
+export async function linkedChatTools(db: TaskDatabase, userId: string, github: GithubSource) {
+  if (await githubLinked(db, userId, github.config)) return profile(declarations);
+}
+
+function profile(selected: readonly (typeof declarations)[number][]) {
   const key = selected.map(d => d.name).join(",");
   const cached = profiles.get(key);
   if (cached) return cached;
@@ -137,7 +151,7 @@ async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: s
 
 // One actor, one request, one board snapshot. Never reuse a mutable board on
 // the next message, even if the model generates exactly the same arguments.
-export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: string, projectId?: string) {
+export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: string, projectId?: string, github?: GithubSource) {
   const today = jstDate(now);
   let snapshot: ReturnType<typeof listTasks> | undefined;
   const scope = new URLSearchParams(projectId ? { projectId } : undefined);
@@ -180,6 +194,21 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
   return async function execute(call: Call) {
     // Gemini may omit the args object for an empty search or count.
     const { name, args = {} } = call;
+    if (name === "list_github_reviews") {
+      const params = parse(name, args);
+      if (!params || !github || !actor.userId) return;
+      // Return a terminal card to the browser, never a functionResponse to Gemini.
+      if (params.position) {
+        if (!await githubLinked(db, actor.userId, github.config)) return;
+        return { card: { tool: name, position: params.position } as const };
+      }
+      try {
+        return { card: { tool: name, ...await githubReviews(db, actor, github) } as const };
+      } catch (error) {
+        if (!(error instanceof TaskError)) throw error;
+        return { card: { tool: name, error: error.message, reconnect: error.status === 403 } as const };
+      }
+    }
     if (name === "propose_task") {
       const proposal = parse(name, args);
       // Already-open clients still display quickText in their confirmation card.

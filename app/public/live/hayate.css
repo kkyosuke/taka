@@ -694,3 +694,31 @@ nav .home-icon.asking .ask-ring { display:block; }
     width:34px; height:4px; border-radius:4px; background:currentColor; opacity:.35;
   }
 }
+
+/* Review titles are plain text. The PR and its task are separate targets. */
+.hayate-ask[data-conversation] :is(.hayate-answer,.hayate-chat-reply):has(.review-inbox) { width:auto; min-width:0; }
+.hayate-ask .review-inbox { white-space:normal; font-size:14px; }
+.hayate-ask .review-heading { display:flex; align-items:center; gap:8px; font-weight:700; padding:3px 0 8px; }
+.hayate-ask .review-heading svg { fill:currentColor; stroke:none; width:21px; height:21px; }
+.review-inbox .review-items { max-height:min(40dvh,342px); overflow:auto; overscroll-behavior:contain; }
+.review-inbox .review-item {
+  display:flex; gap:10px; align-items:center; padding:6px 1px;
+  border-top:1px solid var(--edge,#dae4f7);
+}
+.hayate-ask .review-inbox .review-item a.review-pr {
+  flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto;
+  gap:3px 6px; padding:5px 0; border:0; color:inherit; line-height:1.5; text-decoration:none;
+}
+.review-inbox .review-pr small { font-size:12px; color:var(--accent,#174fc1); overflow-wrap:anywhere; }
+.review-inbox .review-pr strong { grid-column:1/-1; font-size:14px; overflow-wrap:anywhere; }
+.review-inbox .review-pr:hover strong { text-decoration:underline; }
+.hayate-ask .review-pr svg { width:14px; height:14px; grid-area:1/2; color:var(--accent,#174fc1); }
+.hayate-ask .review-inbox .review-item :is(.review-pick,.review-task), .hayate-ask .review-inbox button.review-more {
+  display:grid; grid-template-columns:auto; place-items:center; border:0; flex:none; border-radius:12px;
+  padding:0 10px; min-height:44px; height:auto; font-size:13px; white-space:nowrap; font-weight:650;
+}
+.hayate-ask .review-inbox .review-item a.review-task { color:var(--accent,#174fc1); text-decoration:underline; }
+.hayate-ask .review-inbox button.review-more { width:100%; color:var(--accent,#174fc1); background:transparent; }
+.hayate-ask .review-inbox button.review-more[hidden], .review-inbox .review-note:empty { display:none; }
+.review-inbox .review-note { padding-block:6px; line-height:1.65; }
+.hayate-ask .review-inbox :focus-visible { outline:2px solid var(--accent,#174fc1); outline-offset:-2px; }

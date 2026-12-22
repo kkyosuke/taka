@@ -95,14 +95,17 @@ test("未設定なら接続を開始せず、本人の認可だけでインス�
     ],
   });
   assert.deepEqual(await githubStatus(db, config, "b", send), { added:false, status:"available", login:null });
-  const unauthorized = async () => new Response(null, {status:401});
-  assert.equal((await githubStatus(db, config, "a", unauthorized)).status, "reconnect");
   assert.equal((await githubStatus(db, config, "a", async () => new Response(null, { status:503 }))).status, "unavailable");
   await disconnectGithub(db,"b");
   sql.exec("UPDATE github_connection SET user_id='b' WHERE user_id='a'");
   assert.equal((await githubStatus(db, config, "b", send)).status,"reconnect");
   assert.equal(calls.length,3);
-  sql.exec("DELETE FROM user WHERE id='b'");
+  sql.exec("UPDATE github_connection SET user_id='a' WHERE user_id='b'");
+  const unauthorized = async () => new Response(null, {status:401});
+  assert.equal((await githubStatus(db, config, "a", unauthorized)).status, "reconnect");
+  assert.equal((await githubStatus(db, config, "a", send)).status,"reconnect");
+  assert.equal(calls.length,3);
+  sql.exec("DELETE FROM user WHERE id='a'");
   assert.equal(saved(),"[]");
 });
 
@@ -213,9 +216,13 @@ test("更新トークンの失効と一時的な障害を区別し、解除と�
   assert.equal(await finishGithub(db, config, session, params, send), "connected");
   const original = saved();
   const status = (reply: typeof fetch) => githubStatus(db, config, "a", reply);
-  assert.equal((await status(async () => Response.json({ error:"bad_refresh_token" }))).status, "reconnect");
   assert.equal((await status(async () => new Response(null, { status:503 }))).status, "unavailable");
   assert.equal(saved(), original);
+  assert.equal((await status(async () => Response.json({ error:"bad_refresh_token" }))).status, "reconnect");
+  assert.equal((await status(send)).status, "reconnect");
+  const next = await start();
+  const fresh = provider(next.url.searchParams.get("code_challenge")!, 30);
+  assert.equal(await finishGithub(db, config, session, next.params, fresh.send), "connected");
   await status(async (input, init) => {
     await disconnectGithub(db, "a");
     return send(input, init);

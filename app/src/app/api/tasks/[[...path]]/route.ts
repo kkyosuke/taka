@@ -8,6 +8,7 @@ import { allowPushTest, getAttachmentBucket, pushSecret } from "@/lib/runtime";
 import { manageSchedule, previewSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
+import { reviewAction } from "@/server/tasks/github-reviews";
 import { askBoard, hayateAvailable } from "@/server/tasks/ask";
 import { readAskBody } from "@/server/tasks/hayate-images";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
@@ -117,6 +118,10 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "ask" && path.length === 1 && method === "POST") {
       if (!actor.userId) forbidden();
       return json(await askBoard(db, actor, await readAskBody(request), hayateEnv(), trace));
+    }
+    if (id === "github-reviews" && path.length <= 2 && method === "POST") {
+      if (!actor.userId) forbidden();
+      return json(await reviewAction(db, actor, await parseBody(request), action));
     }
     if (id === "templates") {
       if (path.length === 1 && method === "GET") return json(await templates(db, actor));
