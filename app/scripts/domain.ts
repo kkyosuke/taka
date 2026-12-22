@@ -72,6 +72,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0050_github_connection", read("0050_github_connection.sql")],
     ["0051_attachment_delete_only", read("0051_attachment_delete_only.sql")],
     ["0052_instructions", read("0052_instructions.sql")],
+    ["0053_privacy_release_revision", read("0053_privacy_release_revision.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

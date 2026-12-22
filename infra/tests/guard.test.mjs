@@ -24,9 +24,29 @@ test("SQLite の文境界で追加型だけを許可し、コメント後の破�
     "ALTER TABLE task DROP COLUMN title", "ALTER TABLE task RENAME TO old",
     "DROP TABLE task", "/*add*/ DeLeTe FROM task", "UPDATE task SET id=2",
     "PRAGMA writable_schema=ON", "REPLACE INTO task VALUES (1,'x')",
+    "INSERT INTO task VALUES (2,'x')",
+    "INSERT INTO task (kind,version,published_on,summary,body) VALUES ('privacy',1,'2026-12-22','a','b')",
+    "INSERT OR REPLACE INTO legal_document (kind,version,published_on,summary,body) VALUES ('privacy',1,'2026-12-22','a','b')",
     "CREATE TABLE extra(a); --> statement-breakpoint\n DROP INDEX idx",
   ]) assert.throws(() => applyAdditions(db, sql), /Non-additive/);
   assert.equal(db.prepare("SELECT count(*) AS n FROM task").get().n, 1);
+
+  db.exec(`CREATE TABLE legal_document(kind TEXT NOT NULL, version INTEGER NOT NULL, published_on TEXT NOT NULL, summary TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(kind, version));
+    CREATE TRIGGER legal_next BEFORE INSERT ON legal_document
+    WHEN NEW.version <> coalesce((SELECT max(version) FROM legal_document WHERE kind=NEW.kind),0)+1
+    BEGIN SELECT RAISE(ABORT,'invalid legal version'); END;`);
+  assert.doesNotThrow(() =>
+    applyAdditions(db, "INSERT INTO legal_document (kind,version,published_on,summary,body) VALUES ('privacy',1,date('now','+9 hours'),'概要','本文');"),
+  );
+  assert.equal(db.prepare("SELECT version FROM legal_document WHERE kind='privacy'").get().version, 1);
+  assert.throws(
+    () => applyAdditions(db, "INSERT INTO legal_document (kind,version,published_on,summary,body) VALUES ('privacy',3,'2026-12-22','飛び番','本文');"),
+    /invalid legal version/,
+  );
+  assert.throws(
+    () => applyAdditions(db, "INSERT INTO legal_document (kind,version,published_on,summary,body) VALUES ('privacy',2,'2026-12-22','概要','本文'); DROP TABLE task;"),
+    /Non-additive/,
+  );
 });
 
 test("空の検証 DB でも既存行が満たせない必須列を拒否する", (t) => {
