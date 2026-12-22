@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   formatStorageBytes,
   planCatalog,
@@ -158,6 +158,8 @@ export default function BoardPlanPanel({
   headingLevel?: "h2" | "h3";
   refresh?: () => void;
 }) {
+  const chooser = useRef<HTMLDialogElement>(null);
+  const chooseButton = useRef<HTMLButtonElement>(null);
   const [currentPlan, setCurrentPlan] = useState(plan);
   const [selectedId, setSelectedId] = useState<PlanId>(plan.id);
   const [saving, setSaving] = useState(false);
@@ -191,6 +193,17 @@ export default function BoardPlanPanel({
       isOverLimit(usage.monthlyAiCalls, targetLimits.monthlyAiCallsLimit) ||
       isOverLimit(usage.activeSchedules, targetLimits.activeScheduleLimit) ||
       isOverLimit(usage.activeAgents, targetLimits.activeAgentLimit));
+
+  function openChoices(target: PlanId) {
+    setSelectedId(target);
+    setPlanError("");
+    setPlanNotice("");
+    const dialog = chooser.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    dialog.querySelector<HTMLInputElement>(`input[value="${target}"]`)?.focus({ preventScroll:true });
+  }
 
   async function submitPlan(targetId: PlanId) {
     if (!boardId || busy || saving || targetId === currentPlan.id) return;
@@ -233,6 +246,7 @@ export default function BoardPlanPanel({
       setCurrentPlan({ ...payload.plan, usage: payload.usage });
       setSelectedId(payload.plan.id);
       setPlanNotice(`「${payload.plan.name}」プランに変更しました。`);
+      chooser.current?.close();
       refresh?.();
     } catch {
       setPlanError(
@@ -245,7 +259,7 @@ export default function BoardPlanPanel({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void submitPlan(selectedId);
+    if (chooser.current?.open) void submitPlan(selectedId);
   }
 
   const Heading = headingLevel;
@@ -306,7 +320,8 @@ export default function BoardPlanPanel({
             type="button"
             className="primary plan-upgrade-button"
             disabled={busy || saving}
-            onClick={() => void submitPlan("pro")}
+            aria-haspopup="dialog"
+            onClick={() => openChoices("pro")}
           >
             {saving && selectedId === "pro"
               ? "変更しています…"
@@ -364,84 +379,95 @@ export default function BoardPlanPanel({
             )}
           </section>
 
-          <form className="plan-form" onSubmit={handleSubmit}>
-            <fieldset className="plan-choices">
-              <legend>プランを選択</legend>
-              {planList.map((option) => {
-                const active = option.id === currentPlan.id;
-                const chosen = option.id === selectedId;
-                return (
-                  <label
-                    key={option.id}
-                    className={`plan-option${chosen ? " selected" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name="boardPlan"
-                      value={option.id}
-                      checked={chosen}
-                      disabled={busy || saving}
-                      onChange={() => {
-                        setSelectedId(option.id);
-                        setPlanError("");
-                        setPlanNotice("");
-                      }}
-                    />
-                    <span className="plan-option-body">
-                      <span className="plan-option-head">
-                        <strong>{option.name}</strong>
-                        {active && <span className="plan-badge">利用中</span>}
+          <button type="button" className="primary" ref={chooseButton}
+            aria-haspopup="dialog" disabled={busy || saving}
+            onClick={() => openChoices(currentPlan.id)}>プランを選択</button>
+          <dialog className="plan-dialog" ref={chooser} aria-labelledby="plan-choices-title"
+            onCancel={event => { if (saving) event.preventDefault(); }}
+            onClose={() => {
+              if (document.activeElement === document.body) chooseButton.current?.focus();
+            }}>
+            <form className="plan-form" onSubmit={handleSubmit}>
+              <fieldset className="plan-choices">
+                <legend id="plan-choices-title">プランを選択</legend>
+                {planList.map((option) => {
+                  const active = option.id === currentPlan.id;
+                  const chosen = option.id === selectedId;
+                  return (
+                    <label
+                      key={option.id}
+                      className={`plan-option${chosen ? " selected" : ""}`}
+                    >
+                      <input
+                        type="radio"
+                        name="boardPlan"
+                        value={option.id}
+                        checked={chosen}
+                        disabled={busy || saving}
+                        onChange={() => {
+                          setSelectedId(option.id);
+                          setPlanError("");
+                          setPlanNotice("");
+                        }}
+                      />
+                      <span className="plan-option-body">
+                        <span className="plan-option-head">
+                          <strong>{option.name}</strong>
+                          {active && <span className="plan-badge">利用中</span>}
+                        </span>
+                        <small>{option.summary}</small>
+                        <ul className="plan-specs">
+                          <li>
+                            保存容量{" "}
+                            {formatStorageBytes(
+                              option.limits.attachmentStorageLimitBytes,
+                            )}
+                          </li>
+                          <li>
+                            相棒 AI{" "}
+                            {option.limits.monthlyAiCallsLimit?.toLocaleString(
+                              "ja-JP",
+                            )}
+                            回／月
+                          </li>
+                          <li>
+                            定期タスク {option.limits.activeScheduleLimit}件
+                          </li>
+                          <li>
+                            AI エージェント {option.limits.activeAgentLimit}体
+                          </li>
+                        </ul>
                       </span>
-                      <small>{option.summary}</small>
-                      <ul className="plan-specs">
-                        <li>
-                          保存容量{" "}
-                          {formatStorageBytes(
-                            option.limits.attachmentStorageLimitBytes,
-                          )}
-                        </li>
-                        <li>
-                          相棒 AI{" "}
-                          {option.limits.monthlyAiCallsLimit?.toLocaleString(
-                            "ja-JP",
-                          )}
-                          回／月
-                        </li>
-                        <li>
-                          定期タスク {option.limits.activeScheduleLimit}件
-                        </li>
-                        <li>
-                          AI エージェント {option.limits.activeAgentLimit}体
-                        </li>
-                      </ul>
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-            {exceedsTarget && (
-              <p className="plan-note">
-                選択したプランの上限を超えている項目も既存データは削除されませんが、上限未満になるまで新規追加できなくなります。
-              </p>
-            )}
-            <button
-              type="submit"
-              className="primary"
-              disabled={busy || saving || selectedId === currentPlan.id}
-            >
-              {saving ? "変更しています…" : "プランを変更"}
-            </button>
-            {planError && (
-              <p className="error" role="alert">
-                {planError}
-              </p>
-            )}
+                    </label>
+                  );
+                })}
+              </fieldset>
+              {exceedsTarget && (
+                <p className="plan-note">
+                  選択したプランの上限を超えている項目も既存データは削除されませんが、上限未満になるまで新規追加できなくなります。
+                </p>
+              )}
+              <button type="button" className="plan-cancel" disabled={saving}
+                onClick={() => chooser.current?.close()}>キャンセル</button>
+              <button
+                type="submit"
+                className="primary"
+                disabled={busy || saving || selectedId === currentPlan.id}
+              >
+                {saving ? "変更しています…" : "プランを変更"}
+              </button>
+              {planError && (
+                <p className="error" role="alert">
+                  {planError}
+                </p>
+              )}
+            </form>
+          </dialog>
             {planNotice && (
               <p className="notice" role="status">
                 {planNotice}
               </p>
             )}
-          </form>
         </>
       )}
     </div>

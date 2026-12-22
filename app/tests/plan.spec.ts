@@ -141,7 +141,14 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(accountPlan.getByText("上限まであと 3 体")).toBeVisible();
   await expect(accountPlan.getByText("上限まであと 5 件")).toBeVisible();
   await expect(accountPlan.getByText("上限まで残り 50 MB")).toBeVisible();
+  const entry = accountPlan.getByRole("button", {name:"プランを選択"});
+  await expect(accountPlan.getByRole("radio")).toHaveCount(0);
+  // Account actions stay disabled until hydration. press() does not wait for enabled.
+  await expect(entry).toBeEnabled();
+  await entry.press("Enter");
   await expect(accountPlan.getByRole("button", { name: "プランを変更" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
   await expect(accountPlan.getByRole("button", { name: "Pro プランにアップグレード" })).toHaveCount(0);
 
   // Register 3 agents on Free; 4th is rejected with 429.
@@ -175,8 +182,21 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(upgradeBtn).toBeVisible();
   await capture(page, "plan-limit-1280");
 
-  // Upgrade directly via the contextual upgrade button when at limit.
+  const dialog = content.getByRole("dialog", { name:"プランを選択" });
+  let writes = 0;
+  page.on("request", req => {
+    if (req.method() === "PATCH" && req.url().endsWith("/api/account/plan")) writes++;
+  });
   await upgradeBtn.click();
+  await expect(dialog.getByRole("radio", {name:/^Pro/})).toBeChecked();
+  await capture(page,"chooser-1280");
+  await dialog.getByRole("button",{name:"キャンセル"}).click();
+  await expect(upgradeBtn).toBeFocused();
+  await upgradeBtn.click();
+  expect(writes).toBe(0);
+  await dialog.getByRole("button",{name:"プランを変更"}).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toBe(1);
   await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.getByText("3 体 / 20 体")).toBeVisible();
@@ -193,6 +213,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   // preserves existing agents, and blocks creating a 5th.
   await page.reload();
   await expect(content.getByText("4 体 / 20 体")).toBeVisible();
+  await content.getByRole("button",{name:"プランを選択"}).click();
   await content.getByRole("radio", { name: /^無料/ }).check();
   await expect(content.getByText(/既存データは削除されませんが/)).toBeVisible();
   await content.getByRole("button", { name: "プランを変更" }).click();
@@ -226,6 +247,9 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "plan-mobile@example.test");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.evaluate(()=>localStorage.setItem("taka.display.v1",JSON.stringify({theme:"dark",textSize:"largest"})));
+  await page.reload();
   await registerAgent(page, "Codex");
   await registerAgent(page, "Claude Code");
   await registerAgent(page, "Gemini CLI");
@@ -256,7 +280,16 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
     await route.continue();
   });
 
+  const entry = content.getByRole("button",{name:"プランを選択"});
+  await entry.click();
   const proRadio = content.getByRole("radio", { name: /^Pro/ });
+  await proRadio.check();
+  await capture(page,"chooser-390");
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
+  expect(failedOnce).toBe(false);
+  await entry.click();
+  await expect(proRadio).not.toBeChecked();
   await proRadio.check();
   await content.getByRole("button", { name: "プランを変更" }).click();
   await expect(content.getByRole("alert")).toContainText("一時的なエラーです。");
@@ -275,6 +308,11 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(overflow).toBe(false);
+  await entry.click();
+  const chooser = content.getByRole("dialog",{name:"プランを選択"});
+  await expect(chooser).toBeVisible();
+  expect(await chooser.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page,"chooser-320");
   const buttonBox = await content.getByRole("button", { name: "プランを変更" }).boundingBox();
   expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
 });

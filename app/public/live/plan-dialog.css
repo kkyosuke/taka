@@ -1,0 +1,30 @@
+.board-plan dialog.plan-dialog {
+  box-sizing: border-box;
+  width: min(460px, 100% - 24px);
+  max-width: none;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 18px;
+  border: 1px solid var(--edge,var(--line));
+  border-radius: 20px;
+  color: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 20px 64px #06163733;
+}
+.plan-dialog::backdrop { background: #06163780; }
+.board-plan dialog.plan-dialog .plan-form,
+#account-controls .board-plan .plan-dialog .plan-form {
+  display: grid;
+  margin: 0;
+  gap: 10px;
+}
+.plan-dialog .plan-choices { min-width: 0; }
+.plan-dialog .plan-cancel {
+  min-height: 44px;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--edge,var(--line));
+  border-radius: 12px;
+}
+html:has(.plan-dialog[open]) { overflow: hidden; }
