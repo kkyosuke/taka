@@ -1,5 +1,5 @@
 import { consentStatus } from "@/server/legal";
-import ConsentForm from "../../consent/form";
+import ConsentPanel from "../../consent/panel";
 import { and, eq, isNull } from "drizzle-orm";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { agent } from "@/server/db/schema/board";
@@ -36,7 +36,7 @@ export default async function Authorize({
   const documents = await consentStatus(db, session.user.id);
   if (documents.some((d) => !d.acceptedAt))
     return (
-      <ConsentForm
+      <ConsentPanel
         documents={documents}
         email={session.user.email}
         subject={session.user.id}

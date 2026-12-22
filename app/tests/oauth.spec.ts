@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { login, registerAgent } from "./task-client";
+import { authenticate, login, registerAgent } from "./task-client";
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.55" } });
 
 test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの解除と API キーの共存", async ({
@@ -200,7 +200,40 @@ test("ChatGPT の接続 ID 付き URL で動的登録・更新でき、別の ID
   );
 });
 
-async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
+test("OAuth の初回同意は PC とスマホで通常ログインと同じ幅に収まり、元の認可を再開する", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await authenticate(page, "demo@example.test");
+  const heading = page.getByRole("heading", { name: "ご利用前の確認" });
+  await expect(heading).toBeVisible();
+  const accept = page.getByRole("button", { name: "同意して続ける" });
+  const standardWidth = (await accept.boundingBox())!.width;
+
+  await openHostedAuthorization(page, chatGPT);
+  const url = page.url();
+  await expect(heading).toBeVisible();
+  await page.getByRole("checkbox", { name: "利用規約に同意する" }).check();
+  await expect(accept).toBeDisabled();
+  await page.getByRole("checkbox", { name: "プライバシーポリシーに同意する" }).check();
+  await expect(accept).toBeEnabled();
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 900 : 844 });
+    await page.screenshot({ path: test.info().outputPath(`oauth-consent-${width}.png`), fullPage: true });
+    const box = (await accept.boundingBox())!;
+    if (width === 1280) expect(box.width).toBe(standardWidth);
+    expect(box.x).toBeGreaterThanOrEqual(18);
+    expect(box.x + box.width / 2).toBeCloseTo(width / 2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const banner = page.getByRole("banner");
+    await expect(banner.getByRole("img", { name: "TAKA" })).toBeVisible();
+    await expect(banner.getByRole("link")).toHaveCount(0);
+  }
+  await accept.click();
+  await expect(page.getByRole("heading", { name: "MCP 接続を許可しますか？" })).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText(chatGPT, { exact: true })).toBeVisible();
+});
+
+async function openHostedAuthorization(page: Page, redirect_uri: string) {
   const api = page.request;
   const origin = new URL(page.url()).origin;
   const metadata = await (
@@ -230,6 +263,13 @@ async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
       .digest("base64url"),
   });
   await page.goto(metadata.authorization_endpoint + "?" + p);
+  return { origin, metadata, client_id, client_secret, code_verifier, p };
+}
+
+async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
+  const api = page.request;
+  const { origin, metadata, client_id, client_secret, code_verifier, p } =
+    await openHostedAuthorization(page, redirect_uri);
   await expect(page.getByText(redirect_uri, { exact: true })).toBeVisible();
   const form = await page
     .locator("form")
