@@ -598,6 +598,8 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .hayate-duplicate figure { margin:0 0 14px; display:grid; place-items:center; }
 .hayate-duplicate figure img { max-width:100%; max-height:30dvh; border-radius:11px; object-fit:contain; }
+.hayate-ask .hayate-mark-button .hayate-memo { left:30px; background:#1754ba; }
+.hayate-mark-button:not([aria-description]) .hayate-memo { display:none; }
 .hayate-attach-list,.hayate-attach-error { grid-column:1/-1; margin:0; }
 .hayate-ask form:has(.hayate-attach-list:not([hidden])) .ask-message { grid-row:2; }
 .hayate-attach-list:not([hidden]) {
