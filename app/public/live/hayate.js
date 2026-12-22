@@ -523,7 +523,7 @@ function hayateAttachmentDraft(form) {
   const field = form.querySelector("textarea");
   const items = [];
   const notes = imageEditor.notes();
-  let locked = false, closed = false, editor;
+  let locked = false, closed = false, editor, duplicate;
   function fail(message = "") {
     error.textContent = message;
     error.hidden = !message;
@@ -531,6 +531,48 @@ function hayateAttachmentDraft(form) {
   // A sent image stays available for the proposal, but is never sent to chat twice.
   const limit = 3;
   const visible = () => items.filter(item => !item.row.hidden);
+  const counter = document.createElement("span");
+  counter.className = "hayate-attach-count";
+  counter.hidden = true;
+  pick.append(counter);
+  function position() {
+    const drafts = visible();
+    counter.hidden = drafts.length < 2;
+    if (counter.hidden) return;
+    const right = list.getBoundingClientRect().right;
+    const index = drafts.findLastIndex(item => item.row.getBoundingClientRect().right <= right+1);
+    counter.textContent = Math.max(1,index+1) + "/" + drafts.length;
+  }
+  list.addEventListener("scroll",position,{passive:true});
+  function revealLast() {
+    list.scrollLeft = list.scrollWidth;
+    position();
+  }
+  function confirmDuplicate(item) {
+    const dialog = document.createElement("dialog");
+    duplicate = dialog;
+    dialog.className = "hayate-duplicate";
+    dialog.setAttribute("aria-label","同じ画像があります");
+    dialog.innerHTML = `<h3>同じ画像があります</h3><figure></figure>
+      <div class="hayate-task-choices"><button type="button" autofocus>追加しない</button>
+      <button type="button">追加する</button></div>`;
+    const sample = item.edit.querySelector("img").cloneNode();
+    sample.alt = item.name.textContent;
+    dialog.querySelector("figure").append(sample);
+    const [skip,add] = dialog.querySelectorAll("button");
+    skip.onclick = () => dialog.close();
+    add.onclick = () => dialog.close("add");
+    dialog.oncancel = event => event.stopPropagation();
+    form.closest("dialog").append(dialog);
+    return new Promise(resolve => {
+      dialog.onclose = () => {
+        duplicate = null;
+        dialog.remove();
+        resolve(dialog.returnValue === "add");
+      };
+      dialog.showModal();
+    });
+  }
   function candidates() {
     const drafts = visible();
     const slots = limit - drafts.length;
@@ -545,6 +587,7 @@ function hayateAttachmentDraft(form) {
   function syncList() {
     syncNotes();
     list.hidden = items.every(item => item.row.hidden);
+    revealLast();
     changed();
   }
   const changed = () => form.dispatchEvent(new Event("hayate:attachments"));
@@ -584,8 +627,18 @@ function hayateAttachmentDraft(form) {
       item.edit.disabled = flag || !item.loaded || item.attempted;
     }
   }
+  // Queue selections so a second paste cannot bypass the duplicate or three-image checks.
+  let additions = Promise.resolve(), preparing = 0;
   function add(files) {
-    if (locked || closed) return;
+    if (!files.length || locked || closed) return;
+    preparing++;
+    changed();
+    additions = additions.then(() => prepareFiles(files)).catch(() => {
+      if (!closed) fail("画像を読み込めませんでした。");
+    }).finally(() => { preparing--; changed(); });
+  }
+  async function prepareFiles(files) {
+    if (closed || locked) return;
     fail();
     for (const file of files) {
       if (visible().length >= limit) {
@@ -599,6 +652,16 @@ function hayateAttachmentDraft(form) {
           !file.size || file.size > 10 * 1024 * 1024) {
         fail("1枚10 MiB以下のPNGまたはJPEGを選んでください。");
         continue;
+      }
+      // Compare original file bytes locally, even if names differ or a preview has marks.
+      const digest = await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+      if (closed || locked) return;
+      const fingerprint = new Uint8Array(digest).join("-");
+      const match = visible().find(item=>item.fingerprint === fingerprint);
+      if (match && await match.ready && items.includes(match)) {
+        if (closed || locked) return;
+        if (!await confirmDuplicate(match)) continue;
+        if (closed || locked) return;
       }
       const row = document.createElement("li");
       const image = document.createElement("img");
@@ -623,7 +686,7 @@ function hayateAttachmentDraft(form) {
       const filename = document.createElement("small");
       filename.textContent = pickedName;
       toggle.append(thumbnail, filename, caption);
-      const item = { id:crypto.randomUUID(), row, button, edit, name, toggle, caption,
+      const item = { id:crypto.randomUUID(), fingerprint, row, button, edit, name, toggle, caption,
         ready:null, loaded:false, attempted:false };
       setIncluded(item, true);
       toggle.onclick = () => {
@@ -689,6 +752,7 @@ function hayateAttachmentDraft(form) {
       row.append(edit, button);
       list.append(row);
       list.hidden = false;
+      revealLast();
       item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
         const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
@@ -729,7 +793,8 @@ function hayateAttachmentDraft(form) {
     }));
   });
   return {
-    hasDraft: () => items.some(item => !item.row.hidden),
+    busy: () => preparing > 0,
+    hasDraft: () => preparing > 0 || visible().length > 0,
     pending,
     async message(selected) {
       return Promise.all(selected.map(async item => {
@@ -755,7 +820,7 @@ function hayateAttachmentDraft(form) {
     choices: () => candidates().map(item => item.toggle),
     deferAll,
     lock,
-    close() { closed = true; editor?.close(); },
+    close() { closed = true; editor?.close(); duplicate?.close(); },
     async save(taskId, current) {
       keepCandidates();
       for (const item of attached()) {
@@ -974,26 +1039,9 @@ function openHayate(orb = null) {
   }
   const hasDraft = () => !!field.value.trim() || attachments.hasDraft();
   function requestDismiss(proceed = dismiss) {
-    if (!dialog.open || returning || dialog.querySelector(".hayate-discard[open]")) return;
+    if (!dialog.open || returning || dialog.querySelector(".draft-discard[open]")) return;
     if (!hasDraft()) return proceed();
-    const guard = document.createElement("dialog");
-    guard.className = "hayate-discard";
-    guard.setAttribute("aria-labelledby", "discard-title");
-    guard.innerHTML = `<h3 id="discard-title">下書きを破棄しますか？</h3>
-      <div class="hayate-task-choices">
-        <button type="button" autofocus>編集に戻る</button>
-        <button type="button">破棄して閉じる</button>
-      </div>`;
-    dialog.append(guard);
-    const [edit, discard] = guard.querySelectorAll("button");
-    guard.oncancel = event => event.stopPropagation();
-    guard.onclose = () => guard.remove();
-    edit.onclick = () => guard.close();
-    discard.onclick = () => {
-      guard.close();
-      proceed();
-    };
-    guard.showModal();
+    confirmDraftDiscard(dialog, "下書きを破棄しますか？", proceed);
   }
   dialog.querySelector("header button").onclick = () => requestDismiss();
   dialog.oncancel = event => {
@@ -1042,7 +1090,7 @@ function openHayate(orb = null) {
   dialog.addEventListener("close", () => measure.disconnect(), { once:true });
   function syncSubmit() {
     fitMessage();
-    submit.disabled = sending || field.readOnly || composing || (!field.value.trim() && !attachments.pending().length);
+    submit.disabled = sending || attachments.busy() || field.readOnly || composing || (!field.value.trim() && !attachments.pending().length);
   }
   form.addEventListener("hayate:attachments", syncSubmit);
   field.addEventListener("keydown", event => {
@@ -1182,7 +1230,7 @@ function openHayate(orb = null) {
   };
   form.onsubmit = async event => {
     event.preventDefault();
-    if (sending || composing || form.inert || field.readOnly) return;
+    if (sending || attachments.busy() || composing || form.inert || field.readOnly) return;
     const text = field.value.trim();
     const selected = attachments.pending();
     if (!text && !selected.length) return field.focus();
@@ -1195,6 +1243,9 @@ function openHayate(orb = null) {
       selectedProject = projectPicker.value();
       if (selectedProject.id) {
         projectContext.replaceChildren(selectedProject.makeIcon(), selectedProject.name);
+        projectContext.title = selectedProject.name;
+        dialog.querySelector(".ask-data-info-panel").insertAdjacentHTML("beforeend",
+          "<p>プロジェクトを変えるには、この相談を閉じて新しく始めてください。</p>");
         projectContext.hidden = false;
       }
     }

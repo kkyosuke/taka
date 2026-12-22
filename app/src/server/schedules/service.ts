@@ -8,12 +8,13 @@ import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
 import { task } from "../db/schema/task.ts";
 import type { Actor } from "../tasks/identity.ts";
-import { bad, conflict, forbidden, missing, value } from "../tasks/validation.ts";
+import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
 import {
   DAY,
   dayStart,
   jstDate,
   nextRun,
+  skippedMonth,
   occurrences,
   timeZone,
   type Revision,
@@ -170,6 +171,49 @@ function activeDuplicateId(r: Revision) {
   )`;
 }
 
+function scheduleTiming(rule: ScheduleChange["rule"], prior?: Revision) {
+  return {
+    // Monthly still uses a daily wall-clock tuple, narrowed by monthDay.
+    frequency: rule?.frequency === "monthly" ? "daily" : rule?.frequency ?? prior!.frequency,
+    monthDay: rule ? (rule.frequency === "monthly"
+      ? (rule.day_of_month === "last" ? 0 : rule.day_of_month)
+      : null) : prior!.monthDay,
+    minute: rule?.minute ?? prior!.minute,
+    hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
+    isoWeekday: rule
+      ? "iso_weekday" in rule
+        ? rule.iso_weekday
+        : null
+      : prior!.isoWeekday,
+  } satisfies Pick<Revision,"frequency"|"monthDay"|"minute"|"hour"|"isoWeekday">;
+}
+
+const previewSchema = createScheduleSchema.pick({ rule: true, time_zone: true });
+
+// Use the actual history, including the one-hour separation across revisions.
+// No task, schedule, or revision is written for a preview.
+export async function previewSchedule(
+  db: TaskDatabase, actor: Actor, body: Record<string, unknown>, now = new Date(),
+) {
+  if (!actor.userId) forbidden();
+  fields(body,"rule","time_zone","schedule_id","version");
+  const parsed = previewSchema.safeParse({rule:body.rule,time_zone:body.time_zone});
+  if (!parsed.success) bad();
+  const {rule,time_zone} = parsed.data;
+  let revisions: Revision[] = [];
+  if ("schedule_id" in body || "version" in body) {
+    const id = value(body.schedule_id,128);
+    const history = (await histories(db,{boardId:actor.boardId,id})).get(id);
+    if (!history) missing();
+    revisions = history.revisions;
+    const version = revisions.at(-1)!.effectiveAt.getTime();
+    if (version !== body.version || version >= +now) conflict();
+  }
+  const draft = { ...scheduleTiming(rule), effectiveAt:now, enabled:true, timeZone:timeZone(time_zone) };
+  const nextRunAt = nextRun([...revisions,draft],now);
+  return {nextRunAt,skippedMonth:skippedMonth(draft,now,nextRunAt)};
+}
+
 export async function saveSchedule(
   db: TaskDatabase,
   actor: Actor,
@@ -246,18 +290,7 @@ export async function saveSchedule(
     description,
     structuredBrief,
     timeZone: timeZone(value(input.time_zone ?? prior?.timeZone, 100)),
-    // Monthly still uses a daily wall-clock tuple, narrowed by monthDay.
-    frequency: rule?.frequency === "monthly" ? "daily" : rule?.frequency ?? prior!.frequency,
-    monthDay: rule ? (rule.frequency === "monthly"
-      ? (rule.day_of_month === "last" ? 0 : rule.day_of_month)
-      : null) : prior!.monthDay,
-    minute: rule?.minute ?? prior!.minute,
-    hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
-    isoWeekday: rule
-      ? "iso_weekday" in rule
-        ? rule.iso_weekday
-        : null
-      : prior!.isoWeekday,
+    ...scheduleTiming(rule, prior),
   };
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;

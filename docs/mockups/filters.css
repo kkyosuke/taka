@@ -128,7 +128,8 @@
   }
   .task-filter-bar__active ul {
     display: flex;
-    gap: 4px;
+    gap: 4px 6px;
+    flex-wrap: wrap;
     min-width: 0;
     padding: 0;
     margin: 0 auto 0 0;
@@ -136,17 +137,32 @@
   }
   .task-filter-bar__active li {
     min-width: 0;
-    padding: 2px 7px;
-    overflow: hidden;
-    color: var(--ink);
+    max-width: min(100%, 12em);
+    border-radius: 14px;
     background: var(--tint);
-    border-radius: 999px;
-    font-size: 12px;
+  }
+  .task-filter-bar__active li button {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    max-width: 100%;
+    padding: 0 10px;
+    font-size: 13px;
+    text-decoration: none;
+    border-radius: inherit;
+  }
+  .task-filter-bar__active li span {
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .task-filter-bar__active ul[data-stage] li:last-child {
-    flex-shrink: 0;
+  .task-filter-bar__active li button::after {
+    content: "";
+    width: 12px;
+    height: 12px;
+    flex: none;
+    background: linear-gradient(45deg,transparent 44%,currentColor 46% 54%,transparent 56%),
+                linear-gradient(-45deg,transparent 44%,currentColor 46% 54%,transparent 56%);
   }
   .task-filter-bar__active button {
     flex: none;

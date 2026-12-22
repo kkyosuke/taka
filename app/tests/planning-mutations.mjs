@@ -37,6 +37,8 @@ const files = {
   monitor: "src/server/admin/service.ts",
   diagnostic: "src/server/tasks/ask.ts",
   service: "src/server/tasks/service.ts",
+  schedules: "src/server/schedules/service.ts",
+  notices: "src/server/tasks/todo-notices.ts",
   questions: "src/server/tasks/questions.ts",
   filters: "src/server/tasks/filters.ts",
   queries: "src/server/db/queries.ts",
@@ -51,6 +53,9 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["schedules", "nextRun([...revisions,draft],now)", "nextRun([draft],now)", "schedules"],
+  ["schedules", "skippedMonth:skippedMonth(draft,now,nextRunAt)", "skippedMonth:null", "schedules"],
+  ["notices", "if (input.read === false)", "if (false)", "schema"],
   ["chat", "Math.min(44, Math.max(0, space))", "44", "hayate"],
   ["chat", "if (distance <= 0) return [];", "if (distance < 0) return [];", "hayate"],
   ["noteEditor", "0x2460 + index", "0x2460", "image-notes"],

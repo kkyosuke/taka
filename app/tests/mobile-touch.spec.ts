@@ -224,7 +224,7 @@ test.describe("指で操作", () => {
         const drag = await finger(page, area);
         await drag.move(0, 155);
         await drag.end();
-        const guard = page.locator(".hayate-discard");
+        const guard = page.getByRole("dialog", { name:"下書きを破棄しますか？" });
         if (area === header) {
           await expect(guard).toBeVisible();
           await capture(page, "touch-guard-" + width);

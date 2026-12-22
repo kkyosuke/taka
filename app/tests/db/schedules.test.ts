@@ -8,6 +8,7 @@ import {
   generateDay,
   saveSchedule,
   manageSchedule,
+  previewSchedule,
   listSchedules,
 } from "../../src/server/schedules/service.ts";
 import {
@@ -496,4 +497,34 @@ test("毎月31日は短い月を飛ばし、月末はうるう年・通常年・
   const edited = await saveSchedule(db, actor, { schedule_id: end.id, version: end.version, title: "月末チェック" }, new Date("2025-03-01T00:00+09:00"));
   assert.equal(edited.rule.day_of_month, "last");
   assert.deepEqual(edited.nextRunAt, new Date("2025-03-31T07:00:00+09:00"));
+});
+
+test("定期予定の事前表示と保存は月末・31日・既存の版を同じ基準で扱う", async t => {
+  const {db} = fixture(t);
+  const owner = {boardId:"b",userId:"u"};
+  const now = new Date("2024-01-31T10:00:00+09:00");
+  const rule = {frequency:"monthly",day_of_month:31,hour:7,minute:0} as const;
+  const draft = {rule,time_zone:"Asia/Tokyo"};
+  const preview = await previewSchedule(db,owner,draft,now);
+  assert.equal(preview.skippedMonth,2);
+  assert.deepEqual(await listSchedules(db,owner),[]);
+  const saved = await saveSchedule(db,actor,{...input,...draft},now);
+  assert.deepEqual(preview.nextRunAt,saved.nextRunAt);
+  const edit = {...draft,rule:{...rule,day_of_month:"last" as const},schedule_id:saved.id,version:saved.version};
+  const later = new Date(+now+1000);
+  const end = await previewSchedule(db,owner,edit,later);
+  assert.deepEqual(end.nextRunAt,new Date("2024-02-29T07:00+09:00"));
+  assert.deepEqual((await previewSchedule(db,owner,edit,new Date("2025-02-01"))).nextRunAt,new Date("2025-02-28T07:00+09:00"));
+  assert.equal(end.skippedMonth,null);
+  await assert.rejects(previewSchedule(db,actor,draft,later),{status:403});
+  await assert.rejects(previewSchedule(db,{boardId:"other",userId:"v"},edit,later),{status:404});
+  await assert.rejects(previewSchedule(db,owner,{...edit,version:0},later),{status:409});
+  await assert.rejects(previewSchedule(db,owner,{...draft,rule:{...rule,day_of_month:32}},later),{status:400});
+  const result = await saveSchedule(db,actor,edit,later);
+  assert.deepEqual(result.nextRunAt,end.nextRunAt);
+  const due = new Date("2024-02-29T07:01:00+09:00");
+  const adjust = {...edit,version:result.version,rule:{...rule,day_of_month:"last" as const,minute:15}};
+  const next = await previewSchedule(db,owner,adjust,due);
+  assert.deepEqual(next.nextRunAt,new Date("2024-03-31T07:15+09:00"));
+  assert.deepEqual((await saveSchedule(db,actor,adjust,due)).nextRunAt,next.nextRunAt);
 });

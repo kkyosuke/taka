@@ -59,6 +59,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
     transfer.items.add(new File([bytes], "clipboard.png", {type:"image/png"}));
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData:transfer, bubbles:true, cancelable:true }));
   }, image);
+  await dialog.getByRole("dialog",{name:"同じ画像があります"}).getByRole("button",{name:"追加する",exact:true}).click();
   await expect(dialog.getByText("貼り付け画像-1.jpg")).toBeVisible();
   await capture(page, "attachment-paste");
   await dialog.getByRole("button", { name:"貼り付け画像-1.jpg を添付から外す" }).click();
@@ -229,6 +230,7 @@ test.describe("Todo の画像に手描き", () => {
     if (width === 390) {
       const second = { name:"別案.png", mimeType:"image/png", buffer:Buffer.from(png.split(",")[1],"base64") };
       await chat.locator(".hayate-attach-input").setInputFiles(second);
+      await chat.getByRole("dialog",{name:"同じ画像があります"}).getByRole("button",{name:"追加する",exact:true}).click();
       await expect(field).toHaveValue("この部分を直したい\n画像1 ① 見出しを変更");
       await chat.getByRole("button",{name:"別案.png に書き込む"}).tap();
       await editor.getByRole("button",{name:"丸印",exact:true}).tap();
@@ -292,6 +294,19 @@ test.describe("Todo の画像に手描き", () => {
     await expect(apply).toBeInViewport({ ratio:1 });
     await capture(page, "draw-landscape-" + width);
     await page.setViewportSize({ width,height:width === 320 ? 568 : 844 });
+    const undo = editor.getByRole("button",{name:"取り消す"});
+    await undo.tap();
+    await editor.getByRole("button",{name:"キャンセル"}).tap();
+    await edit.tap();
+    await expect(undo).toBeEnabled();
+    await undo.tap();
+    await apply.tap();
+    await expect(edit.locator("img")).toHaveAttribute("src",original!);
+    await edit.tap();
+    await editor.getByRole("button",{name:"やり直す"}).tap();
+    await apply.tap();
+    await expect(edit.locator("img")).not.toHaveAttribute("src",original!);
+    await edit.tap();
     await page.keyboard.press("Escape");
     await expect(editor).toBeHidden();
     await expect(chat).toBeVisible();
@@ -369,6 +384,8 @@ test("スマホで画像と複数行を送り、失敗時は復元し、成功�
   expect(JSON.stringify(sent[1])).not.toMatch(/image\/png|見本.png/);
   await expect(chat.locator(".hayate-chat-history .hayate-chat-images img")).toHaveCount(1);
   await chat.locator("input[type=file]").setInputFiles([file,file,file]);
+  await chat.getByRole("dialog",{name:"同じ画像があります"}).getByRole("button",{name:"追加する",exact:true}).click();
+  await chat.getByRole("dialog",{name:"同じ画像があります"}).getByRole("button",{name:"追加する",exact:true}).click();
   await expect(chat.locator(".hayate-attach-list li:visible")).toHaveCount(3);
   await chat.getByRole("button",{name:"見本.png を添付から外す"}).first().click();
   await send.click();

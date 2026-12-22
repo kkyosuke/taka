@@ -39,7 +39,10 @@ function installBoardPullRefresh(refreshBoard) {
 
   // Relative positioning leaves the fixed Todo flight layer in viewport coordinates.
   function shift(distance, immediate = false) {
-    if (reducedMotion.matches) distance = 0;
+    if (reducedMotion.matches) {
+      // Errors persist until retry. Reserve their space even with motion disabled.
+      distance = notice.dataset.state === "error" && distance ? distance : 0;
+    }
     const top = distance ? distance + "px" : "";
     if (main.style.top === top) return;
     const from = immediate || reducedMotion.matches ? distance : offset();

@@ -12,7 +12,7 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await panel.locator("summary").click();
+  await panel.locator(":scope > summary").click();
   const png = new PNG({width:16,height:16});
   png.data.fill(255);
   const picker = panel.locator("input[type=file]");
@@ -40,11 +40,11 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await expect(panel.locator("summary")).toBeVisible();
+  await expect(panel.locator(":scope > summary")).toBeVisible();
   const description = form.getByLabel("作業内容");
   await description.fill("一覧画面");
   await form.getByLabel("タイトル").fill("丸印のボタンをもう少し大きく");
-  await panel.locator("summary").click();
+  await panel.locator(":scope > summary").click();
   const png = new PNG({width:640,height:320});
   for (let y=0;y<320;y++) for(let x=0;x<640;x++) {
     const i = 4*(640*y+x);
@@ -95,6 +95,13 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await panel.evaluate(node => node.scrollIntoView({ block:"center" }));
   await readable(panel.locator("output"));
   await readable(edit);
+  const coordinates = panel.locator(".mark-details span");
+  await expect(coordinates).toBeHidden();
+  await panel.getByText("座標の詳細").click();
+  await expect(coordinates).toContainText("1番");
+  await expect(coordinates).toBeVisible();
+  await panel.getByText("座標の詳細").click();
+  await readable(panel.getByRole("button",{ name:"画像を外す" }));
   await capture(page,"annotate");
   await form.locator("button[type=submit]").click();
   await expect(page).toHaveURL(/#tasks\//);

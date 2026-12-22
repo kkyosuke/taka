@@ -1,3 +1,4 @@
+import { capture } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
@@ -115,6 +116,16 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
     await sheet.getByRole("button", { name: "リセット" }).click();
     await expect(stage).toHaveAttribute("data-value", "");
     await sheet.getByRole("button", { name: "キャンセル" }).click();
+    await expect(toggle).toBeFocused();
+    if (width===390) await capture(page,"filters-active-390");
+    await active.getByRole("button",{name:/プロジェクト.*解除/}).click();
+    await expect(search).toHaveValue("レビュー");
+    await expect(list.locator("[data-mobile-task]")).toHaveCount(2);
+    await expect(toggle).toHaveAccessibleName(/絞り込み\s*2/);
+    await toggle.click();
+    await expect(project).toHaveAttribute("data-value","");
+    await chooseOption(project,projectId);
+    await sheet.getByRole("button",{name:"適用"}).click();
     await expect(toggle).toBeFocused();
     await expect(list.locator("[data-mobile-task]")).toHaveCount(1);
     await search.fill("該当しない語");

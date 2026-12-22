@@ -60,16 +60,20 @@ function editPlan(plan) {
     </select></label>
     <label>時刻<input type="time" name="clock" required value="${pad(rule.hour??0)}:${pad(rule.minute)}"></label>
     <label>分<input name="minute" type="number" min="0" max="59" value="${rule.minute}" required></label></div>
-    <small class="plan-month-hint" hidden>指定日がない月はスキップします。毎月の最終日に実行する場合は「月末」を選んでください。</small>
-    <small>${escapeHtml(plan?.timeZone ?? "Asia/Tokyo")} ・ 変更は次回以降に適用</small>
+    <div class="plan-timing">
+      <div class="plan-next" aria-live="polite" hidden></div>
+      <small class="plan-month-hint" hidden>指定日がない月はスキップします。</small>
+      <small>${escapeHtml(plan?.timeZone ?? "Asia/Tokyo")} ・ 変更は次回以降に適用</small>
+    </div>
     ${plan && !plan.structuredBrief ? '<small>登録済みの作業内容を引き継ぎます。</small>' :
       [["goal","目的",100],["work","作業",160],["done","完了条件",100]].map(([key,label,max])=>
         `<label>${label}<input name="${key}" required maxlength="${max}"></label>`).join("")}
     <label>前回が未完了のとき<select name="overlap"><option value="parallel">並行して実行</option><option value="serial">前回の終了を待つ</option></select></label>
     ${available.length ? `<label>完了を待つタスク（任意・複数可）<select multiple size="3" name="deps">${options(available,flow.depends_on)}</select></label>` : ""}
+    <div class="plan-dependencies" hidden></div>
     <fieldset class="plan-steps">
       <legend>子タスクの実行順（任意）</legend>
-      <small>担当AIが引き受けると最初の子タスクを作り、完了するたびに次を作ります。左の点をドラッグして並べ替えられます。</small>
+      <small>上から順に、完了したら次へ進みます。</small>
       <ol></ol>
       <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
       <small data-step-count aria-live="polite"></small>
@@ -87,22 +91,86 @@ function editPlan(plan) {
   f.frequency.onchange = () => {
     for (const [field,show] of [[f.day,f.frequency.value==="weekly"],[f.monthDay,f.frequency.value==="monthly"],[f.clock,f.frequency.value!=="hourly"],[f.minute,f.frequency.value==="hourly"]])
       field.disabled = field.parentElement.hidden = !show;
-    form.querySelector(".plan-month-hint").hidden = f.frequency.value !== "monthly";
+    showMonthHint();
   };
   f.frequency.onchange();
+  function showMonthHint() {
+    form.querySelector(".plan-month-hint").hidden = !(f.frequency.value === "monthly" && +f.monthDay.value > 28);
+  }
+  f.monthDay.addEventListener("change", showMonthHint);
   mountBoardChoices(form, data.projects);
-  form.onsubmit = async event => {
+  if (f.deps) {
+    const selected = form.querySelector(".plan-dependencies");
+    const showDependencies = () => {
+      const names = Array.from(f.deps.selectedOptions,o=>o.text);
+      selected.hidden = !names.length;
+      selected.replaceChildren(...names.slice(0,2).map(name => {
+        const tag = document.createElement("span");
+        tag.textContent = names.length === 1 ? name : name.split(" ")[0];
+        tag.title = name;
+        return tag;
+      }));
+      if (names.length > 2) selected.append("ほか" + (names.length - 2) + "件");
+    };
+    f.deps.addEventListener("change",showDependencies);
+    showDependencies();
+  }
+  const button = form.querySelector("[type=submit]");
+  const snapshot = () => JSON.stringify([...new FormData(form)]);
+  const initial = snapshot();
+  function requestClose() {
+    if (button.disabled || box.querySelector(".draft-discard[open]")) return;
+    if (snapshot() === initial) return box.close();
+    confirmDraftDiscard(box,"変更を破棄しますか？",()=>box.close());
+  }
+  box.querySelector("header button").onclick = requestClose;
+  box.addEventListener("cancel",event=>{
+    if (event.defaultPrevented) return; // the step drag handled Escape
     event.preventDefault();
-    const button = form.querySelector("[type=submit]");
-    if (button.disabled) return;
+    requestClose();
+  });
+
+  const zone = plan?.timeZone ?? "Asia/Tokyo";
+  function timing() {
     const frequency = f.frequency.value;
     const [hour,minute] = f.clock.value.split(":").map(Number);
+    const rule = frequency==="hourly" ? {frequency,minute:+f.minute.value} :
+      {frequency,hour,minute,...(frequency==="weekly" && {iso_weekday:+f.day.value}),
+        ...(frequency==="monthly" && {day_of_month:f.monthDay.value==="last" ? "last" : +f.monthDay.value})};
+    return {rule, time_zone:zone, ...(plan && {schedule_id:plan.id,version:plan.version})};
+  }
+  const next = form.querySelector(".plan-next");
+  const date = new Intl.DateTimeFormat("ja-JP",{timeZone:zone,month:"long",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  let timer, revision = 0;
+  function preview() {
+    clearTimeout(timer);
+    const ticket = ++revision;
+    next.hidden = true;
+    if (f.enabled?.value === "no" || !(f.frequency.value === "hourly" ? f.minute : f.clock).validity.valid) return;
+    const draft = timing();
+    next.hidden = false;
+    next.textContent = "次回を確認中…";
+    timer = setTimeout(async () => {
+      try {
+        const {nextRunAt,skippedMonth} = await liveBoard.api("schedules/preview","POST",draft);
+        if (ticket !== revision || !box.open) return;
+        next.textContent = nextRunAt ? "次回 " + date.format(new Date(nextRunAt)) +
+          (skippedMonth ? " ・ " + skippedMonth + "月はスキップ" : "") : "次回未定";
+      } catch {
+        if (ticket === revision && box.open) next.textContent = "次回の日時を確認できませんでした";
+      }
+    },220);
+  }
+  for (const input of [f.clock,f.minute]) input.addEventListener("input",preview);
+  for (const select of [f.frequency,f.day,f.monthDay,f.enabled]) select?.addEventListener("change",preview);
+  box.addEventListener("close",()=>clearTimeout(timer));
+  preview();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (button.disabled) return;
     const change = {
-      ...(plan ? {schedule_id:plan.id,version:plan.version,enabled:f.enabled.value==="yes"} : {agentId:f.agentId.value}),
-      title:f.title.value, project_id:f.project.value || null, time_zone:plan?.timeZone ?? "Asia/Tokyo",
-      rule: frequency==="hourly" ? {frequency,minute:+f.minute.value} :
-        {frequency,hour,minute,...(frequency==="weekly" && {iso_weekday:+f.day.value}),
-          ...(frequency==="monthly" && {day_of_month:f.monthDay.value==="last" ? "last" : +f.monthDay.value})},
+      ...timing(), ...(plan ? {enabled:f.enabled.value==="yes"} : {agentId:f.agentId.value}),
+      title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
         steps:Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},

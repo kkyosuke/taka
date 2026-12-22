@@ -63,6 +63,8 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
     for (const [i,label] of ["集計","検算","報告"].entries())
       await expect(steps.nth(i)).toHaveValue(label);
     await chooseOption(form.locator("[name=enabled]"), state);
+    if (state === "no") await expect(form.locator(".plan-next")).toBeHidden();
+    else await expect(form.locator(".plan-next")).toContainText(/次回.*月.*日/);
     await form.locator("[type=submit]").click();
     await expect(plan.locator(".plan-summary")).toContainText(state==="no"?"停止中":"次回");
   }
@@ -176,7 +178,8 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
   await chooseOption(form.getByLabel("繰り返し"), "monthly");
   await chooseOption(form.getByLabel("日にち"), "last");
   await form.getByLabel("時刻").fill("07:00");
-  await expect(form.getByText(/指定日がない月はスキップ/)).toBeVisible();
+  await expect(form.getByText(/指定日がない月はスキップ/)).toBeHidden();
+  await expect(form.locator(".plan-next")).toContainText("07:00");
   await capture(page, "monthly-schedule-editor");
   await form.locator("[type=submit]").click();
   const card = page.locator("#plans .plan").filter({ hasText: "月次点検" });
@@ -186,6 +189,7 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
   await expect(form.getByLabel("繰り返し")).toHaveAttribute("data-value", "monthly");
   await expect(form.getByLabel("日にち")).toHaveAttribute("data-value", "last");
   await chooseOption(form.getByLabel("日にち"), "31");
+  await expect(form.getByText(/指定日がない月はスキップ/)).toBeVisible();
   await form.locator("[type=submit]").click();
   await expect(card).toContainText("毎月31日 07:00");
 });

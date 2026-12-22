@@ -104,8 +104,7 @@
         <div class="sr-only" role="status" id="deck-status"></div>
       </section>
       <section id="page-notices" aria-labelledby="notice-heading" hidden>
-        <div class="title"><h1 id="notice-heading" tabindex="-1">お知らせ</h1></div>
-        <p class="s-lead">先行タスクの完了や、進行中のタスクの停滞をお知らせします。</p>
+        <div class="title"><h1 id="notice-heading" tabindex="-1">お知らせ</h1><span id="notice-unread" hidden></span></div>
         <p id="notice-page-status" class="empty" role="status" hidden></p>
         <div id="notice-page-list"></div>
       </section>
@@ -163,7 +162,7 @@
             </dialog>
             <div class="task-filter-bar__active" hidden>
               <ul aria-label="適用中の絞り込み"></ul>
-              <button type="button" aria-label="検索と絞り込みを解除">解除</button>
+              <button type="button" aria-label="検索と絞り込みを解除">全解除</button>
             </div>
           </div>
         </div>

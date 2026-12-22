@@ -38,6 +38,14 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(input).toBeFocused();
   await input.setInputFiles({ name: filename, mimeType: "image/png", buffer: PNG.sync.write(png) });
   await expect(section.locator(".attachment-selection .attachment-filename")).toHaveText(filename);
+  const row = section.locator(".attachment-selection");
+  await expect.poll(()=>row.evaluate(el=>innerHeight-el.getBoundingClientRect().bottom)).toBeGreaterThan(100);
+  await capture(page,"pending-attachment-320");
+  await section.getByRole("button",{name:"選択を解除"}).click();
+  await expect(submit).toBeHidden();
+  await expect(input).toBeFocused();
+  expect(await input.evaluate(el=>(el as HTMLInputElement).files!.length)).toBe(0);
+  await input.setInputFiles({ name: filename, mimeType: "image/png", buffer: PNG.sync.write(png) });
   await expect(section.locator(".detail-utility-count")).toHaveText("0件");
   expect((await (await page.request.get(path)).json()).attachments).toHaveLength(0);
   await submit.click();

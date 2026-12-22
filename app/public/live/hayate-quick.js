@@ -163,7 +163,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
     const current = () => dialog.open && !form.inert && !section.inert && liveBoard.boardId() === board &&
       answer.contains(card) && !field.value.trim();
     preview.onclick = () => {
-      if (current() && !pending && !card.open) card.showModal();
+      if (current() && !pending && !attachments.busy() && !card.open) card.showModal();
     };
     back.onclick = () => card.close();
     card.oncancel = event => {

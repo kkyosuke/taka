@@ -9,6 +9,7 @@ function attachDrawing(form) {
         <span><b></b><span>${actionIcons.edit}画像を編集</span></span>
       </button>
       <output></output>
+      <details class="mark-details" hidden><summary>座標の詳細</summary><span></span></details>
     </div>
     <div class="drawing-actions">
       <button type="button" data-choose>${actionIcons.add}<span>画像を選ぶ</span></button>
@@ -21,6 +22,7 @@ function attachDrawing(form) {
   const view = panel.querySelector("div");
   const [edit, choose, remove] = panel.querySelectorAll("button");
   const status = panel.querySelector("[role=status]");
+  const details = panel.querySelector(".mark-details");
   const description = form.elements.description;
   const notes = imageEditor.notes();
   let source, history, marks, generation = 0;
@@ -35,11 +37,15 @@ function attachDrawing(form) {
     source?.close();
     source = null;
     history = marks = null;
+    details.open = false;
     showPreview(false);
     status.textContent = "";
   }
   function draw() {
     imageEditor.render(canvas, source, marks, null, true);
+    details.hidden = !marks.circles.length;
+    details.querySelector("span").textContent = marks.circles
+      .map((c,i) => `${i+1}番 (${c.x}, ${c.y}) 半径${c.radius}`).join(" / ");
     panel.querySelector("output").textContent = [`${source.width} × ${source.height} px`, imageEditor.summary(marks)]
       .filter(Boolean).join(" · ");
   }

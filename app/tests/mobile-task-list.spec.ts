@@ -31,6 +31,12 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
   await expect(print.locator(".mobile-task-excerpt")).toHaveText("部数を確定しました。");
   await expect(rows.filter({ hasText: "出店者に連絡" }).locator("details")).toHaveCount(0);
   await expect(map.locator(".mobile-pull-requests a")).toHaveText("map #42");
+  const pr = map.locator(".mobile-pull-requests a");
+  expect((await pr.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await pr.evaluate(a=>{
+    const b=a.getBoundingClientRect();
+    return [b.top+1,b.bottom-1].every(y=>document.elementFromPoint(b.x+b.width/2,y)?.closest("a")===a);
+  })).toBe(true);
   await expect(map.locator(".mobile-pull-requests svg")).toBeVisible();
   expect(await print.evaluate(el=>parseFloat(getComputedStyle(el).paddingBottom))).toBeGreaterThanOrEqual(10);
   await capture(page, "completed-390");

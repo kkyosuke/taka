@@ -89,6 +89,7 @@ test("定期予定の先行タスクを共通メニューで複数選択し、�
   await page.goto("/?multi-picker#schedules");
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
+  await expect(form.locator(".plan-next")).toContainText(/次回.*09:00/);
   const picker = form.getByRole("combobox",{name:/完了を待つ/});
   await expect(form.locator("select:visible")).toHaveCount(0);
   await picker.click();
@@ -104,5 +105,20 @@ test("定期予定の先行タスクを共通メニューで複数選択し、�
   await expect(list.locator("[aria-selected=true]")).toHaveCount(2);
   await list.getByRole("option").first().click();
   await expect(picker).toHaveText("1件を選択");
+  await picker.press("Escape");
+  await expect(form.locator(".plan-dependencies")).toContainText("#");
+  await capture(page,"plan-dependencies");
+  await page.keyboard.press("Escape");
+  const guard=page.getByRole("dialog",{name:"変更を破棄しますか？"});
+  await expect(guard).toBeVisible();
+  await capture(page,"plan-discard");
+  await guard.getByRole("button",{name:"編集に戻る"}).click();
+  await expect(picker).toHaveText("1件を選択");
   await expect(form.locator("select[multiple] option:checked")).toHaveCount(1);
+  await page.getByRole("button",{name:"閉じる",exact:true}).click();
+  await guard.getByRole("button",{name:"破棄して閉じる"}).click();
+  await expect(form).toHaveCount(0);
+  await page.locator("#new-plan").click();
+  await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
 });

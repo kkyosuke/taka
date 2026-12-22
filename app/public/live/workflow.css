@@ -392,3 +392,18 @@ body .reply .review-decision .revision-draft button:first-child {
 .revision-draft button:first-child svg {
   flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2;
 }
+
+.drawing .mark-details { font-size:13px; color:var(--soft,#39517a); overflow-wrap:anywhere; }
+.drawing .mark-details summary { min-height:44px; }
+.plan-timing { display:grid; gap:3px; margin-top:-5px; }
+.plan-timing .plan-next:not([hidden]) {
+  display:flex; align-items:center; padding:9px 11px; border-radius:12px;
+  font-weight:650; font-size:14px; font-variant-numeric:tabular-nums;
+  color:var(--header-shortcut-ink,#1a4388); background:var(--header-shortcut-tint,#eef5ff);
+}
+.plan-timing .plan-next::before { content:""; flex:none; margin-inline-end:9px; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.plan-dependencies:not([hidden]) { display:flex; gap:6px; align-items:center; margin-top:-6px; font-size:13px; }
+.plan-dependencies span {
+  padding:5px 10px; background:var(--header-shortcut-tint,#edf5ff); color:var(--header-shortcut-ink,#1a4388);
+  border-radius:10px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}

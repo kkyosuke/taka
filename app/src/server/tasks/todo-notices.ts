@@ -66,7 +66,8 @@ export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date)
 
 export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: Input, now = new Date()) {
   if (!actor.userId) forbidden();
-  fields(input, "kind", "taskId", "eventId");
+  fields(input, "kind", "taskId", "eventId", "read");
+  if (input.read !== undefined && typeof input.read !== "boolean") bad();
   const { kind } = input;
   if (kind !== "dependency" && kind !== "stalled") bad();
   const taskId = value(input.taskId, 128);
@@ -76,7 +77,14 @@ export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: 
   // A notice may be stale or already resolved by the time the owner clicks.
   // Treat that as an idempotent dismissal; no cross-board information leaks.
   if (current.length) {
-    await db.insert(todoNoticeRead).values({ boardId: actor.boardId, kind, taskId, eventId }).onConflictDoNothing();
+    if (input.read === false) {
+      await db.delete(todoNoticeRead).where(and(
+        eq(todoNoticeRead.boardId,actor.boardId), eq(todoNoticeRead.kind,kind),
+        eq(todoNoticeRead.taskId,taskId), eq(todoNoticeRead.eventId,eventId),
+      ));
+    } else {
+      await db.insert(todoNoticeRead).values({ boardId: actor.boardId, kind, taskId, eventId }).onConflictDoNothing();
+    }
   }
-  return { read: true };
+  return { read: input.read !== false };
 }
