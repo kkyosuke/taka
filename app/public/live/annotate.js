@@ -5,7 +5,7 @@ const attachmentSharing = (() => {
   if (active) headers["X-Attachment-Policy"] = "delete-only-v1";
   return {
     headers,
-    notice: active ? "保存すると担当AIと共有します。未割当時は担当決定後、交代後は後任が取得できます。共有の停止には削除が必要です。取得済みの内容は回収できません。" : "",
+    notice: active ? "担当AI・引き継ぎ先と共有" : "",
   };
 })();
 

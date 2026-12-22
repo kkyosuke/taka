@@ -113,7 +113,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   expect(JSON.stringify(asks[0])).not.toMatch(/attachment|架空の通知画面|data:image/);
   expect(uploads).toHaveLength(0);
   expect(creates).toBe(0);
-  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText(deleteOnly ? /画像1枚。保存すると担当AIと共有.*削除.*回収できません/ : "画像1枚を担当 AI と引き継ぎ先に共有");
+  await expect(dialog.locator(".hayate-task-attachment-note")).toHaveText(deleteOnly ? "画像1枚を担当AI・引き継ぎ先と共有" : "画像1枚を担当 AI と引き継ぎ先に共有");
   await capture(page, "attachment-confirm");
   await dialog.getByRole("button", { name: "今回は作らない" }).click();
   await expect(dialog.locator(".hayate-answer")).toContainText("見送り");
@@ -129,7 +129,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   const reuse = proposal.getByRole("button", { name:"架空の通知画面.jpg をこの案に追加" });
   await expect(reuse.locator("img")).toHaveAttribute("src",marked!);
   await reuse.click();
-  await expect(proposal.locator(".hayate-task-attachment-note")).toHaveText(deleteOnly ? /画像1枚。保存すると担当AIと共有.*削除.*回収できません/ : "画像1枚を担当 AI と引き継ぎ先に共有");
+  await expect(proposal.locator(".hayate-task-attachment-note")).toHaveText(deleteOnly ? "画像1枚を担当AI・引き継ぎ先と共有" : "画像1枚を担当 AI と引き継ぎ先に共有");
   await proposal.getByRole("button",{name:"架空の通知画面.jpg をこの案から外す"}).click();
   await expect(reuse).toBeVisible();
   await reuse.click();

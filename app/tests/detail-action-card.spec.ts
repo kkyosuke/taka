@@ -113,13 +113,14 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   }
   const file = attachments.getByLabel("ファイルを選ぶ");
   await file.setInputFiles({ name: "検証用メモ.html", mimeType: "text/html", buffer: Buffer.from("<p>合成の資料</p>") });
-  await expect(attachments.locator(".attachment-hint")).toContainText("添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます");
+  const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
+  await expect(attachments.locator(".attachment-hint")).toContainText(deleteOnly ? "最大 512 KiB" : "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます");
   await expect(attachments.locator(".attachment-hint")).toBeVisible();
   // The work refresh redraws details but must keep the selected file and handler.
   await restart.click();
   await expect(pause).toBeVisible();
   await expect(attachments.locator(".attachment-selection")).toContainText("検証用メモ.html");
-  await attachments.getByRole("button", { name: "添付する" }).click();
+  await attachments.getByRole("button", { name: deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する" }).click();
   await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
   await expect(attachments.getByRole("button", { name: /検証用メモ.html をプレビュー/ })).toBeVisible();
   await expect(attachments.getByRole("status")).toHaveText("ファイルを添付しました。");

@@ -1756,6 +1756,12 @@ taka-install {
   display:grid; grid-template-columns:minmax(0,1fr) 44px auto; gap:4px;
   border:1px solid var(--edge,#d6e3f6); padding:6px 6px 6px 12px; border-radius:15px;
 }
+body[data-attachment-delete-only] .task-attachments .attachment-selection:not([hidden]) {
+  grid-template-columns:minmax(0,1fr) 44px;
+}
+body[data-attachment-delete-only] .attachment-selection [type=submit] {
+  grid-column:1 / -1; justify-self:end; max-width:100%; white-space:normal;
+}
 .attachment-selection .attachment-filename { white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .task-attachments .attachment-clear { width:44px; height:44px; background:transparent; color:var(--soft,#506480); }
 .task-attachments .attachment-selection [type=submit] { min-height:44px; border-radius:12px; }

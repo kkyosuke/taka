@@ -519,8 +519,9 @@ function bindTaskActions(task) {
 }
 
 function attachmentSection(helpOpen) {
-  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB<br>" +
-    (attachmentSharing.notice || "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
+  const { notice } = attachmentSharing;
+  const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB" +
+    (notice ? "" : "<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
   return `<section class="task-attachments detail-utility" aria-labelledby="task-attachments-heading">
     <form>
       ${detailUtilityHeader("task-attachments-heading", "添付ファイル", "file", "—",
@@ -532,10 +533,10 @@ function attachmentSection(helpOpen) {
       <div class="attachment-selection" hidden>
         <span class="attachment-filename"></span>
         <button type="button" class="attachment-clear icon-button" aria-label="選択を解除" title="選択を解除">${actionIcons.close}</button>
-        <button class="detail-utility-action" type="submit">添付する</button>
+        <button class="detail-utility-action" type="submit">${notice ? notice + "して保存" : "添付する"}</button>
       </div>
       <p class="detail-utility-muted attachment-hint">${hint}</p>
-      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式・共有について</summary>
+      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式${notice ? "" : "・共有"}について</summary>
         <p class="detail-utility-muted">${hint}</p>
       </details>
     </form>
@@ -623,7 +624,7 @@ function bindAttachments(task) {
         open.focus();
       };
       preview.dataset.file = file.id;
-      preview.replaceChildren(close, sharing, element);
+      preview.replaceChildren(close, ...(sharing ? [sharing] : []), element);
       if (file.annotations) {
         const note = document.createElement("p");
         const {width, height, circles} = file.annotations;
@@ -659,12 +660,9 @@ function bindAttachments(task) {
       }
     };
     row.dataset.file = file.id;
-    const sharing = document.createElement(file.deleteOnly ? "p" : "label");
-    sharing.className = "attachment-sharing";
-    if (file.deleteOnly) {
-      sharing.className = "attachment-policy";
-      sharing.textContent = "担当AIへの共有を停止するにはファイルを削除してください。";
-    } else {
+    const sharing = file.deleteOnly ? null : document.createElement("label");
+    if (sharing) {
+      sharing.className = "attachment-sharing";
       const share = document.createElement("input");
       share.type = "checkbox";
       share.checked = file.shared;
@@ -711,7 +709,7 @@ function bindAttachments(task) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     const file = input.files?.[0];
-    if (!file || submit.disabled) return;
+    if (!file || submit.disabled || event.submitter !== submit) return;
     alert.hidden = true;
     const extension = file.name.toLowerCase().split(".").at(-1);
     const media = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", html: "text/html", htm: "text/html" }[extension];

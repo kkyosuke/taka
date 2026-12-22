@@ -128,7 +128,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     expect((await read(1)).isError).toBe(true);
     expect(await call(1, "list_attachments", {})).toMatchObject({ attachments:[] });
     await expect(detail.locator(".attachment-selection")).toContainText("資料.html");
-    await detail.getByText("添付する", { exact: true }).click();
+    await detail.getByText(deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する", { exact: true }).click();
     await expect(detail.getByRole("button", { name: /AI に共有/ })).toHaveCount(0);
     await detail.getByRole("button", { name:"資料.html をプレビュー" }).click();
     const share = detail.getByRole("checkbox", { name:"資料.html の担当 AI への共有" });

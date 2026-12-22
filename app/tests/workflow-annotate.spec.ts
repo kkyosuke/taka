@@ -37,6 +37,10 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
 
 test("縮小した画像に丸を描いて元座標と共有設定を保持する", async ({page}) => {
   await setup(page,"drawing");
+  let uploads = 0;
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().endsWith("/attachments")) uploads++;
+  });
   await setDarkMode(page);
   await page.reload();
   await page.locator("#mobile-new-request").click();
@@ -106,14 +110,16 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await readable(panel.getByRole("button",{ name:"画像を外す" }));
   if (deleteOnly) {
     await expect(form.locator(".attachment-policy")).toBeVisible();
-    await expect(form.locator(".attachment-policy")).toContainText("共有の停止には削除");
+    await expect(form.locator(".attachment-policy")).toHaveText("担当AI・引き継ぎ先と共有");
     await form.locator(".attachment-policy").scrollIntoViewIfNeeded();
   }
+  expect(uploads).toBe(0);
   await capture(page,"annotate");
   await form.locator("button[type=submit]").click();
   await expect(page).toHaveURL(/#tasks\//);
   const result = await page.request.get("/api/tasks/"+page.url().split("/").pop()+"/attachments");
   const {attachments} = await result.json();
+  expect(uploads).toBe(1);
   expect(attachments[0].deleteOnly).toBe(deleteOnly);
   expect(attachments[0].shared).toBe(true);
   expect(attachments[0].annotations.circles[0]).not.toHaveProperty("memo");

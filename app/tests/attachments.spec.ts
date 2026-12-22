@@ -25,14 +25,14 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await page.goto("/#tasks/" + id);
   const section = page.getByRole("region", { name: "添付ファイル" });
   const input = section.getByLabel("ファイルを選ぶ");
-  const submit = section.getByRole("button", { name: "添付する" });
+  const submit = section.getByRole("button", { name: deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する" });
   const related = page.getByRole("region", { name: "同じ作業のまとめ" });
   await expect(related.locator(".detail-utility-count")).toHaveText("0件");
   await expect(section.locator(".detail-utility-count")).toHaveText("0件");
   await expect(submit).toBeHidden();
   await expect(section.getByText("添付ファイルはありません。")).toBeHidden();
-  await section.getByText("添付形式・共有について").click();
-  await expect(section.getByText(deleteOnly ? /共有の停止には削除が必要/ : "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
+  await section.getByText(deleteOnly ? "添付形式について" : "添付形式・共有について").click();
+  await expect(section.getByText(deleteOnly ? /最大 512 KiB/ : "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
   const png = new PNG({ width: 2, height: 2 });
   png.data.fill(255);
   const filename = "週次確認のスクリーンショット_" + "集計".repeat(30) + ".png";
@@ -42,7 +42,15 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(section.locator(".attachment-selection .attachment-filename")).toHaveText(filename);
   const row = section.locator(".attachment-selection");
   await expect.poll(()=>row.evaluate(el=>innerHeight-el.getBoundingClientRect().bottom)).toBeGreaterThan(100);
-  if (deleteOnly) await expect(section.locator(".attachment-hint")).toContainText("取得済みの内容は回収できません");
+  if (deleteOnly) {
+    await expect(section.getByRole("button",{name:"添付する"})).toHaveCount(0);
+    await expect(section.locator("[type=submit]")).toHaveCount(1);
+    await expect(section).not.toContainText("回収できません");
+    const clear = await row.locator(".attachment-clear").boundingBox();
+    expect((await submit.boundingBox())!.y).toBeGreaterThanOrEqual(clear!.y + clear!.height);
+    await row.evaluate(el => el.closest("form")!.requestSubmit());
+    await expect(submit).toBeEnabled();
+  }
   await capture(page,"pending-attachment-320");
   await section.getByRole("button",{name:"選択を解除"}).click();
   await expect(submit).toBeHidden();
@@ -108,11 +116,14 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(frame.contentFrame().getByRole("heading", { name: "今週の合計" })).toBeVisible();
   if (deleteOnly) {
     await expect(section.getByRole("checkbox")).toHaveCount(0);
-    await expect(section.locator(".attachment-policy")).toContainText("削除してください");
+    await expect(section).not.toContainText("削除してください");
     await capture(page, "policy-preview-pc");
     expect((await page.request.patch(direct, { headers: { origin }, data: { shared: false } })).status()).toBe(404);
     expect((await page.request.get(direct)).status()).toBe(200);
   }
+  page.once("dialog", dialog => dialog.dismiss());
+  await section.getByRole("button", { name: "集計.html を削除" }).click();
+  expect((await page.request.get(direct)).status()).toBe(200);
   let warning = "";
   page.once("dialog", (dialog) => { warning = dialog.message(); return dialog.accept(); });
   await section.getByRole("button", { name: "集計.html を削除" }).click();
