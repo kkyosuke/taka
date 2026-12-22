@@ -5,6 +5,7 @@ import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, board, project } from "../db/schema/board.ts";
 import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { saveProject } from "./projects.ts";
+import { activeAgentCountSql, boardPlanLimitSql } from "../plans/service.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import {
   bad,
@@ -149,15 +150,36 @@ export async function manage(
   if (resource === "agents") {
     if (!id && method === "POST") {
       fields(input, "name");
+      const name = value(input.name, 48);
       const [created] = await db
         .insert(agent)
-        .values({
-          id: randomUUID(),
-          boardId,
-          name: value(input.name, 48),
-          createdAt: now,
-        })
+        .select(
+          db
+            .select({
+              id: sql<string>`${randomUUID()}`.as("id"),
+              boardId: board.id,
+              name: sql<string>`${name}`.as("name"),
+              createdAt: sql<Date>`${now.getTime()}`.as("created_at"),
+              disabledAt: sql`NULL`.as("disabled_at"),
+              lastPatrolAt: sql`NULL`.as("last_patrol_at"),
+              manageInstructions: sql<boolean>`0`.as("manage_instructions"),
+              routeIntake: sql<boolean>`0`.as("route_intake"),
+              manageProjects: sql<boolean>`0`.as("manage_projects"),
+            })
+            .from(board)
+            .where(
+              and(
+                eq(board.id, boardId),
+                sql`${activeAgentCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeAgentLimit")}`,
+              ),
+            ),
+        )
         .returning();
+      if (!created)
+        throw new TaskError(
+          429,
+          "現在のプランでは有効な AI エージェントの上限に達しています。不要なエージェントを削除するか、アカウント設定からプランを変更してください。",
+        );
       return created;
     }
     if (path.length === 2 && method === "DELETE") {

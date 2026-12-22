@@ -5,6 +5,7 @@ import { client, signOut } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
 import KeyIcon from "../key-icon";
 import AccountHeading from "./heading";
+import BoardPlanPanel, { planMenuValue } from "./plan-panel";
 import ProfileIcon, { IconImage, iconUrl } from "./profile-icon";
 import type { accountData } from "./data";
 
@@ -140,6 +141,42 @@ function RoutingPreference({
           </p>
         )}
       </div>
+    </Group>
+  );
+}
+
+function BoardPlanSection({
+  boardId,
+  compact,
+  busy,
+  plan,
+  refresh,
+}: {
+  boardId?: string;
+  compact: boolean;
+  busy: boolean;
+  plan: AccountData["plan"];
+  refresh: () => void;
+}) {
+  if (compact) {
+    return (
+      <a className="account-support account-plan-link" href="#plan">
+        <SymbolIcon icon="plan" />
+        <span>ボードのプラン</span>
+        <small>{planMenuValue(plan)}</small>
+        <SymbolIcon icon="arrow" />
+      </a>
+    );
+  }
+  return (
+    <Group compact={false} icon="plan" title="ボードのプラン">
+      <BoardPlanPanel
+        boardId={boardId}
+        plan={plan}
+        busy={busy}
+        headingLevel="h3"
+        refresh={refresh}
+      />
     </Group>
   );
 }
@@ -287,19 +324,13 @@ export default function AccountContent({
           </section>
         </>
       )}
-      <Group compact={compact} icon="plan" title="ボードのプラン" value="無料">
-        <p>現在のプラン：無料</p>
-        <p>
-          すべての機能を無料で利用できます。プランで異なるのはボード全体の添付ファイル保存容量だけです。
-        </p>
-        <p>
-          保存容量の上限：
-          {plan.attachmentStorageLimitBytes === null
-            ? "未設定"
-            : plan.attachmentStorageLimitBytes.toLocaleString("ja-JP") +
-              " バイト"}
-        </p>
-      </Group>
+      <BoardPlanSection
+        boardId={boardId}
+        compact={compact}
+        busy={busy}
+        plan={plan}
+        refresh={refresh}
+      />
       {!id && (
         <Group
           compact={compact}

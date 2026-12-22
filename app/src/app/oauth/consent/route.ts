@@ -1,6 +1,7 @@
 import { accepted, consentRequired } from "@/server/legal";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { manage, resolveActor } from "@/server/tasks/identity";
+import { TaskError } from "@/server/tasks/validation";
 import { issueCode } from "@/server/oauth/grants";
 import {
   approval,
@@ -40,11 +41,21 @@ export async function POST(request: Request) {
     const owner = await resolveActor(db, null, async () => session.user.id);
     let id = p.get("agent");
     if (id === "new") {
-      const created = await manage(db, owner, ["agents"], "POST", {
-        name: intent.clientName.trim().slice(0, 48),
-      });
-      if (!("id" in created)) return invalid();
-      id = created.id;
+      try {
+        const created = await manage(db, owner, ["agents"], "POST", {
+          name: intent.clientName.trim().slice(0, 48),
+        });
+        if (!("id" in created)) return invalid();
+        id = created.id;
+      } catch (error) {
+        if (error instanceof TaskError) {
+          return Response.json(
+            { error: error.message },
+            { status: error.status, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        throw error;
+      }
     }
     if (!id) return invalid();
     const code = await issueCode(db, owner.boardId, id, intent);

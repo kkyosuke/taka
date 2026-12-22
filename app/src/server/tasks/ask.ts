@@ -12,6 +12,8 @@ import { boardTools, linkedChatTools, selectHayateTools } from "./hayate-tools.t
 import { summarize } from "./hayate-prompt.ts";
 import { githubSource } from "./github-reviews.ts";
 import { imageParts } from "./hayate-images.ts";
+import type { BoardPlan } from "../plans/policy.ts";
+import { releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import type { Actor } from "./identity.ts";
 import { bad, fields, forbidden, missing, TaskError, value, type Input } from "./validation.ts";
 
@@ -39,7 +41,7 @@ function conversation(raw: unknown) {
 }
 
 export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env: IntakeEnv,
-  trace = new Diagnostic("tasks"), tools = chatTools, github = githubSource()) {
+  trace = new Diagnostic("tasks"), tools = chatTools, github = githubSource(), plan?: BoardPlan, now = new Date()) {
   if (!actor.userId || (input.boardId !== undefined && input.boardId !== actor.boardId)) forbidden();
   if (input.images !== undefined && input.boardId !== actor.boardId) forbidden();
   fields(input, "question", "consent", "history", "summary", "focus", "companion", "boardId", "conversationId", "projectId", "screen", "images");
@@ -58,7 +60,6 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     throw new TaskError(503, "自由質問は未設定です。");
   }
 
-  const now = new Date();
   const session = input.conversationId === undefined ? undefined : value(input.conversationId, 36);
   let projectId: string | undefined;
   if (input.projectId !== undefined) {
@@ -78,6 +79,11 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   // Recheck for this actor even if a caller reuses a previously built profile.
   if (tools === chatTools || tools.allows("list_github_reviews")) {
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
+  }
+  const quota = await reserveAiCall(db, actor.boardId, now, plan);
+  if (!quota.ok) {
+    trace.reason = "AI_PLAN_LIMIT";
+    throw new TaskError(429, "今月の相棒 AI の利用上限に達しました。アカウント設定からプランを変更すると上限を増やせます。");
   }
   const execute = boardTools(db, actor, now, session, projectId, tools.allows("list_github_reviews") ? github : undefined);
   const signal = AbortSignal.timeout(30000);
@@ -146,52 +152,57 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     }
   }
 
-  // Compact only completed turns. The client commits the summary once, on a
-  // successful reply, and keeps the full transcript for display until close.
-  let memory: Memory | undefined;
-  if (history.length > 1 && JSON.stringify(history).length > 24000) {
-    let keep = 1;
-    while (keep < history.length && JSON.stringify(history.slice(-keep - 1)).length < 9000) keep++;
-    const consumed = history.length - keep;
-    const prefix = { summary, history: history.slice(0, consumed) };
-    const compact = await generate([{ role: "user", parts: [{ text: JSON.stringify(prefix) }] }], true);
-    if (!compact?.answer) throw new TaskError(502, "会話を整理できませんでした。");
-    summary = compact.answer.slice(0, 4000);
-    memory = { summary, consumed };
-    history = history.slice(consumed);
-  }
-  // Replay completed text turns in their original order so a follow-up extends
-  // the previous prompt. The server supplies roles and never replays tool calls.
-  const contents: Content[] = [];
-  const context = { summary, name, screen, today: jstDate(now), timeZone: "Asia/Tokyo",
-    ...(projectId ? { projectScoped: true } : {}) };
-  function userText(question: string, focus?: string) {
-    return { text: JSON.stringify({ ...(!contents.length && context), question, focus }) };
-  }
-  for (const turn of history) {
-    contents.push({ role: "user", parts: [userText(turn.question)] },
-      { role: "model", parts: [{ text: turn.answer }] });
-  }
-  contents.push({ role: "user", parts: [userText(question, focus), ...images] });
-  const extra = memory ? { memory } : {};
-  let view;
-  for (let step = 0; step < 4; step++) {
-    const response = await generate(contents);
-    if (!response) break;
-    if (response.answer) return { answer: response.answer, ...(view && { view }), ...extra };
-    if (!response.tool) break;
-    const { tool, parts, call } = response;
-    if (tool.card) return { ...tool.card, ...extra };
-    if (tool.view) {
-      view = tool.view;
-      if (!tool.explain) return { answer: tool.message, view, ...extra };
+  try {
+    // Compact only completed turns. The client commits the summary once, on a
+    // successful reply, and keeps the full transcript for display until close.
+    let memory: Memory | undefined;
+    if (history.length > 1 && JSON.stringify(history).length > 24000) {
+      let keep = 1;
+      while (keep < history.length && JSON.stringify(history.slice(-keep - 1)).length < 9000) keep++;
+      const consumed = history.length - keep;
+      const prefix = { summary, history: history.slice(0, consumed) };
+      const compact = await generate([{ role: "user", parts: [{ text: JSON.stringify(prefix) }] }], true);
+      if (!compact?.answer) throw new TaskError(502, "会話を整理できませんでした。");
+      summary = compact.answer.slice(0, 4000);
+      memory = { summary, consumed };
+      history = history.slice(consumed);
     }
-    contents.push({ role: "model", parts }, {
-      role: "user", parts: [{ functionResponse: {
-        name: call.name, ...(call.id && { id: call.id }), response: tool.data,
-      } }],
-    });
+    // Replay completed text turns in their original order so a follow-up extends
+    // the previous prompt. The server supplies roles and never replays tool calls.
+    const contents: Content[] = [];
+    const context = { summary, name, screen, today: jstDate(now), timeZone: "Asia/Tokyo",
+      ...(projectId ? { projectScoped: true } : {}) };
+    function userText(question: string, focus?: string) {
+      return { text: JSON.stringify({ ...(!contents.length && context), question, focus }) };
+    }
+    for (const turn of history) {
+      contents.push({ role: "user", parts: [userText(turn.question)] },
+        { role: "model", parts: [{ text: turn.answer }] });
+    }
+    contents.push({ role: "user", parts: [userText(question, focus), ...images] });
+    const extra = memory ? { memory } : {};
+    let view;
+    for (let step = 0; step < 4; step++) {
+      const response = await generate(contents);
+      if (!response) break;
+      if (response.answer) return { answer: response.answer, ...(view && { view }), ...extra };
+      if (!response.tool) break;
+      const { tool, parts, call } = response;
+      if (tool.card) return { ...tool.card, ...extra };
+      if (tool.view) {
+        view = tool.view;
+        if (!tool.explain) return { answer: tool.message, view, ...extra };
+      }
+      contents.push({ role: "model", parts }, {
+        role: "user", parts: [{ functionResponse: {
+          name: call.name, ...(call.id && { id: call.id }), response: tool.data,
+        } }],
+      });
+    }
+    trace.reason ??= "AI_TOOL_REJECTED";
+    throw new TaskError(502, "回答を取得できませんでした。");
+  } catch (error) {
+    await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});
+    throw error;
   }
-  trace.reason ??= "AI_TOOL_REJECTED";
-  throw new TaskError(502, "回答を取得できませんでした。");
 }

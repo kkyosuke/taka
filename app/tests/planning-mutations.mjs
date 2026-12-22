@@ -54,9 +54,30 @@ const files = {
   eventPush: "src/server/notifications/event-push.ts",
   reminder: "src/server/notifications/schedule-push.ts",
   push: "src/server/notifications/push.ts",
+  planShared: "src/shared/plans.ts",
+  planPolicy: "src/server/plans/policy.ts",
+  planService: "src/server/plans/service.ts",
+  intakeRunner: "src/server/intake-runner/runner.ts",
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["planShared", "overBy > 0", "overBy > 1", "plan"],
+  ["planShared", "remaining === 0", "remaining < 0", "plan"],
+  ["planShared", "percent >= 80", "percent > 80", "plan"],
+  ["planPolicy", "delta <= limit - currentCount", "delta < limit - currentCount", "plan"],
+  ["planPolicy", "now.getTime() + 9 * 3600000", "now.getTime()", "plan"],
+  ["planService", "if (!actor.userId) forbidden();", "", "plan"],
+  ["planService", "eq(board.ownerId, actor.userId),", "", "plan"],
+  ["planService", "isNull(userRestriction.userId),", "undefined,", "plan"],
+  ["planService", "sql`${boardAiUsage.usedCount} < ${limitSql}`", "sql`${boardAiUsage.usedCount} <= ${limitSql}`", "plan"],
+  ["planService", "AND a.disabled_at IS NULL", "AND 1 = 1", "plan"],
+  ["planService", "AND latest.enabled = 1", "AND 1 = 1", "plan"],
+  ["identity", 'sql`${activeAgentCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeAgentLimit")}`', "sql`1 = 1`", "plan"],
+  ["schedules", "const resuming = edit && !prior!.enabled && revision.enabled;", "const resuming = false;", "plan"],
+  ["schedules", 'CASE WHEN ${activeScheduleCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeScheduleLimit")} THEN ${id} END', "${id}", "plan"],
+  ["diagnostic", "if (!quota.ok) {", "if (false) {", "plan"],
+  ["diagnostic", "await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});", "", "plan"],
+  ["intakeRunner", "if (!quota.ok) {", "if (false) {", "plan"],
   ["instructions", "eq(agent.manageInstructions, true)", "undefined", "instructions"],
   ["instructions", "eq(project.boardId, boardId), eq(project.id, projectId)", "undefined, eq(project.id, projectId)", "instructions"],
   ["instructions", "changes() = 1", "1 = 1", "instructions"],
@@ -137,7 +158,7 @@ const cases = [
   ["push", 'url.hostname === "jmt17.google.com"', 'url.hostname.endsWith(".google.com")', "push"],
   ["push", "[A-Za-z0-9_:-]+$", "[A-Za-z0-9_:-]*$", "push"],
   ["pushWorker", "taskLink(event.notification.data?.taskId)", "null", "push-sw"],
-  ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
+  ["evaluation", 'table !== "daily_stat" && table !== "board_ai_usage"', 'false', "ai-eval"],
   ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
   ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
   ["model", "gemini-4-hydrogen", "gemini-flash-lite-latest", "ai-eval"],
@@ -241,7 +262,7 @@ function run(tests) {
   return spawnSync(
     process.execPath,
     ["--test", ...tests.map((name) => "tests/db/" + name + ".test.ts")],
-    { cwd: dir, encoding: "utf8", timeout: 60000 },
+    { cwd: dir, encoding: "utf8", timeout: tests.length > 1 ? 180000 : 60000 },
   );
 }
 try {

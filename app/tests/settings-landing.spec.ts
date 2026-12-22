@@ -101,6 +101,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
     }).observe(document.body, { childList: true });
   });
   for (const key of [
+    "plan",
     "projects",
     "agents",
     "notifications",
@@ -452,7 +453,7 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
       await expect(version).toHaveText(expectedVersion);
       const links = popup.getByRole("link");
       const personal = ["アカウント設定", "通知設定", "表示と振動", "外部連携", "AIへの指示"];
-      const management = ["プロジェクト管理", "AIエージェント管理"];
+      const management = ["プラン", "プロジェクト管理", "AIエージェント管理"];
       const items = [...personal, ...management, "ログアウト"];
       const menuItems = width <= 800
         ? [...personal, "ハヤテに聞く", ...management, "ログアウト"]

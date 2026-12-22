@@ -1,4 +1,5 @@
 import { getInstructions, updateInstructions, listInstructionHistory } from "../../src/server/tasks/instructions.ts";
+import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
 import {
   accept,
   accepted,
@@ -51,7 +52,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "INSTRUCTION_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "INSTRUCTION_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1692,6 +1693,7 @@ test("D1 と R2 では修正の丸印を返信と一括で保存し、引き継�
 
 test("D1 でエージェントの削除を一括反映し、削除後の再割り当てを拒否する", async () => {
   const owner = { boardId: "one", userId: "u" };
+  await updateBoardPlan(appDb, owner, { planId: "pro" });
   const ai = await manage(appDb, owner, ["agents"], "POST", { name: "引退予定" });
   assert.ok("id" in ai);
   const path = ["agents", ai.id];
@@ -1759,4 +1761,30 @@ test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく
     [2,null,"再編集"],[1,"作業AI","改訂"],
   ]);
   assert.equal((await getInstructions(store,owner,{project_id:"q"})).instructions,"");
+});
+
+test("D1 0054 は既存ボードを無料プランとして引き継ぎ、制約とプラン変更を検証する", async () => {
+  const binding = await mf.getD1Database("PLAN_UPGRADE");
+  await migrate(binding, 0, 53);
+  const exec = (statement: string) => binding.prepare(statement).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','plan-upgrade@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  for (let i = 1; i <= 4; i++) {
+    await exec(`INSERT INTO agent(id,board_id,name,created_at) VALUES ('a${i}','b','既存AI${i}',${i})`);
+  }
+  await migrate(binding, 54, Infinity);
+  const store = createAppDatabase(binding);
+  const owner = { boardId: "b", userId: "u" };
+  const beforeUpgrade = await boardPlanOverview(store, "b");
+  assert.equal(beforeUpgrade.plan.id, "free");
+  assert.equal(beforeUpgrade.usage.activeAgents, 4);
+  await assert.rejects(manage(store, owner, ["agents"], "POST", { name: "5体目" }), { status: 429 });
+  await assert.rejects(exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('b','invalid',1)"));
+  await assert.rejects(exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b','2026-13',1,1)"));
+  await assert.rejects(exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b','2026-04',-1,1)"));
+
+  const upgraded = await updateBoardPlan(store, owner, { planId: "pro" });
+  assert.equal(upgraded.plan.id, "pro");
+  const fifth = await manage(store, owner, ["agents"], "POST", { name: "5体目" });
+  assert.ok("id" in fifth);
 });

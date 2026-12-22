@@ -7,8 +7,9 @@ import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
 import { task } from "../db/schema/task.ts";
+import { activeScheduleCountSql, boardPlanLimitSql } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
-import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
+import { bad, conflict, fields, forbidden, missing, TaskError, value } from "../tasks/validation.ts";
 import {
   DAY,
   dayStart,
@@ -295,10 +296,15 @@ export async function saveSchedule(
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
   const slots = children(db, history, now.getTime(), end, now);
+  const resuming = edit && !prior!.enabled && revision.enabled;
   // Recheck the version inside the batch. On mismatch the append-only trigger
   // rejects the old timestamp, rolling back the revision and all its children.
+  // When resuming a stopped schedule, enforce the board's active schedule limit atomically.
   const append = db.insert(scheduleRevision).values({
     ...revision,
+    scheduleId: resuming
+      ? sql<string>`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id}) <> ${input.version} OR ${activeScheduleCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeScheduleLimit")} THEN ${id} END`
+      : id,
     effectiveAt: edit
       ? sql`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id})=${input.version} THEN ${now.getTime()} ELSE ${input.version} END`
       : now,
@@ -309,9 +315,10 @@ export async function saveSchedule(
     else
       await db.batch([
         db.insert(schedule).values({
-          // A duplicate ID intentionally fails the first INSERT. This check lives
-          // inside the atomic batch so two agents racing cannot both create slots.
-          id: sql`coalesce(${duplicate}, ${id})`,
+          // A duplicate ID intentionally fails the first INSERT so existing active
+          // schedules remain idempotent even at capacity. Otherwise enforce the
+          // board's live active schedule limit atomically in the same batch.
+          id: sql`coalesce(${duplicate}, CASE WHEN ${activeScheduleCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeScheduleLimit")} THEN ${id} END)`,
           boardId,
           createdBy: agentId,
           createdAt: now,
@@ -323,6 +330,15 @@ export async function saveSchedule(
     const cause =
       error instanceof Error ? String(error.cause ?? error.message) : "";
     if (edit && cause.includes("invalid revision order")) conflict();
+    if (
+      (!edit && /NOT NULL constraint failed: schedule\.id(?:\b|$)/.test(cause)) ||
+      (resuming && /NOT NULL constraint failed: schedule_revision\.schedule_id(?:\b|$)/.test(cause))
+    ) {
+      throw new TaskError(
+        429,
+        "現在のプランでは有効な定期タスクの上限に達しています。既存の予定を停止するか、アカウント設定からプランを変更してください。",
+      );
+    }
     if (
       !edit &&
       /UNIQUE constraint failed: schedule(?:\.board_id, schedule)?\.id(?:\b|$)/.test(cause)

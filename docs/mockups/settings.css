@@ -238,6 +238,7 @@ body[data-authenticated] .identity::after {
 .preferences-list [href="#notifications"] { --menu-icon: #ad6100; }
 .preferences-list [href="#display"] { --menu-icon: #7750bf; }
 .preferences-list [href="#integrations"] { --menu-icon: #167188; }
+.preferences-list [href="#plan"] { --menu-icon: #b57200; }
 .preferences-list [href="#projects"] { --menu-icon: #087d73; }
 .preferences-list [href="#agents"] { --menu-icon: #2461be; }
 .preferences-list a svg + svg,

@@ -500,3 +500,262 @@
   & .account-fields p { grid-column:1 / -1; margin:0; overflow-wrap:anywhere; }
   & :is(input,button):focus-visible { outline:2px solid var(--account-accent); outline-offset:2px; }
 }
+
+#account-controls .account-plan-link > small {
+  margin-left:auto;
+  white-space:nowrap;
+}
+#account-controls .account-plan-link svg:last-child {
+  margin-left:0;
+}
+#account-controls .board-plan {
+  display:grid;
+  gap:0;
+}
+#account-controls .board-plan p { margin:0; }
+#account-controls .plan-summary-block {
+  display:grid;
+  gap:6px;
+  padding:4px 0 18px;
+  border-bottom:1px solid var(--edge,var(--line));
+}
+#account-controls .plan-current-line {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+#account-controls .plan-current {
+  font-size:16px;
+}
+#account-controls .plan-status-tag,
+#account-controls .plan-badge {
+  display:inline-block;
+  padding:2px 9px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:700;
+}
+#account-controls .plan-status-tag[data-state="ok"],
+#account-controls .plan-badge {
+  color:var(--account-accent);
+  background:color-mix(in srgb,var(--account-accent) 14%,transparent);
+}
+#account-controls .plan-status-tag[data-state="reached"],
+#account-controls .plan-status-tag[data-state="over"] {
+  color:#a62619;
+  background:#feeceb;
+}
+#account-controls .board-plan .plan-lead,
+#account-controls .board-plan .plan-note,
+#account-controls .board-plan .plan-reset-note {
+  font-size:13px;
+  color:var(--soft,var(--muted));
+  line-height:1.65;
+}
+#account-controls .plan-subheading {
+  margin:0;
+  font-size:16px;
+  font-weight:700;
+}
+#account-controls .plan-upgrade-callout {
+  display:grid;
+  gap:10px;
+  padding:16px 0 18px 14px;
+  border-left:3px solid var(--danger,#bc3929);
+  border-bottom:1px solid var(--edge,var(--line));
+}
+#account-controls .plan-upgrade-items {
+  list-style:none;
+  padding:0;
+  margin:0;
+  display:grid;
+  gap:4px;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .plan-upgrade-items li {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:4px 12px;
+}
+#account-controls .plan-upgrade-button { margin-top:2px; }
+#account-controls .plan-stats-section {
+  padding:20px 0 4px;
+}
+#account-controls .plan-stats-section .plan-subheading {
+  margin-bottom:4px;
+}
+#account-controls .plan-metrics {
+  list-style:none;
+  padding:0;
+  margin:0;
+}
+#account-controls .plan-metric-row {
+  display:grid;
+  gap:6px;
+  padding:14px 0;
+  border-bottom:1px solid var(--edge,var(--line));
+}
+#account-controls .plan-metric-head,
+#account-controls .plan-metric-counts {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:2px 12px;
+}
+#account-controls .plan-metric-label {
+  font-size:14px;
+  font-weight:650;
+}
+#account-controls .plan-remaining {
+  font-size:13px;
+  font-weight:650;
+  color:var(--soft,var(--muted));
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .plan-remaining[data-state="warning"] {
+  color:#9a5200;
+}
+#account-controls .plan-remaining[data-state="reached"],
+#account-controls .plan-remaining[data-state="over"] {
+  color:var(--danger,#a62619);
+}
+#account-controls .plan-metric-value {
+  font-size:14px;
+  color:var(--soft,var(--muted));
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .plan-metric-value strong {
+  font-size:16px;
+  color:var(--bright,var(--ink));
+}
+#account-controls .plan-metric-percent {
+  font-size:12px;
+  color:var(--soft,var(--muted));
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .plan-meter {
+  width:100%;
+  height:6px;
+  border-radius:999px;
+  background:color-mix(in srgb,var(--edge,var(--line)) 70%,transparent);
+  overflow:hidden;
+}
+#account-controls .plan-meter-fill {
+  display:block;
+  height:100%;
+  border-radius:999px;
+  background:var(--account-accent);
+}
+#account-controls .plan-meter-fill[data-state="warning"] {
+  background:#c77600;
+}
+#account-controls .plan-meter-fill[data-state="reached"],
+#account-controls .plan-meter-fill[data-state="over"] {
+  background:var(--danger,#bc3929);
+}
+#account-controls .plan-stats-section .plan-note {
+  margin-top:10px;
+}
+#account-controls .board-plan .plan-form {
+  margin-top:20px;
+  display:grid;
+  gap:10px;
+}
+#account-controls .plan-choices {
+  border:0;
+  padding:0;
+  margin:0;
+  display:grid;
+  gap:0;
+}
+#account-controls .plan-choices legend {
+  font-weight:700;
+  font-size:16px;
+  margin-bottom:4px;
+}
+#account-controls .plan-option {
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+  padding:14px 6px;
+  min-height:44px;
+  border-bottom:1px solid var(--edge,var(--line));
+  background:transparent;
+  cursor:pointer;
+  font-weight:400;
+}
+#account-controls .plan-option:hover {
+  background:color-mix(in srgb,var(--account-accent) 6%,transparent);
+}
+#account-controls .plan-option.selected {
+  background:color-mix(in srgb,var(--account-accent) 8%,transparent);
+}
+#account-controls .board-plan input[type="radio"] {
+  width:20px;
+  height:20px;
+  min-height:20px;
+  margin:2px 0 0;
+  padding:0;
+  border:0;
+  background:transparent;
+  flex:none;
+  accent-color:var(--account-accent);
+}
+#account-controls .plan-option-body {
+  display:grid;
+  gap:4px;
+  min-width:0;
+  flex:1;
+}
+#account-controls .plan-option-head {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+#account-controls .plan-option-body small {
+  color:var(--soft,var(--muted));
+  font-size:13px;
+  line-height:1.5;
+}
+#account-controls .plan-specs {
+  list-style:none;
+  padding:0;
+  margin:4px 0 0;
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 10px;
+  font-size:12px;
+  color:var(--soft,var(--muted));
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .board-plan .primary { margin-top:4px; }
+#account-controls .board-plan :is(input,button):focus-visible {
+  outline:2px solid var(--account-accent);
+  outline-offset:2px;
+}
+@media (max-width:800px) {
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="reached"],
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="over"] {
+    color:#ffd2cc;
+    background:rgba(255,130,118,.22);
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-remaining[data-state="warning"] {
+    color:#ffd38a;
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-meter {
+    background:rgba(255,255,255,.14);
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-meter-fill[data-state="warning"] {
+    background:#f3b14b;
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .board-plan input[type="radio"] {
+    color-scheme:dark;
+  }
+}
+
+
