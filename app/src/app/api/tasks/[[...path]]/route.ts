@@ -50,10 +50,13 @@ import {
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ path?: string[] }> };
-function json(data: unknown, status = 200) {
+function json(data: unknown, status = 200, extraHeaders?: Record<string, string>) {
   return Response.json(data, {
     status,
-    headers: { "Cache-Control": "private, no-store" },
+    headers: {
+      "Cache-Control": "private, no-store",
+      ...extraHeaders,
+    },
   });
 }
 async function handle(request: Request, context: Context) {
@@ -152,7 +155,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "requests") {
       if (method === "POST" && path.length === 1) {
         const saved = await saveRequest(db, actor, await parseBody(request), undefined, (taskId, useGemini) => {
-          const advisor = useGemini ? intakeAdvisor(sample=>sampleServer(db,{channel:"intake",...sample})) : undefined;
+          const advisor = useGemini ? intakeAdvisor(sample=>sampleServer(db,{channel:"intake",...sample}), actor.userId) : undefined;
           after(() => runHayate(db, actor, taskId, advisor));
         });
         return json(saved, 201);
@@ -235,7 +238,13 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json({ error: error.message, code: error.code }, error.status);
     }
     if (error instanceof TaskError)
-      return json({ error: error.message }, error.status);
+      return json(
+        trace.reason === "AI_USER_RATE_LIMITED"
+          ? { error: error.message, code: "AI_USER_RATE_LIMITED" }
+          : { error: error.message },
+        error.status,
+        trace.reason === "AI_USER_RATE_LIMITED" ? { "Retry-After": "60" } : undefined,
+      );
     if (taskErrorStatus(error) === 400)
       return json(
         {

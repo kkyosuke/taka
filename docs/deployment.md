@@ -69,15 +69,17 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 
 ## 本番のレート制限
 
-[Worker 設定](../app/wrangler.json) の `ratelimits` から Pulumi が prd にバインディングを作る。初期値は Cloudflare の拠点・接続元 IP ごとに次のとおり。別枠なので認証が上限でも通常のページや MCP を利用できる。
+[Worker 設定](../app/wrangler.json) の `ratelimits` から Pulumi が prd にバインディングを作る。初期値は Cloudflare の拠点・対象キーごとに次のとおり。別枠なので認証が上限でも通常のページや MCP を利用できる。
 
-| 対象 | 60 秒あたり |
-| --- | ---: |
-| Better Auth、OAuth の登録・認可画面 | 30 件 |
-| MCP、OAuth の検出・トークン交換・失効 | 600 件 |
-| その他の動的な Web、API | 240 件 |
+| 対象 | 集計単位 | 60 秒あたり |
+| --- | --- | ---: |
+| Better Auth、OAuth の登録・認可画面 | 接続元 IP | 30 件 |
+| MCP、OAuth の検出・トークン交換・失効 | 接続元 IP | 600 件 |
+| その他の動的な Web、API | 接続元 IP | 240 件 |
+| プッシュ通知のテスト送信（`PUSH_TEST_LIMIT`） | ユーザー ID | 3 件 |
+| ハヤテに聞く・ざっくり依頼の Gemini 確認（`AI_LIMIT`） | ユーザー ID | 10 件 |
 
-超過時は `429` と `Retry-After: 60` を返す。IP や制限の設定が取得できないときは `503`。既存の OTP・Better Auth の上限も適用する。静的ファイルと内部 Cron は上記の対象外。共有 IP の利用者は枠を共有する。Cloudflare の分散カウンターは概算であり、厳密な課金上限には使わない。変更する場合は同じファイルの上限と Worker の境界値テストを一緒に更新する。
+超過時は `429` と `Retry-After: 60` を返す。IP や制限の設定が取得できないときは `503`（自動振り分けの Gemini 確認では見送り扱い）。既存の OTP・Better Auth の上限も適用する。静的ファイルと内部 Cron は上記の対象外。IP 単位の枠は共有 IP の利用者が枠を共有するが、`PUSH_TEST_LIMIT` と `AI_LIMIT` はログイン中のユーザー ID ごとに独立して集計する。Cloudflare の分散カウンターは概算であり、厳密な課金上限には使わない。変更する場合は同じファイルの上限と Worker の境界値テストを一緒に更新する。
 
 ## 申請期間の自動反映
 

@@ -333,6 +333,8 @@ function nextCheck(reason) {
     case "JOB_OVERDUE": return "定期実行の起動履歴と最終成功時刻を確認";
     case "JOB_FAILED": return "直近の失敗・再試行件数とジョブの設定を確認";
     case "AI_NOT_CONFIGURED": return "環境ごとのAI接続設定を確認";
+    case "AI_USER_RATE_LIMITED": return "対象利用者の短時間アクセス集中を確認";
+    case "AI_LIMIT_UNAVAILABLE": return "AI_LIMITバインディングと稼働状況を確認";
     case "AI_UPSTREAM_429": return "Gatewayと提供元の利用上限を確認";
     case "AI_DEADLINE_EXCEEDED":
     case "AI_TRANSPORT":

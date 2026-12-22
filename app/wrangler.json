@@ -15,7 +15,8 @@
     { "name": "AUTH_LIMIT", "namespace_id": "40101", "simple": { "limit": 30, "period": 60 } },
     { "name": "WEB_LIMIT", "namespace_id": "40102", "simple": { "limit": 240, "period": 60 } },
     { "name": "MCP_LIMIT", "namespace_id": "40103", "simple": { "limit": 600, "period": 60 } },
-    { "name": "PUSH_TEST_LIMIT", "namespace_id": "40104", "simple": { "limit": 3, "period": 60 } }
+    { "name": "PUSH_TEST_LIMIT", "namespace_id": "40104", "simple": { "limit": 3, "period": 60 } },
+    { "name": "AI_LIMIT", "namespace_id": "40105", "simple": { "limit": 10, "period": 60 } }
   ],
   "send_email": [{ "name": "EMAIL" }],
   "r2_buckets": [
