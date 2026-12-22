@@ -159,7 +159,14 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(accountPlan.getByText("上限まであと 2 体")).toBeVisible();
   await expect(accountPlan.getByText("上限まであと 10 件")).toBeVisible();
   await expect(accountPlan.getByText("上限まで残り 50 MB")).toBeVisible();
+  const entry = accountPlan.getByRole("button", {name:"プランを選択"});
+  await expect(accountPlan.getByRole("radio")).toHaveCount(0);
+  // Account actions stay disabled until hydration. press() does not wait for enabled.
+  await expect(entry).toBeEnabled();
+  await entry.press("Enter");
   await expect(accountPlan.getByRole("button", { name: "プランを変更" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
   await expect(accountPlan.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Todo を開く" }).click();
@@ -229,7 +236,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(upgradeToPro).toBeVisible();
   await capture(page, "plan-limit-1280");
 
-  // Delete attachment and confirm live storage counter drops back to 0 on reload.
+  // Delete attachment and confirm live storage counter drops back to 0.
   const delAtt = await page.request.delete(`/api/tasks/${task.id}/attachments/${uploaded.id}`, {
     headers: { origin },
   });
@@ -237,8 +244,22 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   const planAfterDelete = await (await page.request.get("/api/account/plan")).json();
   expect(planAfterDelete.usage.attachmentStorageBytes).toBe(0);
 
-  // Upgrade directly Free -> Pro via the top upgrade button; status notice is immediately visible.
+  // Upgrade Free -> Pro via the modal chooser; no PATCH fires until confirmed.
+  const dialog = content.getByRole("dialog", { name: "プランを選択" });
+  let writes = 0;
+  page.on("request", (req) => {
+    if (req.method() === "PATCH" && req.url().endsWith("/api/account/plan")) writes++;
+  });
   await upgradeToPro.click();
+  await expect(dialog.getByRole("radio", { name: /^Pro/ })).toBeChecked();
+  await capture(page, "chooser-1280");
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(upgradeToPro).toBeFocused();
+  await upgradeToPro.click();
+  expect(writes).toBe(0);
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toBe(1);
   const statusNotice = content.getByRole("status");
   await expect(statusNotice).toContainText("「Pro」プランに変更しました。");
   await expect(statusNotice).toBeInViewport();
@@ -250,7 +271,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
   await capture(page, "plan-pro-1280");
 
-  // Fill Pro's 5-agent limit (6th rejected with 429) -> Premium upgrade prompt appears.
+  // Fill Pro's 5-agent limit (6th rejected with 429) -> Premium upgrade prompt opens chooser with Premium selected.
   await registerAgent(page, "Gemini CLI");
   await registerAgent(page, "Review Bot");
   await registerAgent(page, "Docs Bot");
@@ -266,6 +287,9 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   const upgradeToPremium = content.getByRole("button", { name: "Premium プランにアップグレード" });
   await expect(upgradeToPremium).toBeVisible();
   await upgradeToPremium.click();
+  await expect(dialog.getByRole("radio", { name: /^Premium/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
   await expect(content.getByRole("status")).toContainText("「Premium」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
   await expect(content.getByText("5 体 / 10 体")).toBeVisible();
@@ -273,13 +297,15 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByText("上限なし")).toBeVisible();
   await capture(page, "plan-premium-1280");
 
-  // Register 6th agent on Premium, then downgrade Premium -> Free while over limit.
+  // Register 6th agent on Premium, then downgrade Premium -> Free via chooser modal while over limit.
   await registerAgent(page, "QA Bot");
   await page.reload();
   await expect(content.getByText("6 体 / 10 体")).toBeVisible();
-  await content.getByRole("radio", { name: /^無料/ }).check();
-  await expect(content.getByText(/既存データは削除されませんが/)).toBeVisible();
-  await content.getByRole("button", { name: "プランを変更" }).click();
+  await content.getByRole("button", { name: "プランを選択" }).click();
+  await dialog.getByRole("radio", { name: /^無料/ }).check();
+  await expect(dialog.getByText(/既存データは削除されませんが/)).toBeVisible();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
   await expect(content.getByRole("status")).toContainText("「無料」プランに変更しました。");
   await expect(content.getByText("6 体 / 2 体")).toBeVisible();
   await expect(content.getByText("4 体超過中")).toBeVisible();
@@ -319,6 +345,9 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "plan-mobile@example.test");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.evaluate(()=>localStorage.setItem("taka.display.v1",JSON.stringify({theme:"dark",textSize:"largest"})));
+  await page.reload();
   await registerAgent(page, "Codex");
   await registerAgent(page, "Claude Code");
 
@@ -348,7 +377,16 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
     await route.continue();
   });
 
+  const entry = content.getByRole("button",{name:"プランを選択"});
+  await entry.click();
   const proRadio = content.getByRole("radio", { name: /^Pro/ });
+  await proRadio.check();
+  await capture(page,"chooser-390");
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
+  expect(failedOnce).toBe(false);
+  await entry.click();
+  await expect(proRadio).not.toBeChecked();
   await proRadio.check();
   await content.getByRole("button", { name: "プランを変更" }).click();
   await expect(content.getByRole("alert")).toContainText("一時的なエラーです。");
@@ -368,6 +406,11 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(overflow).toBe(false);
+  await entry.click();
+  const chooser = content.getByRole("dialog",{name:"プランを選択"});
+  await expect(chooser).toBeVisible();
+  expect(await chooser.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page,"chooser-320");
   const buttonBox = await content.getByRole("button", { name: "プランを変更" }).boundingBox();
   expect(buttonBox!.height).toBeGreaterThanOrEqual(44);
 });

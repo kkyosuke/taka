@@ -6,6 +6,17 @@ const imageEditor = (() => {
   const number = index => String.fromCodePoint(0x2460 + index);
   const circlesOf = (steps = []) => steps.filter(step => !step.points);
 
+  function memoEntries(histories) {
+    const next = [];
+    histories.forEach((history, image) => {
+      const label = histories.length > 1 ? `画像${image + 1} ` : "";
+      circlesOf(history?.steps).forEach((step, i) => {
+        if (step.memo?.trim()) next.push({ step, prefix:label + number(i) + " " });
+      });
+    });
+    return next;
+  }
+
   // A composer owns only the lines it inserted. Keep other text, including
   // manually numbered instructions, when switching images or removing a mark.
   function notes() {
@@ -43,13 +54,7 @@ const imageEditor = (() => {
     function update(field, histories, { restore = false } = {}) {
       read(field);
       const rows = field.value.split("\n");
-      const next = [];
-      histories.forEach((history, image) => {
-        const label = histories.length > 1 ? `画像${image + 1} ` : "";
-        circlesOf(history?.steps).forEach((step, i) => {
-          if (step.memo?.trim()) next.push({ step, prefix:label + number(i) + " " });
-        });
-      });
+      const next = memoEntries(histories);
       if (!linked.length && !next.length) return;
       const owned = new Set(linked.map(entry => entry.index));
       let at = linked.length ? Math.min(...owned) : rows.length;
@@ -584,5 +589,5 @@ const imageEditor = (() => {
       };
     }
   }
-  return { open, render, summary, notes };
+  return { open, render, summary, notes, memoEntries };
 })();
