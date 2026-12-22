@@ -58,9 +58,23 @@ const files = {
   planPolicy: "src/server/plans/policy.ts",
   planService: "src/server/plans/service.ts",
   intakeRunner: "src/server/intake-runner/runner.ts",
+  seo: "src/shared/seo.ts",
+  robots: "src/app/robots.ts",
+  sitemap: "src/app/sitemap.ts",
+  siteHtml: "../docs/site/index.html",
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["seo", 'siteOrigin = "https://taka.kyosuke.dev"', 'siteOrigin = "http://taka.kyosuke.dev"', "seo"],
+  ["seo", 'indexablePaths = ["/", "/terms", "/privacy"]', 'indexablePaths = ["/", "/terms"]', "seo"],
+  ["seo", '"/admin",', '"/public",', "seo"],
+  ["seo", "historicalVersion ? { robots: noIndexRobots } : {}", "{}", "seo"],
+  ["seo", "index: false,", "index: true,", "seo"],
+  ["robots", "disallow: [...disallowedPaths],", "disallow: [],", "seo"],
+  ["robots", "sitemap: `${siteOrigin}/sitemap.xml`,", "sitemap: undefined,", "seo"],
+  ["sitemap", 'path === "/" ? 1 : 0.4', "0.4", "seo"],
+  ["siteHtml", '<link rel="canonical" href="https://taka.kyosuke.dev/" />', "", "seo"],
+  ["siteHtml", '<meta property="og:image" content="https://taka.kyosuke.dev/ogp.png" />', "", "seo"],
   ["planShared", "overBy > 0", "overBy > 1", "plan"],
   ["planShared", "remaining === 0", "remaining < 0", "plan"],
   ["planShared", "percent >= 80", "percent > 80", "plan"],
@@ -268,7 +282,8 @@ function run(tests) {
 try {
   for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, files.chat, "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
-  cpSync(files.graph, join(dir, files.graph));
+  for (const external of [files.graph, files.siteHtml, "../assets/brand/ogp.png"])
+    cpSync(external, join(dir, external));
   symlinkSync(
     resolve("../node_modules"),
     join(dir, "node_modules"),

@@ -9,6 +9,7 @@ test-results/
 public/brand/
 public/favicon.ico
 public/apple-touch-icon.png
+public/ogp.png
 public/demo/
 .generated/
 next-env.d.ts

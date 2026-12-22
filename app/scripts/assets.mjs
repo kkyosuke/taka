@@ -24,8 +24,8 @@ for (const asset of new Set([
 ])) {
   await copyFile("../assets" + asset, "public" + asset);
 }
-// Browsers may request these files at the site root without reading a link tag.
-const rootIcons = ["favicon.ico", "apple-touch-icon.png"];
+// Browsers and crawlers may request these files at the site root without reading a link tag.
+const rootIcons = ["favicon.ico", "apple-touch-icon.png", "ogp.png"];
 for (const file of rootIcons) {
   await copyFile("../assets/brand/" + file, "public/" + file);
 }
@@ -131,10 +131,9 @@ for (const file of await readdir("../docs/mockups")) {
 }
 // The public sample uses the local mock settings and never enters authenticated mode.
 const template = await readTemplate("../docs/mockups/index.html");
-const demo = template.replace(
-  /(src|href)="([a-z]+\.(?:css|js))"/g,
-  '$1="/demo/$2"',
-);
+const demo = template
+  .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"')
+  .replace("</head>", '<meta name="robots" content="noindex, nofollow" /></head>');
 await writeFile("public/demo/preview.html", demo);
 // The first painted frame and a retry use the same noninteractive shapes.
 function todoSkeletonCard(withStatus) {
@@ -278,7 +277,7 @@ for (const file of ["site.css", "site.js", "courier.svg"]) {
   await copyFile("../docs/site/" + file, "public/site/" + file);
 }
 const site = (await readTemplate("../docs/site/index.html"))
-  .replaceAll('href="https://taka.kyosuke.dev/', 'href="/')
+  .replaceAll('<a href="https://taka.kyosuke.dev/', '<a href="/')
   .replace('"site.css"', '"/site/site.css"')
   .replace('"site.js"', '"/site/site.js"')
   .replace('"./courier.svg"', '"/site/courier.svg"')

@@ -65,6 +65,7 @@ export async function GET(request: Request) {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "private, no-store",
+      ...(page === "board" ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
       // The authenticated detail can compile the pinned, same-origin Jiku WASM only.
       "Content-Security-Policy":
         (page === "board" ? "script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; " : "") +

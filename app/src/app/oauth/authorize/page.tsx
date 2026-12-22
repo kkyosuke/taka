@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { noIndexRobots } from "@/shared/seo";
 import { consentStatus } from "@/server/legal";
 import ConsentPanel from "../../consent/panel";
 import { and, eq, isNull } from "drizzle-orm";
@@ -9,9 +11,10 @@ import { approval, authorization } from "@/server/oauth/protocol";
 import { loginId } from "@/lib/login-id";
 import LoginForm from "../../login-form";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "MCP 接続の許可 | taka",
-  referrer: "same-origin" as const,
+  referrer: "same-origin",
+  robots: noIndexRobots,
 };
 export default async function Authorize({
   searchParams,

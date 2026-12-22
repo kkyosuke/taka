@@ -38,6 +38,11 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
   const png = asset("apple-touch-icon.png");
   assert.equal(png.readUInt32BE(16), 180);
   assert.equal(png.readUInt32BE(20), 180);
+  const ogp = asset("ogp.png");
+  assert.deepEqual(ogp, readFileSync("../assets/brand/ogp.png"));
+  assert.equal(ogp.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.equal(ogp.readUInt32BE(16), 1200);
+  assert.equal(ogp.readUInt32BE(20), 630);
   for (const id of ["hayate", "nagi", "akane"]) {
     const path = id === "hayate" ? "taka.webmanifest" : `brand/taka-${id}.webmanifest`;
     const manifest = JSON.parse(asset(path));
@@ -400,7 +405,21 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const challenge = await check("/.well-known/openai-apps-challenge", 200);
   assert.match(challenge.headers.get("content-type"), /^text\/plain\b/);
   assert.equal(challenge.headers.get("set-cookie"), null);
-  await check("/", 200);
+  const robotsRes = await check("/robots.txt", 200);
+  const robotsText = await robotsRes.text();
+  assert.match(robotsText, /Disallow:\s*\/admin/);
+  assert.match(robotsText, /Disallow:\s*\/api\//);
+  assert.match(robotsText, /Sitemap:\s*https:\/\/taka\.kyosuke\.dev\/sitemap\.xml/);
+  const sitemapRes = await check("/sitemap.xml", 200);
+  const sitemapText = await sitemapRes.text();
+  assert.match(sitemapText, /<loc>https:\/\/taka\.kyosuke\.dev\/<\/loc>/);
+  assert.match(sitemapText, /<loc>https:\/\/taka\.kyosuke\.dev\/terms<\/loc>/);
+  assert.match(sitemapText, /<loc>https:\/\/taka\.kyosuke\.dev\/privacy<\/loc>/);
+  const home = await check("/", 200);
+  assert.equal(home.headers.get("x-robots-tag"), null);
+  const homeHtml = await home.text();
+  assert.ok(homeHtml.includes('<link rel="canonical" href="https://taka.kyosuke.dev/" />'));
+  assert.ok(homeHtml.includes('<meta property="og:image" content="https://taka.kyosuke.dev/ogp.png" />'));
   const login = await check("/login", 200);
   assert.equal(login.headers.get("x-content-type-options"), "nosniff");
   assert.equal(login.headers.get("x-frame-options"), "SAMEORIGIN");
@@ -430,6 +449,8 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.match(await demo.text(), /<video\b[^>]*\bcontrols\b/);
   await check("/api/tasks/board", 403, { headers: { cookie } });
   await accept(initial, ["terms", "privacy"]);
+  const authedBoard = await check("/", 200, { headers: { cookie } });
+  assert.equal(authedBoard.headers.get("x-robots-tag"), "noindex, nofollow");
   const integrations = "/api/account/github";
   const unloaded = await check(integrations, 200, { headers: { cookie } });
   assert.deepEqual(await unloaded.json(), { added: false, status: "unconfigured", login: null });
