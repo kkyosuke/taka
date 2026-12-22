@@ -545,9 +545,11 @@ window.takaBoard = (() => {
     const alert = $("#todo-notices [role=alert]");
     alert.hidden = true;
     const source = location.hash;
+    const board = data?.boardId;
     button.disabled = true;
     try {
       await api("todo-notices", "POST", { taskId, eventId, kind });
+      if (board !== data?.boardId) return;
       const hadFocus = document.activeElement === button || document.activeElement === document.body;
       noticeVersion++;
       renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
@@ -566,7 +568,7 @@ window.takaBoard = (() => {
   let hayatePoll, activeBoardRead, pullRefresh;
   function editingBoard() {
     return sending ||
-      $(".voice-active, #request-editor[open], .work-dialog[open], [data-work-controls] details[open]") ||
+      $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
       $("#cards .outgoing");
   }
@@ -738,6 +740,8 @@ window.takaBoard = (() => {
     choices.append(legend);
     if (buttons.childElementCount) choices.append(buttons);
     form.prepend(choices);
+    if (decisions.request_changes && !row.raw.paused)
+      revisionImages.bind(form, choices, field, row.raw.latestEventId);
     enableVoice(field, choices);
     if (focused !== null)
       Array.from(form.elements.namedItem("reviewDecision"))
@@ -786,6 +790,7 @@ window.takaBoard = (() => {
         version: row.raw.version,
         message,
         ...(decision ? { [decisionKey]: decision } : {}),
+        ...(decision === "request_changes" ? revisionImages.payload(row.raw.latestEventId) : {}),
       });
     } catch (error) {
       const alert = document.createElement("p");
@@ -807,6 +812,7 @@ window.takaBoard = (() => {
       window.takaPulse?.("sent");
       drafts.delete(row.raw.latestEventId);
       reviewDrafts.delete(row.raw.latestEventId);
+      revisionImages.clear(row.raw.latestEventId);
       const { events, ...summary } = result;
       const reply = events.find((e) => e.questionId === row.raw.latestEventId);
       // Reply details omit the board-only occurrence metadata until the next sync.

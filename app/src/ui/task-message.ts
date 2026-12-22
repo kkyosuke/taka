@@ -30,14 +30,20 @@ markdown.renderer.rules.image = (tokens, index) => {
   const token = tokens[index];
   return escape(`![${token.content}](${token.attrGet("src") ?? ""})`);
 };
+// Plain chat and Markdown prose must agree on URL boundaries and safety.
+export function messageUrls(content: string) {
+  return (markdown.linkify.match(content) ?? []).filter(match =>
+    // Do not turn the prefix of a rejected user-info URL into a link.
+    content[match.lastIndex] !== "@" && markdown.validateLink(match.url),
+  );
+}
+
 markdown.renderer.rules.text = (tokens, index, _options, env) => {
   const { content } = tokens[index];
   if (env?.inLink) return escape(content);
   let html = "";
   let start = 0;
-  for (const match of markdown.linkify.match(content) ?? []) {
-    // Do not turn the prefix of a rejected user-info URL into a link.
-    if (content[match.lastIndex] === "@" || !markdown.validateLink(match.url)) continue;
+  for (const match of messageUrls(content)) {
     html += escape(content.slice(start, match.index));
     html += `<a href="${escape(match.url)}" ${linkAttributes}>${escape(match.raw)}</a>`;
     start = match.lastIndex;

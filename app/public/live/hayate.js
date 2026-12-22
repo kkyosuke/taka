@@ -142,18 +142,27 @@ function returnHayate(dialog, flight, home) {
     ...wings.map(([node, transform]) => node.animate([{ transform }, { transform: "rotate(0deg)" }], options))];
 }
 
-// Move the same companion from its rendered (object-fit:contain) position.
-// Keep the large pose for the first beat, then let the conversation rise behind it.
-function enterHayateChat(dialog, section, bird) {
+// Cross the scroll boundary only for the opening and return flights.
+function floatHayate(dialog, sky, target) {
+  const frame = dialog.getBoundingClientRect();
+  dialog.append(sky);
+  sky.style.left = target.left - frame.left + "px";
+  sky.style.top = target.top - frame.top + "px";
+}
+
+function enterHayateChat(dialog, section, sky, current) {
+  const bird = sky.querySelector("img, .ask-bird");
   const form = dialog.querySelector("form");
   const from = bird.getBoundingClientRect();
   const inputTop = form.getBoundingClientRect().top;
   dialog.dataset.conversation = "";
   dialog.classList.add("has-answer");
   section.hidden = false;
-  if (reducedMotion.matches) return;
+  section.scrollTop = section.scrollHeight;
+  if (reducedMotion.matches) return [];
+  floatHayate(dialog, sky, current.getBoundingClientRect());
   const to = bird.getBoundingClientRect();
-  if (!from.width || !from.height || !to.width || !to.height) return;
+  if (!from.width || !from.height || !to.width || !to.height) return [];
   const x = from.left + from.width / 2 - to.left - to.width / 2;
   const y = from.top + from.height / 2 - to.top - to.height / 2;
   const scale = Math.min(from.width / to.width, from.height / to.height);
@@ -174,30 +183,113 @@ function enterHayateChat(dialog, section, bird) {
     { transform:`translateY(${inputTop - form.getBoundingClientRect().top}px)` },
     { transform:"none" },
   ], { id:"hayate-chat-composer", duration:760, easing:"cubic-bezier(.4,0,.2,1)" });
-  // The media query in CSS cannot stop Web Animations already in flight.
-  const transition = [shift, reveal, composer];
-  const stop = () => transition.forEach(animation => animation.cancel());
-  reducedMotion.addEventListener("change", stop, { once: true });
-  Promise.allSettled(transition.map(animation => animation.finished)).then(() =>
-    reducedMotion.removeEventListener("change", stop),
-  );
+  return [shift, reveal, composer];
 }
 
-function showHayateThinking(answer, companion, action = "考えています") {
+// Coordinates relative to the new reply. Stay in the gutter until the
+// previous bubble has cleared, then bank into space beside the question.
+function hayateReplyPath(distance, space) {
+  if (distance <= 0) return [];
+  const bend = Math.min(44, Math.max(0, space));
+  return [
+    { offset:0, x:0, y:-distance, angle:0, star:0 },
+    { offset:.12, x:0, y:-distance - 4, angle:14, star:1 },
+    { offset:.43, x:0, y:-Math.min(78, distance * .7), angle:42, star:.9 },
+    { offset:.61, x:bend, y:-Math.min(51, distance * .46), angle:8, star:.64 },
+    { offset:.78, x:0, y:-Math.min(35, distance * .32), angle:-5, star:0 },
+    { offset:.91, x:0, y:2, angle:0, star:0 },
+    { offset:1, x:0, y:0, angle:0, star:0 },
+  ];
+}
+
+function flyToHayateReply(section, sky, previous, prompt) {
+  if (!previous || reducedMotion.matches) return [];
+  const to = sky.getBoundingClientRect();
+  const distance = Math.min(to.top - previous.getBoundingClientRect().top, section.clientHeight);
+  const path = hayateReplyPath(distance, prompt.getBoundingClientRect().left - to.right - 8);
+  if (!path.length) return [];
+  const duration = 960;
+  const frames = path.map(({offset,x,y}) => ({
+    offset, transform:"translate(" + x + "px," + y + "px)", easing:"ease-in-out",
+  }));
+  const front = sky.querySelector("img, .ask-bird");
+  const profile = sky.querySelector(".ask-profile");
+  const turn = (rest, flying) => path.map(({offset}) => ({
+    offset, opacity:offset >= .12 && offset < .78 ? flying : rest, easing:"steps(1,end)",
+  }));
+  const animations = [
+    sky.animate(frames, {id:"hayate-reply-flight", duration}),
+    front.animate(turn(1,0), duration),
+    profile.animate(turn(0,1), duration),
+    profile.animate(path.map(({offset,angle}) => ({offset,transform:"rotate("+angle+"deg)"})), duration),
+  ];
+  const trail = frames.map((frame,n) => ({ ...frame, opacity:path[n].star }));
+  for (const [i,star] of sky.parentElement.querySelectorAll(".reply-stars i").entries()) {
+    animations.push(star.animate(trail, {duration,delay:55+i*52}));
+  }
+  return animations;
+}
+
+function showHayateThinking(answer, companion, action) {
   const status = document.createElement("div");
   status.className = "hayate-thinking";
-  status.innerHTML = '<img alt="" width="34" height="34"><b></b><i class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
-  status.querySelector("img").src = companion.front;
-  status.querySelector("b").textContent = companion.name + "が" + action;
+  status.innerHTML = '<b></b><i class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
+  if (action) {
+    status.insertAdjacentHTML("afterbegin", '<img alt="" width="34" height="34">');
+    status.querySelector("img").src = companion.front;
+  } else {
+    status.classList.add("pondering");
+  }
+  status.querySelector("b").textContent = companion.name + "が" + (action ?? "考えています");
   answer.replaceChildren(status);
 }
 
 // Keep the complete transcript on screen. Only the current card is interactive.
-function hayateChat(dialog, section, answer) {
+function hayateChat(dialog, section, answer, companion) {
   const past = section.querySelector(".hayate-chat-history");
   const prompt = section.querySelector(".hayate-chat-prompt");
-  const bird = dialog.querySelector(".ask-sky :is(img, .ask-bird)");
-  let prior = "";
+  const photos = document.createElement("div");
+  photos.className = "hayate-chat-images";
+  prompt.after(photos);
+  function showImages(urls) {
+    for (const [i, url] of urls.entries()) {
+      const image = document.createElement("img");
+      image.src = url;
+      image.alt = "送信した画像 " + (i + 1);
+      image.onload = () => { if (follow) bottom(); };
+      photos.append(image);
+    }
+  }
+  const sky = dialog.querySelector(".ask-sky");
+  const current = section.querySelector(".hayate-current");
+  const profile = document.createElement("span");
+  profile.className = "ask-profile";
+  profile.style.backgroundImage = "url(" + companion.profile + ")";
+  sky.append(profile);
+  // Keep just one moving companion, outside the copied answer and its live region.
+  let transition = [];
+  function settle() {
+    for (const animation of transition) animation.cancel();
+    transition = [];
+    if (dialog.open && !section.inert && !current.contains(sky)) {
+      sky.style.left = sky.style.top = "";
+      current.prepend(sky);
+    }
+  }
+  function play(animations) {
+    transition = animations;
+    if (!animations.length) return settle();
+    Promise.allSettled(animations.map(a => a.finished)).then(() => {
+      if (transition === animations) settle();
+    });
+  }
+  function lift() {
+    if (!current.contains(sky)) return;
+    const rect = sky.getBoundingClientRect();
+    settle();
+    floatHayate(dialog, sky, rect);
+  }
+  let prior = false;
   let follow = true;
   const bottom = () => { section.scrollTop = section.scrollHeight; };
   section.addEventListener("scroll", () => {
@@ -205,17 +297,27 @@ function hayateChat(dialog, section, answer) {
   }, { passive: true });
   const changes = new MutationObserver(() => { if (follow) bottom(); });
   changes.observe(answer, { childList: true, subtree: true, characterData: true });
-  dialog.addEventListener("close", () => changes.disconnect(), { once: true });
+  const stopMotion = () => { if (transition.length) settle(); };
+  reducedMotion.addEventListener("change", stopMotion);
+  dialog.addEventListener("close", () => {
+    changes.disconnect();
+    reducedMotion.removeEventListener("change", stopMotion);
+    stopMotion();
+  }, { once: true });
 
   function start(text, retry) {
-    if (!dialog.hasAttribute("data-conversation")) enterHayateChat(dialog, section, bird);
+    stopMotion();
+    let previous;
     if (prior && !retry) {
       const turn = document.createElement("div");
       turn.className = "hayate-chat-turn";
-      turn.append(prompt.cloneNode(true));
+      if (prompt.textContent) turn.append(prompt.cloneNode(true));
+      if (photos.childElementCount) turn.append(photos.cloneNode(true));
       const reply = answer.cloneNode(true);
       reply.className = "hayate-chat-reply";
       reply.removeAttribute("aria-live");
+      const proposal = reply.querySelector("button.hayate-task-row");
+      if (proposal) proposal.replaceWith(proposal.querySelector("strong").textContent);
       // History keeps readable text/links, not stale approval or retry actions.
       reply.querySelectorAll("button, input, textarea, select, dialog, [hidden], [id]").forEach(node => {
         if (node.matches("[id]:not(button,input,textarea,select,[hidden])")) node.removeAttribute("id");
@@ -225,17 +327,23 @@ function hayateChat(dialog, section, answer) {
         node.classList.remove("hayate-answer");
         if (node.getAttribute("role") === "status") node.removeAttribute("role");
       }
-      if (reply.textContent.trim()) turn.append(reply);
+      if (reply.textContent.trim()) {
+        turn.append(reply);
+        previous = reply;
+      }
       past.append(turn);
     }
     answer.replaceChildren();
-    prompt.textContent = text;
-    prior = text;
+    photos.replaceChildren();
+    setChatText(prompt, text);
     delete section.dataset.editing;
     follow = true;
+    if (!prior) play(enterHayateChat(dialog, section, sky, current));
+    else if (!retry) play(flyToHayateReply(section, sky, previous, prompt));
+    prior = true;
     bottom();
   }
-  return { start };
+  return { start, showImages, lift, stopMotion };
 }
 
 // Exists only inside this dialog. Never send the question, response or a task ID.
@@ -369,8 +477,8 @@ async function prepareHayateImage(file, media, name) {
   if (!width || !height || width > 8192 || height > 8192 || width * height > 16000000) throw new Error();
   // Match the existing task attachment API. Resize locally so a typical phone
   // screenshot fits without relaxing server limits or sending the original.
-  const maxBytes = 512 * 1024;
-  const scale = Math.min(1, 2048 / Math.max(width,height), Math.sqrt(1000000 / (width * height)));
+  const maxBytes = attachmentLimits.bytes;
+  const scale = previewScale(width, height);
   const decoded = await createImageBitmap(file);
   try {
     if (file.size <= maxBytes && scale === 1) return { file, media, name };
@@ -396,143 +504,6 @@ async function prepareHayateImage(file, media, name) {
   }
 }
 
-// Work on a canvas copy. The draft changes only after encoding succeeds.
-function openHayateMarkup(original, history, commit) {
-  const { image, prepared } = original;
-  const editor = document.createElement("dialog");
-  editor.className = "hayate-markup";
-  editor.setAttribute("aria-label", "画像に書き込む");
-  editor.innerHTML = `<h2>画像に書き込む</h2>
-    <div class="hayate-markup-tools" role="group" aria-label="描画ツール">
-      <button type="button" aria-label="ペン" aria-pressed="true">${actionIcons.edit}</button>
-      <button type="button" aria-label="丸" aria-pressed="false">${icon("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0")}</button>
-      <button type="button" aria-label="取り消す" disabled>${icon("M9 5l-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2")}</button>
-      <button type="button" aria-label="やり直す" disabled>${icon("M15 5l6 6-6 6M20 11H10a6 6 0 0 0-6 6v2")}</button>
-    </div>
-    <p>指やマウスで線を描けます</p>
-    <canvas aria-label="赤いペンで手描き"></canvas>
-    <p role="alert" hidden></p>
-    <div><button type="button" autofocus>キャンセル</button>
-      <button type="button" disabled>反映</button></div>`;
-  const [pen, circle, undo, redo, cancel, apply] = editor.querySelectorAll("button");
-  const error = editor.querySelector("[role=alert]");
-  const canvas = editor.querySelector("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const ctx = canvas.getContext("2d");
-  ctx.strokeStyle = "#ed2540";
-  ctx.lineWidth = Math.max(2, Math.min(canvas.width, canvas.height) / 80);
-  ctx.lineCap = ctx.lineJoin = "round";
-  // Paths already committed to the draft never change. Only edit new paths.
-  const strokes = [...history.strokes], undone = [...history.undone];
-  let active = null, last, saving = false, round = false;
-  function tool(useCircle) {
-    if (active !== null || saving) return;
-    round = useCircle;
-    pen.setAttribute("aria-pressed", String(!round));
-    circle.setAttribute("aria-pressed", String(round));
-    editor.querySelector("p").textContent = round ? "タップで丸を付け、ドラッグで大きさを指定" : "指やマウスで線を描けます";
-    canvas.setAttribute("aria-label", round ? "赤い丸を描く" : "赤いペンで手描き");
-  }
-  pen.onclick = () => tool(false);
-  circle.onclick = () => tool(true);
-  function drawCircle(radius) {
-    const path = new Path2D();
-    path.arc(...last, Math.max(radius, Math.min(canvas.width,canvas.height) * .075), 0, 2 * Math.PI);
-    strokes[strokes.length - 1] = path;
-    redraw();
-  }
-  function sync() {
-    const busy = saving || active !== null;
-    undo.disabled = busy || !strokes.length;
-    apply.disabled = busy || (strokes.length === history.strokes.length &&
-      strokes.every((path,i) => path === history.strokes[i]));
-    redo.disabled = saving || active !== null || !undone.length;
-  }
-  function redraw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0);
-    for (const stroke of strokes) ctx.stroke(stroke);
-    sync();
-  }
-  function point(event) {
-    const rect = canvas.getBoundingClientRect();
-    return [(event.clientX - rect.left) * canvas.width / rect.width,
-      (event.clientY - rect.top) * canvas.height / rect.height];
-  }
-  // Keep a drawn gesture from suppressing the next tap as a fling.
-  canvas.addEventListener("touchstart", event => event.preventDefault(), { passive:false });
-  canvas.onpointerdown = event => {
-    if (saving || active !== null || event.button !== 0 || !event.isPrimary) return;
-    canvas.setPointerCapture(event.pointerId);
-    active = event.pointerId;
-    const path = new Path2D();
-    const [x, y] = point(event);
-    last = [x, y];
-    path.moveTo(x, y);
-    path.lineTo(x + .01, y);
-    strokes.push(path);
-    if (round) return drawCircle(0);
-    ctx.stroke(path);
-    sync();
-  };
-  canvas.onpointermove = event => {
-    if (event.pointerId !== active) return;
-    const next = point(event);
-    if (round) return drawCircle(Math.hypot(next[0] - last[0], next[1] - last[1]));
-    strokes.at(-1).lineTo(...next);
-    ctx.beginPath();
-    ctx.moveTo(...last);
-    ctx.lineTo(...next);
-    ctx.stroke();
-    last = next;
-  };
-  canvas.onpointerup = event => {
-    if (event.pointerId !== active) return;
-    active = null;
-    undone.length = 0;
-    redraw();
-  };
-  canvas.onlostpointercapture = canvas.onpointercancel = event => {
-    if (event.pointerId !== active) return;
-    active = null;
-    strokes.pop();
-    redraw();
-  };
-  undo.onclick = () => { undone.push(strokes.pop()); redraw(); };
-  redo.onclick = () => { strokes.push(undone.pop()); redraw(); };
-  cancel.onclick = () => editor.close();
-  editor.onclose = () => editor.remove();
-  apply.onclick = async () => {
-    saving = true;
-    sync();
-    try {
-      if (!strokes.length) {
-        commit(prepared, original.url, {strokes,undone});
-        editor.close();
-        return;
-      }
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, prepared.media, .92));
-      if (!blob || blob.type !== prepared.media) throw new Error();
-      const file = new File([blob], prepared.name, { type:blob.type });
-      const next = await prepareHayateImage(file, file.type, file.name);
-      const url = await hayatePreviewUrl(next);
-      if (!editor.open) return;
-      commit(next, url, {strokes,undone});
-      editor.close();
-    } catch {
-      error.textContent = "反映できませんでした。元の画像は変更されていません。";
-      error.hidden = false;
-      saving = false;
-      sync();
-    }
-  };
-  redraw();
-  document.body.append(editor);
-  editor.showModal();
-  return editor;
-}
-
 function hayatePreviewUrl({ file, media }) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -542,7 +513,8 @@ function hayatePreviewUrl({ file, media }) {
   });
 }
 
-// Private image drafts: only the explicitly confirmed task can receive these files.
+// New images go with one user message. Keep the same prepared files locally
+// for the separate, explicitly confirmed task upload and its retry path.
 function hayateAttachmentDraft(form) {
   const select = form.querySelector(".hayate-attach-input");
   const pick = form.querySelector(".hayate-attach-button");
@@ -550,17 +522,26 @@ function hayateAttachmentDraft(form) {
   const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
+  const notes = imageEditor.notes();
   let locked = false, closed = false, editor, duplicate;
+  function fail(message = "") {
+    error.textContent = message;
+    error.hidden = !message;
+  }
+  // A sent image stays available for the proposal, but is never sent to chat twice.
+  const limit = 3;
+  const visible = () => items.filter(item => !item.row.hidden);
   const counter = document.createElement("span");
   counter.className = "hayate-attach-count";
   counter.hidden = true;
   pick.append(counter);
   function position() {
-    counter.hidden = items.length < 2;
+    const drafts = visible();
+    counter.hidden = drafts.length < 2;
     if (counter.hidden) return;
     const right = list.getBoundingClientRect().right;
-    const index = items.findLastIndex(item => item.row.getBoundingClientRect().right <= right+1);
-    counter.textContent = Math.max(1,index+1) + "/" + items.length;
+    const index = drafts.findLastIndex(item => item.row.getBoundingClientRect().right <= right+1);
+    counter.textContent = Math.max(1,index+1) + "/" + drafts.length;
   }
   list.addEventListener("scroll",position,{passive:true});
   function revealLast() {
@@ -592,11 +573,23 @@ function hayateAttachmentDraft(form) {
       dialog.showModal();
     });
   }
-  function fail(message = "") {
-    error.textContent = message;
-    error.hidden = !message;
+  function candidates() {
+    const drafts = visible();
+    const slots = limit - drafts.length;
+    const previous = slots ? items.filter(item => item.row.hidden).slice(-slots) : [];
+    return [...previous, ...drafts];
   }
-  const attached = () => items.filter(item => item.included);
+  const attached = () => candidates().filter(item => item.included);
+  const pending = () => attached().filter(item => !item.sent && !item.attempted);
+  function syncNotes() {
+    if (!closed && !locked) notes.update(field, pending().map(item => item.history), { restore:true });
+  }
+  function syncList() {
+    syncNotes();
+    list.hidden = items.every(item => item.row.hidden);
+    revealLast();
+    changed();
+  }
   const changed = () => form.dispatchEvent(new Event("hayate:attachments"));
   function setIncluded(item, included) {
     item.included = included;
@@ -607,16 +600,24 @@ function hayateAttachmentDraft(form) {
     item.toggle.toggleAttribute("data-draft", !included);
     item.caption.innerHTML = (included ? actionIcons.close : actionIcons.add) + (included ? "外す" : "追加");
   }
+  // Selecting, removing or failing to decode a new image must not evict one
+  // already sent. Only commit the three choices when the user takes action.
+  function keepCandidates() {
+    const retained = candidates();
+    for (const item of items.filter(entry => !retained.includes(entry))) remove(item);
+  }
   function deferAll() {
-    for (const item of items) setIncluded(item, false);
-    changed();
+    keepCandidates();
+    for (const item of items) {
+      setIncluded(item, false);
+      item.row.hidden = false;
+    }
+    syncList();
   }
   function remove(item) {
     items.splice(items.indexOf(item), 1);
     item.row.remove();
-    list.hidden = !items.length;
-    revealLast();
-    changed();
+    syncList();
   }
   function lock(flag) {
     locked = pick.disabled = flag;
@@ -626,20 +627,21 @@ function hayateAttachmentDraft(form) {
       item.edit.disabled = flag || !item.loaded || item.attempted;
     }
   }
-  let additions = Promise.resolve(), pending = 0;
+  // Queue selections so a second paste cannot bypass the duplicate or three-image checks.
+  let additions = Promise.resolve(), preparing = 0;
   function add(files) {
     if (!files.length || locked || closed) return;
-    pending++;
+    preparing++;
     changed();
     additions = additions.then(() => prepareFiles(files)).catch(() => {
       if (!closed) fail("画像を読み込めませんでした。");
-    }).finally(() => { pending--; changed(); });
+    }).finally(() => { preparing--; changed(); });
   }
   async function prepareFiles(files) {
-    if (locked || closed) return;
+    if (closed || locked) return;
     fail();
     for (const file of files) {
-      if (items.length === 3) {
+      if (visible().length >= limit) {
         fail("一度に添付できる画像は3枚までです。");
         break;
       }
@@ -655,19 +657,20 @@ function hayateAttachmentDraft(form) {
       const digest = await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
       if (closed || locked) return;
       const fingerprint = new Uint8Array(digest).join("-");
-      const match = items.find(item=>item.fingerprint === fingerprint);
+      const match = visible().find(item=>item.fingerprint === fingerprint);
       if (match && await match.ready && items.includes(match)) {
         if (closed || locked) return;
         if (!await confirmDuplicate(match)) continue;
         if (closed || locked) return;
       }
       const row = document.createElement("li");
-      let image = document.createElement("img");
+      const image = document.createElement("img");
       image.alt = "";
       const name = document.createElement("span");
       name.textContent = pickedName;
       const button = document.createElement("button");
       button.type = "button";
+      button.className = "hayate-remove-image";
       button.innerHTML = actionIcons.close;
       button.setAttribute("aria-label", pickedName + " を添付から外す");
       const edit = document.createElement("button");
@@ -689,19 +692,17 @@ function hayateAttachmentDraft(form) {
       toggle.onclick = () => {
         if (closed || locked) return;
         setIncluded(item, !item.included);
+        syncNotes();
         changed();
         toggle.focus({ preventScroll:true });
       };
-      let history = {strokes:[],undone:[]}, original;
+      // Reopen against the first prepared image to avoid baking edits into later edits.
+      let original;
       function preview(prepared, url) {
-        if (!original) original = {image,prepared,url};
-        else if (image === original.image) {
-          // Keep the decoded original separate from the flattened thumbnail.
-          image = new Image();
-          image.alt = "";
-          original.image.replaceWith(image);
-        }
+        item.url = url;
+        item.sent = false;
         name.textContent = filename.textContent = prepared.name;
+        edit.title = prepared.name;
         thumbnail.src = url;
         setIncluded(item, item.included);
         edit.setAttribute("aria-label", prepared.name + " に書き込む");
@@ -713,16 +714,34 @@ function hayateAttachmentDraft(form) {
           edit.disabled = locked || item.attempted;
         };
         image.src = url;
-        edit.onclick = () => {
-          edit.focus({ preventScroll:true });
-          editor = openHayateMarkup(original, history, (next, nextUrl, nextHistory) => {
-            if (closed || locked || !row.isConnected) return;
-            history = nextHistory;
-            item.ready = Promise.resolve(next);
-            preview(next, nextUrl);
-          });
-        };
       }
+      edit.onclick = () => {
+        edit.focus({ preventScroll:true });
+        notes.read(field);
+        const dialog = imageEditor.open({
+          name:original.prepared.name, source:original.url, history:item.history, initialTool:"pen",
+          async apply({ canvas, history:updated }) {
+            let { prepared, url } = original;
+            if (updated.steps.length) {
+              const blob = await new Promise(resolve => canvas.toBlob(resolve, prepared.media, .92));
+              if (!blob || blob.type !== prepared.media) throw new Error();
+              const file = new File([blob], prepared.name, { type:blob.type });
+              prepared = await prepareHayateImage(file, file.type, file.name);
+              url = await hayatePreviewUrl(prepared);
+            }
+            if (!dialog.open || closed || locked || item.attempted || !row.isConnected) return false;
+            const active = candidates().filter(entry => entry === item || (entry.included && !entry.sent && !entry.attempted));
+            notes.update(field, active.map(entry => entry === item ? updated : entry.history));
+            item.history = updated;
+            item.ready = Promise.resolve(prepared);
+            setIncluded(item, true);
+            preview(prepared, url);
+            changed();
+          },
+        });
+        editor = dialog;
+        dialog.addEventListener("close", () => { if (editor === dialog) editor = null; }, { once:true });
+      };
       button.onclick = () => {
         if (locked) return;
         remove(item);
@@ -737,6 +756,7 @@ function hayateAttachmentDraft(form) {
       item.ready = prepareHayateImage(file, media, pickedName).then(async prepared => {
         const url = await hayatePreviewUrl(prepared);
         if (closed || !row.isConnected) return null;
+        original = { prepared, url };
         preview(prepared, url);
         return prepared;
       }).catch(() => {
@@ -747,6 +767,7 @@ function hayateAttachmentDraft(form) {
         return null;
       });
     }
+    syncNotes();
     changed();
   }
   pick.onclick = () => select.click();
@@ -772,14 +793,36 @@ function hayateAttachmentDraft(form) {
     }));
   });
   return {
-    busy: () => pending > 0,
-    hasDraft: () => items.length > 0 || pending > 0,
+    busy: () => preparing > 0,
+    hasDraft: () => preparing > 0 || visible().length > 0,
+    pending,
+    async message(selected) {
+      return Promise.all(selected.map(async item => {
+        const prepared = await item.ready;
+        if (!prepared || !items.includes(item) || !item.included || closed) throw new Error();
+        return { mimeType:prepared.media, data:item.url.split(",")[1] };
+      }));
+    },
+    sent(selected, tool) {
+      notes.forget();
+      if (selected.length) keepCandidates();
+      for (const item of selected) {
+        item.sent = true;
+        item.row.hidden = true;
+      }
+      // Images from a separate conversation topic need explicit selection on a later task.
+      if (tool !== "propose_task" && tool !== "ask_user") {
+        for (const item of items) if (item.row.hidden) setIncluded(item, false);
+      }
+      syncList();
+    },
     count: () => attached().length,
-    choices: () => items.map(item => item.toggle),
+    choices: () => candidates().map(item => item.toggle),
     deferAll,
     lock,
     close() { closed = true; editor?.close(); duplicate?.close(); },
     async save(taskId, current) {
+      keepCandidates();
       for (const item of attached()) {
         if (!current()) return;
         const prepared = await item.ready;
@@ -787,21 +830,100 @@ function hayateAttachmentDraft(form) {
         if (!prepared) throw new Error("画像を読み込めませんでした。添付を外すか選び直してください。");
         // A lost response may already have saved these bytes under this retry ID.
         item.attempted = true;
-        const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
-          method:"POST",
-          headers:{
-            "Content-Type":prepared.media,
-            "X-Attachment-Name":encodeURIComponent(prepared.name),
-            "X-Attachment-Retry-Id":item.id, "X-Attachment-Share":"assigned",
-          },
-          body:prepared.file,
-        });
-        const payload = await response.json().catch(() => null);
-        if (!response.ok || !payload?.id) throw new Error(payload?.error || "画像を保存できませんでした。");
-        if (current()) remove(item);
+        try {
+          const response = await fetch("/api/tasks/" + encodeURIComponent(taskId) + "/attachments", {
+            method:"POST",
+            headers:{
+              "Content-Type":prepared.media,
+              "X-Attachment-Name":encodeURIComponent(prepared.name),
+              "X-Attachment-Retry-Id":item.id, "X-Attachment-Share":"assigned",
+            },
+            body:prepared.file,
+          });
+          const payload = await response.json().catch(() => null);
+          if (!response.ok || !payload?.id) throw new Error(payload?.error || "画像を保存できませんでした。");
+          if (current()) remove(item);
+        } catch (error) {
+          // A retry should expose the failed draft, without flashing it on success.
+          if (current()) {
+            item.row.hidden = false;
+            syncList();
+          }
+          throw error;
+        }
       }
     },
   };
+}
+
+function crossesAskPull(distance, height) {
+  return distance >= Math.min(120, height * .16);
+}
+
+// Only the non-interactive part of the phone header owns this gesture.
+function bindAskPull(dialog, available, release) {
+  const header = dialog.querySelector("header");
+  const screen = matchMedia("(max-width:600px)");
+  const events = new AbortController();
+  let drag, motion;
+  function settle(close = false) {
+    const distance = drag?.distance;
+    drag = null;
+    dialog.style.removeProperty("translate");
+    if (!distance) return;
+    const target = close ? window.innerHeight : 0;
+    if (reducedMotion.matches) {
+      if (close) dialog.close();
+      return;
+    }
+    motion = dialog.animate([{ translate:"0 " + distance + "px" }, { translate:"0 " + target + "px" }],
+      { duration:close ? 210 : 170, fill:close ? "forwards" : "none", easing:"cubic-bezier(.2,.7,.25,1)" });
+    motion.onfinish = () => {
+      if (close) dialog.close();
+      else motion = null;
+    };
+  }
+  document.addEventListener("pointerdown", event => {
+    if (drag) settle();
+    if (event.pointerType !== "touch" || !event.isPrimary || !screen.matches ||
+        !header.contains(event.target) || event.target.closest("button, details, a") ||
+        event.clientX < 28 || event.clientX > innerWidth - 28 || !available()) return;
+    // Pick up a returning sheet at its painted offset. Only the new stroke
+    // counts toward dismissal, so tapping a moving handle cannot close it.
+    let offset = 0;
+    if (motion) {
+      offset = Math.max(0, dialog.getBoundingClientRect().top - dialog.offsetTop);
+      motion.onfinish = null;
+      motion.cancel();
+      motion = null;
+      dialog.style.translate = "0 " + offset + "px";
+    }
+    header.setPointerCapture(event.pointerId);
+    drag = { id:event.pointerId, x:event.clientX, y:event.clientY, offset, distance:offset, moving:false };
+  }, { capture:true, signal:events.signal });
+  header.onpointermove = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = Math.abs(event.clientX - drag.x);
+    const dy = event.clientY - drag.y;
+    if (!drag.moving && Math.hypot(dx, dy) < 6) return;
+    if (!available() || (!drag.moving && dy <= dx)) return settle();
+    drag.moving = true;
+    drag.distance = Math.max(0, drag.offset + dy);
+    dialog.style.translate = "0 " + drag.distance + "px";
+  };
+  header.onpointerup = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!screen.matches || !available() || !crossesAskPull(drag.distance - drag.offset, innerHeight)) return settle();
+    release(settle);
+  };
+  header.onpointercancel = header.onlostpointercapture = event => {
+    if (event.pointerId === drag?.id) settle();
+  };
+  dialog.addEventListener("close", event => {
+    if (event.target !== dialog) return;
+    events.abort();
+    motion?.cancel();
+  });
 }
 
 function openHayate(orb = null) {
@@ -820,11 +942,11 @@ function openHayate(orb = null) {
     <header>
       <details class="ask-data-info">
         <summary aria-label="送信データについて" title="送信データについて">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.4M12 16.5h.01"/></svg>
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、開いている画面名、会話（長い場合は要約）、必要に応じて関連するタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。添付ファイルは送信しません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -842,7 +964,10 @@ function openHayate(orb = null) {
     <section hidden tabindex="0" aria-label="会話の履歴">
       <div class="hayate-chat-history"></div>
       <p class="hayate-chat-prompt"></p>
-      <div class="hayate-answer" aria-live="polite"></div>
+      <div class="hayate-current">
+        <div class="reply-stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="hayate-answer" aria-live="polite"></div>
+      </div>
     </section>
     <form>
       <ul class="hayate-attach-list" aria-label="添付する画像" hidden></ul>
@@ -851,8 +976,8 @@ function openHayate(orb = null) {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
       <label class="ask-message">
-        <textarea required rows="3" maxlength="10000" aria-label="${companion.name}へのメッセージ"
-          enterkeyhint="send" autocomplete="off" placeholder="メッセージ"></textarea>
+        <textarea rows="2" maxlength="10000" aria-label="${companion.name}へのメッセージ"
+          enterkeyhint="enter" autocomplete="off" placeholder="メッセージ"></textarea>
       </label>
       ${projectChoiceMarkup("hayate")}
       <button type="submit" aria-label="質問する" disabled>
@@ -885,9 +1010,10 @@ function openHayate(orb = null) {
   const attachments = hayateAttachmentDraft(form);
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
-  const chat = hayateChat(dialog, section, answer);
-  if (orb) submit.removeAttribute("aria-label");
-  submit.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10 22 2l-8 20-3-9ZM11 13 22 2"/></svg>送信`;
+  const chat = hayateChat(dialog, section, answer, companion);
+  if (orb) submit.setAttribute("aria-label", "送信");
+  submit.title = "送信（Ctrl / ⌘ + Enter）";
+  submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   const close = () => dialog.close();
   let flight = [];
   let returning = false;
@@ -898,9 +1024,9 @@ function openHayate(orb = null) {
     generation++;
     form.inert = section.inert = true;
     if (fromScene || dialog.hasAttribute("data-conversation")) {
-      // The chat header is much smaller than the opening pose. Keep the
-      // current transform even when the user closes during the first send.
+      // Leave the scroll container before returning to the orb.
       field.blur();
+      chat.lift();
       const home = fromScene ? todoHayateOrigin(dialog) : orb.querySelector(".bird").getBoundingClientRect();
       const shift = dialog.getAnimations({ subtree: true }).filter(a => a.id.startsWith("hayate-chat-"));
       flight = returnHayate(dialog, [...flight, ...shift], home);
@@ -915,7 +1041,7 @@ function openHayate(orb = null) {
   function requestDismiss(proceed = dismiss) {
     if (!dialog.open || returning || dialog.querySelector(".draft-discard[open]")) return;
     if (!hasDraft()) return proceed();
-    confirmDraftDiscard(dialog,"下書きを破棄しますか？",proceed);
+    confirmDraftDiscard(dialog, "下書きを破棄しますか？", proceed);
   }
   dialog.querySelector("header button").onclick = () => requestDismiss();
   dialog.oncancel = event => {
@@ -924,15 +1050,52 @@ function openHayate(orb = null) {
   };
   enableVoice(field, form);
   submit.before(form.querySelector(".voice-button"));
-  form.addEventListener("hayate:attachments",syncSubmit);
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
-  function syncSubmit() {
-    submit.disabled = sending || attachments.busy() || field.readOnly || composing || !field.value.trim();
+  bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing &&
+    !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, [aria-expanded=true]") &&
+    !document.querySelector("dialog[open]:not(.hayate-ask)"), settle => {
+      if (hasDraft()) {
+        settle();
+        requestDismiss();
+        return;
+      }
+      returning = true;
+      generation++;
+      form.inert = section.inert = true;
+      settle(true);
+    });
+  // Leave one line of breathing room. CSS caps the height on short viewports.
+  function fitMessage() {
+    if (!field.value) {
+      field.style.removeProperty("height");
+      return;
+    }
+    const scroll = field.scrollTop;
+    field.style.height = "0px";
+    const css = getComputedStyle(field);
+    const content = field.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+    const lines = Math.max(1, Math.round(content / parseFloat(css.lineHeight)));
+    field.style.height = lines === 1 ? "" : "calc(" + field.scrollHeight + "px + 1lh)";
+    field.scrollTop = scroll;
   }
+  let fieldWidth = 0;
+  const measure = new ResizeObserver(() => {
+    if (fieldWidth === field.clientWidth) return;
+    fieldWidth = field.clientWidth;
+    fitMessage();
+  });
+  measure.observe(field);
+  dialog.addEventListener("close", () => measure.disconnect(), { once:true });
+  function syncSubmit() {
+    fitMessage();
+    submit.disabled = sending || attachments.busy() || field.readOnly || composing || (!field.value.trim() && !attachments.pending().length);
+  }
+  form.addEventListener("hayate:attachments", syncSubmit);
   field.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
+        event.isComposing || composing || event.keyCode === 229) return;
     event.preventDefault();
     if (!submit.disabled && !form.inert) form.requestSubmit();
   });
@@ -945,7 +1108,7 @@ function openHayate(orb = null) {
     syncSubmit();
   });
   let generation = 0;
-  let question = "";
+  let question;
   let summary, focus;
   const history = [];
   const conversationId = crypto.randomUUID();
@@ -967,7 +1130,7 @@ function openHayate(orb = null) {
     quick.clear();
     if (result.tool === "ask_user") {
       const prompt = document.createElement("p");
-      prompt.textContent = result.question;
+      setChatText(prompt, result.question);
       answer.append(prompt);
       turn.answer = [result.question, ...(result.options ?? [])].join("\n");
       const choices = document.createElement("div");
@@ -992,7 +1155,7 @@ function openHayate(orb = null) {
     if (result.answer) {
       const text = document.createElement("div");
       text.className = "hayate-text";
-      text.textContent = result.answer;
+      setChatText(text, result.answer);
       answer.append(text);
       turn.answer = result.answer;
     }
@@ -1003,9 +1166,10 @@ function openHayate(orb = null) {
     }
     const heading = document.createElement("h3");
     heading.textContent = view.label + "　" + view.total + "件";
-    if (view.filter.by === "morning") answer.append("おはようございます！");
-    answer.append(heading);
-    const lines = [heading.textContent];
+    if (!result.answer && view.filter.by === "morning") answer.append("おはようございます！");
+    const compact = result.answer && view.tool === "search_tasks" && !view.filter.explain && !view.offset;
+    if (!compact) answer.append(heading);
+    const lines = compact ? [] : [heading.textContent];
     const labels = view.filter.by === "status" ? statusLabels : view.filter.by === "priority" ? priorityLabels : null;
     for (const {label,count} of view.counts) {
       const row = document.createElement("div");
@@ -1016,9 +1180,9 @@ function openHayate(orb = null) {
     }
     if (view.label === "昨夜の完了" || view.filter.by === "morning")
       answer.append("昨夜は前日18時〜今日6時（日本時間）");
-    if (!view.total) answer.append("該当するタスクはありません。");
+    if (!view.total && !result.answer) answer.append("該当するタスクはありません。");
     if (view.moreGroups) answer.append("内訳は先頭50組を表示しています。");
-    if (view.more || view.offset) {
+    if ((view.more || view.offset) && (view.items.length || !result.answer)) {
       const range = document.createElement("p");
       range.textContent = view.items.length
         ? `${view.offset+1}〜${view.offset+view.items.length}件目を表示` + (view.more ? "。「続き」で次の一覧を確認できます。" : "")
@@ -1045,9 +1209,12 @@ function openHayate(orb = null) {
   syncSubmit();
   field.oninput = () => {
     generation++;
-    question = "";
+    question = undefined;
     if (!field.value) delete field.dataset.dictated;
-    if (answer.querySelector(".hayate-thinking")) answer.replaceChildren();
+    if (answer.querySelector(".hayate-thinking")) {
+      chat.stopMotion();
+      answer.replaceChildren();
+    }
     const preview = answer.querySelector("button.hayate-task-row");
     if (preview) {
       preview.disabled = !!field.value.trim();
@@ -1065,7 +1232,8 @@ function openHayate(orb = null) {
     event.preventDefault();
     if (sending || attachments.busy() || composing || form.inert || field.readOnly) return;
     const text = field.value.trim();
-    if (!text) return field.focus();
+    const selected = attachments.pending();
+    if (!text && !selected.length) return field.focus();
     const retry = text === question;
     question = text;
     const ticket = ++generation;
@@ -1074,9 +1242,7 @@ function openHayate(orb = null) {
       projectPicker.close();
       selectedProject = projectPicker.value();
       if (selectedProject.id) {
-        const label = document.createElement("span");
-        label.textContent = selectedProject.name;
-        projectContext.append(selectedProject.badge.cloneNode(true),label);
+        projectContext.replaceChildren(selectedProject.makeIcon(), selectedProject.name);
         projectContext.title = selectedProject.name;
         dialog.querySelector(".ask-data-info-panel").insertAdjacentHTML("beforeend",
           "<p>プロジェクトを変えるには、この相談を閉じて新しく始めてください。</p>");
@@ -1107,26 +1273,36 @@ function openHayate(orb = null) {
     field.value = "";
     syncSubmit();
     showHayateThinking(answer, companion);
+    attachments.lock(true);
+    let preparing = true;
     try {
+      const images = await attachments.message(selected);
+      if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
+      preparing = false;
       const result = await liveBoard.api("ask", "POST", {
+        ...(images.length ? { images } : {}),
         question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
-      if (ticket !== generation || !dialog.open || liveBoard.boardId() !== board) return;
-      const turn = { question: text, answer: "" };
+      if (!dialog.open || liveBoard.boardId() !== board) return;
+      chat.showImages(selected.map(item => item.url));
+      attachments.sent(selected, ticket === generation ? result.tool : undefined);
+      if (ticket !== generation) return;
+      const turn = { question: text || "（画像のみ）", answer: "" };
       showResult(result, turn);
       if (result.memory) {
         summary = result.memory.summary;
         history.splice(0, result.memory.consumed);
       }
       history.push(turn);
-      question = "";
+      question = undefined;
     } catch (error) {
       if (ticket === generation && dialog.open) {
         field.value = text;
         syncSubmit();
-        answer.textContent = "回答を取得できませんでした。もう一度お試しください。";
+        answer.textContent = preparing ? "画像を読み込めませんでした。選び直してください。"
+          : "回答を取得できませんでした。もう一度お試しください。";
         if (error?.receipt) {
           const code = document.createElement("small");
           code.textContent = "お問い合わせ番号　" + error.receipt;
@@ -1143,6 +1319,7 @@ function openHayate(orb = null) {
         }
       }
     } finally {
+      attachments.lock(false);
       sending = false;
       syncSubmit();
     }
@@ -1212,6 +1389,8 @@ function openHayate(orb = null) {
     dialog.remove();
     window.takaTodoFlight?.resumeLoading();
   };
+  // Native dialog focus restoration needs a focusable origin even on touch.
+  if (orb) orb.closest("a")?.focus({ preventScroll:true });
   dialog.showModal();
   const snapshot = liveBoard.overview();
   if (snapshot) showProjects(snapshot);

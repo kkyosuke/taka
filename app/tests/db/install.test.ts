@@ -7,6 +7,15 @@ import { PNG } from "pngjs";
 import { installMode } from "../../public/live/install.js";
 import { launchImages } from "../../scripts/launch-images.mjs";
 import { catalog } from "../../src/ui/companions.ts";
+import { homeLaunch } from "../../src/ui/home-screen.ts";
+
+test("起動先は通常起動と4つのショートカットだけを引き継ぐ", () => {
+  assert.deepEqual(homeLaunch("home"), {query:"?launch=home",entry:"?launch=home#todo"});
+  for (const key of ["ask", "create", "reply", "today"])
+    assert.deepEqual(homeLaunch(key), {query:"?launch=" + key,entry:"?launch=" + key});
+  for (const key of ["", "todos", "ask#tasks", "//other.test", ["today"], "__proto__", undefined])
+    assert.equal(homeLaunch(key), undefined);
+});
 
 test("手動追加できるブラウザではメニューに合わせて案内し、利用できる場合だけ追加確認を優先する", () => {
   for (const [ua, mode] of [
@@ -59,6 +68,23 @@ for (const [id, color, crown, visor] of [
     assert.equal(manifest.display, "standalone");
     assert.equal(manifest.start_url, "/?launch=home");
     assert.equal(manifest.scope, "/");
+    const companion = { hayate:"ハヤテ", nagi:"ナギ", akane:"アカネ" }[id];
+    const shortcuts = [
+      [companion + "に聞く", "ask", id],
+      ["タスクを追加", "create", "create"],
+      ["返信・承認する", "reply", "reply"],
+      ["今日の予定", "today", "today"],
+    ];
+    assert.deepEqual(manifest.shortcuts, shortcuts.map(([name, action, file]) => ({
+      name, url: "/?launch=" + action,
+      icons: [{ src: "/brand/shortcut-" + file + ".png", sizes: "96x96", type: "image/png" }],
+    })));
+    // Common icons are generated once, alongside the default manifest.
+    for (const shortcut of id === "hayate" ? manifest.shortcuts : manifest.shortcuts.slice(0, 1)) {
+      const image = PNG.sync.read(readFileSync(out + shortcut.icons[0].src));
+      assert.deepEqual([image.width, image.height], [96, 96]);
+      assert.ok(image.data.some((v,i) => i % 4 === 3 && v === 255));
+    }
     assert.deepEqual(
       manifest.icons.map((icon: { sizes: string }) => icon.sizes),
       ["192x192", "512x512"],

@@ -30,7 +30,7 @@ test("音声を追記し、返信と依頼は送信前に編集できる", async
   await hayate.getByRole("button", { name: "音声入力" }).click();
   await expect(hayate.getByRole("textbox")).toHaveValue("公開します");
   await hayate.getByRole("textbox").fill("公開前にリンクを確認して");
-  await hayate.getByRole("textbox").press("Enter");
+  await hayate.getByRole("textbox").press("Control+Enter");
   await confirmAsk(hayate);
   await openProposal(hayate);
   await expect(hayate.getByRole("button", { name: "タスクを作成" })).toBeVisible();

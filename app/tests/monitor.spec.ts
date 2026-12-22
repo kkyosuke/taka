@@ -17,7 +17,7 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
   const dialog=page.locator(".hayate-ask");
   await dialog.getByRole("textbox").fill("今から何を始めよう？");
   const answer=page.waitForResponse(r=>r.url().endsWith("/api/tasks/ask"));
-  await dialog.getByRole("textbox").press("Enter");
+  await dialog.getByRole("textbox").press("Control+Enter");
   const response=await answer;
   expect(response.status()).toBe(503);
   const id=response.headers()["x-taka-trace"];
@@ -64,7 +64,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   const dialog=page.locator(".hayate-ask");
   const ask=async(text:string)=>{
     await dialog.getByRole("textbox").fill(text);
-    await dialog.getByRole("textbox").press("Enter");
+    await dialog.getByRole("textbox").press("Control+Enter");
     await confirmAsk(dialog);
   };
   await ask("こんにちは！");
@@ -134,7 +134,7 @@ test("相談と担当振り分けの概算を単価から別々に試算する",
     const response=await route.fetch();
     const json=await response.json();
     json.data.performance=["ask","intake"].map((channel,i)=>({
-      channel,version:"gemini-flash-lite-latest / prompt 1",n:12,p50:500,p95:4000,
+      channel,version:"gemini-4-hydrogen / prompt 1",n:12,p50:500,p95:4000,
       usage:{measured:10,input:100000*(i+1),output:10000},
     }));
     await route.fulfill({response,json});

@@ -12,15 +12,22 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  chat: "public/live/hayate.js",
+  noteEditor: "public/live/image-editor.js",
+  revisionGuard: "drizzle/0049_revision_pen.sql",
+  attachments: "src/server/attachments/service.ts",
   reasons: "public/live/reasons.js",
   graph: "../docs/mockups/dependencygraph.js",
   evaluation: "scripts/ai-eval/run.ts",
   transport: "scripts/ai-eval/gemini.ts",
   grading: "scripts/ai-eval/cases.ts",
+  report: "scripts/ai-eval/summary.ts",
   pricing: "scripts/ai-eval/cost.ts",
+  model: "src/server/ai-usage.ts",
   legal: "src/server/legal.ts",
   groups: "src/shared/hayate-groups.ts",
   tools: "src/server/tasks/hayate-tools.ts",
+  images: "src/server/tasks/hayate-images.ts",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
   inbox: "src/server/tasks/inbox.ts",
@@ -31,6 +38,7 @@ const files = {
   diagnostic: "src/server/tasks/ask.ts",
   service: "src/server/tasks/service.ts",
   schedules: "src/server/schedules/service.ts",
+  notices: "src/server/tasks/todo-notices.ts",
   questions: "src/server/tasks/questions.ts",
   filters: "src/server/tasks/filters.ts",
   queries: "src/server/db/queries.ts",
@@ -47,6 +55,20 @@ const files = {
 const cases = [
   ["schedules", "nextRun([...revisions,draft],now)", "nextRun([draft],now)", "schedules"],
   ["schedules", "skippedMonth:skippedMonth(draft,now,nextRunAt)", "skippedMonth:null", "schedules"],
+  ["notices", "if (input.read === false)", "if (false)", "schema"],
+  ["chat", "Math.min(44, Math.max(0, space))", "44", "hayate"],
+  ["chat", "if (distance <= 0) return [];", "if (distance < 0) return [];", "hayate"],
+  ["noteEditor", "0x2460 + index", "0x2460", "image-notes"],
+  ["noteEditor", "!owned.has(i)", "true", "image-notes"],
+  ["noteEditor", "rows.filter(identical).length < previous.filter(identical).length", "false", "image-notes"],
+  ["noteEditor", "histories.length > 1", "false", "image-notes"],
+  ["noteEditor", "value.length > limit", "value.length > limit + 1", "image-notes"],
+  ["revisionGuard", "a.shared=1", "1", "revision-image"],
+  ["attachments", "total > attachmentLimits.points", "total > attachmentLimits.points + 1", "revision-image"],
+  ["attachments", "inRange(point[1], marks.height)", "inRange(point[1], marks.width)", "revision-image"],
+  ["attachments", "marks.width !== size.width", "false", "revision-image"],
+  ["service", "attachmentScope(actor, id),", "undefined,", "revision-image"],
+  ["service", "reply?.reviewDecision !== \"request_changes\"", "false", "revision-image"],
   ["reasons", ".repeat(done)", ".repeat(1)", "reasons"],
   ["reasons", ".repeat(total - done)", ".repeat(total)", "reasons"],
   ["inbox", "${task.scheduledAt} <= ${cutoff}", "${task.scheduledAt} < ${cutoff}", "pending-actions"],
@@ -86,6 +108,9 @@ const cases = [
   ["evaluation", 'table !== "daily_stat"', 'false', "ai-eval"],
   ["transport", "samples.length >= maxCalls", "samples.length > maxCalls", "ai-eval"],
   ["transport", "body.includes(foreignMarker)", "false", "ai-eval"],
+  ["model", "gemini-4-hydrogen", "gemini-flash-lite-latest", "ai-eval"],
+  ["model", 'thinkingLevel: "LOW"', 'thinkingLevel: "HIGH"', "ai-eval"],
+  ["pricing", "cache: 0.075", "cache: 0.03", "ai-eval"],
   ["pricing", "usage.input - cached + tool", "usage.input + tool", "ai-eval"],
   ["pricing", "(sample.output + sample.thoughts) * rate.output", "sample.output * rate.output", "ai-eval"],
   ["pricing", "priced < calls", "false", "ai-eval"],
@@ -102,6 +127,21 @@ const cases = [
   ["tools", 'actor.boardId, session, q,', 'actor.boardId, q,', "hayate-tools"],
   ["tools", '[t.id,t.version,t.latestEventId]', '[t.id]', "hayate-tools"],
   ["tools", 'total: matches.length', 'total: page.length', "hayate-tools"],
+  ["tools", 'declarations.filter(d => enabled.includes(d.name))', 'declarations', "hayate-tools"],
+  ["tools", "if (cached) return cached;", "if (false) return cached;", "hayate-tools"],
+  ["tools", '...selected.map(d => guidance[d.name])', '...declarations.map(d => guidance[d.name])', "hayate-tools"],
+  ["diagnostic", 'const chatTools = selectHayateTools();', 'const chatTools = selectHayateTools(["ask_user","propose_task"]);', "hayate-tools"],
+  ["diagnostic", '|| !tools.allows(calls[0].name)', '', "hayate-tools"],
+  ["diagnostic", 'if (!question && call.name !== "ask_user")', 'if (false)', "hayate-tools"],
+  ["diagnostic", 'if (!tools.allows("ask_user")) return;', '', "hayate-tools"],
+  ["diagnostic", 'compress ? summaryPrefix : tools.prefix', 'tools.prefix', "hayate-tools"],
+  ["report", 'sample.cached > 0', 'sample.cached >= 0', "ai-eval"],
+  ["diagnostic", 'userText(question, focus), ...images', 'userText(question, focus)', "hayate-tools"],
+  ["diagnostic", 'userText(turn.question)', 'userText(question)', "hayate-tools"],
+  ["diagnostic", 'policies.some(p => !p.acceptedAt)', 'false', "hayate-tools"],
+  ["diagnostic", 'answer: tool.message, view', 'view', "hayate-tools"],
+  ["images", 'raw.length > maxImages', 'false', "hayate-tools"],
+  ["images", 'fields(image, "mimeType", "data");', '', "hayate-tools"],
   ["diagnostic", 'if (input.consent !== true)', 'if (false)', "tasks"],
   ["metrics","body.consent!==true","false","monitor"],
   ["metrics","!feedbackValues.includes(outcome)","false","monitor"],
@@ -166,7 +206,7 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.reasons, "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, files.chat, "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
   cpSync(files.graph, join(dir, files.graph));
   symlinkSync(

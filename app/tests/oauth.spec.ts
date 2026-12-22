@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { capture } from "./workflow";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
@@ -178,17 +178,35 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   ).toBe(200);
 });
 
-test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ MCP を利用できる", async ({
-  page,
-}) => {
+const chatGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
+const review = "https://platform.openai.com/apps-manage/oauth";
+
+test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ MCP を利用できる", async ({ page }) => {
   await login(page, "hosted@example.test");
+  await hostedFlow(page, chatGPT, review);
+});
+
+test("OpenAI の申請用 URL で動的登録から MCP 接続・解除までを行える", async ({ page }) => {
+  await login(page, "review-oauth@example.test");
+  await hostedFlow(page, review, chatGPT);
+});
+
+test("ChatGPT の接続 ID 付き URL で動的登録・更新でき、別の ID ではコードを交換できない", async ({ page }) => {
+  await login(page, "connector-oauth@example.test");
+  await hostedFlow(
+    page,
+    "https://chatgpt.com/connector/oauth/ExampleAbC12",
+    "https://chatgpt.com/connector/oauth/ExampleAbC13",
+  );
+});
+
+async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
   const api = page.request;
   const origin = new URL(page.url()).origin;
   const metadata = await (
     await api.get("/.well-known/oauth-authorization-server")
   ).json();
   expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
-  const redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect";
   const registration = await api.post(metadata.registration_endpoint, {
     data: {
       client_name: "ChatGPT",
@@ -222,7 +240,7 @@ test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ M
           string
         >,
     );
-  // Inspect the 303 locally. Never send a test authorization code to ChatGPT.
+  // Inspect the 303 locally. Never send test codes to either external host.
   async function consent(decision: string) {
     const res = await api.post("/oauth/consent", {
       headers: { origin },
@@ -254,6 +272,7 @@ test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ M
   expect((await token({ ...exchange, client_secret: "bad" })).status()).toBe(
     400,
   );
+  expect((await token({ ...exchange, redirect_uri: otherUri })).status()).toBe(400);
   const first = await (await token(exchange)).json();
   const fresh = await (
     await token({
@@ -297,4 +316,4 @@ test("ChatGPT の HTTPS 戻り先へ iss と state を返し、許可時のみ M
   expect((await call()).status()).toBe(200);
   expect((await revoke(client_secret)).status()).toBe(200);
   expect((await call()).status()).toBe(401);
-});
+}

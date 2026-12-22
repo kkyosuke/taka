@@ -6,6 +6,7 @@ const rates = new Map([
   ["gemini-2.5-flash-lite", { input: 0.10, cache: 0.01, output: 0.40 }],
   ["gemini-3.1-flash-lite", { input: 0.25, cache: 0.025, output: 1.50 }],
   ["gemini-3.5-flash-lite", { input: 0.30, cache: 0.03, output: 2.50 }],
+  ["gemini-4-hydrogen", { input: 1.50, cache: 0.075, output: 7.50 }],
 ]);
 const latest = "gemini-3.5-flash-lite";
 

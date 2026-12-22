@@ -21,7 +21,7 @@ function structuredReportHtml(report, fallback, renderMessage) {
   const links = (report.links ?? []).map(({ url, label }) => {
     const parsed = URL.parse(url);
     return parsed?.protocol === "https:" && !parsed.username && !parsed.password
-      ? withPullRequestIcons(`<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>`) : "";
+      ? withMessageLinkIcons(`<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)} ↗</a></li>`) : "";
   }).filter(Boolean);
   return `<div class="structured-report">
     <p class="structured-summary">${escapeHtml(report.summary)}</p>
@@ -132,7 +132,7 @@ async function openTask(row, origin) {
     const url = task.artifactUrl && URL.parse(task.artifactUrl);
     const result = completed
       ? `<div class="w-caption">結果の要約</div><div class="w-text task-message">${structuredReportHtml(task.structuredReport, task.message, renderMessage)}</div>
-      ${url?.protocol === "https:" ? withPullRequestIcons(`<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>`) : ""}`
+      ${url?.protocol === "https:" ? withMessageLinkIcons(`<a class="artifact" href="${escapeHtml(url.href)}" rel="noopener noreferrer" target="_blank">成果物を開く ↗</a>`) : ""}`
       : "";
     const waiting = task.requestUpdatedAt && task.status === "pending";
     const description = structuredBriefHtml(task.structuredBrief, task.description, renderMessage);
@@ -221,6 +221,10 @@ async function openTask(row, origin) {
     else bindAttachments(task);
     bindFollowups(task);
     bindDrafts(dialog);
+    for (const button of dialog.querySelectorAll("[data-revision-id]")) {
+      const request = task.events.find(e => e.id === button.dataset.revisionId);
+      button.onclick = () => revisionImages.view(task.id, request.revisionImage);
+    }
     if (restoreToggle) dialog.querySelector(workToggle)?.focus({ preventScroll: true });
   } catch {
     if (request !== detailRequest || hash !== location.hash) return;
@@ -754,7 +758,8 @@ function revisionHistory(events) {
     ${rounds.map(({question,request,result},i) => `<section>
       <strong>${i+1}回目　${formatTime(request.occurredAt)}</strong>
       <p>${escapeHtml(question?.body)}</p>
-      <div><p><b>修正依頼</b>${escapeHtml(request.body || "メモなし")}</p>
+      <div><p><b>修正依頼</b>${escapeHtml(request.body || "メモなし")}${request.revisionImage ?
+        `<button type="button" class="detail-utility-action revision-view" data-revision-id="${escapeHtml(request.id)}">書き込みを見る（${imageEditor.summary(request.revisionImage.marks)}）　${escapeHtml(request.revisionImage.name)}</button>` : ""}</p>
       <p><b>その後の報告</b>${escapeHtml(result?.body || "報告待ち")}</p></div></section>`).join("")}
     </details>`;
 }

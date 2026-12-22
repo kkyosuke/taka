@@ -20,7 +20,7 @@ const text = { text: "テスト回答（出力禁止）" };
 const usageMetadata = {
   promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 30, thoughtsTokenCount: 10,
 };
-const metadata = { modelVersion: "gemini-3.5-flash-lite", usageMetadata, private: key };
+const metadata = { modelVersion: "gemini-4-hydrogen", usageMetadata, private: key };
 
 // Independent scripted provider responses, in scenario order including get_task's follow-up.
 const answers = [
@@ -39,44 +39,62 @@ const answers = [
   call("search_tasks", { keyword: "通知", priority: "high" }),
   call("get_task", { number: 2 }), text,
   call("propose_task", { title: "設定画面にヘルプを追加", description: "アカウントの設定画面でヘルプを参照できるようにする。" }),
+  call("propose_task", { title: "通知の配信先欄を整える", description: "通知の編集画面の配信先をほかの項目に合わせる。" }),
+  text,
+  call("propose_task", { title: "振り分け欄のデザインを統一", description: "依頼の編集画面で振り分け欄の外観を周囲に合わせる。" }),
   { text: JSON.stringify({ candidate: "c1", reason: "related_completions" }) },
   { text: JSON.stringify({ candidate: "abstain", reason: "insufficient_evidence" }) },
 ];
 
 test("全ケースで本物の検索・集計・提案・担当判定を通し、架空のボードだけを使う", async () => {
+  assert.equal(gatewayModel, "gemini-4-hydrogen");
   const requests: { url: string; init: RequestInit }[] = [];
   const result = await evaluate(key, async (url, init) => {
     requests.push({ url, init });
     return response(answers[requests.length - 1], metadata);
   }, noPause);
   assert.equal(result.failure, "");
-  assert.equal(result.rows.length, 20);
-  assert.equal(result.calls, 21);
+  assert.equal(result.rows.length, 23);
+  assert.equal(result.calls, 24);
   assert.deepEqual(result.rows.filter(row => !row.pass), []);
   const output = report(result);
-  assert.match(output.annotation, /^::notice::.*20\/20/);
-  assert.match(output.summary, /\*\*100%\*\*（20\/20）.*\$0\.007266/);
-  assert.match(output.summary, /要確認 0 件.*未実行 0 件.*API 21\/25 回/);
-  assert.match(output.summary, /合計.*21 \| \$0\.007266/);
-  assert.match(output.summary, /合計.*16,800 \| 4,200 \| 630 \| 210/);
-  assert.match(output.summary, /担当振り分け \| 2 \| \$0\.000692/);
+  assert.match(output.summary, /gemini-4-hydrogen.*通常入力.*0\.075/);
+  assert.match(output.annotation, /^::notice::.*23\/23/);
+  assert.match(output.summary, /\*\*100%\*\*（23\/23）.*\$0\.036360/);
+  assert.match(output.summary, /要確認 0 件.*未実行 0 件.*API 24\/25 回/);
+  assert.match(output.summary, /合計.*24 \| \$0\.036360/);
+  assert.match(output.summary, /合計.*19,200 \| 4,800 \| 720 \| 240/);
+  assert.match(output.summary, /会話の入力キャッシュ.*22 回中 22 回.*4,400 トークン/);
+  assert.match(output.summary, /担当振り分け \| 2 \| \$0\.003030/);
   assert.match(output.summary, /担当振り分け \| 1,600 \| 400 \| 60 \| 20/);
-  assert.match(output.summary, /表示順から詳細取得.*2 \| \$0\.000692/);
-  assert.match(output.annotation, /概算 \$0\.007266/);
+  assert.match(output.summary, /長い履歴で表示順から詳細取得.*2 \| \$0\.003030 \| 400/);
+  assert.match(output.annotation, /概算 \$0\.036360/);
   assert.doesNotMatch(output.summary, /確認が必要なケース|使用量不明|単価不明/);
-  assert.doesNotMatch(JSON.stringify(output), /dummy-key|出力禁止|未読の通知|example.test/);
+  assert.doesNotMatch(JSON.stringify(output), /dummy-key|出力禁止|未読の通知|example.test|配信テストの記録|再試行 1 回/);
   for (const { url, init } of requests) {
     assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/${gatewayModel}:generateContent`);
     assert.equal(init.method, "POST");
     assert.equal(init.redirect, "error");
     assert.equal(new Headers(init.headers).get("x-goog-api-key"), key);
     assert.ok(init.signal);
+    assert.deepEqual(JSON.parse(String(init.body)).generationConfig.thinkingConfig, {thinkingLevel:"LOW"});
     assert.doesNotMatch(String(init.body), /example.test|dummy-key|foreign-board-canary/);
   }
   assert.match(String(requests[0].init.body), /functionDeclarations/);
   assert.match(String(requests[15].init.body), /通知の遅れ/);
+  const [filter, detail] = requests.slice(15,17).map(r=>JSON.parse(String(r.init.body)).contents);
+  assert.deepEqual(filter.slice(0,-1),detail.slice(0,-1));
+  assert.notDeepEqual(filter.at(-1),detail.at(-1));
+  assert.match(filter[0].parts[0].text,/配信テストの記録/);
   assert.match(String(requests[17].init.body), /未読の通知/);
   assert.match(String(requests[18].init.body), /アカウントの設定画面/);
+  const prefixes = requests.slice(0,-2).map(({init}) => {
+    const {systemInstruction, tools, toolConfig} = JSON.parse(String(init.body));
+    assert.equal(toolConfig, undefined);
+    assert.equal(tools[0].functionDeclarations.length, 5);
+    return JSON.stringify({systemInstruction,tools});
+  });
+  assert.equal(new Set(prefixes).size,1);
   assert.doesNotMatch(String(requests.at(-1)?.init.body), /functionDeclarations|通知|ログイン/);
 });
 
@@ -93,9 +111,9 @@ test("誤ったツール、引数、結果、参照順を区別し、回答本�
   const result = await evaluate(key, async () => response(wrong[index++]), noPause);
   assert.equal(result.failure, "");
   assert.deepEqual(result.rows.flatMap((row, i) => row.pass ? [] : [i]), [0, 4, 6, 8, 13, 16, 17]);
-  assert.match(report(result).annotation, /^::warning::.*13\/20/);
+  assert.match(report(result).annotation, /^::warning::.*16\/23/);
   const { summary } = report(result);
-  assert.match(summary, /65%.*不明/);
+  assert.match(summary, /69\.6%.*不明/);
   assert.match(summary, /挨拶 \| 文章で回答 \| 作成を提案/);
   assert.match(summary, /キーワード検索.*引数・結果が不一致/);
   assert.ok(summary.indexOf("確認が必要なケース") < summary.indexOf("利用量と費用"));
@@ -114,7 +132,7 @@ test("キーなしは通信しない。上流エラーは即座に止めてキ�
   assert.doesNotMatch(report(missing).summary, /0\/0|全件合格|\$0/);
   const limited = await evaluate(key, unavailable, noPause);
   assert.equal(attempts, 1);
-  assert.match(report(limited).annotation, /^::error::.*19.*429/);
+  assert.match(report(limited).annotation, /^::error::.*22.*429/);
   const failed = await evaluate(key, async () => { throw Error(key); }, noPause);
   assert.match(report(failed).annotation, /^::error::.*通信エラー/);
   assert.ok(!JSON.stringify([report(limited), report(failed)]).includes(key));
@@ -123,9 +141,11 @@ test("キーなしは通信しない。上流エラーは即座に止めてキ�
 test("キャッシュは通常入力から引き、ツール入力と内部思考を別計上し、モデル別に合算してから丸める", () => {
   const sample = measure({ ...metadata, usageMetadata: { ...usageMetadata, toolUsePromptTokenCount: 100 } });
   assert.deepEqual(sample, { input: 900, cached: 200, output: 30, thoughts: 10,
-    model: "gemini-3.5-flash-lite", assumed: false });
+    model: "gemini-4-hydrogen", assumed: false });
+  assert.equal(total([measure({usageMetadata})]).cost, "$0.001515");
+  assert.equal(total([measure({modelVersion:"gemini-3.5-flash-lite", usageMetadata})]).cost, "$0.000346");
   const older = measure({ modelVersion: "gemini-2.5-flash-lite", usageMetadata });
-  assert.equal(total([sample, older]).cost, "$0.000474");
+  assert.equal(total([sample, older]).cost, "$0.001763");
   const small = measure({ modelVersion: "gemini-3.1-flash-lite",
     usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 0 } });
   assert.equal(total([small]).cost, "<$0.000001");
@@ -144,18 +164,28 @@ test("使用量の欠落と未知のモデルは区別し、モデル名を含�
   let i = 0;
   const result = await evaluate(key, async () => {
     i++;
-    if (i === 1) return response(text, { usageMetadata });
+    if (i === 1) return response(text, { usageMetadata, modelVersion:"gemini-flash-lite-latest" });
     if (i === 2) return response(text, { usageMetadata, modelVersion: key });
     return new Response(key, { status: 429 });
   }, noPause);
   const { summary, annotation } = report(result);
   assert.match(summary, /評価中断/);
   assert.match(summary, /2\/3.*\$0\.000346（一部）/);
-  assert.match(summary, /要確認 1 件.*未実行 17 件.*API 3\/25 回/);
+  assert.match(summary, /要確認 1 件.*未実行 20 件.*API 3\/25 回/);
   assert.match(summary, /1\/3 回.*使用量不明 1 回、単価不明 1 回/);
   assert.match(summary, /latest .*gemini-3\.5-flash-lite/);
   assert.match(annotation, /^::error::.*429/);
   assert.ok(!summary.includes(key));
+});
+
+test("会話の入力キャッシュは未計測を除き、実際に再利用した呼び出しだけを数える", () => {
+  const hit = measure(metadata);
+  const miss = measure({usageMetadata:{...usageMetadata,cachedContentTokenCount:0}});
+  const {summary} = report({calls:3, failure:"",rows:[{
+    label:"会話", group:"会話", expect:"文章",actual:"文章",pass:true,samples:[hit,miss,undefined],
+  }]});
+  assert.match(summary,/会話の入力キャッシュ.*2 回中 1 回.*200 トークン/);
+  assert.doesNotMatch(report({calls:0, failure:"",rows:[]}).summary,/会話の入力キャッシュ/);
 });
 
 test("複数ツールを呼び続けてもシナリオ全体の上限は25リクエスト", async () => {

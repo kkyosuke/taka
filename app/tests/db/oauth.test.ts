@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { migrateDomain } from "../../scripts/domain.ts";
+import { POST as registerRequest } from "../../src/app/oauth/register/route.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import {
   authenticateClient,
   authorization,
   random,
-  register,
+  register as registerClient,
   resource,
   targetError,
 } from "../../src/server/oauth/protocol.ts";
@@ -24,6 +25,10 @@ process.env.BETTER_AUTH_URL = "https://taka.example.org";
 process.env.BETTER_AUTH_SECRET = random();
 
 const redirect = "http://127.0.0.1:38123/callback";
+function register(input: Record<string, unknown>) {
+  return registerClient(input).client;
+}
+
 function request() {
   const client = register({ client_name: "Codex", redirect_uris: [redirect] })!;
   const verifier = random();
@@ -184,8 +189,137 @@ test("同時のトークン更新は 1 回だけ成功し、前の許可から�
 });
 
 const chatGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
+const review = "https://platform.openai.com/apps-manage/oauth";
+const connector = "https://chatgpt.com/connector/oauth/";
 
-test("ChatGPT の固定 HTTPS 戻り先だけを許可し、CLI の登録と混在させない", () => {
+test("CLI はループバック URL を 4 件まで登録できる", () => {
+  const urls = [1, 2, 3, 4].map((n) => redirect + n);
+  assert.deepEqual(register({ redirect_uris: urls })?.redirect_uris, urls);
+  assert.equal(register({ redirect_uris: [...urls, redirect] }), null);
+});
+
+test("動的登録の拒否理由は入力値を含めずに記録し、エラーの種類だけを返す", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const post = (body: string) =>
+    registerRequest(
+      new Request("https://taka.example.org/oauth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      }),
+    );
+  const valid = { redirect_uris: [chatGPT], client_name: "Example client" };
+  const res = await post(JSON.stringify(valid));
+  assert.equal(res.status, 201);
+  assert.equal(warn.mock.callCount(), 0);
+  for (const [body, reason, error] of [
+    ["", "request_body", "invalid_request"],
+    ["{", "invalid_json", "invalid_request"],
+    ["null", "metadata", "invalid_client_metadata"],
+    [
+      JSON.stringify({ redirect_uris: chatGPT }),
+      "redirect_count",
+      "invalid_redirect_uri",
+    ],
+    [
+      JSON.stringify({ redirect_uris: [] }),
+      "redirect_count",
+      "invalid_redirect_uri",
+    ],
+    [
+      JSON.stringify({ redirect_uris: [chatGPT + "?key=private"] }),
+      "redirect_uri",
+      "invalid_redirect_uri",
+    ],
+    [
+      JSON.stringify({ redirect_uris: [connector + "private"] }),
+      "redirect_connector_id",
+      "invalid_redirect_uri",
+    ],
+    [
+      JSON.stringify({ redirect_uris: [chatGPT, review] }),
+      "redirect_combination",
+      "invalid_redirect_uri",
+    ],
+    [
+      JSON.stringify({ ...valid, token_endpoint_auth_method: "unsupported" }),
+      "token_endpoint_auth_method",
+      "invalid_client_metadata",
+    ],
+    [
+      JSON.stringify({ ...valid, client_name: "private\nname" }),
+      "client_name",
+      "invalid_client_metadata",
+    ],
+  ]) {
+    warn.mock.resetCalls();
+    const response = await post(body);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [["TAKA_OAUTH_REGISTRATION_REJECTED", reason]],
+    );
+  }
+});
+
+test("ChatGPT の接続ごとの戻り先は登録した ID と state に限定する", () => {
+  const uri = connector + "Ab_cd-EF1234";
+  const other = connector + "ab_cd-EF1234";
+  const { params } = request();
+  params.set("redirect_uri", uri);
+  for (const method of ["none", "client_secret_basic", "client_secret_post"]) {
+    const client = register({
+      redirect_uris: [uri],
+      token_endpoint_auth_method: method,
+    });
+    assert.ok(client);
+    assert.deepEqual(client.redirect_uris, [uri]);
+    assert.equal(client.token_endpoint_auth_method, method);
+    params.set("client_id", client.client_id);
+    params.delete("state");
+    assert.equal(authorization(params), null);
+    params.set("state", "roundtrip");
+    assert.equal(authorization(params)?.redirectUri, uri);
+    for (const alternative of [other, chatGPT, review, redirect]) {
+      const changed = new URLSearchParams(params);
+      changed.set("redirect_uri", alternative);
+      assert.equal(authorization(changed), null);
+    }
+  }
+  for (const otherUri of [other, chatGPT, review, redirect]) {
+    assert.equal(register({ redirect_uris: [uri, otherUri] }), null);
+    assert.equal(register({ redirect_uris: [otherUri, uri] }), null);
+  }
+});
+
+test("ChatGPT の接続 ID の長さ・文字と HTTPS のホスト・パスを検証する", () => {
+  const uri = connector + "A".repeat(12);
+  assert.ok(register({ redirect_uris: [connector + "A".repeat(128)] }));
+  for (const url of [
+    connector,
+    connector + "A".repeat(11),
+    connector + "A".repeat(129),
+    uri + "/",
+    uri + "/other",
+    uri + "?next=other",
+    uri + "#fragment",
+    uri + "%2Fother",
+    uri + "\n",
+    uri.replace("AA", "%41A"),
+    uri.replace("https:", "http:"),
+    uri.replace("chatgpt.com", "example.com"),
+    uri.replace("oauth", "other"),
+    uri.replace(".com", ".com.example.org"),
+    uri.replace(".com", ".com:443"),
+    uri.replace(".com", ".com@other.example"),
+    uri.replace("connector", "unused/../connector"),
+  ]) {
+    assert.equal(register({ redirect_uris: [url] }), null, url);
+  }
+});
+
+test("OpenAI の固定 HTTPS 戻り先を完全一致で許可し、CLI の登録と混在させない", () => {
   for (const url of [
     chatGPT + "/",
     chatGPT + "?next=example.org",
@@ -196,25 +330,49 @@ test("ChatGPT の固定 HTTPS 戻り先だけを許可し、CLI の登録と混�
     chatGPT.replace(".com", ".com@evil.example"),
     chatGPT.replace("connector", "foo/../connector"),
     "https://chatgpt.com/connector/oauth/arbitrary",
+    review + "/",
+    review + "?next=example.org",
+    review + "#fragment",
+    review.replace("https:", "http:"),
+    review.replace(".com", ".com.example.org"),
+    review.replace(".com", ".com@evil.example"),
+    review.replace("apps-manage", "unused/../apps-manage"),
     "https://localhost:8765/callback",
   ]) {
     assert.equal(register({ redirect_uris: [url] }), null, url);
   }
-  assert.equal(register({ redirect_uris: [redirect, chatGPT] }), null);
-  const client = register({
-    client_name: "ChatGPT",
-    redirect_uris: [chatGPT],
-  })!;
-  const { params } = request();
-  params.set("state", "roundtrip");
-  params.set("redirect_uri", chatGPT);
-  assert.equal(authorization(params), null);
-  params.set("client_id", client.client_id);
-  assert.equal(authorization(params)?.redirectUri, chatGPT);
-  params.delete("state");
-  assert.equal(authorization(params), null);
-  params.set("redirect_uri", redirect);
-  assert.equal(authorization(params), null);
+  assert.equal(register({ redirect_uris: [chatGPT, review] }), null);
+  for (const uri of [chatGPT, review]) {
+    assert.equal(register({ redirect_uris: [redirect, uri] }), null);
+    assert.equal(register({ redirect_uris: [uri, redirect] }), null);
+    const client = register({ redirect_uris: [uri] });
+    assert.ok(client, uri);
+    const { params } = request();
+    params.set("state", "roundtrip");
+    params.set("redirect_uri", uri);
+    assert.equal(authorization(params), null);
+    params.set("client_id", client.client_id);
+    assert.equal(authorization(params)?.redirectUri, uri);
+    for (const other of [redirect, uri === chatGPT ? review : chatGPT]) {
+      params.set("redirect_uri", other);
+      assert.equal(authorization(params), null);
+    }
+    params.set("redirect_uri", uri);
+    params.delete("state");
+    assert.equal(authorization(params), null);
+  }
+});
+
+test("申請用の戻り先では公開している3方式だけでクライアントを登録できる", () => {
+  for (const method of ["none", "client_secret_basic", "client_secret_post"]) {
+    const client = register({
+      redirect_uris: [review],
+      token_endpoint_auth_method: method,
+    });
+    assert.equal(client?.token_endpoint_auth_method, method);
+    assert.equal(Boolean(client?.client_secret), method !== "none");
+  }
+  assert.equal(register({ redirect_uris: [review], token_endpoint_auth_method: "unknown" }), null);
 });
 
 test("クライアント認証の方式変更、別の秘密鍵、複数の認証を拒否する", () => {

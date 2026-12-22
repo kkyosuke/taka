@@ -127,6 +127,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 
   :root { --board-night-surface:#182a4a; }
   body:has(> #mobile-sky[data-light=night]) {
+    --github-mark:white;
+    & #cards :is(.todo-question-links,.mine .task-message) { --github-mark:black; }
     --board-sky:linear-gradient(#0a1434,#162d58 61%,#223e68);
     --surface:var(--board-night-surface);
     --edge:#354e76;
@@ -242,7 +244,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #cards .question, & #list .row .question { background:#483922; color:#fff0c7; }
     /* Dialogs inherit from their DOM parent, even in the browser's top layer.
        The companion's full-screen dialog paints its own sky above. */
-    & dialog:not(.hayate-ask) {
+    & dialog:not(.hayate-ask,.image-editor) {
       --muted:var(--soft);
       --line:var(--edge);
       --tint:var(--header-shortcut-tint);

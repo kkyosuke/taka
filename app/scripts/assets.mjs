@@ -53,16 +53,17 @@ const displaySettings = `<form id="display-settings" hidden>
     </select></label>
     <div class="text-size-control">
       <label for="text-size-slider">文字サイズ</label><span id="text-size-current" aria-hidden="true">標準</span>
-      <input id="text-size-slider" name="textSize" type="range" min="1" max="5" step="1" value="2"
+      <input id="text-size-slider" name="textSize" type="range" min="0" max="5" step="1" value="2"
         list="text-size-stops" aria-valuetext="標準" aria-describedby="text-size-help">
       <datalist id="text-size-stops">
+        <option value="0" data-size="tiny" data-scale=".88" label="極小"></option>
         <option value="1" data-size="small" data-scale=".94" label="小さめ"></option>
         <option value="2" data-size="standard" data-scale="1" label="標準"></option>
         <option value="3" data-size="medium" data-scale="1.08" label="やや大きめ"></option>
         <option value="4" data-size="large" data-scale="1.16" label="大きめ"></option>
         <option value="5" data-size="largest" data-scale="1.24" label="最大"></option>
       </datalist>
-      <div class="text-size-endpoints" aria-hidden="true"><span>小さめ</span><span>最大</span></div>
+      <div class="text-size-endpoints" aria-hidden="true"><span>極小</span><span>最大</span></div>
     </div>
     <small id="text-size-help">保存すると、この端末の Todo やタスク一覧・詳細などの文字に反映します。</small>
     <div class="text-size-preview" aria-label="文字サイズのプレビュー">
@@ -219,12 +220,12 @@ ${filterCss}</style>`)
       <script type="module" src="/live/release-notice.js"></script>` : ""}
       <script type="module" src="/live/install.js"></script></head>`,
   )
-  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/live/todo-send-swipe.js"></script><script src="/live/board-tab-swipe.js"></script><script src="/demo/app.js">')
+  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/image-editor.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/live/todo-send-swipe.js"></script><script src="/live/board-tab-swipe.js"></script><script src="/demo/app.js">')
   .replace('<script src="/demo/data.js">', '<script src="/live/board.bundle.js"></script><script src="/live/model.js">')
   .replace("/demo/detail.js", "/live/detail.js")
   .replace(
     '<script src="/live/detail.js">',
-    '<script src="/live/collaboration.js"></script><script src="/live/project-choice.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
+    '<script src="/live/collaboration.js"></script><script src="/live/revision-image.js"></script><script src="/live/project-choice.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
   )
   .replace(
     '<!-- live-request-action -->',
@@ -259,7 +260,7 @@ ${filterCss}</style>`)
   .replace("<body data-authenticated>", () => `<body data-authenticated>
 ${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.bundle.js"></script>`)
   .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />')
-  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><script src="/live/ambience.js" defer></script></head>')
+  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><link rel="stylesheet" href="/live/image-editor.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
     '<script src="/demo/app.js">',
     '<script src="/live/mobile-sky.js"></script><script src="/live/settings-landing.js"></script><script src="/demo/app.js">',

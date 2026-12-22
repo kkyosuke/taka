@@ -63,15 +63,18 @@ test("ハヤテの長い検索結果は4件から全件に開け、次の質問�
   const chat = await openHayate(page);
   const input = chat.getByRole("textbox");
   await input.fill("架空資料を探して");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   const region = chat.getByRole("region", {name:"会話の履歴"});
   await expect(region.getByRole("link")).toHaveCount(4);
+  await expect(region.locator(".hayate-text")).toContainText("「架空資料」に関連するタスクが6件");
+  await expect(region.locator(".hayate-text")).toContainText("どのタスク");
+  await capture(page, "hayate-search-message");
   const more = region.getByText("ほか2件");
   await more.click();
   await expect(region.getByRole("link")).toHaveCount(6);
   await more.click();
   await input.fill("ありがとう");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await expect(chat.locator(".hayate-answer")).toContainText("どういたしまして");
   await capture(page, "search-390");
   await more.click();
@@ -86,6 +89,7 @@ test("定期予定の先行タスクを共通メニューで複数選択し、�
   await page.goto("/?multi-picker#schedules");
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
+  await expect(form.locator(".plan-next")).toContainText(/次回.*09:00/);
   const picker = form.getByRole("combobox",{name:/完了を待つ/});
   await expect(form.locator("select:visible")).toHaveCount(0);
   await picker.click();

@@ -552,3 +552,8 @@ main:has(.legal-form) {
 :is(.profile-icon-sample,#account-controls .account-avatar) > img {
   position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit;
 }
+
+/* Inherited by links, form controls and dialogs. Keep :active and focus-visible. */
+@media (max-width:800px) and (pointer:coarse) {
+  :root { -webkit-tap-highlight-color: transparent; }
+}

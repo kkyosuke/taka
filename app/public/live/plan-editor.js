@@ -164,6 +164,7 @@ function editPlan(plan) {
   for (const input of [f.clock,f.minute]) input.addEventListener("input",preview);
   for (const select of [f.frequency,f.day,f.monthDay,f.enabled]) select?.addEventListener("change",preview);
   box.addEventListener("close",()=>clearTimeout(timer));
+  preview();
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;

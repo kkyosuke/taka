@@ -35,7 +35,7 @@ export default function LoginForm({
       return;
     }
     if (startup) {
-      location.replace("/?launch=home#todo");
+      location.replace("/" + startup.entry);
       return;
     }
     const hash = location.hash;
@@ -328,7 +328,7 @@ export default function LoginForm({
           </button>
         </div>
       ) : oauth ? null : (
-        <a className="link" href={(registering ? "/login" : "/register") + (startup ? "?launch=home#todo" : "")}>
+        <a className="link" href={(registering ? "/login" : "/register") + (startup?.entry ?? "")}>
           {registering ? "ログインに戻る" : "新規登録はこちら"}
         </a>
       )}

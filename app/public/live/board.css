@@ -2630,9 +2630,20 @@ taka-install {
 .request-edit :is(input:not([type=checkbox]), textarea, select, footer button) {
   border-radius:var(--request-control-radius);
 }
+.request-edit .request-plan { min-width:0; grid-template-columns:minmax(0,1fr); }
+.request-edit .request-plan > label { min-width:0; }
+.request-edit :is(.request-unclassified, .prerequisites label) {
+  border:1px solid transparent; border-radius:var(--request-control-radius);
+  padding:8px 10px; cursor:pointer;
+}
 .request-edit .request-unclassified {
   display:flex; align-items:center; gap:9px; min-height:44px; width:100%;
   overflow-wrap:anywhere; font-weight:normal;
+  border-color:var(--field-edge,#becfe7); background:var(--field,#fff);
+  font-size:max(14px, .9em); line-height:1.45; text-wrap:balance;
+}
+.request-edit :is(.request-unclassified, .prerequisites label):has(:checked) {
+  background:var(--header-shortcut-tint,#edf4ff); border-color:var(--accent,#356ee7);
 }
 .request-edit .plan-inputs { grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); }
 .request-edit .plan-inputs > label { display:flex; min-width:0; flex-direction:column; }
@@ -2744,3 +2755,20 @@ dialog.draft-discard,dialog.hayate-duplicate {
   font-size:12px; font-weight:600;
 }
 .plan-summary .meta span:last-child svg { width:15px; height:15px; flex:none; }
+
+.chat-url { display:inline-flex; max-width:100%; overflow-wrap:anywhere; align-items:baseline; }
+:is(a,.chat-url) > svg:is(.github-link,.web-link) {
+  display:inline-block; width:1em; height:1em; margin-inline-end:.25em; flex:none;
+  vertical-align:-.15em; fill:none; stroke:currentColor; stroke-width:2;
+  stroke-linejoin:round; stroke-linecap:round; pointer-events:none;
+}
+/* Keep the Invertocat monochrome on light surfaces and dark chat bubbles. */
+:is(a,.chat-url) > svg.github-link {
+  width:16px; height:16px; fill:var(--github-mark,black); stroke:none;
+}
+.hayate-chat-prompt { --github-mark:white; }
+
+/* Inherited by links, form controls and dialogs. Keep :active and focus-visible. */
+@media (max-width:800px) and (pointer:coarse) {
+  :root { -webkit-tap-highlight-color: transparent; }
+}

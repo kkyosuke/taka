@@ -46,33 +46,47 @@ async function returnPose(page: Page, ms: number) {
   }, ms);
 }
 
-test("一覧からの初回送信中も送信後も、今の大きさと位置からオーブへ帰る", async ({ page }) => {
+test("初回送信中、着地後、返答間の飛行中に今の大きさと位置からオーブへ帰る", async ({ page }) => {
   await setup(page, "orb-chat-return");
   await page.goto("/?orb-chat-return#tasks");
   await pauseQuestion(page);
   const dialog = page.locator(".from-orb");
   const orb = page.locator("nav .home-icon");
-  for (const midShift of [true, false]) {
+  for (const phase of ["opening", "landed", "flying"]) {
     await pressOrb(page);
     await finishQuestion(page);
     await expect(dialog.locator("form")).not.toHaveAttribute("inert");
     const field = dialog.getByRole("textbox");
     await field.fill("判断待ち");
-    await field.press("Enter");
+    await field.press("Control+Enter");
     const bird = dialog.locator(".ask-bird");
-    if (midShift) await bird.evaluate(el => {
+    if (phase === "opening") await bird.evaluate(el => {
       el.getAnimations().find(a => a.id === "hayate-chat-shift")!.currentTime = 310;
     });
-    else await finishQuestion(page);
+    else {
+      await finishQuestion(page);
+      await confirmAsk(dialog);
+      if (phase === "flying") {
+        await field.fill("ありがとう");
+        await field.press("Control+Enter");
+        await confirmAsk(dialog);
+        await dialog.locator(".hayate-current").evaluate(el => {
+          for (const animation of el.getAnimations({subtree:true})) {
+            if (!(animation instanceof CSSAnimation)) animation.currentTime = 580;
+          }
+        });
+        await expect(dialog.locator(".ask-profile")).toHaveCSS("opacity","1");
+      }
+    }
     const before = (await bird.boundingBox())!;
-    if (midShift) expect(before.height).toBeGreaterThan(100);
+    if (phase === "opening") expect(before.height).toBeGreaterThan(100);
     else expect(before.height).toBeCloseTo(46, 0);
     await page.keyboard.press("Escape");
     const start = await returnPose(page, 0);
     expect(start[0]).toBeCloseTo(before.x + before.width / 2, 0);
     expect(start[1]).toBeCloseTo(before.y + before.height / 2, 0);
     expect(start[2]).toBeCloseTo(before.height, 0);
-    if (midShift) await capture(page, "question-return-chat", "allow");
+    if (phase === "opening") await capture(page, "question-return-chat", "allow");
     const home = (await orb.boundingBox())!;
     const end = await returnPose(page, 460);
     expect(end[0]).toBeCloseTo(home.x + home.width / 2, 0);
@@ -171,7 +185,7 @@ test("ドラッグは長押しにならず、動きを減らす設定でも質�
   const dialog = page.locator(".hayate-ask");
   expect(await dialog.evaluate(d => d.getAnimations({subtree:true}).length)).toBe(0);
   await dialog.getByRole("textbox").fill("朝のレポート");
-  await dialog.getByRole("textbox").press("Enter");
+  await dialog.getByRole("textbox").press("Control+Enter");
   await confirmAsk(dialog);
   await expect(dialog.locator(".hayate-answer")).toContainText("おはようございます");
   await page.keyboard.press("Escape");

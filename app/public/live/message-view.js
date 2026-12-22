@@ -1,9 +1,71 @@
-// Only decorate actual GitHub pull requests. Keep the original target and any authored link label.
-function decoratePullRequest(link) {
+/* GitHub Invertocat — @primer/octicons 19.44.0, mark-github-16.svg
+https://github.com/primer/octicons
+MIT License
+
+Copyright (c) 2026 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+const githubMark = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></svg>`;
+
+// Only static paths enter SVG markup. Never request an icon from the destination.
+function messageLinkIcon(url) {
+  const github = url.hostname === "github.com" || url.hostname === "www.github.com";
+  const template = document.createElement("template");
+  template.innerHTML = github
+    ? githubMark
+    : icon("M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19");
+  const svg = template.content.firstElementChild;
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add(github ? "github-link" : "web-link");
+  return svg;
+}
+
+// Hayate messages stay plain text, including when the formatter is unavailable.
+async function setChatText(node, text) {
+  node.textContent = text;
+  if (!/https?:\/\//i.test(text)) return;
+  try {
+    const { messageUrls } = await import("/live/task-message.bundle.js");
+    if (!node.isConnected || node.textContent !== text) return;
+    const fragment = document.createDocumentFragment();
+    let start = 0;
+    for (const match of messageUrls(text)) {
+      const group = document.createElement("bdi");
+      group.className = "chat-url";
+      group.append(messageLinkIcon(new URL(match.url)), match.raw);
+      fragment.append(text.slice(start, match.index), group);
+      start = match.lastIndex;
+    }
+    if (start) node.replaceChildren(fragment, text.slice(start));
+  } catch { /* The original text is already visible. */ }
+}
+
+function decorateMessageLink(link) {
   const url = URL.parse(link.getAttribute("href"));
-  if (url?.origin !== "https://github.com" || url.username || url.password) return;
-  const match = /^\/[\w.-]+\/([\w.-]+)\/pull\/([1-9]\d*)(?:\/(?:files|commits|checks)?)?$/.exec(url.pathname);
-  if (!match) return;
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
+  const match = url.origin === "https://github.com" &&
+    /^\/[\w.-]+\/([\w.-]+)\/pull\/([1-9]\d*)(?:\/(?:files|commits|checks)?)?$/.exec(url.pathname);
+  if (!match) {
+    link.prepend(messageLinkIcon(url));
+    return;
+  }
   const label = link.textContent.trim();
   const plain = /^https?:\/\//i.test(label);
   link.classList.add("github-pr");
@@ -16,11 +78,11 @@ function decoratePullRequest(link) {
   link.insertAdjacentHTML("afterbegin", icon("M6 8v8M14 6h1a3 3 0 0 1 3 3v7M16 3l-3 3 3 3M8.5 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M8.5 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M20.5 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"));
 }
 
-function withPullRequestIcons(html) {
-  if (!/github\.com\//i.test(html)) return html;
+function withMessageLinkIcons(html) {
+  if (!html.includes("<a ")) return html;
   const content = document.createElement("template");
   content.innerHTML = html;
-  content.content.querySelectorAll("a[href]").forEach(decoratePullRequest);
+  content.content.querySelectorAll("a[href]").forEach(decorateMessageLink);
   return content.innerHTML;
 }
 
@@ -29,7 +91,7 @@ async function loadTaskMessageRenderer(values) {
   try {
     const { createTaskMessageRenderer } = await import("/live/task-message.bundle.js");
     const render = await createTaskMessageRenderer(values);
-    return value => withPullRequestIcons(render(value));
+    return value => withMessageLinkIcons(render(value));
   } catch {
     return escapeHtml;
   }

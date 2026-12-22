@@ -5,22 +5,22 @@ import { getProfileIconRevision, profileIconRevision } from "@/server/profile-ic
 import { renderNews } from "@/server/admin/news";
 import { publicNews } from "@/server/admin/read";
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { homeScreen } from "@/ui/home-screen";
+import { homeLaunch, homeScreen } from "@/ui/home-screen";
 import { savedHomeCompanion } from "./startup-companion";
 
 export async function GET(request: Request) {
   const session = await getSession();
   const { searchParams } = new URL(request.url);
   const guide = searchParams.get("view") === "plugins";
-  const launch = !guide && searchParams.get("launch") === "home";
-  if (!session && launch) redirect("/login?launch=home#todo");
+  const launch = !guide && homeLaunch(searchParams.get("launch"));
+  if (!session && launch) redirect("/login" + launch.entry);
   const page = session && !guide ? "board" : "site";
   if (
     session &&
     !guide &&
     !(await accepted(getTaskDatabase(), { userId: session.user.id }))
   )
-    redirect(launch ? "/consent?launch=home" : "/consent");
+    redirect(launch ? "/consent" + launch.query : "/consent");
   let html = pages[page];
   if (launch && page === "board") {
     html = html

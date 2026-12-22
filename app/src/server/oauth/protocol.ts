@@ -71,17 +71,28 @@ export function equal(value: string, expected: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-// RFC 9207 lets ChatGPT use its stable redirect. Never accept a host wildcard.
-const chatGptRedirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+const fixedRedirects = new Set([
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+  "https://platform.openai.com/apps-manage/oauth",
+]);
+const connectorPrefix = "https://chatgpt.com/connector/oauth/";
+function hostedRedirect(value: string) {
+  // Check the raw URL before normalization. A connector ID is one path segment.
+  return (
+    fixedRedirects.has(value) ||
+    (value.startsWith(connectorPrefix) &&
+      /^[A-Za-z0-9_-]{12,128}$/.test(value.slice(connectorPrefix.length)))
+  );
+}
 export const clientMethods = [
   "none",
   "client_secret_post",
   "client_secret_basic",
 ];
 function callback(value: unknown): value is string {
-  if (value === chatGptRedirect) return true;
+  if (typeof value !== "string") return false;
+  if (hostedRedirect(value)) return true;
   if (
-    typeof value !== "string" ||
     value.length > 256 ||
     !/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}\/[\w./~-]*$/.test(
       value,
@@ -95,26 +106,45 @@ function callback(value: unknown): value is string {
   }
 }
 
+// Only fixed categories may reach the registration log, never client metadata.
+export type RegistrationRejection =
+  | "redirect_count"
+  | "redirect_uri"
+  | "redirect_connector_id"
+  | "redirect_combination"
+  | "token_endpoint_auth_method"
+  | "client_name";
+
+function rejected(reason: RegistrationRejection) {
+  const error = reason.startsWith("redirect_")
+    ? "invalid_redirect_uri"
+    : "invalid_client_metadata";
+  return { client: null, error, reason };
+}
+
 // The signed client ID binds the redirect list and authentication method.
 export function register(input: Record<string, unknown>) {
   const urls = input.redirect_uris;
-  if (
-    !Array.isArray(urls) ||
-    !urls.length ||
-    urls.length > 4 ||
-    !urls.every(callback)
-  )
-    return null;
-  // Keep public native registrations compatible. Never mix loopback and hosted
-  // redirects in a single registration, even with the same client_name.
-  const hosted = urls.includes(chatGptRedirect);
-  if (hosted && urls.length !== 1) return null;
+  if (!Array.isArray(urls) || !urls.length || urls.length > 4)
+    return rejected("redirect_count");
+  if (!urls.every(callback)) {
+    const invalidId = urls.some(
+      (uri) =>
+        typeof uri === "string" &&
+        uri.startsWith(connectorPrefix) &&
+        !hostedRedirect(uri),
+    );
+    return rejected(invalidId ? "redirect_connector_id" : "redirect_uri");
+  }
+  // Bind a hosted client to one callback, separate from other hosts and CLI.
+  if (urls.length !== 1 && urls.some(hostedRedirect))
+    return rejected("redirect_combination");
   const method =
     input.token_endpoint_auth_method === undefined
       ? "none"
       : input.token_endpoint_auth_method;
   if (typeof method !== "string" || !clientMethods.includes(method))
-    return null;
+    return rejected("token_endpoint_auth_method");
   const name = input.client_name ?? "MCP";
   if (
     typeof name !== "string" ||
@@ -122,12 +152,12 @@ export function register(input: Record<string, unknown>) {
     name.length > 80 ||
     /[\p{Cc}\p{Cf}]/u.test(name)
   )
-    return null;
+    return rejected("client_name");
   const payload = Buffer.from(
     JSON.stringify({ urls, name, method, nonce: random() }),
   ).toString("base64url");
   const client_id = payload + "." + sign("client", payload);
-  return {
+  const client = {
     client_id,
     ...(method === "none"
       ? {}
@@ -142,6 +172,7 @@ export function register(input: Record<string, unknown>) {
     token_endpoint_auth_method: method,
     scope: "mcp",
   };
+  return { client };
 }
 
 function registration(clientId: string) {
@@ -206,7 +237,7 @@ export function authorization(p: URLSearchParams) {
   if (
     !/^[\w-]{43}$/.test(challenge) ||
     !callback(redirect) ||
-    (redirect === chatGptRedirect && !state) ||
+    (hostedRedirect(redirect) && !state) ||
     (state?.length ?? 0) > 1024
   )
     return null;

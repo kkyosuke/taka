@@ -22,6 +22,9 @@ import { agent, agentCredential, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
+import { revisionImage, taskAttachment } from "../db/schema/attachment.ts";
+import { attachmentScope } from "../attachments/access.ts";
+import type { AttachmentBucket } from "../attachments/storage.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
 import { listSchedules } from "../schedules/service.ts";
@@ -221,11 +224,27 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
   const [item] = await listTasks(db, actor, new URLSearchParams(), id);
   if (!item) missing();
   // A concurrent event belongs to the next version, not this snapshot.
-  const events = await db
-    .select()
+  // Use the same live sharing and assignment checks as get_attachment.
+  const history = await db
+    .select({
+      event: taskEvent,
+      attachmentId: taskAttachment.id,
+      name: taskAttachment.name,
+      submittedAt: taskAttachment.submittedAt,
+      marks: revisionImage.marks,
+    })
     .from(taskEvent)
+    .leftJoin(revisionImage, eq(revisionImage.replyId, taskEvent.id))
+    .leftJoin(taskAttachment, and(
+      eq(taskAttachment.id, revisionImage.attachmentId),
+      attachmentScope(actor, id),
+    ))
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
+  const events = history.map(({ event, attachmentId, name, submittedAt, marks }) => ({
+    ...event,
+    ...(attachmentId && marks ? { revisionImage: { attachmentId, name, submittedAt, marks } } : {}),
+  }));
   const [prefs] = item.projectId ? await db.select({ defaults: project.defaults }).from(project)
     .where(and(eq(project.boardId, actor.boardId), eq(project.id, item.projectId))) : [];
   const defaults = prefs?.defaults;
@@ -487,6 +506,7 @@ export async function recordEvent(
   id: string,
   action: string,
   input: Input,
+  bucket?: AttachmentBucket,
 ) {
   if (!Object.hasOwn(actions, action)) missing();
   const kind = actions[action as keyof typeof actions];
@@ -496,7 +516,7 @@ export async function recordEvent(
     "version",
     ...(kind === "claim" ? ["assignedOnly"] : ["message"]),
     ...(!["claim", "reply"].includes(kind) ? ["report"] : []),
-    ...(kind === "reply" ? ["questionId", "reviewDecision", "permissionDecision"] : []),
+    ...(kind === "reply" ? ["questionId", "reviewDecision", "permissionDecision", "revisionImage"] : []),
     ...(kind === "question" ? ["replyOptions", "reviewRequired", "questionType"] : []),
     ...(kind === "complete" ? ["artifactUrl"] : []),
     ...(kind === "progress" || kind === "resume" ? ["nextUpdateMinutes"] : []),
@@ -540,9 +560,17 @@ export async function recordEvent(
   const minutes = input.nextUpdateMinutes;
   if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 60)) bad();
   const artifactUrl = artifact(input.artifactUrl);
-  await db.insert(taskEvent).values({
+  let image;
+  if (input.revisionImage !== undefined) {
+    if (reply?.reviewDecision !== "request_changes" || !bucket)
+      bad("画像への書き込みは修正依頼のときだけ送信できます。");
+    const { validateRevisionImage } = await import("../attachments/service.ts");
+    image = await validateRevisionImage(db, actor, id, input.revisionImage, bucket);
+  }
+  const eventId = randomUUID();
+  const insert = db.insert(taskEvent).values({
     nextUpdateMinutes: minutes,
-    id: randomUUID(),
+    id: eventId,
     taskId: id,
     sequence: current.version + 1,
     kind,
@@ -562,6 +590,11 @@ export async function recordEvent(
     reviewDecision: reply?.reviewDecision,
     artifactUrl: reviewed ? null : artifactUrl,
   });
+  if (image) {
+    await db.batch([insert, db.insert(revisionImage).values({ replyId: eventId, ...image })]);
+  } else {
+    await insert;
+  }
   return detail(db, actor, id);
 }
 

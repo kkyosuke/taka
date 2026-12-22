@@ -119,21 +119,22 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
 .s-project-list img { border-radius:10px; }
 .drawing { margin-block:12px; }
 .drawing summary { font-weight:700; color:#1e49bd; cursor:pointer; padding-block:10px; }
-.drawing canvas { display:block; max-width:100%; max-height:48dvh; margin:auto; touch-action:none; cursor:crosshair; }
-.drawing output { display:block; font-size:13px; color:#39517a; margin:8px 0; }
-.request-composer .drawing-pick {
-  position:relative; display:flex; gap:9px; align-items:center; justify-content:center; padding:10px;
-  border:1px dashed var(--edge,#abbee3); border-radius:12px; min-height:46px;
-  color:var(--accent,#2451ad); background:var(--header-shortcut-tint,#edf4ff); overflow:hidden;
+.drawing canvas { display:block; width:78px; height:58px; object-fit:contain; border-radius:6px; background:#10192b12; }
+.drawing output { display:block; font-size:13px; color:var(--soft,#39517a); margin-block:8px; }
+.request-composer .drawing [hidden] { display:none; }
+.request-composer .drawing button {
+  color:var(--accent,#2449bd); background:var(--header-shortcut-tint,#edf3ff); border-radius:12px; padding:10px; min-height:44px;
+  display:flex; align-items:center; justify-content:center; gap:6px; font-size:14px; font-weight:600;
 }
-.drawing-pick + div > p { margin:8px 0; font-size:13px; }
-.drawing-pick span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.drawing-pick svg { width:18px; height:18px; flex:none; }
-.request-composer .drawing-pick input[type=file] {
-  position:absolute; inset:0; opacity:0; height:100%; width:100%; margin:0; cursor:pointer;
-}
-.drawing-pick:focus-within { outline:2px solid currentColor; outline-offset:2px; }
-.request-composer .drawing button { color:#2449bd; background:#edf3ff; border-radius:10px; padding:10px; margin:0 6px 10px 0; }
+.request-composer .drawing .drawing-edit { justify-content:flex-start; text-align:left; width:100%; gap:12px; }
+.drawing-edit > span { min-width:0; }
+.drawing-edit b { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.drawing-edit span span { display:flex; align-items:center; gap:4px; font-size:13px; margin-top:3px; }
+.drawing button svg { width:17px; height:17px; stroke:currentColor; stroke-width:2; fill:none; }
+.drawing-actions { display:flex; gap:8px; }
+.drawing-actions button { flex:1; }
+.drawing p { margin:8px 0 0; font-size:13px; line-height:1.6; }
+.drawing p:empty { display:none; }
 #morning-report { margin:14px auto 24px; max-width:560px; padding:20px; background:linear-gradient(135deg,#fff 65%,#fff5d3); color:#172d55; border-radius:20px; box-shadow:0 6px 30px #184fb11a; }
 #morning-report strong { font-size:18px; }
 #morning-report :is(p,summary),.hayate-answer summary { font-size:14px; margin:10px 0; }
@@ -368,15 +369,32 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
   }
 }
 
-.drawing .drawing-actions { display:flex; align-items:center; gap:4px; margin-top:10px; flex-wrap:wrap; }
-.drawing-actions b { font-size:13px; margin-inline-end:auto; }
-.request-composer .drawing-actions button {
-  display:inline-flex; align-items:center; gap:5px; justify-content:center; font-size:13px;
-  min-height:44px; min-width:44px; padding:0 8px; margin:0;
+.work-dialog .artifact-actions:has(button:not([hidden])) {
+  display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 12px;
 }
-.request-composer .drawing-actions button:disabled { opacity:.5; }
-.drawing .mark-details summary { font-size:13px; min-height:44px; }
-.drawing .mark-details output { color:var(--soft,#39517a); overflow-wrap:anywhere; }
+.artifact-actions button { min-height:44px; flex:auto; gap:6px; }
+.artifact-actions button[hidden] { display:none; }
+.revision-start svg { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:2; }
+.revision-history .revision-view { display:flex; margin-top:8px; overflow-wrap:anywhere; }
+.revision-draft { display:none; }
+.review-decision:has([value=request_changes]:checked) .revision-draft {
+  display:flex; align-items:center; gap:6px; margin-top:6px;
+  background:#e1264512; border-radius:10px;
+}
+body .reply .review-decision .revision-draft button {
+  display:flex; align-items:center; justify-content:center; gap:6px; width:auto; min-width:44px;
+  min-height:44px; height:auto; padding:5px 9px; background:none; color:inherit;
+  border:none; font:inherit; cursor:pointer;
+}
+body .reply .review-decision .revision-draft button:first-child {
+  flex:1; justify-content:flex-start; text-align:left; overflow-wrap:anywhere;
+}
+.revision-draft button:first-child svg {
+  flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2;
+}
+
+.drawing .mark-details { font-size:13px; color:var(--soft,#39517a); overflow-wrap:anywhere; }
+.drawing .mark-details summary { min-height:44px; }
 .plan-timing { display:grid; gap:3px; margin-top:-5px; }
 .plan-timing .plan-next:not([hidden]) {
   display:flex; align-items:center; padding:9px 11px; border-radius:12px;
