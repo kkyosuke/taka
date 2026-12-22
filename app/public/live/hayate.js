@@ -534,7 +534,6 @@ function hayateAttachmentDraft(form) {
   const error = form.querySelector(".hayate-attach-error");
   const field = form.querySelector("textarea");
   const items = [];
-  const notes = imageEditor.notes();
   let locked = false, closed = false, editor, duplicate;
   function fail(message = "") {
     error.textContent = message;
@@ -593,11 +592,16 @@ function hayateAttachmentDraft(form) {
   }
   const attached = () => candidates().filter(item => item.included);
   const pending = () => attached().filter(item => !item.sent && !item.attempted);
-  function syncNotes() {
-    if (!closed && !locked) notes.update(field, pending().map(item => item.history), { restore:true });
+  // Keep memos on their images. Number only the images in this message.
+  function messageText(histories = pending().map(item => item.history)) {
+    const lines = imageEditor.memoEntries(histories).map(({prefix, step}) => prefix + step.memo.trim());
+    return [field.value, ...lines].filter(Boolean).join("\n").trim();
+  }
+  function warning(histories) {
+    const excess = messageText(histories).length - field.maxLength;
+    return excess > 0 ? `画像メモを含む本文の上限を${excess}文字超えています。` : "";
   }
   function syncList() {
-    syncNotes();
     list.hidden = items.every(item => item.row.hidden);
     revealLast();
     changed();
@@ -692,6 +696,9 @@ function hayateAttachmentDraft(form) {
       edit.disabled = true;
       edit.append(image, name);
       edit.insertAdjacentHTML("beforeend", actionIcons.edit);
+      edit.insertAdjacentHTML("beforeend", `<svg class="hayate-memo" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <path d="M4 3h16v14l-6 5H4zM14 22v-6h6M8 8h8M8 12h6"/>
+      </svg>`);
       const toggle = document.createElement("button");
       toggle.type = "button";
       const thumbnail = image.cloneNode();
@@ -705,7 +712,6 @@ function hayateAttachmentDraft(form) {
       toggle.onclick = () => {
         if (closed || locked) return;
         setIncluded(item, !item.included);
-        syncNotes();
         changed();
         toggle.focus({ preventScroll:true });
       };
@@ -715,7 +721,10 @@ function hayateAttachmentDraft(form) {
         item.url = url;
         item.sent = false;
         name.textContent = filename.textContent = prepared.name;
-        edit.title = prepared.name;
+        const hasMemo = imageEditor.memoEntries([item.history]).length > 0;
+        edit.title = prepared.name + (hasMemo ? "（メモあり）" : "");
+        if (hasMemo) edit.setAttribute("aria-description", "メモあり。画像を開いて番号から編集できます。");
+        else edit.removeAttribute("aria-description");
         thumbnail.src = url;
         setIncluded(item, item.included);
         edit.setAttribute("aria-label", prepared.name + " に書き込む");
@@ -730,7 +739,6 @@ function hayateAttachmentDraft(form) {
       }
       edit.onclick = () => {
         edit.focus({ preventScroll:true });
-        notes.read(field);
         const dialog = imageEditor.open({
           name:original.prepared.name, source:original.url, history:item.history, initialTool:"pen",
           async apply({ canvas, history:updated }) {
@@ -744,7 +752,8 @@ function hayateAttachmentDraft(form) {
             }
             if (!dialog.open || closed || locked || item.attempted || !row.isConnected) return false;
             const active = candidates().filter(entry => entry === item || (entry.included && !entry.sent && !entry.attempted));
-            notes.update(field, active.map(entry => entry === item ? updated : entry.history));
+            const issue = warning(active.map(entry => entry === item ? updated : entry.history));
+            if (issue) throw new RangeError(issue);
             item.history = updated;
             item.ready = Promise.resolve(prepared);
             setIncluded(item, true);
@@ -780,7 +789,6 @@ function hayateAttachmentDraft(form) {
         return null;
       });
     }
-    syncNotes();
     changed();
   }
   pick.onclick = () => select.click();
@@ -808,7 +816,7 @@ function hayateAttachmentDraft(form) {
   return {
     busy: () => preparing > 0,
     hasDraft: () => preparing > 0 || visible().length > 0,
-    pending,
+    pending, messageText, warning,
     async message(selected) {
       return Promise.all(selected.map(async item => {
         const prepared = await item.ready;
@@ -817,7 +825,6 @@ function hayateAttachmentDraft(form) {
       }));
     },
     sent(selected, tool) {
-      notes.forget();
       if (selected.length) keepCandidates();
       for (const item of selected) {
         item.sent = true;
@@ -1103,6 +1110,7 @@ function openHayate(orb = null) {
   dialog.addEventListener("close", () => measure.disconnect(), { once:true });
   function syncSubmit() {
     fitMessage();
+    field.setCustomValidity(attachments.warning());
     submit.disabled = sending || attachments.busy() || field.readOnly || composing || (!field.value.trim() && !attachments.pending().length);
   }
   form.addEventListener("hayate:attachments", syncSubmit);
@@ -1259,7 +1267,8 @@ function openHayate(orb = null) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (sending || attachments.busy() || composing || form.inert || field.readOnly) return;
-    const text = field.value.trim();
+    const draft = field.value;
+    const text = attachments.messageText();
     const selected = attachments.pending();
     if (!text && !selected.length) return field.focus();
     const retry = text === question;
@@ -1329,7 +1338,7 @@ function openHayate(orb = null) {
     } catch (error) {
       chat.discardPreview();
       if (ticket === generation && dialog.open) {
-        field.value = text;
+        field.value = draft;
         syncSubmit();
         answer.textContent = preparing
           ? "画像を読み込めませんでした。選び直してください。"
