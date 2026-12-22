@@ -8,7 +8,7 @@ const preferences = (() => {
   const live = document.body.hasAttribute("data-authenticated");
   const displayForm = get("#display-settings");
   const labels = {
-    ...(live ? {display: "表示と振動", support: "サポートに問い合わせ"} : {}),
+    ...(live ? {display: "表示と振動", integrations: "外部連携", support: "サポートに問い合わせ"} : {}),
     projects: "プロジェクト管理",
     agents: "AIエージェント管理",
     notifications: "通知設定",
@@ -19,6 +19,7 @@ const preferences = (() => {
     projects: "M3 5h6l3 3h9v11H3z M3 11h18",
     agents:
       "M6 7h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
+    integrations: "M9 15l6-6M7 11l-2 2a4.24 4.24 0 0 0 6 6l2-2M11 7l2-2a4.24 4.24 0 0 1 6 6l-2 2",
     notifications: "M4 17h16l-2-3V9a6 6 0 1 0-12 0v5z M10 20a2.3 2.3 0 0 0 4 0",
     account: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z",
     display: "M3 4h18v13H3zM8 21h8M12 17v4",
@@ -103,7 +104,7 @@ const preferences = (() => {
     if (live) paintProfileIcon();
   }
   const menuGroups = [
-    ["個人設定", ["account", "notifications", ...(live ? ["display"] : [])]],
+    ["個人設定", ["account", "notifications", ...(live ? ["display", "integrations"] : [])]],
     ["ボード管理", ["projects", "agents"]],
   ];
   function list(current, { mobileShortcut = false } = {}) {
@@ -265,6 +266,20 @@ const preferences = (() => {
         })
         .join("")}</div>`) + guide
     );
+  }
+  function integrationsView() {
+    return `<div id="integrations" class="s-list-heading">
+      <h2>サービス <small>0</small></h2>
+      <button type="button" class="s-primary" data-action="add-integration" aria-label="サービスを追加" aria-haspopup="dialog">${glyph("plus")}追加</button>
+      <p class="s-note">追加したサービスはありません。</p>
+    </div>
+    <dialog id="integration-picker" closedby="any" aria-labelledby="integration-title" aria-describedby="integration-empty">
+      <form method="dialog" class="s-top">
+        <h2 id="integration-title">サービスを追加</h2>
+        <button type="submit" aria-label="閉じる">${glyph("close")}</button>
+      </form>
+      <p id="integration-empty">${glyph("integrations")}現在、連携できる<wbr>サービスはありません。</p>
+    </dialog>`;
   }
   function projectsView() {
     return (
@@ -473,6 +488,7 @@ const preferences = (() => {
       projects: projectsView,
       agents: () => agentsView(agentState?.expanded),
       notifications: notificationsView,
+      integrations: integrationsView,
       account: () => accountView(key),
       support: () => accountView(key),
       display: () => "",
@@ -510,6 +526,7 @@ const preferences = (() => {
     if (previous) {
       menu.close();
       editor.close();
+      get("#integration-picker[open]")?.close();
     }
     if (live) get("#key-result")?.replaceChildren();
     if (!Object.hasOwn(labels, key)) return;
@@ -519,6 +536,7 @@ const preferences = (() => {
     // Notifications load independently. A late board snapshot must not replace
     // the controls while the browser is asking for permission.
     if (!previous && key === "notifications" && get("#notices")) return;
+    if (!previous && key === "integrations" && get("#integrations")) return;
     const refreshing = live && key === "agents" && previous === "";
     show(
       key,
@@ -775,6 +793,7 @@ const preferences = (() => {
     if (!button) return;
     const { action, index } = button.dataset;
     if (action === "close") editor.close();
+    if (action === "add-integration") get("#integration-picker").showModal();
     if (["agent", "project", "key", "name"].includes(action))
       edit(action, Number(index));
     if (action === "remove-key") {
