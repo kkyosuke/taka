@@ -305,7 +305,7 @@ function hayateChat(dialog, section, answer, companion) {
     stopMotion();
   }, { once: true });
 
-  function start(text, retry) {
+  function start(text, retry, urls) {
     stopMotion();
     let previous;
     if (prior && !retry) {
@@ -336,6 +336,7 @@ function hayateChat(dialog, section, answer, companion) {
     answer.replaceChildren();
     photos.replaceChildren();
     setChatText(prompt, text);
+    showImages(urls);
     delete section.dataset.editing;
     follow = true;
     if (!prior) play(enterHayateChat(dialog, section, sky, current));
@@ -343,7 +344,7 @@ function hayateChat(dialog, section, answer, companion) {
     prior = true;
     bottom();
   }
-  return { start, showImages, lift, stopMotion };
+  return { start, clearImages: () => photos.replaceChildren(), lift, stopMotion };
 }
 
 // Exists only inside this dialog. Never send the question, response or a task ID.
@@ -621,6 +622,7 @@ function hayateAttachmentDraft(form) {
   }
   function lock(flag) {
     locked = pick.disabled = flag;
+    list.hidden = flag || !visible().length;
     if (flag) editor?.close();
     for (const item of items) {
       item.button.disabled = item.toggle.disabled = flag;
@@ -1264,7 +1266,7 @@ function openHayate(orb = null) {
         projectContext.hidden = false;
       }
     }
-    chat.start(question, retry);
+    chat.start(question, retry, selected.map(item => item.url));
     if (!board && !liveBoard.boardId()) {
       answer.textContent = "ボードの読み込み後に送信できます。";
       await liveBoard.initialRead();
@@ -1272,6 +1274,7 @@ function openHayate(orb = null) {
     }
     const data = liveBoard.overview();
     if (!data) {
+      chat.clearImages();
       answer.textContent = "ボードを取得できません。読み込み後にもう一度送信してください。";
       return;
     }
@@ -1280,6 +1283,7 @@ function openHayate(orb = null) {
     feedback.clear();
     answer.replaceChildren();
     if (!data.hayateUsesGemini) {
+      chat.clearImages();
       answer.textContent = "今はGeminiに接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
       return;
     }
@@ -1301,7 +1305,6 @@ function openHayate(orb = null) {
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
       });
       if (!dialog.open || liveBoard.boardId() !== board) return;
-      chat.showImages(selected.map(item => item.url));
       attachments.sent(selected, ticket === generation ? result.tool : undefined);
       if (ticket !== generation) return;
       const turn = { question: text || "（画像のみ）", answer: "" };
@@ -1313,6 +1316,7 @@ function openHayate(orb = null) {
       history.push(turn);
       question = undefined;
     } catch (error) {
+      chat.clearImages();
       if (ticket === generation && dialog.open) {
         field.value = text;
         syncSubmit();
