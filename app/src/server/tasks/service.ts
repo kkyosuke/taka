@@ -17,7 +17,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import { priorities } from "@taka/mcp/task-values";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
-import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { agent, agentCredential, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
@@ -228,12 +228,14 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
   const history = await db
     .select({
       event: taskEvent,
+      formerAgentName: agent.name,
       attachmentId: taskAttachment.id,
       name: taskAttachment.name,
       submittedAt: taskAttachment.submittedAt,
       marks: revisionImage.marks,
     })
     .from(taskEvent)
+    .leftJoin(agent, and(eq(agent.id, taskEvent.agentId), eq(agent.boardId, actor.boardId), isNotNull(agent.disabledAt)))
     .leftJoin(revisionImage, eq(revisionImage.replyId, taskEvent.id))
     .leftJoin(taskAttachment, and(
       eq(taskAttachment.id, revisionImage.attachmentId),
@@ -241,8 +243,9 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     ))
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  const events = history.map(({ event, attachmentId, name, submittedAt, marks }) => ({
+  const events = history.map(({ event, formerAgentName, attachmentId, name, submittedAt, marks }) => ({
     ...event,
+    ...(actor.userId && formerAgentName ? { formerAgentName } : {}),
     ...(attachmentId && marks ? { revisionImage: { attachmentId, name, submittedAt, marks } } : {}),
   }));
   const [prefs] = item.projectId ? await db.select({ defaults: project.defaults }).from(project)
@@ -471,9 +474,7 @@ export async function assignTask(
   const current = await detail(db, actor, id);
   if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
   const eligibleAgent = target
-    ? db.select({ id: agent.id }).from(agent).where(and(
-        eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt),
-      ))
+    ? db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(actor.boardId, target))
     : null;
   if (eligibleAgent && !(await eligibleAgent).length) missing();
   const [updated] = await db.update(task).set({
@@ -592,6 +593,16 @@ export async function recordEvent(
   });
   if (image) {
     await db.batch([insert, db.insert(revisionImage).values({ replyId: eventId, ...image })]);
+  } else if (kind === "complete" && current.parentId) {
+    // schedule_step_next copies the first claimant of the parent. After a
+    // handoff that agent may have been deleted. Release only the new step,
+    // in the same transaction that creates it.
+    await db.batch([insert, db.update(task).set({ assignedAgentId: null }).where(and(
+      eq(task.boardId, actor.boardId), eq(task.parentId, current.parentId),
+      eq(task.flowStep, sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
+      inArray(task.assignedAgentId, db.select({ id: agent.id }).from(agent)
+        .where(and(eq(agent.boardId, actor.boardId), isNotNull(agent.disabledAt)))),
+    ))]);
   } else {
     await insert;
   }
@@ -695,12 +706,12 @@ export async function saveRequest(
   if (!id) {
     if ("intake" in input && typeof input.intake !== "boolean") bad();
     const assignedAgentId = input.assignedAgentId == null ? null : value(input.assignedAgentId, 128);
-    if (assignedAgentId) {
+    const available = assignedAgentId
+      ? db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, assignedAgentId))
+      : null;
+    if (available) {
       if (!quick && input.intake) bad("受付方法と担当のどちらかを指定してください。");
-      const [available] = await db.select({ id: agent.id }).from(agent).where(and(
-        eq(agent.boardId, boardId), eq(agent.id, assignedAgentId), isNull(agent.disabledAt),
-      ));
-      if (!available) bad("有効な担当 AI を選択してください。");
+      if (!(await available).length) bad("有効な担当 AI を選択してください。");
     }
     const intake = input.intake === true;
     const requestId = value(input.requestId, 36);
@@ -720,7 +731,8 @@ export async function saveRequest(
         intake,
         quickRequest: quick,
         quickProjectLocked: fixedQuickProject,
-        assignedAgentId,
+        // If deletion raced the check, keep the request without a reservation.
+        assignedAgentId: available ? sql`(${available})` : null,
         hayateUntil: autoAssign && onQuickCreated ? new Date(now.getTime() + 30_000) : null,
         hayateDecision: autoAssign && onQuickCreated
           ? { gemini: useGemini ? "waiting" : "off", reason: "" }

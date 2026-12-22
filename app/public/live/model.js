@@ -114,6 +114,7 @@ window.takaBoard = (() => {
       location.replace("/consent" + location.hash);
     if (!response.ok) {
       const failure = Error(json.error || "操作に失敗しました。");
+      failure.status = response.status;
       failure.code = json.code;
       failure.receipt = response.headers.get("X-Taka-Trace");
       throw failure;
@@ -244,6 +245,14 @@ window.takaBoard = (() => {
         .get(report.taskId)
         .push([formatTime(report.at), escapeHtml(report.body), report.body]);
     }
+    // Past assignees still have a name in the task history. Keep these
+    // display-only entries out of the active agent and eligibility maps.
+    const former = new Map();
+    for (const { agentId, agentName } of tasks) {
+      if (!agentId || agentIndexes.has(agentId) || former.has(agentId)) continue;
+      former.set(agentId, names.push(escapeHtml(agentName) + "（削除済み）") - 1);
+      colors.push(colors[0]);
+    }
     const snapshotTime = new Date();
     rows = tasks.map((t) => {
       const text =
@@ -268,7 +277,7 @@ window.takaBoard = (() => {
         title: escapeHtml(t.title),
         text: escapeHtml(text),
         messageText: text,
-        a: agentIndexes.get(t.agentId || t.assignedAgentId) || 0,
+        a: agentIndexes.get(t.agentId || t.assignedAgentId) || former.get(t.agentId) || 0,
         k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
         childProgress: progressChart(progress.get(t.id), "border"),
@@ -575,6 +584,21 @@ window.takaBoard = (() => {
   function syncAfterSave() {
     // A successful write must never be retried or discard another form's draft.
     return sync(true, { saved: true });
+  }
+  async function syncAfterAgentDeletion(id) {
+    if (await syncAfterSave() !== false || !data?.agents.some(a => a.id === id)) return;
+    // Keep the retry banner, but never offer a confirmed deletion as a choice.
+    apply({
+      ...data,
+      agents: data.agents.filter(a => a.id !== id),
+      tasks: data.tasks.map(t => t.assignedAgentId === id
+        ? { ...t, assignedAgentId: null, assignedAgentName: null, intakeRoutingReason: null }
+        : t),
+      projects: data.projects.map(p => p.defaults?.agentId === id
+        ? { ...p, defaults: { ...p.defaults, agentId: null } }
+        : p),
+    });
+    refresh();
   }
   async function sync(force = false, { manual = false, saved = false } = {}) {
     if (loading && !force) {
@@ -1138,6 +1162,7 @@ window.takaBoard = (() => {
     sync,
     initialRead: () => activeBoardRead?.result,
     syncAfterSave,
+    syncAfterAgentDeletion,
     resetPullRefresh: () => pullRefresh?.reset(),
     isReady: () => !!data,
     overview: () => data && !boardRefreshFailed ? data : null,

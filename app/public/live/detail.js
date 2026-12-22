@@ -50,7 +50,7 @@ function eventRow(event, row, renderMessage, currentQuestion) {
     : `<strong>${eventLabels[event.kind]}</strong>`;
   const author = event.agentId ? liveBoard.agentIndex(event.agentId) : row.a;
   return `<div class="w-row">${avatar(author)}<div>
-  <div class="w-author">${names[author]} <time>${time}</time></div>
+  <div class="w-author">${event.formerAgentName ? escapeHtml(event.formerAgentName) + "（削除済み）" : names[author]} <time>${time}</time></div>
   <div class="w-message ${event.kind === "question" ? "w-ask" : ""}">${label}<div class="task-message">${body}</div></div></div></div>`;
 }
 function hayateSummary(task) {
