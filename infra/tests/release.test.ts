@@ -18,9 +18,13 @@ const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
 const suites = ["checks", "mutations", "e2e"];
 const runChecks = "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'";
 
-test("main への連続 push は検証だけを置き換え、PR・手動実行・再実行は分離する", () => {
+test("同一 PR の更新と連続 push で検証を置き換え、手動実行・再実行・反映は分離する", () => {
   // A workflow-wide cancellation could interrupt Pulumi or a D1 migration.
-  assert.equal(flow.concurrency, undefined);
+  const pr = "github.event_name == 'pull_request' && github.run_attempt == '1'";
+  assert.deepEqual(flow.concurrency, {
+    group: "taka-run-${{ " + pr + " && github.ref || github.run_id }}",
+    "cancel-in-progress": "${{ " + pr + " }}",
+  });
   assert.deepEqual(flow.on.push.branches, ["main"]);
   const scope = "${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}";
   for (const name of ["plan", ...suites]) {
@@ -35,7 +39,7 @@ test("main への連続 push は検証だけを置き換え、PR・手動実行�
 test("plan の後に対象の検証を並列で開始し、E2E は全シャードを実行する", () => {
   const { plan, checks, mutations, e2e } = flow.jobs;
   assert.equal(plan.if, runChecks);
-  assert.equal(plan.steps[0].with["fetch-depth"], 2);
+  assert.equal(plan.steps[0].with["fetch-depth"], 0);
   assert.equal(plan.steps[0].with["persist-credentials"], false);
   assert.equal(plan.steps.at(-1).env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
   assert.equal(plan.steps.at(-1).run, "node infra/ci-scope.ts");
@@ -60,7 +64,7 @@ test("plan の後に対象の検証を並列で開始し、E2E は全シャー�
     "fail-fast": false,
     matrix: { shard: [1, 2, 3, 4] },
   });
-  assert.equal(e2e.steps.at(-1).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+  assert.equal(e2e.steps.at(-3).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
 });
 
 test("必須の verify は PR で明示したスキップだけを認め、失敗・中断を見逃さない", () => {
@@ -110,13 +114,19 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
   assert.equal(upload.if, "github.event_name != 'pull_request'");
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/);
   assert.equal(upload.with.name, "release-${{ github.sha }}-${{ github.run_attempt }}");
-  assert.equal(upload.with.path, "${{ runner.temp }}/release.tar");
+  assert.equal(pack.id, "pack");
+  assert.equal(pack.run, "bash infra/ci/bundle.sh pack");
+  assert.equal(upload.with.path, "${{ steps.pack.outputs.path }}");
   assert.equal(upload.with["if-no-files-found"], "error");
   assert.equal(checks.outputs.artifact, "${{ steps.bundle.outputs.artifact-id }}");
   assert.equal(verify.outputs.artifact, "${{ needs.checks.outputs.artifact }}");
   assert.deepEqual(deploy.steps, deploy_prd.steps);
   assert.doesNotMatch(JSON.stringify(deploy.steps), /\bbuild\b|test:worker/);
-  const [guard, download, unpack] = deploy.steps.slice(4, 7);
+  const [guard, download, install, unpack] = deploy.steps.slice(4, 8);
+  assert.equal(install.if, "vars.TAKA_RELEASE_RECIPIENT != ''");
+  assert.equal(unpack.run, "bash infra/ci/bundle.sh restore");
+  assert.equal(unpack.env.TAKA_RELEASE_RECIPIENT, pack.env.TAKA_RELEASE_RECIPIENT);
+  assert.equal(unpack.env.TAKA_RELEASE_IDENTITY, "${{ vars.TAKA_RELEASE_RECIPIENT != '' && secrets.TAKA_RELEASE_IDENTITY || '' }}");
   const id = "${{ needs.verify.outputs.artifact }}";
   assert.equal(guard.env.ARTIFACT_ID, id);
   assert.match(download.uses, /^actions\/download-artifact@[0-9a-f]{40}$/);
@@ -128,8 +138,17 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, "source"), dest = join(dir, "dest");
   mkdirSync(dest);
-  const run = (cmd: string, cwd: string, ARTIFACT_ID = "") =>
-    spawnSync("bash", ["-e", "-c", cmd], { cwd, env: { RUNNER_TEMP: dir, ARTIFACT_ID } }).status;
+  for (const cwd of [source, dest]) {
+    mkdirSync(join(cwd, "app/scripts"), { recursive: true });
+    mkdirSync(join(cwd, "infra/ci"), { recursive: true });
+    cpSync("../app/scripts/deployment-release.mjs", join(cwd, "app/scripts/deployment-release.mjs"));
+    cpSync("ci/bundle.sh", join(cwd, "infra/ci/bundle.sh"));
+  }
+  const run = (cmd: string, cwd: string, ARTIFACT_ID = "", GITHUB_RUN_NUMBER = "19", GITHUB_SHA = "a".repeat(40)) =>
+    spawnSync("bash", ["-e", "-c", cmd], { cwd, env: {
+      PATH: process.env.PATH, RUNNER_TEMP: dir, ARTIFACT_ID,
+      GITHUB_ACTIONS: "true", GITHUB_OUTPUT: join(dir, "output"), GITHUB_SHA, GITHUB_RUN_NUMBER,
+    } }).status;
   for (const invalid of ["", "0", "12,34"]) assert.equal(run(guard.run, dest, invalid), 1);
   assert.equal(run(guard.run, dest, "123"), 0);
   const files = [
@@ -140,11 +159,19 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
     mkdirSync(dirname(join(source, file)), { recursive: true });
     writeFileSync(join(source, file), file);
   }
+  const metadata = "app/.generated/release.json";
+  mkdirSync(join(source, "app/.generated"));
+  writeFileSync(join(source, metadata), JSON.stringify({ sequence: 19, revision: "a".repeat(16) }));
+  assert.notEqual(run(pack.run, source, "", "18"), 0);
   assert.equal(run(pack.run, source), 0);
+  assert.equal(readFileSync(join(dir, "output"), "utf8"), "path=" + join(dir, "release.tar") + "\n");
+  assert.notEqual(run(unpack.run, dest, "", "18"), 0);
+  assert.notEqual(run(unpack.run, dest, "", "19", "b".repeat(40)), 0);
   assert.equal(run(unpack.run, dest), 0);
   for (const file of files) assert.equal(readFileSync(join(dest, file), "utf8"), file);
   const restored = readdirSync(dest, { recursive: true, withFileTypes: true });
-  assert.equal(restored.filter(entry => entry.isFile()).length, files.length);
+  assert.equal(restored.filter(entry => entry.isFile()).length, files.length + 3);
+  assert.equal(readFileSync(join(dest, metadata), "utf8"), readFileSync(join(source, metadata), "utf8"));
   rmSync(join(source, files[0]));
   assert.notEqual(run(pack.run, source), 0);
 });
@@ -155,7 +182,7 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
   assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
   assert.equal(
-    deploy.if.trim().replace(/\s+/g, " "),
+    flow.jobs.release_head.if.trim().replace(/\s+/g, " "),
     "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
   );
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
@@ -200,9 +227,13 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     "prd",
   ]);
   assert.equal(deploy.concurrency.group, "taka-" + target);
-  assert.equal(deploy.needs, "verify");
+  assert.deepEqual(deploy.needs, ["verify", "release_head"]);
+  assert.equal(deploy.if, "needs.release_head.outputs.current == 'true'");
+  assert.equal(flow.jobs.release_head.needs, "verify");
+  assert.deepEqual(flow.jobs.release_head.steps.at(-1), head);
+  assert.equal(flow.jobs.release_head.outputs.current, "${{ steps.head.outputs.current }}");
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
-  assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)), /secrets\./);
+  assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)).replace("secrets.TAKA_RELEASE_IDENTITY", ""), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
 });
 test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
@@ -538,7 +569,11 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
       if (path.endsWith("oauth-protected-resource/mcp")) return Response.json({
         resource: origin + (process.argv[3] === "wrong-resource" ? "/other" : "/mcp"),
         authorization_servers: [origin]
-      });
+      }, { headers: { "X-TAKA-Release": process.argv[5] === "stale" ? "18:aaaaaaaaaaaaaaaa" :
+        process.argv[5] === "wrong" ? "19:bbbbbbbbbbbbbbbb" : "19:aaaaaaaaaaaaaaaa" } });
+      if (path === "/api/release" && process.argv[2] === "prd")
+        return Response.json({ sequence: process.argv[5] === "stale" ? 18 : 19,
+          revision: process.argv[5] === "wrong" ? "bbbbbbbbbbbbbbbb" : "aaaaaaaaaaaaaaaa" });
       if (path === "/" && process.argv[2] === "prd") {
         return new Response(process.argv[3] === "old-site" ? "private-detail" :
           '<section id="plugins">codex plugin marketplace add kkyosuke/' +
@@ -551,13 +586,14 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
     };
     await import("./smoke.mjs");
   `;
-  function run(stack: string, code: string, mcp = 401) {
+  function run(stack: string, code: string, mcp = 401, version = "current") {
     return spawnSync(
       process.execPath,
-      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp)],
+      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp), version],
       {
         encoding: "utf8",
-        env: { CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org" },
+        env: { CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org", GITHUB_ACTIONS: "true",
+          GITHUB_SHA: "a".repeat(40), GITHUB_RUN_NUMBER: "19" },
         timeout: 5000,
       },
     );
@@ -569,6 +605,14 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   assert.equal(run("dev", "FORBIDDEN").status, 1);
   assert.equal(run("dev", "unprotected").status, 1);
   assert.equal(run("dev", "IP_NOT_ALLOWED", 403).status, 1);
+  assert.match(dev.stdout, /api\/release/);
+  for (const stack of ["dev", "prd"]) {
+    for (const version of ["stale", "wrong"]) {
+      const stale = run(stack, "IP_NOT_ALLOWED", 401, version);
+      assert.equal(stale.status, 1);
+      assert.match(stale.stderr, /current deployment version/);
+    }
+  }
   const prd = run("prd", "OK");
   assert.equal(prd.status, 0, prd.stderr);
   for (const issue of ["old-site", "old-marketplace", "wrong-issuer", "wrong-resource"]) {
