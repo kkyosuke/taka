@@ -7,12 +7,16 @@ const cronSecret = (process.env.TAKA_TEST_CRON_SECRET ??=
   randomBytes(32).toString("hex"));
 export default defineConfig({
   workers: 1,
-  reporter: process.env.GITHUB_ACTIONS ? "github" : "list",
+  reporter: process.env.GITHUB_ACTIONS
+    ? [["github"], ["json", { outputFile: "test-results/results.json" }]]
+    : "list",
   testDir: "tests",
   testIgnore: "**/db/**",
   timeout: 90000,
   expect: { timeout: 12000 },
   use: {
+    screenshot: process.env.TAKA_E2E_CAPTURE === "true" ? "only-on-failure" : "off",
+    trace: process.env.TAKA_E2E_CAPTURE === "true" ? "retain-on-failure" : "off",
     actionTimeout: 15000,
     baseURL,
     viewport: { width: 390, height: 844 },

@@ -29,14 +29,14 @@
 
 | `plan` の結果 | 対象 | 実行する検証 |
 | --- | --- | --- |
-| `docs` | ルートと `app/` の README・AGENTS、`docs/` 直下の説明用 Markdown、PR テンプレートだけ | 差分の判定と `verify`。リンクや説明の正しさはレビューで確認する |
+| `docs` | ルートと `app/` の README・AGENTS、`docs/` 直下の説明用 Markdown、PR テンプレートだけ | 資格情報・D1 の検査、差分の判定と `verify`。リンクや説明の正しさはレビューで確認する |
 | `playwright` | `app/tests/` 直下の `*.spec.ts` だけ | `checks` と Playwright 全件 |
 | `no-browser` | `app/tests/db`・各パッケージの単体テスト、`cron/src/index.ts`、`infra/` の config・index・vapid・zone の各 TS ファイル | `checks` に `@api` を加え、ミューテーションも実行する。Chromium のインストールと画面の4分割実行を省く |
 | `full` | 上記以外、範囲の混在、空の差分、比較できない場合 | `checks`、ミューテーション、Playwright 全件 |
 
 `docs/mockups`、`docs/site`、`docs/admin` は配信物の入力なので全件実行する。アプリ・MCP の実装、DB 移行、共通のテスト補助、依存関係、ワークフローの変更も全件対象。依存関係が変わったら[判定のテスト](../infra/tests/ci-scope.test.ts)と対象パスを一緒に見直す。
 
-main への push と手動の `preview`・`up` は必ず全件検証する。`verify` は計画と各ジョブの結果を照合する。計画の失敗、未知の計画、失敗・中断・予定外のスキップがあればマージ条件を満たさない。
+すべての PR で[資格情報・D1 の検査](deployment.md#ci-の検証)を行う。main への push と手動の `preview`・`up` は必ず全件検証する。`verify` は計画と各ジョブの結果を照合する。計画の失敗、未知の計画、失敗・中断・予定外のスキップがあればマージ条件を満たさない。
 
 ## 手元での確認と記録
 

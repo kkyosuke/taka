@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# TAKA credential check
+set -euo pipefail
+tools=$(git rev-parse --git-common-dir)/taka-tools
+export PATH="$tools:$PATH" TAKA_SCAN_CONFIG="$tools/.gitleaks.toml"
+exec bash "$tools/scan.sh" staged
