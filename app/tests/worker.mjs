@@ -198,7 +198,10 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   await check("/brand/icon.svg", 200);
   const release = await check("/api/release", 200);
   assert.equal(release.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await release.json(), JSON.parse(readFileSync(".generated/release.json", "utf8")));
+  const current = await release.json();
+  assert.deepEqual(current, JSON.parse(readFileSync(".generated/release.json", "utf8")));
+  const resource = await check("/.well-known/oauth-protected-resource/mcp", 200, outside);
+  assert.equal(resource.headers.get("X-TAKA-Release"), current ? current.sequence + ":" + current.revision : null);
   assert.match((await check("/push-sw.js", 200)).headers.get("content-type"), /javascript/);
   const send = (email, status) =>
     post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);
@@ -414,9 +417,10 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     ),
   );
   // Exercise packaged Next.js routes and the real D1 column mappings.
-  const metadata = await (
-    await check("/.well-known/oauth-protected-resource/mcp", 200)
-  ).json();
+  const discovery = await check("/.well-known/oauth-protected-resource/mcp", 200);
+  const built = JSON.parse(readFileSync(".generated/release.json", "utf8"));
+  assert.equal(discovery.headers.get("X-TAKA-Release"), built ? built.sequence + ":" + built.revision : null);
+  const metadata = await discovery.json();
   assert.equal(metadata.resource, origin + "/mcp");
   await check("/.well-known/oauth-authorization-server", 200);
   const redirect_uri = "http://localhost:8082/callback";
