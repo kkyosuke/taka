@@ -297,6 +297,7 @@ for (const file of ["admin.css", "admin.js"]) {
 }
 const admin = (await readTemplate(adminDir + "/index.html"))
   .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/admin/$2"')
+  .replaceAll("../../app/public/live/", "/live/")
   .replace("/demo/admin/data.js", "/live/admin.js")
   .replace(
     /<strong>デモモード[\s\S]*?<\/button>/,

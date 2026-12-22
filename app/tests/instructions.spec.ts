@@ -4,12 +4,19 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { capture, setup } from "./workflow";
 import { setDarkMode } from "./contrast";
 
+test.use({hasTouch:true});
+
 for (const width of [390, 1280]) {
   test("個人設定とMCPで指示を共有し、編集中の競合を履歴から確認する " + width, async ({page}) => {
     await page.setViewportSize({ width, height:844 });
     await page.emulateMedia({ reducedMotion:"reduce" });
     const { agent } = await setup(page, "instructions-" + width);
     if (width === 390) await setDarkMode(page);
+    else await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
+    if (width === 390) await page.evaluate(() => {
+      const key = "taka.display.v1";
+      localStorage.setItem(key, JSON.stringify({...JSON.parse(localStorage.getItem(key) || "{}"), textSize:"largest"}));
+    });
     const url = new URL("/mcp", page.url());
     const ai = new Client({name:"test-client",version:"1"});
     await ai.connect(new StreamableHTTPClientTransport(url, {
@@ -34,7 +41,12 @@ for (const width of [390, 1280]) {
       const first = "進捗報告は日本語で、結論から書く。";
       const next = first + "\n画面を変更したら、スクリーンショットを添える。";
       await expect(field).toBeEnabled();
+      const scope = rules.getByRole("combobox", {name:"適用先"});
+      await expect(scope).toHaveAttribute("aria-haspopup", "listbox");
+      await expect(scope).toHaveAccessibleDescription("ボード全体");
+      await expect(rules.locator("select")).toBeHidden();
       await field.fill(first);
+      await expect(scope).toBeDisabled();
       await save.click();
       await expect(rules.getByText("保存しました。")).toBeVisible();
       await expect(rules.getByText("v1",{exact:true})).toBeVisible();
@@ -72,7 +84,26 @@ for (const width of [390, 1280]) {
       await expect(rules.locator("#rule-history")).toContainText(first);
       await capture(page,"instructions-history-" + width);
       await page.keyboard.press("Escape");
-      await rules.getByRole("combobox").selectOption(project.id);
+      await expect(scope).toBeEnabled();
+      await scope.press("ArrowDown");
+      const list = rules.getByRole("listbox");
+      await expect(list).toBeVisible();
+      await scope.press("Escape");
+      await expect(scope).toBeFocused();
+      await expect(scope).toHaveAccessibleDescription("ボード全体");
+      if (width === 390) await scope.tap();
+      else await scope.press("Enter");
+      await expect(scope).toHaveAttribute("aria-expanded", "true");
+      const option = list.getByRole("option", {name:"読書アプリ"});
+      await expect(option).toBeVisible();
+      await capture(page, "scope-" + width);
+      if (width === 390) await option.tap();
+      else {
+        await scope.press("End");
+        await scope.press("Enter");
+      }
+      await expect(scope).toHaveAccessibleDescription("読書アプリ");
+      await expect(scope).toHaveAttribute("aria-expanded", "false");
       await expect(field).toHaveValue("");
       await field.fill("レビュー時には検索結果の並び順も確認する。");
       await save.click();
@@ -82,6 +113,12 @@ for (const width of [390, 1280]) {
       if (width === 390) {
         await page.setViewportSize({width:320,height:700});
         await expect(save).toBeVisible();
+        await scope.tap();
+        await expect(scope).toHaveCSS("font-size", "19.84px");
+        await expect(list).toBeVisible();
+        expect((await list.boundingBox())!.width).toBeLessThanOrEqual(320);
+        await capture(page,"scope-320");
+        await scope.press("Escape");
         expect(await rules.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
       }
       await page.goto("/?rules#mcp/" + agent.id);
