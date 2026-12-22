@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { test, expect, type Page } from "@playwright/test";
 import { capture } from "./workflow";
 import { expectFavicon } from "./favicon";
@@ -18,7 +19,7 @@ async function openDemo(page: Page) {
         body: (await readFile("../docs/admin/" + file, "utf8")).replaceAll(
           "../../assets/brand/",
           "/brand/",
-        ),
+        ).replaceAll("../../app/public/live/", "/live/"),
       }),
     );
   }
@@ -125,7 +126,7 @@ test("独立した PC デモでユーザー管理・お知らせ・権限変更�
   await button("運営者を追加").click();
   await page.getByLabel("名前").fill("新規管理者");
   await page.getByLabel("メールアドレス").fill("new@example.test");
-  await page.getByLabel("権限").selectOption({ label: "管理者" });
+  await chooseOption(page.getByRole("combobox", {name:"権限"}), {label:"管理者"});
   await button("追加する").click();
   await goto("システムログ");
   await button("監査ログ").click();
@@ -239,6 +240,11 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
     await api("", undefined, 401);
     await visit("お知らせ管理");
     await button("お知らせを作成").click();
+    const category = page.getByRole("combobox", {name:"カテゴリ"});
+    if (process.env.TAKA_SCREENSHOTS)
+      await page.getByRole("dialog").screenshot({path:process.env.TAKA_SCREENSHOTS + "/admin-category.png"});
+    await chooseOption(category, {label:"新機能"});
+    await expect(category).toHaveAccessibleDescription("新機能");
     const title = "新機能のお知らせ <確認>";
     await page.getByLabel("タイトル").fill(title);
     await page
@@ -290,9 +296,10 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
       ).status(),
     ).toBe(403);
     await button("権限設定").click();
-    await page
-      .getByRole("combobox", { name: "権限" })
-      .selectOption({ label: "編集者" });
+    const role = page.getByRole("combobox", {name:"権限"});
+    if (process.env.TAKA_SCREENSHOTS)
+      await role.locator("..").locator("..").screenshot({path:process.env.TAKA_SCREENSHOTS + "/admin-role.png"});
+    await chooseOption(role, {label:"編集者"});
     await button("変更を保存").click();
     await expect(page.locator("tbody")).toContainText("編集者");
     await staff.reload();

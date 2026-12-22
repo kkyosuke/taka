@@ -224,14 +224,14 @@ function mountBoardChoices(root, projects = liveBoard.overview()?.projects ?? []
     trigger.setAttribute("aria-describedby", prefix + "-project-value");
     picker.querySelector(".ask-project-prefix").textContent = name;
     if (caption) caption.htmlFor = prefix;
-    const isProject = ["project","projectId","project-filter"].includes(key);
+    const isProject = ["project","projectId","project-filter","rule-scope"].includes(key);
     if (!isProject) {
       const path = /agent/i.test(key) || name.includes("担当") ?
         "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2" :
         key === "priority" ? "M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0" :
         /frequency|day|monthDay|overlap/.test(key) ? "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M8 14h2M14 14h2" :
         "M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10";
-      picker.querySelector("template").innerHTML = icon(path);
+      picker.querySelector("template").content.querySelector("path").setAttribute("d", path);
     }
     const component = mountProjectChoice(picker, {select});
     select.classList.add("taka-choice-source");

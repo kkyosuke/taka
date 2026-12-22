@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import assert from "node:assert/strict";
 import { capture } from "./workflow";
 import { test, expect, type Page } from "@playwright/test";
@@ -64,6 +65,10 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     await page.setViewportSize({ width, height: 844 });
     await expect(page.getByRole("button", { name: "接続を許可" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const picker = page.getByRole("combobox", {name:"接続する AI エージェント"});
+    await expect(picker).toHaveAttribute("aria-haspopup", "listbox");
+    if (process.env.TAKA_SCREENSHOTS)
+      await picker.locator("..").locator("..").screenshot({path:process.env.TAKA_SCREENSHOTS + "/agent-" + width + ".png"});
     await capture(page, "oauth-" + width);
   }
   await page.getByRole("button", { name: "キャンセル" }).click();
@@ -95,7 +100,12 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
       })
     ).status(),
   ).toBe(400);
-  await page.getByLabel("接続する AI エージェント").selectOption(agent.id);
+  const choice = page.getByRole("combobox", {name:"接続する AI エージェント"});
+  await expect(choice).toHaveAttribute("aria-required", "true");
+  await page.getByRole("button", {name:"接続を許可"}).click();
+  await expect(choice).toBeFocused();
+  await chooseOption(choice, agent.id);
+  await expect(choice).toHaveAttribute("data-value", agent.id);
   await page.getByRole("button", { name: "接続を許可" }).click();
   await expect(page).toHaveURL(/code=/);
   const callback = new URL(page.url());

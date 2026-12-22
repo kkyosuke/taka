@@ -1,3 +1,4 @@
+import { chooseOption } from "./board-choice";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -45,11 +46,15 @@ test(`管理者が審査用ID（${emailId ? "メール形式" : "従来形式"}�
   await expect(
     form.getByRole("heading", { name: "アカウントを作成", exact: true }),
   ).toBeVisible();
-  await expect(form.getByLabel("認証方式")).toHaveValue("password");
-  await form.getByLabel("認証方式").selectOption("email");
+  const method = form.getByRole("combobox", {name:"認証方式"});
+  await expect(form.locator("select[name=method]")).toHaveValue("password");
+  await expect(method).toHaveAccessibleDescription("パスワード認証");
+  if (process.env.TAKA_SCREENSHOTS && !emailId)
+    await form.screenshot({path:process.env.TAKA_SCREENSHOTS + "/admin-method.png"});
+  await chooseOption(form.getByRole("combobox", {name:"認証方式"}), "email");
   await expect(form.getByLabel("パスワード", { exact: true })).toHaveCount(0);
   await expect(form.getByLabel("メールアドレス")).toBeVisible();
-  await form.getByLabel("認証方式").selectOption("password");
+  await chooseOption(form.getByRole("combobox", {name:"認証方式"}), "password");
   await form.getByLabel("ログインID").fill(id);
   await form.getByLabel("パスワード", { exact: true }).fill(password);
   await form.getByRole("button", { name: "ID・パスワードで作成" }).click();
@@ -181,7 +186,7 @@ test("メール認証のユーザーを管理画面で発行し、確認コー�
   await page.goto("/admin/users");
   await page.getByRole("button", { name: "アカウントを作成", exact: true }).click();
   const form = page.getByRole("dialog");
-  await form.getByLabel("認証方式").selectOption("email");
+  await chooseOption(form.getByRole("combobox", {name:"認証方式"}), "email");
   await expect(form.getByLabel("パスワード", { exact: true })).toHaveCount(0);
   const email = "mail-" + randomUUID() + "@example.test";
   await form.getByLabel("メールアドレス").fill(email);

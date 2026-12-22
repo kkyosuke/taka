@@ -583,6 +583,7 @@ function openDialog(title, body, buttons = "", submit) {
  <div class="modal-body">${body}</div>
  <div class="dialog-buttons"><button class="plain" type="button" data-dismiss>${buttons ? "キャンセル" : "閉じる"}</button>${buttons}</div></form>`;
   const form = modal.querySelector("form");
+  mountBoardChoices(form, []);
   form.onsubmit = (e) => {
     e.preventDefault();
     for (const field of form.querySelectorAll(
