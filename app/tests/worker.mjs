@@ -65,7 +65,7 @@ function rateLimitWaitMs(name, now) {
 }
 
 test("レート制限の検証は集計期間の残りが5秒未満なら次の期間まで待つ", () => {
-  for (const name of ["AUTH_LIMIT", "PUSH_TEST_LIMIT"]) {
+  for (const name of ["AUTH_LIMIT", "PUSH_TEST_LIMIT", "AI_LIMIT"]) {
     assert.equal(rateLimitWaitMs(name, 55_000), 0);
     assert.equal(rateLimitWaitMs(name, 55_001), 4999);
     assert.equal(rateLimitWaitMs(name, 119_999), 1);
@@ -73,7 +73,7 @@ test("レート制限の検証は集計期間の残りが5秒未満なら次の�
   }
 });
 
-async function worker(t, signupPolicy, stage = "prd", github) {
+async function worker(t, signupPolicy, stage = "prd", github, ai = false) {
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
@@ -115,8 +115,42 @@ async function worker(t, signupPolicy, stage = "prd", github) {
             },
           }
         : {}),
-      modules: true,
-      scriptPath: ".open-next/upload/worker.js",
+      ...(ai
+        ? {
+            modules: [
+              {
+                type: "ESModule",
+                path: "ai-entry.mjs",
+                contents: `import app from "./worker.js";
+const ai = {
+  gateway() {
+    return {
+      async run() {
+        return Response.json({
+          candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Worker応答" }] } }],
+        });
+      },
+    };
+  },
+};
+export default {
+  fetch(request, env, ctx) {
+    return app.fetch(request, { ...env, AI: ai }, ctx);
+  },
+};
+`,
+              },
+              {
+                type: "ESModule",
+                path: "worker.js",
+                contents: readFileSync(".open-next/upload/worker.js"),
+              },
+            ],
+          }
+        : {
+            modules: true,
+            scriptPath: ".open-next/upload/worker.js",
+          }),
       cf: false,
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
@@ -128,6 +162,10 @@ async function worker(t, signupPolicy, stage = "prd", github) {
           TAKA_GITHUB_CLIENT_ID: "Iv1.local-worker",
           TAKA_GITHUB_CLIENT_SECRET: crypto.randomUUID(),
           TAKA_GITHUB_APP_SLUG: "taka-worker-test",
+        } : {}),
+        ...(ai ? {
+          INTAKE_GATEWAY: `taka-intake-${stage}`,
+          GEMINI_API_KEY: crypto.randomUUID(),
         } : {}),
         TAKA_STAGE: stage,
         ...(stage === "dev" ? { WHITELIST_IPS: "192.0.2.1" } : {}),
@@ -854,4 +892,50 @@ test("D1 に管理者が作成したIDでログインでき、公開登録とメ
   await check("/api/admin", 403, { headers });
   await check("/api/auth/passkey/generate-register-options", 403, { headers });
   await received(1);
+});
+
+test("prd の AI_LIMIT はユーザーごとに毎分 10 回まで許可し、超過時は 429 と Retry-After を返しつつ別ユーザーを阻害しない", async (t) => {
+  const { origin, check, post, received } = await worker(t, "open", "prd", undefined, true);
+  const cookies = (res) =>
+    res.headers
+      .getSetCookie()
+      .map((h) => h.split(";")[0])
+      .join("; ");
+  const seenMails = new Set();
+  const signIn = async (email, expectedMailCount) => {
+    await post("email-otp/send-verification-otp", { email, type: "sign-in" });
+    const mails = await received(expectedMailCount);
+    const mail = mails.find((body) => !seenMails.has(body)) ?? mails[0];
+    seenMails.add(mail);
+    const otp = mail.match(/確認コードは (\d{6}) です/)?.[1];
+    assert.ok(otp);
+    const cookie = cookies(await post("sign-in/email-otp", { email, otp }));
+    const versions = await legalVersions(check, cookie);
+    await check("/api/legal", 200, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ ...versions, confirmed: ["terms", "privacy"] }),
+    });
+    return cookie;
+  };
+  const cookieA = await signIn("ai-limit-a@example.org", 1);
+  const cookieB = await signIn("ai-limit-b@example.org", 2);
+  const ask = (cookie, status = 200) =>
+    check("/api/tasks/ask", status, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ question: "こんにちは", consent: true }),
+    });
+
+  await delay(rateLimitWaitMs("AI_LIMIT", Date.now()));
+  for (let i = 0; i < 10; i++) {
+    assert.deepEqual(await (await ask(cookieA, 200)).json(), { answer: "Worker応答" });
+  }
+  const limited = await ask(cookieA, 429);
+  assert.equal(limited.headers.get("retry-after"), "60");
+  const limitedBody = await limited.json();
+  assert.equal(limitedBody.code, "AI_USER_RATE_LIMITED");
+  assert.match(limitedBody.error, /一時的な上限/);
+  // Another user sharing the same IP is unaffected.
+  assert.deepEqual(await (await ask(cookieB, 200)).json(), { answer: "Worker応答" });
 });

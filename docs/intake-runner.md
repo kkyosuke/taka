@@ -27,7 +27,7 @@ API は新規依頼に自動振り分けを許可していて、明示された 
 ## Gemini の疎通を確認する
 
 1. 対象環境の既存 `CLOUDFLARE_API_TOKEN` に、対象アカウントの **AI Gateway Edit**（API 名は `AI Gateway Write`）を許可する。GitHub Actions の `GEMINI_API_KEY` を利用する。リポジトリと環境に同名の Secret がある場合は環境側が優先される。追加のトークン発行、Gateway 名やモデル名の変数登録は不要。
-2. **CI and Cloudflare** で対象の `dev` または `prd` を選び、`preview`、差分確認後に `up` を実行する。Pulumi が環境別に認証必須の `taka-intake-dev` と `taka-intake-prd` を作成する。ログ、Logpush、キャッシュ、統合課金への切り替えを無効にし、毎分5回に制限する。鍵があるときだけ Web Worker に `AI`、`INTAKE_GATEWAY`、Worker Secret の `GEMINI_API_KEY` を渡す。ビルドや Cron には鍵を渡さない。Pulumi は Secret とバインディングを暗号化して state に保存する。
+2. **CI and Cloudflare** で対象の `dev` または `prd` を選び、`preview`、差分確認後に `up` を実行する。Pulumi が環境別に認証必須の `taka-intake-dev` と `taka-intake-prd` を作成する。ログ、Logpush、キャッシュ、統合課金への切り替えを無効にし、Gateway 全体の上限は dev を毎分30回、prd を毎分120回に設定する。鍵があるときだけ Web Worker に `AI`、`INTAKE_GATEWAY`、Worker Secret の `GEMINI_API_KEY` を渡す。ビルドや Cron には鍵を渡さない。Pulumi は Secret とバインディングを暗号化して state に保存する。
 3. 同じワークフローを同じ対象環境で `action=gateway-check` にして手動実行する。prd は反映も疎通確認も main 限定。追加のデプロイは行わない。環境ごとの既存の Cron 鍵から、環境・用途・送信先・時刻を限定した署名を作成する。Worker は60秒以内の署名だけを受け付け、固定の合成例1件で確認する。任意入力や実ボードは使わず、合成例の問い合わせにも利用料金が発生し得る。
 4. 成功時は HTTP 204。401 は署名、404 は反映先、503 は Worker の鍵、502 は Gateway・プロバイダー・利用制限・応答形式を確認する。エラー本文や資格情報を Actions に出力しない。
 
@@ -35,4 +35,4 @@ API は新規依頼に自動振り分けを許可していて、明示された 
 
 ## 運用上の注意
 
-処理は一度限りで、永続キューや自動再試行はない。Gateway の制限は環境ごとに毎分5回であり、月額の上限ではない。Cloudflare の Gateway の集計で呼び出し件数とエラーを、Google 側で利用量、割り当て、課金を監視する。共通キーを利用する場合、Google 側の利用量は両環境の合算になる。停止する場合は対象の `GEMINI_API_KEY` を外して再反映する。リポジトリ共通の鍵を使う場合は影響範囲を確認する。緊急時は Google 側で当該キーを無効にする。Gateway は削除保護を維持する。
+処理は一度限りで、永続キューや自動再試行はない。アプリ側では prd の `AI_LIMIT` バインディングにより、ハヤテに聞く・ざっくり依頼の Gemini 確認を合算してユーザー ID ごとに毎分10回までに制限する（超過時は「ハヤテに聞く」で `429` と `Retry-After: 60` を返し、自動振り分けは見送る。`AI_LIMIT` が欠落・障害時は prd でフェイルクローズし、別ユーザーの枠には影響しない）。Gateway の制限はサービス全体の安全弁（dev 毎分30回・prd 毎分120回）であり、月額の上限ではない。Cloudflare の Gateway の集計で呼び出し件数とエラーを、Google 側で利用量、割り当て、課金を監視する。共通キーを利用する場合、Google 側の利用量は両環境の合算になる。停止する場合は対象の `GEMINI_API_KEY` を外して再反映する。リポジトリ共通の鍵を使う場合は影響範囲を確認する。緊急時は Google 側で当該キーを無効にする。Gateway は削除保護を維持する。

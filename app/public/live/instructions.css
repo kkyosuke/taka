@@ -10,18 +10,21 @@
   display:flex; justify-content:space-between; align-items:center; gap:8px;
 }
 #board-instructions label { color:inherit; margin:0; font-size:16px; font-weight:700; }
-#board-instructions :is(button,summary) {
+#board-instructions :is(button:not([role=combobox]),summary) {
   display:flex; justify-content:center; align-items:center; gap:6px; margin:0; min-height:44px;
   color:var(--rule-link); font-size:14px; background:none; font-weight:650;
 }
-#board-instructions button svg {
+#board-instructions button:not([role=combobox]) svg {
   width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9;
   stroke-linecap:round; stroke-linejoin:round;
 }
-#board-instructions :is(textarea,select) {
+#board-instructions textarea {
   display:block; width:100%; min-width:0; padding:12px 14px; border-radius:14px;
   font:inherit; font-size:16px; line-height:1.65; border:1px solid var(--rule-edge);
   background:var(--surface,#fff); color:inherit;
+}
+#board-instructions .taka-select :is(button[role=combobox],[role=listbox]) {
+  font-size:calc(16px * var(--taka-text-scale,1));
 }
 #board-instructions textarea { margin:12px 0 8px; resize:vertical; min-height:130px; }
 #board-instructions textarea::placeholder { color:var(--rule-muted); }

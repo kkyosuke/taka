@@ -63,7 +63,7 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     cacheInvalidateOnUpdate: true,
     retryMaxAttempts: 1,
     rateLimitingInterval: 60,
-    rateLimitingLimit: 5,
+    rateLimitingLimit: stack === "prd" ? 120 : 30,
     rateLimitingTechnique: "fixed",
   };
   const github = env.TAKA_GITHUB_CLIENT_ID || env.TAKA_GITHUB_CLIENT_SECRET || env.TAKA_GITHUB_APP_SLUG

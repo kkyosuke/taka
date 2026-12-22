@@ -47,7 +47,8 @@ try {
   check("config", [
     ['"taka-intake-" + stack', '"taka-intake-dev"'],
     ['const geminiApiKey = env.GEMINI_API_KEY', 'const geminiApiKey = stack === "dev" && env.GEMINI_API_KEY'],
-    ["rateLimitingLimit: 5", "rateLimitingLimit: 50"],
+    ['rateLimitingLimit: stack === "prd" ? 120 : 30', 'rateLimitingLimit: stack === "prd" ? 1200 : 30'],
+    ['rateLimitingLimit: stack === "prd" ? 120 : 30', 'rateLimitingLimit: stack === "prd" ? 120 : 300'],
     ["[A-Za-z0-9._~-]{16,512}", "[A-Za-z0-9._~-]{15,512}"],
     ['"TAKA_GITHUB_CLIENT_SECRET", /^\\S{16,512}', '"TAKA_GITHUB_CLIENT_SECRET", /^\\S{15,512}'],
     ["authentication: true", "authentication: false"],

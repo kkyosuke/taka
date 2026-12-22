@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { noIndexRobots } from "@/shared/seo";
+import { BoardChoice } from "@/ui/board-choice";
 import { consentStatus } from "@/server/legal";
 import ConsentPanel from "../../consent/panel";
 import { and, eq, isNull } from "drizzle-orm";
@@ -86,24 +87,21 @@ export default async function Authorize({
           name="approval"
           value={approval(session.session.id, query, time)}
         />
-        <label>
-          接続する AI エージェント
-          <select name="agent" required defaultValue="">
-            <option disabled value="">
-              選択してください
+        <BoardChoice label="接続する AI エージェント" name="agent">
+          <option disabled value="">
+            選択してください
+          </option>
+          {choices.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}（{a.id.slice(0, 8)}）
             </option>
-            {choices.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}（{a.id.slice(0, 8)}）
-              </option>
-            ))}
-            <option value="new" disabled={!canCreateAgent}>
-              {canCreateAgent
-                ? "新しいエージェントを作成"
-                : "新しいエージェントを作成（上限に達しています）"}
-            </option>
-          </select>
-        </label>
+          ))}
+          <option value="new" disabled={!canCreateAgent}>
+            {canCreateAgent
+              ? "新しいエージェントを作成"
+              : "新しいエージェントを作成（上限に達しています）"}
+          </option>
+        </BoardChoice>
         {!canCreateAgent && (
           <p role="note">
             現在のプラン（{plan.name}）の有効な AI エージェント上限（

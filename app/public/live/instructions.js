@@ -37,6 +37,7 @@ function mountInstructions(host, projects) {
     for (const p of projects) group.append(new Option(p.name, p.id));
     scope.append(group);
   }
+  mountBoardChoices(host, projects);
   let current, busy = false, before, sequence = 0, conflict = false;
   const active = () => host.isConnected && liveBoard.boardId() === boardId;
   const target = () => scope.value ? { project_id: scope.value } : {};

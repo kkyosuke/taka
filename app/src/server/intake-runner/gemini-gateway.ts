@@ -1,3 +1,4 @@
+import { checkAiUserLimit, type AiLimitEnv } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf, type AdviceObserver } from "../ai-usage.ts";
 import { isRoutingDecision, routingTopics, type IntakeAdvisor } from "./routing.ts";
 
@@ -13,22 +14,41 @@ export type GatewayRun = (request: {
   signal: AbortSignal;
 }) => Promise<Response>;
 
-export type IntakeEnv = {
+export type IntakeEnv = AiLimitEnv & {
   AI?: { gateway(id: string): { run: GatewayRun } };
   INTAKE_GATEWAY?: string;
   GEMINI_API_KEY?: string;
-  TAKA_STAGE?: string;
 };
 
 // Keep the request-scoped binding on the Worker. No CF token or direct fetch.
-export function workerAdvisor(env: IntakeEnv, observe?: AdviceObserver): IntakeAdvisor | undefined {
+export function workerAdvisor(
+  env: IntakeEnv,
+  observe?: AdviceObserver,
+  limit?: { userId?: string } | "probe",
+): IntakeAdvisor | undefined {
   if ((env.TAKA_STAGE !== "dev" && env.TAKA_STAGE !== "prd") || !env.GEMINI_API_KEY) return undefined;
   const { AI, INTAKE_GATEWAY, GEMINI_API_KEY } = env;
   if (!AI || INTAKE_GATEWAY !== `taka-intake-${env.TAKA_STAGE}`) return async () => undefined;
-  return createGeminiGatewayAdvisor(
+  const advisor = createGeminiGatewayAdvisor(
     { model: gatewayModel, geminiApiKey: GEMINI_API_KEY },
     (request, options) => AI.gateway(INTAKE_GATEWAY).run(request, options), observe,
   );
+  if (limit === "probe") return advisor;
+  return async (summary) => {
+    const status = await checkAiUserLimit(env, limit?.userId);
+    if (status !== "allowed") {
+      if (observe) {
+        try {
+          await observe({
+            result: (status === "limited" ? "user_rate_limit" : "limit_unavailable") + "/OTHER",
+            elapsed: 0,
+          });
+        } catch { /* A measurement failure must not change the decision. */ }
+      }
+      return undefined;
+    }
+    return advisor(summary);
+  };
 }
 
 const maxResponseBytes = 16_384;

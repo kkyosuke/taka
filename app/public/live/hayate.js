@@ -1321,7 +1321,7 @@ function openHayate(orb = null) {
           : error?.status === 429 && error.message
             ? error.message
             : "回答を取得できませんでした。もう一度お試しください。";
-        if (!preparing && error?.status === 429) {
+        if (!preparing && error?.status === 429 && error.code !== "AI_USER_RATE_LIMITED") {
           const link = document.createElement("a");
           link.href = "#plan";
           link.className = "hayate-plan-link";

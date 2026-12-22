@@ -1,6 +1,6 @@
 import "server-only";
 export function hayateEnv() { return {}; }
-export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserver) { void observe; return undefined; }
+export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserver, userId?: string) { void observe; void userId; return undefined; }
 import { localAttachments } from "@/server/attachments/local";
 import { betterAuth } from "better-auth";
 import { authOptions } from "./auth-options";

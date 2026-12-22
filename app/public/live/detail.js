@@ -533,9 +533,9 @@ function attachmentSection(helpOpen) {
       <div class="attachment-selection" hidden>
         <span class="attachment-filename"></span>
         <button type="button" class="attachment-clear icon-button" aria-label="選択を解除" title="選択を解除">${actionIcons.close}</button>
-        <button class="detail-utility-action" type="submit">${notice ? notice + "して保存" : "添付する"}</button>
+        <button class="detail-utility-action" type="submit" aria-describedby="attachment-hint">${notice ? notice + "して保存" : "添付する"}</button>
       </div>
-      <p class="detail-utility-muted attachment-hint">${hint}</p>
+      <p id="attachment-hint" class="detail-utility-muted attachment-hint">${hint}</p>
       <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式${notice ? "" : "・共有"}について</summary>
         <p class="detail-utility-muted">${hint}</p>
       </details>

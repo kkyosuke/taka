@@ -2510,6 +2510,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 
 /* One mobile action card, independent of the report and proposal cards. */
 .detail-action-card, .detail-utility-desktop-glyph { display: contents; }
+.attachment-selection[hidden] + .attachment-hint,
 .detail-action-heading, .detail-action-label, .attachment-rules,
 .detail-utility-affordance, .detail-utility-mobile-glyph,
 .attachment-choose .detail-utility-affordance { display: none; }
@@ -2605,7 +2606,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     background: transparent;
   }
   #w02 .detail-action-card .detail-utility-count { line-height: 1.2; }
-  #w02 .detail-action-card :is(.duplicate-empty, .attachment-empty, .work-pause-hint, .attachment-hint) {
+  #w02 .detail-action-card :is(.duplicate-empty, .attachment-empty, .work-pause-hint) {
     display: none;
   }
   #w02 .detail-action-card :is(.attachment-pick-full, .detail-utility-desktop-glyph) { display: none; }
@@ -2620,7 +2621,6 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     cursor: pointer;
   }
   #w02 .detail-action-card .attachment-rules[open] summary { list-style-type: disclosure-open; }
-  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-hint { display: block; }
   #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
 }
 

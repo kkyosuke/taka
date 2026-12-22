@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { project } from "../db/schema/board.ts";
 import { sampleServer } from "../metrics.ts";
+import { checkAiUserLimit } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf } from "../ai-usage.ts";
 import { Diagnostic } from "../diagnostics.ts";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -76,6 +77,15 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       forbidden();
   }
   const images = imageParts(input.images);
+  const limit = await checkAiUserLimit(env, actor.userId);
+  if (limit === "limited") {
+    trace.reason = "AI_USER_RATE_LIMITED";
+    throw new TaskError(429, "AI の利用回数が一時的な上限に達しました。1分ほど待ってからもう一度お試しください。");
+  }
+  if (limit === "unavailable") {
+    trace.reason = "AI_LIMIT_UNAVAILABLE";
+    throw new TaskError(503, "現在 AI を利用できません。しばらくしてからもう一度お試しください。");
+  }
   // Recheck for this actor even if a caller reuses a previously built profile.
   if (tools === chatTools || tools.allows("list_github_reviews")) {
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
