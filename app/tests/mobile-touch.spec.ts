@@ -5,10 +5,10 @@ import { chooseOption } from "./board-choice";
 import { openHayate } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
 
-async function finger(page: Page, target: Locator) {
+async function finger(page: Page, target: Locator, offset = 0) {
   const session = await page.context().newCDPSession(page);
   const box = (await target.boundingBox())!;
-  const x = box.x + box.width / 2,
+  const x = box.x + box.width / 2 + offset,
     y = box.y + box.height / 2;
   const send = (
     type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
@@ -127,6 +127,41 @@ test.describe("指で操作", () => {
     await f.end();
     await expect(ask.locator("form")).not.toHaveAttribute("inert");
     await capture(page, "touch-open");
+  });
+
+  test("オーブ内の移動は長押しを維持し、外に出るかキャンセルすると中断する", async ({ page }) => {
+    await setup(page, "orb-drift");
+    await light(page);
+    await page.goto("/#tasks");
+    const orb = page.locator("nav .home-icon");
+    const ask = page.locator(".hayate-ask");
+    const edge = (await orb.boundingBox())!.width / 2 - 4;
+    const outside = await finger(page, orb, edge);
+    await outside.move(10, 0);
+    await outside.move(0, 0);
+    await page.waitForTimeout(550);
+    await expect(ask).toHaveCount(0);
+    await outside.end();
+    const cancel = await finger(page, orb);
+    await cancel.move(19, 0);
+    await cancel.end(true);
+    await page.waitForTimeout(550);
+    await expect(ask).toHaveCount(0);
+    const drift = await finger(page, orb);
+    await drift.move(22, -2);
+    await expect(orb).toHaveClass(/asking/);
+    await capture(page, "orb-drift", "allow");
+    await expect(ask).toBeVisible();
+    await drift.end();
+    await expect(ask.locator("form")).not.toHaveAttribute("inert");
+    await capture(page, "orb-chat");
+    await page.keyboard.press("Escape");
+    await expect(ask).toHaveCount(0);
+    await orb.tap();
+    await expect(page).toHaveURL(/#todo$/);
+    await page.goto("/#tasks");
+    await orb.locator("..").press("Enter");
+    await expect(page).toHaveURL(/#todo$/);
   });
 
   test("スキップも指ぶれを許容し、複数の指ではあとで確認を開かない", async ({ page }) => {
