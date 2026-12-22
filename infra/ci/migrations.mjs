@@ -11,6 +11,7 @@ const sqlDir = "app/drizzle/";
 const skip = /^(?:[\s;]+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/;
 const create = /^CREATE\s+(?:(?:UNIQUE\s+)?INDEX|TABLE|VIEW)\s/i;
 const addColumn = /^ALTER\s+TABLE\s+(\w+|`\w+`|"\w+"|\[\w+\])\s+ADD\s/i;
+const insertLegal = /^INSERT\s+INTO\s+(?:`?legal_document`?|"legal_document")\s*\(\s*kind\s*,\s*version\s*,\s*published_on\s*,\s*summary\s*,\s*body\s*\)\s*VALUES\s*\(/i;
 
 export function applyAdditions(db, source) {
   let sql = source.replace(skip, "");
@@ -18,7 +19,7 @@ export function applyAdditions(db, source) {
   while (sql) {
     // SQLite finds statement boundaries, including semicolons inside literals.
     const column = addColumn.exec(sql);
-    if (!column && !create.test(sql)) throw Error("Non-additive SQL needs a separate migration review");
+    if (!column && !create.test(sql) && !insertLegal.test(sql)) throw Error("Non-additive SQL needs a separate migration review");
     const statement = db.prepare(sql);
     const size = statement.sourceSQL.length;
     if (size === 0) throw Error("Invalid statement");

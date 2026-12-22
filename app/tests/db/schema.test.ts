@@ -279,6 +279,30 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   await accept(legal, "owner", { ...revised, privacy: 3, confirmed: ["privacy"] });
   assert.equal(await accepted(legal, { boardId: "legacy" }), true);
   assert.equal((await consentHistory(legal, "owner")).length, 5);
+
+  const oldPrivacy3 = await legalDocument(legal, "privacy", 3);
+  await migrate(previous, 49, 52);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  await migrate(previous, 53, 53);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.deepEqual((await consentStatus(legal, "owner")).map(d => [d.kind, d.version, !!d.acceptedAt]),
+    [["terms", 2, true], ["privacy", 4, false]]);
+  assert.deepEqual(await legalDocument(legal, "privacy", 3), oldPrivacy3);
+  const v4 = await legalDocument(legal, "privacy");
+  assert.equal(v4.version, 4);
+  assert.match(v4.body, /AIへの指示と変更履歴/);
+  assert.match(v4.body, /外部サービス連携（GitHub）/);
+  assert.match(v4.body, /Apple、Google、Mozilla/);
+  assert.match(v4.body, /14日経過後に自動削除/);
+  assert.match(v4.body, /OAuth許可は最長30日/);
+  assert.match(v4.body, /APIキーは発行から90日間有効/);
+  assert.match(v4.body, /アプリ内のお問い合わせ/);
+  await assert.rejects(accept(legal, "owner", { ...revised, privacy: 3, confirmed: ["privacy"] }), { status: 409 });
+  await accept(legal, "owner", { ...revised, privacy: 4, confirmed: ["privacy"] });
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 6);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {

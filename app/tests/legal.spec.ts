@@ -15,18 +15,30 @@ async function headerGeometry(page: Page, selector: string) {
 }
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
-test("プライバシーポリシー第3版で画像の送信範囲を公開し、第1版と第2版も閲覧できる", async ({ page }) => {
+test("プライバシーポリシー第4版でプッシュ通知・AIへの指示・GitHub連携・保存期間を公開し、第1〜3版も閲覧できる", async ({ page }) => {
   await page.goto("/terms?v=2");
   await expect(page.getByRole("heading", { name: /「ハヤテに聞く」の利用/ })).toBeVisible();
   await expect(page.getByText(/規約への同意だけで会話が送信されることはありません/)).toBeVisible();
-  await page.setViewportSize({width:390,height:900});
+  await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/privacy");
+  await expect(page.locator(".edition")).toContainText("第4版");
+  await expect(page.getByText(/AIへの指示と変更履歴/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /外部サービス連携（GitHub）/ })).toBeVisible();
+  await expect(page.getByText(/Apple、Google、Mozilla/)).toBeVisible();
+  await expect(page.getByText(/14日経過後に自動削除/)).toBeVisible();
   await expect(page.getByText(/質問に添付した画像は、送信操作/)).toBeVisible();
   await expect(page.getByText(/添付ファイル自体は送りません/)).toHaveCount(0);
-  const heading = page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ });
-  await heading.evaluate(el => el.scrollIntoView({block:"start", behavior:"instant"}));
-  await expect(heading).toBeInViewport();
-  await capture(page, "privacy-images-390");
+  const githubHeading = page.getByRole("heading", { name: /外部サービス連携（GitHub）/ });
+  await githubHeading.evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(githubHeading).toBeInViewport();
+  await capture(page, "privacy-v4-390");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, "privacy-v4-1280");
+  await page.goto("/privacy?v=3");
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
+  await expect(page.getByText(/質問に添付した画像は、送信操作/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /外部サービス連携（GitHub）/ })).toHaveCount(0);
   await page.goto("/privacy?v=2");
   await expect(page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ })).toBeVisible();
   await expect(page.getByText(/添付ファイル自体は送りません/)).toBeVisible();
