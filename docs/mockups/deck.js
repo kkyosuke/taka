@@ -8,6 +8,13 @@ function withinTodoHold(dx, dy) {
   return Math.hypot(dx, dy) <= 14;
 }
 
+function withinOrbHold(rect, x, y, dx, dy, elapsed) {
+  const radius = Math.min(rect.width, rect.height) / 2;
+  if (Math.hypot(x - rect.left - rect.width / 2, y - rect.top - rect.height / 2) > radius) return false;
+  // Keep a deliberate, quick stroke distinct from drifting across the orb.
+  return withinTodoHold(dx, dy) || elapsed > 160 || Math.max(dx, dy) < 32;
+}
+
 function setupTodoHawk(icon) {
   const companion = window.takaCompanion;
   if (companion) {
@@ -98,7 +105,7 @@ function setupTodoHawk(icon) {
 
   // Only the authenticated board has the question dialog. Share the
   // existing pointer capture so steering and asking are mutually exclusive.
-  let startX, startY, dragged, hold;
+  let startX, startY, started, dragged, hold;
   // The modal can replace the orb under a held finger before touchend.
   // Suppress only that touch's synthetic click, never the next real tap.
   let openedByHold = false;
@@ -130,6 +137,7 @@ function setupTodoHawk(icon) {
     icon.setPointerCapture(event.pointerId);
     startX = event.clientX;
     startY = event.clientY;
+    started = event.timeStamp;
     dragged = false;
     if (!window.openHayate || !phone.matches) return;
     // A hold opens a modal before touchend. Do not let compatibility mouse
@@ -152,7 +160,9 @@ function setupTodoHawk(icon) {
     const dx = Math.abs(event.clientX - startX);
     const dy = Math.abs(event.clientY - startY);
     if (event.pointerType === "touch") {
-      if (withinTodoHold(dx, dy)) return;
+      if (icon.classList.contains("asking")
+        ? withinOrbHold(icon.getBoundingClientRect(), event.clientX, event.clientY, dx, dy, event.timeStamp - started)
+        : withinTodoHold(dx, dy)) return;
       if (dy > dx) {
         dragged = true;
         cancelHold();
