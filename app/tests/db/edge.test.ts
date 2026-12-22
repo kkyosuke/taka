@@ -9,6 +9,55 @@ function request(path: string, ip = "192.0.2.1", method = "GET") {
 }
 const next = async () => new Response("next");
 
+test("本番のデモ動画だけに単一範囲を返し、末尾指定と範囲外を区別する", async () => {
+  const env = {
+    TAKA_STAGE: "prd",
+    WEB_LIMIT: { async limit() { return { success: true }; } },
+    ASSETS: {
+      async fetch(req: Request) {
+        assert.equal(new URL(req.url).pathname, "/recordings/demo.mp4");
+        return new Response(req.method === "HEAD" ? null : "0123456789", {
+          headers: { "Content-Type": "video/mp4", "Content-Length": "10" },
+        });
+      },
+    },
+  };
+  const read = (range: string, method = "GET") => {
+    const req = request("/demo.mp4", "192.0.2.1", method);
+    if (range) req.headers.set("Range", range);
+    return handleWebRequest(req, env, next);
+  };
+  for (const [range, expected, span] of [
+    ["0-0", "0", "0-0"],
+    ["4-6", "456", "4-6"],
+    ["8-", "89", "8-9"],
+    ["-3", "789", "7-9"],
+    ["9-14", "9", "9-9"],
+  ]) {
+    const res = await read("bytes=" + range);
+    assert.equal(res.status, 206);
+    assert.equal(res.headers.get("content-range"), "bytes " + span + "/10");
+    assert.equal(res.headers.get("content-length"), String(expected.length));
+    assert.equal(await res.text(), expected);
+  }
+  for (const range of ["bytes=10-", "bytes=6-3", "bytes=-0"]) {
+    const res = await read(range);
+    assert.equal(res.status, 416);
+    assert.equal(res.headers.get("content-range"), "bytes */10");
+  }
+  for (const range of ["", "bytes=-", "bytes=0-1,3-4"]) {
+    const res = await read(range);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), "0123456789");
+  }
+  const head = await read("bytes=0-1", "HEAD");
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("accept-ranges"), "bytes");
+  assert.equal(await head.text(), "");
+  assert.equal(await (await read("", "POST")).text(), "next");
+  assert.equal(await (await handleWebRequest(request("/demo"), env, next)).text(), "next");
+});
+
 test("dev は Cloudflare の IP の完全一致だけで画面と素材を許可する", async () => {
   const env = {
     TAKA_STAGE: "dev",

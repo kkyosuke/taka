@@ -10,7 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { PNG } from "pngjs";
 
 test("Cloudflare の静的ファイルに公開デモの動画とポスターが含まれる", () => {
-  for (const file of ["demo.mp4", "demo.webm", "demo.webp"]) {
+  for (const file of ["recordings/demo.mp4", "recordings/demo.webm", "demo.webp"]) {
     const source = readFileSync("public/" + file);
     assert.ok(source.length > 0);
     assert.deepEqual(readFileSync(".open-next/assets/" + file), source);
@@ -198,6 +198,8 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     "/demo.mp4",
     "/demo.webm",
     "/demo.webp",
+    "/recordings/demo.mp4",
+    "/recordings/demo.webm",
     "/demo/preview.html",
   ]) {
     const res = await check(path, 403, outside);
@@ -208,6 +210,15 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
   await check("/brand/icon.svg", 200);
+  for (const format of ["mp4", "webm"]) {
+    const path = "/demo." + format;
+    const video = await check(path, 206, { headers: { Range: "bytes=1-15" } });
+    assert.equal(video.headers.get("accept-ranges"), "bytes");
+    assert.equal(video.headers.get("content-type"), "video/" + format);
+    const source = readFileSync("public/recordings" + path);
+    assert.equal(video.headers.get("content-range"), "bytes 1-15/" + source.length);
+    assert.deepEqual(Buffer.from(await video.arrayBuffer()), source.subarray(1, 16));
+  }
   const release = await check("/api/release", 200);
   assert.equal(release.headers.get("cache-control"), "no-store");
   const current = await release.json();

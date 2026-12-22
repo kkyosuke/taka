@@ -24,7 +24,7 @@
 
 本番反映後、申請の **Demo recording URL** に [https://taka.kyosuke.dev/demo](https://taka.kyosuke.dev/demo) を入力する。ログアウトした状態でページを開き、再生とシークを確認する。[MP4](https://taka.kyosuke.dev/demo.mp4) も直接開ける。
 
-架空のタスクを使い、質問への返信と作業の再開を TAKA 側で実演した約 20 秒の無音動画。Codex での操作や OAuth の接続手順は映っていない。収録を更新する場合は `app/public/demo.mp4` と同じ内容で `demo.webm` と冒頭の `demo.webp` を作り直し、英語の説明も確認する。
+架空のタスクを使い、質問への返信と作業の再開を TAKA 側で実演した約 20 秒の無音動画。Codex での操作や OAuth の接続手順は映っていない。収録を更新する場合は `app/public/recordings/demo.mp4` と同じ内容で同じ場所の `demo.webm` と冒頭の `app/public/demo.webp` を作り直し、英語の説明も確認する。
 
 ## 審査時の操作例
 
