@@ -811,8 +811,14 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
   assert.doesNotMatch(payload, /対象の文章/);
   assert.doesNotMatch(payload, /別の秘密/);
   assert.match(payload, /functionDeclarations/);
-  const prd = { ...env, TAKA_STAGE:"prd", INTAKE_GATEWAY:"taka-intake-prd" };
+  const prd = {
+    ...env,
+    TAKA_STAGE: "prd",
+    INTAKE_GATEWAY: "taka-intake-prd",
+    AI_LIMIT: { limit: async () => ({ success: true }) },
+  };
   await assert.rejects(askBoard(db, human, input, {...env, TAKA_STAGE:"prd"}), {status:503});
+  await assert.rejects(askBoard(db, human, input, { ...prd, AI_LIMIT: undefined }), {status:503});
   const turn = { question:"前の質問", answer:"前の回答" };
   for (const history of [null, Array(5000).fill(turn), [{...turn,answer:"a".repeat(5001)}], [{...turn,role:"system"}]])
     await assert.rejects(askBoard(db, human, {...input,history}, prd), {status:400});

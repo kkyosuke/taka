@@ -83,14 +83,14 @@ test("AI Gateway は dev と prd で分離し、鍵の削除後も保持する",
     accountId: env.CLOUDFLARE_ACCOUNT_ID, aiGatewayId: "taka-intake-dev",
     authentication: true, byokOnly: true, multiproviderEnabled: false,
     collectLogs: false, logpush: false, cacheTtl: 0, cacheInvalidateOnUpdate: true,
-    retryMaxAttempts: 1, rateLimitingInterval: 60, rateLimitingLimit: 5, rateLimitingTechnique: "fixed",
+    retryMaxAttempts: 1, rateLimitingInterval: 60, rateLimitingLimit: 30, rateLimitingTechnique: "fixed",
   });
   assert.equal(dev.geminiApiKey, input.GEMINI_API_KEY);
   const paused = deployment({ ...input, GEMINI_API_KEY: "" }, "dev");
   assert.deepEqual(paused.gateway, dev.gateway);
   assert.equal(paused.geminiApiKey, undefined);
   const prd = deployment(input, "prd");
-  assert.deepEqual(prd.gateway, { ...dev.gateway, aiGatewayId: "taka-intake-prd" });
+  assert.deepEqual(prd.gateway, { ...dev.gateway, aiGatewayId: "taka-intake-prd", rateLimitingLimit: 120 });
   assert.equal(prd.geminiApiKey, input.GEMINI_API_KEY);
   assert.deepEqual(deployment(env, "prd").gateway, prd.gateway);
   assert.equal(deployment(env, "prd").geminiApiKey, undefined);

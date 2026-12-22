@@ -55,7 +55,7 @@ export async function evaluate(key: string, send: Send, pace: () => Promise<void
   try {
     const { db, actor } = await seed(sqlite);
     guardWrites(sqlite, () => { failure = "確認前のデータ変更を検出"; });
-    const advise = workerAdvisor(provider.env);
+    const advise = workerAdvisor(provider.env, undefined, { userId: actor.userId });
     for (const test of scenarios) {
       const { label, expect } = test;
       if (rows.length) await pace();

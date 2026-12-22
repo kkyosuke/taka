@@ -565,3 +565,41 @@ test("回答中の連打は送信を重ねず、失敗した質問は再試行�
   expect(await dialog.evaluate(el => el.getAnimations({subtree:true})
     .filter(a => a.id === "hayate-reply-flight"))).toHaveLength(0);
 });
+
+test("ユーザー別のAIレート制限(429)時は待機案内を表示し入力を保持して再試行できる", async ({ page }) => {
+  await setup(page, "hayate-rate-limit");
+  const sent = await stubHayate(page);
+  const message = "AI の利用回数が一時的な上限に達しました。1分ほど待ってからもう一度お試しください。";
+  await page.route("**/api/tasks/ask", async (route) => {
+    await route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "60" },
+      json: { error: message, code: "AI_USER_RATE_LIMITED" },
+    });
+  }, { times: 1 });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?rate-limit#tasks");
+  await openHayateShortcut(page);
+  const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
+  const field = dialog.getByRole("textbox");
+  const submit = dialog.getByRole("button", { name: "質問する" });
+
+  await field.fill("こんにちは");
+  await submit.click();
+  await expect(dialog.locator(".hayate-answer")).toContainText(message);
+  await expect(dialog.getByRole("link", { name: "プランを確認する" })).toHaveCount(0);
+  await expect(field).toHaveValue("こんにちは");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, "hayate-rate-limit-390");
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(dialog.locator(".hayate-answer")).toContainText(message);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, "hayate-rate-limit-1280");
+
+  // Retry succeeds once the per-user window clears.
+  await submit.click();
+  await expect(dialog.locator(".hayate-answer")).toContainText("こんにちは！");
+  expect(sent.map((row) => row.question)).toEqual(["こんにちは"]);
+});

@@ -174,7 +174,7 @@ test("速度の区間、トークン取得の母数、JSTの集計期間と振�
     AI:{gateway:()=>({run:async()=>Response.json({
       usageMetadata:{promptTokenCount:5,candidatesTokenCount:2},
       candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({candidate:"c1",reason:"related_completions"})}]}}]
-    })})}},sample=>sampleServer(db,{channel:"intake",...sample},now));
+    })})}},sample=>sampleServer(db,{channel:"intake",...sample},now),{userId:"a"});
   for(let i=0;i<5;i++) await advisor!({topics:["interface"],candidates:[{alias:"c1",relatedCompletions:2}]});
   const rows=await performanceSummary(db,now,7);
   assert.equal(rows.find(r=>r.channel==="intake")?.usage?.input,25);
