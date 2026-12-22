@@ -30,6 +30,15 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   const controls = "a, button, input, textarea, select, label, summary, [contenteditable], [role=slider], [draggable=true]";
   const tabs = () => [...nav.querySelectorAll("a[href^='#']:not([hidden])")];
   let gesture;
+  let draggedAction;
+  // A short drag can still generate a compatibility click, especially
+  // without the animated preview. Never swallow a new tap or keyboard click.
+  main.addEventListener("click", event => {
+    if (!event.detail || !draggedAction?.contains(event.target)) return;
+    draggedAction = undefined;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 
   function endFlight(state, committed) {
     state.flight?.finish(committed);
@@ -88,6 +97,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   // Listen to the primary touch pointer. The browser dispatches pointer moves
   // before the legacy touch slop, and owns vertical panning and pinch zoom.
   document.addEventListener("pointerdown", event => {
+    draggedAction = undefined;
     if (event.pointerType !== "touch") return;
     if (!event.isPrimary || !available()) return reset();
     const { pointerId, clientX: x, clientY: y } = event;
@@ -100,6 +110,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
     } else if (!main.contains(target)) return;
 
+    const createAction = target.closest("#create-editor :is(.task-links > summary, .drawing summary, .drawing button, footer button)");
     if (gesture) {
       // Pick up the last painted frame. No navigation, remount or rounding here.
       if (gesture.frame == null || gesture.committing) return;
@@ -111,7 +122,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       // The whole schedule card is a link. A tap still opens it. Horizontal
       // strokes anywhere on the card or a timeline entry can change tabs.
       const scheduleEntry = control?.matches("#page-schedules:not([data-plan-detail]) :is(a.plan-summary, #day-timeline a, #day-timeline summary, #active button)");
-      if (control && !createField && !scheduleEntry) return;
+      if (control && !createField && !createAction && !scheduleEntry) return;
       const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
       if (!page || (main.contains(target) && target !== main &&
           (!page.contains(target) || nestedScroller(target, page)))) return;
@@ -120,7 +131,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (index < 0) return;
       gesture = { width, page, links, index, origin: location.hash, position: index, target: index };
     }
-    Object.assign(gesture, { pointerId, x, y, start: gesture.position, dragging: false,
+    Object.assign(gesture, { pointerId, createAction, x, y, start: gesture.position, dragging: false,
       time: event.timeStamp, velocity: 0 });
   }, { passive: true });
 
@@ -208,6 +219,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
       if (!available()) return reset();
       state.dragging = true;
+      draggedAction = state.createAction;
       resetPull();
       if (!motion.matches && !state.previews) begin(state);
     }
@@ -247,10 +259,13 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     release(state, event.timeStamp - state.time > 80 ? 0 : state.velocity);
   }
 
-  // A horizontal flick over an actionable schedule row is handled here.
   // Avoid leaving a native fling that would swallow the next tap on return.
-  document.getElementById("page-schedules").addEventListener("touchmove", event => {
+  function cancelNativeFling(event) {
     if (gesture?.dragging && event.touches.length === 1 && event.cancelable) event.preventDefault();
+  }
+  document.getElementById("page-schedules").addEventListener("touchmove", cancelNativeFling, { passive:false });
+  document.getElementById("create-editor").addEventListener("touchmove", event => {
+    if (gesture?.createAction) cancelNativeFling(event);
   }, { passive:false });
   document.addEventListener("pointermove", move, { passive: true, capture: true });
   document.addEventListener("pointerup", settle, { passive: true, capture: true });

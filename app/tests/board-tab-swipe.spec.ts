@@ -1,3 +1,4 @@
+import { PNG } from "pngjs";
 import { chooseOption } from "./board-choice";
 import { expect, test, type Page } from "@playwright/test";
 import { capture, setup } from "./workflow";
@@ -563,4 +564,98 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
   await expect(list.locator("a").last()).toBeAttached();
   await finger(page, {x:225,y:top+78}, -148, 0);
   await expect(page).toHaveURL(/#notices$/);
+});
+
+for (const width of [320, 390]) test("作成ボタン上から縦スクロールと横移動を使い分ける " + width, async ({ page }) => {
+  await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
+  await setup(page, "create-control-" + width + "-" + test.info().repeatEachIndex);
+  await page.locator('nav a[href="#create"]').tap();
+  const form = page.locator("#create-editor");
+  const links = form.locator(".task-links > summary");
+  const drawing = form.locator(".drawing > summary");
+  const choose = form.locator(".drawing [data-choose]");
+  const submit = form.locator("footer button[type=submit]");
+  const center = async (control: typeof links) => {
+    await control.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+    const box = (await control.boundingBox())!;
+    return { x:box.x + box.width/2, y:box.y + box.height/2 };
+  };
+  let pickers = 0;
+  page.on("filechooser", () => pickers++);
+  await form.getByLabel("タイトル").fill("週次メモの整理");
+  await form.getByLabel("タイトル").blur();
+  const start = await center(links);
+  await finger(page, { x:25, y:start.y }, 115, 0, async () => {
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  });
+  await expect(page).toHaveURL(/#create$/);
+  await capture(page,"controls-" + width);
+  await finger(page, start, -115, 9, async () => {
+    await expect(page.locator("#page-todo")).toHaveAttribute("data-tab-swipe-neighbor", "");
+    await capture(page,"links-drag-" + width,"allow");
+  });
+  await expect(page).toHaveURL(/#todo$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#create$/);
+  await expect(form.getByLabel("タイトル")).toHaveValue("週次メモの整理");
+  await expect(form.locator(".task-links")).not.toHaveAttribute("open");
+  await links.tap();
+  await expect(form.locator(".task-links")).toHaveAttribute("open");
+  await links.press("Enter");
+  await expect(form.locator(".task-links")).not.toHaveAttribute("open");
+  const point = await center(drawing);
+  const scroll = await page.evaluate(() => scrollY);
+  await finger(page, point, 5, 150);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(scroll - 30);
+  await expect(form.locator(".drawing")).not.toHaveAttribute("open");
+  await finger(page, await center(drawing), 110, 0, async () => {
+    await expect(page.locator("#page-tasks")).toHaveAttribute("data-tab-swipe-neighbor", "");
+    await capture(page,"drawing-drag-" + width,"allow");
+  }, "touchCancel");
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await expect(form.locator(".drawing")).not.toHaveAttribute("open");
+  await drawing.tap();
+  await expect(choose).toBeVisible();
+  await finger(page, await center(choose), -7, 0, async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-tab-swipe");
+  });
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  expect(pickers).toBe(0);
+  await finger(page, await center(choose), -45, 1, async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-tab-swipe");
+  });
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await form.locator("form").evaluate(el => el.addEventListener("submit", () => {
+    el.dataset.unexpectedSubmit = "true";
+  }, true));
+  await finger(page, await center(submit), -110, 3, async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-tab-swipe");
+  }, "touchCancel");
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await expect(form.locator("form")).not.toHaveAttribute("data-unexpected-submit");
+  expect(pickers).toBe(0);
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), choose.tap()]);
+  expect(pickers).toBe(1);
+  const image = new PNG({width:32, height:32});
+  image.data.fill(255);
+  await picker.setFiles({name:"見本.png", mimeType:"image/png", buffer:PNG.sync.write(image)});
+  const edit = form.locator(".drawing-edit");
+  await expect(edit).toBeVisible();
+  await finger(page, await center(edit), 115, 2, async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-tab-swipe");
+  }, "touchCancel");
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await edit.press("Enter");
+  const editor = page.getByRole("dialog", { name:"画像に書き込む" });
+  await editor.locator("[data-cancel]").click();
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  await finger(page, await center(submit), -6, 0);
+  await expect(form.locator("form")).not.toHaveAttribute("data-unexpected-submit");
+  await finger(page, await center(choose), -6, 0);
+  await finger(page, await center(choose), 120, 0, async () => {
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  });
+  await expect(page).toHaveURL(/#tasks$/);
+  expect(pickers).toBe(1);
 });
