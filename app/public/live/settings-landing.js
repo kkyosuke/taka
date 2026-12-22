@@ -5,7 +5,7 @@ window.takaSettings = (() => {
   const profile = document.querySelector("#profile");
   const flight = window.takaTodoFlight;
   const artwork = () => window.takaCompanion.clone().outerHTML;
-  const sections = new Set(["projects", "agents", "notifications", "account", "display"]);
+  const sections = new Set(["projects", "agents", "notifications", "account", "display", "integrations"]);
   const page = document.querySelector("#page-settings");
   const greetingVisible = () => document.querySelector("#page-todo[data-todo-compact]:not([hidden], [data-todo-loading])");
   let origin, motion, slide;
