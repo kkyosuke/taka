@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  chat: "public/live/hayate.js",
   noteEditor: "public/live/image-editor.js",
   revisionGuard: "drizzle/0049_revision_pen.sql",
   attachments: "src/server/attachments/service.ts",
@@ -50,6 +51,8 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["chat", "Math.min(44, Math.max(0, space))", "44", "hayate"],
+  ["chat", "if (distance <= 0) return [];", "if (distance < 0) return [];", "hayate"],
   ["noteEditor", "0x2460 + index", "0x2460", "image-notes"],
   ["noteEditor", "!owned.has(i)", "true", "image-notes"],
   ["noteEditor", "rows.filter(identical).length < previous.filter(identical).length", "false", "image-notes"],
@@ -198,7 +201,7 @@ function run(tests) {
   );
 }
 try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, "public/live/hayate.js", "public/live/queue.js", "public/push-sw.js"])
+  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, files.chat, "public/live/queue.js", "public/push-sw.js"])
     cpSync(path, join(dir, path), { recursive: true });
   cpSync(files.graph, join(dir, files.graph));
   symlinkSync(

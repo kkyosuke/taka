@@ -36,9 +36,9 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 .hayate-ask::backdrop { background:#0e285e66; backdrop-filter:blur(9px); }
 .hayate-ask header {
   position:relative; display:grid; place-items:center; width:100%; height:72px;
-  flex-shrink:0; background:none; border:none; box-shadow:none; padding:0;
+  flex-shrink:0; background:none; border:none; box-shadow:none; padding:0 50px;
 }
-.hayate-ask h2 { font-size:18px; letter-spacing:.05em; margin:0; }
+.hayate-ask h2 { font-size:18px; letter-spacing:.05em; margin:0; padding:0; }
 .hayate-ask button {
   height:48px; min-width:48px; padding:0; border-radius:50%; display:grid;
   place-items:center; color:white; background:#1b4ac6; border:none;
@@ -462,29 +462,33 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-vote-panel [data-dismiss] { background:none; color:inherit; }
 
 /* Keep the status in the reply area; only the decorative dots move. */
-.hayate-ask[data-conversation] .hayate-answer:has(> .hayate-thinking) {
-  width:fit-content; max-width:100%; padding:10px 16px 10px 10px;
-}
 .hayate-thinking {
   display:flex; align-items:center; gap:9px; min-height:32px; color:var(--accent,#2752a6);
 }
 .hayate-thinking b { font-size:14px; letter-spacing:.025em; font-weight:600; }
 .hayate-thinking img { flex:none; object-fit:contain; }
-.hayate-thinking.pondering { position:relative; gap:16px; padding-block:4px; }
-.thought-sky { position:absolute; left:28px; top:0; width:19px; height:21px; pointer-events:none; }
-.thought-sky i { position:absolute; border-radius:50%; width:3px; height:3px; background:currentColor; }
-.thought-sky i:first-child { bottom:2px; }
-.thought-sky i:nth-child(2) { bottom:6px; left:4px; width:5px; height:5px; }
-.thought-sky i:last-child {
-  right:0; top:0; width:11px; height:11px; background:#ffb529;
+.hayate-thinking.pondering { flex-wrap:wrap; gap:4px; }
+.reply-stars, .ask-profile { position:absolute; inset:0; pointer-events:none; }
+.ask-profile { display:none; opacity:0; background:center/contain no-repeat; }
+.reply-stars { width:44px; height:46px; }
+.reply-stars i, .hayate-ask[data-conversation] .ask-sky::before {
+  position:absolute; width:10px; height:10px; background:#ffbd1b;
   clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);
 }
+.reply-stars i { top:16px; left:12px; opacity:0; }
+.reply-stars i:nth-child(even) { left:22px; width:6px; height:6px; background:var(--accent,#4274da); }
+.reply-stars i:nth-child(3) { left:8px; width:8px; height:8px; }
+.reply-stars i:last-child { left:25px; top:11px; }
+.hayate-ask[data-conversation] .hayate-current .ask-sky::before { display:block; left:0; top:2px; z-index:1; opacity:1; }
 @media (prefers-reduced-motion:no-preference) {
-  .pondering img { animation:hayate-ponder 2.4s ease-in-out infinite; transform-origin:50% 80%; }
-  .thought-sky i { animation:hayate-idea 2.4s ease-in-out infinite; }
-  .thought-sky i:nth-child(2) { animation-delay:.18s; }
-  .thought-sky i:last-child { animation-delay:.36s; }
+  .hayate-current .ask-profile { display:block; }
+  .hayate-current .ask-sky :is(img,.ask-bird) { animation:hayate-float 2.8s ease-in-out infinite; }
+  .hayate-current:has(> .hayate-answer > .pondering) .ask-sky :is(img,.ask-bird) {
+    animation:hayate-ponder 2.4s ease-in-out infinite; transform-origin:50% 80%;
+  }
+  .hayate-current .ask-sky::before { animation:hayate-idea 2.4s ease-in-out infinite; }
 }
+@keyframes hayate-float { 50% { translate:0 -3px; rotate:3deg; } }
 @keyframes hayate-ponder {
   0%,85%,100% { transform:none; }
   28%,45% { transform:translateY(1px) rotate(-11deg); }
@@ -506,48 +510,51 @@ nav .home-icon.asking .ask-ring { display:block; }
   27% { transform:translateY(-3px); opacity:1; }
 }
 
-/* A composition stays a composition until an actual send. The same bird
-   shifts into this small header slot; only the conversation pane scrolls. */
+/* Only the current reply owns the companion. The same gutter remains
+   alongside archived replies so their text never moves when it leaves. */
 .hayate-ask[data-conversation] {
+  --reply-inset:50px;
   padding-bottom:max(10px,env(safe-area-inset-bottom));
 }
-.hayate-ask[data-conversation] header {
-  height:58px;
-  padding-inline:52px 92px;
-}
-.hayate-ask[data-conversation] .ask-data-info {
-  inset-inline-start:auto; inset-inline-end:46px;
-}
-.hayate-ask[data-conversation] .ask-data-info-panel {
-  inset-inline-start:auto; inset-inline-end:-46px;
-}
+.hayate-current { position:relative; padding-inline-start:var(--reply-inset); min-height:46px; }
+.hayate-current:has(> .hayate-answer:empty) .ask-sky,
+.hayate-ask:has(.hayate-task-confirm[open]) :is(.ask-sky,.reply-stars) { visibility:hidden; }
+.hayate-chat-reply { margin-inline-start:var(--reply-inset); }
 .hayate-ask[data-conversation] .ask-sky {
-  position:absolute; display:grid; top:env(safe-area-inset-top); left:18px;
-  width:50px; height:54px; margin:0; overflow:visible; z-index:2; pointer-events:none;
+  position:absolute; display:grid; top:0; left:0;
+  width:44px; height:46px; margin:0; overflow:visible; z-index:1; pointer-events:none;
 }
 .hayate-ask[data-conversation] .ask-sky :is(img,.ask-bird) {
-  width:auto; height:46px; max-height:none; animation:none;
+  width:auto; height:46px; max-height:none;
 }
 .hayate-ask[data-conversation] .ask-sky :is(i,.ask-sparks),
-.hayate-ask[data-conversation] .ask-sky::before,
 .hayate-ask[data-conversation] .ask-sky::after { display:none; }
 .hayate-ask[data-conversation] section:not([hidden]) {
   flex:1 1 0; min-height:0; max-height:none; max-width:540px;
   /* Keep the scroll clip inside the rounded corners even halfway through a turn. */
-  border-block:10px solid transparent; padding:0 10px; margin-bottom:10px; scrollbar-width:thin;
+  border-block:12px solid transparent; padding:0 12px 0 9px; margin-bottom:10px; scrollbar-width:thin;
 }
 .hayate-ask[data-conversation] form { flex:none; margin-bottom:0; }
 .hayate-ask[data-conversation] .hayate-chat-prompt {
-  width:fit-content; max-width:90%; margin:0 0 6px auto; padding:6px 10px;
-  color:#fff; background:#2454b6; border-radius:14px 14px 4px 14px;
+  width:fit-content; max-width:calc(100% - var(--reply-inset)); margin:0 0 11px auto; padding:9px 12px;
+  color:#fff; background:#2454b6; border-radius:18px 18px 5px 18px;
   white-space:pre-wrap; overflow-wrap:anywhere;
 }
-.hayate-ask[data-conversation] .hayate-chat-turn { margin-bottom:8px; }
+.hayate-ask[data-conversation] .hayate-chat-turn { margin-bottom:16px; }
 .hayate-ask[data-conversation] :is(.hayate-answer,.hayate-chat-reply):not(:empty) {
-  padding:6px 10px; background:var(--header-shortcut-tint,#eef4ff); border-radius:4px 14px 14px;
+  width:fit-content; padding:10px 12px; background:var(--header-shortcut-tint,#eef4ff); border-radius:5px 18px 18px;
 }
 .hayate-ask[data-conversation] :is(.hayate-answer,.hayate-chat-reply):has(.hayate-task-row) {
-  padding:0; background:none;
+  width:auto; padding:0; background:none;
+}
+@media (max-width:360px) {
+  .hayate-ask[data-conversation] { --reply-inset:46px; }
+  .hayate-ask[data-conversation] section:not([hidden]) { padding-inline:6px 9px; }
+  .hayate-ask .hayate-task-row {
+    grid-template-columns:30px minmax(0,1fr) 18px; column-gap:6px; padding-inline:8px;
+  }
+  .hayate-ask .hayate-task-row > svg:first-child { width:30px; height:30px; padding:6px; border-radius:9px; }
+  .hayate-ask .hayate-task-row small { font-size:11px; }
 }
 .hayate-ask .hayate-task-row + .hayate-task-attachment-note {
   display:flex; align-items:center; gap:5px; margin:8px 4px 12px;
@@ -614,7 +621,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-attach-error { padding:2px 8px 4px; font-size:12px; font-weight:700; }
 .hayate-chat-prompt:empty, .hayate-chat-images:empty { display:none; }
 .hayate-chat-images {
-  display:flex; flex-wrap:wrap; justify-content:end; gap:6px; margin:0 0 8px auto;
+  display:flex; flex-wrap:wrap; justify-content:end; gap:6px; margin:0 0 8px var(--reply-inset);
 }
 .hayate-chat-images img {
   min-width:0; max-width:31%; max-height:140px; object-fit:contain; border-radius:12px;
