@@ -126,7 +126,7 @@ export async function runHayate(db: TaskDatabase, actor: Actor, id: string, advi
       const quota = await reserveAiCall(db, actor.boardId, new Date());
       if (!quota.ok) {
         gemini = "skipped";
-        reason = "今月の相棒 AI の利用上限に達しているため、自動振り分けを見送りました。担当を手動で選ぶか、アカウント設定からプランを変更してください。";
+        reason = "今月の相棒 AI の利用上限に達しているため、自動振り分けを見送りました。担当を手動で選ぶか、プラン画面からプランを変更してください。";
         return;
       }
       const [active] = await db.update(task).set({ hayateDecision: { gemini: "checking", reason: "" } })

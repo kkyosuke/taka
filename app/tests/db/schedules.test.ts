@@ -50,7 +50,7 @@ function fixture(t: TestContext) {
   );
   migrateDomain(sqlite);
   sqlite.exec(
-    "INSERT INTO board VALUES ('b','u',0),('other','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0),('c','b','AI',0),('d','other','AI',0)",
+    "INSERT INTO board VALUES ('b','u',0),('other','v',0); INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES ('b','pro','premium',0),('other','pro','premium',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0),('c','b','AI',0),('d','other','AI',0)",
   );
   const db = localDatabase(sqlite);
   const tasks = () => listTasks(db, actor, new URLSearchParams());
@@ -171,7 +171,6 @@ test("同じボードの有効な定期予定を並行登録しても1件だけ�
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, 13);
 
   sqlite.exec("INSERT INTO project(id,board_id,name,color,created_at) VALUES('tag','b','分離','#205bda',0)");
-  sqlite.exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('b','pro',0)");
   const otherBoard = { boardId: "other", agentId: "d" };
   const distinct = await Promise.all([
     saveSchedule(db, actor, { ...input, project_id: "tag" }, now),

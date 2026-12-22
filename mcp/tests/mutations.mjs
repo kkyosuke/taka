@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
-  ["プラン上限", '429: "現在のプランの上限に達しています。ボード所有者が不要な項目を整理するか、アカウント設定からプランを変更する必要があります。",', ''],
+  ["プラン上限", '429: "現在のプランの上限に達しています。ボード所有者が不要な項目を整理するか、プラン画面からプランを変更する必要があります。",', ''],
   ["指示", 'version: z.int().nonnegative()', 'version: z.int()', "instructions.ts"],
   ["指示", 'instructions.length <= projectInstructionLimit', 'instructions.length <= projectInstructionLimit + 1', "instructions.ts"],
   ["指示", 'before_version: z.int().positive()', 'before_version: z.int()', "instructions.ts"],

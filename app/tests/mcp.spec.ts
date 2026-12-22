@@ -344,6 +344,9 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     const then = Date.now() - 2 * 86400000;
     try {
       db.prepare(
+        "INSERT INTO board_plan(board_id,plan_id,tier,updated_at) SELECT board_id,'pro','premium',? FROM agent WHERE id=? ON CONFLICT(board_id) DO UPDATE SET plan_id='pro', tier='premium'",
+      ).run(then, creator.id);
+      db.prepare(
         "INSERT INTO schedule SELECT 'check',board_id,id,? FROM agent WHERE id=?",
       ).run(then, creator.id);
       db.prepare(

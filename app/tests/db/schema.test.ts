@@ -792,6 +792,7 @@ test("D1 schedule sweep isolates failed batches across boards and resumes bounde
   for (const suffix of ["one", "two", "restricted"]) {
     await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES (?,?,?,0,0)", suffix, suffix, suffix + "@sweep.example");
     await exec("INSERT INTO board(id,owner_id,created_at) VALUES (?,?,0)", suffix, suffix);
+    await exec("INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES (?,'pro','premium',0)", suffix);
     await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES (?,?,?,0)", suffix, suffix, suffix);
   }
   await exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('restricted','suspended',1)");
@@ -1310,6 +1311,7 @@ test("todo notice migration does not replay already-cleared dependencies", async
 });
 
 test("D1 の同じ定期予定を別エージェントが同時登録しても実行回を重複させない", async () => {
+  await run("INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES('one','pro','premium',0) ON CONFLICT(board_id) DO UPDATE SET plan_id='pro', tier='premium'");
   const now = new Date("2025-01-01T00:00:00+09:00");
   const input = {
     title: "D1 並行登録の再送",
@@ -1763,23 +1765,27 @@ test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく
   assert.equal((await getInstructions(store,owner,{project_id:"q"})).instructions,"");
 });
 
-test("D1 0054 は既存ボードを無料プランとして引き継ぎ、制約とプラン変更を検証する", async () => {
+test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制約と3プラン変更を検証する", async () => {
   const binding = await mf.getD1Database("PLAN_UPGRADE");
-  await migrate(binding, 0, 53);
+  await migrate(binding, 0, 54);
   const exec = (statement: string) => binding.prepare(statement).run();
-  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','plan-upgrade@example.test',0,0)");
-  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','plan-upgrade@example.test',0,0),('v','B','plan-pro@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0),('legacy-pro','v',0)");
+  await exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('legacy-pro','pro',100)");
   for (let i = 1; i <= 4; i++) {
     await exec(`INSERT INTO agent(id,board_id,name,created_at) VALUES ('a${i}','b','既存AI${i}',${i})`);
   }
-  await migrate(binding, 54, Infinity);
+  await migrate(binding, 55, Infinity);
   const store = createAppDatabase(binding);
   const owner = { boardId: "b", userId: "u" };
+  const legacyPro = await boardPlanOverview(store, "legacy-pro");
+  assert.equal(legacyPro.plan.id, "pro");
   const beforeUpgrade = await boardPlanOverview(store, "b");
   assert.equal(beforeUpgrade.plan.id, "free");
   assert.equal(beforeUpgrade.usage.activeAgents, 4);
   await assert.rejects(manage(store, owner, ["agents"], "POST", { name: "5体目" }), { status: 429 });
   await assert.rejects(exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('b','invalid',1)"));
+  await assert.rejects(exec("INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES('b','pro','invalid',1)"));
   await assert.rejects(exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b','2026-13',1,1)"));
   await assert.rejects(exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b','2026-04',-1,1)"));
 
@@ -1787,4 +1793,17 @@ test("D1 0054 は既存ボードを無料プランとして引き継ぎ、制約
   assert.equal(upgraded.plan.id, "pro");
   const fifth = await manage(store, owner, ["agents"], "POST", { name: "5体目" });
   assert.ok("id" in fifth);
+  await assert.rejects(manage(store, owner, ["agents"], "POST", { name: "6体目" }), { status: 429 });
+
+  const premium = await updateBoardPlan(store, owner, { planId: "premium" });
+  assert.equal(premium.plan.id, "premium");
+  const stored = await binding.prepare("SELECT plan_id, tier FROM board_plan WHERE board_id='b'").first<{ plan_id: string; tier: string }>();
+  assert.deepEqual(stored, { plan_id: "pro", tier: "premium" });
+  const sixth = await manage(store, owner, ["agents"], "POST", { name: "6体目" });
+  assert.ok("id" in sixth);
+
+  const downgraded = await updateBoardPlan(store, owner, { planId: "free" });
+  assert.equal(downgraded.plan.id, "free");
+  const storedFree = await binding.prepare("SELECT plan_id, tier FROM board_plan WHERE board_id='b'").first<{ plan_id: string; tier: string }>();
+  assert.deepEqual(storedFree, { plan_id: "free", tier: "free" });
 });

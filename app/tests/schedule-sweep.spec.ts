@@ -13,6 +13,7 @@ test("認証付き定期生成 API は失敗を分離し、ページを継続・
     for (const id of ["sweep-fixture-failed", "sweep-fixture-healthy"]) {
       sqlite.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,0,0,0)").run(id, id, id + "@example.test");
       sqlite.prepare("INSERT INTO board(id,owner_id,created_at) VALUES (?,?,0)").run(id, id);
+      sqlite.prepare("INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES (?,'pro','premium',0)").run(id);
       sqlite.prepare("INSERT INTO agent(id,board_id,name,created_at) VALUES (?,?,?,0)").run(id, id, id);
     }
     for (const [index, id] of ids.entries()) {

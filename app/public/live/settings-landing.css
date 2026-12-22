@@ -553,6 +553,11 @@
   color:var(--soft,var(--muted));
   line-height:1.65;
 }
+#account-controls .board-plan .plan-feedback {
+  margin-top:4px;
+  font-size:13px;
+  font-weight:600;
+}
 #account-controls .plan-subheading {
   margin:0;
   font-size:16px;

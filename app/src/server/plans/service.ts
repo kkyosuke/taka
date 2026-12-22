@@ -7,8 +7,9 @@ import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, type Input } from "../tasks/validation.ts";
 import {
   isPlanId,
-  jstMonth,
+  jstMonthBounds,
   planCatalog,
+  planIds,
   planList,
   resolveBoardPlan,
   type BoardPlan,
@@ -20,7 +21,8 @@ export type BoardUsage = Readonly<{
   attachmentStorageBytes: number;
   monthlyAiCalls: number;
   monthlyAiCallsMonth: string;
-  activeSchedules: number;
+  monthlyScheduledTasks: number;
+  monthlyScheduledTasksMonth: string;
   activeAgents: number;
 }>;
 
@@ -31,32 +33,34 @@ export type BoardPlanOverview = Readonly<{
   plans: typeof planList;
 }>;
 
-// SQL expressions derived from planCatalog (SSOT) so atomic INSERT/UPDATE guards
-// always evaluate against the board's live plan, even across concurrent changes.
+// SQL expressions derived dynamically from planCatalog (SSOT) so atomic INSERT/UPDATE
+// guards always evaluate against the board's live plan, including NULL (unlimited) tiers.
 // Always bind scalar boardId (never an unqualified column reference) so correlated
 // subqueries against tables that also have an `id` or `board_id` column cannot shadow it.
 export function boardPlanLimitSql(
   boardId: string,
   field: keyof PlanLimits,
-): SQL<number> {
-  const freeLimit = planCatalog.free.limits[field]!;
-  const proLimit = planCatalog.pro.limits[field]!;
-  return sql<number>`CASE coalesce((SELECT plan_id FROM board_plan WHERE board_id = ${boardId}), 'free') WHEN 'pro' THEN ${proLimit} ELSE ${freeLimit} END`;
+): SQL<number | null> {
+  const whens = planIds
+    .filter((id) => id !== "free")
+    .map((id) => sql`WHEN ${id} THEN ${planCatalog[id].limits[field]}`);
+  const fallback = planCatalog.free.limits[field];
+  return sql<number | null>`CASE coalesce((SELECT coalesce(tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free') ${sql.join(whens, sql` `)} ELSE ${fallback} END`;
 }
 
-// Matches listSchedules(enabled = true): counts schedules whose latest revision is enabled.
-export function activeScheduleCountSql(boardId: string): SQL<number> {
+// Counts scheduled child tasks created for occurrences falling in the JST calendar month [startMs, endMs).
+export function monthlyScheduledTaskCountSql(
+  boardId: string,
+  startMs: number,
+  endMs: number,
+): SQL<number> {
   return sql<number>`(
     SELECT count(*)
-    FROM schedule AS s
-    JOIN schedule_revision AS latest ON latest.schedule_id = s.id
-    WHERE s.board_id = ${boardId}
-      AND latest.enabled = 1
-      AND latest.effective_at = (
-        SELECT max(r.effective_at)
-        FROM schedule_revision AS r
-        WHERE r.schedule_id = s.id
-      )
+    FROM task AS t
+    WHERE t.board_id = ${boardId}
+      AND t.schedule_id IS NOT NULL
+      AND t.scheduled_at >= ${startMs}
+      AND t.scheduled_at < ${endMs}
   )`;
 }
 
@@ -75,10 +79,10 @@ export async function getBoardPlan(
   boardId: string,
 ): Promise<BoardPlan> {
   const [row] = await db
-    .select({ planId: boardPlan.planId })
+    .select({ planId: boardPlan.planId, tier: boardPlan.tier })
     .from(boardPlan)
     .where(eq(boardPlan.boardId, boardId));
-  return resolveBoardPlan(row?.planId ?? "free");
+  return resolveBoardPlan(row?.tier ?? row?.planId ?? "free");
 }
 
 export async function boardPlanOverview(
@@ -86,14 +90,14 @@ export async function boardPlanOverview(
   boardId: string,
   now = new Date(),
 ): Promise<BoardPlanOverview> {
-  const month = jstMonth(now);
+  const { month, startMs, endMs } = jstMonthBounds(now);
   const [row] = await db
     .select({
-      planId: sql<string>`coalesce((SELECT plan_id FROM board_plan WHERE board_id = ${boardId}), 'free')`,
+      planId: sql<string>`coalesce((SELECT coalesce(tier, plan_id) FROM board_plan WHERE board_id = ${boardId}), 'free')`,
       updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
       attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
       monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
-      activeSchedules: activeScheduleCountSql(boardId),
+      monthlyScheduledTasks: monthlyScheduledTaskCountSql(boardId, startMs, endMs),
       activeAgents: activeAgentCountSql(boardId),
     })
     .from(board)
@@ -105,7 +109,8 @@ export async function boardPlanOverview(
       attachmentStorageBytes: Number(row?.attachmentStorageBytes ?? 0),
       monthlyAiCalls: Number(row?.monthlyAiCalls ?? 0),
       monthlyAiCallsMonth: month,
-      activeSchedules: Number(row?.activeSchedules ?? 0),
+      monthlyScheduledTasks: Number(row?.monthlyScheduledTasks ?? 0),
+      monthlyScheduledTasksMonth: month,
       activeAgents: Number(row?.activeAgents ?? 0),
     },
     updatedAt:
@@ -125,13 +130,15 @@ export async function updateBoardPlan(
   if (input.boardId !== undefined && input.boardId !== actor.boardId) forbidden();
   if (!isPlanId(input.planId)) bad("有効なプランを選択してください。");
   const planId = input.planId;
+  const legacyPlanId: "free" | "pro" = planId === "free" ? "free" : "pro";
   const [saved] = await db
     .insert(boardPlan)
     .select(
       db
         .select({
           boardId: board.id,
-          planId: sql<PlanId>`${planId}`.as("plan_id"),
+          planId: sql<"free" | "pro">`${legacyPlanId}`.as("plan_id"),
+          tier: sql<PlanId>`${planId}`.as("tier"),
           updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
         })
         .from(board)
@@ -146,9 +153,9 @@ export async function updateBoardPlan(
     )
     .onConflictDoUpdate({
       target: boardPlan.boardId,
-      set: { planId, updatedAt: now },
+      set: { planId: legacyPlanId, tier: planId, updatedAt: now },
     })
-    .returning({ planId: boardPlan.planId });
+    .returning({ tier: boardPlan.tier });
   if (!saved) forbidden();
   return boardPlanOverview(db, actor.boardId, now);
 }
@@ -161,13 +168,13 @@ export async function reserveAiCall(
   now = new Date(),
   planOverride?: BoardPlan,
 ): Promise<{ ok: boolean; month: string }> {
-  const month = jstMonth(now);
+  const { month } = jstMonthBounds(now);
   if (planOverride && planOverride.monthlyAiCallsLimit === null) {
     return { ok: true, month };
   }
   const limitSql =
     planOverride !== undefined
-      ? sql<number>`${planOverride.monthlyAiCallsLimit}`
+      ? sql<number | null>`${planOverride.monthlyAiCallsLimit}`
       : boardPlanLimitSql(boardId, "monthlyAiCallsLimit");
   const [reserved] = await db
     .insert(boardAiUsage)
@@ -180,7 +187,12 @@ export async function reserveAiCall(
           updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
         })
         .from(board)
-        .where(and(eq(board.id, boardId), sql`1 <= ${limitSql}`)),
+        .where(
+          and(
+            eq(board.id, boardId),
+            sql`(${limitSql} IS NULL OR 1 <= ${limitSql})`,
+          ),
+        ),
     )
     .onConflictDoUpdate({
       target: [boardAiUsage.boardId, boardAiUsage.month],
@@ -188,7 +200,7 @@ export async function reserveAiCall(
         usedCount: sql`${boardAiUsage.usedCount} + 1`,
         updatedAt: now,
       },
-      setWhere: sql`${boardAiUsage.usedCount} < ${limitSql}`,
+      setWhere: sql`(${limitSql} IS NULL OR ${boardAiUsage.usedCount} < ${limitSql})`,
     })
     .returning({ usedCount: boardAiUsage.usedCount });
   return { ok: Boolean(reserved), month };

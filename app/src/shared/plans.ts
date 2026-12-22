@@ -1,13 +1,13 @@
 // Single source of truth for board plans and their limits across server, UI, and tests.
 // Keep this module free of ORM/SDK dependencies.
 
-export const planIds = ["free", "pro"] as const;
+export const planIds = ["free", "pro", "premium"] as const;
 export type PlanId = (typeof planIds)[number];
 
 export type PlanLimits = Readonly<{
   attachmentStorageLimitBytes: number | null;
   monthlyAiCallsLimit: number | null;
-  activeScheduleLimit: number | null;
+  monthlyScheduledTasksLimit: number | null;
   activeAgentLimit: number | null;
 }>;
 
@@ -29,8 +29,8 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     limits: Object.freeze({
       attachmentStorageLimitBytes: 50 * MiB,
       monthlyAiCallsLimit: 30,
-      activeScheduleLimit: 5,
-      activeAgentLimit: 3,
+      monthlyScheduledTasksLimit: 10,
+      activeAgentLimit: 2,
     }),
   }),
   pro: Object.freeze({
@@ -38,10 +38,21 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     name: "Pro",
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
     limits: Object.freeze({
+      attachmentStorageLimitBytes: 1 * GiB,
+      monthlyAiCallsLimit: 300,
+      monthlyScheduledTasksLimit: 30,
+      activeAgentLimit: 5,
+    }),
+  }),
+  premium: Object.freeze({
+    id: "premium",
+    name: "Premium",
+    summary: "多数の AI 連携や定期タスクの自動生成を余裕をもって活用する上位プラン",
+    limits: Object.freeze({
       attachmentStorageLimitBytes: 5 * GiB,
       monthlyAiCallsLimit: 1000,
-      activeScheduleLimit: 50,
-      activeAgentLimit: 20,
+      monthlyScheduledTasksLimit: null,
+      activeAgentLimit: 10,
     }),
   }),
 });
@@ -54,13 +65,18 @@ export function isPlanId(value: unknown): value is PlanId {
   return typeof value === "string" && (planIds as readonly string[]).includes(value);
 }
 
+export function nextUpgradePlanId(planId: PlanId): PlanId | null {
+  const index = planIds.indexOf(planId);
+  return index >= 0 && index + 1 < planIds.length ? planIds[index + 1]! : null;
+}
+
 export function formatStorageBytes(bytes: number | null): string {
   if (bytes === null) return "未設定";
   if (bytes >= GiB && bytes % GiB === 0) return `${bytes / GiB} GB`;
   if (bytes >= MiB && bytes % MiB === 0) return `${bytes / MiB} MB`;
-  if (bytes >= GiB) return `${(bytes / GiB).toFixed(1)} GB`;
-  if (bytes >= MiB) return `${(bytes / MiB).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KB`;
+  if (bytes >= GiB) return `${(Math.floor((bytes * 10) / GiB) / 10).toFixed(1)} GB`;
+  if (bytes >= MiB) return `${(Math.floor((bytes * 10) / MiB) / 10).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.floor(bytes / 1024)} KB`;
   return `${bytes.toLocaleString("ja-JP")} バイト`;
 }
 
@@ -87,7 +103,9 @@ export function planUsageStatus(
       ? used > 0
         ? 100
         : 0
-      : Math.min(100, Math.round((used / limit) * 100));
+      : used >= limit
+        ? 100
+        : Math.floor((used * 100) / limit);
   const state: PlanUsageState =
     overBy > 0
       ? "over"
@@ -98,4 +116,3 @@ export function planUsageStatus(
           : "ok";
   return { remaining, overBy, percent, state };
 }
-

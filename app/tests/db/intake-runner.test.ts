@@ -21,6 +21,7 @@ async function fixture() {
   const db = localDatabase(sqlite);
   const owner = await resolveActor(db, null, async () => "u");
   const otherOwner = await resolveActor(db, null, async () => "v");
+  sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, updated_at) VALUES (?, 'pro', 0)").run(owner.boardId);
   for (const userId of [owner.userId!, otherOwner.userId!]) {
     const docs = await consentStatus(db, userId);
     await accept(db, userId, { subject: userId, confirmed: docs.map((d) => d.kind), ...Object.fromEntries(docs.map((d) => [d.kind, d.version])) });

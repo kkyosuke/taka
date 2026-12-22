@@ -74,6 +74,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0052_instructions", read("0052_instructions.sql")],
     ["0053_privacy_release_revision", read("0053_privacy_release_revision.sql")],
     ["0054_board_plans", read("0054_board_plans.sql")],
+    ["0055_board_plan_tiers", read("0055_board_plan_tiers.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {
