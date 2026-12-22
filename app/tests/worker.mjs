@@ -305,7 +305,12 @@ async function legalVersions(check, cookie) {
   return { subject, ...Object.fromEntries(documents.map((d) => [d.kind, d.version])) };
 }
 
-test("Worker で GitHub の認証からインストール先の表示、解除までを確認する", async t => {
+test("Worker で GitHub の認証、インストール先、レビューのタスク化、解除を確認する", async t => {
+  const review = {
+    id:"PR_read", number:37, title:"本棚の表示を更新", state:"OPEN",
+    repository:{ nameWithOwner:"sample/reader" },
+    reviewRequests:{ nodes:[{ requestedReviewer:{databaseId:42} }] },
+  };
   const github = async req => {
     if (req.url === "https://github.com/login/oauth/access_token") {
       const params = new URLSearchParams(await req.text());
@@ -315,6 +320,16 @@ test("Worker で GitHub の認証からインストール先の表示、解除�
     }
     assert.equal(req.headers.get("authorization"), "Bearer worker-test-token");
     if (req.url === "https://api.github.com/user") return Response.json({ id:42, login:"aozora" });
+    if (req.url === "https://api.github.com/graphql") {
+      const {query,variables} = await req.json();
+      assert.equal(req.method,"POST");
+      if (variables.id) {
+        assert.equal(variables.id,review.id);
+        return Response.json({data:{node:review}});
+      }
+      assert.match(query,/user-review-requested:@me/);
+      return Response.json({data:{search:{nodes:[review],pageInfo:{hasNextPage:false,endCursor:null}}}});
+    }
     assert.equal(req.url, "https://api.github.com/user/installations?per_page=100");
     return Response.json({ total_count:1, installations:[{
       account:{ login:"example-org", type:"Organization" },
@@ -333,10 +348,16 @@ test("Worker で GitHub の認証からインストール先の表示、解除�
     method:"POST", headers:{ ...headers, "content-type":"application/json" },
     body:JSON.stringify({ ...versions, confirmed:["terms", "privacy"] }),
   });
+  const { boardId } = await (await check("/api/tasks/board", 200, { headers })).json();
+  const call = (suffix, data, status = 200) => check("/api/tasks/github-reviews" + suffix, status, {
+    method:"POST", headers:{...headers,"content-type":"application/json"}, body:JSON.stringify({ boardId,...data }),
+  });
+  await call("",{after:"example"},403);
   const path = "/api/account/github";
   await check(path, 409, { method:"POST", headers });
   await check(path, 204, { method:"PUT", headers });
   assert.deepEqual(await (await check(path, 200, { headers })).json(), { added:true, status:"available", login:null });
+  await call("",{after:"example"},403);
   const { url } = await (await check(path, 200, { method:"POST", headers })).json();
   const state = new URL(url).searchParams.get("state");
   const result = await check(path + "/callback?code=test-code&state=" + state, 303, { headers, redirect:"manual" });
@@ -348,8 +369,18 @@ test("Worker で GitHub の認証からインストール先の表示、解除�
   assert.deepEqual(view.accounts, [{ name:"example-org", organization:true, selected:true, readable:true }]);
   const row = await db.prepare("SELECT credential FROM github_connection").first();
   assert.doesNotMatch(row.credential, /worker-test-token/);
+  const {items} = await (await call("",{after:"example"})).json();
+  assert.equal(items.length,1);
+  const confirm = {id:review.id, title:review.title, url:"https://github.com/sample/reader/pull/37"};
+  await call("/task",{...confirm,title:"差し替え"},409);
+  const saved = await (await call("/task",confirm)).json();
+  assert.equal((await (await call("/task",confirm)).json()).id,saved.id);
+  const again = await (await call("",{after:"example"})).json();
+  assert.equal(again.items[0].taskId,saved.id);
   await check(path + "?unlinked=1", 409, { method:"DELETE", headers });
   await check(path, 204, { method:"DELETE", headers });
+  await call("/task",confirm,403);
+  await call("",{after:"example"},403);
   assert.equal(await db.prepare("SELECT * FROM github_connection").first(), null);
 });
 

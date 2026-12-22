@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 
 const files = {
   identity: "src/server/tasks/identity.ts",
+  githubReviews: "src/server/tasks/github-reviews.ts",
   githubConnection: "src/server/integrations/github.ts",
   chat: "public/live/hayate.js",
   noteEditor: "public/live/image-editor.js",
@@ -55,6 +56,17 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["githubReviews", 'pr.state !== "OPEN"', 'false', "github-reviews"],
+  ["githubReviews", 'r.requestedReviewer?.databaseId === account', 'true', "github-reviews"],
+  ["githubReviews", 'title !== item.title', 'false', "github-reviews"],
+  ["githubReviews", 'url !== item.url', 'false', "github-reviews"],
+  ["githubReviews", '!actor.userId || input.boardId !== actor.boardId', '!actor.userId', "github-reviews"],
+  ["githubReviews", 'projectId ? inArray(board.id,', 'false ? inArray(board.id,', "github-reviews"],
+  ["diagnostic", 'tools === chatTools || tools.allows("list_github_reviews")', 'tools === chatTools', "github-reviews"],
+  ["tools", 'if (await githubLinked(db, userId, github.config))', 'if (true)', "github-reviews"],
+  ["tools", 'd.name !== "list_github_reviews" &&', '', "github-reviews"],
+  ["githubConnection", "if (!stillLinked) throw new Reconnect();", "", "github-reviews"],
+  ["githubConnection", 'set({ credential: "" })', 'set({ credential: row.credential })', "github-reviews"],
   ["githubConnection", "if (!saved) return null;", "if (false) return null;", "github-connection"],
   ["githubConnection", "unlinkedOnly ? isNull(links.credential)", "false ? isNull(links.credential)", "github-connection"],
   ["githubConnection", "added: !!row", "added: true", "github-connection"],
@@ -138,7 +150,7 @@ const cases = [
   ["tools", 'actor.boardId, session, q,', 'actor.boardId, q,', "hayate-tools"],
   ["tools", '[t.id,t.version,t.latestEventId]', '[t.id]', "hayate-tools"],
   ["tools", 'total: matches.length', 'total: page.length', "hayate-tools"],
-  ["tools", 'declarations.filter(d => enabled.includes(d.name))', 'declarations', "hayate-tools"],
+  ["tools", '(!enabled || enabled.includes(d.name))', 'true', "hayate-tools"],
   ["tools", "if (cached) return cached;", "if (false) return cached;", "hayate-tools"],
   ["tools", '...selected.map(d => guidance[d.name])', '...declarations.map(d => guidance[d.name])', "hayate-tools"],
   ["diagnostic", 'const chatTools = selectHayateTools();', 'const chatTools = selectHayateTools(["ask_user","propose_task"]);', "hayate-tools"],

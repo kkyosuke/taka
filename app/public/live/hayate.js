@@ -1113,7 +1113,7 @@ function openHayate(orb = null) {
   const history = [];
   const conversationId = crypto.randomUUID();
   let board = liveBoard.boardId();
-  let quick, feedback;
+  let quick, feedback, reviews;
   // A dialog may open while the first board read is still pending.
   function bindBoard(data) {
     board ??= data.boardId;
@@ -1122,6 +1122,21 @@ function openHayate(orb = null) {
   }
   function showResult(result, turn) {
     answer.replaceChildren();
+    if (result.tool === "list_github_reviews") {
+      quick.clear();
+      reviews = showGithubReviews({
+        result, previous:reviews, dialog, answer, board, quick, field, project:selectedProject,
+        remember(count) {
+          focus = JSON.stringify({ source:"github_reviews", count });
+          turn.answer = result.error || ("GitHubのレビュー待ちのPRを" + count + "件表示しました。");
+        },
+      });
+      return;
+    }
+    if (reviews) {
+      focus = undefined;
+      reviews = undefined;
+    }
     if (result.tool === "propose_task") {
       quick.propose(result, turn, selectedProject);
       feedback.show("ai_create");
@@ -1326,7 +1341,7 @@ function openHayate(orb = null) {
   };
   dialog.addEventListener("click", event => {
     const link = event.target.closest("a");
-    if (!link || !dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!link || link.target === "_blank" || !dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (!hasDraft()) return close();
     event.preventDefault();
     event.stopPropagation();

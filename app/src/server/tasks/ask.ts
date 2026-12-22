@@ -8,8 +8,9 @@ import { boundedJson, type IntakeEnv } from "../intake-runner/gemini-gateway.ts"
 import { jstDate } from "../schedules/clock.ts";
 import { consentStatus } from "../legal.ts";
 import { catalog } from "../../ui/companions.ts";
-import { boardTools, selectHayateTools } from "./hayate-tools.ts";
+import { boardTools, linkedChatTools, selectHayateTools } from "./hayate-tools.ts";
 import { summarize } from "./hayate-prompt.ts";
+import { githubSource } from "./github-reviews.ts";
 import { imageParts } from "./hayate-images.ts";
 import type { Actor } from "./identity.ts";
 import { bad, fields, forbidden, missing, TaskError, value, type Input } from "./validation.ts";
@@ -19,7 +20,7 @@ export function hayateAvailable(env: IntakeEnv) {
     Boolean(env.AI && env.GEMINI_API_KEY && env.INTAKE_GATEWAY === `taka-intake-${env.TAKA_STAGE}`);
 }
 
-// All five tools are available in chat. Only the server chooses the set.
+// Only the server chooses the set. No personal state is cached in a tool profile.
 const chatTools = selectHayateTools();
 const summaryPrefix = { systemInstruction: { parts: [{ text: summarize }] } };
 
@@ -38,7 +39,7 @@ function conversation(raw: unknown) {
 }
 
 export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env: IntakeEnv,
-  trace = new Diagnostic("tasks"), tools = chatTools) {
+  trace = new Diagnostic("tasks"), tools = chatTools, github = githubSource()) {
   if (!actor.userId || (input.boardId !== undefined && input.boardId !== actor.boardId)) forbidden();
   if (input.images !== undefined && input.boardId !== actor.boardId) forbidden();
   fields(input, "question", "consent", "history", "summary", "focus", "companion", "boardId", "conversationId", "projectId", "screen", "images");
@@ -74,7 +75,11 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       forbidden();
   }
   const images = imageParts(input.images);
-  const execute = boardTools(db, actor, now, session, projectId);
+  // Recheck for this actor even if a caller reuses a previously built profile.
+  if (tools === chatTools || tools.allows("list_github_reviews")) {
+    tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
+  }
+  const execute = boardTools(db, actor, now, session, projectId, tools.allows("list_github_reviews") ? github : undefined);
   const signal = AbortSignal.timeout(30000);
   const gateway = AI.gateway(INTAKE_GATEWAY);
   async function generate(contents: Content[], compress = false) {

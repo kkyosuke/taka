@@ -65,7 +65,7 @@ const installationList = z.object({
   })),
 });
 type Grant = { token: string; refresh?: string; expires: number | null };
-class Reconnect extends Error {}
+export class Reconnect extends Error {}
 
 async function exchange(config: Config, data: Record<string, string>, send: typeof fetch): Promise<Grant> {
   const response = await send("https://github.com/login/oauth/access_token", {
@@ -87,10 +87,12 @@ async function exchange(config: Config, data: Record<string, string>, send: type
   };
 }
 
-async function api(path: string, token: string, send: typeof fetch) {
+type GraphQuery = { query: string; variables: object };
+async function api(path: string, token: string, send: typeof fetch, query?: GraphQuery) {
   const response = await send("https://api.github.com" + path, {
     redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(10000),
-    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "User-Agent": "TAKA" },
+    ...(query && { method: "POST", body: JSON.stringify(query) }),
+    headers: { ...(query && { "Content-Type": "application/json" }), Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "User-Agent": "TAKA" },
   });
   if (response.status === 401) throw new Reconnect();
   if (!response.ok) throw Error("GitHub API unavailable");
@@ -131,35 +133,78 @@ export async function finishGithub(
   return updated ? "connected" : "invalid";
 }
 
-async function accessToken(db: TaskDatabase, config: Config, row: typeof links.$inferSelect, send: typeof fetch) {
+type SavedLink = typeof links.$inferSelect;
+function savedGithub(db: TaskDatabase, userId: string) {
+  return db.select().from(links).where(eq(links.userId, userId));
+}
+
+async function unseal(config: Config, row: SavedLink): Promise<Grant | undefined> {
   const { userId, githubId, credential } = row;
-  if (!githubId || !credential) throw new Reconnect();
-  let grant: Grant;
+  if (!githubId || !credential) return;
   try {
     const { plaintext } = await compactDecrypt(credential, binding(config, "grant", userId, githubId),
       { keyManagementAlgorithms: ["dir"], contentEncryptionAlgorithms: ["A256GCM"] });
-    grant = JSON.parse(new TextDecoder().decode(plaintext));
-  } catch { throw new Reconnect(); }
-  if (!grant.expires || grant.expires > Date.now() + 60_000) return grant.token;
-  if (!grant.refresh) throw new Reconnect();
-  const next = await exchange(config, { grant_type: "refresh_token", refresh_token: grant.refresh }, send);
-  const [saved] = await db.update(links).set({ credential: await seal(config, userId, githubId, next) })
-    .where(and(eq(links.userId, userId), eq(links.credential, credential))).returning({ userId: links.userId });
-  if (!saved) throw new Reconnect();
-  return next.token;
+    const grant: Grant = JSON.parse(new TextDecoder().decode(plaintext));
+    if (grant.token && (grant.refresh || !grant.expires || grant.expires > Date.now())) return grant;
+  } catch { /* Changed key or account. Require a new grant. */ }
+}
+
+// Merely deciding which tools to offer must not contact GitHub or rotate a token.
+export async function githubLinked(db: TaskDatabase, userId: string, config: Config | null) {
+  if (!config) return false;
+  const [row] = await savedGithub(db, userId);
+  return !!(row && await unseal(config, row));
+}
+
+export async function githubRead(
+  db: TaskDatabase, config: Config, userId: string, send: typeof fetch,
+  query: GraphQuery,
+) {
+  const [row] = await savedGithub(db, userId);
+  return readFor(db, config, row, send, query);
+}
+
+async function readFor(
+  db: TaskDatabase, config: Config, row: SavedLink | undefined, send: typeof fetch, query?: GraphQuery,
+) {
+  if (!row?.githubId || !row.credential) throw new Reconnect();
+  const { userId, githubId: id } = row;
+  let credential = row.credential;
+  const current = () => and(eq(links.userId, userId), eq(links.githubId, id), eq(links.credential, credential));
+  let grant = await unseal(config, row);
+  if (!grant) throw new Reconnect();
+  try {
+    if (grant.expires && grant.expires <= Date.now() + 60_000 && grant.refresh) {
+      grant = await exchange(config, { grant_type: "refresh_token", refresh_token: grant.refresh }, send);
+      const updated = await seal(config, userId, id, grant);
+      const [saved] = await db.update(links).set({ credential: updated })
+        .where(current()).returning({ userId: links.userId });
+      if (!saved) throw new Reconnect();
+      credential = updated;
+    }
+    const data = await api(query ? "/graphql" : "/user/installations?per_page=100", grant.token, send, query);
+    // Never deliver a response to a session that disconnected while GitHub was responding.
+    const [stillLinked] = await db.select({ id: links.githubId }).from(links).where(current());
+    if (!stillLinked) throw new Reconnect();
+    return { data, current: current(), githubId: id };
+  } catch (error) {
+    // Retain the account identity for safe reauthorization, drop a revoked grant.
+    if (error instanceof Reconnect) await db.update(links).set({ credential: "" }).where(current());
+    throw error;
+  }
 }
 
 export async function githubStatus(
   db: TaskDatabase, config: Config | null, userId: string, send: typeof fetch = fetch,
 ) {
-  const [row] = await db.select().from(links).where(eq(links.userId, userId));
+  const [row] = await savedGithub(db, userId);
   const login = row?.login ?? null;
-  if (!config || !row?.credential)
+  if (!config || !row?.githubId)
     return { added: !!row, status: config ? "available" : "unconfigured", login };
   try {
-    const token = await accessToken(db, config, row, send);
+    const { data } = await readFor(db, config, row, send);
     // Use the user's installations, never an app-wide installation list.
-    const page = installationList.parse(await api("/user/installations?per_page=100", token, send));
+    const page = installationList.parse(data);
     const accounts = page.installations.flatMap(({ account, permissions, suspended_at, repository_selection }) =>
       account ? [{
         name: account.login, organization: account.type === "Organization",
