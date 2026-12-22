@@ -1,8 +1,8 @@
 {
+  "id": "f4192f21-e358-46c0-81de-9c7aab4050bf",
+  "prevId": "fe067c3c-d84f-45c7-975c-14d30bbcaa50",
   "version": "6",
   "dialect": "sqlite",
-  "id": "cc160383-c3ee-47b4-8831-4116df79e3b1",
-  "prevId": "fe067c3c-d84f-45c7-975c-14d30bbcaa50",
   "tables": {
     "attachment_cleanup": {
       "name": "attachment_cleanup",
@@ -100,28 +100,28 @@
         "revision_image_reply_id_task_event_id_fk": {
           "name": "revision_image_reply_id_task_event_id_fk",
           "tableFrom": "revision_image",
-          "tableTo": "task_event",
           "columnsFrom": [
             "reply_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "revision_image_attachment_id_task_attachment_id_fk": {
           "name": "revision_image_attachment_id_task_attachment_id_fk",
           "tableFrom": "revision_image",
-          "tableTo": "task_attachment",
           "columnsFrom": [
             "attachment_id"
           ],
+          "tableTo": "task_attachment",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -260,8 +260,8 @@
           "columns": [
             "object_key"
           ],
-          "isUnique": true,
-          "where": "object_key IS NOT NULL"
+          "where": "object_key IS NOT NULL",
+          "isUnique": true
         },
         "task_attachment_migration": {
           "name": "task_attachment_migration",
@@ -269,25 +269,25 @@
             "migrate_after",
             "id"
           ],
-          "isUnique": false,
-          "where": "object_key IS NULL"
+          "where": "object_key IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "task_attachment_board_id_task_id_task_board_id_id_fk": {
           "name": "task_attachment_board_id_task_id_task_board_id_id_fk",
           "tableFrom": "task_attachment",
-          "tableTo": "task",
           "columnsFrom": [
             "board_id",
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -427,15 +427,15 @@
         "account_user_id_user_id_fk": {
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -543,15 +543,15 @@
         "passkey_user_id_user_id_fk": {
           "name": "passkey_user_id_user_id_fk",
           "tableFrom": "passkey",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -684,15 +684,15 @@
         "session_user_id_user_id_fk": {
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -911,15 +911,15 @@
         "agent_board_id_board_id_fk": {
           "name": "agent_board_id_board_id_fk",
           "tableFrom": "agent",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1004,15 +1004,15 @@
         "agent_credential_agent_id_agent_id_fk": {
           "name": "agent_credential_agent_id_agent_id_fk",
           "tableFrom": "agent_credential",
-          "tableTo": "agent",
           "columnsFrom": [
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1066,15 +1066,15 @@
         "board_owner_id_user_id_fk": {
           "name": "board_owner_id_user_id_fk",
           "tableFrom": "board",
-          "tableTo": "user",
           "columnsFrom": [
             "owner_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1149,23 +1149,23 @@
             "board_id",
             "name"
           ],
-          "isUnique": true,
-          "where": "\"project\".\"archived_at\" IS NULL"
+          "where": "\"project\".\"archived_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "project_board_id_board_id_fk": {
           "name": "project_board_id_board_id_fk",
           "tableFrom": "project",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1261,8 +1261,8 @@
           "columns": [
             "task_id"
           ],
-          "isUnique": true,
-          "where": "decision IS NULL"
+          "where": "decision IS NULL",
+          "isUnique": true
         },
         "work_proposal_history": {
           "name": "work_proposal_history",
@@ -1277,41 +1277,41 @@
         "work_proposal_task_id_task_id_fk": {
           "name": "work_proposal_task_id_task_id_fk",
           "tableFrom": "work_proposal",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "work_proposal_agent_id_agent_id_fk": {
           "name": "work_proposal_agent_id_agent_id_fk",
           "tableFrom": "work_proposal",
-          "tableTo": "agent",
           "columnsFrom": [
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "work_proposal_target_id_agent_id_fk": {
           "name": "work_proposal_target_id_agent_id_fk",
           "tableFrom": "work_proposal",
-          "tableTo": "agent",
           "columnsFrom": [
             "target_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1392,15 +1392,15 @@
         "request_template_board_id_board_id_fk": {
           "name": "request_template_board_id_board_id_fk",
           "tableFrom": "request_template",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1488,41 +1488,41 @@
         "work_change_task_id_task_id_fk": {
           "name": "work_change_task_id_task_id_fk",
           "tableFrom": "work_change",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "work_change_from_id_agent_id_fk": {
           "name": "work_change_from_id_agent_id_fk",
           "tableFrom": "work_change",
-          "tableTo": "agent",
           "columnsFrom": [
             "from_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "work_change_agent_id_agent_id_fk": {
           "name": "work_change_agent_id_agent_id_fk",
           "tableFrom": "work_change",
-          "tableTo": "agent",
           "columnsFrom": [
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1633,8 +1633,8 @@
           "columns": [
             "due_at"
           ],
-          "isUnique": false,
-          "where": "\"event_push\".\"event_id\" IS NOT NULL"
+          "where": "\"event_push\".\"event_id\" IS NOT NULL",
+          "isUnique": false
         },
         "event_push_device_idx": {
           "name": "event_push_device_idx",
@@ -1649,54 +1649,54 @@
         "event_push_user_id_user_id_fk": {
           "name": "event_push_user_id_user_id_fk",
           "tableFrom": "event_push",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "event_push_endpoint_push_subscription_endpoint_fk": {
           "name": "event_push_endpoint_push_subscription_endpoint_fk",
           "tableFrom": "event_push",
-          "tableTo": "push_subscription",
           "columnsFrom": [
             "endpoint"
           ],
+          "tableTo": "push_subscription",
           "columnsTo": [
             "endpoint"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "event_push_event_id_task_event_id_fk": {
           "name": "event_push_event_id_task_event_id_fk",
           "tableFrom": "event_push",
-          "tableTo": "task_event",
           "columnsFrom": [
             "event_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "event_push_announcement_id_announcement_id_fk": {
           "name": "event_push_announcement_id_announcement_id_fk",
           "tableFrom": "event_push",
-          "tableTo": "announcement",
           "columnsFrom": [
             "announcement_id"
           ],
+          "tableTo": "announcement",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1806,8 +1806,8 @@
           "columns": [
             "source_id"
           ],
-          "isUnique": true,
-          "where": "\"followup_proposal\".\"decision\" IS NULL"
+          "where": "\"followup_proposal\".\"decision\" IS NULL",
+          "isUnique": true
         },
         "followup_created_task_uidx": {
           "name": "followup_created_task_uidx",
@@ -1830,69 +1830,69 @@
         "followup_proposal_board_id_board_id_fk": {
           "name": "followup_proposal_board_id_board_id_fk",
           "tableFrom": "followup_proposal",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "followup_proposal_source_id_task_id_fk": {
           "name": "followup_proposal_source_id_task_id_fk",
           "tableFrom": "followup_proposal",
-          "tableTo": "task",
           "columnsFrom": [
             "source_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "followup_proposal_decided_by_user_id_fk": {
           "name": "followup_proposal_decided_by_user_id_fk",
           "tableFrom": "followup_proposal",
-          "tableTo": "user",
           "columnsFrom": [
             "decided_by"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "followup_proposal_created_task_id_task_id_fk": {
           "name": "followup_proposal_created_task_id_task_id_fk",
           "tableFrom": "followup_proposal",
-          "tableTo": "task",
           "columnsFrom": [
             "created_task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "followup_proposal_board_id_agent_id_agent_board_id_id_fk": {
           "name": "followup_proposal_board_id_agent_id_agent_board_id_id_fk",
           "tableFrom": "followup_proposal",
-          "tableTo": "agent",
           "columnsFrom": [
             "board_id",
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1959,15 +1959,15 @@
         "github_connection_user_id_user_id_fk": {
           "name": "github_connection_user_id_user_id_fk",
           "tableFrom": "github_connection",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2040,45 +2040,45 @@
         "instruction_revision_board_id_board_id_fk": {
           "name": "instruction_revision_board_id_board_id_fk",
           "tableFrom": "instruction_revision",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "instruction_revision_board_id_project_id_project_board_id_id_fk": {
           "name": "instruction_revision_board_id_project_id_project_board_id_id_fk",
           "tableFrom": "instruction_revision",
-          "tableTo": "project",
           "columnsFrom": [
             "board_id",
             "project_id"
           ],
+          "tableTo": "project",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "instruction_revision_board_id_agent_id_agent_board_id_id_fk": {
           "name": "instruction_revision_board_id_agent_id_agent_board_id_id_fk",
           "tableFrom": "instruction_revision",
-          "tableTo": "agent",
           "columnsFrom": [
             "board_id",
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2139,30 +2139,30 @@
         "legal_acceptance_user_id_user_id_fk": {
           "name": "legal_acceptance_user_id_user_id_fk",
           "tableFrom": "legal_acceptance",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "legal_acceptance_kind_version_legal_document_kind_version_fk": {
           "name": "legal_acceptance_kind_version_legal_document_kind_version_fk",
           "tableFrom": "legal_acceptance",
-          "tableTo": "legal_document",
           "columnsFrom": [
             "kind",
             "version"
           ],
+          "tableTo": "legal_document",
           "columnsTo": [
             "kind",
             "version"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2367,15 +2367,15 @@
         "mcp_grant_agent_id_agent_id_fk": {
           "name": "mcp_grant_agent_id_agent_id_fk",
           "tableFrom": "mcp_grant",
-          "tableTo": "agent",
           "columnsFrom": [
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2467,15 +2467,15 @@
         "announcement_author_id_user_id_fk": {
           "name": "announcement_author_id_user_id_fk",
           "tableFrom": "announcement",
-          "tableTo": "user",
           "columnsFrom": [
             "author_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2579,15 +2579,15 @@
         "notification_channel_preference_user_id_user_id_fk": {
           "name": "notification_channel_preference_user_id_user_id_fk",
           "tableFrom": "notification_channel_preference",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2714,41 +2714,41 @@
         "notification_delivery_user_id_user_id_fk": {
           "name": "notification_delivery_user_id_user_id_fk",
           "tableFrom": "notification_delivery",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "notification_delivery_event_id_task_event_id_fk": {
           "name": "notification_delivery_event_id_task_event_id_fk",
           "tableFrom": "notification_delivery",
-          "tableTo": "task_event",
           "columnsFrom": [
             "event_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "notification_delivery_announcement_id_announcement_id_fk": {
           "name": "notification_delivery_announcement_id_announcement_id_fk",
           "tableFrom": "notification_delivery",
-          "tableTo": "announcement",
           "columnsFrom": [
             "announcement_id"
           ],
+          "tableTo": "announcement",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2798,15 +2798,15 @@
         "notification_preference_user_id_user_id_fk": {
           "name": "notification_preference_user_id_user_id_fk",
           "tableFrom": "notification_preference",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2867,15 +2867,15 @@
         "operator_user_id_user_id_fk": {
           "name": "operator_user_id_user_id_fk",
           "tableFrom": "operator",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2917,15 +2917,15 @@
         "profile_icon_user_id_user_id_fk": {
           "name": "profile_icon_user_id_user_id_fk",
           "tableFrom": "profile_icon",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3005,28 +3005,28 @@
         "push_subscription_user_id_user_id_fk": {
           "name": "push_subscription_user_id_user_id_fk",
           "tableFrom": "push_subscription",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "push_subscription_event_id_task_event_id_fk": {
           "name": "push_subscription_event_id_task_event_id_fk",
           "tableFrom": "push_subscription",
-          "tableTo": "task_event",
           "columnsFrom": [
             "event_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -3108,28 +3108,28 @@
         "schedule_push_task_id_task_id_fk": {
           "name": "schedule_push_task_id_task_id_fk",
           "tableFrom": "schedule_push",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "schedule_push_endpoint_push_subscription_endpoint_fk": {
           "name": "schedule_push_endpoint_push_subscription_endpoint_fk",
           "tableFrom": "schedule_push",
-          "tableTo": "push_subscription",
           "columnsFrom": [
             "endpoint"
           ],
+          "tableTo": "push_subscription",
           "columnsTo": [
             "endpoint"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -3211,15 +3211,15 @@
         "system_log_actor_id_user_id_fk": {
           "name": "system_log_actor_id_user_id_fk",
           "tableFrom": "system_log",
-          "tableTo": "user",
           "columnsFrom": [
             "actor_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3276,15 +3276,15 @@
         "user_restriction_user_id_user_id_fk": {
           "name": "user_restriction_user_id_user_id_fk",
           "tableFrom": "user_restriction",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3293,127 +3293,6 @@
         "restriction_kind": {
           "name": "restriction_kind",
           "value": "\"user_restriction\".\"kind\" IN ('suspended','withdrawn')"
-        }
-      }
-    },
-    "board_ai_usage": {
-      "name": "board_ai_usage",
-      "columns": {
-        "board_id": {
-          "name": "board_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "month": {
-          "name": "month",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "used_count": {
-          "name": "used_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "board_ai_usage_board_id_board_id_fk": {
-          "name": "board_ai_usage_board_id_board_id_fk",
-          "tableFrom": "board_ai_usage",
-          "tableTo": "board",
-          "columnsFrom": [
-            "board_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "board_ai_usage_board_id_month_pk": {
-          "columns": [
-            "board_id",
-            "month"
-          ],
-          "name": "board_ai_usage_board_id_month_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "board_ai_usage_month": {
-          "name": "board_ai_usage_month",
-          "value": "length(\"board_ai_usage\".\"month\") = 7 AND \"board_ai_usage\".\"month\" GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND CAST(substr(\"board_ai_usage\".\"month\", 6, 2) AS INTEGER) BETWEEN 1 AND 12"
-        },
-        "board_ai_usage_count": {
-          "name": "board_ai_usage_count",
-          "value": "typeof(\"board_ai_usage\".\"used_count\") = 'integer' AND \"board_ai_usage\".\"used_count\" >= 0"
-        }
-      }
-    },
-    "board_plan": {
-      "name": "board_plan",
-      "columns": {
-        "board_id": {
-          "name": "board_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "plan_id": {
-          "name": "plan_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'free'"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "board_plan_board_id_board_id_fk": {
-          "name": "board_plan_board_id_board_id_fk",
-          "tableFrom": "board_plan",
-          "tableTo": "board",
-          "columnsFrom": [
-            "board_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "board_plan_id": {
-          "name": "board_plan_id",
-          "value": "\"board_plan\".\"plan_id\" IN ('free', 'pro')"
         }
       }
     },
@@ -3507,28 +3386,28 @@
         "schedule_email_task_id_task_id_fk": {
           "name": "schedule_email_task_id_task_id_fk",
           "tableFrom": "schedule_email",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "schedule_email_user_id_user_id_fk": {
           "name": "schedule_email_user_id_user_id_fk",
           "tableFrom": "schedule_email",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3590,30 +3469,30 @@
         "schedule_board_id_board_id_fk": {
           "name": "schedule_board_id_board_id_fk",
           "tableFrom": "schedule",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "schedule_board_id_created_by_agent_board_id_id_fk": {
           "name": "schedule_board_id_created_by_agent_board_id_id_fk",
           "tableFrom": "schedule",
-          "tableTo": "agent",
           "columnsFrom": [
             "board_id",
             "created_by"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3749,47 +3628,47 @@
         "schedule_revision_board_id_schedule_id_schedule_board_id_id_fk": {
           "name": "schedule_revision_board_id_schedule_id_schedule_board_id_id_fk",
           "tableFrom": "schedule_revision",
-          "tableTo": "schedule",
           "columnsFrom": [
             "board_id",
             "schedule_id"
           ],
+          "tableTo": "schedule",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "schedule_revision_board_id_changed_by_agent_board_id_id_fk": {
           "name": "schedule_revision_board_id_changed_by_agent_board_id_id_fk",
           "tableFrom": "schedule_revision",
-          "tableTo": "agent",
           "columnsFrom": [
             "board_id",
             "changed_by"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "schedule_revision_board_id_project_id_project_board_id_id_fk": {
           "name": "schedule_revision_board_id_project_id_project_board_id_id_fk",
           "tableFrom": "schedule_revision",
-          "tableTo": "project",
           "columnsFrom": [
             "board_id",
             "project_id"
           ],
+          "tableTo": "project",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -3844,15 +3723,15 @@
         "task_snooze_question_id_task_event_id_fk": {
           "name": "task_snooze_question_id_task_event_id_fk",
           "tableFrom": "task_snooze",
-          "tableTo": "task_event",
           "columnsFrom": [
             "question_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3921,15 +3800,15 @@
         "support_inquiry_user_id_user_id_fk": {
           "name": "support_inquiry_user_id_user_id_fk",
           "tableFrom": "support_inquiry",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -4006,17 +3885,17 @@
         "support_reply_inquiry_fk": {
           "name": "support_reply_inquiry_fk",
           "tableFrom": "support_reply",
-          "tableTo": "support_inquiry",
           "columnsFrom": [
             "user_id",
             "inquiry_id"
           ],
+          "tableTo": "support_inquiry",
           "columnsTo": [
             "user_id",
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -4071,28 +3950,28 @@
         "task_number_task_id_task_id_fk": {
           "name": "task_number_task_id_task_id_fk",
           "tableFrom": "task_number",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "task_number_board_id_board_id_fk": {
           "name": "task_number_board_id_board_id_fk",
           "tableFrom": "task_number",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4127,15 +4006,15 @@
         "task_number_counter_board_id_board_id_fk": {
           "name": "task_number_counter_board_id_board_id_fk",
           "tableFrom": "task_number_counter",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4466,135 +4345,135 @@
           "columns": [
             "scheduled_at"
           ],
-          "isUnique": false,
-          "where": "\"task\".\"scheduled_at\" IS NOT NULL"
+          "where": "\"task\".\"scheduled_at\" IS NOT NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "task_board_id_board_id_fk": {
           "name": "task_board_id_board_id_fk",
           "tableFrom": "task",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_parent_id_task_id_fk": {
           "name": "task_parent_id_task_id_fk",
           "tableFrom": "task",
-          "tableTo": "task",
           "columnsFrom": [
             "parent_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_retry_of_task_id_fk": {
           "name": "task_retry_of_task_id_fk",
           "tableFrom": "task",
-          "tableTo": "task",
           "columnsFrom": [
             "retry_of"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_assigned_agent_id_agent_id_fk": {
           "name": "task_assigned_agent_id_agent_id_fk",
           "tableFrom": "task",
-          "tableTo": "agent",
           "columnsFrom": [
             "assigned_agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_duplicate_of_task_id_fk": {
           "name": "task_duplicate_of_task_id_fk",
           "tableFrom": "task",
-          "tableTo": "task",
           "columnsFrom": [
             "duplicate_of"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "task_board_id_project_id_project_board_id_id_fk": {
           "name": "task_board_id_project_id_project_board_id_id_fk",
           "tableFrom": "task",
-          "tableTo": "project",
           "columnsFrom": [
             "board_id",
             "project_id"
           ],
+          "tableTo": "project",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_board_id_created_by_agent_board_id_id_fk": {
           "name": "task_board_id_created_by_agent_board_id_id_fk",
           "tableFrom": "task",
-          "tableTo": "agent",
           "columnsFrom": [
             "board_id",
             "created_by"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_board_id_schedule_id_schedule_board_id_id_fk": {
           "name": "task_board_id_schedule_id_schedule_board_id_id_fk",
           "tableFrom": "task",
-          "tableTo": "schedule",
           "columnsFrom": [
             "board_id",
             "schedule_id"
           ],
+          "tableTo": "schedule",
           "columnsTo": [
             "board_id",
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_schedule_id_revision_at_schedule_revision_schedule_id_effective_at_fk": {
           "name": "task_schedule_id_revision_at_schedule_revision_schedule_id_effective_at_fk",
           "tableFrom": "task",
-          "tableTo": "schedule_revision",
           "columnsFrom": [
             "schedule_id",
             "revision_at"
           ],
+          "tableTo": "schedule_revision",
           "columnsTo": [
             "schedule_id",
             "effective_at"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4748,8 +4627,8 @@
           "columns": [
             "question_id"
           ],
-          "isUnique": true,
-          "where": "\"task_event\".\"question_id\" IS NOT NULL"
+          "where": "\"task_event\".\"question_id\" IS NOT NULL",
+          "isUnique": true
         },
         "event_agent_idx": {
           "name": "event_agent_idx",
@@ -4764,54 +4643,54 @@
         "task_event_task_id_task_id_fk": {
           "name": "task_event_task_id_task_id_fk",
           "tableFrom": "task_event",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_event_agent_id_agent_id_fk": {
           "name": "task_event_agent_id_agent_id_fk",
           "tableFrom": "task_event",
-          "tableTo": "agent",
           "columnsFrom": [
             "agent_id"
           ],
+          "tableTo": "agent",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_event_user_id_user_id_fk": {
           "name": "task_event_user_id_user_id_fk",
           "tableFrom": "task_event",
-          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "task_event_question_id_task_event_id_fk": {
           "name": "task_event_question_id_task_event_id_fk",
           "tableFrom": "task_event",
-          "tableTo": "task_event",
           "columnsFrom": [
             "question_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5021,15 +4900,15 @@
         "diagnostic_id_system_log_id_fk": {
           "name": "diagnostic_id_system_log_id_fk",
           "tableFrom": "diagnostic",
-          "tableTo": "system_log",
           "columnsFrom": [
             "id"
           ],
+          "tableTo": "system_log",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -5333,41 +5212,41 @@
         "todo_dependency_notice_board_id_board_id_fk": {
           "name": "todo_dependency_notice_board_id_board_id_fk",
           "tableFrom": "todo_dependency_notice",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "todo_dependency_notice_task_id_task_id_fk": {
           "name": "todo_dependency_notice_task_id_task_id_fk",
           "tableFrom": "todo_dependency_notice",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "todo_dependency_notice_event_id_task_event_id_fk": {
           "name": "todo_dependency_notice_event_id_task_event_id_fk",
           "tableFrom": "todo_dependency_notice",
-          "tableTo": "task_event",
           "columnsFrom": [
             "event_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5427,41 +5306,41 @@
         "todo_notice_read_board_id_board_id_fk": {
           "name": "todo_notice_read_board_id_board_id_fk",
           "tableFrom": "todo_notice_read",
-          "tableTo": "board",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "board",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "todo_notice_read_task_id_task_id_fk": {
           "name": "todo_notice_read_task_id_task_id_fk",
           "tableFrom": "todo_notice_read",
-          "tableTo": "task",
           "columnsFrom": [
             "task_id"
           ],
+          "tableTo": "task",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "todo_notice_read_event_id_task_event_id_fk": {
           "name": "todo_notice_read_event_id_task_event_id_fk",
           "tableFrom": "todo_notice_read",
-          "tableTo": "task_event",
           "columnsFrom": [
             "event_id"
           ],
+          "tableTo": "task_event",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5481,6 +5360,7 @@
   },
   "views": {
     "task_candidate": {
+      "name": "task_candidate",
       "columns": {
         "task_id": {
           "name": "task_id",
@@ -5504,11 +5384,11 @@
           "autoincrement": false
         }
       },
-      "name": "task_candidate",
-      "isExisting": false,
-      "definition": "\n  SELECT t.id AS task_id, t.board_id, t.scheduled_at\n  FROM task t\n  WHERE t.cancelled_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)\n    AND (t.schedule_id IS NULL OR (\n      (SELECT enabled FROM schedule_revision r WHERE r.schedule_id=t.schedule_id\n        ORDER BY effective_at DESC LIMIT 1) = 1\n      AND t.revision_at = (SELECT effective_at FROM schedule_revision r\n        WHERE r.schedule_id=t.schedule_id AND r.effective_at <= t.scheduled_at\n        ORDER BY effective_at DESC LIMIT 1)\n      AND EXISTS (SELECT 1 FROM schedule_revision r WHERE r.schedule_id=t.schedule_id\n        AND r.effective_at=t.revision_at AND r.enabled=1)\n    ))\n"
+      "definition": "\n  SELECT t.id AS task_id, t.board_id, t.scheduled_at\n  FROM task t\n  WHERE t.cancelled_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = t.id)\n    AND (t.schedule_id IS NULL OR (\n      (SELECT enabled FROM schedule_revision r WHERE r.schedule_id=t.schedule_id\n        ORDER BY effective_at DESC LIMIT 1) = 1\n      AND t.revision_at = (SELECT effective_at FROM schedule_revision r\n        WHERE r.schedule_id=t.schedule_id AND r.effective_at <= t.scheduled_at\n        ORDER BY effective_at DESC LIMIT 1)\n      AND EXISTS (SELECT 1 FROM schedule_revision r WHERE r.schedule_id=t.schedule_id\n        AND r.effective_at=t.revision_at AND r.enabled=1)\n    ))\n",
+      "isExisting": false
     },
     "task_state": {
+      "name": "task_state",
       "columns": {
         "task_id": {
           "name": "task_id",
@@ -5588,16 +5468,15 @@
           "autoincrement": false
         }
       },
-      "name": "task_state",
-      "isExisting": false,
-      "definition": "\n  SELECT t.id AS task_id, t.board_id, coalesce(w.agent_id, first.agent_id) AS assignee_id,\n    CASE WHEN t.cancelled_at IS NULL AND w.kind = 'pause' THEN 1 ELSE 0 END AS paused,\n    CASE WHEN w.sequence > last.sequence THEN w.kind END AS control_kind,\n    CASE WHEN d.decided_at > max(last.occurred_at,coalesce(w.occurred_at,0)) THEN d.decided_at + 3600000\n      WHEN w.sequence > last.sequence THEN w.occurred_at + 3600000\n      ELSE last.occurred_at + coalesce(last.next_update_minutes,60)*60000 END AS stall_at,\n    CASE\n      WHEN t.cancelled_at IS NOT NULL THEN 'cancelled'\n      WHEN last.id IS NULL THEN 'pending'\n      WHEN last.kind IN ('question','reply') THEN 'waiting_for_input'\n      WHEN last.kind = 'complete' THEN 'completed'\n      ELSE 'in_progress'\n    END AS status,\n    max(coalesce(w.sequence,0), coalesce(last.sequence, 0)) AS version, last.id AS latest_event_id,\n    last.kind AS latest_kind, coalesce(t.cancelled_at, max(last.occurred_at,coalesce(w.occurred_at,0),coalesce(d.decided_at,0)), t.request_updated_at, t.created_at) AS updated_at\n  FROM task t\n  LEFT JOIN work_proposal d ON d.id=(\n    SELECT id FROM work_proposal WHERE task_id=t.id AND decided_at IS NOT NULL ORDER BY decided_at DESC LIMIT 1\n  )\n  LEFT JOIN work_change w ON w.task_id=t.id AND w.sequence=(\n    SELECT max(sequence) FROM work_change WHERE task_id=t.id\n  )\n  LEFT JOIN task_event first ON first.task_id = t.id AND first.sequence = 1\n  LEFT JOIN task_event last ON last.task_id = t.id AND last.sequence = (\n    SELECT max(sequence) FROM task_event WHERE task_id = t.id\n  )\n"
+      "definition": "\n  SELECT t.id AS task_id, t.board_id, coalesce(w.agent_id, first.agent_id) AS assignee_id,\n    CASE WHEN t.cancelled_at IS NULL AND w.kind = 'pause' THEN 1 ELSE 0 END AS paused,\n    CASE WHEN w.sequence > last.sequence THEN w.kind END AS control_kind,\n    CASE WHEN d.decided_at > max(last.occurred_at,coalesce(w.occurred_at,0)) THEN d.decided_at + 3600000\n      WHEN w.sequence > last.sequence THEN w.occurred_at + 3600000\n      ELSE last.occurred_at + coalesce(last.next_update_minutes,60)*60000 END AS stall_at,\n    CASE\n      WHEN t.cancelled_at IS NOT NULL THEN 'cancelled'\n      WHEN last.id IS NULL THEN 'pending'\n      WHEN last.kind IN ('question','reply') THEN 'waiting_for_input'\n      WHEN last.kind = 'complete' THEN 'completed'\n      ELSE 'in_progress'\n    END AS status,\n    max(coalesce(w.sequence,0), coalesce(last.sequence, 0)) AS version, last.id AS latest_event_id,\n    last.kind AS latest_kind, coalesce(t.cancelled_at, max(last.occurred_at,coalesce(w.occurred_at,0),coalesce(d.decided_at,0)), t.request_updated_at, t.created_at) AS updated_at\n  FROM task t\n  LEFT JOIN work_proposal d ON d.id=(\n    SELECT id FROM work_proposal WHERE task_id=t.id AND decided_at IS NOT NULL ORDER BY decided_at DESC LIMIT 1\n  )\n  LEFT JOIN work_change w ON w.task_id=t.id AND w.sequence=(\n    SELECT max(sequence) FROM work_change WHERE task_id=t.id\n  )\n  LEFT JOIN task_event first ON first.task_id = t.id AND first.sequence = 1\n  LEFT JOIN task_event last ON last.task_id = t.id AND last.sequence = (\n    SELECT max(sequence) FROM task_event WHERE task_id = t.id\n  )\n",
+      "isExisting": false
     }
   },
   "enums": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   },
   "internal": {
     "indexes": {}

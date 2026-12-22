@@ -376,8 +376,15 @@
     {
       "idx": 53,
       "version": "6",
+      "when": 1797946658685,
+      "tag": "0053_privacy_release_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
       "when": 1797951333815,
-      "tag": "0053_board_plans",
+      "tag": "0054_board_plans",
       "breakpoints": true
     }
   ]

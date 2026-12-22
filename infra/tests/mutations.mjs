@@ -95,6 +95,8 @@ try {
   for (const [file, from, to] of [
     ["migrations", "previous.some", "previous.every"],
     ["migrations", "field.notnull &&", "false &&"],
+    ["migrations", "&& !insertLegal.test(sql)", ""],
+    ["migrations", "(?:`?legal_document`?|\"legal_document\")", "\\w+"],
     ["notify", 'redirect: "error"', 'redirect: "follow"'],
     ["protect", 'check.integration_id === 15368', "true"],
     ["e2e-report", "basename(spec.file)", "spec.file"],
