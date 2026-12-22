@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  identity: "src/server/tasks/identity.ts",
   chat: "public/live/hayate.js",
   noteEditor: "public/live/image-editor.js",
   revisionGuard: "drizzle/0049_revision_pen.sql",
@@ -149,6 +150,13 @@ const cases = [
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
   ["diagnostic", "response.status === 429", "false", "monitor"],
+  ["identity", "eq(board.ownerId, userId), isNull(userRestriction.userId)", "isNull(userRestriction.userId)", "tasks"],
+  ["identity", "and(target, notExists(work))", "target", "tasks"],
+  ["identity", "set({ revokedAt: now })", "set({ revokedAt: null })", "tasks"],
+  ["identity", "eq(mcpGrant.agentId, id), canDelete", "eq(mcpGrant.agentId, ''), canDelete", "oauth"],
+  ["identity", "assignmentVersion: sql`${task.assignmentVersion} + 1`", "assignmentVersion: 0", "tasks"],
+  ["service", 'kind === "complete" && current.parentId', "false && current.parentId", "schedules"],
+  ["service", "assignedAgentId: available ? sql`(${available})` : null", "assignedAgentId", "tasks"],
   ["queries", "or(eq(task.intake, false), isNotNull(task.assignedAgentId))", "undefined"],
   ["questions", "replyOptions: options.data", "replyOptions: null"],
   ["service", 'kind === "question" ? ["replyOptions",', 'true ? ["replyOptions",'],

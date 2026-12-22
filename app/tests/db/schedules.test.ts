@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { taskErrorStatus } from "../../src/server/tasks/validation.ts";
+import { manage } from "../../src/server/tasks/identity.ts";
+import { changeWork } from "../../src/server/tasks/collaboration.ts";
 import {
   generateDay,
   saveSchedule,
@@ -405,6 +407,33 @@ test("旧本文の時刻変更と、構造化後の実行回引き継ぎ", async
   assert.equal((await detail(db, actor, past.id)).structuredBrief, null);
   await generateDay(db, "2025-02-04");
   assert.deepEqual((await detail(db, actor, (await find(24.5)).id)).structuredBrief, input.brief);
+});
+
+test("定期タスクの担当を引き継いで元の AI を削除すると、次の工程と翌日分に元の担当を付けない", async t => {
+  const { db } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  const worker = { boardId: "b", agentId: "c" };
+  const workflow = { overlap: "serial" as const, depends_on: [], steps: ["集計", "報告"] };
+  const plan = await saveSchedule(db, actor, { ...input, workflow }, at(21.5));
+  const tasks = () => listTasks(db, worker, new URLSearchParams());
+  const [run, next] = (await tasks()).sort((x,y) => +x.scheduledAt! - +y.scheduledAt!);
+  await assignTask(db, owner, next.id, { agentId: "c", assignmentVersion: 0 });
+  await recordEvent(db, actor, run.id, "claim", {});
+  const first = (await tasks()).find(row => row.parentId === run.id)!;
+  assert.equal(first.assignedAgentId, "a");
+  await changeWork(db, owner, run.id, { kind: "handoff", targetId: "c", version: 1, note: "交代" });
+  await manage(db, owner, ["agents", "a"], "DELETE", {});
+  assert.equal((await detail(db, owner, next.id)).assignedAgentId, "c");
+  assert.equal((await detail(db, owner, first.id)).assignedAgentId, null);
+  await recordEvent(db, worker, first.id, "claim", {});
+  await recordEvent(db, worker, first.id, "complete", { version: 1, message: "集計済み" });
+  const second = (await tasks()).find(row => row.parentId === run.id && row.id !== first.id)!;
+  assert.equal(second.assignedAgentId, null);
+  await recordEvent(db, worker, second.id, "claim", {});
+  assert.equal((await generateDay(db, "2025-02-04")).written, 24);
+  const tomorrow = (await tasks()).filter(row => row.scheduleId === plan.id && row.scheduledAt! >= at(24));
+  assert.equal(tomorrow.length, 24);
+  assert.ok(tomorrow.every(row => row.assignedAgentId === null));
 });
 
 test("定期フローは依存・前回を待ち、次の工程を完了時だけ作る", async t => {

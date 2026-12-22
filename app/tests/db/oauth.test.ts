@@ -19,7 +19,7 @@ import {
   oauthActor,
   revoke,
 } from "../../src/server/oauth/grants.ts";
-import { resolveActor } from "../../src/server/tasks/identity.ts";
+import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 
 process.env.BETTER_AUTH_URL = "https://taka.example.org";
 process.env.BETTER_AUTH_SECRET = random();
@@ -106,6 +106,27 @@ function fixture() {
     });
   return { db, sqlite, approval, start, refresh, client };
 }
+
+test("エージェント削除で OAuth の認可コード・アクセス・更新を失効し再接続させない", async (t) => {
+  for (const redeem of [true, false]) {
+    const { db, sqlite, approval, start, refresh } = fixture();
+    t.after(() => sqlite.close());
+    const code = await start();
+    const tokens = redeem ? await exchange(db, code) : null;
+    if (redeem) assert.ok(tokens);
+    const path = ["agents", "a"];
+    await assert.rejects(manage(db, { boardId: "two", userId: "v" }, path, "DELETE", {}), { status: 404 });
+    assert.ok(sqlite.prepare("SELECT id FROM mcp_grant WHERE agent_id='a'").get());
+    await manage(db, { boardId: "one", userId: "u" }, path, "DELETE", {});
+    assert.equal(sqlite.prepare("SELECT id FROM mcp_grant WHERE agent_id='a'").get(), undefined);
+    assert.equal(await issueCode(db, "one", "a", approval), null);
+    assert.equal(await exchange(db, code), null);
+    if (tokens) {
+      await assert.rejects(oauthActor(db, tokens.access_token), { status: 401 });
+      assert.equal(await exchange(db, refresh(tokens.refresh_token)), null);
+    }
+  }
+});
 
 test("別ボード・期限切れ・異なるクライアント・戻り先・検証子を拒否し、同時交換は一度だけ成功する", async (t) => {
   const { db, sqlite, approval, start, refresh, client } = fixture();

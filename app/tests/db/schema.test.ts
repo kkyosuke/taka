@@ -1656,3 +1656,32 @@ test("D1 と R2 では修正の丸印を返信と一括で保存し、引き継�
   await changeWork(appDb, owner, id, { kind: "pause", version: 5 });
   assert.equal(await read(b), undefined);
 });
+
+test("D1 でエージェントの削除を一括反映し、削除後の再割り当てを拒否する", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const ai = await manage(appDb, owner, ["agents"], "POST", { name: "引退予定" });
+  assert.ok("id" in ai);
+  const path = ["agents", ai.id];
+  const issue = () => manage(appDb, owner, [...path, "key"], "POST", {});
+  await issue();
+  await issue();
+  const defaults = { agentId: ai.id, instructions: "続ける", icon: null };
+  const project = await saveProject(appDb, owner, { name: "継続", color: "#225599", defaults });
+  const task = await saveRequest(appDb, owner, { requestId: crypto.randomUUID(), title: "予約", assignedAgentId: ai.id });
+  const worker = { boardId: "one", agentId: ai.id };
+  const active = await writeTask(appDb, worker, { title: "進行中" });
+  await recordEvent(appDb, worker, active.id, "claim", {});
+  const remove = () => manage(appDb, owner, path, "DELETE", {});
+  await assert.rejects(remove(), { status: 409 });
+  assert.equal((await detail(appDb, owner, task.id)).assignedAgentId, ai.id);
+  await recordEvent(appDb, worker, active.id, "complete", { version: 1, message: "完了" });
+  assert.deepEqual(await remove(), { deleted: true });
+  await assert.rejects(issue(), { status: 404 });
+  assert.ok(await query("SELECT revoked_at FROM agent_credential WHERE agent_id=?", ai.id).first("revoked_at"));
+  assert.equal((await detail(appDb, owner, task.id)).assignedAgentId, null);
+  const saved = await query("SELECT defaults FROM project WHERE id=?", project.id).first<string>("defaults");
+  assert.deepEqual(JSON.parse(saved!), { ...defaults, agentId: null });
+  await assert.rejects(saveRequest(appDb, owner, { requestId: crypto.randomUUID(), title: "予約", assignedAgentId: ai.id }), { status: 400 });
+  await assert.rejects(saveProject(appDb, owner, { name: "新規", color: "#225599", defaults }), { status: 400 });
+  await assert.rejects(saveProject(appDb, owner, { defaults }, project.id), { status: 400 });
+});

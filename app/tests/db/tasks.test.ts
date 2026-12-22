@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
+import { changeWork } from "../../src/server/tasks/collaboration.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import {
   assignTask,
@@ -207,6 +208,112 @@ test("有効期限・無効な担当・利用停止で鍵の使用を拒否す�
   );
   await assert.rejects(login(key.token), { status: 401 });
   await assert.rejects(owner("u"), { status: 403 });
+});
+
+test("所有者だけが対象の AI を削除でき、未着手の担当だけ解除して履歴と同名の AI を残す", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const other = await owner("v");
+  async function connect() {
+    const ai = await manage(db, human, ["agents"], "POST", { name: "調査" });
+    assert.ok("id" in ai);
+    const key = await manage(db, human, ["agents", ai.id, "key"], "POST", {});
+    assert.ok("token" in key && key.token);
+    return { id: ai.id, token: key.token, actor: await login(key.token) };
+  }
+  const a = await connect(), b = await connect();
+  const path = ["agents", a.id];
+  const remove = () => manage(db, human, path, "DELETE", {});
+  await assert.rejects(manage(db, b.actor, path, "DELETE", {}), { status: 403 });
+  await assert.rejects(manage(db, other, path, "DELETE", {}), { status: 404 });
+  await assert.rejects(manage(db, { boardId: human.boardId, userId: "v" }, path, "DELETE", {}), { status: 404 });
+  await assert.rejects(manage(db, human, path, "DELETE", { name: "調査" }), { status: 400 });
+  await assert.rejects(manage(db, human, [...path, "unknown"], "DELETE", {}), { status: 404 });
+  const restricted = await manage(db, other, ["agents"], "POST", { name: "他ボード" });
+  assert.ok("id" in restricted);
+  sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('v','suspended',1)");
+  await assert.rejects(manage(db, other, ["agents", restricted.id], "DELETE", {}), { status: 404 });
+  const request = (assignedAgentId: string) => saveRequest(db, human, {
+    title: "依頼", requestId: crypto.randomUUID(), assignedAgentId,
+  });
+  const waiting = await request(a.id);
+  const untouched = await request(b.id);
+  const started = await request(a.id);
+  const defaults = { agentId: a.id, instructions: "指示を保持", icon: null };
+  await saveProject(db, human, { name: "開発", color: "#205bda", defaults });
+  await recordEvent(db, a.actor, started.id, "claim", {});
+  await assert.rejects(remove(), { status: 409 });
+  const question = await recordEvent(db, a.actor, started.id, "questions", { version: 1, message: "確認" });
+  await assert.rejects(remove(), { status: 409 });
+  await recordEvent(db, human, started.id, "replies", { version: 2, questionId: question.latestEventId, message: "続行" });
+  await assert.rejects(remove(), { status: 409 });
+  assert.deepEqual(await login(a.token), a.actor);
+  assert.equal((await detail(db, human, waiting.id)).assignedAgentId, a.id);
+  assert.deepEqual((await boardSnapshot(db, human)).projects[0].defaults, defaults);
+  await changeWork(db, human, started.id, { version: 3, kind: "handoff", targetId: b.id, note: "交代" });
+  assert.deepEqual(await remove(), { deleted: true });
+  await assert.rejects(remove(), { status: 404 });
+  await assert.rejects(login(a.token), { status: 401 });
+  assert.ok(sqlite.prepare("SELECT revoked_at FROM agent_credential WHERE agent_id=?").get(a.id)?.revoked_at);
+  await assert.rejects(manage(db, human, [...path, "key"], "POST", {}), { status: 404 });
+  await assert.rejects(manage(db, human, path, "PATCH", { routeIntake: true }), { status: 404 });
+  await assert.rejects(request(a.id), { status: 400 });
+  assert.deepEqual(await login(b.token), b.actor);
+  const snapshot = await boardSnapshot(db, human);
+  assert.deepEqual(snapshot.agents.map(x => x.id), [b.id]);
+  assert.deepEqual(snapshot.projects[0].defaults, { ...defaults, agentId: null });
+  const released = await detail(db, human, waiting.id);
+  assert.equal(released.assignedAgentId, null);
+  assert.equal(released.assignmentVersion, waiting.assignmentVersion + 1);
+  await assert.rejects(assignTask(db, human, waiting.id, { agentId: b.id, assignmentVersion: 0 }), { status: 409 });
+  await assert.rejects(assignTask(db, human, waiting.id, { agentId: a.id, assignmentVersion: 1 }), { status: 404 });
+  assert.equal((await detail(db, human, untouched.id)).assignedAgentId, b.id);
+  const transferred = await detail(db, human, started.id);
+  assert.equal(transferred.agentId, b.id);
+  assert.equal(transferred.events[1].formerAgentName, "調査");
+  assert.equal(transferred.events[1].body, "確認");
+  assert.equal(sqlite.prepare("SELECT assigned_agent_id FROM task WHERE id=?").get(started.id)?.assigned_agent_id, a.id);
+  await recordEvent(db, b.actor, waiting.id, "claim", {});
+});
+
+test("新規依頼の担当確認直後に AI が削除されても、依頼を担当未定で保存する", async (t) => {
+  const { sqlite, db, owner } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const ai = await manage(db, human, ["agents"], "POST", { name: "調査" });
+  assert.ok("id" in ai);
+  const racing = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key === "insert") sqlite.prepare("UPDATE agent SET disabled_at=1 WHERE id=?").run(ai.id);
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const saved = await saveRequest(racing, human, {
+    title: "競合した依頼", requestId: crypto.randomUUID(), assignedAgentId: ai.id,
+  });
+  assert.equal(saved.assignedAgentId, null);
+  assert.equal(saved.status, "pending");
+});
+
+test("削除が途中で失敗したらキーと担当の解除もロールバックする", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const ai = await manage(db, human, ["agents"], "POST", { name: "調査" });
+  assert.ok("id" in ai);
+  const path = ["agents", ai.id];
+  const key = await manage(db, human, [...path, "key"], "POST", {});
+  assert.ok("token" in key && key.token);
+  const pending = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "未着手", assignedAgentId: ai.id });
+  sqlite.exec(`CREATE TRIGGER simulate_failure BEFORE UPDATE OF disabled_at ON agent
+    BEGIN SELECT RAISE(ABORT, 'test failure'); END`);
+  await assert.rejects(manage(db, human, path, "DELETE", {}));
+  assert.equal((await login(key.token)).agentId, ai.id);
+  assert.equal((await detail(db, human, pending.id)).assignedAgentId, ai.id);
+  sqlite.exec("DROP TRIGGER simulate_failure");
+  await manage(db, human, path, "DELETE", {});
+  assert.deepEqual((await boardSnapshot(db, human)).agents, []);
 });
 
 test("Web 依頼の入力、ボードの分離、再送と同時編集を検証する", async (t) => {

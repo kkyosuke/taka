@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { prepareAttachment } from "../attachments/content.ts";
 import { randomUUID } from "node:crypto";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
-import type { TaskDatabase } from "../db/queries.ts";
+import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
 import type { Actor } from "./identity.ts";
 import {
@@ -28,11 +28,6 @@ export async function saveProject(
     const options = input.defaults as Input;
     fields(options, "agentId", "instructions", "icon");
     const agentId = options.agentId ? value(options.agentId, 128) : null;
-    if (agentId) {
-      const [active] = await db.select({ id:agent.id }).from(agent).where(and(
-        eq(agent.boardId, actor.boardId), eq(agent.id, agentId), isNull(agent.disabledAt)));
-      if (!active) bad();
-    }
     let icon = null;
     if (options.icon) {
       const data = value(options.icon, 32000);
@@ -52,16 +47,13 @@ export async function saveProject(
     if (!/^#[0-9a-f]{6}$/i.test(attrs.color)) bad();
   }
   const { agentId, boardId } = actor;
+  // Guard the acting AI or the owner's choice of default AI at write time.
+  // Only owners can set defaults, so these checks are mutually exclusive.
+  const defaultId = attrs.defaults?.agentId;
   const permission = agentId
-    ? and(
-        eq(agent.id, agentId),
-        eq(agent.boardId, boardId),
-        isNull(agent.disabledAt),
-        eq(agent.manageProjects, true),
-      )
-    : undefined;
-  // Include the permission in each write, so a concurrent revoke cannot slip
-  // between a separate permission check and the mutation.
+    ? and(activeAgentOnBoard(boardId, agentId), eq(agent.manageProjects, true))
+    : defaultId ? activeAgentOnBoard(boardId, defaultId) : undefined;
+  const unavailable = () => agentId ? forbidden() : bad("有効な担当 AI を選択してください。");
   const permissionQuery = () =>
     db.select({ id: agent.id }).from(agent).where(permission);
   if (id === undefined) {
@@ -79,7 +71,7 @@ export async function saveProject(
               name: sql<string>`${name}`.as("name"),
               color: sql<string>`${color}`.as("color"),
               createdAt: sql<Date>`${createdAt.getTime()}`.as("created_at"),
-              defaults: sql`NULL`.as("defaults"),
+              defaults: sql`${attrs.defaults ? JSON.stringify(attrs.defaults) : null}`.as("defaults"),
               archivedAt: sql<Date | null>`NULL`.as("archived_at"),
             })
             .from(agent)
@@ -87,7 +79,7 @@ export async function saveProject(
         )
       : insert.values({ id: newId, boardId, name, color, createdAt, defaults: attrs.defaults })
     ).returning(output);
-    return created ?? forbidden();
+    return created ?? unavailable();
   }
   if (!Object.keys(attrs).length) bad();
   const [updated] = await db
@@ -103,6 +95,6 @@ export async function saveProject(
     )
     .returning(output);
   if (updated) return updated;
-  if (permission && !(await permissionQuery()).length) forbidden();
+  if (permission && !(await permissionQuery()).length) unavailable();
   return missing();
 }

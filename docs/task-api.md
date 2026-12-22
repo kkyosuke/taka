@@ -111,6 +111,8 @@ unset TAKA_API_KEY
 | POST /todo-notices | 人 | `kind`、`taskId`、`eventId` に一致するボードのお知らせを確認済みにする。`read` は省略時 true。false で確認を取り消す。解消・失効した通知は復活しない |
 | POST /agents | 人 | `name` で登録 |
 | PATCH /agents/:id | 人 | `{ "manageProjects": true }` で当該 AI の MCP タグ作成・編集を許可。`false` で取り消し。新規・既存とも既定はオフ |
+| DELETE /agents/:id | ボード所有者 | 本文不要。対象の接続と未着手の担当予定・プロジェクトの既定担当を解除し、`{ "deleted": true }` を返す。進行中・確認待ちの担当があれば 409。別ボード・削除済みは 404。タスク・報告・定期予定は保持する |
+| DELETE /agents/:id/oauth | 人 | 本文不要。対象の OAuth 接続だけを解除する |
 | POST、DELETE /agents/:id/key | 人 | 発行・再発行は `{}`、失効は本文不要。有効期間は 90 日。再発行で旧キーは失効。DB には SHA-256 ハッシュを保存 |
 | POST /projects、PATCH /projects/:id | 人 | `name` と `color`（例 `#205bda`）で作成・変更 |
 
