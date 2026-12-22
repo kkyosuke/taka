@@ -659,3 +659,168 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
   await expect(page).toHaveURL(/#tasks$/);
   expect(pickers).toBe(1);
 });
+
+for (const width of [320, 390]) test("返信待ち0件の「タスク一覧へ」は横に引くと隣タブに移動し、タップで一覧を開く " + width, async ({ page }) => {
+  await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
+  await setup(page, "empty-link-" + width + "-" + test.info().repeatEachIndex);
+  await page.evaluate(theme => localStorage.setItem("taka.display.v1", JSON.stringify({theme, sky:"off"})),
+    width === 320 ? "dark" : "light");
+  await page.goto("/?empty-link#todo");
+  const todo = page.locator("#page-todo[data-todo-compact]");
+  const link = todo.getByRole("link", { name:"タスク一覧へ" });
+  const html = page.locator("html");
+  const center = async () => {
+    await expect(link).toBeVisible();
+    const box = (await link.boundingBox())!;
+    return { x:box.x + box.width/2, y:box.y + box.height/2 };
+  };
+  await expect(todo.locator("#todo-greeting-count")).toContainText("返信待ち 0件");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await link.evaluate(el => el.addEventListener("click", () => { el.dataset.activated = "yes"; }));
+  await capture(page, "empty-" + width);
+  const dir = width === 320 ? 1 : -1;
+  const destination = dir > 0 ? "create" : "schedules";
+  await finger(page, await center(), 120 * dir, 4, async () => {
+    const neighbor = page.locator("#page-" + destination);
+    await expect(neighbor).toHaveAttribute("data-tab-swipe-neighbor", "");
+    expect(Math.abs((await neighbor.boundingBox())!.x)).toBeLessThan(width - 80);
+    await expect(page.locator(".todo-flight-stage[data-phase=swipe]")).toHaveCount(1);
+    await capture(page, "empty-drag-" + width, "allow");
+  }, "touchCancel");
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await expect(page).toHaveURL(/#todo$/);
+  await finger(page, await center(), -dir * 42, 0, async () => {
+    await expect(html).toHaveAttribute("data-tab-swipe");
+  });
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await finger(page, await center(), 4, -110);
+  await expect(page).toHaveURL(/#todo$/);
+  await finger(page, { x:12, y:(await center()).y }, 115, 0);
+  await expect(page).toHaveURL(/#todo$/);
+
+  const cdp = await page.context().newCDPSession(page);
+  const point = { id:0, ...await center() };
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[point]});
+  point.x += 102;
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[point]});
+  await expect(html).toHaveAttribute("data-tab-swipe");
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[point, {id:1,x:74,y:point.y}]});
+  await expect(html).not.toHaveAttribute("data-tab-swipe");
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await cdp.detach();
+  await expect(page.locator("[data-tab-swipe-neighbor], .todo-flight-stage")).toHaveCount(0);
+  await expect(page).toHaveURL(/#todo$/);
+
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await finger(page, await center(), 6, 0);
+  await expect(link).not.toHaveAttribute("data-activated");
+  await expect(page).toHaveURL(/#todo$/);
+  await link.tap();
+  await expect(page).toHaveURL(/#tasks$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#todo$/);
+  await finger(page, await center(), -dir * 124, 1, async () => {
+    await expect(html).not.toHaveAttribute("data-tab-swipe");
+  });
+  await expect(page).toHaveURL(dir > 0 ? /#schedules$/ : /#create$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#todo$/);
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await finger(page, await center(), dir * 124, 0);
+  await expect(page).toHaveURL(new RegExp("#" + destination + "$"));
+});
+
+test("高さが足りない0件Todoで一覧ボタンから縦にスクロールし、Enterで一覧を開く", async ({page}) => {
+  await page.setViewportSize({width:390, height:360});
+  await setup(page, "empty-link-scroll");
+  await page.goto("/?empty-scroll#todo");
+  const link = page.locator("#todo-compact-actions").getByRole("link", {name:"タスク一覧へ"});
+  await expect(link).toBeVisible();
+  await link.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(40);
+  const box = (await link.boundingBox())!;
+  const point = {x:box.x + box.width/2, y:box.y + box.height/2};
+  expect(await link.evaluate((el,p) => el.contains(document.elementFromPoint(p.x,p.y)),point)).toBe(true);
+  await finger(page, point, 4, 100);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(before - 25);
+  await expect(page).toHaveURL(/#todo$/);
+  await link.press("Enter");
+  await expect(page).toHaveURL(/#tasks$/);
+});
+
+for (const [tab, width, destination, dx] of [
+  ["tasks", 390, "create", -125],
+  ["create", 320, "tasks", 110],
+] as const) test("共通の横移動とタップを使い分ける " + tab, async ({page}) => {
+  await page.setViewportSize({width, height:780});
+  await setup(page, "common-swipe-" + tab);
+  await page.goto("/?common-swipe#" + tab);
+  const panel = page.locator("#page-" + tab);
+  const control = tab === "tasks"
+    ? panel.getByRole("button", {name:/^絞り込み/})
+    : panel.getByRole("combobox", {name:"プロジェクト"});
+  const popup = page.getByRole(tab === "tasks" ? "dialog" : "listbox");
+  await expect(control).toBeVisible();
+  await control.scrollIntoViewIfNeeded();
+  const box = (await control.boundingBox())!;
+  const point = {x:box.x + box.width/2, y:box.y + box.height/2};
+  await capture(page, "control-" + width);
+  await finger(page, point, dx, 2, async () => {
+    await expect(page.locator("#page-" + destination)).toHaveAttribute("data-tab-swipe-neighbor", "");
+    await capture(page, "control-drag-" + width, "allow");
+  }, "touchCancel");
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  // A media change notification may arrive between touchstart and the
+  // first move. Force that order instead of relying on the browser clock.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[point]});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchMove",
+    touchPoints:[{x:point.x + Math.sign(dx)*6, y:point.y}]});
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await cdp.detach();
+  await expect(popup).toHaveCount(0);
+  await finger(page, point, Math.sign(dx)*6, 0);
+  await expect(popup).toHaveCount(0);
+  await control.tap();
+  await expect(popup).toBeVisible();
+  await finger(page, point, dx, 0);
+  await expect(page).toHaveURL(new RegExp("#" + tab + "$"));
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await control.press("Enter");
+  await expect(popup).toBeVisible();
+  await page.keyboard.press("Escape");
+  await finger(page, point, dx, 0);
+  await expect(page).toHaveURL(new RegExp("#" + destination + "$"));
+});
+
+test("検索の変換中と横スクロールできる操作列ではタブが動かない", async ({page}) => {
+  await setup(page, "swipe-search");
+  await page.goto("/?swipe-search#tasks");
+  const bar = page.getByRole("group", {name:"タスクの検索と絞り込み"});
+  const field = bar.getByRole("searchbox");
+  await field.tap();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", {text:"けん", selectionStart:2, selectionEnd:2});
+  const box = (await field.boundingBox())!;
+  const point = {x:box.x + box.width*.8, y:box.y + box.height/2};
+  await finger(page, point, -125, 0);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("けん");
+  await cdp.send("Input.insertText", {text:"検索"});
+  await cdp.detach();
+  await field.blur();
+  // Exercise both sides of the overflow check on the same real toolbar.
+  const style = await page.addStyleTag({content:
+    '.task-filter-bar {overflow-x:auto;width:100%;display:flex} .task-filter-bar__query {flex:0 0 78%} .task-filter-bar::after {content:"";display:block;min-width:600px}'});
+  await finger(page, point, -125, 0);
+  await expect.poll(() => bar.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/#tasks$/);
+  await bar.evaluate(el => el.scrollTo({left:0, behavior:"instant"}));
+  await style.evaluate(el => el.parentNode!.removeChild(el));
+  await finger(page, point, -125, 0);
+  await expect(page).toHaveURL(/#create$/);
+});

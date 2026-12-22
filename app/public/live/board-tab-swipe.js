@@ -27,15 +27,14 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   const sky = document.getElementById("mobile-sky");
   const phone = matchMedia("(max-width: 800px)");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const controls = "a, button, input, textarea, select, label, summary, [contenteditable], [role=slider], [draggable=true]";
   const tabs = () => [...nav.querySelectorAll("a[href^='#']:not([hidden])")];
   let gesture;
-  let draggedAction;
+  let suppressClick = false;
   // A short drag can still generate a compatibility click, especially
   // without the animated preview. Never swallow a new tap or keyboard click.
   main.addEventListener("click", event => {
-    if (!event.detail || !draggedAction?.contains(event.target)) return;
-    draggedAction = undefined;
+    if (!event.detail || !suppressClick) return;
+    suppressClick = false;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
@@ -80,16 +79,16 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     return phone.matches && !document.hidden && (visualViewport?.scale ?? 1) <= 1.02 &&
       !document.body.classList.contains("todo-keyboard-open") &&
       !document.querySelector("dialog[open], #w02:not([hidden]), #cards .outgoing, #cards [data-send-swipe=sending]") &&
-      !document.activeElement?.matches("input, textarea, [contenteditable]") &&
+      !main.querySelector(':is(select:open, [role=combobox][aria-expanded=true])') &&
+      !document.activeElement?.matches(":read-write, textarea") &&
       getSelection()?.isCollapsed !== false;
   }
 
-  function nestedScroller(target, page) {
+  function ownsHorizontalDrag(target, page) {
+    if (target.closest("input[type=range], [role=slider], [draggable=true], canvas, [role=listbox]")) return true;
     for (let node = target; node && node !== page; node = node.parentElement) {
-      const { overflowX, overflowY } = getComputedStyle(node);
-      if ((node.scrollWidth > node.clientWidth && /auto|scroll/.test(overflowX)) ||
-          (!node.matches("#day-timeline .timeline-list") &&
-            node.scrollHeight > node.clientHeight && /auto|scroll/.test(overflowY))) return true;
+      if (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))
+        return true;
     }
     return false;
   }
@@ -97,7 +96,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   // Listen to the primary touch pointer. The browser dispatches pointer moves
   // before the legacy touch slop, and owns vertical panning and pinch zoom.
   document.addEventListener("pointerdown", event => {
-    draggedAction = undefined;
+    if (event.isPrimary) suppressClick = false;
     if (event.pointerType !== "touch") return;
     if (!event.isPrimary || !available()) return reset();
     const { pointerId, clientX: x, clientY: y } = event;
@@ -110,28 +109,23 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
     } else if (!main.contains(target)) return;
 
-    const createAction = target.closest("#create-editor :is(.task-links > summary, .drawing summary, .drawing button, footer button)");
+    // A tap belongs to the control. Only a competing horizontal interaction
+    // takes precedence over tab dragging, including during a second stroke.
+    const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
+    if (!page || (main.contains(target) && target !== main &&
+        (!page.contains(target) || ownsHorizontalDrag(target, page)))) return;
     if (gesture) {
       // Pick up the last painted frame. No navigation, remount or rounding here.
       if (gesture.frame == null || gesture.committing) return;
       cancelAnimationFrame(gesture.frame);
       gesture.frame = undefined;
     } else {
-      const control = target.closest(controls);
-      const createField = control?.matches("#create-editor :is(label, input:not([type]), input[type=date], textarea, select, [role=combobox][aria-expanded=false])");
-      // The whole schedule card is a link. A tap still opens it. Horizontal
-      // strokes anywhere on the card or a timeline entry can change tabs.
-      const scheduleEntry = control?.matches("#page-schedules:not([data-plan-detail]) :is(a.plan-summary, #day-timeline a, #day-timeline summary, #active button)");
-      if (control && !createField && !createAction && !scheduleEntry) return;
-      const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
-      if (!page || (main.contains(target) && target !== main &&
-          (!page.contains(target) || nestedScroller(target, page)))) return;
       const links = tabs();
       const index = links.findIndex(link => link.hash === "#" + activePage());
       if (index < 0) return;
       gesture = { width, page, links, index, origin: location.hash, position: index, target: index };
     }
-    Object.assign(gesture, { pointerId, createAction, x, y, start: gesture.position, dragging: false,
+    Object.assign(gesture, { pointerId, x, y, start: gesture.position, dragging: false,
       time: event.timeStamp, velocity: 0 });
   }, { passive: true });
 
@@ -219,7 +213,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
       if (!available()) return reset();
       state.dragging = true;
-      draggedAction = state.createAction;
+      suppressClick = true;
       resetPull();
       if (!motion.matches && !state.previews) begin(state);
     }
@@ -263,16 +257,17 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   function cancelNativeFling(event) {
     if (gesture?.dragging && event.touches.length === 1 && event.cancelable) event.preventDefault();
   }
-  document.getElementById("page-schedules").addEventListener("touchmove", cancelNativeFling, { passive:false });
-  document.getElementById("create-editor").addEventListener("touchmove", event => {
-    if (gesture?.createAction) cancelNativeFling(event);
-  }, { passive:false });
+  main.addEventListener("touchmove", cancelNativeFling, { passive:false });
   document.addEventListener("pointermove", move, { passive: true, capture: true });
   document.addEventListener("pointerup", settle, { passive: true, capture: true });
   document.addEventListener("pointercancel", settle, { passive: true, capture: true });
   document.addEventListener("visibilitychange", reset);
   window.addEventListener("resize", reset);
   phone.addEventListener("change", reset);
-  motion.addEventListener("change", reset);
+  // Stop an animated preview, but keep tracking a pending touch. The change
+  // notification can arrive after pointerdown and before the first move.
+  motion.addEventListener("change", () => {
+    if (gesture?.previews) reset();
+  });
   return { reset, get committing() { return Boolean(gesture?.committing); } };
 }
