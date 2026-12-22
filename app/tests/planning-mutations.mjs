@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 
 const files = {
   identity: "src/server/tasks/identity.ts",
+  instructions: "src/server/tasks/instructions.ts",
   githubReviews: "src/server/tasks/github-reviews.ts",
   githubConnection: "src/server/integrations/github.ts",
   chat: "public/live/hayate.js",
@@ -56,6 +57,14 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["instructions", "eq(agent.manageInstructions, true)", "undefined", "instructions"],
+  ["instructions", "eq(project.boardId, boardId), eq(project.id, projectId)", "undefined, eq(project.id, projectId)", "instructions"],
+  ["instructions", "changes() = 1", "1 = 1", "instructions"],
+  ["instructions", "isNull(project.archivedAt)", "undefined", "instructions"],
+  ["instructions", "eq(board.ownerId, userId!)", "undefined", "instructions"],
+  ["instructions", "}) = ${version}`", "}) >= ${version}`", "instructions"],
+  ["instructions", "rows[9].version", "rows[8].version", "instructions"],
+  ["instructions", "lt(revision.version, before_version)", "undefined", "instructions"],
   ["githubReviews", 'pr.state !== "OPEN"', 'false', "github-reviews"],
   ["githubReviews", 'r.requestedReviewer?.databaseId === account', 'true', "github-reviews"],
   ["githubReviews", 'title !== item.title', 'false', "github-reviews"],

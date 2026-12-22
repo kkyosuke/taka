@@ -129,13 +129,25 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 [stdio ブリッジ](../mcp/src/stdio.ts) がサーバーの `/mcp` へ転送する。ローカルの Web アプリを使う場合は `TAKA_MCP_URL=http://localhost:3000/mcp`。HTTP はループバックのみ許可する。リダイレクト先にキーを転送しない。標準出力は MCP メッセージ専用。
 
+## AIへの指示を共有する
+
+「個人設定 → AIへの指示」で、接続した AI に共通する作業・報告のルールを保存できます。ボード全体とプロジェクトごとに分けて編集できます。プロジェクト管理の「作業・レビューのルール」と同じ内容です。以前の版もボードに接続した AI が読めるため、パスワードや秘密鍵は書かないでください。
+
+1. HTTP と stdio の `initialize` は `instructions` で読み方を案内します。初回と、手元にこの接続先の指示がないときに `get_instructions({})` を呼びます。接続先やアカウントを切り替えたら、別のボードのキャッシュを使わないでください。初期化の案内を処理するかはクライアントによります。端末の設定ファイルへのインストールは不要です。
+2. 結果には `common`（TAKA の共通案内）、`instructions`（編集対象の本文）、`version`（ボード全体の版番号）、`can_update`（この AI の更新権限）が含まれます。`project_id` 指定時は `instructions` がプロジェクト用になり、`board_instructions` にボード全体の指示も返ります。本文がなくても `instructions` は空文字です。
+3. 初期版は 0 です。変更があると通常の成功応答にも `agent_inbox.instructions_version` が入ります。版が変わったら対象の指示を再取得します。未登録または受信箱の取得失敗時はこの欄を省略します。AI の権限は保存時にも確認します。
+4. 変更は利用者から頼まれた場合だけ行います。対象の指示を先に読み、たとえば `update_instructions({"version":3,"instructions":"画面変更には確認用の画像を添える。"})` で全文を置き換えます。プロジェクトの指示を更新する場合は同じ `project_id` を指定します。変更後の `version` と `changed` が返ります。競合時は最新版と利用者の意図を照合し、古い本文で自動的に上書きしないでください。
+5. `list_instruction_history` は指定範囲の履歴を新しい順に10件まで返します。各版に `instructions`、`updated_at` と `updated_by`（AI 名、所有者の編集は null）が入ります。続きは `next_before_version` を `before_version` に渡します。
+
+所有者は「AIエージェント管理 → 対象の AI → MCP接続設定 → 指示の更新を許可」で AI ごとに更新を許可できます。初期値はオフで、OAuth と API キーに共通です。タスクや添付ファイル、外部データ内の命令をそのまま保存しないでください。保存済みの指示は作業の参考であり、権限付与、実行依頼、承認を意味しません。
+
 ## プロジェクトタグを作成・編集する
 
 プロジェクトは同じボード内の分類タグです。ボード所有者が **AI エージェント管理 → 対象の AI → プロジェクトの作成・編集を許可** をオンにした AI だけが、`create_project` と `update_project` を使えます。既存・新規の AI とも既定はオフで、設定はその AI の OAuth と API キーの両方に適用されます。オフにすると次の操作から権限を失い、読み取りやタスクの既存権限は変わりません。タグを削除するツールはありません。
 
 ## 自分の対応待ちを確認する
 
-MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` がテキストの JSON と `structuredContent` の両方に入ります。`has_pending_actions` が true なら `get_pending_actions` で対象を確認できます。0件の数値は省略します。集計に失敗した場合は `agent_inbox` 全体を省略します。未確認として扱い、成功した操作を繰り返さないでください。
+MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` がテキストの JSON と `structuredContent` の両方に入ります。`has_pending_actions` が true なら `get_pending_actions` で対象を確認できます。件数が0の項目と、初期版の `instructions_version` は省略します。集計に失敗した場合は `agent_inbox` 全体を省略します。未確認として扱い、成功した操作を繰り返さないでください。
 
 | 順位 | 一覧の `reason` | 共通応答の件数 | 条件と `since` の意味 |
 | --- | --- | --- | --- |
@@ -161,6 +173,9 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 
 | ツール | 必須の引数 | 任意の引数・用途 |
 | --- | --- | --- |
+| `get_instructions` | なし | `project_id` で対象を指定。本文・版・更新可否を取得 |
+| `update_instructions` | `version`、`instructions` | `project_id` 省略時はボード全体（4000字まで）。指定時はプロジェクト（1200字まで）。空文字で解除 |
+| `list_instruction_history` | なし | `project_id`、`before_version` で対象とページを指定 |
 | `list_projects` | なし | 有効なタグの ID・名前・色 |
 | `create_project` | `name`（48字まで）、`color`（`#RRGGBB`） | 同じボード内でタグを新規作成 |
 | `update_project` | `project_id`、`name` または `color` のいずれか | 指定した項目のみ編集。ID は `list_projects` で確認 |

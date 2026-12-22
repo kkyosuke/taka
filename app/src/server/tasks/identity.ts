@@ -123,7 +123,7 @@ async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id
     }).where(and(
       eq(project.boardId, boardId), sql`json_extract(${project.defaults}, '$.agentId') = ${id}`, canDelete,
     )),
-    db.update(agent).set({ disabledAt: now, manageProjects: false, routeIntake: false })
+    db.update(agent).set({ disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false })
       .where(eligible).returning({ id: agent.id }),
   ]);
   if (!deleted) {
@@ -165,9 +165,9 @@ export async function manage(
       return deleteAgent(db, boardId, actor.userId, id);
     }
     if (path.length === 2 && method === "PATCH") {
-      fields(input, "manageProjects", "routeIntake");
-      const changes: { manageProjects?: boolean; routeIntake?: boolean } = {};
-      for (const key of ["manageProjects", "routeIntake"] as const) {
+      fields(input, "manageProjects", "manageInstructions", "routeIntake");
+      const changes: { manageProjects?: boolean; manageInstructions?: boolean; routeIntake?: boolean } = {};
+      for (const key of ["manageProjects", "manageInstructions", "routeIntake"] as const) {
         if (!Object.hasOwn(input, key)) continue;
         const enabled = input[key];
         if (typeof enabled !== "boolean") bad();
@@ -178,10 +178,11 @@ export async function manage(
         .update(agent)
         .set(changes)
         .where(activeAgentOnBoard(boardId, id))
-        .returning({ manageProjects: agent.manageProjects, routeIntake: agent.routeIntake });
+        .returning({ manageProjects: agent.manageProjects, manageInstructions: agent.manageInstructions, routeIntake: agent.routeIntake });
       if (!updated) missing();
       return {
         ...("manageProjects" in changes ? { manageProjects: updated.manageProjects } : {}),
+        ...("manageInstructions" in changes ? { manageInstructions: updated.manageInstructions } : {}),
         ...("routeIntake" in changes ? { routeIntake: updated.routeIntake } : {}),
       };
     }

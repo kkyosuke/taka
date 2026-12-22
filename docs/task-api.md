@@ -110,6 +110,10 @@ unset TAKA_API_KEY
 | POST /schedules/preview | 人 | `rule` と `time_zone` から次回日時 `nextRunAt` と飛ばす月 `skippedMonth` を返す。編集時は `schedule_id` と `version` を指定し、同じボードの履歴を考慮する。予定やタスクは作成しない |
 | POST /todo-notices | 人 | `kind`、`taskId`、`eventId` に一致するボードのお知らせを確認済みにする。`read` は省略時 true。false で確認を取り消す。解消・失効した通知は復活しない |
 | POST /agents | 人 | `name` で登録 |
+| GET /instructions | 人 | `project_id` は任意。対象の本文、ボード共通の `version`、`boardId` を返す |
+| PATCH /instructions | 人 | `boardId`、`version`、`instructions` と任意の `project_id` を指定する。成功時は `version` と `changed`、競合は 409 |
+| GET /instructions/history | 人 | `project_id` と `before_version` は任意。履歴は新しい順で10件。`next_before_version` が null で終了 |
+| PATCH /agents/:id | 人 | `manageInstructions` を真偽値で指定し、AI の指示更新を許可または取消。既定はオフ |
 | PATCH /agents/:id | 人 | `{ "manageProjects": true }` で当該 AI の MCP タグ作成・編集を許可。`false` で取り消し。新規・既存とも既定はオフ |
 | DELETE /agents/:id | ボード所有者 | 本文不要。対象の接続と未着手の担当予定・プロジェクトの既定担当を解除し、`{ "deleted": true }` を返す。進行中・確認待ちの担当があれば 409。別ボード・削除済みは 404。タスク・報告・定期予定は保持する |
 | DELETE /agents/:id/oauth | 人 | 本文不要。対象の OAuth 接続だけを解除する |
@@ -123,6 +127,12 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 エラーは `{error: "..."}`。入力不備は 400、未認証・無効なキーは 401、権限不足は 403、別ボードや存在しない対象は 404、競合・不正な状態遷移は 409。通信切断や競合時は詳細を再取得し、最新の版、質問 ID と履歴を確認してから再試行する。
 
 同じタスクを [MCP サーバー](mcp.md) からも操作できる。 タスク一覧・詳細・引き受け結果には `taskOrigin` があり、`scheduled_occurrence` の `scheduleId` は元予定の ID、`scheduledAt` は実行回の予定時刻を示す。単発は `one_off`。定期予定は Web または MCP で管理する。[子タスクの日次生成](schedules.md) には専用の認証が必要。タスク API 自体は AI を起動しない。
+
+### 指示の版管理
+
+マイグレーション `0052_instructions.sql` はテーブル、索引、権限列だけを追加する。既存の指示は `project.defaults` からそのまま読み、導入後の変更を `instruction_revision` に1件ずつ記録する。導入前の本文や日時は履歴に含めない。`GET /instructions` が返す `version` はボード共通。ボード全体の指示は4000文字、プロジェクトは1200文字まで。空文字で解除でき、過去の版は残る。接続した AI は [MCP の専用ツール](mcp.md#aiへの指示を共有する) を使う。
+
+既存のプロジェクト編集画面で `defaults` を送るときは、一覧で受け取った当該プロジェクトの `instructionsVersion`（そのプロジェクトの最終更新版、未登録は0）を送る。未指定は0として扱い、競合時は設定全体を保存せず 409 を返す。名前・色だけの変更では指示の版は不要。
 
 ## 計画と進捗
 
