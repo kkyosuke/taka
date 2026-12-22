@@ -616,6 +616,42 @@ article.plan .project-label {
 #settings-content [data-action="issue"] + [data-action="revoke"] {
   margin-top: 20px;
 }
+.agent-deletion {
+  margin-top: 28px;
+  border-top: 1px solid var(--edge, var(--line));
+}
+#settings-content .agent-deletion button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid currentColor;
+  border-radius: 13px;
+}
+.agent-deletion button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.agent-delete-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 22px;
+}
+.agent-delete-actions button {
+  border-radius: 13px;
+  background: #eef4ff;
+  font-weight: bold;
+}
+.agent-delete-actions .s-primary {
+  margin: 0;
+  background: #b43528;
+}
+.agent-delete-actions .s-primary:hover {
+  background: #96291e;
+}
 #settings-content .s-code code {
   user-select: all;
 }

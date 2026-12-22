@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
+  identity: "src/server/tasks/identity.ts",
+  githubConnection: "src/server/integrations/github.ts",
   chat: "public/live/hayate.js",
   noteEditor: "public/live/image-editor.js",
   revisionGuard: "drizzle/0049_revision_pen.sql",
@@ -53,6 +55,15 @@ const files = {
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["githubConnection", "if (!saved) return null;", "if (false) return null;", "github-connection"],
+  ["githubConnection", "unlinkedOnly ? isNull(links.credential)", "false ? isNull(links.credential)", "github-connection"],
+  ["githubConnection", "added: !!row", "added: true", "github-connection"],
+  ["githubConnection", 'redirect: "manual"', 'redirect: "follow"', "github-connection"],
+  ["githubConnection", "gt(links.stateUntil, Date.now())", "gt(links.stateUntil, -1)", "github-connection"],
+  ["githubConnection", "session.userId, session.sessionId, state", 'session.userId, "", state', "github-connection"],
+  ["githubConnection", "attempt.githubId !== user.id", "false", "github-connection"],
+  ["githubConnection", "!suspended_at &&", "true &&", "github-connection"],
+  ["githubConnection", ".from(links).where(eq(links.userId, userId))", ".from(links)", "github-connection"],
   ["schedules", "nextRun([...revisions,draft],now)", "nextRun([draft],now)", "schedules"],
   ["schedules", "skippedMonth:skippedMonth(draft,now,nextRunAt)", "skippedMonth:null", "schedules"],
   ["notices", "if (input.read === false)", "if (false)", "schema"],
@@ -149,6 +160,13 @@ const cases = [
   ["health", "now - row.seen >= limit", "now - row.seen > limit", "monitor"],
   ["monitor", 'action === "diagnose" && actor.role !== "admin"', "false", "monitor"],
   ["diagnostic", "response.status === 429", "false", "monitor"],
+  ["identity", "eq(board.ownerId, userId), isNull(userRestriction.userId)", "isNull(userRestriction.userId)", "tasks"],
+  ["identity", "and(target, notExists(work))", "target", "tasks"],
+  ["identity", "set({ revokedAt: now })", "set({ revokedAt: null })", "tasks"],
+  ["identity", "eq(mcpGrant.agentId, id), canDelete", "eq(mcpGrant.agentId, ''), canDelete", "oauth"],
+  ["identity", "assignmentVersion: sql`${task.assignmentVersion} + 1`", "assignmentVersion: 0", "tasks"],
+  ["service", 'kind === "complete" && current.parentId', "false && current.parentId", "schedules"],
+  ["service", "assignedAgentId: available ? sql`(${available})` : null", "assignedAgentId", "tasks"],
   ["queries", "or(eq(task.intake, false), isNotNull(task.assignedAgentId))", "undefined"],
   ["questions", "replyOptions: options.data", "replyOptions: null"],
   ["service", 'kind === "question" ? ["replyOptions",', 'true ? ["replyOptions",'],

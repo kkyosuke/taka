@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, exists, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { mcpGrant } from "../db/schema/oauth.ts";
-import type { TaskDatabase } from "../db/queries.ts";
-import { agent, agentCredential, board } from "../db/schema/board.ts";
+import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
+import { agent, agentCredential, board, project } from "../db/schema/board.ts";
+import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { saveProject } from "./projects.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import {
@@ -90,6 +91,49 @@ export async function activeAgent(
   return identity ?? unauthorized();
 }
 
+async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id: string) {
+  const now = new Date();
+  const owner = db.select({ id: board.id }).from(board)
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(and(eq(board.id, boardId), eq(board.ownerId, userId), isNull(userRestriction.userId)));
+  const target = and(activeAgentOnBoard(boardId, id), exists(owner));
+  const work = db.select({ id: taskState.taskId }).from(taskState).where(and(
+    eq(taskState.boardId, boardId), eq(taskState.assigneeId, id),
+    inArray(taskState.status, ["in_progress", "waiting_for_input"]),
+  ));
+  // Only a claim or handoff establishes the current assignee. Releasing an
+  // unstarted reservation cannot change this guard inside the atomic batch.
+  const eligible = and(target, notExists(work));
+  const canDelete = exists(db.select({ id: agent.id }).from(agent).where(eligible));
+  const [, , , , [deleted]] = await db.batch([
+    db.update(agentCredential).set({ revokedAt: now }).where(and(
+      eq(agentCredential.agentId, id), isNull(agentCredential.revokedAt), canDelete,
+    )),
+    db.delete(mcpGrant).where(and(eq(mcpGrant.agentId, id), canDelete)),
+    db.update(task).set({
+      assignedAgentId: null, intakeRoutingReason: null, hayateUntil: null,
+      assignmentVersion: sql`${task.assignmentVersion} + 1`,
+    }).where(and(
+      eq(task.boardId, boardId), eq(task.assignedAgentId, id), isNull(task.cancelledAt),
+      notExists(db.select({ id: taskEvent.id }).from(taskEvent).where(eq(taskEvent.taskId, task.id))),
+      canDelete,
+    )),
+    db.update(project).set({
+      defaults: sql`json_set(${project.defaults}, '$.agentId', NULL)`,
+    }).where(and(
+      eq(project.boardId, boardId), sql`json_extract(${project.defaults}, '$.agentId') = ${id}`, canDelete,
+    )),
+    db.update(agent).set({ disabledAt: now, manageProjects: false, routeIntake: false })
+      .where(eligible).returning({ id: agent.id }),
+  ]);
+  if (!deleted) {
+    const [found] = await db.select({ id: agent.id }).from(agent).where(target);
+    if (!found) missing();
+    throw new TaskError(409, "進行中・確認待ちのタスクがあります。先に引き継ぎ、完了、または中止してください。");
+  }
+  return { deleted: true };
+}
+
 // One rotatable credential per agent in the first version. Its secret is returned only once.
 export async function manage(
   db: TaskDatabase,
@@ -116,6 +160,10 @@ export async function manage(
         .returning();
       return created;
     }
+    if (path.length === 2 && method === "DELETE") {
+      fields(input);
+      return deleteAgent(db, boardId, actor.userId, id);
+    }
     if (path.length === 2 && method === "PATCH") {
       fields(input, "manageProjects", "routeIntake");
       const changes: { manageProjects?: boolean; routeIntake?: boolean } = {};
@@ -129,9 +177,7 @@ export async function manage(
       const [updated] = await db
         .update(agent)
         .set(changes)
-        .where(
-          and(eq(agent.id, id), eq(agent.boardId, boardId), isNull(agent.disabledAt)),
-        )
+        .where(activeAgentOnBoard(boardId, id))
         .returning({ manageProjects: agent.manageProjects, routeIntake: agent.routeIntake });
       if (!updated) missing();
       return {
@@ -146,17 +192,10 @@ export async function manage(
     )
       missing();
     fields(input);
-    const [target] = await db
-      .select()
-      .from(agent)
-      .where(
-        and(
-          eq(agent.boardId, boardId),
-          eq(agent.id, id),
-          isNull(agent.disabledAt),
-        ),
-      );
-    if (!target) missing();
+    if (method === "DELETE") {
+      const [target] = await db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, id));
+      if (!target) missing();
+    }
     if (action === "oauth") {
       await db.delete(mcpGrant).where(eq(mcpGrant.agentId, id));
       return { revoked: true };
@@ -182,10 +221,21 @@ export async function manage(
       revokedAt: null,
       lastUsedAt: null,
     };
-    await db
+    // A concurrent deletion must also prevent a late key (re)issue.
+    const [issued] = await db
       .insert(agentCredential)
-      .values({ id, agentId: id, ...attrs })
-      .onConflictDoUpdate({ target: agentCredential.id, set: attrs });
+      .select(db.select({
+        id: agent.id,
+        agentId: agent.id,
+        tokenHash: sql<string>`${attrs.tokenHash}`.as("token_hash"),
+        createdAt: sql<Date>`${now.getTime()}`.as("created_at"),
+        expiresAt: sql<Date>`${expiresAt.getTime()}`.as("expires_at"),
+        lastUsedAt: sql`NULL`.as("last_used_at"),
+        revokedAt: sql`NULL`.as("revoked_at"),
+      }).from(agent).where(activeAgentOnBoard(boardId, id)))
+      .onConflictDoUpdate({ target: agentCredential.id, set: attrs })
+      .returning({ id: agentCredential.id });
+    if (!issued) missing();
     return { token, expiresAt };
   }
   if (resource === "projects") {

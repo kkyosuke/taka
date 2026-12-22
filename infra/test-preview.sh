@@ -11,6 +11,8 @@ export CLOUDFLARE_ACCOUNT_ID=00000000000000000000000000000001
 export CLOUDFLARE_CUSTOM_DOMAIN=taka.example.org BETTER_AUTH_SECRET=00000000000000000000000000000003
 export WHITELIST_IPS=192.0.2.1
 export GEMINI_API_KEY=synthetic-preview-key
+export TAKA_GITHUB_APP_SLUG=taka-preview TAKA_GITHUB_CLIENT_ID=Iv1.local-preview
+export TAKA_GITHUB_CLIENT_SECRET=synthetic-preview-github-secret
 export TAKA_CRON_SECRET=00000000000000000000000000000004 TAKA_EMAIL_FROM=test@example.org
 cp Pulumi.yaml "$state/"
 node tests/preview.mjs "$state"

@@ -309,6 +309,9 @@ jobs:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
           TAKA_VAPID_JWK: ${{ secrets.TAKA_VAPID_JWK }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TAKA_GITHUB_CLIENT_ID: ${{ vars.TAKA_GITHUB_CLIENT_ID }}
+          TAKA_GITHUB_APP_SLUG: ${{ vars.TAKA_GITHUB_APP_SLUG }}
+          TAKA_GITHUB_CLIENT_SECRET: ${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}

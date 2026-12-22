@@ -235,6 +235,9 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(deploy.concurrency["cancel-in-progress"], false);
   assert.doesNotMatch(JSON.stringify(deploy.steps.slice(0, -1)).replace("secrets.TAKA_RELEASE_IDENTITY", ""), /secrets\./);
   assert.match(deploy.steps.at(-1).run, /release.sh/);
+  assert.equal(release.env.TAKA_GITHUB_CLIENT_ID, "${{ vars.TAKA_GITHUB_CLIENT_ID }}");
+  assert.equal(release.env.TAKA_GITHUB_APP_SLUG, "${{ vars.TAKA_GITHUB_APP_SLUG }}");
+  assert.equal(release.env.TAKA_GITHUB_CLIENT_SECRET, "${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}");
 });
 test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
@@ -555,9 +558,20 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
     import {syncBuiltinESMExports} from "node:module";
     timers.setTimeout = async () => {};
     syncBuiltinESMExports();
-    globalThis.fetch = async url => {
+    globalThis.fetch = async (url, options) => {
       const path = new URL(url).pathname;
       console.log(path);
+      if (path === "/demo" && process.argv[2] === "prd") {
+        return new Response(process.argv[3] === "no-player" ? "private-detail" :
+          '<video controls><source src="/demo.mp4" type="video/mp4"></video>');
+      }
+      if (path === "/demo.mp4" && process.argv[2] === "prd") {
+        if (new Headers(options.headers).get("range") !== "bytes=0-15") throw Error("Range");
+        return new Response(process.argv[3] === "broken-video" ? "private-detail" : "0000ftypisom0000", {
+          status: process.argv[3] === "no-seek" ? 200 : 206,
+          headers: {"Content-Type":"video/mp4", "Content-Range":"bytes 0-15/1000"},
+        });
+      }
       if (path === "/mcp") return new Response(null, {status: Number(process.argv[4])});
       const origin = new URL(url).origin;
       if (path.endsWith("oauth-authorization-server")) return Response.json({
@@ -601,6 +615,8 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   const dev = run("dev", "IP_NOT_ALLOWED");
   assert.equal(dev.status, 0, dev.stderr);
   assert.match(dev.stdout, /brand\/icon.svg/);
+  assert.match(dev.stdout, /^\/demo$/m);
+  assert.match(dev.stdout, /^\/demo\.mp4$/m);
   assert.match(dev.stdout, /oauth-authorization-server/);
   assert.equal(run("dev", "FORBIDDEN").status, 1);
   assert.equal(run("dev", "unprotected").status, 1);
@@ -615,6 +631,14 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   }
   const prd = run("prd", "OK");
   assert.equal(prd.status, 0, prd.stderr);
+  assert.match(prd.stdout, /^\/demo$/m);
+  assert.match(prd.stdout, /^\/demo\.mp4$/m);
+  for (const issue of ["no-player", "no-seek", "broken-video"]) {
+    const failed = run("prd", issue);
+    assert.equal(failed.status, 1, issue);
+    assert.match(failed.stderr, /\/demo.*expected/);
+    assert.doesNotMatch(failed.stderr, /private-detail/);
+  }
   for (const issue of ["old-site", "old-marketplace", "wrong-issuer", "wrong-resource"]) {
     const failed = run("prd", issue);
     assert.equal(failed.status, 1, issue);

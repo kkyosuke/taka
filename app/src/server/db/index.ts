@@ -5,6 +5,7 @@ import { authSchema } from "./schema/auth.ts";
 import * as board from "./schema/board.ts";
 import * as schedule from "./schema/schedule.ts";
 import * as task from "./schema/task.ts";
+import { githubConnection } from "./schema/github.ts";
 import { mcpGrant } from "./schema/oauth.ts";
 import * as telemetry from "./schema/telemetry.ts";
 import * as operations from "./schema/operations.ts";
@@ -15,6 +16,7 @@ import * as legal from "./schema/legal.ts";
 export const appSchema = {
   ...authSchema,
   mcpGrant,
+  githubConnection,
   ...board,
   ...schedule,
   ...task,

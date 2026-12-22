@@ -32,6 +32,7 @@ const preferences = (() => {
     key: "M14 9a5 5 0 1 1 2 4L9 20H4v-5l7-7",
     check: "M5 12l4 4L19 6",
     close: "M6 6l12 12M6 18 18 6",
+    trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
     question: "M3 5h18v12H10l-6 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1m0 2h.01",
     clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
     mail: "M3 5h18v14H3zM3 6l9 7 9-7",
@@ -268,10 +269,10 @@ const preferences = (() => {
     );
   }
   function integrationsView() {
-    return `<div id="integrations" class="s-list-heading">
+    return `<div id="integrations"><div class="s-list-heading">
       <h2>サービス <small>0</small></h2>
-      <button type="button" class="s-primary" data-action="add-integration" aria-label="サービスを追加" aria-haspopup="dialog">${glyph("plus")}追加</button>
-      <p class="s-note">追加したサービスはありません。</p>
+      <button type="button" class="s-primary" aria-label="サービスを追加" aria-haspopup="dialog">${glyph("plus")}追加</button>
+      <p class="s-note" role="status"></p>
     </div>
     <dialog id="integration-picker" closedby="any" aria-labelledby="integration-title" aria-describedby="integration-empty">
       <form method="dialog" class="s-top">
@@ -279,7 +280,7 @@ const preferences = (() => {
         <button type="submit" aria-label="閉じる">${glyph("close")}</button>
       </form>
       <p id="integration-empty">${glyph("integrations")}現在、連携できる<wbr>サービスはありません。</p>
-    </dialog>`;
+    </dialog></div>`;
   }
   function projectsView() {
     return (
@@ -395,6 +396,17 @@ const preferences = (() => {
     updateMasters(panel);
   }
   phone.addEventListener("change", arrangeNotices);
+  function deletionSection(agent) {
+    return `<section class="agent-deletion">
+      <h3>エージェントの削除</h3>
+      ${agent.work.length
+        ? `<p class="s-note">削除するには、次のタスクを別の AI に引き継ぐか、完了または中止してください。</p>
+           ${workLinks(agent.work)}`
+        : '<p class="s-note">OAuth 接続を解除し、API キーを失効させます。タスクと報告履歴は残ります。</p>'}
+      <button type="button" class="s-danger" data-action="delete-agent" data-agent-id="${agent.id}"
+        ${agent.work.length ? "disabled" : ""}>${glyph("trash")}エージェントを削除</button>
+    </section>`;
+  }
   function mcpView(i) {
     const agent = agents[i];
     if (live) {
@@ -406,23 +418,24 @@ const preferences = (() => {
         <p class="s-note" id="copy-status" role="status"></p>
         <h3>プロジェクトの権限</h3>
         <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
-          <input type="checkbox" role="switch" data-projects-permission="${i}" ${agent.manageProjects ? "checked" : ""}></label>
+          <input type="checkbox" role="switch" data-projects-permission="${agent.id}" ${agent.manageProjects ? "checked" : ""}></label>
         <p class="s-note" id="project-permission-status" role="status"></p>
         <h3>依頼の振り分け</h3>
         <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
-          <input type="checkbox" role="switch" data-intake-permission="${i}" ${agent.routeIntake ? "checked" : ""}></label>
+          <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
         <p class="s-note" id="intake-permission-status" role="status"></p>
         <h3>OAuth</h3>
         <p class="s-note">${agent.oauth ? escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "未接続です。OAuth なら API キーの発行は不要です。"}</p>
-        ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-index="${i}">OAuth 接続を解除</button>` : ""}
+        ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-agent-id="${agent.id}">OAuth 接続を解除</button>` : ""}
         <p id="oauth-status" role="status"></p>
         <h3>API キー</h3>
         <p class="s-note">このキーを持つ AI はボード全体のタスクと返信を読み、タスクを登録・更新できます。AI ごとに別のキーを使ってください。</p>
         <p class="s-note">${agent.active ? "有効期限　" + formatTime(agent.expiresAt) + "（日本時間）" : "キーは発行から 90 日間有効です。"}</p>
         <div id="key-result" role="status"></div>
-        <button class="s-primary" data-action="issue" data-index="${i}">${agent.active ? "API キーを再発行" : "API キーを発行"}</button>
-        ${agent.active ? `<button class="s-danger" data-action="revoke" data-index="${i}">API キーを失効</button>` : ""}
-        <details><summary>タスク API の URL</summary><div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div></details>`;
+        <button class="s-primary" data-action="issue" data-agent-id="${agent.id}">${agent.active ? "API キーを再発行" : "API キーを発行"}</button>
+        ${agent.active ? `<button class="s-danger" data-action="revoke" data-agent-id="${agent.id}">API キーを失効</button>` : ""}
+        <details><summary>タスク API の URL</summary><div class="s-code"><code>${escape(location.origin)}/api/tasks</code></div></details>
+        ${deletionSection(agent)}`;
     }
     return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終接続　${agent.last}</small></div><span class="s-state ${agent.active ? "online" : ""}">${agent.active ? "接続中" : "未接続"}</span></div>
     <h3>接続方法</h3><ol class="s-guide"><li>AI クライアントで MCP サーバーを追加します。</li><li>通信方式に Streamable HTTP を選び、以下の URL を入力します。</li></ol>
@@ -503,6 +516,7 @@ const preferences = (() => {
       (content.querySelector(".settings-panel") ?? content).append(displayForm);
       displayForm.dispatchEvent(new Event("display-settings"));
     }
+    if (key === "integrations") mountIntegrations(get("#integrations"), pendingSettings(labels.integrations, 1));
     if (agentState) restoreAgentFocus(agentState);
     if (key === "notifications") {
       if (live) {
@@ -549,15 +563,23 @@ const preferences = (() => {
     );
     if (!refreshing) scrollTo(0, 0);
   }
-  function modal(title, html, submit, callback, focusName = false) {
+  function modal(title, html, submit, callback, { focusName = false, destructive = false } = {}) {
+    const confirm = `<button class="s-primary" type="submit">${submit}</button>`;
     editor.innerHTML = `<form><div class="s-top"><h2 id="edit-title">${title}</h2><button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button></div>
-    ${html}<p role="alert" class="s-danger"></p><button class="s-primary" type="submit">${submit}</button></form>`;
+    ${html}<p role="alert" class="s-danger"></p>
+    ${destructive ? `<div class="agent-delete-actions"><button type="button" data-action="close">キャンセル</button>${confirm}</div>` : confirm}</form>`;
+    editor.oncancel = (e) => {
+      if (destructive && editor.querySelector('[type="submit"]:disabled')) e.preventDefault();
+    };
     editor.querySelector("form").onsubmit = async (e) => {
       e.preventDefault();
       const form = e.currentTarget,
         button = form.querySelector('[type="submit"]');
+      if (button.disabled) return;
       const data = new FormData(form);
       const name = String(data.get("name") || "").trim();
+      const dismiss = destructive ? form.querySelectorAll("[data-action=close]") : [];
+      for (const control of dismiss) control.disabled = true;
       button.disabled = true;
       try {
         const error =
@@ -565,11 +587,12 @@ const preferences = (() => {
             ? "名前を入力してください。"
             : await callback(name, data);
         if (error) form.querySelector('[role="alert"]').textContent = error;
-        else editor.close();
+        else if (form.isConnected) editor.close();
       } catch {
         form.querySelector('[role="alert"]').textContent =
           "操作を完了できませんでした。もう一度お試しください。";
       } finally {
+        for (const control of dismiss) control.disabled = false;
         button.disabled = false;
       }
     };
@@ -577,6 +600,38 @@ const preferences = (() => {
     editor.querySelector(focusName ? "[name=name]" : "[data-action=close]").autofocus = true;
     if (live) mountBoardChoices(editor);
     editor.showModal();
+  }
+  function confirmDeleteAgent(button) {
+    // An incoming board refresh can change array positions while settings are open.
+    const id = button.dataset.agentId;
+    const agent = agents.find((item) => item.id === id);
+    if (!agent || location.hash !== "#mcp/" + id) return;
+    modal(
+      "エージェントを削除しますか？",
+      `<p><strong>${escape(agent.name)}</strong> の OAuth 接続を解除し、API キーを失効させます。</p>
+       <p class="s-note">未着手のタスクとプロジェクトの既定担当から外れます。タスク、報告履歴、定期予定は残ります。削除は取り消せません。</p>`,
+      "削除する",
+      async () => {
+        try {
+          await liveBoard.api("agents/" + id, "DELETE");
+        } catch (error) {
+          if (error.status === 409) {
+            if (await liveBoard.sync(true) && button.isConnected) {
+              const latest = agents.find((item) => item.id === id);
+              if (latest) button.closest(".agent-deletion").outerHTML = deletionSection(latest);
+            }
+            return error.message;
+          }
+          // Another tab may have already removed this agent.
+          if (error.status !== 404) return "削除を確認できませんでした。もう一度お試しください。";
+        }
+        await liveBoard.syncAfterAgentDeletion(id);
+        if (location.hash !== "#mcp/" + id) return;
+        if (history.state?.from === "settings") history.back();
+        else location.replace("#agents");
+      },
+      { destructive: true },
+    );
   }
   function projectColors(current) {
     const selected = /^#[0-9a-f]{6}$/i.test(current) ? current : palette[0][0];
@@ -679,7 +734,7 @@ const preferences = (() => {
           show("account");
         }
       },
-      !reviewFirst,
+      { focusName: !reviewFirst },
     );
     if (isTag) {
       const picker = editor.querySelector("[name=customColor]");
@@ -722,7 +777,7 @@ const preferences = (() => {
     if (input.matches("[data-projects-permission], [data-intake-permission]")) {
       const intake = input.hasAttribute("data-intake-permission");
       const key = intake ? "routeIntake" : "manageProjects";
-      const agentId = agents[Number(intake ? input.dataset.intakePermission : input.dataset.projectsPermission)]?.id;
+      const agentId = intake ? input.dataset.intakePermission : input.dataset.projectsPermission;
       if (!live || !agentId) return;
       const status = get(intake ? "#intake-permission-status" : "#project-permission-status");
       const enabled = input.checked;
@@ -793,7 +848,7 @@ const preferences = (() => {
     if (!button) return;
     const { action, index } = button.dataset;
     if (action === "close") editor.close();
-    if (action === "add-integration") get("#integration-picker").showModal();
+    if (live && action === "delete-agent") confirmDeleteAgent(button);
     if (["agent", "project", "key", "name"].includes(action))
       edit(action, Number(index));
     if (action === "remove-key") {
@@ -807,14 +862,16 @@ const preferences = (() => {
       show("mcp", index);
     }
     if (live && action === "disconnect-oauth") {
-      const agent = agents[index];
+      const agent = agents.find(a => a.id === button.dataset.agentId);
+      if (!agent) return;
       if (!confirm("このエージェントの OAuth 接続を解除しますか？")) return;
       button.disabled = true;
       try {
         await liveBoard.api("agents/" + agent.id + "/oauth", "DELETE");
-        if (!button.isConnected) return;
-        agent.oauth = false;
-        show("mcp", index);
+        const current = agents.findIndex(a => a.id === agent.id);
+        if (!button.isConnected || current < 0) return;
+        agents[current].oauth = false;
+        show("mcp", current);
         get("#oauth-status").textContent = "OAuth 接続を解除しました。";
       } catch {
         if (!button.isConnected) return;
@@ -823,8 +880,9 @@ const preferences = (() => {
       }
     }
     if (live && (action === "issue" || action === "revoke")) {
-      const agent = agents[index],
+      const agent = agents.find(a => a.id === button.dataset.agentId),
         revoke = action === "revoke";
+      if (!agent) return;
       if (
         agent.active &&
         !confirm("現在のキーは使えなくなります。続けますか？")
@@ -838,10 +896,11 @@ const preferences = (() => {
           revoke ? "DELETE" : "POST",
           {},
         );
-        agent.active = !revoke;
-        agent.expiresAt = result.expiresAt;
-        if (location.hash !== hash) return;
-        show("mcp", index);
+        const current = agents.findIndex(a => a.id === agent.id);
+        if (location.hash !== hash || current < 0) return;
+        agents[current].active = !revoke;
+        agents[current].expiresAt = result.expiresAt;
+        show("mcp", current);
         const panel = get("#key-result");
         if (revoke) panel.textContent = "キーを失効しました。";
         else {
