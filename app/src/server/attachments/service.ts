@@ -136,7 +136,7 @@ export async function saveAttachment(
     throw new TaskError(409, "添付の共有方法が変わりました。再読み込みして内容を確認してください。");
   const activePlan = plan ?? await getBoardPlan(db, actor.boardId);
   const limit = activePlan.attachmentStorageLimitBytes;
-  const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。不要な添付を削除するか、アカウント設定からプランを変更してください。");
+  const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。不要な添付を削除するか、プラン画面からプランを変更してください。");
   const [usage] = await db.select({ used: sql<number>`coalesce(sum(${files.size}), 0)` })
     .from(files).where(eq(files.boardId, actor.boardId));
   if (!allowsAttachmentStorageChange(activePlan, Number(usage?.used ?? 0), size)) throw quotaError();
@@ -144,6 +144,7 @@ export async function saveAttachment(
   // concurrent uploads or concurrent downgrades cannot exceed the live board plan limit.
   const id = retryId ?? randomUUID();
   const { key, sha256 } = await stageObject(db, bucket, bytes);
+  const storageLimitSql = boardPlanLimitSql(actor.boardId, "attachmentStorageLimitBytes");
   const [stored] = await db.insert(files).select(
     db.select({
       id: sql<string>`${id}`.as("id"),
@@ -169,7 +170,7 @@ export async function saveAttachment(
       plan !== undefined
         ? (limit === null ? undefined :
           sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) <= ${limit - size}`)
-        : sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) + ${size} <= ${boardPlanLimitSql(actor.boardId, "attachmentStorageLimitBytes")}`,
+        : sql`(${storageLimitSql} IS NULL OR (SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) + ${size} <= ${storageLimitSql})`,
     )),
   ).onConflictDoNothing({ target: files.id }).returning(metadata);
   if (!stored) {

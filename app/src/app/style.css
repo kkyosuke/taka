@@ -607,6 +607,11 @@ main:has(.legal-form) {
   color: var(--muted);
   line-height: 1.65;
 }
+.board-plan .plan-feedback {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
 .plan-subheading {
   margin: 0;
   font-size: 15px;

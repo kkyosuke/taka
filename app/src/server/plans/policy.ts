@@ -7,6 +7,7 @@ import {
 
 export {
   isPlanId,
+  nextUpgradePlanId,
   planCatalog,
   planIds,
   planList,
@@ -61,11 +62,11 @@ export function resolveBoardPlan(
         : definition.limits.monthlyAiCallsLimit,
       "monthly AI calls",
     ),
-    activeScheduleLimit: validateLimit(
-      overrides?.activeScheduleLimit !== undefined
-        ? overrides.activeScheduleLimit
-        : definition.limits.activeScheduleLimit,
-      "active schedule",
+    monthlyScheduledTasksLimit: validateLimit(
+      overrides?.monthlyScheduledTasksLimit !== undefined
+        ? overrides.monthlyScheduledTasksLimit
+        : definition.limits.monthlyScheduledTasksLimit,
+      "monthly scheduled tasks",
     ),
     activeAgentLimit: validateLimit(
       overrides?.activeAgentLimit !== undefined
@@ -76,7 +77,7 @@ export function resolveBoardPlan(
   });
 }
 
-// Generic count predicate used for schedules, agents, AI calls, and attachment bytes.
+// Generic count predicate used for scheduled tasks, agents, AI calls, and attachment bytes.
 // Zero (read/no growth) and negative (release) never consume capacity.
 export function allowsCountAddition(
   limit: number | null,
@@ -93,8 +94,7 @@ export function allowsCountAddition(
 }
 
 // A future attachment writer must call this using trusted board-wide usage
-// and the net byte change at commit time, atomically with its reservation.
-// Zero (read/no growth) and negative (release) never consume capacity.
+// and reject any write that increases stored bytes above a configured limit.
 export function allowsAttachmentStorageChange(
   plan: BoardPlan,
   usedBytes: number,
@@ -107,7 +107,23 @@ export function allowsAttachmentStorageChange(
   );
 }
 
-// Calendar month in Asia/Tokyo (YYYY-MM) for monthly AI usage resets.
+const JST_OFFSET_MS = 9 * 3600000;
+
+// Calendar month in Asia/Tokyo (YYYY-MM) for monthly AI and scheduled-task resets.
 export function jstMonth(now = new Date()): string {
-  return new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 7);
+  return new Date(now.getTime() + JST_OFFSET_MS).toISOString().slice(0, 7);
+}
+
+// Exact half-open UTC epoch-ms interval [startMs, endMs) for the JST calendar month containing `now`.
+export function jstMonthBounds(now = new Date()): Readonly<{
+  month: string;
+  startMs: number;
+  endMs: number;
+}> {
+  const month = jstMonth(now);
+  const year = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7));
+  const startMs = Date.UTC(year, m - 1, 1) - JST_OFFSET_MS;
+  const endMs = Date.UTC(year, m, 1) - JST_OFFSET_MS;
+  return { month, startMs, endMs };
 }

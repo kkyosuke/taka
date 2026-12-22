@@ -93,7 +93,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
   const quota = await reserveAiCall(db, actor.boardId, now, plan);
   if (!quota.ok) {
     trace.reason = "AI_PLAN_LIMIT";
-    throw new TaskError(429, "今月の相棒 AI の利用上限に達しました。アカウント設定からプランを変更すると上限を増やせます。");
+    throw new TaskError(429, "今月の相棒 AI の利用上限に達しました。プラン画面からプランを変更すると上限を増やせます。");
   }
   const execute = boardTools(db, actor, now, session, projectId, tools.allows("list_github_reviews") ? github : undefined);
   const signal = AbortSignal.timeout(30000);

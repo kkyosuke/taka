@@ -67,16 +67,16 @@ test("画面が狭く候補が多くても一覧をスクロールして保存�
     (
       await page.request.patch("/api/account/plan", {
         headers,
-        data: { planId: "pro" },
+        data: { planId: "premium" },
       })
     ).ok(),
   ).toBe(true);
   const agentName = "長い名前でも折り返して選択できることを確認する担当エージェント";
   let lastAgentId = "";
-  for (let index = 0; index < 10; index += 1) {
+  for (let index = 0; index < 9; index += 1) {
     const response = await page.request.post("/api/tasks/agents", {
       headers,
-      data: { name: index === 9 ? agentName : "候補 " + index },
+      data: { name: index === 8 ? agentName : "候補 " + index },
     });
     expect(response.ok()).toBe(true);
     lastAgentId = (await response.json()).id;

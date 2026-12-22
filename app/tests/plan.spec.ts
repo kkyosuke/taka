@@ -12,7 +12,7 @@ import { capture } from "./workflow";
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.214" } });
 
 test(
-  "プラン API は未認証・別オリジン・AI キー・別ボード・不正入力を拒否し、所有者の変更だけを保存する",
+  "プラン API は未認証・別オリジン・AI キー・別ボード・不正入力を拒否し、無料・Pro・Premium の変更を保存する",
   { tag: "@api" },
   async ({ request, playwright, baseURL }) => {
     expect((await request.get("/api/account/plan")).status()).toBe(401);
@@ -34,8 +34,8 @@ test(
       expect(initial.status()).toBe(200);
       const initialBody = await initial.json();
       expect(initialBody.plan.id).toBe("free");
-      expect(initialBody.plan.activeAgentLimit).toBe(3);
-      expect(initialBody.plan.activeScheduleLimit).toBe(5);
+      expect(initialBody.plan.activeAgentLimit).toBe(2);
+      expect(initialBody.plan.monthlyScheduledTasksLimit).toBe(10);
       expect(initialBody.plan.monthlyAiCallsLimit).toBe(30);
       expect(initialBody.plan.attachmentStorageLimitBytes).toBe(50 * 1024 * 1024);
 
@@ -99,16 +99,34 @@ test(
         ).status(),
       ).toBe(403);
 
-      // Owner upgrades Free -> Pro and verifies other user stays on Free.
+      // Owner upgrades Free -> Pro -> Premium and verifies other user stays on Free.
       const upgraded = await request.patch("/api/account/plan", {
         headers: { origin: baseURL! },
         data: { planId: "pro" },
       });
       expect(upgraded.status()).toBe(200);
-      expect((await upgraded.json()).plan.id).toBe("pro");
+      const proBody = await upgraded.json();
+      expect(proBody.plan.id).toBe("pro");
+      expect(proBody.plan.activeAgentLimit).toBe(5);
+      expect(proBody.plan.monthlyScheduledTasksLimit).toBe(30);
+      expect(proBody.plan.monthlyAiCallsLimit).toBe(300);
+      expect(proBody.plan.attachmentStorageLimitBytes).toBe(1 * 1024 * 1024 * 1024);
+
+      const premiumRes = await request.patch("/api/account/plan", {
+        headers: { origin: baseURL! },
+        data: { planId: "premium" },
+      });
+      expect(premiumRes.status()).toBe(200);
+      const premiumBody = await premiumRes.json();
+      expect(premiumBody.plan.id).toBe("premium");
+      expect(premiumBody.plan.activeAgentLimit).toBe(10);
+      expect(premiumBody.plan.monthlyScheduledTasksLimit).toBeNull();
+      expect(premiumBody.plan.monthlyAiCallsLimit).toBe(1000);
+      expect(premiumBody.plan.attachmentStorageLimitBytes).toBe(5 * 1024 * 1024 * 1024);
+
       expect((await (await otherContext.get("/api/account/plan")).json()).plan.id).toBe("free");
 
-      // Owner downgrades Pro -> Free.
+      // Owner downgrades Premium -> Free.
       const downgraded = await request.patch("/api/account/plan", {
         headers: { origin: baseURL! },
         data: { planId: "free" },
@@ -121,7 +139,7 @@ test(
   },
 );
 
-test("未ログイン時は表示せず、アカウントアイコンの「プラン」と /account から利用統計・上限残り・アップグレードを確認できる（PC）", async ({
+test("未ログイン時は表示せず、アカウントアイコンの「プラン」で4項目の実カウント・上限残り・Pro/Premiumアップグレードを確認できる（PC）", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -134,12 +152,12 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(heading).toHaveCount(0);
   await confirmPolicies(page);
 
-  // Standalone /account shows current plan, usage stats, remaining counts, and disabled submit when unchanged.
+  // Standalone /account shows Free limits and remaining counts with no upgrade callout yet.
   const accountPlan = page.getByRole("region", { name: "ボードのプラン" });
   await expect(accountPlan.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
   await expect(accountPlan.getByText("上限まであと 30 回")).toBeVisible();
-  await expect(accountPlan.getByText("上限まであと 3 体")).toBeVisible();
-  await expect(accountPlan.getByText("上限まであと 5 件")).toBeVisible();
+  await expect(accountPlan.getByText("上限まであと 2 体")).toBeVisible();
+  await expect(accountPlan.getByText("上限まであと 10 件")).toBeVisible();
   await expect(accountPlan.getByText("上限まで残り 50 MB")).toBeVisible();
   const entry = accountPlan.getByRole("button", {name:"プランを選択"});
   await expect(accountPlan.getByRole("radio")).toHaveCount(0);
@@ -149,21 +167,56 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(accountPlan.getByRole("button", { name: "プランを変更" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
-  await expect(accountPlan.getByRole("button", { name: "Pro プランにアップグレード" })).toHaveCount(0);
+  await expect(accountPlan.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
 
-  // Register 3 agents on Free; 4th is rejected with 429.
   await page.getByRole("link", { name: "Todo を開く" }).click();
-  const a1 = await registerAgent(page, "Codex");
-  await registerAgent(page, "Claude Code");
-  await registerAgent(page, "Gemini CLI");
-  expect((await agentClient(page, a1.token)("")).tasks).toEqual([]);
-  const fourthOnFree = await page.request.post("/api/tasks/agents", {
-    headers: { origin: new URL(page.url()).origin },
-    data: { name: "4体目" },
-  });
-  expect(fourthOnFree.status()).toBe(429);
+  const origin = new URL(page.url()).origin;
 
-  // Open the account icon menu and verify the new "プラン" item under ボード管理.
+  // Counter 1: Active AI agents (Free max 2 -> 3rd rejected with 429).
+  const a1 = await registerAgent(page, "Codex");
+  const a2 = await registerAgent(page, "Claude Code");
+  const ai = agentClient(page, a1.token);
+  expect((await ai("")).tasks).toEqual([]);
+  const thirdOnFree = await page.request.post("/api/tasks/agents", {
+    headers: { origin },
+    data: { name: "3体目" },
+  });
+  expect(thirdOnFree.status()).toBe(429);
+
+  // Counter 2: Attachment storage (upload increases exact byte count, delete restores 0).
+  const task = await ai("", { title: "カウント確認タスク" }, 201);
+  const uploadRes = await page.request.post(`/api/tasks/${task.id}/attachments`, {
+    headers: {
+      origin,
+      "x-attachment-name": encodeURIComponent("sample.html"),
+      "content-type": "text/html",
+    },
+    data: "<p>storage counter check</p>",
+  });
+  expect(uploadRes.status()).toBe(201);
+  const uploaded = await uploadRes.json();
+  expect(uploaded.size).toBeGreaterThan(0);
+
+  const planAfterUpload = await (await page.request.get("/api/account/plan")).json();
+  expect(planAfterUpload.usage.attachmentStorageBytes).toBe(uploaded.size);
+  expect(planAfterUpload.usage.activeAgents).toBe(2);
+
+  // Counter 3: Monthly scheduled task generation (hourly schedule generates tasks capped by Free 10/month).
+  const schedRes = await page.request.post("/api/tasks/schedules", {
+    headers: { origin },
+    data: {
+      agentId: a1.id,
+      title: "カウント確認の定期タスク",
+      brief: { goal: "確認", work: "状況を確認する", done: "報告する" },
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "hourly", minute: 59 },
+    },
+  });
+  expect(schedRes.status()).toBe(200);
+  const planAfterSchedule = await (await page.request.get("/api/account/plan")).json();
+  expect(planAfterSchedule.usage.monthlyScheduledTasks).toBeLessThanOrEqual(10);
+
+  // Open the account icon menu and verify the "プラン" item under ボード管理.
   await page.getByRole("button", { name: "設定" }).click();
   const popup = page.locator("#settings-menu");
   await expect(popup.getByRole("link", { name: "プラン" })).toBeVisible();
@@ -174,65 +227,110 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   const content = page.locator("#settings-content");
   await expect(content.getByRole("heading", { level: 1, name: "プラン" })).toBeVisible();
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
-  await expect(content.getByText("3 体 / 3 体")).toBeVisible();
+  await expect(content.getByText("2 体 / 2 体")).toBeVisible();
   await expect(content.getByText("上限到達（残り 0 体）")).toBeVisible();
-  await expect(content.getByText("上限まであと 30 回")).toBeVisible();
+  await expect(content.getByText(`${planAfterSchedule.usage.monthlyScheduledTasks} 件 / 10 件`)).toBeVisible();
+  await expect(content.getByText(`${uploaded.size} バイト / 50 MB`)).toBeVisible();
   await expect(content.getByText("無料プランの上限に達した項目があります")).toBeVisible();
-  const upgradeBtn = content.getByRole("button", { name: "Pro プランにアップグレード" });
-  await expect(upgradeBtn).toBeVisible();
+  const upgradeToPro = content.getByRole("button", { name: "Pro プランにアップグレード" });
+  await expect(upgradeToPro).toBeVisible();
   await capture(page, "plan-limit-1280");
 
-  const dialog = content.getByRole("dialog", { name:"プランを選択" });
+  // Delete attachment and confirm live storage counter drops back to 0.
+  const delAtt = await page.request.delete(`/api/tasks/${task.id}/attachments/${uploaded.id}`, {
+    headers: { origin },
+  });
+  expect(delAtt.status()).toBe(204);
+  const planAfterDelete = await (await page.request.get("/api/account/plan")).json();
+  expect(planAfterDelete.usage.attachmentStorageBytes).toBe(0);
+
+  // Upgrade Free -> Pro via the modal chooser; no PATCH fires until confirmed.
+  const dialog = content.getByRole("dialog", { name: "プランを選択" });
   let writes = 0;
-  page.on("request", req => {
+  page.on("request", (req) => {
     if (req.method() === "PATCH" && req.url().endsWith("/api/account/plan")) writes++;
   });
-  await upgradeBtn.click();
-  await expect(dialog.getByRole("radio", {name:/^Pro/})).toBeChecked();
-  await capture(page,"chooser-1280");
-  await dialog.getByRole("button",{name:"キャンセル"}).click();
-  await expect(upgradeBtn).toBeFocused();
-  await upgradeBtn.click();
+  await upgradeToPro.click();
+  await expect(dialog.getByRole("radio", { name: /^Pro/ })).toBeChecked();
+  await capture(page, "chooser-1280");
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(upgradeToPro).toBeFocused();
+  await upgradeToPro.click();
   expect(writes).toBe(0);
-  await dialog.getByRole("button",{name:"プランを変更"}).click();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
   expect(writes).toBe(1);
-  await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
+  const statusNotice = content.getByRole("status");
+  await expect(statusNotice).toContainText("「Pro」プランに変更しました。");
+  await expect(statusNotice).toBeInViewport();
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
-  await expect(content.getByText("3 体 / 20 体")).toBeVisible();
-  await expect(content.getByText("上限まであと 17 体")).toBeVisible();
-  await expect(content.getByRole("button", { name: "Pro プランにアップグレード" })).toHaveCount(0);
+  await expect(content.getByText("2 体 / 5 体")).toBeVisible();
+  await expect(content.getByText("上限まであと 3 体")).toBeVisible();
+  await expect(content.getByText("上限まであと 300 回")).toBeVisible();
+  await expect(content.getByText("上限まで残り 1 GB")).toBeVisible();
+  await expect(content.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
   await capture(page, "plan-pro-1280");
 
-  // Reloading keeps Pro, and 4th agent creation now succeeds.
-  await page.reload();
-  await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
+  // Fill Pro's 5-agent limit (6th rejected with 429) -> Premium upgrade prompt opens chooser with Premium selected.
+  await registerAgent(page, "Gemini CLI");
   await registerAgent(page, "Review Bot");
+  await registerAgent(page, "Docs Bot");
+  const sixthOnPro = await page.request.post("/api/tasks/agents", {
+    headers: { origin },
+    data: { name: "6体目" },
+  });
+  expect(sixthOnPro.status()).toBe(429);
 
-  // Downgrade Pro -> Free while having 4 active agents shows over-limit warning,
-  // preserves existing agents, and blocks creating a 5th.
   await page.reload();
-  await expect(content.getByText("4 体 / 20 体")).toBeVisible();
-  await content.getByRole("button",{name:"プランを選択"}).click();
-  await content.getByRole("radio", { name: /^無料/ }).check();
-  await expect(content.getByText(/既存データは削除されませんが/)).toBeVisible();
-  await content.getByRole("button", { name: "プランを変更" }).click();
+  await expect(content.getByText("5 体 / 5 体")).toBeVisible();
+  await expect(content.getByText("Proプランの上限に達した項目があります")).toBeVisible();
+  const upgradeToPremium = content.getByRole("button", { name: "Premium プランにアップグレード" });
+  await expect(upgradeToPremium).toBeVisible();
+  await upgradeToPremium.click();
+  await expect(dialog.getByRole("radio", { name: /^Premium/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(content.getByRole("status")).toContainText("「Premium」プランに変更しました。");
+  await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
+  await expect(content.getByText("5 体 / 10 体")).toBeVisible();
+  await expect(content.getByText("上限まであと 5 体")).toBeVisible();
+  await expect(content.getByText("上限なし")).toBeVisible();
+  await capture(page, "plan-premium-1280");
+
+  // Register 6th agent on Premium, then downgrade Premium -> Free via chooser modal while over limit.
+  await registerAgent(page, "QA Bot");
+  await page.reload();
+  await expect(content.getByText("6 体 / 10 体")).toBeVisible();
+  await content.getByRole("button", { name: "プランを選択" }).click();
+  await dialog.getByRole("radio", { name: /^無料/ }).check();
+  await expect(dialog.getByText(/既存データは削除されませんが/)).toBeVisible();
+  await dialog.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeHidden();
   await expect(content.getByRole("status")).toContainText("「無料」プランに変更しました。");
-  await expect(content.getByText("4 体 / 3 体")).toBeVisible();
-  await expect(content.getByText("1 体超過中")).toBeVisible();
+  await expect(content.getByText("6 体 / 2 体")).toBeVisible();
+  await expect(content.getByText("4 体超過中")).toBeVisible();
   await expect(content.getByText("上限超過中")).toBeVisible();
   await expect(content.getByText("無料プランの上限を超えている項目があります")).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
   await capture(page, "plan-overlimit-1280");
 
-  const fifthOnFree = await page.request.post("/api/tasks/agents", {
-    headers: { origin: new URL(page.url()).origin },
-    data: { name: "5体目" },
+  // Adding a 7th agent on Free is rejected, while existing agents continue working.
+  const seventhOnFree = await page.request.post("/api/tasks/agents", {
+    headers: { origin },
+    data: { name: "7体目" },
   });
-  expect(fifthOnFree.status()).toBe(429);
-  expect((await agentClient(page, a1.token)("")).tasks).toEqual([]);
+  expect(seventhOnFree.status()).toBe(429);
+  expect((await ai("")).tasks.length).toBeGreaterThanOrEqual(1);
 
-  // Account settings inside the board also links smoothly to #plan with status summary.
+  // Deleting an agent decrements the live counter (6 -> 5).
+  const delAgent = await page.request.delete(`/api/tasks/agents/${a2.id}`, {
+    headers: { origin },
+  });
+  expect(delAgent.status()).toBe(200);
+  const planAfterAgentDelete = await (await page.request.get("/api/account/plan")).json();
+  expect(planAfterAgentDelete.usage.activeAgents).toBe(5);
+
+  // Account settings inside the board links smoothly to #plan with status summary.
   await page.locator('#page-settings aside a[href="#account"]').click();
   const planLink = page.locator('#account-controls a[href="#plan"]');
   await expect(planLink).toContainText("ボードのプラン");
@@ -252,7 +350,6 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
   await page.reload();
   await registerAgent(page, "Codex");
   await registerAgent(page, "Claude Code");
-  await registerAgent(page, "Gemini CLI");
 
   await page.getByRole("button", { name: "設定" }).click();
   await page.locator('#settings-menu a[href="#plan"]').click();
@@ -265,7 +362,7 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
   await expect(page.locator(".settings-traveler")).toHaveCount(0);
   await capture(page, "plan-mobile-limit-390");
 
-  // Simulate one transient 500 error and verify selection is kept for retry.
+  // Simulate one transient 500 error and verify error alert and radio selection are preserved.
   let failedOnce = false;
   await page.route("**/api/account/plan", async (route) => {
     if (route.request().method() === "PATCH" && !failedOnce) {
@@ -299,7 +396,8 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
   await content.getByRole("button", { name: "プランを変更" }).click();
   await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
-  await expect(content.getByText("上限まであと 17 体")).toBeVisible();
+  await expect(content.getByText("上限まであと 3 体")).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 0));
   await capture(page, "plan-mobile-pro-390");
 
   // Narrow 320px viewport has no horizontal overflow and preserves 44px+ controls.

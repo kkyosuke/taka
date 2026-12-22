@@ -170,7 +170,7 @@ export async function manage(
             .where(
               and(
                 eq(board.id, boardId),
-                sql`${activeAgentCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeAgentLimit")}`,
+                sql`(${boardPlanLimitSql(boardId, "activeAgentLimit")} IS NULL OR ${activeAgentCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeAgentLimit")})`,
               ),
             ),
         )
@@ -178,7 +178,7 @@ export async function manage(
       if (!created)
         throw new TaskError(
           429,
-          "現在のプランでは有効な AI エージェントの上限に達しています。不要なエージェントを削除するか、アカウント設定からプランを変更してください。",
+          "現在のプランでは有効な AI エージェントの上限に達しています。不要なエージェントを削除するか、プラン画面からプランを変更してください。",
         );
       return created;
     }
