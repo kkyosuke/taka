@@ -722,8 +722,3 @@ nav .home-icon.asking .ask-ring { display:block; }
 .hayate-ask .review-inbox button.review-more[hidden], .review-inbox .review-note:empty { display:none; }
 .review-inbox .review-note { padding-block:6px; line-height:1.65; }
 .hayate-ask .review-inbox :focus-visible { outline:2px solid var(--accent,#174fc1); outline-offset:-2px; }
-
-@media (max-width:800px) {
-  .hayate-ask .hayate-task-links { touch-action:pan-y pinch-zoom; }
-  html[data-tab-swipe] .hayate-ask::backdrop { background:transparent; backdrop-filter:none; }
-}
