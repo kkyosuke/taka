@@ -748,3 +748,69 @@ test("高さが足りない0件Todoで一覧ボタンから縦にスクロール
   await link.press("Enter");
   await expect(page).toHaveURL(/#tasks$/);
 });
+
+for (const [tab, width, destination, dx] of [
+  ["tasks", 390, "create", -125],
+  ["create", 320, "tasks", 110],
+] as const) test("共通の横移動とタップを使い分ける " + tab, async ({page}) => {
+  await page.setViewportSize({width, height:780});
+  await setup(page, "common-swipe-" + tab);
+  await page.goto("/?common-swipe#" + tab);
+  const panel = page.locator("#page-" + tab);
+  const control = tab === "tasks"
+    ? panel.getByRole("button", {name:/^絞り込み/})
+    : panel.getByRole("combobox", {name:"プロジェクト"});
+  const popup = page.getByRole(tab === "tasks" ? "dialog" : "listbox");
+  await expect(control).toBeVisible();
+  await control.scrollIntoViewIfNeeded();
+  const box = (await control.boundingBox())!;
+  const point = {x:box.x + box.width/2, y:box.y + box.height/2};
+  await capture(page, "control-" + width);
+  await finger(page, point, dx, 2, async () => {
+    await expect(page.locator("#page-" + destination)).toHaveAttribute("data-tab-swipe-neighbor", "");
+    await capture(page, "control-drag-" + width, "allow");
+  }, "touchCancel");
+  await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await finger(page, point, Math.sign(dx)*6, 0);
+  await expect(popup).toHaveCount(0);
+  await control.tap();
+  await expect(popup).toBeVisible();
+  await finger(page, point, dx, 0);
+  await expect(page).toHaveURL(new RegExp("#" + tab + "$"));
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await control.press("Enter");
+  await expect(popup).toBeVisible();
+  await page.keyboard.press("Escape");
+  await finger(page, point, dx, 0);
+  await expect(page).toHaveURL(new RegExp("#" + destination + "$"));
+});
+
+test("検索の変換中と横スクロールできる操作列ではタブが動かない", async ({page}) => {
+  await setup(page, "swipe-search");
+  await page.goto("/?swipe-search#tasks");
+  const bar = page.getByRole("group", {name:"タスクの検索と絞り込み"});
+  const field = bar.getByRole("searchbox");
+  await field.tap();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", {text:"けん", selectionStart:2, selectionEnd:2});
+  const box = (await field.boundingBox())!;
+  const point = {x:box.x + box.width*.8, y:box.y + box.height/2};
+  await finger(page, point, -125, 0);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("けん");
+  await cdp.send("Input.insertText", {text:"検索"});
+  await cdp.detach();
+  await field.blur();
+  // Exercise both sides of the overflow check on the same real toolbar.
+  const style = await page.addStyleTag({content:
+    '.task-filter-bar {overflow-x:auto;width:100%;display:flex} .task-filter-bar__query {flex:0 0 78%} .task-filter-bar::after {content:"";display:block;min-width:600px}'});
+  await finger(page, point, -125, 0);
+  await expect.poll(() => bar.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/#tasks$/);
+  await bar.evaluate(el => el.scrollTo({left:0, behavior:"instant"}));
+  await style.evaluate(el => el.parentNode!.removeChild(el));
+  await finger(page, point, -125, 0);
+  await expect(page).toHaveURL(/#create$/);
+});

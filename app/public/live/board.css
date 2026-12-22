@@ -2638,11 +2638,10 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     --mobile-nav-bar-opacity: inherit;
   }
   body[data-authenticated] nav::after { --mobile-nav-arc-opacity: inherit; }
-  /* The backdrop below a short list is the root itself. Form controls can
-     have a native scrolling box of their own, independent of the root. */
+  /* The backdrop below a short list is the root itself. Leave controls
+     inside horizontal scrollers free to pan with their container. */
   html:has(> body[data-authenticated] > main > :is(#page-tasks, #page-create, #page-todo, #page-schedules, #page-notices):not([hidden])),
-  body[data-authenticated] #day-timeline .timeline-list,
-  body[data-authenticated] #create-editor :is(input, textarea, select):not(:focus) {
+  body[data-authenticated] #day-timeline .timeline-list {
     touch-action: pan-y pinch-zoom;
   }
   html[data-tab-swipe], html[data-tab-swipe] body[data-authenticated] main {
