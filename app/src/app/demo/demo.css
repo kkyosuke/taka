@@ -1,0 +1,58 @@
+body:has(.mcp-demo) {
+  background: white;
+}
+main:has(.mcp-demo) {
+  max-width: clamp(800px, calc((100svh - 260px) * 16 / 9 + 36px), 1156px);
+  margin-block: clamp(18px, 3vh, 32px);
+}
+.mcp-demo p,
+.mcp-demo details {
+  font-size: 1rem;
+}
+.mcp-demo video {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-block: 16px 12px;
+  border-radius: 12px;
+  background: #f3f7fe;
+  outline: 1px solid var(--line);
+}
+.mcp-demo video:focus-visible {
+  outline: 3px solid var(--blue);
+}
+.mcp-demo .demo-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mcp-demo .demo-caption p {
+  font-size: 0.875rem;
+}
+.mcp-demo a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mcp-demo details {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.mcp-demo summary {
+  color: var(--blue);
+  font-weight: bold;
+  cursor: pointer;
+}
+.mcp-demo details p {
+  margin-top: 8px;
+}
+.mcp-demo ol {
+  margin-top: 8px;
+  padding-inline-start: 24px;
+}
+.mcp-demo li {
+  padding: 3px 0;
+  border: 0;
+}
