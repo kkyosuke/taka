@@ -53,10 +53,13 @@ for (const width of [320, 390, 1280]) test(`回答前に本文と画像を同時
   } finally { release(); }
   await expect(chat.locator(".hayate-answer")).toContainText("回答を取得できませんでした");
   await expect(photo).toHaveCount(0);
+  await expect(chat.locator(".hayate-chat-prompt")).toBeHidden();
   await chat.getByRole("button",{name:"告知.png を添付から外す"}).click();
   await expect(chat.locator("textarea")).toHaveValue("開場は何時ですか？");
+  await chat.locator("textarea").fill("質問を変更します");
   await send.click();
   await expect(chat.locator(".hayate-answer")).toContainText("確認しました");
+  await expect(chat.locator(".hayate-chat-history")).toBeEmpty();
   expect(sent[0]).not.toHaveProperty("images");
   await expect(photo).toHaveCount(0);
 

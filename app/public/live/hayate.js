@@ -305,7 +305,18 @@ function hayateChat(dialog, section, answer, companion) {
     stopMotion();
   }, { once: true });
 
+  let failedUpload = false;
+  function discardPreview() {
+    if (!photos.childElementCount) return;
+    photos.replaceChildren();
+    prompt.replaceChildren();
+    failedUpload = true;
+  }
+
   function start(text, retry, urls) {
+    // An unsent turn never belongs in history, even if the draft has changed.
+    retry ||= failedUpload;
+    failedUpload = false;
     stopMotion();
     let previous;
     if (prior && !retry) {
@@ -344,7 +355,7 @@ function hayateChat(dialog, section, answer, companion) {
     prior = true;
     bottom();
   }
-  return { start, clearImages: () => photos.replaceChildren(), lift, stopMotion };
+  return { start, discardPreview, lift, stopMotion };
 }
 
 // Exists only inside this dialog. Never send the question, response or a task ID.
@@ -1274,7 +1285,7 @@ function openHayate(orb = null) {
     }
     const data = liveBoard.overview();
     if (!data) {
-      chat.clearImages();
+      chat.discardPreview();
       answer.textContent = "ボードを取得できません。読み込み後にもう一度送信してください。";
       return;
     }
@@ -1283,7 +1294,7 @@ function openHayate(orb = null) {
     feedback.clear();
     answer.replaceChildren();
     if (!data.hayateUsesGemini) {
-      chat.clearImages();
+      chat.discardPreview();
       answer.textContent = "今はGeminiに接続できません。入力を残しています。しばらくしてからもう一度お試しください。";
       return;
     }
@@ -1316,7 +1327,7 @@ function openHayate(orb = null) {
       history.push(turn);
       question = undefined;
     } catch (error) {
-      chat.clearImages();
+      chat.discardPreview();
       if (ticket === generation && dialog.open) {
         field.value = text;
         syncSubmit();
