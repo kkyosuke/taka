@@ -264,6 +264,10 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   document.addEventListener("visibilitychange", reset);
   window.addEventListener("resize", reset);
   phone.addEventListener("change", reset);
-  motion.addEventListener("change", reset);
+  // Stop an animated preview, but keep tracking a pending touch. The change
+  // notification can arrive after pointerdown and before the first move.
+  motion.addEventListener("change", () => {
+    if (gesture?.previews) reset();
+  });
   return { reset, get committing() { return Boolean(gesture?.committing); } };
 }

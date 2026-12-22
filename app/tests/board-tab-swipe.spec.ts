@@ -771,7 +771,17 @@ for (const [tab, width, destination, dx] of [
     await capture(page, "control-drag-" + width, "allow");
   }, "touchCancel");
   await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+  // A media change notification may arrive between touchstart and the
+  // first move. Force that order instead of relying on the browser clock.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[point]});
   await page.emulateMedia({reducedMotion:"reduce"});
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchMove",
+    touchPoints:[{x:point.x + Math.sign(dx)*6, y:point.y}]});
+  await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await cdp.detach();
+  await expect(popup).toHaveCount(0);
   await finger(page, point, Math.sign(dx)*6, 0);
   await expect(popup).toHaveCount(0);
   await control.tap();
