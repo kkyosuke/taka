@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readable } from "./contrast";
 import { login } from "./task-client";
 import { expectFavicon } from "./favicon";
 
@@ -321,4 +322,97 @@ test("公開トップで別サイトへの遷移を案内し、TAKAを指定し�
   );
   await page.getByRole("link", { name: "お問い合わせフォーム" }).click();
   await expect(page).toHaveURL(url);
+});
+
+test("存在しないURLや不正な法務版で日本語の404ページを表示し、トップや認証済みボードへ戻れる", async ({
+  page,
+}) => {
+  const probe = "missing-probe-token-999";
+  const response = await page.goto(`/${probe}`);
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle("ページが見つかりません | TAKA");
+  const robotsContents = await page
+    .locator('meta[name="robots"]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute("content") ?? ""));
+  expect(robotsContents.length).toBeGreaterThanOrEqual(1);
+  expect(robotsContents.every((c) => c.includes("noindex"))).toBe(true);
+  expect(robotsContents.some((c) => c.includes("nofollow"))).toBe(true);
+  const heading = page.getByRole("heading", { level: 1, name: "ページが見つかりません" });
+  await expect(heading).toBeVisible();
+  const description = page.getByText(
+    "お探しのページは移動または削除されたか、URLが間違っている可能性があります。",
+  );
+  await expect(description).toBeVisible();
+  expect(await page.locator("main").textContent()).not.toContain(probe);
+
+  const mascot = page.locator('main img[src="/brand/mascot.svg"]');
+  await expect(mascot).toBeVisible();
+  expect(
+    await mascot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+  ).toBe(true);
+
+  const primary = page.getByRole("link", { name: "トップページへ戻る" });
+  const nav = page.getByRole("navigation", { name: "関連リンク" });
+  const loginLink = nav.getByRole("link", { name: "ログイン" });
+  const demoLink = nav.getByRole("link", { name: "デモを見る" });
+  const contactLink = nav.getByRole("link", { name: "お問い合わせ" });
+  await expect(primary).toHaveAttribute("href", "/");
+  await expect(loginLink).toHaveAttribute("href", "/login");
+  await expect(demoLink).toHaveAttribute("href", "/demo");
+  await expect(contactLink).toHaveAttribute(
+    "href",
+    "https://kyosuke.dev/about?service=taka#contact",
+  );
+
+  for (const target of [heading, description, primary, loginLink, demoLink, contactLink]) {
+    await readable(target);
+  }
+
+  for (const [width, height] of [
+    [320, 640],
+    [390, 844],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    for (const control of [primary, loginLink, demoLink, contactLink]) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    if (process.env.TAKA_SCREENSHOTS && (width === 390 || width === 1280)) {
+      await page.screenshot({
+        path: `${process.env.TAKA_SCREENSHOTS}/not-found-${width}.png`,
+      });
+    }
+  }
+
+  // Unauthenticated recovery to landing page.
+  await primary.click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+  ).toBeVisible();
+
+  // Explicit notFound() routes (invalid or nonexistent legal document versions).
+  for (const badLegal of ["/terms?v=999", "/privacy?v=abc"]) {
+    const res = await page.goto(badLegal);
+    expect(res?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "ページが見つかりません" }),
+    ).toBeVisible();
+  }
+
+  // Authenticated user hitting 404 returns to their board via the primary CTA.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.95" });
+  await login(page, "notfound-authed@example.test");
+  const authedMissing = await page.goto("/missing-after-login");
+  expect(authedMissing?.status()).toBe(404);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "ページが見つかりません" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "トップページへ戻る" }).click();
+  await expect(page).toHaveURL(/\/(#.*)?$/);
+  await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
 });

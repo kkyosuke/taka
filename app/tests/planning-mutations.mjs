@@ -61,8 +61,26 @@ const files = {
   pushWorker: "public/push-sw.js",
   aiLimit: "src/server/ai-limit.ts",
   gateway: "src/server/intake-runner/gemini-gateway.ts",
+  notFoundShared: "src/shared/not-found.ts",
+  notFoundPage: "src/app/not-found.tsx",
 };
 const cases = [
+  ["notFoundShared", "index: false,", "index: true,", "not-found"],
+  ["notFoundShared", "follow: false,", "follow: true,", "not-found"],
+  ["notFoundShared", 'href: "/",', 'href: "/404",', "not-found"],
+  [
+    "notFoundShared",
+    'href: "https://kyosuke.dev/about?service=taka#contact",',
+    'href: "https://kyosuke.dev/about#contact",',
+    "not-found",
+  ],
+  [
+    "notFoundPage",
+    "export const metadata: Metadata = notFoundMetadata;",
+    "const metadata: Metadata = notFoundMetadata;",
+    "not-found",
+  ],
+  ["notFoundPage", 'src="/brand/mascot.svg"', 'src="/brand/missing.svg"', "not-found"],
   ["aiLimit", 'if (!userId) return "unavailable";', 'if (false) return "unavailable";', "ai-limit"],
   ["aiLimit", 'if (env.TAKA_STAGE === "dev" && !env.AI_LIMIT) return "allowed";', 'if (!env.AI_LIMIT) return "allowed";', "ai-limit"],
   ["aiLimit", 'if (!env.AI_LIMIT) return "unavailable";', 'if (!env.AI_LIMIT) return "allowed";', "ai-limit"],

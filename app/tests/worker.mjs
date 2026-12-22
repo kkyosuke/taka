@@ -245,6 +245,7 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     "/recordings/demo.mp4",
     "/recordings/demo.webm",
     "/demo/preview.html",
+    "/does-not-exist",
   ]) {
     const res = await check(path, 403, outside);
     assert.equal((await res.json()).code, "IP_NOT_ALLOWED");
@@ -463,6 +464,17 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   };
   await check("/terms", 200);
   await check("/privacy", 200);
+  const missingPage = await check("/does-not-exist-check", 404);
+  assert.equal(missingPage.headers.get("set-cookie"), null);
+  assert.equal(missingPage.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(missingPage.headers.get("x-frame-options"), "SAMEORIGIN");
+  const missingHtml = await missingPage.text();
+  const mainMatch = missingHtml.match(/<main>([\s\S]*?)<\/main>/);
+  assert.ok(mainMatch, "Expected <main> in 404 HTML");
+  assert.match(mainMatch[1], /ページが見つかりません/);
+  assert.equal(mainMatch[1].includes("does-not-exist-check"), false);
+  const missingTerms = await check("/terms?v=999", 404);
+  assert.match(await missingTerms.text(), /ページが見つかりません/);
   const demo = await check("/demo", 200);
   assert.equal(demo.headers.get("set-cookie"), null);
   assert.match(await demo.text(), /<video\b[^>]*\bcontrols\b/);
