@@ -148,6 +148,11 @@ const live = deploy("web", web, {
     { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
     { type: "plain_text", name: "TAKA_SIGNUP_POLICY", text: cfg.signupPolicy },
     { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
+    ...(cfg.github ? [
+      { type: "plain_text", name: "TAKA_GITHUB_CLIENT_ID", text: cfg.github.clientId },
+      { type: "plain_text", name: "TAKA_GITHUB_APP_SLUG", text: cfg.github.slug },
+      secret("TAKA_GITHUB_CLIENT_SECRET", cfg.github.clientSecret),
+    ] : []),
     ...(cfg.geminiApiKey
       ? [
           { type: "ai", name: "AI" },

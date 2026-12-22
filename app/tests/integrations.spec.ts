@@ -15,11 +15,18 @@ for (const width of [390, 1280]) {
       await page.locator("#settings-menu").getByRole("link", { name: "アカウント設定" }).click();
       await expect(page).toHaveURL(/#account$/);
     }
+    // The normal test server has a local GitHub App. Also verify the UI when
+    // no provider is configured. The actual unconfigured API runs in worker.mjs.
+    const statusCalls: string[] = [];
+    await page.route("**/api/account/github", route => {
+      statusCalls.push(route.request().method());
+      return route.fulfill({ json: { added: false, status: "unconfigured", login: null } });
+    });
     const requests: string[] = [];
     page.on("request", request => {
       const url = new URL(request.url());
       if ((url.protocol.startsWith("http") && url.origin !== new URL(baseURL!).origin) ||
-        url.pathname.startsWith("/api/account/github")) requests.push(url.pathname);
+        (url.pathname.startsWith("/api/account/github") && request.method() !== "GET")) requests.push(url.pathname);
     });
     const menu = page.locator(mobile ? "#settings-menu" : "#page-settings aside");
     await menu.getByRole("link", { name: "外部連携" }).click();
@@ -57,6 +64,7 @@ for (const width of [390, 1280]) {
     await page.goBack();
     await expect(picker).toBeHidden();
     await expect(page).toHaveURL(/#tasks$/);
+    expect(statusCalls).toEqual(["GET"]);
     expect(requests).toEqual([]);
   });
 }

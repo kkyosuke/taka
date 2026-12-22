@@ -31,6 +31,10 @@ export default defineConfig({
       BETTER_AUTH_URL: baseURL,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       TAKA_LOCAL_MAIL: "1",
+      // Exercise authorization initiation and denial without real GitHub credentials.
+      TAKA_GITHUB_CLIENT_ID: "Iv1.taka-local-test",
+      TAKA_GITHUB_CLIENT_SECRET: randomBytes(32).toString("hex"),
+      TAKA_GITHUB_APP_SLUG: "taka-local-test",
       TAKA_DATA_DIR: dataDir,
       TAKA_CRON_SECRET: cronSecret,
       TAKA_VAPID_JWK: JSON.stringify(generateKeyPairSync("ec", {

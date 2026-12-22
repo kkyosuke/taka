@@ -100,6 +100,8 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 | Variables | `CLOUDFLARE_CUSTOM_DOMAIN` | ホスト名のみ。例 `taka.example.org` |
 | Variables | `R2_STATE_BUCKET` | state 用バケット名、または `https://<account-id>.r2.cloudflarestorage.com/<bucket>`。バケット名を含まない URL は不可 |
 | Variables | `TAKA_EMAIL_FROM` | 有効化した送信元アドレス。ドメインだけなら `example.org` → `noreply@example.org` |
+| Variables | `TAKA_GITHUB_CLIENT_ID`, `TAKA_GITHUB_APP_SLUG` | 任意。[GitHub 連携](github-app.md) を有効にする環境で Client secret と一緒に設定 |
+| Secrets | `TAKA_GITHUB_CLIENT_SECRET` | 任意。対応する GitHub App の Client secret |
 | Secrets | `CLOUDFLARE_API_TOKEN` | Cloudflare リソース管理と D1 適用用 |
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |

@@ -143,3 +143,20 @@ test("dev の許可 IP は必須。prd には渡さず、不正な値をエラ�
     );
   }
 });
+
+test("GitHub App は任意で、設定した環境だけ3項目をまとめて検証する", () => {
+  assert.equal(deployment(env, "prd").github, undefined);
+  const github = {
+    TAKA_GITHUB_CLIENT_ID: "Iv1.example-id",
+    TAKA_GITHUB_CLIENT_SECRET: "s".repeat(40),
+    TAKA_GITHUB_APP_SLUG: "taka-example",
+  };
+  const configured = { ...env, ...github };
+  assert.equal(deployment(configured, "prd").github?.slug, "taka-example");
+  for (const key of Object.keys(github))
+    assert.throws(() => deployment({ ...configured, [key]: "" }, "prd"), new RegExp(key));
+  assert.throws(() => deployment({ ...configured, TAKA_GITHUB_APP_SLUG:"bad/slug" }, "prd"), /TAKA_GITHUB_APP_SLUG/);
+  for (const value of ["s".repeat(15), "s".repeat(513), "s ".repeat(10)])
+    assert.throws(() => deployment({ ...configured, TAKA_GITHUB_CLIENT_SECRET:value }, "prd"),
+      /^Error: Missing or invalid TAKA_GITHUB_CLIENT_SECRET$/);
+});

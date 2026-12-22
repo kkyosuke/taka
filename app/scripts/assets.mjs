@@ -207,6 +207,7 @@ ${filterCss}</style>`)
       <link rel="stylesheet" href="/live/project-choice.css">
       <script src="/live/hayate-quick.js" defer></script>
       <link rel="stylesheet" href="/live/settings-landing.css">
+      <link rel="stylesheet" href="/live/integrations.css">
       <link rel="stylesheet" href="/live/companion-picker.css">
       <script src="/live/hayate.js" defer></script>
       <link rel="manifest" href="${homeScreen().manifest}">
@@ -263,7 +264,7 @@ ${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.
   .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><link rel="stylesheet" href="/live/image-editor.css"><script src="/live/ambience.js" defer></script></head>')
   .replace(
     '<script src="/demo/app.js">',
-    '<script src="/live/mobile-sky.js"></script><script src="/live/settings-landing.js"></script><script src="/demo/app.js">',
+    '<script src="/live/mobile-sky.js"></script><script src="/live/settings-landing.js"></script><script src="/live/integrations.js"></script><script src="/demo/app.js">',
   );
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);

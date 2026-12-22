@@ -68,7 +68,7 @@ test("レート制限の検証は集計期間の残りが5秒未満なら次の�
   }
 });
 
-async function worker(t, signupPolicy, stage = "prd") {
+async function worker(t, signupPolicy, stage = "prd", github) {
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
@@ -119,6 +119,11 @@ async function worker(t, signupPolicy, stage = "prd") {
       r2Buckets: config.r2_buckets.map((entry) => entry.binding),
       bindings: {
         BETTER_AUTH_URL: origin,
+        ...(github ? {
+          TAKA_GITHUB_CLIENT_ID: "Iv1.local-worker",
+          TAKA_GITHUB_CLIENT_SECRET: crypto.randomUUID(),
+          TAKA_GITHUB_APP_SLUG: "taka-worker-test",
+        } : {}),
         TAKA_STAGE: stage,
         ...(stage === "dev" ? { WHITELIST_IPS: "192.0.2.1" } : {}),
         ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
@@ -132,6 +137,7 @@ async function worker(t, signupPolicy, stage = "prd") {
           pushes.push({ auth: req.headers.get("authorization"), body: await req.text(), method: req.method });
           return new Response(null, {status:201});
         }
+        if (github) return github(req);
         throw Error("External network disabled");
       },
     }),
@@ -299,6 +305,54 @@ async function legalVersions(check, cookie) {
   return { subject, ...Object.fromEntries(documents.map((d) => [d.kind, d.version])) };
 }
 
+test("Worker で GitHub の認証からインストール先の表示、解除までを確認する", async t => {
+  const github = async req => {
+    if (req.url === "https://github.com/login/oauth/access_token") {
+      const params = new URLSearchParams(await req.text());
+      assert.equal(params.get("code"), "test-code");
+      assert.equal(params.get("client_id"), "Iv1.local-worker");
+      return Response.json({ access_token:"worker-test-token", expires_in:3600 });
+    }
+    assert.equal(req.headers.get("authorization"), "Bearer worker-test-token");
+    if (req.url === "https://api.github.com/user") return Response.json({ id:42, login:"aozora" });
+    assert.equal(req.url, "https://api.github.com/user/installations?per_page=100");
+    return Response.json({ total_count:1, installations:[{
+      account:{ login:"example-org", type:"Organization" },
+      repository_selection:"selected", permissions:{ pull_requests:"read" },
+    }] });
+  };
+  const { origin, check, db, post, received } = await worker(t, "open", "prd", github);
+  const email = "github@example.org";
+  await post("email-otp/send-verification-otp", { email, type:"sign-in" });
+  const otp = (await received(1))[0].match(/確認コードは (\d{6}) です/)?.[1];
+  const login = await post("sign-in/email-otp", { email, otp });
+  const cookie = login.headers.getSetCookie().map(h => h.split(";")[0]).join("; ");
+  const headers = { cookie, origin };
+  const versions = await legalVersions(check, cookie);
+  await check("/api/legal", 200, {
+    method:"POST", headers:{ ...headers, "content-type":"application/json" },
+    body:JSON.stringify({ ...versions, confirmed:["terms", "privacy"] }),
+  });
+  const path = "/api/account/github";
+  await check(path, 409, { method:"POST", headers });
+  await check(path, 204, { method:"PUT", headers });
+  assert.deepEqual(await (await check(path, 200, { headers })).json(), { added:true, status:"available", login:null });
+  const { url } = await (await check(path, 200, { method:"POST", headers })).json();
+  const state = new URL(url).searchParams.get("state");
+  const result = await check(path + "/callback?code=test-code&state=" + state, 303, { headers, redirect:"manual" });
+  assert.equal(result.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(new URL(result.headers.get("location"), origin).href, origin + "/#integrations/connected");
+  const view = await (await check(path, 200, { headers })).json();
+  assert.equal(view.status, "connected");
+  assert.equal(view.login, "aozora");
+  assert.deepEqual(view.accounts, [{ name:"example-org", organization:true, selected:true, readable:true }]);
+  const row = await db.prepare("SELECT credential FROM github_connection").first();
+  assert.doesNotMatch(row.credential, /worker-test-token/);
+  await check(path + "?unlinked=1", 409, { method:"DELETE", headers });
+  await check(path, 204, { method:"DELETE", headers });
+  assert.equal(await db.prepare("SELECT * FROM github_connection").first(), null);
+});
+
 test("登録設定が欠けた Worker は新規登録を拒否する", async (t) => {
   const { post } = await worker(t);
   const denied = await post(
@@ -345,6 +399,12 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.match(await demo.text(), /<video\b[^>]*\bcontrols\b/);
   await check("/api/tasks/board", 403, { headers: { cookie } });
   await accept(initial, ["terms", "privacy"]);
+  const integrations = "/api/account/github";
+  const unloaded = await check(integrations, 200, { headers: { cookie } });
+  assert.deepEqual(await unloaded.json(), { added: false, status: "unconfigured", login: null });
+  for (const method of ["PUT", "POST"])
+    await check(integrations, 503, { method, headers: { cookie, origin } });
+  assert.equal(await db.prepare("SELECT * FROM github_connection").first(), null);
   const create = {
     method: "POST",
     headers: { cookie, origin, "content-type": "application/json" },
