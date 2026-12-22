@@ -6,6 +6,9 @@ import { handleMcp, type TaskOperations } from "../src/server.ts";
 
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
 const tasks: TaskOperations = {
+  getInstructions: async scope => ({...scope, version:0, instructions:"", can_update:false}),
+  updateInstructions: async args => args,
+  instructionHistory: async args => ({...args, history:[]}),
   hasPendingReplies: async () => false,
   pendingActions: async () => ({
     actions: [], nextOffset: null,
@@ -129,6 +132,8 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.equal(initialization.protocolVersion, "2025-06-18");
   assert.match(initialization.instructions, /人と AI の共有タスクボード/);
   assert.match(initialization.instructions, /claim_task に成功してから作業/);
+  assert.match(initialization.instructions, /instructions_version.*get_instructions/);
+  assert.match(initialization.instructions, /update_instructions/);
   assert.match(initialization.instructions, /reply_options.*承認として扱わない/);
   assert.match(initialization.instructions, /report_progress を status=waiting_for_input/);
   assert.match(initialization.instructions, /人の返信は get_task で読み/);
@@ -149,9 +154,11 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "create_schedule",
     "create_task",
     "get_attachment",
+    "get_instructions",
     "get_pending_actions",
     "get_task",
     "list_attachments",
+    "list_instruction_history",
     "list_intake",
     "list_projects",
     "list_schedules",
@@ -162,6 +169,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "request_handoff",
     "route_intake",
     "submit_artifact",
+    "update_instructions",
     "update_project",
     "update_schedule",
     "update_task",
@@ -181,7 +189,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
   assert.ok(!progress.inputSchema.required.includes("reply_options"));
   for (const { name, annotations } of result.tools) {
     const readOnly = [
-      "list_attachments", "get_attachment",
+      "list_attachments", "get_attachment", "get_instructions", "list_instruction_history",
       "get_pending_actions",
       "list_intake",
       "list_projects",
@@ -754,4 +762,31 @@ test("ツール計測はHTTP成功時もisErrorを区別し、計測障害で結
   assert.ok(!(await call("list_projects",{},observed)).isError);
   assert.equal((await call("list_projects",{},{...observed,projects:async()=>{throw Error("private");}})).isError,true);
   assert.deepEqual(rows,[{name:"list_projects",failed:false},{name:"list_projects",failed:true}]);
+});
+
+test("指示の初回取得、版と対象を指定した更新、履歴、競合の再取得案内", async () => {
+  const result = (await call("get_instructions", {})).structuredContent;
+  assert.equal(result.version, 0);
+  assert.equal(result.can_update, false);
+  assert.match(result.common, /assigned_only=true/);
+  const change = {project_id:"p", instructions:"作業内容", version:2};
+  assert.deepEqual((await call("update_instructions",change)).structuredContent, {...change,...emptyInbox});
+  assert.deepEqual((await call("update_instructions",{version:1,instructions:""})).structuredContent,
+    {version:1,instructions:"",...emptyInbox});
+  assert.equal((await call("get_instructions",{project_id:"p"})).structuredContent.project_id,"p");
+  assert.equal((await call("list_instruction_history",{before_version:2})).structuredContent.before_version,2);
+  assert.equal((await call("list_instruction_history",{before_version:0})).isError,true);
+  assert.equal((await call("get_instructions",{board_id:"other"})).isError,true);
+  for (const args of [{instructions:"未指定"}, {version:2}, {...change,version:-1}, {...change, agent_id:"m"},
+    {...change,version:1.5}, {...change,instructions:"x".repeat(1201)}, {version:1,instructions:"x".repeat(4001)}]) {
+    assert.equal((await call("update_instructions",args)).isError,true);
+  }
+  for (const code of [403,409,500]) {
+    const failed = await call("update_instructions", change, {
+      ...tasks, errorStatus: () => code, updateInstructions: async () => {throw Error("private");},
+    });
+    assert.equal(failed.isError,true);
+    assert.match(failed.content[0].text,code===403 ? /許可/ : /get_instructions/);
+    assert.doesNotMatch(failed.content[0].text, /private|claim_task/);
+  }
 });

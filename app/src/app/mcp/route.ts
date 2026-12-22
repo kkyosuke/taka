@@ -1,3 +1,4 @@
+import { getInstructions, updateInstructions, listInstructionHistory } from "@/server/tasks/instructions";
 import { sampleServer } from "@/server/metrics";
 import { getAttachmentBucket } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
@@ -77,6 +78,9 @@ async function respond(request: Request) {
       hasPendingReplies: () => hasPendingReplies(db, actor),
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),
+      getInstructions: scope => getInstructions(db, actor, scope),
+      updateInstructions: change => updateInstructions(db, actor, change),
+      instructionHistory: scope => listInstructionHistory(db, actor, scope),
       projects: () => listProjects(db, actor),
       saveProject: async (change, id) => {
         const tag = await saveProject(db, actor, change, id);

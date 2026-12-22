@@ -1,3 +1,4 @@
+import { getInstructions, updateInstructions, listInstructionHistory } from "@/server/tasks/instructions";
 import { readSignal, sampleServer, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
@@ -122,6 +123,25 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "github-reviews" && path.length <= 2 && method === "POST") {
       if (!actor.userId) forbidden();
       return json(await reviewAction(db, actor, await parseBody(request), action));
+    }
+    if (id === "instructions") {
+      if (!actor.userId) forbidden();
+      if (method === "GET") {
+        const params = new URL(request.url).searchParams;
+        const scope = params.has("project_id") ? { project_id: params.get("project_id") } : {};
+        if (path.length === 1)
+          return json({ boardId: actor.boardId, ...await getInstructions(db, actor, scope) });
+        if (path.length === 2 && action === "history")
+          return json(await listInstructionHistory(db, actor, { ...scope,
+            ...(params.has("before_version") && { before_version: Number(params.get("before_version")) }),
+          }));
+      }
+      if (path.length === 1 && method === "PATCH") {
+        const { boardId, ...change } = await parseBody(request);
+        if (boardId !== actor.boardId) forbidden();
+        return json(await updateInstructions(db, actor, change));
+      }
+      missing();
     }
     if (id === "templates") {
       if (path.length === 1 && method === "GET") return json(await templates(db, actor));

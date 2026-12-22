@@ -1,3 +1,4 @@
+import { getInstructions, updateInstructions, listInstructionHistory } from "../../src/server/tasks/instructions.ts";
 import {
   accept,
   accepted,
@@ -50,7 +51,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
+    d1Databases: ["DB", "INSTRUCTION_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1692,4 +1693,46 @@ test("D1 でエージェントの削除を一括反映し、削除後の再割�
   await assert.rejects(saveRequest(appDb, owner, { requestId: crypto.randomUUID(), title: "予約", assignedAgentId: ai.id }), { status: 400 });
   await assert.rejects(saveProject(appDb, owner, { name: "新規", color: "#225599", defaults }), { status: 400 });
   await assert.rejects(saveProject(appDb, owner, { defaults }, project.id), { status: 400 });
+});
+
+test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく版を記録する", async () => {
+  const binding = await mf.getD1Database("INSTRUCTION_UPGRADE");
+  await migrate(binding, 0, 51);
+  const exec = (statement: string) => binding.prepare(statement).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','rules@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','作業AI',0)");
+  await exec(`INSERT INTO project(id,board_id,name,color,created_at,defaults)
+    VALUES ('p','b','制作','#112233',10,'{"instructions":"初期","agentId":"a","icon":null}'),
+           ('q','b','メモ','#334455',20,NULL)`);
+  await migrate(binding,52,Infinity);
+  const store = createAppDatabase(binding);
+  const owner = {boardId:"b",userId:"u"};
+  const actor = {boardId:"b",agentId:"a"};
+  const target = {project_id:"p"};
+  assert.deepEqual(await getInstructions(store,actor,target),
+    {...target,version:0,instructions:"初期",board_instructions:"",can_update:false});
+  assert.deepEqual((await listInstructionHistory(store,actor,target)).history,[]);
+  const existing = {defaults:{instructions:"初期",agentId:"a"},instructionsVersion:0};
+  await saveProject(store,owner,existing,"p");
+  await assert.rejects(updateInstructions(store,actor,{...target,version:0,instructions:"拒否"}),{status:403});
+  assert.equal((await getInstructions(store,actor,target)).version,0);
+  await manage(store,owner,["agents","a"],"PATCH",{manageInstructions:true});
+  const write = () => updateInstructions(store,actor,{...target,version:0,instructions:"改訂"});
+  const pair = await Promise.allSettled([write(),write()]);
+  assert.equal(pair.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(pair.find(r=>r.status==="rejected")?.reason.status,409);
+  const saved = (await boardSnapshot(store,owner)).projects[0];
+  assert.equal(saved.instructionsVersion,1);
+  assert.equal(saved.defaults?.agentId,"a");
+  assert.equal(saved.defaults?.instructions,"改訂");
+  await assert.rejects(saveProject(store,owner,existing,"p"),{status:409});
+  assert.equal((await getInstructions(store,actor,target)).instructions,"改訂");
+  await saveProject(store,owner,{defaults:{instructions:"再編集"},instructionsVersion:1},"p");
+  assert.equal((await agentInbox(store,actor)).instructions_version,2);
+  const page = await listInstructionHistory(store,actor,target);
+  assert.deepEqual(page.history.map(r=>[r.version,r.updated_by,r.instructions]),[
+    [2,null,"再編集"],[1,"作業AI","改訂"],
+  ]);
+  assert.equal((await getInstructions(store,owner,{project_id:"q"})).instructions,"");
 });

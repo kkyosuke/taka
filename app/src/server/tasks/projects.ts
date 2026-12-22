@@ -1,3 +1,5 @@
+import { projectInstructionLimit } from "@taka/mcp/instructions";
+import { projectInstructionText, projectInstructionVersion, recordProjectInstructions } from "./instructions.ts";
 import { Buffer } from "node:buffer";
 import { prepareAttachment } from "../attachments/content.ts";
 import { randomUUID } from "node:crypto";
@@ -10,6 +12,7 @@ import {
   fields,
   forbidden,
   missing,
+  TaskError,
   value,
   type Input,
 } from "./validation.ts";
@@ -20,7 +23,9 @@ export async function saveProject(
   input: Input,
   id?: string,
 ) {
-  fields(input, "name", "color", "defaults");
+  fields(input, "name", "color", "defaults", "instructionsVersion");
+  if (input.instructionsVersion !== undefined &&
+    (!id || !input.defaults || !Number.isSafeInteger(input.instructionsVersion))) bad();
   const attrs: Partial<typeof project.$inferInsert> = {};
   if (input.defaults !== undefined) {
     if (!actor.userId) forbidden();
@@ -37,7 +42,7 @@ export async function saveProject(
       icon = "data:image/png;base64," + prepareAttachment(bytes, "image/png").toString("base64");
     }
     attrs.defaults = { agentId, icon,
-      instructions: value(options.instructions ?? "", 1200, true) };
+      instructions: value(options.instructions ?? "", projectInstructionLimit, true) };
   }
   const output = { id:project.id, name:project.name, color:project.color, boardId:project.boardId,
     archivedAt:project.archivedAt, createdAt:project.createdAt };
@@ -62,7 +67,7 @@ export async function saveProject(
     const newId = randomUUID();
     const createdAt = new Date();
     const insert = db.insert(project);
-    const [created] = await (permission
+    const create = (permission
       ? insert.select(
           db
             .select({
@@ -79,22 +84,37 @@ export async function saveProject(
         )
       : insert.values({ id: newId, boardId, name, color, createdAt, defaults: attrs.defaults })
     ).returning(output);
+    const [created] = attrs.defaults?.instructions
+      ? (await db.batch([create, recordProjectInstructions(db, actor, newId, attrs.defaults.instructions)]))[0]
+      : await create;
     return created ?? unavailable();
   }
   if (!Object.keys(attrs).length) bad();
-  const [updated] = await db
+  // Project edits may change only the name, icon or assignee. Compare the
+  // text before saving and guard that snapshot on the write itself.
+  const target = and(eq(project.id, id), eq(project.boardId, boardId), isNull(project.archivedAt));
+  const previous = attrs.defaults
+    ? (await db.select({ text: projectInstructionText }).from(project).where(target))[0]
+    : undefined;
+  if (attrs.defaults && !previous) missing();
+  const update = db
     .update(project)
     .set(attrs)
     .where(
       and(
-        eq(project.id, id),
-        eq(project.boardId, boardId),
-        isNull(project.archivedAt),
+        target,
+        previous && sql`${projectInstructionText} = ${previous.text}`,
         permission && exists(permissionQuery()),
+        // A project form opened before an MCP edit must not restore the old rules.
+        attrs.defaults ? sql`${projectInstructionVersion} = ${input.instructionsVersion ?? 0}` : undefined,
       ),
     )
     .returning(output);
+  const [updated] = attrs.defaults && previous && attrs.defaults.instructions !== previous.text
+    ? (await db.batch([update, recordProjectInstructions(db, actor, id, attrs.defaults.instructions)]))[0]
+    : await update;
   if (updated) return updated;
   if (permission && !(await permissionQuery()).length) unavailable();
+  if (previous) throw new TaskError(409, "ルールが更新されました。プロジェクトを開き直してください。");
   return missing();
 }

@@ -12,6 +12,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
+  ["指示", 'version: z.int().nonnegative()', 'version: z.int()', "instructions.ts"],
+  ["指示", 'instructions.length <= projectInstructionLimit', 'instructions.length <= projectInstructionLimit + 1', "instructions.ts"],
+  ["指示", 'before_version: z.int().positive()', 'before_version: z.int()', "instructions.ts"],
+  ["指示", 'tasks.updateInstructions(args)', 'tasks.updateInstructions({...args, version:0})'],
+  ["指示", 'tasks.getInstructions(args)', 'tasks.getInstructions({})'],
   ["MCP 入力上限", "maxToolInputElements: 256,", ""],
   ["対応待ち", 'kind !== "actions"', 'true'],
   ["対応待ち", 'limit = 20, offset = 0', 'limit = 1, offset = 0'],

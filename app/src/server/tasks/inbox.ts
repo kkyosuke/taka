@@ -1,4 +1,5 @@
 import { and, count, eq, inArray, or, sql } from "drizzle-orm";
+import { instructionVersion } from "./instructions.ts";
 import { isPatrol } from "./filters.ts";
 import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
@@ -70,13 +71,14 @@ function inboxQueries(db: TaskDatabase, actor: Actor, now: Date) {
   return { work, counts };
 }
 
-function summarize(groups: { reason: Bucket; n: number }[]) {
+function summarize(groups: { reason: Bucket; n: number }[], version = 0) {
   const n: Partial<Record<Bucket, number>> = {};
   for (const group of groups) n[group.reason] = group.n;
   // Preserve the original totals. The new overdue counts are subsets.
   const ready = (n.assigned_ready ?? 0) + (n.assigned_overdue ?? 0) + (n.scheduled_overdue ?? 0);
   const running = (n.in_progress ?? 0) + (n.stalled ?? 0);
   return {
+    ...(version > 0 && { instructions_version: version }),
     has_pending_replies: !!n.pending_reply,
     has_pending_actions: !!(n.pending_reply || n.stalled || ready),
     ...(n.pending_reply && { pending_replies: n.pending_reply }),
@@ -92,7 +94,10 @@ function summarize(groups: { reason: Bucket; n: number }[]) {
 // Routine tool results carry counts only, never titles, IDs or message text.
 export async function agentInbox(db: TaskDatabase, actor: Actor, now = new Date()) {
   if (!actor.agentId) return summarize([]);
-  return summarize(await inboxQueries(db, actor, now).counts);
+  const [groups, [rules]] = await db.batch([
+    inboxQueries(db, actor, now).counts, instructionVersion(db, actor.boardId),
+  ]);
+  return summarize(groups, rules.version);
 }
 
 export async function getPendingActions(
@@ -103,7 +108,7 @@ export async function getPendingActions(
     actions.map((action, index) => sql`WHEN ${action} THEN ${index}`), sql` `,
   )} END`;
   // One atomic batch for the page and its full counts, with the same cutoff.
-  const [groups, rows] = await db.batch([counts, db.select({
+  const [groups, [rules], rows] = await db.batch([counts, instructionVersion(db, actor.boardId), db.select({
     id: work.id, title: work.title, priority: work.priority, version: work.version,
     reason: work.reason, since: work.since, scheduleId: work.scheduleId, scheduledAt: work.scheduledAt,
   }).from(work).where(inArray(work.reason, [...actions]))
@@ -111,7 +116,7 @@ export async function getPendingActions(
   return {
     actions: rows.slice(0, limit),
     nextOffset: rows.length > limit ? offset + limit : null,
-    agent_inbox: summarize(groups),
+    agent_inbox: summarize(groups, rules.version),
   };
 }
 

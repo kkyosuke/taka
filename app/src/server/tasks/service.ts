@@ -34,6 +34,7 @@ import { pendingProposal, isStalled, resumeOverdue } from "./activity.ts";
 export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
 import type { Actor } from "./identity.ts";
+import { projectInstructionVersion } from "./instructions.ts";
 import { ownPendingReply } from "./inbox.ts";
 import { questionFields, replyFields } from "./questions.ts";
 import { listTodoNotices } from "./todo-notices.ts";
@@ -258,7 +259,7 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
 
 export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
   return db
-    .select({ id: project.id, name: project.name, color: project.color, ...(userId ? {defaults:project.defaults} : {}) })
+    .select({ id: project.id, name: project.name, color: project.color, ...(userId ? {defaults:project.defaults, instructionsVersion:projectInstructionVersion.as("instructions_version")} : {}) })
     .from(project)
     .where(and(eq(project.boardId, boardId), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
@@ -309,6 +310,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       id: agent.id,
       name: agent.name,
       manageProjects: agent.manageProjects,
+      manageInstructions: agent.manageInstructions,
       routeIntake: agent.routeIntake,
       lastPatrolAt: agent.lastPatrolAt,
       oauthName: mcpGrant.clientName,

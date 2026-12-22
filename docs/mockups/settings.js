@@ -8,7 +8,7 @@ const preferences = (() => {
   const live = document.body.hasAttribute("data-authenticated");
   const displayForm = get("#display-settings");
   const labels = {
-    ...(live ? {display: "表示と振動", integrations: "外部連携", support: "サポートに問い合わせ"} : {}),
+    ...(live ? {display: "表示と振動", integrations: "外部連携", instructions: "AIへの指示", support: "サポートに問い合わせ"} : {}),
     projects: "プロジェクト管理",
     agents: "AIエージェント管理",
     notifications: "通知設定",
@@ -19,6 +19,7 @@ const preferences = (() => {
     projects: "M3 5h6l3 3h9v11H3z M3 11h18",
     agents:
       "M6 7h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
+    instructions: "M4 3h16v18H4zM8 8h8M8 12h8M8 16h5",
     integrations: "M9 15l6-6M7 11l-2 2a4.24 4.24 0 0 0 6 6l2-2M11 7l2-2a4.24 4.24 0 0 1 6 6l-2 2",
     notifications: "M4 17h16l-2-3V9a6 6 0 1 0-12 0v5z M10 20a2.3 2.3 0 0 0 4 0",
     account: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z",
@@ -105,7 +106,7 @@ const preferences = (() => {
     if (live) paintProfileIcon();
   }
   const menuGroups = [
-    ["個人設定", ["account", "notifications", ...(live ? ["display", "integrations"] : [])]],
+    ["個人設定", ["account", "notifications", ...(live ? ["display", "integrations", "instructions"] : [])]],
     ["ボード管理", ["projects", "agents"]],
   ];
   function list(current, { mobileShortcut = false } = {}) {
@@ -187,7 +188,7 @@ const preferences = (() => {
     if (loaded || boardFailed === failed) return;
     boardFailed = failed;
     const [key, id] = location.hash.slice(1).split("/");
-    if (currentPage !== "settings" || !["agents", "projects", "mcp"].includes(key)) return;
+    if (currentPage !== "settings" || !["agents", "projects", "mcp", "instructions"].includes(key)) return;
     const refocus = document.activeElement?.matches("#settings-content [data-board-retry]");
     route(key, id, "");
     if (refocus) get("#settings-content .settings-up")?.focus({preventScroll:true});
@@ -420,6 +421,10 @@ const preferences = (() => {
         <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
           <input type="checkbox" role="switch" data-projects-permission="${agent.id}" ${agent.manageProjects ? "checked" : ""}></label>
         <p class="s-note" id="project-permission-status" role="status"></p>
+        <h3>AIへの指示</h3>
+        <label class="s-line"><div><strong>指示の更新を許可</strong><small>ボード全体とプロジェクトの指示を変更できます。</small></div>
+          <input type="checkbox" role="switch" data-instructions-permission="${agent.id}" ${agent.manageInstructions ? "checked" : ""}></label>
+        <p class="s-note" id="instructions-permission-status" role="status"></p>
         <h3>依頼の振り分け</h3>
         <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
           <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
@@ -502,6 +507,7 @@ const preferences = (() => {
       agents: () => agentsView(agentState?.expanded),
       notifications: notificationsView,
       integrations: integrationsView,
+      instructions: () => loaded ? '<div id="board-instructions"></div>' : boardPending(labels.instructions),
       account: () => accountView(key),
       support: () => accountView(key),
       display: () => "",
@@ -516,6 +522,7 @@ const preferences = (() => {
       (content.querySelector(".settings-panel") ?? content).append(displayForm);
       displayForm.dispatchEvent(new Event("display-settings"));
     }
+    if (key === "instructions" && loaded) mountInstructions(get("#board-instructions"), projects);
     if (key === "integrations") mountIntegrations(get("#integrations"), pendingSettings(labels.integrations, 1));
     if (agentState) restoreAgentFocus(agentState);
     if (key === "notifications") {
@@ -541,6 +548,7 @@ const preferences = (() => {
       menu.close();
       editor.close();
       get("#integration-picker[open]")?.close();
+      get("#rule-history[open]")?.close();
     }
     if (live) get("#key-result")?.replaceChildren();
     if (!Object.hasOwn(labels, key)) return;
@@ -550,6 +558,7 @@ const preferences = (() => {
     // Notifications load independently. A late board snapshot must not replace
     // the controls while the browser is asking for permission.
     if (!previous && key === "notifications" && get("#notices")) return;
+    if (!previous && key === "instructions" && get("#board-instructions")) return;
     if (!previous && key === "integrations" && get("#integrations")) return;
     const refreshing = live && key === "agents" && previous === "";
     show(
@@ -699,6 +708,7 @@ const preferences = (() => {
               bitmap.close();
               icon = canvas.toDataURL();
             }
+            if (project) body.instructionsVersion = project.instructionsVersion ?? 0;
             body.defaults = {icon, agentId:data.get("defaultAgent") || null,
               instructions:data.get("instructions")};
           }
@@ -774,12 +784,16 @@ const preferences = (() => {
   }
   document.addEventListener("change", async (e) => {
     const input = e.target;
-    if (input.matches("[data-projects-permission], [data-intake-permission]")) {
-      const intake = input.hasAttribute("data-intake-permission");
-      const key = intake ? "routeIntake" : "manageProjects";
-      const agentId = intake ? input.dataset.intakePermission : input.dataset.projectsPermission;
+    const permission = [
+      ["projectsPermission", "manageProjects", "#project-permission-status"],
+      ["instructionsPermission", "manageInstructions", "#instructions-permission-status"],
+      ["intakePermission", "routeIntake", "#intake-permission-status"],
+    ].find(([name]) => input.dataset?.[name]);
+    if (permission) {
+      const [name, key, selector] = permission;
+      const agentId = input.dataset[name];
       if (!live || !agentId) return;
-      const status = get(intake ? "#intake-permission-status" : "#project-permission-status");
+      const status = get(selector);
       const enabled = input.checked;
       input.disabled = true;
       status.textContent = "保存中…";
