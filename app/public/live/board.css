@@ -607,6 +607,15 @@ article.plan .project-label {
   margin-top: 14px;
   min-height: 42px;
 }
+#key-copy-status:not(:empty) {
+  margin-top: 12px;
+}
+#key-result:has(#key-copy-status:not(:empty)) + [data-action="issue"] {
+  margin-top: 16px;
+}
+#settings-content [data-action="issue"] + [data-action="revoke"] {
+  margin-top: 20px;
+}
 #settings-content .s-code code {
   user-select: all;
 }
