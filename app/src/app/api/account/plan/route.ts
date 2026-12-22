@@ -28,11 +28,17 @@ async function handle(request: Request) {
       return consentRequired();
     const actor = await resolveActor(db, null, async () => session.user.id);
     if (request.method === "GET") {
-      return json(await boardPlanOverview(db, actor.boardId));
+      return json({
+        boardId: actor.boardId,
+        ...(await boardPlanOverview(db, actor.boardId)),
+      });
     }
     if (request.method === "PATCH") {
       const body = await parseBody(request);
-      return json(await updateBoardPlan(db, actor, body));
+      return json({
+        boardId: actor.boardId,
+        ...(await updateBoardPlan(db, actor, body)),
+      });
     }
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, PATCH" } });
   } catch (error) {

@@ -1,18 +1,68 @@
 import { createRoot } from "react-dom/client";
 import AccountContent, { type AccountData } from "@/app/account/content";
+import BoardPlanPanel, {
+  type PlanSummaryData,
+  type PlanUsageData,
+} from "@/app/account/plan-panel";
 import SupportForm from "@/app/account/support/support-form";
 
-// This bundle is fetched only when someone opens the account tab.
+type PlanResponse = {
+  boardId: string;
+  plan: Omit<PlanSummaryData, "usage">;
+  usage: PlanUsageData;
+};
+
+// This bundle is fetched only when someone opens the account or plan tab.
 export function mount(
   host: HTMLElement,
   identity: (name: string, email: string, iconRevision: string | null) => void,
 ) {
   const root = createRoot(host);
   const controller = new AbortController();
+  const view = host.dataset.view;
+
   async function refresh() {
     const { signal } = controller;
     if (signal.aborted) return;
     try {
+      if (view === "plan") {
+        const response = await fetch("/api/account/plan", {
+          cache: "no-store",
+          signal,
+        });
+        if (signal.aborted) return;
+        if (response.status === 401) {
+          location.replace("/account");
+          return;
+        }
+        if (response.status === 403) {
+          const body = (await response.json().catch(() => null)) as
+            | { code?: string; error?: string }
+            | null;
+          if (body?.code === "CONSENT_REQUIRED") {
+            location.replace("/consent" + location.hash);
+            return;
+          }
+          root.render(
+            <p role="alert">
+              {body?.error || "現在このボードのプランを表示できません。"}
+            </p>,
+          );
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data: PlanResponse = await response.json();
+        if (signal.aborted) return;
+        root.render(
+          <BoardPlanPanel
+            boardId={data.boardId}
+            plan={{ ...data.plan, usage: data.usage }}
+            headingLevel="h2"
+            refresh={refresh}
+          />,
+        );
+        return;
+      }
       const response = await fetch("/api/account/settings", {
         cache: "no-store",
         signal,
@@ -26,14 +76,25 @@ export function mount(
       const props: AccountData = await response.json();
       if (signal.aborted) return;
       identity(props.name, props.email, props.iconRevision);
-      root.render(host.dataset.view === "support"
-        ? <SupportForm />
-        : <AccountContent {...props} refresh={refresh} onIconSaved={(revision) => identity(props.name, props.email, revision)} compact />);
+      root.render(
+        view === "support" ? (
+          <SupportForm />
+        ) : (
+          <AccountContent
+            {...props}
+            refresh={refresh}
+            onIconSaved={(revision) => identity(props.name, props.email, revision)}
+            compact
+          />
+        ),
+      );
     } catch {
       if (!signal.aborted)
         root.render(
           <p role="alert">
-            設定を取得できませんでした。
+            {view === "plan"
+              ? "プラン情報を取得できませんでした。"
+              : "設定を取得できませんでした。"}
             <button type="button" onClick={refresh}>
               再読み込み
             </button>
@@ -47,3 +108,4 @@ export function mount(
     root.unmount();
   };
 }
+

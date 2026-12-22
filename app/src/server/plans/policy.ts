@@ -5,8 +5,21 @@ import {
   type PlanLimits,
 } from "../../shared/plans.ts";
 
-export { isPlanId, planCatalog, planIds, planList, formatStorageBytes } from "../../shared/plans.ts";
-export type { PlanDefinition, PlanId, PlanLimits } from "../../shared/plans.ts";
+export {
+  isPlanId,
+  planCatalog,
+  planIds,
+  planList,
+  planUsageStatus,
+  formatStorageBytes,
+} from "../../shared/plans.ts";
+export type {
+  PlanDefinition,
+  PlanId,
+  PlanLimits,
+  PlanUsageState,
+  PlanUsageStatus,
+} from "../../shared/plans.ts";
 
 // Capacity and resource limits are aggregated per board, not per project, task, or uploader.
 export type BoardPlan = Readonly<

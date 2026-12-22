@@ -8,7 +8,7 @@ const preferences = (() => {
   const live = document.body.hasAttribute("data-authenticated");
   const displayForm = get("#display-settings");
   const labels = {
-    ...(live ? {display: "表示と振動", integrations: "外部連携", instructions: "AIへの指示", support: "サポートに問い合わせ"} : {}),
+    ...(live ? {plan: "プラン", display: "表示と振動", integrations: "外部連携", instructions: "AIへの指示", support: "サポートに問い合わせ"} : {}),
     projects: "プロジェクト管理",
     agents: "AIエージェント管理",
     notifications: "通知設定",
@@ -16,6 +16,7 @@ const preferences = (() => {
     mcp: "MCP接続設定",
   };
   const paths = {
+    plan: "M3 7l5 4 4-7 4 7 5-4-2 10H5zM6 20h12",
     projects: "M3 5h6l3 3h9v11H3z M3 11h18",
     agents:
       "M6 7h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3M12 7V3m-1 0h2M8 12v2m8-2v2M10 17h4",
@@ -107,7 +108,7 @@ const preferences = (() => {
   }
   const menuGroups = [
     ["個人設定", ["account", "notifications", ...(live ? ["display", "integrations", "instructions"] : [])]],
-    ["ボード管理", ["projects", "agents"]],
+    ["ボード管理", [...(live ? ["plan"] : []), "projects", "agents"]],
   ];
   function list(current, { mobileShortcut = false } = {}) {
     const trailing = current ? arrow : "";
@@ -449,10 +450,14 @@ const preferences = (() => {
     <button class="s-primary" data-action="connect" data-index="${i}">${agent.active ? "接続を解除" : "接続を試す"}（デモ）</button>`;
   }
   function accountTitle(key) {
-    return key === "support" ? "お問い合わせフォーム" : labels.account;
+    return key === "support"
+      ? "お問い合わせフォーム"
+      : key === "plan"
+        ? labels.plan
+        : labels.account;
   }
   function accountView(key) {
-    if (live) return `<div id="account-controls" data-view="${key}">${pendingSettings(accountTitle(key), 4, "account")}</div>`;
+    if (live) return `<div id="account-controls" data-view="${key}">${pendingSettings(accountTitle(key), 4, key === "plan" ? "plan" : "account")}</div>`;
     return `<h3>プロフィール</h3><div class="s-list">
     <button class="s-line" data-action="name"><span class="s-tile">${glyph("account")}</span><div><strong>${escape(demoName)}</strong><small>kyosuke@example.com</small></div>${glyph("edit")}</button></div>
     <h3>パスキー</h3><p class="s-lead">Face ID、指紋、端末の PIN でログインできます。</p>
@@ -503,6 +508,7 @@ const preferences = (() => {
   function show(key, i = 0, refreshing = false) {
     const agentState = refreshing ? agentViewState() : null;
     const views = {
+      plan: () => accountView(key),
       projects: projectsView,
       agents: () => agentsView(agentState?.expanded),
       notifications: notificationsView,

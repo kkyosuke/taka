@@ -54,12 +54,16 @@ const files = {
   eventPush: "src/server/notifications/event-push.ts",
   reminder: "src/server/notifications/schedule-push.ts",
   push: "src/server/notifications/push.ts",
+  planShared: "src/shared/plans.ts",
   planPolicy: "src/server/plans/policy.ts",
   planService: "src/server/plans/service.ts",
   intakeRunner: "src/server/intake-runner/runner.ts",
   pushWorker: "public/push-sw.js",
 };
 const cases = [
+  ["planShared", "overBy > 0", "overBy > 1", "plan"],
+  ["planShared", "remaining === 0", "remaining < 0", "plan"],
+  ["planShared", "percent >= 80", "percent > 80", "plan"],
   ["planPolicy", "delta <= limit - currentCount", "delta < limit - currentCount", "plan"],
   ["planPolicy", "now.getTime() + 9 * 3600000", "now.getTime()", "plan"],
   ["planService", "if (!actor.userId) forbidden();", "", "plan"],

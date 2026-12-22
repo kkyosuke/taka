@@ -1323,9 +1323,10 @@ function openHayate(orb = null) {
             : "回答を取得できませんでした。もう一度お試しください。";
         if (!preparing && error?.status === 429) {
           const link = document.createElement("a");
-          link.href = "#account";
+          link.href = "#plan";
           link.className = "hayate-plan-link";
-          link.textContent = "アカウント設定でプランを確認する";
+          link.textContent = "プランを確認する";
+          link.onclick = () => dialog.close();
           answer.append(" ", link);
         }
         if (error?.receipt) {

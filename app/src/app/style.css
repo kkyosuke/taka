@@ -560,57 +560,164 @@ main:has(.legal-form) {
 
 .board-plan {
   display: grid;
-  gap: 12px;
+  gap: 0;
 }
 .board-plan p {
   margin: 0;
 }
-.board-plan .plan-lead,
-.board-plan .plan-note {
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.6;
-}
-.plan-usage {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #f8fbff;
+.plan-summary-block {
   display: grid;
+  gap: 6px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.plan-current-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
-.plan-usage-row {
+.plan-current {
+  font-size: 16px;
+}
+.plan-status-tag,
+.plan-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.plan-status-tag[data-state="ok"],
+.plan-badge {
+  color: #0e44a8;
+  background: #e5efff;
+}
+.plan-status-tag[data-state="reached"],
+.plan-status-tag[data-state="over"] {
+  color: #a62619;
+  background: #feeceb;
+}
+.board-plan .plan-lead,
+.board-plan .plan-note,
+.board-plan .plan-reset-note {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.plan-subheading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.plan-upgrade-callout {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0 18px 14px;
+  border-left: 3px solid #bc3929;
+  border-bottom: 1px solid var(--line);
+}
+.plan-upgrade-items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-upgrade-items li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 2px 0;
+  border: 0;
+}
+.plan-upgrade-button {
+  margin-top: 2px;
+}
+.plan-stats-section {
+  padding: 18px 0 4px;
+}
+.plan-stats-section .plan-subheading {
+  margin-bottom: 4px;
+}
+.plan-metrics {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.plan-metric-row {
+  display: grid;
+  gap: 6px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.plan-metric-head,
+.plan-metric-counts {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
   gap: 2px 12px;
+}
+.plan-metric-label {
+  font-size: 14px;
+  font-weight: 650;
+}
+.plan-remaining {
   font-size: 13px;
-}
-.plan-usage-row dt {
+  font-weight: 650;
   color: var(--muted);
-}
-.plan-usage-row dd {
-  margin: 0;
-  font-weight: 600;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
   font-variant-numeric: tabular-nums;
 }
-.plan-over {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
+.plan-remaining[data-state="warning"] {
+  color: #9a5200;
+}
+.plan-remaining[data-state="reached"],
+.plan-remaining[data-state="over"] {
   color: #a62619;
-  background: #feeceb;
+}
+.plan-metric-value {
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.plan-metric-value strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+.plan-metric-percent {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.plan-meter {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #e6eef9;
+  overflow: hidden;
+}
+.plan-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blue);
+}
+.plan-meter-fill[data-state="warning"] {
+  background: #c77600;
+}
+.plan-meter-fill[data-state="reached"],
+.plan-meter-fill[data-state="over"] {
+  background: #bc3929;
+}
+.plan-stats-section .plan-note {
+  margin-top: 10px;
 }
 .board-plan .plan-form {
-  margin-top: 0;
+  margin-top: 18px;
   gap: 12px;
 }
 .plan-choices {
@@ -618,29 +725,29 @@ main:has(.legal-form) {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 10px;
+  gap: 0;
 }
 .plan-choices legend {
   font-weight: 700;
-  font-size: 14px;
-  margin-bottom: 8px;
+  font-size: 15px;
+  margin-bottom: 4px;
 }
 .plan-option {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 14px 6px;
   min-height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: white;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
   cursor: pointer;
   font-weight: 400;
 }
+.plan-option:hover {
+  background: #f5f8ff;
+}
 .plan-option.selected {
-  border-color: var(--blue);
-  background: #f5f9ff;
-  box-shadow: inset 0 0 0 1px var(--blue);
+  background: #f3f7ff;
 }
 .board-plan input[type="radio"] {
   width: 20px;
@@ -665,17 +772,8 @@ main:has(.legal-form) {
 }
 .plan-option-body small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
-}
-.plan-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #0e44a8;
-  background: #e5efff;
 }
 .plan-specs {
   list-style: none;
@@ -685,7 +783,7 @@ main:has(.legal-form) {
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 12px;
-  color: var(--ink);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .plan-specs li {
@@ -693,4 +791,5 @@ main:has(.legal-form) {
   padding: 0;
   border: 0;
 }
+
 

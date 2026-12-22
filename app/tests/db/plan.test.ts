@@ -16,6 +16,7 @@ import {
   formatStorageBytes,
   jstMonth,
   planCatalog,
+  planUsageStatus,
   resolveBoardPlan,
 } from "../../src/server/plans/policy.ts";
 import {
@@ -114,6 +115,15 @@ test("既定プラン（無料）と Pro プランの上限値・表示変換・
   assert.equal(jstMonth(new Date("2026-03-31T14:59:59.999Z")), "2026-03");
   assert.equal(jstMonth(new Date("2026-03-31T15:00:00.000Z")), "2026-04");
   assert.equal(jstMonth(new Date("2026-12-31T15:00:00.000Z")), "2027-01");
+
+  assert.deepEqual(planUsageStatus(0, 30), { remaining: 30, overBy: 0, percent: 0, state: "ok" });
+  assert.deepEqual(planUsageStatus(23, 30), { remaining: 7, overBy: 0, percent: 77, state: "ok" });
+  assert.deepEqual(planUsageStatus(24, 30), { remaining: 6, overBy: 0, percent: 80, state: "warning" });
+  assert.deepEqual(planUsageStatus(30, 30), { remaining: 0, overBy: 0, percent: 100, state: "reached" });
+  assert.deepEqual(planUsageStatus(34, 30), { remaining: 0, overBy: 4, percent: 100, state: "over" });
+  assert.deepEqual(planUsageStatus(10, null), { remaining: null, overBy: 0, percent: 0, state: "ok" });
+  assert.deepEqual(planUsageStatus(0, 0), { remaining: 0, overBy: 0, percent: 0, state: "reached" });
+  assert.deepEqual(planUsageStatus(1, 0), { remaining: 0, overBy: 1, percent: 100, state: "over" });
 });
 
 test("プラン ID や上限値・使用量の不正な入力を拒否する", () => {

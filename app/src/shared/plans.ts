@@ -63,3 +63,39 @@ export function formatStorageBytes(bytes: number | null): string {
   if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KB`;
   return `${bytes.toLocaleString("ja-JP")} バイト`;
 }
+
+export type PlanUsageState = "ok" | "warning" | "reached" | "over";
+
+export type PlanUsageStatus = Readonly<{
+  remaining: number | null;
+  overBy: number;
+  percent: number;
+  state: PlanUsageState;
+}>;
+
+export function planUsageStatus(
+  used: number,
+  limit: number | null,
+): PlanUsageStatus {
+  if (limit === null) {
+    return { remaining: null, overBy: 0, percent: 0, state: "ok" };
+  }
+  const remaining = Math.max(0, limit - used);
+  const overBy = Math.max(0, used - limit);
+  const percent =
+    limit === 0
+      ? used > 0
+        ? 100
+        : 0
+      : Math.min(100, Math.round((used / limit) * 100));
+  const state: PlanUsageState =
+    overBy > 0
+      ? "over"
+      : remaining === 0
+        ? "reached"
+        : percent >= 80
+          ? "warning"
+          : "ok";
+  return { remaining, overBy, percent, state };
+}
+

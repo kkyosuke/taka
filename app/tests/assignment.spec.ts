@@ -63,6 +63,14 @@ test("画面が狭く候補が多くても一覧をスクロールして保存�
   const api = agentClient(page, token);
   const task = await api("", { title: "候補数の多い担当変更" }, 201);
   const headers = { origin: new URL(page.url()).origin };
+  expect(
+    (
+      await page.request.patch("/api/account/plan", {
+        headers,
+        data: { planId: "pro" },
+      })
+    ).ok(),
+  ).toBe(true);
   const agentName = "長い名前でも折り返して選択できることを確認する担当エージェント";
   let lastAgentId = "";
   for (let index = 0; index < 10; index += 1) {
