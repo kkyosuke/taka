@@ -110,7 +110,9 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (y < header.getBoundingClientRect().bottom || y >= nav.getBoundingClientRect().top) return;
     } else if (!main.contains(target)) return;
 
-    const createAction = target.closest("#create-editor :is(.task-links > summary, .drawing summary, .drawing button, footer button)");
+    const swipeAction = target.closest(
+      '#todo-compact-actions > a[href="#tasks"], #create-editor :is(.task-links > summary, .drawing summary, .drawing button, footer button)'
+    );
     if (gesture) {
       // Pick up the last painted frame. No navigation, remount or rounding here.
       if (gesture.frame == null || gesture.committing) return;
@@ -122,7 +124,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       // The whole schedule card is a link. A tap still opens it. Horizontal
       // strokes anywhere on the card or a timeline entry can change tabs.
       const scheduleEntry = control?.matches("#page-schedules:not([data-plan-detail]) :is(a.plan-summary, #day-timeline a, #day-timeline summary, #active button)");
-      if (control && !createField && !createAction && !scheduleEntry) return;
+      if (control && !createField && !swipeAction && !scheduleEntry) return;
       const page = main.querySelector(":scope > #page-" + activePage() + ":not([hidden])");
       if (!page || (main.contains(target) && target !== main &&
           (!page.contains(target) || nestedScroller(target, page)))) return;
@@ -131,7 +133,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (index < 0) return;
       gesture = { width, page, links, index, origin: location.hash, position: index, target: index };
     }
-    Object.assign(gesture, { pointerId, createAction, x, y, start: gesture.position, dragging: false,
+    Object.assign(gesture, { pointerId, swipeAction, x, y, start: gesture.position, dragging: false,
       time: event.timeStamp, velocity: 0 });
   }, { passive: true });
 
@@ -219,7 +221,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
       if (!available()) return reset();
       state.dragging = true;
-      draggedAction = state.createAction;
+      draggedAction = state.swipeAction;
       resetPull();
       if (!motion.matches && !state.previews) begin(state);
     }
@@ -264,9 +266,11 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
     if (gesture?.dragging && event.touches.length === 1 && event.cancelable) event.preventDefault();
   }
   document.getElementById("page-schedules").addEventListener("touchmove", cancelNativeFling, { passive:false });
-  document.getElementById("create-editor").addEventListener("touchmove", event => {
-    if (gesture?.createAction) cancelNativeFling(event);
-  }, { passive:false });
+  for (const id of ["create-editor", "todo-compact-actions"]) {
+    document.getElementById(id).addEventListener("touchmove", event => {
+      if (gesture?.swipeAction) cancelNativeFling(event);
+    }, { passive:false });
+  }
   document.addEventListener("pointermove", move, { passive: true, capture: true });
   document.addEventListener("pointerup", settle, { passive: true, capture: true });
   document.addEventListener("pointercancel", settle, { passive: true, capture: true });
