@@ -191,6 +191,15 @@ test("OpenAI の申請用 URL で動的登録から MCP 接続・解除までを
   await hostedFlow(page, review, chatGPT);
 });
 
+test("ChatGPT の接続 ID 付き URL で動的登録・更新でき、別の ID ではコードを交換できない", async ({ page }) => {
+  await login(page, "connector-oauth@example.test");
+  await hostedFlow(
+    page,
+    "https://chatgpt.com/connector/oauth/ExampleAbC12",
+    "https://chatgpt.com/connector/oauth/ExampleAbC13",
+  );
+});
+
 async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
   const api = page.request;
   const origin = new URL(page.url()).origin;

@@ -65,12 +65,15 @@ ChatGPT でカスタム MCP 接続を作成できるアカウントを使用す�
 3. TAKA にログインして戻り先を確認し、ChatGPT 専用の AI エージェントを選んで許可する。既存の Codex 連携を残すには別のエージェントを使う。
 4. 新しい会話で TAKA を有効にし、「今引き受けられるタスクを変更せずに一覧にして」と依頼する。古い接続情報が残っている場合はメタデータを更新するか接続を作り直す。
 
-[OpenAI 連携の HTTPS 戻り先](https://developers.openai.com/plugins/build/auth#redirect-url) は次の 2 件に限定する。
+[OpenAI 連携の HTTPS 戻り先](https://developers.openai.com/plugins/build/auth#redirect-url) として、TAKA は次の形式を許可する。
 
-- ChatGPT からの接続には `https://chatgpt.com/connector_platform_oauth_redirect` を使う。
-- 公開申請ポータルからの接続には `https://platform.openai.com/apps-manage/oauth` を使う。
+- ChatGPT の固定 URL は `https://chatgpt.com/connector_platform_oauth_redirect`。
+- ChatGPT の接続ごとの URL は `https://chatgpt.com/connector/oauth/{callback_id}`。TAKA では ID を半角英数字・`_`・`-` の 12〜128 文字に制限する。追加のパス、クエリ、フラグメントは許可しない。
+- 公開申請用の固定 URL は `https://platform.openai.com/apps-manage/oauth`。
 
-動的登録では、上記のいずれか 1 件に完全一致する URL を指定する。認可には `state` が必要。許可時も拒否時も [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) の `iss` と受け取った `state` を返す。認可時やコード交換時に別の戻り先へ変更することはできない。
+動的登録では、上記のいずれか 1 件の完全な URL を指定する。認可には `state` が必要。許可時も拒否時も [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) の `iss` と受け取った `state` を返す。認可時とコード交換時には、接続 ID も含めて登録した URL との完全一致を求める。
+
+登録が拒否された場合は、Cloudflare Workers のリアルタイムログを開いた状態で接続を再試行し、`TAKA_OAUTH_REGISTRATION_REJECTED` を確認する。`redirect_count` は戻り先の配列・件数、`redirect_combination` は複数の戻り先の組み合わせ、`redirect_connector_id` は接続 ID 付き URL の形式、`redirect_uri` はその他の許可外 URL、`token_endpoint_auth_method` は認証方式を示す。調査には理由区分だけを使い、リクエスト本文や認証情報は共有しない。
 
 ### OAuth の許可と解除
 
@@ -78,7 +81,7 @@ ChatGPT でカスタム MCP 接続を作成できるアカウントを使用す�
 2. 既存の AI エージェントを選ぶか、新規作成を選択して「接続を許可」を押す。ボード全体の閲覧、タスクと定期タスクの操作ができる。人としての返信や設定操作はできない。
 3. 同じエージェントで再度許可すると、以前の OAuth 連携は置き換わる。「AIエージェント管理」→ 対象の AI →「OAuth 接続を解除」で、更新トークンも含めて失効する。API キーは別に管理する。
 
-CLI のループバック HTTP と OpenAI の固定 HTTPS は別々に登録する。どちらも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
+CLI のループバック HTTP と OpenAI の HTTPS は別々に登録する。どちらも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
 
 対象は当該ホストの `/mcp`、スコープは `mcp` のみ。認可コードは 5 分、アクセストークンは最長 1 時間、許可は最長 30 日。更新のたびにトークンを交換し、使用済みの更新トークンを再利用するとその接続全体を失効する。署名には既存の `BETTER_AUTH_SECRET` を使う。変更後はクライアントを再登録する。デプロイ前に D1 の `0005_mcp_oauth.sql` を適用する。
 
