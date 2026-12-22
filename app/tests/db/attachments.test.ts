@@ -73,7 +73,7 @@ test("別ボードの添付を参照・保存・削除できず、上限は追�
   const root = mkdtempSync(join(tmpdir(), "taka-files-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bucket = localAttachments(root);
-  const plan = resolveBoardPlan(size);
+  const plan = resolveBoardPlan("free", { attachmentStorageLimitBytes: size });
   const attempts = await Promise.allSettled([
     saveAttachment(db, owner, taskId, htmlRequest(report), bucket, plan),
     saveAttachment(db, owner, taskId, htmlRequest(report), bucket, plan),

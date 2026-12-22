@@ -1,7 +1,8 @@
 import { headers } from "next/headers";
 import { getAuth, getTaskDatabase } from "@/lib/auth";
 import { consentHistory } from "@/server/legal";
-import { resolveBoardPlan } from "@/server/plans/policy";
+import { jstMonth, planList, resolveBoardPlan } from "@/server/plans/policy";
+import { boardPlanOverview } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
 import { getProfileIconRevision } from "@/server/profile-icon";
 import { TaskError } from "@/server/tasks/validation";
@@ -22,12 +23,29 @@ export async function accountData(user: {
     // A board restriction must not block access to account security settings.
     if (!(error instanceof TaskError && error.status === 403)) throw error;
   }
+  const overview = boardId
+    ? await boardPlanOverview(db, boardId)
+    : {
+        plan: resolveBoardPlan("free"),
+        usage: {
+          attachmentStorageBytes: 0,
+          monthlyAiCalls: 0,
+          monthlyAiCallsMonth: jstMonth(),
+          activeSchedules: 0,
+          activeAgents: 0,
+        },
+        updatedAt: null,
+        plans: planList,
+      };
   return {
     boardId,
     email: user.email,
     iconRevision,
     name: user.name,
-    plan: resolveBoardPlan(),
+    plan: {
+      ...overview.plan,
+      usage: overview.usage,
+    },
     history: history.map(({ kind, version, acceptedAt }) => ({
       kind,
       version,

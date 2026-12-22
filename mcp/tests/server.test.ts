@@ -790,3 +790,20 @@ test("指示の初回取得、版と対象を指定した更新、履歴、競�
     assert.doesNotMatch(failed.content[0].text, /private|claim_task/);
   }
 });
+
+test("プラン上限超過（429）は権限エラーと区別して案内を返す", async () => {
+  const failed = await call("create_schedule", {
+    title: "朝の確認",
+    brief: { goal: "確認", work: "巡回", done: "報告" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "daily", hour: 9, minute: 0 },
+  }, {
+    ...tasks,
+    errorStatus: () => 429,
+    saveSchedule: async () => { throw Error("private limit detail"); },
+  });
+  assert.equal(failed.isError, true);
+  assert.match(failed.content[0].text, /プランの上限/);
+  assert.doesNotMatch(failed.content[0].text, /private|登録した AI のみ/);
+});
+

@@ -140,6 +140,7 @@ const hints: Record<number, string> = {
   403: "操作できません。get_task で登録者と担当 AI を確認してください。",
   404: "対象がありません。list_tasks または list_projects で ID を確認してください。",
   409: "状態が変わったか、現在の状態では操作できません。get_task で先行・子タスクの完了と最新の状態や返信を確認してください。巡回で引き受けが競合したら assigned_only=true のまま候補を確認し直してください。",
+  429: "現在のプランの上限に達しています。ボード所有者が不要な項目を整理するか、アカウント設定からプランを変更する必要があります。",
 };
 
 // The same text is available at initialization and within tool results

@@ -3,6 +3,12 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { client, signOut } from "@/lib/client";
 import { loginId } from "@/lib/login-id";
+import {
+  formatStorageBytes,
+  planCatalog,
+  planList,
+  type PlanId,
+} from "@/shared/plans";
 import KeyIcon from "../key-icon";
 import AccountHeading from "./heading";
 import ProfileIcon, { IconImage, iconUrl } from "./profile-icon";
@@ -138,6 +144,239 @@ function RoutingPreference({
           <p role="alert">
             設定を保存できません。ブラウザの保存設定を確認してください。
           </p>
+        )}
+      </div>
+    </Group>
+  );
+}
+
+function isOverLimit(used: number, limit: number | null) {
+  return limit !== null && used > limit;
+}
+
+function BoardPlanSection({
+  boardId,
+  compact,
+  busy,
+  plan,
+  refresh,
+}: {
+  boardId?: string;
+  compact: boolean;
+  busy: boolean;
+  plan: AccountData["plan"];
+  refresh: () => void;
+}) {
+  const [currentPlan, setCurrentPlan] = useState(plan);
+  const [selectedId, setSelectedId] = useState<PlanId>(plan.id);
+  const [saving, setSaving] = useState(false);
+  const [planError, setPlanError] = useState("");
+  const [planNotice, setPlanNotice] = useState("");
+
+  useEffect(() => {
+    setCurrentPlan(plan);
+  }, [plan]);
+
+  useEffect(() => {
+    setSelectedId(plan.id);
+  }, [plan.id]);
+
+  const usage = currentPlan.usage;
+  const targetLimits = planCatalog[selectedId].limits;
+  const exceedsTarget =
+    selectedId !== currentPlan.id &&
+    (isOverLimit(usage.attachmentStorageBytes, targetLimits.attachmentStorageLimitBytes) ||
+      isOverLimit(usage.monthlyAiCalls, targetLimits.monthlyAiCallsLimit) ||
+      isOverLimit(usage.activeSchedules, targetLimits.activeScheduleLimit) ||
+      isOverLimit(usage.activeAgents, targetLimits.activeAgentLimit));
+
+  const usageRows = [
+    {
+      label: "添付ファイル保存容量",
+      value: `${formatStorageBytes(usage.attachmentStorageBytes)} / ${formatStorageBytes(currentPlan.attachmentStorageLimitBytes)}`,
+      over: isOverLimit(
+        usage.attachmentStorageBytes,
+        currentPlan.attachmentStorageLimitBytes,
+      ),
+    },
+    {
+      label: `相棒 AI（${usage.monthlyAiCallsMonth}）`,
+      value: `${usage.monthlyAiCalls.toLocaleString("ja-JP")} / ${currentPlan.monthlyAiCallsLimit === null ? "無制限" : currentPlan.monthlyAiCallsLimit.toLocaleString("ja-JP")} 回`,
+      over: isOverLimit(usage.monthlyAiCalls, currentPlan.monthlyAiCallsLimit),
+    },
+    {
+      label: "有効な定期タスク",
+      value: `${usage.activeSchedules.toLocaleString("ja-JP")} / ${currentPlan.activeScheduleLimit === null ? "無制限" : currentPlan.activeScheduleLimit.toLocaleString("ja-JP")} 件`,
+      over: isOverLimit(usage.activeSchedules, currentPlan.activeScheduleLimit),
+    },
+    {
+      label: "有効な AI エージェント",
+      value: `${usage.activeAgents.toLocaleString("ja-JP")} / ${currentPlan.activeAgentLimit === null ? "無制限" : currentPlan.activeAgentLimit.toLocaleString("ja-JP")} 体`,
+      over: isOverLimit(usage.activeAgents, currentPlan.activeAgentLimit),
+    },
+  ];
+  const hasCurrentOverage = usageRows.some((row) => row.over);
+
+  async function savePlan(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!boardId || busy || saving || selectedId === currentPlan.id) return;
+    setSaving(true);
+    setPlanError("");
+    setPlanNotice("");
+    try {
+      const response = await fetch("/api/account/plan", {
+        method: "PATCH",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planId: selectedId, boardId }),
+      });
+      if (response.status === 401) {
+        setPlanError("再ログインしてからお試しください。");
+        return;
+      }
+      const payload = (await response.json().catch(() => null)) as
+        | {
+            plan?: Omit<AccountData["plan"], "usage">;
+            usage?: AccountData["plan"]["usage"];
+            error?: string;
+            code?: string;
+          }
+        | null;
+      if (payload?.code === "CONSENT_REQUIRED") {
+        location.replace("/consent" + location.hash);
+        return;
+      }
+      if (!response.ok || !payload?.plan || !payload.usage) {
+        setPlanError(
+          payload?.error ||
+            (response.status === 403
+              ? "再ログインしてからお試しください。"
+              : "プランを変更できませんでした。もう一度お試しください。"),
+        );
+        return;
+      }
+      setCurrentPlan({ ...payload.plan, usage: payload.usage });
+      setSelectedId(payload.plan.id);
+      setPlanNotice(`「${payload.plan.name}」プランに変更しました。`);
+      refresh();
+    } catch {
+      setPlanError(
+        "プランを変更できませんでした。通信と端末の設定をご確認ください。",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Group
+      compact={compact}
+      icon="plan"
+      title="ボードのプラン"
+      value={currentPlan.name}
+    >
+      <div className="board-plan">
+        <p className="plan-current">
+          現在のプラン：<strong>{currentPlan.name}</strong>
+        </p>
+        <p className="plan-lead">{currentPlan.summary}</p>
+        {boardId && (
+          <>
+            <dl className="plan-usage" aria-label="現在の利用状況">
+              {usageRows.map((row) => (
+                <div key={row.label} className="plan-usage-row">
+                  <dt>{row.label}</dt>
+                  <dd>
+                    <span>{row.value}</span>
+                    {row.over && <span className="plan-over">上限超過中</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {hasCurrentOverage && (
+              <p className="plan-note">
+                上限を超えている項目も既存データは閲覧・削除できます。上限未満になるまで新規追加できません。
+              </p>
+            )}
+            <form className="plan-form" onSubmit={savePlan}>
+              <fieldset className="plan-choices">
+                <legend>プランを選択</legend>
+                {planList.map((option) => {
+                  const active = option.id === currentPlan.id;
+                  const chosen = option.id === selectedId;
+                  return (
+                    <label
+                      key={option.id}
+                      className={`plan-option${chosen ? " selected" : ""}`}
+                    >
+                      <input
+                        type="radio"
+                        name="boardPlan"
+                        value={option.id}
+                        checked={chosen}
+                        disabled={busy || saving}
+                        onChange={() => {
+                          setSelectedId(option.id);
+                          setPlanError("");
+                          setPlanNotice("");
+                        }}
+                      />
+                      <span className="plan-option-body">
+                        <span className="plan-option-head">
+                          <strong>{option.name}</strong>
+                          {active && <span className="plan-badge">利用中</span>}
+                        </span>
+                        <small>{option.summary}</small>
+                        <ul className="plan-specs">
+                          <li>
+                            保存容量{" "}
+                            {formatStorageBytes(
+                              option.limits.attachmentStorageLimitBytes,
+                            )}
+                          </li>
+                          <li>
+                            相棒 AI{" "}
+                            {option.limits.monthlyAiCallsLimit?.toLocaleString(
+                              "ja-JP",
+                            )}
+                            回／月
+                          </li>
+                          <li>
+                            定期タスク {option.limits.activeScheduleLimit}件
+                          </li>
+                          <li>
+                            AI エージェント {option.limits.activeAgentLimit}体
+                          </li>
+                        </ul>
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+              {exceedsTarget && (
+                <p className="plan-note">
+                  選択したプランの上限を超えている項目も既存データは削除されませんが、上限未満になるまで新規追加できなくなります。
+                </p>
+              )}
+              <button
+                type="submit"
+                className="primary"
+                disabled={busy || saving || selectedId === currentPlan.id}
+              >
+                {saving ? "変更しています…" : "プランを変更"}
+              </button>
+              {planError && (
+                <p className="error" role="alert">
+                  {planError}
+                </p>
+              )}
+              {planNotice && (
+                <p className="notice" role="status">
+                  {planNotice}
+                </p>
+              )}
+            </form>
+          </>
         )}
       </div>
     </Group>
@@ -287,19 +526,13 @@ export default function AccountContent({
           </section>
         </>
       )}
-      <Group compact={compact} icon="plan" title="ボードのプラン" value="無料">
-        <p>現在のプラン：無料</p>
-        <p>
-          すべての機能を無料で利用できます。プランで異なるのはボード全体の添付ファイル保存容量だけです。
-        </p>
-        <p>
-          保存容量の上限：
-          {plan.attachmentStorageLimitBytes === null
-            ? "未設定"
-            : plan.attachmentStorageLimitBytes.toLocaleString("ja-JP") +
-              " バイト"}
-        </p>
-      </Group>
+      <BoardPlanSection
+        boardId={boardId}
+        compact={compact}
+        busy={busy}
+        plan={plan}
+        refresh={refresh}
+      />
       {!id && (
         <Group
           compact={compact}

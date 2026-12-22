@@ -171,6 +171,7 @@ test("同じボードの有効な定期予定を並行登録しても1件だけ�
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, 13);
 
   sqlite.exec("INSERT INTO project(id,board_id,name,color,created_at) VALUES('tag','b','分離','#205bda',0)");
+  sqlite.exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('b','pro',0)");
   const otherBoard = { boardId: "other", agentId: "d" };
   const distinct = await Promise.all([
     saveSchedule(db, actor, { ...input, project_id: "tag" }, now),

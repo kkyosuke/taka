@@ -1,0 +1,211 @@
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import type { TaskDatabase } from "../db/queries.ts";
+import { board } from "../db/schema/board.ts";
+import { userRestriction } from "../db/schema/operations.ts";
+import { boardAiUsage, boardPlan } from "../db/schema/plan.ts";
+import type { Actor } from "../tasks/identity.ts";
+import { bad, fields, forbidden, type Input } from "../tasks/validation.ts";
+import {
+  isPlanId,
+  jstMonth,
+  planCatalog,
+  planList,
+  resolveBoardPlan,
+  type BoardPlan,
+  type PlanId,
+  type PlanLimits,
+} from "./policy.ts";
+
+export type BoardUsage = Readonly<{
+  attachmentStorageBytes: number;
+  monthlyAiCalls: number;
+  monthlyAiCallsMonth: string;
+  activeSchedules: number;
+  activeAgents: number;
+}>;
+
+export type BoardPlanOverview = Readonly<{
+  plan: BoardPlan;
+  usage: BoardUsage;
+  updatedAt: string | null;
+  plans: typeof planList;
+}>;
+
+// SQL expressions derived from planCatalog (SSOT) so atomic INSERT/UPDATE guards
+// always evaluate against the board's live plan, even across concurrent changes.
+// Always bind scalar boardId (never an unqualified column reference) so correlated
+// subqueries against tables that also have an `id` or `board_id` column cannot shadow it.
+export function boardPlanLimitSql(
+  boardId: string,
+  field: keyof PlanLimits,
+): SQL<number> {
+  const freeLimit = planCatalog.free.limits[field]!;
+  const proLimit = planCatalog.pro.limits[field]!;
+  return sql<number>`CASE coalesce((SELECT plan_id FROM board_plan WHERE board_id = ${boardId}), 'free') WHEN 'pro' THEN ${proLimit} ELSE ${freeLimit} END`;
+}
+
+// Matches listSchedules(enabled = true): counts schedules whose latest revision is enabled.
+export function activeScheduleCountSql(boardId: string): SQL<number> {
+  return sql<number>`(
+    SELECT count(*)
+    FROM schedule AS s
+    JOIN schedule_revision AS latest ON latest.schedule_id = s.id
+    WHERE s.board_id = ${boardId}
+      AND latest.enabled = 1
+      AND latest.effective_at = (
+        SELECT max(r.effective_at)
+        FROM schedule_revision AS r
+        WHERE r.schedule_id = s.id
+      )
+  )`;
+}
+
+// Matches active agent listing: excludes soft-deleted agents (disabled_at IS NOT NULL).
+export function activeAgentCountSql(boardId: string): SQL<number> {
+  return sql<number>`(
+    SELECT count(*)
+    FROM agent AS a
+    WHERE a.board_id = ${boardId}
+      AND a.disabled_at IS NULL
+  )`;
+}
+
+export async function getBoardPlan(
+  db: TaskDatabase,
+  boardId: string,
+): Promise<BoardPlan> {
+  const [row] = await db
+    .select({ planId: boardPlan.planId })
+    .from(boardPlan)
+    .where(eq(boardPlan.boardId, boardId));
+  return resolveBoardPlan(row?.planId ?? "free");
+}
+
+export async function boardPlanOverview(
+  db: TaskDatabase,
+  boardId: string,
+  now = new Date(),
+): Promise<BoardPlanOverview> {
+  const month = jstMonth(now);
+  const [row] = await db
+    .select({
+      planId: sql<string>`coalesce((SELECT plan_id FROM board_plan WHERE board_id = ${boardId}), 'free')`,
+      updatedAt: sql<number | null>`(SELECT updated_at FROM board_plan WHERE board_id = ${boardId})`,
+      attachmentStorageBytes: sql<number>`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${boardId})`,
+      monthlyAiCalls: sql<number>`coalesce((SELECT used_count FROM board_ai_usage WHERE board_id = ${boardId} AND month = ${month}), 0)`,
+      activeSchedules: activeScheduleCountSql(boardId),
+      activeAgents: activeAgentCountSql(boardId),
+    })
+    .from(board)
+    .where(eq(board.id, boardId));
+  const planId: PlanId = row && isPlanId(row.planId) ? row.planId : "free";
+  return {
+    plan: resolveBoardPlan(planId),
+    usage: {
+      attachmentStorageBytes: Number(row?.attachmentStorageBytes ?? 0),
+      monthlyAiCalls: Number(row?.monthlyAiCalls ?? 0),
+      monthlyAiCallsMonth: month,
+      activeSchedules: Number(row?.activeSchedules ?? 0),
+      activeAgents: Number(row?.activeAgents ?? 0),
+    },
+    updatedAt:
+      row?.updatedAt != null ? new Date(Number(row.updatedAt)).toISOString() : null,
+    plans: planList,
+  };
+}
+
+export async function updateBoardPlan(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  now = new Date(),
+): Promise<BoardPlanOverview> {
+  if (!actor.userId) forbidden();
+  fields(input, "planId", "boardId");
+  if (input.boardId !== undefined && input.boardId !== actor.boardId) forbidden();
+  if (!isPlanId(input.planId)) bad("有効なプランを選択してください。");
+  const planId = input.planId;
+  const [saved] = await db
+    .insert(boardPlan)
+    .select(
+      db
+        .select({
+          boardId: board.id,
+          planId: sql<PlanId>`${planId}`.as("plan_id"),
+          updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+        })
+        .from(board)
+        .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+        .where(
+          and(
+            eq(board.id, actor.boardId),
+            eq(board.ownerId, actor.userId),
+            isNull(userRestriction.userId),
+          ),
+        ),
+    )
+    .onConflictDoUpdate({
+      target: boardPlan.boardId,
+      set: { planId, updatedAt: now },
+    })
+    .returning({ planId: boardPlan.planId });
+  if (!saved) forbidden();
+  return boardPlanOverview(db, actor.boardId, now);
+}
+
+// Atomically reserves one monthly AI call against the board's live plan limit.
+// Returns { ok: false } without modifying the counter when at or above the limit.
+export async function reserveAiCall(
+  db: TaskDatabase,
+  boardId: string,
+  now = new Date(),
+  planOverride?: BoardPlan,
+): Promise<{ ok: boolean; month: string }> {
+  const month = jstMonth(now);
+  if (planOverride && planOverride.monthlyAiCallsLimit === null) {
+    return { ok: true, month };
+  }
+  const limitSql =
+    planOverride !== undefined
+      ? sql<number>`${planOverride.monthlyAiCallsLimit}`
+      : boardPlanLimitSql(boardId, "monthlyAiCallsLimit");
+  const [reserved] = await db
+    .insert(boardAiUsage)
+    .select(
+      db
+        .select({
+          boardId: board.id,
+          month: sql<string>`${month}`.as("month"),
+          usedCount: sql<number>`1`.as("used_count"),
+          updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+        })
+        .from(board)
+        .where(and(eq(board.id, boardId), sql`1 <= ${limitSql}`)),
+    )
+    .onConflictDoUpdate({
+      target: [boardAiUsage.boardId, boardAiUsage.month],
+      set: {
+        usedCount: sql`${boardAiUsage.usedCount} + 1`,
+        updatedAt: now,
+      },
+      setWhere: sql`${boardAiUsage.usedCount} < ${limitSql}`,
+    })
+    .returning({ usedCount: boardAiUsage.usedCount });
+  return { ok: Boolean(reserved), month };
+}
+
+// Refunds a previously reserved AI call when the upstream model fails before answering.
+export async function releaseAiCall(
+  db: TaskDatabase,
+  boardId: string,
+  month: string,
+  now = new Date(),
+): Promise<void> {
+  await db
+    .update(boardAiUsage)
+    .set({
+      usedCount: sql`CASE WHEN ${boardAiUsage.usedCount} > 0 THEN ${boardAiUsage.usedCount} - 1 ELSE 0 END`,
+      updatedAt: now,
+    })
+    .where(and(eq(boardAiUsage.boardId, boardId), eq(boardAiUsage.month, month)));
+}

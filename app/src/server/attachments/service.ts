@@ -8,7 +8,8 @@ import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
 import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
-import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
+import { allowsAttachmentStorageChange, type BoardPlan } from "../plans/policy.ts";
+import { boardPlanLimitSql, getBoardPlan } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
 import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
@@ -57,7 +58,7 @@ export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: str
   const request = new Request("https://taka.invalid/artifact", { method: "POST",
     headers: { "x-attachment-name": encodeURIComponent(name), "content-type": mediaForName(name) },
     body: new Uint8Array(bytes) });
-  return saveAttachment(db, actor, taskId, request, bucket, resolveBoardPlan(), version);
+  return saveAttachment(db, actor, taskId, request, bucket, undefined, version);
 }
 
 export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null, artifactsOnly = false) {
@@ -79,7 +80,7 @@ export async function saveAttachment(
   taskId: string,
   request: Request,
   bucket: AttachmentBucket,
-  plan: BoardPlan = resolveBoardPlan(),
+  plan?: BoardPlan,
   version?: number,
 ) {
   if (actor.agentId && version === undefined) forbidden();
@@ -133,11 +134,14 @@ export async function saveAttachment(
   const notice = request.headers.get("X-Attachment-Policy");
   if (actor.userId && (notice !== (deleteOnly ? "delete-only-v1" : null) || (deleteOnly && !shared)))
     throw new TaskError(409, "添付の共有方法が変わりました。再読み込みして内容を確認してください。");
-  const limit = plan.attachmentStorageLimitBytes;
-  const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。");
-  if (!allowsAttachmentStorageChange(plan, 0, size)) throw quotaError();
+  const activePlan = plan ?? await getBoardPlan(db, actor.boardId);
+  const limit = activePlan.attachmentStorageLimitBytes;
+  const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。不要な添付を削除するか、アカウント設定からプランを変更してください。");
+  const [usage] = await db.select({ used: sql<number>`coalesce(sum(${files.size}), 0)` })
+    .from(files).where(eq(files.boardId, actor.boardId));
+  if (!allowsAttachmentStorageChange(activePlan, Number(usage?.used ?? 0), size)) throw quotaError();
   // The capacity predicate is evaluated in the same INSERT as the write, so independent
-  // concurrent uploads cannot both claim the same remaining capacity once configured.
+  // concurrent uploads or concurrent downgrades cannot exceed the live board plan limit.
   const id = retryId ?? randomUUID();
   const { key, sha256 } = await stageObject(db, bucket, bytes);
   const [stored] = await db.insert(files).select(
@@ -162,8 +166,10 @@ export async function saveAttachment(
       eq(task.boardId, actor.boardId),
       access(actor, taskId, version),
       sql`NOT EXISTS (SELECT 1 FROM retired_attachment WHERE id = ${id})`,
-      limit === null ? undefined :
-        sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) <= ${limit - size}`,
+      plan !== undefined
+        ? (limit === null ? undefined :
+          sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) <= ${limit - size}`)
+        : sql`(SELECT coalesce(sum(size), 0) FROM task_attachment WHERE board_id = ${actor.boardId}) + ${size} <= ${boardPlanLimitSql(actor.boardId, "attachmentStorageLimitBytes")}`,
     )),
   ).onConflictDoNothing({ target: files.id }).returning(metadata);
   if (!stored) {

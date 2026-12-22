@@ -3,6 +3,7 @@ import ConsentPanel from "../../consent/panel";
 import { and, eq, isNull } from "drizzle-orm";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { agent } from "@/server/db/schema/board";
+import { getBoardPlan } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
 import { approval, authorization } from "@/server/oauth/protocol";
 import { loginId } from "@/lib/login-id";
@@ -43,10 +44,15 @@ export default async function Authorize({
       />
     );
   const owner = await resolveActor(db, null, async () => session.user.id);
-  const choices = await db
-    .select({ id: agent.id, name: agent.name })
-    .from(agent)
-    .where(and(eq(agent.boardId, owner.boardId), isNull(agent.disabledAt)));
+  const [choices, plan] = await Promise.all([
+    db
+      .select({ id: agent.id, name: agent.name })
+      .from(agent)
+      .where(and(eq(agent.boardId, owner.boardId), isNull(agent.disabledAt))),
+    getBoardPlan(db, owner.boardId),
+  ]);
+  const canCreateAgent =
+    plan.activeAgentLimit === null || choices.length < plan.activeAgentLimit;
   const time = String(Date.now()),
     query = params.toString();
   return (
@@ -88,9 +94,20 @@ export default async function Authorize({
                 {a.name}（{a.id.slice(0, 8)}）
               </option>
             ))}
-            <option value="new">新しいエージェントを作成</option>
+            <option value="new" disabled={!canCreateAgent}>
+              {canCreateAgent
+                ? "新しいエージェントを作成"
+                : "新しいエージェントを作成（上限に達しています）"}
+            </option>
           </select>
         </label>
+        {!canCreateAgent && (
+          <p role="note">
+            現在のプラン（{plan.name}）の有効な AI エージェント上限（
+            {plan.activeAgentLimit}体）に達しています。既存のエージェントを選ぶか、
+            <a href="/account">アカウント設定</a>からプランを変更してください。
+          </p>
+        )}
         <p>
           同じエージェントの以前の OAuth 接続は置き換わります。許可は最長 30
           日間有効で、AI エージェント管理から解除できます。

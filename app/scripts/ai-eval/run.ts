@@ -38,7 +38,7 @@ async function seed(sqlite: DatabaseSync) {
 export function guardWrites(sqlite: DatabaseSync, denied: () => void) {
   const writes = [constants.SQLITE_INSERT, constants.SQLITE_UPDATE, constants.SQLITE_DELETE];
   sqlite.setAuthorizer((action, table) => {
-    if (writes.includes(action) && table !== "daily_stat") {
+    if (writes.includes(action) && table !== "daily_stat" && table !== "board_ai_usage") {
       denied();
       return constants.SQLITE_DENY;
     }

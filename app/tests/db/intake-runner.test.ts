@@ -125,8 +125,14 @@ test("intake does not overlook a tie outside the first 32 agent names", async (t
   const f = await fixture(); t.after(() => f.sqlite.close());
   await f.allow();
   const request = await f.request();
-  for (let i = 0; i < 30; i++) await f.register("agent-" + i);
-  const last = await f.register("zz-last");
+  const insertAgent = (name: string) => {
+    const id = crypto.randomUUID();
+    f.sqlite.prepare("INSERT INTO agent(id,board_id,name,created_at) VALUES (?,?,?,?)")
+      .run(id, f.owner.boardId, name, Date.now());
+    return activeAgent(f.db, id);
+  };
+  for (let i = 0; i < 30; i++) await insertAgent("agent-" + i);
+  const last = await insertAgent("zz-last");
   for (const who of [f.runner, last]) {
     await f.completed(who); await f.completed(who);
   }

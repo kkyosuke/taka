@@ -557,3 +557,140 @@ main:has(.legal-form) {
 @media (max-width:800px) and (pointer:coarse) {
   :root { -webkit-tap-highlight-color: transparent; }
 }
+
+.board-plan {
+  display: grid;
+  gap: 12px;
+}
+.board-plan p {
+  margin: 0;
+}
+.board-plan .plan-lead,
+.board-plan .plan-note {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.plan-usage {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f8fbff;
+  display: grid;
+  gap: 8px;
+}
+.plan-usage-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+.plan-usage-row dt {
+  color: var(--muted);
+}
+.plan-usage-row dd {
+  margin: 0;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-over {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #a62619;
+  background: #feeceb;
+}
+.board-plan .plan-form {
+  margin-top: 0;
+  gap: 12px;
+}
+.plan-choices {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.plan-choices legend {
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.plan-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  cursor: pointer;
+  font-weight: 400;
+}
+.plan-option.selected {
+  border-color: var(--blue);
+  background: #f5f9ff;
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.board-plan input[type="radio"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin: 2px 0 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--blue);
+}
+.plan-option-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.plan-option-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.plan-option-body small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.plan-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0e44a8;
+  background: #e5efff;
+}
+.plan-specs {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.plan-specs li {
+  display: inline;
+  padding: 0;
+  border: 0;
+}
+

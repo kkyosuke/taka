@@ -1316,8 +1316,18 @@ function openHayate(orb = null) {
       if (ticket === generation && dialog.open) {
         field.value = text;
         syncSubmit();
-        answer.textContent = preparing ? "画像を読み込めませんでした。選び直してください。"
-          : "回答を取得できませんでした。もう一度お試しください。";
+        answer.textContent = preparing
+          ? "画像を読み込めませんでした。選び直してください。"
+          : error?.status === 429 && error.message
+            ? error.message
+            : "回答を取得できませんでした。もう一度お試しください。";
+        if (!preparing && error?.status === 429) {
+          const link = document.createElement("a");
+          link.href = "#account";
+          link.className = "hayate-plan-link";
+          link.textContent = "アカウント設定でプランを確認する";
+          answer.append(" ", link);
+        }
         if (error?.receipt) {
           const code = document.createElement("small");
           code.textContent = "お問い合わせ番号　" + error.receipt;
