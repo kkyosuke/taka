@@ -111,11 +111,14 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
     await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await card.screenshot({ path: evidence + "/mobile-390-paused.png", animations: "disabled" });
   }
+  const hint = attachments.locator(".attachment-hint");
+  await expect(hint).toBeHidden();
   const file = attachments.getByLabel("ファイルを選ぶ");
   await file.setInputFiles({ name: "検証用メモ.html", mimeType: "text/html", buffer: Buffer.from("<p>合成の資料</p>") });
   const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
   await expect(attachments.locator(".attachment-hint")).toContainText(deleteOnly ? "最大 512 KiB" : "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます");
   await expect(attachments.locator(".attachment-hint")).toBeVisible();
+  if (evidence) await attachments.screenshot({ path: evidence + "/pending-390.png" });
   // The work refresh redraws details but must keep the selected file and handler.
   await restart.click();
   await expect(pause).toBeVisible();
@@ -138,6 +141,23 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   await expect(attachments.locator(".detail-utility-affordance")).toBeHidden();
   await expect(duplicate.locator(".detail-utility-affordance")).toBeHidden();
   await expect(pause).toBeVisible();
-  await expect(attachments.locator(".attachment-hint")).toBeVisible();
+  await expect(hint).toBeHidden();
+  if (evidence) await attachments.screenshot({ path: evidence + "/files-pc.png" });
+  await file.setInputFiles({ name: "追加資料.html", mimeType: "text/html", buffer: Buffer.from("<p>架空の資料</p>") });
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("PNG・JPEG・静的 HTML · 最大 512 KiB");
+  const confirm = attachments.getByRole("button", {name:deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する"});
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toHaveAccessibleDescription(/最大 512 KiB/);
+  if (!deleteOnly) await expect(hint).toContainText("担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
+  if (evidence) await attachments.screenshot({ path: evidence + "/pending-pc.png" });
+  await attachments.getByRole("button", {name:"選択を解除"}).click();
+  await expect(hint).toBeHidden();
+  await expect(confirm).toBeHidden();
+  await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
+  await file.setInputFiles({ name:"制限確認.png", mimeType:"image/png", buffer:Buffer.alloc(512*1024+1) });
+  await confirm.click();
+  await expect(attachments.getByRole("alert")).toContainText("512 KiB 以下");
+  await expect(attachments.locator(".detail-utility-count")).toHaveText("1件");
   await expect(duplicate.getByText("まとまっているタスクはありません。")).toBeVisible();
 });
