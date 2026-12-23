@@ -15,8 +15,9 @@ import { spawnSync } from "node:child_process";
 import { parse } from "yaml";
 
 const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
-const suites = ["checks", "mutations", "e2e"];
-const runChecks = "github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check'";
+const suites = ["checks", "mutations", "e2e", "e2e_pr"];
+const runChecks =
+  "github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')";
 
 test("同一 PR の更新と連続 push で検証を置き換え、手動実行・再実行・反映は分離する", () => {
   // A workflow-wide cancellation could interrupt Pulumi or a D1 migration.
@@ -25,31 +26,34 @@ test("同一 PR の更新と連続 push で検証を置き換え、手動実行�
     group: "taka-run-${{ " + pr + " && github.ref || github.run_id }}",
     "cancel-in-progress": "${{ " + pr + " }}",
   });
-  assert.deepEqual(flow.on.push.branches, ["main"]);
+  assert.deepEqual(flow.on.push, { branches: ["main"], tags: ["v*"] });
   const scope = "${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}";
   for (const name of ["plan", ...suites]) {
     const shard = name === "e2e" ? "${{ matrix.shard }}-" : "";
+    const key = name === "e2e_pr" ? "e2e-pr" : name;
     assert.deepEqual(flow.jobs[name].concurrency, {
-      group: `taka-${name}-${shard}${scope}`,
+      group: `taka-${key}-${shard}${scope}`,
       "cancel-in-progress": true,
     });
   }
 });
 
-test("plan の後に対象の検証を並列で開始し、E2E は全シャードを実行する", () => {
-  const { plan, checks, mutations, e2e } = flow.jobs;
+test("plan の後に対象の検証を並列で開始し、PR は簡易・main は全件を実行する", () => {
+  const { plan, checks, mutations, e2e, e2e_pr } = flow.jobs;
   assert.equal(plan.if, runChecks);
   assert.equal(plan.steps[0].with["fetch-depth"], 0);
   assert.equal(plan.steps[0].with["persist-credentials"], false);
   assert.equal(plan.steps.at(-1).env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
   assert.equal(plan.steps.at(-1).run, "node infra/ci-scope.ts");
   assert.equal(plan.outputs.scope, "${{ steps.scope.outputs.scope }}");
+  assert.equal(plan.outputs.specs, "${{ steps.scope.outputs.specs }}");
   assert.doesNotMatch(JSON.stringify(plan), /secrets\./);
   assert.equal(checks.if, "needs.plan.outputs.scope != 'docs'");
-  assert.equal(mutations.if, checks.if + " && needs.plan.outputs.scope != 'playwright'");
-  assert.equal(e2e.if, checks.if + " && needs.plan.outputs.scope != 'no-browser'");
+  assert.equal(e2e_pr.if, "needs.plan.outputs.scope == 'pr-specs'");
+  assert.equal(mutations.if, "needs.plan.outputs.scope == 'full'");
+  assert.equal(e2e.if, "needs.plan.outputs.scope == 'full'");
   assert.deepEqual(checks.steps.find((step: { run?: string }) => step.run?.includes("--grep @api")), {
-    if: "needs.plan.outputs.scope == 'no-browser'",
+    if: "needs.plan.outputs.scope != 'full'",
     run: "bun run test:e2e --grep @api",
   });
   for (const name of suites) {
@@ -64,43 +68,61 @@ test("plan の後に対象の検証を並列で開始し、E2E は全シャー�
     "fail-fast": false,
     matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
   });
-  const cache = e2e.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/cache@"));
-  assert.ok(cache);
-  assert.match(cache.uses, /^actions\/cache@[0-9a-f]{40}$/);
-  assert.equal(cache.with.path, "~/.cache/ms-playwright");
+  for (const browserJob of [e2e, e2e_pr]) {
+    const cache = browserJob.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/cache@"));
+    assert.ok(cache);
+    assert.match(cache.uses, /^actions\/cache@[0-9a-f]{40}$/);
+    assert.equal(cache.with.path, "~/.cache/ms-playwright");
+  }
   assert.equal(e2e.steps.at(-3).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
+  assert.equal(e2e_pr.steps.at(-3).env.CHANGED_SPECS, "${{ needs.plan.outputs.specs }}");
+  assert.match(e2e_pr.steps.at(-3).run, /bun run test:e2e "\$\{specs\[@\]\}"/);
 });
 
-test("必須の verify は PR で明示したスキップだけを認め、失敗・中断を見逃さない", () => {
+test("必須の verify は PR の簡易計画だけを認め、main・失敗・中断を見逃さない", () => {
   const { verify } = flow.jobs;
   assert.deepEqual(verify.needs, ["plan", ...suites]);
-  assert.equal(verify.if, `always() && (${runChecks})`);
+  assert.equal(verify.if.trim().replace(/\s+/g, " "), `always() && ${runChecks}`);
   assert.equal(verify.steps.length, 1);
   const [gate] = verify.steps;
   assert.equal(gate.if, undefined);
   assert.deepEqual(gate.env, {
     PLAN: "${{ needs.plan.result }}",
     SCOPE: "${{ needs.plan.outputs.scope }}",
+    SPECS: "${{ needs.plan.outputs.specs }}",
     CHECKS: "${{ needs.checks.result }}",
     MUTATIONS: "${{ needs.mutations.result }}",
     E2E: "${{ needs.e2e.result }}",
+    E2E_PR: "${{ needs.e2e_pr.result }}",
   });
-  const success = { PLAN: "success", CHECKS: "success", MUTATIONS: "success", E2E: "success" };
+  const base = {
+    PLAN: "success",
+    CHECKS: "success",
+    MUTATIONS: "success",
+    E2E: "success",
+    E2E_PR: "skipped",
+    SPECS: "",
+  };
   function run(results: Record<string, string>, event = "pull_request") {
     const env = { GITHUB_EVENT_NAME: event, ...results };
     return spawnSync("bash", ["-e", "-c", gate.run], { env }).status;
   }
-  for (const SCOPE of ["", "unknown"]) assert.equal(run({ ...success, SCOPE }), 1);
+  for (const SCOPE of ["", "unknown"]) assert.equal(run({ ...base, SCOPE }), 1);
+  // pr-specs without non-empty SPECS must fail.
+  assert.equal(
+    run({ ...base, SCOPE: "pr-specs", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "" }),
+    1,
+  );
   for (const expected of [
-    { ...success, SCOPE: "full" },
-    { ...success, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped" },
-    { ...success, SCOPE: "playwright", MUTATIONS: "skipped" },
-    { ...success, SCOPE: "no-browser", E2E: "skipped" },
+    { ...base, SCOPE: "full" },
+    { ...base, SCOPE: "docs", CHECKS: "skipped", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
+    { ...base, SCOPE: "pr-fast", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "skipped" },
+    { ...base, SCOPE: "pr-specs", CHECKS: "success", MUTATIONS: "skipped", E2E: "skipped", E2E_PR: "success", SPECS: "tests/legal.spec.ts" },
   ]) {
-    assert.equal(run(expected), 0);
+    assert.equal(run(expected), 0, expected.SCOPE);
     for (const event of ["push", "workflow_dispatch"])
       assert.equal(run(expected, event), expected.SCOPE === "full" ? 0 : 1);
-    for (const name of Object.keys(success) as (keyof typeof success)[]) {
+    for (const name of ["PLAN", "CHECKS", "MUTATIONS", "E2E", "E2E_PR"] as const) {
       for (const result of ["failure", "cancelled", "skipped", "success", ""]) {
         if (result !== expected[name])
           assert.equal(run({ ...expected, [name]: result }), 1, `${expected.SCOPE} ${name}=${result}`);
@@ -109,23 +131,25 @@ test("必須の verify は PR で明示したスキップだけを認め、失�
   }
 });
 
-test("検証済みの配布物だけを復元し、dev と prd は同じ ID で再ビルドしない", (t) => {
+test("検証済みの配布物だけを復元し、dev と prd は同じ検証済み成果物を再ビルドせず使う", (t) => {
   const { checks, verify, deploy, deploy_prd } = flow.jobs;
   const [pack, upload] = checks.steps.slice(-2);
   assert.equal(checks.steps.at(-3).run, "bash infra/test-preview.sh");
   assert.equal(checks.steps.at(-5).run, "bun run --cwd app build:worker && bun run --cwd app test:worker");
   assert.equal(upload.id, "bundle");
-  assert.equal(upload.if, "github.event_name != 'pull_request'");
+  assert.equal(upload.if, "needs.plan.outputs.scope == 'full' && github.event_name != 'pull_request'");
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/);
   assert.equal(upload.with.name, "release-${{ github.sha }}-${{ github.run_attempt }}");
+  assert.equal(upload.with["retention-days"], 30);
   assert.equal(pack.id, "pack");
+  assert.equal(pack.if, "needs.plan.outputs.scope == 'full'");
   assert.equal(pack.run, "bash infra/ci/bundle.sh pack");
   assert.equal(upload.with.path, "${{ steps.pack.outputs.path }}");
   assert.equal(upload.with["if-no-files-found"], "error");
   assert.equal(checks.outputs.artifact, "${{ steps.bundle.outputs.artifact-id }}");
   assert.equal(verify.outputs.artifact, "${{ needs.checks.outputs.artifact }}");
-  assert.deepEqual(deploy.steps, deploy_prd.steps);
-  assert.doesNotMatch(JSON.stringify(deploy.steps), /\bbuild\b|test:worker/);
+  for (const job of [deploy, deploy_prd])
+    assert.doesNotMatch(JSON.stringify(job.steps), /\bbuild\b|test:worker/);
   const [guard, download, install, unpack] = deploy.steps.slice(4, 8);
   assert.equal(install.if, "vars.TAKA_RELEASE_RECIPIENT != ''");
   assert.equal(unpack.run, "bash infra/ci/bundle.sh restore");
@@ -138,6 +162,25 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
     "artifact-ids": id, "digest-mismatch": "error", "merge-multiple": true, path: "${{ runner.temp }}",
   });
 
+  // prd restores the verified main artifact from the releasable run by run-id + artifact-ids.
+  const [prdGuard, prdDownload, prdInstall, prdUnpack] = deploy_prd.steps.slice(4, 8);
+  assert.equal(prdGuard.env.ARTIFACT_ID, "${{ needs.release_tag.outputs.artifact }}");
+  assert.equal(prdGuard.env.RUN_ID, "${{ needs.release_tag.outputs.run_id }}");
+  assert.equal(prdGuard.env.RUN_NUMBER, "${{ needs.release_tag.outputs.run_number }}");
+  assert.equal(prdGuard.env.RELEASE_VERSION, "${{ needs.release_tag.outputs.version }}");
+  assert.match(prdDownload.uses, /^actions\/download-artifact@[0-9a-f]{40}$/);
+  assert.deepEqual(prdDownload.with, {
+    "github-token": "${{ github.token }}",
+    "run-id": "${{ needs.release_tag.outputs.run_id }}",
+    "artifact-ids": "${{ needs.release_tag.outputs.artifact }}",
+    "digest-mismatch": "error",
+    "merge-multiple": true,
+    path: "${{ runner.temp }}",
+  });
+  assert.equal(prdInstall.if, "vars.TAKA_RELEASE_RECIPIENT != ''");
+  assert.equal(prdUnpack.run, "bash infra/ci/bundle.sh restore");
+  assert.equal(prdUnpack.env.TAKA_RELEASE_IDENTITY, unpack.env.TAKA_RELEASE_IDENTITY);
+
   const dir = mkdtempSync(join(tmpdir(), "taka-bundle-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, "source"), dest = join(dir, "dest");
@@ -148,10 +191,18 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
     cpSync("../app/scripts/deployment-release.mjs", join(cwd, "app/scripts/deployment-release.mjs"));
     cpSync("ci/bundle.sh", join(cwd, "infra/ci/bundle.sh"));
   }
-  const run = (cmd: string, cwd: string, ARTIFACT_ID = "", GITHUB_RUN_NUMBER = "19", GITHUB_SHA = "a".repeat(40)) =>
+  const run = (
+    cmd: string,
+    cwd: string,
+    ARTIFACT_ID = "",
+    GITHUB_RUN_NUMBER = "19",
+    GITHUB_SHA = "a".repeat(40),
+    extra: Record<string, string> = {},
+  ) =>
     spawnSync("bash", ["-e", "-c", cmd], { cwd, env: {
       PATH: process.env.PATH, RUNNER_TEMP: dir, ARTIFACT_ID,
       GITHUB_ACTIONS: "true", GITHUB_OUTPUT: join(dir, "output"), GITHUB_SHA, GITHUB_RUN_NUMBER,
+      ...extra,
     } }).status;
   for (const invalid of ["", "0", "12,34"]) assert.equal(run(guard.run, dest, invalid), 1);
   assert.equal(run(guard.run, dest, "123"), 0);
@@ -171,7 +222,9 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
   assert.equal(readFileSync(join(dir, "output"), "utf8"), "path=" + join(dir, "release.tar") + "\n");
   assert.notEqual(run(unpack.run, dest, "", "18"), 0);
   assert.notEqual(run(unpack.run, dest, "", "19", "b".repeat(40)), 0);
-  assert.equal(run(unpack.run, dest), 0);
+  // Cross-run restore succeeds when TAKA_RELEASE_RUN_NUMBER matches the main build run number.
+  assert.equal(run(unpack.run, dest, "", "999", "a".repeat(40), { TAKA_RELEASE_RUN_NUMBER: "19" }), 0);
+  assert.notEqual(run(unpack.run, dest, "", "19", "a".repeat(40), { TAKA_RELEASE_RUN_NUMBER: "20" }), 0);
   for (const file of files) assert.equal(readFileSync(join(dest, file), "utf8"), file);
   const restored = readdirSync(dest, { recursive: true, withFileTypes: true });
   assert.equal(restored.filter(entry => entry.isFile()).length, files.length + 3);
@@ -180,14 +233,14 @@ test("検証済みの配布物だけを復元し、dev と prd は同じ ID で�
   assert.notEqual(run(pack.run, source), 0);
 });
 
-test("main の dev 反映成功後だけ本番に自動反映し、停止時も手動実行を維持する", () => {
-  const { verify, deploy } = flow.jobs;
+test("main はフルテストと dev 反映後に releasable を記録し、prd は SemVer タグ起点でのみ反映する", () => {
+  const { verify, deploy, releasable, release_tag, deploy_prd } = flow.jobs;
   assert.ok("pull_request" in flow.on);
   assert.equal(flow.on.workflow_dispatch.inputs.action.default, "preview");
-  assert.doesNotMatch(JSON.stringify(verify), /secrets\./);
+  assert.doesNotMatch(JSON.stringify([verify, releasable, release_tag]), /secrets\./);
   assert.equal(
     flow.jobs.release_head.if.trim().replace(/\s+/g, " "),
-    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.action == 'preview' || inputs.action == 'up') && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main')))",
+    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch' && (inputs.action == 'preview' || inputs.action == 'up')) || (inputs.target == 'prd' && github.ref == 'refs/heads/main' && inputs.action == 'preview')))",
   );
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
   assert.equal(deploy.environment, target);
@@ -203,17 +256,45 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
     release.env.WHITELIST_IPS,
     "${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}",
   );
-  const prod = flow.jobs.deploy_prd;
-  assert.deepEqual(prod.needs, ["verify", "deploy"]);
+
+  // main push records releasable only after verify + dev deploy succeeded.
+  assert.deepEqual(releasable.needs, ["verify", "deploy"]);
   assert.equal(
-    prod.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && (vars.TAKA_AUTO_DEPLOY_PRD == '' || vars.TAKA_AUTO_DEPLOY_PRD == 'true')",
+    releasable.if.trim().replace(/\s+/g, " "),
+    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true'",
   );
-  assert.equal(prod.environment, "prd");
-  assert.equal(prod.env.TARGET, "prd");
-  assert.equal(prod.concurrency.group, "taka-prd");
-  assert.equal(prod.concurrency["cancel-in-progress"], false);
-  assert.deepEqual(prod.steps, deploy.steps);
+
+  // prd deploys only via verified v* SemVer tags (auto-deploy on main is removed).
+  assert.doesNotMatch(JSON.stringify(flow), /TAKA_AUTO_DEPLOY_PRD/);
+  assert.equal(
+    release_tag.if.trim().replace(/\s+/g, " "),
+    "(github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) || (github.event_name == 'workflow_dispatch' && inputs.target == 'prd' && (inputs.action == 'preview' || inputs.action == 'up') && github.ref_type == 'tag' && startsWith(github.ref_name, 'v'))",
+  );
+  assert.deepEqual(release_tag.permissions, { contents: "read", checks: "read", actions: "read" });
+  assert.equal(release_tag.steps.at(-1).run, "node infra/ci/release-tag.mjs");
+
+  assert.equal(deploy_prd.needs, "release_tag");
+  assert.equal(deploy_prd.if, "needs.release_tag.result == 'success'");
+  assert.deepEqual(deploy_prd.permissions, { contents: "read", actions: "read" });
+  assert.equal(deploy_prd.environment, "prd");
+  assert.deepEqual(deploy_prd.env, {
+    TARGET: "prd",
+    TAKA_RELEASE_RUN_NUMBER: "${{ needs.release_tag.outputs.run_number }}",
+    TAKA_RELEASE_VERSION: "${{ needs.release_tag.outputs.version }}",
+  });
+  assert.equal(deploy_prd.concurrency.group, "taka-prd");
+  assert.equal(deploy_prd.concurrency["cancel-in-progress"], false);
+  const [latestStep, prdRelease] = deploy_prd.steps.slice(-2);
+  assert.equal(latestStep.id, "latest");
+  assert.equal(latestStep.run, "node infra/ci/release-tag.mjs --check-latest");
+  assert.equal(prdRelease.id, "release");
+  assert.equal(prdRelease.if, "steps.latest.outputs.current == 'true'");
+  assert.match(prdRelease.run, /release\.sh/);
+  assert.doesNotMatch(
+    JSON.stringify(deploy_prd.steps.slice(0, -1)).replace("secrets.TAKA_RELEASE_IDENTITY", ""),
+    /secrets\./,
+  );
+
   assert.equal(
     release.env.ACTION,
     "${{ github.event_name == 'push' && 'up' || inputs.action }}",
@@ -243,11 +324,12 @@ test("main の dev 反映成功後だけ本番に自動反映し、停止時も�
   assert.equal(release.env.TAKA_GITHUB_APP_SLUG, "${{ vars.TAKA_GITHUB_APP_SLUG }}");
   assert.equal(release.env.TAKA_GITHUB_CLIENT_SECRET, "${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}");
 });
-test("Gemini 疎通は手動かつ prd は main に限定し、デプロイと秘密情報を分離する", () => {
+
+test("Gemini 疎通は手動かつ prd は main または v* タグに限定し、デプロイと秘密情報を分離する", () => {
   const { gateway_check: check, ...others } = flow.jobs;
   assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
   assert.equal(check.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && github.ref == 'refs/heads/main'))");
+    "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && (github.ref == 'refs/heads/main' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')))))");
   assert.equal(check.environment, "${{ inputs.target }}");
   assert.equal(check.steps.length, 3);
   assert.deepEqual(check.steps.slice(0, 2), others.checks.steps.slice(0, 2));
@@ -590,8 +672,11 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
       }, { headers: { "X-TAKA-Release": process.argv[5] === "stale" ? "18:aaaaaaaaaaaaaaaa" :
         process.argv[5] === "wrong" ? "19:bbbbbbbbbbbbbbbb" : "19:aaaaaaaaaaaaaaaa" } });
       if (path === "/api/release" && process.argv[2] === "prd")
-        return Response.json({ sequence: process.argv[5] === "stale" ? 18 : 19,
-          revision: process.argv[5] === "wrong" ? "bbbbbbbbbbbbbbbb" : "aaaaaaaaaaaaaaaa" });
+        return Response.json({
+          sequence: process.argv[5] === "stale" ? 18 : 19,
+          revision: process.argv[5] === "wrong" ? "bbbbbbbbbbbbbbbb" : "aaaaaaaaaaaaaaaa",
+          ...(process.argv[6] ? { version: process.argv[6] } : {}),
+        });
       if (path === "/" && process.argv[2] === "prd") {
         return new Response(process.argv[3] === "old-site" ? "private-detail" :
           '<section id="plugins">codex plugin marketplace add kkyosuke/' +
@@ -604,14 +689,26 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
     };
     await import("./smoke.mjs");
   `;
-  function run(stack: string, code: string, mcp = 401, version = "current") {
+  function run(
+    stack: string,
+    code: string,
+    mcp = 401,
+    version = "current",
+    servedTag = "",
+    extraEnv: Record<string, string> = {},
+  ) {
     return spawnSync(
       process.execPath,
-      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp), version],
+      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp), version, servedTag],
       {
         encoding: "utf8",
-        env: { CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org", GITHUB_ACTIONS: "true",
-          GITHUB_SHA: "a".repeat(40), GITHUB_RUN_NUMBER: "19" },
+        env: {
+          CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
+          GITHUB_ACTIONS: "true",
+          GITHUB_SHA: "a".repeat(40),
+          GITHUB_RUN_NUMBER: "19",
+          ...extraEnv,
+        },
         timeout: 5000,
       },
     );
@@ -635,6 +732,21 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   }
   const prd = run("prd", "OK");
   assert.equal(prd.status, 0, prd.stderr);
+  const taggedPrd = run("prd", "OK", 401, "current", "v0.1.0", {
+    GITHUB_RUN_NUMBER: "999",
+    TAKA_RELEASE_RUN_NUMBER: "19",
+    TAKA_RELEASE_VERSION: "v0.1.0",
+  });
+  assert.equal(taggedPrd.status, 0, taggedPrd.stderr);
+  const wrongTag = run("prd", "OK", 401, "current", "v0.0.9", {
+    TAKA_RELEASE_VERSION: "v0.1.0",
+  });
+  assert.equal(wrongTag.status, 1);
+  assert.match(wrongTag.stderr, /current deployment version/);
+  const invalidTag = run("prd", "OK", 401, "current", "v0.1.0", {
+    TAKA_RELEASE_VERSION: "invalid",
+  });
+  assert.equal(invalidTag.status, 1);
   assert.match(prd.stdout, /^\/demo$/m);
   assert.match(prd.stdout, /^\/demo\.mp4$/m);
   for (const issue of ["no-player", "no-seek", "broken-video"]) {

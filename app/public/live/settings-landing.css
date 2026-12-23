@@ -436,7 +436,8 @@
 .settings-pending[data-settings-pending=account] .settings-placeholder-line { min-block-size: 58px; }
 .settings-fetch-error { margin-block: 12px; color: var(--bright, var(--ink)); }
 .settings-fetch-error .s-primary { min-block-size: 44px; }
-#settings-menu .board-version {
+#settings-menu .board-version,
+#page-settings aside .board-version {
   display:block;
   margin:0 22px 16px;
   color:var(--muted);
@@ -444,6 +445,9 @@
   line-height:1.5;
   font-variant-numeric:tabular-nums;
   overflow-wrap:anywhere;
+}
+#page-settings aside .board-version {
+  margin:10px 12px 0;
 }
 
 .profile-icon-editor { display:grid; gap:6px; padding-block:8px 12px; }

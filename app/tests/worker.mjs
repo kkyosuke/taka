@@ -106,7 +106,7 @@ test("レート制限の検証は集計期間の残りが5秒未満なら次の�
   }
 });
 
-async function worker(t, signupPolicy, stage = "prd", github, ai = false) {
+async function worker(t, signupPolicy, stage = "prd", github, ai = false, releaseVersion) {
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
@@ -213,6 +213,7 @@ export default {
           GEMINI_API_KEY: crypto.randomUUID(),
         } : {}),
         TAKA_STAGE: stage,
+        ...(releaseVersion !== undefined ? { TAKA_RELEASE_VERSION: releaseVersion } : {}),
         ...(stage === "dev" ? { WHITELIST_IPS: "192.0.2.1" } : {}),
         ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
         BETTER_AUTH_SECRET: crypto.randomUUID(),
@@ -1063,4 +1064,40 @@ test("prd の AI_LIMIT はユーザーごとに毎分 10 回まで許可し、�
   assert.match(limitedBody.error, /一時的な上限/);
   // Another user sharing the same IP is unaffected.
   assert.deepEqual(await (await ask(cookieB, 200)).json(), { answer: "Worker応答" });
+});
+
+test("prd の TAKA_RELEASE_VERSION は正規の SemVer だけを /app と /api/release に反映する", async (t) => {
+  const built = JSON.parse(readFileSync(".generated/release.json", "utf8"));
+  for (const [input, expectedTag] of [
+    ["v1.2.3", "v1.2.3"],
+    ["<script>alert(1)</script>", null],
+  ]) {
+    const { origin, check, post, received } = await worker(t, "open", "prd", undefined, false, input);
+    const release = await (await check("/api/release", 200)).json();
+    assert.deepEqual(release, built ? (expectedTag ? { ...built, version: expectedTag } : built) : null);
+    const email = expectedTag ? "ver-ok@example.org" : "ver-bad@example.org";
+    await post("email-otp/send-verification-otp", { email, type: "sign-in" });
+    const [mail] = await received(1);
+    const otp = mail.match(/確認コードは (\d{6}) です/)?.[1];
+    assert.ok(otp);
+    const login = await post("sign-in/email-otp", { email, otp });
+    const cookie = login.headers.getSetCookie().map((h) => h.split(";")[0]).join("; ");
+    const versions = await legalVersions(check, cookie);
+    await check("/api/legal", 200, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ ...versions, confirmed: ["terms", "privacy"] }),
+    });
+    const html = await (await check("/app", 200, { headers: { cookie } })).text();
+    const badges = html.match(/<small class="board-version">[^<]*<\/small>/g) ?? [];
+    assert.equal(badges.length, 2);
+    if (expectedTag) {
+      assert.deepEqual(badges, [
+        `<small class="board-version">バージョン ${expectedTag}</small>`,
+        `<small class="board-version">バージョン ${expectedTag}</small>`,
+      ]);
+    } else {
+      assert.ok(badges.every((badge) => !badge.includes("<script>")));
+    }
+  }
 });

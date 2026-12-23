@@ -1,12 +1,17 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import { deploymentRelease } from "../app/scripts/deployment-release.mjs";
+import { deploymentRelease, parseSemverTag } from "../app/scripts/deployment-release.mjs";
 
 const expectedBuild = deploymentRelease(process.env);
 if (process.env.GITHUB_ACTIONS === "true" && !expectedBuild) throw Error("Invalid deployment metadata");
 const origin = "https://" + process.env.CLOUDFLARE_CUSTOM_DOMAIN;
 const dev = process.argv[2] === "dev";
 const prd = process.argv[2] === "prd";
+const expectedVersion = prd && process.env.TAKA_RELEASE_VERSION
+  ? parseSemverTag(process.env.TAKA_RELEASE_VERSION)
+  : null;
+if (prd && process.env.TAKA_RELEASE_VERSION && !expectedVersion)
+  throw Error("Invalid deployment version");
 
 async function pluginGuide(response) {
   const html = await response.text();
@@ -41,7 +46,9 @@ async function oauthServer(response) {
 
 async function version(response) {
   const current = await response.json();
-  return current.sequence === expectedBuild.sequence && current.revision === expectedBuild.revision;
+  if (current.sequence !== expectedBuild.sequence || current.revision !== expectedBuild.revision)
+    return false;
+  return expectedVersion ? current.version === expectedVersion : current.version === undefined;
 }
 
 async function oauthResource(response) {

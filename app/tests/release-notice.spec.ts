@@ -57,8 +57,14 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
   expect(manifest.headers()["content-type"]).toContain("application/json");
   const actual = await manifest.json();
   if (actual !== null) {
-    expect(Object.keys(actual).sort()).toEqual(["revision", "sequence"]);
+    const keys = Object.keys(actual).sort();
+    expect(keys.every((key) => ["revision", "sequence", "version"].includes(key))).toBe(true);
+    expect(keys).toContain("revision");
+    expect(keys).toContain("sequence");
     expect(actual.revision).toMatch(/^[a-f0-9]{16}$/);
+    if ("version" in actual) {
+      expect(actual.version).toMatch(/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
+    }
   }
   let loaded = current;
   await markBoard(page, () => loaded);
