@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, isNull, lt, notExists, sql, type SQL } from "drizzle-orm";
 import {
   defaultInstructionHook,
-  instructionChange,
+  instructionBatch, instructionChange,
   instructionHistory,
   instructionScope,
   instructionSummaryScope,
@@ -15,7 +15,7 @@ import {
 } from "@taka/mcp/instruction-hooks";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
-import { instructionRevision as revision } from "../db/schema/instructions.ts";
+import { instructionEntry as revision, instructionRevision as log } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { task } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
@@ -23,8 +23,8 @@ import { bad, forbidden, missing, TaskError, type Input } from "./validation.ts"
 
 // The last version across all scopes and hooks is the cheap invalidation signal for MCP.
 export function instructionVersion(db: TaskDatabase, boardId: string) {
-  return db.select({ version: sql<number>`coalesce(max(${revision.version}), 0)`.as("version") })
-    .from(revision).where(eq(revision.boardId, boardId));
+  return db.select({ version: sql<number>`coalesce(max(${log.version}), 0)`.as("version") })
+    .from(log).where(eq(log.boardId, boardId));
 }
 
 export const projectInstructionVersion = sql<number>`coalesce((
@@ -63,8 +63,9 @@ function appendRevision(
   instructions: string,
   condition: SQL,
   hook: InstructionHook = defaultInstructionHook,
+  extra: string | null = null,
 ) {
-  return db.insert(revision).select(db.select({
+  return db.insert(log).select(db.select({
     boardId: board.id,
     version: sql<number>`(${instructionVersion(db, actor.boardId)}) + 1`.as("version"),
     projectId: sql<string | null>`${projectId}`.as("project_id"),
@@ -72,8 +73,9 @@ function appendRevision(
     instructions: sql<string>`${instructions}`.as("instructions"),
     createdAt: sql<Date>`${Date.now()}`.as("created_at"),
     hook: sql<string>`${hook}`.as("hook"),
+    extraHooks: sql<string | null>`${extra}`.as("extra_hooks"),
   }).from(board).where(and(eq(board.id, actor.boardId), condition)))
-    .returning({ version: revision.version });
+    .returning({ version: log.version });
 }
 
 // Run immediately after a guarded project write in the same SQLite / D1 batch.
@@ -108,7 +110,7 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
   }).from(revision).where(and(
     eq(revision.boardId, actor.boardId),
     projectId ? eq(revision.projectId, projectId) : isNull(revision.projectId),
-    sql`${revision.version} IN (SELECT max(version) FROM instruction_revision WHERE board_id = ${actor.boardId} AND ${projectId ? sql`project_id = ${projectId}` : sql`project_id IS NULL`} GROUP BY hook)`,
+    sql`(${revision.hook}, ${revision.version}) IN (SELECT hook, max(version) FROM instruction_entry WHERE board_id = ${actor.boardId} AND ${projectId ? sql`project_id = ${projectId}` : sql`project_id IS NULL`} GROUP BY hook)`,
   ));
   const stateQuery = db.select({
     version: sql<number>`(${instructionVersion(db, actor.boardId)})`.as("version"),
@@ -235,6 +237,44 @@ export async function updateInstructions(db: TaskDatabase, actor: Actor, input: 
   if (current.version !== version || current.instructions !== instructions)
     throw new TaskError(409, "ルールが更新されました。最新版を確認してください。");
   return { version, hook, changed: false };
+}
+
+// Read against the supplied global version. Recheck it and all permissions in
+// the write itself. One row holds the changed hooks with a shared author/time.
+export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, input: Input) {
+  const parsed = instructionBatch.safeParse(input);
+  if (!parsed.success) bad();
+  const { project_id, version, changes } = parsed.data;
+  const stale = () => new TaskError(409, "ルールが更新されました。最新版を確認してください。");
+  const changed: typeof changes = [];
+  for (const change of changes) {
+    const current = await getInstructions(db, actor, { project_id, hook: change.hook });
+    if (!current.can_update) forbidden();
+    if (current.version !== version) throw stale();
+    if (current.instructions !== change.instructions) changed.push(change);
+  }
+  if (!changed.length) return { version, changed: false, changed_hooks: [] };
+
+  // Keep on_claim in the primary column for project editing and old readers.
+  const first = changed.find(c => c.hook === "on_claim") ?? changed[0]!;
+  const rest = changed.filter(c => c !== first);
+  const extra = rest.length ? JSON.stringify(Object.fromEntries(rest.map(c => [c.hook, c.instructions]))) : null;
+  const { allowed, writable, validProject } = access(db, actor, project_id);
+  const guard = and(allowed, writable, validProject, sql`(${instructionVersion(db, actor.boardId)}) = ${version}`)!;
+  const record = (condition: SQL) => appendRevision(db, actor, project_id ?? null,
+    first.instructions, condition, first.hook, extra);
+  let saved;
+  if (project_id && first.hook === "on_claim") {
+    const edit = db.update(project).set({
+      defaults: sql`json_set(coalesce(${project.defaults}, '{"agentId":null,"icon":null}'), '$.instructions', ${first.instructions})`,
+    }).where(and(eq(project.boardId, actor.boardId), eq(project.id, project_id),
+      exists(db.select({ id: board.id }).from(board).where(guard))));
+    [, [saved]] = await db.batch([edit, record(sql`changes() = 1`)]);
+  } else {
+    [saved] = await record(guard);
+  }
+  if (!saved) throw stale();
+  return { ...saved, changed: true, changed_hooks: changed.map(c => c.hook) };
 }
 
 export async function listInstructionHistory(db: TaskDatabase, actor: Actor, input: Input) {

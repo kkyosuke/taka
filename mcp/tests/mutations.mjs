@@ -17,6 +17,7 @@ const cases = [
   ["指示", 'instructions.length <= projectInstructionLimit', 'instructions.length <= projectInstructionLimit + 1', "instructions.ts"],
   ["指示", 'before_version: z.int().positive()', 'before_version: z.int()', "instructions.ts"],
   ["指示", '!v.project_id || isProjectSupportedHook(v.hook ?? defaultInstructionHook)', 'true', "instructions.ts"],
+  ["指示", "tasks.updateInstructionsBatch(args)", "tasks.updateInstructionsBatch({...args, version:0})"],
   ["指示", 'tasks.updateInstructions(args)', 'tasks.updateInstructions({...args, version:0})'],
   ["指示", 'tasks.getInstructions(args)', 'tasks.getInstructions({})'],
   ["指示", 'item.isAssignee !== true || item.paused === true', 'item.isAssignee !== true'],

@@ -7,6 +7,7 @@ import { handleMcp, type TaskOperations } from "../src/server.ts";
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
 const tasks: TaskOperations = {
   getInstructions: async scope => ({...scope, version:0, instructions:"", can_update:false}),
+  updateInstructionsBatch: async args => args,
   updateInstructions: async args => args,
   instructionHistory: async args => ({...args, history:[]}),
   hasPendingReplies: async () => false,
@@ -170,6 +171,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "route_intake",
     "submit_artifact",
     "update_instructions",
+    "update_instructions_batch",
     "update_project",
     "update_schedule",
     "update_task",
@@ -786,6 +788,9 @@ test("指示の初回取得、版と対象を指定した更新、履歴、競�
   assert.equal(result.can_update, false);
   assert.match(result.common, /assigned_only=true/);
   const change = {project_id:"p", instructions:"作業内容", version:2};
+  const batch = {version:3,project_id:"p",changes:[{hook:"on_claim",instructions:"開始"},{hook:"on_resume",instructions:""}]};
+  assert.deepEqual((await call("update_instructions_batch",batch)).structuredContent,{...batch,...emptyInbox});
+  assert.equal((await call("update_instructions_batch",{...batch,changes:[...batch.changes,...batch.changes]})).isError,true);
   assert.deepEqual((await call("update_instructions",change)).structuredContent, {...change,...emptyInbox});
   assert.deepEqual((await call("update_instructions",{version:1,instructions:""})).structuredContent,
     {version:1,instructions:"",...emptyInbox});

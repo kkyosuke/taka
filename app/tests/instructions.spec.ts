@@ -252,9 +252,17 @@ for (const width of [390, 1280]) {
       }
 
       await page.goto("/app?rules#mcp/" + agent.id);
+      const batch = {project_id:project.id,version:7,changes:[
+        {hook:"on_resume",instructions:"再確認"},{hook:"on_complete",instructions:"結果を共有"},
+      ]};
+      expect((await call("update_instructions_batch",batch)).structuredContent)
+        .toMatchObject({version:8,changed_hooks:["on_resume","on_complete"]});
+      expect((await call("list_instruction_history",{project_id:project.id,hook:"on_complete"})).structuredContent)
+        .toMatchObject({history:[{version:8,instructions:"結果を共有"}]});
       await permission.uncheck();
       await expect(page.locator("#instructions-permission-status")).toHaveText("許可を取り消しました。");
-      expect((await call("update_instructions", { version: 7, instructions: "変更不可" })).isError).toBe(true);
+      expect((await call("update_instructions", { version: 8, instructions: "変更不可" })).isError).toBe(true);
+      expect((await call("update_instructions_batch",{...batch,version:8})).isError).toBe(true);
     } finally {
       await ai.close();
     }
