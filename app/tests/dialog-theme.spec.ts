@@ -106,7 +106,7 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
 test("夜の設定メニューとプロジェクト編集は配色を揃え、タグの色を保持する", async ({ page }) => {
   await setup(page, "settings-theme");
   await setDarkMode(page);
-  await page.reload();
+  await page.goto("/app");
   await page.locator("#profile").click();
   const menu = page.locator("#settings-menu");
   await surface(menu);
@@ -133,10 +133,10 @@ test("夜の設定メニューとプロジェクト編集は配色を揃え、�
 });
 
 test("夜のタスク一覧と詳細で絞り込み・担当選択・編集・まとめの配色を保つ", async ({ page }) => {
-  const { api } = await setup(page, "task-dialogs-theme");
+  const { api, origin } = await setup(page, "task-dialogs-theme");
   await setDarkMode(page);
   const created = await page.request.post("/api/tasks/requests", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: { title: "春のイベント", description: "日程を確認", requestId: crypto.randomUUID() },
   });
   expect(created.status()).toBe(201);

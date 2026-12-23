@@ -1,12 +1,12 @@
 import { capture } from "./workflow";
 import { PNG } from "pngjs";
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.125" } });
 
 test("Todoから開いた完了一覧は要約だけを見せ、短い報告も長い報告も展開できる", async ({ page }) => {
-  await login(page, "todo-list-preview@example.test");
+  await loginByAPI(page.request, "todo-list-preview@example.test");
   const api = agentClient(page, (await registerAgent(page, "案内係")).token);
   const url = "https://example.test/review/map";
   const summary = "会場マップを更新しました。";
@@ -54,7 +54,7 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
 
 test("スマホのタスク本文は1行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
-  await login(page, "mobile-list-preview@example.test");
+  await loginByAPI(page.request, "mobile-list-preview@example.test");
   const agent = await registerAgent(page, "モバイル本文の確認 AI");
   const api = agentClient(page, agent.token);
   const paragraph = "スマホの一覧で長い段落の高さを確認します。".repeat(14);
@@ -67,7 +67,6 @@ test("スマホのタスク本文は1行に収まり、展開すると本来の�
     description: "[資料](https://example.test/short)",
   }, 201);
   await page.goto("/app#tasks");
-  await page.reload();
   const card = page.locator("#list .row").filter({ has: page.getByRole("link", { name: "長い本文のタスク" }) });
   const toggle = card.getByText("本文を表示", { exact: true });
   const full = card.getByRole("link", { name: "関連資料" });

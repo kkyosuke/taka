@@ -7,44 +7,62 @@ import {
   copyFileSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
-const dir = mkdtempSync(join(tmpdir(), "taka-mutants-"));
-try {
-  mkdirSync(join(dir, "tests"));
-  function check(module, mutations) {
-    const source = readFileSync(module + ".ts", "utf8");
-    const target = join(dir, module + ".ts");
-    const tests = "tests/" + module + ".test.ts";
-    copyFileSync(tests, join(dir, tests));
-    const run = () =>
-      spawnSync(process.execPath, ["--test", tests], {
-        cwd: dir,
-        encoding: "utf8",
-      });
-    writeFileSync(target, source);
-    if (run().status !== 0) throw Error("Baseline failed");
-    for (const [from, to] of mutations) {
-      const mutant = source.replace(from, to);
-      if (mutant === source) throw Error("Missing mutation " + from);
-      writeFileSync(target, mutant);
-      const result = run();
-      if (result.status !== 1 || !result.stdout.includes("AssertionError"))
-        throw Error("Check mutant " + from);
-      console.log("Detected", from);
-    }
-  }
-  check("ci-scope", [
+import { spawn } from "node:child_process";
+
+const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
+const defaultWorkers = Math.max(
+  1,
+  Number.isInteger(requestedWorkers) && requestedWorkers > 0
+    ? requestedWorkers
+    : Math.min(availableParallelism(), 8),
+);
+
+function runNodeTest(cwd, tests) {
+  return new Promise((done) => {
+    const args = tests.length === 1
+      ? ["--test", "--test-isolation=none", tests[0]]
+      : ["--test", ...tests];
+    const child = spawn(process.execPath, args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, 60000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      done({ status: timedOut ? null : status, stdout, stderr });
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      done({ status: null, stdout, stderr: stderr + String(error) });
+    });
+  });
+}
+
+const moduleCases = [
+  ["ci-scope", [
     ['event !== "pull_request"', 'event === "pull_request"'],
     ['.trim() !== base', '.trim() === base'],
     ['"--no-renames"', '"--find-renames"'],
     ['!paths.length', 'false'],
     ['changes.every', 'changes.some'],
     ['return "no-browser"', 'return "docs"'],
-  ]);
-  check("config", [
+  ]],
+  ["config", [
     ['"taka-intake-" + stack', '"taka-intake-dev"'],
     ['const geminiApiKey = env.GEMINI_API_KEY', 'const geminiApiKey = stack === "dev" && env.GEMINI_API_KEY'],
     ['rateLimitingLimit: stack === "prd" ? 120 : 30', 'rateLimitingLimit: stack === "prd" ? 1200 : 30'],
@@ -68,49 +86,153 @@ try {
     ['? "-dev"', '? ""'],
     ['"taka-" + stack', '"taka-prd"'],
     ['"noreply@"', '"someone@"'],
-  ]);
-  check("zone", [
+  ]],
+  ["zone", [
     ["zone.account?.id !== accountId", "false"],
     ['zone.status !== "active"', "false"],
     ["results.length !== 1", "false"],
     ["zone.name !== name", "false"],
     ["{32}", "{1,32}"],
-  ]);
-} finally {
-  rmSync(dir, { recursive: true, force: true });
+  ]],
+];
+
+const flatModuleCases = [];
+const moduleSources = new Map();
+for (const [mod, mutations] of moduleCases) {
+  const source = readFileSync(mod + ".ts", "utf8");
+  moduleSources.set(mod, source);
+  for (const [from, to] of mutations) {
+    if (source.replace(from, to) === source) throw Error("Missing mutation " + from);
+    flatModuleCases.push({ mod, from, to });
+  }
 }
 
-// Isolate the new CI guards and leave the actual workflow untouched.
-const root = mkdtempSync(join(tmpdir(), "taka-guards-"));
+const moduleWorkerCount = Math.min(defaultWorkers, flatModuleCases.length);
+const moduleDirs = [];
 try {
-  const project = join(root, "infra");
-  for (const path of ["ci", "tests", "node_modules", "../.github/workflows"])
-    mkdirSync(join(project, path), { recursive: true });
-  symlinkSync(dirname(fileURLToPath(import.meta.resolve("yaml/package.json"))), join(project, "node_modules/yaml"), "dir");
-  copyFileSync("../.github/workflows/ci.yml", join(root, ".github/workflows/ci.yml"));
-  for (const path of ["ci/protect.mjs", "ci/notify.mjs", "ci/migrations.mjs", "ci/e2e-report.mjs",
-    "tests/guard.test.mjs", "tests/e2e-report.test.mjs"]) copyFileSync(path, join(project, path));
-  const run = () => spawnSync(process.execPath, ["--test", "tests/guard.test.mjs", "tests/e2e-report.test.mjs"],
-    { cwd: project, encoding: "utf8" });
-  if (run().status !== 0) throw Error("Guard baseline failed");
-  for (const [file, from, to] of [
-    ["migrations", "previous.some", "previous.every"],
-    ["migrations", "field.notnull &&", "false &&"],
-    ["migrations", "&& !insertLegal.test(sql)", ""],
-    ["migrations", "(?:`?legal_document`?|\"legal_document\")", "\\w+"],
-    ["notify", 'redirect: "error"', 'redirect: "follow"'],
-    ["protect", 'check.integration_id === 15368', "true"],
-    ["e2e-report", "basename(spec.file)", "spec.file"],
-  ]) {
-    const target = join(project, "ci", file + ".mjs");
-    const original = readFileSync(target, "utf8");
-    if (!original.includes(from)) throw Error("Missing mutation " + from);
-    writeFileSync(target, original.replace(from, to));
-    const result = run();
-    writeFileSync(target, original);
-    if (result.status !== 1 || !result.stdout.includes("AssertionError")) throw Error("Check mutant " + from);
+  for (let i = 0; i < moduleWorkerCount; i++) {
+    const dir = mkdtempSync(join(tmpdir(), "taka-mutants-"));
+    mkdirSync(join(dir, "tests"));
+    for (const [mod, source] of moduleSources) {
+      writeFileSync(join(dir, mod + ".ts"), source);
+      copyFileSync("tests/" + mod + ".test.ts", join(dir, "tests/" + mod + ".test.ts"));
+    }
+    moduleDirs.push(dir);
+  }
+  const baseline = await runNodeTest(
+    moduleDirs[0],
+    [...moduleSources.keys()].map((mod) => "tests/" + mod + ".test.ts"),
+  );
+  if (baseline.status !== 0) throw Error("Baseline failed\n" + baseline.stdout + baseline.stderr);
+
+  let next = 0;
+  const results = Array.from({ length: flatModuleCases.length });
+  await Promise.all(
+    moduleDirs.map(async (dir) => {
+      while (true) {
+        const index = next++;
+        if (index >= flatModuleCases.length) break;
+        const { mod, from, to } = flatModuleCases[index];
+        const target = join(dir, mod + ".ts");
+        const source = moduleSources.get(mod);
+        writeFileSync(target, source.replace(from, to));
+        let result;
+        try {
+          result = await runNodeTest(dir, ["tests/" + mod + ".test.ts"]);
+        } finally {
+          writeFileSync(target, source);
+        }
+        results[index] = { from, result };
+      }
+    }),
+  );
+  for (const { from, result } of results) {
+    if (result.status !== 1 || !result.stdout.includes("AssertionError"))
+      throw Error("Check mutant " + from);
     console.log("Detected", from);
   }
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  for (const dir of moduleDirs) rmSync(dir, { recursive: true, force: true });
+}
+
+// Isolate the new CI guards and leave the actual workflow untouched.
+const guardCases = [
+  ["migrations", "previous.some", "previous.every"],
+  ["migrations", "field.notnull &&", "false &&"],
+  ["migrations", "&& !insertLegal.test(sql)", ""],
+  ["migrations", "(?:`?legal_document`?|\"legal_document\")", "\\w+"],
+  ["notify", 'redirect: "error"', 'redirect: "follow"'],
+  ["protect", 'check.integration_id === 15368', "true"],
+  ["e2e-report", "basename(spec.file)", "spec.file"],
+];
+const guardSources = new Map();
+for (const [file, from] of guardCases) {
+  let original = guardSources.get(file);
+  if (original === undefined) {
+    original = readFileSync("ci/" + file + ".mjs", "utf8");
+    guardSources.set(file, original);
+  }
+  if (!original.includes(from)) throw Error("Missing mutation " + from);
+}
+
+const yamlDir = dirname(fileURLToPath(import.meta.resolve("yaml/package.json")));
+const guardWorkerCount = Math.min(defaultWorkers, guardCases.length);
+const guardRoots = [];
+try {
+  for (let i = 0; i < guardWorkerCount; i++) {
+    const root = mkdtempSync(join(tmpdir(), "taka-guards-"));
+    const project = join(root, "infra");
+    for (const path of ["ci", "tests", "node_modules", "../.github/workflows"])
+      mkdirSync(join(project, path), { recursive: true });
+    symlinkSync(yamlDir, join(project, "node_modules/yaml"), "dir");
+    copyFileSync("../.github/workflows/ci.yml", join(root, ".github/workflows/ci.yml"));
+    for (const path of [
+      "ci/protect.mjs",
+      "ci/notify.mjs",
+      "ci/migrations.mjs",
+      "ci/e2e-report.mjs",
+      "tests/guard.test.mjs",
+      "tests/e2e-report.test.mjs",
+    ])
+      copyFileSync(path, join(project, path));
+    guardRoots.push({ root, project });
+  }
+  const baseline = await runNodeTest(guardRoots[0].project, [
+    "tests/guard.test.mjs",
+    "tests/e2e-report.test.mjs",
+  ]);
+  if (baseline.status !== 0)
+    throw Error("Guard baseline failed\n" + baseline.stdout + baseline.stderr);
+
+  let next = 0;
+  const results = Array.from({ length: guardCases.length });
+  await Promise.all(
+    guardRoots.map(async ({ project }) => {
+      while (true) {
+        const index = next++;
+        if (index >= guardCases.length) break;
+        const [file, from, to] = guardCases[index];
+        const target = join(project, "ci", file + ".mjs");
+        const original = guardSources.get(file);
+        writeFileSync(target, original.replace(from, to));
+        let result;
+        try {
+          result = await runNodeTest(project, [
+            "tests/guard.test.mjs",
+            "tests/e2e-report.test.mjs",
+          ]);
+        } finally {
+          writeFileSync(target, original);
+        }
+        results[index] = { from, result };
+      }
+    }),
+  );
+  for (const { from, result } of results) {
+    if (result.status !== 1 || !result.stdout.includes("AssertionError"))
+      throw Error("Check mutant " + from);
+    console.log("Detected", from);
+  }
+} finally {
+  for (const { root } of guardRoots) rmSync(root, { recursive: true, force: true });
 }

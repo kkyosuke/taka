@@ -222,9 +222,9 @@ test("離陸はオーブの中心から始まり、入力欄の後に送信ボ�
 });
 
 test("Todoの長押しは上の1体から始まり、飛行途中のEscでも元へ戻る", async ({ page }) => {
-  const { ask } = await setup(page, "orb-upper-origin");
+  const { ask, origin } = await setup(page, "orb-upper-origin");
   const quiet = await page.request.patch("/api/tasks/notifications", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: { topic: "question", enabled: false },
   });
   expect(quiet.ok()).toBe(true);

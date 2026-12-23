@@ -443,8 +443,7 @@ test("ボードの応答が止まってもタイムアウトし、再試行で�
 });
 
 test("予定カード上で下に引いて更新し、有効の絞り込みとタップを保つ", async ({page}) => {
-  const {agent} = await setup(page,"pull-schedule-link");
-  const origin = new URL(page.url()).origin;
+  const {agent, origin} = await setup(page,"pull-schedule-link");
   const add = async (title:string) => {
     const saved = await page.request.post("/api/tasks/schedules", {
       headers:{origin},data:{title,agentId:agent.id,time_zone:"Asia/Tokyo",

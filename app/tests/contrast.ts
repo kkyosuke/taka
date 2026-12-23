@@ -1,8 +1,24 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+let seedCounter = 0;
+
 // Use the same per-browser preference as 表示と振動 on the next board load.
+export async function seedDisplay(page: Page, preferences: Record<string, unknown>) {
+  const raw = JSON.stringify(preferences);
+  if (page.url() === "about:blank") {
+    const key = `__taka_seed_display_${++seedCounter}`;
+    await page.addInitScript(({ key, value }: { key: string; value: string }) => {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+      localStorage.setItem("taka.display.v1", value);
+    }, { key, value: raw });
+    return;
+  }
+  await page.evaluate((value: string) => localStorage.setItem("taka.display.v1", value), raw);
+}
+
 export async function setDarkMode(page: Page) {
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })));
+  await seedDisplay(page, { theme: "dark" });
 }
 
 // Find the closest painted surface for text nested in a card or dialog.

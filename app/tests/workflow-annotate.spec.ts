@@ -10,7 +10,7 @@ test.beforeEach(async ({page}) => { await stubHayate(page); });
 const deleteOnly = process.env.TAKA_PREVIEW_ATTACHMENT_POLICY === "1";
 
 test("詳細で選んだ画像をざっくり依頼へ送らない", async ({page}) => {
-  await setup(page, "drawing-quick");
+  await setup(page, "drawing-quick", { open: true });
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
@@ -42,7 +42,7 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
     if (req.method() === "POST" && req.url().endsWith("/attachments")) uploads++;
   });
   await setDarkMode(page);
-  await page.reload();
+  await page.goto("/app");
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");

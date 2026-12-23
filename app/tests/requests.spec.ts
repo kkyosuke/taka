@@ -3,7 +3,7 @@ import { chooseOption } from "./board-choice";
 import { test, expect } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { login, registerAgent, agentClient } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.76" } });
 
@@ -152,7 +152,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
 });
 
 test("親と先行は指定順によらず同じタスクを選べず、解除後は再選択できる",async ({page})=>{
-  await login(page,"links-order@example.test");
+  await loginByAPI(page.request,"links-order@example.test");
   const api = agentClient(page,(await registerAgent(page,"Codex")).token);
   const root = await api("",{title:"公開の準備"},201);
   const other = await api("",{title:"写真の確認"},201);
@@ -196,7 +196,7 @@ test("親と先行は指定順によらず同じタスクを選べず、解除�
 });
 
 test("選択メニューは外側のスクロールで閉じ、候補内の移動では開いたまま",async ({page})=>{
-  await login(page,"choice-scroll@example.test");
+  await loginByAPI(page.request,"choice-scroll@example.test");
   await registerAgent(page,"Codex");
   await page.goto("/app?menu#create");
   const form = page.locator("#page-create");

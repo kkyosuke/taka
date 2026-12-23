@@ -1,11 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { PNG } from "pngjs";
 import { capture } from "./workflow";
-import { login } from "./task-client";
+import { login, loginByAPI } from "./task-client";
 
 test("個人アイコンをプレビューして保存し、再読み込み後も表示して解除できる", async ({ page, browser }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await login(page, "personal-icon@example.test");
+  await loginByAPI(page.request, "personal-icon@example.test");
   await page.goto("/app#account");
   await page.getByLabel("プロフィールを編集").click();
   const region = page.getByRole("region", { name: "個人のアイコン" });

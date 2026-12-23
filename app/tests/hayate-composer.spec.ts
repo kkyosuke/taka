@@ -222,9 +222,8 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
 
 test("B案の未設定と指定を送信し、確認後だけ選んだプロジェクトに登録する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await setup(page, "hayate-project-picker");
+  const { origin } = await setup(page, "hayate-project-picker");
   const api = page.request;
-  const origin = new URL(page.url()).origin;
   const result = await api.post("/api/tasks/projects", {
     headers: { origin },
     data: { name: "画面改善", color: "#205bda", defaults: { icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAATElEQVR4nJXLSQ0AIAwEwLrAEQbQXEcI4AHhKD22yXyHOtcUKo3TIXVWwM8J4HkCcmQIjxL8owfnmME6XlBPEP4TB3GgcB807JMI8wwFdZ2QBedH9gAAAABJRU5ErkJggg==" } },
@@ -297,7 +296,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
 test.describe("PCの質問欄", () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 860 } });
   test("ヘッダーから開いた入力欄も初回と会話中の角を揃える", async ({ page }) => {
-    await setup(page, "hayate-composer-pc");
+    await setup(page, "hayate-composer-pc", { open: true });
     await page.locator("#ask-hayate").click();
     const form = page.locator(".hayate-ask form");
     const initial = await checkCorners(form, true);

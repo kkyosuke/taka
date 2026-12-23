@@ -1,5 +1,5 @@
 import { devices, expect, test, type Locator } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 const cloudX = (clouds: Locator) => clouds.evaluate((el) => {
   const matrix = getComputedStyle(el).transform;
@@ -136,7 +136,7 @@ test("動きを減らす設定、直リンクの読み込みエラー、PCでは
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.237" });
-  await login(page, "sky-no-motion@example.test");
+  await loginByAPI(page.request, "sky-no-motion@example.test");
   await page.route("**/api/tasks/board", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await page.goto("/app?shared-sky=error#schedules");
   const sky = page.locator("#mobile-sky");

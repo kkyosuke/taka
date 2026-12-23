@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
 import { readable } from "./contrast";
-import { login } from "./task-client";
+import { login, loginByAPI } from "./task-client";
 import { expectFavicon } from "./favicon";
 
 test("申請用デモをログインせずに開き、動画の再生とシークができる", async ({
@@ -457,7 +457,7 @@ test("公開ページの OGP・正規URL・構造化データと非公開ペー�
   }
 
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.94" });
-  await login(page, "seo-authed@example.test");
+  await loginByAPI(page.request, "seo-authed@example.test");
   const authedHome = await page.goto("/");
   expect(authedHome?.status()).toBe(200);
   expect(authedHome?.headers()["x-robots-tag"]).toBeUndefined();
@@ -554,7 +554,7 @@ test("存在しないURLや不正な法務版で日本語の404ページを表�
 
   // Authenticated user hitting 404 returns to LP with 「ボードを開く」, then reaches /app.
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.95" });
-  await login(page, "notfound-authed@example.test");
+  await loginByAPI(page.request, "notfound-authed@example.test");
   const authedMissing = await page.goto("/missing-after-login");
   expect(authedMissing?.status()).toBe(404);
   await expect(
@@ -595,7 +595,7 @@ test("公開サイト（/）・ボード（/app）・運営管理（/_admin）�
 
   // 4. Logged-in visitor on / sees the public LP with 「ボードを開く」 (/app) and no overflow on 320/390/1280px.
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.96" });
-  await login(page, "route-separation@example.test");
+  await loginByAPI(page.request, "route-separation@example.test");
   const lpRes = await page.goto("/");
   expect(lpRes?.status()).toBe(200);
   await expect(page).toHaveURL(/\/$/);

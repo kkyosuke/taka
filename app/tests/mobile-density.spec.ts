@@ -1,5 +1,6 @@
 import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
+import { seedDisplay } from "./contrast";
 import { capture, setup } from "./workflow";
 import { openHayate } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
@@ -14,8 +15,7 @@ test("追加で親と先行を選び、折りたたみとタブ移動後も件�
   await api("", { title: "チラシの印刷部数を決める" }, 201);
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.evaluate(dark => localStorage.setItem("taka.display.v1", JSON.stringify(
-      dark ? {theme:"dark", textSize:"largest"} : {theme:"light"})), width === 320);
+    await seedDisplay(page, width === 320 ? {theme:"dark", textSize:"largest"} : {theme:"light"});
     await page.goto("/app?compose=" + width + "#todo");
     await expect(page.locator("#list .row")).toHaveCount(3);
     await page.locator("#mobile-new-request").click();

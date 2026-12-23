@@ -6,7 +6,7 @@ test("長押しのあとでを再読み込みしても維持し、手動で戻�
   const { ask } = await setup(page, "later");
   await ask("イベント日程を確認");
   await setDarkMode(page);
-  await page.reload();
+  await page.goto("/app");
   await page.locator("#cards .skip").click({ delay: 700 });
   const dialog = page.getByRole("dialog", { name:"あとで確認" });
   await expect(dialog).toBeVisible();

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readable, setDarkMode } from "./contrast";
+import { readable, seedDisplay } from "./contrast";
 import { confirmAsk, stubHayate } from "./hayate-provider";
 import { capture, setup } from "./workflow";
 
@@ -8,11 +8,9 @@ test.use({ hasTouch: true });
 for (const [width, dark] of [[390, false], [390, true], [1280, false]] as const) {
   test(`AIへの指示とタスクをインラインコンテキストで送り、履歴と全画面モーダルで確認する ${width}${dark ? " 夜" : ""}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const { agent } = await setup(page, `ctx-flow-${width}-${dark ? "night" : "day"}`);
-    if (dark) await setDarkMode(page);
-    else await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+    const { agent, origin } = await setup(page, `ctx-flow-${width}-${dark ? "night" : "day"}`);
+    await seedDisplay(page, { theme: dark ? "dark" : "light" });
 
-    const origin = new URL(page.url()).origin;
     const headers = { origin };
     const project = await (await page.request.post("/api/tasks/projects", {
       headers,
@@ -180,8 +178,7 @@ for (const [width, dark] of [[390, false], [390, true], [1280, false]] as const)
 test("タスク詳細からハヤテに相談でき、削除・コンテキスト単体送信・失敗再試行・動き軽減を守る", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const { agent } = await setup(page, "ctx-task-detail-320");
-  const origin = new URL(page.url()).origin;
+  const { agent, origin } = await setup(page, "ctx-task-detail-320");
   const created = await (await page.request.post("/api/tasks/requests", {
     headers: { origin },
     data: {

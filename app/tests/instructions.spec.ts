@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { capture, setup } from "./workflow";
-import { setDarkMode } from "./contrast";
+import { seedDisplay } from "./contrast";
 
 test.use({ hasTouch: true });
 
@@ -10,14 +10,9 @@ for (const width of [390, 1280]) {
   test("個人設定のHook一覧・詳細とMCP自動同封で指示を共有し、変更の競合を履歴から確認する " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    const { agent } = await setup(page, "instructions-" + width);
-    if (width === 390) await setDarkMode(page);
-    else await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
-    if (width === 390) await page.evaluate(() => {
-      const key = "taka.display.v1";
-      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || "{}"), textSize: "largest" }));
-    });
-    const url = new URL("/mcp", page.url());
+    const { agent, origin } = await setup(page, "instructions-" + width);
+    await seedDisplay(page, width === 390 ? { theme: "dark", textSize: "largest" } : { theme: "light" });
+    const url = new URL("/mcp", origin);
     const ai = new Client({ name: "test-client", version: "1" });
     await ai.connect(new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { authorization: "Bearer " + agent.token } },

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chooseOption } from "./board-choice";
-import { readable, setDarkMode } from "./contrast";
+import { readable, seedDisplay, setDarkMode } from "./contrast";
 import { capture, setup } from "./workflow";
 
 test.use({ hasTouch: true, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.162" } });
@@ -204,7 +204,7 @@ for (const mobile of [true, false]) test((mobile ? "スマホ Todo" : "PC 詳細
 for (const mode of ["承認", "通常返信", "共有解除"]) test(mode + " のとき丸印を担当 AI に送らない", async ({ page }) => {
   const { id, file, tool } = await submit(page, ["承認", "通常返信", "共有解除"].indexOf(mode).toString());
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await page.goto("/app?check#todo");
   const form = page.locator("#cards form.reply");
   const picker = page.locator("#cards .artifact-open");

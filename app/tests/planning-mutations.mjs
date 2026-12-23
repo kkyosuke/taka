@@ -1,5 +1,5 @@
 // Exercise service rules and D1 guards independently, without modifying the working tree.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
@@ -79,8 +79,16 @@ const files = {
   adminRoute: "src/app/%5Fadmin/[[...section]]/route.ts",
   edge: "src/server/edge.ts",
   hayatePrompt: "src/server/tasks/hayate-prompt.ts",
+  domainMigrate: "scripts/domain.ts",
 };
 const cases = [
+  ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
+  [
+    "domainMigrate",
+    'createHash("sha256").update(db.serialize()).digest("base64")',
+    '"constant"',
+    "domain-migrate",
+  ],
   ["serverErrorShared", "/^[A-Za-z0-9_-]{1,64}$/", "/^[A-Za-z0-9_-]{1,100}$/", "server-error"],
   ["serverErrorShared", 'typeof digest === "string" && safeDigestPattern.test(digest)', 'typeof digest === "string"', "server-error"],
   ["serverErrorShared", 'code: "500",', 'code: "200",', "server-error"],
@@ -387,17 +395,66 @@ const cases = [
   ["pushWorker", 'body: assignedToOwner === true', 'body: false', "push-sw"],
   ["reasons", 'if (t.assignedToOwner) return [', 'if (false) return [', "reasons"],
 ];
-const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
-const dir = join(temp, "app");
-function run(tests) {
-  return spawnSync(
-    process.execPath,
-    ["--test", ...tests.map((name) => "tests/db/" + name + ".test.ts")],
-    { cwd: dir, encoding: "utf8", timeout: tests.length > 1 ? 180000 : 60000 },
-  );
+const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
+const workerCount = Math.max(
+  1,
+  Math.min(
+    cases.length,
+    Number.isInteger(requestedWorkers) && requestedWorkers > 0
+      ? requestedWorkers
+      : Math.min(availableParallelism(), 8),
+  ),
+);
+
+function run(dir, tests) {
+  return new Promise((done) => {
+    const args = tests.length === 1
+      ? ["--test", "--test-isolation=none", "tests/db/" + tests[0] + ".test.ts"]
+      : ["--test", ...tests.map((name) => "tests/db/" + name + ".test.ts")];
+    const child = spawn(
+      process.execPath,
+      args,
+      { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, tests.length > 1 ? 180000 : 60000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      done({ status: timedOut ? null : status, stdout, stderr });
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      done({ status: null, stdout, stderr: stderr + String(error) });
+    });
+  });
 }
-try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, files.chat, "public/live/queue.js", "public/push-sw.js"])
+
+function createWorkspace() {
+  const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
+  const dir = join(temp, "app");
+  for (const path of [
+    "src",
+    "drizzle",
+    "scripts",
+    "tests/db",
+    "package.json",
+    files.noteEditor,
+    files.reasons,
+    files.chat,
+    "public/live/queue.js",
+    "public/push-sw.js",
+  ])
     cpSync(path, join(dir, path), { recursive: true });
   for (const external of [files.graph, files.siteHtml, "../assets/brand/ogp.png"])
     cpSync(external, join(dir, external));
@@ -406,23 +463,76 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run([...new Set(cases.map(([, , , suite = "planning"]) => suite))]);
+  return { temp, dir };
+}
+
+const workspaces = [];
+try {
+  // Validate targets up front so missing replacements fail before spawning workers.
+  const originals = new Map();
+  for (const [key, before] of cases) {
+    let source = originals.get(key);
+    if (source === undefined) {
+      source = readFileSync(files[key], "utf8");
+      originals.set(key, source);
+    }
+    if (!source.includes(before)) throw Error("Missing target " + before);
+  }
+
+  for (let i = 0; i < workerCount; i++) workspaces.push(createWorkspace());
+
+  const suites = [...new Set(cases.map(([, , , suite = "planning"]) => suite))];
+  const baseline = await run(workspaces[0].dir, suites);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
+
+  const suiteFrequency = new Map();
+  for (const [, , , suite = "planning"] of cases)
+    suiteFrequency.set(suite, (suiteFrequency.get(suite) ?? 0) + 1);
+  const queue = cases
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      const sa = a.entry[3] ?? "planning";
+      const sb = b.entry[3] ?? "planning";
+      return (suiteFrequency.get(sb) ?? 0) - (suiteFrequency.get(sa) ?? 0) || a.index - b.index;
+    });
+
+  let nextIndex = 0;
+  const outcomes = Array.from({ length: cases.length });
+  await Promise.all(
+    workspaces.map(async ({ dir }) => {
+      while (true) {
+        const cursor = nextIndex++;
+        if (cursor >= queue.length) break;
+        const { entry, index } = queue[cursor];
+        const [key, before, after, suite = "planning"] = entry;
+        const path = join(dir, files[key]);
+        const original = originals.get(key);
+        writeFileSync(path, original.replace(before, after));
+        let result;
+        try {
+          result = await run(dir, [suite]);
+        } finally {
+          writeFileSync(path, original);
+        }
+        outcomes[index] = {
+          before,
+          detected: result.status === 1 && result.stdout.includes("ERR_ASSERTION"),
+          stdout: result.stdout,
+          stderr: result.stderr,
+        };
+      }
+    }),
+  );
+
   let detected = 0;
-  for (const [key, before, after, suite = "planning"] of cases) {
-    const path = join(dir, files[key]);
-    const original = readFileSync(path, "utf8");
-    if (!original.includes(before)) throw Error("Missing target " + before);
-    writeFileSync(path, original.replace(before, after));
-    const result = run([suite]);
-    writeFileSync(path, original);
-    if (result.status === 1 && result.stdout.includes("ERR_ASSERTION")) {
-      console.log("Detected", before);
+  for (const outcome of outcomes) {
+    if (outcome.detected) {
+      console.log("Detected", outcome.before);
       detected++;
-    } else console.error("Review", before, result.stdout, result.stderr);
+    } else console.error("Review", outcome.before, outcome.stdout, outcome.stderr);
   }
   console.log(detected + "/" + cases.length);
   if (detected !== cases.length) process.exitCode = 1;
 } finally {
-  rmSync(temp, { recursive: true, force: true });
+  for (const { temp } of workspaces) rmSync(temp, { recursive: true, force: true });
 }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setDarkMode } from "./contrast";
+import { seedDisplay, setDarkMode } from "./contrast";
 import { setup, capture } from "./workflow";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
@@ -97,7 +97,7 @@ async function browser(
 
 test("スマホはプッシュとメールを独立して開閉し、オフでも内訳を残す", async ({ page }) => {
   await setup(page, "notify-groups");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-groups");
   const device = deviceSwitch(page);
   const mail = page.getByRole("switch", { name: "メール通知", exact: true });
@@ -155,7 +155,7 @@ test("スマホはプッシュとメールを独立して開閉し、オフで�
 
 test("5種類のプッシュとメールを別々に保存し、再読込・端末解除・別アカウントを区別する", async ({ page }) => {
   await setup(page, "notify-channels");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-channels");
   const panel = page.locator("#channel-preferences");
   const status = page.locator("#notice-status");
@@ -267,9 +267,8 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
 });
 
 test("プッシュの登録・テスト・再表示・解除とサーバー側の失効を端末ごとに確認", async ({ page }) => {
-  const { api } = await setup(page, "device-notify");
+  const { api, origin } = await setup(page, "device-notify");
   const path = "/api/tasks/push";
-  const origin = new URL(page.url()).origin;
   const check = async () =>
     (await page.request.post(path, { headers: { origin }, data: { endpoint, check: true } })).json();
   await api("/push", undefined, 403);

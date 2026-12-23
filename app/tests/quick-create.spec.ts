@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { openHayate, openProposal, proposeQuick } from "./hayate-quick";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -267,7 +267,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
 
 test("PCでも普段の質問はそのまま。意図の確認と再送は明示する", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
-  await login(page, "quick-independent@example.test");
+  await loginByAPI(page.request, "quick-independent@example.test");
   await page.goto("/app#todo");
   const dialog = await openHayate(page, false);
   const field = dialog.getByRole("textbox");

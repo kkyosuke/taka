@@ -3,7 +3,6 @@ import { setup, capture } from "./workflow";
 test("接続と担当の巡回を区別する", async ({page}) => {
   const {agent} = await setup(page,"patrol");
   await page.goto("/app#agents");
-  await page.reload();
   const row = page.locator(".s-line").filter({hasText:"Codex"});
   await expect(row).toContainText("担当巡回 未確認");
   const response = await page.request.post("/mcp",{

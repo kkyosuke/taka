@@ -2,7 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { capture, setup } from "./workflow";
 import { openHayate } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
-import { setDarkMode } from "./contrast";
+import { seedDisplay, setDarkMode } from "./contrast";
 
 const repo = "https://github.com/example/guide";
 const notes = "https://example.org/notes";
@@ -16,9 +16,8 @@ async function expectInvertocat(mark: Locator, color: "black" | "white") {
 }
 
 test("タスクのリンク先をアイコンで区別し、ラベル・遷移先・PR表示を保つ", async ({ page }) => {
-  const { api } = await setup(page,"link-icons");
+  const { api, origin } = await setup(page,"link-icons");
   const external: string[] = [];
-  const origin = new URL(page.url()).origin;
   await page.route("**/*", route => {
     if (new URL(route.request().url()).origin === origin) return route.continue();
     external.push(route.request().url());
@@ -30,8 +29,8 @@ test("タスクのリンク先をアイコンで区別し、ラベル・遷移�
   const message = ["案内ページを更新しました。", repo, "[変更内容]("+repo+"/pull/12)", "[会場の地図]("+notes+")"].join("\n");
   await api(path + "/questions", { version:1, message });
   await page.setViewportSize({width:390,height:844});
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
-  await page.reload();
+  await seedDisplay(page, {theme:"light"});
+  await page.goto("/app");
   const question = page.locator("#cards .todo-question-links");
   await expect(question.locator("a").first()).toBeVisible({timeout:25000});
   await expectInvertocat(question.locator("svg.github-link"),"black");
@@ -66,7 +65,7 @@ test("夜のハヤテは本文をリンク化せず、URLの横にだけアイ�
   await setDarkMode(page);
   const answer = "こちらの資料もご確認ください。\n"+notes;
   const sent = await stubHayate(page,()=>({text:answer}));
-  await page.reload();
+  await page.goto("/app");
   const dialog = await openHayate(page);
   const question = "この資料を確認したい\n"+repo;
   await dialog.getByRole("textbox").fill(question);

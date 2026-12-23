@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.65" } });
@@ -62,7 +62,7 @@ for (const width of [390, 1280]) {
 }
 
 test("削除を二重送信せず、削除後の再取得が失敗しても一覧から外して読み込みだけ再試行する", async ({ page }) => {
-  await login(page, "agent-delete-refresh@example.test");
+  await loginByAPI(page.request, "agent-delete-refresh@example.test");
   const agent = await registerAgent(page, "調査担当");
   await page.goto("/app?manage#mcp/" + agent.id);
   await page.getByRole("button", { name: "エージェントを削除" }).click();
@@ -96,7 +96,7 @@ test("削除を二重送信せず、削除後の再取得が失敗しても一�
 });
 
 test("削除の確認中に AI が着手したら接続と担当を維持し、中止後は最後の AI も削除できる", async ({ page }) => {
-  await login(page, "agent-delete-conflict@example.test");
+  await loginByAPI(page.request, "agent-delete-conflict@example.test");
   const agent = await registerAgent(page, "調査担当");
   const api = agentClient(page, agent.token);
   const task = await api("", { title: "新商品の調査" }, 201);
@@ -193,7 +193,7 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
 test("接続ガイドはホバー・押下で行全体を塗らず、キーボードで開ける", async ({
   page,
 }) => {
-  await login(page, "agent-guide@example.test");
+  await loginByAPI(page.request, "agent-guide@example.test");
   await page.setViewportSize({ width: 1200, height: 720 });
   await page.goto("/app#agents");
   const guide = page.getByRole("link", { name: "プラグインの接続ガイド" });

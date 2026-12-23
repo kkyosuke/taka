@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seedDisplay } from "./contrast";
 import { setup, capture } from "./workflow";
 import { authenticate, confirmPolicies } from "./task-client";
 
@@ -411,7 +412,7 @@ test("オーブへの帰還中に設定に入り、途中でタップしても�
 test("スマホとPCでメニューは左のアイコンだけを表示し、一覧の追加位置を揃える", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { agent } = await setup(page, "settings-actions");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await page.goto("/app?actions#tasks");
   const response = await page.request.get("/api/release");
   expect(response.ok()).toBe(true);
@@ -590,9 +591,9 @@ test.describe("スマホの共通の空", () => {
 
   test("アカネが設定とTodoを往復しても同じ空を使い、設定では太陽を隠す", async ({ page }) => {
     await setup(page, "akane-shared-sky");
-    await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+    await seedDisplay(page, {
       companion: "akane", theme: "light", sky: "off",
-    })));
+    });
     await page.goto("/app?continuous#todo");
     await expect(page.locator(center)).toBeVisible();
     await expect(page.locator(".todo-flight-stage")).toHaveCount(0);

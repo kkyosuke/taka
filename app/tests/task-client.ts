@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-function localOrigin() {
+export function localOrigin() {
   const url = new URL(test.info().project.use.baseURL ?? "");
   expect(url.hostname).toBe("localhost");
   return url.origin;

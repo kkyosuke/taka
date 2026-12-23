@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 const spot = async (el: Locator) => {
   const box = await el.boundingBox();
@@ -95,7 +95,7 @@ for (const width of [390, 1366]) {
 
 test("初回失敗は表示中のデータ欄だけに出て、定期タスクから再取得できる", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.203" });
-  await login(page, "board-loading-retry@example.test");
+  await loginByAPI(page.request, "board-loading-retry@example.test");
   await page.route("**/api/tasks/board", (route) => route.fulfill({
     status: 503,
     json: { error: "取得失敗" },
@@ -119,7 +119,7 @@ test("初回失敗は表示中のデータ欄だけに出て、定期タスク�
 
 test("初回取得が完了しても操作中の設定ダイアログを閉じない", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.204" });
-  await login(page, "board-loading-dialog@example.test");
+  await loginByAPI(page.request, "board-loading-dialog@example.test");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/tasks/board", async (route) => {

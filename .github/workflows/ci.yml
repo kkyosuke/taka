@@ -150,7 +150,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     concurrency:
       group: taka-e2e-${{ matrix.shard }}-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
       cancel-in-progress: true
@@ -161,6 +161,11 @@ jobs:
       - *node
       - *bun
       - *install
+      - name: Cache Playwright Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
       - run: node_modules/.bin/playwright install --with-deps chromium
       - id: browser
         env:

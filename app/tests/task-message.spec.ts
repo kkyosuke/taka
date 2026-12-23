@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.188" } });
 async function expectNewTab(page: Page, link: Locator, url: string) {
@@ -27,7 +27,7 @@ async function expectNewTab(page: Page, link: Locator, url: string) {
 test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表示する", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await login(page, "task-message@example.test");
+  await loginByAPI(page.request, "task-message@example.test");
   const agent = await registerAgent(page, "Jiku 表示テスト");
   const api = agentClient(page, agent.token);
   const task = await api(
@@ -271,7 +271,7 @@ test("定期タスクの作業内容をスマホの詳細で開き、入力は�
 });
 
 test("一覧の説明と進捗にも安全なリンクを表示し、詳細と別々に開ける", async ({ page }) => {
-  await login(page, "task-list-links@example.test");
+  await loginByAPI(page.request, "task-list-links@example.test");
   const agent = await registerAgent(page, "一覧リンク確認");
   const api = agentClient(page, agent.token);
   const bare = "https://example.com/board-progress";

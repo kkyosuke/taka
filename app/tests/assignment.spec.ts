@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.180" } });
 
 test("一覧と詳細から担当を予約・変更でき、本人が引き受けた時点で着手になる", async ({ page }) => {
-  await login(page, "assignment@example.test");
+  await loginByAPI(page.request, "assignment@example.test");
   const a = await registerAgent(page, "先行AI");
   const b = await registerAgent(page, "確認AI");
   const api = agentClient(page, a.token);
@@ -12,7 +12,6 @@ test("一覧と詳細から担当を予約・変更でき、本人が引き受�
   const taskRegex = /担当変更の検証/;
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app#tasks");
-  await page.reload();
   const list = page.getByRole("button", { name: /担当をつける.*担当変更の検証/ }).filter({ visible: true });
   await list.focus();
   await page.keyboard.press("Enter");

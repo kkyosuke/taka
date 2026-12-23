@@ -12,7 +12,7 @@ test("朝の報告から判断待ちの内訳を確認し、その日は閉じ�
     data.tasks[0].createdAt = "2026-12-19T10:00Z";
     await route.fulfill({response,json:data});
   });
-  await page.reload();
+  await page.goto("/app");
   const panel = page.locator("#morning-report");
   await expect(page.locator("#cards h1")).toBeVisible();
   await expect(panel).toBeHidden();
