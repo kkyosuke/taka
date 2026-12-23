@@ -61,3 +61,30 @@
 #rule-history details p { white-space:pre-wrap; overflow-wrap:anywhere; margin:2px 0 12px; font-size:15px; line-height:1.65; }
 #rule-history [data-entries] { color:var(--rule-muted); font-size:14px; }
 #rule-history [data-more] { width:100%; }
+
+/* Share the textarea's grid cell without changing the editor's height. */
+#board-instructions .rules-editor { display:grid; grid-template-columns:minmax(0,1fr); }
+#board-instructions :is(textarea,.rules-progress) { grid-area:2 / 1; }
+#board-instructions textarea[aria-busy=true]::placeholder { opacity:0; }
+#board-instructions .rules-progress:not(:empty) {
+  z-index:1;
+  place-self:center;
+  display:grid;
+  justify-items:center;
+  gap:12px;
+  padding:0;
+  pointer-events:none;
+  font-size:calc(14px * var(--taka-text-scale,1));
+  color:var(--rule-muted);
+}
+.rules-progress:not(:empty)::before {
+  content:"";
+  width:22px; height:22px;
+  border:3px solid var(--rule-edge);
+  border-top-color:var(--rule-link);
+  border-radius:50%;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rules-progress:not(:empty)::before { animation:rules-spin .9s linear infinite; }
+  @keyframes rules-spin { to { transform:rotate(1turn); } }
+}

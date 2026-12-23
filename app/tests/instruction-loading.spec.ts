@@ -1,0 +1,89 @@
+import { expect, test } from "@playwright/test";
+import { capture } from "./workflow";
+import { login } from "./task-client";
+
+test.use({ hasTouch: true, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.181" } });
+
+for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示を残さず再取得できる " + width, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.emulateMedia({ reducedMotion: width === 320 ? "reduce" : "no-preference" });
+  await login(page, "scope-load-" + width + "@example.test");
+  await page.evaluate(dark => localStorage.setItem("taka.display.v1", JSON.stringify(
+    dark ? { theme:"dark", textSize:"largest" } : { theme:"light" })), width === 320);
+  expect((await page.request.post("/api/tasks/projects", {
+    headers: { origin: new URL(page.url()).origin }, data: { name:"読書アプリ", color:"#2555dd" },
+  })).ok()).toBe(true);
+  await page.goto("/app?scope-test#tasks");
+  await page.locator("#profile").click();
+  await page.locator("#settings-menu").getByRole("link", { name:"AIへの指示" }).click();
+  const rules = page.locator("#board-instructions");
+  const field = rules.getByRole("textbox");
+  const scope = rules.getByRole("combobox");
+  const save = rules.locator("[data-save]");
+  const history = rules.locator("[data-history]");
+  await field.fill("報告は日本語で。");
+  await expect(scope).toBeDisabled();
+  await save.click();
+  await expect(rules.locator("[data-version]")).toHaveText("v1");
+  let finishHistory!: () => void;
+  const delayed = new Promise<void>(resolve => { finishHistory = resolve; });
+  await page.route("**/api/tasks/instructions/history*", async route => {
+    const result = await route.fetch();
+    await delayed;
+    await route.fulfill({response:result});
+  }, {times:1});
+  const started = page.waitForRequest(r => r.url().includes("instructions/history"));
+  await history.click();
+  await started;
+  await page.keyboard.press("Escape");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route("**/api/tasks/instructions?project_id=*", async route => {
+    if (++reads === 2) {
+      const result = await route.fetch();
+      return route.fulfill({json:{...await result.json(), project_id:"other", instructions:"別の指示"}});
+    }
+    if (reads > 2) return route.continue();
+    await gate;
+    await route.fulfill({status:503, json:{error:"一時エラー"}});
+  });
+  const pos = async () => Promise.all([field, save].map(node => node.boundingBox()));
+  const before = await pos();
+  try {
+    await scope.click();
+    await rules.getByRole("option", { name:"読書アプリ" }).click();
+    await expect(field).toBeDisabled();
+    await expect(field).toHaveValue("");
+    await expect(rules.locator("[data-version]")).toBeEmpty();
+    for (const item of [save, scope, history]) await expect(item).toBeDisabled();
+    expect(await field.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("0");
+    await capture(page, "switch-" + width);
+    const status = rules.locator(".rules-editor [role=status]");
+    await expect(status).toHaveText("指示を読み込んでいます", {timeout:3000});
+    await expect(status).toBeInViewport();
+    expect(await status.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(width === 320 ? "none" : "rules-spin");
+    expect(await pos()).toEqual(before);
+  } finally { release(); }
+  await expect(rules).toContainText("指示を取得できませんでした");
+  await expect(field).toBeDisabled();
+  await rules.locator("[data-reload]").click();
+  await expect.poll(() => reads).toBe(2);
+  await expect(rules.locator("[data-reload]")).toBeVisible({timeout:3000});
+  await expect(field).toHaveValue("");
+  await rules.locator("[data-reload]").click();
+  await expect(field).toBeEnabled();
+  await expect(field).toHaveValue("");
+  expect(reads).toBe(3);
+  await history.click();
+  await expect(rules.locator("[data-entries]")).toHaveText("変更履歴はありません。");
+  const late = page.waitForResponse(r => r.url().includes("instructions/history"));
+  finishHistory();
+  await (await late).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await expect(rules.locator("[data-entries]")).toHaveText("変更履歴はありません。");
+  await page.keyboard.press("Escape");
+  await scope.click();
+  await rules.getByRole("option", {name:"ボード全体"}).click();
+  await expect(field).toHaveValue("報告は日本語で。");
+});
