@@ -66,6 +66,7 @@
 #board-instructions .rules-editor { display:grid; grid-template-columns:minmax(0,1fr); }
 #board-instructions :is(textarea,.rules-progress) { grid-area:2 / 1; }
 #board-instructions textarea[aria-busy=true]::placeholder { opacity:0; }
+#board-instructions .rules-progress { pointer-events:none; }
 #board-instructions .rules-progress:not(:empty) {
   z-index:1;
   place-self:center;
@@ -73,7 +74,6 @@
   justify-items:center;
   gap:12px;
   padding:0;
-  pointer-events:none;
   font-size:calc(14px * var(--taka-text-scale,1));
   color:var(--rule-muted);
 }
@@ -87,4 +87,14 @@
 @media (prefers-reduced-motion:no-preference) {
   .rules-progress:not(:empty)::before { animation:rules-spin .9s linear infinite; }
   @keyframes rules-spin { to { transform:rotate(1turn); } }
+}
+
+@media (max-width:800px) and (max-height:620px) {
+  #board-instructions .rules-progress:not(:empty) {
+    align-self:start;
+    margin-top:24px;
+    grid-auto-flow:column;
+    align-items:center;
+    gap:8px;
+  }
 }

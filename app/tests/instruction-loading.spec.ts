@@ -21,6 +21,10 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
   const scope = rules.getByRole("combobox");
   const save = rules.locator("[data-save]");
   const history = rules.locator("[data-history]");
+  await expect(field).toBeEnabled();
+  await expect(field).not.toBeFocused();
+  await field.tap();
+  await expect(field).toBeFocused();
   await field.fill("報告は日本語で。");
   await expect(scope).toBeDisabled();
   await save.click();
@@ -64,6 +68,16 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
     await expect(status).toBeInViewport();
     expect(await status.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(width === 320 ? "none" : "rules-spin");
     expect(await pos()).toEqual(before);
+    if (width === 390) {
+      await page.setViewportSize({width, height:520});
+      const indicator = (await status.boundingBox())!;
+      const editor = (await field.boundingBox())!;
+      const orb = (await page.locator("nav .home-icon").boundingBox())!;
+      expect(indicator.y).toBeGreaterThan(editor.y);
+      expect(indicator.y + indicator.height).toBeLessThan(Math.min(orb.y, editor.y + editor.height));
+      await capture(page, "switch-short");
+      await page.setViewportSize({width, height:844});
+    }
   } finally { release(); }
   await expect(rules).toContainText("指示を取得できませんでした");
   await expect(field).toBeDisabled();
@@ -74,6 +88,9 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
   await rules.locator("[data-reload]").click();
   await expect(field).toBeEnabled();
   await expect(field).toHaveValue("");
+  await expect(field).not.toBeFocused();
+  await field.tap();
+  await expect(field).toBeFocused();
   expect(reads).toBe(3);
   await history.click();
   await expect(rules.locator("[data-entries]")).toHaveText("変更履歴はありません。");
