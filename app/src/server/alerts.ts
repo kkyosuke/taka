@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { TaskDatabase } from "./db/queries.ts";
-import { httpMinute as http, incident } from "./db/schema/telemetry.ts";
-import { jobHealth, limits } from "./health.ts";
+import { heartbeat as beats, httpMinute as http, incident } from "./db/schema/telemetry.ts";
+import { formatJobHealth, limits } from "./health.ts";
 import type { Diagnostic } from "./diagnostics.ts";
 
 const minute=60000;
@@ -67,13 +67,14 @@ async function transition(db:TaskDatabase, status:Status, before:Incident|undefi
   }
 }
 
-export async function checkAlerts(db:TaskDatabase,now=Date.now()) {
+export async function checkAlerts(db:TaskDatabase,now=Date.now(),includeList=true) {
   const bucket=Math.floor(now/minute);
-  const [rows,jobs,old]=await Promise.all([
+  const [rows,beatRows,old]=await db.batch([
     db.select().from(http).where(and(gte(http.minute,bucket-4),lte(http.minute,bucket))).orderBy(desc(http.minute)),
-    jobHealth(db,now),
+    db.select().from(beats),
     db.select().from(incident),
   ]);
+  const jobs = formatJobHealth(beatRows, now);
   const started=old.find(i=>i.operation==="monitor")?.opened??now;
   if (!old.some(i=>i.operation==="monitor"))
     await db.insert(incident).values({operation:"monitor",opened:now,changed:now,reason:"STARTED",recovered:now}).onConflictDoNothing();
@@ -89,6 +90,7 @@ export async function checkAlerts(db:TaskDatabase,now=Date.now()) {
   }
   for(const status of statuses)
     await transition(db,status,old.find(i=>i.operation===status.operation),now);
+  if (!includeList) return { at:now, jobs, incidents:[] as Incident[] };
   const list=await db.select().from(incident)
     .where(or(isNull(incident.recovered),gte(incident.recovered,now-day)))
     .orderBy(desc(incident.changed));
@@ -98,8 +100,10 @@ export async function checkAlerts(db:TaskDatabase,now=Date.now()) {
 export async function scheduledCheck(database:()=>TaskDatabase, now=Date.now()) {
   try {
     const db=database();
-    await checkAlerts(db,now);
-    await db.delete(incident).where(and(sql`${incident.operation}<>'monitor'`,lte(incident.recovered,now-7*day)));
-    await db.delete(http).where(lte(http.minute,Math.floor(now/minute)-7*1440));
+    await checkAlerts(db,now,false);
+    await db.batch([
+      db.delete(incident).where(and(sql`${incident.operation}<>'monitor'`,lte(incident.recovered,now-7*day))),
+      db.delete(http).where(lte(http.minute,Math.floor(now/minute)-7*1440)),
+    ]);
   } catch { console.error("TAKA_ALERT_CHECK_FAILED"); }
 }

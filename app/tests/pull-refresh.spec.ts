@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture, setup } from "./workflow";
+import { capture, setup, fetchUnconditional } from "./workflow";
+import { openHayate } from "./hayate-quick";
+import { stubHayate } from "./hayate-provider";
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
 
@@ -32,7 +34,7 @@ test("4画面とも引いた本文だけが弾んで戻り、更新中はヘッ�
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const { ask } = await setup(page, "pull-bounce");
   await ask("更新後もここに表示");
-  await page.goto("/?pull=bounce#todo");
+  await page.goto("/app?pull=bounce#todo");
   await expect(page.locator("#cards textarea")).toBeVisible();
   const pull = await finger(page);
   const bars = await fixedBounds(page);
@@ -79,7 +81,7 @@ test("短く引くと本文が元の位置を少し越えて戻り、更新を�
   await page.setViewportSize({ width: 320, height: 720 });
   const { api } = await setup(page, "pull-spring");
   await api("", { title: "動きの確認" }, 201);
-  await page.goto("/?pull=short#tasks");
+  await page.goto("/app?pull=short#tasks");
   await expect(page.locator("#list")).toContainText("動きの確認");
   const top = await boardTop(page);
   let reads = 0;
@@ -112,7 +114,7 @@ test("短く引くと本文が元の位置を少し越えて戻り、更新を�
 test("Todoを上端から引いて更新し、固定バー・返信下書きを保つ。失敗から再試行できる", async ({ page }) => {
   const { ask } = await setup(page, "pull-refresh-todo");
   await ask("下書きを残す");
-  await page.goto("/?pull=todo#todo");
+  await page.goto("/app?pull=todo#todo");
   const draft = page.getByRole("textbox", { name: "下書きを残すへの返信" });
   await expect(draft).toBeVisible();
   await draft.fill("送信していない下書き");
@@ -172,7 +174,7 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
 test("スマホのタスク一覧では上端で引いて更新し、検索を保持する。横・短い引き・別画面・PCでは更新しない", async ({ page }) => {
   const { api } = await setup(page, "pull-refresh-list");
   for (let i = 0; i < 10; i++) await api("", { title: "画面テスト " + i }, 201);
-  await page.goto("/?pull=list#tasks");
+  await page.goto("/app?pull=list#tasks");
   await expect(page.getByRole("link", { name: "画面テスト 0", exact: true })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   await search.fill("画面テスト");
@@ -225,7 +227,7 @@ test("タスク一覧のスクロール途中から指を離さず更新でき�
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const { api } = await setup(page, "pull-continuous");
   for (let i = 0; i < 14; i++) await api("", { title: "連続スクロール確認 " + i }, 201);
-  await page.goto("/?pull=continuous#tasks");
+  await page.goto("/app?pull=continuous#tasks");
   await expect(page.locator("#list")).toContainText("連続スクロール確認");
   const chrome = await fixedBounds(page);
   const top = await boardTop(page);
@@ -284,7 +286,7 @@ test("自動取得中の引っ張りは同じリクエストを待ち、未送�
   const task = await api("", { title }, 201);
   await api("/" + task.id + "/claim", {});
   await api("/" + task.id + "/questions", { version: 1, message: "公開しますか？", questionType: "permission" });
-  await page.goto("/?pull=existing#todo");
+  await page.goto("/app?pull=existing#todo");
   const decision = page.getByRole("radio", { name: "許可", exact: true });
   const memo = page.getByRole("textbox", { name: title + "への返信" });
   await decision.check();
@@ -351,14 +353,14 @@ test("自動取得中の引っ張りは同じリクエストを待ち、未送�
 test("定期タスク・お知らせでも上端から更新でき、画面と絞り込みを保つ", async ({ page }) => {
   const { agent, api } = await setup(page, "pull-more-tabs");
   const task = await api("", { title: "進捗を確認する作業" }, 201);
-  await page.goto("/?pull=tabs#schedules");
+  await page.goto("/app?pull=tabs#schedules");
   const active = page.locator("#active").getByRole("button", { name: /^有効/ });
   await expect(active).toContainText("0");
   await active.tap();
   const pull = await finger(page);
   let reads = 0;
   await page.route(boardURL, async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const snapshot = await response.json();
     snapshot.schedules = [{ id: "test", createdBy: agent.id, title: "毎朝の集計", enabled: true,
       timeZone: "Asia/Tokyo", rule: { frequency: "daily", minute: 0, hour: 9 },
@@ -389,7 +391,7 @@ test("定期タスク・お知らせでも上端から更新でき、画面と�
 test("引いて失敗した表示は再取得成功時と追加画面への移動時に消える", async ({ page }) => {
   const { api } = await setup(page, "pull-recovered");
   await api("", { title: "最初の作業" }, 201);
-  await page.goto("/?pull=recovered#tasks");
+  await page.goto("/app?pull=recovered#tasks");
   await expect(page.locator("#list")).toContainText("最初の作業");
   const pull = await finger(page);
   const failOnce = async () => {
@@ -422,7 +424,7 @@ test("引いて失敗した表示は再取得成功時と追加画面への移�
 test("ボードの応答が止まってもタイムアウトし、再試行できる", async ({ page }) => {
   const { ask } = await setup(page, "pull-timeout");
   await ask("再試行時の質問");
-  await page.goto("/?pull=timeout#todo");
+  await page.goto("/app?pull=timeout#todo");
   await expect(page.locator("#cards textarea")).toBeVisible();
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
@@ -441,8 +443,7 @@ test("ボードの応答が止まってもタイムアウトし、再試行で�
 });
 
 test("予定カード上で下に引いて更新し、有効の絞り込みとタップを保つ", async ({page}) => {
-  const {agent} = await setup(page,"pull-schedule-link");
-  const origin = new URL(page.url()).origin;
+  const {agent, origin} = await setup(page,"pull-schedule-link");
   const add = async (title:string) => {
     const saved = await page.request.post("/api/tasks/schedules", {
       headers:{origin},data:{title,agentId:agent.id,time_zone:"Asia/Tokyo",
@@ -451,7 +452,7 @@ test("予定カード上で下に引いて更新し、有効の絞り込みと�
     expect(saved.ok()).toBe(true);
   };
   await add("予約を確認");
-  await page.goto("/?refresh=card#schedules");
+  await page.goto("/app?refresh=card#schedules");
   const filter=page.locator("#active button").filter({hasText:"有効"});
   await filter.tap();
   const card=page.locator("#plans a.plan-summary").first();
@@ -476,4 +477,108 @@ test("予定カード上で下に引いて更新し、有効の絞り込みと�
   await expect(page).toHaveURL(/#schedules$/);
   await card.tap();
   await expect(page).toHaveURL(/#schedules\/plan\//);
+});
+
+for (const width of [320, 390, 1280]) test("全件保留から保留を解除せず新しい質問を取得 " + width, async ({page}) => {
+  await page.setViewportSize({width, height:844});
+  const {ask} = await setup(page, "later-refresh-" + width);
+  await ask("会場の候補を確認");
+  await page.goto("/?later-refresh#todo");
+  await page.locator("#cards .later-trigger").click();
+  await page.getByRole("dialog",{name:"あとで確認"}).getByText("30分後").click();
+  const panel = page.locator("#todo-later");
+  await expect(panel).toBeVisible();
+  await capture(page,"later-"+width);
+  let restored = 0;
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.endsWith("/snooze")) restored++;
+  });
+  if (width < 800) {
+    const pull = await finger(page);
+    const center = async (selector:string) => {
+      const box = (await panel.locator(selector).boundingBox())!;
+      return {x:box.x+box.width/2, y:box.y+box.height/2};
+    };
+    const title = await center(".later-note-title");
+    const button = await center(".later-note-return");
+    const blank = {x:width/2, y:550};
+    expect((await panel.boundingBox())!.height).toBeLessThan(480);
+    await pull(button,0,35);
+    await pull(title,0,110,undefined,"touchCancel");
+    await expect(indicator(page)).toBeHidden();
+    await page.route(boardURL, route=>route.fulfill({status:503}), {times:1});
+    await pull(button,0,114);
+    await expect(indicator(page)).toHaveAttribute("data-state","error");
+    await expect(panel).toBeVisible();
+    await indicator(page).getByRole("button",{name:"再試行"}).tap();
+    await expect(indicator(page)).toHaveAttribute("data-state","success");
+    await pull(width===320 ? blank : title,0,120,async()=>{
+      await expect(indicator(page)).toHaveAttribute("data-state","armed");
+    });
+    await expect(indicator(page)).toHaveAttribute("data-state","success");
+    await ask("新しい案内の確認");
+    await pull(width===320 ? title : blank,0,120,async()=>{
+      await expect(indicator(page)).toHaveAttribute("data-state","armed");
+      await capture(page,"refresh-"+width);
+    });
+  } else {
+    await ask("新しい案内の確認");
+    await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  }
+  await expect(page.locator("#cards")).toContainText("新しい案内の確認");
+  await expect(panel).toContainText("会場の候補を確認");
+  await expect(page).toHaveURL(/#todo$/);
+  expect(restored).toBe(0);
+  await capture(page,"new-"+width);
+});
+
+test("全件保留で会話と入力を保ち、今すぐ戻した後に遅れた取得で巻き戻さない", async ({page}) => {
+  const {ask} = await setup(page, "later-chat");
+  const sent = await stubHayate(page, () => ({text:"会場の確認です。"}));
+  await ask("会場を確認");
+  await page.goto("/?later-chat#todo");
+  await page.locator("#cards .later-trigger").tap();
+  await page.getByRole("dialog",{name:"あとで確認"}).getByText("30分後").tap();
+  const panel = page.locator("#todo-later[data-featured]");
+  await expect(panel).toBeVisible();
+  const chat = await openHayate(page);
+  const field = chat.locator("textarea");
+  await field.fill("今日の予定は？");
+  await field.press("Control+Enter");
+  await expect(chat.locator(".hayate-answer")).toContainText("会場の確認です。");
+  await field.fill("下書き");
+  await chat.getByRole("button",{name:"閉じる",exact:true}).tap();
+  await page.getByRole("button",{name:"編集に戻る"}).tap();
+  await expect(field).toHaveValue("下書き");
+  await expect(chat.locator(".hayate-chat-prompt")).toContainText("今日の予定は？");
+  expect(sent).toHaveLength(1);
+  await field.fill("");
+  await page.keyboard.press("Escape");
+  await expect(chat).toBeHidden();
+
+  let ready!: () => void, release!: () => void;
+  const captured = new Promise<void>(resolve => { ready = resolve; });
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route(boardURL, async route => {
+    if (++reads !== 1) return route.fallback();
+    const response = await fetchUnconditional(route);
+    ready();
+    await hold;
+    await route.fulfill({response});
+  });
+  try {
+    await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+    await captured;
+    const pull = await finger(page);
+    await pull({x:160,y:550},0,120);
+    await expect(indicator(page)).toHaveAttribute("data-state","loading");
+    expect(reads).toBe(1);
+    await panel.getByRole("button",{name:"今すぐ戻す"}).tap();
+    await expect(page.locator("#cards h1")).toHaveText("会場を確認");
+  } finally { release(); }
+  await expect(indicator(page)).toBeHidden();
+  await expect(panel).toBeHidden();
+  await expect(page.locator("#cards h1")).toHaveText("会場を確認");
+  await page.unrouteAll({behavior:"wait"});
 });

@@ -72,11 +72,17 @@ window.takaSettings = (() => {
     return orb.getBoundingClientRect();
   }
   // The scrolling panel stops at the sticky landscape, leaving the sky transparent.
+  let scrollFrame = 0;
   function clipPanel(offset) {
-    content.style.setProperty("--settings-scroll", Math.max(0, offset) + "px");
+    const panel = content.querySelector(".settings-panel");
+    if (panel) panel.style.setProperty("--settings-scroll", Math.max(0, offset) + "px");
   }
   window.addEventListener("scroll", () => {
-    if (phone.matches && !page.hidden) clipPanel(scrollY);
+    if (!phone.matches || page.hidden || scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (phone.matches && !page.hidden) clipPanel(scrollY);
+    });
   }, { passive: true });
 
   function finishScene() {

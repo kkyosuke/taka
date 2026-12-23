@@ -3,7 +3,7 @@ import { chooseOption } from "./board-choice";
 import { test, expect } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { login, registerAgent, agentClient } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.76" } });
 
@@ -34,7 +34,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
       })
     ).status(),
   ).toBe(403);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   // A hash navigation reuses the empty board from login. Load the API fixtures now.
   await page.reload();
   const button = (name: string) =>
@@ -152,11 +152,11 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
 });
 
 test("親と先行は指定順によらず同じタスクを選べず、解除後は再選択できる",async ({page})=>{
-  await login(page,"links-order@example.test");
+  await loginByAPI(page.request,"links-order@example.test");
   const api = agentClient(page,(await registerAgent(page,"Codex")).token);
   const root = await api("",{title:"公開の準備"},201);
   const other = await api("",{title:"写真の確認"},201);
-  await page.goto("/?links#create");
+  await page.goto("/app?links#create");
   const links = page.locator("#page-create .task-links");
   await links.locator("summary").click();
   const parent = links.getByRole("combobox");
@@ -196,9 +196,9 @@ test("親と先行は指定順によらず同じタスクを選べず、解除�
 });
 
 test("選択メニューは外側のスクロールで閉じ、候補内の移動では開いたまま",async ({page})=>{
-  await login(page,"choice-scroll@example.test");
+  await loginByAPI(page.request,"choice-scroll@example.test");
   await registerAgent(page,"Codex");
-  await page.goto("/?menu#create");
+  await page.goto("/app?menu#create");
   const form = page.locator("#page-create");
   const project = form.getByRole("combobox",{name:/プロジェクト/});
   await project.click();
@@ -208,7 +208,7 @@ test("選択メニューは外側のスクロールで閉じ、候補内の移�
   await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(0);
   await expect(project).toHaveAttribute("aria-expanded","false");
   await capture(page,"menu-page-down");
-  await page.goto("/#schedules");
+  await page.goto("/app#schedules");
   await page.locator("#new-plan").click();
   const sheet = page.locator(".plan-form");
   await chooseOption(sheet.locator("[name=frequency]"),"monthly");

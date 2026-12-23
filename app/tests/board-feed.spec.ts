@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { devices, expect, test, type Page } from "@playwright/test";
@@ -54,7 +55,7 @@ test.describe("今日の完了と履歴", () => {
   test("JSTの境界で完了を絞り、履歴を開けてスクロールで続きを表示する", async ({ page }) => {
     await seed(page, "desktop", true);
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       const snapshot = await response.json();
       const old = snapshot.tasks.find((task: { id: string }) => task.id === "desktop-completed-1");
       expect(old.completedAt).toBe(new Date(midnight - 1).toISOString());
@@ -62,7 +63,7 @@ test.describe("今日の完了と履歴", () => {
       old.updatedAt = new Date(midnight + day / 3).toISOString();
       await route.fulfill({ response, json: { ...snapshot, today } });
     });
-    await page.goto("/?board-feed=1#tasks");
+    await page.goto("/app?board-feed=1#tasks");
     const completed = page.locator("#board .column").filter({
       has: page.getByRole("heading", { name: /^完了/ }),
     });
@@ -111,7 +112,7 @@ test("PCの完了の見出しと履歴ボタンを中央揃えにして下線は
   let keepToday = false;
   let keepSecondToday = false;
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const snapshot = await response.json();
     snapshot.tasks = snapshot.tasks.filter((task: { id: string }) => {
       if (task.id === "completed-line-completed-1") return showHistory;
@@ -123,7 +124,7 @@ test("PCの完了の見出しと履歴ボタンを中央揃えにして下線は
   });
   let openCount = 0;
   async function openBoard() {
-    await page.goto(`/?completed-line=${++openCount}#tasks`);
+    await page.goto(`/app?completed-line=${++openCount}#tasks`);
     await expect(page.locator("#board .card").first()).toBeVisible();
   }
   const column = page.locator("#board .column").filter({
@@ -210,13 +211,13 @@ test.describe("スマホでのスクロール", () => {
   test("自動追加に非対応でもキーボードで続きを表示できる", async ({ page }) => {
     await seed(page, "mobile", true);
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
     await page.addInitScript(() => {
       Object.defineProperty(window, "IntersectionObserver", { value: undefined });
     });
-    await page.goto("/?board-feed=1#tasks");
+    await page.goto("/app?board-feed=1#tasks");
     const mobileSections = page.locator("#list .mobile-task-group");
     const mobileRow = mobileSections.first().locator(".row").first();
     await expect(mobileRow).toBeVisible();
@@ -255,7 +256,7 @@ test.describe("スマホでのスクロール", () => {
     await expect(appended.getByRole("link", { name: "https://example.test/paged" })).toHaveAttribute("target", "_blank");
     const assignment = appended.getByRole("button", { name: /担当をつける.*未着手 13/ });
     await assignment.click();
-    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
     await picker.getByRole("radio", { name: "一覧確認" }).check();
     await picker.getByRole("button", { name: "保存" }).click();
     await expect(picker).toHaveCount(0);
@@ -298,7 +299,7 @@ test.describe("Androidの「すべて」一覧", () => {
     await seed(page, "busy", true);
     let pastCount = 70;
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       const snapshot = await response.json();
       const completed = (period: string, source: number, count: number, start: number) => {
         const task = snapshot.tasks.find((item: { id: string }) => item.id === "busy-completed-" + source);
@@ -316,7 +317,7 @@ test.describe("Androidの「すべて」一覧", () => {
       const tasks = [ongoing, ...completed("本日", 3, 25, 95), ...completed("前日", 1, pastCount, 70)];
       await route.fulfill({ response, json: { ...snapshot, tasks, today } });
     });
-    await page.goto("/?busy-history#tasks");
+    await page.goto("/app?busy-history#tasks");
     const done = page.locator("#list").getByRole("region", { name: /^完了/ });
     const toggle = done.locator("[data-board-history]");
     const titles = done.locator(".task-list-detail");
@@ -375,10 +376,10 @@ test.describe("Androidの「すべて」一覧", () => {
   test("他のタスクは完了の見出しの下に入らず、完了欄に余白がある", async ({ page }) => {
     await seed(page, "android", true);
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
-    await page.goto("/?mobile-groups=1#tasks");
+    await page.goto("/app?mobile-groups=1#tasks");
     const ongoing = page.locator("#list").getByRole("region", { name: /^未着手/ });
     const completed = page.locator("#list").getByRole("region", { name: /^完了\s/ });
     await expect(ongoing.getByRole("heading")).toContainText("28");
@@ -409,10 +410,10 @@ test("スマホで今日の完了がなくても過去分を開閉でき、空�
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.236" });
   await seed(page, "mobile-history-only", true);
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), today: "2026-07-18" } });
   });
-  await page.goto("/?past-only#tasks");
+  await page.goto("/app?past-only#tasks");
   const list = page.locator("#list");
   const done = list.getByRole("region", { name: /^完了/ });
   const past = list.getByRole("button", { name: "過去分を表示" });

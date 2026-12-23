@@ -1,0 +1,88 @@
+.server-error {
+  max-width: 460px;
+}
+
+.server-error-badge {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #fef2f2;
+  color: #b42318;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.server-error .intro {
+  max-width: 24em;
+}
+
+.server-error-sentence {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.server-error-digest {
+  margin: 0 auto 18px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #f3f7fe;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  display: inline-block;
+}
+
+.server-error-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 20px;
+  border: 1px solid var(--blue);
+  border-radius: 12px;
+  background: var(--blue);
+  color: white;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.server-error-action:hover {
+  background: #00389f;
+}
+
+.server-error-action:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.server-error-links {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+}
+
+.server-error-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 14px;
+}
+
+.server-error-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 380px) {
+  .server-error {
+    padding: 24px 18px;
+  }
+}

@@ -7,8 +7,7 @@ test("古い報告の語句で検索し、解除すると一覧に戻る", async
   await api("/"+id+"/progress",{version:1,message:"見出しを調整"});
   await api("/"+id+"/progress",{version:2,message:"写真を変更"});
   await api("",{title:"別の仕事"},201);
-  await page.goto("/#tasks");
-  await page.reload();
+  await page.goto("/app#tasks");
   const field = page.locator("input[type=search]:visible");
   await field.fill("見出し");
   await expect(page.locator(".task-list-card:visible")).toContainText("会話に一致");

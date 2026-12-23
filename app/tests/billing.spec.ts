@@ -159,7 +159,7 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ url: `${baseURL}/?billing=success#plan` }),
+      body: JSON.stringify({ url: `${baseURL}/app?billing=success#plan` }),
     });
   });
 
@@ -168,12 +168,12 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ url: `${baseURL}/?billing=portal#plan` }),
+      body: JSON.stringify({ url: `${baseURL}/app?billing=portal#plan` }),
     });
   });
 
   // 1. Free plan on Stripe mode (limit reached -> Upgrade opens pricing modal -> Checkout redirect -> ?billing=success).
-  await page.goto("/#plan");
+  await page.goto("/app#plan");
   const content = page.locator("#settings-content");
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
   const upgradeButton = content.getByRole("button", {
@@ -197,7 +197,7 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   await dialog.getByRole("radio", { name: /^Pro/ }).check();
   await expect(proceedCheckout).toBeEnabled();
 
-  // Confirming Checkout posts planId="pro" and lands back on /?billing=success#plan (query cleaned).
+  // Confirming Checkout posts planId="pro" and lands back on /app?billing=success#plan (query cleaned).
   mockedPlanPayload = {
     ...initialPlan,
     plan: {
@@ -235,7 +235,7 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     boardId,
     returnTo: "plan",
   });
-  await expect(page).toHaveURL(/\/#plan$/);
+  await expect(page).toHaveURL(/\/app#plan$/);
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.getByText("¥300／月（税込）")).toBeVisible();
   await expect(content.getByText("次回更新日：2027年1月23日", { exact: true })).toBeVisible();
@@ -257,14 +257,14 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     "契約管理ページから戻りました。",
   );
   expect(lastPortalRequest).toEqual({ boardId, returnTo: "plan" });
-  await expect(page).toHaveURL(/\/#plan$/);
+  await expect(page).toHaveURL(/\/app#plan$/);
 
   // 3. Cancel return query parameter shows cancellation notice and strips query param.
-  await page.goto("/?billing=cancel#plan");
+  await page.goto("/app?billing=cancel#plan");
   await expect(content.getByRole("status")).toContainText(
     "お支払い手続きをキャンセルしました。",
   );
-  await expect(page).toHaveURL(/\/#plan$/);
+  await expect(page).toHaveURL(/\/app#plan$/);
 
   // 4. Mobile 390px and 320px dark/largest: past_due alert + cancelAtPeriodEnd + zero overflow.
   mockedPlanPayload = {

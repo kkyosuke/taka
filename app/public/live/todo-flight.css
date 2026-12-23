@@ -214,7 +214,7 @@
   nav .home-icon::after {
     animation: orb-twinkle 4s ease-in-out infinite alternate var(--orb-motion, paused);
   }
-  body:is(.todo-keyboard-open, :has(#page-todo .reply :focus)) nav .home-icon {
+  body:is(.todo-keyboard-open, :has(#page-todo .reply :focus), :has(dialog[open]:not(.from-orb))) nav .home-icon {
     --orb-motion: paused;
   }
   /* Keep the image anchored by its feet and switch views at push-off. */

@@ -18,7 +18,7 @@ test("現在の未返信の質問にだけ移動し、入力・下書きと閲�
     description: "タスクの前提と作業内容です。\n".repeat(70),
   }, 201);
   const path = "/" + id;
-  const url = "/#tasks" + path;
+  const url = "/app#tasks" + path;
   const detail = page.locator("#w02");
   const jump = detail.getByRole("button", { name: "質問・返信へ" });
   await page.goto(url);

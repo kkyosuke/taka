@@ -7,7 +7,7 @@ const newer = { sequence: 101, revision: "b".repeat(16) };
 const newest = { sequence: 102, revision: "c".repeat(16) };
 
 async function markBoard(page: Page, loaded: () => typeof current) {
-  await page.route((url) => url.pathname === "/", async (route) => {
+  await page.route((url) => url.pathname === "/app", async (route) => {
     if (!route.request().isNavigationRequest()) return route.continue();
     const response = await route.fetch();
     const board = (await response.text())
@@ -57,8 +57,14 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
   expect(manifest.headers()["content-type"]).toContain("application/json");
   const actual = await manifest.json();
   if (actual !== null) {
-    expect(Object.keys(actual).sort()).toEqual(["revision", "sequence"]);
+    const keys = Object.keys(actual).sort();
+    expect(keys.every((key) => ["revision", "sequence", "version"].includes(key))).toBe(true);
+    expect(keys).toContain("revision");
+    expect(keys).toContain("sequence");
     expect(actual.revision).toMatch(/^[a-f0-9]{16}$/);
+    if ("version" in actual) {
+      expect(actual.version).toMatch(/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
+    }
   }
   let loaded = current;
   await markBoard(page, () => loaded);
@@ -71,7 +77,7 @@ test("最新版の案内は古い画面や失敗時に出さず、保留と次�
     if (unreachable) await route.fulfill({ status: 503, json: null });
     else await route.fulfill({ json: observed });
   });
-  await page.goto("/?test=release#tasks");
+  await page.goto("/app?test=release#tasks");
   const notice = page.getByRole("region", { name: "バージョン更新" });
   const profile = page.getByRole("button", { name: "設定を開く" });
   const dot = page.locator("#profile[data-release-available]");
@@ -160,7 +166,7 @@ test("更新を見送るとTodoの下書きが残り、更新するを押すと�
   });
   // Assert the focused tab can wait without closing or reloading.
   await page.clock.install();
-  await page.goto("/?test=release-draft#todo");
+  await page.goto("/app?test=release-draft#todo");
   const draft = page.locator("#cards textarea").first();
   await draft.fill("保存していない返信のメモ");
   const notice = page.getByRole("region", { name: "バージョン更新" });
@@ -210,7 +216,7 @@ for (const mode of ["display-mode", "ios-standalone"] as const) {
     let observed = newer;
     await page.route("**/api/release", (route) => route.fulfill({ json: observed }));
     await page.clock.install();
-    await page.goto("/?test=pwa-release#tasks");
+    await page.goto("/app?test=pwa-release#tasks");
     await expect(page.getByRole("heading", { name: "タスク一覧" })).toBeVisible();
     await page.clock.fastForward(2000);
     await expect(page.locator("#profile[data-release-available]")).toBeVisible();

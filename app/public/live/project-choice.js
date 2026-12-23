@@ -29,6 +29,22 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
   function setIcon(target, project) {
     target.replaceChildren();
     target.style.removeProperty("--ask-project-color");
+    if (select?.name === "assignedAgentId" && project.id) {
+      const badge = liveBoard.assigneeAvatar(project.id);
+      if (badge) {
+        target.innerHTML = badge;
+        if (project.id === "__owner__") {
+          const photo = document.querySelector("#profile .initials img");
+          if (photo) {
+            const image = photo.cloneNode();
+            image.alt = "";
+            image.onerror = () => image.remove();
+            target.firstElementChild.append(image);
+          }
+        }
+        return;
+      }
+    }
     if (/^#[0-9a-f]{6}$/i.test(project.color ?? "")) target.style.setProperty("--ask-project-color", project.color);
     const folder = picker.querySelector("template").content.cloneNode(true);
     const url = project.defaults?.icon;
@@ -153,17 +169,31 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     event.stopPropagation();
   };
   list.onpointerdown = event => { if (event.pointerType === "mouse") event.preventDefault(); };
+  let initialized = false;
   function update(options, preferred = items[selected]?.id) {
-    // A background refresh of the same choices must not dismiss an open menu.
-    if (select && !list.hidden && !select.disabled && options.length === items.length &&
-        options.every((item, i) => item.id === items[i].id && item.name === items[i].name &&
-          item.disabled === items[i].disabled && item.color === items[i].color &&
-          item.defaults?.icon === items[i].defaults?.icon)) {
-      selected = select.selectedIndex;
-      display();
-      return;
+    const nextItems = select ? options : [unset, ...(options ?? [])];
+    const sameOptions = initialized && nextItems.length === items.length &&
+      nextItems.every((item, i) => item.id === items[i].id && item.name === items[i].name &&
+        item.disabled === items[i].disabled && item.color === items[i].color &&
+        item.defaults?.icon === items[i].defaults?.icon);
+    if (select && sameOptions) {
+      const nextSelected = select.selectedIndex;
+      const nextDisabled = select.disabled || !items.length;
+      if (list.hidden && !multi && select.name !== "assignedAgentId" &&
+          nextSelected === selected && trigger.disabled === nextDisabled &&
+          trigger.dataset.value === select.value &&
+          trigger.getAttribute("aria-required") === String(select.required)) {
+        return;
+      }
+      // A background refresh of the same choices must not dismiss an open menu.
+      if (list.hidden || !select.disabled) {
+        selected = nextSelected;
+        display();
+        return;
+      }
     }
-    items = select ? options : [unset, ...(options ?? [])];
+    initialized = true;
+    items = nextItems;
     selected = select ? select.selectedIndex : Math.max(0, items.findIndex(item => item.id === preferred));
     close();
     list.replaceChildren();

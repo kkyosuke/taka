@@ -78,6 +78,8 @@ test("dev は Cloudflare の IP の完全一致だけで画面と素材を許可
   for (const ip of ["", "192.0.2.10", "192.0.2.1,192.0.2.2", "2001:db8::2"]) {
     for (const path of [
       "/",
+      "/app",
+      "/_admin",
       "/admin",
       "/api/tasks",
       "/brand/icon.svg",
@@ -204,9 +206,61 @@ test("prd は種類・IP ごとに制限し、超過した要求を処理せず�
   }
 });
 
-test("マイクはボードの同一オリジンのみ許可", async () => {
-  for (const path of ["/", "/admin", "/login"]) {
+test("マイクはボード（/app）の同一オリジンのみ許可", async () => {
+  for (const path of ["/", "/app", "/_admin", "/login"]) {
     const response = await handleWebRequest(request(path), { TAKA_STAGE:"dev", WHITELIST_IPS:"192.0.2.1" }, next);
-    assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/" ? "(self)" : "()"}, geolocation=()`);
+    assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
   }
+});
+
+test("5xx 応答には X-Robots-Tag: noindex, nofollow を付与し、200 公開応答には付与しない", async () => {
+  const env = { TAKA_STAGE: "dev", WHITELIST_IPS: "192.0.2.1" };
+  const ok = await handleWebRequest(request("/terms"), env, async () => new Response("ok", { status: 200 }));
+  assert.equal(ok.headers.get("x-robots-tag"), null);
+
+  const err500 = await handleWebRequest(
+    request("/terms"),
+    env,
+    async () => new Response("error", { status: 500 }),
+  );
+  assert.equal(err500.status, 500);
+  assert.equal(err500.headers.get("x-robots-tag"), "noindex, nofollow");
+
+  const denied503 = await handleWebRequest(request("/terms"), {}, next);
+  assert.equal(denied503.status, 503);
+  assert.equal(denied503.headers.get("x-robots-tag"), "noindex, nofollow");
+
+  const denied403 = await handleWebRequest(request("/terms", ""), env, next);
+  assert.equal(denied403.status, 403);
+  assert.equal(denied403.headers.get("x-robots-tag"), null);
+});
+
+test("公開デモ動画は 200・206 Range の両方で 1 日キャッシュを許可し、404 は透過する", async () => {
+  const { demoVideo } = await import("../../src/server/demo-video.ts");
+  const payload = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
+  const assets = {
+    async fetch(req: Request) {
+      if (new URL(req.url).pathname === "/recordings/demo.mp4") {
+        return new Response(payload, { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      return new Response("Not Found", { status: 404 });
+    },
+  };
+  const full = await demoVideo(new Request("https://taka.example/demo.mp4"), assets);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("cache-control"), "public, max-age=86400");
+  assert.equal(full.headers.get("accept-ranges"), "bytes");
+
+  const partial = await demoVideo(
+    new Request("https://taka.example/demo.mp4", { headers: { Range: "bytes=2-5" } }),
+    assets,
+  );
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get("cache-control"), "public, max-age=86400");
+  assert.equal(partial.headers.get("content-range"), "bytes 2-5/8");
+  assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), new Uint8Array([2, 3, 4, 5]));
+
+  const notFound = await demoVideo(new Request("https://taka.example/missing.mp4"), assets);
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.headers.get("cache-control"), null);
 });

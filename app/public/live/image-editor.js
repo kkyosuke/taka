@@ -98,53 +98,31 @@ const imageEditor = (() => {
       .filter(Boolean).join(" · ");
   }
 
-  // Use source pixels for the draft, the composite and the revision viewer.
-  // Paint numbers last so a pen stroke can't obscure a reference in the reply.
-  function render(canvas, image, { width, height, circles, strokes = [] }, cursor, white = false) {
-    const ctx = canvas.getContext("2d");
-    ctx.save();
-    ctx.scale(canvas.width / width, canvas.height / height);
-    ctx.clearRect(0, 0, width, height);
-    if (white) {
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, width, height);
-    }
-    ctx.drawImage(image, 0, 0, width, height);
-    const unit = Math.max(width, height) / 380;
+  function drawOutline(ctx, unit) {
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 4.8 * unit;
+    ctx.stroke();
+    ctx.strokeStyle = "#e61940";
+    ctx.lineWidth = 3 * unit;
+    ctx.stroke();
+  }
+
+  function drawStroke(ctx, points, unit) {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    if (points.length === 1) ctx.lineTo(points[0][0] + .01, points[0][1]);
+    else for (const point of points) ctx.lineTo(...point);
+    drawOutline(ctx, unit);
+  }
+
+  function drawCircle(ctx, { x, y, radius }, unit) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+    drawOutline(ctx, unit);
+  }
+
+  function drawNumbers(ctx, width, height, circles, unit) {
     const red = "#e61940";
-    ctx.lineJoin = ctx.lineCap = "round";
-    const outline = () => {
-      ctx.strokeStyle = "white";
-      ctx.lineWidth = 4.8 * unit;
-      ctx.stroke();
-      ctx.strokeStyle = red;
-      ctx.lineWidth = 3 * unit;
-      ctx.stroke();
-    };
-    for (const points of strokes) {
-      ctx.beginPath();
-      ctx.moveTo(...points[0]);
-      if (points.length === 1) ctx.lineTo(points[0][0] + .01, points[0][1]);
-      else for (const point of points) ctx.lineTo(...point);
-      outline();
-    }
-    for (const { x, y, radius } of circles) {
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, 2 * Math.PI);
-      outline();
-    }
-    if (cursor) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cursor.x, cursor.y, cursor.radius, 0, 2 * Math.PI);
-      ctx.lineWidth = 3 * unit;
-      ctx.strokeStyle = "white";
-      ctx.stroke();
-      ctx.strokeStyle = "#1954c7";
-      ctx.setLineDash([5 * unit, 3 * unit]);
-      ctx.stroke();
-      ctx.restore();
-    }
     circles.forEach(({ x, y, radius }, i) => {
       const r = unit * 10;
       const cx = clamp(x + radius * .72, r + unit, width - r - unit);
@@ -162,6 +140,37 @@ const imageEditor = (() => {
       ctx.font = "bold " + 12 * unit + "px sans-serif";
       ctx.fillText(String(i + 1), cx, cy);
     });
+  }
+
+  // Use source pixels for the draft, the composite and the revision viewer.
+  // Paint numbers last so a pen stroke can't obscure a reference in the reply.
+  function render(canvas, image, { width, height, circles, strokes = [] }, cursor, white = false, includeNumbers = true) {
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.scale(canvas.width / width, canvas.height / height);
+    ctx.clearRect(0, 0, width, height);
+    if (white) {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(image, 0, 0, width, height);
+    const unit = Math.max(width, height) / 380;
+    ctx.lineJoin = ctx.lineCap = "round";
+    for (const points of strokes) drawStroke(ctx, points, unit);
+    for (const circle of circles) drawCircle(ctx, circle, unit);
+    if (cursor) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cursor.x, cursor.y, cursor.radius, 0, 2 * Math.PI);
+      ctx.lineWidth = 3 * unit;
+      ctx.strokeStyle = "white";
+      ctx.stroke();
+      ctx.strokeStyle = "#1954c7";
+      ctx.setLineDash([5 * unit, 3 * unit]);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (includeNumbers) drawNumbers(ctx, width, height, circles, unit);
     ctx.restore();
   }
 
@@ -241,6 +250,12 @@ const imageEditor = (() => {
       canvas.style.setProperty("--ratio", width / height);
       canvas.hidden = false;
       status.hidden = true;
+      const baseCanvas = document.createElement("canvas");
+      baseCanvas.width = canvas.width;
+      baseCanvas.height = canvas.height;
+      let baseDirty = true;
+      let canvasRect = null;
+      let drawFrame = 0;
       const original = history?.steps || [];
       const steps = saved ? [...saved.circles, ...(saved.strokes || []).map(points => ({ points }))] : [...original];
       const undone = [...(history?.undone || [])];
@@ -356,11 +371,31 @@ const imageEditor = (() => {
       function updateApply() {
         save.disabled = busy() || (steps.length === original.length && steps.every((step, i) => step === original[i]));
       }
+      function drawPending(data) {
+        if (baseDirty) {
+          render(baseCanvas, image, data, null, false, false);
+          baseDirty = false;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(baseCanvas, 0, 0);
+        ctx.save();
+        ctx.scale(canvas.width / width, canvas.height / height);
+        const unit = Math.max(width, height) / 380;
+        ctx.lineJoin = ctx.lineCap = "round";
+        if (pending.points) drawStroke(ctx, pending.points, unit);
+        else drawCircle(ctx, pending, unit);
+        const allCircles = pending.points ? data.circles : [...data.circles, pending];
+        drawNumbers(ctx, width, height, allCircles, unit);
+        ctx.restore();
+      }
       function draw() {
         const data = marks();
-        render(canvas, image, comparing ? marksFor(width, height, []) :
-          pending ? marksFor(width, height, [...steps, pending]) : data, comparing || saving ? null : selected || cursor);
-        if (pending) return;
+        if (pending && !comparing) {
+          drawPending(data);
+          return;
+        }
+        render(canvas, image, comparing ? marksFor(width, height, []) : data, comparing || saving ? null : selected || cursor);
         canvas.textContent = data.circles.map((c, i) => `${i+1}番 (${c.x}, ${c.y}) 半径${c.radius}`).join(" / ");
         find("output").textContent = comparing ? "元画像" : summary(data) || `${width} × ${height} px`;
         compare.disabled = saving || !steps.length;
@@ -390,11 +425,19 @@ const imageEditor = (() => {
         offsetY = clamp(offsetY + dy, -y, y);
         canvas.style.transform = enlarged ? `translate(${offsetX}px, ${offsetY}px) scale(2)` : "";
       }
-      const resize = new ResizeObserver(() => { if (enlarged) position(); });
+      const resize = new ResizeObserver(() => {
+        canvasRect = null;
+        if (enlarged) position();
+      });
       resize.observe(stage);
-      editor.addEventListener("close", () => resize.disconnect(), { once:true });
+      editor.addEventListener("close", () => {
+        cancelAnimationFrame(drawFrame);
+        drawFrame = 0;
+        resize.disconnect();
+      }, { once:true });
       const enlargeLabel = zoom.innerHTML;
       zoom.onclick = () => {
+        canvasRect = null;
         enlarged = !enlarged;
         moving = enlarged && !apply;
         offsetX = offsetY = 0;
@@ -481,8 +524,8 @@ const imageEditor = (() => {
       }
       pen.onclick = () => selectTool("pen");
       circle.onclick = () => selectTool("circle");
-      undo.onclick = () => { undone.push(steps.pop()); draw(); };
-      redo.onclick = () => { steps.push(undone.pop()); draw(); };
+      undo.onclick = () => { undone.push(steps.pop()); baseDirty = true; draw(); };
+      redo.onclick = () => { steps.push(undone.pop()); baseDirty = true; draw(); };
       editor.onkeydown = e => {
         if (selected || e.altKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
         e.preventDefault();
@@ -491,16 +534,24 @@ const imageEditor = (() => {
       function commit(step) {
         steps.push(step);
         undone.length = 0;
+        baseDirty = true;
         draw();
       }
 
       // Always measure the displayed image, including after rotation.
       function point(e) {
-        const rect = canvas.getBoundingClientRect();
+        const rect = canvasRect || canvas.getBoundingClientRect();
         return [
           clamp(Math.floor((e.clientX - rect.left) * width / rect.width), 0, width - 1),
           clamp(Math.floor((e.clientY - rect.top) * height / rect.height), 0, height - 1),
         ];
+      }
+      function schedulePendingDraw() {
+        if (drawFrame) return;
+        drawFrame = requestAnimationFrame(() => {
+          drawFrame = 0;
+          if (pending) draw();
+        });
       }
       canvas.addEventListener("touchstart", e => e.preventDefault(), { passive:false });
       canvas.onpointerdown = e => {
@@ -509,6 +560,7 @@ const imageEditor = (() => {
         canvas.blur();
         pointer = e.pointerId;
         canvas.setPointerCapture(pointer);
+        canvasRect = canvas.getBoundingClientRect();
         const [x, y] = point(e);
         pending = tool === "pen" ? { points:[[x, y]] } : { x, y, radius:tapRadius() };
         zoom.disabled = pan.disabled = save.disabled = undo.disabled = redo.disabled = compare.disabled = true;
@@ -525,25 +577,30 @@ const imageEditor = (() => {
           pending.points.push([x, y]);
         } else {
           const radius = Math.round(Math.hypot(x - pending.x, y - pending.y));
-          if (radius * canvas.getBoundingClientRect().width / width >= 3)
+          const rectWidth = (canvasRect || canvas.getBoundingClientRect()).width;
+          if (radius * rectWidth / width >= 3)
             pending.radius = Math.min(Math.max(width, height), radius);
         }
       }
       canvas.onpointermove = e => {
         if (pointer !== e.pointerId) return;
         move(e);
-        draw();
+        schedulePendingDraw();
       };
       canvas.onpointerup = e => {
         if (pointer !== e.pointerId) return;
+        cancelAnimationFrame(drawFrame);
+        drawFrame = 0;
         move(e);
         const step = pending;
-        pending = pointer = null;
+        pending = pointer = canvasRect = null;
         commit(step);
       };
       canvas.onlostpointercapture = canvas.onpointercancel = e => {
         if (pointer !== e.pointerId) return;
-        pending = pointer = null;
+        cancelAnimationFrame(drawFrame);
+        drawFrame = 0;
+        pending = pointer = canvasRect = null;
         draw();
       };
 

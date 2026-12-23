@@ -137,7 +137,7 @@
               <span class="sr-only">絞り込み</span><span class="task-filter-bar__count" hidden></span>
             </button>
             <div id="task-filter-options" class="task-filter-bar__options">
-              <select aria-label="担当 AI">
+              <select aria-label="担当">
                 <option value="">すべての担当</option>
                 <option>Codex</option>
                 <option>Claude Code</option>
@@ -150,7 +150,7 @@
                 <h2 id="task-filter-sheet-title" tabindex="-1" autofocus>絞り込み</h2>
                 <div class="task-filter-sheet__fields">
                   <label>プロジェクト<select data-filter-draft="project"></select></label>
-                  <label>担当 AI<select data-filter-draft="agent"></select></label>
+                  <label>担当<select data-filter-draft="agent"></select></label>
                   <label>ステータス<select data-filter-draft="stage"></select></label>
                 </div>
                 <footer>
@@ -207,6 +207,7 @@
         <aside aria-label="設定">
           <h2>設定</h2>
           <div class="preferences-list"></div>
+          <!-- board-version -->
         </aside>
         <div id="settings-content"></div>
       </section>

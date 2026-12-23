@@ -15,7 +15,7 @@ test("2件の成果物を同時に安全にプレビューする", async ({page}
   }
   await api("/"+id+"/questions",{version:1,message:"見出しを確認してください"});
   await setDarkMode(page);
-  await page.reload();
+  await page.goto("/app");
   await readable(page.locator("#cards .artifact-open"));
   await page.locator("#cards .artifact-open").click();
   await page.getByText("変更前と比較").click();

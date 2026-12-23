@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
@@ -5,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { openHayate, openProposal, proposeQuick } from "./hayate-quick";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -20,7 +21,7 @@ async function enableRouting(page: import("@playwright/test").Page) {
   await expect(toggle).toBeEnabled();
   await toggle.check();
   await expect(toggle).toBeChecked();
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
 }
 
 test("アカウントの一つのスイッチで自動振り分けと同一ボードの外部許可を切り替える", async ({ page }) => {
@@ -34,7 +35,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   // Simulate feature availability only. The local server never calls a provider.
   let visibleBoard: typeof boardId | undefined = boardId;
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard, hayateUsesGemini: true } });
   });
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
@@ -46,7 +47,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   let visit = 0;
   const open = async () => {
     // A fresh document guarantees the latest mocked board availability is read.
-    await page.goto("/?routing-test=" + ++visit + "#tasks");
+    await page.goto("/app?routing-test=" + ++visit + "#tasks");
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await openHayate(page);
     await expect(dialog.getByRole("textbox")).toHaveCount(1);
@@ -151,7 +152,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname === "/api/tasks/requests") requests.push(req.postDataJSON());
   });
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   const beforeCreate = page.url();
   await add.click();
   await expect(editor.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
@@ -254,7 +255,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
       requests: [expect.objectContaining({ id: task_id, projectId: wrong, quickProjectOpen: false })],
     });
   } finally { await client.close(); }
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const listCta = page.getByRole("button", { name: "依頼する", exact: true });
   await expect(listCta).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 850 });
@@ -267,8 +268,8 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
 
 test("PCでも普段の質問はそのまま。意図の確認と再送は明示する", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
-  await login(page, "quick-independent@example.test");
-  await page.goto("/#todo");
+  await loginByAPI(page.request, "quick-independent@example.test");
+  await page.goto("/app#todo");
   const dialog = await openHayate(page, false);
   const field = dialog.getByRole("textbox");
   const create = dialog.getByRole("button", { name: "タスクを作成", exact: true });
@@ -365,7 +366,7 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
   const assigned = await api("/" + initial.id);
   expect(assigned).toMatchObject({ assignedAgentId: ai.id, projectId: project.id, status: "pending", events: [] });
   expect(assigned).not.toHaveProperty("hayateDecision");
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.locator("#list").getByRole("button", { name: /担当予定: デザイン担当/ })).toBeVisible();
 });

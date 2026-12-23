@@ -23,17 +23,17 @@ test("タスク番号はスマホ・PCの一覧、詳細、Todoで同じで一�
   await page.reload();
   for (const [width, listing] of [[320, "#list"], [1280, "#board"]] as const) {
     await page.setViewportSize({ width, height: 840 });
-    await page.goto("/#tasks");
+    await page.goto("/app#tasks");
     const visibleList = page.locator(listing);
     const taskCard = visibleList.locator(".task-list-card").filter({ has: page.getByRole("link", { name: "番号2" }) });
     await expect(taskCard.locator(".task-number")).toHaveText("#2");
     await taskCard.getByRole("link", { name: "番号2" }).click();
-    expect(page.url()).toContain("/#tasks/" + task.id);
+    expect(page.url()).toContain("/app#tasks/" + task.id);
     await expect(page.locator("#w02 .task-number")).toHaveText("#2");
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
     await expect(page.locator("#cards .task-number")).toHaveText("#2");
   }
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.getByRole("searchbox").fill("#2");
   await expect(page.locator("#board").getByRole("link", { name: "番号2" })).toHaveCount(1);
   await expect(page.locator("#board").getByRole("link", { name: "番号1" })).toHaveCount(0);
@@ -63,7 +63,7 @@ test("同名の完了タスクを履歴から番号で探し代表に選べる",
   }
   const active = await api("", { title }, 201);
   const member = await api("", { title: "まとめる側" }, 201);
-  await page.goto("/?number-history#tasks");
+  await page.goto("/app?number-history#tasks");
   const board = page.locator("#board");
   const oldLink = board.locator('a[href="#tasks/' + old + '"]');
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
@@ -79,7 +79,7 @@ test("同名の完了タスクを履歴から番号で探し代表に選べる",
   await expect(page.locator('#list a[href="#tasks/' + old + '"]')).toBeVisible();
   await search.clear();
   await expect(page.locator('#list a[href="#tasks/' + old + '"]')).toHaveCount(0);
-  await page.goto("/#tasks/" + member.id);
+  await page.goto("/app#tasks/" + member.id);
   const detail = page.locator("#w02");
   await detail.getByRole("button", { name: "同じ作業のタスクをまとめる" }).click();
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });

@@ -1,7 +1,7 @@
 import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test, type Page } from "@playwright/test";
-import { login } from "./task-client";
+import { login, loginByAPI } from "./task-client";
 import { capture, setup } from "./workflow";
 
 async function openDisplay(page: Page) {
@@ -136,7 +136,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await stubHayate(page);
   const { ask } = await setup(page, "companion-nagi-surfaces");
   await ask("相棒表示を確認");
-  await page.goto("/?companion-test#todo");
+  await page.goto("/app?companion-test#todo");
   await expect(page.getByRole("heading", { name: "相棒表示を確認" })).toBeVisible();
   await expect(page.locator(".todo-perched-bird")).toHaveAttribute("src", "/brand/nagi.svg");
   await expect(page.locator("nav .home-icon svg.bird")).toHaveAttribute("data-companion-id", "nagi");
@@ -159,7 +159,7 @@ test("ログイン済みのPWA起動と静止表示も保存済みのナギか�
   await page.setViewportSize({ width: 390, height: 820 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "nagi" })));
-  await login(page, "companion-nagi-startup@example.test");
+  await loginByAPI(page.request, "companion-nagi-startup@example.test");
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/board", async route => {
@@ -167,7 +167,7 @@ test("ログイン済みのPWA起動と静止表示も保存済みのナギか�
     await route.continue();
   });
   try {
-    await page.goto("/?launch=home#todo", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?launch=home#todo", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".pwa-startup svg")).toHaveAttribute("data-companion-id", "nagi");
     await expect(page.locator("nav .home-icon svg.bird")).toHaveAttribute("data-companion-id", "nagi");
   } finally { release(); }
@@ -195,7 +195,7 @@ test("アカネは挨拶と長押しの質問で頭と足が胴から離れな�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "akane" })));
-  await setup(page, "akane-geometry");
+  await setup(page, "akane-geometry", { open: true });
   const greeting = page.locator("#todo-greeting-replay svg");
   await expect(greeting).toBeVisible();
   await expect(greeting).toHaveAttribute("data-companion-id", "akane");
@@ -254,7 +254,7 @@ test("ナギの横向きの飛行から正面に着地し、長押しでもナ�
     await route.continue();
   });
   try {
-    await page.goto("/?companion-flight#todo", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?companion-flight#todo", { waitUntil: "domcontentloaded" });
     const motion = page.locator(".todo-flight-stage");
     await expect(motion.locator('img[data-facing="right"]')).toHaveAttribute("src", "/brand/nagi-profile.svg");
     await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/nagi.svg");
@@ -268,7 +268,7 @@ test("ナギの横向きの飛行から正面に着地し、長押しでもナ�
 test("アカネを保存するとTodoの挨拶と質問に反映し、再読み込みしても保持する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await setup(page, "companion-akane-picker");
+  await setup(page, "companion-akane-picker", { open: true });
   await expect(page.locator("#todo-greeting-text")).toHaveText("お疲れさま！");
   await openDisplay(page);
   const picker = page.getByRole("group", { name: "相棒キャラクター" });
@@ -308,7 +308,7 @@ test("アカネは横顔で星を残して飛び、正面でカードに着地�
     await route.continue();
   });
   try {
-    await page.goto("/?akane-flight#todo", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?akane-flight#todo", { waitUntil: "domcontentloaded" });
     const motion = page.locator(".todo-flight-stage");
     await expect(motion.locator('img[data-facing="right"]')).toHaveAttribute("src", "/brand/akane-profile.svg");
     await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/akane.svg");

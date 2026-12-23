@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { isPaidPlanId, type PlanId } from "../../shared/plans.ts";
+import { appPath } from "../../shared/routes.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
@@ -104,7 +105,7 @@ function parseReturnTarget(value: unknown): BillingReturnTarget {
 }
 
 function billingReturnUrls(origin: string, target: BillingReturnTarget) {
-  const base = target === "account" ? `${origin}/account` : `${origin}/`;
+  const base = target === "account" ? `${origin}/account` : `${origin}${appPath}`;
   const hash = target === "account" ? "" : "#plan";
   return {
     successUrl: `${base}?billing=success${hash}`,

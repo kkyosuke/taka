@@ -206,3 +206,83 @@ test("新方式を有効化しても旧添付を変更せず、削除後の再�
   await assert.rejects(saveAttachment(db,owner,id,upload(key,false),bucket),{status:409});
   assert.equal((await listAttachments(db,owner,id,null)).attachments.length,3);
 });
+
+test("saveAttachment は不正なヘッダー・ポリシー不一致を本文読み取り前に拒否し、submitArtifact は直接保存できる", async (t) => {
+  const { submitArtifact } = await import("../../src/server/attachments/service.ts");
+  const { recordEvent } = await import("../../src/server/tasks/service.ts");
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test')");
+  migrateDomain(sqlite);
+  const db = localDatabase(sqlite);
+  const owner = await resolveActor(db, null, async () => "u");
+  sqlite.prepare("INSERT INTO agent(id,board_id,name,created_at) VALUES('a1',?,'AI',0)").run(owner.boardId);
+  const ai = { boardId: owner.boardId, agentId: "a1" };
+  const task = await saveRequest(db, owner, { title: "早期検証タスク", requestId: crypto.randomUUID() });
+  const root = mkdtempSync(join(tmpdir(), "taka-early-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bucket = localAttachments(root);
+
+  const trackedRequest = (headers: Record<string, string>) => {
+    let bodyRead = false;
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          bodyRead = true;
+          controller.enqueue(new TextEncoder().encode("<h1>unused</h1>"));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const req = new Request("https://taka.example.test", {
+      method: "POST",
+      headers,
+      body,
+      duplex: "half",
+    } as RequestInit);
+    return { req, wasRead: () => bodyRead };
+  };
+
+  const prevEnv = process.env;
+  t.after(() => { process.env = prevEnv; });
+  process.env = { ...prevEnv, NODE_ENV: "test", TAKA_PREVIEW_ATTACHMENT_POLICY: "1" };
+
+  // 1. Policy mismatch without retryId rejects 409 before touching body.
+  const badPolicy = trackedRequest({
+    "x-attachment-name": "report.html",
+    "content-type": "text/html",
+  });
+  await assert.rejects(saveAttachment(db, owner, task.id, badPolicy.req, bucket), { status: 409 });
+  assert.equal(badPolicy.wasRead(), false);
+
+  // 2. Invalid X-Attachment-Share rejects 400 before touching body.
+  const badShare = trackedRequest({
+    "x-attachment-name": "report.html",
+    "content-type": "text/html",
+    "X-Attachment-Share": "public",
+    "X-Attachment-Policy": "delete-only-v1",
+  });
+  await assert.rejects(saveAttachment(db, owner, task.id, badShare.req, bucket), { status: 400 });
+  assert.equal(badShare.wasRead(), false);
+
+  // 3. Invalid X-Image-Marks rejects 400 before touching body.
+  const badMarks = trackedRequest({
+    "x-attachment-name": "photo.jpg",
+    "content-type": "image/jpeg",
+    "X-Image-Marks": "{broken",
+    "X-Attachment-Share": "assigned",
+    "X-Attachment-Policy": "delete-only-v1",
+  });
+  await assert.rejects(saveAttachment(db, owner, task.id, badMarks.req, bucket), { status: 400 });
+  assert.equal(badMarks.wasRead(), false);
+
+  // 4. submitArtifact saves valid base64 artifact directly without constructing a Request.
+  await recordEvent(db, ai, task.id, "claim", {});
+  const htmlB64 = Buffer.from("<h1>成果物</h1>").toString("base64");
+  const artifact = await submitArtifact(db, ai, task.id, 1, "summary.html", htmlB64, bucket);
+  assert.equal(artifact.name, "summary.html");
+  assert.equal(artifact.shared, true);
+  assert.equal(artifact.submittedBy, "a1");
+  await assert.rejects(submitArtifact(db, ai, task.id, 99, "summary.html", htmlB64, bucket), { status: 404 });
+});

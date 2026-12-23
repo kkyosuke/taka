@@ -62,7 +62,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
       ],
     });
     await setDarkMode(page);
-    await page.goto("/?plan#todo");
+    await page.goto("/app?plan#todo");
     const inbox = page.locator("#work-inbox");
     const modal = page.getByRole("dialog", { name: "提案を確認" });
     await expect(inbox).toHaveCSS("background-color", "rgb(24, 42, 74)");
@@ -106,7 +106,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
     });
     expect((await read(0)).isError).toBe(true);
     expect((await read(1)).structuredContent).toMatchObject({ html:expect.stringContaining("合成資料") });
-    await page.goto("/#tasks/" + id);
+    await page.goto("/app#tasks/" + id);
     const detail = page.locator("#w02");
     page.on("dialog", (d) => d.accept());
     await detail.getByRole("button", { name: "一時停止", exact: true }).click();
@@ -157,7 +157,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
       status: "waiting_for_input",
       message: "案内ページを確認してください",
     });
-    await page.goto("/?preview#todo");
+    await page.goto("/app?preview#todo");
     const artifacts = page.locator("#cards").getByText(/成果物を見る/);
     await expect(artifacts).toBeVisible();
     await page.locator("#cards textarea").fill("文字を大きく");
@@ -195,7 +195,7 @@ test("作成画面はテンプレートを読み込まず、保存済みデー�
   page.on("request", (request) => {
     if (request.url().includes(templates)) requests.push(request.url());
   });
-  await page.goto("/#create");
+  await page.goto("/app#create");
   const form = page.locator("#create-editor");
   await form.getByLabel("タイトル").fill("テスト");
   await expect(form.getByText(/テンプレート/)).toHaveCount(0);
@@ -236,7 +236,7 @@ test("PCで却下した案は登録せず、回答後に担当を変更しても
   } finally {
     await client.close();
   }
-  await page.goto("/?owner#todo");
+  await page.goto("/app?owner#todo");
   await page.locator("#work-inbox").getByText("提案を見る").click();
   const card = page.getByRole("dialog", { name: "提案を確認" });
   await expect(card).toContainText("<script>分解</script>");
@@ -257,7 +257,7 @@ test("PCで却下した案は登録せず、回答後に担当を変更しても
       })
     ).ok(),
   ).toBe(true);
-  await page.goto("/?replied#tasks/" + id);
+  await page.goto("/app?replied#tasks/" + id);
   const controls = page.locator("[data-work-controls]");
   await controls.getByText("担当を引き継ぐ").click();
   await chooseOption(controls.getByLabel("次の担当 AI"), second.id);

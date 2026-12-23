@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
-import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp/schedules";
+import {
+  ALL_WEEKDAYS_MASK,
+  WORKDAY_WEEKDAYS,
+  createScheduleSchema,
+  maskToWeekdays,
+  updateScheduleSchema,
+  weekdaysToMask,
+  type ScheduleChange,
+} from "@taka/mcp/schedules";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
@@ -10,6 +18,7 @@ import { task, type HayateDecision } from "../db/schema/task.ts";
 import { jstMonthBounds } from "../plans/policy.ts";
 import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
+import { ensureOwnerAgent, ownerAgentId } from "../tasks/owner-agent.ts";
 import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
 import {
   DAY,
@@ -23,14 +32,17 @@ import {
 } from "./clock.ts";
 
 type History = { createdBy: string; revisions: Revision[] };
+type AssigneeOverride =
+  | { assigneeKind: "owner"; assigneeAgentId: null; changedBy: string }
+  | { assigneeKind: "agent"; assigneeAgentId: string; changedBy: string };
 const sweepPageSize = 16;
 
 // Only the internal daily job may look up a schedule without a board filter.
-async function histories(
+export function scheduleHistoriesQuery(
   db: TaskDatabase,
-  scope: { boardId: string; id?: string } | { before: Date; id: string },
+  scope: { boardId: string; id?: string } | { before: Date; id?: string; ids?: string[] },
 ) {
-  const rows = await db
+  return db
     .select({ createdBy: schedule.createdBy, revision: scheduleRevision })
     .from(schedule)
     .innerJoin(scheduleRevision, eq(schedule.id, scheduleRevision.scheduleId))
@@ -40,7 +52,10 @@ async function histories(
       and(
         isNull(userRestriction.userId),
         "before" in scope
-          ? and(eq(schedule.id, scope.id), lt(scheduleRevision.effectiveAt, scope.before))
+          ? and(
+              scope.ids ? inArray(schedule.id, scope.ids) : eq(schedule.id, scope.id!),
+              lt(scheduleRevision.effectiveAt, scope.before),
+            )
           : and(
               eq(schedule.boardId, scope.boardId),
               scope.id ? eq(schedule.id, scope.id) : undefined,
@@ -48,6 +63,11 @@ async function histories(
       ),
     )
     .orderBy(asc(schedule.createdAt), asc(scheduleRevision.effectiveAt));
+}
+
+type ScheduleHistoryRow = Awaited<ReturnType<typeof scheduleHistoriesQuery>>[number];
+
+function groupHistories(rows: ScheduleHistoryRow[]) {
   const groups = new Map<string, History>();
   for (const { createdBy, revision } of rows) {
     const history = groups.get(revision.scheduleId) ?? {
@@ -59,11 +79,24 @@ async function histories(
   }
   return groups;
 }
+
+async function histories(
+  db: TaskDatabase,
+  scope: { boardId: string; id?: string } | { before: Date; id?: string; ids?: string[] },
+) {
+  return groupHistories(await scheduleHistoriesQuery(db, scope));
+}
 function summary({ createdBy, revisions }: History, now: Date) {
   const r = revisions.at(-1)!;
+  const assigneeKind = r.assigneeKind ?? "agent";
+  const assignedToOwner = assigneeKind === "owner";
+  const assigneeAgentId = assignedToOwner ? null : (r.assigneeAgentId ?? createdBy);
   return {
     id: r.scheduleId,
-    createdBy,
+    createdBy: assignedToOwner ? null : assigneeAgentId,
+    assigneeKind,
+    assignedToOwner,
+    assigneeAgentId,
     version: r.effectiveAt.getTime(),
     enabled: r.enabled,
     title: r.title,
@@ -73,14 +106,27 @@ function summary({ createdBy, revisions }: History, now: Date) {
     ...(r.workflow && {workflow:r.workflow}),
     timeZone: r.timeZone,
     rule: {
-      frequency: r.monthDay === null ? r.frequency : "monthly",
+      frequency: r.weekdayMask !== null ? "weekdays" : r.monthDay === null ? r.frequency : "monthly",
       minute: r.minute,
       hour: r.hour ?? undefined,
       iso_weekday: r.isoWeekday ?? undefined,
+      ...(r.weekdayMask !== null && { iso_weekdays: maskToWeekdays(r.weekdayMask) }),
       ...(r.monthDay !== null && { day_of_month: r.monthDay === 0 ? "last" : r.monthDay }),
     },
     nextRunAt: nextRun(revisions, now),
   };
+}
+export function summarizeScheduleRows(
+  rows: ScheduleHistoryRow[],
+  enabled?: boolean,
+  now = new Date(),
+) {
+  const groups = groupHistories(rows);
+  return [...groups.values()]
+    .filter(
+      (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
+    )
+    .map((h) => summary(h, now));
 }
 export async function listSchedules(
   db: TaskDatabase,
@@ -88,12 +134,11 @@ export async function listSchedules(
   enabled?: boolean,
   now = new Date(),
 ) {
-  const groups = await histories(db, { boardId: actor.boardId });
-  return [...groups.values()]
-    .filter(
-      (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
-    )
-    .map((h) => summary(h, now));
+  return summarizeScheduleRows(
+    await scheduleHistoriesQuery(db, { boardId: actor.boardId }),
+    enabled,
+    now,
+  );
 }
 
 function children(
@@ -121,6 +166,14 @@ function children(
     const restrictedGuard = sweeping
       ? sql`EXISTS (SELECT 1 FROM user_restriction x JOIN board b ON b.owner_id = x.user_id WHERE b.id = ${r.boardId}) OR `
       : sql``;
+    const targetOwner = r.assigneeKind === "owner";
+    const targetAgentId = targetOwner
+      ? ownerAgentId(r.boardId)
+      : (r.assigneeAgentId ?? createdBy);
+    const assignedAgentExpr = targetOwner
+      ? sql<string | null>`(SELECT id FROM agent WHERE id = ${targetAgentId} AND board_id = ${r.boardId})`
+      : sql<string | null>`(SELECT id FROM agent WHERE id = ${targetAgentId}
+              AND board_id = ${r.boardId} AND disabled_at IS NULL)`;
     return db
       .insert(task)
       .select(
@@ -143,10 +196,12 @@ function children(
             ),
             createdAt: sql<Date>`${now.getTime()}`.as("created_at"),
             createdBy: sql<string | null>`NULL`.as("created_by"),
-            // Only new slots inherit the creator. Revisions must preserve the
-            // owner's per-run reassignment or explicit release, including null.
-            assignedAgentId: sql<string | null>`(SELECT id FROM agent WHERE id = ${createdBy}
-              AND board_id = ${r.boardId} AND disabled_at IS NULL)`.as("assigned_agent_id"),
+            // New slots inherit the revision's assignee. Unstarted slots untouched
+            // by per-run overrides (assignment_version = 0) follow revision edits.
+            assignedAgentId: assignedAgentExpr.as("assigned_agent_id"),
+            assignedToOwner: sql<boolean>`${targetOwner ? 1 : 0}`.as("assigned_to_owner"),
+            ownerCompletedAt: sql<Date | null>`NULL`.as("owner_completed_at"),
+            ownerCompletionNote: sql<string | null>`NULL`.as("owner_completion_note"),
             assignedAt: sql<Date | null>`NULL`.as("assigned_at"),
             assignmentVersion: sql<number>`0`.as("assignment_version"),
             duplicateOf: sql<string | null>`NULL`.as("duplicate_of"),
@@ -184,11 +239,14 @@ function children(
           title: r.title,
           description: r.description,
           structuredBrief: r.structuredBrief,
+          assignedToOwner: sql`CASE WHEN ${task.assignmentVersion} = 0 THEN ${targetOwner ? 1 : 0} ELSE ${task.assignedToOwner} END`,
+          assignedAgentId: sql`CASE WHEN ${task.assignmentVersion} = 0 THEN ${assignedAgentExpr} ELSE ${task.assignedAgentId} END`,
         },
         // Reuse the original task id only for unstarted slots superseded by a later revision.
         setWhere: and(
           lt(task.revisionAt, r.effectiveAt),
           isNull(task.cancelledAt),
+          isNull(task.ownerCompletedAt),
           sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
         ),
       })
@@ -211,6 +269,7 @@ function activeDuplicateId(r: Revision) {
       AND latest.hour IS ${r.hour}
       AND latest.iso_weekday IS ${r.isoWeekday}
       AND latest.month_day IS ${r.monthDay}
+      AND latest.weekday_mask IS ${r.weekdayMask}
       AND latest.enabled = 1
       AND latest.effective_at = (
         SELECT max(revision.effective_at) FROM schedule_revision AS revision
@@ -221,24 +280,50 @@ function activeDuplicateId(r: Revision) {
   )`;
 }
 
-function scheduleTiming(rule: ScheduleChange["rule"], prior?: Revision) {
+function scheduleTiming(
+  rule: ScheduleChange["rule"],
+  prior?: Revision,
+): Pick<Revision, "frequency" | "monthDay" | "weekdayMask" | "minute" | "hour" | "isoWeekday"> {
+  if (!rule) {
+    return {
+      frequency: prior!.frequency,
+      monthDay: prior!.monthDay,
+      weekdayMask: prior!.weekdayMask,
+      minute: prior!.minute,
+      hour: prior!.hour,
+      isoWeekday: prior!.isoWeekday,
+    };
+  }
+  if (rule.frequency === "weekdays") {
+    const days = rule.iso_weekdays ?? WORKDAY_WEEKDAYS;
+    const mask = weekdaysToMask(days);
+    if (mask === ALL_WEEKDAYS_MASK) {
+      return { frequency: "daily", monthDay: null, weekdayMask: null, minute: rule.minute, hour: rule.hour, isoWeekday: null };
+    }
+    if ((mask & (mask - 1)) === 0) {
+      return { frequency: "weekly", monthDay: null, weekdayMask: null, minute: rule.minute, hour: rule.hour, isoWeekday: days[0] };
+    }
+    return { frequency: "daily", monthDay: null, weekdayMask: mask, minute: rule.minute, hour: rule.hour, isoWeekday: null };
+  }
   return {
     // Monthly still uses a daily wall-clock tuple, narrowed by monthDay.
-    frequency: rule?.frequency === "monthly" ? "daily" : rule?.frequency ?? prior!.frequency,
-    monthDay: rule ? (rule.frequency === "monthly"
+    frequency: rule.frequency === "monthly" ? "daily" : rule.frequency,
+    monthDay: rule.frequency === "monthly"
       ? (rule.day_of_month === "last" ? 0 : rule.day_of_month)
-      : null) : prior!.monthDay,
-    minute: rule?.minute ?? prior!.minute,
-    hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
-    isoWeekday: rule
-      ? "iso_weekday" in rule
-        ? rule.iso_weekday
-        : null
-      : prior!.isoWeekday,
-  } satisfies Pick<Revision,"frequency"|"monthDay"|"minute"|"hour"|"isoWeekday">;
+      : null,
+    weekdayMask: null,
+    minute: rule.minute,
+    hour: "hour" in rule ? rule.hour : null,
+    isoWeekday: "iso_weekday" in rule ? rule.iso_weekday : null,
+  };
 }
 
 const previewSchema = createScheduleSchema.pick({ rule: true, time_zone: true });
+const ownerEditScheduleSchema = createScheduleSchema.partial().extend({
+  schedule_id: updateScheduleSchema.shape.schedule_id,
+  version: updateScheduleSchema.shape.version,
+  enabled: updateScheduleSchema.shape.enabled,
+});
 
 // Use the actual history, including the one-hour separation across revisions.
 // No task, schedule, or revision is written for a preview.
@@ -269,25 +354,44 @@ export async function saveSchedule(
   actor: Actor,
   input: ScheduleChange,
   now = new Date(),
-  ownerAgent?: string,
+  ownerTarget?: string | AssigneeOverride,
+  preloaded?: History,
 ) {
-  if (!actor.agentId && !ownerAgent) forbidden();
+  if (!actor.agentId && !ownerTarget) forbidden();
   const { boardId } = actor;
-  const agentId = actor.agentId ?? ownerAgent!;
+  const override: AssigneeOverride | undefined =
+    typeof ownerTarget === "string"
+      ? { assigneeKind: "agent", assigneeAgentId: ownerTarget, changedBy: ownerTarget }
+      : ownerTarget;
   const edit = "schedule_id" in input;
   const id = edit ? input.schedule_id : randomUUID();
+  const initialChangedBy = actor.agentId ?? override!.changedBy;
   const history = edit
-    ? (await histories(db, { boardId, id })).get(id)
-    : { createdBy: agentId, revisions: [] };
+    ? (preloaded ?? (await histories(db, { boardId, id })).get(id))
+    : { createdBy: initialChangedBy, revisions: [] };
   if (!history) missing();
-  if (history.createdBy !== agentId) forbidden();
   const prior = history.revisions.at(-1);
+  if (actor.agentId) {
+    const currentAgent = prior?.assigneeKind === "owner"
+      ? null
+      : (prior?.assigneeAgentId ?? history.createdBy);
+    if (currentAgent !== actor.agentId) forbidden();
+  }
   if (
     edit &&
     (prior?.effectiveAt.getTime() !== input.version ||
       input.version >= now.getTime())
   )
     conflict();
+  const assigneeKind: "agent" | "owner" = override
+    ? override.assigneeKind
+    : (prior?.assigneeKind ?? "agent");
+  const assigneeAgentId: string | null = assigneeKind === "owner"
+    ? null
+    : override
+      ? override.assigneeAgentId
+      : (prior?.assigneeAgentId ?? history.createdBy);
+  const changedBy = actor.agentId ?? override!.changedBy;
   const projectId =
     input.project_id === undefined
       ? (prior?.projectId ?? null)
@@ -317,22 +421,29 @@ export async function saveSchedule(
     structuredBrief = brief.data;
     description = briefText(brief.data);
   }
+  const effectiveWorkflow = input.workflow ?? prior?.workflow ?? null;
+  if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)
+    bad("自分担当の定期タスクでは子タスクの実行順は設定できません。");
   if (input.workflow) {
-    for (const prerequisite of new Set(input.workflow.depends_on)) {
-      const [found] = await db.select({id:task.id}).from(task).where(and(
-        eq(task.id,prerequisite),eq(task.boardId,boardId),isNull(task.scheduleId),
-        isNull(task.cancelledAt), isNull(task.parentId),
+    const prerequisites = [...new Set(input.workflow.depends_on)];
+    if (prerequisites.length) {
+      const found = await db.select({ id: task.id }).from(task).where(and(
+        inArray(task.id, prerequisites), eq(task.boardId, boardId), isNull(task.scheduleId),
+        isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),
       ));
-      if (!found) bad("同じボードの中止されていない通常の親タスクを指定してください。");
+      if (found.length !== prerequisites.length)
+        bad("同じボードの中止されていない通常の親タスクを指定してください。");
     }
   }
   const rule = input.rule;
   const revision: Revision = {
     scheduleId: id,
     boardId,
-    changedBy: agentId,
+    changedBy,
     ownerEdited: Boolean(actor.userId),
-    workflow: input.workflow ?? prior?.workflow ?? null,
+    assigneeKind,
+    assigneeAgentId,
+    workflow: effectiveWorkflow,
     effectiveAt: now,
     projectId,
     enabled: edit ? (input.enabled ?? prior!.enabled) : true,
@@ -363,7 +474,7 @@ export async function saveSchedule(
           // inside the atomic batch so two agents racing cannot both create slots.
           id: sql`coalesce(${duplicate}, ${id})`,
           boardId,
-          createdBy: agentId,
+          createdBy: changedBy,
           createdAt: now,
         }),
         append,
@@ -397,7 +508,8 @@ export async function saveSchedule(
           latest.minute === revision.minute &&
           latest.hour === revision.hour &&
           latest.isoWeekday === revision.isoWeekday &&
-          latest.monthDay === revision.monthDay
+          latest.monthDay === revision.monthDay &&
+          latest.weekdayMask === revision.weekdayMask
         ) {
           return { ...summary(existing, now), duplicate: true as const };
         }
@@ -446,11 +558,14 @@ export async function generateDay(
     .orderBy(asc(schedule.id))
     .limit(sweepPageSize + 1);
   const items = page.slice(0, sweepPageSize);
+  const preloaded = items.length
+    ? await histories(db, { before, ids: items.map((item) => item.id) })
+    : new Map<string, History>();
   let written = 0;
   let failed = 0;
   for (const { id } of items) {
     try {
-      const history = (await histories(db, { before, id })).get(id);
+      const history = preloaded.get(id);
       if (!history) continue;
       const [first, ...rest] = children(db, history, start, end, now, true);
       if (first) {
@@ -467,20 +582,68 @@ export async function generateDay(
   return { date, written, failed, nextCursor };
 }
 
-export async function manageSchedule(db: TaskDatabase, actor: Actor, body: Record<string,unknown>) {
+export async function manageSchedule(
+  db: TaskDatabase,
+  actor: Actor,
+  body: Record<string, unknown>,
+  now = new Date(),
+) {
   if (!actor.userId) forbidden();
-  const { agentId, ...fields } = body;
-  const parsed = ("schedule_id" in fields ? updateScheduleSchema : createScheduleSchema).safeParse(fields);
+  const { agentId, assignee, ...rest } = body;
+  if (assignee !== undefined && assignee !== "owner" && assignee !== "agent")
+    bad("担当の設定を確認してください。");
+  if (assignee === "owner" && agentId !== undefined && agentId !== null)
+    bad("担当 AI と自分担当は同時に指定できません。");
+  const edit = "schedule_id" in rest;
+  const parsed = (edit ? ownerEditScheduleSchema : createScheduleSchema).safeParse(rest);
   if (!parsed.success) bad("予定、目的、作業、完了条件と工程の入力を確認してください。");
   const input = parsed.data;
-  if ("schedule_id" in input) {
-    const current = (await histories(db,{boardId:actor.boardId,id:input.schedule_id})).get(input.schedule_id);
-    if (!current) missing();
-    return saveSchedule(db,actor,input,new Date(),current.createdBy);
+  const hasAssigneeChange = assignee !== undefined || agentId !== undefined;
+  if (edit && Object.keys(input).length <= 2 && !hasAssigneeChange)
+    bad("変更する項目を指定してください。");
+
+  async function resolveActiveAgent(raw: unknown) {
+    const [selected] = await db.select({ id: agent.id }).from(agent).where(and(
+      eq(agent.boardId, actor.boardId), eq(agent.id, value(raw, 128)), isNull(agent.disabledAt),
+    ));
+    if (!selected) missing();
+    return selected.id;
   }
-  const [selected] = await db.select({id:agent.id}).from(agent).where(and(
-    eq(agent.boardId,actor.boardId),eq(agent.id,value(agentId,128)),isNull(agent.disabledAt),
-  ));
-  if (!selected) missing();
-  return saveSchedule(db,actor,input,new Date(),selected.id);
+
+  if ("schedule_id" in input) {
+    const current = (await histories(db, { boardId: actor.boardId, id: input.schedule_id })).get(input.schedule_id);
+    if (!current) missing();
+    const prior = current.revisions.at(-1)!;
+    let target: AssigneeOverride;
+    if (assignee === "owner") {
+      const sentinel = await ensureOwnerAgent(db, actor.boardId);
+      target = { assigneeKind: "owner", assigneeAgentId: null, changedBy: sentinel };
+    } else if (agentId !== undefined && agentId !== null) {
+      const id = await resolveActiveAgent(agentId);
+      target = { assigneeKind: "agent", assigneeAgentId: id, changedBy: id };
+    } else if (assignee === "agent") {
+      bad("有効な担当 AI を選択してください。");
+    } else if (prior.assigneeKind === "owner") {
+      const sentinel = await ensureOwnerAgent(db, actor.boardId);
+      target = { assigneeKind: "owner", assigneeAgentId: null, changedBy: sentinel };
+    } else {
+      const id = prior.assigneeAgentId ?? current.createdBy;
+      target = { assigneeKind: "agent", assigneeAgentId: id, changedBy: prior.changedBy };
+    }
+    return saveSchedule(db, actor, input, now, target, current);
+  }
+  if (assignee === "owner") {
+    const sentinel = await ensureOwnerAgent(db, actor.boardId);
+    return saveSchedule(db, actor, input, now, {
+      assigneeKind: "owner",
+      assigneeAgentId: null,
+      changedBy: sentinel,
+    });
+  }
+  const id = await resolveActiveAgent(agentId);
+  return saveSchedule(db, actor, input, now, {
+    assigneeKind: "agent",
+    assigneeAgentId: id,
+    changedBy: id,
+  });
 }

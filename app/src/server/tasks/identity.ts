@@ -7,6 +7,7 @@ import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { saveProject } from "./projects.ts";
 import { activeAgentCountSql, boardPlanLimitSql } from "../plans/service.ts";
 import { userRestriction } from "../db/schema/operations.ts";
+import { acceptedCountForOwner, acceptedQuery, isAccepted, isAcceptedCount } from "../legal.ts";
 import {
   bad,
   fields,
@@ -23,62 +24,17 @@ export type Actor = { boardId: string } & (
 );
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
+const lastUsedThrottleMs = 60_000;
 function unauthorized(): never {
   throw new TaskError(401, "認証が必要です。");
 }
 
-export async function resolveActor(
-  db: TaskDatabase,
-  authorization: string | null,
-  sessionUser: () => Promise<string | undefined>,
-): Promise<Actor> {
-  const now = new Date();
-  if (authorization !== null) {
-    const token = /^Bearer (taka_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1];
-    if (!token) unauthorized();
-    const [key] = await db
-      .update(agentCredential)
-      .set({ lastUsedAt: now })
-      .where(
-        and(
-          eq(agentCredential.tokenHash, digest(token)),
-          gt(agentCredential.expiresAt, now),
-          isNull(agentCredential.revokedAt),
-        ),
-      )
-      .returning({ id: agentCredential.agentId });
-    if (!key) unauthorized();
-    return activeAgent(db, key.id);
-  }
-  const userId = await sessionUser();
-  if (!userId) unauthorized();
-  const [blocked] = await db
-    .select()
-    .from(userRestriction)
-    .where(eq(userRestriction.userId, userId));
-  if (blocked) forbidden();
-  const lookup = () =>
-    db
-      .select({ boardId: board.id })
-      .from(board)
-      .where(eq(board.ownerId, userId));
-  let [owner] = await lookup();
-  if (!owner) {
-    await db
-      .insert(board)
-      .values({ id: randomUUID(), ownerId: userId, createdAt: now })
-      .onConflictDoNothing({ target: board.ownerId });
-    [owner] = await lookup();
-  }
-  return { boardId: owner.boardId, userId };
-}
-
-export async function activeAgent(
-  db: TaskDatabase,
-  id: string,
-): Promise<Actor> {
-  const [identity] = await db
-    .select({ boardId: board.id, agentId: agent.id })
+function activeAgentQuery(db: TaskDatabase, id: string) {
+  return db
+    .select({
+      boardId: sql<string>`${board.id}`.as("board_id"),
+      agentId: sql<string>`${agent.id}`.as("agent_id"),
+    })
     .from(agent)
     .innerJoin(board, eq(board.id, agent.boardId))
     .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
@@ -89,7 +45,185 @@ export async function activeAgent(
         isNull(userRestriction.userId),
       ),
     );
+}
+
+export async function authenticateBearer(
+  db: TaskDatabase,
+  authorization: string,
+  now = new Date(),
+): Promise<
+  | { accepted: false }
+  | { accepted: true; actor: Actor; touchLastUsed?: () => Promise<unknown> }
+> {
+  const token = /^Bearer (taka_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1];
+  if (!token) unauthorized();
+  const tokenHash = digest(token);
+  const [row] = await db
+    .select({
+      boardId: sql<string>`${board.id}`.as("board_id"),
+      agentId: sql<string>`${agent.id}`.as("agent_id"),
+      lastUsedAt: agentCredential.lastUsedAt,
+      acceptedCount: acceptedCountForOwner(board.ownerId),
+    })
+    .from(agentCredential)
+    .innerJoin(agent, eq(agent.id, agentCredential.agentId))
+    .innerJoin(board, eq(board.id, agent.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(agentCredential.tokenHash, tokenHash),
+        gt(agentCredential.expiresAt, now),
+        isNull(agentCredential.revokedAt),
+        isNull(agent.disabledAt),
+        isNull(userRestriction.userId),
+      ),
+    );
+  if (!row) unauthorized();
+  if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };
+  const needsTouch =
+    !row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs;
+  return {
+    accepted: true,
+    actor: { boardId: row.boardId, agentId: row.agentId },
+    ...(needsTouch
+      ? {
+          touchLastUsed: () =>
+            db
+              .update(agentCredential)
+              .set({ lastUsedAt: now })
+              .where(
+                and(
+                  eq(agentCredential.tokenHash, tokenHash),
+                  gt(agentCredential.expiresAt, now),
+                  isNull(agentCredential.revokedAt),
+                ),
+              ),
+        }
+      : {}),
+  };
+}
+
+export async function bearerAgentId(
+  db: TaskDatabase,
+  authorization: string,
+  now = new Date(),
+): Promise<string> {
+  const token = /^Bearer (taka_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1];
+  if (!token) unauthorized();
+  const tokenHash = digest(token);
+  const [key] = await db
+    .select({
+      id: agentCredential.agentId,
+      lastUsedAt: agentCredential.lastUsedAt,
+    })
+    .from(agentCredential)
+    .where(
+      and(
+        eq(agentCredential.tokenHash, tokenHash),
+        gt(agentCredential.expiresAt, now),
+        isNull(agentCredential.revokedAt),
+      ),
+    );
+  if (!key) unauthorized();
+  if (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= lastUsedThrottleMs) {
+    await db
+      .update(agentCredential)
+      .set({ lastUsedAt: now })
+      .where(
+        and(
+          eq(agentCredential.tokenHash, tokenHash),
+          gt(agentCredential.expiresAt, now),
+          isNull(agentCredential.revokedAt),
+        ),
+      );
+  }
+  return key.id;
+}
+
+export async function resolveActor(
+  db: TaskDatabase,
+  authorization: string | null,
+  sessionUser: () => Promise<string | undefined>,
+): Promise<Actor> {
+  if (authorization !== null) {
+    return activeAgent(db, await bearerAgentId(db, authorization));
+  }
+  const userId = await sessionUser();
+  if (!userId) unauthorized();
+  const now = new Date();
+  const lookup = () =>
+    db
+      .select({ boardId: board.id })
+      .from(board)
+      .where(eq(board.ownerId, userId));
+  const [[blocked], [existingBoard]] = await db.batch([
+    db
+      .select({ userId: userRestriction.userId })
+      .from(userRestriction)
+      .where(eq(userRestriction.userId, userId)),
+    lookup(),
+  ]);
+  if (blocked) forbidden();
+  let owner = existingBoard;
+  if (!owner) {
+    await db
+      .insert(board)
+      .values({ id: randomUUID(), ownerId: userId, createdAt: now })
+      .onConflictDoNothing({ target: board.ownerId });
+    [owner] = await lookup();
+  }
+  return { boardId: owner.boardId, userId };
+}
+
+export async function resolveSessionAccess(
+  db: TaskDatabase,
+  userId: string,
+): Promise<{ accepted: false } | { accepted: true; actor: Actor }> {
+  const now = new Date();
+  const lookup = () =>
+    db
+      .select({ boardId: board.id })
+      .from(board)
+      .where(eq(board.ownerId, userId));
+  const [consentRows, [blocked], [existingBoard]] = await db.batch([
+    acceptedQuery(db, { userId }),
+    db
+      .select({ userId: userRestriction.userId })
+      .from(userRestriction)
+      .where(eq(userRestriction.userId, userId)),
+    lookup(),
+  ]);
+  if (!isAccepted(consentRows)) return { accepted: false };
+  if (blocked) forbidden();
+  let owner = existingBoard;
+  if (!owner) {
+    await db
+      .insert(board)
+      .values({ id: randomUUID(), ownerId: userId, createdAt: now })
+      .onConflictDoNothing({ target: board.ownerId });
+    [owner] = await lookup();
+  }
+  return { accepted: true, actor: { boardId: owner.boardId, userId } };
+}
+
+export async function activeAgent(
+  db: TaskDatabase,
+  id: string,
+): Promise<Actor> {
+  const [identity] = await activeAgentQuery(db, id);
   return identity ?? unauthorized();
+}
+
+export async function activeAgentAccess(
+  db: TaskDatabase,
+  id: string,
+): Promise<{ actor: Actor; accepted: boolean }> {
+  const [[identity], consentRows] = await db.batch([
+    activeAgentQuery(db, id),
+    acceptedQuery(db, { agentId: id }),
+  ]);
+  if (!identity) unauthorized();
+  return { actor: identity, accepted: isAccepted(consentRows) };
 }
 
 async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id: string) {

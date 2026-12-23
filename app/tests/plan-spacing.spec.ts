@@ -1,18 +1,19 @@
 import { expect, test } from "@playwright/test";
-import { login, registerAgent } from "./task-client";
+import { seedDisplay } from "./contrast";
+import { loginByAPI, registerAgent } from "./task-client";
 import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for":"192.0.2.215" }, reducedMotion:"reduce" });
 
 test("現在のプランと上限通知の余白を保ち、制約と上限の内訳を省略しない", async ({page}) => {
-  await login(page, "spacing@example.test");
+  await loginByAPI(page.request, "spacing@example.test");
   for (const name of ["朝", "昼"]) await registerAgent(page, name);
   for (const width of [390,320,1280]) {
     await page.setViewportSize({width, height:844});
-    await page.evaluate(w => localStorage.setItem("taka.display.v1",JSON.stringify({
-      textSize:w === 320 ? "largest" : "standard", theme:w === 320 ? "dark" : "light",
-    })),width);
-    await page.goto("/?spacing=" + width + "#tasks");
+    await seedDisplay(page, {
+      textSize:width === 320 ? "largest" : "standard", theme:width === 320 ? "dark" : "light",
+    });
+    await page.goto("/app?spacing=" + width + "#tasks");
     await page.locator("#profile").click();
     await page.locator('#settings-menu a[href="#plan"]').click();
     const panel = page.locator("#account-controls .board-plan");

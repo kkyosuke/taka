@@ -216,6 +216,49 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   border-radius: 50%;
   background: currentColor;
 }
+#w02 .w-context .w-consult {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge, #c8daf5);
+  border-radius: 12px;
+  background: var(--header-shortcut-tint, #edf4ff);
+  color: var(--accent, #1749b8);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#w02 .w-context .w-consult svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+#w02 .w-context .w-consult:focus-visible {
+  outline: 2px solid var(--accent, #2454b6);
+  outline-offset: 2px;
+}
+@media (max-width: 380px) {
+  #w02 .w-context {
+    gap: 6px;
+  }
+  #w02 .w-context .w-consult {
+    min-width: 44px;
+    padding: 0 9px;
+    gap: 4px;
+    font-size: 12.5px;
+  }
+  #w02 .w-context .w-consult-prefix {
+    display: none;
+  }
+}
 #w02 .w-context + .w-titlebar {
   margin-top: 6px;
 }
@@ -2511,7 +2554,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 /* One mobile action card, independent of the report and proposal cards. */
 .detail-action-card, .detail-utility-desktop-glyph { display: contents; }
 .attachment-selection[hidden] + .attachment-hint,
-.detail-action-heading, .detail-action-label, .attachment-rules,
+.detail-action-heading, .detail-action-label,
 .detail-utility-affordance, .detail-utility-mobile-glyph,
 .attachment-choose .detail-utility-affordance { display: none; }
 
@@ -2610,18 +2653,6 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     display: none;
   }
   #w02 .detail-action-card :is(.attachment-pick-full, .detail-utility-desktop-glyph) { display: none; }
-  #w02 .detail-action-card .attachment-rules { display: block; }
-  #w02 .detail-action-card .attachment-rules summary {
-    display: list-item;
-    list-style: inside disclosure-closed;
-    padding: 12px 0 8px;
-    box-sizing: border-box;
-    color: #526789;
-    font-size: .75rem;
-    cursor: pointer;
-  }
-  #w02 .detail-action-card .attachment-rules[open] summary { list-style-type: disclosure-open; }
-  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
 }
 
 /* Keep the initials fallback in place without covering the update dot. */
@@ -2824,3 +2855,55 @@ dialog.draft-discard,dialog.hayate-duplicate {
 }
 
 .attachment-policy { margin: 10px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+
+#cards .card-owner-todo .question {
+  background: #eaf7f3;
+  color: #123e36;
+}
+#cards .card-owner-todo .owner-todo-label {
+  color: #0b6b57;
+}
+#cards .card-owner-todo .owner-todo-label time {
+  color: #1a6657;
+}
+.owner-complete-form .owner-complete-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: #0b7a61;
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.deck .owner-complete-form .owner-complete-submit {
+  padding: 0 10px;
+}
+.owner-complete-form .owner-complete-submit:enabled:hover {
+  background: #09644f;
+}
+.owner-complete-form .owner-complete-submit:disabled {
+  background: #4a9685;
+}
+.owner-complete-form .owner-complete-submit svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+#w02 .w-feed .owner-complete-form {
+  margin-inline: 0;
+}
+@media (max-width: 480px) {
+  #w02 .owner-complete-form {
+    flex-wrap: wrap;
+  }
+  #w02 .owner-complete-form textarea {
+    flex-basis: 100%;
+  }
+  #w02 .owner-complete-form .owner-complete-submit {
+    width: 100%;
+  }
+}

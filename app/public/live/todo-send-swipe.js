@@ -7,6 +7,12 @@ function todoSwipeState(dx, up) {
 
 // Use the same text node for the visible action and its accessible name.
 function todoSendLabel(action, state) {
+  if (action === "完了") {
+    if (state === "armed") return "↑ 離して完了";
+    if (state === "lifting") return "↑ 上にスワイプ";
+    if (state === "sending") return "完了中…";
+    return "完了にする";
+  }
   if (state === "armed") return "↑ 離して" + (action || "送信");
   if (state === "lifting") return "↑ 上にスワイプ";
   if (state === "sending") return "送信中…";

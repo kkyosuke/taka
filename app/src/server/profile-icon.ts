@@ -8,9 +8,13 @@ import { TaskError } from "./tasks/validation.ts";
 export const PROFILE_ICON_MAX_BYTES = 48 * 1024;
 export const profileIconRevision = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-export async function getProfileIconRevision(db: TaskDatabase, userId: string) {
-  const [row] = await db.select({ revision: profileIcon.revision }).from(profileIcon)
+export function profileIconRevisionQuery(db: TaskDatabase, userId: string) {
+  return db.select({ revision: profileIcon.revision }).from(profileIcon)
     .where(eq(profileIcon.userId, userId)).limit(1);
+}
+
+export async function getProfileIconRevision(db: TaskDatabase, userId: string) {
+  const [row] = await profileIconRevisionQuery(db, userId);
   return row?.revision ?? null;
 }
 

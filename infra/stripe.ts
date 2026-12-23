@@ -5,6 +5,7 @@ import {
   stripeWebhookEvents,
   type PaidPlanId,
 } from "../app/src/shared/plans.ts";
+import { appPath } from "../app/src/shared/routes.ts";
 
 export type StripeProvisioning = Readonly<{
   proProductId: pulumi.Output<string>;
@@ -97,7 +98,7 @@ export function provisionStripe(
         privacyPolicyUrl: `${origin}/privacy`,
         termsOfServiceUrl: `${origin}/terms`,
       },
-      defaultReturnUrl: `${origin}/?billing=portal#plan`,
+      defaultReturnUrl: `${origin}${appPath}?billing=portal#plan`,
       features: {
         invoiceHistory: { enabled: true },
         paymentMethodUpdate: { enabled: true },

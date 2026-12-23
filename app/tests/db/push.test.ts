@@ -9,8 +9,8 @@ import { health } from "../../src/server/health.ts";
 import { setChannelPreference } from "../../src/server/notifications/preferences.ts";
 import { configurePush, deliverPush, testPush } from "../../src/server/notifications/push.ts";
 import { pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
-import { saveSchedule } from "../../src/server/schedules/service.ts";
-import { recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
+import { manageSchedule, saveSchedule } from "../../src/server/schedules/service.ts";
+import { completeOwnTask, recordEvent, saveRequest } from "../../src/server/tasks/service.ts";
 
 function fixture(t: TestContext) {
   const sqlite = new DatabaseSync(":memory:");
@@ -454,4 +454,91 @@ test("一時的に端末保存できない場合は安全なエラーを返し�
   });
   sqlite.exec("DROP TRIGGER test_push_outage");
   assert.deepEqual(await configurePush(db, owner, secret, input), { enabled: true });
+});
+
+test("自分担当の定期タスクが1時間未完了なら所有者向け通知を送り、完了後は送らない", async (t) => {
+  const { db, sqlite, owner, secret, input, endpoint } = fixture(t);
+  await manageSchedule(db, owner, { ...daily, assignee: "owner" }, new Date(slot - 12 * 3_600_000));
+  const id = sqlite.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot)!.id as string;
+  await configurePush(db, owner, secret, input);
+  sqlite.prepare("UPDATE push_subscription SET registered_at=?").run(slot);
+  const calls: Request[] = [];
+  const flush = (time: number, status = 201) =>
+    deliverPush(db, secret, "https://example.org", async (url, init) => {
+      calls.push(new Request(url, init));
+      return new Response(null, { status });
+    }, time);
+
+  assert.equal((await flush(due - 1)).sent, 0);
+  assert.equal((await flush(due)).sent, 1);
+  assert.equal(calls[0].body, null);
+  const notice = await takeScheduleNotice(db, owner, { endpoint }, due);
+  assert.deepEqual(notice, { taskId: id, assignedToOwner: true });
+
+  // Retry is skipped once owner completes the task.
+  const second = fixture(t);
+  await manageSchedule(second.db, second.owner, { ...daily, assignee: "owner" }, new Date(slot - 12 * 3_600_000));
+  const ownId = second.sqlite.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot)!.id as string;
+  await configurePush(second.db, second.owner, second.secret, second.input);
+  second.sqlite.prepare("UPDATE push_subscription SET registered_at=?").run(slot);
+  let retryCalls = 0;
+  const run = (time: number, status = 201) =>
+    deliverPush(second.db, second.secret, "https://example.org", async () => {
+      retryCalls++;
+      return new Response(null, { status });
+    }, time);
+  assert.equal((await run(due, 503)).retry, 1);
+  await completeOwnTask(second.db, second.owner, ownId, { assignmentVersion: 0 }, new Date(due + 1000));
+  await run(due + 60_000);
+  assert.equal(retryCalls, 1);
+
+  // Serial owner schedule: completing previous run unblocks the next run for overdue reminder.
+  const serial = fixture(t);
+  const hourly = {
+    title: "順次確認",
+    brief: { goal: "確認", work: "手作業確認", done: "記録" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly" as const, minute: 0 },
+    assignee: "owner",
+    workflow: { overlap: "serial" as const, steps: [], depends_on: [] },
+  };
+  await manageSchedule(serial.db, serial.owner, hourly, new Date(slot - 2 * 3_600_000));
+  await configurePush(serial.db, serial.owner, serial.secret, serial.input);
+  serial.sqlite.prepare("UPDATE push_subscription SET registered_at=?").run(slot - 2 * 3_600_000);
+  const [firstRun, secondRun] = serial.sqlite
+    .prepare("SELECT id, scheduled_at FROM task ORDER BY scheduled_at ASC")
+    .all() as { id: string; scheduled_at: number }[];
+  await completeOwnTask(serial.db, serial.owner, firstRun.id, { assignmentVersion: 0 }, new Date(firstRun.scheduled_at + 1000));
+  const pendingAfter = await pendingSchedulePush(serial.db, secondRun.scheduled_at + 3_600_000);
+  assert.deepEqual(pendingAfter.map((item) => item.job.taskId), [secondRun.id]);
+});
+
+test("1 回の push 配信で同一オリジンの VAPID JWT を再利用し、別オリジンには別 aud を署名する", async (t) => {
+  const { db, owner, secret, ask } = fixture(t);
+  const fcm1 = "https://fcm.googleapis.com/fcm/send/device-one";
+  const fcm2 = "https://fcm.googleapis.com/fcm/send/device-two";
+  const apple = "https://web.push.apple.com/device-three";
+  for (const endpoint of [fcm1, fcm2, apple]) {
+    await configurePush(db, owner, secret, { endpoint, enabled: true });
+  }
+  await ask();
+  const sent: { url: string; auth: string }[] = [];
+  const counts = await deliverPush(
+    db,
+    secret,
+    "https://example.org",
+    async (url, init) => {
+      const req = new Request(url, init);
+      sent.push({ url: req.url, auth: req.headers.get("authorization") ?? "" });
+      return new Response(null, { status: 201 });
+    },
+    Date.now() + 1_000,
+  );
+  assert.equal(counts.sent, 3);
+  const authByUrl = new Map(sent.map((item) => [item.url, item.auth]));
+  assert.equal(authByUrl.get(fcm1), authByUrl.get(fcm2));
+  assert.notEqual(authByUrl.get(fcm1), authByUrl.get(apple));
+  const extractToken = (header: string) => /^vapid t=([^,]+), k=/.exec(header)?.[1] ?? "";
+  assert.equal(decodeJwt(extractToken(authByUrl.get(fcm1)!)).aud, "https://fcm.googleapis.com");
+  assert.equal(decodeJwt(extractToken(authByUrl.get(apple)!)).aud, "https://web.push.apple.com");
 });

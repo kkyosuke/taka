@@ -1,4 +1,7 @@
 // Share the reviewed UI and artwork without committing generated copies.
+import { createHash } from "node:crypto";
+import { transformSync } from "esbuild";
+import sharp from "sharp";
 import { boardRelease } from "./board-version.mjs";
 import { launchImages } from "./launch-images.mjs";
 import { execFileSync } from "node:child_process";
@@ -10,10 +13,70 @@ import {
   mkdir,
   readdir,
   readFile,
+  rm,
   writeFile,
 } from "node:fs/promises";
 await mkdir("public/brand", { recursive: true });
 await mkdir("public/demo", { recursive: true });
+await rm("public/live/bundles", { recursive: true, force: true });
+await mkdir("public/live/bundles", { recursive: true });
+
+const compactSvg = (svg) =>
+  svg
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/>\s+</g, "><")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+const minifyCss = (css) =>
+  transformSync(css, { loader: "css", minify: true }).code.trim();
+
+const minifyJs = (js) =>
+  transformSync(js, { loader: "js", minify: true }).code.trim();
+
+async function emitBundle(name, ext, content) {
+  const hash = createHash("sha256").update(content).digest("hex").slice(0, 10);
+  const file = `${name}.${hash}.${ext}`;
+  await writeFile(`public/live/bundles/${file}`, content);
+  return `/live/bundles/${file}`;
+}
+
+async function bundleFiles(name, ext, paths, transform) {
+  const separator = ext.endsWith(".js") ? "\n;\n" : "\n";
+  const parts = await Promise.all(paths.map((path) => readFile(path, "utf8")));
+  return emitBundle(name, ext, transform(parts.join(separator)));
+}
+
+// Build TypeScript browser entrypoints before assembling the board bundles.
+execFileSync("bun", [
+  "build",
+  "src/ui/task-message.ts",
+  "--target=browser",
+  "--format=esm",
+  "--minify",
+  "--outfile=public/live/task-message.bundle.js",
+]);
+await copyFile(
+  fileURLToPath(import.meta.resolve("@jiku-lang/jiku/wasm/jiku_wasm.wasm")),
+  "public/live/task-message.wasm",
+);
+
+execFileSync("bun", [
+  "build", "src/ui/account.tsx", "--target=browser", "--format=esm",
+  "--production", "--minify", "--outfile=public/live/account.bundle.js",
+]);
+
+// Synchronous initial selection before the board and its PWA splash appear.
+execFileSync("bun", [
+  "build", "src/ui/companion.ts", "--target=browser", "--format=iife",
+  "--production", "--minify", "--outfile=public/live/companion.bundle.js",
+]);
+
+execFileSync("bun", [
+  "build", "src/ui/board.ts", "--target=browser", "--format=iife",
+  "--production", "--minify", "--outfile=public/live/board.bundle.js",
+]);
+
 const { options: companions, fallback: defaultCompanion } = catalog;
 for (const asset of new Set([
   "/brand/icon.svg",
@@ -24,19 +87,18 @@ for (const asset of new Set([
 ])) {
   await copyFile("../assets" + asset, "public" + asset);
 }
-// Browsers may request these files at the site root without reading a link tag.
-const rootIcons = ["favicon.ico", "apple-touch-icon.png"];
+// Browsers and crawlers may request these files at the site root without reading a link tag.
+const rootIcons = ["favicon.ico", "apple-touch-icon.png", "ogp.png"];
 for (const file of rootIcons) {
   await copyFile("../assets/brand/" + file, "public/" + file);
 }
 
 const areas = JSON.parse(await readFile("src/server/forecast-areas.json", "utf8"));
-const companionArt = await Promise.all(companions.map(async companion => ({
-  ...companion, svg: await readFile("../assets" + companion.front, "utf8"),
-})));
-const companionTemplates = `<div id="companion-artwork" hidden>
-  ${companionArt.map(({ id, svg }) => `<template data-companion-id="${id}">${svg}</template>`).join("")}
-</div>`;
+const companionArt = await Promise.all(companions.map(async companion => {
+  const rawSvg = await readFile("../assets" + companion.front, "utf8");
+  return { ...companion, svg: rawSvg, compactSvg: compactSvg(rawSvg) };
+}));
+const companionTemplates = `<div id="companion-artwork" hidden>${companionArt.map(({ id, compactSvg: svg }) => `<template data-companion-id="${id}">${svg}</template>`).join("")}</div>`;
 const displaySettings = `<form id="display-settings" hidden>
     <input type="hidden" name="companion">
     <div class="s-line home-icon-setting">
@@ -90,7 +152,7 @@ const displaySettings = `<form id="display-settings" hidden>
     <small data-vibration></small>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
-const mobileSky = `<div id="mobile-sky" aria-hidden="true">
+const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
   <div class="mobile-sky__horizon"></div>
   <div class="precipitation"></div>
   <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
@@ -111,7 +173,7 @@ const mobileSky = `<div id="mobile-sky" aria-hidden="true">
     <use href="#mobile-sky-cloud" transform="translate(589 532) scale(1.24 .97)"/>
     <use href="#mobile-sky-wisp" transform="translate(892 629) scale(1.2 1)"/>
   </svg>
-</div>`;
+</div>`);
 
 async function readTemplate(path) {
   let html = await readFile(path, "utf8");
@@ -123,42 +185,150 @@ async function readTemplate(path) {
 
 for (const file of await readdir("../docs/mockups")) {
   if (!/\.(css|js)$/.test(file)) continue;
-  const source = await readFile("../docs/mockups/" + file, "utf8");
+  const source = (await readFile("../docs/mockups/" + file, "utf8"))
+    .replaceAll("../../assets/brand/", "/brand/");
   await writeFile(
     "public/demo/" + file,
-    source.replaceAll("../../assets/brand/", "/brand/"),
+    file === "app.js" ? minifyJs(source) : source,
   );
 }
 // The public sample uses the local mock settings and never enters authenticated mode.
 const template = await readTemplate("../docs/mockups/index.html");
-const demo = template.replace(
-  /(src|href)="([a-z]+\.(?:css|js))"/g,
-  '$1="/demo/$2"',
-);
+const demo = template
+  .replace(/(src|href)="([a-z]+\.(?:css|js))"/g, '$1="/demo/$2"')
+  .replace("</head>", '<meta name="robots" content="noindex, nofollow" /></head>');
 await writeFile("public/demo/preview.html", demo);
+
+// Bundle & minify authenticated /app stylesheets and scripts into content-hashed
+// immutable assets while keeping original sources for unit/mutation tests & demo.
+const preflightSource = minifyJs(`(() => {
+  if (typeof fetch !== "function" || window.__takaBoardPreflight) return;
+  const controller = new AbortController();
+  const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"
+    ? AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
+    : controller.signal;
+  const promise = fetch("/api/tasks/board", {
+    method: "GET",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json" },
+  });
+  promise.catch(() => {});
+  window.__takaBoardPreflight = { controller, promise };
+})();`);
+
+const [
+  preflightBundle,
+  boardBaseCss,
+  boardUiCss,
+  companionBundle,
+  boardCoreJs,
+  boardRuntimeJs,
+  hayateJs,
+] = await Promise.all([
+  emitBundle("preflight", "bundle.js", preflightSource),
+  bundleFiles("board-base", "css", [
+    "public/demo/headermetrics.css",
+    "public/demo/app.css",
+  ], minifyCss),
+  bundleFiles("board-ui", "css", [
+    "public/demo/dependencies.css",
+    "public/demo/detail.css",
+    "public/demo/deck.css",
+    "public/demo/settings.css",
+    "public/live/board.css",
+    "public/live/board-loading.css",
+    "public/live/todo-flight.css",
+    "public/live/workflow.css",
+    "public/live/todo-greeting.css",
+    "public/live/hayate.css",
+    "public/live/project-choice.css",
+    "public/live/settings-landing.css",
+    "public/live/plan-dialog.css",
+    "public/live/integrations.css",
+    "public/live/instructions.css",
+    "public/live/companion-picker.css",
+    "public/live/mobile-sky.css",
+    "public/live/ambience.css",
+    "public/live/image-editor.css",
+  ], minifyCss),
+  emitBundle("companion", "bundle.js", await readFile("public/live/companion.bundle.js", "utf8")),
+  bundleFiles("board-core", "bundle.js", [
+    "public/live/board.bundle.js",
+    "public/live/model.js",
+    "public/live/collaboration.js",
+    "public/live/revision-image.js",
+    "public/live/project-choice.js",
+    "public/live/requests.js",
+    "public/live/message-view.js",
+    "public/live/detail.js",
+    "public/demo/deck.js",
+    "public/demo/settings.js",
+    "public/demo/filters.js",
+    "public/demo/boardfeed.js",
+    "public/demo/dependencygraph.js",
+    "public/demo/dependencydiagram.js",
+    "public/demo/dependencies.js",
+    "public/live/push.js",
+    "public/live/plan-editor.js",
+    "public/live/timeline.js",
+    "public/live/reasons.js",
+    "public/live/morning.js",
+    "public/live/image-editor.js",
+    "public/live/annotate.js",
+    "public/live/voice.js",
+    "public/live/later.js",
+    "public/live/queue.js",
+  ], minifyJs),
+  bundleFiles("board-runtime", "bundle.js", [
+    "public/live/todo-flight.js",
+    "public/live/pull-refresh.js",
+    "public/live/todo-send-swipe.js",
+    "public/live/board-tab-swipe.js",
+    "public/live/mobile-sky.js",
+    "public/live/settings-landing.js",
+    "public/live/integrations.js",
+    "public/live/instructions.js",
+  ], minifyJs),
+  bundleFiles("hayate", "bundle.js", [
+    "public/live/hayate-quick.js",
+    "public/live/hayate-reviews.js",
+    "public/live/hayate-contexts.js",
+    "public/live/hayate.js",
+    "public/live/ambience.js",
+  ], minifyJs),
+]);
+
 // The first painted frame and a retry use the same noninteractive shapes.
 function todoSkeletonCard(withStatus) {
-  return `<div class="todo-skeleton">
-    <div class="todo-skeleton-top">
-      <span class="todo-skeleton-fill todo-skeleton-ticket"></span>
-      ${withStatus ? '<span class="todo-skeleton-status"><i></i>タスクを読み込んでいます…</span>' : '<span class="todo-skeleton-fill todo-skeleton-ticket"></span>'}
-    </div>
-    <span class="todo-skeleton-fill todo-skeleton-title"></span>
-    <div class="todo-skeleton-byline"><span class="todo-skeleton-fill todo-skeleton-avatar"></span><span class="todo-skeleton-fill todo-skeleton-name"></span></div>
-    <div class="todo-skeleton-message"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div>
-    <div class="todo-skeleton-reply"><span class="todo-skeleton-fill"></span></div>
-    <div class="todo-skeleton-actions"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div>
-  </div>`;
+  return `<div class="todo-skeleton"><div class="todo-skeleton-top"><span class="todo-skeleton-fill todo-skeleton-ticket"></span>${withStatus ? '<span class="todo-skeleton-status"><i></i>タスクを読み込んでいます…</span>' : '<span class="todo-skeleton-fill todo-skeleton-ticket"></span>'}</div><span class="todo-skeleton-fill todo-skeleton-title"></span><div class="todo-skeleton-byline"><span class="todo-skeleton-fill todo-skeleton-avatar"></span><span class="todo-skeleton-fill todo-skeleton-name"></span></div><div class="todo-skeleton-message"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div><div class="todo-skeleton-reply"><span class="todo-skeleton-fill"></span></div><div class="todo-skeleton-actions"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div></div>`;
 }
 const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeletonCard(true)}${todoSkeletonCard(false)}</div>`;
 const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
-// The authenticated page is served no-store, but the shared demo stylesheet
-// can be cached independently. Keep the responsive filter shell in the same
-// response as its controls, so a stale/missing asset can't paint native
-// selects before the compact mobile row. Preserve the original cascade slot.
+// The authenticated page is served no-store, but external stylesheets can be
+// cached independently. Keep the responsive filter shell in the same response
+// as its controls, preserving its exact cascade slot between base and UI bundles.
+const baseCssBlock = `<link rel="stylesheet" href="/demo/headermetrics.css" />
+    <link rel="stylesheet" href="/demo/app.css" />`;
 const filterSheet = '<link rel="stylesheet" href="/demo/filters.css" />';
-if (!demo.includes(filterSheet)) throw new Error("Missing task filter stylesheet");
-const filterCss = await readFile("../docs/mockups/filters.css", "utf8");
+const uiCssBlock = `<link rel="stylesheet" href="/demo/dependencies.css" />
+    <link rel="stylesheet" href="/demo/detail.css" />
+    <link rel="stylesheet" href="/demo/deck.css" />
+    <link rel="stylesheet" href="/demo/settings.css" />`;
+const earlyDemoScripts = `<script src="/demo/data.js"></script>
+    <script src="/demo/detail.js"></script>`;
+const lateDemoScripts = `<script src="/demo/deck.js"></script>
+    <script src="/demo/settings.js"></script>
+    <script src="/demo/filters.js"></script>
+    <script src="/demo/boardfeed.js"></script>
+    <script src="/demo/dependencygraph.js"></script>
+    <script src="/demo/dependencydiagram.js"></script>
+    <script src="/demo/dependencies.js"></script>
+    <script src="/demo/app.js"></script>`;
+for (const marker of [baseCssBlock, filterSheet, uiCssBlock, earlyDemoScripts, lateDemoScripts]) {
+  if (!demo.includes(marker)) throw new Error("Missing expected template marker: " + marker.slice(0, 60));
+}
+const filterCss = minifyCss(await readFile("../docs/mockups/filters.css", "utf8"));
 // Inline the same mascot used in flight so its wings and head can move independently.
 const defaultArtwork = companionArt.find(({ id }) => id === defaultCompanion.id);
 const startupLinks = await launchImages(defaultArtwork);
@@ -172,7 +342,7 @@ const todoCompact = `<div id="todo-compact-status">
     <div class="hayate-scene">
       <div class="hayate-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <button type="button" id="todo-greeting-replay" data-companion-label="{name}に声をかける" aria-label="${defaultArtwork.name}に声をかける">
-        <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.svg}</span></span>
+        <span class="hayate-drift" aria-hidden="true"><span class="hayate-lift" data-companion-art="front">${defaultArtwork.compactSvg}</span></span>
       </button>
     </div>
     <div id="todo-greeting-count">
@@ -188,31 +358,19 @@ const todoCompact = `<div id="todo-compact-status">
 </div>`;
 const { release, version } = boardRelease(process.env);
 const board = demo
-  .replace("<!-- board-version -->",
+  .replace("<head>", `<head><script src="${preflightBundle}"></script>`)
+  .replaceAll("<!-- board-version -->",
     `<small class="board-version">バージョン ${version}</small>`)
   .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
   .replace('id="profile-name">Kyosuke', 'id="profile-name">')
   .replace('id="profile-email">kyosuke@example.com', 'id="profile-email">')
-  .replace(filterSheet, () => `<style data-task-filters>
-${filterCss}</style>`)
+  .replace(baseCssBlock, `<link rel="stylesheet" href="${boardBaseCss}">`)
+  .replace(filterSheet, () => `<style data-task-filters>${filterCss}</style>`)
+  .replace(uiCssBlock, `<link rel="stylesheet" href="${boardUiCss}">`)
   .replace("<body>", "<body data-authenticated>")
   .replace(
     "</head>",
-    `<link rel="stylesheet" href="/live/board.css">
-      <link rel="stylesheet" href="/live/board-loading.css">
-      <link rel="stylesheet" href="/live/todo-flight.css">
-      <link rel="stylesheet" href="/live/workflow.css">
-      <link rel="stylesheet" href="/live/todo-greeting.css">
-      <link rel="stylesheet" href="/live/hayate.css">
-      <link rel="stylesheet" href="/live/project-choice.css">
-      <script src="/live/hayate-quick.js" defer></script>
-      <script src="/live/hayate-reviews.js" defer></script>
-      <link rel="stylesheet" href="/live/settings-landing.css">
-      <link rel="stylesheet" href="/live/plan-dialog.css">
-      <link rel="stylesheet" href="/live/integrations.css">
-      <link rel="stylesheet" href="/live/instructions.css">
-      <link rel="stylesheet" href="/live/companion-picker.css">
-      <script src="/live/hayate.js" defer></script>
+    `<script src="${hayateJs}" defer></script>
       <link rel="manifest" href="${homeScreen().manifest}">
       <meta name="theme-color" content="#ffffff">
       <meta name="apple-mobile-web-app-title" content="TAKA">
@@ -224,12 +382,11 @@ ${filterCss}</style>`)
       <script type="module" src="/live/release-notice.js"></script>` : ""}
       <script type="module" src="/live/install.js"></script></head>`,
   )
-  .replace('<script src="/demo/app.js">', '<script src="/live/push.js"></script><script src="/live/plan-editor.js"></script><script src="/live/timeline.js"></script><script src="/live/reasons.js"></script><script src="/live/morning.js"></script><script src="/live/image-editor.js"></script><script src="/live/annotate.js"></script><script src="/live/voice.js"></script><script src="/live/later.js"></script><script src="/live/queue.js"></script><script src="/live/todo-flight.js"></script><script src="/live/pull-refresh.js"></script><script src="/live/todo-send-swipe.js"></script><script src="/live/board-tab-swipe.js"></script><script src="/demo/app.js">')
-  .replace('<script src="/demo/data.js">', '<script src="/live/board.bundle.js"></script><script src="/live/model.js">')
-  .replace("/demo/detail.js", "/live/detail.js")
+  .replace(earlyDemoScripts, "")
+  .replace(/<template id="courier">[\s\S]*?<\/template>/, (match) => compactSvg(match))
   .replace(
-    '<script src="/live/detail.js">',
-    '<script src="/live/collaboration.js"></script><script src="/live/revision-image.js"></script><script src="/live/project-choice.js"></script><script src="/live/requests.js"></script><script src="/live/message-view.js"></script><script src="/live/detail.js">',
+    lateDemoScripts,
+    `<script src="${boardCoreJs}"></script><!-- pwa-startup-slot --><script src="${boardRuntimeJs}"></script><script src="/demo/app.js"></script>`,
   )
   .replace(
     '<!-- live-request-action -->',
@@ -241,8 +398,8 @@ ${filterCss}</style>`)
   )
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
-    /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
-    '<select aria-label="担当 AI" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
+    /<select aria-label="担当">[\s\S]*?<\/select>/,
+    '<select aria-label="担当" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
   .replace('<div class="sr-only" role="status" id="deck-status">', '<details id="work-queue" hidden></details><div class="sr-only" role="status" id="deck-status">')
@@ -262,16 +419,24 @@ ${filterCss}</style>`)
   )
   .replace('<dialog id="w02"></dialog>', "")
   .replace("<body data-authenticated>", () => `<body data-authenticated>
-${mobileSky}${displaySettings}${companionTemplates}<script src="/live/companion.bundle.js"></script>`)
-  .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />')
-  .replace("</head>", '<link rel="stylesheet" href="/live/mobile-sky.css"><link rel="stylesheet" href="/live/ambience.css"><link rel="stylesheet" href="/live/image-editor.css"><script src="/live/ambience.js" defer></script></head>')
-  .replace(
-    '<script src="/demo/app.js">',
-    '<script src="/live/mobile-sky.js"></script><script src="/live/settings-landing.js"></script><script src="/live/integrations.js"></script><script src="/live/instructions.js"></script><script src="/demo/app.js">',
-  );
+${mobileSky}${displaySettings}${companionTemplates}<script src="${companionBundle}"></script>`)
+  .replace('<img src="/brand/mascot.svg" alt="" />', '<img src="/brand/mascot.svg" data-companion-image="front" alt="" />');
+
 await mkdir(".generated", { recursive: true });
 await writeFile(".generated/board.html", board);
 await writeFile(".generated/release.json", JSON.stringify(release));
+await writeFile(
+  ".generated/assets.json",
+  JSON.stringify({
+    preflightBundle,
+    boardBaseCss,
+    boardUiCss,
+    companionBundle,
+    boardCoreJs,
+    boardRuntimeJs,
+    hayateJs,
+  }),
+);
 
 // Keep the standalone landing page usable from docs/ without an app server.
 await mkdir("public/site", { recursive: true });
@@ -279,7 +444,7 @@ for (const file of ["site.css", "site.js", "courier.svg"]) {
   await copyFile("../docs/site/" + file, "public/site/" + file);
 }
 const site = (await readTemplate("../docs/site/index.html"))
-  .replaceAll('href="https://taka.kyosuke.dev/', 'href="/')
+  .replaceAll('<a href="https://taka.kyosuke.dev/', '<a href="/')
   .replace('"site.css"', '"/site/site.css"')
   .replace('"site.js"', '"/site/site.js"')
   .replace('"./courier.svg"', '"/site/courier.svg"')
@@ -302,7 +467,7 @@ const admin = (await readTemplate(adminDir + "/index.html"))
   .replace("/demo/admin/data.js", "/live/admin.js")
   .replace(
     /<strong>デモモード[\s\S]*?<\/button>/,
-    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/">ボードへ戻る</a>',
+    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/app">ボードへ戻る</a>',
   )
   .replace(
     /<span class="avatar">KK[\s\S]*?<\/div>/,
@@ -317,43 +482,23 @@ await writeFile(
   JSON.stringify({ site, board, admin }),
 );
 
-// Bundle the two inline email images on the server without remote image requests.
+// Bundle 2x retina email images (displayed at 98x112 and 86px width in verification-email.ts)
+// to keep both Worker bundle size and inline email payloads compact.
 const brand = "../assets/brand/";
+const [mascotEmail, wordmarkEmail] = await Promise.all([
+  sharp(brand + "mascot.png")
+    .resize({ width: 196, height: 224, fit: "inside", withoutEnlargement: true })
+    .png({ palette: true, quality: 100, compressionLevel: 9 })
+    .toBuffer(),
+  sharp(brand + "wordmark.png")
+    .resize({ width: 172, fit: "inside", withoutEnlargement: true })
+    .png({ palette: true, quality: 100, compressionLevel: 9 })
+    .toBuffer(),
+]);
 await writeFile(
   ".generated/email-images.json",
   JSON.stringify({
-    mascot: await readFile(brand + "mascot.png", "base64"),
-    wordmark: await readFile(brand + "wordmark.png", "base64"),
+    mascot: mascotEmail.toString("base64"),
+    wordmark: wordmarkEmail.toString("base64"),
   }),
 );
-
-// The authenticated detail lazy-loads this same-origin bundle and, only for
-// Jiku fences, the engine shipped by the pinned official package.
-execFileSync("bun", [
-  "build",
-  "src/ui/task-message.ts",
-  "--target=browser",
-  "--format=esm",
-  "--minify",
-  "--outfile=public/live/task-message.bundle.js",
-]);
-await copyFile(
-  fileURLToPath(import.meta.resolve("@jiku-lang/jiku/wasm/jiku_wasm.wasm")),
-  "public/live/task-message.wasm",
-);
-
-execFileSync("bun", [
-  "build", "src/ui/account.tsx", "--target=browser", "--format=esm",
-  "--production", "--minify", "--outfile=public/live/account.bundle.js",
-]);
-
-// Synchronous initial selection before the board and its PWA splash appear.
-execFileSync("bun", [
-  "build", "src/ui/companion.ts", "--target=browser", "--format=iife",
-  "--production", "--minify", "--outfile=public/live/companion.bundle.js",
-]);
-
-execFileSync("bun", [
-  "build", "src/ui/board.ts", "--target=browser", "--format=iife",
-  "--production", "--minify", "--outfile=public/live/board.bundle.js",
-]);

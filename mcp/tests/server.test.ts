@@ -7,6 +7,7 @@ import { handleMcp, type TaskOperations } from "../src/server.ts";
 const emptyInbox = { agent_inbox: { has_pending_replies: false } };
 const tasks: TaskOperations = {
   getInstructions: async scope => ({...scope, version:0, instructions:"", can_update:false}),
+  updateInstructionsBatch: async args => args,
   updateInstructions: async args => args,
   instructionHistory: async args => ({...args, history:[]}),
   hasPendingReplies: async () => false,
@@ -170,6 +171,7 @@ test("MCP の初期化、ツール一覧、非対応のバージョンと応答�
     "route_intake",
     "submit_artifact",
     "update_instructions",
+    "update_instructions_batch",
     "update_project",
     "update_schedule",
     "update_task",
@@ -424,11 +426,27 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
   assert.deepEqual((await call("update_schedule", { ...edit, brief })).structuredContent,
     { ...edit, brief, ...emptyInbox });
   for (const rule of [
+    { frequency: "weekdays", hour: 9, minute: 0 },
+    { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [1, 3, 5] },
+    { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [7] },
+  ]) {
+    assert.deepEqual(
+      (await call("create_schedule", { ...create, rule })).structuredContent,
+      { ...create, rule, ...emptyInbox },
+    );
+  }
+  for (const rule of [
     { frequency: "hourly", minute: 0, interval: 30 },
     { frequency: "hourly", minute: 60 },
     { frequency: "daily", minute: 0, hour: 24 },
     { frequency: "weekly", minute: 0, hour: 9, iso_weekday: 0 },
     { frequency: "weekly", minute: 0, hour: 9, iso_weekday: 8 },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [1, 1] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [0] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [8] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [1, 2, 3, 4, 5, 6, 7, 1] },
+    { frequency: "weekdays", minute: 0, hour: 9, extra: true },
     { frequency: "daily", minute: 10 },
   ]) {
     assert.equal(
@@ -770,15 +788,27 @@ test("指示の初回取得、版と対象を指定した更新、履歴、競�
   assert.equal(result.can_update, false);
   assert.match(result.common, /assigned_only=true/);
   const change = {project_id:"p", instructions:"作業内容", version:2};
+  const batch = {version:3,project_id:"p",changes:[{hook:"on_claim",instructions:"開始"},{hook:"on_resume",instructions:""}]};
+  assert.deepEqual((await call("update_instructions_batch",batch)).structuredContent,{...batch,...emptyInbox});
+  assert.equal((await call("update_instructions_batch",{...batch,changes:[...batch.changes,...batch.changes]})).isError,true);
   assert.deepEqual((await call("update_instructions",change)).structuredContent, {...change,...emptyInbox});
   assert.deepEqual((await call("update_instructions",{version:1,instructions:""})).structuredContent,
     {version:1,instructions:"",...emptyInbox});
   assert.equal((await call("get_instructions",{project_id:"p"})).structuredContent.project_id,"p");
+  assert.equal((await call("get_instructions",{hook:"on_pick"})).structuredContent.hook,"on_pick");
+  assert.equal((await call("update_instructions",{hook:"on_resume",project_id:"p",version:2,instructions:"再開手順"})).structuredContent.hook,"on_resume");
+  assert.equal((await call("list_instruction_history",{before_version:2,hook:"before_review"})).structuredContent.hook,"before_review");
   assert.equal((await call("list_instruction_history",{before_version:2})).structuredContent.before_version,2);
   assert.equal((await call("list_instruction_history",{before_version:0})).isError,true);
   assert.equal((await call("get_instructions",{board_id:"other"})).isError,true);
+  assert.equal((await call("get_instructions",{hook:"on_pick",project_id:"p"})).isError,true);
+  assert.equal((await call("get_instructions",{hook:"on_intake",project_id:"p"})).isError,true);
+  assert.equal((await call("list_instruction_history",{hook:"on_pick",project_id:"p"})).isError,true);
   for (const args of [{instructions:"未指定"}, {version:2}, {...change,version:-1}, {...change, agent_id:"m"},
-    {...change,version:1.5}, {...change,instructions:"x".repeat(1201)}, {version:1,instructions:"x".repeat(4001)}]) {
+    {...change,version:1.5}, {...change,instructions:"x".repeat(1201)}, {version:1,instructions:"x".repeat(4001)},
+    {hook:"invalid",version:0,instructions:"x"},
+    {hook:"on_pick",project_id:"p",version:0,instructions:"全体のみ"},
+    {hook:"on_intake",project_id:"p",version:0,instructions:"全体のみ"}]) {
     assert.equal((await call("update_instructions",args)).isError,true);
   }
   for (const code of [403,409,500]) {
@@ -789,6 +819,78 @@ test("指示の初回取得、版と対象を指定した更新、履歴、競�
     assert.match(failed.content[0].text,code===403 ? /許可/ : /get_instructions/);
     assert.doesNotMatch(failed.content[0].text, /private|claim_task/);
   }
+});
+
+test("指示Hookが各MCPツールの応答に自動同封され、取得失敗でも書き込みを失敗させない", async () => {
+  const calls: { hook: string; projectId?: string | null; taskId?: string }[] = [];
+  const hooked: TaskOperations = {
+    ...tasks,
+    appliedInstructions: async (hook, target) => {
+      calls.push({ hook, ...target });
+      return {
+        hook,
+        label: hook,
+        version: 4,
+        board: "board-" + hook,
+        ...(target?.projectId ? { project: "project-" + target.projectId } : {}),
+        note: "参考",
+      };
+    },
+    record: async (id, action, body) => ({
+      id,
+      action,
+      projectId: "p-1",
+      ...body,
+    }),
+    get: async (id) => {
+      if (id === "reply-task") return { latestKind: "reply", status: "waiting_for_input", isAssignee: true, projectId: "p-1" };
+      if (id === "handoff-task") return { latestKind: "progress", status: "in_progress", isAssignee: true, controlKind: "handoff", projectId: "p-1" };
+      if (id === "work-task") return { latestKind: "claim", status: "in_progress", isAssignee: true, paused: false, projectId: "p-1" };
+      if (id === "paused-task") return { latestKind: "claim", status: "in_progress", isAssignee: true, paused: true, projectId: "p-1" };
+      if (id === "other-task") return { latestKind: "claim", status: "in_progress", isAssignee: false, projectId: "p-1" };
+      return { latestKind: null, status: "pending", isAssignee: false, projectId: "p-1" };
+    },
+  };
+
+  assert.equal((await call("get_pending_actions", {}, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { assigned_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { claimable_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { awaiting_agent_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { q: "検索だけ" }, hooked)).structuredContent.appliedInstructions, undefined);
+  assert.equal((await call("list_intake", {}, hooked)).structuredContent.appliedInstructions?.hook, "on_intake");
+
+  const claimed = (await call("claim_task", { task_id: "t1" }, hooked)).structuredContent;
+  assert.equal(claimed.appliedInstructions?.hook, "on_claim");
+  assert.equal(claimed.appliedInstructions?.project, "project-p-1");
+
+  assert.equal((await call("get_task", { task_id: "reply-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal((await call("get_task", { task_id: "handoff-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal((await call("get_task", { task_id: "work-task" }, hooked)).structuredContent.appliedInstructions?.hook, "before_review");
+  assert.equal((await call("get_task", { task_id: "paused-task" }, hooked)).structuredContent.appliedInstructions, undefined);
+  assert.equal((await call("get_task", { task_id: "other-task" }, hooked)).structuredContent.appliedInstructions, undefined);
+  assert.equal((await call("get_task", { task_id: "pending-task" }, hooked)).structuredContent.appliedInstructions, undefined);
+
+  const resumed = (await call("report_progress", { task_id: "reply-task", version: 2, status: "in_progress", message: "再開" }, hooked)).structuredContent;
+  assert.equal(resumed.appliedInstructions?.hook, "on_resume");
+  const plainProgress = (await call("report_progress", { task_id: "work-task", version: 2, status: "in_progress", message: "途中" }, hooked)).structuredContent;
+  assert.equal(plainProgress.appliedInstructions, undefined);
+
+  const artifact = (await call("submit_artifact", { task_id: "t-art", version: 2, name: "check.html", html: "<p>ok</p>" }, hooked)).structuredContent;
+  assert.equal(artifact.appliedInstructions?.hook, "before_review");
+  assert.equal(calls.at(-1)?.taskId, "t-art");
+
+  const done = (await call("complete_task", { task_id: "t1", version: 3, summary: "完了" }, hooked)).structuredContent;
+  assert.equal(done.appliedInstructions?.hook, "on_complete");
+  assert.equal(done.appliedInstructions?.project, "project-p-1");
+
+  // Hook 取得失敗でも確定した書き込みは成功として返す
+  const resilient = await call("claim_task", { task_id: "t1" }, {
+    ...hooked,
+    appliedInstructions: async () => { throw Error("hook storage down"); },
+  });
+  assert.equal(resilient.isError, undefined);
+  assert.equal(resilient.structuredContent.id, "t1");
+  assert.equal(resilient.structuredContent.appliedInstructions, undefined);
 });
 
 test("プラン上限超過（429）は権限エラーと区別して案内を返す", async () => {
@@ -806,4 +908,42 @@ test("プラン上限超過（429）は権限エラーと区別して案内を�
   assert.match(failed.content[0].text, /プランの上限/);
   assert.doesNotMatch(failed.content[0].text, /private|登録した AI のみ/);
 });
+
+test("引き受け: report_progress は getState があれば詳細取得せず再開判定し、enrichments を並列実行する", async () => {
+  let recordedAction = "";
+  let appliedPending = false;
+  let inboxRanConcurrently = false;
+  const fastOps: TaskOperations = {
+    ...tasks,
+    get: async () => {
+      throw Error("report_progress should prefer getState over get");
+    },
+    getState: async () => ({ latestKind: "reply" }),
+    record: async (id, action) => {
+      recordedAction = action;
+      return { id, status: "in_progress", version: 3, projectId: "p-1" };
+    },
+    appliedInstructions: async (hook, target) => {
+      appliedPending = true;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      appliedPending = false;
+      return { hook, label: "再開前", version: 1, project: target?.projectId ?? "", note: "参考ルール" };
+    },
+    inbox: async () => {
+      inboxRanConcurrently = appliedPending;
+      return { has_pending_replies: false, has_pending_actions: false };
+    },
+  };
+  const result = await call(
+    "report_progress",
+    { task_id: "t-fast", version: 2, status: "in_progress", message: "再開します" },
+    fastOps,
+  );
+  assert.equal(result.isError, undefined);
+  assert.equal(recordedAction, "resume");
+  assert.equal(inboxRanConcurrently, true);
+  assert.equal(result.structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal(result.structuredContent.agent_inbox?.has_pending_replies, false);
+});
+
 

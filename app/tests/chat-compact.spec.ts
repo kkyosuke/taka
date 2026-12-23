@@ -16,7 +16,7 @@ test("画像枠と作成中の相棒 "+width+(reduced?" 動き軽減":""), async
   await page.addInitScript(night=>localStorage.setItem("taka.display.v1",JSON.stringify(night ?
     {theme:"dark",textSize:"largest",companion:"nagi"} : {theme:"light"})),dark);
   await stubHayate(page);
-  await page.goto("/?compact-chat#todo");
+  await page.goto("/app?compact-chat#todo");
   const name = dark ? "ナギ" : "ハヤテ";
   const chat = await openHayate(page,width!==1280,name);
   const info = chat.getByLabel("送信データについて");

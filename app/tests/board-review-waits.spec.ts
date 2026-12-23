@@ -34,7 +34,7 @@ test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再
     (window as unknown as { takaBoard: { sync: (force: boolean) => Promise<boolean> } })
       .takaBoard.sync(true));
 
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await counts(2, 0);
   const reply = await page.request.post("/api/tasks/" + second.id + "/replies", {

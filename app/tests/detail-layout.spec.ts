@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { setDarkMode } from "./contrast";
 import { capture, setup } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test("担当を指定した依頼でタグが折り返しても、本文と編集ボタンが重ならない", async ({ page }) => {
-  const { agent } = await setup(page, "detail-spacing");
-  const headers = { origin: new URL(page.url()).origin };
+  const { agent, origin } = await setup(page, "detail-spacing");
+  const headers = { origin };
   const text = "アプリの起動時に表示するイラストを季節ごとに切り替えられますか？";
   const created = await page.request.post("/api/tasks/requests", {
     headers, data: {
@@ -19,7 +20,7 @@ test("担当を指定した依頼でタグが折り返しても、本文と編�
   });
   expect(assigned.ok()).toBe(true);
   await page.clock.setFixedTime(new Date(2026, 11, 19, 16, 22));
-  await page.goto("/?spacing#tasks/" + task.id);
+  await page.goto("/app?spacing#tasks/" + task.id);
   const detail = page.locator("#w02");
   const edit = detail.getByRole("button", { name: "依頼を編集" });
   await expect(edit).toBeVisible();
@@ -110,7 +111,7 @@ test("複数のタグと長い担当名を表示し、着手後は編集ボタ�
   expect(created.status()).toBe(201);
   const { id } = await created.json();
   await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto("/?tags#tasks/" + id);
+  await page.goto("/app?tags#tasks/" + id);
   const detail = page.locator("#w02");
   await expect(detail.locator(".detail-labels .plan-label")).toHaveCount(3);
   await expect(detail.locator(".wait-hint")).toContainText("次の巡回");
@@ -137,8 +138,8 @@ test("複数のタグと長い担当名を表示し、着手後は編集ボタ�
 });
 
 test("題名だけの依頼は繰り返さず、同じ内容がリンクの場合はリンクを残す", async ({ page }) => {
-  const { agent } = await setup(page, "detail-compact");
-  const headers = { origin: new URL(page.url()).origin };
+  const { agent, origin } = await setup(page, "detail-compact");
+  const headers = { origin };
   const detail = page.locator("#w02");
   await page.clock.setFixedTime(new Date(2026, 11, 19, 16, 22));
   for (const [quickText, assignedAgentId] of [
@@ -151,7 +152,7 @@ test("題名だけの依頼は繰り返さず、同じ内容がリンクの場�
     });
     expect(created.status()).toBe(201);
     const task = await created.json();
-    await page.goto("/?compact=" + task.id + "#tasks/" + task.id);
+    await page.goto("/app?compact=" + task.id + "#tasks/" + task.id);
     await expect(page.locator("#w-title")).toHaveText(quickText);
     await expect(detail.locator(".attachment-status")).toContainText("ありません");
     if (quickText.startsWith("https")) {
@@ -182,8 +183,8 @@ test("一覧から詳細を開くとハヤテが履歴を待ち、通信後は�
   const { id } = await api("", { title }, 201);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark"})));
-  await page.goto("/?detail-loading#tasks");
+  await setDarkMode(page);
+  await page.goto("/app?detail-loading#tasks");
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/" + id, async route => {

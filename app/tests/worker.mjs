@@ -3,9 +3,9 @@ import { jwtVerify } from "jose";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { PNG } from "pngjs";
 
@@ -38,6 +38,11 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
   const png = asset("apple-touch-icon.png");
   assert.equal(png.readUInt32BE(16), 180);
   assert.equal(png.readUInt32BE(20), 180);
+  const ogp = asset("ogp.png");
+  assert.deepEqual(ogp, readFileSync("../assets/brand/ogp.png"));
+  assert.equal(ogp.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.equal(ogp.readUInt32BE(16), 1200);
+  assert.equal(ogp.readUInt32BE(20), 630);
   for (const id of ["hayate", "nagi", "akane"]) {
     const path = id === "hayate" ? "taka.webmanifest" : `brand/taka-${id}.webmanifest`;
     const manifest = JSON.parse(asset(path));
@@ -46,6 +51,39 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
     const prefix = id === "hayate" ? "" : id + "-";
     assert.equal(asset(`brand/${prefix}launch-1170x2532.png`).readUInt32BE(20), 2532);
   }
+});
+
+test("ハッシュ付きバンドルと縮小メール画像が生成され、_headers は静的アセットに含まれない", () => {
+  assert.equal(existsSync(".open-next/assets/_headers"), false);
+  const builtAssets = JSON.parse(readFileSync(".generated/assets.json", "utf8"));
+  for (const path of Object.values(builtAssets)) {
+    const built = readFileSync(".open-next/assets" + path);
+    assert.ok(built.length > 0, path);
+    assert.deepEqual(built, readFileSync("public" + path));
+  }
+  const board = readFileSync(".generated/board.html", "utf8");
+  const release = JSON.parse(readFileSync(".generated/release.json", "utf8"));
+  const stylesheets = board.match(/<link[^>]+rel="stylesheet"[^>]*>/g) ?? [];
+  const expectedStylesheets = [
+    builtAssets.boardBaseCss,
+    builtAssets.boardUiCss,
+    ...(release ? ["/live/release-notice.css"] : []),
+  ];
+  assert.equal(stylesheets.length, expectedStylesheets.length);
+  assert.deepEqual(
+    stylesheets.map((tag) => tag.match(/href="([^"]+)"/)?.[1]),
+    expectedStylesheets,
+  );
+  assert.ok(board.startsWith("<!DOCTYPE html>") || board.includes(`<head><script src="${builtAssets.preflightBundle}"></script>`));
+  assert.ok(board.includes(`<head><script src="${builtAssets.preflightBundle}"></script>`));
+  assert.ok(board.includes('<style data-task-filters>'));
+  const emailJson = readFileSync(".generated/email-images.json", "utf8");
+  assert.ok(Buffer.byteLength(emailJson) < 60_000, "Email images JSON must stay compact");
+  const emailImages = JSON.parse(emailJson);
+  const mascot = PNG.sync.read(Buffer.from(emailImages.mascot, "base64"));
+  const wordmark = PNG.sync.read(Buffer.from(emailImages.wordmark, "base64"));
+  assert.ok(mascot.width <= 196 && mascot.height <= 224);
+  assert.ok(wordmark.width <= 172 && wordmark.height > 0);
 });
 
 const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
@@ -68,10 +106,22 @@ test("レート制限の検証は集計期間の残りが5秒未満なら次の�
   }
 });
 
-async function worker(t, signupPolicy, stage = "prd", github, ai = false) {
+async function worker(t, signupPolicy, stage = "prd", github, ai = false, releaseVersion) {
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
+  let assetsDir = config.assets.directory;
+  if (stage === "dev") {
+    // Production uploads app/assets.headers as the WorkerVersion `_headers` module;
+    // mirror that in Miniflare without polluting .open-next/assets/.
+    assetsDir = mkdtempSync(join(tmpdir(), "taka-assets-"));
+    t.after(() => rmSync(assetsDir, { recursive: true, force: true }));
+    const sourceAssets = resolve(config.assets.directory);
+    for (const entry of readdirSync(sourceAssets)) {
+      symlinkSync(join(sourceAssets, entry), join(assetsDir, entry));
+    }
+    copyFileSync("assets.headers", join(assetsDir, "_headers"));
+  }
   // Miniflare writes structured send_email text parts asynchronously.
   async function received(count) {
     for (let i = 0; i < 100; i++) {
@@ -103,7 +153,7 @@ async function worker(t, signupPolicy, stage = "prd", github, ai = false) {
       ...(stage === "dev"
         ? {
             assets: {
-              directory: config.assets.directory,
+              directory: assetsDir,
               binding: "ASSETS",
               run_worker_first: true,
               routerConfig: { has_user_worker: true },
@@ -163,6 +213,7 @@ export default {
           GEMINI_API_KEY: crypto.randomUUID(),
         } : {}),
         TAKA_STAGE: stage,
+        ...(releaseVersion !== undefined ? { TAKA_RELEASE_VERSION: releaseVersion } : {}),
         ...(stage === "dev" ? { WHITELIST_IPS: "192.0.2.1" } : {}),
         ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
         BETTER_AUTH_SECRET: crypto.randomUUID(),
@@ -245,6 +296,9 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     "/recordings/demo.mp4",
     "/recordings/demo.webm",
     "/demo/preview.html",
+    "/app",
+    "/_admin",
+    "/admin",
     "/does-not-exist",
   ]) {
     const res = await check(path, 403, outside);
@@ -254,7 +308,28 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   await check("/api/internal/intake-gateway-check", 401, { ...outside, method: "POST" });
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
-  await check("/brand/icon.svg", 200);
+  const builtAssets = JSON.parse(readFileSync(".generated/assets.json", "utf8"));
+  assert.equal(
+    (await check("/brand/icon.svg", 200)).headers.get("cache-control"),
+    "public, max-age=86400, stale-while-revalidate=604800",
+  );
+  assert.equal(
+    (await check("/brand/taka-nagi.webmanifest", 200)).headers.get("cache-control"),
+    "public, max-age=3600",
+  );
+  assert.equal(
+    (await check(builtAssets.boardBaseCss, 200)).headers.get("cache-control"),
+    "public, max-age=31536000, immutable",
+  );
+  assert.equal(
+    (await check(builtAssets.boardCoreJs, 200)).headers.get("cache-control"),
+    "public, max-age=31536000, immutable",
+  );
+  assert.equal(
+    (await check("/live/install.js", 200)).headers.get("cache-control"),
+    "public, max-age=3600, stale-while-revalidate=86400",
+  );
+  await check("/_headers", 404);
   for (const format of ["mp4", "webm"]) {
     const path = "/demo." + format;
     const video = await check(path, 206, { headers: { Range: "bytes=1-15" } });
@@ -270,7 +345,9 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   assert.deepEqual(current, JSON.parse(readFileSync(".generated/release.json", "utf8")));
   const resource = await check("/.well-known/oauth-protected-resource/mcp", 200, outside);
   assert.equal(resource.headers.get("X-TAKA-Release"), current ? current.sequence + ":" + current.revision : null);
-  assert.match((await check("/push-sw.js", 200)).headers.get("content-type"), /javascript/);
+  const sw = await check("/push-sw.js", 200);
+  assert.match(sw.headers.get("content-type"), /javascript/);
+  assert.equal(sw.headers.get("cache-control"), "no-cache, must-revalidate");
   const send = (email, status) =>
     post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);
   const denied = await send(other, 403);
@@ -401,7 +478,7 @@ test("Worker で GitHub の認証、インストール先、レビューのタ�
   const state = new URL(url).searchParams.get("state");
   const result = await check(path + "/callback?code=test-code&state=" + state, 303, { headers, redirect:"manual" });
   assert.equal(result.headers.get("referrer-policy"), "no-referrer");
-  assert.equal(new URL(result.headers.get("location"), origin).href, origin + "/#integrations/connected");
+  assert.equal(new URL(result.headers.get("location"), origin).href, origin + "/app#integrations/connected");
   const view = await (await check(path, 200, { headers })).json();
   assert.equal(view.status, "connected");
   assert.equal(view.login, "aozora");
@@ -439,7 +516,31 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const challenge = await check("/.well-known/openai-apps-challenge", 200);
   assert.match(challenge.headers.get("content-type"), /^text\/plain\b/);
   assert.equal(challenge.headers.get("set-cookie"), null);
-  await check("/", 200);
+  const robotsRes = await check("/robots.txt", 200);
+  const robotsText = await robotsRes.text();
+  assert.match(robotsText, /Disallow:\s*\/app\b/);
+  assert.match(robotsText, /Disallow:\s*\/_admin\b/);
+  assert.match(robotsText, /Disallow:\s*\/api\//);
+  assert.match(robotsText, /Sitemap:\s*https:\/\/taka\.kyosuke\.dev\/sitemap\.xml/);
+  const sitemapRes = await check("/sitemap.xml", 200);
+  const sitemapText = await sitemapRes.text();
+  assert.match(sitemapText, /<loc>https:\/\/taka\.kyosuke\.dev\/<\/loc>/);
+  assert.match(sitemapText, /<loc>https:\/\/taka\.kyosuke\.dev\/terms<\/loc>/);
+  assert.match(sitemapText, /<loc>https:\/\/taka\.kyosuke\.dev\/privacy<\/loc>/);
+  const home = await check("/", 200);
+  assert.equal(home.headers.get("x-robots-tag"), null);
+  const homeHtml = await home.text();
+  assert.ok(homeHtml.includes('<link rel="canonical" href="https://taka.kyosuke.dev/" />'));
+  assert.ok(homeHtml.includes('<meta property="og:image" content="https://taka.kyosuke.dev/ogp.png" />'));
+  assert.match(homeHtml, /href="\/login"/);
+  const unauthedApp = await check("/app", 307, { redirect: "manual" });
+  assert.equal(unauthedApp.headers.get("location"), "/login");
+  const legacyLaunch = await check("/?launch=home", 307, { redirect: "manual" });
+  assert.equal(legacyLaunch.headers.get("location"), "/app?launch=home");
+  const unauthedAdmin = await check("/_admin", 307, { redirect: "manual" });
+  assert.equal(unauthedAdmin.headers.get("location"), "/login");
+  const oldAdmin = await check("/admin", 404);
+  assert.match(await oldAdmin.text(), /ページが見つかりません/);
   const login = await check("/login", 200);
   assert.equal(login.headers.get("x-content-type-options"), "nosniff");
   assert.equal(login.headers.get("x-frame-options"), "SAMEORIGIN");
@@ -475,11 +576,35 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(mainMatch[1].includes("does-not-exist-check"), false);
   const missingTerms = await check("/terms?v=999", 404);
   assert.match(await missingTerms.text(), /ページが見つかりません/);
+  await db.prepare("ALTER TABLE legal_document RENAME TO legal_document_500_test").run();
+  try {
+    const serverErr = await check("/terms", 500);
+    assert.equal(serverErr.headers.get("x-robots-tag"), "noindex, nofollow");
+    assert.equal(serverErr.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(serverErr.headers.get("x-frame-options"), "SAMEORIGIN");
+    const errHtml = await serverErr.text();
+    assert.match(errHtml, /<meta name="robots" content="noindex"/);
+    assert.match(errHtml, /\\"errorScripts\\":\[\[/);
+    assert.match(errHtml, /E\{\\"digest\\":\\"[A-Za-z0-9_-]{1,64}\\"\}/);
+    assert.equal(errHtml.includes("legal_document_500_test"), false);
+    assert.equal(errHtml.includes("no such table"), false);
+    assert.equal(errHtml.includes("D1_ERROR"), false);
+  } finally {
+    await db.prepare("ALTER TABLE legal_document_500_test RENAME TO legal_document").run();
+  }
+  const recoveredTerms = await check("/terms", 200);
+  assert.equal(recoveredTerms.headers.get("x-robots-tag"), null);
   const demo = await check("/demo", 200);
   assert.equal(demo.headers.get("set-cookie"), null);
   assert.match(await demo.text(), /<video\b[^>]*\bcontrols\b/);
   await check("/api/tasks/board", 403, { headers: { cookie } });
   await accept(initial, ["terms", "privacy"]);
+  const authedSite = await check("/", 200, { headers: { cookie } });
+  assert.equal(authedSite.headers.get("x-robots-tag"), null);
+  assert.match(await authedSite.text(), /href="\/app"[^>]*>ボードを開く/);
+  const authedApp = await check("/app", 200, { headers: { cookie } });
+  assert.equal(authedApp.headers.get("x-robots-tag"), "noindex, nofollow");
+  assert.match(await authedApp.text(), /<body data-authenticated/);
   const integrations = "/api/account/github";
   const unloaded = await check(integrations, 200, { headers: { cookie } });
   assert.deepEqual(await unloaded.json(), { added: false, status: "unconfigured", login: null });
@@ -535,12 +660,22 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(PNG.sync.read(Buffer.from(await picture.arrayBuffer())).width, 1);
   const board = await check("/api/tasks/board", 200, { headers: { cookie } });
   assert.equal(board.headers.get("cache-control"), "private, no-store");
+  const boardEtag = board.headers.get("etag");
+  assert.match(boardEtag ?? "", /^W\/"[A-Za-z0-9_-]{22}"$/);
   assert.match(await board.text(), /Worker からの依頼/);
+  const boardNotModified = await check("/api/tasks/board", 304, {
+    headers: { cookie, "if-none-match": boardEtag },
+  });
+  assert.equal(boardNotModified.headers.get("cache-control"), "private, no-store");
+  assert.equal(boardNotModified.headers.get("etag"), boardEtag);
+  assert.equal(await boardNotModified.text(), "");
   assert.equal(
     await db.prepare("SELECT count(*) AS n FROM task").first("n"),
     1,
   );
-  await check("/admin", 403, { headers: { cookie } });
+  const forbiddenAdmin = await check("/_admin", 403, { headers: { cookie } });
+  assert.equal(forbiddenAdmin.headers.get("x-robots-tag"), "noindex, nofollow");
+  await check("/admin", 404, { headers: { cookie } });
   await check("/api/internal/schedules", 200, {
     method: "POST",
     headers: {
@@ -580,7 +715,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     (await received(2)).some(
       (text) =>
         text.includes("お知らせ本文") &&
-        text.includes(origin + "/#notifications"),
+        text.includes(origin + "/app#notifications"),
     ),
   );
   // Exercise packaged Next.js routes and the real D1 column mappings.
@@ -929,4 +1064,40 @@ test("prd の AI_LIMIT はユーザーごとに毎分 10 回まで許可し、�
   assert.match(limitedBody.error, /一時的な上限/);
   // Another user sharing the same IP is unaffected.
   assert.deepEqual(await (await ask(cookieB, 200)).json(), { answer: "Worker応答" });
+});
+
+test("prd の TAKA_RELEASE_VERSION は正規の SemVer だけを /app と /api/release に反映する", async (t) => {
+  const built = JSON.parse(readFileSync(".generated/release.json", "utf8"));
+  for (const [input, expectedTag] of [
+    ["v1.2.3", "v1.2.3"],
+    ["<script>alert(1)</script>", null],
+  ]) {
+    const { origin, check, post, received } = await worker(t, "open", "prd", undefined, false, input);
+    const release = await (await check("/api/release", 200)).json();
+    assert.deepEqual(release, built ? (expectedTag ? { ...built, version: expectedTag } : built) : null);
+    const email = expectedTag ? "ver-ok@example.org" : "ver-bad@example.org";
+    await post("email-otp/send-verification-otp", { email, type: "sign-in" });
+    const [mail] = await received(1);
+    const otp = mail.match(/確認コードは (\d{6}) です/)?.[1];
+    assert.ok(otp);
+    const login = await post("sign-in/email-otp", { email, otp });
+    const cookie = login.headers.getSetCookie().map((h) => h.split(";")[0]).join("; ");
+    const versions = await legalVersions(check, cookie);
+    await check("/api/legal", 200, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ ...versions, confirmed: ["terms", "privacy"] }),
+    });
+    const html = await (await check("/app", 200, { headers: { cookie } })).text();
+    const badges = html.match(/<small class="board-version">[^<]*<\/small>/g) ?? [];
+    assert.equal(badges.length, 2);
+    if (expectedTag) {
+      assert.deepEqual(badges, [
+        `<small class="board-version">バージョン ${expectedTag}</small>`,
+        `<small class="board-version">バージョン ${expectedTag}</small>`,
+      ]);
+    } else {
+      assert.ok(badges.every((badge) => !badge.includes("<script>")));
+    }
+  }
 });

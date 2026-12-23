@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -56,9 +57,16 @@ export const scheduleRevision = sqliteTable(
     isoWeekday: integer("iso_weekday"),
     // NULL for ordinary cadence, 0 for the last day, 1–31 for a specific day.
     monthDay: integer("month_day"),
+    // NULL for ordinary cadence; bitmask (bit 0=Mon..bit 6=Sun) for 2–6 selected ISO weekdays.
+    weekdayMask: integer("weekday_mask"),
+    assigneeKind: text("assignee_kind", { enum: ["agent", "owner"] })
+      .notNull()
+      .default("agent"),
+    assigneeAgentId: text("assignee_agent_id"),
   },
   (t) => [
     primaryKey({ columns: [t.scheduleId, t.effectiveAt] }),
+    index("schedule_revision_board_idx").on(t.boardId, t.scheduleId, t.effectiveAt),
     foreignKey({
       columns: [t.boardId, t.scheduleId],
       foreignColumns: [schedule.boardId, schedule.id],
@@ -74,6 +82,15 @@ export const scheduleRevision = sqliteTable(
     check(
       "revision_month_day",
       sql`${t.monthDay} IS NULL OR (${t.frequency} = 'daily' AND typeof(${t.monthDay}) = 'integer' AND ${t.monthDay} BETWEEN 0 AND 31)`,
+    ),
+    check(
+      "revision_weekday_mask",
+      sql`${t.weekdayMask} IS NULL OR (${t.frequency} = 'daily' AND ${t.monthDay} IS NULL AND typeof(${t.weekdayMask}) = 'integer' AND ${t.weekdayMask} BETWEEN 1 AND 126 AND (${t.weekdayMask} & (${t.weekdayMask} - 1)) <> 0)`,
+    ),
+    check("revision_assignee_kind", sql`${t.assigneeKind} IN ('agent', 'owner')`),
+    check(
+      "revision_assignee_agent",
+      sql`${t.assigneeKind} = 'agent' OR ${t.assigneeAgentId} IS NULL`,
     ),
     check("revision_enabled", sql`${t.enabled} IN (0,1)`),
     check(

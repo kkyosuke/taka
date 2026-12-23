@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { capture, setup } from "./workflow";
+import { capture, setup, fetchUnconditional } from "./workflow";
 
 test("会話検索を巡回更新で繰り返さず、新しい作業履歴を反映する", async ({ page }) => {
   const { api } = await setup(page, "board-history-fetch");
@@ -14,7 +14,7 @@ test("会話検索を巡回更新で繰り返さず、新しい作業履歴を�
   const next = await taskWithHistory("次に修正する記事", "本文を調整しました");
   let patrol = "2026-01-01T00:00:00.000Z";
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const snapshot = await response.json();
     snapshot.agents[0].lastPatrolAt = patrol;
     await route.fulfill({ response, json: snapshot });
@@ -46,7 +46,7 @@ test("会話検索を巡回更新で繰り返さず、新しい作業履歴を�
       return original.call(window, input, init);
     };
   });
-  await page.goto("/?board-history-fetch=1#tasks");
+  await page.goto("/app?board-history-fetch=1#tasks");
   const cards = page.locator(".task-list-card:visible");
   await expect(cards).toHaveCount(2);
   await page.clock.install();

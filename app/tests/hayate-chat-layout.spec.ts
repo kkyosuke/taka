@@ -10,7 +10,7 @@ test.use({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true
 
 test("最初の送信で相棒が返答の左に移動し、履歴だけがスクロールする", async ({ page }, info) => {
   await setup(page, "hayate-scroll-chat");
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const pane = dialog.getByRole("region", { name: "会話の履歴" });
@@ -131,7 +131,7 @@ test("前の返答から星を残して飛び、最新の返答の横に1体だ�
   await page.setViewportSize({width:390, height:844});
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark"})));
   await setup(page, "hayate-reply-flight");
-  await page.goto("/?reply-flight#tasks");
+  await page.goto("/app?reply-flight#tasks");
   const dialog = await openHayate(page, false);
   const input = dialog.getByRole("textbox");
   const info = dialog.getByLabel("送信データについて", {exact:true});
@@ -216,7 +216,7 @@ test("初回はゆっくり移動し、回答中だけ相棒が首を傾げて�
     await hold;
     await route.fallback();
   },{times:1});
-  await page.goto("/?thinking#tasks");
+  await page.goto("/app?thinking#tasks");
   const dialog=page.locator(".hayate-ask");
   const wait=dialog.locator(".hayate-thinking");
   const votes=dialog.getByRole("group",{name:"回答の評価"});
@@ -292,7 +292,7 @@ test("Todo長押しから開いた会話の回答待ちは選択中の相棒を�
   })));
   await page.emulateMedia({reducedMotion:"reduce"});
   await setup(page,"todo-thinking-nagi");
-  await page.goto("/?thinking-nagi#todo");
+  await page.goto("/app?thinking-nagi#todo");
   const dialog = await openHayate(page, true, "ナギ");
   const field = dialog.getByRole("textbox");
   const answer = dialog.locator(".hayate-answer");

@@ -1,12 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./workflow";
 import { readable, setDarkMode } from "./contrast";
-import {
-  agentClient,
-  login,
-  registerAgent,
-  submitEmailCode,
-} from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent, submitEmailCode } from "./task-client";
 
 const safari =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1";
@@ -67,10 +62,10 @@ test.describe("iPhone", () => {
       }
     }
     await page.screenshot({ path: test.info().outputPath("todo.png") });
-    await page.goto("/#agents");
+    await page.goto("/app#agents");
     await expect(chip(page)).toBeHidden();
     for (const hash of ["schedules", "tasks"]) {
-      await page.goto("/#" + hash);
+      await page.goto("/app#" + hash);
       await expect(chip(page)).toBeVisible();
     }
     await page.locator("#list .row").click();
@@ -175,12 +170,12 @@ test.describe("Android", () => {
     await ready(page);
     await expect(chip(page)).toBeHidden();
     const next = await page.context().newPage();
-    await next.goto("/");
+    await next.goto("/app");
     await chip(next).click();
     await expect(next.locator(".install-guide")).toContainText("Chrome");
     await next.close();
     const failed = await page.context().newPage();
-    await failed.goto("/");
+    await failed.goto("/app");
     await expect(chip(failed)).toBeVisible();
     await failed.evaluate(() => {
       window.dispatchEvent(
@@ -196,8 +191,8 @@ test.describe("Android", () => {
   test("閉じても一覧が動かず、アプリ検出・インストール完了時は非表示", async ({
     page,
   }) => {
-    await login(page, "install-close@example.test");
-    await page.goto("/#tasks");
+    await loginByAPI(page.request, "install-close@example.test");
+    await page.goto("/app#tasks");
     await expect(chip(page)).toBeVisible();
     await expect(page.locator("#page-tasks")).toBeVisible();
     const bounds = () =>
@@ -213,7 +208,7 @@ test.describe("Android", () => {
     await closeChip(page).click();
     await expect(chip(page)).toBeHidden();
     expect(await bounds()).toEqual(initial);
-    await page.goto("/#schedules");
+    await page.goto("/app#schedules");
     await page.reload();
     await ready(page);
     await expect(chip(page)).toBeHidden();
@@ -225,7 +220,7 @@ test.describe("Android", () => {
           ? media("all")
           : media(query);
     });
-    await standalone.goto("/?launch=home");
+    await standalone.goto("/app?launch=home");
     await ready(standalone);
     await expect(chip(standalone)).toBeHidden();
     await standalone.close();
@@ -235,12 +230,12 @@ test.describe("Android", () => {
         value: async () => [{ platform: "webapp" }],
       }),
     );
-    await installed.goto("/");
+    await installed.goto("/app");
     await ready(installed);
     await expect(chip(installed)).toBeHidden();
     await installed.close();
     const next = await page.context().newPage();
-    await next.goto("/");
+    await next.goto("/app");
     await expect(chip(next)).toBeVisible();
     await next.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
     await expect(chip(next)).toBeHidden();

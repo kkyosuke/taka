@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 test("親の一覧から詳細に進んでも子の進捗がわかる", async ({page}) => {
   const {api} = await setup(page,"parent");
@@ -12,7 +12,7 @@ test("親の一覧から詳細に進んでも子の進捗がわかる", async ({
   const other = await api("", { title: "店舗情報の更新" }, 201);
   for (const task of [other.id, id]) await api("/" + task + "/claim", {});
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.projects = [{ id: "cafe", name: "カフェ", defaults: { icon: "/brand/icon.svg" } }];
     for (const task of data.tasks) {
@@ -23,7 +23,7 @@ test("親の一覧から詳細に進んでも子の進捗がわかる", async ({
     await route.fulfill({ response, json: data });
   });
   await page.clock.setFixedTime(new Date(2026, 11, 19, 9));
-  await page.goto("/?progress#tasks");
+  await page.goto("/app?progress#tasks");
   const card = (title: string) => page.locator(".task-list-card:visible").filter({ hasText: title });
   const parent = card("新メニューの公開");
   const sibling = card("店舗情報の更新");
@@ -104,7 +104,7 @@ test("子タスク数で外周を分け、1件や全件完了でも中心を塗�
   const check = page.locator("#w02 .child-progress");
   const ring = check.locator(".child-progress-ring");
   const open = async (n: number) => {
-    await page.goto("/#tasks/" + parents.get(n));
+    await page.goto("/app#tasks/" + parents.get(n));
     await expect(page.locator("#w-title")).toHaveText("公開チェック " + n + " 件");
   };
   const verifyPixels = async (gaps: number[], colors?: number[][]) => {
@@ -133,7 +133,7 @@ test("子タスク数で外周を分け、1件や全件完了でも中心を塗�
     });
   };
   await page.setViewportSize({ width: 320, height: 760 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.getByRole("img", { name: "子タスク 2/2 完了（100%）。完了 2件" }).filter({ visible: true })).toHaveCount(1);
   const complete = page.getByRole("img", { name: /子タスク 2\/2 完了/ }).locator(".child-progress-bar");
@@ -176,7 +176,7 @@ test("子タスク数で外周を分け、1件や全件完了でも中心を塗�
   await expect(check.locator(".child-progress-statuses > span")).toHaveCount(5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   if (evidence) await page.locator("#w02 .w-summary").screenshot({ path: evidence + "/all-statuses-320.png", animations: "disabled" });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const five = page.locator("#list article").filter({ has: page.getByRole("link", { name: "公開チェック 5 件", exact: true }) });
   await expect(five.getByRole("img", { name: /3\/5 完了.*進行中 1件、確認待ち 1件/ })).toBeVisible();
   if (evidence) await five.screenshot({ path: evidence + "/list-320.png", animations: "disabled" });

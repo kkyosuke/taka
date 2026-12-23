@@ -1,7 +1,7 @@
 import { checkAlerts } from "../alerts.ts";
-import { metrics, performanceSummary } from "../metrics.ts";
+import { formatPerformanceSummary, metricsQuery, performanceSummaryQuery } from "../metrics.ts";
 import { statsDay as jstDay } from "../stats-day.ts";
-import { health } from "../health.ts";
+import { formatHealth, healthQueries } from "../health.ts";
 import { diagnostic } from "../db/schema/telemetry.ts";
 import { diagnosticLifetime } from "../diagnostics.ts";
 import { legalDocument, legalAcceptance } from "../db/schema/legal.ts";
@@ -65,49 +65,62 @@ export async function dashboard(db: TaskDatabase, now = new Date(), period=30) {
   const today = jstDay(now.getTime());
   const days = Array.from({ length: 90 }, (_, i) => today - 89 + i);
   const end = sql<number>`min(agent_credential.expires_at,coalesce(agent_credential.revoked_at,agent_credential.expires_at),coalesce(agent.disabled_at,agent_credential.expires_at))`;
-  const [users, tasks, connections, history, breakdown, recent] =
-    await Promise.all([
-      db
-        .select({ date: bucket(sql`registered_at`), count })
-        .from(people)
-        .groupBy(sql`1`),
-      db
-        .select({ date: bucket(sql`created_at`), count })
-        .from(task)
-        .groupBy(sql`1`),
-      db
-        .select({
-          start: bucket(sql`agent_credential.created_at`),
-          end: bucket(end),
-          count,
-        })
-        .from(agentCredential)
-        .innerJoin(agent, eq(agent.id, agentCredential.agentId))
-        .where(sql`${end} > ${(today - 89) * day - 32400000}`)
-        .groupBy(sql`1,2`),
-      db
-        .select({
-          start: bucket(sql`started_at`),
-          end: bucket(sql`ended_at`),
-          count,
-        })
-        .from(connectionHistory)
-        .where(sql`ended_at > ${(today - 89) * day - 32400000}`)
-        .groupBy(sql`1,2`),
-      db
-        .select({ name: sql<string>`lower(agent.name)`, count })
-        .from(agentCredential)
-        .innerJoin(agent, eq(agent.id, agentCredential.agentId))
-        .where(
-          sql`agent_credential.created_at<=${now.getTime()} AND ${end}>${now.getTime()}`,
-        )
-        .groupBy(sql`1`),
-      db
-        .select(logs)
-        .from(systemLog)
-        .orderBy(desc(systemLog.occurredAt), desc(systemLog.id))
-        .limit(3),
-    ]);
+  const hq = healthQueries(db, now);
+  const [
+    users, tasks, connections, history, breakdown, recent,
+    beatRows, active, [emails], [web], [reminders], [overdueEmails], [events],
+    perfRows, metricRows,
+  ] = await db.batch([
+    db
+      .select({ date: bucket(sql`registered_at`).as("date"), count: count.as("count") })
+      .from(people)
+      .groupBy(sql`1`),
+    db
+      .select({ date: bucket(sql`created_at`).as("date"), count: count.as("count") })
+      .from(task)
+      .groupBy(sql`1`),
+    db
+      .select({
+        start: bucket(sql`agent_credential.created_at`).as("start"),
+        end: bucket(end).as("end"),
+        count: count.as("count"),
+      })
+      .from(agentCredential)
+      .innerJoin(agent, eq(agent.id, agentCredential.agentId))
+      .where(sql`${end} > ${(today - 89) * day - 32400000}`)
+      .groupBy(sql`1,2`),
+    db
+      .select({
+        start: bucket(sql`started_at`).as("start"),
+        end: bucket(sql`ended_at`).as("end"),
+        count: count.as("count"),
+      })
+      .from(connectionHistory)
+      .where(sql`ended_at > ${(today - 89) * day - 32400000}`)
+      .groupBy(sql`1,2`),
+    db
+      .select({ name: sql<string>`lower(agent.name)`.as("name"), count: count.as("count") })
+      .from(agentCredential)
+      .innerJoin(agent, eq(agent.id, agentCredential.agentId))
+      .where(
+        sql`agent_credential.created_at<=${now.getTime()} AND ${end}>${now.getTime()}`,
+      )
+      .groupBy(sql`1`),
+    db
+      .select(logs)
+      .from(systemLog)
+      .orderBy(desc(systemLog.occurredAt), desc(systemLog.id))
+      .limit(3),
+    hq.beats,
+    hq.active,
+    hq.emails,
+    hq.web,
+    hq.reminders,
+    hq.overdueEmails,
+    hq.events,
+    performanceSummaryQuery(db, now.getTime(), period),
+    metricsQuery(db, now.getTime(), period),
+  ]);
   const cumulative = (groups: typeof users) =>
     days.map((d) =>
       groups.reduce((sum, g) => sum + (g.date <= d ? g.count : 0), 0),
@@ -129,9 +142,9 @@ export async function dashboard(db: TaskDatabase, now = new Date(), period=30) {
     today,
     series: [cumulative(users), cumulative(tasks), keys],
     portions,
-    health: await health(db, now),
-    performance: await performanceSummary(db, now.getTime(), period),
-    metrics: await metrics(db,now.getTime(),period),
+    health: formatHealth(beatRows, active, emails, web, reminders, overdueEmails, events, now),
+    performance: formatPerformanceSummary(perfRows),
+    metrics: metricRows,
     logs: recent,
   };
 }
@@ -181,20 +194,22 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams, admin 
       .limit(size)
       .offset(offset);
     if (!rows.length) return [];
-    const consents = await db
-      .select()
-      .from(legalAcceptance)
-      .where(
-        inArray(
-          legalAcceptance.userId,
-          rows.map((row) => row.id),
-        ),
-      )
-      .orderBy(desc(legalAcceptance.acceptedAt), desc(legalAcceptance.kind));
-    const versions = await db
-      .select({ kind: legalDocument.kind, version: max(legalDocument.version) })
-      .from(legalDocument)
-      .groupBy(legalDocument.kind);
+    const [consents, versions] = await db.batch([
+      db
+        .select()
+        .from(legalAcceptance)
+        .where(
+          inArray(
+            legalAcceptance.userId,
+            rows.map((row) => row.id),
+          ),
+        )
+        .orderBy(desc(legalAcceptance.acceptedAt), desc(legalAcceptance.kind)),
+      db
+        .select({ kind: legalDocument.kind, version: max(legalDocument.version).as("version") })
+        .from(legalDocument)
+        .groupBy(legalDocument.kind),
+    ]);
     return rows.map((row) => {
       const id = loginId(row.email);
       const history = consents.filter((d) => d.userId === row.id);
@@ -228,16 +243,27 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams, admin 
   }
   if (section === "logs") {
     const summary = sql`system_log.id || ' ' || code || ' ' || coalesce(actor_id,'') || ' ' || coalesce(target_id,'') || ' ' || date(occurred_at/1000,'unixepoch','+9 hours')`;
-    return db
-      .select({ ...logs, total, available: sql<number>`${diagnostic.id} is not null` })
+    const diagnosticJoin = admin
+      ? and(eq(diagnostic.id, systemLog.id), sql`${diagnostic.at} > ${Date.now() - diagnosticLifetime}`)
+      : sql`0`;
+    const filterWhere = and(
+      match(sql`kind`),
+      search(sql`${summary} || ' ' || coalesce(operation || ' ' || reason || ' ' || environment || ' ' || release, '')`),
+    );
+    const countQuery = query
+      ? db.select({ n: count }).from(systemLog).leftJoin(diagnostic, diagnosticJoin).where(filterWhere)
+      : db.select({ n: count }).from(systemLog).where(match(sql`kind`));
+    const pageQuery = db
+      .select({ ...logs, available: sql<number>`${diagnostic.id} is not null` })
       .from(systemLog)
-      .leftJoin(diagnostic, admin ? and(eq(diagnostic.id, systemLog.id),
-        sql`${diagnostic.at} > ${Date.now() - diagnosticLifetime}`) : sql`0`)
-      .where(and(match(sql`kind`),
-        search(sql`${summary} || ' ' || coalesce(operation || ' ' || reason || ' ' || environment || ' ' || release, '')`)))
+      .leftJoin(diagnostic, diagnosticJoin)
+      .where(filterWhere)
       .orderBy(desc(systemLog.occurredAt), desc(systemLog.id))
       .limit(size)
       .offset(offset);
+    const [[counted], rows] = await db.batch([countQuery, pageQuery]);
+    const totalCount = counted?.n ?? 0;
+    return rows.map((row) => ({ ...row, total: totalCount }));
   }
   if (section === "announcements") {
     const status = sql<string>`case when ended_at is not null then 'ended' when published_at is null then 'draft' when published_at > ${Date.now()} then 'scheduled' else 'published' end`;

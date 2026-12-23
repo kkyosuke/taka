@@ -2,13 +2,13 @@ import { openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate, confirmAsk, call } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { readable, setDarkMode } from "./contrast";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 
 test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送り、確認を重ねない", async ({ page }) => {
   const { ask } = await setup(page, "ask-hayate");
   const id = await ask("週末のイベント告知を確認");
   const sent = await stubHayate(page);
-  await page.reload();
+  await page.goto("/app");
   await expect(page.locator("#cards h1")).toBeVisible();
   await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", {name:"ハヤテに聞く"});
@@ -84,7 +84,7 @@ test("音声認識の結果を編集してから質問できる",async ({page})=
   await stubHayate(page);
   const {ask}=await setup(page,"voice-ask-hayate");
   await ask("今週の振り返り");
-  await page.reload();
+  await page.goto("/app");
   await expect(page.locator("#cards h1")).toBeVisible();
   await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
@@ -112,7 +112,7 @@ test("タスク案は作成と見送りの二択で、チャットの返信で�
     return call("propose_task", { title, description });
   });
   await page.setViewportSize({width:1280,height:860});
-  await page.goto("/?draft-card#tasks");
+  await page.goto("/app?draft-card#tasks");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const input = dialog.locator("form textarea");
@@ -205,7 +205,7 @@ test("長い案でもチャットは一行のタイトルに収め、確認画�
   const title = "通知設定の改善".repeat(22);
   const description = "通知音を選択できるようにする。".repeat(150);
   await stubHayate(page, () => call("propose_task", {title, description}));
-  await page.goto("/?long-card#tasks");
+  await page.goto("/app?long-card#tasks");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   await dialog.getByRole("textbox").fill("通知設定の改善");
@@ -235,7 +235,7 @@ test("文章の推敲を頼んだ後、本人が依頼した時点で同じ会�
   const sent = await stubHayate(page, question => question === edit ? {text:revised} :
     call("propose_task",{title,description:revised}), query => queries.push(query));
   await setDarkMode(page);
-  await page.goto("/?context#todo");
+  await page.goto("/app?context#todo");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
@@ -280,7 +280,7 @@ test("10往復前からの話を参照し、検索、選択、修正、作成後
     if (r.method()==="POST" && r.url().endsWith("/requests")) writes.push(r.postDataJSON());
   });
   await setDarkMode(page);
-  await page.goto("/?tools#todo");
+  await page.goto("/app?tools#todo");
   await expect(page.locator("#cards h1")).toBeVisible();
   const dialog = page.locator(".hayate-ask");
   const field = dialog.locator("form textarea");
@@ -347,7 +347,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
     if(q==="はい") return call("ask_user",{question:"どの画面についてですか？"});
     return {text:"確認しました。"};
   });
-  await page.goto("/?memory#tasks");
+  await page.goto("/app?memory#tasks");
   await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
   const submit=async(text:string)=>{
@@ -371,7 +371,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
 
 test("Gemini未設定時は入力を残し、挨拶・検索・作成依頼を端末で判定しない", async ({page}) => {
   await setup(page, "hayate-unavailable");
-  await page.reload();
+  await page.goto("/app");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
@@ -392,10 +392,10 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
   const hold = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/board", async route => {
     await hold;
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
   });
-  await page.goto("/?early#tasks");
+  await page.goto("/app?early#tasks");
   const dialog = page.locator(".hayate-ask");
   const input = dialog.getByRole("textbox");
   const answer = dialog.locator(".hayate-answer");
@@ -425,20 +425,20 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
 });
 
 test("一時停止解除後の再開待ちをTodoと相棒で同じように数える", async ({ page }) => {
-  const { api } = await setup(page, "ask-restart");
+  const { api, origin } = await setup(page, "ask-restart");
   await stubHayate(page);
   const { id } = await api("", { title: "再開を待つ依頼" }, 201);
   const claimed = await api("/" + id + "/claim", {});
   let version = claimed.version;
   for (const kind of ["pause", "restart"]) {
     const result = await page.request.post("/api/tasks/" + id + "/work", {
-      headers: { origin: new URL(page.url()).origin }, data: { kind, version },
+      headers: { origin }, data: { kind, version },
     });
     expect(result.ok()).toBe(true);
     version = (await result.json()).version;
   }
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.goto("/?ask-restart#todo");
+  await page.goto("/app?ask-restart#todo");
   await expect(page.locator("#work-queue summary")).toHaveText(/再開待ち\s*1件/);
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
@@ -456,7 +456,7 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await gate;
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
   });
@@ -469,7 +469,7 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
   const field = dialog.getByRole("textbox");
   const answer = dialog.locator(".hayate-answer");
   try {
-    await page.goto("/?editing#tasks");
+    await page.goto("/app?editing#tasks");
     await openHayateShortcut(page);
     await field.fill("資料を探して");
     await field.press("Control+Enter");
@@ -497,7 +497,7 @@ test("前の会話の遅い作成案を破棄し、開き直した画面は状�
     await gate;
     await route.fulfill({json:{tool:"propose_task",title:"前の会話",description:"前の会話の依頼"}});
   },{times:1});
-  await page.goto("/?reopen#tasks");
+  await page.goto("/app?reopen#tasks");
   const dialog=page.locator(".hayate-ask");
   const open=()=>openHayateShortcut(page);
   const field=dialog.locator("form textarea");
@@ -540,7 +540,7 @@ test("回答中の連打は送信を重ねず、失敗した質問は再試行�
     await hold;
     await route.fulfill({status:503,json:{error:"一時エラー"}});
   }, { times: 1 });
-  await page.goto("/?direct-retry#tasks");
+  await page.goto("/app?direct-retry#tasks");
   await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
   const field = dialog.getByRole("textbox");
@@ -579,7 +579,7 @@ test("ユーザー別のAIレート制限(429)時は待機案内を表示し入�
   }, { times: 1 });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?rate-limit#tasks");
+  await page.goto("/app?rate-limit#tasks");
   await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });
   const field = dialog.getByRole("textbox");

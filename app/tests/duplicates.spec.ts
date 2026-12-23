@@ -1,20 +1,19 @@
 import { chooseOption } from "./board-choice";
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.181" } });
 
 test("処理中の重複を代表とまとめ、両側から詳細を開いて解除できる", async ({ page }) => {
-  await login(page, "duplicates@example.test");
+  await loginByAPI(page.request, "duplicates@example.test");
   const agent = await registerAgent(page, "対応AI");
   const api = agentClient(page, agent.token);
   const representative = await api("", { title: "販売前に集計する" }, 201);
   const member = await api("", { title: "同じ集計に対応中" }, 201);
   await api("/" + member.id + "/claim", {});
   const before = await api("/" + member.id);
-  const detailPath = "/#tasks/" + member.id;
+  const detailPath = "/app#tasks/" + member.id;
   await page.goto(detailPath);
-  await page.reload();
   const detail = page.locator("#w02");
   const action = detail.getByRole("button", { name: "同じ作業のタスクをまとめる" });
   const picker = page.getByRole("dialog", { name: "代表タスクを選ぶ" });
@@ -78,7 +77,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   await expect(primaryLink).toHaveCount(0);
   await expect(detail.locator(".task-duplicates .detail-utility-count")).toHaveText("0件");
   expect(await api("/" + member.id)).toEqual(before);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await expect(page.getByRole("link", { name: /同じ集計に対応中/ }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /販売前に集計する/ }).filter({ visible: true })).toBeVisible();
 });

@@ -6,9 +6,9 @@ test.use({ reducedMotion: "reduce", hasTouch: true, viewport: { width: 390, heig
 
 test("夜のTodoはタグ、全文の開閉、後続タスクと経緯を背景から読み分けられる", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })));
-  const { api } = await setup(page, "todo-night");
+  const { api, origin } = await setup(page, "todo-night");
   const project = await page.request.post("/api/tasks/projects", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: { name: "taka", color: "#205bda" },
   });
   expect(project.ok()).toBe(true);
@@ -31,7 +31,7 @@ test("夜のTodoはタグ、全文の開閉、後続タスクと経緯を背景�
     replyOptions: ["公開してください。", "修正をお願いします。"],
   });
   await api("", { title: "イベントの案内を配信する", dependencyIds: [id] }, 201);
-  await page.reload();
+  await page.goto("/app");
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
   const card = page.locator("#cards .deck .card");
   const toggle = card.getByRole("button", { name: "全文を表示" });

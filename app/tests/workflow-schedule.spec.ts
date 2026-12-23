@@ -1,12 +1,11 @@
 import { chooseOption } from "./board-choice";
 import { test,expect } from "@playwright/test";
-import { setup,capture } from "./workflow";
+import { setup,capture, fetchUnconditional } from "./workflow";
 import { readable, setDarkMode } from "./contrast";
 test("Webから直列の予定を作成して停止、再開する", async ({page})=>{
   await setup(page,"web-plan");
   await setDarkMode(page);
-  await page.goto("/#schedules");
-  await page.reload();
+  await page.goto("/app#schedules");
   await page.getByRole("button",{name:"定期予定を追加"}).click();
   const form = page.locator(".plan-form");
   for (const [key,value] of Object.entries({title:"朝の分析",goal:"週末の売上を確認",work:"日別に集計",done:"結果を共有"}))
@@ -73,8 +72,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
 test("PCのドラッグは中断で元に戻り、ドロップで確定する", async ({page})=>{
   await page.setViewportSize({width:1280,height:800});
   await setup(page,"plan-drag");
-  await page.goto("/#schedules");
-  await page.reload();
+  await page.goto("/app#schedules");
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
   const add = form.locator("[data-add-step]");
@@ -123,8 +121,7 @@ test("PCのドラッグは中断で元に戻り、ドロップで確定する", 
 
 test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const { agent } = await setup(page, "plan-width");
-  const origin = new URL(page.url()).origin;
+  const { agent, origin } = await setup(page, "plan-width");
   for (const title of ["朝の点検", "午後の振り返りと次に進めることの整理"]) {
     const response = await page.request.post("/api/tasks/schedules", {
       headers: { origin },
@@ -136,7 +133,7 @@ test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
     });
     expect(response.ok()).toBe(true);
   }
-  await page.goto("/?schedule-equal-width#schedules");
+  await page.goto("/app?schedule-equal-width#schedules");
   const plans = page.locator("#plans");
   const cards = plans.locator(".plan");
   const aligned = () => plans.evaluate((list) => {
@@ -169,7 +166,7 @@ test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
 test("繰り返しで毎月・月末を選び、保存後に再編集できる", async ({ page }) => {
   await setup(page, "plan-monthly");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?monthly-schedule#schedules");
+  await page.goto("/app?monthly-schedule#schedules");
   await page.getByRole("button", { name: "定期予定を追加" }).click();
   const form = page.locator(".plan-form");
   for (const [key, value] of Object.entries({ title: "月次点検", goal: "運用状態を確認", work: "記録を読む", done: "結果を共有" }))
@@ -194,11 +191,109 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
   await expect(card).toContainText("毎月31日 07:00");
 });
 
+test("繰り返しで平日と複数曜日を選び、プリセット・0件検証・再編集・破棄確認ができる", async ({ page }) => {
+  await setup(page, "plan-weekdays");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app?weekdays-schedule#schedules");
+  await page.getByRole("button", { name: "定期予定を追加" }).click();
+  const form = page.locator(".plan-form");
+  for (const [key, value] of Object.entries({ title: "朝の進捗確認", goal: "稼働日の進捗を把握", work: "前日分の更新を確認", done: "要約を共有" }))
+    await form.locator("[name=" + key + "]").fill(value);
+
+  await expect(form.locator(".plan-weekdays")).toBeHidden();
+  await chooseOption(form.getByLabel("繰り返し"), "weekdays");
+  await expect(form.locator(".plan-weekdays")).toBeVisible();
+  await expect(form.getByLabel("曜日", { exact: true })).toBeHidden();
+  await expect(form.getByLabel("日にち")).toBeHidden();
+
+  const preset = form.getByRole("button", { name: "平日（月〜金）" });
+  await expect(preset).toHaveAttribute("aria-pressed", "true");
+  for (const day of ["月曜", "火曜", "水曜", "木曜", "金曜"])
+    await expect(form.getByRole("checkbox", { name: day })).toBeChecked();
+  for (const day of ["土曜", "日曜"])
+    await expect(form.getByRole("checkbox", { name: day })).not.toBeChecked();
+
+  // All chips and preset button meet 44px touch target minimum with no horizontal overflow.
+  for (const box of await form.locator(".plan-weekday-chip").evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { width: r.width, height: r.height };
+    }),
+  )) {
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await form.getByLabel("時刻").fill("09:00");
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  await capture(page, "weekdays-editor-workdays-390");
+  await form.locator("[type=submit]").click();
+
+  const card = page.locator("#plans .plan").filter({ hasText: "朝の進捗確認" });
+  await expect(card).toContainText("平日 09:00 · 日本時間");
+  await capture(page, "weekdays-list-workdays-390");
+
+  // Re-open edit -> switch from Mon-Fri to Mon/Wed/Fri via checkbox clicks and keyboard Space.
+  await card.click();
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.getByLabel("繰り返し")).toHaveAttribute("data-value", "weekdays");
+  await expect(preset).toHaveAttribute("aria-pressed", "true");
+  await form.getByRole("checkbox", { name: "火曜" }).click();
+  await form.getByRole("checkbox", { name: "木曜" }).focus();
+  await page.keyboard.press("Space");
+  await expect(preset).toHaveAttribute("aria-pressed", "false");
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  await capture(page, "weekdays-editor-mwf-390");
+  await form.locator("[type=submit]").click();
+  await expect(card).toContainText("毎週 月・水・金 09:00 · 日本時間");
+
+  // Uncheck all days -> validation blocks save; preset restores Mon-Fri and clears error.
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  for (const day of ["月曜", "水曜", "金曜"])
+    await form.getByRole("checkbox", { name: day }).click();
+  await expect(form.locator(".plan-next")).toContainText("曜日を1つ以上選んでください");
+  await form.locator("[type=submit]").click();
+  await expect(form.locator("p[role=alert]")).toContainText("曜日を1つ以上選んでください。");
+  await expect(page.locator(".work-dialog[open]")).toBeVisible();
+
+  await preset.click();
+  await expect(preset).toHaveAttribute("aria-pressed", "true");
+  await expect(form.locator("p[role=alert]")).toHaveText("");
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+
+  // Closing with unsaved weekday changes prompts discard confirmation.
+  await page.locator(".work-dialog header button").click();
+  const discard = page.locator(".draft-discard[open]");
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "破棄して閉じる" }).click();
+  await expect(page.locator(".work-dialog[open]")).toHaveCount(0);
+  await expect(card).toContainText("毎週 月・水・金 09:00 · 日本時間");
+
+  // Dark mode + 320px + PC 1280px readability and layout verification.
+  await setDarkMode(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.reload();
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  await readable(form.locator(".plan-weekday-chip").first());
+  await readable(preset);
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, "weekdays-editor-night-320");
+  await page.locator(".work-dialog header button").click();
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(card).toContainText("毎週 月・水・金 09:00 · 日本時間");
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, "weekdays-editor-pc-1280");
+});
+
 test.describe("定期予定の詳細", () => {
   test.use({ hasTouch: true });
   test("カード全体から予定に移動し、戻ると絞り込みとフォーカスを保つ", async ({ page }) => {
-    const { agent } = await setup(page, "plan-detail");
-    const origin = new URL(page.url()).origin;
+    const { agent, origin } = await setup(page, "plan-detail");
     for (const title of ["朝の点検", "夕方の集計"]) {
       const response = await page.request.post("/api/tasks/schedules", {
         headers: { origin },
@@ -210,7 +305,7 @@ test.describe("定期予定の詳細", () => {
       });
       expect(response.ok()).toBe(true);
     }
-    await page.reload();
+    await page.goto("/app");
     await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
     const filter = page.locator("#active").getByRole("button", { name: /有効/ });
     await filter.click();
@@ -242,7 +337,7 @@ test.describe("定期予定の詳細", () => {
     await card.click();
     await page.reload();
     await expect(page.locator(".schedule-brief")).toContainText("夕方の集計を行う");
-    await page.goto("/?missing#schedules/plan/unknown");
+    await page.goto("/app?missing#schedules/plan/unknown");
     await expect(page.getByText("この定期タスクは見つかりません。")).toBeVisible();
     await back.click();
     await expect(page).toHaveURL(/#schedules$/);
@@ -251,7 +346,7 @@ test.describe("定期予定の詳細", () => {
 });
 
 test("予定詳細は親の開始条件と工程を分け、本文をキーボードで開閉できる", async ({ page }) => {
-  const { agent, api } = await setup(page, "plan-flow-read");
+  const { agent, api, origin } = await setup(page, "plan-flow-read");
   const before = await api("", { title: "資料の準備" }, 201);
   const steps = ["前日の記録を集める", "集計して差分を確認する", "レポートを共有する"];
   const long = "記録を確認" + "a".repeat(155);
@@ -264,7 +359,7 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
     ["手順なし", [], []],
   ] as const) {
     const response = await page.request.post("/api/tasks/schedules", {
-      headers: { origin: new URL(page.url()).origin },
+      headers: { origin },
       data: {
         title, agentId: agent.id, time_zone: "Asia/Tokyo",
         rule: { frequency: "weekly", iso_weekday: isoWeekday, hour: 7, minute: 0 },
@@ -274,7 +369,7 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
     });
     expect(response.ok()).toBe(true);
   }
-  await page.reload();
+  await page.goto("/app");
   await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
   const card = page.locator("#plans article");
   const flow = card.getByRole("region", { name: "実行フロー" });
@@ -325,7 +420,7 @@ test("同じ予定の実行履歴更新で本文の開閉とフォーカスを�
   const run = await api("", { title: "定期点検" }, 201);
   let hasRun = false;
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.schedules = [{
       id: "inspection", title: "定期点検", createdBy: agent.id, enabled: true, timeZone: "Asia/Tokyo",
@@ -340,7 +435,7 @@ test("同じ予定の実行履歴更新で本文の開閉とフォーカスを�
     await route.fulfill({ response, json: data });
   });
   await page.setViewportSize({ width: 390, height: 400 });
-  await page.reload();
+  await page.goto("/app");
   await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
   await page.locator("#plan-inspection").press("Enter");
   const summary = page.locator("#plans .plan-brief > summary");

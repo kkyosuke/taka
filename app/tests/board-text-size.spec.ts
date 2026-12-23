@@ -30,7 +30,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   const replyTask = await api("", { title, description: "長めの説明もタスク詳細で読みやすく表示することを確認します。" }, 201);
   await api("/" + replyTask.id + "/claim", {});
   await api("/" + replyTask.id + "/questions", { version: 1, message: "見出しと本文が狭い画面でも読みやすく折り返すか確認してください。" });
-  await page.goto("/?text-size#todo");
+  await page.goto("/app?text-size#todo");
   const deck = page.locator("#cards .deck");
   const heading = deck.getByRole("heading", { name: title });
   const question = deck.locator(".question");
@@ -64,7 +64,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
     await page.screenshot({ path: info.outputPath("text-size-settings-320.png") });
   }
 
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await expect(heading).toBeVisible();
   expect(await size(heading)).toBe(baseline);
   form = await display(page);
@@ -75,7 +75,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   await options.scrollIntoViewIfNeeded();
   await capture(page, "tiny-slider-320");
   await form.getByRole("button", { name: "この端末に保存" }).click();
-  await page.goto("/?tiny#todo");
+  await page.goto("/app?tiny#todo");
   await expect(heading).toBeVisible();
   expect(await size(heading)).toBeCloseTo(baseline * .88, 2);
   expect(await size(question)).toBeCloseTo(baselineQuestion * .88, 2);
@@ -91,7 +91,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   await options.press("End");
   await chooseOption(form.getByLabel("スマホの配色"), "dark");
   await form.getByRole("button", { name: "この端末に保存" }).click();
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await expect(heading).toBeVisible();
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
   expect(await size(heading)).toBeCloseTo(baseline * 1.24, 2);
@@ -108,7 +108,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   expect(await size(heading)).toBeCloseTo(18.72 * 1.24, 1);
   expect(await noOverflow(page)).toBe(true);
 
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const taskList = page.locator("#list").getByRole("link", { name: title, exact: true });
   await expect(taskList).toBeVisible();
   expect(await size(taskList.locator("strong"))).toBeCloseTo(15 * 1.24, 2);
@@ -119,7 +119,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   expect(await noOverflow(page)).toBe(true);
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const desktop = page.locator("#board .stack strong").filter({ hasText: title });
   await expect(desktop).toBeVisible();
   expect(await size(desktop)).toBeCloseTo(16 * 1.24, 2);
@@ -130,7 +130,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   await choice.press("ArrowRight");
   await expect(choice).toHaveAttribute("aria-valuetext", "小さめ");
   await setting.getByRole("button", { name: "この端末に保存" }).click();
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await expect(desktop).toBeVisible();
   expect(await size(desktop)).toBeCloseTo(16 * .94, 2);
   expect(await noOverflow(page)).toBe(true);
@@ -141,7 +141,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   await slider.press("Home");
   await chooseOption(desktopSettings.getByLabel("スマホの配色"), "light");
   await desktopSettings.getByRole("button", { name: "この端末に保存" }).click();
-  await page.goto("/?tiny-pc#tasks");
+  await page.goto("/app?tiny-pc#tasks");
   await expect(desktop).toBeVisible();
   expect(await size(desktop)).toBeCloseTo(16 * .88, 2);
   expect(await noOverflow(page)).toBe(true);
@@ -157,7 +157,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   expect(await noOverflow(page)).toBe(true);
   await capture(page, "tiny-detail-390");
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
 
   await page.evaluate(() => {
     const key = "taka.display.v1";

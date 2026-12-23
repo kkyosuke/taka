@@ -1,9 +1,16 @@
+import type { Metadata } from "next";
+import { noIndexRobots } from "@/shared/seo";
 import { consentStatus } from "@/server/legal";
 import ConsentPanel from "../consent/panel";
 import { redirect } from "next/navigation";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import Settings from "./settings";
 import { accountData } from "./data";
+
+export const metadata: Metadata = {
+  title: "アカウント設定 | TAKA",
+  robots: noIndexRobots,
+};
 
 export default async function Account() {
   const session = await getSession();

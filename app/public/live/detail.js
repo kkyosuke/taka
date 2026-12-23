@@ -109,6 +109,8 @@ async function openTask(row, origin) {
       task.version !== row.raw.version ||
       task.status !== row.raw.status ||
       task.assignmentVersion !== row.raw.assignmentVersion ||
+      task.assignedToOwner !== row.raw.assignedToOwner ||
+      task.ownerCompletedAt !== row.raw.ownerCompletedAt ||
       task.hayate !== row.raw.hayate ||
       task.hayateDecision?.gemini !== row.raw.hayateDecision?.gemini ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt
@@ -119,6 +121,7 @@ async function openTask(row, origin) {
     const renderMessage = await loadTaskMessageRenderer([
       task.description,
       task.message,
+      task.ownerCompletionNote,
       ...task.events.map((event) => event.body),
     ]);
     if (request !== detailRequest || hash !== location.hash || !detailIsOpen())
@@ -154,6 +157,10 @@ async function openTask(row, origin) {
     const empty =
       task.blockedBy.length && !cancelled
         ? "先行タスクの完了を待っています。"
+        : task.assignedToOwner && task.status === "pending"
+          ? (task.scheduledAt && Date.parse(task.scheduledAt) > Date.now()
+              ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
+              : "自分担当のタスクです。作業が終わったら完了を記録できます。")
         : task.hayate === "classifying"
           ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
         : task.hayate === "manual"
@@ -163,16 +170,29 @@ async function openTask(row, origin) {
           : waiting
           ? '作業が始まると、ここに進捗が届きます。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
+    const ownerCompletionEntry = task.assignedToOwner && task.ownerCompletedAt && !cancelled
+      ? `<div class="mine"><b>あなた　${formatTime(task.ownerCompletedAt)} <span class="review-badge">完了</span></b><div class="task-message">${renderMessage(task.ownerCompletionNote || "完了しました")}</div></div>`
+      : "";
+    const ownerCompleteComposer = task.assignedToOwner && task.status === "pending" && !task.blockedBy.length
+      ? `<form class="reply owner-complete-form" data-task="${row.id}" data-owner-todo="true"><textarea aria-label="${row.title}の完了メモ（任意）" placeholder="完了メモ（任意）" rows="2"></textarea><button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span>完了にする</span></button></form>`
+      : "";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     // Keep the FileList and any in-flight upload across same-task refreshes.
     const upload = same && dialog.querySelector(".task-attachments:has(.attachment-selection:not([hidden]))");
-    const attachmentHelpOpen = same && Boolean(dialog.querySelector(".attachment-rules[open]"));
     const active = document.activeElement;
     const restoreToggle = same && matchMedia("(max-width: 800px)").matches &&
       ((active?.matches(workToggle) && active.matches(":focus-visible")) || (active === document.body && restoreWorkToggleFor === row.id));
     if (restoreWorkToggleFor === row.id) restoreWorkToggleFor = undefined;
+    const companionName = window.takaCompanion?.current?.name || "ハヤテ";
+    const consultAction = typeof openHayate === "function"
+      ? `<button type="button" class="w-consult" data-task-consult aria-haspopup="dialog" aria-label="${escapeHtml(companionName)}にこのタスクを相談" title="${escapeHtml(companionName)}に相談">${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span><span class="w-consult-prefix">${escapeHtml(companionName)}に</span>相談</span></button>`
+      : "";
+    const loadedBack = `<div class="w-context">
+      <button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>
+      <span class="w-task-code task-number">${taskCode(row)}</span>${statusTag(row.k)}${consultAction}
+    </div>`;
     dialog.innerHTML = `<div class="w-max w-inner">
-      ${back}
+      ${loadedBack}
       ${titleBar(escapeHtml(task.title))}
       ${revisionHistory(task.events)}
       ${currentQuestion ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
@@ -182,7 +202,7 @@ async function openTask(row, origin) {
           ${result}
           ${requestBody}
         </div>
-        <dl><div><dt>担当 AI</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
+        <dl><div><dt>担当</dt><dd>${task.status === "pending" ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
         ${task.intake ? `<div><dt>受付方法</dt><dd>${task.quickRequest ? "ざっくり依頼" : "AI に担当の振り分けを依頼"}</dd></div>` : ""}
         ${task.intakeRoutingReason && !task.hayateDecision?.reserved ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? "<div><dt>依頼者</dt><dd>あなた</dd></div>" : ""}
@@ -196,9 +216,9 @@ async function openTask(row, origin) {
       </div>
       <div class="w-activity">
       <div class="w-feed"><div class="w-heading"><h2>${icon("M3 5v5h5 M3.4 10a9 9 0 1 1 2 8 M12 7v5l3 2")}報告履歴</h2><small>日本時間</small></div>
-      ${[...task.events, ...(task.controls || [])].sort((a,b) => a.sequence - b.sequence).map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || `<div class="w-empty">${empty}</div>`}
+      ${[...task.events, ...(task.controls || [])].sort((a,b) => a.sequence - b.sequence).map((event) => eventRow(event, row, renderMessage, event === currentQuestion)).join("") || ownerCompletionEntry || `<div class="w-empty">${empty}</div>`}
       ${artifactButton(task)}
-      ${cancelled ? "" : task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : ""}
+      ${cancelled ? "" : ownerCompleteComposer || (task.latestKind === "question" ? composer(row) : task.latestKind === "reply" ? '<p class="awaiting">返信済み · AI の再開を待っています</p>' : "")}
       </div>
       ${workProposals(task)}
       ${followupSection(task)}
@@ -207,10 +227,22 @@ async function openTask(row, origin) {
         ${workControls(task)}
         ${taskControls(task)}
         ${duplicateSection(task.duplicateGroup)}
-        ${attachmentSection(attachmentHelpOpen)}
+        ${attachmentSection()}
       </div>
       </div></div>
     </div>`;
+    const taskConsult = dialog.querySelector("[data-task-consult]");
+    if (taskConsult && typeof openHayate === "function" && typeof hayateContextFromTask === "function") {
+      taskConsult.onclick = () => {
+        const sourceRect = (dialog.querySelector("#w-title") || taskConsult).getBoundingClientRect();
+        openHayate(null, {
+          projectId: task.projectId || "",
+          lockProject: false,
+          contexts: [hayateContextFromTask({ ...task, number: row.number })],
+          sourceRect,
+        });
+      };
+    }
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
     bindDuplicateActions(task, row, origin);
@@ -478,10 +510,10 @@ function taskControls(task) {
     <div class="task-buttons">
     ${
       closed
-        ? task.retryId
+        ? task.retryId || task.ownerCompletedAt
           ? ""
           : action("retry", "retry", "再実行", "再実行する")
-        : `${task.scheduleId && task.status === "pending" ? "" : action("child", "plus", "サブタスクを追加", "＋ サブタスクを追加")}
+        : `${(task.scheduleId && task.status === "pending") || task.assignedToOwner ? "" : action("child", "plus", "サブタスクを追加", "＋ サブタスクを追加")}
     ${action("cancel", "stop", "中止", "中止する")}`
     }
     </div><p role="alert" hidden></p></section>`;
@@ -495,7 +527,9 @@ function bindTaskActions(task) {
     if (command === "child") return liveBoard.edit(null, task.id);
     const warning =
       command === "cancel"
-        ? "タスクを中止しますか？ TAKA は以後の報告を拒否します。外部 AI で実行中の処理は直接停止できません。"
+        ? task.assignedToOwner
+          ? "このタスクを中止しますか？"
+          : "タスクを中止しますか？ TAKA は以後の報告を拒否します。外部 AI で実行中の処理は直接停止できません。"
         : "同じ内容を新しい単発タスクとして依頼しますか？ 元の履歴は残ります。外部で作業が停止していることを確認してください。";
     if (!window.confirm(warning)) return;
     actions.inert = true;
@@ -518,7 +552,7 @@ function bindTaskActions(task) {
   };
 }
 
-function attachmentSection(helpOpen) {
+function attachmentSection() {
   const { notice } = attachmentSharing;
   const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB" +
     (notice ? "" : "<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
@@ -536,9 +570,6 @@ function attachmentSection(helpOpen) {
         <button class="detail-utility-action" type="submit" aria-describedby="attachment-hint">${notice ? notice + "して保存" : "添付する"}</button>
       </div>
       <p id="attachment-hint" class="detail-utility-muted attachment-hint">${hint}</p>
-      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式${notice ? "" : "・共有"}について</summary>
-        <p class="detail-utility-muted">${hint}</p>
-      </details>
     </form>
     <p class="detail-utility-muted attachment-status" role="status">添付ファイルを読み込んでいます…</p>
     <p class="attachment-error" role="alert" hidden></p>

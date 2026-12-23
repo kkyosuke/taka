@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login } from "./task-client";
+import { login, loginByAPI } from "./task-client";
 import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.54" } });
@@ -59,8 +59,8 @@ test.describe("タッチ操作のプロジェクト管理", () => {
   test.use({ isMobile: true, hasTouch: true });
 
   test("編集を開くだけでは文字入力を開始せず、色の変更と名前の編集を選べる", async ({ page }) => {
-    await login(page, "project-focus@example.test");
-    await page.goto("/#projects");
+    await loginByAPI(page.request, "project-focus@example.test");
+    await page.goto("/app#projects");
     await page.getByRole("button", { name: "プロジェクトを追加" }).tap();
     const dialog = page.locator("#edit-setting");
     const name = dialog.getByRole("textbox", { name: "プロジェクト名" });

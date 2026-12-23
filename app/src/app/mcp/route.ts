@@ -1,17 +1,17 @@
-import { getInstructions, updateInstructions, listInstructionHistory } from "@/server/tasks/instructions";
+import { getInstructions, listInstructionHistory, resolveHookInstructions, updateInstructions, updateInstructionsBatch } from "@/server/tasks/instructions";
 import { sampleServer } from "@/server/metrics";
 import { getAttachmentBucket } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
 import { listAttachments, readAttachment, submitArtifact } from "@/server/attachments/service";
 import { proposeWork } from "@/server/tasks/collaboration";
-import { accepted, consentRequired } from "@/server/legal";
-import { oauthActor } from "@/server/oauth/grants";
+import { consentRequired } from "@/server/legal";
+import { authenticateOAuth } from "@/server/oauth/grants";
 import { issuer } from "@/server/oauth/protocol";
-import { report } from "@/lib/operations";
+import { deferWork, report } from "@/lib/operations";
 import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
-import { resolveActor } from "@/server/tasks/identity";
+import { authenticateBearer } from "@/server/tasks/identity";
 import { listIntake, routeIntake } from "@/server/tasks/intake";
 import { recordPatrol, agentInbox, getPendingActions, hasPendingReplies } from "@/server/tasks/inbox";
 import { proposeFollowup } from "@/server/tasks/followups";
@@ -21,6 +21,7 @@ import {
   listProjects,
   listTasks,
   recordEvent,
+  taskLatestKind,
   writeTask,
 } from "@/server/tasks/service";
 import { taskErrorStatus } from "@/server/tasks/validation";
@@ -62,23 +63,28 @@ async function respond(request: Request) {
     const db = getTaskDatabase();
     // Never use the browser's session as an MCP identity.
     const oauth = /^Bearer (taka_mcp_[A-Za-z0-9_-]{43})$/i.exec(authorization);
-    const actor = oauth
-      ? await oauthActor(db, oauth[1])
-      : await resolveActor(db, authorization, async () => undefined);
-    if (!(await accepted(db, { boardId: actor.boardId })))
-      return consentRequired();
+    const access = oauth
+      ? await authenticateOAuth(db, oauth[1])
+      : await authenticateBearer(db, authorization);
+    if (!access.accepted) return consentRequired();
+    const { actor, touchLastUsed } = access;
+    if (touchLastUsed) await deferWork(() => touchLastUsed().catch(() => undefined));
     return await handleMcp(request, {
-      observeTool: (name, failed, elapsed) => sampleServer(db,{channel:"mcp",result:name+(failed?"/error":"/ok"),elapsed}),
+      observeTool: async (name, failed, elapsed) => {
+        await deferWork(() => sampleServer(db, { channel: "mcp", result: name + (failed ? "/error" : "/ok"), elapsed }));
+      },
       inbox: () => agentInbox(db, actor),
+      appliedInstructions: (hook, target) => resolveHookInstructions(db, actor, hook, target),
       pendingActions: async (page) => {
         const result = await getPendingActions(db, actor, page);
-        await recordPatrol(db, actor, "get_pending_actions").catch(() => undefined);
+        await deferWork(() => recordPatrol(db, actor, "get_pending_actions").catch(() => undefined));
         return result;
       },
       hasPendingReplies: () => hasPendingReplies(db, actor),
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),
       getInstructions: scope => getInstructions(db, actor, scope),
+      updateInstructionsBatch: change => updateInstructionsBatch(db, actor, change),
       updateInstructions: change => updateInstructions(db, actor, change),
       instructionHistory: scope => listInstructionHistory(db, actor, scope),
       projects: () => listProjects(db, actor),
@@ -89,12 +95,13 @@ async function respond(request: Request) {
       list: async (params) => {
         const result = await listTasks(db, actor, params);
         // Telemetry failure cannot invalidate an otherwise usable response.
-        await recordPatrol(db, actor, params).catch(() => undefined);
+        await deferWork(() => recordPatrol(db, actor, params).catch(() => undefined));
         return result;
       },
       listIntake: (after) => listIntake(db, actor, after),
       routeIntake: (id, change) => routeIntake(db, actor, id, change),
       get: (id) => detail(db, actor, id),
+      getState: (id) => taskLatestKind(db, actor, id),
       proposeWork: (id, draft) => proposeWork(db, actor, id, draft),
       attachments: (id, cursor) => listAttachments(db, actor, id, cursor ?? null),
       attachment: async (id, file) => {

@@ -49,7 +49,7 @@ for (const [label, width] of [["スマホ", 320], ["PC", 1280]] as const) {
     const question = await api(path + "/questions", { version: 1, message: "成果物の確認", replyOptions: ["承認"] });
     await api(decisionPath, { decision: "approve" }, 403);
     expect((await api("?q=" + encodeURIComponent(title))).tasks).toHaveLength(0);
-    await page.goto("/#tasks" + path);
+    await page.goto("/app#tasks" + path);
     const detail = page.locator("#w02");
     const card = detail.locator(".followup-card");
     await expect(card).toContainText(title);

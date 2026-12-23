@@ -1,6 +1,6 @@
 # TAKA の Codex プラグインと ChatGPT 接続の公開準備
 
-[本番サイト](https://taka.kyosuke.dev/?view=plugins#plugins) で接続手順を案内する。Codex では [GitHub のマーケットプレイス](https://github.com/kkyosuke/taka-plugin/blob/main/.agents/plugins/marketplace.json) からインストールできる。ChatGPT では [MCP 接続](mcp.md#chatgpt) を個別に登録する。いずれも公開ディレクトリへの掲載は未申請。
+[本番サイト](https://taka.kyosuke.dev/#plugins) で接続手順を案内する。Codex では [GitHub のマーケットプレイス](https://github.com/kkyosuke/taka-plugin/blob/main/.agents/plugins/marketplace.json) からインストールできる。ChatGPT では [MCP 接続](mcp.md#chatgpt) を個別に登録する。いずれも公開ディレクトリへの掲載は未申請。
 
 ## Web での動作確認と公開
 

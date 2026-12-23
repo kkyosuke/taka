@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-function localOrigin() {
+export function localOrigin() {
   const url = new URL(test.info().project.use.baseURL ?? "");
   expect(url.hostname).toBe("localhost");
   return url.origin;
@@ -106,6 +106,6 @@ export async function loginByAPI(request: APIRequestContext, email: string) {
 
 export async function login(page: Page, email: string) {
   await loginByAPI(page.request, email);
-  await page.goto("/");
+  await page.goto("/app");
   await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
 }

@@ -19,24 +19,24 @@
 ## 認証とデータの準備
 
 - メール入力、確認コード、規約同意・改定、パスキー、ログイン後の戻り先が対象なら、[規約のテスト](../app/tests/legal.spec.ts)のように画面から操作する。同意前や未ログインの状態を検証するケースは、その状態から開始する。
-- ログイン済みで始めるケースでは [task-client.ts](../app/tests/task-client.ts) の `loginByAPI(page.request, email)` を使い、確認したい URL を直接開く。初期ボードから始めるときは `login(page, email)`、AI の登録も必要なら [setup](../app/tests/workflow.ts) を使う。
+- ログイン済みで始めるケースでは [task-client.ts](../app/tests/task-client.ts) の `loginByAPI(page.request, email)` を使い、確認したい URL を直接開く。初期ボードから始めるときは `login(page, email)` を使う。AI の登録も必要なケースは [setup](../app/tests/workflow.ts)（既定は API 認証のみで `/app` を開かず、初期ボードが必要な場合だけ `{ open: true }` を指定）を使い、表示設定の事前反映には [seedDisplay](../app/tests/contrast.ts) を使う。
 - ローカルの Better Auth で確認コードを発行し、テストメールの宛先を照合してセッションを作る。最新の文書を取得して未同意のものだけを確認する。認証や権限の判定は有効なままにする。別人の権限は `page.request` と Cookie が独立した `request` で確認する。
 - テストごとに架空の利用者を用意する。運営者など同じ利用者が必要な場合もセッションを使い回さない。SQLite とテストメールは Playwright の実行ごとに分ける。同じ実行内では最新メールの保存先を共有するため、1ワーカーで実行する。
 
 ## PR の検証範囲
 
-[判定処理](../infra/ci-scope.ts)は PR のマージ結果とベースの差分を読む。改名は削除と追加の両方を調べる。下表の説明資料を除いた全ファイルが一つの範囲に収まる場合だけ、ジョブを絞る。
+[判定処理](../infra/ci-scope.ts)は PR のマージ結果とベースの差分を読む。改名は削除と追加の両方を調べる。PR は開発サイクルを速く保つため簡易検証を実行し、全件検証（ミューテーション・Playwright 8分割・Worker ビルドとテスト・Pulumi プレビュー）は `main` へのマージ時（push）および手動実行で必ず実施する。
 
 | `plan` の結果 | 対象 | 実行する検証 |
 | --- | --- | --- |
 | `docs` | ルートと `app/` の README・AGENTS、`docs/` 直下の説明用 Markdown、PR テンプレートだけ | 資格情報・D1 の検査、差分の判定と `verify`。リンクや説明の正しさはレビューで確認する |
-| `playwright` | `app/tests/` 直下の `*.spec.ts` だけ | `checks` と Playwright 全件 |
-| `no-browser` | `app/tests/db`・各パッケージの単体テスト、`cron/src/index.ts`、`infra/` の config・index・vapid・zone の各 TS ファイル | `checks` に `@api` を加え、ミューテーションも実行する。Chromium のインストールと画面の4分割実行を省く |
-| `full` | 上記以外、範囲の混在、空の差分、比較できない場合 | `checks`、ミューテーション、Playwright 全件 |
+| `pr-fast` | 上記以外の変更があり、`app/tests/*.spec.ts` の新規追加・変更を含まない PR（削除のみを含む） | `checks`（Lint・型・単体/結合・ビルド・Playwright `@api`）。Chromium のインストール・画面 E2E・ミューテーションは `main` で実行 |
+| `pr-specs` | 既存または新規追加された `app/tests/*.spec.ts` を含む PR | `checks`（`@api` 含む）と、`e2e_pr` で変更された該当 `.spec.ts` ファイルのみ並列実行 |
+| `full` | `main` への push、手動の `preview`・`up`、空の差分、または PR 差分を比較できない場合 | `checks` 全工程（ローカル D1・Worker・Pulumi プレビュー・配布物作成）、全ミューテーション、Playwright 8分割全件 |
 
-`docs/mockups`、`docs/site`、`docs/admin` は配信物の入力なので全件実行する。アプリ・MCP の実装、DB 移行、共通のテスト補助、依存関係、ワークフローの変更も全件対象。依存関係が変わったら[判定のテスト](../infra/tests/ci-scope.test.ts)と対象パスを一緒に見直す。
+`docs/mockups`、`docs/site`、`docs/admin` は配信物の入力なので説明資料（`docs`）に含めない。依存関係が変わったら[判定のテスト](../infra/tests/ci-scope.test.ts)と対象パスを一緒に見直す。
 
-すべての PR で[資格情報・D1 の検査](deployment.md#ci-の検証)を行う。main への push と手動の `preview`・`up` は必ず全件検証する。`verify` は計画と各ジョブの結果を照合する。計画の失敗、未知の計画、失敗・中断・予定外のスキップがあればマージ条件を満たさない。
+すべての PR で[資格情報・D1 の検査](deployment.md#ci-の検証)を行う。`main` への push とブランチからの手動 `preview`・`up` は必ず全件検証する。`verify` は計画と各ジョブの結果を照合する。計画の失敗、未知の計画、失敗・中断・予定外のスキップがあればマージ条件を満たさない。
 
 ## 手元での確認と記録
 

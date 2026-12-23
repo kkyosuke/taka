@@ -23,10 +23,10 @@ function canTransfer(item: Pick<Snapshot, "status" | "latestKind">) {
   );
 }
 
-export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot) {
+export function workDetailQueries(db: TaskDatabase, actor: Actor, item: Snapshot) {
   const candidates = canTransfer(item) && (actor.userId || actor.agentId === item.agentId);
-  const [controls, proposals, handoffCandidates] = await Promise.all([
-    db
+  return {
+    controls: db
       .select({
         kind: workChange.kind,
         sequence: workChange.sequence,
@@ -38,7 +38,7 @@ export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot)
       .from(workChange)
       .where(and(eq(workChange.taskId, item.id), lte(workChange.sequence, item.version)))
       .orderBy(asc(workChange.sequence)),
-    db
+    proposals: db
       .select({
         id: proposal.id,
         reason: proposal.reason,
@@ -52,7 +52,7 @@ export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot)
       .from(proposal)
       .where(eq(proposal.taskId, item.id))
       .orderBy(desc(proposal.createdAt)),
-    candidates
+    handoffCandidates: candidates
       ? db
           .select({ id: agent.id, name: agent.name })
           .from(agent)
@@ -60,9 +60,22 @@ export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot)
             and(eq(agent.boardId, actor.boardId), ne(agent.id, item.agentId!), isNull(agent.disabledAt)),
           )
           .orderBy(asc(agent.name))
-      : [],
-  ]);
-  return { controls, proposals, handoffCandidates };
+      : undefined,
+  };
+}
+
+export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot) {
+  const queries = workDetailQueries(db, actor, item);
+  if (queries.handoffCandidates) {
+    const [controls, proposals, handoffCandidates] = await db.batch([
+      queries.controls,
+      queries.proposals,
+      queries.handoffCandidates,
+    ]);
+    return { controls, proposals, handoffCandidates };
+  }
+  const [controls, proposals] = await db.batch([queries.controls, queries.proposals]);
+  return { controls, proposals, handoffCandidates: [] };
 }
 
 function current(actor: Actor, id: string, version: unknown) {

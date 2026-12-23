@@ -1,25 +1,26 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
-test.use({ hasTouch: true, isMobile: true });
-for (const { width, height, motion, octet } of [
-  { width: 320, height: 590, motion: "reduce", octet: 246 },
-  { width: 390, height: 790, motion: "no-preference", octet: 247 },
-  { width: 412, height: 840, motion: "no-preference", octet: 248 },
-] as const) {
-  test(`${width}px: ハヤテの全身がカード上辺に留まり、スクロールについていく (${motion})`, async ({ page }) => {
+test.use({ hasTouch: true, isMobile: true, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.246" } });
+
+test("ハヤテの全身がカード上辺に留まり、スクロールについていく（320 / 390 / 412px）", async ({ page }) => {
+  await loginByAPI(page.request, "todo-perch@example.test");
+  const { token } = await registerAgent(page, "全身のハヤテ");
+  const api = agentClient(page, token);
+  const { id } = await api("", { title: "カードの上でひと休み" }, 201);
+  await api(`/${id}/claim`, {});
+  await api(`/${id}/questions`, { version: 1, message: "表示が自然に見えますか。".repeat(50) });
+  const stage = page.locator(".todo-flight-stage");
+  const cards = page.locator("#cards");
+  const perched = cards.locator(".deck:not(.outgoing) .todo-perched-bird");
+
+  for (const { width, height, motion } of [
+    { width: 320, height: 590, motion: "reduce" },
+    { width: 390, height: 790, motion: "no-preference" },
+    { width: 412, height: 840, motion: "no-preference" },
+  ] as const) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: motion });
-    await page.setExtraHTTPHeaders({ "x-forwarded-for": `192.0.2.${octet}` });
-    await login(page, `todo-perch-${width}@example.test`);
-    const { token } = await registerAgent(page, "全身のハヤテ");
-    const api = agentClient(page, token);
-    const { id } = await api("", { title: "カードの上でひと休み" }, 201);
-    await api(`/${id}/claim`, {});
-    await api(`/${id}/questions`, { version: 1, message: "表示が自然に見えますか。".repeat(50) });
-    const stage = page.locator(".todo-flight-stage");
-    const cards = page.locator("#cards");
-    const perched = cards.locator(".deck:not(.outgoing) .todo-perched-bird");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/api/tasks/board", async (request) => {
@@ -27,7 +28,7 @@ for (const { width, height, motion, octet } of [
       await request.continue();
     }, { times: 1 });
     try {
-      await page.goto("/?todo-perch=1#todo");
+      await page.goto(`/app?todo-perch=${width}#todo`);
       let landed: Promise<{ x: number; y: number; scale: number; opacity: number }> | undefined;
       if (motion === "no-preference") {
         await expect(stage).toHaveAttribute("data-phase", "orbit");
@@ -116,5 +117,5 @@ for (const { width, height, motion, octet } of [
     } finally {
       release();
     }
-  });
-}
+  }
+});

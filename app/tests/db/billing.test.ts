@@ -397,11 +397,11 @@ test("createBoardCheckout と createBoardPortal は権限・顧客再利用・�
   assert.equal(firstCheckoutParams.get("line_items[0][price]"), TEST_PRO_PRICE);
   assert.equal(
     firstCheckoutParams.get("success_url"),
-    `${origin}/?billing=success#plan`,
+    `${origin}/app?billing=success#plan`,
   );
   assert.equal(
     firstCheckoutParams.get("cancel_url"),
-    `${origin}/?billing=cancel#plan`,
+    `${origin}/app?billing=cancel#plan`,
   );
 
   // Second checkout reuses saved customerId without calling /v1/customers again, and supports returnTo="account".
@@ -437,7 +437,7 @@ test("createBoardCheckout と createBoardPortal は権限・顧客再利用・�
   const portalParams = new URLSearchParams(calls[3]!.body);
   assert.equal(portalParams.get("customer"), "cus_owner_1");
   assert.equal(portalParams.get("configuration"), TEST_PORTAL_CONFIG);
-  assert.equal(portalParams.get("return_url"), `${origin}/?billing=portal#plan`);
+  assert.equal(portalParams.get("return_url"), `${origin}/app?billing=portal#plan`);
 
   // Unsafe non-Stripe redirect URL from upstream is rejected with 502.
   const evilFetch: typeof fetch = async () =>

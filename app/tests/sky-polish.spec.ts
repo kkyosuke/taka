@@ -1,6 +1,6 @@
 import { chooseOption } from "./board-choice";
 import { test, expect, type Page } from "@playwright/test";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 
 async function preferences(page: Page) {
   await page.locator("#profile").click();
@@ -23,7 +23,7 @@ test("予報は選択後だけ取得、地域と配色を保存、失敗時も�
     return requests === 1 ? route.fulfill({json:{sky:"rain", district:"大阪府", day:"2026-12-19"}})
       : route.fulfill({status:503});
   });
-  await page.goto("/?options#todo");
+  await page.goto("/app?options#todo");
   const sky = page.locator("#mobile-sky");
   await expect(sky).toHaveAttribute("data-weather","off");
   const panel = await preferences(page);
@@ -69,7 +69,7 @@ test("最後の返信で1体が回転、スキップでは祝わず操作の振�
         document.body.dataset.celebrated = "yes";
     }).observe(document, {childList:true,subtree:true});
   });
-  await page.goto("/?delivery#todo");
+  await page.goto("/app?delivery#todo");
   const deck = page.locator("#cards .deck:not(.outgoing)");
   await expect(deck.locator(".todo-perched-bird")).toBeVisible();
   await capture(page,"question");
@@ -130,7 +130,7 @@ test("一覧にAI通信と期限、当日の実行回には作成時点の先行
   const prior = await api("",{title:"集計データの確認"},201);
   const child = await api("",{title:"売上を分析"},201);
   await page.route("**/api/tasks/board",async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     const schedule = {id:parent,createdBy:data.agents[0].id,title:"朝のレポート",enabled:true,timeZone:"Asia/Tokyo",
       rule:{frequency:"daily",minute:0,hour:9},workflow:{overlap:"serial",depends_on:[],steps:["新版の工程"]}};
@@ -146,7 +146,7 @@ test("一覧にAI通信と期限、当日の実行回には作成時点の先行
     await route.fulfill({response,json:data});
   });
   await page.clock.setFixedTime(new Date(2026,11,19,4));
-  await page.goto("/?list#tasks");
+  await page.goto("/app?list#tasks");
   const list = page.locator("#list");
   await expect(list.locator(".deadline.today:visible")).toContainText("今日が期限");
   await expect(list.locator(".deadline.late:visible")).toContainText("期限超過");

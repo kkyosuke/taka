@@ -179,3 +179,21 @@ test("Stripe は任意で、dev はテスト鍵・prd は本番鍵のみ許可�
   for (const bad of ["pk_" + "live_" + "a".repeat(24), "sk_" + "live_" + "a".repeat(15), liveKey + " bad"])
     assert.throws(() => deployment({ ...env, STRIPE_SECRET_KEY: bad }, "prd"), /^Error: Missing or invalid STRIPE_SECRET_KEY$/);
 });
+
+test("SemVer のリリース版は prd だけで検証して渡し、dev には渡さない", () => {
+  assert.equal(deployment(env, "prd").releaseVersion, undefined);
+  assert.equal(
+    deployment({ ...env, TAKA_RELEASE_VERSION: "v0.1.0" }, "prd").releaseVersion,
+    "v0.1.0",
+  );
+  assert.equal(
+    deployment({ ...env, WHITELIST_IPS: "192.0.2.1", TAKA_RELEASE_VERSION: "v0.1.0" }, "dev").releaseVersion,
+    undefined,
+  );
+  for (const invalid of ["1.0.0", "v1", "v01.0.0", "v1.0.0-beta", "v1.0.0\n", "<script>"]) {
+    assert.throws(
+      () => deployment({ ...env, TAKA_RELEASE_VERSION: invalid }, "prd"),
+      /^Error: Missing or invalid TAKA_RELEASE_VERSION$/,
+    );
+  }
+});

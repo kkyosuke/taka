@@ -12,12 +12,14 @@ function taskLink(id) {
   return typeof id === "string" && /^[a-z0-9-]{1,128}$/i.test(id) ? "#tasks/" + id : null;
 }
 
-function noticeOptions({ topic, taskId, eventTaskId }) {
+function noticeOptions({ topic, taskId, eventTaskId, assignedToOwner }) {
   // Older workers treat any taskId as an overdue reminder.
   if (taskId !== undefined) {
     if (topic !== undefined || eventTaskId !== undefined || !taskLink(taskId)) return null;
     return {
-      body: "予定時刻から1時間以上、定期タスクが引き受けられていません。",
+      body: assignedToOwner === true
+        ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です。"
+        : "予定時刻から1時間以上、定期タスクが引き受けられていません。",
       tag: "taka-schedule-" + taskId,
       data: { taskId },
     };
@@ -80,14 +82,14 @@ self.addEventListener("notificationclick", (event) => {
 async function openNotice(hash) {
   // Never navigate a tab with a draft away from the user's work.
   const news = hash === "#news";
+  const targetPath = news ? "/" : "/app";
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const existing = windows.find((client) => {
     const url = new URL(client.url);
     return (
       url.origin === self.location.origin &&
-      url.pathname === "/" &&
-      url.hash === hash &&
-      (url.searchParams.get("view") === "plugins") === news
+      url.pathname === targetPath &&
+      url.hash === hash
     );
   });
   if (existing) {
@@ -98,6 +100,6 @@ async function openNotice(hash) {
       /* The tab closed while the notification was being opened. */
     }
   }
-  // News is public. Only the board routes expired sessions through login.
-  await self.clients.openWindow(news ? "/?view=plugins#news" : "/?launch=home" + hash);
+  // News is public on "/". Board notifications open "/app" so expired sessions route through login.
+  await self.clients.openWindow(news ? "/#news" : "/app?launch=home" + hash);
 }

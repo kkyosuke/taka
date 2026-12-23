@@ -1,6 +1,7 @@
+import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
 import { readable } from "./contrast";
-import { login } from "./task-client";
+import { login, loginByAPI } from "./task-client";
 import { expectFavicon } from "./favicon";
 
 test("申請用デモをログインせずに開き、動画の再生とシークができる", async ({
@@ -223,9 +224,16 @@ test("ログイン中もAIエージェント管理から接続ガイドを開い
   await page.getByText("AI エージェントを登録する").click();
   const guide = page.getByRole("link", { name: "プラグインの接続ガイド" });
   await guide.click();
+  await expect(page).toHaveURL(/\/#plugins$/);
   await expect(page.locator("#plugins")).toBeInViewport();
-  await page.getByRole("banner").getByRole("link", { name: "戻る" }).click();
+  const openBoard = page.getByRole("banner").getByRole("link", { name: "ボードを開く" });
+  await expect(openBoard).toHaveAttribute("href", "/app");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app#agents$/);
   await expect(guide).toBeVisible();
+  await guide.click();
+  await openBoard.click();
+  await expect(page).toHaveURL(/\/app$/);
 });
 
 test("公開トップでAIの仕事を一つの流れとして案内する", async ({ page }) => {
@@ -324,6 +332,146 @@ test("公開トップで別サイトへの遷移を案内し、TAKAを指定し�
   await expect(page).toHaveURL(url);
 });
 
+test("公開ページの OGP・正規URL・構造化データと非公開ページの noindex を返す", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  const homeResponse = await page.goto("/");
+  expect(homeResponse?.status()).toBe(200);
+  expect(homeResponse?.headers()["x-robots-tag"]).toBeUndefined();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://taka.kyosuke.dev/",
+  );
+  await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "website");
+  await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
+    "content",
+    "taka（鷹）",
+  );
+  await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute("content", "ja_JP");
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
+    "content",
+    "https://taka.kyosuke.dev/",
+  );
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    "content",
+    "https://taka.kyosuke.dev/ogp.png",
+  );
+  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
+  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+    "content",
+    "summary_large_image",
+  );
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute(
+    "content",
+    "https://taka.kyosuke.dev/ogp.png",
+  );
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+
+  const ldText = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(ldText).toBeTruthy();
+  const ld = JSON.parse(ldText!);
+  expect(ld["@context"]).toBe("https://schema.org");
+  expect(ld["@type"]).toBe("SoftwareApplication");
+  expect(ld.url).toBe("https://taka.kyosuke.dev/");
+  expect(ld.image).toBe("https://taka.kyosuke.dev/ogp.png");
+  expect(errors).toEqual([]);
+
+  if (process.env.TAKA_SCREENSHOTS) {
+    for (const [name, width, height] of [
+      ["ogp-site-390.png", 390, 844],
+      ["ogp-site-1280.png", 1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: `${process.env.TAKA_SCREENSHOTS}/${name}` });
+    }
+  }
+
+  const ogp = await page.request.get("/ogp.png");
+  expect(ogp.status()).toBe(200);
+  expect(ogp.headers()["content-type"]).toMatch(/^image\/png\b/);
+  const ogpBody = await ogp.body();
+  expect(ogpBody.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  expect(ogpBody.readUInt32BE(16)).toBe(1200);
+  expect(ogpBody.readUInt32BE(20)).toBe(630);
+
+  const robots = await page.request.get("/robots.txt");
+  expect(robots.status()).toBe(200);
+  const robotsText = await robots.text();
+  expect(robotsText).toContain("Disallow: /app");
+  expect(robotsText).toContain("Disallow: /_admin");
+  expect(robotsText).toContain("Disallow: /login");
+  expect(robotsText).toContain("Disallow: /api/");
+  expect(robotsText).toContain("Sitemap: https://taka.kyosuke.dev/sitemap.xml");
+
+  const sitemap = await page.request.get("/sitemap.xml");
+  expect(sitemap.status()).toBe(200);
+  const sitemapText = await sitemap.text();
+  expect(sitemapText).toContain("<loc>https://taka.kyosuke.dev/</loc>");
+  expect(sitemapText).toContain("<loc>https://taka.kyosuke.dev/terms</loc>");
+  expect(sitemapText).toContain("<loc>https://taka.kyosuke.dev/privacy</loc>");
+  expect(sitemapText).not.toContain("/login");
+  expect(sitemapText).not.toContain("/app");
+  expect(sitemapText).not.toContain("/_admin");
+  expect(sitemapText).not.toContain("/admin");
+
+  for (const path of ["/terms", "/privacy"]) {
+    await page.goto(path);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      `https://taka.kyosuke.dev${path}`,
+    );
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      "content",
+      "https://taka.kyosuke.dev/ogp.png",
+    );
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      "content",
+      "summary_large_image",
+    );
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  }
+
+  await page.goto("/privacy?v=1");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://taka.kyosuke.dev/privacy",
+  );
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /noindex.*nofollow|nofollow.*noindex/,
+  );
+
+  for (const privatePath of ["/login", "/register", "/demo", "/demo/preview.html"]) {
+    await page.goto(privatePath);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex.*nofollow|nofollow.*noindex/,
+    );
+  }
+
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.94" });
+  await loginByAPI(page.request, "seo-authed@example.test");
+  const authedHome = await page.goto("/");
+  expect(authedHome?.status()).toBe(200);
+  expect(authedHome?.headers()["x-robots-tag"]).toBeUndefined();
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+
+  const authedApp = await page.goto("/app");
+  expect(authedApp?.status()).toBe(200);
+  expect(authedApp?.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /noindex.*nofollow|nofollow.*noindex/,
+  );
+});
+
 test("存在しないURLや不正な法務版で日本語の404ページを表示し、トップや認証済みボードへ戻れる", async ({
   page,
 }) => {
@@ -404,15 +552,224 @@ test("存在しないURLや不正な法務版で日本語の404ページを表�
     ).toBeVisible();
   }
 
-  // Authenticated user hitting 404 returns to their board via the primary CTA.
+  // Authenticated user hitting 404 returns to LP with 「ボードを開く」, then reaches /app.
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.95" });
-  await login(page, "notfound-authed@example.test");
+  await loginByAPI(page.request, "notfound-authed@example.test");
   const authedMissing = await page.goto("/missing-after-login");
   expect(authedMissing?.status()).toBe(404);
   await expect(
     page.getByRole("heading", { level: 1, name: "ページが見つかりません" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "トップページへ戻る" }).click();
-  await expect(page).toHaveURL(/\/(#.*)?$/);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+  ).toBeVisible();
+  await page.getByRole("banner").getByRole("link", { name: "ボードを開く" }).click();
+  await expect(page).toHaveURL(/\/app$/);
   await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+});
+
+test("公開サイト（/）・ボード（/app）・運営管理（/_admin）のルート分離と旧リンク互換を検証する", async ({ page }) => {
+  // 1. Logged-out /app redirects to /login; legacy /?launch=home forwards via /app -> /login.
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/?launch=home");
+  await expect(page).toHaveURL(/\/login\?launch=home#todo$/);
+
+  // 2. Logged-out legacy board hashes on / forward to /login#..., while LP hashes stay on /.
+  await page.goto("/#notifications");
+  await expect(page).toHaveURL(/\/login#notifications$/);
+  await page.goto("/#plugins");
+  await expect(page).toHaveURL(/\/#plugins$/);
+  await expect(page.getByRole("banner").getByRole("link", { name: "ログイン" })).toBeVisible();
+
+  // 3. Old /admin and /admin/* return custom 404 page.
+  for (const legacyAdmin of ["/admin", "/admin/users"]) {
+    const res = await page.goto(legacyAdmin);
+    expect(res?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "ページが見つかりません" }),
+    ).toBeVisible();
+  }
+
+  // 4. Logged-in visitor on / sees the public LP with 「ボードを開く」 (/app) and no overflow on 320/390/1280px.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.96" });
+  await loginByAPI(page.request, "route-separation@example.test");
+  const lpRes = await page.goto("/");
+  expect(lpRes?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+  ).toBeVisible();
+  const bar = page.getByRole("banner");
+  const openBoard = bar.getByRole("link", { name: "ボードを開く" });
+  await expect(openBoard).toBeVisible();
+  await expect(openBoard).toHaveAttribute("href", "/app");
+  await expect(bar.getByRole("link", { name: "ログイン" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "デモを試す" })).toBeHidden();
+  await expect(page.locator(".hero").getByRole("button", { name: "デモを試す" })).toBeVisible();
+  await readable(openBoard);
+  await openBoard.hover();
+  await readable(openBoard);
+
+  for (const [width, height] of [
+    [320, 640],
+    [390, 844],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const box = (await openBoard.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    if (process.env.TAKA_SCREENSHOTS && (width === 390 || width === 1280)) {
+      await page.screenshot({
+        path: `${process.env.TAKA_SCREENSHOTS}/site-logged-in-${width}.png`,
+      });
+    }
+  }
+
+  // 5. Logged-in LP hash stays on /, while legacy board hashes forward to /app#...
+  await page.goto("/#plugins");
+  await expect(page).toHaveURL(/\/#plugins$/);
+  await expect(openBoard).toBeVisible();
+
+  await page.goto("/#notifications");
+  await expect(page).toHaveURL(/\/app#notifications$/);
+  await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+  if (process.env.TAKA_SCREENSHOTS) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/app");
+    await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+    await page.screenshot({
+      path: `${process.env.TAKA_SCREENSHOTS}/app-board-1280.png`,
+    });
+  }
+
+  // 6. Clicking 「ボードを開く」 from / navigates to /app cleanly, and /app carries noindex header.
+  await page.goto("/");
+  const [appResponse] = await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname === "/app"),
+    openBoard.click(),
+  ]);
+  expect(appResponse.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+});
+
+test("サーバーエラー時に日本語の500ページを表示し、内部情報を漏らさず再試行で復帰できる", async ({
+  page,
+}) => {
+  const dbPath = process.env.TAKA_TEST_DIR + "/auth.sqlite";
+  const toggleLegalTable = (hide: boolean) => {
+    const sqlite = new DatabaseSync(dbPath);
+    try {
+      const exists = (name: string) =>
+        Boolean(
+          sqlite
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .get(name),
+        );
+      if (hide && exists("legal_document") && !exists("legal_document_500_test")) {
+        sqlite.exec("ALTER TABLE legal_document RENAME TO legal_document_500_test");
+      } else if (!hide && exists("legal_document_500_test") && !exists("legal_document")) {
+        sqlite.exec("ALTER TABLE legal_document_500_test RENAME TO legal_document");
+      }
+    } finally {
+      sqlite.close();
+    }
+  };
+
+  toggleLegalTable(true);
+  try {
+    const response = await page.goto("/terms");
+    expect(response?.status()).toBe(500);
+    await expect(page).toHaveTitle("エラーが発生しました | TAKA");
+
+    const robotsContents = await page
+      .locator('meta[name="robots"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute("content") ?? ""));
+    expect(robotsContents.length).toBeGreaterThanOrEqual(1);
+    expect(robotsContents.some((c) => c.includes("noindex") && c.includes("nofollow"))).toBe(true);
+
+    const badge = page.locator(".server-error-badge");
+    const heading = page.getByRole("heading", { level: 1, name: "エラーが発生しました" });
+    const description = page.getByText(
+      "ページの表示中に問題が発生しました。時間をおいて再度お試しください。",
+    );
+    const digest = page.locator(".server-error-digest");
+    const retry = page.getByRole("button", { name: "もう一度試す" });
+    const nav = page.getByRole("navigation", { name: "関連リンク" });
+    const homeLink = nav.getByRole("link", { name: "トップページへ戻る" });
+    const appLink = nav.getByRole("link", { name: "ボードを開く" });
+    const contactLink = nav.getByRole("link", { name: "お問い合わせ" });
+
+    await expect(badge).toHaveText("500");
+    await expect(heading).toBeVisible();
+    await expect(description).toBeVisible();
+    await expect(digest).toHaveText(/^お問い合わせ番号：[A-Za-z0-9_-]{1,64}$/);
+    await expect(retry).toBeVisible();
+    await expect(homeLink).toHaveAttribute("href", "/");
+    await expect(appLink).toHaveAttribute("href", "/app");
+    await expect(contactLink).toHaveAttribute(
+      "href",
+      "https://kyosuke.dev/about?service=taka#contact",
+    );
+
+    const mainText = (await page.locator("main").textContent()) ?? "";
+    expect(mainText).not.toContain("legal_document");
+    expect(mainText).not.toContain("no such table");
+
+    const mascot = page.locator('main img[src="/brand/mascot.svg"]');
+    await expect(mascot).toBeVisible();
+    expect(
+      await mascot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+    ).toBe(true);
+
+    for (const target of [badge, heading, description, digest, retry, homeLink, appLink, contactLink]) {
+      await readable(target);
+    }
+
+    for (const [width, height] of [
+      [320, 640],
+      [390, 844],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      for (const control of [retry, homeLink, appLink, contactLink]) {
+        const box = (await control.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      if (process.env.TAKA_SCREENSHOTS && (width === 390 || width === 1280)) {
+        await page.screenshot({
+          path: `${process.env.TAKA_SCREENSHOTS}/error-500-${width}.png`,
+        });
+      }
+    }
+
+    // Restore DB and verify in-place recovery via 「もう一度試す」.
+    toggleLegalTable(false);
+    await retry.click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "利用規約" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "エラーが発生しました" })).toHaveCount(0);
+
+    // Verify recovery via 「トップページへ戻る」 during an active error.
+    toggleLegalTable(true);
+    const secondErr = await page.goto("/privacy");
+    expect(secondErr?.status()).toBe(500);
+    await expect(heading).toBeVisible();
+    await homeLink.click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+    ).toBeVisible();
+  } finally {
+    toggleLegalTable(false);
+  }
 });

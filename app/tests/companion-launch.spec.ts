@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { readable, setDarkMode } from "./contrast";
+import { readable, seedDisplay, setDarkMode } from "./contrast";
 import { submitEmailCode } from "./task-client";
 import { capture, setup } from "./workflow";
 
@@ -27,7 +27,7 @@ test.describe("ホーム画面の相棒", () => {
   test("プレビューは保存まで反映せず、保存・再読込・相棒変更・解除を全起動画像に反映する", async ({page}) => {
     await setup(page, "home-companion");
     await setDarkMode(page);
-    await page.reload();
+    await page.goto("/app");
     const links = page.locator('link[rel="apple-touch-startup-image"]');
     await display(page);
     await expect(toggle(page)).not.toBeChecked();
@@ -50,7 +50,7 @@ test.describe("ホーム画面の相棒", () => {
     await expect(manifest(page)).toHaveAttribute("href", "/brand/taka-nagi.webmanifest");
     await expect(links).toHaveCount(26);
     await expect(page.locator('link[rel="apple-touch-startup-image"][href^="/brand/nagi-launch-"]')).toHaveCount(26);
-    const html = await (await page.request.get("/?launch=home")).text();
+    const html = await (await page.request.get("/app?launch=home")).text();
     expect(html).toContain('href="/brand/nagi-180.png"');
     expect(html).toContain('href="/brand/nagi-launch-1170x2532.png"');
     expect(html).toContain('href="/brand/taka-nagi.webmanifest"');
@@ -81,7 +81,7 @@ test.describe("ホーム画面の相棒", () => {
     await context.addCookies([{name:"taka-home", value:"nagi", url:baseURL!}]);
     await page.goto("/login");
     await expect(page.locator(".sky img")).toHaveAttribute("alt", "ハヤテ");
-    for (const url of ["/register?launch=home", "/?launch=home"]) {
+    for (const url of ["/register?launch=home", "/app?launch=home", "/?launch=home"]) {
       await page.goto(url);
       await expect(page.locator(".pwa-startup img")).toHaveAttribute("src", "/brand/nagi.svg");
       await expect(page.locator(".pwa-startup-wash")).toHaveCSS("background-color", "rgb(231, 250, 244)");
@@ -107,8 +107,8 @@ test.describe("Android のホーム画面", () => {
   test.use({isMobile:true, hasTouch:true, userAgent:chrome, viewport:{width:320, height:760}});
   test("保存後は古い追加確認を使わず、アカネのマニフェストと起動画面に切り替える", async ({page, context}) => {
     await setup(page, "home-android");
-    await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
-    await page.reload();
+    await seedDisplay(page, {theme:"light"});
+    await page.goto("/app");
     const chip = page.getByRole("button", {name:"ホーム画面に追加", exact:true});
     await expect(chip).toBeVisible();
     const cdp = await context.newCDPSession(page);
@@ -131,7 +131,7 @@ test.describe("Android のホーム画面", () => {
     const current = await cdp.send("Page.getAppManifest");
     expect(current.url).toMatch(/\/brand\/taka-akane\.webmanifest$/);
     expect(JSON.parse(current.data!)).toMatchObject({
-      id:"/", scope:"/", start_url:"/?launch=home", background_color:"#fff0f5",
+      id:"/", scope:"/", start_url:"/app?launch=home", background_color:"#fff0f5",
       icons:[{src:"/brand/akane-192.png"}, {src:"/brand/akane-512.png"}],
     });
     await cdp.detach();
@@ -145,7 +145,7 @@ test.describe("Android のホーム画面", () => {
       await route.continue();
     }, {times:1});
     try {
-      await page.goto("/?launch=home", {waitUntil:"domcontentloaded"});
+      await page.goto("/app?launch=home", {waitUntil:"domcontentloaded"});
       await expect(page.locator(".pwa-startup svg")).toHaveAttribute("data-companion-id", "akane");
       await expect(page.locator(".pwa-startup-wash")).toHaveCSS("background-color", "rgb(255, 240, 245)");
       await capture(page, "home-akane-startup", "allow");
@@ -158,7 +158,7 @@ test.describe("Android のホーム画面", () => {
 test("PCでは未知のIDを無視し、キーボードでハヤテの正面アイコンを選べる", async ({page, context, baseURL}) => {
   await page.setViewportSize({width:1280, height:840});
   await context.addCookies([{name:"taka-home", value:"__proto__", url:baseURL!}]);
-  await setup(page, "home-keyboard");
+  await setup(page, "home-keyboard", { open: true });
   await expect(touch(page)).toHaveAttribute("href", "/apple-touch-icon.png");
   await display(page);
   await expect(toggle(page)).not.toBeChecked();
@@ -175,7 +175,7 @@ test("PCでは未知のIDを無視し、キーボードでハヤテの正面ア�
 });
 
 test("端末の保存に失敗した場合は追加用リンクや Cookie を変更せず、次の保存で反映する", async ({page}) => {
-  await setup(page, "home-retry");
+  await setup(page, "home-retry", { open: true });
   await display(page);
   await next(page).click();
   await toggle(page).check();

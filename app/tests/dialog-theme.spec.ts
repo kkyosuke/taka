@@ -40,7 +40,7 @@ async function fields(dialog: Locator) {
 test("定期予定の追加と編集は昼夜を切り替えても入力と子タスクを保つ", async ({ page }) => {
   await setup(page, "plan-theme");
   await page.clock.setFixedTime(new Date(2026, 11, 19, 18, 59));
-  await page.goto("/?theme=auto#schedules");
+  await page.goto("/app?theme=auto#schedules");
   await page.locator("#new-plan").click();
   const dialog = page.getByRole("dialog", { name: /定期予定を/ });
   const title = dialog.getByLabel("タイトル");
@@ -106,7 +106,7 @@ test("定期予定の追加と編集は昼夜を切り替えても入力と子�
 test("夜の設定メニューとプロジェクト編集は配色を揃え、タグの色を保持する", async ({ page }) => {
   await setup(page, "settings-theme");
   await setDarkMode(page);
-  await page.reload();
+  await page.goto("/app");
   await page.locator("#profile").click();
   const menu = page.locator("#settings-menu");
   await surface(menu);
@@ -133,16 +133,16 @@ test("夜の設定メニューとプロジェクト編集は配色を揃え、�
 });
 
 test("夜のタスク一覧と詳細で絞り込み・担当選択・編集・まとめの配色を保つ", async ({ page }) => {
-  const { api } = await setup(page, "task-dialogs-theme");
+  const { api, origin } = await setup(page, "task-dialogs-theme");
   await setDarkMode(page);
   const created = await page.request.post("/api/tasks/requests", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: { title: "春のイベント", description: "日程を確認", requestId: crypto.randomUUID() },
   });
   expect(created.status()).toBe(201);
   const task = await created.json();
   await api("", { title: "春のイベントの確認" }, 201);
-  await page.goto("/?dialog#tasks");
+  await page.goto("/app?dialog#tasks");
   const dialog = page.locator("dialog[open]");
   await expect(page.locator(".dependency-entry")).toHaveCSS("background-color", "rgb(34, 57, 91)");
   await readable(page.locator(".dependency-entry"));
@@ -152,7 +152,7 @@ test("夜のタスク一覧と詳細で絞り込み・担当選択・編集・�
   await readable(dialog.getByText("適用", { exact: true }));
   await capture(page, "filter");
   await page.keyboard.press("Escape");
-  await page.goto("/#tasks/" + task.id);
+  await page.goto("/app#tasks/" + task.id);
   await page.locator("#w02 .assignment-button").click();
   await surface(dialog);
   await readable(dialog.locator(".assignment-choice-name").first());
@@ -176,7 +176,7 @@ test("夜のタスク一覧と詳細で絞り込み・担当選択・編集・�
 
 test("定期の曜日・月末・31日は最大文字でも省略せずに表示する", async ({page}) => {
   await setup(page,"plan-time-width");
-  await page.goto("/?date=width#schedules");
+  await page.goto("/app?date=width#schedules");
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
   const time = form.locator(".plan-time");
@@ -199,6 +199,20 @@ test("定期の曜日・月末・31日は最大文字でも省略せずに表示
         expect(await form.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
       }
       if (label==="月末") await capture(page,"month-end-"+width);
+    }
+  }
+  await chooseOption(time.locator("[name=frequency]"), "weekdays");
+  await expect(form.locator(".plan-next")).toContainText(/次回.*月.*日/);
+  for (const width of [390, 320, 430, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const scale of ["1", "1.24"]) {
+      await page.evaluate(value => document.body.style.setProperty("--taka-text-scale", value), scale);
+      const names = time.locator('[role=combobox]:visible .ask-project-name');
+      await expect(names).toHaveText(["平日・曜日指定"]);
+      const clipped = await names.evaluateAll(nodes => nodes.filter(n => n.clientWidth < n.scrollWidth).map(n => n.textContent));
+      expect(clipped, width + "px × " + scale).toEqual([]);
+      await clockFits(form);
+      expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     }
   }
 });

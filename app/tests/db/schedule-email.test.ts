@@ -6,8 +6,8 @@ import { localDatabase } from "../../src/server/db/local.ts";
 import { health } from "../../src/server/health.ts";
 import { deliverPending, type Mail } from "../../src/server/notifications/delivery.ts";
 import { setChannelPreference } from "../../src/server/notifications/preferences.ts";
-import { saveSchedule } from "../../src/server/schedules/service.ts";
-import { recordEvent } from "../../src/server/tasks/service.ts";
+import { manageSchedule, saveSchedule } from "../../src/server/schedules/service.ts";
+import { completeOwnTask, recordEvent } from "../../src/server/tasks/service.ts";
 
 const owner = { boardId: "b", userId: "u" };
 const agent = { boardId: "b", agentId: "a" };
@@ -84,8 +84,8 @@ test("端末登録がなくても、23時の回は翌0時から所有者に1通�
   assert.equal(messages.length, 1);
   assert.equal(messages[0].to, "owner@example.test");
   assert.match(messages[0].subject, /1時間/);
-  assert.ok(messages[0].text.includes("https://taka.example/#tasks/" + id));
-  assert.ok(messages[0].text.includes("https://taka.example/#notifications"));
+  assert.ok(messages[0].text.includes("https://taka.example/app#tasks/" + id));
+  assert.ok(messages[0].text.includes("https://taka.example/app#notifications"));
   assert.doesNotMatch(JSON.stringify(messages), /非公開/);
   assert.equal(sqlite.prepare("SELECT status FROM schedule_email").get()!.status, "sent");
   await deliver(due + 86_400_000);
@@ -151,4 +151,70 @@ test("既存メールと未着手メールは古い順に合わせて5件ずつ�
   const expired = await fixture(t);
   await expired.enable(slot);
   assert.equal((await expired.deliver(due + 86_400_000)).sent, 0);
+});
+
+test("自分担当の定期タスクが1時間未完了なら所有者向け文言でメールを送り、完了後は再送しない", async t => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec(`
+    CREATE TABLE session(userId TEXT);
+    CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER);
+    INSERT INTO user VALUES ('u','owner@example.test',1);
+  `);
+  migrateDomain(sqlite);
+  sqlite.exec(`
+    INSERT INTO board VALUES ('b','u',0);
+    INSERT INTO legal_acceptance SELECT 'u',kind,max(version),1 FROM legal_document GROUP BY kind;
+  `);
+  const db = localDatabase(sqlite);
+  await manageSchedule(db, owner, { ...daily, assignee: "owner" }, new Date(slot));
+  const id = String(sqlite.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot)!.id);
+  await setChannelPreference(db, owner, { channel: "email", topic: "schedule_overdue", enabled: true }, slot);
+  const messages: Mail[] = [];
+  const deliver = (now: number, fail = false) => deliverPending(db, {
+    authSchema: "local",
+    origin: "https://taka.example",
+    now: () => now,
+    send: async mail => {
+      messages.push(mail);
+      if (fail) throw Error("temporary");
+    },
+  });
+  assert.equal((await deliver(due)).sent, 1);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].subject, /自分担当の定期タスクが未完了/);
+  assert.ok(messages[0].text.includes("https://taka.example/app#tasks/" + id));
+  assert.doesNotMatch(JSON.stringify(messages), /非公開/);
+
+  // Once owner completes a retrying overdue reminder, retry is skipped.
+  const sqlite2 = new DatabaseSync(":memory:");
+  t.after(() => sqlite2.close());
+  sqlite2.exec(`
+    CREATE TABLE session(userId TEXT);
+    CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER);
+    INSERT INTO user VALUES ('u','owner@example.test',1);
+  `);
+  migrateDomain(sqlite2);
+  sqlite2.exec(`
+    INSERT INTO board VALUES ('b','u',0);
+    INSERT INTO legal_acceptance SELECT 'u',kind,max(version),1 FROM legal_document GROUP BY kind;
+  `);
+  const db2 = localDatabase(sqlite2);
+  await manageSchedule(db2, owner, { ...daily, assignee: "owner" }, new Date(slot));
+  const id2 = String(sqlite2.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot)!.id);
+  await setChannelPreference(db2, owner, { channel: "email", topic: "schedule_overdue", enabled: true }, slot);
+  const messages2: Mail[] = [];
+  const deliver2 = (now: number, fail = false) => deliverPending(db2, {
+    authSchema: "local",
+    origin: "https://taka.example",
+    now: () => now,
+    send: async mail => {
+      messages2.push(mail);
+      if (fail) throw Error("temporary");
+    },
+  });
+  assert.equal((await deliver2(due, true)).retry, 1);
+  await completeOwnTask(db2, owner, id2, { assignmentVersion: 0 }, new Date(due + 1000));
+  assert.equal((await deliver2(due + 60_000)).skipped, 1);
+  assert.equal(messages2.length, 1);
 });

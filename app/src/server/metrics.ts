@@ -71,19 +71,27 @@ export async function signal(db:TaskDatabase,user:string|undefined,body:Input,no
   }
 }
 
-export async function purgeStats(db:TaskDatabase,now=Date.now()) {
-  await db.batch([
+export function purgeStatsQueries(db:TaskDatabase,now=Date.now()) {
+  return [
     db.delete(signalReceipt).where(lte(signalReceipt.expires,now)),
     db.delete(daily).where(lt(daily.day,statsDay(now)-89)),
-  ]);
+  ] as const;
+}
+
+export async function purgeStats(db:TaskDatabase,now=Date.now()) {
+  await db.batch(purgeStatsQueries(db, now));
+}
+
+export function metricsQuery(db:TaskDatabase, now:number, period:number) {
+  const day=statsDay(now);
+  const n=sql<number>`sum(${daily.n})`;
+  return db.select({channel:daily.channel,version:daily.version,result:daily.result,n:n.as("n")})
+    .from(daily).where(and(gte(daily.day,day-period+1),lte(daily.day,day)))
+    .groupBy(daily.channel,daily.version,daily.result).having(sql`${n}>=5`);
 }
 
 export async function metrics(db:TaskDatabase, now:number, period:number) {
-  const day=statsDay(now);
-  const n=sql<number>`sum(${daily.n})`;
-  return db.select({channel:daily.channel,version:daily.version,result:daily.result,n})
-    .from(daily).where(and(gte(daily.day,day-period+1),lte(daily.day,day)))
-    .groupBy(daily.channel,daily.version,daily.result).having(sql`${n}>=5`);
+  return metricsQuery(db, now, period);
 }
 
 export async function readSignal(request:Request) {
@@ -107,15 +115,20 @@ export async function readSignal(request:Request) {
   finally { void reader.cancel().catch(()=>undefined); }
 }
 
-// Reduce the histogram before returning it. Never publish small per-band cells.
-export async function performanceSummary(db:TaskDatabase, now:number, period:number) {
+export function performanceSummaryQuery(db:TaskDatabase, now:number, period:number) {
   const day=statsDay(now);
-  const rows=await db.select({
-    channel:daily.channel,version:daily.version,band:daily.band,n:sql<number>`sum(${daily.n})`,
-    measured:sql<number>`sum(${daily.measured})`,input:sql<number>`sum(${daily.input})`,
-    output:sql<number>`sum(${daily.output})`,
+  return db.select({
+    channel:daily.channel,version:daily.version,band:daily.band,
+    n:sql<number>`sum(${daily.n})`.as("n"),
+    measured:sql<number>`sum(${daily.measured})`.as("measured"),
+    input:sql<number>`sum(${daily.input})`.as("input"),
+    output:sql<number>`sum(${daily.output})`.as("output"),
   }).from(daily).where(and(gte(daily.day,day-period+1),lte(daily.day,day),sql`${daily.band}>0`))
     .groupBy(daily.channel,daily.version,daily.band).orderBy(daily.band);
+}
+
+// Reduce the histogram before returning it. Never publish small per-band cells.
+export function formatPerformanceSummary(rows: Awaited<ReturnType<typeof performanceSummaryQuery>>) {
   const groups=new Map<string,typeof rows>();
   for(const row of rows){
     const key=row.channel+" "+row.version;
@@ -135,4 +148,8 @@ export async function performanceSummary(db:TaskDatabase, now:number, period:num
     const usage=measured>=5 ? {measured,input:sum("input"),output:sum("output")} : null;
     return [{channel:group[0].channel,version:group[0].version,n,p50:percentile(.5),p95:percentile(.95),usage}];
   });
+}
+
+export async function performanceSummary(db:TaskDatabase, now:number, period:number) {
+  return formatPerformanceSummary(await performanceSummaryQuery(db, now, period));
 }

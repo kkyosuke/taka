@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.188" } });
 async function expectNewTab(page: Page, link: Locator, url: string) {
@@ -27,7 +27,7 @@ async function expectNewTab(page: Page, link: Locator, url: string) {
 test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表示する", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await login(page, "task-message@example.test");
+  await loginByAPI(page.request, "task-message@example.test");
   const agent = await registerAgent(page, "Jiku 表示テスト");
   const api = agentClient(page, agent.token);
   const task = await api(
@@ -49,7 +49,7 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
     message: '[プルリク](https://example.com/pr) を確認してください\n```jiku\n[[overview #review]] "変更 <img src=x>"\n```',
   });
   // Use the actual detail URL to avoid racing a mobile/desktop list redraw.
-  await page.goto("/#tasks/" + task.id);
+  await page.goto("/app#tasks/" + task.id);
   const dialog = page.locator("#w02");
   const feed = dialog.locator(".w-feed");
   await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toBeVisible({ timeout: 25000 });
@@ -221,7 +221,7 @@ test("定期タスクの作業内容をスマホの詳細で開き、入力は�
       await wasmGate;
       await route.continue();
     });
-    await page.goto("/?schedule-text-test=1#schedules");
+    await page.goto("/app?schedule-text-test=1#schedules");
     const card = page.locator("#plan-" + id);
     await card.press("Enter");
     const heading = page.getByRole("heading", { name: "定期タスクの詳細" });
@@ -271,7 +271,7 @@ test("定期タスクの作業内容をスマホの詳細で開き、入力は�
 });
 
 test("一覧の説明と進捗にも安全なリンクを表示し、詳細と別々に開ける", async ({ page }) => {
-  await login(page, "task-list-links@example.test");
+  await loginByAPI(page.request, "task-list-links@example.test");
   const agent = await registerAgent(page, "一覧リンク確認");
   const api = agentClient(page, agent.token);
   const bare = "https://example.com/board-progress";
@@ -289,7 +289,7 @@ test("一覧の説明と進捗にも安全なリンクを表示し、詳細と�
 
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 850 });
-    await page.goto("/?task-list-links=1#tasks");
+    await page.goto("/app?task-list-links=1#tasks");
     const layout = page.locator(width === 390 ? "#list" : "#board");
     const progress = layout.locator("article.task-list-card").filter({ hasText: "進捗のリンクを確認" });
     const description = layout.locator("article.task-list-card").filter({ hasText: "説明のリンクを確認" });
@@ -342,7 +342,7 @@ test("構造化した定期作業を3つの見出しで安全に表示する", a
     });
     expect(created.isError).toBeFalsy();
     const { id } = created.structuredContent as { id: string };
-    await page.goto("/?schedule-brief-test=1#schedules");
+    await page.goto("/app?schedule-brief-test=1#schedules");
     const card = page.locator("#plan-" + id);
     await card.press("Enter");
     const heading = page.getByRole("heading", { name: "定期タスクの詳細" });

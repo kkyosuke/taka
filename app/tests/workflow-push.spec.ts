@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setDarkMode } from "./contrast";
+import { seedDisplay, setDarkMode } from "./contrast";
 import { setup, capture } from "./workflow";
 
 const endpoint = "https://fcm.googleapis.com/fcm/send/test-browser";
@@ -91,13 +91,13 @@ async function browser(
     },
     { endpoint: deviceEndpoint, permission },
   );
-  await page.goto("/?settings#notifications");
+  await page.goto("/app?settings#notifications");
   await expect(page.locator("#notices .device-push")).toBeVisible();
 }
 
 test("スマホはプッシュとメールを独立して開閉し、オフでも内訳を残す", async ({ page }) => {
   await setup(page, "notify-groups");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-groups");
   const device = deviceSwitch(page);
   const mail = page.getByRole("switch", { name: "メール通知", exact: true });
@@ -155,7 +155,7 @@ test("スマホはプッシュとメールを独立して開閉し、オフで�
 
 test("5種類のプッシュとメールを別々に保存し、再読込・端末解除・別アカウントを区別する", async ({ page }) => {
   await setup(page, "notify-channels");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await browser(page, "default", "https://fcm.googleapis.com/fcm/send/test-channels");
   const panel = page.locator("#channel-preferences");
   const status = page.locator("#notice-status");
@@ -259,7 +259,7 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
   await expect(email).not.toBeChecked();
   await page.context().clearCookies();
   await setup(page, "notify-other-owner");
-  await page.goto("/?other#notifications");
+  await page.goto("/app?other#notifications");
   await expect(push).not.toBeChecked();
   await expect(email).toBeChecked();
   await expect(reminder).not.toBeChecked();
@@ -267,9 +267,8 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
 });
 
 test("プッシュの登録・テスト・再表示・解除とサーバー側の失効を端末ごとに確認", async ({ page }) => {
-  const { api } = await setup(page, "device-notify");
+  const { api, origin } = await setup(page, "device-notify");
   const path = "/api/tasks/push";
-  const origin = new URL(page.url()).origin;
   const check = async () =>
     (await page.request.post(path, { headers: { origin }, data: { endpoint, check: true } })).json();
   await api("/push", undefined, 403);
@@ -456,7 +455,7 @@ test("登録後に通知を拒否しても解除を再試行でき、結果が�
 test("プッシュ非対応のブラウザでもメールの開閉は使える", async ({ page }) => {
   await setup(page, "push-unsupported");
   await page.addInitScript(() => { Reflect.deleteProperty(window, "PushManager"); });
-  await page.goto("/?unsupported#notifications");
+  await page.goto("/app?unsupported#notifications");
   await expect(page.locator(".device-push")).toContainText("プッシュ通知に対応したブラウザ");
   await expectUnavailable(page);
   await page.getByRole("switch", { name: "メール通知", exact: true }).click();
@@ -471,7 +470,7 @@ test("iPhoneのブラウザではホーム画面からの起動を案内し、�
       value: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile",
     });
   });
-  await page.goto("/?ios#notifications");
+  await page.goto("/app?ios#notifications");
   await expect(page.locator(".device-push")).toContainText("ホーム画面に追加");
   await expectUnavailable(page);
   await capture(page, "push-ios");

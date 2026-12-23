@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./workflow";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 test.use({
   viewport: { width: 390, height: 830 },
@@ -10,7 +10,7 @@ test.use({
 });
 
 test("着地演出中も実カードは定位置で、すぐタップしてスキップできる", async ({ page }) => {
-  await login(page, "todo-flight-touch@example.test");
+  await loginByAPI(page.request, "todo-flight-touch@example.test");
   const { token } = await registerAgent(page, "タップ確認");
   const api = agentClient(page, token);
   const { id } = await api("", { title: "指で押せる確認" }, 201);
@@ -28,7 +28,7 @@ test("着地演出中も実カードは定位置で、すぐタップしてス�
       return animation;
     };
   });
-  await page.goto("/?todo-flight-touch#todo");
+  await page.goto("/app?todo-flight-touch#todo");
   const stage = page.locator(".todo-flight-stage");
   await expect(stage).toHaveAttribute("data-phase", "land");
   const card = page.locator("#cards .deck:not(.outgoing) article");
@@ -46,7 +46,7 @@ test("着地演出中も実カードは定位置で、すぐタップしてス�
 
 test("相棒は1体で、カードを持ち上げてから次のカードや吹き出しへ戻る", async ({ page }, testInfo) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.207" });
-  await login(page, "todo-handoff@example.test");
+  await loginByAPI(page.request, "todo-handoff@example.test");
   const { token } = await registerAgent(page, "配達確認");
   const api = agentClient(page, token);
   for (const title of ["原稿の確認", "公開日の確認"]) {
@@ -54,7 +54,7 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     await api(`/${id}/claim`, {});
     await api(`/${id}/questions`, { version: 1, message: "進めますか？" });
   }
-  await page.goto("/?handoff#todo");
+  await page.goto("/app?handoff#todo");
   const deck = page.locator("#cards .deck:not(.outgoing)");
   const outgoing = page.locator("#cards .outgoing");
   const stage = page.locator(".todo-flight-stage");

@@ -66,7 +66,7 @@ for (const width of [320, 390]) {
         return boxes.map((b) => [b!.x, b!.y, b!.width, b!.height]).map((b, i) => i === 3 ? b.slice(0, 3) : b);
       };
       try {
-        await page.goto("/?filter-first=1#tasks");
+        await page.goto("/app?filter-first=1#tasks");
         await expect(list.getByText("タスクを読み込んでいます…")).toBeVisible();
         await expect(toggle).toBeVisible();
         await expect(options).toBeHidden();
@@ -81,7 +81,7 @@ for (const width of [320, 390]) {
         await toggle.click();
         await expect(sheet.getByRole("heading")).toBeFocused();
         await expect(sheet.getByRole("combobox", { name: "プロジェクト" })).toBeDisabled();
-        await expect(sheet.getByRole("combobox", { name: "担当 AI" })).toBeDisabled();
+        await expect(sheet.getByRole("combobox", { name: "担当" })).toBeDisabled();
         await expect(sheet.getByRole("combobox", { name: "ステータス" })).toBeEnabled();
         await page.keyboard.press("Escape");
         await expect(toggle).toBeFocused();
@@ -130,7 +130,7 @@ test("PCでは取得前から従来の横並びでフィルターの位置を確
     await route.continue();
   }, { times: 1 });
   try {
-    await page.goto("/?filter-first=1#tasks");
+    await page.goto("/app?filter-first=1#tasks");
     const filters = page.getByRole("group", { name: "タスクの検索と絞り込み" });
     const options = filters.getByRole("combobox");
     await expect(options).toHaveCount(2);

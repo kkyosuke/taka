@@ -153,7 +153,9 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
     page.getByRole("button", { name, exact: true });
   const shot = async (name: string) =>
     page.screenshot({ path: test.info().outputPath("admin-" + name + ".png") });
-  await page.goto("/admin");
+  expect((await page.request.get("/admin")).status()).toBe(404);
+  expect((await page.request.get("/admin/users")).status()).toBe(404);
+  await page.goto("/_admin");
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.request.get("/api/admin")).status()).toBe(401);
   const member = await browser.newPage({
@@ -171,12 +173,14 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
     const privateTitle = "非公開の会話";
     await api("", { title: privateTitle }, 201);
     await login(staff, "staff@example.test");
-    expect((await staff.request.get("/admin/users")).status()).toBe(403);
+    expect((await staff.request.get("/_admin/users")).status()).toBe(403);
     expect((await staff.request.get("/api/admin?section=users")).status()).toBe(
       403,
     );
     await login(page, "operator@example.test");
     await expectFavicon(page);
+    expect((await page.request.get("/admin")).status()).toBe(404);
+    expect((await page.request.get("/admin/users")).status()).toBe(404);
     expect(
       (
         await page.request.post("/api/admin", {
@@ -185,11 +189,14 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
         })
       ).status(),
     ).toBe(403);
-    await page.goto("/admin");
+    await page.goto("/_admin");
     await expectFavicon(page);
     await expect(
       page.getByRole("heading", { name: "ダッシュボード" }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "ボードへ戻る" }),
+    ).toHaveAttribute("href", "/app");
     await button("過去7日").click();
     await button("タスク数").click();
     await expect(
@@ -273,14 +280,14 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
       .fill("staff@example.test");
     await button("追加する").click();
     await expect(page.locator("tbody")).toContainText("staff@example.test");
-    await staff.goto("/admin/users");
+    await staff.goto("/_admin/users");
     await expect(
       staff.getByRole("heading", { name: "ユーザー管理" }),
     ).toBeVisible();
     await expect(
       staff.getByRole("button", { name: "アカウントを作成", exact: true }),
     ).toHaveCount(0);
-    await staff.goto("/admin/announcements");
+    await staff.goto("/_admin/announcements");
     await expect(
       staff.getByRole("heading", { name: "お知らせ管理" }),
     ).toBeVisible();
@@ -306,7 +313,7 @@ test("運営者が実データを管理し、停止・解除・公開・権限�
     await expect(
       staff.getByRole("button", { name: "お知らせを作成" }),
     ).toBeVisible();
-    await staff.goto("/admin/users");
+    await staff.goto("/_admin/users");
     await expect(
       staff.getByRole("heading", { name: "ユーザー管理" }),
     ).toBeVisible();

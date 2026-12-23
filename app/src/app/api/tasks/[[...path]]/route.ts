@@ -1,4 +1,4 @@
-import { getInstructions, updateInstructions, listInstructionHistory } from "@/server/tasks/instructions";
+import { getInstructions, listInstructionHistory, listInstructionSummary, updateInstructions } from "@/server/tasks/instructions";
 import { readSignal, sampleServer, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
@@ -14,8 +14,9 @@ import { askBoard, hayateAvailable } from "@/server/tasks/ask";
 import { readAskBody } from "@/server/tasks/hayate-images";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
-import { accepted, consentRequired } from "@/server/legal";
-import { report } from "@/lib/operations";
+import { createHash } from "node:crypto";
+import { consentRequired } from "@/server/legal";
+import { deferWork, report } from "@/lib/operations";
 import {
   channelPreferences,
   preferences,
@@ -23,19 +24,26 @@ import {
   setPreference,
 } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { manage, resolveActor } from "@/server/tasks/identity";
+import {
+  authenticateBearer,
+  manage,
+  resolveSessionAccess,
+  type Actor,
+} from "@/server/tasks/identity";
 import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
-import { decideFollowup, followupDetail } from "@/server/tasks/followups";
-import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
+import { decideFollowup } from "@/server/tasks/followups";
+import { saveDuplicate } from "@/server/tasks/duplicates";
 import {
   snoozeQuestion,
   searchHistory,
   assignTask,
   boardSnapshot,
+  completeOwnTask,
   controlTask,
   detail,
   listProjects,
   listTasks,
+  ownerTaskDetail,
   recordEvent,
   saveRequest,
   writeTask,
@@ -81,16 +89,22 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     )
       forbidden();
     const db = getTaskDatabase();
-    const session = authorization === null ? await getSession() : null;
-    if (session && !(await accepted(db, { userId: session.user.id })))
-      return consentRequired();
-    const actor = await resolveActor(
-      db,
-      authorization,
-      async () => session?.user.id,
-    );
-    if (actor.agentId && !(await accepted(db, { boardId: actor.boardId })))
-      return consentRequired();
+    let actor: Actor;
+    if (authorization !== null) {
+      const access = await authenticateBearer(db, authorization);
+      if (!access.accepted) return consentRequired();
+      if (access.touchLastUsed) {
+        const touch = access.touchLastUsed;
+        await deferWork(() => touch().catch(() => undefined));
+      }
+      actor = access.actor;
+    } else {
+      const session = await getSession();
+      if (!session) throw new TaskError(401, "認証が必要です。");
+      const access = await resolveSessionAccess(db, session.user.id);
+      if (!access.accepted) return consentRequired();
+      actor = access.actor;
+    }
     trace.enter("request");
     if (id === "forecast" && path.length === 2 && method === "GET") {
       if (!actor.userId) forbidden();
@@ -131,9 +145,15 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (!actor.userId) forbidden();
       if (method === "GET") {
         const params = new URL(request.url).searchParams;
-        const scope = params.has("project_id") ? { project_id: params.get("project_id") } : {};
+        const projectScope = params.has("project_id") ? { project_id: params.get("project_id") } : {};
+        const scope = {
+          ...projectScope,
+          ...(params.has("hook") ? { hook: params.get("hook") } : {}),
+        };
         if (path.length === 1)
           return json({ boardId: actor.boardId, ...await getInstructions(db, actor, scope) });
+        if (path.length === 2 && action === "summary")
+          return json({ boardId: actor.boardId, ...await listInstructionSummary(db, actor, projectScope) });
         if (path.length === 2 && action === "history")
           return json(await listInstructionHistory(db, actor, { ...scope,
             ...(params.has("before_version") && { before_version: Number(params.get("before_version")) }),
@@ -192,16 +212,41 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (path.length === 1 && id === "projects")
         return json({ projects: await listProjects(db, actor) });
       if (path.length === 1) {
-        if (id === "board") return json({
-          ...await boardSnapshot(db, actor),
-          geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
-          hayateUsesGemini: hayateAvailable(hayateEnv()),
-        });
-        const record = await detail(db, actor, id);
-        return json(actor.userId
-          ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id),
-              ...await followupDetail(db, actor, id, record.status) }
-          : record);
+        if (id === "board") {
+          const payload = JSON.stringify({
+            ...await boardSnapshot(db, actor),
+            geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
+            hayateUsesGemini: hayateAvailable(hayateEnv()),
+          });
+          const tagBody = `"${createHash("sha256").update(payload).digest("base64url").slice(0, 22)}"`;
+          const etag = `W/${tagBody}`;
+          const ifNoneMatch = request.headers.get("if-none-match");
+          if (
+            ifNoneMatch &&
+            ifNoneMatch.split(",").some((part) => part.trim().replace(/^W\//, "") === tagBody)
+          ) {
+            return new Response(null, {
+              status: 304,
+              headers: {
+                "Cache-Control": "private, no-store",
+                ETag: etag,
+              },
+            });
+          }
+          return new Response(payload, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "private, no-store",
+              ETag: etag,
+            },
+          });
+        }
+        return json(
+          actor.userId
+            ? await ownerTaskDetail(db, actor, id)
+            : await detail(db, actor, id),
+        );
       }
       missing();
     }
@@ -222,6 +267,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await saveDuplicate(db, actor, id, input));
     if (method === "PATCH" && path.length === 1)
       return json(await writeTask(db, actor, input, id));
+    if (method === "POST" && path.length === 2 && action === "owner-complete")
+      return json(await completeOwnTask(db, actor, id, input));
     if (
       method === "POST" &&
       path.length === 2 &&

@@ -206,7 +206,7 @@ let currentId, pausedId;
 const expandedTodoQuestions = new Set();
 // Match the current question, not the task: a later question starts unskipped.
 const skippedTodoQuestions = new Set();
-const todoQueueKey = (task) => task.raw?.latestEventId ?? task.id;
+const todoQueueKey = (task) => (task.ownerTodo ? "owner-" + task.id : task.raw?.latestEventId ?? task.id);
 
 function orderTodoWaiting(waiting) {
   if (!skippedTodoQuestions.size) return waiting;
@@ -314,6 +314,7 @@ function todoQuestionSummary(message) {
 }
 
 function todoContext(task) {
+  if (task?.ownerTodo) return "";
   const prior = liveBoard && task.previousReview;
   const description = taskProgress(task);
   const reports = (task.reports || []).slice(-2);
@@ -351,16 +352,19 @@ function captureTodoContextFocus(cards) {
 
 function bindTodoQuestions(cards) {
   todoQuestionObserver?.disconnect();
-  const refresh = (message) => {
-    if (!message.offsetWidth || message.closest(".outgoing")) return;
+  const measure = (message) => {
+    if (!message.offsetWidth || message.closest(".outgoing")) return null;
     const panel = message.parentElement;
-    const excerpt = panel.querySelector(".todo-question-excerpt");
-    const toggle = panel.querySelector(".todo-question-toggle");
-    const key = panel.dataset.questionKey;
     const lineHeight = parseFloat(getComputedStyle(message).lineHeight);
     const summary = todoQuestionSummary(message);
     const long = summary.shortened || summary.compacted || summary.safe.size > 2 ||
       message.offsetHeight > 4 * lineHeight + 1;
+    return { message, panel, summary, long };
+  };
+  const apply = ({ panel, summary, long }) => {
+    const excerpt = panel.querySelector(".todo-question-excerpt");
+    const toggle = panel.querySelector(".todo-question-toggle");
+    const key = panel.dataset.questionKey;
     const open = long && expandedTodoQuestions.has(key);
     const clipped = long && !open;
     excerpt.textContent = clipped ? summary.result : "";
@@ -391,11 +395,24 @@ function bindTodoQuestions(cards) {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.textContent = open ? "閉じる" : extra ? `全文を表示（ほか${extra}リンク）` : "全文を表示";
   };
+  const refresh = (message) => {
+    const measured = measure(message);
+    if (measured) apply(measured);
+  };
+  const refreshMany = (messages) => {
+    const measured = [];
+    for (const message of messages) {
+      const entry = measure(message);
+      if (entry) measured.push(entry);
+    }
+    for (const entry of measured) apply(entry);
+  };
   if ("ResizeObserver" in window) {
     todoQuestionObserver = new ResizeObserver((entries) => {
-      for (const { target } of entries) refresh(target);
+      refreshMany(entries.map(({ target }) => target));
     });
   }
+  const initialMessages = [];
   for (const panel of cards.querySelectorAll(".todo-question-preview")) {
     const message = panel.querySelector("[data-todo-question]");
     const toggle = panel.querySelector(".todo-question-toggle");
@@ -415,11 +432,13 @@ function bindTodoQuestions(cards) {
       }
     };
     todoQuestionObserver?.observe(message);
-    refresh(message);
+    initialMessages.push(message);
   }
+  refreshMany(initialMessages);
   return () => {
-    for (const panel of cards.querySelectorAll(".todo-question-preview"))
-      refresh(panel.querySelector("[data-todo-question]"));
+    refreshMany(
+      Array.from(cards.querySelectorAll(".todo-question-preview [data-todo-question]")),
+    );
   };
 }
 
@@ -459,9 +478,9 @@ function renderDeck(waiting) {
   const questionId = todoQueueKey(task);
   const position = $("#position");
   position.textContent = `${index + 1} / ${waiting.length}`;
-  position.setAttribute("aria-label", `返信待ち ${waiting.length}件中 ${index + 1}件目`);
+  position.setAttribute("aria-label", `${task.ownerTodo ? "対応待ち" : "返信待ち"} ${waiting.length}件中 ${index + 1}件目`);
   if (waiting.length === 1 && pausedId === questionId) {
-    cards.innerHTML = `<div class="paused card"><img width="86" src="${window.takaCompanion?.current.front ?? "../../assets/brand/mascot.svg"}" data-companion-image="front" alt=""><strong>最後の1件をスキップしました</strong><p>返信待ちに残っています。</p><button>もう一度表示</button></div>`;
+    cards.innerHTML = `<div class="paused card"><img width="86" src="${window.takaCompanion?.current.front ?? "../../assets/brand/mascot.svg"}" data-companion-image="front" alt=""><strong>最後の1件をスキップしました</strong><p>${task.ownerTodo ? "Todo に残っています。" : "返信待ちに残っています。"}</p><button>もう一度表示</button></div>`;
     cards.querySelector("button").onclick = () => {
       pausedId = null;
       renderTodo();
@@ -472,7 +491,7 @@ function renderDeck(waiting) {
   cards.innerHTML = `
   <div class="deck">
    <div class="parcel">
-    <article class="card">
+    <article class="card${task.ownerTodo ? " card-owner-todo" : ""}">
       ${liveBoard ? `<img class="todo-perched-bird" src="${window.takaCompanion.current.front}" data-companion-image="front" width="54" height="54" alt="" draggable="false"><button type="button" class="todo-perched-react" data-companion-label="{name}に声をかける" aria-label="${window.takaCompanion.current.name}に声をかける"></button>` : ""}
       <a href="${link(task, "todo")}" class="cardtitle">
         <div class="ticket"><span class="task-number">${taskCode(task)}</span>${task.tag ?? ""}</div><span>詳細を見る ${arrow}</span>
@@ -482,16 +501,22 @@ function renderDeck(waiting) {
         ${plan ? `<span class="due">${repeat}${plan.when}</span>` : ""}
       </div>
       <div class="question">
-        <div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>
+        ${task.ownerTodo
+          ? `<div class="ask-label owner-todo-label">${icon("M5 12l4 4L19 6")}自分のタスク<time>${task.due ? task.due + " 予定" : task.time}</time></div>`
+          : `<div class="ask-label">${icon("M20 15a3 3 0 0 1-3 3H9l-5 3v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3zM9 9a2.5 2.5 0 1 1 4 2l-1.5 1M11.5 15h.01")}確認したいこと<time>${task.time}</time></div>`}
         ${liveBoard ? todoQuestionText(task) : `<p>${task.text}</p>`}
       </div>
       ${liveBoard ? artifactButton(task.raw) : ""}
       ${todoDownstream(task)}
-      <form class="reply" data-task="${task.id}">
+      ${task.ownerTodo ? `<form class="reply owner-complete-form" data-task="${task.id}" data-owner-todo="true">
+       <textarea rows="1" aria-label="${task.title}の完了メモ（任意）" placeholder="完了メモ（任意）"></textarea>
+       <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
+       <button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span data-send-label data-action="完了">完了にする</span></button>
+      </form>` : `<form class="reply" data-task="${task.id}">
        <textarea required rows="1" aria-label="${task.title}への返信" placeholder="${names[task.a]} に返信を入力…"></textarea>
        <button class="skip" type="button">${icon("M5 5l10 7-10 7zM19 5v14")}スキップ</button>
        <button type="submit" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}<span data-send-label>送信</span></button>
-      </form>
+      </form>`}
       ${todoContext(task)}
     </article>
    </div>
@@ -525,8 +550,7 @@ async function advanceCard(deck, action) {
   if (sending) {
     // Match the talons' position when the user pressed Send.
     deck.style.setProperty("--pickup", getComputedStyle(courier).translate);
-    renderBoard();
-    renderPlans();
+    dirty.tasks = dirty.schedules = dirty.dependencies = true;
   }
   renderTodo();
   const next = cards.querySelector(".deck");
@@ -553,9 +577,10 @@ async function advanceCard(deck, action) {
       ?? $("#page-todo[data-todo-compact] #todo-compact-actions a");
     nextFocus?.focus({ preventScroll: true });
   }
+  const ownerDone = sending && Boolean(deck.querySelector(".card-owner-todo"));
   $("#deck-status").textContent =
-    (sending ? "送信しました。" : "スキップしました。") +
-    ($("#cards h1, #cards strong")?.textContent || "返信待ちはありません。");
+    (ownerDone ? "完了にしました。" : sending ? "送信しました。" : "スキップしました。") +
+    ($("#cards h1, #cards strong")?.textContent || (ownerDone ? "対応待ちはありません。" : "返信待ちはありません。"));
 }
 
 // Soft keyboards typically shrink only the visual viewport, but WebViews

@@ -70,3 +70,21 @@ select.taka-choice-source, select.taka-choice-source[hidden] + .taka-select { di
 #task-filter-options .taka-select { flex:1 1 0; min-width:0; margin:0; }
 #task-filter-options .taka-select button { height:44px; min-height:44px; }
 #task-filter-sheet .taka-select { margin:0; font-size:16px; }
+
+.taka-select .ask-project-icon .agent {
+  position:relative;
+  width:23px;
+  height:23px;
+  border-radius:50%;
+  font-size:14px;
+}
+.taka-select .ask-project-icon .agent > img {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  border-radius:inherit;
+  object-fit:cover;
+}
+/* Let the selected name truncate within the grid instead of widening the page. */
+#create-editor .request-plan > label { min-width:0; }

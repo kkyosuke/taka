@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 const position = (locator: Locator) => locator.evaluate((el) => {
   const { x, y } = el.getBoundingClientRect();
@@ -16,7 +16,7 @@ for (const mobile of [true, false]) {
       extraHTTPHeaders: { "x-forwarded-for": mobile ? "192.0.2.211" : "192.0.2.212" },
     });
     test("初回の返信待ちを読み込み表示し、ドラフトの更新には使わない", async ({ page }) => {
-      await login(page, `todo-skeleton-${mobile}@example.test`);
+      await loginByAPI(page.request, `todo-skeleton-${mobile}@example.test`);
       const { token } = await registerAgent(page, "Todo表示");
       const api = agentClient(page, token);
       const { id } = await api("", { title: "今回の質問" }, 201);
@@ -30,7 +30,7 @@ for (const mobile of [true, false]) {
         await route.continue();
       }, { times: 1 });
       try {
-        await page.goto("/?todo-skeleton-test=1#todo");
+        await page.goto("/app?todo-skeleton-test=1#todo");
         const cards = page.locator("#cards");
         const nav = page.getByRole("navigation", { name: "メイン" });
         const profile = page.getByRole("button", { name: "設定を開く" });
@@ -105,13 +105,13 @@ for (const mobile of [true, false]) {
 
 test("Todoの取得エラーと空状態を読み込みカードと区別し、再試行できる", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.213" });
-  await login(page, "todo-skeleton-retry@example.test");
+  await loginByAPI(page.request, "todo-skeleton-retry@example.test");
   await registerAgent(page, "Todo表示");
   await page.route("**/api/tasks/board", (route) => route.fulfill({
     status: 503,
     json: { error: "取得失敗" },
   }), { times: 1 });
-  await page.goto("/?todo-skeleton-retry=1#todo");
+  await page.goto("/app?todo-skeleton-retry=1#todo");
   const cards = page.locator("#cards");
   await expect(cards.getByRole("alert")).toHaveText(/タスクを取得できませんでした/);
   await expect(cards.locator(".todo-skeleton")).toHaveCount(0);

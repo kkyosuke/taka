@@ -48,7 +48,7 @@ async function returnPose(page: Page, ms: number) {
 
 test("初回送信中、着地後、返答間の飛行中に今の大きさと位置からオーブへ帰る", async ({ page }) => {
   await setup(page, "orb-chat-return");
-  await page.goto("/?orb-chat-return#tasks");
+  await page.goto("/app?orb-chat-return#tasks");
   await pauseQuestion(page);
   const dialog = page.locator(".from-orb");
   const orb = page.locator("nav .home-icon");
@@ -107,7 +107,7 @@ test("Todoの読み込み中に質問を閉じると中央の相棒へ戻り、�
     await route.continue();
   }, { times: 1 });
   try {
-    await page.goto("/?orb-loading-return#todo");
+    await page.goto("/app?orb-loading-return#todo");
     const stage = page.locator(".todo-flight-stage");
     await expect(stage).toHaveAttribute("data-phase", "orbit");
     await pauseQuestion(page);
@@ -133,7 +133,7 @@ test("Todoの読み込み中に質問を閉じると中央の相棒へ戻り、�
 test("長押しでオーブから1体が飛び出し、判断待ちを調べて元の一覧に戻る", async ({ page }) => {
   const { ask } = await setup(page, "orb-question");
   await ask("週末のお知らせを準備する");
-  await page.goto("/?orb-question#tasks");
+  await page.goto("/app?orb-question#tasks");
   await expect(page.locator("#badge")).toHaveText("1");
   const orb = page.locator("nav .home-icon");
   const dialog = page.locator(".hayate-ask");
@@ -169,7 +169,7 @@ test("長押しでオーブから1体が飛び出し、判断待ちを調べて�
 
 test("ドラッグは長押しにならず、動きを減らす設定でも質問できる", async ({ page }) => {
   await setup(page, "orb-drag");
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const orb = page.locator("nav .home-icon");
   const box = (await orb.boundingBox())!;
   await page.mouse.move(box.x + 36, box.y + 36);
@@ -194,7 +194,7 @@ test("ドラッグは長押しにならず、動きを減らす設定でも質�
 
 test("離陸はオーブの中心から始まり、入力欄の後に送信ボタンが現れる", async ({ page }) => {
   await setup(page, "orb-animation");
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const orb = page.locator("nav .home-icon");
   const box = (await orb.boundingBox())!;
   await pauseQuestion(page);
@@ -222,15 +222,15 @@ test("離陸はオーブの中心から始まり、入力欄の後に送信ボ�
 });
 
 test("Todoの長押しは上の1体から始まり、飛行途中のEscでも元へ戻る", async ({ page }) => {
-  const { ask } = await setup(page, "orb-upper-origin");
+  const { ask, origin } = await setup(page, "orb-upper-origin");
   const quiet = await page.request.patch("/api/tasks/notifications", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: { topic: "question", enabled: false },
   });
   expect(quiet.ok()).toBe(true);
   await ask("確認用のサンプル");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?orb-upper#todo");
+  await page.goto("/app?orb-upper#todo");
   const source = page.locator(".deck:not(.outgoing) .todo-perched-bird");
   await expect(source).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
@@ -296,7 +296,7 @@ test("Todoの長押しは上の1体から始まり、飛行途中のEscでも元
 
 test("返信0件でも上から往復し、見切れた位置や動きを減らす設定では無理に戻らない", async ({ page }) => {
   await setup(page, "orb-upper-empty");
-  await page.goto("/?orb-empty#todo");
+  await page.goto("/app?orb-empty#todo");
   const source = page.locator("#todo-greeting-replay .hayate-lift svg");
   const dialog = page.locator(".hayate-ask");
   const orb = page.locator("nav .home-icon");
@@ -356,7 +356,7 @@ test.describe("質問画面の空", () => {
   test("アカウントメニューから開いた空は入力を保って朝・昼・夕・夜に切り替わる", async ({ page }) => {
     const { ask } = await setup(page, "ask-sky");
     await ask("週末のお知らせを準備する");
-    await page.goto("/?ask-sky#tasks");
+    await page.goto("/app?ask-sky#tasks");
     await openHayateShortcut(page);
     const dialog = page.locator(".hayate-ask");
     const field = dialog.getByRole("textbox");
@@ -385,7 +385,7 @@ test.describe("質問画面の空", () => {
     await setup(page, "orb-sky");
     await page.clock.setFixedTime(new Date(Date.UTC(2026, 4, 1, 12)));
     await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark", sky:"rain"})));
-    await page.goto("/?orb-sky#tasks");
+    await page.goto("/app?orb-sky#tasks");
     const sky = page.locator("#mobile-sky");
     await expect(sky).toHaveAttribute("data-light", "night");
     await expect(sky).toHaveAttribute("data-weather", "rain");

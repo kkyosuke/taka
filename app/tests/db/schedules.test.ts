@@ -25,6 +25,7 @@ import {
 import {
   assignTask,
   boardSnapshot,
+  completeOwnTask,
   listTasks,
   saveRequest,
   recordEvent,
@@ -299,6 +300,8 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     boardId: "b",
     effectiveAt: new Date(0),
     changedBy: "a",
+    assigneeKind: "agent",
+    assigneeAgentId: null,
     enabled: true,
     projectId: null,
     title: "X",
@@ -312,6 +315,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     hour: 2,
     isoWeekday: null,
     monthDay: null,
+    weekdayMask: null,
   };
   const runs = (date: string, r: Revision) =>
     occurrences([r], dayStart(date), dayStart(date) + DAY);
@@ -556,4 +560,334 @@ test("定期予定の事前表示と保存は月末・31日・既存の版を同
   const next = await previewSchedule(db,owner,adjust,due);
   assert.deepEqual(next.nextRunAt,new Date("2024-03-31T07:15+09:00"));
   assert.deepEqual((await saveSchedule(db,actor,adjust,due)).nextRunAt,next.nextRunAt);
+});
+
+test("自分担当の定期予定はAI0件でも作成・編集でき、手動割当・完了済みを維持しAIの編集と工程を拒否する", async (t) => {
+  const { db, sqlite } = fixture(t);
+  // Create a clean board with zero active AI agents.
+  sqlite.exec(`
+    INSERT INTO user VALUES ('solo','solo@example.test');
+    INSERT INTO board VALUES ('solo-board','solo',0);
+    INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES ('solo-board','pro','premium',0);
+  `);
+  const solo = { boardId: "solo-board", userId: "solo" };
+  const owner = { boardId: "b", userId: "u" };
+  const otherOwner = { boardId: "other", userId: "v" };
+  const now = new Date(start + 10 * HOUR + 15 * 60_000);
+
+  // 0-AI-agent user can create an owner-assigned schedule and see clean sentinel-free output.
+  const soloPlan = await manageSchedule(db, solo, {
+    title: "自分の毎時チェック",
+    brief: { goal: "確認", work: "手作業で確認", done: "メモを残す" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 0 },
+    assignee: "owner",
+  }, now);
+  assert.equal(soloPlan.assignedToOwner, true);
+  assert.equal(soloPlan.assigneeAgentId, null);
+  assert.equal(soloPlan.createdBy, null);
+  const soloBoard = await boardSnapshot(db, solo);
+  assert.equal(soloBoard.agents.length, 0);
+  assert.equal(soloBoard.schedules.length, 1);
+  assert.equal(soloBoard.schedules[0].assignedToOwner, true);
+  assert.ok(soloBoard.tasks.length >= 13);
+  assert.ok(soloBoard.tasks.every((x) => x.assignedToOwner && x.assignedAgentId === null && x.assignedAgentName === null));
+
+  // Reject workflow.steps on owner-assigned schedule and invalid assignee combinations.
+  await assert.rejects(manageSchedule(db, owner, {
+    ...input,
+    assignee: "owner",
+    workflow: { overlap: "parallel", steps: ["子工程"], depends_on: [] },
+  }, now), { status: 400, message: /子タスク/ });
+  await assert.rejects(manageSchedule(db, owner, {
+    ...input,
+    assignee: "owner",
+    agentId: "a",
+  }, now), { status: 400 });
+
+  // Owner task cannot be referenced in workflow.depends_on.
+  const ownOneOff = await saveRequest(db, owner, {
+    requestId: crypto.randomUUID(),
+    title: "自分の単発タスク",
+    assignedToOwner: true,
+  });
+  await assert.rejects(manageSchedule(db, owner, {
+    ...input,
+    agentId: "a",
+    workflow: { overlap: "parallel", steps: [], depends_on: [ownOneOff.id] },
+  }, now), { status: 400 });
+
+  // Owner schedule with serial overlap: completing first occurrence unblocks the next one.
+  const serialPlan = await manageSchedule(db, owner, {
+    title: "順番にやる自分のタスク",
+    brief: { goal: "順次", work: "順番に確認", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 0 },
+    assignee: "owner",
+    workflow: { overlap: "serial", steps: [], depends_on: [] },
+  }, now);
+  const serialRuns = (await listTasks(db, owner, new URLSearchParams()))
+    .filter((x) => x.scheduleId === serialPlan.id)
+    .sort((x, y) => x.scheduledAt!.getTime() - y.scheduledAt!.getTime());
+  assert.equal(serialRuns[0].blockedBy.length, 0);
+  assert.deepEqual(serialRuns[1].blockedBy, [serialRuns[0].id]);
+  // AI cannot claim owner-assigned occurrence or edit owner-assigned schedule.
+  await assert.rejects(recordEvent(db, actor, serialRuns[0].id, "claim", {}), { status: 409 });
+  await assert.rejects(saveSchedule(db, actor, {
+    schedule_id: serialPlan.id,
+    version: serialPlan.version,
+    title: "AIからの改ざん",
+  }, new Date(now.getTime() + 1000)), { status: 403 });
+  await assert.rejects(manageSchedule(db, otherOwner, {
+    schedule_id: serialPlan.id,
+    version: serialPlan.version,
+    enabled: false,
+  }, new Date(now.getTime() + 1000)), { status: 404 });
+
+  // Completing run[0] via completeOwnTask unblocks run[1] and preserves run[0] on schedule edits/pause.
+  const completedRun = await completeOwnTask(db, owner, serialRuns[0].id, {
+    assignmentVersion: serialRuns[0].assignmentVersion,
+    message: "11時分を確認完了",
+  }, new Date(serialRuns[0].scheduledAt!.getTime() + 5 * 60_000));
+  assert.equal(completedRun.status, "completed");
+  assert.equal(completedRun.ownerCompletionNote, "11時分を確認完了");
+  assert.deepEqual((await detail(db, owner, serialRuns[1].id)).blockedBy, []);
+
+  // Renaming the owner schedule updates pending run[1] without overwriting completed run[0].
+  const renamed = await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: serialPlan.version,
+    title: "順番にやる自分のタスク（更新）",
+  }, new Date(now.getTime() + 1500));
+  assert.equal((await detail(db, owner, serialRuns[0].id)).title, "順番にやる自分のタスク");
+  assert.equal((await detail(db, owner, serialRuns[1].id)).title, "順番にやる自分のタスク（更新）");
+
+  // Manually override run[2] to agent 'c', then switch schedule from owner -> agent 'a':
+  // - run[0] (owner-completed) stays owner + completed
+  // - run[1] (untouched assignmentVersion=0) follows edit to agent 'a'
+  // - run[2] (manual override assignmentVersion=1) keeps agent 'c'
+  await assignTask(db, owner, serialRuns[2].id, {
+    assignedToOwner: false,
+    agentId: "c",
+    assignmentVersion: serialRuns[2].assignmentVersion,
+  });
+  const toAi = await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: renamed.version,
+    agentId: "a",
+  }, new Date(now.getTime() + 2000));
+  assert.equal(toAi.assignedToOwner, false);
+  assert.equal(toAi.assigneeAgentId, "a");
+  const r0After = await detail(db, owner, serialRuns[0].id);
+  const r1After = await detail(db, owner, serialRuns[1].id);
+  const r2After = await detail(db, owner, serialRuns[2].id);
+  assert.equal(r0After.assignedToOwner, true);
+  assert.equal(r0After.status, "completed");
+  assert.equal(r1After.assignedToOwner, false);
+  assert.equal(r1After.assignedAgentId, "a");
+  assert.equal(r2After.assignedToOwner, false);
+  assert.equal(r2After.assignedAgentId, "c");
+
+  // Switch back to owner -> run[1] becomes owner, run[2] keeps manual override 'c'.
+  const backToOwner = await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: toAi.version,
+    assignee: "owner",
+  }, new Date(now.getTime() + 3000));
+  assert.equal(backToOwner.assignedToOwner, true);
+  assert.equal((await detail(db, owner, serialRuns[1].id)).assignedToOwner, true);
+  assert.equal((await detail(db, owner, serialRuns[2].id)).assignedAgentId, "c");
+
+  // Pausing preserves owner-completed run in task list while hiding uncompleted future runs.
+  await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: backToOwner.version,
+    enabled: false,
+  }, new Date(now.getTime() + 4000));
+  const afterPause = await listTasks(db, owner, new URLSearchParams());
+  assert.ok(afterPause.some((x) => x.id === serialRuns[0].id && x.status === "completed"));
+  assert.ok(!afterPause.some((x) => x.id === serialRuns[1].id));
+
+  // AI-created schedule switched to owner by the board owner can no longer be edited by that AI.
+  const aiCreated = await saveSchedule(db, actor, { ...input, title: "AI作成予定の引き取り" }, new Date(now.getTime() + 5000));
+  const takenByOwner = await manageSchedule(db, owner, {
+    schedule_id: aiCreated.id,
+    version: aiCreated.version,
+    assignee: "owner",
+  }, new Date(now.getTime() + 6000));
+  await assert.rejects(saveSchedule(db, actor, {
+    schedule_id: aiCreated.id,
+    version: takenByOwner.version,
+    title: "元作成AIによる改ざん",
+  }, new Date(now.getTime() + 7000)), { status: 403 });
+
+  // DB CHECK constraint rejects invalid assignee_kind on schedule_revision.
+  assert.throws(() => sqlite.prepare(
+    `INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,assignee_kind)
+     VALUES (?, ?, 'b', 'a', 1, 'bad', '', 'Asia/Tokyo', 'hourly', 0, 'invalid')`,
+  ).run(serialPlan.id, now.getTime() + 8000));
+
+  // Combined: owner-assigned + weekdays (Mon-Fri) schedule creates owner tasks on workdays only.
+  const ownerWorkdays = await manageSchedule(db, owner, {
+    title: "平日の自分チェック",
+    brief: { goal: "平日確認", work: "稼働日に確認", done: "メモ記入" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [1, 2, 3, 4, 5] },
+    assignee: "owner",
+  }, new Date("2025-02-03T08:00:00+09:00"));
+  assert.equal(ownerWorkdays.assignedToOwner, true);
+  assert.equal(ownerWorkdays.rule.frequency, "weekdays");
+  assert.deepEqual(ownerWorkdays.rule.iso_weekdays, [1, 2, 3, 4, 5]);
+});
+
+test("平日と複数曜日指定の生成・次回計算・正規化重複排除・事前表示・DB制約を検証する", async (t) => {
+  const { db, sqlite, tasks } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  // 2025-02-03 is Monday in JST.
+  const monMorning = new Date("2025-02-03T08:00:00+09:00");
+  const base = { ...input, title: "平日チェック" };
+
+  // Default weekdays (omitted iso_weekdays) = Mon..Fri [1,2,3,4,5]
+  const workdays = await saveSchedule(db, actor, {
+    ...base,
+    rule: { frequency: "weekdays", hour: 9, minute: 0 },
+  }, monMorning);
+  assert.equal(workdays.rule.frequency, "weekdays");
+  assert.deepEqual(workdays.rule.iso_weekdays, [1, 2, 3, 4, 5]);
+  assert.deepEqual(workdays.nextRunAt, new Date("2025-02-03T09:00:00+09:00"));
+
+  // Duplicate detection regardless of day order or explicit Mon-Fri list
+  const dup = await saveSchedule(db, actor, {
+    ...base,
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [5, 3, 1, 4, 2] },
+  }, monMorning);
+  assert.equal(dup.id, workdays.id);
+  assert.equal("duplicate" in dup && dup.duplicate, true);
+
+  // Distinct weekday mask (Mon/Wed/Fri) creates a separate schedule
+  let mwf!: Awaited<ReturnType<typeof saveSchedule>>;
+  await assert.doesNotReject(async () => {
+    mwf = await saveSchedule(db, actor, {
+      ...base,
+      rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [5, 1, 3] },
+    }, monMorning);
+  });
+  assert.notEqual(mwf.id, workdays.id);
+  assert.equal(mwf.rule.frequency, "weekdays");
+  assert.deepEqual(mwf.rule.iso_weekdays, [1, 3, 5]);
+
+  // Weekend-only [6, 7] nextRun lookahead from Monday (> 3 days away!)
+  const weekendRule = { frequency: "weekdays" as const, hour: 10, minute: 30, iso_weekdays: [6, 7] };
+  const weekendPreview = await previewSchedule(db, owner, { rule: weekendRule, time_zone: "Asia/Tokyo" }, monMorning);
+  assert.deepEqual(weekendPreview.nextRunAt, new Date("2025-02-08T10:30:00+09:00"));
+  assert.equal(weekendPreview.skippedMonth, null);
+  const weekend = await saveSchedule(db, actor, { ...base, title: "週末巡回", rule: weekendRule }, monMorning);
+  assert.deepEqual(weekend.nextRunAt, weekendPreview.nextRunAt);
+
+  // Generate Tue..Sun and verify exact run days
+  for (const d of ["2025-02-04", "2025-02-05", "2025-02-06", "2025-02-07", "2025-02-08", "2025-02-09"]) {
+    await generateDay(db, d);
+  }
+  const all = await tasks();
+  const daysFor = (scheduleId: string) =>
+    all
+      .filter((x) => x.scheduleId === scheduleId)
+      .map((x) => jstDate(x.scheduledAt!))
+      .sort();
+  assert.deepEqual(daysFor(workdays.id), ["2025-02-03", "2025-02-04", "2025-02-05", "2025-02-06", "2025-02-07"]);
+  assert.deepEqual(daysFor(mwf.id), ["2025-02-03", "2025-02-05", "2025-02-07"]);
+  assert.deepEqual(daysFor(weekend.id), ["2025-02-08", "2025-02-09"]);
+
+  // Friday after 09:00 JST -> next workday is Monday 09:00 JST
+  const friAfternoon = new Date("2025-02-07T15:00:00+09:00");
+  const listed = await listSchedules(db, actor, true, friAfternoon);
+  assert.deepEqual(listed.find((x) => x.id === workdays.id)?.nextRunAt, new Date("2025-02-10T09:00:00+09:00"));
+
+  // Editing title without rule preserves weekdayMask
+  const renamed = await saveSchedule(db, actor, {
+    schedule_id: mwf.id, version: mwf.version, title: "月水金チェック",
+  }, new Date("2025-02-03T10:00:00+09:00"));
+  assert.equal(renamed.rule.frequency, "weekdays");
+  assert.deepEqual(renamed.rule.iso_weekdays, [1, 3, 5]);
+
+  // Canonicalization: 1 day -> weekly, 7 days -> daily, and dedup matches direct weekly/daily
+  let singleViaWeekdays!: Awaited<ReturnType<typeof saveSchedule>>;
+  await assert.doesNotReject(async () => {
+    singleViaWeekdays = await saveSchedule(db, actor, {
+      ...base, title: "正規化単一", rule: { frequency: "weekdays", hour: 8, minute: 0, iso_weekdays: [3] },
+    }, monMorning);
+  });
+  assert.equal(singleViaWeekdays.rule.frequency, "weekly");
+  assert.equal(singleViaWeekdays.rule.iso_weekday, 3);
+  const directWeekly = await saveSchedule(db, actor, {
+    ...base, title: "正規化単一", rule: { frequency: "weekly", hour: 8, minute: 0, iso_weekday: 3 },
+  }, monMorning);
+  assert.equal(directWeekly.id, singleViaWeekdays.id);
+  assert.equal("duplicate" in directWeekly && directWeekly.duplicate, true);
+
+  let allSevenViaWeekdays!: Awaited<ReturnType<typeof saveSchedule>>;
+  await assert.doesNotReject(async () => {
+    allSevenViaWeekdays = await saveSchedule(db, actor, {
+      ...base, title: "正規化毎日", rule: { frequency: "weekdays", hour: 8, minute: 0, iso_weekdays: [1, 2, 3, 4, 5, 6, 7] },
+    }, monMorning);
+  });
+  assert.equal(allSevenViaWeekdays.rule.frequency, "daily");
+  assert.equal(allSevenViaWeekdays.rule.iso_weekdays, undefined);
+  const directDaily = await saveSchedule(db, actor, {
+    ...base, title: "正規化毎日", rule: { frequency: "daily", hour: 8, minute: 0 },
+  }, monMorning);
+  assert.equal(directDaily.id, allSevenViaWeekdays.id);
+  assert.equal("duplicate" in directDaily && directDaily.duplicate, true);
+
+  // Switching from weekdays to monthly clears weekday_mask cleanly and vice versa
+  const toMonthly = await saveSchedule(db, actor, {
+    schedule_id: workdays.id, version: workdays.version,
+    rule: { frequency: "monthly", hour: 9, minute: 0, day_of_month: "last" },
+  }, new Date("2025-02-03T11:00:00+09:00"));
+  assert.equal(toMonthly.rule.frequency, "monthly");
+  assert.equal(toMonthly.rule.day_of_month, "last");
+  assert.equal(toMonthly.rule.iso_weekdays, undefined);
+
+  const backToWeekdays = await saveSchedule(db, actor, {
+    schedule_id: workdays.id, version: toMonthly.version,
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [2, 4] },
+  }, new Date("2025-02-03T12:00:00+09:00"));
+  assert.equal(backToWeekdays.rule.frequency, "weekdays");
+  assert.deepEqual(backToWeekdays.rule.iso_weekdays, [2, 4]);
+  assert.equal(backToWeekdays.rule.day_of_month, undefined);
+
+  // Preview rejects invalid weekday arrays
+  await assert.rejects(previewSchedule(db, owner, {
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [] }, time_zone: "Asia/Tokyo",
+  }, monMorning), { status: 400 });
+  await assert.rejects(previewSchedule(db, owner, {
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [1, 1] }, time_zone: "Asia/Tokyo",
+  }, monMorning), { status: 400 });
+
+  // DST spring-forward skips non-existent local wall time on Sunday 2025-03-09 in America/New_York
+  const dstRule = { frequency: "weekdays", hour: 2, minute: 30, iso_weekdays: [6, 7] } as const;
+  const dstPreview = await previewSchedule(db, owner, {
+    rule: dstRule, time_zone: "America/New_York",
+  }, new Date("2025-03-08T12:00:00-05:00"));
+  // Sun 2025-03-09 02:30 does not exist -> next run is Sat 2025-03-15 02:30 EDT (-04:00)
+  assert.deepEqual(dstPreview.nextRunAt, new Date("2025-03-15T02:30:00-04:00"));
+
+  // DB CHECK constraint revision_weekday_mask rejects invalid masks and cadence combinations
+  const badInsert = sqlite.prepare(
+    `INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,hour,iso_weekday,month_day,weekday_mask)
+     VALUES (?,?,?,?,1,'制約テスト','','Asia/Tokyo',?,?,?,?,?,?)`,
+  );
+  let ts = Date.parse("2026-01-01T00:00:00Z");
+  for (const [freq, hour, isoDay, monthDay, mask] of [
+    ["daily", 9, null, null, 0],     // empty mask
+    ["daily", 9, null, null, 1],     // single bit (should be weekly)
+    ["daily", 9, null, null, 64],    // single bit Sun
+    ["daily", 9, null, null, 127],   // all 7 bits (should be daily)
+    ["daily", 9, null, null, 128],   // out of range
+    ["daily", 9, null, 15, 31],      // mutually exclusive with month_day
+    ["weekly", 9, 1, null, 31],      // invalid with weekly
+    ["hourly", null, null, null, 31],// invalid with hourly
+  ] as const) {
+    assert.throws(() => badInsert.run(workdays.id, ++ts, "b", "a", freq, 0, hour, isoDay, monthDay, mask));
+  }
 });

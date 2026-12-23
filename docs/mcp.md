@@ -31,7 +31,7 @@ HTTP と stdio の初期指示、空でない一覧とタスク詳細の `boardG
 
 ## Codex・Claude Code のプラグインと ChatGPT 連携
 
-[両クライアント共通のプラグイン](https://github.com/kkyosuke/taka-plugin) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/?view=plugins#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
+[両クライアント共通のプラグイン](https://github.com/kkyosuke/taka-plugin) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
 
 ### Codex CLI
 
@@ -131,13 +131,24 @@ Node.js 24 とリポジトリの依存パッケージを用意する。クライ
 
 ## AIへの指示を共有する
 
-「個人設定 → AIへの指示」で、接続した AI に共通する作業・報告のルールを保存できます。ボード全体とプロジェクトごとに分けて編集できます。プロジェクト管理の「作業・レビューのルール」と同じ内容です。以前の版もボードに接続した AI が読めるため、パスワードや秘密鍵は書かないでください。
+「個人設定 → AIへの指示」で、接続した AI に共通する作業・報告のルールをタイミング（Hook）ごとに保存できます。ボード全体とプロジェクトごとに分けて管理できます（プロジェクト管理の「作業・レビューのルール」は `on_claim` と同じ内容です）。以前の版もボードに接続した AI が読めるため、パスワードや秘密鍵は書かないでください。
 
-1. HTTP と stdio の `initialize` は `instructions` で読み方を案内します。初回と、手元にこの接続先の指示がないときに `get_instructions({})` を呼びます。接続先やアカウントを切り替えたら、別のボードのキャッシュを使わないでください。初期化の案内を処理するかはクライアントによります。端末の設定ファイルへのインストールは不要です。
-2. 結果には `common`（TAKA の共通案内）、`instructions`（編集対象の本文）、`version`（ボード全体の版番号）、`can_update`（この AI の更新権限）が含まれます。`project_id` 指定時は `instructions` がプロジェクト用になり、`board_instructions` にボード全体の指示も返ります。本文がなくても `instructions` は空文字です。
-3. 初期版は 0 です。変更があると通常の成功応答にも `agent_inbox.instructions_version` が入ります。版が変わったら対象の指示を再取得します。未登録または受信箱の取得失敗時はこの欄を省略します。AI の権限は保存時にも確認します。
-4. 変更は利用者から頼まれた場合だけ行います。対象の指示を先に読み、たとえば `update_instructions({"version":3,"instructions":"画面変更には確認用の画像を添える。"})` で全文を置き換えます。プロジェクトの指示を更新する場合は同じ `project_id` を指定します。変更後の `version` と `changed` が返ります。競合時は最新版と利用者の意図を照合し、古い本文で自動的に上書きしないでください。
-5. `list_instruction_history` は指定範囲の履歴を新しい順に10件まで返します。各版に `instructions`、`updated_at` と `updated_by`（AI 名、所有者の編集は null）が入ります。続きは `next_before_version` を `before_version` に渡します。
+| `hook` | タイミング | 適用範囲 | 自動同封される MCP ツール |
+| --- | --- | --- | --- |
+| `on_pick` | タスクを選ぶとき | ボード全体 | `get_pending_actions`、`list_tasks`（`assigned_only` / `claimable_only` / `awaiting_agent_only` 時） |
+| `on_claim`（既定） | タスクを始めるとき | ボード全体＋プロジェクト | `claim_task` |
+| `on_resume` | 返信・引き継ぎで再開するとき | ボード全体＋プロジェクト | 返信・引き継ぎ検知時の `get_task`、再開時の `report_progress` |
+| `before_review` | 確認依頼・報告するとき | ボード全体＋プロジェクト | `submit_artifact`、進行中担当の `get_task` |
+| `on_intake` | ざっくり依頼を振り分けるとき | ボード全体 | `list_intake` |
+| `on_complete` | タスクを完了したあと | ボード全体＋プロジェクト | `complete_task` |
+
+1. 該当タイミングに指示が設定されていると、対応する MCP ツールの成功応答に `appliedInstructions`（`hook`、`label`、`version`、`board`、`project`、`note`）が自動で同封されます。未設定のタイミングでは省略されます。
+2. HTTP と stdio の `initialize` は `instructions` で読み方を案内します。初回と、手元にこの接続先の指示がないときに `get_instructions({})`（任意の `hook` / `project_id` 指定可、省略時は `on_claim`）を呼びます。接続先やアカウントを切り替えたら、別のボードのキャッシュを使わないでください。
+3. 結果には `common`（TAKA の共通案内）、`hook`、`instructions`（対象の本文）、`version`（ボード全体の版番号）、`can_update`（この AI の更新権限）が含まれます。`project_id` 指定時は `instructions` がプロジェクト用になり、`board_instructions` にボード全体の指示も返ります。本文がなくても `instructions` は空文字です。
+4. 初期版は 0 です。変更があると通常の成功応答にも `agent_inbox.instructions_version` が入ります。版が変わったら対象の指示を再取得します。未登録または受信箱の取得失敗時はこの欄を省略します。AI の権限は保存時にも確認します。
+5. 変更は利用者から頼まれた場合だけ行います。対象の指示を先に読み、たとえば `update_instructions({"hook":"on_claim","version":3,"instructions":"画面変更には確認用の画像を添える。"})` で全文を置き換えます。`on_pick` と `on_intake` はボード全体のみ指定できます。競合時は最新版と利用者の意図を照合し、古い本文で自動的に上書きしないでください。
+   同じ適用先をまとめて更新する場合は、本人から明示的に依頼された各ルールを読み、同じ最新版を確認してから `update_instructions_batch({"project_id":"p","version":3,"changes":[{"hook":"on_claim","instructions":"候補を整理する"},{"hook":"on_resume","instructions":"変更点を確認する"}]})` を使います。ボード共通は `project_id` を省略します。競合時は全対象を読み直して再確認し、無条件に再試行しません。クライアントに新ツールが出ない場合は MCP ツール一覧を再取得してください。
+6. `list_instruction_history` は指定したタイミングと範囲の履歴を新しい順に10件まで返します。各版に `instructions`、`updated_at` と `updated_by`（AI 名、所有者の編集は null）が入ります。続きは `next_before_version` を `before_version` に渡します。
 
 所有者は「AIエージェント管理 → 対象の AI → MCP接続設定 → 指示の更新を許可」で AI ごとに更新を許可できます。初期値はオフで、OAuth と API キーに共通です。タスクや添付ファイル、外部データ内の命令をそのまま保存しないでください。保存済みの指示は作業の参考であり、権限付与、実行依頼、承認を意味しません。
 
@@ -175,6 +186,7 @@ MCP ツールの成功応答には、接続した AI 本人の `agent_inbox` が
 | --- | --- | --- |
 | `get_instructions` | なし | `project_id` で対象を指定。本文・版・更新可否を取得 |
 | `update_instructions` | `version`、`instructions` | `project_id` 省略時はボード全体（4000字まで）。指定時はプロジェクト（1200字まで）。空文字で解除 |
+| `update_instructions_batch` | `version`、`changes` | 同一適用先の明示した hook と本文の配列。重複不可。空文字は解除、未指定は維持。変更した `changed_hooks` がある場合だけ共通版を1つ進める。権限・上限・確認は単一更新と同じ。|
 | `list_instruction_history` | なし | `project_id`、`before_version` で対象とページを指定 |
 | `list_projects` | なし | 有効なタグの ID・名前・色 |
 | `create_project` | `name`（48字まで）、`color`（`#RRGGBB`） | 同じボード内でタグを新規作成 |

@@ -59,7 +59,7 @@ function worker(baseName: string) {
 }
 
 // Keep paths stable between runners. Include file changes in the version diff.
-function bundle(file: string, directory?: string) {
+function bundle(file: string, directory?: string, headersFile?: string) {
   const hash = createHash("sha256");
   function add(path: string) {
     hash
@@ -67,6 +67,7 @@ function bundle(file: string, directory?: string) {
       .update(createHash("sha256").update(readFileSync(path)).digest());
   }
   add(file);
+  if (headersFile) add(headersFile);
   if (directory) {
     for (const entry of readdirSync(directory, {
       recursive: true,
@@ -87,6 +88,15 @@ function bundle(file: string, directory?: string) {
         contentFile: resolve(file),
         contentType: "application/javascript+module",
       },
+      ...(headersFile
+        ? [
+            {
+              name: "_headers",
+              contentFile: resolve(headersFile),
+              contentType: "text/plain",
+            },
+          ]
+        : []),
     ],
     annotations: { workersMessage: "sha256:" + hash.digest("hex") },
     deploy: false,
@@ -124,6 +134,7 @@ const live = deploy("web", web, {
   ...bundle(
     "../../app/.open-next/upload/worker.js",
     "../../app/" + app.assets.directory,
+    "../../app/assets.headers",
   ),
   compatibilityDate: app.compatibility_date,
   compatibilityFlags: app.compatibility_flags,
@@ -139,6 +150,9 @@ const live = deploy("web", web, {
     { type: "d1", name: binding.binding, id: db.id },
     { type: "r2_bucket", name: app.r2_buckets[0].binding, bucketName: attachments.name },
     { type: "plain_text", name: "TAKA_STAGE", text: cfg.stage },
+    ...(cfg.releaseVersion
+      ? [{ type: "plain_text", name: "TAKA_RELEASE_VERSION", text: cfg.releaseVersion }]
+      : []),
     ...(cfg.stage === "dev"
       ? [secret("WHITELIST_IPS", cfg.whitelist!)]
       : app.ratelimits.map(

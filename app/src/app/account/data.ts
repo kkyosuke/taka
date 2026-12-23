@@ -1,12 +1,15 @@
+import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { billingEnv, getAuth, getTaskDatabase } from "@/lib/auth";
 import { resolveBillingConfig } from "@/server/billing/config";
 import { getBoardBillingSummary } from "@/server/billing/service";
-import { consentHistory } from "@/server/legal";
+import { board } from "@/server/db/schema/board";
+import { userRestriction } from "@/server/db/schema/operations";
+import { consentHistoryQuery } from "@/server/legal";
 import { jstMonth, planList, resolveBoardPlan } from "@/server/plans/policy";
 import { boardPlanOverview } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
-import { getProfileIconRevision } from "@/server/profile-icon";
+import { profileIconRevisionQuery } from "@/server/profile-icon";
 import { TaskError } from "@/server/tasks/validation";
 
 // Both callers check the current session and consent before reading account data.
@@ -16,14 +19,35 @@ export async function accountData(user: {
   email: string;
 }) {
   const db = getTaskDatabase();
-  const [history, iconRevision] = await Promise.all([consentHistory(db, user.id), getProfileIconRevision(db, user.id)]);
-  const keys = await getAuth().api.listPasskeys({ headers: await headers() });
+  const requestHeaders = await headers();
+  const [[history, [iconRow], [blocked], [existingBoard]], keys] = await Promise.all([
+    db.batch([
+      consentHistoryQuery(db, user.id),
+      profileIconRevisionQuery(db, user.id),
+      db
+        .select({ userId: userRestriction.userId })
+        .from(userRestriction)
+        .where(eq(userRestriction.userId, user.id)),
+      db
+        .select({ boardId: board.id })
+        .from(board)
+        .where(eq(board.ownerId, user.id)),
+    ]),
+    getAuth().api.listPasskeys({ headers: requestHeaders }),
+  ]);
+  const iconRevision = iconRow?.revision ?? null;
   let boardId: string | undefined;
-  try {
-    boardId = (await resolveActor(db, null, async () => user.id)).boardId;
-  } catch (error) {
-    // A board restriction must not block access to account security settings.
-    if (!(error instanceof TaskError && error.status === 403)) throw error;
+  if (!blocked) {
+    if (existingBoard) {
+      boardId = existingBoard.boardId;
+    } else {
+      try {
+        boardId = (await resolveActor(db, null, async () => user.id)).boardId;
+      } catch (error) {
+        // A board restriction must not block access to account security settings.
+        if (!(error instanceof TaskError && error.status === 403)) throw error;
+      }
+    }
   }
   const env = billingEnv();
   const [overview, billing] = boardId

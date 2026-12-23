@@ -61,16 +61,22 @@ function audit(
     });
 }
 
-export async function identify(
+export function identifyQuery(db: TaskDatabase, id: string) {
+  return db
+    .select({ name: people.name, email: people.email, role: operator.role })
+    .from(people)
+    .leftJoin(operator, eq(operator.userId, people.id))
+    .where(and(eq(people.id, id), eligible(id)));
+}
+
+export async function resolveIdentify(
   db: TaskDatabase,
   id: string,
+  account: { name: string; email: string; role: Role | null } | undefined,
   bootstrap = "",
 ): Promise<Staff | undefined> {
-  const [account] = await db
-    .select({ name: people.name, email: people.email })
-    .from(people)
-    .where(and(eq(people.id, id), eligible(id)));
   if (!account) return;
+  if (account.role) return { id, name: account.name || "運営者", role: account.role };
   const lookup = async () => {
     const [row] = await db
       .select({ role: operator.role })
@@ -78,8 +84,6 @@ export async function identify(
       .where(eq(operator.userId, id));
     if (row) return { id, name: account.name || "運営者", role: row.role };
   };
-  const existing = await lookup();
-  if (existing) return existing;
   if (
     !bootstrap
       .split(",")
@@ -113,6 +117,15 @@ export async function identify(
     if (!isConflict(error)) throw error;
   }
   return lookup();
+}
+
+export async function identify(
+  db: TaskDatabase,
+  id: string,
+  bootstrap = "",
+): Promise<Staff | undefined> {
+  const [account] = await identifyQuery(db, id);
+  return resolveIdentify(db, id, account, bootstrap);
 }
 
 function isConflict(error: unknown): error is Error {

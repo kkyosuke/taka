@@ -13,16 +13,17 @@ async function setLater(task, until, button, dialog) {
   }
 }
 
+const laterDateFmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" });
+const laterDayFmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "numeric", day: "numeric" });
+const laterTimeFmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 function laterReturnTime(value) {
   const until = new Date(value);
-  const jst = { timeZone: "Asia/Tokyo" };
-  const date = new Intl.DateTimeFormat("ja-JP", { ...jst, month: "numeric", day: "numeric" });
-  const day = new Intl.DateTimeFormat("ja-JP", { ...jst, year: "numeric", month: "numeric", day: "numeric" });
-  const time = new Intl.DateTimeFormat("ja-JP", { ...jst, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const now = new Date();
-  const label = day.format(until) === day.format(now) ? "今日"
-    : day.format(until) === day.format(new Date(+now + 86400000)) ? "明日" : date.format(until);
-  return { iso: until.toISOString(), label: label + " " + time.format(until) };
+  const untilDay = laterDayFmt.format(until);
+  const label = untilDay === laterDayFmt.format(now) ? "今日"
+    : untilDay === laterDayFmt.format(new Date(+now + 86400000)) ? "明日" : laterDateFmt.format(until);
+  return { iso: until.toISOString(), label: label + " " + laterTimeFmt.format(until) };
 }
 
 function showLater(open) {
@@ -145,7 +146,7 @@ function laterDialog(task, trigger) {
 function bindLater(cards, visible) {
   for (const [i, card] of cards.querySelectorAll("article.card").entries()) {
     const task = visible[i];
-    if (!task) continue;
+    if (!task || task.ownerTodo) continue;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "later-trigger";

@@ -1,5 +1,5 @@
 import { devices, expect, test, type Locator } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 const cloudX = (clouds: Locator) => clouds.evaluate((el) => {
   const matrix = getComputedStyle(el).transform;
@@ -36,7 +36,7 @@ for (const width of [320, 390]) {
       await api("/" + item.id + "/questions", { version: 1, message: "確認してください。" });
 
       await page.clock.setFixedTime(new Date(2026, 0, 15, width === 390 ? 7 : 20));
-      await page.goto("/?shared-sky=initial#tasks");
+      await page.goto("/app?shared-sky=initial#tasks");
       const sky = page.locator("#mobile-sky");
       const clouds = sky.locator(".mobile-sky__clouds");
       const nav = page.getByRole("navigation", { name: "メイン" });
@@ -136,9 +136,9 @@ test("動きを減らす設定、直リンクの読み込みエラー、PCでは
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.237" });
-  await login(page, "sky-no-motion@example.test");
+  await loginByAPI(page.request, "sky-no-motion@example.test");
   await page.route("**/api/tasks/board", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
-  await page.goto("/?shared-sky=error#schedules");
+  await page.goto("/app?shared-sky=error#schedules");
   const sky = page.locator("#mobile-sky");
   const clouds = sky.locator(".mobile-sky__clouds");
   await expect(sky).toHaveAttribute("data-sky-slot", "schedules");

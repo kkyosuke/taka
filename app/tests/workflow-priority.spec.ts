@@ -5,7 +5,7 @@ test("緊急の質問を先頭にし、スキップは優先度にかかわら�
   const { ask } = await setup(page, "queue");
   await ask("記事の写真を確認");
   await ask("緊急のお知らせを確認", "urgent");
-  await page.reload();
+  await page.goto("/app");
   const title = page.locator("#cards .deck:not([inert]) h1");
   await expect(title).toHaveText("緊急のお知らせを確認");
   await capture(page, "priority");

@@ -1,12 +1,12 @@
 import { capture } from "./workflow";
 import { PNG } from "pngjs";
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.125" } });
 
 test("Todoから開いた完了一覧は要約だけを見せ、短い報告も長い報告も展開できる", async ({ page }) => {
-  await login(page, "todo-list-preview@example.test");
+  await loginByAPI(page.request, "todo-list-preview@example.test");
   const api = agentClient(page, (await registerAgent(page, "案内係")).token);
   const url = "https://example.test/review/map";
   const summary = "会場マップを更新しました。";
@@ -20,10 +20,11 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
     await api("/" + task.id + "/claim", {});
     await api("/" + task.id + "/complete", { version: 1, ...result });
   }
-  await page.goto("/?from-todo#todo");
+  await page.goto("/app?from-todo#todo");
+  await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
   const rows = page.locator('#list [data-board-stage="3"] .row');
-  await expect(rows.locator("[data-mobile-message-ready]")).toHaveCount(3);
   await page.getByRole("link", { name: "タスク一覧", exact: true }).click();
+  await expect(rows.locator("[data-mobile-message-ready]")).toHaveCount(3);
   const map = rows.filter({ hasText: "会場マップを更新" });
   await expect(map.locator(".mobile-task-excerpt")).toHaveText(summary);
   await expect(map.getByRole("link", { name: url })).toBeHidden();
@@ -54,7 +55,7 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
 
 test("スマホのタスク本文は1行に収まり、展開すると本来のリンクが使える", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
-  await login(page, "mobile-list-preview@example.test");
+  await loginByAPI(page.request, "mobile-list-preview@example.test");
   const agent = await registerAgent(page, "モバイル本文の確認 AI");
   const api = agentClient(page, agent.token);
   const paragraph = "スマホの一覧で長い段落の高さを確認します。".repeat(14);
@@ -66,8 +67,7 @@ test("スマホのタスク本文は1行に収まり、展開すると本来の�
     title: "短いタスク",
     description: "[資料](https://example.test/short)",
   }, 201);
-  await page.goto("/#tasks");
-  await page.reload();
+  await page.goto("/app#tasks");
   const card = page.locator("#list .row").filter({ has: page.getByRole("link", { name: "長い本文のタスク" }) });
   const toggle = card.getByText("本文を表示", { exact: true });
   const full = card.getByRole("link", { name: "関連資料" });
@@ -102,7 +102,7 @@ test("スマホのタスク本文は1行に収まり、展開すると本来の�
   await expect(page.locator("#w02").getByRole("link", { name: "関連資料" })).toBeVisible();
 
   await page.setViewportSize({ width: 1256, height: 820 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const desktop = page.locator("#board .card").filter({ has: page.getByRole("link", { name: "長い本文のタスク" }) });
   await expect(desktop.getByRole("link", { name: "関連資料" })).toBeVisible();
   await expect(desktop.locator("details")).toHaveCount(0);
@@ -132,7 +132,7 @@ test("右上で本文だけを開閉し、タイトルから同じプロジェ�
     await page.setViewportSize({width,height:844});
     await page.evaluate(small => localStorage.setItem("taka.display.v1",JSON.stringify(
       small ? {theme:"dark",textSize:"largest"} : {theme:"light"})),width===320);
-    await page.goto("/?compact="+width+"#tasks");
+    await page.goto("/app?compact="+width+"#tasks");
     const card = page.locator(width===1280 ? "#board .card" : "#list .row").filter({hasText:title});
     const link = card.getByRole("link",{name:title});
     await expect(link).toBeVisible();
@@ -168,7 +168,7 @@ test("右上で本文だけを開閉し、タイトルから同じプロジェ�
     await page.goBack();
     await expect(link).toBeVisible();
   }
-  await page.goto("/#tasks/"+plain.id);
+  await page.goto("/app#tasks/"+plain.id);
   await expect(page.locator("#w02 .w-info .project-label")).toHaveText("事務局");
   await expect(page.locator("#w02 .w-info .project-label img")).toHaveCount(0);
 });

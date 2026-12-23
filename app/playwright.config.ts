@@ -41,6 +41,9 @@ export default defineConfig({
         namedCurve: "prime256v1",
       }).privateKey.export({ format: "jwk" })),
       TAKA_ADMIN_EMAILS: "operator@example.test",
+      ...(process.env.TAKA_RELEASE_VERSION
+        ? { TAKA_RELEASE_VERSION: process.env.TAKA_RELEASE_VERSION }
+        : {}),
     },
   },
 });

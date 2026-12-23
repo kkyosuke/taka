@@ -1,7 +1,8 @@
 import { PNG } from "pngjs";
 import { chooseOption } from "./board-choice";
 import { expect, test, type Page } from "@playwright/test";
-import { capture, setup } from "./workflow";
+import { seedDisplay } from "./contrast";
+import { capture, setup, fetchUnconditional } from "./workflow";
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -41,9 +42,8 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
   await ask("お出かけの予定");
   await ask("写真の整理");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1",
-    JSON.stringify({ companion: "akane", theme: "light", sky: "off" })));
-  await page.goto("/?swipe=card#todo");
+  await seedDisplay(page, { companion: "akane", theme: "light", sky: "off" });
+  await page.goto("/app?swipe=card#todo");
   const nav = page.locator("nav");
   const input = page.locator("#cards .reply textarea").first();
   const title = page.locator("#cards .deck h1").first();
@@ -119,9 +119,8 @@ test("320pxの夜空と0件の相棒は短い引き・中断で元に戻り、�
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await setup(page, "swipe-empty-sky");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1",
-    JSON.stringify({ companion: "nagi", theme: "dark", sky: "off" })));
-  await page.goto("/?swipe=empty#schedules");
+  await seedDisplay(page, { companion: "nagi", theme: "dark", sky: "off" });
+  await page.goto("/app?swipe=empty#schedules");
   const sky = page.locator("#mobile-sky");
   await expect(sky).toHaveAttribute("data-light", "night");
   await expect(sky).toHaveAttribute("data-sky-ready", "");
@@ -152,7 +151,7 @@ test("320pxの夜空と0件の相棒は短い引き・中断で元に戻り、�
 test("本文と余白から下部5タブを順に往復でき、両端で折り返さない", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await setup(page, "swipe-round-trip");
-  await page.goto("/?swipe=roundtrip#tasks");
+  await page.goto("/app?swipe=roundtrip#tasks");
   const tabs = ["tasks", "create", "todo", "schedules", "notices"];
   await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-compact", "");
   const nav = page.locator("nav");
@@ -175,7 +174,7 @@ test("小さな横移動から追従し、往復中は追加のフォームを�
   const parent = await api("", { title: "来月の予定" }, 201);
   const dependency = await api("", { title: "資料の確認" }, 201);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/?swipe=track#todo");
+  await page.goto("/app?swipe=track#todo");
   const todo = page.locator("#page-todo");
   await expect(todo).toHaveAttribute("data-todo-compact", "");
   const y = await top(page, "todo");
@@ -221,9 +220,10 @@ test("小さな横移動から追従し、往復中は追加のフォームを�
 });
 
 test("横移動中に2本目の指が触れたらプレビューを閉じ、次の操作で再び動かせる", async ({ page }) => {
-  await setup(page, "swipe-multi-touch");
+  await setup(page, "swipe-multi-touch-" + test.info().repeatEachIndex);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/?swipe=pinch#todo");
+  await page.goto("/app?swipe=pinch#todo");
+  await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-compact", "");
   const y = await top(page, "todo");
   const cdp = await page.context().newCDPSession(page);
   const first = { id: 0, x: 290, y };
@@ -240,11 +240,46 @@ test("横移動中に2本目の指が触れたらプレビューを閉じ、次�
   await expect(page).toHaveURL(/#schedules$/);
 });
 
+test("初回読込の完了前に作成タブをプレビューしても、取得完了後にフォームを表示する", async ({ page }) => {
+  await setup(page, "swipe-create-hydrate-" + test.info().repeatEachIndex);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  let releaseBoard!: () => void;
+  const gate = new Promise<void>(resolve => { releaseBoard = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/app?swipe=hydrate#todo");
+    await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-loading", "");
+    const y = await top(page, "todo");
+    const loading = page.locator('#create-editor .board-load[role="status"]');
+    await finger(page, { x: 145, y }, 145, 0, async () => {
+      await expect(page.locator("#page-create")).toHaveAttribute("data-tab-swipe-neighbor", "");
+      await expect(loading).toBeVisible();
+    }, "touchCancel");
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(loading).toHaveCount(0);
+    await finger(page, { x: 145, y }, 145, 0, async () => {
+      await expect(page.locator("#page-create")).toHaveAttribute("data-tab-swipe-neighbor", "");
+      await expect(loading).toBeVisible({ timeout: 3000 });
+      await expect(page.locator("#create-editor form")).toHaveCount(0);
+      releaseBoard();
+      await expect(page.locator("#create-editor form")).toBeVisible({ timeout: 4000 });
+      await capture(page, "create-preview-hydrated-390", "allow");
+    });
+    await expect(page).toHaveURL(/#create$/);
+    await expect(page.locator("#create-editor form")).toBeVisible();
+  } finally {
+    releaseBoard();
+  }
+});
+
 test.describe("マウスでの操作", () => {
   test.use({ isMobile: false, hasTouch: false });
   test("狭いウィンドウでもマウスドラッグをタブ移動にしない", async ({ page }) => {
     await setup(page, "board-drag-desktop");
-    await page.goto("/?swipe=desktop#todo");
+    await page.goto("/app?swipe=desktop#todo");
     const y = await top(page, "todo");
     await page.mouse.move(195, y);
     await page.mouse.down();
@@ -269,7 +304,7 @@ test("Todoの初回取得中も定期へ移動でき、戻ると届いた確認�
   }, { times: 1 });
   const todo = page.locator("#page-todo");
   try {
-    await page.goto("/?swipe=loading#todo");
+    await page.goto("/app?swipe=loading#todo");
     await expect(todo).toHaveAttribute("data-todo-loading", "");
     await expect(page.locator(".todo-flight-stage")).toHaveCount(1);
     await finger(page, { x: 260, y: await top(page, "todo") }, -166, 0, async () => {
@@ -299,7 +334,7 @@ test("指を離さず左右に何度切り返しても、最初の方向に関�
   await page.emulateMedia({reducedMotion:"no-preference"});
   const session = await page.context().newCDPSession(page);
   for (const first of [-1, 1]) {
-    await page.goto("/?reverse="+first+"#todo");
+    await page.goto("/app?reverse="+first+"#todo");
     const todo = page.locator("#page-todo");
     await expect(todo).toBeVisible();
     // The empty Todo's flight destination exists only after the board has loaded.
@@ -331,7 +366,7 @@ test("指を離さず左右に何度切り返しても、最初の方向に関�
 test("移動中の画面をその位置でつかみ、連続で送っても通過したタブを開かない", async ({ page }) => {
   await setup(page, "swipe-continuous");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/?swipe=continuous#tasks");
+  await page.goto("/app?swipe=continuous#tasks");
   const list = page.locator("#page-tasks");
   await expect(list).toBeVisible();
   const y = 530;
@@ -405,7 +440,7 @@ test("移動中の画面をその位置でつかみ、連続で送っても通�
 test("追加画面が指について現れてから確定し、固定バーと履歴を保つ", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await setup(page, "adjacent-board-tab");
-  await page.goto("/?swipe=adjacent#tasks");
+  await page.goto("/app?swipe=adjacent#tasks");
   const list = page.locator("#page-tasks");
   const create = page.locator("#page-create");
   await expect(list).toBeVisible();
@@ -437,7 +472,7 @@ test("追加画面が指について現れてから確定し、固定バーと�
 
 test("作成フォームの編集中でない欄から左右に移動でき、タップと編集中の操作を保つ", async ({ page }) => {
   await setup(page, "swipe-create-fields");
-  await page.goto("/?swipe=fields#create");
+  await page.goto("/app?swipe=fields#create");
   const form = page.locator("#create-editor");
   const draft = form.locator("textarea");
   const project = form.getByRole("combobox", { name:"プロジェクト" });
@@ -468,7 +503,7 @@ test("作成フォームの編集中でない欄から左右に移動でき、�
 test("短い横操作と端からの操作、指の中断は移動しない。縦引きと動きを減らす設定を保つ", async ({ page }) => {
   await setup(page, "safe-board-tab");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/?swipe=safe#schedules");
+  await page.goto("/app?swipe=safe#schedules");
   const nav = page.getByRole("navigation", { name: "メイン" });
   await expect(nav.getByRole("link", { name: "定期タスク" })).toHaveAttribute("aria-current", "page");
   const y = await top(page, "schedules");
@@ -496,9 +531,9 @@ test("短い横操作と端からの操作、指の中断は移動しない。�
 });
 
 test("定期予定のカードを左右にスワイプでき、短い操作では移動せずタップは詳細を開く", async ({ page }) => {
-  const { agent } = await setup(page, "swipe-schedule-card-" + test.info().repeatEachIndex);
+  const { agent, origin } = await setup(page, "swipe-schedule-card-" + test.info().repeatEachIndex);
   const response = await page.request.post("/api/tasks/schedules", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: {
       title: "明日の予約を確認", agentId: agent.id, time_zone: "Asia/Tokyo",
       rule: { frequency: "daily", hour: 7, minute: 0 },
@@ -506,7 +541,7 @@ test("定期予定のカードを左右にスワイプでき、短い操作で�
     },
   });
   expect(response.ok()).toBe(true);
-  await page.goto("/?swipe=plan#schedules");
+  await page.goto("/app?swipe=plan#schedules");
   const card = page.locator("#plans a.plan-summary");
   await expect(card).toBeVisible();
   await card.tap();
@@ -543,7 +578,7 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
   const {api} = await setup(page, "swipe-day-timeline-" + test.info().repeatEachIndex);
   for (let i=1; i<=5; i++) await api("", {title:"会場のチェック " + i}, 201);
   await page.route("**/api/tasks/board",async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.schedules = data.tasks.map((task:{id:string;title:string;scheduleId:string;scheduledAt:string}, i:number) => {
       task.scheduleId = task.id;
@@ -553,7 +588,7 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
     await route.fulfill({response,json:data});
   });
   await page.setViewportSize({width:390,height:660});
-  await page.goto("/?motion=day#schedules");
+  await page.goto("/app?motion=day#schedules");
   await page.locator("#day-timeline summary").tap();
   const list = page.locator(".timeline-list");
   await expect(list).toBeVisible();
@@ -568,7 +603,7 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
 
 for (const width of [320, 390]) test("作成ボタン上から縦スクロールと横移動を使い分ける " + width, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
-  await setup(page, "create-control-" + width + "-" + test.info().repeatEachIndex);
+  await setup(page, "create-control-" + width + "-" + test.info().repeatEachIndex, { open: true });
   await page.locator('nav a[href="#create"]').tap();
   const form = page.locator("#create-editor");
   const links = form.locator(".task-links > summary");
@@ -663,9 +698,8 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
 for (const width of [320, 390]) test("返信待ち0件の「タスク一覧へ」は横に引くと隣タブに移動し、タップで一覧を開く " + width, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
   await setup(page, "empty-link-" + width + "-" + test.info().repeatEachIndex);
-  await page.evaluate(theme => localStorage.setItem("taka.display.v1", JSON.stringify({theme, sky:"off"})),
-    width === 320 ? "dark" : "light");
-  await page.goto("/?empty-link#todo");
+  await seedDisplay(page, { theme: width === 320 ? "dark" : "light", sky: "off" });
+  await page.goto("/app?empty-link#todo");
   const todo = page.locator("#page-todo[data-todo-compact]");
   const link = todo.getByRole("link", { name:"タスク一覧へ" });
   const html = page.locator("html");
@@ -733,7 +767,7 @@ for (const width of [320, 390]) test("返信待ち0件の「タスク一覧へ�
 test("高さが足りない0件Todoで一覧ボタンから縦にスクロールし、Enterで一覧を開く", async ({page}) => {
   await page.setViewportSize({width:390, height:360});
   await setup(page, "empty-link-scroll");
-  await page.goto("/?empty-scroll#todo");
+  await page.goto("/app?empty-scroll#todo");
   const link = page.locator("#todo-compact-actions").getByRole("link", {name:"タスク一覧へ"});
   await expect(link).toBeVisible();
   await link.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
@@ -749,17 +783,18 @@ test("高さが足りない0件Todoで一覧ボタンから縦にスクロール
   await expect(page).toHaveURL(/#tasks$/);
 });
 
-for (const [tab, width, destination, dx] of [
+for (const [tab, width, destination, dx, field] of [
   ["tasks", 390, "create", -125],
-  ["create", 320, "tasks", 110],
-] as const) test("共通の横移動とタップを使い分ける " + tab, async ({page}) => {
+  ["create", 320, "tasks", 110, "プロジェクト"],
+  ["create", 390, "tasks", 120, "担当"],
+] as const) test("共通の横移動とタップを使い分ける " + tab + (field ?? ""), async ({page}) => {
   await page.setViewportSize({width, height:780});
-  await setup(page, "common-swipe-" + tab);
-  await page.goto("/?common-swipe#" + tab);
+  await setup(page, "common-swipe-" + tab + width);
+  await page.goto("/app?common-swipe#" + tab);
   const panel = page.locator("#page-" + tab);
   const control = tab === "tasks"
     ? panel.getByRole("button", {name:/^絞り込み/})
-    : panel.getByRole("combobox", {name:"プロジェクト"});
+    : panel.getByRole("combobox", {name:field});
   const popup = page.getByRole(tab === "tasks" ? "dialog" : "listbox");
   await expect(control).toBeVisible();
   await control.scrollIntoViewIfNeeded();
@@ -799,7 +834,7 @@ for (const [tab, width, destination, dx] of [
 
 test("検索の変換中と横スクロールできる操作列ではタブが動かない", async ({page}) => {
   await setup(page, "swipe-search");
-  await page.goto("/?swipe-search#tasks");
+  await page.goto("/app?swipe-search#tasks");
   const bar = page.getByRole("group", {name:"タスクの検索と絞り込み"});
   const field = bar.getByRole("searchbox");
   await field.tap();

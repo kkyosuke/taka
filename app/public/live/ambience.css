@@ -111,11 +111,13 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
   }
   .precipitation { position:absolute; inset:0; }
   body:has(> #mobile-sky[data-weather=rain]) .precipitation {
+    inset:-270px 0 0 0;
     background:linear-gradient(108deg, transparent 47%, #ffffffad 48% 51%, transparent 52%) 0 0 / 24px 18px;
     mask:radial-gradient(ellipse 5px 10px,black 40%,transparent) 0 0 / 72px 54px,
       radial-gradient(ellipse 4px 9px,black 40%,transparent) 24px 36px / 120px 90px;
   }
   body:has(> #mobile-sky[data-weather=snow]) .precipitation {
+    inset:-132px 0 0 0;
     background:radial-gradient(circle, white 1.8px,transparent 2.7px) 0 0 / 58px 66px,
       radial-gradient(circle, white 1px,transparent 2px) 16px 20px / 87px 44px;
   }
@@ -159,6 +161,27 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .ask-data-info-panel { background:var(--surface); color:var(--bright); border-color:var(--edge); }
       & details p, & .hayate-answer small { color:var(--soft); }
       & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
+      & .hayate-ctx-chip:not(.hayate-ctx-history) {
+        --ctx-bg:#1d3560; --ctx-edge:#446db2; --ctx-ink:#e6f0ff;
+      }
+      & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=task] {
+        --ctx-bg:#123c36; --ctx-edge:#2d7d69; --ctx-ink:#d4fbea;
+      }
+      & .hayate-ctx-chip:not(.hayate-ctx-history) .hayate-ctx-meta { background:#2a487b; }
+      & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=task] .hayate-ctx-meta { background:#1c544b; }
+      & .hayate-ctx-chip button.hayate-ctx-remove:hover { background:#ffffff26; }
+      & .hayate-context-picker { background:var(--surface); color:var(--bright); border-color:var(--edge); }
+      & .hayate-ctx-picker-search { background:var(--field); border-color:var(--edge); color:var(--bright); }
+      & dialog.hayate-context-modal { background:#0f1f3a; color:var(--bright); color-scheme:dark; }
+      & .hayate-ctx-modal-head, & .hayate-ctx-modal-foot, & .hayate-ctx-card, & .hayate-ctx-hook-list {
+        background:var(--surface); border-color:var(--edge);
+      }
+      & .hayate-ctx-pre, & .hayate-ctx-event, & .hayate-ctx-tools code, & .hayate-ctx-modal-close {
+        background:var(--field); border-color:var(--edge); color:var(--bright);
+      }
+      & .hayate-ctx-meta-bar span { background:var(--surface); border-color:var(--edge); color:var(--soft); }
+      & .hayate-ctx-modal-done { background:#2760de; color:#fff; }
+      & .hayate-ctx-hook-state[data-configured=true] { background:#123c36; color:#a7f3d0; }
     }
     & > header, & nav, & #display-settings, & #cards .deck .card, & #overview,
     & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form,
@@ -218,6 +241,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #cards {
       & .cardtitle .project-label { background:#233f6b; }
       & .question :is(.ask-label, .ask-label time, .todo-question-toggle) { color:#ffda88; }
+      & .card-owner-todo .question { background:#16383b; color:#d8f8ee; }
+      & .card-owner-todo .question :is(.owner-todo-label, .owner-todo-label time, .todo-question-toggle) { color:#8be9ce; }
       & :is(.todo-context,.todo-downstream) { --line:var(--edge); }
       & :is(.todo-context summary,.todo-downstream a,.reports time) { color:var(--accent); }
       & .todo-context, & .reports li { color:var(--soft); }
@@ -226,6 +251,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & :is(#cards,#w02) .jiku-fence { color:var(--ink); }
     & #plans :is(.meta span:last-child, .plan-title svg, .schedule-description, .runs small),
     & #plans .runs time, & #plans .plan-agent small { color:var(--soft); }
+    & #plans .plan-agent-owner { color:var(--bright); }
     & #list .meta :is(time,.due), & #cards .due { color:var(--soft); }
     & .bar .brand img:last-child { filter:brightness(0) invert(1); }
     & nav :is(a, button), & #page-schedules .title time, & #reply-history,
@@ -300,6 +326,22 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .step-handle { color:var(--soft); }
       & .step-dragging { background:var(--header-shortcut-tint); outline-color:var(--accent); }
     }
+    & .plan-weekdays {
+      & .plan-weekdays-preset {
+        background:var(--header-shortcut-tint); color:var(--accent); border-color:var(--field-edge);
+      }
+      & .plan-weekdays-preset[aria-pressed="true"] {
+        background:var(--accent); color:#0d2144; border-color:var(--accent);
+      }
+      & .plan-weekday-chip {
+        background:var(--field); color:var(--bright); border-color:var(--field-edge);
+      }
+      & .plan-weekday-chip:has(input:checked) {
+        background:var(--header-shortcut-active); border-color:var(--accent); color:var(--bright);
+        box-shadow:inset 0 0 0 1px var(--accent);
+      }
+      & .plan-weekday-chip:has(input:focus-visible) { outline-color:var(--accent); }
+    }
     & .assignment-choice {
       border-color:var(--field-edge);
       &:hover, &:has(input:checked) { background:var(--header-shortcut-active); }
@@ -353,7 +395,6 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .detail-action-card :is(.detail-utility-head,.task-buttons,.work-buttons) :is(button,.attachment-choose,.detail-utility-icon) {
         background:transparent;
       }
-      & .detail-action-card .attachment-rules summary { color:var(--soft); }
       & .detail-action-card .work-status[data-paused] { color:#ffcc90; }
       & :is(.assignment-button,.detail-utility-action,.detail-utility-icon,
             .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label) {
@@ -382,11 +423,12 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 .todo-confetti i:nth-child(3n) { background:#4897ff; }
 .todo-confetti i:nth-child(3n+1) { background:#38cba7; }
 @media (max-width:800px) and (prefers-reduced-motion:no-preference) {
-  body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; }
-  body:has(> #mobile-sky[data-weather=rain]) .precipitation { animation:rainfall 1s linear infinite; }
+  body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; will-change:transform; }
+  body:has(> #mobile-sky[data-weather=rain]) .precipitation { animation:rainfall 1s linear infinite; will-change:transform; }
+  body:has(dialog:is(.hayate-ask,.image-editor)[open]) > #mobile-sky .precipitation { animation-play-state:paused; }
 }
-@keyframes snowfall { to { background-position:0 132px,16px 108px; } }
-@keyframes rainfall { to { mask-position:0 270px,24px 306px; } }
+@keyframes snowfall { to { transform:translate3d(0,132px,0); } }
+@keyframes rainfall { to { transform:translate3d(0,270px,0); } }
 
 #plans .plan-tools {
   display:flex; align-items:center; gap:8px; padding:0 16px 10px;

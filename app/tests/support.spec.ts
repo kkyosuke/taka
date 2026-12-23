@@ -11,7 +11,7 @@ test("ボードからの問い合わせは設定のヘッダーと昼夜の配�
   for (const [theme, width] of [["dark", 390], ["light", 320], ["light", 1280]] as const) {
     await page.setViewportSize({ width, height: 844 });
     await page.evaluate(theme => localStorage.setItem("taka.display.v1", JSON.stringify({ theme })), theme);
-    await page.goto("/?support=" + width + "#tasks");
+    await page.goto("/app?support=" + width + "#tasks");
     await page.locator("#profile").click();
     await page.getByRole("dialog", { name: "設定" }).getByRole("link", { name: "アカウント設定" }).click();
     const entry = page.getByRole("link", { name: "サポートに問い合わせ" });
@@ -65,7 +65,7 @@ test("以前のボード用リンクでも入力を初回読込で消さず、�
   }, { times: 1 });
   try {
     await page.goto("/account/support?from=board");
-    await expect(page).toHaveURL(/\/#support$/);
+    await expect(page).toHaveURL(/\/app#support$/);
     await page.getByLabel("件名").fill("読み込み中の質問");
   } finally {
     pending.resolve();
@@ -81,7 +81,7 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
   expect((await page.request.post("/api/support", {
     headers: { origin: baseURL! }, data: { id: randomUUID(), subject: "未認証", body: "入力" },
   })).status()).toBe(401);
-  expect((await page.request.get("/admin/support", { maxRedirects: 0 })).status()).toBe(307);
+  expect((await page.request.get("/_admin/support", { maxRedirects: 0 })).status()).toBe(307);
   await loginByAPI(page.request, "support-synthetic@example.test");
   await page.goto("/account");
   const agent = await registerAgent(page, "合成テスト");
@@ -115,12 +115,12 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
   await page.getByRole("button", { name: "問い合わせを送信" }).click();
   await expect(page.locator(".support-form").getByRole("status")).toContainText("受け付けました");
   await expect(page.getByLabel("件名")).toBeEmpty();
-  expect((await page.request.get("/admin/support")).status()).toBe(404);
+  expect((await page.request.get("/_admin/support")).status()).toBe(404);
   const operator = await browser.newPage({ baseURL, viewport: { width: 1280, height: 850 },
     extraHTTPHeaders: { "x-forwarded-for": "198.51.100.239" } });
   try {
     await loginByAPI(operator.request, "operator@example.test");
-    await operator.goto("/admin");
+    await operator.goto("/_admin");
     await operator.getByRole("link", { name: "お問い合わせ", exact: true }).click();
     await expect(operator.getByRole("heading", { name: "お問い合わせ管理" })).toBeVisible();
     await expect(operator.getByRole("link", { name: title })).toHaveCount(1);
@@ -152,7 +152,7 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
         data: { action: "add", email: "support-editor@example.test", role: "editor" },
       });
       expect(grant.status()).toBe(200);
-      expect((await editor.request.get("/admin/support")).status()).toBe(404);
+      expect((await editor.request.get("/_admin/support")).status()).toBe(404);
       expect((await editor.request.get(link.href)).status()).toBe(404);
       const params = new URLSearchParams({ section: "support-detail", sender: link.searchParams.get("sender")!, id: link.searchParams.get("id")! });
       expect((await editor.request.get("/api/admin?" + params)).status()).toBe(403);
@@ -162,7 +162,7 @@ test("スマホの問い合わせ再送と本人確認。PCの運営だけが一
       })).status()).toBe(403);
       const otherHistory = await editor.request.get("/account/support/history?id=" + params.get("id"));
       expect(await otherHistory.text()).not.toContain(replyText);
-      await editor.goto("/admin");
+      await editor.goto("/_admin");
       await expect(editor.getByRole("link", { name: "お問い合わせ", exact: true })).toHaveCount(0);
     } finally {
       await editor.close();

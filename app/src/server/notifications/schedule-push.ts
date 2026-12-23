@@ -23,6 +23,7 @@ export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: strin
     taskId: task.id, scheduledAt: task.scheduledAt,
     dueAt: sql<number>`${task.scheduledAt} + ${HOUR}`.as("remind_at"),
     boardId: task.boardId, userId: board.ownerId,
+    assignedToOwner: task.assignedToOwner,
   })
     .from(task)
     .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
@@ -40,6 +41,7 @@ function occurrences(db: TaskDatabase, now: number, taskId?: string) {
   return db.select({
     taskId: slot.taskId, dueAt: slot.dueAt, endpoint: sub.endpoint,
     boardId: slot.boardId, userId: slot.userId,
+    assignedToOwner: slot.assignedToOwner,
   })
     .from(slot)
     .innerJoin(sub, eq(sub.userId, slot.userId))
@@ -115,5 +117,7 @@ export async function takeScheduleNotice(db: TaskDatabase, actor: Actor, input: 
   const [taken] = await db.update(queue).set({ signalAt: null })
     .where(and(eq(queue.endpoint, endpoint), eq(queue.taskId, pending)))
     .returning({ taskId: queue.taskId });
-  return taken ?? { taskId: null };
+  if (!taken) return { taskId: null };
+  const [row] = await db.select({ assignedToOwner: task.assignedToOwner }).from(task).where(eq(task.id, taken.taskId));
+  return row?.assignedToOwner ? { taskId: taken.taskId, assignedToOwner: true as const } : taken;
 }

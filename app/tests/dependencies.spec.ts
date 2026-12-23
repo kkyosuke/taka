@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { capture, setup } from "./workflow";
-import { setDarkMode } from "./contrast";
-import { agentClient, login, registerAgent } from "./task-client";
+import { capture, setup, fetchUnconditional } from "./workflow";
+import { seedDisplay, setDarkMode } from "./contrast";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.116" } });
 
@@ -28,7 +28,7 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   // Simulate a prerequisite filtered from the board snapshot without inventing
   // details about why it is absent. The server's blockedBy is left intact.
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     await route.fulfill({
       response,
@@ -37,7 +37,7 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   });
 
   await page.setViewportSize({ width: 1366, height: 900 });
-  await page.goto("/?dependency-view=1#tasks");
+  await page.goto("/app?dependency-view=1#tasks");
   await page.getByRole("link", { name: "依存関係", exact: true }).click();
   const view = page.getByRole("region", { name: "タスクの依存関係" });
   await expect(view.getByRole("heading", { name: "タスクの依存関係" })).toBeFocused();
@@ -55,7 +55,7 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   await list.getByRole("link", { name: /公開準備/ }).click();
   await expect(view.locator(".df-node img")).toHaveCount(0);
   await expect(view.locator(".df-map")).toContainText("仕様を確定 <img src=x>");
-  await page.goto("/#dependencies");
+  await page.goto("/app#dependencies");
   await view.getByRole("button", { name: "段階別" }).click();
   const candidates = view.getByRole("region", { name: "今進められる先行タスク" });
   await expect(candidates.getByRole("link")).toHaveCount(1);
@@ -154,14 +154,13 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
   const release = await add("通知機能を公開する", copy, guide, send);
   // Model a future scheduled occurrence in the existing board snapshot.
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.tasks.find((t: { id: string }) => t.id === guide).scheduledAt = "2099-05-01T06:00:00Z";
     await route.fulfill({ response, json: data });
   });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
-  await page.goto("/#dependencies");
-  await page.reload();
+  await seedDisplay(page, { theme: "light" });
+  await page.goto("/app#dependencies");
   const view = page.locator("#page-dependencies");
   const panel = view.locator(".df-panel");
   const node = (title: string) => panel.locator(".df-node").filter({ hasText: title });
@@ -236,8 +235,8 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
 });
 
 test("タスク一覧はPCで操作を残し、スマホでは依存関係だけを見出しに表示する", async ({ page }) => {
-  await login(page, "task-list-actions@example.test");
-  await page.goto("/#tasks");
+  await loginByAPI(page.request, "task-list-actions@example.test");
+  await page.goto("/app#tasks");
   const dependency = page.getByRole("link", { name: "依存関係", exact: true });
   const request = page.getByRole("button", { name: "依頼する", exact: true });
   const editor = page.locator("#request-editor");
@@ -307,14 +306,13 @@ test("タスク一覧はPCで操作を残し、スマホでは依存関係だけ
 
 
 test("PCでタスク一覧をスクロールしても列の状態と件数が上部に残る", async ({ page }) => {
-  await login(page, "sticky-task-status@example.test");
+  await loginByAPI(page.request, "sticky-task-status@example.test");
   const agent = await registerAgent(page, "列見出しの確認 AI");
   const api = agentClient(page, agent.token);
   for (let i = 1; i <= 12; i++)
     await api("", { title: "スクロール確認 " + i }, 201);
 
-  await page.goto("/#tasks");
-  await page.reload();
+  await page.goto("/app#tasks");
   const first = page.locator("#board .column").first();
   const heading = first.getByRole("heading", { name: /未着手\s*12/ });
   const top = page.locator("body > header");

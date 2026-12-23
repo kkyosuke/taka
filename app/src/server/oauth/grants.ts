@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
-import { agent } from "../db/schema/board.ts";
+import { agent, board } from "../db/schema/board.ts";
 import { mcpGrant as grant } from "../db/schema/oauth.ts";
-import { activeAgent } from "../tasks/identity.ts";
+import { userRestriction } from "../db/schema/operations.ts";
+import { acceptedCountForOwner, isAcceptedCount } from "../legal.ts";
+import { activeAgent, type Actor } from "../tasks/identity.ts";
 import { TaskError } from "../tasks/validation.ts";
 import { equal, hash, random, sign, type authorization } from "./protocol.ts";
 
@@ -140,19 +142,90 @@ export async function revoke(
     );
 }
 
-export async function oauthActor(db: TaskDatabase, token: string) {
-  const now = new Date();
-  const [key] = await db
-    .update(grant)
-    .set({ lastUsedAt: now })
+const lastUsedThrottleMs = 60_000;
+
+export async function authenticateOAuth(
+  db: TaskDatabase,
+  token: string,
+  now = new Date(),
+): Promise<
+  | { accepted: false }
+  | { accepted: true; actor: Actor; touchLastUsed?: () => Promise<unknown> }
+> {
+  const accessHash = hash(token);
+  const [row] = await db
+    .select({
+      boardId: sql<string>`${board.id}`.as("board_id"),
+      agentId: sql<string>`${agent.id}`.as("agent_id"),
+      lastUsedAt: grant.lastUsedAt,
+      acceptedCount: acceptedCountForOwner(board.ownerId),
+    })
+    .from(grant)
+    .innerJoin(agent, eq(agent.id, grant.agentId))
+    .innerJoin(board, eq(board.id, agent.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
     .where(
       and(
-        eq(grant.accessHash, hash(token)),
+        eq(grant.accessHash, accessHash),
+        gt(grant.accessUntil, now),
+        gt(grant.expiresAt, now),
+        isNull(agent.disabledAt),
+        isNull(userRestriction.userId),
+      ),
+    );
+  if (!row) throw new TaskError(401, "認証が必要です。");
+  if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };
+  const needsTouch =
+    !row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs;
+  return {
+    accepted: true,
+    actor: { boardId: row.boardId, agentId: row.agentId },
+    ...(needsTouch
+      ? {
+          touchLastUsed: () =>
+            db
+              .update(grant)
+              .set({ lastUsedAt: now })
+              .where(
+                and(
+                  eq(grant.accessHash, accessHash),
+                  gt(grant.accessUntil, now),
+                  gt(grant.expiresAt, now),
+                ),
+              ),
+        }
+      : {}),
+  };
+}
+
+export async function oauthAgentId(db: TaskDatabase, token: string, now = new Date()) {
+  const accessHash = hash(token);
+  const [key] = await db
+    .select({ id: grant.agentId, lastUsedAt: grant.lastUsedAt })
+    .from(grant)
+    .where(
+      and(
+        eq(grant.accessHash, accessHash),
         gt(grant.accessUntil, now),
         gt(grant.expiresAt, now),
       ),
-    )
-    .returning({ id: grant.agentId });
-  if (key) return activeAgent(db, key.id);
-  throw new TaskError(401, "認証が必要です。");
+    );
+  if (!key) throw new TaskError(401, "認証が必要です。");
+  if (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= lastUsedThrottleMs) {
+    await db
+      .update(grant)
+      .set({ lastUsedAt: now })
+      .where(
+        and(
+          eq(grant.accessHash, accessHash),
+          gt(grant.accessUntil, now),
+          gt(grant.expiresAt, now),
+        ),
+      );
+  }
+  return key.id;
+}
+
+export async function oauthActor(db: TaskDatabase, token: string) {
+  return activeAgent(db, await oauthAgentId(db, token));
 }

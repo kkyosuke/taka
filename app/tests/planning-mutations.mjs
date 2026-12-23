@@ -1,5 +1,5 @@
 // Exercise service rules and D1 guards independently, without modifying the working tree.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const files = {
@@ -32,6 +32,7 @@ const files = {
   groups: "src/shared/hayate-groups.ts",
   tools: "src/server/tasks/hayate-tools.ts",
   images: "src/server/tasks/hayate-images.ts",
+  hayateContexts: "src/server/tasks/hayate-contexts.ts",
   metrics: "src/server/metrics.ts",
   activity: "src/server/tasks/activity.ts",
   inbox: "src/server/tasks/inbox.ts",
@@ -60,13 +61,40 @@ const files = {
   billingConfig: "src/server/billing/config.ts",
   stripeClient: "src/server/billing/stripe-client.ts",
   billingService: "src/server/billing/service.ts",
-  edge: "src/server/edge.ts",
   intakeRunner: "src/server/intake-runner/runner.ts",
+  seo: "src/shared/seo.ts",
+  robots: "src/app/robots.ts",
+  sitemap: "src/app/sitemap.ts",
+  siteHtml: "../docs/site/index.html",
   pushWorker: "public/push-sw.js",
   aiLimit: "src/server/ai-limit.ts",
   gateway: "src/server/intake-runner/gemini-gateway.ts",
   notFoundShared: "src/shared/not-found.ts",
   notFoundPage: "src/app/not-found.tsx",
+  serverErrorShared: "src/shared/server-error.ts",
+  serverErrorView: "src/app/error-view.tsx",
+  serverErrorPage: "src/app/error.tsx",
+  globalErrorPage: "src/app/global-error.tsx",
+  scheduleClock: "src/server/schedules/clock.ts",
+  weekdayMaskSql: "drizzle/0056_schedule_weekdays.sql",
+  routesShared: "src/shared/routes.ts",
+  appRoute: "src/app/app/route.ts",
+  adminRoute: "src/app/%5Fadmin/[[...section]]/route.ts",
+  edge: "src/server/edge.ts",
+  hayatePrompt: "src/server/tasks/hayate-prompt.ts",
+  domainMigrate: "scripts/domain.ts",
+  adminRead: "src/server/admin/read.ts",
+  intake: "src/server/tasks/intake.ts",
+  grants: "src/server/oauth/grants.ts",
+  forecast: "src/server/forecast.ts",
+  messageView: "public/live/message-view.js",
+  boardTabSwipe: "public/live/board-tab-swipe.js",
+  liveModel: "public/live/model.js",
+  assetsHeaders: "assets.headers",
+  nextConfig: "next.config.ts",
+  assetsScript: "scripts/assets.mjs",
+  launchImagesScript: "scripts/launch-images.mjs",
+  mockupApp: "../docs/mockups/app.js",
 };
 const cases = [
   ["billingConfig", 'if (anyStripeVar || env.TAKA_STAGE === "prd") {', 'if (anyStripeVar) {', "billing"],
@@ -76,12 +104,57 @@ const cases = [
   ["stripeClient", "Math.abs(nowSec - timestamp) > toleranceSec", "Math.abs(nowSec - timestamp) > toleranceSec + 10", "billing"],
   ["stripeClient", "actual.length === expected.length && timingSafeEqual(actual, expected)", "true", "billing"],
   ["stripeClient", "if (!isHttpsStripe && parsed.origin !== allowedOrigin) {", "if (false) {", "billing"],
+  ["billingService", 'target === "account" ? `${origin}/account` : `${origin}${appPath}`', 'target === "account" ? `${origin}/account` : `${origin}/`', "billing"],
   ["billingService", "isActiveStripeSubscription(existing.subscriptionStatus)", "false", "billing"],
   ["billingService", "if (priorBilling && eventCreated < priorBilling.lastEventCreated) {", "if (false) {", "billing"],
   ["billingService", "isActiveStripeSubscription(priorBilling.subscriptionStatus) &&\n    !isActiveStripeSubscription(subscription.status)", "false", "billing"],
   ["billingService", "if (target.ownerWithdrawn && isActiveStripeSubscription(effectiveStatus)) {", "if (false) {", "billing"],
   ["edge", '      path === "/api/billing/webhook")', '      false)', "edge"],
   ["edge", '  if (\n    method === "POST" &&\n    (path === "/api/internal/schedules" ||', '  if (\n    true &&\n    (path === "/api/internal/schedules" ||', "edge"],
+  ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
+  [
+    "domainMigrate",
+    'createHash("sha256").update(db.serialize()).digest("base64")',
+    '"constant"',
+    "domain-migrate",
+  ],
+  ["serverErrorShared", "/^[A-Za-z0-9_-]{1,64}$/", "/^[A-Za-z0-9_-]{1,100}$/", "server-error"],
+  ["serverErrorShared", 'typeof digest === "string" && safeDigestPattern.test(digest)', 'typeof digest === "string"', "server-error"],
+  ["serverErrorShared", 'code: "500",', 'code: "200",', "server-error"],
+  [
+    "serverErrorShared",
+    'href: "https://kyosuke.dev/about?service=taka#contact",',
+    'href: "https://kyosuke.dev/about#contact",',
+    "server-error",
+  ],
+  ["serverErrorPage", '<meta name="robots" content="noindex, nofollow" />', "", "server-error"],
+  ["serverErrorPage", "router.refresh();", "", "server-error"],
+  ["globalErrorPage", '<meta name="robots" content="noindex, nofollow" />', "", "server-error"],
+  ["globalErrorPage", 'import "./style.css";', "", "server-error"],
+  ["serverErrorView", 'src="/brand/mascot.svg"', 'src="/brand/missing.svg"', "server-error"],
+  ["edge", 'if (response.status >= 500) headers.set("X-Robots-Tag", "noindex, nofollow");', "", "edge"],
+  ["edge", '...(status >= 500 ? { "X-Robots-Tag": "noindex, nofollow" } : {}),', "", "edge"],
+  ["seo", 'siteOrigin = "https://taka.kyosuke.dev"', 'siteOrigin = "http://taka.kyosuke.dev"', "seo"],
+  ["seo", 'indexablePaths = ["/", "/terms", "/privacy"]', 'indexablePaths = ["/", "/terms"]', "seo"],
+  ["seo", "  appPath,", '  "/public",', "seo"],
+  ["seo", "  adminPath,", '  "/public-admin",', "seo"],
+  ["seo", "historicalVersion ? { robots: noIndexRobots } : {}", "{}", "seo"],
+  ["seo", "index: false,", "index: true,", "seo"],
+  ["robots", "disallow: [...disallowedPaths],", "disallow: [],", "seo"],
+  ["robots", "sitemap: `${siteOrigin}/sitemap.xml`,", "sitemap: undefined,", "seo"],
+  ["sitemap", 'path === "/" ? 1 : 0.4', "0.4", "seo"],
+  ["siteHtml", '<link rel="canonical" href="https://taka.kyosuke.dev/" />', "", "seo"],
+  ["siteHtml", '<meta property="og:image" content="https://taka.kyosuke.dev/ogp.png" />', "", "seo"],
+  ["routesShared", '/^\\/_admin(?:\\/(?:users|announcements|operators|logs|support))?$/', '/^\\/admin(?:\\/(?:users|announcements|operators|logs|support))?$/', "routes"],
+  ["routesShared", 'typeof next === "string" && adminSectionPattern.test(next)', "true", "routes"],
+  ["routesShared", "if (!startup) return appPath;", 'if (!startup) return "/";', "routes"],
+  ["routesShared", "|notifications|", "|", "routes"],
+  ["appRoute", '"X-Robots-Tag": "noindex, nofollow",', "", "routes"],
+  ["adminRoute", '"X-Robots-Tag": "noindex, nofollow",', "", "routes"],
+  ["edge", 'path === "/app" ? "(self)" : "()"', 'path === "/" ? "(self)" : "()"', "edge"],
+  ["pushWorker", 'news ? "/#news" : "/app?launch=home" + hash', 'news ? "/app#news" : "/app?launch=home" + hash', "push-sw"],
+  ["delivery", 'options.origin + "/app#notifications"', 'options.origin + "/#notifications"', "notifications"],
+  ["delivery", 'options.origin + "/app#tasks/"', 'options.origin + "/#tasks/"', "notifications"],
   ["notFoundShared", "index: false,", "index: true,", "not-found"],
   ["notFoundShared", "follow: false,", "follow: true,", "not-found"],
   ["notFoundShared", 'href: "/",', 'href: "/404",', "not-found"],
@@ -128,6 +201,8 @@ const cases = [
   ["diagnostic", "if (!quota.ok) {", "if (false) {", "plan"],
   ["diagnostic", "await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});", "", "plan"],
   ["intakeRunner", "if (!quota.ok) {", "if (false) {", "plan"],
+  ["instructions", "current.version !== version) throw stale()", "false) throw stale()", "instructions"],
+  ["instructions", "if (current.instructions !== change.instructions)", "if (true)", "instructions"],
   ["instructions", "eq(agent.manageInstructions, true)", "undefined", "instructions"],
   ["instructions", "eq(project.boardId, boardId), eq(project.id, projectId)", "undefined, eq(project.id, projectId)", "instructions"],
   ["instructions", "changes() = 1", "1 = 1", "instructions"],
@@ -136,6 +211,13 @@ const cases = [
   ["instructions", "}) = ${version}`", "}) >= ${version}`", "instructions"],
   ["instructions", "rows[9].version", "rows[8].version", "instructions"],
   ["instructions", "lt(revision.version, before_version)", "undefined", "instructions"],
+  ["instructions", "eq(revision.hook, hook),", "undefined,", "instructions"],
+  ["instructions", "and hook = 'on_claim'", "", "instructions"],
+  ["instructions", "CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END", "1", "instructions"],
+  ["instructions", "CASE WHEN ${validProject} THEN coalesce((${latest(scopedProjectId)}), '') ELSE '' END", "coalesce((${latest(scopedProjectId)}), '')", "instructions"],
+  ["instructions", "if (!row || (!row.board && !row.project)) return undefined;", "if (!row) return undefined;", "instructions"],
+  ["instructions", "projectId === undefined && target?.taskId && isProjectSupportedHook(hook)", "false", "instructions"],
+  ["instructions", 'if (project_id && hook === "on_claim")', 'if (project_id)', "instructions"],
   ["githubReviews", 'pr.state !== "OPEN"', 'false', "github-reviews"],
   ["githubReviews", 'r.requestedReviewer?.databaseId === account', 'true', "github-reviews"],
   ["githubReviews", 'title !== item.title', 'false', "github-reviews"],
@@ -158,9 +240,20 @@ const cases = [
   ["githubConnection", ".from(links).where(eq(links.userId, userId))", ".from(links)", "github-connection"],
   ["schedules", "nextRun([...revisions,draft],now)", "nextRun([draft],now)", "schedules"],
   ["schedules", "skippedMonth:skippedMonth(draft,now,nextRunAt)", "skippedMonth:null", "schedules"],
+  ["schedules", "AND latest.weekday_mask IS ${r.weekdayMask}", "AND 1 = 1", "schedules"],
+  ["schedules", "if (mask === ALL_WEEKDAYS_MASK)", "if (false)", "schedules"],
+  ["schedules", "if ((mask & (mask - 1)) === 0)", "if (false)", "schedules"],
+  ["scheduleClock", "if (r.weekdayMask !== null && (r.weekdayMask & (1 << (date.dayOfWeek - 1))) === 0) continue;", "", "schedules"],
+  ["scheduleClock", ": last.weekdayMask !== null ? 16 * DAY", ": last.weekdayMask !== null ? 3 * DAY", "schedules"],
+  ["weekdayMaskSql", "AND (weekday_mask & (weekday_mask - 1)) <> 0", "AND 1 = 1", "schedules"],
+  ["weekdayMaskSql", "AND month_day IS NULL", "AND 1 = 1", "schedules"],
+  ["weekdayMaskSql", "BETWEEN 1 AND 126", "BETWEEN 0 AND 127", "schedules"],
   ["notices", "if (input.read === false)", "if (false)", "schema"],
   ["chat", "Math.min(44, Math.max(0, space))", "44", "hayate"],
   ["chat", "if (distance <= 0) return [];", "if (distance < 0) return [];", "hayate"],
+  ["hayatePrompt", "item.tier === tier", "true", "hayate-tools"],
+  ["hayatePrompt", 'item.projectSupported ? "" : "（ボード全体のみ）"', '""', "hayate-tools"],
+  ["hayatePrompt", "ハヤテはコンテキストで添付されていない保存済みの指示本文を自律的には読めず直接変更もできないため", "ハヤテは保存済みの指示本文を直接変更できるため", "hayate-tools"],
   ["noteEditor", "0x2460 + index", "0x2460", "image-notes"],
   ["noteEditor", "!owned.has(i)", "true", "image-notes"],
   ["noteEditor", "rows.filter(identical).length < previous.filter(identical).length", "false", "image-notes"],
@@ -239,10 +332,18 @@ const cases = [
   ["diagnostic", 'if (!tools.allows("ask_user")) return;', '', "hayate-tools"],
   ["diagnostic", 'compress ? summaryPrefix : tools.prefix', 'tools.prefix', "hayate-tools"],
   ["report", 'sample.cached > 0', 'sample.cached >= 0', "ai-eval"],
-  ["diagnostic", 'userText(question, focus), ...images', 'userText(question, focus)', "hayate-tools"],
+  ["diagnostic", 'userText(question, focus, true), ...images', 'userText(question, focus, true)', "hayate-tools"],
   ["diagnostic", 'userText(turn.question)', 'userText(question)', "hayate-tools"],
   ["diagnostic", 'policies.some(p => !p.acceptedAt)', 'false', "hayate-tools"],
   ["diagnostic", 'answer: tool.message, view', 'view', "hayate-tools"],
+  ["diagnostic", '(input.images !== undefined || input.contexts !== undefined) && input.boardId !== actor.boardId', 'input.images !== undefined && input.boardId !== actor.boardId', "hayate-contexts"],
+  ["diagnostic", 'value(input.question, 10000, input.images !== undefined || input.contexts !== undefined)', 'value(input.question, 10000, input.images !== undefined)', "hayate-contexts"],
+  ["diagnostic", 'includeAttached && attachedContexts.length', 'attachedContexts.length', "hayate-contexts"],
+  ["hayateContexts", 'raw.length === 0 || raw.length > maxHayateContexts', 'raw.length > maxHayateContexts', "hayate-contexts"],
+  ["hayateContexts", 'if (seen.has(key)) bad();', '', "hayate-contexts"],
+  ["hayateContexts", 'if (projectId && !isProjectSupportedHook(record.hook)) bad();', '', "hayate-contexts"],
+  ["hayateContexts", 'Boolean(ref.projectId && item.project_supported)', 'Boolean(ref.projectId)', "hayate-contexts"],
+  ["hayateContexts", 'if (!match) missing();', 'if (!match) continue;', "hayate-contexts"],
   ["images", 'raw.length > maxImages', 'false', "hayate-tools"],
   ["images", 'fields(image, "mimeType", "data");', '', "hayate-tools"],
   ["diagnostic", 'if (input.consent !== true)', 'if (false)', "tasks"],
@@ -305,42 +406,400 @@ const cases = [
     'channelEnabled(db, slot.userId, "email", "schedule_overdue")',
     "schedule-email",
   ],
+  ["service", 'if (kind === "claim" && current.assignedToOwner)', 'if (false && current.assignedToOwner)', "tasks"],
+  ["service", 'if (!current.assignedToOwner)', 'if (false)', "tasks"],
+  ["service", 'if (!actor.userId) forbidden();\n  fields(input, "assignmentVersion", "message");', 'fields(input, "assignmentVersion", "message");', "tasks"],
+  ["service", 'if (current.blockedBy.length)\n    throw new TaskError(409, "先行タスクの完了を待ってください。");', 'if (false)\n    throw new TaskError(409, "先行タスクの完了を待ってください。");', "tasks"],
+  ["service", 'if (assignedToOwner && assignedAgentId !== null)', 'if (false)', "tasks"],
+  ["service", 'if (assignedToOwner && input.intake)', 'if (false)', "tasks"],
+  ["schedules", 'prior?.assigneeKind === "owner"', 'false', "schedules"],
+  ["schedules", 'if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)', 'if (false && effectiveWorkflow?.steps.length)', "schedules"],
+  ["schedules", 'isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),', 'isNull(task.cancelledAt), isNull(task.parentId),', "schedules"],
+  ["schedules", 'assignedToOwner: sql`CASE WHEN ${task.assignmentVersion} = 0 THEN ${targetOwner ? 1 : 0} ELSE ${task.assignedToOwner} END`,', 'assignedToOwner: sql`${targetOwner ? 1 : 0}`,', "schedules"],
+  ["schedules", 'isNull(task.ownerCompletedAt),\n          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,', 'sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,', "schedules"],
+  ["queries", 'isNull(task.ownerCompletedAt),', 'undefined,', "push"],
+  ["queries", 'AND pt.owner_completed_at IS NULL', 'AND 1 = 1', "push"],
+  ["delivery", 'const headline = recipient.assignedToOwner', 'const headline = false', "schedule-email"],
+  ["reminder", 'return row?.assignedToOwner ? { taskId: taken.taskId, assignedToOwner: true as const } : taken;', 'return taken;', "push"],
+  ["pushWorker", 'body: assignedToOwner === true', 'body: false', "push-sw"],
+  ["reasons", 'if (t.assignedToOwner) return [', 'if (false) return [', "reasons"],
+  ["service", "sql`b.task_id = ${id}`", "sql`b.task_id = ${task.id}`", "query-performance"],
+  [
+    "service",
+    "AND b.task_id IN (SELECT id FROM task WHERE board_id = ${actor.boardId} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))",
+    "",
+    "query-performance",
+  ],
+  ["service", "sql`${taskEvent.kind} = 'reply'`", 'eq(taskEvent.kind, "reply")', "query-performance"],
+  ["queries", "readyCandidate(now, scope)", "readyCandidate(now)", "query-performance"],
+  [
+    "notices",
+    "AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE board_id = ${boardId} AND at >= ${from.getTime()} AND at <= ${now.getTime()})",
+    "",
+    "query-performance",
+  ],
+  [
+    "inbox",
+    "sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND e.kind = 'complete')`",
+    "sql`1 = 1`",
+    "query-performance",
+  ],
+  [
+    "health",
+    "sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`",
+    "sql`1 = 1`",
+    "query-performance",
+  ],
+  [
+    "adminRead",
+    ".orderBy(desc(systemLog.occurredAt), desc(systemLog.id))\n      .limit(size)",
+    ".orderBy(desc(systemLog.occurredAt), asc(systemLog.id))\n      .limit(size)",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "if (!isAccepted(consentRows)) return { accepted: false };",
+    "if (false) return { accepted: false };",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "if (!identity) unauthorized();",
+    "if (false) unauthorized();",
+    "query-performance",
+  ],
+  [
+    "hayateContexts",
+    "listTasksQuery(db, actor, new URLSearchParams(), ref.taskId, true, false, now)",
+    "listTasksQuery(db, actor, new URLSearchParams(), undefined, true, false, now)",
+    "query-performance",
+  ],
+  [
+    "schedules",
+    "if (found.length !== prerequisites.length)",
+    "if (found.length === 0)",
+    "query-performance",
+  ],
+  [
+    "intake",
+    "if (checked.some((rows) => !rows.length)) missing();",
+    "if (checked.every((rows) => !rows.length)) missing();",
+    "query-performance",
+  ],
+  [
+    "attachments",
+    "if (cursor !== null && !validAttachmentId.test(cursor)) {\n    await verifyTask(db, actor, taskId);\n    bad();\n  }",
+    "if (cursor !== null && !validAttachmentId.test(cursor)) bad();",
+    "query-performance",
+  ],
+  [
+    "monitor",
+    'if (account.role) return { id, name: account.name || "運営者", role: account.role };',
+    "",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };",
+    "if (false) return { accepted: false };",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs",
+    "true",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs",
+    "now.getTime() - row.lastUsedAt.getTime() > lastUsedThrottleMs",
+    "query-performance",
+  ],
+  [
+    "grants",
+    "if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };",
+    "if (false) return { accepted: false };",
+    "query-performance",
+  ],
+  [
+    "grants",
+    "!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs",
+    "true",
+    "query-performance",
+  ],
+  [
+    "forecast",
+    "if (cached && cached.expiresAt > now.getTime()) return cached.value;",
+    "if (cached) return cached.value;",
+    "forecast",
+  ],
+  [
+    "alerts",
+    "if (!includeList) return { at:now, jobs, incidents:[] as Incident[] };",
+    "if (false) return { at:now, jobs, incidents:[] as Incident[] };",
+    "monitor",
+  ],
+  [
+    "push",
+    "if (!tokenPromise) {",
+    "if (true) {",
+    "push",
+  ],
+  [
+    "attachments",
+    "if (retryId === null && policyMismatch)",
+    "if (false)",
+    "attachments",
+  ],
+  [
+    "messageView",
+    "if (!values.some(needsRichMessage)) return escapePlainHtml;",
+    "if (false) return escapePlainHtml;",
+    "frontend-performance",
+  ],
+  [
+    "messageView",
+    "const richMessagePattern = /https?:\\/\\/|\\[[^\\]]*\\]\\(|`{3,}|~{3,}|\\\\[!\"#$%&'()*+,\\-./:;<=>?@[\\\\\\]^_`{|}~]/i;",
+    "const richMessagePattern = /https?:\\/\\//i;",
+    "frontend-performance",
+  ],
+  [
+    "boardTabSwipe",
+    "attachFlingGuard();",
+    "",
+    "frontend-performance",
+  ],
+  [
+    "boardTabSwipe",
+    "function release(state, velocity) {\n    detachFlingGuard();",
+    "function release(state, velocity) {",
+    "frontend-performance",
+  ],
+  [
+    "liveModel",
+    "if (useEtag && lastBoardEtag && data) headers[\"If-None-Match\"] = lastBoardEtag;",
+    "if (lastBoardEtag && data) headers[\"If-None-Match\"] = lastBoardEtag;",
+    "frontend-performance",
+  ],
+  [
+    "liveModel",
+    "if (response.status === 304) {",
+    "if (false) {",
+    "frontend-performance",
+  ],
+  [
+    "liveModel",
+    "({ lastPatrolAt: _p, lastUsedAt: _u, oauthUsedAt: _o, lastSeenAt: _s, ...stable }) => stable",
+    "({ lastPatrolAt: _p, ...stable }) => stable",
+    "frontend-performance",
+  ],
+  ["liveModel", "if (preflight) {", "if (false) {", "frontend-performance"],
+  ["liveModel", "if (preflight) delete window.__takaBoardPreflight;", "", "frontend-performance"],
+  [
+    "assetsHeaders",
+    "Cache-Control: public, max-age=31536000, immutable",
+    "Cache-Control: no-store",
+    "frontend-performance",
+  ],
+  [
+    "assetsHeaders",
+    "/live/bundles/*\n  ! Cache-Control",
+    "/live/bundles/*",
+    "frontend-performance",
+  ],
+  [
+    "assetsHeaders",
+    "Cache-Control: no-cache, must-revalidate",
+    "Cache-Control: public, max-age=31536000",
+    "frontend-performance",
+  ],
+  [
+    "nextConfig",
+    'value: "public, max-age=31536000, immutable"',
+    'value: "no-store"',
+    "frontend-performance",
+  ],
+  [
+    "assetsScript",
+    '`<head><script src="${preflightBundle}"></script>`',
+    '"<head>"',
+    "frontend-performance",
+  ],
+  [
+    "appRoute",
+    '"<!-- pwa-startup-slot -->",',
+    '"<!-- missing-slot -->",',
+    "frontend-performance",
+  ],
+  [
+    "launchImagesScript",
+    "compressionLevel: 9, adaptiveFiltering: true",
+    "compressionLevel: 0, adaptiveFiltering: false",
+    "frontend-performance",
+  ],
+  [
+    "mockupApp",
+    'typeof hayateReaction === "function"',
+    "true",
+    "frontend-performance",
+  ],
+  [
+    "chat",
+    'if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function")',
+    "if (false)",
+    "frontend-performance",
+  ],
 ];
-const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
-const dir = join(temp, "app");
-function run(tests) {
-  return spawnSync(
-    process.execPath,
-    ["--test", ...tests.map((name) => "tests/db/" + name + ".test.ts")],
-    { cwd: dir, encoding: "utf8", timeout: tests.length > 1 ? 180000 : 60000 },
-  );
+const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
+const workerCount = Math.max(
+  1,
+  Math.min(
+    cases.length,
+    Number.isInteger(requestedWorkers) && requestedWorkers > 0
+      ? requestedWorkers
+      : Math.min(availableParallelism(), 8),
+  ),
+);
+
+function run(dir, tests) {
+  return new Promise((done) => {
+    const args = tests.length === 1
+      ? ["--test", "--test-isolation=none", "tests/db/" + tests[0] + ".test.ts"]
+      : ["--test", ...tests.map((name) => "tests/db/" + name + ".test.ts")];
+    const child = spawn(
+      process.execPath,
+      args,
+      { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, tests.length > 1 || tests.includes("schema") ? 180000 : 60000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      done({ status: timedOut ? null : status, stdout, stderr });
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      done({ status: null, stdout, stderr: stderr + String(error) });
+    });
+  });
 }
-try {
-  for (const path of ["src", "drizzle", "scripts", "tests/db", "package.json", files.noteEditor, files.reasons, files.chat, "public/live/queue.js", "public/push-sw.js"])
+
+function createWorkspace() {
+  const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
+  const dir = join(temp, "app");
+  for (const path of [
+    "src",
+    "drizzle",
+    "scripts",
+    "tests/db",
+    "package.json",
+    files.assetsHeaders,
+    files.nextConfig,
+    files.noteEditor,
+    files.reasons,
+    files.chat,
+    files.messageView,
+    files.boardTabSwipe,
+    files.liveModel,
+    "public/live/later.js",
+    "public/live/ambience.css",
+    "public/live/hayate.css",
+    "public/live/settings-landing.css",
+    "public/live/settings-landing.js",
+    "public/live/mobile-sky.css",
+    "public/live/queue.js",
+    "public/push-sw.js",
+  ])
     cpSync(path, join(dir, path), { recursive: true });
-  cpSync(files.graph, join(dir, files.graph));
+  for (const external of [files.graph, files.siteHtml, files.mockupApp, "../assets/brand/ogp.png"])
+    cpSync(external, join(dir, external));
   symlinkSync(
     resolve("../node_modules"),
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = run([...new Set(cases.map(([, , , suite = "planning"]) => suite))]);
+  return { temp, dir };
+}
+
+const workspaces = [];
+try {
+  // Validate targets up front so missing replacements fail before spawning workers.
+  const originals = new Map();
+  for (const [key, before] of cases) {
+    let source = originals.get(key);
+    if (source === undefined) {
+      source = readFileSync(files[key], "utf8");
+      originals.set(key, source);
+    }
+    if (!source.includes(before)) throw Error("Missing target " + before);
+  }
+
+  for (let i = 0; i < workerCount; i++) workspaces.push(createWorkspace());
+
+  const suites = [...new Set(cases.map(([, , , suite = "planning"]) => suite))];
+  const baseline = await run(workspaces[0].dir, suites);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
+
+  const suiteFrequency = new Map();
+  for (const [, , , suite = "planning"] of cases)
+    suiteFrequency.set(suite, (suiteFrequency.get(suite) ?? 0) + 1);
+  const queue = cases
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      const sa = a.entry[3] ?? "planning";
+      const sb = b.entry[3] ?? "planning";
+      return (suiteFrequency.get(sb) ?? 0) - (suiteFrequency.get(sa) ?? 0) || a.index - b.index;
+    });
+
+  let nextIndex = 0;
+  const outcomes = Array.from({ length: cases.length });
+  await Promise.all(
+    workspaces.map(async ({ dir }) => {
+      while (true) {
+        const cursor = nextIndex++;
+        if (cursor >= queue.length) break;
+        const { entry, index } = queue[cursor];
+        const [key, before, after, suite = "planning"] = entry;
+        const path = join(dir, files[key]);
+        const original = originals.get(key);
+        writeFileSync(path, original.replace(before, after));
+        let result;
+        try {
+          result = await run(dir, [suite]);
+        } finally {
+          writeFileSync(path, original);
+        }
+        outcomes[index] = {
+          before,
+          detected: result.status === 1 && result.stdout.includes("ERR_ASSERTION"),
+          stdout: result.stdout,
+          stderr: result.stderr,
+        };
+      }
+    }),
+  );
+
   let detected = 0;
-  for (const [key, before, after, suite = "planning"] of cases) {
-    const path = join(dir, files[key]);
-    const original = readFileSync(path, "utf8");
-    if (!original.includes(before)) throw Error("Missing target " + before);
-    writeFileSync(path, original.replace(before, after));
-    const result = run([suite]);
-    writeFileSync(path, original);
-    if (result.status === 1 && result.stdout.includes("ERR_ASSERTION")) {
-      console.log("Detected", before);
+  for (const outcome of outcomes) {
+    if (outcome.detected) {
+      console.log("Detected", outcome.before);
       detected++;
-    } else console.error("Review", before, result.stdout, result.stderr);
+    } else console.error("Review", outcome.before, outcome.stdout, outcome.stderr);
   }
   console.log(detected + "/" + cases.length);
   if (detected !== cases.length) process.exitCode = 1;
 } finally {
-  rmSync(temp, { recursive: true, force: true });
+  for (const { temp } of workspaces) rmSync(temp, { recursive: true, force: true });
 }

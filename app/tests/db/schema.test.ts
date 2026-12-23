@@ -1,4 +1,11 @@
-import { getInstructions, updateInstructions, listInstructionHistory } from "../../src/server/tasks/instructions.ts";
+import {
+  getInstructions,
+  listInstructionHistory,
+  listInstructionSummary,
+  resolveHookInstructions,
+  updateInstructions,
+  updateInstructionsBatch,
+} from "../../src/server/tasks/instructions.ts";
 import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
 import { getBoardBillingSummary, processStripeWebhook } from "../../src/server/billing/service.ts";
 import {
@@ -8,7 +15,12 @@ import {
   consentStatus,
   document as legalDocument,
 } from "../../src/server/legal.ts";
-import { manage } from "../../src/server/tasks/identity.ts";
+import { activeAgentAccess, manage, resolveSessionAccess } from "../../src/server/tasks/identity.ts";
+import { resolveHayateContexts } from "../../src/server/tasks/hayate-contexts.ts";
+import { listIntake } from "../../src/server/tasks/intake.ts";
+import { listAttachments } from "../../src/server/attachments/service.ts";
+import { dashboard } from "../../src/server/admin/read.ts";
+import { health } from "../../src/server/health.ts";
 import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
 import { claimSchedulePush, pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
@@ -25,6 +37,8 @@ import {
   writeTask,
   saveRequest,
   detail,
+  ownerTaskDetail,
+  taskLatestKind,
 } from "../../src/server/tasks/service.ts";
 import {
   unansweredQuestions,
@@ -53,7 +67,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -623,7 +637,7 @@ test("D1 のボードは最新の進捗、詳細はすべての報告を返す",
   );
 });
 
-test("D1 の認証済みボードは同じデータを5往復で取得する", async () => {
+test("D1 の認証済みボードは同じデータを1往復で取得する", async () => {
   const owner = { boardId: "one", userId: "u" };
   const worker = { boardId: "one", agentId: "perf-reader" };
   const now = Date.now();
@@ -718,7 +732,9 @@ test("D1 の認証済みボードは同じデータを5往復で取得する", a
   assert.equal(agent?.lastUsedAt?.getTime(), keySeen);
   assert.equal(agent?.lastSeenAt?.getTime(), oauthSeen);
   assert.equal(agent?.recentlyActive, true);
-  assert.deepEqual({ calls, statements, batches }, { calls: 5, statements: 9, batches: [5] });
+  assert.ok(Array.isArray(snap.schedules));
+  assert.ok(Array.isArray(snap.todoNotices));
+  assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 9, batches: [9] });
 
   const other = await boardSnapshot(measured, { boardId: "two", userId: "v" });
   assert.ok(!other.tasks.some(t => [answered.id, waiting.id].includes(t.id)));
@@ -1740,7 +1756,7 @@ test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく
   const actor = {boardId:"b",agentId:"a"};
   const target = {project_id:"p"};
   assert.deepEqual(await getInstructions(store,actor,target),
-    {...target,version:0,instructions:"初期",board_instructions:"",can_update:false});
+    {...target,hook:"on_claim",version:0,instructions:"初期",board_instructions:"",can_update:false});
   assert.deepEqual((await listInstructionHistory(store,actor,target)).history,[]);
   const existing = {defaults:{instructions:"初期",agentId:"a"},instructionsVersion:0};
   await saveProject(store,owner,existing,"p");
@@ -1764,6 +1780,41 @@ test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく
     [2,null,"再編集"],[1,"作業AI","改訂"],
   ]);
   assert.equal((await getInstructions(store,owner,{project_id:"q"})).instructions,"");
+});
+
+test("D1 0058 は既存の指示を on_claim に引き継ぎ、Hook の制約・サマリー・自動同封を検証する", async () => {
+  const binding = await mf.getD1Database("INSTRUCTION_HOOK_UPGRADE");
+  await migrate(binding, 0, 57);
+  const exec = (statement: string) => binding.prepare(statement).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','hook@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at,manage_instructions) VALUES ('a','b','作業AI',0,1)");
+  await exec(`INSERT INTO project(id,board_id,name,color,created_at,defaults)
+    VALUES ('p','b','制作','#112233',10,'{"instructions":"既存プロジェクト着手ルール","agentId":"a","icon":null}')`);
+  await exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at) VALUES ('b',1,NULL,NULL,'既存ボード全体ルール',100),('b',2,'p',NULL,'既存プロジェクト着手ルール',200)");
+  await migrate(binding, 58, Infinity);
+  const store = createAppDatabase(binding);
+  const owner = { boardId: "b", userId: "u" };
+  const actor = { boardId: "b", agentId: "a" };
+  const claim = await resolveHookInstructions(store, actor, "on_claim", { projectId: "p" });
+  assert.equal(claim?.board, "既存ボード全体ルール");
+  assert.equal(claim?.project, "既存プロジェクト着手ルール");
+  await updateInstructions(store, actor, { hook: "on_pick", version: 2, instructions: "優先度順に着手する" });
+  const summary = await listInstructionSummary(store, owner, { project_id: "p" });
+  assert.equal(summary.version, 3);
+  assert.equal(summary.hooks.find(h => h.hook === "on_claim")?.project_configured, true);
+  assert.equal(summary.hooks.find(h => h.hook === "on_pick")?.board_configured, true);
+  const batch = {project_id:"p",version:3,changes:[{hook:"on_complete",instructions:"確認"},{hook:"on_claim",instructions:"着手"}]};
+  assert.equal((await updateInstructionsBatch(store,actor,batch)).version,4);
+  assert.equal((await getInstructions(store,actor,{project_id:"p"})).instructions,"着手");
+  const after = await listInstructionHistory(store,actor,{project_id:"p",hook:"on_complete"});
+  assert.deepEqual(after.history.map(h=>[h.version,h.instructions]),[[4,"確認"]]);
+  await assert.rejects(
+    exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at,hook) VALUES ('b',99,'p',NULL,'不正',300,'on_pick')"),
+  );
+  await assert.rejects(
+    exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at,hook) VALUES ('b',100,NULL,NULL,'不正',300,'bad_hook')"),
+  );
 });
 
 test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制約と3プラン変更を検証する", async () => {
@@ -1809,15 +1860,15 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
   assert.deepEqual(storedFree, { plan_id: "free", tier: "free" });
 });
 
-test("D1 0056 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
+test("D1 0061 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
   const binding = await mf.getD1Database("BILLING_UPGRADE");
-  await migrate(binding, 0, 55);
+  await migrate(binding, 0, 60);
   const exec = (statement: string) => binding.prepare(statement).run();
   await exec(
     "INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','billing-u@example.test',0,0),('v','B','billing-v@example.test',0,0)",
   );
   await exec("INSERT INTO board VALUES ('b1','u',0),('b2','v',0)");
-  await migrate(binding, 56, Infinity);
+  await migrate(binding, 61, Infinity);
 
   // Multiple NULL stripe_customer_id / stripe_subscription_id rows are allowed by partial unique indexes.
   await exec(
@@ -1897,5 +1948,281 @@ test("D1 0056 は board_billing と stripe_webhook_event の制約・部分一�
     ignored: true,
   });
   assert.equal((await boardPlanOverview(store, "b2")).plan.id, "premium");
+});
+
+test("D1 0060 の追加型インデックス 10 件がすべて適用され、主要クエリで利用できる", async () => {
+  const { results } = await db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?,?,?,?,?,?,?,?,?,?)")
+    .bind(
+      "schedule_revision_board_idx",
+      "work_proposal_decided_idx",
+      "event_complete_task_idx",
+      "event_reply_task_idx",
+      "task_board_assigned_agent_idx",
+      "task_board_intake_idx",
+      "log_time_idx",
+      "task_attachment_board_size_idx",
+      "task_attachment_artifacts_idx",
+      "task_board_blockable_idx",
+    )
+    .all<{ name: string }>();
+  assert.equal(results.length, 10);
+});
+
+test("D1 のバッチ化により主要読取・詳細・コンテキスト・管理画面が最小往復かつ正しくデコードされる", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const now = new Date();
+  const triagerId = "perf-triager";
+  await run(
+    "INSERT OR IGNORE INTO agent(id,board_id,name,created_at,route_intake) VALUES (?,?,?,?,1)",
+    triagerId,
+    owner.boardId,
+    "架空の振分AI",
+    now.getTime(),
+  );
+  const worker = { boardId: "one", agentId: "perf-reader" };
+  const triager = { boardId: "one", agentId: triagerId };
+  const taskItem = await writeTask(appDb, worker, { title: "バッチ検証タスク", projectId: "perf-project" });
+  await recordEvent(appDb, worker, taskItem.id, "claim", {});
+  const q = await recordEvent(appDb, worker, taskItem.id, "questions", {
+    version: 1,
+    message: "確認してください",
+  });
+  await recordEvent(appDb, owner, taskItem.id, "replies", {
+    version: 2,
+    questionId: q.latestEventId,
+    message: "問題ありません",
+  });
+
+  function createMetered() {
+    let calls = 0, statements = 0;
+    const batches: number[] = [];
+    const proxyStatements = new WeakMap<object, ReturnType<TestDB["prepare"]>>();
+    const wrap = (stmt: ReturnType<TestDB["prepare"]>) => {
+      const proxy: typeof stmt = new Proxy(stmt, {
+        get(target, name) {
+          if (name === "bind") return (...parameters: unknown[]) => wrap(target.bind(...parameters));
+          if (name === "run" || name === "all" || name === "first" || name === "raw")
+            return async (...parameters: unknown[]) => {
+              calls++;
+              statements++;
+              return Reflect.apply(target[name], target, parameters);
+            };
+          return Reflect.get(target, name, target);
+        },
+      });
+      proxyStatements.set(proxy, stmt);
+      return proxy;
+    };
+    const binding = new Proxy(db, {
+      get(target, name) {
+        if (name === "prepare") return (statement: string) => wrap(target.prepare(statement));
+        if (name === "batch") return async (prepared: ReturnType<TestDB["prepare"]>[]) => {
+          calls++;
+          statements += prepared.length;
+          batches.push(prepared.length);
+          return target.batch(prepared.map(statement => proxyStatements.get(statement) ?? statement));
+        };
+        return Reflect.get(target, name, target);
+      },
+    });
+    return {
+      db: createAppDatabase(binding),
+      reset: () => { calls = 0; statements = 0; batches.length = 0; },
+      stats: () => ({ calls, statements, batches: [...batches] }),
+    };
+  }
+
+  const meter = createMetered();
+
+  // 1. resolveSessionAccess & activeAgentAccess: 1 RTT each
+  meter.reset();
+  const sess = await resolveSessionAccess(meter.db, "u");
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 3, batches: [3] });
+  assert.equal(sess.accepted, false);
+
+  meter.reset();
+  const agentAccess = await activeAgentAccess(meter.db, worker.agentId);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 2, batches: [2] });
+  assert.equal(agentAccess.actor.boardId, "one");
+  assert.equal(agentAccess.actor.agentId, worker.agentId);
+
+  // 2. ownerTaskDetail & detail & taskLatestKind
+  meter.reset();
+  const full = await ownerTaskDetail(meter.db, owner, taskItem.id);
+  assert.equal(meter.stats().calls, 2);
+  assert.equal(full.id, taskItem.id);
+  assert.equal(full.events.length, 3);
+  assert.equal(full.duplicateGroup.representativeId, null);
+  assert.deepEqual(full.followupProposals, []);
+  assert.equal(full.followupSource, null);
+
+  meter.reset();
+  const agentDetail = await detail(meter.db, worker, taskItem.id);
+  assert.equal(meter.stats().calls, 2);
+  assert.equal(agentDetail.events.length, 3);
+
+  meter.reset();
+  const latest = await taskLatestKind(meter.db, worker, taskItem.id);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(latest.latestKind, "reply");
+
+  // 3. updateInstructionsBatch (3 hooks -> 1 read batch + 1 write = 2 calls)
+  const initialSummary = await listInstructionSummary(appDb, owner, {});
+  meter.reset();
+  const updatedRules = await updateInstructionsBatch(meter.db, owner, {
+    version: initialSummary.version,
+    changes: [
+      { hook: "on_claim", instructions: "着手時の架空ルール" },
+      { hook: "on_resume", instructions: "再開時の架空ルール" },
+      { hook: "on_complete", instructions: "完了時の架空ルール" },
+    ],
+  });
+  assert.equal(updatedRules.changed, true);
+  assert.equal(meter.stats().calls, 2);
+  assert.deepEqual(meter.stats().batches, [3]);
+
+  // 4. resolveHayateContexts (task + instruction_overview -> 2 calls, no full-board scan)
+  meter.reset();
+  const ctx = await resolveHayateContexts(meter.db, owner, [
+    { kind: "task", taskId: taskItem.id },
+    { kind: "instruction_overview", projectId: "perf-project" },
+  ]);
+  assert.equal(meter.stats().calls, 2);
+  assert.equal(ctx.length, 2);
+  assert.equal(ctx[0]?.kind, "task");
+  if (ctx[0]?.kind === "task") {
+    assert.equal(ctx[0].title, "バッチ検証タスク");
+    assert.equal(ctx[0].project, "架空の性能測定プロジェクト");
+    assert.equal(ctx[0].messages.length, 3);
+  }
+  assert.equal(ctx[1]?.kind, "instruction_overview");
+  if (ctx[1]?.kind === "instruction_overview") {
+    const claimHook = ctx[1].hooks.find((h) => h.hook === "on_claim");
+    assert.equal(claimHook?.boardConfigured, true);
+    assert.match(claimHook?.instructions ?? "", /着手時の架空ルール/);
+  }
+
+  // 5. listIntake (1 batch of 4) & listAttachments (1 batch of 2)
+  meter.reset();
+  const intake = await listIntake(meter.db, triager);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 4, batches: [4] });
+  assert.ok(Array.isArray(intake.requests));
+
+  meter.reset();
+  const files = await listAttachments(meter.db, owner, taskItem.id, null);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 2, batches: [2] });
+  assert.deepEqual(files.attachments, []);
+
+  // 6. health (1 batch of 7) & admin dashboard (1 batch of 15)
+  meter.reset();
+  const healthSnapshot = await health(meter.db, now);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 7, batches: [7] });
+  assert.equal(typeof healthSnapshot.waiting, "number");
+
+  meter.reset();
+  const dash = await dashboard(meter.db, now, 30);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 15, batches: [15] });
+  assert.equal(dash.series.length, 3);
+  assert.equal(dash.portions.length, 4);
+  assert.equal(dash.health.jobs.length, 3);
+
+  // 7. generateDay preloads schedule histories in 1 query instead of N queries
+  const sweepAt = new Date("2025-02-01T00:00:00+09:00");
+  for (let i = 0; i < 3; i++) {
+    await saveSchedule(
+      appDb,
+      worker,
+      {
+        title: `バッチ予定${i}`,
+        brief: { goal: "確認", work: "巡回", done: "報告" },
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 9 + i, minute: 0 },
+      },
+      sweepAt,
+    );
+  }
+  meter.reset();
+  const generated = await generateDay(meter.db, "2025-02-01", sweepAt);
+  assert.ok(generated.written >= 3);
+  assert.ok(meter.stats().batches.length >= 3);
+  // 1 enabled-IDs query + 1 preloaded histories query + 1 batch per due schedule (no per-schedule history read)
+  assert.equal(meter.stats().calls, 2 + meter.stats().batches.length);
+
+  // 8. Single-SELECT authenticateBearer & authenticateOAuth, batched checkAlerts & maintainAttachments on D1
+  const { createHash } = await import("node:crypto");
+  const { authenticateBearer } = await import("../../src/server/tasks/identity.ts");
+  const { authenticateOAuth } = await import("../../src/server/oauth/grants.ts");
+  const { checkAlerts } = await import("../../src/server/alerts.ts");
+  const { maintainAttachments } = await import("../../src/server/attachments/storage.ts");
+
+  await run(
+    `INSERT OR IGNORE INTO legal_acceptance(user_id,kind,version,accepted_at)
+     SELECT 'u', kind, max(version), 1000 FROM legal_document GROUP BY kind`,
+  );
+  const bearerTok = "taka_" + "C".repeat(43);
+  const oauthTok = "taka_mcp_" + "D".repeat(43);
+  const futureMs = now.getTime() + 3_600_000;
+  await run(
+    "INSERT OR REPLACE INTO agent_credential(id,agent_id,token_hash,expires_at,created_at) VALUES ('perf-cred',?,?,?,?)",
+    worker.agentId,
+    createHash("sha256").update(bearerTok).digest("hex"),
+    futureMs,
+    now.getTime() - 1000,
+  );
+  await run(
+    "INSERT OR REPLACE INTO mcp_grant(id,agent_id,client_hash,client_name,access_hash,access_until,refresh_hash,expires_at) VALUES ('perf-grant',?,'c','cli',?,?,'rhash',?)",
+    worker.agentId,
+    createHash("sha256").update(oauthTok).digest("hex"),
+    futureMs,
+    futureMs,
+  );
+
+  meter.reset();
+  const bearerRes = await authenticateBearer(meter.db, `Bearer ${bearerTok}`, now);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(bearerRes.accepted, true);
+  if (bearerRes.accepted) await bearerRes.touchLastUsed?.();
+
+  meter.reset();
+  const bearerWarm = await authenticateBearer(meter.db, `Bearer ${bearerTok}`, new Date(now.getTime() + 30_000));
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(bearerWarm.accepted, true);
+  if (bearerWarm.accepted) assert.equal(bearerWarm.touchLastUsed, undefined);
+
+  meter.reset();
+  const oauthRes = await authenticateOAuth(meter.db, oauthTok, now);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(oauthRes.accepted, true);
+  if (oauthRes.accepted) await oauthRes.touchLastUsed?.();
+
+  // checkAlerts(includeList=false) starts with 1 batch of 3 and skips the final list SELECT.
+  await checkAlerts(appDb, now.getTime(), false);
+  meter.reset();
+  const alertRes = await checkAlerts(meter.db, now.getTime() + 10, false);
+  assert.equal(alertRes.incidents.length, 0);
+  assert.deepEqual(meter.stats().batches, [3]);
+  const callsWithoutList = meter.stats().calls;
+  meter.reset();
+  await checkAlerts(meter.db, now.getTime() + 20, true);
+  assert.equal(meter.stats().calls, callsWithoutList + 1);
+
+  // maintainAttachments deletes multiple garbage keys in 1 batched D1 DELETE.
+  for (const key of ["garbage-1", "garbage-2", "garbage-3"]) {
+    await run("INSERT OR REPLACE INTO attachment_cleanup(object_key,due_at,staged) VALUES (?,0,0)", key);
+  }
+  const deletedKeys: string[] = [];
+  const fakeBucket = {
+    async put() {},
+    async get() { return null; },
+    async delete(key: string) { deletedKeys.push(key); },
+  };
+  meter.reset();
+  const sweepCounts = await maintainAttachments(meter.db, fakeBucket, now.getTime());
+  assert.equal(sweepCounts.removed, 3);
+  assert.equal(sweepCounts.failed, 0);
+  assert.equal(deletedKeys.length, 3);
+  // 1 lease-update + 1 single inArray delete + 1 select migrate + 1 remaining count = 4 calls (not 3 separate deletes).
+  assert.equal(meter.stats().calls, 4);
 });
 

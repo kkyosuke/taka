@@ -54,7 +54,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(25);
+    expect(tools).toHaveLength(26);
+    expect(tools.map(tool => tool.name)).toContain("update_instructions_batch");
     expect(stdio.getInstructions()).toContain("get_instructions");
     expect(await call(stdio,"get_instructions")).toMatchObject({version:0,instructions:"",can_update:false});
     expect((await stdio.callTool({name:"update_instructions",arguments:{version:0,instructions:"変更不可"}})).isError).toBe(true);
@@ -77,7 +78,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       project_id: tag.id, name: "設計",
     })).toEqual({ ...tag, name: "設計", ...emptyInbox });
     expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計" }], ...emptyInbox });
-    await page.goto("/#projects");
+    await page.goto("/app#projects");
     await page.reload();
     await page.getByRole("button", { name: /設計/ }).click();
     await expect(page.getByLabel("その他の色")).toHaveValue(attrs.color);
@@ -85,7 +86,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("button", { name: /設計レビュー/ })).toBeVisible();
     expect(await call(stdio, "list_projects")).toEqual({ projects: [{ ...tag, name: "設計レビュー" }], ...emptyInbox });
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
 
     expect((await setPermission(false)).status()).toBe(200);
     expect((await http.callTool({ name: "update_project", arguments: { project_id: tag.id, color: "#654fed" } })).isError).toBe(true);
@@ -210,7 +211,7 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     expect(result).toMatchObject({ ...emptyInbox, isAssignee: true });
     // The creator can see the same history, but is not the assigned worker.
     expect(await call(http, "get_task", { task_id })).toEqual({ ...result, isAssignee: false });
-    await page.goto("/#tasks/" + task_id);
+    await page.goto("/app#tasks/" + task_id);
     await page.reload();
     await expect(page.locator("#w02")).toContainText("全件確認完了");
     await expect(page.locator("#w02")).toContainText("全件お願いします");
@@ -433,7 +434,7 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     expect(stdio.getInstructions()).toContain(note);
     expect((await call(stdio, "list_tasks", { claimable_only: true, q: "稼働チェック" })).tasks).toEqual([]);
     expect((await stdio.callTool({ name: "claim_task", arguments: { task_id } })).isError).toBe(true);
-    await page.goto("/#schedules/" + task_id);
+    await page.goto("/app#schedules/" + task_id);
     await page.reload();
     const detail = page.locator("#w02");
     const initial = detail.getByRole("button", { name: /担当予定: Codex/ });
@@ -442,7 +443,7 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await initial.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("scheduled-assignment.png"), animations: "disabled" });
     await initial.click();
-    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
     await expect(picker.getByRole("radio", { name: "Codex" })).toBeChecked();
     await page.screenshot({ path: test.info().outputPath("scheduled-picker.png"), animations: "disabled" });
     await picker.getByRole("radio", { name: "Schedule runner" }).check();
@@ -465,7 +466,7 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     expect(await call(stdio, "claim_task", { task_id, ...own })).toMatchObject({
       ...origin, id: task_id, agentId: worker.id, scheduledRunGuidance: note,
     });
-    await page.goto("/#schedules");
+    await page.goto("/app#schedules");
     await page.reload();
     const check = page.locator("#plan-check");
     await expect(check).toContainText("本日 0 / 24 件完了");

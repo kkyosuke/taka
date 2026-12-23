@@ -13,7 +13,7 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   const routing = page.getByRole("switch", {name: "ハヤテに自動で割り振ってもらう"});
   await expect(routing).toBeEnabled();
   await routing.check();
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const add = page.locator("#mobile-new-request");
   await add.click();
   const form = page.locator("#create-editor");
@@ -35,7 +35,7 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
   await expect(page).toHaveURL(/#create$/);
   await expect(title).toHaveValue("公開前のリンク確認");
   await expect(assignee).toHaveValue(agent.id);
-  await form.getByRole("combobox",{name:"担当 AI"}).scrollIntoViewIfNeeded();
+  await form.getByRole("combobox",{name:"担当"}).scrollIntoViewIfNeeded();
   await capture(page, "assignment");
   const detailedSaved = page.waitForResponse(r => r.url().endsWith("/api/tasks/requests") && r.request().method() === "POST");
   await submit.click();
@@ -45,10 +45,10 @@ test("ざっくり依頼に詳細の担当を混ぜず、詳細の下書きと�
     { title: "公開前のリンク確認", assignedAgentId: agent.id },
   ]);
   await page.setViewportSize({ width: 1280, height: 850 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.getByRole("button", { name: "依頼する", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "AI にタスクを依頼" });
-  const desktopAssignee = dialog.getByRole("combobox", { name: /担当 AI/ });
+  const desktopAssignee = dialog.getByRole("combobox", { name: /担当/ });
   await chooseOption(desktopAssignee, agent.id);
   await expect(desktopAssignee).toHaveAttribute("data-value", agent.id);
   await capture(page, "assignment-desktop");

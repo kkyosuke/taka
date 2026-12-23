@@ -1,4 +1,5 @@
 import { chooseOption } from "./board-choice";
+import { seedDisplay } from "./contrast";
 import { openHayateShortcut } from "./hayate-quick";
 import { expect, test, type Page } from "@playwright/test";
 import { setup, capture } from "./workflow";
@@ -22,10 +23,10 @@ async function expectClouds(page: Page) {
 test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存した相棒だけを表示する", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "companion-switch");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+  await seedDisplay(page, {
     companion: "retired", theme: "dark", sky: "snow", haptics: false, textSize: "small",
-  })));
-  await page.goto("/?companion-switch#todo");
+  });
+  await page.goto("/app?companion-switch#todo");
   const status = page.locator("#todo-compact-status");
   const greeting = status.getByRole("heading");
   const openDisplay = async () => {
@@ -86,11 +87,10 @@ for (const coast of [false, true]) {
   test(`${id}のオーブ・飛び出し・最後の返信・待機が一体でつながる`, async ({ page }) => {
     const { ask } = await setup(page, "world-" + id);
     await ask("週末のイベントのお知らせ");
-    await page.evaluate(companion => localStorage.setItem("taka.display.v1", JSON.stringify({
-      companion, theme: "light",
-    })), id);
-    await page.goto("/?flight#tasks");
-    await expect(page.locator("#board .board-load")).toHaveCount(0);
+    await seedDisplay(page, { companion: id, theme: "light" });
+    await page.goto("/app?flight#tasks");
+    await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
+    await expect(page.locator("#list .board-load")).toHaveCount(0);
     const orb = page.locator("nav .home-icon");
     const layers = () => orb.evaluate(el => ["::before", "::after"].map(p => getComputedStyle(el, p).backgroundImage));
     const before = await layers();
@@ -176,10 +176,10 @@ for (const coast of [false, true]) {
 test("アカネの花畑は設定に残し、保存後のTodoには雲だけを表示する", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "akane-flower-field");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+  await seedDisplay(page, {
     companion: "nagi", theme: "light", sky: "off", haptics: false,
-  })));
-  await page.goto("/?flower-field#todo");
+  });
+  await page.goto("/app?flower-field#todo");
   const greeting = page.locator("#todo-greeting-text");
   await expect(greeting).toHaveText("ひと休みしよう。");
   await expectClouds(page);
@@ -208,10 +208,10 @@ test("アカネの花畑は設定に残し、保存後のTodoには雲だけを�
 test("背景だけの変更は相棒の動きを変えず、海辺を固定すると次の相棒でも保持する", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await setup(page, "separate-coast");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
+  await seedDisplay(page, {
     companion: "akane", landscape: "unknown", theme: "dark", sky: "snow",
-  })));
-  await page.goto("/?landscape#todo");
+  });
+  await page.goto("/app?landscape#todo");
   const open = async () => {
     await page.locator("#profile").click();
     await page.locator("[data-display]:visible").click();

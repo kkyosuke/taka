@@ -17,7 +17,7 @@ test("音声を追記し、返信と依頼は送信前に編集できる", async
   });
   const { ask } = await setup(page, "voice");
   await ask("新着情報の確認");
-  await page.reload();
+  await page.goto("/app");
   page.on("dialog", d => d.accept());
   await page.locator("#cards textarea").fill("明日");
   await page.locator("#cards .voice-button").click();
@@ -37,7 +37,7 @@ test("音声を追記し、返信と依頼は送信前に編集できる", async
 });
 
 test("マイクの停止と開始失敗で操作名が戻り、キーボード入力は失われない", async ({ page }) => {
-  await setup(page, "voice-retry");
+  await setup(page, "voice-retry", { open: true });
   await page.locator("#mobile-new-request").click();
   const editor = page.locator("#create-editor");
   const requestText = editor.getByRole("textbox", { name: /やりたいこと|作業内容/ });

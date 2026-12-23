@@ -22,7 +22,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   })).status()).toBe(415);
 
   await page.setViewportSize({ width: 320, height: 650 });
-  await page.goto("/#tasks/" + id);
+  await page.goto("/app#tasks/" + id);
   const section = page.getByRole("region", { name: "添付ファイル" });
   const input = section.getByLabel("ファイルを選ぶ");
   const submit = section.getByRole("button", { name: deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する" });
@@ -31,8 +31,8 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(section.locator(".detail-utility-count")).toHaveText("0件");
   await expect(submit).toBeHidden();
   await expect(section.getByText("添付ファイルはありません。")).toBeHidden();
-  await section.getByText(deleteOnly ? "添付形式について" : "添付形式・共有について").click();
-  await expect(section.getByText(deleteOnly ? /最大 512 KiB/ : "添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。").last()).toBeVisible();
+  await expect(section.getByText(/^添付形式.*について$/)).toHaveCount(0);
+  await expect(section.locator("#attachment-hint")).toBeHidden();
   const png = new PNG({ width: 2, height: 2 });
   png.data.fill(255);
   const filename = "週次確認のスクリーンショット_" + "集計".repeat(30) + ".png";
@@ -40,6 +40,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   await expect(input).toBeFocused();
   await input.setInputFiles({ name: filename, mimeType: "image/png", buffer: PNG.sync.write(png) });
   await expect(section.locator(".attachment-selection .attachment-filename")).toHaveText(filename);
+  await expect(submit).toHaveAccessibleDescription(deleteOnly ? /最大 512 KiB/ : /最大 512 KiB.*添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。/);
   const row = section.locator(".attachment-selection");
   await expect.poll(()=>row.evaluate(el=>innerHeight-el.getBoundingClientRect().bottom)).toBeGreaterThan(100);
   if (deleteOnly) {
@@ -146,7 +147,7 @@ test("旧形式の非共有・解除済みと共有中の添付は保存時の�
         .run(crypto.randomUUID(),name,Number(index===2),html.length,html.toString("base64"),id);
     }
   } finally { sqlite.close(); }
-  await page.goto("/#tasks/" + id);
+  await page.goto("/app#tasks/" + id);
   const section = page.getByRole("region", {name:"添付ファイル"});
   for (const name of ["未共有.html","解除済み.html","共有中.html"]) {
     await section.getByRole("button",{name:name + " をプレビュー", exact:true}).click();

@@ -11,9 +11,11 @@ async function swipe(page:Page, target:Locator, offsets:number[], hold?:()=>Prom
   // stationary card even on CI where screenshots do not flush animations.
   await target.evaluate(async el => {
     const surface = el.closest(".parcel, .hayate-task-confirm");
-    if (!surface) return;
-    await Promise.allSettled(surface.getAnimations().filter(a => a instanceof CSSTransition)
-      .map(a => a.finished));
+    if (surface) {
+      await Promise.allSettled(surface.getAnimations().filter(a => a instanceof CSSTransition)
+        .map(a => a.finished));
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   const rect = (await target.boundingBox())!;
   const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
@@ -30,11 +32,24 @@ async function swipe(page:Page, target:Locator, offsets:number[], hold?:()=>Prom
   }
 }
 
+async function scrollToBottom(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const root = document.scrollingElement!;
+    return root.scrollTop + root.clientHeight >= root.scrollHeight - 1;
+  })).toBe(true);
+}
+
 test("上スワイプで返信、失敗しても下書きを保ち、再送後に次のカードへ進む", async ({page})=>{
   const {ask,api} = await setup(page,"swipe-send-" + test.info().repeatEachIndex);
   const id = await ask("週末の案内を確認", "urgent");
   await ask("会場の地図を更新");
-  await page.goto("/?swipe-send#todo");
+  await page.goto("/app?swipe-send#todo");
   const deck = page.locator("#cards .deck:not(.outgoing)");
   const start = deck.locator(".question");
   const field = deck.getByRole("textbox");
@@ -116,7 +131,7 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
   const {id}=await api("",{title:"印刷の手配"},201);
   await api("/"+id+"/claim",{});
   await api("/"+id+"/questions",{version:1,questionType:"permission",message:"確認してください。\n".repeat(40)});
-  await page.goto("/?swipe-review#todo");
+  await page.goto("/app?swipe-review#todo");
   const deck = page.locator("#cards .deck");
   await deck.getByRole("radio",{name:"拒否"}).check();
   await deck.getByRole("button",{name:/全文を表示/}).click();
@@ -126,8 +141,10 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
   await swipe(page,message,[25,60,100,140]);
   await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(before);
   expect((await api("/"+id)).events.at(-1).kind).toBe("question");
-  await deck.locator(".todo-question-toggle").click();
-  await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+  const toggle = deck.locator(".todo-question-toggle");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await scrollToBottom(page);
   await swipe(page,deck.locator(".question"),[24,60,90,110],async()=>{
     await expect(deck).toHaveAttribute("data-send-swipe","armed");
     await expect(deck.locator('.reply button[type="submit"]')).toHaveAccessibleName("↑ 離して拒否");
@@ -140,7 +157,7 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
 test("ハヤテのタスク案は概要のスクロールを優先し、上に引いて離したときだけ1件作成", async ({page})=>{
   await setup(page,"swipe-proposal-" + test.info().repeatEachIndex);
   await stubHayate(page);
-  await page.goto("/?swipe=proposal#todo");
+  await page.goto("/app?swipe=proposal#todo");
   const chat=await openHayate(page);
   await proposeQuick(chat,"来週の案内を準備したい");
   const modal=chat.locator(".hayate-task-confirm");
@@ -184,7 +201,7 @@ test("見送った画像は別の案で上スワイプしても共有されな�
   await page.emulateMedia({reducedMotion:"reduce"});
   await setup(page,"swipe-private");
   const asks = await stubHayate(page);
-  await page.goto("/?private#todo");
+  await page.goto("/app?private#todo");
   const chat = await openHayate(page);
   const uploads:string[] = [];
   page.on("request", request => {
@@ -246,12 +263,12 @@ test("判断を選んで上に引くと確定内容が分かり、戻すと選�
     const {id}=await api("",{title:"イベント告知の確認"},201);
     await api("/"+id+"/claim",{});
     await api("/"+id+"/questions",{version:1,questionType:type,message:"この内容で案内を出してもよいですか？"});
-    await page.goto("/?swipe="+type+"#todo");
+    await page.goto("/app?swipe="+type+"#todo");
     for (const label of labels) {
       const radio = deck.getByRole("radio",{name:label,exact:true});
       await radio.check();
       await expect(button).toHaveAccessibleName(label+"する");
-      await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+      await scrollToBottom(page);
       await swipe(page,deck.locator(".question"),[22,55,88,110],async()=>{
         await expect(button).toHaveAccessibleName("↑ 離して"+label);
         await expect(button).toHaveText("↑ 離して"+label);
@@ -265,4 +282,48 @@ test("判断を選んで上に引くと確定内容が分かり、戻すと選�
     await expect(deck).toHaveCount(0);
     expect((await api("/"+id)).events.at(-1)).toMatchObject(type==="review" ? {reviewDecision:"approve"} : {permissionDecision:"allow"});
   }
+});
+
+test("上スワイプの送信準備中や判断選択後に定期同期が起きてもカードと選択を失わずに送れる", async ({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const {api, ask}=await setup(page,"swipe-sync-" + test.info().repeatEachIndex);
+  const {id}=await api("",{title:"配布の確認"},201);
+  await api("/"+id+"/claim",{});
+  await api("/"+id+"/questions",{version:1,questionType:"permission",message:"このまま配布してよいですか？"});
+  const textId = await ask("自由返信の質問");
+  await page.goto("/app?swipe-sync#todo");
+  const deck = page.locator("#cards .deck");
+  const sync = () => page.evaluate(() => (window as typeof window & { takaBoard: { sync(): Promise<unknown> } }).takaBoard.sync());
+
+  // 1) 判断ラジオ選択後にフォーカスが外れても定期同期で選択を失わず、送信準備（armed）中も維持して送れる
+  const radio = deck.getByRole("radio",{name:"拒否"});
+  await radio.check();
+  await radio.blur();
+  await api("",{title:"別の新着タスク1"},201);
+  await sync();
+  await expect(radio).toBeChecked();
+  await scrollToBottom(page);
+  await swipe(page,deck.locator(".question"),[24,60,90,110],async()=>{
+    await expect(deck).toHaveAttribute("data-send-swipe","armed");
+    await api("",{title:"別の新着タスク2"},201);
+    await sync();
+    await expect(deck).toHaveAttribute("data-send-swipe","armed", { timeout: 2000 });
+    await capture(page, "todo-send-swipe-sync-armed-390");
+  });
+  await expect(deck.locator("h1")).toHaveText("自由返信の質問");
+  expect((await api("/"+id)).events.at(-1)).toMatchObject({kind:"reply",permissionDecision:"deny"});
+
+  // 2) 通常返信で上スワイプ中に定期同期が起きても送信準備（armed）を失わず送信できる
+  const field = deck.getByRole("textbox");
+  await field.fill("了解しました。");
+  await field.blur();
+  await scrollToBottom(page);
+  await swipe(page,deck.locator(".question"),[24,60,90,110],async()=>{
+    await expect(deck).toHaveAttribute("data-send-swipe","armed");
+    await api("",{title:"別の新着タスク3"},201);
+    await sync();
+    await expect(deck).toHaveAttribute("data-send-swipe","armed", { timeout: 2000 });
+  });
+  await expect(deck).toHaveCount(0);
+  expect((await api("/"+textId)).events.at(-1)).toMatchObject({kind:"reply",body:"了解しました。"});
 });
