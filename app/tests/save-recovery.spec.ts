@@ -5,7 +5,7 @@ test.use({ reducedMotion: "reduce" });
 
 test("登録応答が消えても別の依頼は別のIDで登録できる", async ({ page }) => {
   const { api } = await setup(page, "lost-different-request");
-  await page.goto("/?different-request#tasks");
+  await page.goto("/app?different-request#tasks");
   const add = page.getByRole("link", { name: "タスクを追加" });
   const form = page.locator("#page-create");
   const title = form.getByLabel("タイトル", { exact: true });
@@ -37,7 +37,7 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     const { ask, api } = await setup(page, "keep-draft-" + width);
     await ask("資料を確認する");
-    await page.goto("/?save-recovery#todo");
+    await page.goto("/app?save-recovery#todo");
     const draft = page.locator("#cards textarea").first();
     await draft.fill("確認中のメモ");
     await draft.blur();

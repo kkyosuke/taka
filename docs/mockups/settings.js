@@ -246,7 +246,7 @@ const preferences = (() => {
     return `<time datetime="${escape(iso)}" title="${full}">${sameDay ? full.slice(-5) : full}</time>`;
   }
   function agentsView(expanded = new Set()) {
-    const guide = live ? `<a class="s-line s-guide-link" href="/?view=plugins#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "";
+    const guide = live ? `<a class="s-line s-guide-link" href="/#plugins"><strong>プラグインの接続ガイド</strong>${arrow}</a>` : "";
     return (
       listHeading("agent", "エージェント", agents.length,
         live ? `直近5分に通信あり ${agents.filter(a => a.recentlyActive).length}件 · 日本時間`

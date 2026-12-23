@@ -42,7 +42,7 @@ test("ホーム画面からログイン・同意しても通常画面を操作�
   page.on("console", message => {
     if (/hydrated|hydration/i.test(message.text())) hydrationErrors.push(message.text());
   });
-  await page.goto("/?launch=home");
+  await page.goto("/app?launch=home");
   await expect(page).toHaveURL(/\/login\?launch=home#todo$/);
   await expect(startup(page).locator("img")).toHaveAttribute("src", "/brand/mascot.svg");
   await expect(page.getByRole("heading", {name:"TAKAにログイン"})).toBeVisible();
@@ -103,7 +103,7 @@ test("中央の相棒の下に起動中を表示し、空のオーブを経由�
   await observeLanding(page, true);
   const release = await holdBoard(page);
   try {
-    await page.goto("/?launch=home", {waitUntil:"domcontentloaded"});
+    await page.goto("/app?launch=home", {waitUntil:"domcontentloaded"});
     const label = startup(page).getByText("起動中…");
     await expect(label).toBeVisible();
     const centre = (await startup(page).locator("svg").boundingBox())!;
@@ -116,7 +116,7 @@ test("中央の相棒の下に起動中を表示し、空のオーブを経由�
   } finally { release(); }
   await expectLanding(page, "#todo-greeting-replay svg", "startup-greeting");
   await expect(todo(page)).toHaveAttribute("data-todo-compact", "");
-  await page.goto("/?launch=invalid#tasks");
+  await page.goto("/app?launch=invalid#tasks");
   await expect(page.locator("#page-tasks")).toBeVisible();
   await expect(startup(page)).toHaveCount(0);
 });
@@ -126,17 +126,17 @@ test("選んだアカネがカードの上、全件保留時は預かりメモ�
   const id = await ask("公開日の確認");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "akane" })));
   await observeLanding(page, true);
-  await page.goto("/?launch=home#todo");
+  await page.goto("/app?launch=home#todo");
   await expect(startup(page).locator("svg")).toHaveAttribute("data-companion-id", "akane");
   await expectLanding(page, ".todo-perched-bird", "startup-card");
   await page.locator("#cards .later-trigger").click();
   await page.getByRole("button", { name: "30分後" }).click();
   await expect(page.locator("#todo-later[data-featured]")).toBeVisible();
-  await page.goto("/?launch=home");
+  await page.goto("/app?launch=home");
   await expectLanding(page, ".later-note-companion img", "startup-later");
   await page.getByRole("button", { name: "今すぐ戻す" }).click();
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
-  await page.goto("/?launch=home#tasks/" + id);
+  await page.goto("/app?launch=home#tasks/" + id);
   await expect(page.locator("#w02")).toBeVisible();
   await expect(startup(page)).toBeHidden();
   await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
@@ -146,9 +146,9 @@ test("Todo以外のタブではオーブ内の相棒に着地し、起動先を�
   await setup(page, "pwa-orb");
   await observeLanding(page, true);
   for (const tab of ["tasks", "schedules", "create", "notices"]) {
-    await page.goto("/?launch=home#" + tab);
+    await page.goto("/app?launch=home#" + tab);
     await expectLanding(page, "nav .home-icon .bird", "startup-orb-" + tab);
-    await expect(page).toHaveURL("/#" + tab);
+    await expect(page).toHaveURL("/app#" + tab);
   }
 });
 
@@ -158,7 +158,7 @@ test.describe("PC", () => {
     await setup(page, "pwa-desktop");
     await observeLanding(page, true);
     await page.setViewportSize({ width: 1280, height: 840 });
-    await page.goto("/?launch=home");
+    await page.goto("/app?launch=home");
     await expectLanding(page, "#page-todo .hero img", "startup-desktop");
     // Unlike the phone, the desktop already has a perch while loading.
     const release = await holdBoard(page);
@@ -169,7 +169,7 @@ test.describe("PC", () => {
       await route.continue();
     }, { times: 1 });
     try {
-      await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+      await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
       await expectLanding(page, "#page-todo .hero img", "startup-desktop-loading");
     } finally { release(); }
     await expect(todo(page)).not.toHaveAttribute("data-todo-loading");
@@ -187,7 +187,7 @@ test("起動時の大きさで旋回を始め、途中で全件保留と分か�
   const release = await holdBoard(page);
   const flight = page.locator(".todo-flight-stage");
   try {
-    await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
     const start = await startup(page).locator("svg").boundingBox();
     await expect(flight).toHaveAttribute("data-phase", "resume");
     const bounds = await flight.locator(".todo-flight-bird").boundingBox();
@@ -207,7 +207,7 @@ test("起動表示の期限を過ぎてもオーブには向かわず、中央�
   await observeLanding(page);
   const release = await holdBoard(page);
   try {
-    await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
     await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
     await expect(startup(page)).toHaveCount(0);
@@ -222,7 +222,7 @@ test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ",
   await observeLanding(page);
   const release = await holdBoard(page);
   try {
-    await page.goto("/?launch=home", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?launch=home", { waitUntil: "domcontentloaded" });
     await expect(startup(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(startup(page)).toHaveCount(0);
@@ -237,7 +237,7 @@ test("起動中に初回取得が失敗しても、再試行の待機中は旋�
   await login(page, "pwa-retry-flight@example.test");
   await observeLanding(page);
   await page.route("**/api/tasks/board", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-  await page.goto("/?launch=home");
+  await page.goto("/app?launch=home");
   const retry = page.locator("#cards [data-board-retry]");
   await expect(retry).toBeVisible();
   await expect(startup(page)).toHaveCount(0);
@@ -257,12 +257,12 @@ test("視差を減らす設定では飛ばず、通常URLもインストール�
   await page.setViewportSize({width: 320, height: 760});
   await login(page, "pwa-startup-reduced@example.test");
   await observeLanding(page);
-  await page.goto("/?launch=home");
+  await page.goto("/app?launch=home");
   await expect(todo(page)).toBeVisible();
   await expect(startup(page)).toBeHidden();
   await expect(page.locator("html")).not.toHaveAttribute("data-test-startup-landed");
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
-  await page.goto("/?ordinary-visit=1#todo");
+  await page.goto("/app?ordinary-visit=1#todo");
   await expect(startup(page)).toHaveCount(0);
   await expect(todo(page)).toBeVisible();
 });

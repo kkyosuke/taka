@@ -121,7 +121,7 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     for (const route of ["todo", "tasks", "dependencies", "schedules", "notices", "projects", "agents", "mcp/" + agent.id, "notifications"]) {
-      await page.goto("/?space=" + width + "#" + route);
+      await page.goto("/app?space=" + width + "#" + route);
       const name = route.split("/")[0];
       const selector = ["projects", "agents", "notifications", "mcp"].includes(name)
         ? ".s-page-heading" : "#page-" + name;

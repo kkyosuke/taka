@@ -99,12 +99,12 @@ async function message(
       id: job.id,
       to,
       subject: "鷹 | " + subjects[topic],
-      text: body + "\n\n通知設定を変更する\n" + options.origin + "/#notifications",
+      text: body + "\n\n通知設定を変更する\n" + options.origin + "/app#notifications",
     },
   });
   // Keep task contents and AI-supplied links out of mail and lock-screen previews.
   const taskBody = (id: string) =>
-    subjects[topic] + "。\n鷹で詳細を確認する\n" + options.origin + "/#tasks/" + encodeURIComponent(id);
+    subjects[topic] + "。\n鷹で詳細を確認する\n" + options.origin + "/app#tasks/" + encodeURIComponent(id);
   // Node's Better Auth adapter uses camelCase, D1's Drizzle adapter uses snake_case.
   const verified =
     options.authSchema === "local"

@@ -22,7 +22,7 @@ test("所有者はスマホ・PCで画像と静的HTMLを添付・プレビュ�
   })).status()).toBe(415);
 
   await page.setViewportSize({ width: 320, height: 650 });
-  await page.goto("/#tasks/" + id);
+  await page.goto("/app#tasks/" + id);
   const section = page.getByRole("region", { name: "添付ファイル" });
   const input = section.getByLabel("ファイルを選ぶ");
   const submit = section.getByRole("button", { name: deleteOnly ? "担当AI・引き継ぎ先と共有して保存" : "添付する" });
@@ -146,7 +146,7 @@ test("旧形式の非共有・解除済みと共有中の添付は保存時の�
         .run(crypto.randomUUID(),name,Number(index===2),html.length,html.toString("base64"),id);
     }
   } finally { sqlite.close(); }
-  await page.goto("/#tasks/" + id);
+  await page.goto("/app#tasks/" + id);
   const section = page.getByRole("region", {name:"添付ファイル"});
   for (const name of ["未共有.html","解除済み.html","共有中.html"]) {
     await section.getByRole("button",{name:name + " をプレビュー", exact:true}).click();

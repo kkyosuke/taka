@@ -28,7 +28,7 @@ test("着地演出中も実カードは定位置で、すぐタップしてス�
       return animation;
     };
   });
-  await page.goto("/?todo-flight-touch#todo");
+  await page.goto("/app?todo-flight-touch#todo");
   const stage = page.locator(".todo-flight-stage");
   await expect(stage).toHaveAttribute("data-phase", "land");
   const card = page.locator("#cards .deck:not(.outgoing) article");
@@ -54,7 +54,7 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
     await api(`/${id}/claim`, {});
     await api(`/${id}/questions`, { version: 1, message: "進めますか？" });
   }
-  await page.goto("/?handoff#todo");
+  await page.goto("/app?handoff#todo");
   const deck = page.locator("#cards .deck:not(.outgoing)");
   const outgoing = page.locator("#cards .outgoing");
   const stage = page.locator(".todo-flight-stage");

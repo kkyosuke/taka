@@ -50,7 +50,7 @@ test.describe("ホーム画面の相棒", () => {
     await expect(manifest(page)).toHaveAttribute("href", "/brand/taka-nagi.webmanifest");
     await expect(links).toHaveCount(26);
     await expect(page.locator('link[rel="apple-touch-startup-image"][href^="/brand/nagi-launch-"]')).toHaveCount(26);
-    const html = await (await page.request.get("/?launch=home")).text();
+    const html = await (await page.request.get("/app?launch=home")).text();
     expect(html).toContain('href="/brand/nagi-180.png"');
     expect(html).toContain('href="/brand/nagi-launch-1170x2532.png"');
     expect(html).toContain('href="/brand/taka-nagi.webmanifest"');
@@ -81,7 +81,7 @@ test.describe("ホーム画面の相棒", () => {
     await context.addCookies([{name:"taka-home", value:"nagi", url:baseURL!}]);
     await page.goto("/login");
     await expect(page.locator(".sky img")).toHaveAttribute("alt", "ハヤテ");
-    for (const url of ["/register?launch=home", "/?launch=home"]) {
+    for (const url of ["/register?launch=home", "/app?launch=home", "/?launch=home"]) {
       await page.goto(url);
       await expect(page.locator(".pwa-startup img")).toHaveAttribute("src", "/brand/nagi.svg");
       await expect(page.locator(".pwa-startup-wash")).toHaveCSS("background-color", "rgb(231, 250, 244)");
@@ -131,7 +131,7 @@ test.describe("Android のホーム画面", () => {
     const current = await cdp.send("Page.getAppManifest");
     expect(current.url).toMatch(/\/brand\/taka-akane\.webmanifest$/);
     expect(JSON.parse(current.data!)).toMatchObject({
-      id:"/", scope:"/", start_url:"/?launch=home", background_color:"#fff0f5",
+      id:"/", scope:"/", start_url:"/app?launch=home", background_color:"#fff0f5",
       icons:[{src:"/brand/akane-192.png"}, {src:"/brand/akane-512.png"}],
     });
     await cdp.detach();
@@ -145,7 +145,7 @@ test.describe("Android のホーム画面", () => {
       await route.continue();
     }, {times:1});
     try {
-      await page.goto("/?launch=home", {waitUntil:"domcontentloaded"});
+      await page.goto("/app?launch=home", {waitUntil:"domcontentloaded"});
       await expect(page.locator(".pwa-startup svg")).toHaveAttribute("data-companion-id", "akane");
       await expect(page.locator(".pwa-startup-wash")).toHaveCSS("background-color", "rgb(255, 240, 245)");
       await capture(page, "home-akane-startup", "allow");

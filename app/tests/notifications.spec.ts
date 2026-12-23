@@ -155,8 +155,8 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   expect(mail.text).not.toContain("社外秘");
   const link = mail.text
     .split("\n")
-    .find((line: string) => line.includes("/#tasks/"));
-  expect(link).toBe(new URL("/#tasks/" + id, page.url()).href);
+    .find((line: string) => line.includes("/app#tasks/"));
+  expect(link).toBe(new URL("/app#tasks/" + id, page.url()).href);
   await page.goto(link);
   await expect(page.locator("#w02")).toContainText("社外秘の確認事項");
   const reply = await page.request.post("/api/tasks/" + id + "/replies", {

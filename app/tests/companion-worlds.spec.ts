@@ -25,7 +25,7 @@ test("返信待ち0件のTodoに選択操作はなく、表示と振動で保存
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
     companion: "retired", theme: "dark", sky: "snow", haptics: false, textSize: "small",
   })));
-  await page.goto("/?companion-switch#todo");
+  await page.goto("/app?companion-switch#todo");
   const status = page.locator("#todo-compact-status");
   const greeting = status.getByRole("heading");
   const openDisplay = async () => {
@@ -89,7 +89,7 @@ for (const coast of [false, true]) {
     await page.evaluate(companion => localStorage.setItem("taka.display.v1", JSON.stringify({
       companion, theme: "light",
     })), id);
-    await page.goto("/?flight#tasks");
+    await page.goto("/app?flight#tasks");
     await expect(page.locator("#board .board-load")).toHaveCount(0);
     const orb = page.locator("nav .home-icon");
     const layers = () => orb.evaluate(el => ["::before", "::after"].map(p => getComputedStyle(el, p).backgroundImage));
@@ -179,7 +179,7 @@ test("アカネの花畑は設定に残し、保存後のTodoには雲だけを�
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
     companion: "nagi", theme: "light", sky: "off", haptics: false,
   })));
-  await page.goto("/?flower-field#todo");
+  await page.goto("/app?flower-field#todo");
   const greeting = page.locator("#todo-greeting-text");
   await expect(greeting).toHaveText("ひと休みしよう。");
   await expectClouds(page);
@@ -211,7 +211,7 @@ test("背景だけの変更は相棒の動きを変えず、海辺を固定す�
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
     companion: "akane", landscape: "unknown", theme: "dark", sky: "snow",
   })));
-  await page.goto("/?landscape#todo");
+  await page.goto("/app?landscape#todo");
   const open = async () => {
     await page.locator("#profile").click();
     await page.locator("[data-display]:visible").click();

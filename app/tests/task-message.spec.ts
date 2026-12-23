@@ -49,7 +49,7 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
     message: '[プルリク](https://example.com/pr) を確認してください\n```jiku\n[[overview #review]] "変更 <img src=x>"\n```',
   });
   // Use the actual detail URL to avoid racing a mobile/desktop list redraw.
-  await page.goto("/#tasks/" + task.id);
+  await page.goto("/app#tasks/" + task.id);
   const dialog = page.locator("#w02");
   const feed = dialog.locator(".w-feed");
   await expect(feed.getByRole("link", { name: oldUrl, exact: true })).toBeVisible({ timeout: 25000 });
@@ -221,7 +221,7 @@ test("定期タスクの作業内容をスマホの詳細で開き、入力は�
       await wasmGate;
       await route.continue();
     });
-    await page.goto("/?schedule-text-test=1#schedules");
+    await page.goto("/app?schedule-text-test=1#schedules");
     const card = page.locator("#plan-" + id);
     await card.press("Enter");
     const heading = page.getByRole("heading", { name: "定期タスクの詳細" });
@@ -289,7 +289,7 @@ test("一覧の説明と進捗にも安全なリンクを表示し、詳細と�
 
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 850 });
-    await page.goto("/?task-list-links=1#tasks");
+    await page.goto("/app?task-list-links=1#tasks");
     const layout = page.locator(width === 390 ? "#list" : "#board");
     const progress = layout.locator("article.task-list-card").filter({ hasText: "進捗のリンクを確認" });
     const description = layout.locator("article.task-list-card").filter({ hasText: "説明のリンクを確認" });
@@ -342,7 +342,7 @@ test("構造化した定期作業を3つの見出しで安全に表示する", a
     });
     expect(created.isError).toBeFalsy();
     const { id } = created.structuredContent as { id: string };
-    await page.goto("/?schedule-brief-test=1#schedules");
+    await page.goto("/app?schedule-brief-test=1#schedules");
     const card = page.locator("#plan-" + id);
     await card.press("Enter");
     const heading = page.getByRole("heading", { name: "定期タスクの詳細" });

@@ -69,7 +69,7 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   await api(path + "/resume", { version: 6, message: "承認を確認" });
   const next = await api(path + "/questions", { version: 7, message: "追加した部分も確認してください" });
   const origin = new URL(page.url()).origin;
-  await page.goto("/#tasks/" + task.id);
+  await page.goto("/app#tasks/" + task.id);
   const detail = page.locator("#w02");
   await page.setViewportSize({ width: 1280, height: 900 });
   const decision = detail.getByRole("group", { name: "確認結果", exact: true });
@@ -85,11 +85,11 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   expect((await api(path)).version).toBe(8);
   const memo = detail.getByRole("textbox");
   await memo.fill("見出しを短くしてください。");
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await expect(choice.getByRole("radio", { name: "修正依頼" })).toBeChecked();
   await expect(send).toHaveAccessibleName("修正依頼する");
   await expect(field).toHaveValue("見出しを短くしてください。");
-  await page.goto("/#tasks/" + task.id);
+  await page.goto("/app#tasks/" + task.id);
   await expect(revise).toBeChecked();
   await expect(memo).toHaveValue("見出しを短くしてください。");
   const submit = detail.getByRole("button", { name: "返信", exact: true });

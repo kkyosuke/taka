@@ -76,7 +76,7 @@ test("下部ナビの印が5つの選択に追従し、素早く移っても飛�
     });
   };
 
-  await page.goto("/?marker#tasks");
+  await page.goto("/app?marker#tasks");
   await expectAt("tasks");
   expect(await countMoving()).toBe(0);
   expect(await read()).toMatchObject({ top: 0, width: 28, visibility: "visible", legacy: 0, pointerEvents: "none", barOpacity: 1, arcOpacity: 0 });
@@ -142,10 +142,10 @@ test("下部ナビの印が5つの選択に追従し、素早く移っても飛�
 
   await page.setViewportSize({ width: 320, height: 780 });
   await expectTodoRim();
-  await page.goto("/?marker-direct#todo");
+  await page.goto("/app?marker-direct#todo");
   await expectTodoRim();
   expect(await countMoving()).toBe(0);
-  await page.goto("/?marker-direct#notices");
+  await page.goto("/app?marker-direct#notices");
   await expectAt("notices");
   expect(await countMoving()).toBe(0);
   await page.emulateMedia({ reducedMotion: "reduce" });

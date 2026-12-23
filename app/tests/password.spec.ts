@@ -38,7 +38,7 @@ test(`管理者が審査用ID（${emailId ? "メール形式" : "従来形式"}�
     expect(to).toBe(id);
     earlyCode = code;
   }
-  await page.goto("/admin/users");
+  await page.goto("/_admin/users");
   await page
     .getByRole("button", { name: "アカウントを作成", exact: true })
     .click();
@@ -112,7 +112,7 @@ test(`管理者が審査用ID（${emailId ? "メール形式" : "従来形式"}�
       .getByRole("checkbox", { name: "プライバシーポリシーに同意する" })
       .check();
     await user.getByRole("button", { name: "同意して続ける" }).click();
-    await expect(user).toHaveURL(baseURL + "/");
+    await expect(user).toHaveURL(baseURL + "/app");
     await expect(user.getByText("AI と仕事を始めましょう")).toBeVisible();
     expect((await user.request.get("/api/admin?section=users")).status()).toBe(
       403,
@@ -183,7 +183,7 @@ test("メール認証のユーザーを管理画面で発行し、確認コー�
     await page.getByRole("button", { name: "同意して続ける" }).click();
     await expect(heading).toHaveText("アカウント設定");
   }
-  await page.goto("/admin/users");
+  await page.goto("/_admin/users");
   await page.getByRole("button", { name: "アカウントを作成", exact: true }).click();
   const form = page.getByRole("dialog");
   await chooseOption(form.getByRole("combobox", {name:"認証方式"}), "email");

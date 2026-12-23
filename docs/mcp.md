@@ -31,7 +31,7 @@ HTTP と stdio の初期指示、空でない一覧とタスク詳細の `boardG
 
 ## Codex・Claude Code のプラグインと ChatGPT 連携
 
-[両クライアント共通のプラグイン](https://github.com/kkyosuke/taka-plugin) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/?view=plugins#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
+[両クライアント共通のプラグイン](https://github.com/kkyosuke/taka-plugin) は `https://taka.kyosuke.dev/mcp` に接続する。[本番サイトの接続ガイド](https://taka.kyosuke.dev/#plugins) からも手順をコピーできる。クライアントごとに別の AI エージェントを選ぶと、担当や接続を独立して管理できる。
 
 ### Codex CLI
 

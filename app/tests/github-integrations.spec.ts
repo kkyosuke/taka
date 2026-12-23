@@ -11,7 +11,7 @@ test("外部連携は同意済みの本人に限り、GitHubの拒否と再利�
   expect((await request.get(path)).status()).toBe(401);
   const expired = await request.get(path + "/callback?code=sample&return_to=https://other.example", { maxRedirects:0 });
   expect(expired.status()).toBe(303);
-  expect(new URL(expired.headers().location, origin).href).toBe(origin + "/#integrations/invalid");
+  expect(new URL(expired.headers().location, origin).href).toBe(origin + "/app#integrations/invalid");
   await authenticate(page, "github-scope@example.test");
   const pending = await request.get(path);
   expect(pending.status()).toBe(403);
@@ -35,7 +35,7 @@ test("外部連携は同意済みの本人に限り、GitHubの拒否と再利�
   const denied = await request.get(callback, { maxRedirects:0 });
   expect(denied.status()).toBe(303);
   expect(denied.headers()["referrer-policy"]).toBe("no-referrer");
-  expect(new URL(denied.headers().location, origin).href).toBe(origin + "/#integrations/cancelled");
+  expect(new URL(denied.headers().location, origin).href).toBe(origin + "/app#integrations/cancelled");
   await page.goto(denied.headers().location);
   await expect(page.locator("#integrations").getByText(/キャンセルしました/)).toBeVisible();
   await expect(page).toHaveURL(/#integrations$/);
@@ -58,7 +58,7 @@ test("外部連携は同意済みの本人に限り、GitHubの拒否と再利�
 test("追加でサービスを選び、認証とは別に保存する。再訪、重複防止、一覧からの削除", async ({ page }) => {
   await setup(page, "github-picker");
   await page.emulateMedia({ reducedMotion:"reduce" });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   let authorizations = 0;
   page.on("request", request => {
     if (request.method() === "POST" && new URL(request.url()).pathname === path) authorizations++;
@@ -99,7 +99,7 @@ test("追加でサービスを選び、認証とは別に保存する。再訪�
   await page.locator(".settings-up").click();
   await expect(page).toHaveURL(/#tasks$/);
 
-  await page.goto("/#integrations");
+  await page.goto("/app#integrations");
   await page.reload();
   await expect(row).toBeVisible();
   await expect(dialog).toBeHidden();
@@ -150,7 +150,7 @@ test("追加済みの1行から詳細ダイアログを開き、更新・再認�
     } });
   });
   await page.setViewportSize({ width:1280, height:860 });
-  await page.goto("/#account");
+  await page.goto("/app#account");
   await page.locator("#page-settings aside").getByRole("link", { name:"外部連携" }).click();
   await compact("連携済み");
   await expect(panel.getByText("@aozora")).toBeHidden();
@@ -214,9 +214,9 @@ test("追加済みの1行から詳細ダイアログを開き、更新・再認�
   await expect(dialog.getByRole("link", { name:/自分宛て/ })).toBeVisible();
   await expect(dialog.getByRole("button", { name:"GitHubと連携" })).toHaveCount(0);
   status = "connected";
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await expect(page.locator("#integration-picker[open]")).toHaveCount(0);
-  await page.goto("/#integrations/connected");
+  await page.goto("/app#integrations/connected");
   await expect(page).toHaveURL(/#integrations$/);
   await expect(dialog.getByRole("link", { name:"GitHub Appをインストール" })).toBeVisible();
 });

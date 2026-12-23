@@ -42,7 +42,7 @@ for (const width of [320, 390, 1280]) {
       await delay.wait;
       await route.continue();
     }, { times: 1 });
-    await page.goto("/?todo-empty=1#todo");
+    await page.goto("/app?todo-empty=1#todo");
     try {
       const skeleton = cards.locator(".todo-skeleton").filter({ visible: true });
       await expect(skeleton).toHaveCount(mobile ? 0 : 2);

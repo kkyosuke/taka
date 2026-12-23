@@ -302,7 +302,7 @@ const admin = (await readTemplate(adminDir + "/index.html"))
   .replace("/demo/admin/data.js", "/live/admin.js")
   .replace(
     /<strong>デモモード[\s\S]*?<\/button>/,
-    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/">ボードへ戻る</a>',
+    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/app">ボードへ戻る</a>',
   )
   .replace(
     /<span class="avatar">KK[\s\S]*?<\/div>/,

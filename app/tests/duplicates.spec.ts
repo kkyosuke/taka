@@ -12,7 +12,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   const member = await api("", { title: "同じ集計に対応中" }, 201);
   await api("/" + member.id + "/claim", {});
   const before = await api("/" + member.id);
-  const detailPath = "/#tasks/" + member.id;
+  const detailPath = "/app#tasks/" + member.id;
   await page.goto(detailPath);
   await page.reload();
   const detail = page.locator("#w02");
@@ -78,7 +78,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   await expect(primaryLink).toHaveCount(0);
   await expect(detail.locator(".task-duplicates .detail-utility-count")).toHaveText("0件");
   expect(await api("/" + member.id)).toEqual(before);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await expect(page.getByRole("link", { name: /同じ集計に対応中/ }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /販売前に集計する/ }).filter({ visible: true })).toBeVisible();
 });

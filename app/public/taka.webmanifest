@@ -4,7 +4,7 @@
   "short_name": "TAKA",
   "lang": "ja",
   "description": "AI と一緒にタスクを管理し、Todo から質問に返信できます。",
-  "start_url": "/?launch=home",
+  "start_url": "/app?launch=home",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f5f8fd",
@@ -16,22 +16,22 @@
   "shortcuts": [
     {
       "name": "ハヤテに聞く",
-      "url": "/?launch=ask",
+      "url": "/app?launch=ask",
       "icons": [{ "src": "/brand/shortcut-hayate.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
       "name": "タスクを追加",
-      "url": "/?launch=create",
+      "url": "/app?launch=create",
       "icons": [{ "src": "/brand/shortcut-create.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
       "name": "返信・承認する",
-      "url": "/?launch=reply",
+      "url": "/app?launch=reply",
       "icons": [{ "src": "/brand/shortcut-reply.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
       "name": "今日の予定",
-      "url": "/?launch=today",
+      "url": "/app?launch=today",
       "icons": [{ "src": "/brand/shortcut-today.png", "sizes": "96x96", "type": "image/png" }]
     }
   ],

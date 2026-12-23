@@ -4,7 +4,7 @@ test("先行タスクで待つ理由から詳細へ", async ({page}) => {
   const {api} = await setup(page,"reasons");
   const {id} = await api("",{title:"原稿の確認"},201);
   await api("",{title:"記事を公開",dependencyIds:[id]},201);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.locator(".task-list-card:visible").filter({hasText:"記事を公開"})).toContainText("先行タスク待ち");
   await capture(page,"reasons");

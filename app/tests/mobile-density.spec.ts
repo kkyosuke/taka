@@ -16,7 +16,7 @@ test("追加で親と先行を選び、折りたたみとタブ移動後も件�
     await page.setViewportSize({ width, height: 844 });
     await page.evaluate(dark => localStorage.setItem("taka.display.v1", JSON.stringify(
       dark ? {theme:"dark", textSize:"largest"} : {theme:"light"})), width === 320);
-    await page.goto("/?compose=" + width + "#todo");
+    await page.goto("/app?compose=" + width + "#todo");
     await expect(page.locator("#list .row")).toHaveCount(3);
     await page.locator("#mobile-new-request").click();
     const form = page.locator("#create-editor form");
@@ -59,7 +59,7 @@ test("ハヤテの長い検索結果は4件から全件に開け、次の質問�
     await api("", {title:"架空資料 · " + label}, 201);
   }
   await stubHayate(page);
-  await page.goto("/?compact-search#todo");
+  await page.goto("/app?compact-search#todo");
   const chat = await openHayate(page);
   const input = chat.getByRole("textbox");
   await input.fill("架空資料を探して");
@@ -86,7 +86,7 @@ test("定期予定の先行タスクを共通メニューで複数選択し、�
   const { api } = await setup(page, "plan-multiple-picker");
   await api("", {title:"案内を確認"}, 201);
   await api("", {title:"会場を確認"}, 201);
-  await page.goto("/?multi-picker#schedules");
+  await page.goto("/app?multi-picker#schedules");
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
   await expect(form.locator(".plan-next")).toContainText(/次回.*09:00/);

@@ -598,3 +598,10 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - 存在しない URL や存在しない法務文書の版（例：`/terms?v=999`）へアクセスしたときは、HTTP ステータス `404` と日本語のカスタム 404 ページ（「ページが見つかりません」）を返す。検索エンジンにインデックスされないよう `noindex, nofollow` を出力する。
 - 404 ページは DB 照会や認証状態に依存しない静的ページとし、リクエストされた URL パスを本文にそのまま反映しない。`dev` の許可外 IP からのアクセスは 404 より先に `403 IP_NOT_ALLOWED` で拒否する。
 - 未ログイン・ログイン中を問わず「トップページへ戻る」（`/`）から通常画面へ戻れるほか、ログイン（`/login`）・デモ（`/demo`）・お問い合わせ（`https://kyosuke.dev/about?service=taka#contact`）へ移動できる。スマホ（320px・390px）と PC（1280px）で横はみ出しがなく、すべての操作リンクが 44px 以上のタップ領域と十分なコントラストを満たす。
+
+### 公開サイト（`/`）・ボード（`/app`）・運営管理（`/_admin`）のルート分離
+
+- `/` は未ログイン・ログイン中を問わず常に公開サイト（LP）を表示する。未ログイン時はヘッダーに「ログイン」（`/login`）と「デモを試す」、ログイン中は「ボードを開く」（`/app`）を表示する。
+- `/app` は認証済みボード本体専用とし、未ログイン時は `/login`、未同意時は `/consent` へリダイレクトする。`/app` には `X-Robots-Tag: noindex, nofollow`、ボード専用 CSP、マイク権限（`Permissions-Policy: microphone=(self)`）を付与し、`/` には付与しない。
+- ログイン後・同意後・アカウント設定の戻り先・GitHub OAuth コールバック・通知メール・Push 通知・PWA の `start_url` / ショートカットは `/app` を指す。既存の `/?launch=...` は `/app?launch=...` へリダイレクトし、`/` に旧ボード用ハッシュ（`#todo`・`#tasks/...`・`#notifications` 等）が付いている場合のみ `/app#...`（未ログイン時は `/login#...`）へ転送する。
+- 運営管理画面の URL は `/_admin`（および `/_admin/users`・`/_admin/logs`・`/_admin/announcements`・`/_admin/operators`・`/_admin/support`）へ変更し、`X-Robots-Tag: noindex, nofollow` を付与する。旧 `/admin` および `/admin/*` は HTTP `404` を返す。
