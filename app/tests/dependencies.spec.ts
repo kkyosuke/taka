@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { capture, setup } from "./workflow";
+import { capture, setup, fetchUnconditional } from "./workflow";
 import { seedDisplay, setDarkMode } from "./contrast";
 import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
@@ -28,7 +28,7 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   // Simulate a prerequisite filtered from the board snapshot without inventing
   // details about why it is absent. The server's blockedBy is left intact.
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     await route.fulfill({
       response,
@@ -154,7 +154,7 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
   const release = await add("通知機能を公開する", copy, guide, send);
   // Model a future scheduled occurrence in the existing board snapshot.
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.tasks.find((t: { id: string }) => t.id === guide).scheduledAt = "2099-05-01T06:00:00Z";
     await route.fulfill({ response, json: data });

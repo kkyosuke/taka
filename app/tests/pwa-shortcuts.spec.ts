@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loginByAPI, submitEmailCode } from "./task-client";
-import { capture, setup } from "./workflow";
+import { capture, setup, fetchUnconditional } from "./workflow";
 
 test.use({
   isMobile: true, hasTouch: true,
@@ -47,7 +47,7 @@ test("長押しの4項目は選んだ画面を一度だけ開き、送信や登�
   await capture(page, "shortcut-reply");
 
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     const task = data.tasks.find((t: { id: string }) => t.id === id);
     Object.assign(task, { scheduleId: id, scheduledAt: data.today + "T09:30:00+09:00" });

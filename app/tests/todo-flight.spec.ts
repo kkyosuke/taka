@@ -239,7 +239,8 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await page.goto("/app?greeting#tasks");
   const orb = page.locator(".home-icon");
   await expect(orb.locator(".bird")).toBeVisible();
-  await expect(page.locator("#board .board-load")).toHaveCount(0);
+  await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
+  await expect(page.locator("#list .board-load")).toHaveCount(0);
   await orb.tap();
   const greeting = page.locator(".todo-compact-banner");
   const bird = greeting.getByRole("button", { name: "ハヤテに声をかける" });

@@ -1,6 +1,6 @@
 import { chooseOption } from "./board-choice";
 import { test, expect, type Page } from "@playwright/test";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 
 async function preferences(page: Page) {
   await page.locator("#profile").click();
@@ -130,7 +130,7 @@ test("一覧にAI通信と期限、当日の実行回には作成時点の先行
   const prior = await api("",{title:"集計データの確認"},201);
   const child = await api("",{title:"売上を分析"},201);
   await page.route("**/api/tasks/board",async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     const schedule = {id:parent,createdBy:data.agents[0].id,title:"朝のレポート",enabled:true,timeZone:"Asia/Tokyo",
       rule:{frequency:"daily",minute:0,hour:9},workflow:{overlap:"serial",depends_on:[],steps:["新版の工程"]}};

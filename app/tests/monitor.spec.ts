@@ -3,12 +3,12 @@ import { openHayateShortcut } from "./hayate-quick";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
 import { loginByAPI } from "./task-client";
-import { capture } from "./workflow";
+import { capture, fetchUnconditional } from "./workflow";
 
 test("質問失敗時の番号で障害を調査し、会話本文をログに残さない",async ({page})=>{
   await loginByAPI(page.request, "operator@example.test");
   await page.route("**/api/tasks/board",async route=>{
-    const response=await route.fetch();
+    const response=await fetchUnconditional(route);
     await route.fulfill({response,json:{...await response.json(),hayateUsesGemini:true}});
   });
   await page.goto("/app");

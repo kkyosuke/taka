@@ -63,15 +63,20 @@ function bindDrafts(container) {
       const decision = form.elements.namedItem("reviewDecision")?.value;
       return decision || (!form.querySelector("input[type=radio][required]") && field.value.trim());
     };
-    field.oninput = () => {
+    const updateSubmitAndSize = (initial = false) => {
       task.draft = field.value;
       form.querySelector("button[type=submit]").disabled =
         !canReply();
       if (form.closest(".deck")) return;
+      if (!field.value) {
+        if (!initial && field.style.height) field.style.height = "";
+        return;
+      }
       field.style.height = "auto";
       field.style.height = Math.max(44, field.scrollHeight + 2) + "px";
     };
-    field.oninput();
+    field.oninput = () => updateSubmitAndSize(false);
+    updateSubmitAndSize(true);
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (ownerTodo) {
@@ -300,17 +305,24 @@ function assignmentCard(row, html) {
 const openMobileMessages = new Set();
 
 function compactMobileTaskMessages(list) {
+  const candidates = [];
+  // Phase 1: measure every eligible row before mutating the DOM so layout is calculated once.
   for (const node of list.querySelectorAll(".task-list-message")) {
     if ((liveBoard && !node.hasAttribute("data-mobile-message-ready")) || !node.getClientRects().length ||
         node.closest("details") || node.contains(document.activeElement)) continue;
     const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
-    const completed = node.closest('[data-board-stage="3"]');
+    const completed = Boolean(node.closest('[data-board-stage="3"]'));
     if (node.getBoundingClientRect().height <= lineHeight * (completed ? 1 : 3) + 1) continue;
     const id = node.closest("[data-mobile-task]").dataset.mobileTask;
-    const excerpt = document.createElement("div");
-    excerpt.className = "mobile-task-excerpt";
     // The first line is the report summary. Keep checks, URLs and details in the disclosure.
     const text = node.innerText.trim();
+    const pulls = [...new Map(Array.from(node.querySelectorAll("a.github-pr"), a => [a.href, a])).values()];
+    candidates.push({ node, completed, id, text, pulls });
+  }
+  // Phase 2: apply all DOM insertions without interleaving layout reads.
+  for (const { node, completed, id, text, pulls } of candidates) {
+    const excerpt = document.createElement("div");
+    excerpt.className = "mobile-task-excerpt";
     excerpt.textContent = cutQuestionText(completed ? text.split("\n", 1)[0] : text, 180).result;
     const disclosure = document.createElement("details");
     disclosure.className = "mobile-task-message";
@@ -321,11 +333,10 @@ function compactMobileTaskMessages(list) {
       if (disclosure.open) openMobileMessages.add(id);
       else openMobileMessages.delete(id);
     });
-    const pulls = [...new Map(Array.from(node.querySelectorAll("a.github-pr"), a => [a.href,a])).values()];
     if (pulls.length) {
       const links = document.createElement("div");
       links.className = "mobile-pull-requests";
-      links.append(...pulls.slice(0,2).map(a => a.cloneNode(true)));
+      links.append(...pulls.slice(0, 2).map(a => a.cloneNode(true)));
       node.before(excerpt, links);
     } else node.before(excerpt);
     node.before(disclosure);
@@ -351,9 +362,14 @@ async function prepareBoardMessages(surface, restoreFocus) {
   }
 }
 
+const dirty = { tasks: false, schedules: false, dependencies: false };
+
 function renderBoard({ historyOnly = false } = {}) {
+  dirty.tasks = false;
+  const board = $("#board");
   const list = $("#list");
-  const focusedMobileMessage = document.activeElement?.closest("#list .mobile-task-message");
+  const mobile = phone.matches;
+  const focusedMobileMessage = mobile ? document.activeElement?.closest("#list .mobile-task-message") : null;
   const restoreFocus = focusedMobileMessage ? {
     id: focusedMobileMessage.closest("[data-mobile-task]").dataset.mobileTask,
     href: document.activeElement.getAttribute("href"),
@@ -390,8 +406,15 @@ function renderBoard({ historyOnly = false } = {}) {
     (historical ? historyRows : current).push(row);
   }
   const { visible, periods } = boardHistoryView(current, historyRows, showHistory);
-  const group = (stage) => visible.filter((r) => stage === -1 || boardStage(r) === stage);
-  boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k]));
+  const byStage = new Map();
+  for (const row of visible) {
+    const stage = boardStage(row);
+    let bucket = byStage.get(stage);
+    if (!bucket) byStage.set(stage, (bucket = []));
+    bucket.push(row);
+  }
+  const group = (stage) => (stage === -1 ? visible : byStage.get(stage) || []);
+  boardFeed.begin(JSON.stringify([q, agent, $("#project-filter")?.value, k, mobile]));
   tabs(
     "#filters",
     order.map(
@@ -408,10 +431,16 @@ function renderBoard({ historyOnly = false } = {}) {
       renderBoard();
     },
   );
-  $("#board").classList.toggle("single", k !== -1);
+  board.classList.toggle("single", k !== -1);
   if (pending) {
-    $("#board").innerHTML = liveBoard.initialPanel();
-    $("#list").innerHTML = liveBoard.initialPanel();
+    const loading = liveBoard.initialPanel();
+    if (mobile) {
+      list.innerHTML = loading;
+      board.replaceChildren();
+    } else {
+      board.innerHTML = loading;
+      list.replaceChildren();
+    }
     return;
   }
   const latest = (r) => r.resumed || r.text;
@@ -462,11 +491,6 @@ function renderBoard({ historyOnly = false } = {}) {
       </div>
     </article>`;
   };
-  const activeColumns = k === -1 ? [0, 1, 2, 3] : [k];
-  if (k === -1 && liveBoard) {
-    if (group(aiResumeWait).length) activeColumns.push(aiResumeWait);
-    if (group(4).length) activeColumns.push(4);
-  }
   function renderGroups(container, stages, markup) {
     // Re-register every feed, but keep formatted messages above the toggle
     // in place. Replacing them flashes raw text and shifts the tapped button.
@@ -482,38 +506,50 @@ function renderBoard({ historyOnly = false } = {}) {
       else if (html) container.insertAdjacentHTML("beforeend", html);
     }
   }
-  renderGroups($("#board"), activeColumns, (i) => {
-    const items = group(i);
-    const title = i === 3 && k === -1 && liveBoard
-      ? historyHeading(items.length)
-      : heading(i, items.length);
-    return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showHistory : ""}`, items, boardCard, empty)}</div></div>`;
-  });
-  // Anchor the toggle to the first visible history group, even when there
-  // are only cancellations. A collapsed history gets the same header geometry.
-  const historyStage = group(3).length ? 3 : 4;
-  const mobileStages = k === -1 ? order.slice(1) : [k];
-  renderGroups(list, mobileStages, (stage) => {
-    const items = group(stage);
-    if (stage === 3 && historyButton && !group(historyStage).length) {
-      return `<div class="mobile-task-group" data-board-stage="3">
-        <div class="board-history mobile-task-group-header"><strong>履歴</strong>${historyButton}</div>
-      </div>`;
+  const activeSurface = mobile ? list : board;
+  if (mobile) {
+    if (!historyOnly) board.replaceChildren();
+    // Anchor the toggle to the first visible history group, even when there
+    // are only cancellations. A collapsed history gets the same header geometry.
+    const historyStage = group(3).length ? 3 : 4;
+    const mobileStages = k === -1 ? order.slice(1) : [k];
+    renderGroups(list, mobileStages, (stage) => {
+      const items = group(stage);
+      if (stage === 3 && historyButton && !group(historyStage).length) {
+        return `<div class="mobile-task-group" data-board-stage="3">
+          <div class="board-history mobile-task-group-header"><strong>履歴</strong>${historyButton}</div>
+        </div>`;
+      }
+      if (!items.length) return "";
+      const id = "mobile-stage-" + stage;
+      const history = stage === historyStage ? historyButton : "";
+      const feed = "mobile-" + stage + (history ? "-" + showHistory : "");
+      return `<section class="mobile-task-group" data-board-stage="${stage}" aria-labelledby="${id}">
+        <div class="board-history mobile-task-group-header">${heading(stage, items.length, id)}${history}</div>
+        ${boardFeed.render(feed, items, mobileCard, empty)}
+      </section>`;
+    });
+    boardFeed.activate(prepareBoardMessages);
+    void prepareBoardMessages(list, restoreFocus);
+  } else {
+    if (!historyOnly) list.replaceChildren();
+    const activeColumns = k === -1 ? [0, 1, 2, 3] : [k];
+    if (k === -1 && liveBoard) {
+      if (group(aiResumeWait).length) activeColumns.push(aiResumeWait);
+      if (group(4).length) activeColumns.push(4);
     }
-    if (!items.length) return "";
-    const id = "mobile-stage-" + stage;
-    const history = stage === historyStage ? historyButton : "";
-    const feed = "mobile-" + stage + (history ? "-" + showHistory : "");
-    return `<section class="mobile-task-group" data-board-stage="${stage}" aria-labelledby="${id}">
-      <div class="board-history mobile-task-group-header">${heading(stage, items.length, id)}${history}</div>
-      ${boardFeed.render(feed, items, mobileCard, empty)}
-    </section>`;
-  });
-  boardFeed.activate(prepareBoardMessages);
-  if (liveBoard) void prepareBoardMessages($("#board"));
-  void prepareBoardMessages(list, restoreFocus);
+    renderGroups(board, activeColumns, (i) => {
+      const items = group(i);
+      const title = i === 3 && k === -1 && liveBoard
+        ? historyHeading(items.length)
+        : heading(i, items.length);
+      return `<div class="column" data-board-stage="${i}">${title}<div class="stack">${boardFeed.render(`lane-${i}${i === 3 && k === -1 ? "-" + showHistory : ""}`, items, boardCard, empty)}</div></div>`;
+    });
+    boardFeed.activate(prepareBoardMessages);
+    if (liveBoard) void prepareBoardMessages(board);
+  }
 
-  for (const button of document.querySelectorAll("[data-board-history]")) {
+  for (const button of activeSurface.querySelectorAll("[data-board-history]")) {
     button.addEventListener("click", () => {
       const container = button.closest("#list, #board");
       showHistory = !showHistory;
@@ -523,6 +559,7 @@ function renderBoard({ historyOnly = false } = {}) {
   }
 }
 function renderPlans() {
+  dirty.schedules = false;
   if (liveBoard) return liveBoard.renderRuns();
   $("#overview").innerHTML =
     `<img src="../../assets/brand/mascot.svg" alt=""><div><strong>今日の実行状況　<b>${count(3)}</b> / ${allRuns.length} 件完了</strong><small>進行中 ${count(1)}　確認待ち ${count(2)}　未着手 ${count(0)}</small></div>`;
@@ -572,17 +609,29 @@ function renderPlans() {
 }
 const dependencyView = createDependencyView($("#page-dependencies"));
 function renderDependencies() {
+  dirty.dependencies = false;
   const loading = liveBoard && !liveBoard.isReady() ? liveBoard.initialPanel() : "";
   dependencyView(rows, Boolean(liveBoard), loading, liveBoard?.readyPrerequisites());
 }
+function isPageVisible(page) {
+  return currentPage === page || Boolean($("#page-" + page)?.hasAttribute("data-tab-swipe-neighbor"));
+}
+function flushDirty(page) {
+  if (page === "tasks" && dirty.tasks) renderBoard();
+  else if (page === "schedules" && dirty.schedules) renderPlans();
+  else if (page === "dependencies" && dirty.dependencies) renderDependencies();
+}
 function refresh() {
-  if (currentPage === "dependencies") renderDependencies();
   if (currentPage === "create") liveBoard?.renderCreate();
   else if ($("#page-create")?.hasAttribute("data-tab-swipe-neighbor"))
     liveBoard?.renderCreate({ preview: true });
   renderTodo();
-  renderBoard();
-  renderPlans();
+  if (isPageVisible("tasks")) renderBoard();
+  else dirty.tasks = true;
+  if (isPageVisible("schedules")) renderPlans();
+  else dirty.schedules = true;
+  if (isPageVisible("dependencies")) renderDependencies();
+  else dirty.dependencies = true;
 }
 
 const pages = {
@@ -755,8 +804,10 @@ function route() {
     }
     if (page === "notices" && !task && !returnToOrigin) $("#notice-heading").focus({ preventScroll: true });
   }
-  if (liveBoard && !task)
-    liveBoard.routePlan(planRoute || null);
+  if (liveBoard && !task) {
+    if (liveBoard.routePlan(planRoute || null)) dirty.schedules = false;
+  }
+  flushDirty(page);
   // A snapshot hydrated on another tab had no visible rows to measure.
   if (page === "tasks" && !task && phone.matches) compactMobileTaskMessages($("#list"));
   if (task) showDetail(task);
@@ -782,8 +833,19 @@ updateTaskBoardHeaderOffset();
 if (typeof ResizeObserver !== "undefined")
   new ResizeObserver(updateTaskBoardHeaderOffset).observe(globalHeader, { box: "border-box" });
 
-phone.addEventListener("change", renderTodo);
-window.addEventListener("resize", () => compactMobileTaskMessages($("#list")));
+phone.addEventListener("change", () => {
+  renderTodo();
+  if (isPageVisible("tasks")) renderBoard();
+  else dirty.tasks = true;
+});
+let mobileCompactFrame = 0;
+window.addEventListener("resize", () => {
+  if (!phone.matches || currentPage !== "tasks" || mobileCompactFrame) return;
+  mobileCompactFrame = requestAnimationFrame(() => {
+    mobileCompactFrame = 0;
+    compactMobileTaskMessages($("#list"));
+  });
+});
 const boardTabSwipe = liveBoard && installBoardTabSwipe({
   activePage: () => currentPage,
   resetPull: () => liveBoard.resetPullRefresh(),
@@ -791,6 +853,7 @@ const boardTabSwipe = liveBoard && installBoardTabSwipe({
     if (destination === "create") liveBoard.renderCreate({ preview: true });
     if (destination === "notices" || destination === "todo")
       liveBoard.setNoticeDestination(destination === "notices");
+    flushDirty(destination);
   },
   finish(destination) {
     if (destination === "create") liveBoard.unmountCreate();

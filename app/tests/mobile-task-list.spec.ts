@@ -21,9 +21,10 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
     await api("/" + task.id + "/complete", { version: 1, ...result });
   }
   await page.goto("/app?from-todo#todo");
+  await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
   const rows = page.locator('#list [data-board-stage="3"] .row');
-  await expect(rows.locator("[data-mobile-message-ready]")).toHaveCount(3);
   await page.getByRole("link", { name: "タスク一覧", exact: true }).click();
+  await expect(rows.locator("[data-mobile-message-ready]")).toHaveCount(3);
   const map = rows.filter({ hasText: "会場マップを更新" });
   await expect(map.locator(".mobile-task-excerpt")).toHaveText(summary);
   await expect(map.getByRole("link", { name: url })).toBeHidden();

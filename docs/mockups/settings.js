@@ -206,16 +206,31 @@ const preferences = (() => {
   }
   function update(items, tags, tasks) {
     loaded = true;
+    const now = Date.now();
+    const workByAgent = new Map();
+    const idsByProject = new Map();
+    for (const t of tasks) {
+      if (t.agentId && (t.status === "in_progress" || t.status === "waiting_for_input")) {
+        let work = workByAgent.get(t.agentId);
+        if (!work) workByAgent.set(t.agentId, (work = []));
+        work.push(t);
+      }
+      if (t.projectId) {
+        let ids = idsByProject.get(t.projectId);
+        if (!ids) idsByProject.set(t.projectId, (ids = []));
+        ids.push(t.id);
+      }
+    }
     agents.splice(
       0,
       agents.length,
       ...items.map((a, i) => ({
         ...a,
         a: i + 1,
-        work: tasks.filter(t=>t.agentId===a.id && (t.status==="in_progress" || t.status==="waiting_for_input")),
+        work: workByAgent.get(a.id) || [],
         last: a.lastSeenAt ? formatTime(a.lastSeenAt) : "未使用",
-        oauth: Date.parse(a.oauthExpiresAt) > Date.now(),
-        active: !a.revokedAt && Date.parse(a.expiresAt) > Date.now(),
+        oauth: Date.parse(a.oauthExpiresAt) > now,
+        active: !a.revokedAt && Date.parse(a.expiresAt) > now,
       })),
     );
     projects.splice(
@@ -223,7 +238,7 @@ const preferences = (() => {
       projects.length,
       ...tags.map((tag) => ({
         ...tag,
-        ids: tasks.filter((t) => t.projectId === tag.id).map((t) => t.id),
+        ids: idsByProject.get(tag.id) || [],
       })),
     );
   }

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { setDarkMode } from "./contrast";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 
 test("同時刻の予定は時刻を共有し、件数・状態・詳細へのリンクは実行回ごとに保つ", async ({page}) => {
   const {api, ask} = await setup(page, "timeline");
@@ -8,7 +8,7 @@ test("同時刻の予定は時刻を共有し、件数・状態・詳細への�
   const morning = await api("", {title:"昨日の売上レポートを作成"}, 201);
   const review = await ask("在庫の少ない商品の発注数を確認");
   await page.route("**/api/tasks/board",async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.schedules = data.tasks.map((t: {id:string; title:string; scheduleId:string; scheduledAt:string}) => {
       t.scheduleId = t.id;
@@ -50,7 +50,7 @@ test("同時刻の工程は所属する実行回に残り、スクロールし�
   const first = await api("", { title: "週次レポートの作成" }, 201);
   await api("", { title: "お知らせの更新" }, 201);
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.schedules = data.tasks.map((task: {id: string; title: string}) => {
       Object.assign(task, { scheduleId: task.id, scheduledAt: data.today + "T07:00:00+09:00" });

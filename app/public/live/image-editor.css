@@ -98,6 +98,7 @@ dialog.image-editor {
     width:100%; height:100dvh; border:none; border-radius:0;
     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
+  .image-editor::backdrop { backdrop-filter:none; }
   .image-bar { padding:9px 12px; grid-template-columns:68px minmax(0,1fr) 68px; }
   .image-bar [data-apply] { gap:4px; }
   .image-stage { padding:10px 0; }

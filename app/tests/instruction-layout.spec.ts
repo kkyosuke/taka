@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { seedDisplay } from "./contrast";
-import { capture } from "./workflow";
+import { capture, fetchUnconditional } from "./workflow";
 import { localOrigin, loginByAPI } from "./task-client";
 
 test.use({ hasTouch: true });
@@ -22,7 +22,7 @@ test("指示の相談は明示送信まで下書きに留める（320 / 390 / 12
     if (req.url().includes("/api/tasks/instructions") && req.method() !== "GET") writes.push(req.method());
   });
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
   });
 
@@ -133,7 +133,7 @@ test("指示の相談は明示送信まで下書きに留める（320 / 390 / 12
       await expect(projectChip).toBeVisible();
       if (width === 390) {
         await page.route("**/api/tasks/board", async route => {
-          const response = await route.fetch();
+          const response = await fetchUnconditional(route);
           await route.fulfill({ response, json: { ...await response.json(), boardId: "other", projects: [] } });
         });
         await page.route("**/api/tasks/instructions/summary*", route => route.fulfill({

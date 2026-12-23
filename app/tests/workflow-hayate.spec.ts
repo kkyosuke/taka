@@ -2,7 +2,7 @@ import { openHayateShortcut, openProposal } from "./hayate-quick";
 import { stubHayate, confirmAsk, call } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { readable, setDarkMode } from "./contrast";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 
 test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送り、確認を重ねない", async ({ page }) => {
   const { ask } = await setup(page, "ask-hayate");
@@ -392,7 +392,7 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
   const hold = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/board", async route => {
     await hold;
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
   });
   await page.goto("/app?early#tasks");
@@ -456,7 +456,7 @@ test("初回取得を待つ間に質問を変更しても古い検索結果や�
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await gate;
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini: true } });
   });

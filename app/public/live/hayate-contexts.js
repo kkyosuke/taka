@@ -743,19 +743,35 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     }
   }
 
+  let cachedTasksSource = null;
+  let cachedTaskEntries = [];
+  const taskActiveRank = { waiting_for_input: 0, in_progress: 1, pending: 2, completed: 3, cancelled: 4 };
+
   function candidatesFor(tab, query) {
     const q = query.normalize("NFKC").trim().toLowerCase();
     if (tab === "task") {
       const snapshot = liveBoard.overview();
       if (!snapshot) return { loading: true, entries: [] };
-      const activeRank = { waiting_for_input: 0, in_progress: 1, pending: 2, completed: 3, cancelled: 4 };
-      const sorted = [...(snapshot.tasks || [])].sort((a, b) =>
-        (activeRank[a.status] ?? 9) - (activeRank[b.status] ?? 9) || b.number - a.number,
-      );
-      const entries = sorted
-        .map(hayateContextFromTask)
-        .filter(t => !q || ("#" + t.number + " " + t.title + " " + t.projectName).normalize("NFKC").toLowerCase().includes(q))
-        .slice(0, 30);
+      const tasks = snapshot.tasks || [];
+      if (tasks !== cachedTasksSource) {
+        cachedTasksSource = tasks;
+        cachedTaskEntries = [...tasks]
+          .sort((a, b) => (taskActiveRank[a.status] ?? 9) - (taskActiveRank[b.status] ?? 9) || b.number - a.number)
+          .map(task => {
+            const ctx = hayateContextFromTask(task);
+            return {
+              ctx,
+              searchKey: ("#" + ctx.number + " " + ctx.title + " " + ctx.projectName).normalize("NFKC").toLowerCase(),
+            };
+          });
+      }
+      const entries = [];
+      for (const entry of cachedTaskEntries) {
+        if (!q || entry.searchKey.includes(q)) {
+          entries.push(entry.ctx);
+          if (entries.length >= 30) break;
+        }
+      }
       return { loading: false, entries };
     }
     const hooks = window.instructionHooks || [];
