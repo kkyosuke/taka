@@ -565,6 +565,11 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   };
   await check("/terms", 200);
   await check("/privacy", 200);
+  const tokushoho = await check("/tokushoho", 200);
+  assert.equal(tokushoho.headers.get("set-cookie"), null);
+  const tokushohoHtml = await tokushoho.text();
+  assert.match(tokushohoHtml, /特定商取引法に基づく表記/);
+  assert.match(tokushohoHtml, /¥300／月（税込）/);
   const missingPage = await check("/does-not-exist-check", 404);
   assert.equal(missingPage.headers.get("set-cookie"), null);
   assert.equal(missingPage.headers.get("x-content-type-options"), "nosniff");

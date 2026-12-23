@@ -854,9 +854,68 @@ main:has(.legal-form) {
   padding: 0;
   border: 0;
 }
+.board-plan .plan-legal-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.board-plan .plan-legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.board-plan .plan-legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tokushoho-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.tokushoho-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  gap: 8px 20px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tokushoho-row dt {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.tokushoho-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tokushoho-row dd p + p {
+  margin-top: 10px;
+}
+.tokushoho-document .legal-links {
+  margin-top: 28px;
+}
+.tokushoho-document .legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 @media (max-width: 600px) {
   .board-plan .plan-actions > button {
     flex-basis: 100%;
+  }
+  .tokushoho-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
 }
 

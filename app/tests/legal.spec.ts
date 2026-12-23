@@ -15,13 +15,29 @@ async function headerGeometry(page: Page, selector: string) {
 }
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
-test("プライバシーポリシー第5版で修正依頼からの自動学習を公開し、第1〜4版も閲覧できる", async ({ page }) => {
+test("利用規約第3版・プライバシーポリシー第6版・特定商取引法に基づく表記をログイン不要で公開し、過去版も閲覧できる", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/terms");
+  await expect(page.locator(".edition")).toContainText("第3版");
+  await expect(page.getByRole("heading", { name: /有料プランと利用料金/ })).toBeVisible();
+  await expect(page.getByText(/月額300円（税込）/)).toBeVisible();
+  await expect(page.getByText(/月額500円（税込）/)).toBeVisible();
+  await expect(page.getByText(/Stripe Checkout/)).toBeVisible();
+  await expect(page.getByText(/退会処理にあわせて定期課金を終了/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "特定商取引法に基づく表記" })).toHaveAttribute("href", "/tokushoho");
+  await capture(page, "terms-v3-1280");
+
   await page.goto("/terms?v=2");
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /「ハヤテに聞く」の利用/ })).toBeVisible();
-  await expect(page.getByText(/規約への同意だけで会話が送信されることはありません/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /有料プランと利用料金/ })).toHaveCount(0);
+
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/privacy");
-  await expect(page.locator(".edition")).toContainText("第5版");
+  await expect(page.locator(".edition")).toContainText("第6版");
+  await expect(page.getByRole("heading", { name: /決済サービス連携（Stripe）/ })).toBeVisible();
+  await expect(page.getByText(/TAKAのサーバーには保存しません/)).toBeVisible();
+  await expect(page.getByText(/受信済みWebhookイベントID/)).toBeVisible();
   await expect(page.getByText(/AIへの指示と変更履歴/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /外部サービス連携（GitHub）/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /修正依頼からの「AIへの指示」の学習/ })).toBeVisible();
@@ -29,17 +45,24 @@ test("プライバシーポリシー第5版で修正依頼からの自動学習�
   await expect(page.getByText(/14日経過後に自動削除/)).toBeVisible();
   await expect(page.getByText(/質問に添付した画像は、送信操作/)).toBeVisible();
   await expect(page.getByText(/添付ファイル自体は送りません/)).toHaveCount(0);
-  const learningHeading = page.getByRole("heading", { name: /修正依頼からの「AIへの指示」の学習/ });
-  await learningHeading.evaluate(el => el.scrollIntoView({ block: "start", behavior: "instant" }));
-  await expect(learningHeading).toBeInViewport();
-  await capture(page, "privacy-v5-390");
+  const stripeHeading = page.getByRole("heading", { name: /決済サービス連携（Stripe）/ });
+  await stripeHeading.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(stripeHeading).toBeInViewport();
+  await capture(page, "privacy-v6-390");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await capture(page, "privacy-v5-1280");
+  await capture(page, "privacy-v6-1280");
+
+  await page.goto("/privacy?v=5");
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /修正依頼からの「AIへの指示」の学習/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /決済サービス連携（Stripe）/ })).toHaveCount(0);
+
   await page.goto("/privacy?v=4");
   await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /外部サービス連携（GitHub）/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /修正依頼からの「AIへの指示」の学習/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /決済サービス連携（Stripe）/ })).toHaveCount(0);
   await page.goto("/privacy?v=3");
   await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
   await expect(page.getByText(/質問に添付した画像は、送信操作/)).toBeVisible();
@@ -50,6 +73,36 @@ test("プライバシーポリシー第5版で修正依頼からの自動学習�
   await page.goto("/privacy?v=1");
   await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /「ハヤテに聞く」とGemini/ })).toHaveCount(0);
+
+  // Public /tokushoho page across PC (1280px), Mobile (390px), and narrow Mobile (320px).
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/tokushoho");
+  await expect(page.getByRole("heading", { level: 1, name: "特定商取引法に基づく表記" })).toBeVisible();
+  await expect(page.getByText("TAKA運営者")).toBeVisible();
+  await expect(page.getByText("Proプラン：¥300／月（税込）")).toBeVisible();
+  await expect(page.getByText("Premiumプラン：¥500／月（税込）")).toBeVisible();
+  await expect(page.getByRole("link", { name: "kyosuke.dev のお問い合わせフォームを開く" })).toHaveAttribute(
+    "href",
+    "https://kyosuke.dev/about?service=taka#contact",
+  );
+  await capture(page, "tokushoho-1280");
+
+  for (const [width, height] of [
+    [390, 844],
+    [320, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflow, `/tokushoho overflow at ${width}px`).toBe(false);
+    const navLinkBox = await page
+      .locator(".tokushoho-document .legal-links a")
+      .first()
+      .boundingBox();
+    expect(navLinkBox!.height).toBeGreaterThanOrEqual(44);
+    await capture(page, `tokushoho-${width}`);
+  }
 });
 
 test("同意前のアクセス拒否、片方の改定、旧版、再同意後の復帰", async ({

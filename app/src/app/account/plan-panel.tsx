@@ -800,6 +800,15 @@ export default function BoardPlanPanel({
                     ? "表示価格はすべて税込です。プランの変更・お支払い方法の更新・解約は Stripe の契約管理ページから行えます。"
                     : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きします。"
                   : "表示価格はすべて税込です。"}
+                {" "}
+                <a
+                  className="plan-legal-link"
+                  href="/tokushoho"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  特定商取引法に基づく表記
+                </a>
               </p>
               {exceedsTarget && (
                 <p className="plan-note">
@@ -828,6 +837,18 @@ export default function BoardPlanPanel({
               )}
             </form>
           </dialog>
+
+          <p className="plan-legal-links">
+            <a href="/tokushoho" target="_blank" rel="noreferrer">
+              特定商取引法に基づく表記
+            </a>
+            <a href="/terms" target="_blank" rel="noreferrer">
+              利用規約
+            </a>
+            <a href="/privacy" target="_blank" rel="noreferrer">
+              プライバシーポリシー
+            </a>
+          </p>
         </>
       )}
     </div>

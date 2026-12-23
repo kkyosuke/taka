@@ -103,6 +103,11 @@ test("公開サイトからサンプルの Todo と MCP 設定を試せる", asy
   await expect(
     page.getByRole("link", { name: "kyosuke.dev のお問い合わせフォーム" }),
   ).toHaveAttribute("href", contact);
+  await page.getByRole("link", { name: "特定商取引法に基づく表記" }).click();
+  await expect(page).toHaveURL(/\/tokushoho$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "特定商取引法に基づく表記",
+  );
 });
 
 test("公開サイト、デモ、認証画面で鷹のアイコンを使える", async ({ page }) => {
