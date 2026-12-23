@@ -45,6 +45,10 @@ export const taskAttachment = sqliteTable(
       foreignColumns: [task.boardId, task.id],
     }).onDelete("cascade"),
     index("task_attachment_board_task_id_idx").on(a.boardId, a.taskId, a.id),
+    index("task_attachment_board_size_idx").on(a.boardId, a.size),
+    index("task_attachment_artifacts_idx")
+      .on(a.boardId, a.taskId, sql`${a.submittedAt} DESC`, sql`${a.id} DESC`)
+      .where(sql`${a.submittedBy} IS NOT NULL`),
     check("task_attachment_name", sql`length(trim(${a.name})) BETWEEN 1 AND 160`),
     check("task_attachment_media", sql`${a.media} IN ('image/png', 'image/jpeg', 'text/html')`),
     uniqueIndex("task_attachment_object")

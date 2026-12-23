@@ -82,6 +82,7 @@ function migrationSteps() {
     ["0057_owner_assigned_tasks", read("0057_owner_assigned_tasks.sql")],
     ["0058_instruction_hooks", read("0058_instruction_hooks.sql")],
     ["0059_instruction_batch", read("0059_instruction_batch.sql")],
+    ["0060_query_indexes", read("0060_query_indexes.sql")],
   ];
   return cachedSteps;
 }

@@ -144,6 +144,7 @@ export const systemLog = sqliteTable(
   },
   (t) => [
     index("log_kind_time_idx").on(t.kind, t.occurredAt),
+    index("log_time_idx").on(sql`${t.occurredAt} DESC`, sql`${t.id} DESC`),
     check("log_kind", sql`${t.kind} IN ('api_error','auth_error','audit')`),
     check(
       "log_target",

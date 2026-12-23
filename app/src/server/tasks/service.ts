@@ -71,8 +71,9 @@ export async function listTasks(
   const { assigned, mine, awaiting, status, claimable, priority, parentId, assignee, tag, search } =
     taskFilters(params, actor);
   const reservedAgent = alias(agent, "reserved_agent");
-  const eligible = and(
-    readyCandidate(new Date()),
+  const candidateScope = and(
+    eq(task.boardId, actor.boardId),
+    id ? eq(task.id, id) : undefined,
     actor.agentId
       ? or(
           assigned ? undefined : isNull(task.assignedAgentId),
@@ -80,6 +81,10 @@ export async function listTasks(
         )
       : undefined,
   );
+  const eligible = readyCandidate(new Date(), candidateScope);
+  const blockerScope = id
+    ? sql`b.task_id = ${id}`
+    : sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE board_id = ${actor.boardId} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`;
   const items = await db
     .select({
       id: task.id,
@@ -91,7 +96,7 @@ export async function listTasks(
       retryOf: task.retryOf,
       blockedBy: sql<
         string[]
-      >`(SELECT json_group_array(b.prerequisite) FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id=${task.id} AND pt.owner_completed_at IS NULL)`.mapWith(
+      >`CASE WHEN ${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL THEN '[]' ELSE (SELECT json_group_array(b.prerequisite) FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${blockerScope} AND pt.owner_completed_at IS NULL) END`.mapWith(
         JSON.parse,
       ),
       childIds: sql<
@@ -287,10 +292,12 @@ export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input, p
   fields(input,"q");
   const q = value(input.q,500);
   const matches = await db.select({id:task.id}).from(task)
-    .innerJoin(taskEvent,eq(taskEvent.taskId,task.id))
-    .where(and(eq(task.boardId,actor.boardId), projectId ? eq(task.projectId, projectId) : undefined,
-      sql`instr(lower(${taskEvent.body}),lower(${q})) > 0`));
-  return [...new Set(matches.map(row => row.id))];
+    .where(and(
+      eq(task.boardId,actor.boardId),
+      projectId ? eq(task.projectId, projectId) : undefined,
+      sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
+    ));
+  return matches.map(row => row.id);
 }
 
 export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
@@ -360,7 +367,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .from(taskEvent)
     .innerJoin(task, eq(task.id, taskEvent.taskId))
     .innerJoin(question, eq(question.id, taskEvent.questionId))
-    .where(and(eq(task.boardId, boardId), eq(taskEvent.kind, "reply")))
+    .where(and(eq(task.boardId, boardId), sql`${taskEvent.kind} = 'reply'`))
     .orderBy(desc(taskEvent.occurredAt));
   const boardReports = db
     .select({

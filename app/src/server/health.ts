@@ -61,7 +61,11 @@ export async function health(db:TaskDatabase, now=new Date()) {
     jobHealth(db,now.getTime()),
     db.select({status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
       paused:state.paused, stallAt:state.stallAt, pendingProposal})
-      .from(state).where(inArray(state.status,["in_progress","waiting_for_input"])),
+      .from(state).where(and(
+        sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId})`,
+        sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`,
+        inArray(state.status,["in_progress","waiting_for_input"]),
+      )),
     db.select({n:count()}).from(mail).where(and(eq(mail.status,"pending"),lte(mail.nextAttemptAt,new Date(cutoff)))),
     db.select({n:count()}).from(push).where(and(sql`${push.eventId} IS NOT NULL`,lte(push.nextAt,cutoff))),
     db.select({n:count()}).from(schedulePush).where(lte(schedulePush.nextAt, cutoff)),
