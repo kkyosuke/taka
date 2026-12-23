@@ -201,4 +201,18 @@ test("定期の曜日・月末・31日は最大文字でも省略せずに表示
       if (label==="月末") await capture(page,"month-end-"+width);
     }
   }
+  await chooseOption(time.locator("[name=frequency]"), "weekdays");
+  await expect(form.locator(".plan-next")).toContainText(/次回.*月.*日/);
+  for (const width of [390, 320, 430, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const scale of ["1", "1.24"]) {
+      await page.evaluate(value => document.body.style.setProperty("--taka-text-scale", value), scale);
+      const names = time.locator('[role=combobox]:visible .ask-project-name');
+      await expect(names).toHaveText(["平日・曜日指定"]);
+      const clipped = await names.evaluateAll(nodes => nodes.filter(n => n.clientWidth < n.scrollWidth).map(n => n.textContent));
+      expect(clipped, width + "px × " + scale).toEqual([]);
+      await clockFits(form);
+      expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  }
 });

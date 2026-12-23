@@ -28,7 +28,7 @@ export function timeZone(name: string) {
   }
 }
 
-type Timing = Pick<Revision,"effectiveAt"|"timeZone"|"enabled"|"frequency"|"monthDay"|"minute"|"hour"|"isoWeekday">;
+type Timing = Pick<Revision,"effectiveAt"|"timeZone"|"enabled"|"frequency"|"monthDay"|"weekdayMask"|"minute"|"hour"|"isoWeekday">;
 type Slot<T> = { at: number; revision: T };
 const localDate = (ms: number, zone: string) =>
   Temporal.Instant.fromEpochMilliseconds(ms)
@@ -66,6 +66,7 @@ function candidates<T extends Timing>(revisions: T[], start: number, end: number
     const last = localDate(until - 1, r.timeZone);
     for (const date of eligibleDates(localDate(from, r.timeZone), last, r.monthDay)) {
       if (r.isoWeekday !== null && r.isoWeekday !== date.dayOfWeek) continue;
+      if (r.weekdayMask !== null && (r.weekdayMask & (1 << (date.dayOfWeek - 1))) === 0) continue;
       for (let hour = r.hour ?? 0; hour <= (r.hour ?? 23); hour++) {
         const wall = date.toPlainDateTime({ hour, minute: r.minute });
         const early = wall.toZonedDateTime(r.timeZone, {
@@ -114,6 +115,7 @@ export function nextRun(revisions: Timing[], now: Date) {
   if (!last.enabled) return null;
   // Monthly dates may skip short months and non-existent local times.
   const horizon = last.monthDay !== null ? 153 * DAY
+    : last.weekdayMask !== null ? 16 * DAY
     : { hourly: 4 * HOUR, daily: 3 * DAY, weekly: 16 * DAY }[last.frequency];
   const start = now.getTime() + 1;
   const next = occurrences(revisions, start, start + horizon)[0];

@@ -194,6 +194,105 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
   await expect(card).toContainText("毎月31日 07:00");
 });
 
+test("繰り返しで平日と複数曜日を選び、プリセット・0件検証・再編集・破棄確認ができる", async ({ page }) => {
+  await setup(page, "plan-weekdays");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?weekdays-schedule#schedules");
+  await page.getByRole("button", { name: "定期予定を追加" }).click();
+  const form = page.locator(".plan-form");
+  for (const [key, value] of Object.entries({ title: "朝の進捗確認", goal: "稼働日の進捗を把握", work: "前日分の更新を確認", done: "要約を共有" }))
+    await form.locator("[name=" + key + "]").fill(value);
+
+  await expect(form.locator(".plan-weekdays")).toBeHidden();
+  await chooseOption(form.getByLabel("繰り返し"), "weekdays");
+  await expect(form.locator(".plan-weekdays")).toBeVisible();
+  await expect(form.getByLabel("曜日", { exact: true })).toBeHidden();
+  await expect(form.getByLabel("日にち")).toBeHidden();
+
+  const preset = form.getByRole("button", { name: "平日（月〜金）" });
+  await expect(preset).toHaveAttribute("aria-pressed", "true");
+  for (const day of ["月曜", "火曜", "水曜", "木曜", "金曜"])
+    await expect(form.getByRole("checkbox", { name: day })).toBeChecked();
+  for (const day of ["土曜", "日曜"])
+    await expect(form.getByRole("checkbox", { name: day })).not.toBeChecked();
+
+  // All chips and preset button meet 44px touch target minimum with no horizontal overflow.
+  for (const box of await form.locator(".plan-weekday-chip").evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { width: r.width, height: r.height };
+    }),
+  )) {
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await form.getByLabel("時刻").fill("09:00");
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  await capture(page, "weekdays-editor-workdays-390");
+  await form.locator("[type=submit]").click();
+
+  const card = page.locator("#plans .plan").filter({ hasText: "朝の進捗確認" });
+  await expect(card).toContainText("平日 09:00 · 日本時間");
+  await capture(page, "weekdays-list-workdays-390");
+
+  // Re-open edit -> switch from Mon-Fri to Mon/Wed/Fri via checkbox clicks and keyboard Space.
+  await card.click();
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.getByLabel("繰り返し")).toHaveAttribute("data-value", "weekdays");
+  await expect(preset).toHaveAttribute("aria-pressed", "true");
+  await form.getByRole("checkbox", { name: "火曜" }).click();
+  await form.getByRole("checkbox", { name: "木曜" }).focus();
+  await page.keyboard.press("Space");
+  await expect(preset).toHaveAttribute("aria-pressed", "false");
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  await capture(page, "weekdays-editor-mwf-390");
+  await form.locator("[type=submit]").click();
+  await expect(card).toContainText("毎週 月・水・金 09:00 · 日本時間");
+
+  // Uncheck all days -> validation blocks save; preset restores Mon-Fri and clears error.
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  for (const day of ["月曜", "水曜", "金曜"])
+    await form.getByRole("checkbox", { name: day }).click();
+  await expect(form.locator(".plan-next")).toContainText("曜日を1つ以上選んでください");
+  await form.locator("[type=submit]").click();
+  await expect(form.locator("p[role=alert]")).toContainText("曜日を1つ以上選んでください。");
+  await expect(page.locator(".work-dialog[open]")).toBeVisible();
+
+  await preset.click();
+  await expect(preset).toHaveAttribute("aria-pressed", "true");
+  await expect(form.locator("p[role=alert]")).toHaveText("");
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+
+  // Closing with unsaved weekday changes prompts discard confirmation.
+  await page.locator(".work-dialog header button").click();
+  const discard = page.locator(".draft-discard[open]");
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "破棄して閉じる" }).click();
+  await expect(page.locator(".work-dialog[open]")).toHaveCount(0);
+  await expect(card).toContainText("毎週 月・水・金 09:00 · 日本時間");
+
+  // Dark mode + 320px + PC 1280px readability and layout verification.
+  await setDarkMode(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.reload();
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  await readable(form.locator(".plan-weekday-chip").first());
+  await readable(preset);
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, "weekdays-editor-night-320");
+  await page.locator(".work-dialog header button").click();
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(card).toContainText("毎週 月・水・金 09:00 · 日本時間");
+  await card.getByRole("button", { name: "予定を編集" }).click();
+  await expect(form.locator(".plan-next")).toContainText("09:00");
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, "weekdays-editor-pc-1280");
+});
+
 test.describe("定期予定の詳細", () => {
   test.use({ hasTouch: true });
   test("カード全体から予定に移動し、戻ると絞り込みとフォーカスを保つ", async ({ page }) => {
