@@ -20,7 +20,8 @@ test("robots.txt と sitemap.xml は公開ページだけを案内し、非公�
   assert.equal(r.rules.allow, "/");
   assert.deepEqual(r.rules.disallow, [
     "/api/",
-    "/admin",
+    "/app",
+    "/_admin",
     "/account",
     "/consent",
     "/login",

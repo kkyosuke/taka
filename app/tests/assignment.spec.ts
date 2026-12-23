@@ -11,7 +11,7 @@ test("一覧と詳細から担当を予約・変更でき、本人が引き受�
   const task = await api("", { title: "担当変更の検証" }, 201);
   const taskRegex = /担当変更の検証/;
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   const list = page.getByRole("button", { name: /担当をつける.*担当変更の検証/ }).filter({ visible: true });
   await list.focus();
@@ -67,23 +67,23 @@ test("画面が狭く候補が多くても一覧をスクロールして保存�
     (
       await page.request.patch("/api/account/plan", {
         headers,
-        data: { planId: "pro" },
+        data: { planId: "premium" },
       })
     ).ok(),
   ).toBe(true);
   const agentName = "長い名前でも折り返して選択できることを確認する担当エージェント";
   let lastAgentId = "";
-  for (let index = 0; index < 10; index += 1) {
+  for (let index = 0; index < 9; index += 1) {
     const response = await page.request.post("/api/tasks/agents", {
       headers,
-      data: { name: index === 9 ? agentName : "候補 " + index },
+      data: { name: index === 8 ? agentName : "候補 " + index },
     });
     expect(response.ok()).toBe(true);
     lastAgentId = (await response.json()).id;
   }
 
   await page.setViewportSize({ width: 320, height: 390 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await page.getByRole("button", { name: /担当をつける.*候補数の多い担当変更/ }).filter({ visible: true }).click();
   const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });

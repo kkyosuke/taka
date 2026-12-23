@@ -1,12 +1,16 @@
 @property --swipe-distance { syntax: "<number>"; initial-value: 0; inherits: false; }
 @property --tab-swipe-x { syntax: "<length>"; initial-value: 0px; inherits: false; }
 @media (max-width: 800px) {
+  /* Keep the space beneath short Todo content available for pull-to-refresh. */
+  #page-todo[data-todo-later-featured],
+  #todo-compact-status {
+    min-height: calc(100dvh - 67px - env(safe-area-inset-top) - var(--todo-nav-clearance));
+  }
   #todo-compact-status {
     position: relative;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: calc(100dvh - 67px - env(safe-area-inset-top) - var(--todo-nav-clearance));
     padding: clamp(38px, 7svh, 72px) 0 clamp(34px, 8svh, 84px);
     text-align: center;
     color: var(--world-ink);

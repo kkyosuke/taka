@@ -1,6 +1,8 @@
 // Single source of truth for public OGP, canonical URLs, and crawl directives.
 // Keep this module free of ORM/SDK dependencies.
 
+import { adminPath, appPath } from "./routes.ts";
+
 export const siteOrigin = "https://taka.kyosuke.dev";
 export const siteName = "taka（鷹）";
 export const siteTitle = "taka（鷹）｜散らばるAIの仕事を、ひとつの流れに。";
@@ -20,7 +22,8 @@ export const indexablePaths = ["/", "/terms", "/privacy"] as const;
 
 export const disallowedPaths = [
   "/api/",
-  "/admin",
+  appPath,
+  adminPath,
   "/account",
   "/consent",
   "/login",

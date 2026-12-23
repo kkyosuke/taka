@@ -9,7 +9,7 @@ for (const width of [320, 390, 800, 801, 1366]) {
     test("AIエージェント管理で隣のボタンと揃い、質問を開いて元に戻る", async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
       await setup(page, "header-help-" + width);
-      await page.goto("/#agents");
+      await page.goto("/app#agents");
       await expect(page.getByRole("heading", { name: "AIエージェント管理" })).toBeVisible();
       const header = page.getByRole("banner");
       const help = header.getByRole("button", { name: "ハヤテに聞く", exact: true });

@@ -207,6 +207,7 @@ ${filterCss}</style>`)
       <script src="/live/hayate-quick.js" defer></script>
       <script src="/live/hayate-reviews.js" defer></script>
       <link rel="stylesheet" href="/live/settings-landing.css">
+      <link rel="stylesheet" href="/live/plan-dialog.css">
       <link rel="stylesheet" href="/live/integrations.css">
       <link rel="stylesheet" href="/live/instructions.css">
       <link rel="stylesheet" href="/live/companion-picker.css">
@@ -300,7 +301,7 @@ const admin = (await readTemplate(adminDir + "/index.html"))
   .replace("/demo/admin/data.js", "/live/admin.js")
   .replace(
     /<strong>デモモード[\s\S]*?<\/button>/,
-    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/">ボードへ戻る</a>',
+    '<strong>運営管理</strong><p>管理操作は監査ログに記録されます。</p><a href="/app">ボードへ戻る</a>',
   )
   .replace(
     /<span class="avatar">KK[\s\S]*?<\/div>/,

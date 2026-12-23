@@ -10,7 +10,7 @@ test("認証後の一覧でオーブの相棒が再び動き、動きを減ら�
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.217" });
   await login(page, "idle-orb@example.test");
   await page.clock.install();
-  await page.goto("/?idle-orb#tasks");
+  await page.goto("/app?idle-orb#tasks");
   const orb = page.locator("nav .home-icon");
   const bird = orb.locator(".bird");
   await expect(bird).toBeVisible();
@@ -33,7 +33,7 @@ test("認証後の一覧でオーブの相棒が再び動き、動きを減ら�
 
 test("オーブの雲と星は留守の間だけ動き、帰着時に位置を保つ", async ({ page }) => {
   await login(page, "persistent-orb@example.test");
-  await page.goto("/?persistent-orb#tasks");
+  await page.goto("/app?persistent-orb#tasks");
   const orb = page.locator("nav .home-icon");
   const bird = orb.locator(".bird");
   const sky = () => orb.evaluate(el => ["::before", "::after"].map(layer => {

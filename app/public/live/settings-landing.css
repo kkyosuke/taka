@@ -516,7 +516,7 @@
 #account-controls .plan-summary-block {
   display:grid;
   gap:6px;
-  padding:4px 0 18px;
+  padding:18px 0 14px;
   border-bottom:1px solid var(--edge,var(--line));
 }
 #account-controls .plan-current-line {
@@ -553,6 +553,11 @@
   color:var(--soft,var(--muted));
   line-height:1.65;
 }
+#account-controls .board-plan .plan-feedback {
+  margin-top:4px;
+  font-size:13px;
+  font-weight:600;
+}
 #account-controls .plan-subheading {
   margin:0;
   font-size:16px;
@@ -560,8 +565,8 @@
 }
 #account-controls .plan-upgrade-callout {
   display:grid;
-  gap:10px;
-  padding:16px 0 18px 14px;
+  gap:6px;
+  padding:10px 0 10px 10px;
   border-left:3px solid var(--danger,#bc3929);
   border-bottom:1px solid var(--edge,var(--line));
 }
@@ -580,7 +585,7 @@
   justify-content:space-between;
   gap:4px 12px;
 }
-#account-controls .plan-upgrade-button { margin-top:2px; }
+#account-controls .plan-upgrade-callout .plan-upgrade-button { margin-top:0; }
 #account-controls .plan-stats-section {
   padding:20px 0 4px;
 }

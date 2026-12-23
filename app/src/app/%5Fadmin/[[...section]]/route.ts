@@ -30,6 +30,7 @@ export async function GET(
       status: 403,
       headers: {
         "Cache-Control": "private, no-store",
+        "X-Robots-Tag": "noindex, nofollow",
         "Content-Type": "text/plain; charset=utf-8",
       },
     });

@@ -35,7 +35,7 @@ test("設定の一覧は枠を先に表示し、取得失敗を空にせず再�
   const add = screen.getByRole("button", { name: "プロジェクトを追加" });
   const pending = screen.locator("[data-settings-pending]");
   try {
-    await page.goto("/?settings-fetch#projects");
+    await page.goto("/app?settings-fetch#projects");
     await expect(heading).toBeVisible();
     await expect(screen.getByRole("link", { name: "元の画面に戻る" })).toBeVisible();
     await expect(pending).toBeVisible();
@@ -79,7 +79,7 @@ test("アカウントと通知設定は画面の枠を保ち、遅い通知が�
   });
   const main = page.locator("#settings-content");
   try {
-    await page.goto("/?settings-fetch#notifications");
+    await page.goto("/app?settings-fetch#notifications");
     await expect(main.getByRole("heading", { name: "通知設定", exact: true })).toBeVisible();
     const title = main.getByRole("heading", { name: "受け取る通知", exact: true });
     await expect(title).toBeVisible();

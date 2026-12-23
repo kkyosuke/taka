@@ -1,15 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
-import { briefSchema, briefText } from "@taka/mcp/authoring";
-import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp/schedules";
+import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
+import {
+  ALL_WEEKDAYS_MASK,
+  WORKDAY_WEEKDAYS,
+  createScheduleSchema,
+  maskToWeekdays,
+  updateScheduleSchema,
+  weekdaysToMask,
+  type ScheduleChange,
+} from "@taka/mcp/schedules";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
-import { task } from "../db/schema/task.ts";
-import { activeScheduleCountSql, boardPlanLimitSql } from "../plans/service.ts";
+import { task, type HayateDecision } from "../db/schema/task.ts";
+import { jstMonthBounds } from "../plans/policy.ts";
+import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
-import { bad, conflict, fields, forbidden, missing, TaskError, value } from "../tasks/validation.ts";
+import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
 import {
   DAY,
   dayStart,
@@ -72,10 +81,11 @@ function summary({ createdBy, revisions }: History, now: Date) {
     ...(r.workflow && {workflow:r.workflow}),
     timeZone: r.timeZone,
     rule: {
-      frequency: r.monthDay === null ? r.frequency : "monthly",
+      frequency: r.weekdayMask !== null ? "weekdays" : r.monthDay === null ? r.frequency : "monthly",
       minute: r.minute,
       hour: r.hour ?? undefined,
       iso_weekday: r.isoWeekday ?? undefined,
+      ...(r.weekdayMask !== null && { iso_weekdays: maskToWeekdays(r.weekdayMask) }),
       ...(r.monthDay !== null && { day_of_month: r.monthDay === 0 ? "last" : r.monthDay }),
     },
     nextRunAt: nextRun(revisions, now),
@@ -103,30 +113,78 @@ function children(
   now: Date,
   sweeping = false,
 ) {
-  return occurrences(revisions, start, end).map(({ at, revision: r }) =>
-    db
-      .insert(task)
-      .values({
-        // If suspension raced the read, fail this schedule atomically instead
-        // of materializing slots for an unavailable board.
-        id: sweeping ? sql`CASE WHEN NOT EXISTS (
+  return occurrences(revisions, start, end).map(({ at, revision: r }) => {
+    const slotMonth = jstMonthBounds(new Date(at));
+    const limitSql = boardPlanLimitSql(r.boardId, "monthlyScheduledTasksLimit");
+    const countSql = monthlyScheduledTaskCountSql(
+      r.boardId,
+      slotMonth.startMs,
+      slotMonth.endMs,
+    );
+    const idExpr = sweeping
+      ? sql<string>`CASE WHEN NOT EXISTS (
           SELECT 1 FROM user_restriction x JOIN board b ON b.owner_id = x.user_id
           WHERE b.id = ${r.boardId}
-        ) THEN ${randomUUID()} END` : randomUUID(),
-        boardId: r.boardId,
-        // Only new slots inherit the creator. Revisions must preserve the
-        // owner's per-run reassignment or explicit release, including null.
-        assignedAgentId: sql`(SELECT id FROM ${agent} WHERE id = ${createdBy}
-          AND board_id = ${r.boardId} AND disabled_at IS NULL)`,
-        scheduleId: r.scheduleId,
-        revisionAt: r.effectiveAt,
-        scheduledAt: new Date(at),
-        createdAt: now,
-        projectId: r.projectId,
-        title: r.title,
-        description: r.description,
-        structuredBrief: r.structuredBrief,
-      })
+        ) THEN ${randomUUID()} END`
+      : sql<string>`${randomUUID()}`;
+    const restrictedGuard = sweeping
+      ? sql`EXISTS (SELECT 1 FROM user_restriction x JOIN board b ON b.owner_id = x.user_id WHERE b.id = ${r.boardId}) OR `
+      : sql``;
+    return db
+      .insert(task)
+      .select(
+        db
+          .select({
+            id: idExpr.as("id"),
+            boardId: board.id,
+            projectId: sql<string | null>`${r.projectId}`.as("project_id"),
+            priority: sql<"normal">`'normal'`.as("priority"),
+            dueOn: sql<string | null>`NULL`.as("due_on"),
+            flowStep: sql<number | null>`NULL`.as("flow_step"),
+            parentId: sql<string | null>`NULL`.as("parent_id"),
+            dependencyIds: sql<string[]>`'[]'`.as("dependency_ids"),
+            cancelledAt: sql<Date | null>`NULL`.as("cancelled_at"),
+            retryOf: sql<string | null>`NULL`.as("retry_of"),
+            title: sql<string>`${r.title}`.as("title"),
+            description: sql<string>`${r.description}`.as("description"),
+            structuredBrief: sql<StructuredBrief | null>`${r.structuredBrief ? JSON.stringify(r.structuredBrief) : null}`.as(
+              "structured_brief",
+            ),
+            createdAt: sql<Date>`${now.getTime()}`.as("created_at"),
+            createdBy: sql<string | null>`NULL`.as("created_by"),
+            // Only new slots inherit the creator. Revisions must preserve the
+            // owner's per-run reassignment or explicit release, including null.
+            assignedAgentId: sql<string | null>`(SELECT id FROM agent WHERE id = ${createdBy}
+              AND board_id = ${r.boardId} AND disabled_at IS NULL)`.as("assigned_agent_id"),
+            assignedAt: sql<Date | null>`NULL`.as("assigned_at"),
+            assignmentVersion: sql<number>`0`.as("assignment_version"),
+            duplicateOf: sql<string | null>`NULL`.as("duplicate_of"),
+            duplicateVersion: sql<number>`0`.as("duplicate_version"),
+            requestId: sql<string | null>`NULL`.as("request_id"),
+            intake: sql<boolean>`0`.as("intake"),
+            intakeRoutingReason: sql<string | null>`NULL`.as("intake_routing_reason"),
+            hayateUntil: sql<Date | null>`NULL`.as("hayate_until"),
+            hayateDecision: sql<HayateDecision | null>`NULL`.as("hayate_decision"),
+            quickRequest: sql<boolean>`0`.as("quick_request"),
+            quickProjectLocked: sql<boolean>`0`.as("quick_project_locked"),
+            quickProjectReason: sql<string | null>`NULL`.as("quick_project_reason"),
+            requestUpdatedAt: sql<Date | null>`NULL`.as("request_updated_at"),
+            scheduleId: sql<string | null>`${r.scheduleId}`.as("schedule_id"),
+            revisionAt: sql<Date | null>`${r.effectiveAt.getTime()}`.as("revision_at"),
+            scheduledAt: sql<Date | null>`${at}`.as("scheduled_at"),
+          })
+          .from(board)
+          .where(
+            and(
+              eq(board.id, r.boardId),
+              sql`(${restrictedGuard}EXISTS (
+                SELECT 1 FROM task AS existing
+                WHERE existing.schedule_id = ${r.scheduleId}
+                  AND existing.scheduled_at = ${at}
+              ) OR ${limitSql} IS NULL OR ${countSql} < ${limitSql})`,
+            ),
+          ),
+      )
       .onConflictDoUpdate({
         target: [task.scheduleId, task.scheduledAt],
         set: {
@@ -143,8 +201,8 @@ function children(
           sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
         ),
       })
-      .returning({ id: task.id }),
-  );
+      .returning({ id: task.id });
+  });
 }
 
 // Exact active identity uses the latest revision, not historical active rows.
@@ -162,6 +220,7 @@ function activeDuplicateId(r: Revision) {
       AND latest.hour IS ${r.hour}
       AND latest.iso_weekday IS ${r.isoWeekday}
       AND latest.month_day IS ${r.monthDay}
+      AND latest.weekday_mask IS ${r.weekdayMask}
       AND latest.enabled = 1
       AND latest.effective_at = (
         SELECT max(revision.effective_at) FROM schedule_revision AS revision
@@ -172,21 +231,42 @@ function activeDuplicateId(r: Revision) {
   )`;
 }
 
-function scheduleTiming(rule: ScheduleChange["rule"], prior?: Revision) {
+function scheduleTiming(
+  rule: ScheduleChange["rule"],
+  prior?: Revision,
+): Pick<Revision, "frequency" | "monthDay" | "weekdayMask" | "minute" | "hour" | "isoWeekday"> {
+  if (!rule) {
+    return {
+      frequency: prior!.frequency,
+      monthDay: prior!.monthDay,
+      weekdayMask: prior!.weekdayMask,
+      minute: prior!.minute,
+      hour: prior!.hour,
+      isoWeekday: prior!.isoWeekday,
+    };
+  }
+  if (rule.frequency === "weekdays") {
+    const days = rule.iso_weekdays ?? WORKDAY_WEEKDAYS;
+    const mask = weekdaysToMask(days);
+    if (mask === ALL_WEEKDAYS_MASK) {
+      return { frequency: "daily", monthDay: null, weekdayMask: null, minute: rule.minute, hour: rule.hour, isoWeekday: null };
+    }
+    if ((mask & (mask - 1)) === 0) {
+      return { frequency: "weekly", monthDay: null, weekdayMask: null, minute: rule.minute, hour: rule.hour, isoWeekday: days[0] };
+    }
+    return { frequency: "daily", monthDay: null, weekdayMask: mask, minute: rule.minute, hour: rule.hour, isoWeekday: null };
+  }
   return {
     // Monthly still uses a daily wall-clock tuple, narrowed by monthDay.
-    frequency: rule?.frequency === "monthly" ? "daily" : rule?.frequency ?? prior!.frequency,
-    monthDay: rule ? (rule.frequency === "monthly"
+    frequency: rule.frequency === "monthly" ? "daily" : rule.frequency,
+    monthDay: rule.frequency === "monthly"
       ? (rule.day_of_month === "last" ? 0 : rule.day_of_month)
-      : null) : prior!.monthDay,
-    minute: rule?.minute ?? prior!.minute,
-    hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
-    isoWeekday: rule
-      ? "iso_weekday" in rule
-        ? rule.iso_weekday
-        : null
-      : prior!.isoWeekday,
-  } satisfies Pick<Revision,"frequency"|"monthDay"|"minute"|"hour"|"isoWeekday">;
+      : null,
+    weekdayMask: null,
+    minute: rule.minute,
+    hour: "hour" in rule ? rule.hour : null,
+    isoWeekday: "iso_weekday" in rule ? rule.iso_weekday : null,
+  };
 }
 
 const previewSchema = createScheduleSchema.pick({ rule: true, time_zone: true });
@@ -296,15 +376,10 @@ export async function saveSchedule(
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
   const slots = children(db, history, now.getTime(), end, now);
-  const resuming = edit && !prior!.enabled && revision.enabled;
   // Recheck the version inside the batch. On mismatch the append-only trigger
   // rejects the old timestamp, rolling back the revision and all its children.
-  // When resuming a stopped schedule, enforce the board's active schedule limit atomically.
   const append = db.insert(scheduleRevision).values({
     ...revision,
-    scheduleId: resuming
-      ? sql<string>`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id}) <> ${input.version} OR ${activeScheduleCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeScheduleLimit")} THEN ${id} END`
-      : id,
     effectiveAt: edit
       ? sql`CASE WHEN (SELECT max(effective_at) FROM schedule_revision WHERE schedule_id=${id})=${input.version} THEN ${now.getTime()} ELSE ${input.version} END`
       : now,
@@ -315,10 +390,9 @@ export async function saveSchedule(
     else
       await db.batch([
         db.insert(schedule).values({
-          // A duplicate ID intentionally fails the first INSERT so existing active
-          // schedules remain idempotent even at capacity. Otherwise enforce the
-          // board's live active schedule limit atomically in the same batch.
-          id: sql`coalesce(${duplicate}, CASE WHEN ${activeScheduleCountSql(boardId)} < ${boardPlanLimitSql(boardId, "activeScheduleLimit")} THEN ${id} END)`,
+          // A duplicate ID intentionally fails the first INSERT. This check lives
+          // inside the atomic batch so two agents racing cannot both create slots.
+          id: sql`coalesce(${duplicate}, ${id})`,
           boardId,
           createdBy: agentId,
           createdAt: now,
@@ -330,15 +404,6 @@ export async function saveSchedule(
     const cause =
       error instanceof Error ? String(error.cause ?? error.message) : "";
     if (edit && cause.includes("invalid revision order")) conflict();
-    if (
-      (!edit && /NOT NULL constraint failed: schedule\.id(?:\b|$)/.test(cause)) ||
-      (resuming && /NOT NULL constraint failed: schedule_revision\.schedule_id(?:\b|$)/.test(cause))
-    ) {
-      throw new TaskError(
-        429,
-        "現在のプランでは有効な定期タスクの上限に達しています。既存の予定を停止するか、アカウント設定からプランを変更してください。",
-      );
-    }
     if (
       !edit &&
       /UNIQUE constraint failed: schedule(?:\.board_id, schedule)?\.id(?:\b|$)/.test(cause)
@@ -363,7 +428,8 @@ export async function saveSchedule(
           latest.minute === revision.minute &&
           latest.hour === revision.hour &&
           latest.isoWeekday === revision.isoWeekday &&
-          latest.monthDay === revision.monthDay
+          latest.monthDay === revision.monthDay &&
+          latest.weekdayMask === revision.weekdayMask
         ) {
           return { ...summary(existing, now), duplicate: true as const };
         }

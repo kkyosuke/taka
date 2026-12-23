@@ -873,11 +873,17 @@ window.takaBoard = (() => {
   }
   function scheduleText({ rule, timeZone }) {
     const pad = (n) => String(n).padStart(2, "0");
+    const days = rule.frequency === "weekdays" ? (rule.iso_weekdays ?? [1, 2, 3, 4, 5]) : null;
+    const isWorkdays = days && days.length === 5 && days.every((d, i) => d === i + 1);
     const when =
       rule.frequency === "hourly"
         ? "毎時 " + pad(rule.minute) + " 分"
         : (rule.frequency === "weekly"
             ? "毎週" + " 月火水木金土日"[rule.iso_weekday] + "曜"
+            : rule.frequency === "weekdays"
+              ? (isWorkdays
+                  ? "平日"
+                  : "毎週 " + days.map((d) => " 月火水木金土日"[d]).join("・"))
             : rule.frequency === "monthly"
               ? (rule.day_of_month === "last" ? "毎月末" : "毎月" + rule.day_of_month + "日")
               : "毎日") +

@@ -15,6 +15,8 @@ import {
   allowsCountAddition,
   formatStorageBytes,
   jstMonth,
+  jstMonthBounds,
+  nextUpgradePlanId,
   planCatalog,
   planUsageStatus,
   resolveBoardPlan,
@@ -26,7 +28,7 @@ import {
   reserveAiCall,
   updateBoardPlan,
 } from "../../src/server/plans/service.ts";
-import { saveSchedule } from "../../src/server/schedules/service.ts";
+import { generateDay, saveSchedule } from "../../src/server/schedules/service.ts";
 import { askBoard } from "../../src/server/tasks/ask.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 import { recordEvent, saveRequest, writeTask } from "../../src/server/tasks/service.ts";
@@ -65,7 +67,17 @@ function fakeAskEnv(answer = "はい、確認しました。", fail = false) {
   return { env, calls: () => calls };
 }
 
-test("既定プラン（無料）と Pro プランの上限値・表示変換・境界判定を検証する", () => {
+async function addAgent(
+  db: ReturnType<typeof localDatabase>,
+  owner: Awaited<ReturnType<typeof resolveActor>>,
+  name: string,
+): Promise<{ id: string }> {
+  const res = await manage(db, owner, ["agents"], "POST", { name });
+  assert.ok("id" in res);
+  return res;
+}
+
+test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST 月境界を検証する", () => {
   const free = resolveBoardPlan();
   assert.deepEqual(free, {
     id: "free",
@@ -73,19 +85,33 @@ test("既定プラン（無料）と Pro プランの上限値・表示変換・
     summary: planCatalog.free.summary,
     attachmentStorageLimitBytes: 50 * 1024 * 1024,
     monthlyAiCallsLimit: 30,
-    activeScheduleLimit: 5,
-    activeAgentLimit: 3,
+    monthlyScheduledTasksLimit: 10,
+    activeAgentLimit: 2,
   });
   const pro = resolveBoardPlan("pro");
   assert.deepEqual(pro, {
     id: "pro",
     name: "Pro",
     summary: planCatalog.pro.summary,
+    attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
+    monthlyAiCallsLimit: 300,
+    monthlyScheduledTasksLimit: 30,
+    activeAgentLimit: 5,
+  });
+  const premium = resolveBoardPlan("premium");
+  assert.deepEqual(premium, {
+    id: "premium",
+    name: "Premium",
+    summary: planCatalog.premium.summary,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 1000,
-    activeScheduleLimit: 50,
-    activeAgentLimit: 20,
+    monthlyScheduledTasksLimit: null,
+    activeAgentLimit: 10,
   });
+
+  assert.equal(nextUpgradePlanId("free"), "pro");
+  assert.equal(nextUpgradePlanId("pro"), "premium");
+  assert.equal(nextUpgradePlanId("premium"), null);
 
   const unlimited = resolveBoardPlan("free", { attachmentStorageLimitBytes: null });
   assert.equal(allows(unlimited, Number.MAX_SAFE_INTEGER, 1), true);
@@ -101,24 +127,44 @@ test("既定プラン（無料）と Pro プランの上限値・表示変換・
   assert.equal(allows(resolveBoardPlan("free", { attachmentStorageLimitBytes: Number.MAX_SAFE_INTEGER }), Number.MAX_SAFE_INTEGER, 1), false);
   assert.equal(allows(resolveBoardPlan("free", { attachmentStorageLimitBytes: 0 }), 0, 1), false);
 
-  assert.equal(allowsCountAddition(3, 2, 1), true);
-  assert.equal(allowsCountAddition(3, 3, 1), false);
-  assert.equal(allowsCountAddition(3, 4, 0), true);
-  assert.equal(allowsCountAddition(3, 4, -1), true);
+  assert.equal(allowsCountAddition(2, 1, 1), true);
+  assert.equal(allowsCountAddition(2, 2, 1), false);
+  assert.equal(allowsCountAddition(2, 3, 0), true);
+  assert.equal(allowsCountAddition(2, 3, -1), true);
   assert.equal(allowsCountAddition(null, 100, 1), true);
 
+  // Storage formatting never rounds up to the next threshold before reaching it.
   assert.equal(formatStorageBytes(null), "未設定");
   assert.equal(formatStorageBytes(0), "0 バイト");
+  assert.equal(formatStorageBytes(1023), "1,023 バイト");
+  assert.equal(formatStorageBytes(1024), "1 KB");
+  assert.equal(formatStorageBytes(50 * 1024 * 1024 - 10), "49.9 MB");
   assert.equal(formatStorageBytes(50 * 1024 * 1024), "50 MB");
+  assert.equal(formatStorageBytes(1 * 1024 * 1024 * 1024), "1 GB");
   assert.equal(formatStorageBytes(5 * 1024 * 1024 * 1024), "5 GB");
 
+  // JST calendar month boundaries (UTC+9).
   assert.equal(jstMonth(new Date("2026-03-31T14:59:59.999Z")), "2026-03");
   assert.equal(jstMonth(new Date("2026-03-31T15:00:00.000Z")), "2026-04");
   assert.equal(jstMonth(new Date("2026-12-31T15:00:00.000Z")), "2027-01");
+  assert.deepEqual(jstMonthBounds(new Date("2026-12-31T14:59:59.999Z")), {
+    month: "2026-12",
+    startMs: Date.parse("2026-11-30T15:00:00.000Z"),
+    endMs: Date.parse("2026-12-31T15:00:00.000Z"),
+  });
+  assert.deepEqual(jstMonthBounds(new Date("2026-12-31T15:00:00.000Z")), {
+    month: "2027-01",
+    startMs: Date.parse("2026-12-31T15:00:00.000Z"),
+    endMs: Date.parse("2027-01-31T15:00:00.000Z"),
+  });
 
+  // Percentage uses integer floor so <limit never shows 100% and 80% triggers at exact 0.8.
   assert.deepEqual(planUsageStatus(0, 30), { remaining: 30, overBy: 0, percent: 0, state: "ok" });
-  assert.deepEqual(planUsageStatus(23, 30), { remaining: 7, overBy: 0, percent: 77, state: "ok" });
+  assert.deepEqual(planUsageStatus(23, 30), { remaining: 7, overBy: 0, percent: 76, state: "ok" });
   assert.deepEqual(planUsageStatus(24, 30), { remaining: 6, overBy: 0, percent: 80, state: "warning" });
+  assert.deepEqual(planUsageStatus(799, 1000), { remaining: 201, overBy: 0, percent: 79, state: "ok" });
+  assert.deepEqual(planUsageStatus(800, 1000), { remaining: 200, overBy: 0, percent: 80, state: "warning" });
+  assert.deepEqual(planUsageStatus(996, 1000), { remaining: 4, overBy: 0, percent: 99, state: "warning" });
   assert.deepEqual(planUsageStatus(30, 30), { remaining: 0, overBy: 0, percent: 100, state: "reached" });
   assert.deepEqual(planUsageStatus(34, 30), { remaining: 0, overBy: 4, percent: 100, state: "over" });
   assert.deepEqual(planUsageStatus(10, null), { remaining: null, overBy: 0, percent: 0, state: "ok" });
@@ -131,181 +177,285 @@ test("プラン ID や上限値・使用量の不正な入力を拒否する", (
   for (const invalid of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => resolveBoardPlan("free", { attachmentStorageLimitBytes: invalid }), RangeError);
     assert.throws(() => resolveBoardPlan("free", { monthlyAiCallsLimit: invalid }), RangeError);
-    assert.throws(() => resolveBoardPlan("free", { activeScheduleLimit: invalid }), RangeError);
+    assert.throws(() => resolveBoardPlan("free", { monthlyScheduledTasksLimit: invalid }), RangeError);
     assert.throws(() => resolveBoardPlan("free", { activeAgentLimit: invalid }), RangeError);
   }
   for (const [usage, added] of [[-1, 0], [0, Infinity], [0.5, 1], [0, -0.5]])
     assert.throws(() => allows(resolveBoardPlan(), usage, added), RangeError);
 });
 
-test("ボード所有者だけがプランを変更でき、AI・別ボード・停止中ユーザー・不正入力を拒否する", async (t) => {
+test("ボードプランの取得と変更（無料・Pro・Premium）は所有者本人に限定され、AI キー・別ボード・利用停止・不正値を拒否する", async () => {
   const { sqlite, db } = setup();
-  t.after(() => sqlite.close());
   const owner = await resolveActor(db, null, async () => "u");
   const other = await resolveActor(db, null, async () => "v");
+
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "free");
+  const initial = await boardPlanOverview(db, owner.boardId, new Date("2026-06-10T00:00:00Z"));
+  assert.equal(initial.plan.id, "free");
+  assert.equal(initial.updatedAt, null);
+  assert.equal(initial.plans.length, 3);
+  assert.deepEqual(initial.usage, {
+    attachmentStorageBytes: 0,
+    monthlyAiCalls: 0,
+    monthlyAiCallsMonth: "2026-06",
+    monthlyScheduledTasks: 0,
+    monthlyScheduledTasksMonth: "2026-06",
+    activeAgents: 0,
+  });
 
-  const ai = await manage(db, owner, ["agents"], "POST", { name: "Codex" });
-  assert.ok("id" in ai);
-  const agentActor = { boardId: owner.boardId, agentId: ai.id };
-
-  await assert.rejects(updateBoardPlan(db, agentActor, { planId: "pro" }), { status: 403 });
+  const ai = await addAgent(db, owner, "Codex");
+  const aiActor = { boardId: owner.boardId, agentId: ai.id };
+  await assert.rejects(updateBoardPlan(db, aiActor, { planId: "pro" }), { status: 403 });
   await assert.rejects(updateBoardPlan(db, owner, { planId: "pro", boardId: other.boardId }), { status: 403 });
   await assert.rejects(updateBoardPlan(db, { boardId: other.boardId, userId: "u" }, { planId: "pro" }), { status: 403 });
-  await assert.rejects(updateBoardPlan(db, owner, { planId: "invalid" }), { status: 400 });
+  await assert.rejects(updateBoardPlan(db, owner, { planId: "enterprise" }), { status: 400 });
   await assert.rejects(updateBoardPlan(db, owner, { planId: "pro", extra: true }), { status: 400 });
 
-  const upgraded = await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId });
-  assert.equal(upgraded.plan.id, "pro");
-  assert.equal(upgraded.usage.activeAgents, 1);
+  const toPro = await updateBoardPlan(db, owner, { planId: "pro", boardId: owner.boardId }, new Date("2026-06-10T01:00:00Z"));
+  assert.equal(toPro.plan.id, "pro");
+  assert.equal(toPro.updatedAt, "2026-06-10T01:00:00.000Z");
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "pro");
   assert.equal((await getBoardPlan(db, other.boardId)).id, "free");
 
-  sqlite.prepare("INSERT INTO user_restriction(user_id,kind,reason,since) VALUES('u','suspended','test',1)").run();
-  await assert.rejects(updateBoardPlan(db, owner, { planId: "free" }), { status: 403 });
-  sqlite.prepare("DELETE FROM user_restriction WHERE user_id='u'").run();
+  const toPremium = await updateBoardPlan(db, owner, { planId: "premium" }, new Date("2026-06-10T01:30:00Z"));
+  assert.equal(toPremium.plan.id, "premium");
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "premium");
+  assert.equal(toPremium.plan.monthlyScheduledTasksLimit, null);
+  assert.equal(toPremium.plan.activeAgentLimit, 10);
 
-  const downgraded = await updateBoardPlan(db, owner, { planId: "free" });
+  // Restricted owner cannot change board plan even with an existing actor handle.
+  sqlite.prepare("INSERT INTO user_restriction(user_id, kind, reason, since) VALUES (?, 'suspended', ?, ?)").run("u", "suspended", Date.now());
+  await assert.rejects(updateBoardPlan(db, owner, { planId: "free" }), { status: 403 });
+  sqlite.prepare("DELETE FROM user_restriction WHERE user_id = ?").run("u");
+
+  const downgraded = await updateBoardPlan(db, owner, { planId: "free" }, new Date("2026-06-10T02:00:00Z"));
   assert.equal(downgraded.plan.id, "free");
 });
 
-test("有効な AI エージェント上限を同時作成・削除・プラン変更・ダウングレードをまたいで強制する", async (t) => {
-  const { sqlite, db } = setup();
-  t.after(() => sqlite.close());
+test("有効な AI エージェント数カウントと上限（無料 2 / Pro 5 / Premium 10）の競合・削除・ダウングレードを検証する", async () => {
+  const { db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const other = await resolveActor(db, null, async () => "v");
 
-  const a1 = await manage(db, owner, ["agents"], "POST", { name: "AI-1" });
-  const a2 = await manage(db, owner, ["agents"], "POST", { name: "AI-2" });
-  assert.ok("id" in a1 && "id" in a2);
+  const a1 = await addAgent(db, owner, "AI-1");
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 1);
 
-  // Two concurrent creates when 1 slot remains: only one succeeds.
+  // Concurrent creation at 1/2 lets only one win and rejects the other with 429.
   const race = await Promise.allSettled([
-    manage(db, owner, ["agents"], "POST", { name: "AI-3A" }),
-    manage(db, owner, ["agents"], "POST", { name: "AI-3B" }),
+    manage(db, owner, ["agents"], "POST", { name: "AI-2A" }),
+    manage(db, owner, ["agents"], "POST", { name: "AI-2B" }),
   ]);
   assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal(race.filter((r) => r.status === "rejected" && r.reason?.status === 429).length, 1);
-
-  // Another board has its own quota.
-  const foreign = await manage(db, other, ["agents"], "POST", { name: "Other-1" });
-  assert.ok("id" in foreign);
-
-  // Deleting an agent frees a slot on Free.
-  await manage(db, owner, ["agents", a1.id], "DELETE", {});
+  assert.equal(race.filter((r) => r.status === "rejected" && (r.reason as { status?: number })?.status === 429).length, 1);
   assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 2);
-  const a4 = await manage(db, owner, ["agents"], "POST", { name: "AI-4" });
-  assert.ok("id" in a4);
-  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "AI-5" }), { status: 429 });
 
-  // Upgrading to Pro allows creating a 4th active agent.
+  // Another board has its own independent 2-agent quota.
+  const foreign = await addAgent(db, other, "Other-1");
+  assert.ok(foreign.id);
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 2);
+
+  // Deleting an agent decrements activeAgents (2 -> 1) and frees one slot.
+  await manage(db, owner, ["agents", a1.id], "DELETE", {});
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 1);
+  const a3 = await addAgent(db, owner, "AI-3");
+  assert.ok(a3.id);
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 2);
+  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "AI-over" }), { status: 429 });
+
+  // Upgrading to Pro allows 3 more agents (total 5), rejecting the 6th.
   await updateBoardPlan(db, owner, { planId: "pro" });
-  const a5 = await manage(db, owner, ["agents"], "POST", { name: "AI-5" });
-  assert.ok("id" in a5);
+  const proIds: string[] = [];
+  for (let i = 3; i <= 5; i++) {
+    const created = await addAgent(db, owner, `Pro-${i}`);
+    proIds.push(created.id);
+  }
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 5);
+  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "Pro-6" }), { status: 429 });
 
-  // Downgrading to Free preserves existing 4 active agents but blocks adding a 5th until under limit.
-  const overview = await updateBoardPlan(db, owner, { planId: "free" });
-  assert.equal(overview.usage.activeAgents, 4);
-  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "AI-6" }), { status: 429 });
-  await manage(db, owner, ["agents", a2.id], "DELETE", {});
-  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "AI-6" }), { status: 429 });
-  await manage(db, owner, ["agents", a4.id], "DELETE", {});
-  const a6 = await manage(db, owner, ["agents"], "POST", { name: "AI-6" });
-  assert.ok("id" in a6);
+  // Upgrading to Premium allows up to 10 agents, rejecting the 11th.
+  await updateBoardPlan(db, owner, { planId: "premium" });
+  const premIds: string[] = [];
+  for (let i = 6; i <= 10; i++) {
+    const created = await addAgent(db, owner, `Prem-${i}`);
+    premIds.push(created.id);
+  }
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 10);
+  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "Prem-11" }), { status: 429 });
+
+  // Downgrading Premium -> Free preserves all 10 agents, blocks adding an 11th,
+  // and unlocks creation only after dropping below Free's limit of 2.
+  await updateBoardPlan(db, owner, { planId: "free" });
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 10);
+  await assert.rejects(manage(db, owner, ["agents"], "POST", { name: "Blocked" }), { status: 429 });
+  for (const id of [...premIds, ...proIds, a3.id]) {
+    await manage(db, owner, ["agents", id], "DELETE", {});
+  }
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 1);
+  const replacement = await addAgent(db, owner, "Fresh-2");
+  assert.ok(replacement.id);
+  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeAgents, 2);
 });
 
-test("有効な定期タスク上限を作成・再開・停止・重複登録・ダウングレードで検証する", async (t) => {
-  const { sqlite, db } = setup();
-  t.after(() => sqlite.close());
+test("定期タスクの月間自動作成カウントと上限（無料 10 / Pro 30 / Premium 無制限・JST 月跨ぎリセット）を検証する", async () => {
+  const { db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
-  const ai = await manage(db, owner, ["agents"], "POST", { name: "Runner" });
-  assert.ok("id" in ai);
-  const agentActor = { boardId: owner.boardId, agentId: ai.id };
-  const makeInput = (n: number) => ({
-    title: `定期タスク ${n}`,
-    brief: { goal: `目的 ${n}`, work: `作業 ${n}`, done: `完了 ${n}` },
-    time_zone: "Asia/Tokyo",
-    rule: { frequency: "daily" as const, hour: n, minute: 0 },
-  });
-  const base = new Date("2026-04-01T01:00:00Z");
+  const other = await resolveActor(db, null, async () => "v");
+  const ai = await addAgent(db, owner, "Runner");
+  const otherAi = await addAgent(db, other, "OtherRunner");
+  const actor = { boardId: owner.boardId, agentId: ai.id };
+  const otherActor = { boardId: other.boardId, agentId: otherAi.id };
+  const brief = { goal: "確認", work: "手順を確認する", done: "結果を報告する" };
 
-  const created = [];
-  for (let i = 1; i <= 5; i++) {
-    created.push(await saveSchedule(db, agentActor, makeInput(i), new Date(base.getTime() + i * 1000)));
-  }
-
-  // Exact active duplicate still returns duplicate: true even at capacity.
-  const dup = await saveSchedule(db, agentActor, makeInput(1), new Date(base.getTime() + 10_000));
-  assert.equal(dup.id, created[0].id);
-  assert.equal("duplicate" in dup && dup.duplicate, true);
-
-  // 6th distinct schedule fails with 429 and creates zero orphan rows or tasks.
-  const beforeSchedules = sqlite.prepare("SELECT count(*) AS n FROM schedule").get()?.n;
-  const beforeTasks = sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n;
-  await assert.rejects(
-    saveSchedule(db, agentActor, makeInput(6), new Date(base.getTime() + 11_000)),
-    { status: 429 },
-  );
-  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM schedule").get()?.n, beforeSchedules);
-  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, beforeTasks);
-
-  // Pausing one schedule frees a slot; creating 6th succeeds, resuming the paused one fails with 429.
-  const paused = await saveSchedule(
+  // Start of Dec 1, 2026 JST (2026-11-30T15:00:00Z). An hourly schedule has 24 occurrences on Dec 1.
+  const dec1Start = new Date("2026-11-30T15:00:00.000Z");
+  const hourly = await saveSchedule(
     db,
-    agentActor,
-    { schedule_id: created[0].id, version: created[0].version, enabled: false },
-    new Date(base.getTime() + 12_000),
+    actor,
+    {
+      title: "毎時チェック",
+      brief,
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "hourly", minute: 0 },
+    },
+    dec1Start,
   );
-  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.activeSchedules, 4);
-  await saveSchedule(db, agentActor, makeInput(6), new Date(base.getTime() + 13_000));
-  await assert.rejects(
-    saveSchedule(
-      db,
-      agentActor,
-      { schedule_id: paused.id, version: paused.version, enabled: true },
-      new Date(base.getTime() + 14_000),
-    ),
-    { status: 429 },
-  );
-  // Stale version conflict still takes precedence as 409 over plan limit.
-  await assert.rejects(
-    saveSchedule(
-      db,
-      agentActor,
-      { schedule_id: paused.id, version: created[0].version, enabled: true },
-      new Date(base.getTime() + 15_000),
-    ),
-    { status: 409 },
-  );
+  // Free cap is 10/month: saving the hourly schedule creates exactly 10 child tasks, not 24.
+  const afterSave = await boardPlanOverview(db, owner.boardId, dec1Start);
+  assert.equal(afterSave.usage.monthlyScheduledTasks, 10);
+  assert.equal(afterSave.usage.monthlyScheduledTasksMonth, "2026-12");
 
-  // Upgrading to Pro allows resuming the paused schedule (total 6 active).
-  await updateBoardPlan(db, owner, { planId: "pro" });
-  const resumed = await saveSchedule(
-    db,
-    agentActor,
-    { schedule_id: paused.id, version: paused.version, enabled: true },
-    new Date(base.getTime() + 16_000),
-  );
-  assert.equal(resumed.enabled, true);
-
-  // Downgrading back to Free keeps all 6 active schedules editable and pausable, while blocking new ones.
-  const overview = await updateBoardPlan(db, owner, { planId: "free" });
-  assert.equal(overview.usage.activeSchedules, 6);
+  // Editing the schedule at 10/10 updates existing unstarted slots without exceeding 10 or throwing.
   const edited = await saveSchedule(
     db,
-    agentActor,
-    { schedule_id: resumed.id, version: resumed.version, title: "編集後も維持" },
-    new Date(base.getTime() + 17_000),
+    actor,
+    {
+      schedule_id: hourly.id,
+      version: hourly.version,
+      title: "毎時チェック（改訂）",
+    },
+    new Date(dec1Start.getTime() + 60_000),
   );
-  assert.equal(edited.title, "編集後も維持");
-  await assert.rejects(
-    saveSchedule(db, agentActor, makeInput(7), new Date(base.getTime() + 18_000)),
-    { status: 429 },
+  assert.equal(edited.title, "毎時チェック（改訂）");
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 10);
+
+  // Sweeping Dec 2 on Free generates 0 additional tasks without marking the sweep as failed.
+  const dec2Sweep = await generateDay(db, "2026-12-02", new Date("2026-12-01T15:05:00.000Z"));
+  assert.equal(dec2Sweep.written, 0);
+  assert.equal(dec2Sweep.failed, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 10);
+
+  // Another board has its own independent 10/month quota.
+  await saveSchedule(
+    db,
+    otherActor,
+    { title: "別ボード毎時", brief, time_zone: "Asia/Tokyo", rule: { frequency: "hourly", minute: 0 } },
+    dec1Start,
   );
+  assert.equal((await boardPlanOverview(db, other.boardId, dec1Start)).usage.monthlyScheduledTasks, 10);
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 10);
+
+  // Upgrading Free -> Pro raises the cap to 30/month: sweeping Dec 2 creates 20 more tasks (10 + 20 = 30).
+  await updateBoardPlan(db, owner, { planId: "pro" });
+  const dec2Pro = await generateDay(db, "2026-12-02", new Date("2026-12-01T15:10:00.000Z"));
+  assert.equal(dec2Pro.written, 20);
+  assert.equal(dec2Pro.failed, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 30);
+
+  // Sweeping Dec 3 at 30/30 on Pro creates 0 tasks.
+  const dec3Pro = await generateDay(db, "2026-12-03", new Date("2026-12-02T15:05:00.000Z"));
+  assert.equal(dec3Pro.written, 0);
+  assert.equal(dec3Pro.failed, 0);
+
+  // Upgrading Pro -> Premium removes the monthly cap: Dec 3 creates all 24 hourly tasks (30 + 24 = 54).
+  await updateBoardPlan(db, owner, { planId: "premium" });
+  const dec3Prem = await generateDay(db, "2026-12-03", new Date("2026-12-02T15:10:00.000Z"));
+  assert.equal(dec3Prem.written, 24);
+  assert.equal(dec3Prem.failed, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 54);
+
+  // Downgrading Premium -> Free preserves all 54 tasks in Dec, blocks further Dec generation,
+  // and resets cleanly to 0/10 when JST month rolls over to 2027-01.
+  await updateBoardPlan(db, owner, { planId: "free" });
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 54);
+  const dec4Free = await generateDay(db, "2026-12-04", new Date("2026-12-03T15:05:00.000Z"));
+  assert.equal(dec4Free.written, 0);
+  assert.equal(dec4Free.failed, 0);
+
+  const jan1Jst = new Date("2026-12-31T15:05:00.000Z"); // 2027-01-01 00:05 JST
+  assert.equal((await boardPlanOverview(db, owner.boardId, jan1Jst)).usage.monthlyScheduledTasks, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, jan1Jst)).usage.monthlyScheduledTasksMonth, "2027-01");
+  const jan1Free = await generateDay(db, "2027-01-01", jan1Jst);
+  // Both owner's board (10) and other's board (10) get fresh Jan 2027 quotas.
+  assert.equal(jan1Free.written, 20);
+  assert.equal(jan1Free.failed, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, jan1Jst)).usage.monthlyScheduledTasks, 10);
+  // Prior month count remains isolated from next month's generated tasks (< endMs upper bound).
+  assert.equal((await boardPlanOverview(db, owner.boardId, dec1Start)).usage.monthlyScheduledTasks, 54);
 });
 
-test("相棒 AI の月間上限を同時送信・失敗時返却・JST 月跨ぎ・自動振り分け・プラン変更で検証する", async (t) => {
-  const { sqlite, db } = setup();
-  t.after(() => sqlite.close());
+test("相棒 AI の月間回数カウント・上限（無料 30 / Pro 300 / Premium 1,000）・失敗時返却・JST 月跨ぎを検証する", async () => {
+  const { db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  const other = await resolveActor(db, null, async () => "v");
+  const beforeReset = new Date("2026-06-30T14:59:59.000Z"); // 2026-06-30 23:59:59 JST
+  const afterReset = new Date("2026-06-30T15:00:00.000Z"); // 2026-07-01 00:00:00 JST
+
+  // Consume 29 of 30 Free calls.
+  for (let i = 0; i < 29; i++) {
+    const r = await reserveAiCall(db, owner.boardId, beforeReset);
+    assert.equal(r.ok, true);
+    assert.equal(r.month, "2026-06");
+  }
+  assert.equal((await boardPlanOverview(db, owner.boardId, beforeReset)).usage.monthlyAiCalls, 29);
+
+  // Concurrent reservation at 29/30 lets only one win.
+  const [r1, r2] = await Promise.all([
+    reserveAiCall(db, owner.boardId, beforeReset),
+    reserveAiCall(db, owner.boardId, beforeReset),
+  ]);
+  assert.equal(Number(r1.ok) + Number(r2.ok), 1);
+  assert.equal((await boardPlanOverview(db, owner.boardId, beforeReset)).usage.monthlyAiCalls, 30);
+
+  // askBoard returns 429 at 30/30 without calling upstream Gemini.
+  const okGateway = fakeAskEnv();
+  await assert.rejects(
+    askBoard(db, owner, { question: "今月の予定は？", consent: true }, okGateway.env, undefined, undefined, undefined, undefined, beforeReset),
+    { status: 429 },
+  );
+  assert.equal(okGateway.calls(), 0);
+
+  // Another board still has full quota.
+  const otherRes = await askBoard(db, other, { question: "状況は？", consent: true }, okGateway.env, undefined, undefined, undefined, undefined, beforeReset);
+  assert.ok("answer" in otherRes && otherRes.answer === "はい、確認しました。");
+  assert.equal((await boardPlanOverview(db, other.boardId, beforeReset)).usage.monthlyAiCalls, 1);
+
+  // Upstream failure refunds the reserved call cleanly.
+  await releaseAiCall(db, owner.boardId, "2026-06", beforeReset);
+  assert.equal((await boardPlanOverview(db, owner.boardId, beforeReset)).usage.monthlyAiCalls, 29);
+  const failing = fakeAskEnv("unused", true);
+  await assert.rejects(
+    askBoard(db, owner, { question: "失敗テスト", consent: true }, failing.env, undefined, undefined, undefined, undefined, beforeReset),
+    { status: 502 },
+  );
+  assert.equal(failing.calls(), 1);
+  assert.equal((await boardPlanOverview(db, owner.boardId, beforeReset)).usage.monthlyAiCalls, 29);
+
+  // Upgrading to Pro lifts limit to 300/month.
+  await updateBoardPlan(db, owner, { planId: "pro" }, beforeReset);
+  const upgradedRes = await askBoard(db, owner, { question: "Pro で質問", consent: true }, okGateway.env, undefined, undefined, undefined, undefined, beforeReset);
+  assert.ok("answer" in upgradedRes && upgradedRes.answer === "はい、確認しました。");
+  assert.equal((await boardPlanOverview(db, owner.boardId, beforeReset)).usage.monthlyAiCalls, 30);
+
+  // JST midnight month rollover resets Free counter to 0/30.
+  await updateBoardPlan(db, owner, { planId: "free" }, afterReset);
+  assert.equal((await boardPlanOverview(db, owner.boardId, afterReset)).usage.monthlyAiCalls, 0);
+  const nextMonth = await askBoard(db, owner, { question: "翌月の質問", consent: true }, okGateway.env, undefined, undefined, undefined, undefined, afterReset);
+  assert.ok("answer" in nextMonth && nextMonth.answer === "はい、確認しました。");
+  assert.equal((await boardPlanOverview(db, owner.boardId, afterReset)).usage.monthlyAiCalls, 1);
+});
+
+test("ハヤテの自動振り分けも月間相棒 AI 上限を消費・判定し、上流失敗時は返却する", async () => {
+  const { db } = setup();
   const owner = await resolveActor(db, null, async () => "u");
   const docs = await consentStatus(db, "u");
   await accept(db, "u", {
@@ -313,155 +463,171 @@ test("相棒 AI の月間上限を同時送信・失敗時返却・JST 月跨ぎ
     confirmed: docs.map((d) => d.kind),
     ...Object.fromEntries(docs.map((d) => [d.kind, d.version])),
   });
+  const ai = await addAgent(db, owner, "Worker");
+  const agentActor = { boardId: owner.boardId, agentId: ai.id };
 
-  const marchEnd = new Date("2026-03-31T14:59:59.000Z"); // 2026-03-31 23:59:59 JST
-  const aprilStart = new Date("2026-03-31T15:00:00.000Z"); // 2026-04-01 00:00:00 JST
-
-  // Seed 29/30 used in 2026-03 on Free.
-  sqlite
-    .prepare("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES(?,?,29,1)")
-    .run(owner.boardId, "2026-03");
-
-  // Upstream failure refunds the reserved slot.
-  const failing = fakeAskEnv("", true);
-  await assert.rejects(
-    askBoard(db, owner, { question: "状況は？", consent: true }, failing.env, undefined, undefined, undefined, undefined, marchEnd),
-    { status: 502 },
-  );
-  assert.equal((await boardPlanOverview(db, owner.boardId, marchEnd)).usage.monthlyAiCalls, 29);
-
-  // Two concurrent asks with 1 slot left: exactly 1 succeeds and 1 gets 429 without calling Gemini twice.
-  const ok = fakeAskEnv("順調です。");
-  const race = await Promise.allSettled([
-    askBoard(db, owner, { question: "A", consent: true }, ok.env, undefined, undefined, undefined, undefined, marchEnd),
-    askBoard(db, owner, { question: "B", consent: true }, ok.env, undefined, undefined, undefined, undefined, marchEnd),
-  ]);
-  assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal(race.filter((r) => r.status === "rejected" && r.reason?.status === 429).length, 1);
-  assert.equal(ok.calls(), 1);
-  assert.equal((await boardPlanOverview(db, owner.boardId, marchEnd)).usage.monthlyAiCalls, 30);
-
-  // JST month boundary resets usage for April.
-  const aprilOk = fakeAskEnv("新月です。");
-  const aprilReply = await askBoard(db, owner, { question: "今月は？", consent: true }, aprilOk.env, undefined, undefined, undefined, undefined, aprilStart);
-  assert.equal("answer" in aprilReply && aprilReply.answer, "新月です。");
-  assert.equal((await boardPlanOverview(db, owner.boardId, aprilStart)).usage.monthlyAiCalls, 1);
-
-  // Upgrading Free -> Pro unlocks March immediately even at 30/30.
-  await updateBoardPlan(db, owner, { planId: "pro" }, marchEnd);
-  const proReply = await askBoard(db, owner, { question: "Pro で続行", consent: true }, ok.env, undefined, undefined, undefined, undefined, marchEnd);
-  assert.equal("answer" in proReply && proReply.answer, "順調です。");
-  assert.equal((await boardPlanOverview(db, owner.boardId, marchEnd)).usage.monthlyAiCalls, 31);
-
-  // Downgrading back to Free while at 31/30 blocks further March calls.
-  await updateBoardPlan(db, owner, { planId: "free" }, marchEnd);
-  await assert.rejects(
-    askBoard(db, owner, { question: "再び Free", consent: true }, ok.env, undefined, undefined, undefined, undefined, marchEnd),
-    { status: 429 },
-  );
-
-  // Direct reserve/release test + runHayate skips Gemini cleanly when monthly limit is reached.
-  const currentMonth = jstMonth(new Date());
-  sqlite
-    .prepare("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES(?,?,30,1) ON CONFLICT(board_id,month) DO UPDATE SET used_count=30")
-    .run(owner.boardId, currentMonth);
-  assert.equal((await reserveAiCall(db, owner.boardId)).ok, false);
-
-  const ai = await manage(db, owner, ["agents"], "POST", { name: "Worker" });
-  assert.ok("id" in ai);
-  const worker = { boardId: owner.boardId, agentId: ai.id };
-  for (let i = 0; i < 2; i++) {
-    const done = await writeTask(db, worker, { title: "画面を修正", description: "UI調整" });
-    await recordEvent(db, worker, done.id, "claim", {});
-    await recordEvent(db, worker, done.id, "complete", { version: 1, message: "完了" });
+  for (let i = 0; i < 3; i++) {
+    const t = await writeTask(db, agentActor, { title: `画面を修正 ${i}`, description: "UI調整" });
+    await recordEvent(db, agentActor, t.id, "claim", {});
+    await recordEvent(db, agentActor, t.id, "complete", { version: 1, message: "完了" });
   }
-  const quick = await saveRequest(
+
+  // Fill 30/30 monthly calls.
+  const now = new Date();
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await reserveAiCall(db, owner.boardId, now)).ok, true);
+  }
+  const skippedTask = await saveRequest(
     db,
     owner,
     { title: "画面を直す", quickText: "UI修正", autoAssign: true, requestId: crypto.randomUUID() },
     undefined,
     () => {},
   );
-  let advisorCalled = 0;
-  await runHayate(db, owner, quick.id, async () => {
-    advisorCalled++;
-    return { candidate: "c1" };
+  let advisorCalls = 0;
+  await runHayate(db, owner, skippedTask.id, async () => {
+    advisorCalls++;
+    return { candidate: "c1" as const, reason: "related_completions" as const };
   });
-  assert.equal(advisorCalled, 0);
-  const decisionRow = sqlite.prepare("SELECT hayate_decision FROM task WHERE id=?").get(quick.id) as { hayate_decision: string };
-  const decision = JSON.parse(decisionRow.hayate_decision);
-  assert.equal(decision.gemini, "skipped");
-  assert.match(decision.reason, /利用上限/);
+  assert.equal(advisorCalls, 0);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 30);
 
-  await releaseAiCall(db, owner.boardId, currentMonth);
-  assert.equal((await boardPlanOverview(db, owner.boardId)).usage.monthlyAiCalls, 29);
+  // Release 1 call, fail advisor -> refunded (still 29).
+  await releaseAiCall(db, owner.boardId, jstMonth(now), now);
+  const failedTask = await saveRequest(
+    db,
+    owner,
+    { title: "画面を直す（再確認）", quickText: "UI修正", autoAssign: true, requestId: crypto.randomUUID() },
+    undefined,
+    () => {},
+  );
+  await runHayate(db, owner, failedTask.id, async () => {
+    advisorCalls++;
+    return null as never;
+  });
+  assert.equal(advisorCalls, 1);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 29);
+
+  // Succeeding advisor consumes the 30th call cleanly.
+  const okTask = await saveRequest(
+    db,
+    owner,
+    { title: "画面を直す（最終）", quickText: "UI修正", autoAssign: true, requestId: crypto.randomUUID() },
+    undefined,
+    () => {},
+  );
+  await runHayate(db, owner, okTask.id, async () => {
+    advisorCalls++;
+    return { candidate: "c1" as const, reason: "related_completions" as const };
+  });
+  assert.equal(advisorCalls, 2);
+  assert.equal((await boardPlanOverview(db, owner.boardId, now)).usage.monthlyAiCalls, 30);
 });
 
-test("ライブボードプランの添付保存容量を Web 添付と MCP 提出物で強制し、削除と Pro 変更で解放する", async (t) => {
-  const { sqlite, db } = setup();
-  t.after(() => sqlite.close());
-  const owner = await resolveActor(db, null, async () => "u");
-  const ai = await manage(db, owner, ["agents"], "POST", { name: "Builder" });
-  assert.ok("id" in ai);
-  const worker = { boardId: owner.boardId, agentId: ai.id };
-  const created = await saveRequest(db, owner, { title: "添付上限", requestId: crypto.randomUUID() });
-  await recordEvent(db, worker, created.id, "claim", {});
+test("添付ファイル保存容量カウントは追加・AI提出・削除に連動し、無料 50 MB / Pro 1 GB / ダウングレード保護を検証する", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "taka-plan-files-"));
+  try {
+    const { sqlite, db } = setup();
+    const bucket = localAttachments(dir);
+    const owner = await resolveActor(db, null, async () => "u");
+    const ai = await addAgent(db, owner, "Builder");
+    const agentActor = { boardId: owner.boardId, agentId: ai.id };
+    const created = await writeTask(db, agentActor, { title: "添付容量確認", description: "確認" });
+    await recordEvent(db, agentActor, created.id, "claim", { version: created.version });
 
-  const root = mkdtempSync(join(tmpdir(), "taka-plan-files-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bucket = localAttachments(root);
+    const html = "<p>hello plan storage</p>";
+    const upload = (name: string) =>
+      new Request("https://taka.invalid/attachments", {
+        method: "POST",
+        headers: { "x-attachment-name": encodeURIComponent(name), "content-type": "text/html" },
+        body: html,
+      });
 
-  // Fill the board right up to Free's 50 MiB limit minus 10 bytes using valid <= 512 KiB rows.
-  const stageSeed = sqlite.prepare(
-    "INSERT INTO attachment_cleanup(object_key,staged,due_at) VALUES(?,1,0)",
-  );
-  const insertSeed = sqlite.prepare(
-    "INSERT INTO task_attachment(id,board_id,task_id,shared,delete_only,name,media,size,preview,object_key,sha256,migrate_after) VALUES(?,?,?,?,?,?,?,?,NULL,?,?,0)",
-  );
-  const chunk = 512 * 1024;
-  let remaining = planCatalog.free.limits.attachmentStorageLimitBytes! - 10;
-  let seq = 0;
-  while (remaining > 0) {
-    const part = Math.min(chunk, remaining);
-    const id = crypto.randomUUID();
-    const key = `attachments/${id}`;
-    stageSeed.run(key);
-    insertSeed.run(id, owner.boardId, created.id, 0, 0, `seed-${seq++}.html`, "text/html", part, key, "a".repeat(64));
-    remaining -= part;
+    // Normal upload and AI artifact submission both increase exact attachmentStorageBytes.
+    const first = await saveAttachment(db, owner, created.id, upload("first.html"), bucket);
+    assert.equal((await boardPlanOverview(db, owner.boardId)).usage.attachmentStorageBytes, first.size);
+
+    const artifact = await submitArtifact(
+      db,
+      agentActor,
+      created.id,
+      created.version + 1,
+      "artifact.html",
+      Buffer.from(html, "utf8").toString("base64"),
+      bucket,
+    );
+    assert.equal((await boardPlanOverview(db, owner.boardId)).usage.attachmentStorageBytes, first.size + artifact.size);
+
+    // Deleting an attachment decreases exact attachmentStorageBytes.
+    await deleteAttachment(db, owner, created.id, first.id, bucket);
+    assert.equal((await boardPlanOverview(db, owner.boardId)).usage.attachmentStorageBytes, artifact.size);
+
+    // Seed synthetic 50 MB on the board to hit Free's exact 50 MB limit.
+    const seedChunk = 500_000;
+    const needed = 50 * 1024 * 1024 - artifact.size;
+    let remaining = needed;
+    let idx = 0;
+    while (remaining > 0) {
+      const size = Math.min(seedChunk, remaining);
+      const key = `attachments/seed-${idx++}`;
+      sqlite
+        .prepare("INSERT INTO attachment_cleanup(object_key, staged, due_at) VALUES (?, 1, ?)")
+        .run(key, Date.now() + 60_000);
+      sqlite
+        .prepare(
+          "INSERT INTO task_attachment(id, board_id, task_id, shared, delete_only, name, media, size, preview, object_key, sha256, migrate_after) VALUES (?, ?, ?, 0, 0, ?, 'text/html', ?, NULL, ?, ?, 0)",
+        )
+        .run(`00000000-0000-4000-8000-${String(idx).padStart(12, "0")}`, owner.boardId, created.id, `seed-${idx}.html`, size, key, "0".repeat(64));
+      remaining -= size;
+    }
+    assert.equal((await boardPlanOverview(db, owner.boardId)).usage.attachmentStorageBytes, 50 * 1024 * 1024);
+
+    // Upload on Free fails with 413 once at 50 MB.
+    await assert.rejects(saveAttachment(db, owner, created.id, upload("over-free.html"), bucket), { status: 413 });
+
+    // Upgrade to Pro (1 GB): upload succeeds and brings total above 50 MB.
+    await updateBoardPlan(db, owner, { planId: "pro" });
+    const onPro = await saveAttachment(db, owner, created.id, upload("on-pro.html"), bucket);
+    assert.equal((await boardPlanOverview(db, owner.boardId)).usage.attachmentStorageBytes, 50 * 1024 * 1024 + onPro.size);
+
+    // Downgrade Pro -> Free while over 50 MB: reading and deleting existing files still work, adding fails 413.
+    await updateBoardPlan(db, owner, { planId: "free" });
+    assert.ok((await readAttachment(db, owner, created.id, onPro.id, bucket)).bytes.length > 0);
+    await assert.rejects(saveAttachment(db, owner, created.id, upload("blocked.html"), bucket), { status: 413 });
+    await deleteAttachment(db, owner, created.id, onPro.id, bucket);
+    assert.equal((await boardPlanOverview(db, owner.boardId)).usage.attachmentStorageBytes, 50 * 1024 * 1024);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-
-  const req = () => new Request("https://taka.example.test", {
-    method: "POST",
-    headers: { "x-attachment-name": "report.html", "content-type": "text/html" },
-    body: "<h1>over limit</h1>",
-  });
-  await assert.rejects(saveAttachment(db, owner, created.id, req(), bucket), { status: 413 });
-  await assert.rejects(
-    submitArtifact(db, worker, created.id, 1, "artifact.html", Buffer.from("<h1>over</h1>").toString("base64"), bucket),
-    { status: 413 },
-  );
-
-  // Upgrading to Pro immediately permits both Web attachment and MCP artifact.
-  await updateBoardPlan(db, owner, { planId: "pro" });
-  const saved = await saveAttachment(db, owner, created.id, req(), bucket);
-  const artifact = await submitArtifact(db, worker, created.id, 1, "artifact.html", Buffer.from("<h1>ok</h1>").toString("base64"), bucket);
-
-  // Downgrading back to Free while over 50 MiB keeps read and delete working while blocking new uploads.
-  const overview = await updateBoardPlan(db, owner, { planId: "free" });
-  assert.ok(overview.usage.attachmentStorageBytes > planCatalog.free.limits.attachmentStorageLimitBytes!);
-  assert.match(Buffer.from((await readAttachment(db, owner, created.id, saved.id, bucket)).bytes).toString(), /over limit/);
-  await assert.rejects(saveAttachment(db, owner, created.id, req(), bucket), { status: 413 });
-  await deleteAttachment(db, owner, created.id, saved.id, bucket);
-  await deleteAttachment(db, owner, created.id, artifact.id, bucket);
 });
 
-test("DB 制約が不正なプラン ID・月形式・負の利用回数を拒否する", (t) => {
-  const { sqlite } = setup();
-  t.after(() => sqlite.close());
-  sqlite.exec("INSERT INTO board(id,owner_id,created_at) VALUES('b1','u',1)");
-  assert.throws(() => sqlite.exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('b1','gold',1)"));
-  assert.throws(() => sqlite.exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b1','2026-00',1,1)"));
-  assert.throws(() => sqlite.exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b1','2026-13',1,1)"));
-  assert.throws(() => sqlite.exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b1','2026-4',1,1)"));
-  assert.throws(() => sqlite.exec("INSERT INTO board_ai_usage(board_id,month,used_count,updated_at) VALUES('b1','2026-04',-1,1)"));
+test("DB の CHECK 制約で不正なプラン ID・tier（free/pro/premium 以外）や月・負のカウントを拒否する", async () => {
+  const { sqlite, db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, updated_at) VALUES (?, ?, ?)").run(owner.boardId, "enterprise", Date.now()),
+    /CHECK/,
+  );
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, tier, updated_at) VALUES (?, 'pro', ?, ?)").run(owner.boardId, "enterprise", Date.now()),
+    /CHECK/,
+  );
+  // Legacy 0054 row (tier = NULL) resolves to plan_id ('pro').
+  sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, updated_at) VALUES (?, 'pro', ?)").run(owner.boardId, Date.now());
+  assert.equal((await boardPlanOverview(db, owner.boardId)).plan.id, "pro");
+  // 0055 tier = 'premium' takes precedence over legacy plan_id = 'pro'.
+  sqlite.prepare("UPDATE board_plan SET tier = 'premium' WHERE board_id = ?").run(owner.boardId);
+  assert.equal((await boardPlanOverview(db, owner.boardId)).plan.id, "premium");
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_ai_usage(board_id, month, used_count, updated_at) VALUES (?, ?, ?, ?)").run(owner.boardId, "2026-13", 1, Date.now()),
+    /CHECK/,
+  );
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_ai_usage(board_id, month, used_count, updated_at) VALUES (?, ?, ?, ?)").run(owner.boardId, "2026-00", 1, Date.now()),
+    /CHECK/,
+  );
+  assert.throws(
+    () => sqlite.prepare("INSERT INTO board_ai_usage(board_id, month, used_count, updated_at) VALUES (?, ?, ?, ?)").run(owner.boardId, "2026-06", -1, Date.now()),
+    /CHECK/,
+  );
 });

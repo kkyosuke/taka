@@ -20,7 +20,7 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
     await api("/" + task.id + "/claim", {});
     await api("/" + task.id + "/complete", { version: 1, ...result });
   }
-  await page.goto("/?from-todo#todo");
+  await page.goto("/app?from-todo#todo");
   const rows = page.locator('#list [data-board-stage="3"] .row');
   await expect(rows.locator("[data-mobile-message-ready]")).toHaveCount(3);
   await page.getByRole("link", { name: "タスク一覧", exact: true }).click();
@@ -66,7 +66,7 @@ test("スマホのタスク本文は1行に収まり、展開すると本来の�
     title: "短いタスク",
     description: "[資料](https://example.test/short)",
   }, 201);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   const card = page.locator("#list .row").filter({ has: page.getByRole("link", { name: "長い本文のタスク" }) });
   const toggle = card.getByText("本文を表示", { exact: true });
@@ -102,7 +102,7 @@ test("スマホのタスク本文は1行に収まり、展開すると本来の�
   await expect(page.locator("#w02").getByRole("link", { name: "関連資料" })).toBeVisible();
 
   await page.setViewportSize({ width: 1256, height: 820 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const desktop = page.locator("#board .card").filter({ has: page.getByRole("link", { name: "長い本文のタスク" }) });
   await expect(desktop.getByRole("link", { name: "関連資料" })).toBeVisible();
   await expect(desktop.locator("details")).toHaveCount(0);
@@ -132,7 +132,7 @@ test("右上で本文だけを開閉し、タイトルから同じプロジェ�
     await page.setViewportSize({width,height:844});
     await page.evaluate(small => localStorage.setItem("taka.display.v1",JSON.stringify(
       small ? {theme:"dark",textSize:"largest"} : {theme:"light"})),width===320);
-    await page.goto("/?compact="+width+"#tasks");
+    await page.goto("/app?compact="+width+"#tasks");
     const card = page.locator(width===1280 ? "#board .card" : "#list .row").filter({hasText:title});
     const link = card.getByRole("link",{name:title});
     await expect(link).toBeVisible();
@@ -168,7 +168,7 @@ test("右上で本文だけを開閉し、タイトルから同じプロジェ�
     await page.goBack();
     await expect(link).toBeVisible();
   }
-  await page.goto("/#tasks/"+plain.id);
+  await page.goto("/app#tasks/"+plain.id);
   await expect(page.locator("#w02 .w-info .project-label")).toHaveText("事務局");
   await expect(page.locator("#w02 .w-info .project-label img")).toHaveCount(0);
 });

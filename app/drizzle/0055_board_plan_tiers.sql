@@ -1,0 +1,1 @@
+ALTER TABLE `board_plan` ADD `tier` text CHECK(`tier` IS NULL OR `tier` IN ('free', 'pro', 'premium'));

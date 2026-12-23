@@ -120,7 +120,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await api(id + "/resume", { version: detail.version, message: "除外します" });
   await api(id + "/questions", { version: 5, message: "公開しますか？" });
   await page.setViewportSize({ width: 1366, height: 920 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await page.getByLabel("タスクを検索").fill("日次");
   await chooseOption(page.locator("#task-filter-options").getByRole("combobox", { name: "プロジェクト", exact: true }), projectId);

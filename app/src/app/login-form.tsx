@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { client } from "@/lib/client";
 import { loginAddress } from "@/lib/login-id";
+import { appPath, legacyBoardHashPattern } from "@/shared/routes";
 import KeyIcon from "./key-icon";
 import PwaStartup from "./pwa-startup";
 import type { StartupCompanion } from "./startup-companion";
@@ -35,12 +36,11 @@ export default function LoginForm({
       return;
     }
     if (startup) {
-      location.replace("/" + startup.entry);
+      location.replace(appPath + startup.entry);
       return;
     }
     const hash = location.hash;
-    const boardLink = /^#(todo|notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(hash);
-    location.replace(boardLink ? "/" + hash : fallback);
+    location.replace(legacyBoardHashPattern.test(hash) ? appPath + hash : fallback);
   }
 
   async function submit(action: "password" | "passkey" | "send" | "verify") {
@@ -63,7 +63,7 @@ export default function LoginForm({
           );
           return;
         }
-        finishLogin("/");
+        finishLogin(appPath);
       } else if (action === "password") {
         const address = loginAddress(identifier);
         if (!address) {
@@ -89,7 +89,7 @@ export default function LoginForm({
           );
           return;
         }
-        finishLogin("/");
+        finishLogin(appPath);
       } else if (action === "send") {
         const result = await client.emailOtp.sendVerificationOtp({
           email: identifier.trim().toLowerCase(),

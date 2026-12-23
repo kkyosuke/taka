@@ -50,7 +50,7 @@ function fixture(t: TestContext) {
   );
   migrateDomain(sqlite);
   sqlite.exec(
-    "INSERT INTO board VALUES ('b','u',0),('other','v',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0),('c','b','AI',0),('d','other','AI',0)",
+    "INSERT INTO board VALUES ('b','u',0),('other','v',0); INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES ('b','pro','premium',0),('other','pro','premium',0); INSERT INTO agent(id,board_id,name,created_at) VALUES('a','b','AI',0),('c','b','AI',0),('d','other','AI',0)",
   );
   const db = localDatabase(sqlite);
   const tasks = () => listTasks(db, actor, new URLSearchParams());
@@ -171,7 +171,6 @@ test("同じボードの有効な定期予定を並行登録しても1件だけ�
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM task").get()?.n, 13);
 
   sqlite.exec("INSERT INTO project(id,board_id,name,color,created_at) VALUES('tag','b','分離','#205bda',0)");
-  sqlite.exec("INSERT INTO board_plan(board_id,plan_id,updated_at) VALUES('b','pro',0)");
   const otherBoard = { boardId: "other", agentId: "d" };
   const distinct = await Promise.all([
     saveSchedule(db, actor, { ...input, project_id: "tag" }, now),
@@ -313,6 +312,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     hour: 2,
     isoWeekday: null,
     monthDay: null,
+    weekdayMask: null,
   };
   const runs = (date: string, r: Revision) =>
     occurrences([r], dayStart(date), dayStart(date) + DAY);
@@ -557,4 +557,156 @@ test("定期予定の事前表示と保存は月末・31日・既存の版を同
   const next = await previewSchedule(db,owner,adjust,due);
   assert.deepEqual(next.nextRunAt,new Date("2024-03-31T07:15+09:00"));
   assert.deepEqual((await saveSchedule(db,actor,adjust,due)).nextRunAt,next.nextRunAt);
+});
+
+test("平日と複数曜日指定の生成・次回計算・正規化重複排除・事前表示・DB制約を検証する", async (t) => {
+  const { db, sqlite, tasks } = fixture(t);
+  const owner = { boardId: "b", userId: "u" };
+  // 2025-02-03 is Monday in JST.
+  const monMorning = new Date("2025-02-03T08:00:00+09:00");
+  const base = { ...input, title: "平日チェック" };
+
+  // Default weekdays (omitted iso_weekdays) = Mon..Fri [1,2,3,4,5]
+  const workdays = await saveSchedule(db, actor, {
+    ...base,
+    rule: { frequency: "weekdays", hour: 9, minute: 0 },
+  }, monMorning);
+  assert.equal(workdays.rule.frequency, "weekdays");
+  assert.deepEqual(workdays.rule.iso_weekdays, [1, 2, 3, 4, 5]);
+  assert.deepEqual(workdays.nextRunAt, new Date("2025-02-03T09:00:00+09:00"));
+
+  // Duplicate detection regardless of day order or explicit Mon-Fri list
+  const dup = await saveSchedule(db, actor, {
+    ...base,
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [5, 3, 1, 4, 2] },
+  }, monMorning);
+  assert.equal(dup.id, workdays.id);
+  assert.equal("duplicate" in dup && dup.duplicate, true);
+
+  // Distinct weekday mask (Mon/Wed/Fri) creates a separate schedule
+  let mwf!: Awaited<ReturnType<typeof saveSchedule>>;
+  await assert.doesNotReject(async () => {
+    mwf = await saveSchedule(db, actor, {
+      ...base,
+      rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [5, 1, 3] },
+    }, monMorning);
+  });
+  assert.notEqual(mwf.id, workdays.id);
+  assert.equal(mwf.rule.frequency, "weekdays");
+  assert.deepEqual(mwf.rule.iso_weekdays, [1, 3, 5]);
+
+  // Weekend-only [6, 7] nextRun lookahead from Monday (> 3 days away!)
+  const weekendRule = { frequency: "weekdays" as const, hour: 10, minute: 30, iso_weekdays: [6, 7] };
+  const weekendPreview = await previewSchedule(db, owner, { rule: weekendRule, time_zone: "Asia/Tokyo" }, monMorning);
+  assert.deepEqual(weekendPreview.nextRunAt, new Date("2025-02-08T10:30:00+09:00"));
+  assert.equal(weekendPreview.skippedMonth, null);
+  const weekend = await saveSchedule(db, actor, { ...base, title: "週末巡回", rule: weekendRule }, monMorning);
+  assert.deepEqual(weekend.nextRunAt, weekendPreview.nextRunAt);
+
+  // Generate Tue..Sun and verify exact run days
+  for (const d of ["2025-02-04", "2025-02-05", "2025-02-06", "2025-02-07", "2025-02-08", "2025-02-09"]) {
+    await generateDay(db, d);
+  }
+  const all = await tasks();
+  const daysFor = (scheduleId: string) =>
+    all
+      .filter((x) => x.scheduleId === scheduleId)
+      .map((x) => jstDate(x.scheduledAt!))
+      .sort();
+  assert.deepEqual(daysFor(workdays.id), ["2025-02-03", "2025-02-04", "2025-02-05", "2025-02-06", "2025-02-07"]);
+  assert.deepEqual(daysFor(mwf.id), ["2025-02-03", "2025-02-05", "2025-02-07"]);
+  assert.deepEqual(daysFor(weekend.id), ["2025-02-08", "2025-02-09"]);
+
+  // Friday after 09:00 JST -> next workday is Monday 09:00 JST
+  const friAfternoon = new Date("2025-02-07T15:00:00+09:00");
+  const listed = await listSchedules(db, actor, true, friAfternoon);
+  assert.deepEqual(listed.find((x) => x.id === workdays.id)?.nextRunAt, new Date("2025-02-10T09:00:00+09:00"));
+
+  // Editing title without rule preserves weekdayMask
+  const renamed = await saveSchedule(db, actor, {
+    schedule_id: mwf.id, version: mwf.version, title: "月水金チェック",
+  }, new Date("2025-02-03T10:00:00+09:00"));
+  assert.equal(renamed.rule.frequency, "weekdays");
+  assert.deepEqual(renamed.rule.iso_weekdays, [1, 3, 5]);
+
+  // Canonicalization: 1 day -> weekly, 7 days -> daily, and dedup matches direct weekly/daily
+  let singleViaWeekdays!: Awaited<ReturnType<typeof saveSchedule>>;
+  await assert.doesNotReject(async () => {
+    singleViaWeekdays = await saveSchedule(db, actor, {
+      ...base, title: "正規化単一", rule: { frequency: "weekdays", hour: 8, minute: 0, iso_weekdays: [3] },
+    }, monMorning);
+  });
+  assert.equal(singleViaWeekdays.rule.frequency, "weekly");
+  assert.equal(singleViaWeekdays.rule.iso_weekday, 3);
+  const directWeekly = await saveSchedule(db, actor, {
+    ...base, title: "正規化単一", rule: { frequency: "weekly", hour: 8, minute: 0, iso_weekday: 3 },
+  }, monMorning);
+  assert.equal(directWeekly.id, singleViaWeekdays.id);
+  assert.equal("duplicate" in directWeekly && directWeekly.duplicate, true);
+
+  let allSevenViaWeekdays!: Awaited<ReturnType<typeof saveSchedule>>;
+  await assert.doesNotReject(async () => {
+    allSevenViaWeekdays = await saveSchedule(db, actor, {
+      ...base, title: "正規化毎日", rule: { frequency: "weekdays", hour: 8, minute: 0, iso_weekdays: [1, 2, 3, 4, 5, 6, 7] },
+    }, monMorning);
+  });
+  assert.equal(allSevenViaWeekdays.rule.frequency, "daily");
+  assert.equal(allSevenViaWeekdays.rule.iso_weekdays, undefined);
+  const directDaily = await saveSchedule(db, actor, {
+    ...base, title: "正規化毎日", rule: { frequency: "daily", hour: 8, minute: 0 },
+  }, monMorning);
+  assert.equal(directDaily.id, allSevenViaWeekdays.id);
+  assert.equal("duplicate" in directDaily && directDaily.duplicate, true);
+
+  // Switching from weekdays to monthly clears weekday_mask cleanly and vice versa
+  const toMonthly = await saveSchedule(db, actor, {
+    schedule_id: workdays.id, version: workdays.version,
+    rule: { frequency: "monthly", hour: 9, minute: 0, day_of_month: "last" },
+  }, new Date("2025-02-03T11:00:00+09:00"));
+  assert.equal(toMonthly.rule.frequency, "monthly");
+  assert.equal(toMonthly.rule.day_of_month, "last");
+  assert.equal(toMonthly.rule.iso_weekdays, undefined);
+
+  const backToWeekdays = await saveSchedule(db, actor, {
+    schedule_id: workdays.id, version: toMonthly.version,
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [2, 4] },
+  }, new Date("2025-02-03T12:00:00+09:00"));
+  assert.equal(backToWeekdays.rule.frequency, "weekdays");
+  assert.deepEqual(backToWeekdays.rule.iso_weekdays, [2, 4]);
+  assert.equal(backToWeekdays.rule.day_of_month, undefined);
+
+  // Preview rejects invalid weekday arrays
+  await assert.rejects(previewSchedule(db, owner, {
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [] }, time_zone: "Asia/Tokyo",
+  }, monMorning), { status: 400 });
+  await assert.rejects(previewSchedule(db, owner, {
+    rule: { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [1, 1] }, time_zone: "Asia/Tokyo",
+  }, monMorning), { status: 400 });
+
+  // DST spring-forward skips non-existent local wall time on Sunday 2025-03-09 in America/New_York
+  const dstRule = { frequency: "weekdays", hour: 2, minute: 30, iso_weekdays: [6, 7] } as const;
+  const dstPreview = await previewSchedule(db, owner, {
+    rule: dstRule, time_zone: "America/New_York",
+  }, new Date("2025-03-08T12:00:00-05:00"));
+  // Sun 2025-03-09 02:30 does not exist -> next run is Sat 2025-03-15 02:30 EDT (-04:00)
+  assert.deepEqual(dstPreview.nextRunAt, new Date("2025-03-15T02:30:00-04:00"));
+
+  // DB CHECK constraint revision_weekday_mask rejects invalid masks and cadence combinations
+  const badInsert = sqlite.prepare(
+    `INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,hour,iso_weekday,month_day,weekday_mask)
+     VALUES (?,?,?,?,1,'制約テスト','','Asia/Tokyo',?,?,?,?,?,?)`,
+  );
+  let ts = Date.parse("2026-01-01T00:00:00Z");
+  for (const [freq, hour, isoDay, monthDay, mask] of [
+    ["daily", 9, null, null, 0],     // empty mask
+    ["daily", 9, null, null, 1],     // single bit (should be weekly)
+    ["daily", 9, null, null, 64],    // single bit Sun
+    ["daily", 9, null, null, 127],   // all 7 bits (should be daily)
+    ["daily", 9, null, null, 128],   // out of range
+    ["daily", 9, null, 15, 31],      // mutually exclusive with month_day
+    ["weekly", 9, 1, null, 31],      // invalid with weekly
+    ["hourly", null, null, null, 31],// invalid with hourly
+  ] as const) {
+    assert.throws(() => badInsert.run(workdays.id, ++ts, "b", "a", freq, 0, hour, isoDay, monthDay, mask));
+  }
 });

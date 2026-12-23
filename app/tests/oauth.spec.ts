@@ -147,7 +147,7 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
   expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["get_pending_actions", "list_intake", "route_intake", "propose_followup_task", "propose_task_plan", "request_handoff", "submit_artifact", "list_attachments", "get_attachment"]));
   const createProject = () => client.callTool({ name: "create_project", arguments: { name: "OAuth", color: "#205bda" } });
   expect((await createProject()).isError).toBe(true);
-  await page.goto("/#mcp/" + agent.id);
+  await page.goto("/app#mcp/" + agent.id);
   const permission = page.getByRole("switch", { name: /プロジェクトの作成・編集を許可/ });
   await expect(permission).not.toBeChecked();
   await permission.check();
@@ -167,7 +167,7 @@ test("OAuth の検出、拒否・同意、MCP 接続、更新、設定からの�
     actions: [], nextOffset: null, agent_inbox: { has_pending_replies: false, has_pending_actions: false },
   });
   await client.close();
-  await page.goto("/#mcp/" + agent.id);
+  await page.goto("/app#mcp/" + agent.id);
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "OAuth 接続を解除" }).click();
   await expect(page.getByText("OAuth 接続を解除しました。")).toBeVisible();

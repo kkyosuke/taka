@@ -52,7 +52,7 @@ const currentRole = () => store.actor?.role ?? document.body.dataset.role;
 const canEdit = () => !hosted || ["admin", "editor"].includes(currentRole());
 const canManage = () => !hosted || currentRole() === "admin";
 const url = (key) =>
-  hosted ? "/admin" + (key === "dashboard" ? "" : "/" + key) : "#" + key;
+  hosted ? "/_admin" + (key === "dashboard" ? "" : "/" + key) : "#" + key;
 const number = (n) => n.toLocaleString("ja-JP");
 const esc = (value) =>
   String(value).replace(
@@ -447,7 +447,7 @@ function refreshDashboard() {
       : '<div class="chart-status" role="status">読み込んでいます…</div>';
   }
 }
-const supportListUrl = () => "/admin/support?" + new URLSearchParams({
+const supportListUrl = () => "/_admin/support?" + new URLSearchParams({
   page: pageNo, q: query, filter: ["", "open", "replied"][filter],
 });
 const supportUrl = (r) => supportListUrl() + "&" + new URLSearchParams({

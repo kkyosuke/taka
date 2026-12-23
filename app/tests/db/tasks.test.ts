@@ -638,6 +638,7 @@ test("受付の振り分けは専用権限、ボード、最新版、未割当�
   t.after(() => sqlite.close());
   const human = await owner("u");
   const outsider = await owner("v");
+  sqlite.prepare("INSERT INTO board_plan(board_id, plan_id, updated_at) VALUES (?, 'pro', 0)").run(human.boardId);
   const addAgent = async (name: string, who = human) => {
     const created = await manage(db, who, ["agents"], "POST", { name });
     assert.ok("id" in created);

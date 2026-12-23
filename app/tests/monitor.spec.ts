@@ -11,7 +11,7 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
     const response=await route.fetch();
     await route.fulfill({response,json:{...await response.json(),hayateUsesGemini:true}});
   });
-  await page.goto("/");
+  await page.goto("/app");
   await page.waitForFunction(() => (window as Window & {takaBoard?:{boardId:()=>string}}).takaBoard?.boardId());
   await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
@@ -27,7 +27,7 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
   await expect(dialog.locator(".hayate-thinking")).toHaveCount(0);
   await capture(page,"receipt");
   await page.setViewportSize({width:1280,height:850});
-  await page.goto("/admin/logs");
+  await page.goto("/_admin/logs");
   await page.getByRole("searchbox").fill(id);
   const row=page.getByRole("row").filter({hasText:"tasks.503"});
   await expect(page.locator("tbody tr")).toHaveCount(1);
@@ -40,7 +40,7 @@ test("質問失敗時の番号で障害を調査し、会話本文をログに�
 
 test("管理画面で定期処理と返信後の再開待ちを確認できる",async ({page})=>{
   await loginByAPI(page.request, "operator@example.test");
-  await page.goto("/admin");
+  await page.goto("/_admin");
   const panel=page.locator(".operations");
   await expect(panel).toContainText("通知配信");
   await expect(panel).toContainText("返信後1時間以上");
@@ -58,7 +58,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   await loginByAPI(page.request, "operator@example.test");
   const samples:Record<string,unknown>[]=[];
   page.on("request",r=>{if (r.url().endsWith("/api/tasks/signal")) samples.push(r.postDataJSON());});
-  await page.goto("/");
+  await page.goto("/app");
   await page.waitForFunction(() => (window as Window & {takaBoard?:{boardId:()=>string}}).takaBoard?.boardId());
   await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
@@ -121,7 +121,7 @@ test("端末の改善統計は任意で質問を含まず、閉じたら選択�
   await expect(dialog.locator("[data-stop],[data-enable]")).toHaveCount(0);
   expect(samples).toHaveLength(9);
   await page.setViewportSize({width:1280,height:840});
-  await page.goto("/admin");
+  await page.goto("/_admin");
   const panel=page.locator(".quality:not(.measured)");
   await expect(panel).toContainText("検索 ／ 0件");
   await panel.evaluate(el=>el.scrollIntoView({block:"center"}));
@@ -139,7 +139,7 @@ test("相談と担当振り分けの概算を単価から別々に試算する",
     }));
     await route.fulfill({response,json});
   });
-  await page.goto("/admin");
+  await page.goto("/_admin");
   const panel=page.locator(".measured");
   await expect(panel).toContainText("使用量不明 2件");
   await page.getByLabel(/入力単価/).fill("100");
@@ -169,7 +169,7 @@ test("通知処理と独立して異常と復旧を表示し、監視取得失�
        reason:"JOB_OVERDUE",total:null,errors:null,recovered:phase?now:null}];
     await route.fulfill({response,json});
   });
-  await page.goto("/admin");
+  await page.goto("/_admin");
   const panel=page.locator(".service-alerts");
   await expect(panel.locator(".issue")).toHaveCount(2);
   await expect(panel).toContainText("5xx 5 件 ／ 20 件");

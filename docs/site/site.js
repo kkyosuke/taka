@@ -1,10 +1,21 @@
-// Notification links retain their destination when a session has expired.
-if (
-  document.querySelector('a[href="/login"]') &&
-  /^#(notifications|tasks\/[a-zA-Z0-9_-]+)$/.test(location.hash)
-) {
-  location.replace("/login" + location.hash);
+// Legacy board and notification links on "/" forward to "/app" (or "/login" when logged out).
+function forwardLegacyBoardHash() {
+  const target = document.querySelector('a[href="/app"]')
+    ? "/app"
+    : document.querySelector('a[href="/login"]')
+      ? "/login"
+      : "";
+  if (
+    target &&
+    /^#(todo|tasks(?:\/[a-zA-Z0-9_-]+)?|schedules(?:\/plan\/[a-zA-Z0-9_-]+)?|notices(?:\/[a-zA-Z0-9_-]+)?|notifications|agents|integrations|instructions|account|plan|support|create|projects|display|mcp\/[a-zA-Z0-9_-]+)$/.test(
+      location.hash,
+    )
+  ) {
+    location.replace(target + location.hash);
+  }
 }
+forwardLegacyBoardHash();
+window.addEventListener("hashchange", forwardLegacyBoardHash);
 
 const menu = document.querySelector(".hamburger");
 const nav = document.querySelector("#nav");

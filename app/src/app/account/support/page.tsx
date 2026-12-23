@@ -15,7 +15,7 @@ export default async function Support({ searchParams }: { searchParams: Promise<
   const session = await getSession();
   if (!session) redirect("/login");
   if (!(await accepted(getTaskDatabase(), { userId: session.user.id }))) redirect("/consent");
-  if ((await searchParams).from === "board") redirect("/#support");
+  if ((await searchParams).from === "board") redirect("/app#support");
   return (
     <>
       <AccountHeading href="/account" back="アカウント設定に戻る" title="サポートに問い合わせ" id="support-heading" />

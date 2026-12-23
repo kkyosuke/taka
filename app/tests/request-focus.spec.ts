@@ -9,8 +9,8 @@ test.describe("スマホの新規依頼", () => {
   });
 
   for (const { width, route, name } of [
-    { width: 320, route: "/#todo", name: "タスクを追加" },
-    { width: 390, route: "/#tasks", name: "タスクを追加" },
+    { width: 320, route: "/app#todo", name: "タスクを追加" },
+    { width: 390, route: "/app#tasks", name: "タスクを追加" },
   ]) {
     test(`${width}px の「${name}」は入力欄を触るまで編集フォーカスしない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -77,7 +77,7 @@ test("PCはタイトルから入力でき、Tab移動とEscapeで開いたボタ
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.244" });
   await page.setViewportSize({ width: 1280, height: 850 });
   await loginByAPI(page.request, "request-focus-desktop@example.test");
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const trigger = page.getByRole("button", { name: "依頼する", exact: true });
   await expect(trigger).toBeEnabled();
   await trigger.focus();
@@ -96,7 +96,7 @@ test("作成への直リンクは他のページを覆わず、保存前のス�
   // Keep the direct-entry signup separate from the CI suite’s shared OTP throttle.
   await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.190" });
   await loginByAPI(page.request, "request-direct-create@example.test");
-  await page.goto("/#create");
+  await page.goto("/app#create");
   const create = page.locator("#page-create");
   const nav = page.getByRole("navigation", { name: "メイン" });
   await expect(create.getByRole("heading", { name: "作成", exact: true })).toBeFocused();

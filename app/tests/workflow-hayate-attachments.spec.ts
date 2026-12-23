@@ -34,7 +34,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   // Wait for this test's board response and real chat entry in either state.
   const boardReady = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/tasks/board" && response.ok());
-  await page.goto("/?hayate-attachments#todo");
+  await page.goto("/app?hayate-attachments#todo");
   await boardReady;
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
@@ -169,11 +169,15 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
 
 test.describe("Todo の画像に手描き", () => {
   test.use({ hasTouch:true, isMobile:true });
-  for (const width of [320,390]) test(width + "px で取り消し・キャンセル・反映して下書きを維持", async ({ page }) => {
+  for (const width of [320,390,1280]) test(width + "px で取り消し・キャンセル・反映して下書きを維持", async ({ page }) => {
     await page.setViewportSize({ width,height:width === 320 ? 568 : 844 });
     await setup(page, "markup-" + width + "-" + test.info().repeatEachIndex);
-    await page.goto("/#todo");
-    const chat = await openHayate(page);
+    await page.addInitScript(dark => localStorage.setItem("taka.display.v1", JSON.stringify({
+      theme:dark ? "dark" : "light", textSize:dark ? "largest" : "standard",
+    })), width === 320);
+    const sent = await stubHayate(page, () => ({text:"確認しました。"}));
+    await page.goto("/app?image-memo#todo");
+    const chat = await openHayate(page, width < 1000);
     const field = chat.locator("textarea").first();
     await field.fill("この部分を直したい");
     const png = await page.evaluate(() => {
@@ -228,26 +232,61 @@ test.describe("Todo の画像に手描き", () => {
     await capture(page,"memo-"+width);
     await editor.getByRole("button",{name:"完了",exact:true}).tap();
     await apply.tap();
-    await expect(field).toHaveValue("この部分を直したい\n① 見出しを変更");
+    const badges = chat.locator(".hayate-memo:visible");
+    await expect(field).toHaveValue("この部分を直したい");
+    await expect(field).not.toBeFocused();
+    await expect(badges).toHaveCount(1);
+    await expect(edit).toHaveAccessibleDescription(/メモあり/);
+    await capture(page,"badge-"+width);
+    await edit.tap();
+    await editor.getByRole("button",{name:"①のメモを編集"}).tap();
+    await expect(editor.getByRole("textbox")).toHaveValue("見出しを変更");
+    await editor.getByRole("button",{name:"キャンセル"}).tap();
+    await expect(editor).toBeHidden();
+    expect(sent).toHaveLength(0);
+    if (width === 1280) {
+      await field.fill("あ".repeat(10000));
+      await expect.poll(() => field.evaluate(el => (el as HTMLTextAreaElement).validationMessage)).toContain("画像メモ");
+      await field.fill("確認");
+      await field.press("Control+Enter");
+      await expect(chat.locator(".hayate-answer")).toContainText("確認しました");
+      expect(sent[0].question).toBe("確認\n① 見出しを変更");
+      return;
+    }
     if (width === 390) {
       const second = { name:"別案.png", mimeType:"image/png", buffer:Buffer.from(png.split(",")[1],"base64") };
       await chat.locator(".hayate-attach-input").setInputFiles(second);
       await chat.getByRole("dialog",{name:"同じ画像があります"}).getByRole("button",{name:"追加する",exact:true}).click();
-      await expect(field).toHaveValue("この部分を直したい\n画像1 ① 見出しを変更");
+      await expect(badges).toHaveCount(1);
       await chat.getByRole("button",{name:"別案.png に書き込む"}).tap();
       await editor.getByRole("button",{name:"丸印",exact:true}).tap();
       await canvas.tap();
       await editor.getByRole("button",{name:"①にメモ"}).tap();
       await editor.getByRole("textbox").fill("余白を詰める");
       await apply.tap();
-      await expect(field).toHaveValue("この部分を直したい\n画像1 ① 見出しを変更\n画像2 ① 余白を詰める");
+      await expect(field).toHaveValue("この部分を直したい");
+      await expect(badges).toHaveCount(2);
+      const attempts: string[] = [];
+      await page.route("**/api/tasks/ask", async route => {
+        attempts.push(route.request().postDataJSON().question);
+        await route.abort();
+      }, {times:2});
+      for (let i=1; i<=2; i++) {
+        await chat.locator("form [type=submit]").tap();
+        await expect.poll(() => attempts.length).toBe(i);
+        await expect(chat.locator(".hayate-answer")).toContainText("回答を取得できませんでした");
+        expect(attempts[i-1]).toBe("この部分を直したい\n画像1 ① 見出しを変更\n画像2 ① 余白を詰める");
+        await expect(field).toHaveValue("この部分を直したい");
+        await expect(badges).toHaveCount(2);
+      }
       await chat.getByRole("button",{name:"別案.png を添付から外す"}).tap();
-      await expect(field).toHaveValue("この部分を直したい\n① 見出しを変更");
+      await expect(badges).toHaveCount(1);
     }
     await edit.tap();
     await editor.getByRole("button",{name:"取り消す"}).tap();
     await apply.tap();
     await expect(field).toHaveValue("この部分を直したい");
+    await expect(badges).toHaveCount(0);
     await expect(edit.locator("img")).toHaveAttribute("src",original!);
     await edit.tap();
     await canvas.tap();
@@ -345,7 +384,7 @@ test("スマホで画像と複数行を送り、失敗時は復元し、成功�
     return q ? {text:"「受付方法」で「AI に担当の振り分けを依頼」を選べます。"} : {text:"作成画面の画像ですね。どこを変更しますか？"};
   });
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
-  await page.goto("/?hayate-send-markup#create");
+  await page.goto("/app?hayate-send-markup#create");
   await expect(page.locator("#create-editor form")).toBeVisible();
   const file = {name:"見本.png",mimeType:"image/png",buffer:await page.screenshot()};
   const chat = await openHayate(page, false);
