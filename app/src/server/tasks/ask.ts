@@ -13,6 +13,7 @@ import { boardTools, linkedChatTools, selectHayateTools } from "./hayate-tools.t
 import { summarize } from "./hayate-prompt.ts";
 import { githubSource } from "./github-reviews.ts";
 import { imageParts } from "./hayate-images.ts";
+import { resolveHayateContexts } from "./hayate-contexts.ts";
 import type { BoardPlan } from "../plans/policy.ts";
 import { releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import type { Actor } from "./identity.ts";
@@ -44,10 +45,10 @@ function conversation(raw: unknown) {
 export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env: IntakeEnv,
   trace = new Diagnostic("tasks"), tools = chatTools, github = githubSource(), plan?: BoardPlan, now = new Date()) {
   if (!actor.userId || (input.boardId !== undefined && input.boardId !== actor.boardId)) forbidden();
-  if (input.images !== undefined && input.boardId !== actor.boardId) forbidden();
-  fields(input, "question", "consent", "history", "summary", "focus", "companion", "boardId", "conversationId", "projectId", "screen", "images");
+  if ((input.images !== undefined || input.contexts !== undefined) && input.boardId !== actor.boardId) forbidden();
+  fields(input, "question", "consent", "history", "summary", "focus", "companion", "boardId", "conversationId", "projectId", "screen", "images", "contexts");
   if (input.consent !== true) bad();
-  const question = value(input.question, 10000, input.images !== undefined);
+  const question = value(input.question, 10000, input.images !== undefined || input.contexts !== undefined);
   const screen = input.screen;
   const screens = ["Todo", "タスク一覧", "タスク詳細", "依存関係", "定期タスク", "お知らせ", "作成", "設定"];
   if (screen !== undefined && (typeof screen !== "string" || !screens.includes(screen))) bad();
@@ -77,6 +78,7 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       forbidden();
   }
   const images = imageParts(input.images);
+  const attachedContexts = await resolveHayateContexts(db, actor, input.contexts);
   const limit = await checkAiUserLimit(env, actor.userId);
   if (limit === "limited") {
     trace.reason = "AI_USER_RATE_LIMITED";
@@ -142,10 +144,17 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
       trace.reason = "AI_TOOL_REJECTED";
       if (compress || calls.length !== 1 || !tools.allows(calls[0].name)) return;
       let call = calls[0];
-      // Instructions embedded in a picture alone cannot authorize a board read or a proposal.
+      // Instructions embedded in a picture or attached context alone cannot authorize a board read or a proposal.
       if (!question && call.name !== "ask_user") {
         if (!tools.allows("ask_user")) return;
-        call = { name: "ask_user", args: { question: "この画像のどこを確認しましょうか？" } };
+        call = {
+          name: "ask_user",
+          args: {
+            question: attachedContexts.length && !images.length
+              ? "添付したコンテキストについて、何を確認・相談しましょうか？"
+              : "この画像のどこを確認しましょうか？",
+          },
+        };
       }
       const tool = await execute(call);
       if (!tool || !call.name) return;
@@ -182,14 +191,21 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     const contents: Content[] = [];
     const context = { summary, name, screen, today: jstDate(now), timeZone: "Asia/Tokyo",
       ...(projectId ? { projectScoped: true } : {}) };
-    function userText(question: string, focus?: string) {
-      return { text: JSON.stringify({ ...(!contents.length && context), question, focus }) };
+    function userText(question: string, focus?: string, includeAttached = false) {
+      return {
+        text: JSON.stringify({
+          ...(!contents.length && context),
+          question,
+          focus,
+          ...(includeAttached && attachedContexts.length ? { attachedContexts } : {}),
+        }),
+      };
     }
     for (const turn of history) {
       contents.push({ role: "user", parts: [userText(turn.question)] },
         { role: "model", parts: [{ text: turn.answer }] });
     }
-    contents.push({ role: "user", parts: [userText(question, focus), ...images] });
+    contents.push({ role: "user", parts: [userText(question, focus, true), ...images] });
     const extra = memory ? { memory } : {};
     let view;
     for (let step = 0; step < 4; step++) {

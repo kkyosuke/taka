@@ -159,6 +159,27 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .ask-data-info-panel { background:var(--surface); color:var(--bright); border-color:var(--edge); }
       & details p, & .hayate-answer small { color:var(--soft); }
       & :is(.ask-sky,.ask-sparks)::before, & :is(.ask-sky,.ask-sparks,.ask-weather)::after { opacity:.1; }
+      & .hayate-ctx-chip:not(.hayate-ctx-history) {
+        --ctx-bg:#1d3560; --ctx-edge:#446db2; --ctx-ink:#e6f0ff;
+      }
+      & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=task] {
+        --ctx-bg:#123c36; --ctx-edge:#2d7d69; --ctx-ink:#d4fbea;
+      }
+      & .hayate-ctx-chip:not(.hayate-ctx-history) .hayate-ctx-meta { background:#2a487b; }
+      & .hayate-ctx-chip:not(.hayate-ctx-history)[data-kind=task] .hayate-ctx-meta { background:#1c544b; }
+      & .hayate-ctx-chip button.hayate-ctx-remove:hover { background:#ffffff26; }
+      & .hayate-context-picker { background:var(--surface); color:var(--bright); border-color:var(--edge); }
+      & .hayate-ctx-picker-search { background:var(--field); border-color:var(--edge); color:var(--bright); }
+      & dialog.hayate-context-modal { background:#0f1f3a; color:var(--bright); color-scheme:dark; }
+      & .hayate-ctx-modal-head, & .hayate-ctx-modal-foot, & .hayate-ctx-card, & .hayate-ctx-hook-list {
+        background:var(--surface); border-color:var(--edge);
+      }
+      & .hayate-ctx-pre, & .hayate-ctx-event, & .hayate-ctx-tools code, & .hayate-ctx-modal-close {
+        background:var(--field); border-color:var(--edge); color:var(--bright);
+      }
+      & .hayate-ctx-meta-bar span { background:var(--surface); border-color:var(--edge); color:var(--soft); }
+      & .hayate-ctx-modal-done { background:#2760de; color:#fff; }
+      & .hayate-ctx-hook-state[data-configured=true] { background:#123c36; color:#a7f3d0; }
     }
     & > header, & nav, & #display-settings, & #cards .deck .card, & #overview,
     & #list .mobile-task-group, & #plans .plan, & #day-timeline, & #create-editor form,

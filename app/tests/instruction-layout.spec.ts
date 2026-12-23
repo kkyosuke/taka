@@ -47,7 +47,7 @@ for (const width of [320, 390, 1280]) test("指示の相談は明示送信まで
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await capture(page, "rules-list-" + width);
 
-  // 詳細画面を開いて相談下書き・破棄確認
+  // 詳細画面を開いて相談コンテキストブロック・破棄確認
   await rules.locator('button[data-hook="on_claim"]').click();
   const field = rules.getByRole("textbox");
   const consult = rules.locator("[data-consult]");
@@ -55,13 +55,18 @@ for (const width of [320, 390, 1280]) test("指示の相談は明示送信まで
   await expect(field).toHaveJSProperty("readOnly", true, { timeout: 2500 });
   await expect(rules.getByRole("button", { name: /保存|元に戻す/ })).toHaveCount(0);
   await consult.press("Enter");
-  await expect(message).toHaveValue(/ボード全体.*タスクを始めるとき.*v1/);
+  const boardChip = dialog.locator(".hayate-context-inline .hayate-ctx-chip[data-kind=instruction]");
+  await expect(boardChip).toBeVisible();
+  await expect(boardChip).toContainText("タスクを始めるとき");
+  await expect(boardChip).toContainText("v1");
+  await expect(message).toHaveValue("");
   await expect(message).not.toBeFocused();
   await message.fill("残したい下書き");
   await page.keyboard.press("Escape");
   const discard = dialog.locator(".draft-discard[open]");
   await discard.getByRole("button", { name: "編集に戻る" }).click();
   await expect(message).toHaveValue("残したい下書き");
+  await expect(boardChip).toBeVisible();
   await page.keyboard.press("Escape");
   await discard.getByText("破棄して閉じる").click();
   await expect(consult).toBeFocused();
@@ -81,17 +86,38 @@ for (const width of [320, 390, 1280]) test("指示の相談は明示送信まで
     await expect.poll(gap).toBeGreaterThanOrEqual(32);
     await consult.tap();
   } else await consult.press("Enter");
-  await expect(message).toHaveValue(/プロジェクト.*タスクを始めるとき.*v1/);
+  const projectChip = dialog.locator(".hayate-context-inline .hayate-ctx-chip[data-kind=instruction]");
+  await expect(projectChip).toBeVisible();
+  await expect(projectChip).toContainText("タスクを始めるとき");
+  await expect(projectChip).toContainText("v1");
+  await expect(message).toHaveValue("");
   await expect(message).not.toBeFocused();
   await expect(dialog.locator(".ask-project-name")).toHaveText("読書アプリ");
   expect(await message.inputValue()).not.toContain(secret);
   await capture(page, "consult-" + width);
+  // コンテキストブロックをクリックして全画面モーダルで閲覧し、Escape でモーダルだけ閉じる
+  await projectChip.locator(".hayate-ctx-open").click();
+  const modal = dialog.locator("dialog.hayate-context-modal[open]");
+  await expect(modal).toBeVisible();
+  await expect(modal).toContainText("タスクを始めるとき");
+  await expect(modal).toContainText(secret);
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(dialog).toBeVisible();
   expect(sent).toHaveLength(0);
   await message.fill("案をください");
   await message.press("Control+Enter");
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]).toMatchObject({ question: "案をください", projectId: project.id, boardId });
+  expect(sent[0]).toMatchObject({
+    question: "案をください",
+    projectId: project.id,
+    boardId,
+    contexts: [{ kind: "instruction", hook: "on_claim", projectId: project.id }],
+  });
   expect(JSON.stringify(sent)).not.toContain(secret);
+  // 503 失敗時は本文とコンテキストブロックの両方を復元して再送できる
+  await expect(message).toHaveValue("案をください");
+  await expect(projectChip).toBeVisible();
   if (width === 390) {
     await page.route("**/api/tasks/board", async route => {
       const response = await route.fetch();
@@ -121,7 +147,8 @@ for (const width of [320, 390, 1280]) test("指示の相談は明示送信まで
     await rules.locator('button[data-hook="on_claim"]').click();
     await expect(field).toHaveValue("新しいボード");
     await consult.click();
-    await expect(message).toHaveValue(/ボード全体.*タスクを始めるとき.*v7/);
+    await expect(dialog.locator(".hayate-context-inline .hayate-ctx-chip")).toContainText("v7");
+    await expect(message).toHaveValue("");
     expect(sent).toHaveLength(1);
   }
   expect(writes).toEqual([]);

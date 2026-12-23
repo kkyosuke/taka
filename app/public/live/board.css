@@ -216,6 +216,41 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   border-radius: 50%;
   background: currentColor;
 }
+#w02 .w-context .w-consult {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge, #c8daf5);
+  border-radius: 12px;
+  background: var(--header-shortcut-tint, #edf4ff);
+  color: var(--accent, #1749b8);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#w02 .w-context .w-consult svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+#w02 .w-context .w-consult:focus-visible {
+  outline: 2px solid var(--accent, #2454b6);
+  outline-offset: 2px;
+}
+@media (max-width: 380px) {
+  #w02 .w-context .w-consult {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+}
 #w02 .w-context + .w-titlebar {
   margin-top: 6px;
 }
