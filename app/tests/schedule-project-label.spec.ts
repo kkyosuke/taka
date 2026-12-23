@@ -38,7 +38,7 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
     expect(saved.ok()).toBe(true);
   }
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
-  await page.goto("/?project-label#schedules");
+  await page.goto("/app?project-label#schedules");
   const card = page.locator("#plans .plan").filter({ hasText: withProject });
   const badge = card.locator(".project-label");
   const long = page.locator("#plans .plan").filter({ hasText: longName });

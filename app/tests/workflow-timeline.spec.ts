@@ -19,7 +19,7 @@ test("同時刻の予定は時刻を共有し、件数・状態・詳細への�
     await route.fulfill({response,json:data});
   });
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })));
-  await page.goto("/?timeline#schedules");
+  await page.goto("/app?timeline#schedules");
   const panel = page.locator("#day-timeline");
   const summary = panel.locator("summary");
   await expect(summary).toContainText("3件");
@@ -62,7 +62,7 @@ test("同時刻の工程は所属する実行回に残り、スクロールし�
     await route.fulfill({ response, json: data });
   });
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto("/?steps#schedules");
+  await page.goto("/app?steps#schedules");
   const panel = page.locator("#day-timeline");
   await panel.locator("summary").click();
   await expect(panel.locator("time")).toHaveText(["07:00"]);

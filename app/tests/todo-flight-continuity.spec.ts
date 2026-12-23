@@ -29,7 +29,7 @@ for (const { width, height, elapsed, result, octet } of [
       await request.continue();
     }, { times: 1 });
     try {
-      await page.goto("/?todo-central-orbit=1#todo");
+      await page.goto("/app?todo-central-orbit=1#todo");
       const cards = page.locator("#cards");
       const stage = page.locator(".todo-flight-stage");
       const bird = stage.locator(".todo-flight-bird");

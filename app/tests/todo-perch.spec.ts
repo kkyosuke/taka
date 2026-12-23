@@ -27,7 +27,7 @@ for (const { width, height, motion, octet } of [
       await request.continue();
     }, { times: 1 });
     try {
-      await page.goto("/?todo-perch=1#todo");
+      await page.goto("/app?todo-perch=1#todo");
       let landed: Promise<{ x: number; y: number; scale: number; opacity: number }> | undefined;
       if (motion === "no-preference") {
         await expect(stage).toHaveAttribute("data-phase", "orbit");

@@ -66,7 +66,7 @@ for (const [id, color, crown, visor] of [
     assert.equal(manifest.background_color, color);
     assert.deepEqual(manifest.related_applications, [{ platform: "webapp", url: path }]);
     assert.equal(manifest.display, "standalone");
-    assert.equal(manifest.start_url, "/?launch=home");
+    assert.equal(manifest.start_url, "/app?launch=home");
     assert.equal(manifest.scope, "/");
     const companion = { hayate:"ハヤテ", nagi:"ナギ", akane:"アカネ" }[id];
     const shortcuts = [
@@ -76,7 +76,7 @@ for (const [id, color, crown, visor] of [
       ["今日の予定", "today", "today"],
     ];
     assert.deepEqual(manifest.shortcuts, shortcuts.map(([name, action, file]) => ({
-      name, url: "/?launch=" + action,
+      name, url: "/app?launch=" + action,
       icons: [{ src: "/brand/shortcut-" + file + ".png", sizes: "96x96", type: "image/png" }],
     })));
     // Common icons are generated once, alongside the default manifest.

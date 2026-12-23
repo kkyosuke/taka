@@ -261,7 +261,7 @@ function installHayateQuick({ companion, dialog, form, field, section, answer, s
         detail.dataset.outcome = "created";
         detail.setAttribute("aria-label", heading + " " + title + " 作成したタスクを見る");
         detail.href = loaded ? link(saved, currentPage === "todo" ? "todo" : "tasks")
-          : "/" + link(saved, "tasks");
+          : "/app" + link(saved, "tasks");
         finish(detail);
       } catch (cause) {
         if (current()) {

@@ -13,7 +13,7 @@ test("通知は固定文面に限定。タップ時はTodoを再利用し、別�
       actions.push("focus " + path);
     },
   });
-  const windows = [tab("/#create"), tab("/?view=plugins#todo"), tab("/#todo")];
+  const windows = [tab("/app#create"), tab("/#todo"), tab("/app#todo")];
   const self = {
     location: { origin },
     addEventListener: callbacks.set.bind(callbacks),
@@ -62,10 +62,10 @@ test("通知は固定文面に限定。タップ時はTodoを再利用し、別�
   await emit("notificationclick");
   windows.pop();
   await emit("notificationclick");
-  assert.deepEqual(actions, ["show", "close", "focus /#todo", "close", "open /?launch=home#todo"]);
-  windows.push(tab("/#news"), tab("/?view=plugins#news"));
+  assert.deepEqual(actions, ["show", "close", "focus /app#todo", "close", "open /app?launch=home#todo"]);
+  windows.push(tab("/app#news"), tab("/#news"));
   await emit("notificationclick", { topic: "announcement", url: "https://private.example" });
-  assert.equal(actions.at(-1), "focus /?view=plugins#news");
+  assert.equal(actions.at(-1), "focus /#news");
 });
 
 test("端末で照合した通知の種類ごとに固定文面でタスクまたは公開のお知らせを開き、不正な値や通信障害はTodoへ戻す", async () => {
@@ -134,14 +134,14 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
     assert.deepEqual({ ...options.data }, { taskId: "task-1" });
     await emit("notificationclick", options.data);
   }
-  assert.deepEqual(opened, Array(3).fill("/?launch=home#tasks/task-1"));
+  assert.deepEqual(opened, Array(3).fill("/app?launch=home#tasks/task-1"));
   notice = { topic: "announcement", eventTaskId: null };
   await emit("push");
   assert.equal(options.body, "運営からのお知らせが届いています。");
   assert.equal(options.tag, "taka-announcement");
   assert.deepEqual({ ...options.data }, { topic: "announcement" });
   await emit("notificationclick", options.data);
-  assert.equal(opened.at(-1), "/?view=plugins#news");
+  assert.equal(opened.at(-1), "/#news");
 
   // An event ID is never an overdue reminder, even if its topic is missing.
   for (const invalid of [
@@ -163,5 +163,5 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
   await emit("push");
   assert.match(options.body!, /Todoと定期タスク/);
   await emit("notificationclick", options.data);
-  assert.deepEqual(opened.slice(4), ["/?launch=home#todo", "/?launch=home#todo"]);
+  assert.deepEqual(opened.slice(4), ["/app?launch=home#todo", "/app?launch=home#todo"]);
 });

@@ -20,7 +20,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   const second = await api("", { title: "最後の先行" }, 201);
   const next = await api("", { title: "先行がなくなる作業", dependencyIds: [first.id, second.id] }, 201);
   for (const id of [first.id, second.id]) await api("/" + id + "/claim", {});
-  await page.goto("/?notifications#todo");
+  await page.goto("/app?notifications#todo");
   const region = page.locator("#todo-notices");
   await expect(region).toBeHidden();
   await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
@@ -28,7 +28,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   await page.reload();
   await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
   await expect(region).toBeHidden();
-  await page.goto("/#tasks/" + next.id);
+  await page.goto("/app#tasks/" + next.id);
   await expect(page.locator("#w02")).toContainText("先行タスク待ち 1件");
   await api("/" + second.id + "/complete", { version: 1, message: "完了" });
 
@@ -41,7 +41,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   } finally {
     sqlite.close();
   }
-  await page.goto("/?notices-ready#todo");
+  await page.goto("/app?notices-ready#todo");
   await expect(region.locator("summary")).toHaveText(/タスクのお知らせ\s*2/);
   await expect(region).toBeHidden();
   await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
@@ -87,7 +87,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   const other = await page.context().newPage();
   try {
     await other.setViewportSize({ width: 1280, height: 844 });
-    await other.goto("/?other-tab#todo");
+    await other.goto("/app?other-tab#todo");
     const another = other.locator("#todo-notices");
     await expect(another.locator("summary")).toHaveText(/タスクのお知らせ\s*1/);
     await another.locator("summary").click();
@@ -102,7 +102,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   await page.reload();
   await expect(page.getByText("新しいお知らせはありません")).toBeVisible();
   await expect(badge).toBeHidden();
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await expect(page.getByRole("heading", { name: /お疲れさま/ })).toBeVisible();
   await expect(region).toBeHidden();
 });

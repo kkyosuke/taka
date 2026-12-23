@@ -9,7 +9,7 @@ test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.186" } });
 test("AI エージェント0件でも自分担当の定期タスクを作成し、予定時刻の Todo と詳細から完了できる", async ({ page }) => {
   await login(page, "owner-solo@example.test");
   await page.setViewportSize({ width: 1280, height: 840 });
-  await page.goto("/#schedules");
+  await page.goto("/app#schedules");
   await page.reload();
 
   // 0-AI-agent user opens schedule editor and sees "自分" selected by default with steps hidden.
@@ -45,7 +45,7 @@ test("AI エージェント0件でも自分担当の定期タスクを作成し�
   await capture(page, "self-schedule-detail-pc");
 
   // Create a one-off self-assigned task via the request form (visible immediately in Todo).
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.getByRole("button", { name: "依頼する", exact: true }).click();
   const reqDialog = page.getByRole("dialog", { name: "AI にタスクを依頼" });
   await reqDialog.getByLabel("タイトル").fill("請求書の振込確認");
@@ -58,7 +58,7 @@ test("AI エージェント0件でも自分担当の定期タスクを作成し�
   await expect(detail.getByRole("button", { name: "完了にする" })).toBeVisible();
 
   // Go to PC Todo: self-assigned task appears with distinct owner styling & completion form.
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   const card = page.locator("#cards .card-owner-todo");
   await expect(card).toBeVisible();
   await expect(card).toContainText("請求書の振込確認");
@@ -99,7 +99,7 @@ test("AI エージェント0件でも自分担当の定期タスクを作成し�
   await card.getByRole("button", { name: "完了にする" }).click();
   await expect(page.locator("#cards .card-owner-todo")).toHaveCount(0);
 
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const filterBar = page.locator("#task-filter-options");
   await chooseOption(filterBar.getByRole("combobox", { name: "担当" }), "owner");
   await expect(page.locator("#board").getByText("請求書の振込確認")).toBeVisible();
@@ -119,7 +119,7 @@ test("担当変更・定期予定の AI⇄自分 切替・詳細からの完了�
 
   // Reassign pending task from unassigned -> 自分 via picker on PC tasks board.
   await page.setViewportSize({ width: 1280, height: 840 });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await page.getByRole("button", { name: /担当をつける.*公開チェックリストの確認/ }).filter({ visible: true }).click();
   const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
@@ -150,7 +150,7 @@ test("担当変更・定期予定の AI⇄自分 切替・詳細からの完了�
   await expect(detail.locator(".w-feed").getByText("全項目OK")).toBeVisible();
 
   // Create an AI recurring schedule, then edit its assignee to "自分" and verify badge updates.
-  await page.goto("/#schedules");
+  await page.goto("/app#schedules");
   await page.locator("#new-plan").click();
   const dialog = page.getByRole("dialog", { name: "定期予定を追加" });
   await expect(dialog.getByRole("combobox", { name: "担当" })).toHaveAttribute("data-value", agent.id);

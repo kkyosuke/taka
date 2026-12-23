@@ -9,7 +9,7 @@ for (const width of [390, 1280]) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await setup(page, "integrations-" + width);
     if (mobile) await setDarkMode(page);
-    await page.goto("/#tasks");
+    await page.goto("/app#tasks");
     await page.locator("#profile").click();
     if (!mobile) {
       await page.locator("#settings-menu").getByRole("link", { name: "アカウント設定" }).click();

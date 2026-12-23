@@ -25,7 +25,7 @@ test("長押しの4項目は選んだ画面を一度だけ開き、送信や登�
   const modal = page.getByRole("dialog", { name: "ハヤテに聞く"});
   await page.goto(chat);
   await expect(modal.getByRole("textbox")).toBeEditable();
-  await expect(page).toHaveURL("/#todo");
+  await expect(page).toHaveURL("/app#todo");
   await capture(page, "shortcut-ask");
   await modal.getByRole("button", { name: "閉じる", exact: true }).click();
   await page.reload();
@@ -33,13 +33,13 @@ test("長押しの4項目は選んだ画面を一度だけ開き、送信や登�
   await expect(modal).toBeHidden();
 
   await page.goto(create);
-  await expect(page).toHaveURL("/#create");
+  await expect(page).toHaveURL("/app#create");
   await expect(page.locator("#create-editor").getByLabel("タイトル")).toBeEditable();
   await expect(page.locator(".pwa-startup")).toBeHidden();
   await capture(page, "shortcut-create");
 
   await page.goto(reply);
-  await expect(page).toHaveURL("/#todo");
+  await expect(page).toHaveURL("/app#todo");
   await expect(page.locator("#cards .deck h1")).toHaveText("案内の公開を確認");
   await expect(page.locator("#cards .deck").getByRole("textbox")).toBeEditable();
   await expect(modal).toBeHidden();
@@ -58,7 +58,7 @@ test("長押しの4項目は選んだ画面を一度だけ開き、送信や登�
     await route.fulfill({ response, json: data });
   });
   await page.goto(today);
-  await expect(page).toHaveURL("/#schedules");
+  await expect(page).toHaveURL("/app#schedules");
   const timeline = page.locator("#day-timeline");
   await expect(timeline.getByRole("link", { name: /案内の公開を確認/ })).toBeVisible();
   await expect(timeline.locator("time")).toHaveText("09:30");
@@ -83,19 +83,19 @@ test("ログイン・新規登録リンク・同意を経ても選択した相�
   await page.getByRole("checkbox", { name: "プライバシーポリシーに同意する" }).check();
   await page.getByRole("button", { name: "同意して続ける" }).click();
   await expect(page.getByRole("dialog", { name: "ハヤテに聞く"})).toBeVisible();
-  await expect(page).toHaveURL("/#todo");
+  await expect(page).toHaveURL("/app#todo");
 });
 
 test("通常のTodo起動・既存のリンクを優先し、0件のときも予定一覧を開く", async ({ page }) => {
   await setup(page, "shortcut-empty");
-  await page.goto("/?launch=ask#tasks");
-  await expect(page).toHaveURL("/#tasks");
+  await page.goto("/app?launch=ask#tasks");
+  await expect(page).toHaveURL("/app#tasks");
   await expect(page.locator("#page-tasks")).toBeVisible();
   await expect(page.locator(".hayate-ask")).toHaveCount(0);
-  await page.goto("/?launch=today");
+  await page.goto("/app?launch=today");
   await expect(page.locator("#overview")).toContainText("0 / 0");
   await expect(page.locator("#day-timeline")).toBeHidden();
-  await page.goto("/?launch=home");
+  await page.goto("/app?launch=home");
   await expect(page.locator("#page-todo")).toBeVisible();
   await expect(page.locator(".pwa-startup")).toBeHidden();
   await expect(page.locator(".hayate-ask")).toHaveCount(0);
@@ -106,7 +106,7 @@ test.describe("PC", () => {
 
   test("Chromiumが4項目を認識し、各アイコンを取得して相談を開ける", async ({ page }) => {
     await loginByAPI(page.request, "pwa-shortcut-desktop@example.test");
-    await page.goto("/");
+    await page.goto("/app");
     const client = await page.context().newCDPSession(page);
     const { manifest, data } = await client.send("Page.getAppManifest");
     await client.detach();

@@ -102,7 +102,8 @@ test("質問と完了を各1回、本人にだけ送る。本文や成果物を�
   assert.equal(messages.length, 1);
   assert.equal(messages[0].to, "user@example.test");
   assert.match(messages[0].subject, /質問/);
-  assert.ok(messages[0].text.includes("https://taka.example/#tasks/" + q.id));
+  assert.ok(messages[0].text.includes("https://taka.example/app#tasks/" + q.id));
+  assert.ok(messages[0].text.includes("https://taka.example/app#notifications"));
   await recordEvent(db, owner, q.id, "replies", {
     version: 2,
     questionId: q.latestEventId,

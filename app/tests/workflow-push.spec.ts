@@ -91,7 +91,7 @@ async function browser(
     },
     { endpoint: deviceEndpoint, permission },
   );
-  await page.goto("/?settings#notifications");
+  await page.goto("/app?settings#notifications");
   await expect(page.locator("#notices .device-push")).toBeVisible();
 }
 
@@ -259,7 +259,7 @@ test("5種類のプッシュとメールを別々に保存し、再読込・端�
   await expect(email).not.toBeChecked();
   await page.context().clearCookies();
   await setup(page, "notify-other-owner");
-  await page.goto("/?other#notifications");
+  await page.goto("/app?other#notifications");
   await expect(push).not.toBeChecked();
   await expect(email).toBeChecked();
   await expect(reminder).not.toBeChecked();
@@ -456,7 +456,7 @@ test("登録後に通知を拒否しても解除を再試行でき、結果が�
 test("プッシュ非対応のブラウザでもメールの開閉は使える", async ({ page }) => {
   await setup(page, "push-unsupported");
   await page.addInitScript(() => { Reflect.deleteProperty(window, "PushManager"); });
-  await page.goto("/?unsupported#notifications");
+  await page.goto("/app?unsupported#notifications");
   await expect(page.locator(".device-push")).toContainText("プッシュ通知に対応したブラウザ");
   await expectUnavailable(page);
   await page.getByRole("switch", { name: "メール通知", exact: true }).click();
@@ -471,7 +471,7 @@ test("iPhoneのブラウザではホーム画面からの起動を案内し、�
       value: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile",
     });
   });
-  await page.goto("/?ios#notifications");
+  await page.goto("/app?ios#notifications");
   await expect(page.locator(".device-push")).toContainText("ホーム画面に追加");
   await expectUnavailable(page);
   await capture(page, "push-ios");

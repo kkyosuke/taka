@@ -37,7 +37,7 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
       overdue: true,
     });
     const root = await api("", { title: "新機能のリリース" }, 201);
-    await page.goto("/#tasks/" + root.id);
+    await page.goto("/app#tasks/" + root.id);
     await page.reload();
     const d = page.locator("#w02");
     const btn = (name: string) =>
@@ -75,7 +75,7 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
     await api("/" + prereq.id + "/complete", { version: 1, message: "完了" });
     await api(path + "/claim", {});
     await api(path + "/cancel", { version: 1 }, 403);
-    await page.goto("/#agents");
+    await page.goto("/app#agents");
     await page.reload();
     await expect(page.locator("#settings-content")).toContainText("通信あり");
     await page.locator(".s-agent-tasks summary").click();
@@ -126,21 +126,21 @@ test("AIの通信だけでは停滞は解消せず、進捗を報告すると解
     db.close();
   }
   expect((await api("/slow-work")).stalled).toBe(true);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.locator("#stall-alert")).toContainText("1 件");
   await expect(page.locator("#list")).toContainText("停滞中");
   await page.screenshot({ path: test.info().outputPath("stalled.png") });
   await page.locator("#stall-alert").click();
   await expect(page.locator("#w02")).toContainText("1時間以上");
-  await page.goto("/#agents");
+  await page.goto("/app#agents");
   await page.locator(".s-agent-tasks summary").click();
   await expect(page.locator(".agent-work")).toContainText("停滞中");
   expect(
     (await api("/slow-work/progress", { version: 1, message: "確認中" }))
       .stalled,
   ).toBe(false);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.locator("#list")).toContainText("確認中");
   await expect(page.locator("#stall-alert")).toBeHidden();
@@ -177,7 +177,7 @@ test("停滞の発生・件数変更・解消で一覧の操作位置が動か�
       });
     await route.fulfill({ response, json });
   });
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.locator("#list .row")).toHaveCount(3);
   const settle = () =>

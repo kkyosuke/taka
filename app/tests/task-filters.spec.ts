@@ -24,7 +24,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   const unrelated = await api("", { title: "別の作業", projectId }, 201);
   await api("/" + unrelated.id + "/claim", {});
 
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   const toggle = page.getByRole("button", { name: /^絞り込み(?:\s*\d+)?$/ });
@@ -182,7 +182,7 @@ test("中止済みタスクは過去分の表示か中止の絞り込みで確�
     data: { version: 0 },
   });
   expect(result.status()).toBe(200);
-  await page.goto("/?cancelled-filter#tasks");
+  await page.goto("/app?cancelled-filter#tasks");
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   const tabs = page.locator("#filters");
   for (const mobile of [true, false]) {

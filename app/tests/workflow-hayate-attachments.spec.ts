@@ -34,7 +34,7 @@ test("送信操作で書き込み済み画像をハヤテに送り、作成確�
   // Wait for this test's board response and real chat entry in either state.
   const boardReady = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/tasks/board" && response.ok());
-  await page.goto("/?hayate-attachments#todo");
+  await page.goto("/app?hayate-attachments#todo");
   await boardReady;
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
@@ -176,7 +176,7 @@ test.describe("Todo の画像に手描き", () => {
       theme:dark ? "dark" : "light", textSize:dark ? "largest" : "standard",
     })), width === 320);
     const sent = await stubHayate(page, () => ({text:"確認しました。"}));
-    await page.goto("/?image-memo#todo");
+    await page.goto("/app?image-memo#todo");
     const chat = await openHayate(page, width < 1000);
     const field = chat.locator("textarea").first();
     await field.fill("この部分を直したい");
@@ -384,7 +384,7 @@ test("スマホで画像と複数行を送り、失敗時は復元し、成功�
     return q ? {text:"「受付方法」で「AI に担当の振り分けを依頼」を選べます。"} : {text:"作成画面の画像ですね。どこを変更しますか？"};
   });
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"light"})));
-  await page.goto("/?hayate-send-markup#create");
+  await page.goto("/app?hayate-send-markup#create");
   await expect(page.locator("#create-editor form")).toBeVisible();
   const file = {name:"見本.png",mimeType:"image/png",buffer:await page.screenshot()};
   const chat = await openHayate(page, false);

@@ -164,7 +164,7 @@ test.describe("スマホでは返信候補を選んでも入力欄を開かな�
     page.on("request", (request) => {
       if (request.url().endsWith(path + "/replies")) replies.push(request.url());
     });
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
     await page.reload();
 
     const evidence = process.env.TAKA_REPLY_PREFILL_SCREENSHOTS;

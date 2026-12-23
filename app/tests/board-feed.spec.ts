@@ -62,7 +62,7 @@ test.describe("今日の完了と履歴", () => {
       old.updatedAt = new Date(midnight + day / 3).toISOString();
       await route.fulfill({ response, json: { ...snapshot, today } });
     });
-    await page.goto("/?board-feed=1#tasks");
+    await page.goto("/app?board-feed=1#tasks");
     const completed = page.locator("#board .column").filter({
       has: page.getByRole("heading", { name: /^完了/ }),
     });
@@ -123,7 +123,7 @@ test("PCの完了の見出しと履歴ボタンを中央揃えにして下線は
   });
   let openCount = 0;
   async function openBoard() {
-    await page.goto(`/?completed-line=${++openCount}#tasks`);
+    await page.goto(`/app?completed-line=${++openCount}#tasks`);
     await expect(page.locator("#board .card").first()).toBeVisible();
   }
   const column = page.locator("#board .column").filter({
@@ -216,7 +216,7 @@ test.describe("スマホでのスクロール", () => {
     await page.addInitScript(() => {
       Object.defineProperty(window, "IntersectionObserver", { value: undefined });
     });
-    await page.goto("/?board-feed=1#tasks");
+    await page.goto("/app?board-feed=1#tasks");
     const mobileSections = page.locator("#list .mobile-task-group");
     const mobileRow = mobileSections.first().locator(".row").first();
     await expect(mobileRow).toBeVisible();
@@ -316,7 +316,7 @@ test.describe("Androidの「すべて」一覧", () => {
       const tasks = [ongoing, ...completed("本日", 3, 25, 95), ...completed("前日", 1, pastCount, 70)];
       await route.fulfill({ response, json: { ...snapshot, tasks, today } });
     });
-    await page.goto("/?busy-history#tasks");
+    await page.goto("/app?busy-history#tasks");
     const done = page.locator("#list").getByRole("region", { name: /^完了/ });
     const toggle = done.locator("[data-board-history]");
     const titles = done.locator(".task-list-detail");
@@ -378,7 +378,7 @@ test.describe("Androidの「すべて」一覧", () => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
-    await page.goto("/?mobile-groups=1#tasks");
+    await page.goto("/app?mobile-groups=1#tasks");
     const ongoing = page.locator("#list").getByRole("region", { name: /^未着手/ });
     const completed = page.locator("#list").getByRole("region", { name: /^完了\s/ });
     await expect(ongoing.getByRole("heading")).toContainText("28");
@@ -412,7 +412,7 @@ test("スマホで今日の完了がなくても過去分を開閉でき、空�
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), today: "2026-07-18" } });
   });
-  await page.goto("/?past-only#tasks");
+  await page.goto("/app?past-only#tasks");
   const list = page.locator("#list");
   const done = list.getByRole("region", { name: /^完了/ });
   const past = list.getByRole("button", { name: "過去分を表示" });

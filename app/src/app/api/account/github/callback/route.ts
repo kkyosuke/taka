@@ -17,6 +17,6 @@ export async function GET(request: Request) {
   }
   return new Response(null, {
     status: 303,
-    headers: { ...privateHeaders, Location: "/#integrations/" + result },
+    headers: { ...privateHeaders, Location: "/app#integrations/" + result },
   });
 }

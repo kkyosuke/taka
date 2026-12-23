@@ -12,7 +12,7 @@ test("現在のプランと上限通知の余白を保ち、制約と上限の�
     await page.evaluate(w => localStorage.setItem("taka.display.v1",JSON.stringify({
       textSize:w === 320 ? "largest" : "standard", theme:w === 320 ? "dark" : "light",
     })),width);
-    await page.goto("/?spacing=" + width + "#tasks");
+    await page.goto("/app?spacing=" + width + "#tasks");
     await page.locator("#profile").click();
     await page.locator('#settings-menu a[href="#plan"]').click();
     const panel = page.locator("#account-controls .board-plan");

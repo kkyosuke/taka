@@ -82,14 +82,14 @@ self.addEventListener("notificationclick", (event) => {
 async function openNotice(hash) {
   // Never navigate a tab with a draft away from the user's work.
   const news = hash === "#news";
+  const targetPath = news ? "/" : "/app";
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const existing = windows.find((client) => {
     const url = new URL(client.url);
     return (
       url.origin === self.location.origin &&
-      url.pathname === "/" &&
-      url.hash === hash &&
-      (url.searchParams.get("view") === "plugins") === news
+      url.pathname === targetPath &&
+      url.hash === hash
     );
   });
   if (existing) {
@@ -100,6 +100,6 @@ async function openNotice(hash) {
       /* The tab closed while the notification was being opened. */
     }
   }
-  // News is public. Only the board routes expired sessions through login.
-  await self.clients.openWindow(news ? "/?view=plugins#news" : "/?launch=home" + hash);
+  // News is public on "/". Board notifications open "/app" so expired sessions route through login.
+  await self.clients.openWindow(news ? "/#news" : "/app?launch=home" + hash);
 }

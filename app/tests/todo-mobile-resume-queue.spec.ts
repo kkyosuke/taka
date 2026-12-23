@@ -42,7 +42,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
     if (process.env.TAKA_TODO_QUEUE_EVIDENCE)
       await page.screenshot({ path: test.info().outputPath(state + ".png") });
   };
-  await page.goto("/?queue-empty#todo");
+  await page.goto("/app?queue-empty#todo");
   await expect(todo.locator("#todo-greeting-count")).toHaveText(/返信待ち\s*0件/);
   await expect(todo.getByRole("link", { name: "タスク一覧へ" })).toBeVisible();
   await expect(notices).toBeHidden();
@@ -55,7 +55,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   const human = await api("", { title: "人の確認が必要なサンプル" }, 201);
   await api("/" + human.id + "/claim", {});
   await api("/" + human.id + "/questions", { version: 1, message: "見出しの文言を確認してください。" });
-  await page.goto("/?queue-populated#todo");
+  await page.goto("/app?queue-populated#todo");
   await expect(todo.locator("#cards textarea")).toBeVisible();
   await expect(page.locator("#badge")).toHaveText("1");
   await expect(queue).toBeHidden();
@@ -72,7 +72,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   await noticeTab.click();
   await expect(notices.getByRole("link", { name: "進捗の確認が必要な作業" })).toBeVisible();
 
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await expect(page.locator("#stall-alert")).toBeVisible();
   const mobileResume = page.locator("#list").getByRole("region", { name: /^AIの再開待ち/ });
   const link = mobileResume.getByRole("link", { name: resumeTitle, exact: true });
@@ -81,7 +81,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   await expect(page.locator("#w02")).toContainText("AI の再開を待っています");
 
   await page.setViewportSize({ width: 1256, height: 844 });
-  await page.goto("/?queue-desktop#todo");
+  await page.goto("/app?queue-desktop#todo");
   await expect(queue.locator("summary")).toBeVisible();
   await queue.locator("summary").click();
   await expect(queue.getByRole("link", { name: new RegExp(resumeTitle) })).toBeVisible();

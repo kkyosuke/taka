@@ -60,7 +60,7 @@ test.describe("タッチ操作のプロジェクト管理", () => {
 
   test("編集を開くだけでは文字入力を開始せず、色の変更と名前の編集を選べる", async ({ page }) => {
     await login(page, "project-focus@example.test");
-    await page.goto("/#projects");
+    await page.goto("/app#projects");
     await page.getByRole("button", { name: "プロジェクトを追加" }).tap();
     const dialog = page.locator("#edit-setting");
     const name = dialog.getByRole("textbox", { name: "プロジェクト名" });

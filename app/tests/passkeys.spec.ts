@@ -85,8 +85,9 @@ test("メールで登録し、パスキーで再ログインして削除でき�
     isBadUV: false,
   });
   await button("パスキーでログイン").click();
+  await expect(page).toHaveURL(/\/app$/);
   await expect(page.locator("#page-todo")).toBeVisible();
-  expect((await page.request.get("/admin/users")).status()).toBe(403);
+  expect((await page.request.get("/_admin/users")).status()).toBe(403);
   await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
   const ai = agentClient(page, (await registerAgent(page, "Codex")).token);
   const task = await ai("", { title: "レビュー" }, 201);

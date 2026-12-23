@@ -84,8 +84,8 @@ test("端末登録がなくても、23時の回は翌0時から所有者に1通�
   assert.equal(messages.length, 1);
   assert.equal(messages[0].to, "owner@example.test");
   assert.match(messages[0].subject, /1時間/);
-  assert.ok(messages[0].text.includes("https://taka.example/#tasks/" + id));
-  assert.ok(messages[0].text.includes("https://taka.example/#notifications"));
+  assert.ok(messages[0].text.includes("https://taka.example/app#tasks/" + id));
+  assert.ok(messages[0].text.includes("https://taka.example/app#notifications"));
   assert.doesNotMatch(JSON.stringify(messages), /非公開/);
   assert.equal(sqlite.prepare("SELECT status FROM schedule_email").get()!.status, "sent");
   await deliver(due + 86_400_000);
@@ -183,7 +183,7 @@ test("自分担当の定期タスクが1時間未完了なら所有者向け文�
   assert.equal((await deliver(due)).sent, 1);
   assert.equal(messages.length, 1);
   assert.match(messages[0].subject, /自分担当の定期タスクが未完了/);
-  assert.ok(messages[0].text.includes("https://taka.example/#tasks/" + id));
+  assert.ok(messages[0].text.includes("https://taka.example/app#tasks/" + id));
   assert.doesNotMatch(JSON.stringify(messages), /非公開/);
 
   // Once owner completes a retrying overdue reminder, retry is skipped.
