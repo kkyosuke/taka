@@ -62,8 +62,18 @@ test("ハッシュ付きバンドルと縮小メール画像が生成され、_h
     assert.deepEqual(built, readFileSync("public" + path));
   }
   const board = readFileSync(".generated/board.html", "utf8");
+  const release = JSON.parse(readFileSync(".generated/release.json", "utf8"));
   const stylesheets = board.match(/<link[^>]+rel="stylesheet"[^>]*>/g) ?? [];
-  assert.equal(stylesheets.length, 2);
+  const expectedStylesheets = [
+    builtAssets.boardBaseCss,
+    builtAssets.boardUiCss,
+    ...(release ? ["/live/release-notice.css"] : []),
+  ];
+  assert.equal(stylesheets.length, expectedStylesheets.length);
+  assert.deepEqual(
+    stylesheets.map((tag) => tag.match(/href="([^"]+)"/)?.[1]),
+    expectedStylesheets,
+  );
   assert.ok(board.startsWith("<!DOCTYPE html>") || board.includes(`<head><script src="${builtAssets.preflightBundle}"></script>`));
   assert.ok(board.includes(`<head><script src="${builtAssets.preflightBundle}"></script>`));
   assert.ok(board.includes('<style data-task-filters>'));

@@ -184,9 +184,24 @@ test("初回 /app はハッシュ付きバンドルを immutable で読み込み
 
   // Cold load uses the 2 hashed CSS bundles and hashed JS bundles with immutable 1-year caching.
   const cssRequests = staticLog.filter((item) => item.pathname.endsWith(".css"));
-  expect(cssRequests).toHaveLength(2);
-  expect(cssRequests.every((item) => item.pathname.startsWith("/live/bundles/"))).toBe(true);
-  expect(cssRequests.every((item) => item.cacheControl === "public, max-age=31536000, immutable")).toBe(true);
+  const bundleCssRequests = cssRequests.filter((item) => item.pathname.startsWith("/live/bundles/"));
+  const extraCssRequests = cssRequests.filter((item) => !item.pathname.startsWith("/live/bundles/"));
+  expect(bundleCssRequests).toHaveLength(2);
+  expect(bundleCssRequests.map((item) => item.pathname).sort()).toEqual([
+    expect.stringMatching(/^\/live\/bundles\/board-base\.[a-f0-9]{10}\.css$/),
+    expect.stringMatching(/^\/live\/bundles\/board-ui\.[a-f0-9]{10}\.css$/),
+  ]);
+  expect(bundleCssRequests.every((item) => item.cacheControl === "public, max-age=31536000, immutable")).toBe(true);
+  // Release builds (CI/deploy) also load /live/release-notice.css under /live/* caching; no other unbundled CSS may load.
+  const hasReleaseNotice = (await page.locator('meta[name="taka-release"]').count()) > 0;
+  expect(extraCssRequests.map((item) => item.pathname)).toEqual(
+    hasReleaseNotice ? ["/live/release-notice.css"] : [],
+  );
+  expect(
+    extraCssRequests.every(
+      (item) => item.cacheControl === "public, max-age=3600, stale-while-revalidate=86400",
+    ),
+  ).toBe(true);
 
   const bundleJsRequests = staticLog.filter((item) =>
     item.pathname.startsWith("/live/bundles/") && item.pathname.endsWith(".bundle.js"),
