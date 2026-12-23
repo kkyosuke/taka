@@ -43,8 +43,13 @@ test("指示のネイティブなspecだけを安全に表示し、未完と通�
   const source = '[spec DEMO-01] "架空の確認"\nversion = 1\n\n[[acceptance_criteria #rules]] "確認"\n\n[scenario] "例"\nwhen = "開いたとき"\nthen = "<img src=x>"';
   const html = await renderInstructionDocument(source);
   assert.ok(html);
-  assert.match(html, /jk-hdr">spec</);
-  assert.match(html, /jk-id">#rules</);
+  assert.match(html, /<h3>架空の確認<\/h3>/);
+  assert.match(html, /<h4>確認<\/h4>/);
+  assert.match(html, /<h5>例<\/h5>/);
+  assert.doesNotMatch(html, /<pre|<code|\[spec/);
+  const fenced = await renderInstructionDocument("説明\n~~~jiku\n"+source+"\n~~~\n補足");
+  assert.ok(fenced?.includes(html) && fenced.includes("説明") && fenced.includes("補足"));
+  assert.equal(await renderInstructionDocument('~~~jiku\n[spec DEMO] "未完\n~~~'),null);
   assert.match(html, /&lt;img src=x&gt;/);
   assert.doesNotMatch(html, /<img/);
   assert.equal(await renderInstructionDocument('[spec DEMO-01] "未完'),null);

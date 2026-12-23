@@ -11,7 +11,7 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   const project = await page.request.post("/api/tasks/projects",{headers,data:{name:"架空の読書会",color:"#2555dd"}});
   expect(project.ok()).toBe(true);
   const body = '[[overview #sample]] "架空の読書会"\n[scenario] "候補を整理する"\nwhen = "依頼を受け取ったとき"';
-  const native = '[spec DEMO-01] "架空の確認"\nversion = 1\n\n[[acceptance_criteria #rules]] "確認"\n\n[scenario] "例"\nwhen = "開いたとき"\nthen = "表示する"';
+  const native = '[spec DEMO-01] "読書会の準備"\nversion = 1\n\n[[acceptance_criteria #rules]] "候補を絞り込む"\n\n[scenario] "次の一冊を選ぶ"\ngiven = "候補が3冊以上ある"\nwhen = "参加者の希望が届いたら"\nthen = "おすすめの2冊と理由を伝える"';
   const broken = '~~~jiku\n[[未完 <img src=x> ';
   const write = async (version:number,hook:string,instructions:string)=>{
     expect((await page.request.patch("/api/tasks/instructions",{headers,data:{boardId,hook,version,instructions}})).ok()).toBe(true);
@@ -29,15 +29,28 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   const root = page.locator("#board-instructions");
   const open = (hook:string)=>root.locator('button[data-hook="'+hook+'"]').click();
   const back = root.locator("[data-back]");
-  const preview = root.locator(".rules-editor .jiku-fence");
+  const preview = root.locator(".rules-editor .instruction-document");
   await open("before_review");
-  await expect(preview.locator(".jk-hdr")).toHaveText(["spec","acceptance_criteria","scenario"]);
-  await expect(preview.locator(".jk-id")).toHaveText("#rules");
-  await expect(preview.locator(".jk-key")).toHaveText(["version","when","then"]);
-  await preview.scrollIntoViewIfNeeded();
+  await expect(preview.getByRole("heading")).toHaveText(["読書会の準備","候補を絞り込む","次の一冊を選ぶ"]);
+  await expect(preview.locator("code,pre")).toHaveCount(0);
+  await expect(preview.locator("dd")).toHaveText(["候補が3冊以上ある","参加者の希望が届いたら","おすすめの2冊と理由を伝える"]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await expect(preview).toContainText("DEMO-01");
+  await expect(preview.locator("dt")).toHaveText(["前提","きっかけ","対応"]);
+  const consult = root.locator("[data-consult]");
+  await consult.evaluate(el=>el.scrollIntoView({block:"center"}));
+  if (width<800) {
+    const button = (await consult.boundingBox())!;
+    const orb = (await page.locator("nav .home-icon").boundingBox())!;
+    expect(button.y+button.height).toBeLessThanOrEqual(orb.y);
+  }
+  await expect(root.locator("#rule-text")).toHaveValue(native);
+  // Include the timing heading as well as the action in the large-type screenshot.
+  if (width===320) await page.setViewportSize({width,height:960});
   await capture(page,"native-"+width);
+  if (width===320) await page.setViewportSize({width,height:844});
   await root.locator("[data-history]").click();
-  await expect(root.locator("#rule-history .jiku-fence .jk-hdr")).toHaveText(["spec","acceptance_criteria","scenario"]);
+  await expect(root.locator("#rule-history .instruction-document").getByRole("heading")).toHaveText(["読書会の準備","候補を絞り込む","次の一冊を選ぶ"]);
   if (width===390) await capture(page,"history-390");
   await page.keyboard.press("Escape");
   await back.click();
@@ -46,13 +59,13 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   await expect(preview).toHaveCount(0);
   await back.click();
   await open("on_claim");
-  await expect(preview.locator(".jk-str").first()).toContainText("架空の読書会");
+  await expect(preview.getByRole("heading").first()).toContainText("架空の読書会");
   await expect(root.locator(".rules-editor .task-message")).toContainText("最初に確認");
   await preview.scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await capture(page,"jiku-"+width);
   await root.locator("[data-history]").click();
-  await expect(root.locator("#rule-history .jiku-fence")).toBeVisible();
+  await expect(root.locator("#rule-history .instruction-document")).toBeVisible();
   await page.keyboard.press("Escape");
   await back.click();
   await open("on_resume");
@@ -68,12 +81,12 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   await open("on_claim");
   await expect(root.getByRole("textbox")).toHaveValue("");
   await root.locator("[data-inherited] summary").click();
-  await expect(root.locator("[data-inherited] .jiku-fence")).toBeVisible();
+  await expect(root.locator("[data-inherited] .instruction-document")).toBeVisible();
   await back.click();
   await open("before_review");
   await root.locator("[data-inherited] summary").click();
-  const inherited = root.locator("[data-inherited] .jiku-fence");
-  await expect(inherited.locator(".jk-hdr")).toHaveText(["spec","acceptance_criteria","scenario"]);
+  const inherited = root.locator("[data-inherited] .instruction-document");
+  await expect(inherited.getByRole("heading")).toHaveText(["読書会の準備","候補を絞り込む","次の一冊を選ぶ"]);
   await inherited.scrollIntoViewIfNeeded();
   if (width===390) await capture(page,"inherited-390");
   await back.click();
@@ -83,5 +96,5 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   });
   await open("on_resume");
   await expect(root.locator("[data-detail-note]")).toContainText("取得できません");
-  await expect(root.locator(".rules-detail-view .jiku-fence")).toHaveCount(0);
+  await expect(root.locator(".rules-detail-view .instruction-document")).toHaveCount(0);
 });

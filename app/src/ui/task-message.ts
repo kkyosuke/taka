@@ -1,7 +1,7 @@
 // Jiku documents use Markdown prose around fenced Jiku declarations.
 // TAKA renders prose inline so legacy messages keep their original paragraphs.
 import MarkdownIt from "markdown-it";
-import { extractEmbeddedJiku, parseJikuCore } from "@jiku-lang/jiku/core";
+import { extractEmbeddedJiku, parseJikuCore, type JikuStatement, type JikuValue } from "@jiku-lang/jiku/core";
 import { highlightJikuInlineHtml } from "@jiku-lang/jiku/highlight";
 import { initJikuWasm } from "@jiku-lang/jiku/wasm";
 
@@ -54,7 +54,7 @@ markdown.renderer.rules.text = (tokens, index, _options, env) => {
 const mayContainJiku = /(?:`{3,}|~{3,})[ \t]*jiku\b/i;
 const plain = (value: string) => markdown.renderInline(value, {});
 
-function renderWithJiku(value: string) {
+function renderWithJiku(value: string, instructions = false) {
   if (!mayContainJiku.test(value)) return plain(value);
   try {
     const { fences } = extractEmbeddedJiku(value);
@@ -65,9 +65,10 @@ function renderWithJiku(value: string) {
       if (!fence.closed) continue;
       const opening = fence.openLine - 1;
       if (opening > start) chunks.push(plain(lines.slice(start, opening).join("\n")));
-      chunks.push(
+      const body = fence.rawBody.replace(/\n$/, "");
+      chunks.push(instructions ? instructionHtml(body) :
         '<pre class="jiku-fence" aria-label="Jiku"><code>' +
-          highlightJikuInlineHtml(fence.rawBody.replace(/\n$/, "")) +
+          highlightJikuInlineHtml(body) +
           "</code></pre>",
       );
       start = fence.closeLine;
@@ -81,16 +82,17 @@ function renderWithJiku(value: string) {
   }
 }
 
+function initRenderer() {
+  return initJikuWasm(typeof window === "undefined"
+    ? undefined : new URL("./task-message.wasm", import.meta.url));
+}
+
 export async function createTaskMessageRenderer(
   values: readonly (string | null | undefined)[],
 ) {
   if (values.some((value) => value != null && mayContainJiku.test(value))) {
     try {
-      await initJikuWasm(
-        typeof window === "undefined"
-          ? undefined
-          : new URL("./task-message.wasm", import.meta.url),
-      );
+      await initRenderer();
       return (value?: string | null) => renderWithJiku(value ?? "");
     } catch {
       // Links and safe plain text remain available if the engine cannot load.
@@ -99,12 +101,63 @@ export async function createTaskMessageRenderer(
   return (value?: string | null) => plain(value ?? "");
 }
 
+const stepLabels = new Map([["given", "前提"], ["when", "きっかけ"], ["then", "対応"]]);
+
+function instructionValue(value: JikuValue): string {
+  if ("value" in value && typeof value.value !== "object")
+    return escape(String(value.value));
+  if (value.kind === "list" || value.kind === "tuple")
+    return "<ul>" + value.items.map(item => "<li>" + instructionValue(item) + "</li>").join("") + "</ul>";
+  throw Error("Unsupported instruction value");
+}
+
+function instructionSteps(statements: JikuStatement[]) {
+  if (!statements.length) return "";
+  const rows = statements.map(item => {
+    if (item.kind !== "property") throw Error("Unsupported instruction statement");
+    const key = item.key.join(".");
+    return "<dt>" + escape(stepLabels.get(key) ?? key) + "</dt><dd>" +
+      instructionValue(item.value) + "</dd>";
+  });
+  return "<dl>" + rows.join("") + "</dl>";
+}
+
+function instructionHtml(source: string) {
+  const { ast, diagnostics } = parseJikuCore(source);
+  if (diagnostics.some(d => d.severity === "error") || (!ast.header && !ast.blocks.length)
+    || ast.header?.attrs || ast.blocks.some(b => b.attrs || b.sections.some(s => s.attrs)))
+    throw Error("Invalid instruction document");
+  const { header, blocks, properties } = ast;
+  const title = header ? "<h3>" + escape(header.title) + "</h3>" : "";
+  const rules = blocks.map(block => {
+    const sections = block.sections.map(section => {
+      const label = section.title || section.key || section.id || section.kind || "";
+      const name = escape(label);
+      const heading = header ? "<h5>" + name + "</h5>" : "<h4>" + name + "</h4>";
+      return '<section class="instruction-case">' + heading + instructionSteps(section.statements) + "</section>";
+    });
+    const name = escape(block.title || block.id);
+    return "<section>" + (header ? "<h4>" + name + "</h4>" : "<h3>" + name + "</h3>") +
+      instructionSteps(block.statements) + sections.join("") + "</section>";
+  });
+  const metadata = properties.map(p => {
+    const key = p.key.join(".");
+    return "<div>" + (key === "version" ? "文書版" : escape(key)) + " " + instructionValue(p.value) + "</div>";
+  });
+  if (header) metadata.unshift("<strong>" + escape(header.specKey) + "</strong>");
+  const intro = metadata.length ? '<div class="instruction-key">' + metadata.join("") + "</div>" : "";
+  return '<article class="instruction-document">' + intro + title + rules.join("") + "</article>";
+}
+
 // Only instruction documents can be bare Jiku. Other messages still need fences.
 export async function renderInstructionDocument(text: string) {
-  if (mayContainJiku.test(text)) return (await createTaskMessageRenderer([text]))(text);
-  if (!/^\s*\[(?:spec[ \t]+|\[[a-zA-Z_])/.test(text)) return null;
-  const source = "~~~jiku\n" + text + "\n~~~";
-  const render = await createTaskMessageRenderer([source]);
-  if (parseJikuCore(text).diagnostics.some(item => item.severity === "error")) return null;
-  return render(source);
+  const fenced = mayContainJiku.test(text);
+  if (!fenced && !/^\s*\[(?:spec[ \t]+|\[[a-zA-Z_])/.test(text)) return null;
+  try {
+    await initRenderer();
+    const html = fenced ? renderWithJiku(text, true) : instructionHtml(text);
+    return html.includes('<article class="instruction-document">') ? html : null;
+  } catch {
+    return null;
+  }
 }

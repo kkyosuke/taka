@@ -99,7 +99,7 @@ function mountInstructions(host, projects) {
       if (!html) return null;
       const template = document.createElement("template");
       template.innerHTML = withMessageLinkIcons(html);
-      return template.content.querySelector(".jiku-fence") ? template.content : null;
+      return template.content.querySelector(".instruction-document") ? template.content : null;
     } catch {
       return null;
     }
