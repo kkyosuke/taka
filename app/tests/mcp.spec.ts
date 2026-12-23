@@ -54,7 +54,8 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     );
     const tools = (await http.listTools()).tools;
     expect((await stdio.listTools()).tools).toEqual(tools);
-    expect(tools).toHaveLength(25);
+    expect(tools).toHaveLength(26);
+    expect(tools.map(tool => tool.name)).toContain("update_instructions_batch");
     expect(stdio.getInstructions()).toContain("get_instructions");
     expect(await call(stdio,"get_instructions")).toMatchObject({version:0,instructions:"",can_update:false});
     expect((await stdio.callTool({name:"update_instructions",arguments:{version:0,instructions:"変更不可"}})).isError).toBe(true);
