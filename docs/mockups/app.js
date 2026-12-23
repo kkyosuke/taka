@@ -184,7 +184,9 @@ function renderTodo() {
       ? "AI と仕事を始めましょう。新しい質問がここに届きます。"
       : "新しい質問がここに届きます。";
     if (compact && emptyState === "ready") {
-      const [mood, message] = hayateReaction(liveBoard.overview());
+      const [mood, message] = typeof hayateReaction === "function"
+        ? hayateReaction(liveBoard.overview())
+        : ["rest", "新しい質問がここに届きます。"];
       $("#todo-compact-status").dataset.mood = mood;
       $("#todo-compact-help").textContent = message;
     } else delete $("#todo-compact-status").dataset.mood;

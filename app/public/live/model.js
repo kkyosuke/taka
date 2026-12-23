@@ -157,19 +157,24 @@ window.takaBoard = (() => {
     }
     return json;
   }
-  async function fetchBoardResponse(controller, useEtag = true) {
-    const signal =
-      typeof AbortSignal.any === "function"
-        ? AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
-        : controller.signal;
-    const headers = { "Content-Type": "application/json" };
-    if (useEtag && lastBoardEtag && data) headers["If-None-Match"] = lastBoardEtag;
-    const response = await fetch("/api/tasks/board", {
-      method: "GET",
-      cache: "no-store",
-      signal,
-      headers,
-    });
+  async function fetchBoardResponse(controller, useEtag = true, preflight = null) {
+    let response;
+    if (preflight) {
+      response = await preflight.promise;
+    } else {
+      const signal =
+        typeof AbortSignal.any === "function"
+          ? AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
+          : controller.signal;
+      const headers = { "Content-Type": "application/json" };
+      if (useEtag && lastBoardEtag && data) headers["If-None-Match"] = lastBoardEtag;
+      response = await fetch("/api/tasks/board", {
+        method: "GET",
+        cache: "no-store",
+        signal,
+        headers,
+      });
+    }
     if (response.status === 401) {
       location.replace("/login");
       throw Error("再ログインしてください。");
@@ -740,8 +745,13 @@ window.takaBoard = (() => {
   async function fetchSnapshot(force, read) {
     const ticket = ++generation;
     const noticesAtStart = noticeVersion;
+    const preflight =
+      !data && typeof window !== "undefined" && window.__takaBoardPreflight
+        ? window.__takaBoardPreflight
+        : null;
+    if (preflight) delete window.__takaBoardPreflight;
     if (force) boardAbort?.abort();
-    const controller = new AbortController();
+    const controller = preflight?.controller ?? new AbortController();
     boardAbort = controller;
     loading = true;
     if (!data && initialError) {
@@ -750,7 +760,7 @@ window.takaBoard = (() => {
       refresh();
     }
     try {
-      const result = await fetchBoardResponse(controller, !force);
+      const result = await fetchBoardResponse(controller, !force, preflight);
       if (ticket !== generation) return;
       if (!force && editingBoard()) return;
       clearTimeout(hayatePoll);

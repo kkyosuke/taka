@@ -142,3 +142,108 @@ test("雨天演出はダイアログ表示中に背面を一時停止し、動�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(skyPrecip).toHaveCSS("animation-name", "none");
 });
+
+test("初回 /app はハッシュ付きバンドルを immutable で読み込み、先行取得で二重リクエストを防ぎ PWA 起動も保つ", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { api, ask } = await setup(page, "perf-bundles-preflight");
+  await ask("バンドル配信後の確認質問");
+  await api("", { title: "一覧の並行タスク" }, 201);
+
+  const staticLog: Array<{ pathname: string; status: number; cacheControl: string | null }> = [];
+  const boardLog: Array<{ status: number; ifNoneMatch: string | undefined }> = [];
+  page.on("response", (response) => {
+    const { pathname } = new URL(response.url());
+    if (pathname === "/api/tasks/board") {
+      boardLog.push({
+        status: response.status(),
+        ifNoneMatch: response.request().headers()["if-none-match"],
+      });
+      return;
+    }
+    if (
+      pathname.startsWith("/live/") ||
+      pathname.startsWith("/demo/") ||
+      pathname === "/push-sw.js"
+    ) {
+      staticLog.push({
+        pathname,
+        status: response.status(),
+        cacheControl: response.headers()["cache-control"] ?? null,
+      });
+    }
+  });
+
+  await page.goto("/app?perf-bundle=1#todo");
+  await expect(page.locator("#cards .deck")).toBeVisible();
+  await expect(page.locator("#cards")).toContainText("バンドル配信後の確認質問");
+
+  // Exactly one initial /api/tasks/board request (preflight consumed without duplicate fetch).
+  await expect.poll(() => boardLog.length).toBe(1);
+  expect(boardLog[0].status).toBe(200);
+  expect(boardLog[0].ifNoneMatch).toBeUndefined();
+
+  // Cold load uses the 2 hashed CSS bundles and hashed JS bundles with immutable 1-year caching.
+  const cssRequests = staticLog.filter((item) => item.pathname.endsWith(".css"));
+  const bundleCssRequests = cssRequests.filter((item) => item.pathname.startsWith("/live/bundles/"));
+  const extraCssRequests = cssRequests.filter((item) => !item.pathname.startsWith("/live/bundles/"));
+  expect(bundleCssRequests).toHaveLength(2);
+  expect(bundleCssRequests.map((item) => item.pathname).sort()).toEqual([
+    expect.stringMatching(/^\/live\/bundles\/board-base\.[a-f0-9]{10}\.css$/),
+    expect.stringMatching(/^\/live\/bundles\/board-ui\.[a-f0-9]{10}\.css$/),
+  ]);
+  expect(bundleCssRequests.every((item) => item.cacheControl === "public, max-age=31536000, immutable")).toBe(true);
+  // Release builds (CI/deploy) also load /live/release-notice.css under /live/* caching; no other unbundled CSS may load.
+  const hasReleaseNotice = (await page.locator('meta[name="taka-release"]').count()) > 0;
+  expect(extraCssRequests.map((item) => item.pathname)).toEqual(
+    hasReleaseNotice ? ["/live/release-notice.css"] : [],
+  );
+  expect(
+    extraCssRequests.every(
+      (item) => item.cacheControl === "public, max-age=3600, stale-while-revalidate=86400",
+    ),
+  ).toBe(true);
+
+  const bundleJsRequests = staticLog.filter((item) =>
+    item.pathname.startsWith("/live/bundles/") && item.pathname.endsWith(".bundle.js"),
+  );
+  expect(bundleJsRequests.map((item) => item.pathname).sort()).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^\/live\/bundles\/preflight\.[a-f0-9]{10}\.bundle\.js$/),
+      expect.stringMatching(/^\/live\/bundles\/companion\.[a-f0-9]{10}\.bundle\.js$/),
+      expect.stringMatching(/^\/live\/bundles\/board-core\.[a-f0-9]{10}\.bundle\.js$/),
+      expect.stringMatching(/^\/live\/bundles\/board-runtime\.[a-f0-9]{10}\.bundle\.js$/),
+      expect.stringMatching(/^\/live\/bundles\/hayate\.[a-f0-9]{10}\.bundle\.js$/),
+    ]),
+  );
+  expect(bundleJsRequests.every((item) => item.cacheControl === "public, max-age=31536000, immutable")).toBe(true);
+
+  // Subsequent focus poll still negotiates 304 Not Modified using the ETag from preflight.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => boardLog.length).toBe(2);
+  expect(boardLog[1].ifNoneMatch).toBeTruthy();
+  expect(boardLog[1].status).toBe(304);
+
+  await capture(page, "perf5-todo-mobile-390");
+
+  // Open deferred Hayate dialog on mobile to confirm hayate.*.bundle.js runs cleanly.
+  await page.locator("#profile").click();
+  await page.locator("#settings-menu [data-ask-companion]").click();
+  const dialog = page.locator(".hayate-ask[open]");
+  await expect(dialog).toBeVisible();
+  await capture(page, "perf5-hayate-mobile-390");
+  await dialog.locator('header button[aria-label="閉じる"]').click();
+  await expect(dialog).toHaveCount(0);
+
+  // Switch to Tasks at PC width and verify bundled styles/scripts render board cleanly.
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.locator('nav a[href="#tasks"]').click();
+  await expect(page.locator("#board .card")).toHaveCount(2);
+  await capture(page, "perf5-tasks-pc-1280");
+
+  // PWA startup (?launch=home) injects /live/pwa-startup.js at <!-- pwa-startup-slot --> and clears ?launch.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app?launch=home#todo");
+  await expect(page.locator("#cards .deck")).toBeVisible();
+  await expect(page).toHaveURL(/\/app#todo$/);
+});
+

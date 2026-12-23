@@ -1,6 +1,10 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { homeScreen } from "../src/ui/home-screen.ts";
+
+const pngOptions = { compressionLevel: 9, adaptiveFiltering: true };
+const launchCacheDir = ".generated/launch-cache";
 
 // The Android launcher supplies its own menu. Keep each glyph legible at small sizes.
 const shortcutArt = {
@@ -15,7 +19,16 @@ async function shortcutIcons(output) {
       <circle cx="12" cy="12" r="17" fill="${color}"/>
       <path d="${path}" fill="none" stroke="white" stroke-width="1.95" stroke-linejoin="round" stroke-linecap="round"/>
     </svg>`;
-    await sharp(Buffer.from(svg)).png().toFile(`${output}/brand/shortcut-${key}.png`);
+    await sharp(Buffer.from(svg)).png(pngOptions).toFile(`${output}/brand/shortcut-${key}.png`);
+  }
+}
+
+async function allExist(paths) {
+  try {
+    await Promise.all(paths.map(path => access(path)));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -24,30 +37,17 @@ async function shortcutIcons(output) {
 export async function launchImages(companion, output = "public") {
   const { manifest, appleIcon, launchPrefix, background } = homeScreen(companion);
   const original = homeScreen().manifest;
-  const base = JSON.parse(await readFile("public" + original, "utf8"));
+  const manifestSource = await readFile("public" + original, "utf8");
+  const base = JSON.parse(manifestSource);
   const chat = base.shortcuts.find(item => item.url === "/app?launch=ask");
-  if (manifest === original) {
-    await shortcutIcons(output);
-  } else {
+  const isDefault = manifest === original;
+  if (!isDefault) {
     chat.name = companion.name + "に聞く";
     chat.icons[0].src = `/brand/shortcut-${companion.id}.png`;
     base.background_color = background;
     for (const icon of base.icons) icon.src = `/brand/${companion.id}-${icon.sizes.split("x")[0]}.png`;
     for (const app of base.related_applications) if (app.platform === "webapp") app.url = manifest;
-    await writeFile(output + manifest, JSON.stringify(base));
   }
-  const front = sharp(Buffer.from(companion.svg));
-  await front.clone().resize(96, 96, { fit: "contain", background: "transparent" })
-    .png().toFile(output + chat.icons[0].src);
-  for (const { sizes, src } of base.icons) {
-    const [width, height] = sizes.split("x").map(Number);
-    await front.clone().resize(width, height, { fit: "contain", background: "transparent" })
-      .png().toFile(output + src);
-  }
-  // Opaque, with room for the rounded home screen mask.
-  await front.clone().resize(152, 152, { fit: "contain", background })
-    .extend({ top: 14, bottom: 14, left: 14, right: 14, background })
-    .flatten({ background }).png().toFile(output + appleIcon);
 
   // WebKit requires a full-screen PNG matching the device and orientation.
   // Dimensions are portrait CSS pixels, followed by the device pixel ratio.
@@ -57,6 +57,67 @@ export async function launchImages(companion, output = "public") {
     [402, 874, 3], [420, 912, 3], [428, 926, 3], [430, 932, 3], [440, 956, 3],
   ];
   const links = [];
+  const expectedOutputs = [
+    output + chat.icons[0].src,
+    output + appleIcon,
+    ...base.icons.map(({ src }) => output + src),
+    ...(isDefault
+      ? Object.keys(shortcutArt).map(key => `${output}/brand/shortcut-${key}.png`)
+      : [output + manifest]),
+  ];
+  for (const [w, h, dpr] of phones) {
+    for (const orientation of ["portrait", "landscape"]) {
+      const [width, height] = orientation === "portrait" ? [w * dpr, h * dpr] : [h * dpr, w * dpr];
+      const size = `${width}x${height}`;
+      const href = `${launchPrefix}${size}.png`;
+      expectedOutputs.push(output + href);
+      const media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`;
+      links.push(`<link rel="apple-touch-startup-image" media="${media}" data-launch-size="${size}" href="${href}">`);
+    }
+  }
+  const linksHtml = links.join("\n");
+
+  let cacheKey = "";
+  const cachePath = `${launchCacheDir}/${companion.id}.sha256`;
+  if (output === "public") {
+    cacheKey = createHash("sha256")
+      .update("v2:")
+      .update(companion.id)
+      .update("\0")
+      .update(companion.name)
+      .update("\0")
+      .update(background)
+      .update("\0")
+      .update(manifestSource)
+      .update("\0")
+      .update(isDefault ? JSON.stringify(shortcutArt) : "")
+      .update("\0")
+      .update(Buffer.from(companion.svg))
+      .digest("hex");
+    try {
+      const saved = (await readFile(cachePath, "utf8")).trim();
+      if (saved === cacheKey && await allExist(expectedOutputs)) return linksHtml;
+    } catch { /* Cold cache: generate below. */ }
+  }
+
+  if (isDefault) {
+    await shortcutIcons(output);
+  } else {
+    await writeFile(output + manifest, JSON.stringify(base));
+  }
+  const front = sharp(Buffer.from(companion.svg));
+  await front.clone().resize(96, 96, { fit: "contain", background: "transparent" })
+    .png(pngOptions).toFile(output + chat.icons[0].src);
+  for (const { sizes, src } of base.icons) {
+    const [width, height] = sizes.split("x").map(Number);
+    await front.clone().resize(width, height, { fit: "contain", background: "transparent" })
+      .png(pngOptions).toFile(output + src);
+  }
+  // Opaque, with room for the rounded home screen mask.
+  await front.clone().resize(152, 152, { fit: "contain", background })
+    .extend({ top: 14, bottom: 14, left: 14, right: 14, background })
+    .flatten({ background }).png(pngOptions).toFile(output + appleIcon);
+
   for (const [w, h, dpr] of phones) {
     const side = 88 * dpr;
     const bird = await front.clone().resize(side, side, { fit: "contain", background }).png().toBuffer();
@@ -65,10 +126,12 @@ export async function launchImages(companion, output = "public") {
       const size = `${width}x${height}`;
       const href = `${launchPrefix}${size}.png`;
       await sharp({ create: { width, height, channels: 3, background } })
-        .composite([{ input: bird }]).png().toFile(output + href);
-      const media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${dpr}) and (orientation: ${orientation})`;
-      links.push(`<link rel="apple-touch-startup-image" media="${media}" data-launch-size="${size}" href="${href}">`);
+        .composite([{ input: bird }]).png(pngOptions).toFile(output + href);
     }
   }
-  return links.join("\n");
+  if (output === "public") {
+    await mkdir(launchCacheDir, { recursive: true });
+    await writeFile(cachePath, cacheKey + "\n");
+  }
+  return linksHtml;
 }

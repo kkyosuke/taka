@@ -359,3 +359,147 @@ test("CSS の描画最適化（GPU translate3d・非継承 @property・非レイ
   assert.match(settingsLandingJs, /content\.querySelector\("\.settings-panel"\)/);
   assert.doesNotMatch(mobileSkyCss, /@keyframes sky-sunrise[^}]*margin-top/);
 });
+
+test("model.js の fetchBoardResponse は先行取得（preflight）の応答を再利用して二重 fetch を防ぐ", async () => {
+  const start = modelSource.indexOf("async function fetchBoardResponse(");
+  const end = modelSource.indexOf("function options(", start);
+  assert.ok(start > 0 && end > start);
+  const fnSource = modelSource.slice(start, end);
+
+  const calls: Array<{ headers: Record<string, string> }> = [];
+  const harness = runInNewContext(
+    `let lastBoardEtag = "", data = null;
+${fnSource}
+({
+  call: (useEtag, preflight) => fetchBoardResponse(new AbortController(), useEtag, preflight),
+  setData: (d) => { data = d; },
+  getEtag: () => lastBoardEtag,
+})`,
+    {
+      AbortController,
+      AbortSignal,
+      Error,
+      location: { replace() {} },
+      fetch: async (_url: string, init: { headers: Record<string, string> }) => {
+        calls.push({ headers: init.headers });
+        return {
+          status: 304,
+          ok: false,
+          headers: { get: (name: string) => (name.toLowerCase() === "etag" ? 'W/"pf-1"' : null) },
+          json: async () => {
+            throw Error("304 must not read json");
+          },
+        };
+      },
+    },
+  );
+
+  const controller = new AbortController();
+  const preflight = {
+    controller,
+    promise: Promise.resolve({
+      status: 200,
+      ok: true,
+      headers: { get: (name: string) => (name.toLowerCase() === "etag" ? 'W/"pf-1"' : null) },
+      json: async () => ({ boardId: "b1", tasks: [{ id: "t1" }] }),
+    }),
+  };
+
+  const first = await harness.call(false, preflight);
+  assert.equal(calls.length, 0, "Preflight response must be reused without issuing a second fetch");
+  assert.equal(first.notModified, false);
+  assert.equal(first.snapshot.boardId, "b1");
+  assert.equal(harness.getEtag(), 'W/"pf-1"');
+
+  // Subsequent conditional poll uses the ETag stored from the preflight response.
+  harness.setData(first.snapshot);
+  const second = await harness.call(true, null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].headers["If-None-Match"], 'W/"pf-1"');
+  assert.equal(second.notModified, true);
+
+  // fetchSnapshot consumes window.__takaBoardPreflight once and clears it before retries.
+  assert.match(modelSource, /if \(preflight\) delete window\.__takaBoardPreflight;/);
+  assert.match(modelSource, /fetchBoardResponse\(controller,\s*!force,\s*preflight\)/);
+});
+
+test("assets.headers と next.config.ts の静的アセット Cache-Control ポリシーが整合し public/_headers を露出しない", () => {
+  const headersSource = readFileSync("assets.headers", "utf8");
+  const nextConfigSource = readFileSync("next.config.ts", "utf8");
+  assert.throws(
+    () => readFileSync("public/_headers", "utf8"),
+    /ENOENT/,
+    "assets.headers must stay outside public/ so Pulumi assets upload never serves /_headers",
+  );
+
+  // Immutable content-hashed bundles override /live/* cleanly with `! Cache-Control`.
+  assert.match(
+    headersSource,
+    /\/live\/\*\n\s+Cache-Control: public, max-age=3600, stale-while-revalidate=86400/,
+  );
+  assert.match(
+    headersSource,
+    /\/live\/bundles\/\*\n\s+! Cache-Control\n\s+Cache-Control: public, max-age=31536000, immutable/,
+  );
+  assert.match(
+    headersSource,
+    /\/brand\/\*\n\s+Cache-Control: public, max-age=86400, stale-while-revalidate=604800/,
+  );
+  assert.match(
+    headersSource,
+    /\/brand\/\*\.webmanifest\n\s+! Cache-Control\n\s+Cache-Control: public, max-age=3600/,
+  );
+  assert.match(
+    headersSource,
+    /\/push-sw\.js\n\s+Cache-Control: no-cache, must-revalidate/,
+  );
+
+  // next.config.ts mirrors the immutable bundle and non-cached service worker rules for local/E2E parity.
+  assert.match(
+    nextConfigSource,
+    /source:\s*"\/live\/bundles\/:path\*"[\s\S]*?value:\s*"public, max-age=31536000, immutable"/,
+  );
+  assert.match(
+    nextConfigSource,
+    /source:\s*"\/push-sw\.js"[\s\S]*?value:\s*"no-cache, must-revalidate"/,
+  );
+});
+
+test("assets.mjs・app/route.ts・launch-images.mjs のバンドル構成と画像最適化が維持されている", () => {
+  const assetsScript = readFileSync("scripts/assets.mjs", "utf8");
+  const appRouteSource = readFileSync("src/app/app/route.ts", "utf8");
+  const launchScript = readFileSync("scripts/launch-images.mjs", "utf8");
+
+  // External CSP-compliant preflight script sits first in <head>.
+  assert.match(assetsScript, /emitBundle\("preflight",\s*"bundle\.js",\s*preflightSource\)/);
+  assert.match(assetsScript, /\.replace\("<head>",\s*`<head><script src="\$\{preflightBundle\}"><\/script>`\)/);
+
+  // Cascade order: board-base CSS -> inline filters.css -> board-ui CSS.
+  assert.match(assetsScript, /\.replace\(baseCssBlock,\s*`<link rel="stylesheet" href="\$\{boardBaseCss\}">`\)/);
+  assert.match(assetsScript, /\.replace\(filterSheet,\s*\(\)\s*=>\s*`<style data-task-filters>\$\{filterCss\}<\/style>`\)/);
+  assert.match(assetsScript, /\.replace\(uiCssBlock,\s*`<link rel="stylesheet" href="\$\{boardUiCss\}">`\)/);
+
+  // Deferred Hayate bundle and PWA startup injection slot between board-core and board-runtime.
+  assert.match(assetsScript, /<script src="\$\{hayateJs\}" defer><\/script>/);
+  assert.match(
+    assetsScript,
+    /<script src="\$\{boardCoreJs\}"><\/script><!-- pwa-startup-slot --><script src="\$\{boardRuntimeJs\}"><\/script><script src="\/demo\/app\.js"><\/script>/,
+  );
+  assert.match(appRouteSource, /"<!-- pwa-startup-slot -->",\s*'<script src="\/live\/pwa-startup\.js"><\/script>'/);
+  assert.match(appRouteSource, /href="\$\{assets\.companionBundle\}" as="script"/);
+
+  // Email images are resized to 2x display dimensions and palette-compressed; launch images stay lossless.
+  assert.match(assetsScript, /resize\(\{\s*width:\s*196,\s*height:\s*224/);
+  assert.match(assetsScript, /resize\(\{\s*width:\s*172,/);
+  assert.match(launchScript, /compressionLevel:\s*9,\s*adaptiveFiltering:\s*true/);
+  assert.doesNotMatch(launchScript, /palette:\s*true/);
+  assert.match(launchScript, /saved === cacheKey && await allExist\(expectedOutputs\)/);
+
+  // Preflight can resolve before deferred hayate.bundle.js runs; renderTodo must guard hayateReaction
+  // and hayate.js re-runs renderTodo once loaded so compact Todo mood stays accurate.
+  const demoAppSource = readFileSync("../docs/mockups/app.js", "utf8");
+  const hayateSource = readFileSync("public/live/hayate.js", "utf8");
+  assert.match(demoAppSource, /typeof hayateReaction === "function"/);
+  assert.match(hayateSource, /liveBoard\?\.isReady\(\) && typeof renderTodo === "function"/);
+});
+

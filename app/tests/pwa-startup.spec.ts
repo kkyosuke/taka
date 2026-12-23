@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { seedDisplay } from "./contrast";
 import { capture, setup } from "./workflow";
 import { loginByAPI, submitEmailCode } from "./task-client";
@@ -10,10 +10,15 @@ const todo = (page: Page) => page.locator("#page-todo");
 async function holdBoard(page: Page) {
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/tasks/board", async route => {
+  let held = false;
+  const handler = async (route: Route) => {
+    if (held) return route.fallback();
+    held = true;
     await waiting;
     await route.continue();
-  }, { times: 1 });
+    await page.unroute("**/api/tasks/board", handler);
+  };
+  await page.route("**/api/tasks/board", handler);
   return release;
 }
 
