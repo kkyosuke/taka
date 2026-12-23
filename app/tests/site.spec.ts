@@ -331,6 +331,146 @@ test("公開トップで別サイトへの遷移を案内し、TAKAを指定し�
   await expect(page).toHaveURL(url);
 });
 
+test("公開ページの OGP・正規URL・構造化データと非公開ページの noindex を返す", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  const homeResponse = await page.goto("/");
+  expect(homeResponse?.status()).toBe(200);
+  expect(homeResponse?.headers()["x-robots-tag"]).toBeUndefined();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://taka.kyosuke.dev/",
+  );
+  await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "website");
+  await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
+    "content",
+    "taka（鷹）",
+  );
+  await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute("content", "ja_JP");
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
+    "content",
+    "https://taka.kyosuke.dev/",
+  );
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    "content",
+    "https://taka.kyosuke.dev/ogp.png",
+  );
+  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
+  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+    "content",
+    "summary_large_image",
+  );
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute(
+    "content",
+    "https://taka.kyosuke.dev/ogp.png",
+  );
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+
+  const ldText = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(ldText).toBeTruthy();
+  const ld = JSON.parse(ldText!);
+  expect(ld["@context"]).toBe("https://schema.org");
+  expect(ld["@type"]).toBe("SoftwareApplication");
+  expect(ld.url).toBe("https://taka.kyosuke.dev/");
+  expect(ld.image).toBe("https://taka.kyosuke.dev/ogp.png");
+  expect(errors).toEqual([]);
+
+  if (process.env.TAKA_SCREENSHOTS) {
+    for (const [name, width, height] of [
+      ["ogp-site-390.png", 390, 844],
+      ["ogp-site-1280.png", 1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: `${process.env.TAKA_SCREENSHOTS}/${name}` });
+    }
+  }
+
+  const ogp = await page.request.get("/ogp.png");
+  expect(ogp.status()).toBe(200);
+  expect(ogp.headers()["content-type"]).toMatch(/^image\/png\b/);
+  const ogpBody = await ogp.body();
+  expect(ogpBody.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  expect(ogpBody.readUInt32BE(16)).toBe(1200);
+  expect(ogpBody.readUInt32BE(20)).toBe(630);
+
+  const robots = await page.request.get("/robots.txt");
+  expect(robots.status()).toBe(200);
+  const robotsText = await robots.text();
+  expect(robotsText).toContain("Disallow: /app");
+  expect(robotsText).toContain("Disallow: /_admin");
+  expect(robotsText).toContain("Disallow: /login");
+  expect(robotsText).toContain("Disallow: /api/");
+  expect(robotsText).toContain("Sitemap: https://taka.kyosuke.dev/sitemap.xml");
+
+  const sitemap = await page.request.get("/sitemap.xml");
+  expect(sitemap.status()).toBe(200);
+  const sitemapText = await sitemap.text();
+  expect(sitemapText).toContain("<loc>https://taka.kyosuke.dev/</loc>");
+  expect(sitemapText).toContain("<loc>https://taka.kyosuke.dev/terms</loc>");
+  expect(sitemapText).toContain("<loc>https://taka.kyosuke.dev/privacy</loc>");
+  expect(sitemapText).not.toContain("/login");
+  expect(sitemapText).not.toContain("/app");
+  expect(sitemapText).not.toContain("/_admin");
+  expect(sitemapText).not.toContain("/admin");
+
+  for (const path of ["/terms", "/privacy"]) {
+    await page.goto(path);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      `https://taka.kyosuke.dev${path}`,
+    );
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+      "content",
+      "https://taka.kyosuke.dev/ogp.png",
+    );
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      "content",
+      "summary_large_image",
+    );
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  }
+
+  await page.goto("/privacy?v=1");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://taka.kyosuke.dev/privacy",
+  );
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /noindex.*nofollow|nofollow.*noindex/,
+  );
+
+  for (const privatePath of ["/login", "/register", "/demo", "/demo/preview.html"]) {
+    await page.goto(privatePath);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /noindex.*nofollow|nofollow.*noindex/,
+    );
+  }
+
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.94" });
+  await login(page, "seo-authed@example.test");
+  const authedHome = await page.goto("/");
+  expect(authedHome?.status()).toBe(200);
+  expect(authedHome?.headers()["x-robots-tag"]).toBeUndefined();
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+
+  const authedApp = await page.goto("/app");
+  expect(authedApp?.status()).toBe(200);
+  expect(authedApp?.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /noindex.*nofollow|nofollow.*noindex/,
+  );
+});
+
 test("存在しないURLや不正な法務版で日本語の404ページを表示し、トップや認証済みボードへ戻れる", async ({
   page,
 }) => {

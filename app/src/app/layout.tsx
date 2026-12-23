@@ -1,8 +1,23 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { ogDescription, ogImage, siteDescription, siteName, siteOrigin } from "@/shared/seo";
 import "./style.css";
 
-export const metadata = {
+export const metadata: Metadata = {
+  metadataBase: new URL(siteOrigin),
   title: "taka | アカウント",
+  description: siteDescription,
+  openGraph: {
+    type: "website",
+    siteName,
+    locale: "ja_JP",
+    description: ogDescription,
+    images: [ogImage],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: [ogImage.url],
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },

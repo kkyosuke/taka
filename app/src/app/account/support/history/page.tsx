@@ -1,10 +1,15 @@
+import type { Metadata } from "next";
+import { noIndexRobots } from "@/shared/seo";
 import { notFound, redirect } from "next/navigation";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { accepted } from "@/server/legal";
 import { inquiryPage, inquiryReplies, ownInquiries, readInquiry, supportPageSize } from "@/server/support/service";
 import AccountHeading from "../../heading";
 
-export const metadata = { title: "お問い合わせ履歴 | TAKA" };
+export const metadata: Metadata = {
+  title: "お問い合わせ履歴 | TAKA",
+  robots: noIndexRobots,
+};
 const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tokyo" });
 const base = "/account/support/history";
 

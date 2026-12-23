@@ -606,3 +606,9 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - `/app` は認証済みボード本体専用とし、未ログイン時は `/login`、未同意時は `/consent` へリダイレクトする。`/app` には `X-Robots-Tag: noindex, nofollow`、ボード専用 CSP、マイク権限（`Permissions-Policy: microphone=(self)`）を付与し、`/` には付与しない。
 - ログイン後・同意後・アカウント設定の戻り先・GitHub OAuth コールバック・通知メール・Push 通知・PWA の `start_url` / ショートカットは `/app` を指す。既存の `/?launch=...` は `/app?launch=...` へリダイレクトし、`/` に旧ボード用ハッシュ（`#todo`・`#tasks/...`・`#notifications` 等）が付いている場合のみ `/app#...`（未ログイン時は `/login#...`）へ転送する。
 - 運営管理画面の URL は `/_admin`（および `/_admin/users`・`/_admin/logs`・`/_admin/announcements`・`/_admin/operators`・`/_admin/support`）へ変更し、`X-Robots-Tag: noindex, nofollow` を付与する。旧 `/admin` および `/admin/*` は HTTP `404` を返す。
+
+### 公開ページの OGP・SEO
+
+- 公開トップページ（`/`）、利用規約（`/terms`）、プライバシーポリシー（`/privacy`）は正規 URL（`canonical`）、OGP（1200×630 の `/ogp.png` を含む）、Twitter Card（`summary_large_image`）を出力し、トップページには `SoftwareApplication` の構造化データ（JSON-LD）を含める。
+- `/robots.txt` は公開ページを許可しつつ認証・ボード・管理・API・MCP・デモ経路（`/api/`、`/app`、`/_admin`、`/account`、`/consent`、`/login`、`/register`、`/oauth/`、`/mcp`、`/demo`）を除外し、`/sitemap.xml` を案内する。`/sitemap.xml` は公開対象（`/`、`/terms`、`/privacy`）の絶対 URL だけを列挙する。
+- ログイン画面・新規登録画面・同意画面・アカウント設定・お問い合わせ・OAuth 認可画面・デモ・過去版の法務文書（`?v=`）・認証済みボード（`/app`）・管理画面（`/_admin`）は検索エンジンにインデックスされない（`noindex, nofollow` または `X-Robots-Tag`）。
