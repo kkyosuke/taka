@@ -246,9 +246,17 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   outline-offset: 2px;
 }
 @media (max-width: 380px) {
+  #w02 .w-context {
+    gap: 6px;
+  }
   #w02 .w-context .w-consult {
-    padding: 0 10px;
+    min-width: 44px;
+    padding: 0 9px;
+    gap: 4px;
     font-size: 12.5px;
+  }
+  #w02 .w-context .w-consult-prefix {
+    display: none;
   }
 }
 #w02 .w-context + .w-titlebar {

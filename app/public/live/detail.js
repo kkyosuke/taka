@@ -186,7 +186,7 @@ async function openTask(row, origin) {
     if (restoreWorkToggleFor === row.id) restoreWorkToggleFor = undefined;
     const companionName = window.takaCompanion?.current?.name || "ハヤテ";
     const consultAction = typeof openHayate === "function"
-      ? `<button type="button" class="w-consult" data-task-consult aria-haspopup="dialog" aria-label="${escapeHtml(companionName)}にこのタスクを相談" title="${escapeHtml(companionName)}に相談">${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span>${escapeHtml(companionName)}に相談</span></button>`
+      ? `<button type="button" class="w-consult" data-task-consult aria-haspopup="dialog" aria-label="${escapeHtml(companionName)}にこのタスクを相談" title="${escapeHtml(companionName)}に相談">${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span><span class="w-consult-prefix">${escapeHtml(companionName)}に</span>相談</span></button>`
       : "";
     const loadedBack = `<div class="w-context">
       <button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>

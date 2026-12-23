@@ -206,7 +206,14 @@ test("タスク詳細からハヤテに相談でき、削除・コンテキス�
   const detail = page.locator("#w02");
   const taskConsult = detail.locator("[data-task-consult]");
   await expect(taskConsult).toBeVisible();
-  expect((await taskConsult.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const returnBox = (await detail.locator(".w-return").boundingBox())!;
+  const consultBox = (await taskConsult.boundingBox())!;
+  const contextBox = (await detail.locator(".w-context").boundingBox())!;
+  expect(consultBox.height).toBeGreaterThanOrEqual(44);
+  expect(consultBox.width).toBeGreaterThanOrEqual(44);
+  // 320px 幅でもタスク詳細ヘッダーが2行に折り返さず、下部の返信候補を押し下げない
+  expect(Math.abs(consultBox.y - returnBox.y)).toBeLessThanOrEqual(2);
+  expect(contextBox.height).toBeLessThanOrEqual(48);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await capture(page, "ctx-task-detail-320");
 
