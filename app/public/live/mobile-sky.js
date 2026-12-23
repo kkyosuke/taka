@@ -21,8 +21,8 @@
   }
   mobile.addEventListener("change", updateChromeColor);
   updateLight();
-  setInterval(updateLight, 60000);
-  document.addEventListener("visibilitychange", updateLight);
+  setInterval(() => { if (!document.hidden) updateLight(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) updateLight(); });
 
   let slot;
   function paint() {

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
 import { seedDisplay } from "./contrast";
 import { localOrigin, loginByAPI } from "./task-client";
-import { capture } from "./workflow";
+import { capture, fetchUnconditional } from "./workflow";
 
 test.use({hasTouch:true});
 test("作成の担当候補と選択欄で同じアイコンを表示する（320 / 390 / 1280px）", async ({page}) => {
@@ -14,7 +14,7 @@ test("作成の担当候補と選択欄で同じアイコンを表示する（32
   const {id} = await agent.json();
   // Include extra local display fixtures without issuing API keys or changing a plan.
   await page.route("**/api/tasks/board",async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     const extra = ["Gemini","Grok Bot","調査と検証を担当する長い名前のエージェント"].map((name,i)=>({
       ...data.agents[0],name,id:"display-only-"+i,

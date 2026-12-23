@@ -226,6 +226,9 @@
       animation-iteration-count: infinite;
     }
   }
+  body:has(dialog[open]) #page-todo .todo-compact-banner * {
+    animation-play-state: paused;
+  }
 }
 @keyframes hayate-drift {
   25% { transform: translateX(-6px) rotate(-2deg); }

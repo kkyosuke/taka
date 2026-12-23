@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture, setup } from "./workflow";
+import { capture, setup, fetchUnconditional } from "./workflow";
 import { openHayate } from "./hayate-quick";
 import { stubHayate } from "./hayate-provider";
 
@@ -360,7 +360,7 @@ test("定期タスク・お知らせでも上端から更新でき、画面と�
   const pull = await finger(page);
   let reads = 0;
   await page.route(boardURL, async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const snapshot = await response.json();
     snapshot.schedules = [{ id: "test", createdBy: agent.id, title: "毎朝の集計", enabled: true,
       timeZone: "Asia/Tokyo", rule: { frequency: "daily", minute: 0, hour: 9 },
@@ -562,7 +562,7 @@ test("全件保留で会話と入力を保ち、今すぐ戻した後に遅れ�
   let reads = 0;
   await page.route(boardURL, async route => {
     if (++reads !== 1) return route.fallback();
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     ready();
     await hold;
     await route.fulfill({response});

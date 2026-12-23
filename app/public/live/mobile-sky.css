@@ -139,5 +139,5 @@
   to { opacity: 0; transform: scaleY(1); }
 }
 @keyframes sky-sunrise {
-  0%, 38% { opacity: 0; margin-top: -16px; }
+  0%, 38% { opacity: 0; translate: calc((2 - var(--sky-index)) * var(--sun-step)) -16px; }
 }

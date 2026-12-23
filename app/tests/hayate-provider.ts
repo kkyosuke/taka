@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { localDatabase } from "../src/server/db/local.ts";
@@ -34,7 +35,7 @@ export async function stubHayate(
   const sent: Array<{question:string; boardId:string; conversationId:string; history?: {question:string; answer:string}[];
     summary?:string; focus?:string; screen?:string; projectId?:string}> = [];
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), hayateUsesGemini:true } });
   });
   await page.route("**/api/tasks/ask", async route => {

@@ -59,6 +59,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   }
 
   function reset() {
+    detachFlingGuard();
     const state = gesture;
     gesture = undefined;
     if (!state?.previews) return;
@@ -213,6 +214,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
       if (absX < (state.previews ? 2 : 4) || absX <= absY * 1.25) return;
       if (!available()) return reset();
       state.dragging = true;
+      attachFlingGuard();
       suppressClick = true;
       resetPull();
       if (!motion.matches && !state.previews) begin(state);
@@ -225,6 +227,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   }
 
   function release(state, velocity) {
+    detachFlingGuard();
     const start = state.position, end = state.target;
     function complete() {
       if (gesture !== state) return;
@@ -254,10 +257,21 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   }
 
   // Avoid leaving a native fling that would swallow the next tap on return.
+  // Attach only during an active horizontal drag so vertical scrolling stays passive.
+  let flingGuarded = false;
   function cancelNativeFling(event) {
     if (gesture?.dragging && event.touches.length === 1 && event.cancelable) event.preventDefault();
   }
-  main.addEventListener("touchmove", cancelNativeFling, { passive:false });
+  function attachFlingGuard() {
+    if (flingGuarded) return;
+    flingGuarded = true;
+    main.addEventListener("touchmove", cancelNativeFling, { passive:false });
+  }
+  function detachFlingGuard() {
+    if (!flingGuarded) return;
+    flingGuarded = false;
+    main.removeEventListener("touchmove", cancelNativeFling);
+  }
   document.addEventListener("pointermove", move, { passive: true, capture: true });
   document.addEventListener("pointerup", settle, { passive: true, capture: true });
   document.addEventListener("pointercancel", settle, { passive: true, capture: true });

@@ -211,7 +211,7 @@ const adminLive = (() => {
   };
   let observing=false, previous=new Map();
   async function refreshAlerts() {
-    if (observing || page!=="dashboard" || state.dashboardStatus!=="ready") return;
+    if (document.hidden || observing || page!=="dashboard" || state.dashboardStatus!=="ready") return;
     observing=true;
     const panel=$(".service-alerts");
     try {

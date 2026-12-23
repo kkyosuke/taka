@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
@@ -167,7 +168,7 @@ test("停滞の発生・件数変更・解消で一覧の操作位置が動か�
   }
   let count = 0;
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const json = await response.json();
     json.tasks
       .filter((t: { status: string }) => t.status === "in_progress")

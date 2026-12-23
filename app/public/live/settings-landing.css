@@ -1,3 +1,4 @@
+@property --settings-scroll { syntax: "<length>"; initial-value: 0px; inherits: false; }
 /* Connection state and permissions share the agent's settings surface. */
 #settings-content .settings-panel:has(> .mcp-agent) {
   & .mcp-agent, & .mcp-permissions label {

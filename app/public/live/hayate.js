@@ -1161,6 +1161,7 @@ function openHayate(orb = null, consultation = null) {
       settle(true);
     });
   // Leave one line of breathing room. CSS caps the height on short viewports.
+  let fieldMetrics = null;
   function fitMessage() {
     if (!field.value) {
       field.style.removeProperty("height");
@@ -1168,9 +1169,15 @@ function openHayate(orb = null, consultation = null) {
     }
     const scroll = field.scrollTop;
     field.style.height = "0px";
-    const css = getComputedStyle(field);
-    const content = field.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
-    const lines = Math.max(1, Math.round(content / parseFloat(css.lineHeight)));
+    if (!fieldMetrics) {
+      const css = getComputedStyle(field);
+      fieldMetrics = {
+        paddingY: parseFloat(css.paddingTop) + parseFloat(css.paddingBottom),
+        lineHeight: parseFloat(css.lineHeight),
+      };
+    }
+    const content = field.scrollHeight - fieldMetrics.paddingY;
+    const lines = Math.max(1, Math.round(content / fieldMetrics.lineHeight));
     field.style.height = lines === 1 ? "" : "calc(" + field.scrollHeight + "px + 1lh)";
     field.scrollTop = scroll;
   }
@@ -1178,6 +1185,7 @@ function openHayate(orb = null, consultation = null) {
   const measure = new ResizeObserver(() => {
     if (fieldWidth === field.clientWidth) return;
     fieldWidth = field.clientWidth;
+    fieldMetrics = null;
     fitMessage();
   });
   measure.observe(field);
@@ -1470,7 +1478,7 @@ function openHayate(orb = null, consultation = null) {
     requestDismiss(() => { close(); link.click(); });
   });
   // Keep the composer above the virtual keyboard on browsers that only resize the visual viewport.
-  let normalHeight = 0, lastWidth = 0, restGap;
+  let normalHeight = 0, lastWidth = 0, restGap, viewportFrame = 0;
   function fitViewport() {
     const {height, width, offsetTop, scale} = window.visualViewport;
     const layoutHeight = document.documentElement.clientHeight;
@@ -1500,6 +1508,13 @@ function openHayate(orb = null, consultation = null) {
       dialog.toggleAttribute("data-fitting", true);
     }
   }
+  function scheduleFitViewport() {
+    if (viewportFrame) return;
+    viewportFrame = requestAnimationFrame(() => {
+      viewportFrame = 0;
+      if (dialog.open) fitViewport();
+    });
+  }
   if (window.visualViewport) {
     field.addEventListener("focus", () => {
       // Read once before the keyboard can change dvh and the height breakpoints.
@@ -1509,8 +1524,8 @@ function openHayate(orb = null, consultation = null) {
       fitViewport();
     });
     fitViewport();
-    window.visualViewport.addEventListener("resize", fitViewport);
-    window.visualViewport.addEventListener("scroll", fitViewport);
+    window.visualViewport.addEventListener("resize", scheduleFitViewport);
+    window.visualViewport.addEventListener("scroll", scheduleFitViewport);
   }
   const onNavigate = () => requestDismiss(close);
   window.addEventListener("hashchange", onNavigate);
@@ -1519,8 +1534,10 @@ function openHayate(orb = null, consultation = null) {
     attachments.close();
     history.length = 0;
     summary = focus = undefined;
-    window.visualViewport?.removeEventListener("resize", fitViewport);
-    window.visualViewport?.removeEventListener("scroll", fitViewport);
+    cancelAnimationFrame(viewportFrame);
+    viewportFrame = 0;
+    window.visualViewport?.removeEventListener("resize", scheduleFitViewport);
+    window.visualViewport?.removeEventListener("scroll", scheduleFitViewport);
     window.removeEventListener("hashchange", onNavigate);
     flight.forEach(animation => animation.cancel());
     dialog.remove();

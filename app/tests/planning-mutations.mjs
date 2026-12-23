@@ -84,6 +84,9 @@ const files = {
   intake: "src/server/tasks/intake.ts",
   grants: "src/server/oauth/grants.ts",
   forecast: "src/server/forecast.ts",
+  messageView: "public/live/message-view.js",
+  boardTabSwipe: "public/live/board-tab-swipe.js",
+  liveModel: "public/live/model.js",
 };
 const cases = [
   ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
@@ -527,6 +530,48 @@ const cases = [
     "if (false)",
     "attachments",
   ],
+  [
+    "messageView",
+    "if (!values.some(needsRichMessage)) return escapePlainHtml;",
+    "if (false) return escapePlainHtml;",
+    "frontend-performance",
+  ],
+  [
+    "messageView",
+    "const richMessagePattern = /https?:\\/\\/|\\[[^\\]]*\\]\\(|`{3,}|~{3,}|\\\\[!\"#$%&'()*+,\\-./:;<=>?@[\\\\\\]^_`{|}~]/i;",
+    "const richMessagePattern = /https?:\\/\\//i;",
+    "frontend-performance",
+  ],
+  [
+    "boardTabSwipe",
+    "attachFlingGuard();",
+    "",
+    "frontend-performance",
+  ],
+  [
+    "boardTabSwipe",
+    "function release(state, velocity) {\n    detachFlingGuard();",
+    "function release(state, velocity) {",
+    "frontend-performance",
+  ],
+  [
+    "liveModel",
+    "if (useEtag && lastBoardEtag && data) headers[\"If-None-Match\"] = lastBoardEtag;",
+    "if (lastBoardEtag && data) headers[\"If-None-Match\"] = lastBoardEtag;",
+    "frontend-performance",
+  ],
+  [
+    "liveModel",
+    "if (response.status === 304) {",
+    "if (false) {",
+    "frontend-performance",
+  ],
+  [
+    "liveModel",
+    "({ lastPatrolAt: _p, lastUsedAt: _u, oauthUsedAt: _o, lastSeenAt: _s, ...stable }) => stable",
+    "({ lastPatrolAt: _p, ...stable }) => stable",
+    "frontend-performance",
+  ],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -585,6 +630,15 @@ function createWorkspace() {
     files.noteEditor,
     files.reasons,
     files.chat,
+    files.messageView,
+    files.boardTabSwipe,
+    files.liveModel,
+    "public/live/later.js",
+    "public/live/ambience.css",
+    "public/live/hayate.css",
+    "public/live/settings-landing.css",
+    "public/live/settings-landing.js",
+    "public/live/mobile-sky.css",
     "public/live/queue.js",
     "public/push-sw.js",
   ])

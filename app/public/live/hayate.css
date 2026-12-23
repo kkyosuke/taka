@@ -219,7 +219,7 @@ nav .home-icon.asking .ask-ring { display:block; }
 }
 .from-orb::backdrop { background:transparent; backdrop-filter:none; }
 .ask-weather {
-  position:absolute; inset:0; z-index:-1;
+  position:absolute; inset:0; z-index:-1; overflow:hidden;
   background:var(--board-sky,radial-gradient(ellipse 76% 40% at 50% 43%,#fff9,transparent),
     linear-gradient(165deg,#b6dfff,#d9efff 48%,#f5faff 100%));
 }

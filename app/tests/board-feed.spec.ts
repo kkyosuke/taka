@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { devices, expect, test, type Page } from "@playwright/test";
@@ -54,7 +55,7 @@ test.describe("今日の完了と履歴", () => {
   test("JSTの境界で完了を絞り、履歴を開けてスクロールで続きを表示する", async ({ page }) => {
     await seed(page, "desktop", true);
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       const snapshot = await response.json();
       const old = snapshot.tasks.find((task: { id: string }) => task.id === "desktop-completed-1");
       expect(old.completedAt).toBe(new Date(midnight - 1).toISOString());
@@ -111,7 +112,7 @@ test("PCの完了の見出しと履歴ボタンを中央揃えにして下線は
   let keepToday = false;
   let keepSecondToday = false;
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const snapshot = await response.json();
     snapshot.tasks = snapshot.tasks.filter((task: { id: string }) => {
       if (task.id === "completed-line-completed-1") return showHistory;
@@ -210,7 +211,7 @@ test.describe("スマホでのスクロール", () => {
   test("自動追加に非対応でもキーボードで続きを表示できる", async ({ page }) => {
     await seed(page, "mobile", true);
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
     await page.addInitScript(() => {
@@ -298,7 +299,7 @@ test.describe("Androidの「すべて」一覧", () => {
     await seed(page, "busy", true);
     let pastCount = 70;
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       const snapshot = await response.json();
       const completed = (period: string, source: number, count: number, start: number) => {
         const task = snapshot.tasks.find((item: { id: string }) => item.id === "busy-completed-" + source);
@@ -375,7 +376,7 @@ test.describe("Androidの「すべて」一覧", () => {
   test("他のタスクは完了の見出しの下に入らず、完了欄に余白がある", async ({ page }) => {
     await seed(page, "android", true);
     await page.route("**/api/tasks/board", async (route) => {
-      const response = await route.fetch();
+      const response = await fetchUnconditional(route);
       await route.fulfill({ response, json: { ...await response.json(), today } });
     });
     await page.goto("/app?mobile-groups=1#tasks");
@@ -409,7 +410,7 @@ test("スマホで今日の完了がなくても過去分を開閉でき、空�
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.236" });
   await seed(page, "mobile-history-only", true);
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), today: "2026-07-18" } });
   });
   await page.goto("/app?past-only#tasks");

@@ -47,7 +47,20 @@ function connectDependencyNodes(map, nodes, graph) {
       line.setAttribute("d", "M" + p(x, y) + path + "M" + p(u - 5, v - 4) + "L" + p(u, v) + "L" + p(u - 5, v + 4));
     }
   }
-  const observer = new ResizeObserver(draw);
+  let drawn = false, frame = 0;
+  const scheduleDraw = () => {
+    if (!drawn) {
+      drawn = true;
+      draw();
+      return;
+    }
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      draw();
+    });
+  };
+  const observer = new ResizeObserver(scheduleDraw);
   observer.observe(map);
   for (const node of nodes.values()) observer.observe(node);
 
@@ -68,7 +81,14 @@ function connectDependencyNodes(map, nodes, graph) {
         : related.has(from) && related.has(to) ? "indirect" : "";
     }
   }
-  return { highlight, disconnect: () => observer.disconnect() };
+  return {
+    highlight,
+    disconnect() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      observer.disconnect();
+    },
+  };
 }
 
 function mountDependencyDiagram(panel, graph, flow, selected, onSelect) {

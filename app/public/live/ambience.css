@@ -111,11 +111,13 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
   }
   .precipitation { position:absolute; inset:0; }
   body:has(> #mobile-sky[data-weather=rain]) .precipitation {
+    inset:-270px 0 0 0;
     background:linear-gradient(108deg, transparent 47%, #ffffffad 48% 51%, transparent 52%) 0 0 / 24px 18px;
     mask:radial-gradient(ellipse 5px 10px,black 40%,transparent) 0 0 / 72px 54px,
       radial-gradient(ellipse 4px 9px,black 40%,transparent) 24px 36px / 120px 90px;
   }
   body:has(> #mobile-sky[data-weather=snow]) .precipitation {
+    inset:-132px 0 0 0;
     background:radial-gradient(circle, white 1.8px,transparent 2.7px) 0 0 / 58px 66px,
       radial-gradient(circle, white 1px,transparent 2px) 16px 20px / 87px 44px;
   }
@@ -421,11 +423,12 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 .todo-confetti i:nth-child(3n) { background:#4897ff; }
 .todo-confetti i:nth-child(3n+1) { background:#38cba7; }
 @media (max-width:800px) and (prefers-reduced-motion:no-preference) {
-  body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; }
-  body:has(> #mobile-sky[data-weather=rain]) .precipitation { animation:rainfall 1s linear infinite; }
+  body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; will-change:transform; }
+  body:has(> #mobile-sky[data-weather=rain]) .precipitation { animation:rainfall 1s linear infinite; will-change:transform; }
+  body:has(dialog:is(.hayate-ask,.image-editor)[open]) > #mobile-sky .precipitation { animation-play-state:paused; }
 }
-@keyframes snowfall { to { background-position:0 132px,16px 108px; } }
-@keyframes rainfall { to { mask-position:0 270px,24px 306px; } }
+@keyframes snowfall { to { transform:translate3d(0,132px,0); } }
+@keyframes rainfall { to { transform:translate3d(0,270px,0); } }
 
 #plans .plan-tools {
   display:flex; align-items:center; gap:8px; padding:0 16px 10px;

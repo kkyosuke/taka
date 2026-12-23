@@ -1,5 +1,13 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { agentClient, localOrigin, login, loginByAPI, registerAgent } from "./task-client";
+
+// Strip If-None-Match when a test intercepts an ETag-enabled JSON endpoint
+// and parses response.json() to mutate the payload.
+export async function fetchUnconditional(route: Route) {
+  const headers = { ...route.request().headers() };
+  delete headers["if-none-match"];
+  return route.fetch({ headers });
+}
 
 export async function setup(page: Page, name: string, options?: { open?: boolean }) {
   if (options?.open) await login(page, name + "@example.test");

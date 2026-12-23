@@ -352,16 +352,19 @@ function captureTodoContextFocus(cards) {
 
 function bindTodoQuestions(cards) {
   todoQuestionObserver?.disconnect();
-  const refresh = (message) => {
-    if (!message.offsetWidth || message.closest(".outgoing")) return;
+  const measure = (message) => {
+    if (!message.offsetWidth || message.closest(".outgoing")) return null;
     const panel = message.parentElement;
-    const excerpt = panel.querySelector(".todo-question-excerpt");
-    const toggle = panel.querySelector(".todo-question-toggle");
-    const key = panel.dataset.questionKey;
     const lineHeight = parseFloat(getComputedStyle(message).lineHeight);
     const summary = todoQuestionSummary(message);
     const long = summary.shortened || summary.compacted || summary.safe.size > 2 ||
       message.offsetHeight > 4 * lineHeight + 1;
+    return { message, panel, summary, long };
+  };
+  const apply = ({ panel, summary, long }) => {
+    const excerpt = panel.querySelector(".todo-question-excerpt");
+    const toggle = panel.querySelector(".todo-question-toggle");
+    const key = panel.dataset.questionKey;
     const open = long && expandedTodoQuestions.has(key);
     const clipped = long && !open;
     excerpt.textContent = clipped ? summary.result : "";
@@ -392,11 +395,24 @@ function bindTodoQuestions(cards) {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.textContent = open ? "閉じる" : extra ? `全文を表示（ほか${extra}リンク）` : "全文を表示";
   };
+  const refresh = (message) => {
+    const measured = measure(message);
+    if (measured) apply(measured);
+  };
+  const refreshMany = (messages) => {
+    const measured = [];
+    for (const message of messages) {
+      const entry = measure(message);
+      if (entry) measured.push(entry);
+    }
+    for (const entry of measured) apply(entry);
+  };
   if ("ResizeObserver" in window) {
     todoQuestionObserver = new ResizeObserver((entries) => {
-      for (const { target } of entries) refresh(target);
+      refreshMany(entries.map(({ target }) => target));
     });
   }
+  const initialMessages = [];
   for (const panel of cards.querySelectorAll(".todo-question-preview")) {
     const message = panel.querySelector("[data-todo-question]");
     const toggle = panel.querySelector(".todo-question-toggle");
@@ -416,11 +432,13 @@ function bindTodoQuestions(cards) {
       }
     };
     todoQuestionObserver?.observe(message);
-    refresh(message);
+    initialMessages.push(message);
   }
+  refreshMany(initialMessages);
   return () => {
-    for (const panel of cards.querySelectorAll(".todo-question-preview"))
-      refresh(panel.querySelector("[data-todo-question]"));
+    refreshMany(
+      Array.from(cards.querySelectorAll(".todo-question-preview [data-todo-question]")),
+    );
   };
 }
 
@@ -532,8 +550,7 @@ async function advanceCard(deck, action) {
   if (sending) {
     // Match the talons' position when the user pressed Send.
     deck.style.setProperty("--pickup", getComputedStyle(courier).translate);
-    renderBoard();
-    renderPlans();
+    dirty.tasks = dirty.schedules = dirty.dependencies = true;
   }
   renderTodo();
   const next = cards.querySelector(".deck");

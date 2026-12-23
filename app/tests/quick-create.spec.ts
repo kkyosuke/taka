@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { chooseOption } from "./board-choice";
 import { stubHayate, confirmAsk } from "./hayate-provider";
 import { expect, test } from "@playwright/test";
@@ -34,7 +35,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   // Simulate feature availability only. The local server never calls a provider.
   let visibleBoard: typeof boardId | undefined = boardId;
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     await route.fulfill({ response, json: { ...await response.json(), geminiBoardId: visibleBoard, hayateUsesGemini: true } });
   });
   const dialog = page.getByRole("dialog", { name: "ハヤテに聞く" });

@@ -2,7 +2,7 @@ import { PNG } from "pngjs";
 import { chooseOption } from "./board-choice";
 import { expect, test, type Page } from "@playwright/test";
 import { seedDisplay } from "./contrast";
-import { capture, setup } from "./workflow";
+import { capture, setup, fetchUnconditional } from "./workflow";
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -578,7 +578,7 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
   const {api} = await setup(page, "swipe-day-timeline-" + test.info().repeatEachIndex);
   for (let i=1; i<=5; i++) await api("", {title:"会場のチェック " + i}, 201);
   await page.route("**/api/tasks/board",async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.schedules = data.tasks.map((task:{id:string;title:string;scheduleId:string;scheduledAt:string}, i:number) => {
       task.scheduleId = task.id;

@@ -1,6 +1,6 @@
 import { chooseOption } from "./board-choice";
 import { test,expect } from "@playwright/test";
-import { setup,capture } from "./workflow";
+import { setup,capture, fetchUnconditional } from "./workflow";
 import { readable, setDarkMode } from "./contrast";
 test("Webから直列の予定を作成して停止、再開する", async ({page})=>{
   await setup(page,"web-plan");
@@ -420,7 +420,7 @@ test("同じ予定の実行履歴更新で本文の開閉とフォーカスを�
   const run = await api("", { title: "定期点検" }, 201);
   let hasRun = false;
   await page.route("**/api/tasks/board", async route => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.schedules = [{
       id: "inspection", title: "定期点検", createdBy: agent.id, enabled: true, timeZone: "Asia/Tokyo",

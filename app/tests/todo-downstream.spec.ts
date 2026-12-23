@@ -1,3 +1,4 @@
+import { fetchUnconditional } from "./workflow";
 import { expect, test } from "@playwright/test";
 import { agentClient, login, registerAgent } from "./task-client";
 
@@ -26,7 +27,7 @@ test("Todoでは直接依存する未終了の後続だけを数え、開閉や�
   // Exercise historical completed edges; a fresh task cannot be completed
   // while its current prerequisite is waiting for a decision.
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const snapshot = await response.json();
     await route.fulfill({
       response,

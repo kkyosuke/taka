@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { setup, capture } from "./workflow";
+import { setup, capture, fetchUnconditional } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 test("親の一覧から詳細に進んでも子の進捗がわかる", async ({page}) => {
   const {api} = await setup(page,"parent");
@@ -12,7 +12,7 @@ test("親の一覧から詳細に進んでも子の進捗がわかる", async ({
   const other = await api("", { title: "店舗情報の更新" }, 201);
   for (const task of [other.id, id]) await api("/" + task + "/claim", {});
   await page.route("**/api/tasks/board", async (route) => {
-    const response = await route.fetch();
+    const response = await fetchUnconditional(route);
     const data = await response.json();
     data.projects = [{ id: "cafe", name: "カフェ", defaults: { icon: "/brand/icon.svg" } }];
     for (const task of data.tasks) {

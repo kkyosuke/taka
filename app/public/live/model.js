@@ -67,8 +67,9 @@ const names = ["担当未定"],
   colors = ["#8392a8"],
   plans = [];
 let rows = [],
+  rowsById = new Map(),
   questions = [];
-const findTask = (id) => rows.find((row) => row.id === id);
+const findTask = (id) => rowsById.get(id) ?? rows.find((row) => row.id === id);
 const escapeHtml = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -77,21 +78,31 @@ const escapeHtml = (value) =>
         c
       ],
   );
-const formatTime = (iso) =>
-  new Date(iso).toLocaleString("ja-JP", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Tokyo",
-  });
+const timeFormatter = new Intl.DateTimeFormat("ja-JP", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Tokyo",
+});
+const dateFormatter = new Intl.DateTimeFormat("ja-JP", {
+  month: "long",
+  day: "numeric",
+  weekday: "short",
+  timeZone: "Asia/Tokyo",
+});
+const formatTime = (iso) => timeFormatter.format(new Date(iso));
 
 window.takaBoard = (() => {
   let data,
     loading = false,
     initialError = false,
     sending = false,
-    lastSnapshot = "",
+    lastBoardContent = "",
+    lastAgentMeta = "",
+    lastBoardEtag = "",
+    lastSyncAt = 0,
+    boardAbort = null,
     lastPlanMarkup = "",
     generation = 0,
     ownerIndex = -1,
@@ -99,6 +110,28 @@ window.takaBoard = (() => {
     nextOwnerTodoAt = Infinity;
   const drafts = new Map();
   const reviewDrafts = new Map();
+  function stripVolatileAgentMeta(agents) {
+    return agents.map(
+      ({ lastPatrolAt: _p, lastUsedAt: _u, oauthUsedAt: _o, lastSeenAt: _s, ...stable }) => stable,
+    );
+  }
+  function detailSignature(row) {
+    if (!row) return "";
+    const relatedIds = [
+      ...(row.raw.parentId ? [row.raw.parentId] : []),
+      ...(row.raw.childIds || []),
+      ...(row.raw.dependencyIds || []),
+      ...(downstreamByTask.get(row.id) || []).map((t) => t.id),
+    ];
+    const linked = relatedIds.map((id) => {
+      const target = findTask(id);
+      return target
+        ? [id, target.raw.version, target.raw.status, target.raw.title, target.raw.updatedAt]
+        : [id];
+    });
+    const agentsSummary = (data?.agents || []).map((a) => [a.id, a.name, a.recentlyActive, a.connected]);
+    return JSON.stringify([row.raw, row.a, row.tag, linked, agentsSummary]);
+  }
   async function api(path, method = "GET", payload) {
     const response = await fetch("/api/tasks/" + path, {
       method,
@@ -124,7 +157,45 @@ window.takaBoard = (() => {
     }
     return json;
   }
+  async function fetchBoardResponse(controller, useEtag = true) {
+    const signal =
+      typeof AbortSignal.any === "function"
+        ? AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
+        : controller.signal;
+    const headers = { "Content-Type": "application/json" };
+    if (useEtag && lastBoardEtag && data) headers["If-None-Match"] = lastBoardEtag;
+    const response = await fetch("/api/tasks/board", {
+      method: "GET",
+      cache: "no-store",
+      signal,
+      headers,
+    });
+    if (response.status === 401) {
+      location.replace("/login");
+      throw Error("再ログインしてください。");
+    }
+    if (response.status === 304) {
+      const etag = response.headers.get("ETag");
+      if (etag) lastBoardEtag = etag;
+      return { notModified: true };
+    }
+    const json = await response.json();
+    if (json.code === "CONSENT_REQUIRED")
+      location.replace("/consent" + location.hash);
+    if (!response.ok) {
+      const failure = Error(json.error || "操作に失敗しました。");
+      failure.status = response.status;
+      failure.code = json.code;
+      failure.receipt = response.headers.get("X-Taka-Trace");
+      throw failure;
+    }
+    lastBoardEtag = response.headers.get("ETag") || "";
+    return { notModified: false, snapshot: json };
+  }
   function options(select, choices) {
+    const signature = JSON.stringify(choices);
+    if (select.dataset.optionSig === signature) return;
+    select.dataset.optionSig = signature;
     const before = select.value;
     select.replaceChildren(
       ...choices.map(([id, label]) => new Option(label, id)),
@@ -342,6 +413,7 @@ window.takaBoard = (() => {
       });
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
+    rowsById = byId;
     // The authenticated board already scopes this snapshot and its dependency IDs.
     downstreamByTask = new Map();
     for (const row of byId.values()) {
@@ -404,15 +476,10 @@ window.takaBoard = (() => {
     }
   }
   function setDate() {
-    document.querySelectorAll(".title time").forEach(
-      (el) =>
-        (el.textContent = new Date().toLocaleDateString("ja-JP", {
-          month: "long",
-          day: "numeric",
-          weekday: "short",
-          timeZone: "Asia/Tokyo",
-        })),
-    );
+    const todayText = dateFormatter.format(new Date());
+    document.querySelectorAll(".title time").forEach((el) => {
+      if (el.textContent !== todayText) el.textContent = todayText;
+    });
   }
   function initialPanel() {
     return initialError
@@ -643,6 +710,8 @@ window.takaBoard = (() => {
         ? { ...p, defaults: { ...p.defaults, agentId: null } }
         : p),
     });
+    lastBoardContent = "";
+    lastBoardEtag = "";
     refresh();
   }
   async function sync(force = false, { manual = false, saved = false } = {}) {
@@ -657,6 +726,7 @@ window.takaBoard = (() => {
       !force &&
       (editingBoard() ||
         document.hidden ||
+        (!manual && typeof navigator !== "undefined" && navigator.onLine === false) ||
         (currentPage === "settings" &&
           (location.hash !== "#agents" ||
             document.querySelector("dialog[open]"))))
@@ -670,6 +740,9 @@ window.takaBoard = (() => {
   async function fetchSnapshot(force, read) {
     const ticket = ++generation;
     const noticesAtStart = noticeVersion;
+    if (force) boardAbort?.abort();
+    const controller = new AbortController();
+    boardAbort = controller;
     loading = true;
     if (!data && initialError) {
       initialError = false;
@@ -677,30 +750,62 @@ window.takaBoard = (() => {
       refresh();
     }
     try {
-      const snapshot = await api("board");
+      const result = await fetchBoardResponse(controller, !force);
       if (ticket !== generation) return;
       if (!force && editingBoard()) return;
-      const { todoNotices = [], ...snapshotContent } = snapshot;
       clearTimeout(hayatePoll);
+      lastSyncAt = Date.now();
+      if (result.notModified) {
+        if (data?.tasks.some((task) => task.hayate === "classifying"))
+          hayatePoll = setTimeout(() => sync(), 2000);
+        $("#load-state").hidden = true;
+        pullRefresh?.recovered();
+        const recovered = boardRefreshFailed;
+        boardRefreshFailed = false;
+        if (nextOwnerTodoAt <= Date.now()) {
+          apply(data);
+          showNoticePresence();
+          setDate();
+          refresh();
+        } else if (recovered) {
+          renderTodo();
+        }
+        return true;
+      }
+      const snapshot = result.snapshot;
+      const { todoNotices = [], ...snapshotContent } = snapshot;
       if (snapshot.tasks.some((task) => task.hayate === "classifying"))
         hayatePoll = setTimeout(() => sync(), 2000);
       if (data && data.boardId !== snapshot.boardId) closeNoticeUndo?.();
       if (noticeVersion === noticesAtStart || data?.boardId !== snapshot.boardId) renderNotices(todoNotices);
-      const serialized = JSON.stringify(snapshotContent);
+      const agentMetaKey = JSON.stringify(snapshotContent.agents);
+      const boardContentKey = JSON.stringify({
+        ...snapshotContent,
+        agents: stripVolatileAgentMeta(snapshotContent.agents),
+      });
       $("#load-state").hidden = true;
       pullRefresh?.recovered();
       const recovered = boardRefreshFailed;
       boardRefreshFailed = false;
-      if (!force && serialized === lastSnapshot && nextOwnerTodoAt > Date.now()) {
+      if (!force && boardContentKey === lastBoardContent && nextOwnerTodoAt > Date.now()) {
+        if (agentMetaKey !== lastAgentMeta) {
+          data.agents = snapshotContent.agents;
+          lastAgentMeta = agentMetaKey;
+          preferences.update(data.agents, data.projects, data.tasks);
+          if (location.hash === "#agents" && !document.querySelector("dialog[open]"))
+            preferences.route("agents", null, "");
+        }
         if (recovered) renderTodo();
         return true;
       }
       const first = !data;
       const active = detailIsOpen() ? findTask(location.hash.split("/")[1]) : null;
+      const prevDetailSig = detailSignature(active);
       apply(snapshotContent);
       showNoticePresence();
       setDate();
-      lastSnapshot = serialized;
+      lastBoardContent = boardContentKey;
+      lastAgentMeta = agentMetaKey;
       refresh();
       if (first) {
         // The initial route is already visible. Hydrate only data-dependent
@@ -720,11 +825,7 @@ window.takaBoard = (() => {
       else if (active) {
         const fresh = findTask(active.id);
         if (!fresh) goBack();
-        else if (
-          JSON.stringify(active.raw) !== JSON.stringify(fresh.raw) ||
-          fresh.raw.childIds.length ||
-          fresh.raw.dependencyIds.length
-        )
+        else if (detailSignature(fresh) !== prevDetailSig)
           showDetail(fresh);
       }
       return true;
@@ -734,6 +835,7 @@ window.takaBoard = (() => {
         return false;
       }
     } finally {
+      if (boardAbort === controller) boardAbort = null;
       if (ticket === generation) {
         loading = false;
         activeBoardRead = null;
@@ -898,7 +1000,8 @@ window.takaBoard = (() => {
         sequence: reply.sequence,
       });
       apply(data);
-      lastSnapshot = "";
+      lastBoardContent = "";
+      lastBoardEtag = "";
       if (deck?.isConnected && currentPage === "todo" && !detailIsOpen())
         await advanceCard(deck, "deliver");
       else {
@@ -960,7 +1063,8 @@ window.takaBoard = (() => {
           }
         : t);
       apply(data);
-      lastSnapshot = "";
+      lastBoardContent = "";
+      lastBoardEtag = "";
       if (deck?.isConnected && currentPage === "todo" && !detailIsOpen())
         await advanceCard(deck, "deliver");
       else {
@@ -1040,11 +1144,11 @@ window.takaBoard = (() => {
     const previous = planId;
     planId = id;
     if (planId) document.title = "taka | 定期タスクの詳細";
-    if (previous === planId) return;
+    if (previous === planId) return false;
     if (!previous) planReturnScroll = window.scrollY;
-    $("#plan-heading").textContent = planId ? "定期タスクの詳細" : "定期タスク";
     $("#page-schedules").toggleAttribute("data-plan-detail", !!planId);
     renderRuns();
+    $("#plan-heading").textContent = planId ? "定期タスクの詳細" : "定期タスク";
     if (planId) {
       scrollTo(0, 0);
       $("#plan-heading").focus({ preventScroll: true });
@@ -1053,6 +1157,7 @@ window.takaBoard = (() => {
       const card = document.getElementById("plan-" + previous);
       (card || $("#active button[aria-pressed=true]")).focus({ preventScroll: true });
     }
+    return true;
   }
   function renderRuns() {
     const pending = !data;
@@ -1284,6 +1389,13 @@ window.takaBoard = (() => {
     sync(true);
     setInterval(() => sync(), 15000);
     window.addEventListener("focus", () => sync());
+    window.addEventListener("online", () => sync());
+    let wasHidden = document.hidden;
+    document.addEventListener("visibilitychange", () => {
+      const hidden = document.hidden;
+      if (wasHidden && !hidden && Date.now() - lastSyncAt >= 2000) sync();
+      wasHidden = hidden;
+    });
     window.addEventListener("pageshow", (event) => {
       if (event.persisted) location.reload();
     });
