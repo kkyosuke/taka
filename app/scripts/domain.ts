@@ -83,7 +83,9 @@ function migrationSteps() {
     ["0058_instruction_hooks", read("0058_instruction_hooks.sql")],
     ["0059_instruction_batch", read("0059_instruction_batch.sql")],
     ["0060_query_indexes", read("0060_query_indexes.sql")],
-    ["0061_stripe_billing", read("0061_stripe_billing.sql")],
+    ["0061_instruction_learning", read("0061_instruction_learning.sql")],
+    ["0062_privacy_instruction_learning", read("0062_privacy_instruction_learning.sql")],
+    ["0063_stripe_billing", read("0063_stripe_billing.sql")],
   ];
   return cachedSteps;
 }

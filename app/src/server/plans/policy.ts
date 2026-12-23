@@ -16,6 +16,7 @@ export {
   planList,
   planUsageStatus,
   formatStorageBytes,
+  supportsInstructionLearning,
 } from "../../shared/plans.ts";
 export type {
   PaidPlanId,

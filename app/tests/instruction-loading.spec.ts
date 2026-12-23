@@ -28,6 +28,7 @@ test("適用先の取得中は前の指示を残さず再取得できる（320 /
     const overviewConsult = rules.locator("[data-consult-overview]");
     await expect(rules.locator('button[data-hook="on_claim"] .rules-hook-status')).toHaveText("設定あり");
     await expect(rules.locator("[data-board-version]")).toHaveText("v1");
+    await expect(page.locator("body")).not.toHaveAttribute("data-settings-scene");
 
     // 一覧画面での適用先切替エラー・不一致拒否・再取得
     let releaseSummary!: () => void;

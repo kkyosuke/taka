@@ -319,6 +319,25 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   assert.equal(await accepted(legal, { userId: "owner" }), true);
   assert.equal(await accepted(legal, { boardId: "legacy" }), true);
   assert.equal((await consentHistory(legal, "owner")).length, 6);
+
+  const oldPrivacy4 = await legalDocument(legal, "privacy", 4);
+  await migrate(previous, 54, 61);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  await migrate(previous, 62, 62);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.deepEqual((await consentStatus(legal, "owner")).map(d => [d.kind, d.version, !!d.acceptedAt]),
+    [["terms", 2, true], ["privacy", 5, false]]);
+  assert.deepEqual(await legalDocument(legal, "privacy", 4), oldPrivacy4);
+  const v5 = await legalDocument(legal, "privacy");
+  assert.equal(v5.version, 5);
+  assert.match(v5.body, /修正依頼からの「AIへの指示」の学習/);
+  assert.match(v5.body, /修正依頼の返信本文/);
+  await assert.rejects(accept(legal, "owner", { ...revised, privacy: 4, confirmed: ["privacy"] }), { status: 409 });
+  await accept(legal, "owner", { ...revised, privacy: 5, confirmed: ["privacy"] });
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 7);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {
@@ -734,7 +753,7 @@ test("D1 の認証済みボードは同じデータを1往復で取得する", a
   assert.equal(agent?.recentlyActive, true);
   assert.ok(Array.isArray(snap.schedules));
   assert.ok(Array.isArray(snap.todoNotices));
-  assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 9, batches: [9] });
+  assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 10, batches: [10] });
 
   const other = await boardSnapshot(measured, { boardId: "two", userId: "v" });
   assert.ok(!other.tasks.some(t => [answered.id, waiting.id].includes(t.id)));
@@ -1860,15 +1879,15 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
   assert.deepEqual(storedFree, { plan_id: "free", tier: "free" });
 });
 
-test("D1 0061 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
+test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
   const binding = await mf.getD1Database("BILLING_UPGRADE");
-  await migrate(binding, 0, 60);
+  await migrate(binding, 0, 62);
   const exec = (statement: string) => binding.prepare(statement).run();
   await exec(
     "INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','billing-u@example.test',0,0),('v','B','billing-v@example.test',0,0)",
   );
   await exec("INSERT INTO board VALUES ('b1','u',0),('b2','v',0)");
-  await migrate(binding, 61, Infinity);
+  await migrate(binding, 63, Infinity);
 
   // Multiple NULL stripe_customer_id / stripe_subscription_id rows are allowed by partial unique indexes.
   await exec(

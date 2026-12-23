@@ -240,7 +240,7 @@ test("main はフルテストと dev 反映後に releasable を記録し、prd 
   assert.doesNotMatch(JSON.stringify([verify, releasable, release_tag]), /secrets\./);
   assert.equal(
     flow.jobs.release_head.if.trim().replace(/\s+/g, " "),
-    "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch' && (inputs.action == 'preview' || inputs.action == 'up')) || (inputs.target == 'prd' && github.ref == 'refs/heads/main' && inputs.action == 'preview')))",
+    "!cancelled() && needs.verify.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && ((inputs.target == 'dev' && github.ref_type == 'branch' && (inputs.action == 'preview' || inputs.action == 'up')) || (inputs.target == 'prd' && github.ref == 'refs/heads/main' && inputs.action == 'preview'))))",
   );
   const target = "${{ github.event_name == 'push' && 'dev' || inputs.target }}";
   assert.equal(deploy.environment, target);
@@ -261,7 +261,7 @@ test("main はフルテストと dev 反映後に releasable を記録し、prd 
   assert.deepEqual(releasable.needs, ["verify", "deploy"]);
   assert.equal(
     releasable.if.trim().replace(/\s+/g, " "),
-    "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true'",
+    "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true'",
   );
 
   // prd deploys only via verified v* SemVer tags (auto-deploy on main is removed).
@@ -313,7 +313,10 @@ test("main はフルテストと dev 反映後に releasable を記録し、prd 
   ]);
   assert.equal(deploy.concurrency.group, "taka-" + target);
   assert.deepEqual(deploy.needs, ["verify", "release_head"]);
-  assert.equal(deploy.if, "needs.release_head.outputs.current == 'true'");
+  assert.equal(
+    deploy.if.trim().replace(/\s+/g, " "),
+    "!cancelled() && needs.verify.result == 'success' && needs.release_head.result == 'success' && needs.release_head.outputs.current == 'true'",
+  );
   assert.equal(flow.jobs.release_head.needs, "verify");
   assert.deepEqual(flow.jobs.release_head.steps.at(-1), head);
   assert.equal(flow.jobs.release_head.outputs.current, "${{ steps.head.outputs.current }}");
@@ -323,6 +326,43 @@ test("main はフルテストと dev 反映後に releasable を記録し、prd 
   assert.equal(release.env.TAKA_GITHUB_CLIENT_ID, "${{ vars.TAKA_GITHUB_CLIENT_ID }}");
   assert.equal(release.env.TAKA_GITHUB_APP_SLUG, "${{ vars.TAKA_GITHUB_APP_SLUG }}");
   assert.equal(release.env.TAKA_GITHUB_CLIENT_SECRET, "${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}");
+});
+
+test("verify 配下のジョブは上流の e2e_pr スキップで連鎖スキップされないよう明示的に状態関数を持つ", () => {
+  const jobs = flow.jobs as Record<string, { needs?: string | string[]; if?: string }>;
+  const ancestors = (name: string, seen = new Set<string>()): Set<string> => {
+    const raw = jobs[name]?.needs;
+    const deps = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    for (const dep of deps) {
+      if (seen.has(dep)) continue;
+      seen.add(dep);
+      ancestors(dep, seen);
+    }
+    return seen;
+  };
+  const statusFn = /\b(?:always|cancelled|failure)\s*\(\s*\)/;
+  const downstreamOfVerify = Object.keys(jobs).filter((name) => ancestors(name).has("verify"));
+  assert.deepEqual(downstreamOfVerify.sort(), [
+    "deploy",
+    "releasable",
+    "release_failure",
+    "release_head",
+  ]);
+  for (const name of downstreamOfVerify) {
+    const cond = (jobs[name].if ?? "").trim();
+    assert.match(
+      cond,
+      statusFn,
+      `${name} depends transitively on skipped e2e_pr via verify and must include an explicit status check function`,
+    );
+  }
+  for (const name of ["release_head", "deploy", "releasable"]) {
+    const cond = (jobs[name].if ?? "").trim();
+    assert.match(cond, /!cancelled\(\)/, `${name} should use !cancelled() to preserve cancellation`);
+    assert.match(cond, /needs\.verify\.result == 'success'/, `${name} must require verify to succeed`);
+  }
+  assert.match((jobs.deploy.if ?? "").trim(), /needs\.release_head\.result == 'success'/);
+  assert.match((jobs.releasable.if ?? "").trim(), /needs\.deploy\.result == 'success'/);
 });
 
 test("Gemini 疎通は手動かつ prd は main または v* タグに限定し、デプロイと秘密情報を分離する", () => {

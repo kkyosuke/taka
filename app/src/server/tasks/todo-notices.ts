@@ -1,10 +1,14 @@
 import { and, desc, eq, gte, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { agent } from "../db/schema/board.ts";
+import { instructionHookById, type InstructionHook } from "@taka/mcp/instruction-hooks";
+import { agent, project } from "../db/schema/board.ts";
+import { instructionLearningProposal } from "../db/schema/instructions.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
+import { taskNumber } from "../db/schema/task-number.ts";
 import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import type { Actor } from "./identity.ts";
+import { acknowledgeInstructionProposal } from "./instruction-learning.ts";
 import { bad, fields, forbidden, value, type Input } from "./validation.ts";
 import { dependencyEligibility } from "../../shared/dependency-eligibility.ts";
 import { HOUR } from "../schedules/clock.ts";
@@ -53,13 +57,50 @@ export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, 
       or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
       key ? and(eq(task.id, key.taskId), eq(dependencyNotice.eventId, key.eventId)) : noAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency")))
     .orderBy(desc(dependencyNotice.at), task.id).limit(key ? 1 : maxNotices);
-  return { stalled, dependencies };
+  const learning = db.select({
+    proposalId: instructionLearningProposal.id,
+    taskId: instructionLearningProposal.taskId,
+    title: task.title,
+    taskNumber: taskNumber.number,
+    projectId: instructionLearningProposal.projectId,
+    projectName: project.name,
+    hook: instructionLearningProposal.hook,
+    reason: instructionLearningProposal.reason,
+    policy: instructionLearningProposal.policy,
+    appliedVersion: instructionLearningProposal.appliedVersion,
+    fallbackReason: instructionLearningProposal.fallbackReason,
+    status: instructionLearningProposal.status,
+    at: instructionLearningProposal.createdAt,
+  }).from(instructionLearningProposal)
+    .innerJoin(task, and(eq(task.id, instructionLearningProposal.taskId), eq(task.boardId, instructionLearningProposal.boardId)))
+    .leftJoin(taskNumber, and(eq(taskNumber.taskId, task.id), eq(taskNumber.boardId, task.boardId)))
+    .leftJoin(project, and(eq(project.id, instructionLearningProposal.projectId), eq(project.boardId, instructionLearningProposal.boardId)))
+    .where(and(
+      eq(instructionLearningProposal.boardId, boardId),
+      or(
+        eq(instructionLearningProposal.status, "pending"),
+        and(
+          eq(instructionLearningProposal.status, "auto_applied"),
+          isNull(instructionLearningProposal.acknowledgedAt),
+          gte(instructionLearningProposal.createdAt, from),
+        ),
+      ),
+    ))
+    .orderBy(desc(instructionLearningProposal.createdAt), instructionLearningProposal.id)
+    .limit(maxNotices);
+  return { stalled, dependencies, learning };
 }
 
 type StalledNoticeRow = Awaited<ReturnType<typeof todoNoticeQueries>["stalled"]>[number];
 type DependencyNoticeRow = Awaited<ReturnType<typeof todoNoticeQueries>["dependencies"]>[number];
+type LearningNoticeRow = Awaited<ReturnType<typeof todoNoticeQueries>["learning"]>[number];
 
-export function formatTodoNotices(stalls: StalledNoticeRow[], releases: DependencyNoticeRow[], now: Date) {
+export function formatTodoNotices(
+  stalls: StalledNoticeRow[],
+  releases: DependencyNoticeRow[],
+  proposals: LearningNoticeRow[],
+  now: Date,
+) {
   return [
     ...stalls.flatMap(({ eventId, at, ...item }) => eventId && at ? [{
       ...item, eventId, kind: "stalled" as const, at,
@@ -68,14 +109,36 @@ export function formatTodoNotices(stalls: StalledNoticeRow[], releases: Dependen
       taskId, eventId, title, at, kind: "dependency" as const, assignee: assignedToOwner ? "自分" : assignee,
       eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, candidate }, now),
     })),
-  ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.taskId.localeCompare(b.taskId)).slice(0, maxNotices);
+    ...proposals.map((item) => {
+      const hook = item.hook as InstructionHook;
+      const common = {
+        proposalId: item.proposalId,
+        taskId: item.taskId,
+        eventId: item.proposalId,
+        taskNumber: item.taskNumber ?? null,
+        title: item.title,
+        projectId: item.projectId,
+        projectName: item.projectName ?? null,
+        hook,
+        hookLabel: instructionHookById[hook].label,
+        reason: item.reason,
+        policy: item.policy,
+        appliedVersion: item.appliedVersion,
+        fallbackReason: item.fallbackReason,
+        at: item.at,
+      };
+      return item.status === "pending"
+        ? { kind: "instruction_proposal" as const, ...common }
+        : { kind: "instruction_auto_applied" as const, ...common };
+    }),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.taskId.localeCompare(b.taskId) || a.eventId.localeCompare(b.eventId)).slice(0, maxNotices);
 }
 
 export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date) {
   if (!actor.userId) forbidden();
-  const { stalled, dependencies } = todoNoticeQueries(db, actor.boardId, now);
-  const [stalls, releases] = await db.batch([stalled, dependencies]);
-  return formatTodoNotices(stalls, releases, now);
+  const { stalled, dependencies, learning } = todoNoticeQueries(db, actor.boardId, now);
+  const [stalls, releases, proposals] = await db.batch([stalled, dependencies, learning]);
+  return formatTodoNotices(stalls, releases, proposals, now);
 }
 
 export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: Input, now = new Date()) {
@@ -83,9 +146,12 @@ export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: 
   fields(input, "kind", "taskId", "eventId", "read");
   if (input.read !== undefined && typeof input.read !== "boolean") bad();
   const { kind } = input;
-  if (kind !== "dependency" && kind !== "stalled") bad();
+  if (kind !== "dependency" && kind !== "stalled" && kind !== "instruction_auto_applied") bad();
   const taskId = value(input.taskId, 128);
   const eventId = value(input.eventId, 128);
+  if (kind === "instruction_auto_applied") {
+    return acknowledgeInstructionProposal(db, actor, eventId, input.read !== false, now);
+  }
   const { dependencies, stalled } = todoNoticeQueries(db, actor.boardId, now, { taskId, eventId, kind });
   const current = kind === "dependency" ? await dependencies : await stalled;
   // A notice may be stale or already resolved by the time the owner clicks.
