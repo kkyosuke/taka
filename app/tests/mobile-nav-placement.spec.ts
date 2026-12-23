@@ -9,7 +9,7 @@ test("下部5タブの絵と文字が4px上がり、バー・タップ範囲・�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })));
   await login(page, "nav-placement@example.test");
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await expect(page.getByRole("heading", { name: "タスク一覧", exact: true })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "メイン" });
   const routes = ["tasks", "create", "todo", "schedules", "notices"];

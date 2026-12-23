@@ -5,7 +5,7 @@ import { readable, setDarkMode } from "./contrast";
 test("Webから直列の予定を作成して停止、再開する", async ({page})=>{
   await setup(page,"web-plan");
   await setDarkMode(page);
-  await page.goto("/#schedules");
+  await page.goto("/app#schedules");
   await page.reload();
   await page.getByRole("button",{name:"定期予定を追加"}).click();
   const form = page.locator(".plan-form");
@@ -73,7 +73,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
 test("PCのドラッグは中断で元に戻り、ドロップで確定する", async ({page})=>{
   await page.setViewportSize({width:1280,height:800});
   await setup(page,"plan-drag");
-  await page.goto("/#schedules");
+  await page.goto("/app#schedules");
   await page.reload();
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
@@ -136,7 +136,7 @@ test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
     });
     expect(response.ok()).toBe(true);
   }
-  await page.goto("/?schedule-equal-width#schedules");
+  await page.goto("/app?schedule-equal-width#schedules");
   const plans = page.locator("#plans");
   const cards = plans.locator(".plan");
   const aligned = () => plans.evaluate((list) => {
@@ -169,7 +169,7 @@ test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
 test("繰り返しで毎月・月末を選び、保存後に再編集できる", async ({ page }) => {
   await setup(page, "plan-monthly");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?monthly-schedule#schedules");
+  await page.goto("/app?monthly-schedule#schedules");
   await page.getByRole("button", { name: "定期予定を追加" }).click();
   const form = page.locator(".plan-form");
   for (const [key, value] of Object.entries({ title: "月次点検", goal: "運用状態を確認", work: "記録を読む", done: "結果を共有" }))
@@ -197,7 +197,7 @@ test("繰り返しで毎月・月末を選び、保存後に再編集できる",
 test("繰り返しで平日と複数曜日を選び、プリセット・0件検証・再編集・破棄確認ができる", async ({ page }) => {
   await setup(page, "plan-weekdays");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?weekdays-schedule#schedules");
+  await page.goto("/app?weekdays-schedule#schedules");
   await page.getByRole("button", { name: "定期予定を追加" }).click();
   const form = page.locator(".plan-form");
   for (const [key, value] of Object.entries({ title: "朝の進捗確認", goal: "稼働日の進捗を把握", work: "前日分の更新を確認", done: "要約を共有" }))
@@ -341,7 +341,7 @@ test.describe("定期予定の詳細", () => {
     await card.click();
     await page.reload();
     await expect(page.locator(".schedule-brief")).toContainText("夕方の集計を行う");
-    await page.goto("/?missing#schedules/plan/unknown");
+    await page.goto("/app?missing#schedules/plan/unknown");
     await expect(page.getByText("この定期タスクは見つかりません。")).toBeVisible();
     await back.click();
     await expect(page).toHaveURL(/#schedules$/);

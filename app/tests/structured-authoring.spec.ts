@@ -56,7 +56,7 @@ test("短い報告を構造化して保存し、スマホの詳細と既存の�
     await call(http, "report_progress", { ...ready, report, message: "同時指定" }, true);
     const review = await call(stdio, "report_progress", { ...ready, report }) as { version: number; latestEventId: string };
     expect(review).toMatchObject({ structuredReport: report, structuredBrief: brief, status: "waiting_for_input" });
-    await page.goto("/#tasks/" + task_id);
+    await page.goto("/app#tasks/" + task_id);
     const detail = page.locator("#w02");
     await expect(detail.getByText("Android の検索を使いやすくする")).toBeVisible();
     await expect(detail.getByText(report.summary, { exact: true })).toBeVisible();

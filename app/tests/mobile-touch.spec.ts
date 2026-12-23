@@ -60,7 +60,7 @@ for (const width of [320, 390, 1280]) {
         data: { title: "春の展示会", quickText: "会場の配置を確認する", requestId: crypto.randomUUID() },
       });
       expect(response.status()).toBe(201);
-      await page.goto("/?edit=" + width + "#tasks/" + (await response.json()).id);
+      await page.goto("/app?edit=" + width + "#tasks/" + (await response.json()).id);
       await page.locator("#edit-request").click();
       const editor = page.locator("#request-editor");
       const choice = editor.locator("[name=keepUnclassified]");
@@ -87,12 +87,12 @@ test.describe("指で操作", () => {
   test.use({ hasTouch: true, isMobile: true });
   test("タップ時の既定の色だけを消し、キーボードのフォーカスを残す", async ({ page }) => {
     await setup(page, "touch-tap");
-    for (const url of ["/#tasks", "/#todo", "/#schedules", "/#notices", "/account"]) {
+    for (const url of ["/app#tasks", "/app#todo", "/app#schedules", "/app#notices", "/account"]) {
       await page.goto(url);
       await expect(page.locator("body")).toBeVisible();
       await taps(page);
     }
-    await page.goto("/#tasks");
+    await page.goto("/app#tasks");
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus-visible").first()).toBeVisible();
     await page.context().clearCookies();
@@ -104,7 +104,7 @@ test.describe("指で操作", () => {
   test("Todoの指ぶれを許容し、横・縦ドラッグと二本指では開かない", async ({ page }) => {
     await setup(page, "touch-orb");
     await light(page);
-    await page.goto("/?orb#tasks");
+    await page.goto("/app?orb#tasks");
     const orb = page.locator("nav .home-icon");
     const ask = page.locator(".hayate-ask");
     for (const [dx, dy] of [
@@ -132,7 +132,7 @@ test.describe("指で操作", () => {
   test("オーブ内の移動は長押しを維持し、外に出るかキャンセルすると中断する", async ({ page }) => {
     await setup(page, "orb-drift");
     await light(page);
-    await page.goto("/#tasks");
+    await page.goto("/app#tasks");
     const orb = page.locator("nav .home-icon");
     const ask = page.locator(".hayate-ask");
     const edge = (await orb.boundingBox())!.width / 2 - 4;
@@ -159,7 +159,7 @@ test.describe("指で操作", () => {
     await expect(ask).toHaveCount(0);
     await orb.tap();
     await expect(page).toHaveURL(/#todo$/);
-    await page.goto("/#tasks");
+    await page.goto("/app#tasks");
     await orb.locator("..").press("Enter");
     await expect(page).toHaveURL(/#todo$/);
   });
@@ -187,7 +187,7 @@ test.describe("指で操作", () => {
   test("アカウントから開き、回答中・履歴・二本指・キャンセル時は閉じない", async ({ page }) => {
     await stubHayate(page);
     await setup(page, "touch-busy");
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
     const ask = await openHayate(page, false);
     const header = ask.locator("header");
     const field = ask.getByRole("textbox");
@@ -241,7 +241,7 @@ test.describe("指で操作", () => {
         await setDarkMode(page);
         await page.emulateMedia({ reducedMotion: "reduce" });
       } else await light(page);
-      await page.goto("/?pull=" + width + "#tasks");
+      await page.goto("/app?pull=" + width + "#tasks");
       const ask = await openHayate(page);
       const header = ask.locator("header");
       const top = () => ask.evaluate((el) => el.getBoundingClientRect().top);

@@ -1,6 +1,7 @@
 import { homeLaunch } from "@/ui/home-screen";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { boardLaunchTarget } from "@/shared/routes";
 import LoginForm from "../login-form";
 import { startupCompanion } from "../startup-companion";
 
@@ -10,6 +11,6 @@ export default async function Login({
   searchParams: Promise<{ launch?: string }>;
 }) {
   const startup = homeLaunch((await searchParams).launch);
-  if (await getSession()) redirect(startup ? "/" + startup.entry : "/");
+  if (await getSession()) redirect(boardLaunchTarget(startup, true));
   return <LoginForm registering={false} startup={startup ? await startupCompanion(startup.entry) : undefined} />;
 }

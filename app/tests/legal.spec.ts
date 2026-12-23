@@ -92,7 +92,7 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
     fullPage: true,
   });
   await confirmPolicies(page);
-  await page.goto("/");
+  await page.goto("/app");
   await expect(page.locator("body > header .brand")).toBeVisible();
   await page.locator("body > header .brand img").last().evaluate((img: HTMLImageElement) => img.decode());
   expect(await headerGeometry(page, "body > header")).toEqual(phoneHeader);
@@ -122,7 +122,7 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   expect((await ask.json()).code).toBe("CONSENT_REQUIRED");
   await page.setViewportSize({ width: 1280, height: 900 });
   // A hash-only change would reuse the already loaded board and skip the server gate.
-  await page.goto("/?reconsent#tasks");
+  await page.goto("/app?reconsent#tasks");
   await expect(
     page.getByRole("heading", { name: "改定内容のご確認" }),
   ).toBeVisible();
@@ -178,7 +178,7 @@ test("同意前のアクセス拒否、片方の改定、旧版、再同意後�
   await expect(page.locator("main").getByRole("alert")).toContainText("再試行");
   expect((await ai()).status()).toBe(403);
   await accept.click();
-  await expect(page).toHaveURL(/\/#tasks$/);
+  await expect(page).toHaveURL(/\/app#tasks$/);
   expect((await ai()).status()).toBe(200);
   await page.goto("/account");
   await expect(page.getByRole("link", { name: /利用規約 第/ })).toHaveCount(2);

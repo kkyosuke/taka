@@ -130,6 +130,9 @@ nav {
   font-size: 14px;
   font-weight: bold;
 }
+.actions:has(> a[href="/app"]) > [data-preview] {
+  display: none;
+}
 .btn,
 .text,
 .hero-actions a {
@@ -172,7 +175,7 @@ nav {
   transform: translateY(1px);
 }
 nav a:hover,
-.actions > a:hover,
+.actions > a:not(.btn):hover,
 footer a:hover,
 footer button:hover,
 .text:hover {

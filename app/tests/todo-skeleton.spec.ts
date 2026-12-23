@@ -30,7 +30,7 @@ for (const mobile of [true, false]) {
         await route.continue();
       }, { times: 1 });
       try {
-        await page.goto("/?todo-skeleton-test=1#todo");
+        await page.goto("/app?todo-skeleton-test=1#todo");
         const cards = page.locator("#cards");
         const nav = page.getByRole("navigation", { name: "メイン" });
         const profile = page.getByRole("button", { name: "設定を開く" });
@@ -111,7 +111,7 @@ test("Todoの取得エラーと空状態を読み込みカードと区別し、�
     status: 503,
     json: { error: "取得失敗" },
   }), { times: 1 });
-  await page.goto("/?todo-skeleton-retry=1#todo");
+  await page.goto("/app?todo-skeleton-retry=1#todo");
   const cards = page.locator("#cards");
   await expect(cards.getByRole("alert")).toHaveText(/タスクを取得できませんでした/);
   await expect(cards.locator(".todo-skeleton")).toHaveCount(0);

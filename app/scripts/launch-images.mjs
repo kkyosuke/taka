@@ -25,7 +25,7 @@ export async function launchImages(companion, output = "public") {
   const { manifest, appleIcon, launchPrefix, background } = homeScreen(companion);
   const original = homeScreen().manifest;
   const base = JSON.parse(await readFile("public" + original, "utf8"));
-  const chat = base.shortcuts.find(item => item.url === "/?launch=ask");
+  const chat = base.shortcuts.find(item => item.url === "/app?launch=ask");
   if (manifest === original) {
     await shortcutIcons(output);
   } else {

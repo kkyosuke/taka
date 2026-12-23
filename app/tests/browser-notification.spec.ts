@@ -103,7 +103,7 @@ test("ChromiumのService Workerが質問と定期タスクの未着手・開始�
         headers: { origin }, data: { endpoint },
       });
       expect(await consumed.json()).toEqual({ taskId: null });
-      await page.goto("/?launch=home#tasks/" + id);
+      await page.goto("/app?launch=home#tasks/" + id);
       await expect(page.getByRole("region", { name: "非公開の予定" })).toBeVisible();
       for (const topic of ["schedule_start", "completion"]) {
         const saved = await page.request.patch("/api/tasks/notifications/channels", {

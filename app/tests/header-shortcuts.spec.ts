@@ -8,7 +8,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
     test("ロゴはTodo、ロボットはMCP接続へ進み、設定も使える", async ({ page }) => {
       await loginByAPI(page.request, `header-shortcuts-${width}@example.test`);
       const agent = await registerAgent(page, "端末接続確認");
-      await page.goto("/?header-shortcuts=1#tasks");
+      await page.goto("/app?header-shortcuts=1#tasks");
       const header = page.getByRole("banner");
       const home = header.getByRole("link", { name: "taka ホーム" });
       const robot = header.getByRole("link", { name: "MCP接続" });
@@ -53,7 +53,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       const api = agentClient(page, token);
       const task = await api("", { title: "共通ヘッダーの詳細" }, 201);
       const hash = "#tasks/" + task.id;
-      await page.goto("/" + hash);
+      await page.goto("/app" + hash);
       const header = page.getByRole("banner");
       const originalHeader = await header.elementHandle();
       const detail = page.getByRole("region", { name: task.title });
@@ -94,7 +94,7 @@ for (const [width, ip] of [[320, "192.0.2.110"], [1366, "192.0.2.111"]] as const
       await expect(detail).toBeHidden();
       await expect(page.locator("#page-tasks")).toBeVisible();
       expect(await header.evaluate((node, original) => node === original, originalHeader)).toBe(true);
-      await page.goto("/" + hash);
+      await page.goto("/app" + hash);
       await expect(detail).toBeVisible();
       await home.locator(".brand-icon").click();
       await expect(page).toHaveURL(/#todo$/);

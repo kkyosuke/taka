@@ -41,7 +41,7 @@ test("Todoの返信中だけソフトキーボードに合わせて下部ナビ�
   await api("/" + task.id + "/claim", {});
   await api("/" + task.id + "/questions", { version: 1, message: "入力できますか？" });
 
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await page.reload();
   const nav = page.locator('nav[aria-label="メイン"]');
   const reply = page.getByRole("textbox");
@@ -104,7 +104,7 @@ test("長い質問でも返信欄と送信ボタンが見える最小限だけ�
     version: 1,
     message: "位置を確認してください。長い質問の本文もスクロールできます。\n\n".repeat(16),
   });
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await page.reload();
   const nav = page.locator('nav[aria-label="メイン"]');
   const reply = page.getByRole("textbox");

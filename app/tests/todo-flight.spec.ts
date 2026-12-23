@@ -85,7 +85,7 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
   }, { times: 1 });
 
   try {
-    await page.goto("/?todo-flight=slow#todo");
+    await page.goto("/app?todo-flight=slow#todo");
     const cards = page.locator("#cards");
     const stage = page.locator(".todo-flight-stage");
     await expect(page.locator("#mobile-sky")).toBeVisible();
@@ -158,7 +158,7 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
     expect(await orb.boundingBox()).toEqual(box);
 
     // Fast responses are not delayed by the decorative orbit.
-    await page.goto("/?todo-flight=fast#todo");
+    await page.goto("/app?todo-flight=fast#todo");
     await expect(cards.getByRole("heading", { name: "すぐ確認できる質問" })).toBeVisible();
     await expect(cards).not.toHaveAttribute("aria-busy", "true");
     await expect.poll(async () => (await phases(page)).at(-1)).toBe("land");
@@ -174,7 +174,7 @@ test("取得失敗では飛行を消し、再試行で確認した0件だけを�
   await registerAgent(page, "ハヤテ担当");
   await recordFlights(page);
   await page.route(route, (request) => request.fulfill({ status: 503, json: {} }), { times: 1 });
-  await page.goto("/?todo-flight=error#todo");
+  await page.goto("/app?todo-flight=error#todo");
   const stage = page.locator(".todo-flight-stage");
   const cards = page.locator("#cards");
   const greeting = page.getByRole("heading", { name: /お疲れさま.*0件/ });
@@ -217,7 +217,7 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
     await request.continue();
   }, { times: 1 });
   try {
-    await page.goto("/?todo-flight=reduced#todo");
+    await page.goto("/app?todo-flight=reduced#todo");
     await expect(page.locator("#mobile-sky")).toBeVisible();
     await expect(page.locator("#cards")).toHaveAttribute("aria-busy", "true");
     pending.release();
@@ -236,7 +236,7 @@ test("0件のハヤテは吹き出しの下で浮かび、タップとキーボ�
   await login(page, "todo-greeting@example.test");
   await registerAgent(page, "ハヤテ確認");
   await recordFlights(page);
-  await page.goto("/?greeting#tasks");
+  await page.goto("/app?greeting#tasks");
   const orb = page.locator(".home-icon");
   await expect(orb.locator(".bird")).toBeVisible();
   await expect(page.locator("#board .board-load")).toHaveCount(0);
@@ -374,7 +374,7 @@ test("初回の横絵が失敗しても正面を保ち、通信復帰時に旋�
     await request.continue();
   }, { times: 1 });
   try {
-    await page.goto("/?profile-retry#todo");
+    await page.goto("/app?profile-retry#todo");
     const stage = page.locator(".todo-flight-stage");
     await expect(stage).toHaveAttribute("data-phase", "orbit");
     const images = stage.locator('[data-facing="right"], [data-facing="left"]');

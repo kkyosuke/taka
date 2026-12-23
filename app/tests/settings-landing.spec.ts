@@ -67,7 +67,7 @@ test("中央とカード上のハヤテから着地し、メニューを開か�
   page,
 }) => {
   const { ask } = await setup(page, "meadow");
-  await page.goto("/?landing#todo");
+  await page.goto("/app?landing#todo");
   await expect(page.locator(center)).toBeVisible();
   await expect(page.locator("#cards")).toHaveAttribute(
     "data-todo-state",
@@ -89,7 +89,7 @@ test("動きを減らしても設定を行き来でき、プロフィール変�
 }) => {
   await setup(page, "maple");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/?landing#tasks");
+  await page.goto("/app?landing#tasks");
   // Observe even a transient flight. Waiting for a count of zero alone also
   // succeeds when an unwanted animation has simply run to completion.
   await page.evaluate(() => {
@@ -202,7 +202,7 @@ test("アカウント取得は本人の同意後だけ許可し、通信失敗�
   await page.addInitScript(() =>
     localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })),
   );
-  await page.goto("/#account");
+  await page.goto("/app#account");
   await page.getByRole("button", { name: "再読み込み" }).click();
   await expect(page.locator(".profile-editor")).toContainText(
     "clouds@example.test",
@@ -231,7 +231,7 @@ test("設定中に取得が終わったTodoへ戻ると新しいカードに着�
 }) => {
   const release = await holdCard(page, "meadow-arrival");
   try {
-    await page.goto("/?loading#todo");
+    await page.goto("/app?loading#todo");
     await expect(page.locator("#page-todo")).toHaveAttribute(
       "data-todo-loading",
       "",
@@ -285,7 +285,7 @@ test("取得待ちで設定を往復すると進行方向を向き、オーブ�
   const release = await holdCard(page, "meadow-still-loading");
   const stage = page.locator(".todo-flight-stage");
   try {
-    await page.goto("/?settings-orbit#todo");
+    await page.goto("/app?settings-orbit#todo");
     await expect(stage).toHaveAttribute("data-phase", "orbit");
     await expect(stage.locator('[data-facing="right"]')).toHaveAttribute("src", "/brand/hayate-profile.svg");
 
@@ -339,7 +339,7 @@ test("設定から戻る直前にカードが届いても、座標が飛ばず�
     return [box.left + box.width / 2, box.top + box.height / 2];
   });
   try {
-    await page.goto("/?late-arrival#todo");
+    await page.goto("/app?late-arrival#todo");
     await expect(page.locator(".todo-flight-stage")).toHaveAttribute("data-phase", "orbit");
     await page.locator(".mcp-link").click();
     await expect(page).toHaveURL(/#agents$/);
@@ -373,7 +373,7 @@ test("設定から戻る直前にカードが届いても、座標が飛ばず�
 
 test("オーブへの帰還中に設定に入り、途中でタップしても前の相棒が残らない", async ({ page }) => {
   await setup(page, "meadow-takeover");
-  await page.goto("/?settings-takeover#todo");
+  await page.goto("/app?settings-takeover#todo");
   await expect(page.locator(center)).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
   // Hold the outgoing bird halfway, independent of the test runner's speed.
@@ -412,7 +412,7 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { agent } = await setup(page, "settings-actions");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
-  await page.goto("/?actions#tasks");
+  await page.goto("/app?actions#tasks");
   const response = await page.request.get("/api/release");
   expect(response.ok()).toBe(true);
   const release = await response.json();
@@ -524,7 +524,7 @@ test("タスク詳細からエージェントを追加し、接続設定と一�
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { api } = await setup(page, "settings-detail");
   const task = await api("", { title: "担当の追加を確認" }, 201);
-  const detail = "/?return#tasks/" + task.id;
+  const detail = "/app?return#tasks/" + task.id;
   await page.goto(detail);
   await expect(page.locator("#w02")).toContainText(task.title);
   await page.getByRole("link", { name: "MCP接続" }).click();
@@ -547,7 +547,7 @@ test.describe("スマホの共通の空", () => {
 
   test("相棒の飛行と背景の移動は片方を止めてもそれぞれ完了できる", async ({ page }) => {
     await setup(page, "independent-flight");
-    await page.goto("/?independent#todo");
+    await page.goto("/app?independent#todo");
     await expect(page.locator(center)).toBeVisible();
     await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
     await page.locator("#profile").click();
@@ -593,7 +593,7 @@ test.describe("スマホの共通の空", () => {
     await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({
       companion: "akane", theme: "light", sky: "off",
     })));
-    await page.goto("/?continuous#todo");
+    await page.goto("/app?continuous#todo");
     await expect(page.locator(center)).toBeVisible();
     await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
     const sky = await page.locator("#mobile-sky").elementHandle();

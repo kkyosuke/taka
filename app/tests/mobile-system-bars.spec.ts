@@ -10,7 +10,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.clock.setFixedTime(new Date("2026-12-19T10:30:00Z"));
     await setup(page, "mobile-system-bars-" + width);
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
     const nav = page.getByRole("navigation");
     await expect(nav.getByRole("link", { name: "Todo" })).toHaveAttribute("aria-current", "page");
     const metrics = await nav.evaluate(node => {
@@ -45,7 +45,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(bar).toHaveAttribute("content", "#182a4a");
 
-    await page.goto("/#display");
+    await page.goto("/app#display");
     const settings = page.getByRole("main");
     await chooseOption(settings.getByLabel("スマホの配色"), "light");
     await settings.getByRole("button", { name: "この端末に保存" }).tap();
@@ -54,19 +54,19 @@ for (const width of [320, 390]) {
     await page.reload();
     await expect(sky).toHaveAttribute("data-light", "day");
     await expect(bar).toHaveAttribute("content", "#ffffff");
-    await page.goto("/#display");
+    await page.goto("/app#display");
     await expect(settings.getByLabel("スマホの配色")).toHaveAttribute("data-value", "light");
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
     await expect(page.getByText("お疲れさま！", { exact: true })).toBeVisible();
     await capture(page, `mobile-system-bars-${width}-day`);
 
-    await page.goto("/#display");
+    await page.goto("/app#display");
     await chooseOption(settings.getByLabel("スマホの配色"), "dark");
     await settings.getByRole("button", { name: "この端末に保存" }).tap();
     await page.clock.setFixedTime(new Date("2026-12-19T03:30:00Z"));
     await page.reload();
     await expect(bar).toHaveAttribute("content", "#182a4a");
-    await page.goto("/#display");
+    await page.goto("/app#display");
     await expect(settings.getByLabel("スマホの配色")).toHaveAttribute("data-value", "dark");
     await chooseOption(settings.getByLabel("スマホの配色"), "auto");
     await settings.getByRole("button", { name: "この端末に保存" }).tap();

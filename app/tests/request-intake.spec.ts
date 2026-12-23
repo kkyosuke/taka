@@ -36,7 +36,7 @@ test("スマホの詳細作成から、振り分け、別の担当の着手、�
       return result.structuredContent as T;
     };
     await call(triage, "list_intake", {}, true);
-    await page.goto("/#tasks");
+    await page.goto("/app#tasks");
     await page.reload();
     await page.getByRole("link", { name: "タスクを追加" }).click();
     await chooseOption(page.getByLabel("受付方法"), "true");
@@ -53,7 +53,7 @@ test("スマホの詳細作成から、振り分け、別の担当の着手、�
     await call(execute, "claim_task", { task_id }, true);
 
     await page.setViewportSize({ width: 1366, height: 900 });
-    await page.goto("/#mcp/" + triager.id);
+    await page.goto("/app#mcp/" + triager.id);
     const toggle = page.getByRole("switch", { name: /受付依頼の振り分けを許可/ });
     await expect(toggle).not.toBeChecked();
     await toggle.check();
@@ -100,7 +100,7 @@ test("スマホの詳細作成から、振り分け、別の担当の着手、�
     expect(await eligibility(triage)).not.toContain(task_id);
     expect(await eligibility(execute)).toContain(task_id);
     await call(triage, "claim_task", { task_id }, true);
-    await page.goto("/#tasks/" + task_id);
+    await page.goto("/app#tasks/" + task_id);
     await expect(detail.getByText(reason, { exact: true })).toBeVisible();
     const claimed = await call<{ version: number }>(execute, "claim_task", { task_id });
     expect(claimed).toMatchObject({ status: "in_progress", agentId: worker.id, description: "スマホでも使いやすくしたい" });

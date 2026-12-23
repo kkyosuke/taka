@@ -205,11 +205,11 @@ test("Todoのスキップ順は画面移動や更新で残り、ページ再読�
   await expect(cards.locator(".cardtitle")).toBeFocused();
   await skip.click();
   await expect(current).toHaveText(third);
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.evaluate(() =>
     (window as unknown as { takaBoard: { sync: (force: boolean) => Promise<boolean> } }).takaBoard.sync(true),
   );
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   await expect(current).toHaveText(third);
   await page.setViewportSize({ width: 1280, height: 880 });
   await expect(headings).toHaveText([third, first, second]);

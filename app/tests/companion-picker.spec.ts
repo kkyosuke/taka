@@ -136,7 +136,7 @@ test("選んだナギがTodoのカードと質問画面に出て、SVGの定義�
   await stubHayate(page);
   const { ask } = await setup(page, "companion-nagi-surfaces");
   await ask("相棒表示を確認");
-  await page.goto("/?companion-test#todo");
+  await page.goto("/app?companion-test#todo");
   await expect(page.getByRole("heading", { name: "相棒表示を確認" })).toBeVisible();
   await expect(page.locator(".todo-perched-bird")).toHaveAttribute("src", "/brand/nagi.svg");
   await expect(page.locator("nav .home-icon svg.bird")).toHaveAttribute("data-companion-id", "nagi");
@@ -167,7 +167,7 @@ test("ログイン済みのPWA起動と静止表示も保存済みのナギか�
     await route.continue();
   });
   try {
-    await page.goto("/?launch=home#todo", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?launch=home#todo", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".pwa-startup svg")).toHaveAttribute("data-companion-id", "nagi");
     await expect(page.locator("nav .home-icon svg.bird")).toHaveAttribute("data-companion-id", "nagi");
   } finally { release(); }
@@ -254,7 +254,7 @@ test("ナギの横向きの飛行から正面に着地し、長押しでもナ�
     await route.continue();
   });
   try {
-    await page.goto("/?companion-flight#todo", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?companion-flight#todo", { waitUntil: "domcontentloaded" });
     const motion = page.locator(".todo-flight-stage");
     await expect(motion.locator('img[data-facing="right"]')).toHaveAttribute("src", "/brand/nagi-profile.svg");
     await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/nagi.svg");
@@ -308,7 +308,7 @@ test("アカネは横顔で星を残して飛び、正面でカードに着地�
     await route.continue();
   });
   try {
-    await page.goto("/?akane-flight#todo", { waitUntil: "domcontentloaded" });
+    await page.goto("/app?akane-flight#todo", { waitUntil: "domcontentloaded" });
     const motion = page.locator(".todo-flight-stage");
     await expect(motion.locator('img[data-facing="right"]')).toHaveAttribute("src", "/brand/akane-profile.svg");
     await expect(motion.locator('img[data-facing="front"]')).toHaveAttribute("src", "/brand/akane.svg");

@@ -45,7 +45,7 @@ for (const width of [390, 1366]) {
       await route.continue();
     });
     try {
-      await page.goto("/?loading-test=1#tasks");
+      await page.goto("/app?loading-test=1#tasks");
       const nav = page.getByRole("navigation", { name: "メイン" });
       const title = page.getByRole("heading", { name: "タスク一覧" });
       const search = page.getByRole("searchbox", { name: "タスクを検索" });
@@ -100,7 +100,7 @@ test("初回失敗は表示中のデータ欄だけに出て、定期タスク�
     status: 503,
     json: { error: "取得失敗" },
   }), { times: 1 });
-  await page.goto("/?loading-test=1#schedules");
+  await page.goto("/app?loading-test=1#schedules");
   const title = page.getByRole("heading", { name: "定期タスク" });
   await expect(title).toBeVisible();
   const before = await spot(title);
@@ -127,7 +127,7 @@ test("初回取得が完了しても操作中の設定ダイアログを閉じ�
     await route.continue();
   });
   try {
-    await page.goto("/?loading-dialog-test=1");
+    await page.goto("/app?loading-dialog-test=1");
     await page.getByRole("button", { name: "設定を開く" }).click();
     await page.getByRole("dialog", { name: "設定", exact: true })
       .getByRole("button", { name: "ログアウト" }).click();

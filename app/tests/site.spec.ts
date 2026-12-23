@@ -223,9 +223,16 @@ test("ログイン中もAIエージェント管理から接続ガイドを開い
   await page.getByText("AI エージェントを登録する").click();
   const guide = page.getByRole("link", { name: "プラグインの接続ガイド" });
   await guide.click();
+  await expect(page).toHaveURL(/\/#plugins$/);
   await expect(page.locator("#plugins")).toBeInViewport();
-  await page.getByRole("banner").getByRole("link", { name: "戻る" }).click();
+  const openBoard = page.getByRole("banner").getByRole("link", { name: "ボードを開く" });
+  await expect(openBoard).toHaveAttribute("href", "/app");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app#agents$/);
   await expect(guide).toBeVisible();
+  await guide.click();
+  await openBoard.click();
+  await expect(page).toHaveURL(/\/app$/);
 });
 
 test("公開トップでAIの仕事を一つの流れとして案内する", async ({ page }) => {
@@ -404,7 +411,7 @@ test("存在しないURLや不正な法務版で日本語の404ページを表�
     ).toBeVisible();
   }
 
-  // Authenticated user hitting 404 returns to their board via the primary CTA.
+  // Authenticated user hitting 404 returns to LP with 「ボードを開く」, then reaches /app.
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.95" });
   await login(page, "notfound-authed@example.test");
   const authedMissing = await page.goto("/missing-after-login");
@@ -413,6 +420,99 @@ test("存在しないURLや不正な法務版で日本語の404ページを表�
     page.getByRole("heading", { level: 1, name: "ページが見つかりません" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "トップページへ戻る" }).click();
-  await expect(page).toHaveURL(/\/(#.*)?$/);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+  ).toBeVisible();
+  await page.getByRole("banner").getByRole("link", { name: "ボードを開く" }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+});
+
+test("公開サイト（/）・ボード（/app）・運営管理（/_admin）のルート分離と旧リンク互換を検証する", async ({ page }) => {
+  // 1. Logged-out /app redirects to /login; legacy /?launch=home forwards via /app -> /login.
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/?launch=home");
+  await expect(page).toHaveURL(/\/login\?launch=home#todo$/);
+
+  // 2. Logged-out legacy board hashes on / forward to /login#..., while LP hashes stay on /.
+  await page.goto("/#notifications");
+  await expect(page).toHaveURL(/\/login#notifications$/);
+  await page.goto("/#plugins");
+  await expect(page).toHaveURL(/\/#plugins$/);
+  await expect(page.getByRole("banner").getByRole("link", { name: "ログイン" })).toBeVisible();
+
+  // 3. Old /admin and /admin/* return custom 404 page.
+  for (const legacyAdmin of ["/admin", "/admin/users"]) {
+    const res = await page.goto(legacyAdmin);
+    expect(res?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "ページが見つかりません" }),
+    ).toBeVisible();
+  }
+
+  // 4. Logged-in visitor on / sees the public LP with 「ボードを開く」 (/app) and no overflow on 320/390/1280px.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.96" });
+  await login(page, "route-separation@example.test");
+  const lpRes = await page.goto("/");
+  expect(lpRes?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+  ).toBeVisible();
+  const bar = page.getByRole("banner");
+  const openBoard = bar.getByRole("link", { name: "ボードを開く" });
+  await expect(openBoard).toBeVisible();
+  await expect(openBoard).toHaveAttribute("href", "/app");
+  await expect(bar.getByRole("link", { name: "ログイン" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "デモを試す" })).toBeHidden();
+  await expect(page.locator(".hero").getByRole("button", { name: "デモを試す" })).toBeVisible();
+  await readable(openBoard);
+  await openBoard.hover();
+  await readable(openBoard);
+
+  for (const [width, height] of [
+    [320, 640],
+    [390, 844],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const box = (await openBoard.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    if (process.env.TAKA_SCREENSHOTS && (width === 390 || width === 1280)) {
+      await page.screenshot({
+        path: `${process.env.TAKA_SCREENSHOTS}/site-logged-in-${width}.png`,
+      });
+    }
+  }
+
+  // 5. Logged-in LP hash stays on /, while legacy board hashes forward to /app#...
+  await page.goto("/#plugins");
+  await expect(page).toHaveURL(/\/#plugins$/);
+  await expect(openBoard).toBeVisible();
+
+  await page.goto("/#notifications");
+  await expect(page).toHaveURL(/\/app#notifications$/);
+  await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+  if (process.env.TAKA_SCREENSHOTS) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/app");
+    await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+    await page.screenshot({
+      path: `${process.env.TAKA_SCREENSHOTS}/app-board-1280.png`,
+    });
+  }
+
+  // 6. Clicking 「ボードを開く」 from / navigates to /app cleanly, and /app carries noindex header.
+  await page.goto("/");
+  const [appResponse] = await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname === "/app"),
+    openBoard.click(),
+  ]);
+  expect(appResponse.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+  await expect(page).toHaveURL(/\/app$/);
   await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
 });
