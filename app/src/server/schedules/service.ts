@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
-import { createScheduleSchema, updateScheduleSchema, type ScheduleChange } from "@taka/mcp/schedules";
+import {
+  ALL_WEEKDAYS_MASK,
+  WORKDAY_WEEKDAYS,
+  createScheduleSchema,
+  maskToWeekdays,
+  updateScheduleSchema,
+  weekdaysToMask,
+  type ScheduleChange,
+} from "@taka/mcp/schedules";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
@@ -83,10 +91,11 @@ function summary({ createdBy, revisions }: History, now: Date) {
     ...(r.workflow && {workflow:r.workflow}),
     timeZone: r.timeZone,
     rule: {
-      frequency: r.monthDay === null ? r.frequency : "monthly",
+      frequency: r.weekdayMask !== null ? "weekdays" : r.monthDay === null ? r.frequency : "monthly",
       minute: r.minute,
       hour: r.hour ?? undefined,
       iso_weekday: r.isoWeekday ?? undefined,
+      ...(r.weekdayMask !== null && { iso_weekdays: maskToWeekdays(r.weekdayMask) }),
       ...(r.monthDay !== null && { day_of_month: r.monthDay === 0 ? "last" : r.monthDay }),
     },
     nextRunAt: nextRun(revisions, now),
@@ -234,6 +243,7 @@ function activeDuplicateId(r: Revision) {
       AND latest.hour IS ${r.hour}
       AND latest.iso_weekday IS ${r.isoWeekday}
       AND latest.month_day IS ${r.monthDay}
+      AND latest.weekday_mask IS ${r.weekdayMask}
       AND latest.enabled = 1
       AND latest.effective_at = (
         SELECT max(revision.effective_at) FROM schedule_revision AS revision
@@ -244,21 +254,42 @@ function activeDuplicateId(r: Revision) {
   )`;
 }
 
-function scheduleTiming(rule: ScheduleChange["rule"], prior?: Revision) {
+function scheduleTiming(
+  rule: ScheduleChange["rule"],
+  prior?: Revision,
+): Pick<Revision, "frequency" | "monthDay" | "weekdayMask" | "minute" | "hour" | "isoWeekday"> {
+  if (!rule) {
+    return {
+      frequency: prior!.frequency,
+      monthDay: prior!.monthDay,
+      weekdayMask: prior!.weekdayMask,
+      minute: prior!.minute,
+      hour: prior!.hour,
+      isoWeekday: prior!.isoWeekday,
+    };
+  }
+  if (rule.frequency === "weekdays") {
+    const days = rule.iso_weekdays ?? WORKDAY_WEEKDAYS;
+    const mask = weekdaysToMask(days);
+    if (mask === ALL_WEEKDAYS_MASK) {
+      return { frequency: "daily", monthDay: null, weekdayMask: null, minute: rule.minute, hour: rule.hour, isoWeekday: null };
+    }
+    if ((mask & (mask - 1)) === 0) {
+      return { frequency: "weekly", monthDay: null, weekdayMask: null, minute: rule.minute, hour: rule.hour, isoWeekday: days[0] };
+    }
+    return { frequency: "daily", monthDay: null, weekdayMask: mask, minute: rule.minute, hour: rule.hour, isoWeekday: null };
+  }
   return {
     // Monthly still uses a daily wall-clock tuple, narrowed by monthDay.
-    frequency: rule?.frequency === "monthly" ? "daily" : rule?.frequency ?? prior!.frequency,
-    monthDay: rule ? (rule.frequency === "monthly"
+    frequency: rule.frequency === "monthly" ? "daily" : rule.frequency,
+    monthDay: rule.frequency === "monthly"
       ? (rule.day_of_month === "last" ? 0 : rule.day_of_month)
-      : null) : prior!.monthDay,
-    minute: rule?.minute ?? prior!.minute,
-    hour: rule ? ("hour" in rule ? rule.hour : null) : prior!.hour,
-    isoWeekday: rule
-      ? "iso_weekday" in rule
-        ? rule.iso_weekday
-        : null
-      : prior!.isoWeekday,
-  } satisfies Pick<Revision,"frequency"|"monthDay"|"minute"|"hour"|"isoWeekday">;
+      : null,
+    weekdayMask: null,
+    minute: rule.minute,
+    hour: "hour" in rule ? rule.hour : null,
+    isoWeekday: "iso_weekday" in rule ? rule.iso_weekday : null,
+  };
 }
 
 const previewSchema = createScheduleSchema.pick({ rule: true, time_zone: true });
@@ -448,7 +479,8 @@ export async function saveSchedule(
           latest.minute === revision.minute &&
           latest.hour === revision.hour &&
           latest.isoWeekday === revision.isoWeekday &&
-          latest.monthDay === revision.monthDay
+          latest.monthDay === revision.monthDay &&
+          latest.weekdayMask === revision.weekdayMask
         ) {
           return { ...summary(existing, now), duplicate: true as const };
         }

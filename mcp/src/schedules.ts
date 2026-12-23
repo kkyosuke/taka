@@ -4,14 +4,49 @@ import { briefSchema } from "./authoring.ts";
 
 const minute = z.number().int().min(0).max(59);
 const hour = z.number().int().min(0).max(23);
+const isoWeekday = z.number().int().min(1).max(7).describe("月曜=1、日曜=7");
+const isoWeekdays = z
+  .array(isoWeekday)
+  .min(1)
+  .max(7)
+  .refine(
+    (days) => new Set(days).size === days.length,
+    "曜日が重複しています。",
+  )
+  .describe("実行する曜日の配列（月曜=1〜日曜=7、重複不可）。省略時は平日（月〜金）");
+
+export const WORKDAY_WEEKDAYS = [1, 2, 3, 4, 5] as const;
+export const WORKDAY_WEEKDAY_MASK = 31;
+export const ALL_WEEKDAYS_MASK = 127;
+
+export function weekdaysToMask(days: readonly number[]) {
+  let mask = 0;
+  for (const day of days) mask |= 1 << (day - 1);
+  return mask;
+}
+
+export function maskToWeekdays(mask: number) {
+  const days: number[] = [];
+  for (let day = 1; day <= 7; day++) {
+    if (mask & (1 << (day - 1))) days.push(day);
+  }
+  return days;
+}
+
 const rule = z.discriminatedUnion("frequency", [
   z.strictObject({ frequency: z.literal("hourly"), minute }),
   z.strictObject({ frequency: z.literal("daily"), hour, minute }),
   z.strictObject({
+    frequency: z.literal("weekdays"),
+    hour,
+    minute,
+    iso_weekdays: isoWeekdays.optional(),
+  }),
+  z.strictObject({
     frequency: z.literal("weekly"),
     hour,
     minute,
-    iso_weekday: z.number().int().min(1).max(7).describe("月曜=1、日曜=7"),
+    iso_weekday: isoWeekday,
   }),
   z.strictObject({
     frequency: z.literal("monthly"),

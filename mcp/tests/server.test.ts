@@ -424,11 +424,27 @@ test("定期予定の最短間隔・週の曜日・停止・再開をツール�
   assert.deepEqual((await call("update_schedule", { ...edit, brief })).structuredContent,
     { ...edit, brief, ...emptyInbox });
   for (const rule of [
+    { frequency: "weekdays", hour: 9, minute: 0 },
+    { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [1, 3, 5] },
+    { frequency: "weekdays", hour: 9, minute: 0, iso_weekdays: [7] },
+  ]) {
+    assert.deepEqual(
+      (await call("create_schedule", { ...create, rule })).structuredContent,
+      { ...create, rule, ...emptyInbox },
+    );
+  }
+  for (const rule of [
     { frequency: "hourly", minute: 0, interval: 30 },
     { frequency: "hourly", minute: 60 },
     { frequency: "daily", minute: 0, hour: 24 },
     { frequency: "weekly", minute: 0, hour: 9, iso_weekday: 0 },
     { frequency: "weekly", minute: 0, hour: 9, iso_weekday: 8 },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [1, 1] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [0] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [8] },
+    { frequency: "weekdays", minute: 0, hour: 9, iso_weekdays: [1, 2, 3, 4, 5, 6, 7, 1] },
+    { frequency: "weekdays", minute: 0, hour: 9, extra: true },
     { frequency: "daily", minute: 10 },
   ]) {
     assert.equal(

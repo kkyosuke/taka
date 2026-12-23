@@ -42,6 +42,8 @@ const cases = [
   ["定期", ".max(59)", ".max(60)", "schedules.ts"],
   ["定期", ".max(23)", ".max(24)", "schedules.ts"],
   ["定期", ".max(7)", ".max(8)", "schedules.ts"],
+  ["定期", "  .array(isoWeekday)\n  .min(1)", "  .array(isoWeekday)\n  .min(0)", "schedules.ts"],
+  ["定期", "new Set(days).size === days.length", "true", "schedules.ts"],
   ["定期", "z.strictObject", "z.object", "schedules.ts"],
   ["定期", "length > 2", "length >= 2", "schedules.ts"],
   ["MCP", "private, no-store", "public"],

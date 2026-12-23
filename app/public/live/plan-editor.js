@@ -64,13 +64,22 @@ function editPlan(plan) {
     <label>担当<select name="agentId" ${deletedCurrentAgent ? "" : "required"}>${options(assignees, [deletedCurrentAgent ? "" : currentAssignee])}</select></label>
     <small class="plan-owner-hint" hidden>自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。</small>
     <label>プロジェクト<select name="project"><option value="">タグなし</option>${options(data.projects,[plan?.projectId])}</select></label>
-    <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
+    <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekdays">平日・曜日指定</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
     <label>曜日<select name="day">${[..."月火水木金土日"].map((d,i)=>`<option value="${i+1}">${d}曜</option>`).join("")}</select></label>
     <label>日にち<select name="monthDay">
       ${Array.from({length:31},(_,i)=>`<option value="${i+1}">${i+1}日</option>`).join("")}<option value="last">月末</option>
     </select></label>
     <label>時刻<input type="time" name="clock" required value="${pad(rule.hour??0)}:${pad(rule.minute)}"></label>
     <label>分<input name="minute" type="number" min="0" max="59" value="${rule.minute}" required></label></div>
+    <fieldset class="plan-weekdays" hidden>
+      <div class="plan-weekdays-head">
+        <legend>実行する曜日</legend>
+        <button type="button" class="plan-weekdays-preset" data-weekday-preset="workdays" aria-pressed="false">平日（月〜金）</button>
+      </div>
+      <div class="plan-weekday-checks" role="group" aria-label="実行する曜日">
+        ${[..."月火水木金土日"].map((d,i)=>`<label class="plan-weekday-chip"><input type="checkbox" name="weekday" value="${i+1}" aria-label="${d}曜"><span aria-hidden="true">${d}</span></label>`).join("")}
+      </div>
+    </fieldset>
     <div class="plan-timing">
       <div class="plan-next" aria-live="polite" hidden></div>
       <small class="plan-month-hint" hidden>指定日がない月はスキップします。</small>
@@ -109,9 +118,22 @@ function editPlan(plan) {
   f.frequency.value = rule.frequency;
   f.day.value = rule.iso_weekday ?? 1;
   f.monthDay.value = rule.day_of_month ?? 1;
+  const weekdaysBox = form.querySelector(".plan-weekdays");
+  const weekdayInputs = [...weekdaysBox.querySelectorAll('input[name="weekday"]')];
+  const workdaysButton = weekdaysBox.querySelector('[data-weekday-preset="workdays"]');
+  const initialWeekdays = rule.frequency === "weekdays" ? (rule.iso_weekdays ?? [1,2,3,4,5]) : [1,2,3,4,5];
+  for (const input of weekdayInputs) input.checked = initialWeekdays.includes(+input.value);
+  const selectedWeekdays = () => weekdayInputs.filter(input => input.checked).map(input => +input.value);
+  const syncWeekdayPreset = () => {
+    const days = selectedWeekdays();
+    const isWorkdays = days.length === 5 && days.every((d, i) => d === i + 1);
+    workdaysButton.setAttribute("aria-pressed", String(isWorkdays));
+  };
+  syncWeekdayPreset();
   f.frequency.onchange = () => {
     for (const [field,show] of [[f.day,f.frequency.value==="weekly"],[f.monthDay,f.frequency.value==="monthly"],[f.clock,f.frequency.value!=="hourly"],[f.minute,f.frequency.value==="hourly"]])
       field.disabled = field.parentElement.hidden = !show;
+    weekdaysBox.disabled = weekdaysBox.hidden = f.frequency.value !== "weekdays";
     showMonthHint();
   };
   f.frequency.onchange();
@@ -157,6 +179,7 @@ function editPlan(plan) {
     const [hour,minute] = f.clock.value.split(":").map(Number);
     const rule = frequency==="hourly" ? {frequency,minute:+f.minute.value} :
       {frequency,hour,minute,...(frequency==="weekly" && {iso_weekday:+f.day.value}),
+        ...(frequency==="weekdays" && {iso_weekdays:selectedWeekdays()}),
         ...(frequency==="monthly" && {day_of_month:f.monthDay.value==="last" ? "last" : +f.monthDay.value})};
     return {rule, time_zone:zone, ...(plan && {schedule_id:plan.id,version:plan.version})};
   }
@@ -168,6 +191,11 @@ function editPlan(plan) {
     const ticket = ++revision;
     next.hidden = true;
     if (f.enabled?.value === "no" || !(f.frequency.value === "hourly" ? f.minute : f.clock).validity.valid) return;
+    if (f.frequency.value === "weekdays" && !selectedWeekdays().length) {
+      next.hidden = false;
+      next.textContent = "曜日を1つ以上選んでください";
+      return;
+    }
     const draft = timing();
     next.hidden = false;
     next.textContent = "次回を確認中…";
@@ -184,11 +212,30 @@ function editPlan(plan) {
   }
   for (const input of [f.clock,f.minute]) input.addEventListener("input",preview);
   for (const select of [f.frequency,f.day,f.monthDay,f.enabled]) select?.addEventListener("change",preview);
+  weekdaysBox.addEventListener("change", () => {
+    syncWeekdayPreset();
+    if (selectedWeekdays().length && form.querySelector("p[role=alert]").textContent === "曜日を1つ以上選んでください。")
+      form.querySelector("p[role=alert]").textContent = "";
+    preview();
+  });
+  workdaysButton.onclick = () => {
+    for (const input of weekdayInputs) input.checked = +input.value <= 5;
+    syncWeekdayPreset();
+    if (form.querySelector("p[role=alert]").textContent === "曜日を1つ以上選んでください。")
+      form.querySelector("p[role=alert]").textContent = "";
+    preview();
+  };
   box.addEventListener("close",()=>clearTimeout(timer));
   preview();
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
+    if (f.frequency.value === "weekdays" && !selectedWeekdays().length) {
+      form.querySelector("p[role=alert]").textContent = "曜日を1つ以上選んでください。";
+      weekdayInputs[0].focus();
+      return;
+    }
+    form.querySelector("p[role=alert]").textContent = "";
     const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE;
     const assigneeFields = isOwner
       ? { assignee: "owner" }
