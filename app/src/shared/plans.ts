@@ -70,6 +70,10 @@ export function nextUpgradePlanId(planId: PlanId): PlanId | null {
   return index >= 0 && index + 1 < planIds.length ? planIds[index + 1]! : null;
 }
 
+export function supportsInstructionLearning(planId: PlanId): boolean {
+  return planId === "premium";
+}
+
 export function formatStorageBytes(bytes: number | null): string {
   if (bytes === null) return "未設定";
   if (bytes >= GiB && bytes % GiB === 0) return `${bytes / GiB} GB`;

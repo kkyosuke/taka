@@ -20,6 +20,7 @@ import {
   planCatalog,
   planUsageStatus,
   resolveBoardPlan,
+  supportsInstructionLearning,
 } from "../../src/server/plans/policy.ts";
 import {
   boardPlanOverview,
@@ -112,6 +113,9 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
   assert.equal(nextUpgradePlanId("free"), "pro");
   assert.equal(nextUpgradePlanId("pro"), "premium");
   assert.equal(nextUpgradePlanId("premium"), null);
+  assert.equal(supportsInstructionLearning("free"), false);
+  assert.equal(supportsInstructionLearning("pro"), false);
+  assert.equal(supportsInstructionLearning("premium"), true);
 
   const unlimited = resolveBoardPlan("free", { attachmentStorageLimitBytes: null });
   assert.equal(allows(unlimited, Number.MAX_SAFE_INTEGER, 1), true);

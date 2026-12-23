@@ -503,7 +503,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       eq(taskState.status, "waiting_for_input"), gt(snooze.until, now)));
   const boardSchedules = scheduleHistoriesQuery(db, { boardId });
   const notices = todoNoticeQueries(db, boardId, now);
-  const [taskRows, agents, projects, replies, reports, snoozed, scheduleRows, stalledNotices, dependencyNotices] =
+  const [taskRows, agents, projects, replies, reports, snoozed, scheduleRows, stalledNotices, dependencyNotices, learningNotices] =
     await db.batch([
       boardTasks,
       boardAgents,
@@ -514,6 +514,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       boardSchedules,
       notices.stalled,
       notices.dependencies,
+      notices.learning,
     ]);
   const tasks = hydrateListedTasks(taskRows, actor, now);
   const schedules = summarizeScheduleRows(scheduleRows, undefined, now);
@@ -545,7 +546,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     replies,
     reports,
     schedules,
-    todoNotices: formatTodoNotices(stalledNotices, dependencyNotices, now),
+    todoNotices: formatTodoNotices(stalledNotices, dependencyNotices, learningNotices, now),
     today: jstDate(now),
   };
 }

@@ -1,4 +1,11 @@
 import { getInstructions, listInstructionHistory, listInstructionSummary, updateInstructions } from "@/server/tasks/instructions";
+import {
+  decideInstructionProposal,
+  getInstructionLearningSetting,
+  getInstructionProposalDetail,
+  runInstructionLearningOnComplete,
+  setInstructionLearningSetting,
+} from "@/server/tasks/instruction-learning";
 import { readSignal, sampleServer, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
@@ -143,6 +150,19 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     }
     if (id === "instructions") {
       if (!actor.userId) forbidden();
+      if (action === "learning") {
+        if (path.length === 2 && method === "GET")
+          return json(await getInstructionLearningSetting(db, actor));
+        if (path.length === 2 && method === "PATCH")
+          return json(await setInstructionLearningSetting(db, actor, await parseBody(request)));
+        if (path.length === 4 && path[2] === "proposals" && method === "GET")
+          return json(await getInstructionProposalDetail(db, actor, path[3]));
+        if (path.length === 5 && path[2] === "proposals" && path[4] === "decision" && method === "POST")
+          return json(await decideInstructionProposal(db, actor, path[3], await parseBody(request), hayateEnv(), {
+            observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
+          }));
+        missing();
+      }
       if (method === "GET") {
         const params = new URL(request.url).searchParams;
         const projectScope = params.has("project_id") ? { project_id: params.get("project_id") } : {};
@@ -275,9 +295,17 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       (action === "cancel" || action === "retry")
     )
       return json(await controlTask(db, actor, id, action, input));
-    if (method === "POST" && path.length === 2)
-      return json(await recordEvent(db, actor, id, action, input,
-        action === "replies" && input.revisionImage !== undefined ? getAttachmentBucket() : undefined));
+    if (method === "POST" && path.length === 2) {
+      const recorded = await recordEvent(db, actor, id, action, input,
+        action === "replies" && input.revisionImage !== undefined ? getAttachmentBucket() : undefined);
+      if (action === "complete") {
+        const env = hayateEnv();
+        after(() => runInstructionLearningOnComplete(db, actor.boardId, id, env, {
+          observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
+        }));
+      }
+      return json(recorded);
+    }
     missing();
   } catch (error) {
     if (error instanceof PushError) {

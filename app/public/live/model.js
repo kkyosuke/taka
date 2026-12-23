@@ -651,18 +651,400 @@ window.takaBoard = (() => {
       intake: "担当の振り分けを待っています。",
       unavailable: "引き受け可能なAIがいません。",
     };
-    list.innerHTML = items.map((item, i) => `<li data-notice-key="${escapeHtml(noticeKey(item))}">
+    list.innerHTML = items.map((item, i) => {
+      const taskLabel = (item.taskNumber ? "#" + Number(item.taskNumber) + " " : "") + item.title;
+      const taskHref = escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"));
+      if (item.kind === "instruction_proposal") {
+        const target = `${item.projectName || "ボード全体"} / ${item.hookLabel}`;
+        const summary = (item.policy || item.reason || "").replace(/\s+/gu, " ").trim();
+        const note = `AIへの指示の修正方針 · ${target} — ${summary}` +
+          (item.fallbackReason ? "（自動反映見送り）" : "");
+        return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="instruction_proposal">
+          <span aria-hidden="true" class="notice-kind learning">${icon("M12 3l1.9 4.6L19 9.5l-4.2 3.2 1.4 4.8L12 14.8 7.8 17.5l1.4-4.8L5 9.5l5.1-1.9Z")}</span>
+          <a href="${taskHref}">${escapeHtml(taskLabel)}</a>
+          <p>${escapeHtml(note)}</p>
+          <button type="button" data-instruction-review="${i}" aria-label="修正方針を確認する：${escapeHtml(item.title)}" title="修正方針を確認する">${icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")}<span>確認する</span></button>
+        </li>`;
+      }
+      if (item.kind === "instruction_auto_applied") {
+        const target = `${item.projectName || "ボード全体"} / ${item.hookLabel}`;
+        const ver = item.appliedVersion ? `（v${Number(item.appliedVersion)}）` : "";
+        const note = `AIへの指示を自動更新${ver} · ${target} — ${item.reason}`;
+        return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="instruction_auto_applied">
+          <span aria-hidden="true" class="notice-kind learning-applied">${icon("M9 12l2 2 4-4M12 22c5.5 0 10-4.5 10-10S17.5 2 12 2 2 6.5 2 12s4.5 10 10 10Z")}</span>
+          <a href="${taskHref}">${escapeHtml(taskLabel)}</a>
+          <p>${escapeHtml(note)} <button type="button" class="notice-inline-action" data-instruction-review="${i}">内容・取消</button></p>
+          <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
+        </li>`;
+      }
+      return `<li data-notice-key="${escapeHtml(noticeKey(item))}">
       <span aria-hidden="true" class="notice-kind ${item.kind === "stalled" ? "stalled" : "ready"}">${icon(item.kind === "stalled" ? "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2" : "M5 3v10a4 4 0 0 0 4 4h10m-4-4 4 4-4 4M10 7l3 3 6-6")}</span>
-      <a href="${escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"))}">${escapeHtml(item.title)}</a>
+      <a href="${taskHref}">${escapeHtml(item.title)}</a>
       <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスク完了 · " + labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
-    </li>`).join("");
+    </li>`;
+    }).join("");
     if (focusedKey) {
       const replacement = [...list.children].find((li) => li.dataset.noticeKey === focusedKey)?.querySelector(focusedKind);
       (replacement || noticeReturnFocus(panel))?.focus({ preventScroll: true });
     }
   }
+  let learningDialog;
+  let learningDialogSeq = 0;
+  function ensureLearningDialog() {
+    if (learningDialog) return learningDialog;
+    learningDialog = document.createElement("dialog");
+    learningDialog.id = "instruction-learning-dialog";
+    learningDialog.className = "instruction-learning-dialog";
+    learningDialog.setAttribute("aria-labelledby", "instruction-learning-dialog-title");
+    learningDialog.innerHTML = `<div class="learning-dialog-head">
+        <h2 id="instruction-learning-dialog-title" tabindex="-1">AIへの指示の修正方針</h2>
+        <button type="button" class="learning-dialog-close" data-learning-close aria-label="閉じる">${icon("M6 6l12 12M18 6L6 18")}</button>
+      </div>
+      <div class="learning-dialog-body" data-learning-body></div>
+      <p class="learning-dialog-progress" role="status" data-learning-progress hidden></p>
+      <p class="learning-dialog-error" role="alert" data-learning-error hidden></p>
+      <div class="learning-dialog-actions" data-learning-actions></div>`;
+    document.body.append(learningDialog);
+    learningDialog.querySelector("[data-learning-close]").onclick = () => learningDialog.close();
+    return learningDialog;
+  }
+  async function openInstructionLearningDialog(notice, trigger) {
+    const dialog = ensureLearningDialog();
+    const ticket = ++learningDialogSeq;
+    const titleEl = dialog.querySelector("#instruction-learning-dialog-title");
+    const headCloseBtn = dialog.querySelector("[data-learning-close]");
+    const bodyEl = dialog.querySelector("[data-learning-body]");
+    const progressEl = dialog.querySelector("[data-learning-progress]");
+    const errorEl = dialog.querySelector("[data-learning-error]");
+    const actionsEl = dialog.querySelector("[data-learning-actions]");
+    const isPending = notice.kind === "instruction_proposal";
+    titleEl.textContent = isPending ? "AIへの指示の修正方針" : "AIへの指示の自動更新";
+    bodyEl.replaceChildren();
+    actionsEl.replaceChildren();
+    headCloseBtn.disabled = false;
+    progressEl.hidden = true;
+    progressEl.textContent = "";
+    errorEl.hidden = true;
+    errorEl.textContent = "";
+    const loading = document.createElement("p");
+    loading.className = "learning-dialog-loading";
+    loading.textContent = "内容を読み込んでいます…";
+    bodyEl.append(loading);
+    dialog.onclose = () => {
+      headCloseBtn.disabled = false;
+      if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
+      else noticeReturnFocus($("#todo-notices"))?.focus({ preventScroll: true });
+    };
+    if (!dialog.open) dialog.showModal();
+    titleEl.focus({ preventScroll: true });
+
+    async function loadDetail() {
+      const detail = await api("instructions/learning/proposals/" + encodeURIComponent(notice.proposalId));
+      if (ticket !== learningDialogSeq || !dialog.open) return;
+      renderDialogDetail(detail);
+    }
+
+    function renderDialogDetail(detail) {
+      bodyEl.replaceChildren();
+      actionsEl.replaceChildren();
+      headCloseBtn.disabled = false;
+      progressEl.hidden = true;
+      progressEl.textContent = "";
+      errorEl.hidden = true;
+      errorEl.textContent = "";
+
+      const meta = document.createElement("div");
+      meta.className = "learning-dialog-meta";
+      const scopeChip = document.createElement("span");
+      scopeChip.className = "learning-chip";
+      scopeChip.textContent = detail.projectName || "ボード全体";
+      const hookChip = document.createElement("span");
+      hookChip.className = "learning-chip";
+      hookChip.textContent = detail.hookLabel;
+      meta.append(scopeChip, hookChip);
+      if (detail.appliedVersion) {
+        const verChip = document.createElement("span");
+        verChip.className = "learning-chip";
+        verChip.textContent = "v" + detail.appliedVersion;
+        meta.append(verChip);
+      }
+
+      const sourceLine = document.createElement("p");
+      sourceLine.className = "learning-dialog-source";
+      sourceLine.textContent = "元タスク：" + (detail.taskNumber ? "#" + detail.taskNumber + " " : "") + detail.taskTitle;
+
+      const reasonBlock = document.createElement("div");
+      reasonBlock.className = "learning-dialog-section";
+      const reasonHeading = document.createElement("strong");
+      reasonHeading.textContent = "抽出された指摘・理由";
+      const reasonText = document.createElement("p");
+      reasonText.textContent = detail.reason;
+      reasonBlock.append(reasonHeading, reasonText);
+
+      bodyEl.append(meta, sourceLine, reasonBlock);
+
+      if (detail.fallbackReason) {
+        const warn = document.createElement("p");
+        warn.className = "learning-dialog-warn";
+        warn.textContent = detail.fallbackReason;
+        bodyEl.append(warn);
+      }
+      if (detail.projectArchived) {
+        const warn = document.createElement("p");
+        warn.className = "learning-dialog-warn";
+        warn.textContent = "対象のプロジェクトはアーカイブ済みのため反映・取消はできません。";
+        bodyEl.append(warn);
+      }
+      if (detail.status === "pending" && !detail.eligible) {
+        const warn = document.createElement("p");
+        warn.className = "learning-dialog-warn";
+        warn.textContent = "修正方針のAI反映は Premium プランで利用できます。不要であれば却下してください。";
+        bodyEl.append(warn);
+      }
+
+      if (detail.status === "pending") {
+        const policyMax = detail.policyMaxLength || 1000;
+        const policySection = document.createElement("div");
+        policySection.className = "learning-dialog-section";
+        const policyHead = document.createElement("div");
+        policyHead.className = "learning-dialog-field-head";
+        const policyLabel = document.createElement("label");
+        policyLabel.htmlFor = "learning-policy-text";
+        policyLabel.textContent = "修正方針（編集可）";
+        const counter = document.createElement("small");
+        const updateCount = () => {
+          counter.textContent = `${textarea.value.trim().length} / ${policyMax} 文字`;
+        };
+        const textarea = document.createElement("textarea");
+        textarea.id = "learning-policy-text";
+        textarea.rows = 5;
+        textarea.maxLength = policyMax;
+        textarea.value = detail.policy;
+        textarea.oninput = updateCount;
+        updateCount();
+        policyHead.append(policyLabel, counter);
+        policySection.append(policyHead, textarea);
+        bodyEl.append(policySection);
+
+        const hint = document.createElement("p");
+        hint.className = "learning-dialog-hint";
+        hint.textContent = "承認すると、最新の「AIへの指示」を読み込んだうえで、この方針に合わせて AI がルールを更新します。";
+        bodyEl.append(hint);
+
+        const approveBlocked = detail.projectArchived || !detail.eligible;
+        const approveBtn = document.createElement("button");
+        approveBtn.type = "button";
+        approveBtn.className = "learning-btn-primary";
+        approveBtn.textContent = "承認して反映";
+        approveBtn.disabled = approveBlocked;
+
+        const rejectBtn = document.createElement("button");
+        rejectBtn.type = "button";
+        rejectBtn.className = "learning-btn-secondary";
+        rejectBtn.textContent = "却下";
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "learning-btn-ghost";
+        closeBtn.textContent = "閉じる";
+        closeBtn.onclick = () => dialog.close();
+
+        const setBusy = (busy, message = "") => {
+          approveBtn.disabled = busy || approveBlocked;
+          rejectBtn.disabled = busy;
+          closeBtn.disabled = busy;
+          headCloseBtn.disabled = busy;
+          textarea.disabled = busy;
+          progressEl.textContent = message;
+          progressEl.hidden = !message;
+        };
+
+        approveBtn.onclick = async () => {
+          const policy = textarea.value.trim();
+          if (!policy || policy.length > policyMax) {
+            errorEl.textContent = `修正方針は 1〜${policyMax} 文字で入力してください。`;
+            errorEl.hidden = false;
+            return;
+          }
+          setBusy(true, "AIが方針に合わせてルールを更新しています…");
+          errorEl.hidden = true;
+          try {
+            await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
+              decision: "approve",
+              policy,
+            });
+            noticeVersion++;
+            renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+            dialog.close();
+            void syncAfterSave();
+          } catch (error) {
+            // Keep the edited policy draft intact so the user can adjust or retry.
+            errorEl.textContent = error?.message || "反映できませんでした。";
+            errorEl.hidden = false;
+            setBusy(false);
+          }
+        };
+
+        rejectBtn.onclick = async () => {
+          setBusy(true, "却下しています…");
+          errorEl.hidden = true;
+          try {
+            await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
+              decision: "reject",
+            });
+            noticeVersion++;
+            renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+            dialog.close();
+            void syncAfterSave();
+          } catch (error) {
+            errorEl.textContent = error?.message || "却下できませんでした。";
+            errorEl.hidden = false;
+            setBusy(false);
+          }
+        };
+
+        actionsEl.append(approveBtn, rejectBtn, closeBtn);
+        return;
+      }
+
+      if (detail.status === "auto_applied") {
+        const policySection = document.createElement("div");
+        policySection.className = "learning-dialog-section";
+        const policyLabel = document.createElement("strong");
+        policyLabel.textContent = "適用した修正方針";
+        const policyText = document.createElement("p");
+        policyText.textContent = detail.policy;
+        policySection.append(policyLabel, policyText);
+        bodyEl.append(policySection);
+
+        const beforeSection = document.createElement("div");
+        beforeSection.className = "learning-dialog-section";
+        const beforeLabel = document.createElement("strong");
+        beforeLabel.textContent = "自動更新前のルール";
+        const beforePre = document.createElement("pre");
+        beforePre.className = "learning-diff-box";
+        beforePre.textContent = detail.previousInstructions || "（未設定）";
+        beforeSection.append(beforeLabel, beforePre);
+        bodyEl.append(beforeSection);
+
+        const afterSection = document.createElement("div");
+        afterSection.className = "learning-dialog-section";
+        const afterLabel = document.createElement("strong");
+        afterLabel.textContent = "自動更新後のルール";
+        const afterPre = document.createElement("pre");
+        afterPre.className = "learning-diff-box";
+        afterPre.textContent = detail.appliedInstructions || "（未設定）";
+        afterSection.append(afterLabel, afterPre);
+        bodyEl.append(afterSection);
+
+        if (!detail.canRevert && !detail.projectArchived) {
+          const note = document.createElement("p");
+          note.className = "learning-dialog-warn";
+          note.textContent = "自動反映の後に別の更新があるため、ここからは自動で取り消せません。AIへの指示の変更履歴から確認してください。";
+          bodyEl.append(note);
+        }
+
+        const ackBtn = document.createElement("button");
+        ackBtn.type = "button";
+        ackBtn.className = "learning-btn-primary";
+        ackBtn.textContent = "確認済みにする";
+
+        const revertBtn = document.createElement("button");
+        revertBtn.type = "button";
+        revertBtn.className = "learning-btn-danger";
+        revertBtn.textContent = "この反映を取り消す";
+        revertBtn.disabled = !detail.canRevert || detail.projectArchived;
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "learning-btn-ghost";
+        closeBtn.textContent = "閉じる";
+        closeBtn.onclick = () => dialog.close();
+
+        const setBusy = (busy) => {
+          ackBtn.disabled = busy;
+          revertBtn.disabled = busy || !detail.canRevert || detail.projectArchived;
+          closeBtn.disabled = busy;
+          headCloseBtn.disabled = busy;
+        };
+
+        ackBtn.onclick = async () => {
+          setBusy(true);
+          errorEl.hidden = true;
+          try {
+            await api("todo-notices", "POST", {
+              taskId: notice.taskId,
+              eventId: notice.eventId,
+              kind: "instruction_auto_applied",
+            });
+            noticeVersion++;
+            renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+            dialog.close();
+            void syncAfterSave();
+          } catch (error) {
+            errorEl.textContent = error?.message || "確認済みにできませんでした。";
+            errorEl.hidden = false;
+            setBusy(false);
+          }
+        };
+
+        revertBtn.onclick = async () => {
+          setBusy(true);
+          errorEl.hidden = true;
+          try {
+            await api(`instructions/learning/proposals/${encodeURIComponent(detail.id)}/decision`, "POST", {
+              decision: "revert",
+            });
+            noticeVersion++;
+            renderNotices(notices.filter(item => noticeKey(item) !== noticeKey(notice)));
+            dialog.close();
+            void syncAfterSave();
+          } catch (error) {
+            errorEl.textContent = error?.message || "取り消せませんでした。";
+            errorEl.hidden = false;
+            setBusy(false);
+          }
+        };
+
+        actionsEl.append(ackBtn, revertBtn, closeBtn);
+        return;
+      }
+
+      const resolved = document.createElement("p");
+      resolved.className = "learning-dialog-source";
+      resolved.textContent = "この項目はすでに処理されています。";
+      bodyEl.append(resolved);
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "learning-btn-ghost";
+      closeBtn.textContent = "閉じる";
+      closeBtn.onclick = () => dialog.close();
+      actionsEl.append(closeBtn);
+    }
+
+    try {
+      await loadDetail();
+    } catch (error) {
+      if (ticket !== learningDialogSeq || !dialog.open) return;
+      bodyEl.replaceChildren();
+      errorEl.textContent = error?.message || "内容を取得できませんでした。";
+      errorEl.hidden = false;
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "learning-btn-ghost";
+      closeBtn.textContent = "閉じる";
+      closeBtn.onclick = () => dialog.close();
+      actionsEl.append(closeBtn);
+    }
+  }
   async function acknowledgeNotice(event) {
+    const reviewButton = event.target.closest("button[data-instruction-review]");
+    if (reviewButton && !reviewButton.disabled) {
+      const notice = notices[Number(reviewButton.dataset.instructionReview)];
+      if (notice) void openInstructionLearningDialog(notice, reviewButton);
+      return;
+    }
     const button = event.target.closest("button[data-todo-read]");
     if (!button || button.disabled) return;
     const notice = notices[Number(button.dataset.todoRead)];
@@ -694,7 +1076,7 @@ window.takaBoard = (() => {
   let hayatePoll, activeBoardRead, pullRefresh;
   function editingBoard() {
     return sending ||
-      $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], [data-work-controls] details[open]") ||
+      $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], #instruction-learning-dialog[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
       $("#cards .outgoing, #cards [data-send-swipe]");
   }

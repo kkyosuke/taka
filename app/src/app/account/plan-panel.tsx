@@ -6,6 +6,7 @@ import {
   planCatalog,
   planList,
   planUsageStatus,
+  supportsInstructionLearning,
   type PlanId,
   type PlanLimits,
   type PlanUsageState,
@@ -466,6 +467,9 @@ export default function BoardPlanPanel({
                               option.limits.attachmentStorageLimitBytes,
                             )}
                           </li>
+                          {supportsInstructionLearning(option.id) && (
+                            <li>修正依頼からのAIへの指示 自動学習</li>
+                          )}
                         </ul>
                       </span>
                     </label>
