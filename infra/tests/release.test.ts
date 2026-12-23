@@ -650,3 +650,15 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
     assert.doesNotMatch(failed.stderr, /private-detail/);
   }
 });
+
+test("web WorkerVersion は app/assets.headers を _headers (text/plain) モジュールとして添付しハッシュに含める", () => {
+  const infraIndex = readFileSync("index.ts", "utf8");
+  assert.match(infraIndex, /if \(headersFile\) add\(headersFile\);/);
+  assert.match(
+    infraIndex,
+    /name:\s*"_headers",\s*contentFile:\s*resolve\(headersFile\),\s*contentType:\s*"text\/plain"/,
+  );
+  assert.match(infraIndex, /"\.\.\/\.\.\/app\/assets\.headers"/);
+  assert.ok(readFileSync("../app/assets.headers", "utf8").includes("/live/bundles/*"));
+});
+

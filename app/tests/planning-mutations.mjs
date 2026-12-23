@@ -87,6 +87,11 @@ const files = {
   messageView: "public/live/message-view.js",
   boardTabSwipe: "public/live/board-tab-swipe.js",
   liveModel: "public/live/model.js",
+  assetsHeaders: "assets.headers",
+  nextConfig: "next.config.ts",
+  assetsScript: "scripts/assets.mjs",
+  launchImagesScript: "scripts/launch-images.mjs",
+  mockupApp: "../docs/mockups/app.js",
 };
 const cases = [
   ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
@@ -572,6 +577,62 @@ const cases = [
     "({ lastPatrolAt: _p, ...stable }) => stable",
     "frontend-performance",
   ],
+  ["liveModel", "if (preflight) {", "if (false) {", "frontend-performance"],
+  ["liveModel", "if (preflight) delete window.__takaBoardPreflight;", "", "frontend-performance"],
+  [
+    "assetsHeaders",
+    "Cache-Control: public, max-age=31536000, immutable",
+    "Cache-Control: no-store",
+    "frontend-performance",
+  ],
+  [
+    "assetsHeaders",
+    "/live/bundles/*\n  ! Cache-Control",
+    "/live/bundles/*",
+    "frontend-performance",
+  ],
+  [
+    "assetsHeaders",
+    "Cache-Control: no-cache, must-revalidate",
+    "Cache-Control: public, max-age=31536000",
+    "frontend-performance",
+  ],
+  [
+    "nextConfig",
+    'value: "public, max-age=31536000, immutable"',
+    'value: "no-store"',
+    "frontend-performance",
+  ],
+  [
+    "assetsScript",
+    '`<head><script src="${preflightBundle}"></script>`',
+    '"<head>"',
+    "frontend-performance",
+  ],
+  [
+    "appRoute",
+    '"<!-- pwa-startup-slot -->",',
+    '"<!-- missing-slot -->",',
+    "frontend-performance",
+  ],
+  [
+    "launchImagesScript",
+    "compressionLevel: 9, adaptiveFiltering: true",
+    "compressionLevel: 0, adaptiveFiltering: false",
+    "frontend-performance",
+  ],
+  [
+    "mockupApp",
+    'typeof hayateReaction === "function"',
+    "true",
+    "frontend-performance",
+  ],
+  [
+    "chat",
+    'if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function")',
+    "if (false)",
+    "frontend-performance",
+  ],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -627,6 +688,8 @@ function createWorkspace() {
     "scripts",
     "tests/db",
     "package.json",
+    files.assetsHeaders,
+    files.nextConfig,
     files.noteEditor,
     files.reasons,
     files.chat,
@@ -643,7 +706,7 @@ function createWorkspace() {
     "public/push-sw.js",
   ])
     cpSync(path, join(dir, path), { recursive: true });
-  for (const external of [files.graph, files.siteHtml, "../assets/brand/ogp.png"])
+  for (const external of [files.graph, files.siteHtml, files.mockupApp, "../assets/brand/ogp.png"])
     cpSync(external, join(dir, external));
   symlinkSync(
     resolve("../node_modules"),

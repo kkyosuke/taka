@@ -1603,6 +1603,8 @@ if (typeof document !== "undefined") {
     <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
   </svg>`);
   document.querySelector(".header-actions .mcp-link").before(ask);
+  if (typeof liveBoard !== "undefined" && liveBoard?.isReady() && typeof renderTodo === "function")
+    renderTodo();
 }
 
 function hayateReaction(data) {

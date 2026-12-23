@@ -3,9 +3,9 @@ import { jwtVerify } from "jose";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { readdirSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { PNG } from "pngjs";
 
@@ -53,6 +53,29 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
   }
 });
 
+test("ハッシュ付きバンドルと縮小メール画像が生成され、_headers は静的アセットに含まれない", () => {
+  assert.equal(existsSync(".open-next/assets/_headers"), false);
+  const builtAssets = JSON.parse(readFileSync(".generated/assets.json", "utf8"));
+  for (const path of Object.values(builtAssets)) {
+    const built = readFileSync(".open-next/assets" + path);
+    assert.ok(built.length > 0, path);
+    assert.deepEqual(built, readFileSync("public" + path));
+  }
+  const board = readFileSync(".generated/board.html", "utf8");
+  const stylesheets = board.match(/<link[^>]+rel="stylesheet"[^>]*>/g) ?? [];
+  assert.equal(stylesheets.length, 2);
+  assert.ok(board.startsWith("<!DOCTYPE html>") || board.includes(`<head><script src="${builtAssets.preflightBundle}"></script>`));
+  assert.ok(board.includes(`<head><script src="${builtAssets.preflightBundle}"></script>`));
+  assert.ok(board.includes('<style data-task-filters>'));
+  const emailJson = readFileSync(".generated/email-images.json", "utf8");
+  assert.ok(Buffer.byteLength(emailJson) < 60_000, "Email images JSON must stay compact");
+  const emailImages = JSON.parse(emailJson);
+  const mascot = PNG.sync.read(Buffer.from(emailImages.mascot, "base64"));
+  const wordmark = PNG.sync.read(Buffer.from(emailImages.wordmark, "base64"));
+  assert.ok(mascot.width <= 196 && mascot.height <= 224);
+  assert.ok(wordmark.width <= 172 && wordmark.height > 0);
+});
+
 const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
 
 // Miniflare counts requests in fixed windows aligned to the Unix epoch.
@@ -77,6 +100,18 @@ async function worker(t, signupPolicy, stage = "prd", github, ai = false) {
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
+  let assetsDir = config.assets.directory;
+  if (stage === "dev") {
+    // Production uploads app/assets.headers as the WorkerVersion `_headers` module;
+    // mirror that in Miniflare without polluting .open-next/assets/.
+    assetsDir = mkdtempSync(join(tmpdir(), "taka-assets-"));
+    t.after(() => rmSync(assetsDir, { recursive: true, force: true }));
+    const sourceAssets = resolve(config.assets.directory);
+    for (const entry of readdirSync(sourceAssets)) {
+      symlinkSync(join(sourceAssets, entry), join(assetsDir, entry));
+    }
+    copyFileSync("assets.headers", join(assetsDir, "_headers"));
+  }
   // Miniflare writes structured send_email text parts asynchronously.
   async function received(count) {
     for (let i = 0; i < 100; i++) {
@@ -108,7 +143,7 @@ async function worker(t, signupPolicy, stage = "prd", github, ai = false) {
       ...(stage === "dev"
         ? {
             assets: {
-              directory: config.assets.directory,
+              directory: assetsDir,
               binding: "ASSETS",
               run_worker_first: true,
               routerConfig: { has_user_worker: true },
@@ -262,7 +297,28 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   await check("/api/internal/intake-gateway-check", 401, { ...outside, method: "POST" });
   await check("/.well-known/oauth-authorization-server", 200, outside);
   await check("/login", 200);
-  await check("/brand/icon.svg", 200);
+  const builtAssets = JSON.parse(readFileSync(".generated/assets.json", "utf8"));
+  assert.equal(
+    (await check("/brand/icon.svg", 200)).headers.get("cache-control"),
+    "public, max-age=86400, stale-while-revalidate=604800",
+  );
+  assert.equal(
+    (await check("/brand/taka-nagi.webmanifest", 200)).headers.get("cache-control"),
+    "public, max-age=3600",
+  );
+  assert.equal(
+    (await check(builtAssets.boardBaseCss, 200)).headers.get("cache-control"),
+    "public, max-age=31536000, immutable",
+  );
+  assert.equal(
+    (await check(builtAssets.boardCoreJs, 200)).headers.get("cache-control"),
+    "public, max-age=31536000, immutable",
+  );
+  assert.equal(
+    (await check("/live/install.js", 200)).headers.get("cache-control"),
+    "public, max-age=3600, stale-while-revalidate=86400",
+  );
+  await check("/_headers", 404);
   for (const format of ["mp4", "webm"]) {
     const path = "/demo." + format;
     const video = await check(path, 206, { headers: { Range: "bytes=1-15" } });
@@ -278,7 +334,9 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
   assert.deepEqual(current, JSON.parse(readFileSync(".generated/release.json", "utf8")));
   const resource = await check("/.well-known/oauth-protected-resource/mcp", 200, outside);
   assert.equal(resource.headers.get("X-TAKA-Release"), current ? current.sequence + ":" + current.revision : null);
-  assert.match((await check("/push-sw.js", 200)).headers.get("content-type"), /javascript/);
+  const sw = await check("/push-sw.js", 200);
+  assert.match(sw.headers.get("content-type"), /javascript/);
+  assert.equal(sw.headers.get("cache-control"), "no-cache, must-revalidate");
   const send = (email, status) =>
     post("email-otp/send-verification-otp", { email, type: "sign-in" }, status);
   const denied = await send(other, 403);

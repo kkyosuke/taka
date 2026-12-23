@@ -1,6 +1,7 @@
 import { previewDeleteOnly } from "@/server/attachments/policy";
 import { redirect } from "next/navigation";
 import { acceptedQuery, isAccepted } from "@/server/legal";
+import assets from "../../../.generated/assets.json";
 import pages from "../../../.generated/pages.json";
 import { profileIconRevision, profileIconRevisionQuery } from "@/server/profile-icon";
 import { getSession, getTaskDatabase } from "@/lib/auth";
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     html = html
       .replace(
         "</head>",
-        '<link rel="stylesheet" href="/live/pwa-startup.css"><link rel="preload" href="/live/companion.bundle.js" as="script"><link rel="preload" href="/live/pwa-startup.js" as="script"></head>',
+        `<link rel="stylesheet" href="/live/pwa-startup.css"><link rel="preload" href="${assets.companionBundle}" as="script"><link rel="preload" href="/live/pwa-startup.js" as="script"></head>`,
       )
       .replace(
         "<body data-authenticated>",
@@ -41,8 +42,8 @@ export async function GET(request: Request) {
         </div>`,
       )
       .replace(
-        '<script src="/live/todo-flight.js">',
-        '<script src="/live/pwa-startup.js"></script><script src="/live/todo-flight.js">',
+        "<!-- pwa-startup-slot -->",
+        '<script src="/live/pwa-startup.js"></script>',
       );
   }
   // Installers may read the original document before the UI initializes.
