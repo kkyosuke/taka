@@ -1,7 +1,7 @@
 // Jiku documents use Markdown prose around fenced Jiku declarations.
 // TAKA renders prose inline so legacy messages keep their original paragraphs.
 import MarkdownIt from "markdown-it";
-import { extractEmbeddedJiku } from "@jiku-lang/jiku/core";
+import { extractEmbeddedJiku, parseJikuCore } from "@jiku-lang/jiku/core";
 import { highlightJikuInlineHtml } from "@jiku-lang/jiku/highlight";
 import { initJikuWasm } from "@jiku-lang/jiku/wasm";
 
@@ -97,4 +97,14 @@ export async function createTaskMessageRenderer(
     }
   }
   return (value?: string | null) => plain(value ?? "");
+}
+
+// Only instruction documents can be bare Jiku. Other messages still need fences.
+export async function renderInstructionDocument(text: string) {
+  if (mayContainJiku.test(text)) return (await createTaskMessageRenderer([text]))(text);
+  if (!/^\s*\[(?:spec[ \t]+|\[[a-zA-Z_])/.test(text)) return null;
+  const source = "~~~jiku\n" + text + "\n~~~";
+  const render = await createTaskMessageRenderer([source]);
+  if (parseJikuCore(text).diagnostics.some(item => item.severity === "error")) return null;
+  return render(source);
 }

@@ -11,6 +11,7 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   const project = await page.request.post("/api/tasks/projects",{headers,data:{name:"架空の読書会",color:"#2555dd"}});
   expect(project.ok()).toBe(true);
   const body = '[[overview #sample]] "架空の読書会"\n[scenario] "候補を整理する"\nwhen = "依頼を受け取ったとき"';
+  const native = '[spec DEMO-01] "架空の確認"\nversion = 1\n\n[[acceptance_criteria #rules]] "確認"\n\n[scenario] "例"\nwhen = "開いたとき"\nthen = "表示する"';
   const broken = '~~~jiku\n[[未完 <img src=x> ';
   const write = async (version:number,hook:string,instructions:string)=>{
     expect((await page.request.patch("/api/tasks/instructions",{headers,data:{boardId,hook,version,instructions}})).ok()).toBe(true);
@@ -18,6 +19,8 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   await write(0,"on_claim","最初に確認してください。\n~~~jiku\n"+body+"\n~~~\n候補を報告します。");
   await write(1,"on_resume",broken);
   await write(2,"on_complete",body+'\nthen = "<img src=x onerror=alert(1)>"');
+  await write(3,"before_review",native);
+  await write(4,"on_pick",'[spec DEMO-01] "未完');
   await page.evaluate(night=>localStorage.setItem("taka.display.v1",JSON.stringify(
     night?{theme:"dark",textSize:"largest"}:{theme:"light"})),width===320);
   await page.goto("/app?jiku-test#tasks");
@@ -27,6 +30,21 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   const open = (hook:string)=>root.locator('button[data-hook="'+hook+'"]').click();
   const back = root.locator("[data-back]");
   const preview = root.locator(".rules-editor .jiku-fence");
+  await open("before_review");
+  await expect(preview.locator(".jk-hdr")).toHaveText(["spec","acceptance_criteria","scenario"]);
+  await expect(preview.locator(".jk-id")).toHaveText("#rules");
+  await expect(preview.locator(".jk-key")).toHaveText(["version","when","then"]);
+  await preview.scrollIntoViewIfNeeded();
+  await capture(page,"native-"+width);
+  await root.locator("[data-history]").click();
+  await expect(root.locator("#rule-history .jiku-fence .jk-hdr")).toHaveText(["spec","acceptance_criteria","scenario"]);
+  if (width===390) await capture(page,"history-390");
+  await page.keyboard.press("Escape");
+  await back.click();
+  await open("on_pick");
+  await expect(root.getByRole("textbox")).toHaveValue('[spec DEMO-01] "未完');
+  await expect(preview).toHaveCount(0);
+  await back.click();
   await open("on_claim");
   await expect(preview.locator(".jk-str").first()).toContainText("架空の読書会");
   await expect(root.locator(".rules-editor .task-message")).toContainText("最初に確認");
@@ -51,6 +69,13 @@ for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタ�
   await expect(root.getByRole("textbox")).toHaveValue("");
   await root.locator("[data-inherited] summary").click();
   await expect(root.locator("[data-inherited] .jiku-fence")).toBeVisible();
+  await back.click();
+  await open("before_review");
+  await root.locator("[data-inherited] summary").click();
+  const inherited = root.locator("[data-inherited] .jiku-fence");
+  await expect(inherited.locator(".jk-hdr")).toHaveText(["spec","acceptance_criteria","scenario"]);
+  await inherited.scrollIntoViewIfNeeded();
+  if (width===390) await capture(page,"inherited-390");
   await back.click();
   await page.route("**/api/tasks/instructions?*",async route=>{
     const response = await route.fetch();

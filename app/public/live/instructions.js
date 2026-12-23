@@ -99,15 +99,16 @@ function mountInstructions(host, projects) {
   // Leave plain or incomplete documents in their original text representation.
   async function instructionMarkup(text) {
     if (!text) return null;
-    let source = text;
-    if (!/(?:`{3,}|~{3,})[ \t]*jiku\b/i.test(text)) {
-      if (!/^\s*\[\[[a-zA-Z_][^\n]*\]\]/.test(text) || text.includes("~~~")) return null;
-      source = "~~~jiku\n" + text + "\n~~~";
+    try {
+      const { renderInstructionDocument } = await import("/live/task-message.bundle.js");
+      const html = await renderInstructionDocument(text);
+      if (!html) return null;
+      const template = document.createElement("template");
+      template.innerHTML = withMessageLinkIcons(html);
+      return template.content.querySelector(".jiku-fence") ? template.content : null;
+    } catch {
+      return null;
     }
-    const render = await loadTaskMessageRenderer([source]);
-    const template = document.createElement("template");
-    template.innerHTML = render(source);
-    return template.content.querySelector(".jiku-fence") ? template.content : null;
   }
   const detailProgress = find("[data-detail-progress]");
   const detailNote = find("[data-detail-note]");
