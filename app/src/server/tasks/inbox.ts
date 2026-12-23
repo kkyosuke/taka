@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { instructionVersion } from "./instructions.ts";
 import { isPatrol } from "./filters.ts";
 import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
@@ -62,11 +62,17 @@ function inboxQueries(db: TaskDatabase, actor: Actor, now: Date) {
   }).from(task)
     .innerJoin(taskState, eq(taskState.taskId, task.id))
     .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
-    .where(and(eq(task.boardId, boardId), or(
-      ownPendingReply(actor),
-      and(eq(taskState.assigneeId, agentId), eq(taskState.status, "in_progress")),
-      readyCandidate(now, reservation),
-    ))).as("work");
+    .where(and(
+      eq(task.boardId, boardId),
+      isNull(task.cancelledAt),
+      isNull(task.ownerCompletedAt),
+      sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND e.kind = 'complete')`,
+      or(
+        ownPendingReply(actor),
+        and(eq(taskState.assigneeId, agentId), eq(taskState.status, "in_progress")),
+        readyCandidate(now, reservation),
+      ),
+    )).as("work");
   const counts = db.select({ reason: work.reason, n: count() }).from(work).groupBy(({ reason }) => reason);
   return { work, counts };
 }

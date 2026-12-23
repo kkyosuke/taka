@@ -105,6 +105,15 @@ export const task = sqliteTable(
     index("task_project_idx").on(t.boardId, t.projectId),
     index("task_due_idx").on(t.boardId, t.scheduledAt),
     index("task_schedule_due_idx").on(t.scheduledAt).where(sql`${t.scheduledAt} IS NOT NULL`),
+    index("task_board_assigned_agent_idx")
+      .on(t.boardId, t.assignedAgentId)
+      .where(sql`${t.assignedAgentId} IS NOT NULL`),
+    index("task_board_intake_idx")
+      .on(t.boardId, t.intake, t.createdAt, t.id)
+      .where(sql`${t.assignedAgentId} IS NULL AND ${t.cancelledAt} IS NULL AND ${t.requestUpdatedAt} IS NOT NULL`),
+    index("task_board_blockable_idx")
+      .on(t.boardId, t.id)
+      .where(sql`${t.dependencyIds} <> '[]' OR ${t.scheduleId} IS NOT NULL`),
     check("task_title", sql`length(trim(${t.title})) > 0`),
     check("task_assigned_to_owner", sql`${t.assignedToOwner} IN (0, 1)`),
     check(
@@ -168,6 +177,12 @@ export const taskEvent = sqliteTable(
       .on(t.questionId)
       .where(sql`${t.questionId} IS NOT NULL`),
     index("event_agent_idx").on(t.agentId, t.occurredAt),
+    index("event_complete_task_idx")
+      .on(t.taskId)
+      .where(sql`${t.kind} = 'complete'`),
+    index("event_reply_task_idx")
+      .on(t.taskId, sql`${t.occurredAt} DESC`)
+      .where(sql`${t.kind} = 'reply'`),
     check(
       "event_kind",
       sql`${t.kind} IN ('claim','progress','question','reply','resume','complete')`,

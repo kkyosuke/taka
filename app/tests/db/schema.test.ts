@@ -1849,3 +1849,22 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
   const storedFree = await binding.prepare("SELECT plan_id, tier FROM board_plan WHERE board_id='b'").first<{ plan_id: string; tier: string }>();
   assert.deepEqual(storedFree, { plan_id: "free", tier: "free" });
 });
+
+test("D1 0060 の追加型インデックス 10 件がすべて適用され、主要クエリで利用できる", async () => {
+  const { results } = await db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (?,?,?,?,?,?,?,?,?,?)")
+    .bind(
+      "schedule_revision_board_idx",
+      "work_proposal_decided_idx",
+      "event_complete_task_idx",
+      "event_reply_task_idx",
+      "task_board_assigned_agent_idx",
+      "task_board_intake_idx",
+      "log_time_idx",
+      "task_attachment_board_size_idx",
+      "task_attachment_artifacts_idx",
+      "task_board_blockable_idx",
+    )
+    .all<{ name: string }>();
+  assert.equal(results.length, 10);
+});

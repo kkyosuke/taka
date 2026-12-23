@@ -228,16 +228,27 @@ export async function readPage(db: TaskDatabase, params: URLSearchParams, admin 
   }
   if (section === "logs") {
     const summary = sql`system_log.id || ' ' || code || ' ' || coalesce(actor_id,'') || ' ' || coalesce(target_id,'') || ' ' || date(occurred_at/1000,'unixepoch','+9 hours')`;
-    return db
-      .select({ ...logs, total, available: sql<number>`${diagnostic.id} is not null` })
+    const diagnosticJoin = admin
+      ? and(eq(diagnostic.id, systemLog.id), sql`${diagnostic.at} > ${Date.now() - diagnosticLifetime}`)
+      : sql`0`;
+    const filterWhere = and(
+      match(sql`kind`),
+      search(sql`${summary} || ' ' || coalesce(operation || ' ' || reason || ' ' || environment || ' ' || release, '')`),
+    );
+    const countQuery = query
+      ? db.select({ n: count }).from(systemLog).leftJoin(diagnostic, diagnosticJoin).where(filterWhere)
+      : db.select({ n: count }).from(systemLog).where(match(sql`kind`));
+    const pageQuery = db
+      .select({ ...logs, available: sql<number>`${diagnostic.id} is not null` })
       .from(systemLog)
-      .leftJoin(diagnostic, admin ? and(eq(diagnostic.id, systemLog.id),
-        sql`${diagnostic.at} > ${Date.now() - diagnosticLifetime}`) : sql`0`)
-      .where(and(match(sql`kind`),
-        search(sql`${summary} || ' ' || coalesce(operation || ' ' || reason || ' ' || environment || ' ' || release, '')`)))
+      .leftJoin(diagnostic, diagnosticJoin)
+      .where(filterWhere)
       .orderBy(desc(systemLog.occurredAt), desc(systemLog.id))
       .limit(size)
       .offset(offset);
+    const [[counted], rows] = await db.batch([countQuery, pageQuery]);
+    const totalCount = counted?.n ?? 0;
+    return rows.map((row) => ({ ...row, total: totalCount }));
   }
   if (section === "announcements") {
     const status = sql<string>`case when ended_at is not null then 'ended' when published_at is null then 'draft' when published_at > ${Date.now()} then 'scheduled' else 'published' end`;

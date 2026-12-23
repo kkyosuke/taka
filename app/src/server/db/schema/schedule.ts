@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -65,6 +66,7 @@ export const scheduleRevision = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.scheduleId, t.effectiveAt] }),
+    index("schedule_revision_board_idx").on(t.boardId, t.scheduleId, t.effectiveAt),
     foreignKey({
       columns: [t.boardId, t.scheduleId],
       foreignColumns: [schedule.boardId, schedule.id],

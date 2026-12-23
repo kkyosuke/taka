@@ -80,6 +80,7 @@ const files = {
   edge: "src/server/edge.ts",
   hayatePrompt: "src/server/tasks/hayate-prompt.ts",
   domainMigrate: "scripts/domain.ts",
+  adminRead: "src/server/admin/read.ts",
 };
 const cases = [
   ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
@@ -394,6 +395,39 @@ const cases = [
   ["reminder", 'return row?.assignedToOwner ? { taskId: taken.taskId, assignedToOwner: true as const } : taken;', 'return taken;', "push"],
   ["pushWorker", 'body: assignedToOwner === true', 'body: false', "push-sw"],
   ["reasons", 'if (t.assignedToOwner) return [', 'if (false) return [', "reasons"],
+  ["service", "sql`b.task_id = ${id}`", "sql`b.task_id = ${task.id}`", "query-performance"],
+  [
+    "service",
+    "AND b.task_id IN (SELECT id FROM task WHERE board_id = ${actor.boardId} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))",
+    "",
+    "query-performance",
+  ],
+  ["service", "sql`${taskEvent.kind} = 'reply'`", 'eq(taskEvent.kind, "reply")', "query-performance"],
+  ["queries", "readyCandidate(now, scope)", "readyCandidate(now)", "query-performance"],
+  [
+    "notices",
+    "AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE board_id = ${boardId} AND at >= ${from.getTime()} AND at <= ${now.getTime()})",
+    "",
+    "query-performance",
+  ],
+  [
+    "inbox",
+    "sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND e.kind = 'complete')`",
+    "sql`1 = 1`",
+    "query-performance",
+  ],
+  [
+    "health",
+    "sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`",
+    "sql`1 = 1`",
+    "query-performance",
+  ],
+  [
+    "adminRead",
+    ".orderBy(desc(systemLog.occurredAt), desc(systemLog.id))\n      .limit(size)",
+    ".orderBy(desc(systemLog.occurredAt), asc(systemLog.id))\n      .limit(size)",
+    "query-performance",
+  ],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

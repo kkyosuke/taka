@@ -29,6 +29,9 @@ function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
       key ? and(eq(task.id, key.taskId), eq(taskState.latestEventId, key.eventId)) : noAck(task.id, taskState.latestEventId, "stalled")))
     .orderBy(desc(taskState.stallAt), task.id).limit(key ? 1 : maxNotices);
   const reservation = alias(agent, "todo_reservation");
+  const noticeBlockerScope = key
+    ? sql`b.task_id = ${key.taskId}`
+    : sql`b.task_id = ${task.id} AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE board_id = ${boardId} AND at >= ${from.getTime()} AND at <= ${now.getTime()})`;
   const dependencies = db.select({
     taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
     scheduledAt: task.scheduledAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
@@ -43,7 +46,7 @@ function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
     .where(and(eq(dependencyNotice.boardId, boardId), eq(taskState.status, "pending"),
       isNull(task.ownerCompletedAt),
       gte(dependencyNotice.at, from), lte(dependencyNotice.at, now),
-      sql`NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL)`,
+      sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${noticeBlockerScope} AND pt.owner_completed_at IS NULL))`,
       // Withdrawn scheduled occurrences aren't visible in the task list.
       or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
       key ? and(eq(task.id, key.taskId), eq(dependencyNotice.eventId, key.eventId)) : noAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency")))

@@ -51,6 +51,9 @@ export const proposal = sqliteTable(
       .on(t.taskId)
       .where(sql`decision IS NULL`),
     index("work_proposal_history").on(t.taskId, t.createdAt),
+    index("work_proposal_decided_idx")
+      .on(t.taskId, sql`${t.decidedAt} DESC`)
+      .where(sql`${t.decidedAt} IS NOT NULL`),
   ],
 );
 
