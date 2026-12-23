@@ -22,7 +22,7 @@ const visible = or(
 const summary = {
   id: task.id,
   title: task.title,
-  status: sql<typeof taskState.$inferSelect.status>`CASE WHEN ${task.cancelledAt} IS NOT NULL THEN 'cancelled' WHEN ${task.ownerCompletedAt} IS NOT NULL THEN 'completed' ELSE ${taskState.status} END`,
+  status: sql<typeof taskState.$inferSelect.status>`CASE WHEN ${task.cancelledAt} IS NOT NULL THEN 'cancelled' WHEN ${task.ownerCompletedAt} IS NOT NULL THEN 'completed' ELSE ${taskState.status} END`.as("effective_status"),
   version: task.duplicateVersion,
 };
 
@@ -35,20 +35,36 @@ function lookup(db: TaskDatabase, actor: Actor, id: string) {
     .where(and(eq(task.boardId, actor.boardId), eq(task.id, id), visible));
 }
 
-export async function duplicateGroup(db: TaskDatabase, actor: Actor, id: string) {
-  if (!actor.userId) forbidden();
-  const [current] = await lookup(db, actor, id);
-  if (!current) missing();
-  const [representative] = current.duplicateOf
-    ? await lookup(db, actor, current.duplicateOf)
-    : [];
-  const members = await db
+function membersQuery(db: TaskDatabase, actor: Actor, id: string) {
+  return db
     .select(summary)
     .from(task)
     .innerJoin(taskState, eq(task.id, taskState.taskId))
     .leftJoin(taskCandidate, eq(task.id, taskCandidate.taskId))
     .where(and(eq(task.boardId, actor.boardId), eq(task.duplicateOf, id), visible))
     .orderBy(asc(task.createdAt), asc(task.id));
+}
+
+export function duplicateGroupQueries(
+  db: TaskDatabase,
+  actor: Actor,
+  id: string,
+  representativeId: string | null,
+) {
+  if (!actor.userId) forbidden();
+  return {
+    representative: representativeId ? lookup(db, actor, representativeId) : undefined,
+    members: membersQuery(db, actor, id),
+  };
+}
+
+export async function duplicateGroup(db: TaskDatabase, actor: Actor, id: string) {
+  if (!actor.userId) forbidden();
+  const [[current], members] = await db.batch([lookup(db, actor, id), membersQuery(db, actor, id)]);
+  if (!current) missing();
+  const [representative] = current.duplicateOf
+    ? await lookup(db, actor, current.duplicateOf)
+    : [];
   return {
     version: current.version,
     representativeId: current.duplicateOf,
@@ -65,10 +81,12 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
     bad("最新のまとめを確認してください。");
   const target = input.representativeId === null ? null : value(input.representativeId, 128);
   if (target === id) bad("同じタスクを代表にはできません。");
-  const [current] = await lookup(db, actor, id);
+  const [current, targetRow] = target
+    ? await db.batch([lookup(db, actor, id), lookup(db, actor, target)]).then(([a, b]) => [a[0], b[0]])
+    : [(await lookup(db, actor, id))[0], undefined];
   if (!current) missing();
   if (current.version !== version) conflict();
-  if (target && !(await lookup(db, actor, target)).length) missing();
+  if (target && !targetRow) missing();
   // The version predicate and the trigger are checked in one write. Linking
   // cannot race with an undo, moving another root, or linking another member.
   try {

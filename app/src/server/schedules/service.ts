@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
 import {
   ALL_WEEKDAYS_MASK,
@@ -38,11 +38,11 @@ type AssigneeOverride =
 const sweepPageSize = 16;
 
 // Only the internal daily job may look up a schedule without a board filter.
-async function histories(
+export function scheduleHistoriesQuery(
   db: TaskDatabase,
-  scope: { boardId: string; id?: string } | { before: Date; id: string },
+  scope: { boardId: string; id?: string } | { before: Date; id?: string; ids?: string[] },
 ) {
-  const rows = await db
+  return db
     .select({ createdBy: schedule.createdBy, revision: scheduleRevision })
     .from(schedule)
     .innerJoin(scheduleRevision, eq(schedule.id, scheduleRevision.scheduleId))
@@ -52,7 +52,10 @@ async function histories(
       and(
         isNull(userRestriction.userId),
         "before" in scope
-          ? and(eq(schedule.id, scope.id), lt(scheduleRevision.effectiveAt, scope.before))
+          ? and(
+              scope.ids ? inArray(schedule.id, scope.ids) : eq(schedule.id, scope.id!),
+              lt(scheduleRevision.effectiveAt, scope.before),
+            )
           : and(
               eq(schedule.boardId, scope.boardId),
               scope.id ? eq(schedule.id, scope.id) : undefined,
@@ -60,6 +63,11 @@ async function histories(
       ),
     )
     .orderBy(asc(schedule.createdAt), asc(scheduleRevision.effectiveAt));
+}
+
+type ScheduleHistoryRow = Awaited<ReturnType<typeof scheduleHistoriesQuery>>[number];
+
+function groupHistories(rows: ScheduleHistoryRow[]) {
   const groups = new Map<string, History>();
   for (const { createdBy, revision } of rows) {
     const history = groups.get(revision.scheduleId) ?? {
@@ -70,6 +78,13 @@ async function histories(
     groups.set(revision.scheduleId, history);
   }
   return groups;
+}
+
+async function histories(
+  db: TaskDatabase,
+  scope: { boardId: string; id?: string } | { before: Date; id?: string; ids?: string[] },
+) {
+  return groupHistories(await scheduleHistoriesQuery(db, scope));
 }
 function summary({ createdBy, revisions }: History, now: Date) {
   const r = revisions.at(-1)!;
@@ -101,18 +116,29 @@ function summary({ createdBy, revisions }: History, now: Date) {
     nextRunAt: nextRun(revisions, now),
   };
 }
+export function summarizeScheduleRows(
+  rows: ScheduleHistoryRow[],
+  enabled?: boolean,
+  now = new Date(),
+) {
+  const groups = groupHistories(rows);
+  return [...groups.values()]
+    .filter(
+      (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
+    )
+    .map((h) => summary(h, now));
+}
 export async function listSchedules(
   db: TaskDatabase,
   actor: Actor,
   enabled?: boolean,
   now = new Date(),
 ) {
-  const groups = await histories(db, { boardId: actor.boardId });
-  return [...groups.values()]
-    .filter(
-      (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
-    )
-    .map((h) => summary(h, now));
+  return summarizeScheduleRows(
+    await scheduleHistoriesQuery(db, { boardId: actor.boardId }),
+    enabled,
+    now,
+  );
 }
 
 function children(
@@ -329,6 +355,7 @@ export async function saveSchedule(
   input: ScheduleChange,
   now = new Date(),
   ownerTarget?: string | AssigneeOverride,
+  preloaded?: History,
 ) {
   if (!actor.agentId && !ownerTarget) forbidden();
   const { boardId } = actor;
@@ -340,7 +367,7 @@ export async function saveSchedule(
   const id = edit ? input.schedule_id : randomUUID();
   const initialChangedBy = actor.agentId ?? override!.changedBy;
   const history = edit
-    ? (await histories(db, { boardId, id })).get(id)
+    ? (preloaded ?? (await histories(db, { boardId, id })).get(id))
     : { createdBy: initialChangedBy, revisions: [] };
   if (!history) missing();
   const prior = history.revisions.at(-1);
@@ -398,12 +425,14 @@ export async function saveSchedule(
   if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)
     bad("自分担当の定期タスクでは子タスクの実行順は設定できません。");
   if (input.workflow) {
-    for (const prerequisite of new Set(input.workflow.depends_on)) {
-      const [found] = await db.select({id:task.id}).from(task).where(and(
-        eq(task.id,prerequisite),eq(task.boardId,boardId),isNull(task.scheduleId),
+    const prerequisites = [...new Set(input.workflow.depends_on)];
+    if (prerequisites.length) {
+      const found = await db.select({ id: task.id }).from(task).where(and(
+        inArray(task.id, prerequisites), eq(task.boardId, boardId), isNull(task.scheduleId),
         isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),
       ));
-      if (!found) bad("同じボードの中止されていない通常の親タスクを指定してください。");
+      if (found.length !== prerequisites.length)
+        bad("同じボードの中止されていない通常の親タスクを指定してください。");
     }
   }
   const rule = input.rule;
@@ -529,11 +558,14 @@ export async function generateDay(
     .orderBy(asc(schedule.id))
     .limit(sweepPageSize + 1);
   const items = page.slice(0, sweepPageSize);
+  const preloaded = items.length
+    ? await histories(db, { before, ids: items.map((item) => item.id) })
+    : new Map<string, History>();
   let written = 0;
   let failed = 0;
   for (const { id } of items) {
     try {
-      const history = (await histories(db, { before, id })).get(id);
+      const history = preloaded.get(id);
       if (!history) continue;
       const [first, ...rest] = children(db, history, start, end, now, true);
       if (first) {
@@ -598,7 +630,7 @@ export async function manageSchedule(
       const id = prior.assigneeAgentId ?? current.createdBy;
       target = { assigneeKind: "agent", assigneeAgentId: id, changedBy: prior.changedBy };
     }
-    return saveSchedule(db, actor, input, now, target);
+    return saveSchedule(db, actor, input, now, target, current);
   }
   if (assignee === "owner") {
     const sentinel = await ensureOwnerAgent(db, actor.boardId);

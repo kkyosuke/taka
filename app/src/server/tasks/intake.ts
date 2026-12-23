@@ -26,34 +26,51 @@ function unassignedIntake(boardId: string) {
 
 export async function listIntake(db: TaskDatabase, actor: Actor, after?: string) {
   const permission = triager(db, actor);
-  if (!(await permission).length) forbidden();
-  const cursor = after ? await db.select({ id: task.id, createdAt: task.createdAt }).from(task)
-    .where(and(eq(task.boardId, actor.boardId), eq(task.intake, true), eq(task.id, after))) : [];
-  if (after && !cursor.length) missing();
-  const previous = cursor[0];
-  const [rows, candidates, projects] = await Promise.all([
-    db.select({
-      id: task.id,
-      title: task.title,
-      description: task.description,
-      projectId: task.projectId,
-      quickProjectOpen: sql<boolean>`(${task.quickRequest} = 1 AND ${task.quickProjectLocked} = 0 AND ${task.projectId} IS NULL)`.mapWith(Boolean),
-      dependencyIds: task.dependencyIds,
-      priority: task.priority,
-      dueOn: task.dueOn,
-      assignmentVersion: task.assignmentVersion,
-      requestVersion: sql<number>`${task.requestUpdatedAt}`,
-    }).from(task).where(and(
-      unassignedIntake(actor.boardId), exists(permission),
-      previous ? or(gt(task.createdAt, previous.createdAt), and(eq(task.createdAt, previous.createdAt), gt(task.id, previous.id))) : undefined,
-    )).orderBy(asc(task.createdAt), asc(task.id)).limit(31),
-    db.select({ id: agent.id, name: agent.name }).from(agent)
-      .where(and(eq(agent.boardId, actor.boardId), isNull(agent.disabledAt),
-        ne(agent.id, actor.agentId!), exists(permission)))
-      .orderBy(asc(agent.name), asc(agent.id)),
-    db.select({ id: project.id, name: project.name }).from(project)
-      .where(and(eq(project.boardId, actor.boardId), isNull(project.archivedAt), exists(permission)))
-      .orderBy(asc(project.name), asc(project.id)),
+  const candidatesQuery = db.select({ id: agent.id, name: agent.name }).from(agent)
+    .where(and(eq(agent.boardId, actor.boardId), isNull(agent.disabledAt),
+      ne(agent.id, actor.agentId!), exists(permission)))
+    .orderBy(asc(agent.name), asc(agent.id));
+  const projectsQuery = db.select({ id: project.id, name: project.name }).from(project)
+    .where(and(eq(project.boardId, actor.boardId), isNull(project.archivedAt), exists(permission)))
+    .orderBy(asc(project.name), asc(project.id));
+  const rowsQuery = (previous?: { id: string; createdAt: Date }) => db.select({
+    id: task.id,
+    title: task.title,
+    description: task.description,
+    projectId: task.projectId,
+    quickProjectOpen: sql<boolean>`(${task.quickRequest} = 1 AND ${task.quickProjectLocked} = 0 AND ${task.projectId} IS NULL)`.mapWith(Boolean).as("quick_project_open"),
+    dependencyIds: task.dependencyIds,
+    priority: task.priority,
+    dueOn: task.dueOn,
+    assignmentVersion: task.assignmentVersion,
+    requestVersion: sql<number>`${task.requestUpdatedAt}`.as("request_version"),
+  }).from(task).where(and(
+    unassignedIntake(actor.boardId), exists(permission),
+    previous ? or(gt(task.createdAt, previous.createdAt), and(eq(task.createdAt, previous.createdAt), gt(task.id, previous.id))) : undefined,
+  )).orderBy(asc(task.createdAt), asc(task.id)).limit(31);
+
+  if (!after) {
+    const [allowed, rows, candidates, projects] = await db.batch([
+      permission,
+      rowsQuery(),
+      candidatesQuery,
+      projectsQuery,
+    ]);
+    if (!allowed.length) forbidden();
+    return { requests: rows.slice(0, 30), candidates, projects, nextCursor: rows.length > 30 ? rows[29].id : null };
+  }
+
+  const [allowed, cursor] = await db.batch([
+    permission,
+    db.select({ id: task.id, createdAt: task.createdAt }).from(task)
+      .where(and(eq(task.boardId, actor.boardId), eq(task.intake, true), eq(task.id, after))),
+  ]);
+  if (!allowed.length) forbidden();
+  if (!cursor.length) missing();
+  const [rows, candidates, projects] = await db.batch([
+    rowsQuery(cursor[0]),
+    candidatesQuery,
+    projectsQuery,
   ]);
   return { requests: rows.slice(0, 30), candidates, projects, nextCursor: rows.length > 30 ? rows[29].id : null };
 }
@@ -87,13 +104,19 @@ export async function routeIntake(db: TaskDatabase, actor: Actor, id: string, in
       .where(and(eq(evidenceTask.id, evidenceId), eq(evidenceTask.boardId, actor.boardId),
         eq(evidenceTask.projectId, projectId), eq(taskState.status, "completed")))
     : undefined;
-  // Scope probes never distinguish another board's IDs from nonexistent IDs.
-  if (eligible && !(await eligible).length) missing();
-  if (targetProject && !(await targetProject).length) missing();
-  if (evidence && !(await evidence).length) missing();
-  const [local] = await db.select({ id: task.id }).from(task)
+  const localQuery = db.select({ id: task.id }).from(task)
     .where(and(eq(task.id, id), eq(task.boardId, actor.boardId)));
-  if (!local) missing();
+  // Scope probes never distinguish another board's IDs from nonexistent IDs.
+  const checks = [
+    ...(eligible ? [eligible] : []),
+    ...(targetProject ? [targetProject] : []),
+    ...(evidence ? [evidence] : []),
+    localQuery,
+  ];
+  const checked = checks.length === 1
+    ? [await checks[0]!]
+    : await db.batch(checks as [typeof localQuery, ...typeof localQuery[]]);
+  if (checked.some((rows) => !rows.length)) missing();
   const [saved] = await db.update(task).set({
     hayateUntil: null,
     ...(target ? { assignedAgentId: target, intakeRoutingReason: reason } : {}),

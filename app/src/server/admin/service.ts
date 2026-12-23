@@ -67,10 +67,12 @@ export async function identify(
   bootstrap = "",
 ): Promise<Staff | undefined> {
   const [account] = await db
-    .select({ name: people.name, email: people.email })
+    .select({ name: people.name, email: people.email, role: operator.role })
     .from(people)
+    .leftJoin(operator, eq(operator.userId, people.id))
     .where(and(eq(people.id, id), eligible(id)));
   if (!account) return;
+  if (account.role) return { id, name: account.name || "運営者", role: account.role };
   const lookup = async () => {
     const [row] = await db
       .select({ role: operator.role })
@@ -78,8 +80,6 @@ export async function identify(
       .where(eq(operator.userId, id));
     if (row) return { id, name: account.name || "運営者", role: row.role };
   };
-  const existing = await lookup();
-  if (existing) return existing;
   if (
     !bootstrap
       .split(",")

@@ -43,22 +43,40 @@ export async function decideFollowup(db: TaskDatabase, actor: Actor, sourceId: s
   return existing;
 }
 
-export async function followupDetail(db: TaskDatabase, actor: Actor, taskId: string, sourceStatus: string) {
+export function followupDetailQueries(db: TaskDatabase, actor: Actor, taskId: string) {
   if (!actor.userId) forbidden();
-  const entries = await db.select({
-    id: proposal.id, title: proposal.title, description: proposal.description, reason: proposal.reason,
-    agentName: agent.name, decision: proposal.decision, decidedAt: proposal.decidedAt,
-    createdTaskId: proposal.createdTaskId, agentDisabledAt: agent.disabledAt,
-  }).from(proposal).innerJoin(agent, eq(agent.id, proposal.agentId))
-    .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.sourceId, taskId)))
-    .orderBy(desc(proposal.createdAt), desc(proposal.id));
-  const [origin] = await db.select({ id: task.id, title: task.title }).from(proposal)
-    .innerJoin(task, and(eq(task.id, proposal.sourceId), eq(task.boardId, proposal.boardId)))
-    .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.createdTaskId, taskId)));
+  return {
+    entries: db.select({
+      id: proposal.id, title: proposal.title, description: proposal.description, reason: proposal.reason,
+      agentName: agent.name, decision: proposal.decision, decidedAt: proposal.decidedAt,
+      createdTaskId: proposal.createdTaskId, agentDisabledAt: agent.disabledAt,
+    }).from(proposal).innerJoin(agent, eq(agent.id, proposal.agentId))
+      .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.sourceId, taskId)))
+      .orderBy(desc(proposal.createdAt), desc(proposal.id)),
+    origin: db.select({ id: task.id, title: task.title }).from(proposal)
+      .innerJoin(task, and(eq(task.id, proposal.sourceId), eq(task.boardId, proposal.boardId)))
+      .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.createdTaskId, taskId))),
+  };
+}
+
+type FollowupEntryRow = Awaited<ReturnType<typeof followupDetailQueries>["entries"]>[number];
+type FollowupOriginRow = Awaited<ReturnType<typeof followupDetailQueries>["origin"]>[number];
+
+export function formatFollowupDetail(
+  entries: FollowupEntryRow[],
+  origin: FollowupOriginRow | undefined,
+  sourceStatus: string,
+) {
   return {
     followupProposals: entries.map(({ agentDisabledAt, ...entry }) => ({
       ...entry, canApprove: !entry.decision && !agentDisabledAt && sourceStatus !== "cancelled",
     })),
     followupSource: origin ?? null,
   };
+}
+
+export async function followupDetail(db: TaskDatabase, actor: Actor, taskId: string, sourceStatus: string) {
+  const queries = followupDetailQueries(db, actor, taskId);
+  const [entries, [origin]] = await db.batch([queries.entries, queries.origin]);
+  return formatFollowupDetail(entries, origin, sourceStatus);
 }

@@ -98,15 +98,13 @@ function access(db: TaskDatabase, actor: Actor, projectId?: string) {
   return { allowed, validProject, writable: agentId ? active(true) : sql`1` };
 }
 
-export async function listInstructionSummary(db: TaskDatabase, actor: Actor, input: Input) {
-  const parsed = instructionSummaryScope.safeParse(input);
-  if (!parsed.success) bad();
-  const { project_id } = parsed.data;
+export function instructionSummaryQueries(db: TaskDatabase, actor: Actor, project_id?: string) {
   const { allowed, validProject } = access(db, actor, project_id);
   const latestPerHook = (projectId?: string) => db.select({
     hook: revision.hook,
     version: revision.version,
     configured: sql<number>`CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END`.as("configured"),
+    instructions: revision.instructions,
   }).from(revision).where(and(
     eq(revision.boardId, actor.boardId),
     projectId ? eq(revision.projectId, projectId) : isNull(revision.projectId),
@@ -119,9 +117,19 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
       ? sql<string>`coalesce((${currentText(db, actor.boardId, project_id, "on_claim")}), '')`.as("project_text")
       : sql<string>`''`.as("project_text"),
   }).from(board).where(allowed);
-  const [state, boardRows, projectRows] = project_id
-    ? await db.batch([stateQuery, latestPerHook(), latestPerHook(project_id)])
-    : [...await db.batch([stateQuery, latestPerHook()]), [] as { hook: string; version: number; configured: number }[]];
+  return {
+    state: stateQuery,
+    boardRows: latestPerHook(),
+    projectRows: project_id ? latestPerHook(project_id) : undefined,
+  };
+}
+
+export function formatInstructionSummary(
+  state: { version: number; found: number; projectText: string }[],
+  boardRows: { hook: string; version: number; configured: number; instructions: string }[],
+  projectRows: { hook: string; version: number; configured: number; instructions: string }[],
+  project_id?: string,
+) {
   if (!state[0]) forbidden();
   if (!state[0].found) missing();
   const boardMap = new Map(boardRows.map((row) => [row.hook, row]));
@@ -132,6 +140,10 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
     hooks: instructionHookMeta.map((meta) => {
       const boardRow = boardMap.get(meta.id);
       const projectRow = projectMap.get(meta.id);
+      const boardText = boardRow?.instructions ?? "";
+      const projectText = project_id && meta.projectSupported
+        ? (meta.id === "on_claim" ? state[0].projectText : (projectRow?.instructions ?? ""))
+        : "";
       const projectConfigured = Boolean(
         project_id && meta.projectSupported &&
         (meta.id === "on_claim" ? state[0].projectText.length > 0 : Boolean(projectRow?.configured)),
@@ -141,31 +153,58 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
         project_supported: meta.projectSupported,
         board_configured: Boolean(boardRow?.configured),
         board_version: boardRow?.version ?? 0,
+        board_instructions: boardText,
         ...(project_id ? {
           project_configured: projectConfigured,
           project_version: meta.projectSupported ? (projectRow?.version ?? 0) : 0,
+          project_instructions: projectText,
         } : {}),
       };
     }),
   };
 }
 
-export async function getInstructions(db: TaskDatabase, actor: Actor, input: Input) {
-  const parsed = instructionScope.safeParse(input);
+export async function listInstructionSummary(db: TaskDatabase, actor: Actor, input: Input) {
+  const parsed = instructionSummaryScope.safeParse(input);
   if (!parsed.success) bad();
-  const { project_id, hook = defaultInstructionHook } = parsed.data;
+  const { project_id } = parsed.data;
+  const queries = instructionSummaryQueries(db, actor, project_id);
+  const [state, boardRows, projectRows] = queries.projectRows
+    ? await db.batch([queries.state, queries.boardRows, queries.projectRows])
+    : [...await db.batch([queries.state, queries.boardRows]), [] as Awaited<typeof queries.boardRows>];
+  const full = formatInstructionSummary(state, boardRows, projectRows, project_id);
+  return {
+    version: full.version,
+    ...(project_id ? { project_id } : {}),
+    hooks: full.hooks.map(({ board_instructions: _b, project_instructions: _p, ...item }) => item),
+  };
+}
+
+export function instructionReadQuery(
+  db: TaskDatabase,
+  actor: Actor,
+  project_id: string | undefined,
+  hook: InstructionHook = defaultInstructionHook,
+) {
   const { allowed, validProject, writable } = access(db, actor, project_id);
   const latest = (id?: string) => currentText(db, actor.boardId, id, hook);
   // One snapshot for both texts, permissions and the optimistic write version.
-  const [row] = await db.select({
-    version: sql<number>`(${instructionVersion(db, actor.boardId)})`,
-    instructions: sql<string>`coalesce((${latest(project_id)}), '')`,
-    can_update: sql<number>`${writable}`,
+  return db.select({
+    version: sql<number>`(${instructionVersion(db, actor.boardId)})`.as("version"),
+    instructions: sql<string>`coalesce((${latest(project_id)}), '')`.as("instructions"),
+    can_update: sql<number>`${writable}`.as("can_update"),
     ...(project_id ? {
-      board_instructions: sql<string>`coalesce((${latest()}), '')`,
-      found: sql<number>`${validProject}`,
+      board_instructions: sql<string>`coalesce((${latest()}), '')`.as("board_instructions"),
+      found: sql<number>`${validProject}`.as("found"),
     } : {}),
   }).from(board).where(allowed);
+}
+
+export function formatInstructionRead(
+  row: { version: number; instructions: string; can_update: number; board_instructions?: string; found?: number } | undefined,
+  hook: InstructionHook,
+  project_id?: string,
+) {
   if (!row) forbidden();
   if (project_id && !row.found) missing();
   return {
@@ -173,6 +212,14 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
     version: row.version, instructions: row.instructions, can_update: !!row.can_update,
     ...(project_id ? { project_id, board_instructions: row.board_instructions } : {}),
   };
+}
+
+export async function getInstructions(db: TaskDatabase, actor: Actor, input: Input) {
+  const parsed = instructionScope.safeParse(input);
+  if (!parsed.success) bad();
+  const { project_id, hook = defaultInstructionHook } = parsed.data;
+  const [row] = await instructionReadQuery(db, actor, project_id, hook);
+  return formatInstructionRead(row, hook, project_id);
 }
 
 export async function resolveHookInstructions(
@@ -246,9 +293,14 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
   if (!parsed.success) bad();
   const { project_id, version, changes } = parsed.data;
   const stale = () => new TaskError(409, "ルールが更新されました。最新版を確認してください。");
+  const queries = changes.map((change) => instructionReadQuery(db, actor, project_id, change.hook));
+  const results = queries.length === 1
+    ? [await queries[0]!]
+    : await db.batch(queries as [typeof queries[0], ...typeof queries[0][]]);
   const changed: typeof changes = [];
-  for (const change of changes) {
-    const current = await getInstructions(db, actor, { project_id, hook: change.hook });
+  for (let i = 0; i < changes.length; i++) {
+    const change = changes[i]!;
+    const current = formatInstructionRead(results[i]![0], change.hook, project_id);
     if (!current.can_update) forbidden();
     if (current.version !== version) throw stale();
     if (current.instructions !== change.instructions) changed.push(change);

@@ -35,10 +35,14 @@ export function imageMarks(raw: string | null) {
 const metadata = { deleteOnly:files.deleteOnly, annotations:files.annotations, id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
 const validAttachmentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
-  const [row] = await db.select({ id: task.id }).from(task).where(
+function verifyTaskQuery(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
+  return db.select({ id: task.id }).from(task).where(
     and(eq(task.boardId, actor.boardId), eq(task.id, taskId), access(actor, taskId, version)),
   );
+}
+
+async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
+  const [row] = await verifyTaskQuery(db, actor, taskId, version);
   if (!row) missing();
 }
 
@@ -62,14 +66,20 @@ export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: str
 }
 
 export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null, artifactsOnly = false) {
-  await verifyTask(db, actor, taskId);
-  if (cursor !== null && !validAttachmentId.test(cursor)) bad();
+  if (cursor !== null && !validAttachmentId.test(cursor)) {
+    await verifyTask(db, actor, taskId);
+    bad();
+  }
   const after = !cursor ? undefined : !artifactsOnly ? lt(files.id, cursor)
     : sql`(${files.submittedAt}, ${files.id}) < (SELECT submitted_at,id FROM task_attachment
         WHERE id=${cursor} AND board_id=${actor.boardId} AND task_id=${taskId})`;
-  const results = await db.select(metadata).from(files).where(
-    and(scope(actor, taskId), artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
-  ).orderBy(...(artifactsOnly ? [desc(files.submittedAt)] : []), desc(files.id)).limit(pageSize + 1);
+  const [[taskRow], results] = await db.batch([
+    verifyTaskQuery(db, actor, taskId),
+    db.select(metadata).from(files).where(
+      and(scope(actor, taskId), artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
+    ).orderBy(...(artifactsOnly ? [desc(files.submittedAt)] : []), desc(files.id)).limit(pageSize + 1),
+  ]);
+  if (!taskRow) missing();
   const attachments = results.slice(0, pageSize);
   return { attachments, cursor: results.length > pageSize ? attachments.at(-1)!.id : null };
 }

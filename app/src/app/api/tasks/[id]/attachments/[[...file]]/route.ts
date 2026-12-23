@@ -1,7 +1,7 @@
 import { getAttachmentBucket } from "@/lib/runtime";
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { accepted, consentRequired } from "@/server/legal";
-import { resolveActor } from "@/server/tasks/identity";
+import { consentRequired } from "@/server/legal";
+import { resolveSessionAccess } from "@/server/tasks/identity";
 import { forbidden, missing, parseBody, TaskError } from "@/server/tasks/validation";
 import { previewHeaders } from "@/server/attachments/content";
 import { deleteAttachment, listAttachments, readAttachment, saveAttachment, shareAttachment } from "@/server/attachments/service";
@@ -22,8 +22,9 @@ async function handle(request: Request, context: Context) {
     const session = await getSession();
     if (!session) return json({ error: "認証が必要です。" }, 401);
     const db = getTaskDatabase();
-    if (!(await accepted(db, { userId: session.user.id }))) return consentRequired();
-    const actor = await resolveActor(db, null, async () => session.user.id);
+    const access = await resolveSessionAccess(db, session.user.id);
+    if (!access.accepted) return consentRequired();
+    const { actor } = access;
     const { id, file = [] } = await context.params;
 
     if (file.length === 0 && request.method === "GET")

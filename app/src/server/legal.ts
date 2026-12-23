@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { TaskDatabase } from "./db/queries.ts";
-import { board } from "./db/schema/board.ts";
+import { agent, board } from "./db/schema/board.ts";
 import {
   legalAcceptance as a,
   legalDocument as d,
@@ -19,18 +19,24 @@ export type Kind = (typeof legalKinds)[number];
 const current = sql`${d.version}=(select max(v.version) from legal_document v where v.kind=${d.kind})`;
 
 // Query the published versions on every request, including requests with existing AI credentials.
-export async function accepted(
+export function acceptedQuery(
   db: TaskDatabase,
-  owner: { userId: string } | { boardId: string },
+  owner: { userId: string } | { boardId: string } | { agentId: string },
 ) {
   const userId =
     "userId" in owner
       ? owner.userId
-      : db
-          .select({ id: board.ownerId })
-          .from(board)
-          .where(eq(board.id, owner.boardId));
-  const rows = await db
+      : "boardId" in owner
+        ? db
+            .select({ id: board.ownerId })
+            .from(board)
+            .where(eq(board.id, owner.boardId))
+        : db
+            .select({ id: board.ownerId })
+            .from(agent)
+            .innerJoin(board, eq(board.id, agent.boardId))
+            .where(eq(agent.id, owner.agentId));
+  return db
     .select({ kind: d.kind })
     .from(d)
     .innerJoin(
@@ -38,7 +44,17 @@ export async function accepted(
       and(eq(a.kind, d.kind), eq(a.version, d.version), eq(a.userId, userId)),
     )
     .where(current);
+}
+
+export function isAccepted(rows: { kind: string }[]) {
   return rows.length === legalKinds.length;
+}
+
+export async function accepted(
+  db: TaskDatabase,
+  owner: { userId: string } | { boardId: string } | { agentId: string },
+) {
+  return isAccepted(await acceptedQuery(db, owner));
 }
 
 export async function consentStatus(db: TaskDatabase, userId: string) {
@@ -75,12 +91,16 @@ export async function consentStatus(db: TaskDatabase, userId: string) {
   return rows;
 }
 
-export async function consentHistory(db: TaskDatabase, userId: string) {
+export function consentHistoryQuery(db: TaskDatabase, userId: string) {
   return db
     .select({ kind: a.kind, version: a.version, acceptedAt: a.acceptedAt })
     .from(a)
     .where(eq(a.userId, userId))
     .orderBy(desc(a.acceptedAt), desc(a.kind));
+}
+
+export async function consentHistory(db: TaskDatabase, userId: string) {
+  return consentHistoryQuery(db, userId);
 }
 
 export async function accept(db: TaskDatabase, userId: string, input: Input) {

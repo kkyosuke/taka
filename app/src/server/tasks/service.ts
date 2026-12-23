@@ -27,9 +27,11 @@ import { attachmentScope } from "../attachments/access.ts";
 import type { AttachmentBucket } from "../attachments/storage.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
-import { listSchedules } from "../schedules/service.ts";
-import { workDetail } from "./collaboration.ts";
+import { scheduleHistoriesQuery, summarizeScheduleRows } from "../schedules/service.ts";
+import { workDetailQueries } from "./collaboration.ts";
 import { readyPrerequisites } from "./dependency-readiness.ts";
+import { duplicateGroupQueries } from "./duplicates.ts";
+import { followupDetailQueries, formatFollowupDetail } from "./followups.ts";
 import { pendingProposal, isStalled, resumeOverdue } from "./activity.ts";
 export { isStalled } from "./activity.ts";
 import { taskFilters } from "./filters.ts";
@@ -38,7 +40,7 @@ import { projectInstructionVersion } from "./instructions.ts";
 import { ownPendingReply } from "./inbox.ts";
 import { ensureOwnerAgent } from "./owner-agent.ts";
 import { questionFields, replyFields } from "./questions.ts";
-import { listTodoNotices } from "./todo-notices.ts";
+import { formatTodoNotices, todoNoticeQueries } from "./todo-notices.ts";
 import {
   artifact,
   bad,
@@ -61,12 +63,14 @@ const effectiveUpdatedAt = sql<Date>`CASE
   ELSE ${taskState.updatedAt}
 END`.mapWith(task.createdAt);
 
-export async function listTasks(
+export function listTasksQuery(
   db: TaskDatabase,
   actor: Actor,
   params: URLSearchParams,
   id?: string,
   includeBoardCompletion = false,
+  includeDetailExtras = false,
+  now = new Date(),
 ) {
   const { assigned, mine, awaiting, status, claimable, priority, parentId, assignee, tag, search } =
     taskFilters(params, actor);
@@ -81,11 +85,11 @@ export async function listTasks(
         )
       : undefined,
   );
-  const eligible = readyCandidate(new Date(), candidateScope);
+  const eligible = readyCandidate(now, candidateScope);
   const blockerScope = id
     ? sql`b.task_id = ${id}`
     : sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE board_id = ${actor.boardId} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`;
-  const items = await db
+  return db
     .select({
       id: task.id,
       priority: task.priority,
@@ -98,15 +102,15 @@ export async function listTasks(
         string[]
       >`CASE WHEN ${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL THEN '[]' ELSE (SELECT json_group_array(b.prerequisite) FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${blockerScope} AND pt.owner_completed_at IS NULL) END`.mapWith(
         JSON.parse,
-      ),
+      ).as("blocked_by"),
       childIds: sql<
         string[]
       >`(SELECT json_group_array(c.id) FROM task c WHERE c.parent_id=${task.id})`.mapWith(
         JSON.parse,
-      ),
+      ).as("child_ids"),
       retryId: sql<
         string | null
-      >`(SELECT r.id FROM task r WHERE r.retry_of=${task.id})`,
+      >`(SELECT r.id FROM task r WHERE r.retry_of=${task.id})`.as("retry_id"),
       title: task.title,
       description: task.description,
       structuredBrief: task.structuredBrief,
@@ -121,32 +125,32 @@ export async function listTasks(
       scheduleId: task.scheduleId,
       scheduledAt: task.scheduledAt,
       projectId: task.projectId,
-      projectName: project.name,
-      status: effectiveStatus,
+      projectName: sql<string | null>`${project.name}`.as("project_name"),
+      status: sql<(typeof statuses)[number]>`${effectiveStatus}`.as("effective_status"),
       version: taskState.version,
       paused: taskState.paused,
       controlKind: taskState.controlKind,
       stallAt: taskState.stallAt,
-      pendingProposal,
+      pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
       ...(actor.userId ? {
         hayateDecision: task.hayateDecision,
         hayate: sql<"classifying" | "manual" | null>`CASE WHEN ${task.hayateUntil} IS NOT NULL AND ${taskState.status} = 'pending'
-          AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${Date.now()} THEN 'classifying' ELSE 'manual' END END`,
-        pendingFollowup: sql<number>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean),
-        artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL)`,
+          AND ${task.assignedAgentId} IS NULL THEN CASE WHEN ${task.hayateUntil} > ${now.getTime()} THEN 'classifying' ELSE 'manual' END END`.as("hayate_state"),
+        pendingFollowup: sql<boolean>`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id=${task.id} AND f.decision IS NULL)`.mapWith(Boolean).as("pending_followup"),
+        artifactCount: sql<number>`(SELECT count(*) FROM task_attachment f WHERE f.task_id=${task.id} AND f.board_id=${task.boardId} AND f.submitted_by IS NOT NULL)`.as("artifact_count"),
       } : {}),
-      updatedAt: effectiveUpdatedAt,
+      updatedAt: sql<Date>`${effectiveUpdatedAt}`.mapWith(task.createdAt).as("effective_updated_at"),
       agentId: taskState.assigneeId,
       assignedToOwner: task.assignedToOwner,
       ownerCompletedAt: task.ownerCompletedAt,
       ownerCompletionNote: task.ownerCompletionNote,
-      assignedAgentId: sql<string | null>`CASE WHEN ${effectiveStatus} = 'pending' AND ${task.assignedToOwner} = 0 THEN ${task.assignedAgentId} END`,
-      assignedAgentName: sql<string | null>`CASE WHEN ${effectiveStatus} = 'pending' AND ${task.assignedToOwner} = 0 THEN ${reservedAgent.name} END`,
+      assignedAgentId: sql<string | null>`CASE WHEN ${effectiveStatus} = 'pending' AND ${task.assignedToOwner} = 0 THEN ${task.assignedAgentId} END`.as("assigned_agent_id"),
+      assignedAgentName: sql<string | null>`CASE WHEN ${effectiveStatus} = 'pending' AND ${task.assignedToOwner} = 0 THEN ${reservedAgent.name} END`.as("assigned_agent_name"),
       assignmentVersion: task.assignmentVersion,
-      agentName: agent.name,
+      agentName: sql<string | null>`${agent.name}`.as("agent_name"),
       latestKind: taskState.latestKind,
       latestEventId: taskState.latestEventId,
-      message: sql<string | null>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NOT NULL THEN coalesce(${task.ownerCompletionNote}, '完了しました') ELSE ${taskEvent.body} END`,
+      message: sql<string | null>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NOT NULL THEN coalesce(${task.ownerCompletionNote}, '完了しました') ELSE ${taskEvent.body} END`.as("latest_message"),
       structuredReport: taskEvent.structuredReport,
       replyOptions: taskEvent.replyOptions,
       questionType: taskEvent.questionType,
@@ -159,10 +163,17 @@ export async function listTasks(
             flowStep: task.flowStep,
             // Use the revision that generated this occurrence, even after a plan edit.
             runWorkflow: sql<string | null>`(SELECT r.workflow FROM schedule_revision r
-              WHERE r.schedule_id=${task.scheduleId} AND r.effective_at=${task.revisionAt})`.mapWith(JSON.parse),
-            number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`,
+              WHERE r.schedule_id=${task.scheduleId} AND r.effective_at=${task.revisionAt})`.mapWith(JSON.parse).as("run_workflow"),
+            number: sql<number | null>`(SELECT ${taskNumber.number} FROM ${taskNumber} WHERE ${taskNumber.taskId} = ${task.id} AND ${taskNumber.boardId} = ${task.boardId})`.as("task_number"),
             // The terminal event, not task creation, edits, or state timestamps.
-            completedAt: sql<Date | null>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NOT NULL THEN ${task.ownerCompletedAt} WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt),
+            completedAt: sql<Date | null>`CASE WHEN ${task.cancelledAt} IS NULL AND ${task.ownerCompletedAt} IS NOT NULL THEN ${task.ownerCompletedAt} WHEN ${taskEvent.kind} = 'complete' THEN ${taskEvent.occurredAt} END`.mapWith(taskEvent.occurredAt).as("completed_at"),
+          }
+        : {}),
+      ...(includeDetailExtras
+        ? {
+            projectDefaults: project.defaults,
+            duplicateOf: task.duplicateOf,
+            duplicateVersion: task.duplicateVersion,
           }
         : {}),
     })
@@ -212,7 +223,11 @@ export async function listTasks(
       desc(effectiveUpdatedAt),
       asc(task.id),
     );
-  const now = new Date();
+}
+
+type ListedTaskRow = Awaited<ReturnType<typeof listTasksQuery>>[number];
+
+export function hydrateListedTasks<T extends ListedTaskRow>(items: T[], actor: Actor, now = new Date()) {
   const today = jstDate(now);
   return items.map((item) => ({
     ...item,
@@ -233,9 +248,39 @@ export async function listTasks(
   }));
 }
 
+export async function listTasks(
+  db: TaskDatabase,
+  actor: Actor,
+  params: URLSearchParams,
+  id?: string,
+  includeBoardCompletion = false,
+) {
+  const now = new Date();
+  const items = await listTasksQuery(db, actor, params, id, includeBoardCompletion, false, now);
+  return hydrateListedTasks(items, actor, now);
+}
 
+export async function taskLatestKind(db: TaskDatabase, actor: Actor, id: string) {
+  const [row] = await db
+    .select({ latestKind: taskState.latestKind })
+    .from(taskState)
+    .innerJoin(task, eq(task.id, taskState.taskId))
+    .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+    .where(and(
+      eq(task.boardId, actor.boardId),
+      eq(task.id, id),
+      or(
+        ne(taskState.status, "pending"),
+        isNotNull(task.ownerCompletedAt),
+        sql`${taskCandidate.taskId} IS NOT NULL`,
+      ),
+    ))
+    .limit(1);
+  if (!row) missing();
+  return row;
+}
 
-export async function detail(db: TaskDatabase, actor: Actor, id: string) {
+async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
   if (actor.agentId && /^#[1-9][0-9]*$/.test(id)) {
     const number = Number(id.slice(1));
     if (!Number.isSafeInteger(number)) bad();
@@ -244,17 +289,20 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     if (!found) missing();
     id = found.id;
   }
-  const [item] = await listTasks(db, actor, new URLSearchParams(), id);
-  if (!item) missing();
+  const now = new Date();
+  const [raw] = await listTasksQuery(db, actor, new URLSearchParams(), id, false, true, now);
+  if (!raw) missing();
+  const { projectDefaults: defaults, duplicateOf, duplicateVersion, ...baseRow } = raw;
+  const [item] = hydrateListedTasks([baseRow as ListedTaskRow], actor, now);
   // A concurrent event belongs to the next version, not this snapshot.
   // Use the same live sharing and assignment checks as get_attachment.
-  const history = await db
+  const historyQuery = db
     .select({
       event: taskEvent,
-      formerAgentName: agent.name,
-      attachmentId: taskAttachment.id,
-      name: taskAttachment.name,
-      submittedAt: taskAttachment.submittedAt,
+      formerAgentName: sql<string | null>`${agent.name}`.as("former_agent_name"),
+      attachmentId: sql<string | null>`${taskAttachment.id}`.as("attachment_id"),
+      name: sql<string | null>`${taskAttachment.name}`.as("attachment_name"),
+      submittedAt: sql`${taskAttachment.submittedAt}`.mapWith(taskAttachment.submittedAt).as("attachment_submitted_at"),
       marks: revisionImage.marks,
     })
     .from(taskEvent)
@@ -266,17 +314,78 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     ))
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  const events = history.map(({ event, formerAgentName, attachmentId, name, submittedAt, marks }) => ({
-    ...event,
-    ...(actor.userId && formerAgentName ? { formerAgentName } : {}),
-    ...(attachmentId && marks ? { revisionImage: { attachmentId, name, submittedAt, marks } } : {}),
-  }));
-  const [prefs] = item.projectId ? await db.select({ defaults: project.defaults }).from(project)
-    .where(and(eq(project.boardId, actor.boardId), eq(project.id, item.projectId))) : [];
-  const defaults = prefs?.defaults;
-  return { ...item, events, ...await workDetail(db, actor, item),
-    ...(defaults ? {projectGuidance: {instructions: defaults.instructions}} : {}) };
+  const work = workDetailQueries(db, actor, item);
+  const formatHistory = (history: Awaited<typeof historyQuery>) =>
+    history.map(({ event, formerAgentName, attachmentId, name, submittedAt, marks }) => ({
+      ...event,
+      ...(actor.userId && formerAgentName ? { formerAgentName } : {}),
+      ...(attachmentId && marks ? { revisionImage: { attachmentId, name, submittedAt, marks } } : {}),
+    }));
+  return { id, item, defaults, duplicateOf, duplicateVersion, historyQuery, work, formatHistory };
+}
 
+export async function detail(db: TaskDatabase, actor: Actor, id: string) {
+  const { item, defaults, historyQuery, work, formatHistory } = await loadDetailCore(db, actor, id);
+  if (work.handoffCandidates) {
+    const [history, controls, proposals, handoffCandidates] = await db.batch([
+      historyQuery, work.controls, work.proposals, work.handoffCandidates,
+    ]);
+    return {
+      ...item, events: formatHistory(history), controls, proposals, handoffCandidates,
+      ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
+    };
+  }
+  const [history, controls, proposals] = await db.batch([
+    historyQuery, work.controls, work.proposals,
+  ]);
+  return {
+    ...item, events: formatHistory(history), controls, proposals, handoffCandidates: [],
+    ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
+  };
+}
+
+export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string) {
+  const { id: resolvedId, item, defaults, duplicateOf, duplicateVersion, historyQuery, work, formatHistory } =
+    await loadDetailCore(db, actor, id);
+  const dup = duplicateGroupQueries(db, actor, resolvedId, duplicateOf ?? null);
+  const fu = followupDetailQueries(db, actor, resolvedId);
+  const hasHandoff = Boolean(work.handoffCandidates);
+  const hasRep = Boolean(dup.representative);
+  const batchQueries = [
+    historyQuery,
+    work.controls,
+    work.proposals,
+    ...(work.handoffCandidates ? [work.handoffCandidates] : []),
+    ...(dup.representative ? [dup.representative] : []),
+    dup.members,
+    fu.entries,
+    fu.origin,
+  ] as const;
+  const results: unknown[] = await db.batch(batchQueries as unknown as [typeof historyQuery, ...typeof historyQuery[]]);
+  let cursor = 0;
+  const history = results[cursor++] as Awaited<typeof historyQuery>;
+  const controls = results[cursor++] as Awaited<typeof work.controls>;
+  const proposals = results[cursor++] as Awaited<typeof work.proposals>;
+  const handoffCandidates = hasHandoff ? (results[cursor++] as Awaited<NonNullable<typeof work.handoffCandidates>>) : [];
+  const representative = hasRep ? (results[cursor++] as Awaited<NonNullable<typeof dup.representative>>)[0] : undefined;
+  const members = results[cursor++] as Awaited<typeof dup.members>;
+  const entries = results[cursor++] as Awaited<typeof fu.entries>;
+  const origin = (results[cursor++] as Awaited<typeof fu.origin>)[0];
+  return {
+    ...item,
+    events: formatHistory(history),
+    controls,
+    proposals,
+    handoffCandidates,
+    ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
+    duplicateGroup: {
+      version: duplicateVersion ?? 0,
+      representativeId: duplicateOf ?? null,
+      representative: representative ?? null,
+      members,
+    },
+    ...formatFollowupDetail(entries, origin, item.status),
+  };
 }
 
 export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
@@ -323,12 +432,12 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const question = alias(taskEvent, "question");
-  const tasks = await listTasks(db, actor, new URLSearchParams(), undefined, true);
-  // These projections don't depend on each other. Batch them to pay the
-  // Worker→D1 request overhead once, without caching authenticated data.
-  // D1 batch rows are keyed by SQL column names, so give joined columns
-  // with the same physical name distinct aliases and keep their decoders.
+  // All board snapshot projections are independent read queries. Batch all 9
+  // statements in one Worker→D1 round-trip without caching authenticated data.
+  // D1 batch rows are keyed by SQL column names, so joined/computed columns
+  // carry distinct aliases and preserve their decoders.
   const now = new Date();
+  const boardTasks = listTasksQuery(db, actor, new URLSearchParams(), undefined, true, false, now);
   const boardAgents = db
     .select({
       id: agent.id,
@@ -392,10 +501,22 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .from(taskState).innerJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
     .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),
       eq(taskState.status, "waiting_for_input"), gt(snooze.until, now)));
-  const [agents, projects, replies, reports, snoozed] = await db.batch([
-    boardAgents, boardProjects, boardReplies, boardReports, boardSnoozed,
-  ]);
-  const schedules = await listSchedules(db, actor, undefined, now);
+  const boardSchedules = scheduleHistoriesQuery(db, { boardId });
+  const notices = todoNoticeQueries(db, boardId, now);
+  const [taskRows, agents, projects, replies, reports, snoozed, scheduleRows, stalledNotices, dependencyNotices] =
+    await db.batch([
+      boardTasks,
+      boardAgents,
+      boardProjects,
+      boardReplies,
+      boardReports,
+      boardSnoozed,
+      boardSchedules,
+      notices.stalled,
+      notices.dependencies,
+    ]);
+  const tasks = hydrateListedTasks(taskRows, actor, now);
+  const schedules = summarizeScheduleRows(scheduleRows, undefined, now);
   return {
     tasks,
     boardId,
@@ -424,7 +545,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     replies,
     reports,
     schedules,
-    todoNotices: await listTodoNotices(db, actor, now),
+    todoNotices: formatTodoNotices(stalledNotices, dependencyNotices, now),
     today: jstDate(now),
   };
 }
@@ -502,7 +623,8 @@ export async function assignTask(
   const version = Number(input.assignmentVersion);
   if (typeof input.assignmentVersion !== "number" || !Number.isSafeInteger(version) || version < 0)
     bad("最新の担当設定を確認してください。");
-  const current = await detail(db, actor, id);
+  const [current] = await listTasks(db, actor, new URLSearchParams(), id);
+  if (!current) missing();
   if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
   if (toOwner) {
     if (current.parentId) bad("サブタスクは自分担当にできません。");
@@ -589,7 +711,8 @@ export async function completeOwnTask(
   const note = typeof input.message === "string" && input.message.trim()
     ? value(input.message, 5000)
     : null;
-  const current = await detail(db, actor, id);
+  const [current] = await listTasks(db, actor, new URLSearchParams(), id);
+  if (!current) missing();
   if (!current.assignedToOwner)
     throw new TaskError(409, "自分担当のタスクではありません。");
   if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
@@ -761,22 +884,10 @@ async function taskFields(
     attrs.description = value(input.description ?? "", 10000, true);
     attrs.structuredBrief = null;
   }
+  let projectTag: string | null | undefined;
   if ("projectId" in input) {
-    const tag = input.projectId === null ? null : value(input.projectId, 128);
-    if (tag) {
-      const [found] = await db
-        .select({ id: project.id })
-        .from(project)
-        .where(
-          and(
-            eq(project.boardId, actor.boardId),
-            eq(project.id, tag),
-            isNull(project.archivedAt),
-          ),
-        );
-      if (!found) missing();
-    }
-    attrs.projectId = tag;
+    projectTag = input.projectId === null ? null : value(input.projectId, 128);
+    attrs.projectId = projectTag;
   }
   if ("priority" in input) {
     const priority = priorities.find((p) => p === input.priority);
@@ -790,38 +901,72 @@ async function taskFields(
   if ("parentId" in input) {
     attrs.parentId =
       input.parentId === null ? null : value(input.parentId, 128);
-    if (attrs.parentId) {
-      const [parent] = await db
+  }
+  let depIds: string[] | undefined;
+  if ("dependencyIds" in input) {
+    if (!Array.isArray(input.dependencyIds)) bad();
+    depIds = input.dependencyIds.map((x) => value(x, 128)).sort();
+    if (new Set(depIds).size !== depIds.length) bad("先行タスクが重複しています。");
+    attrs.dependencyIds = depIds;
+  }
+  const projectQuery = projectTag
+    ? db
+        .select({ id: project.id })
+        .from(project)
+        .where(
+          and(
+            eq(project.boardId, actor.boardId),
+            eq(project.id, projectTag),
+            isNull(project.archivedAt),
+          ),
+        )
+    : null;
+  const parentQuery = attrs.parentId
+    ? db
         .select({
           assignedToOwner: task.assignedToOwner,
           ownerCompletedAt: task.ownerCompletedAt,
         })
         .from(task)
-        .where(and(eq(task.boardId, actor.boardId), eq(task.id, attrs.parentId)));
+        .where(and(eq(task.boardId, actor.boardId), eq(task.id, attrs.parentId)))
+    : null;
+  const depQuery = depIds?.length
+    ? db
+        .select({ id: task.id })
+        .from(task)
+        .where(and(
+          eq(task.boardId, actor.boardId),
+          inArray(task.id, depIds),
+          eq(task.assignedToOwner, true),
+        ))
+        .limit(1)
+    : null;
+  const checks = [
+    ...(projectQuery ? [projectQuery] : []),
+    ...(parentQuery ? [parentQuery] : []),
+    ...(depQuery ? [depQuery] : []),
+  ];
+  if (checks.length) {
+    const results = checks.length === 1
+      ? [await checks[0]!]
+      : await db.batch(checks as [typeof checks[0], ...typeof checks[0][]]);
+    let idx = 0;
+    if (projectQuery) {
+      const [found] = results[idx++] as Awaited<typeof projectQuery>;
+      if (!found) missing();
+    }
+    if (parentQuery) {
+      const [parent] = results[idx++] as Awaited<typeof parentQuery>;
       if (parent?.assignedToOwner)
         bad("自分担当のタスクにサブタスクは追加できません。");
       if (parent?.ownerCompletedAt)
         bad("完了済みのタスクを親タスクには指定できません。");
     }
-  }
-  if ("dependencyIds" in input) {
-    if (!Array.isArray(input.dependencyIds)) bad();
-    const ids = input.dependencyIds.map((x) => value(x, 128)).sort();
-    if (new Set(ids).size !== ids.length) bad("先行タスクが重複しています。");
-    if (ids.length) {
-      const [ownerDep] = await db
-        .select({ id: task.id })
-        .from(task)
-        .where(and(
-          eq(task.boardId, actor.boardId),
-          inArray(task.id, ids),
-          eq(task.assignedToOwner, true),
-        ))
-        .limit(1);
+    if (depQuery) {
+      const [ownerDep] = results[idx++] as Awaited<typeof depQuery>;
       if (ownerDep)
         bad("自分担当のタスクは先行タスクに指定できません。");
     }
-    attrs.dependencyIds = ids;
   }
   return attrs;
 }
@@ -947,7 +1092,8 @@ export async function saveRequest(
   }
   if ("keepUnclassified" in input) {
     if (input.keepUnclassified !== true || ("projectId" in attrs && attrs.projectId !== null)) bad();
-    const current = await detail(db, actor, id);
+    const [current] = await listTasks(db, actor, new URLSearchParams(), id);
+    if (!current) missing();
     if (!current.quickRequest) bad();
     attrs.projectId = null;
   }
@@ -1015,12 +1161,13 @@ export async function controlTask(
   if (!actor.userId) forbidden();
   fields(input, "version");
   if (!Number.isSafeInteger(input.version)) bad();
-  const current = await detail(db, actor, id);
+  const [current] = await listTasks(db, actor, new URLSearchParams(), id);
+  if (!current) missing();
   if (input.version !== current.version) conflict();
   const now = new Date();
   if (action === "cancel") {
     if (current.status === "completed") conflict();
-    if (current.status === "cancelled") return current;
+    if (current.status === "cancelled") return detail(db, actor, id);
     const [saved] = await db
       .update(task)
       .set({ cancelledAt: now })
@@ -1048,7 +1195,7 @@ export async function controlTask(
     throw new TaskError(409, "自分担当の完了済みタスクは再実行できません。新しく依頼を作成してください。");
   if (current.retryId) return detail(db, actor, current.retryId);
   const parent = current.parentId
-    ? await detail(db, actor, current.parentId)
+    ? (await listTasks(db, actor, new URLSearchParams(), current.parentId))[0] ?? missing()
     : null;
   const parentId =
     parent && !["cancelled", "completed"].includes(parent.status)
