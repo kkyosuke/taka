@@ -93,18 +93,18 @@ async function message(
 ): Promise<{ mail: Mail; eligible: SQL } | undefined> {
   const { userId } = job;
   const topic = "taskId" in job ? "schedule_overdue" : job.topic;
-  const notice = (to: string, body: string, eligible: SQL) => ({
+  const notice = (to: string, body: string, eligible: SQL, subject = subjects[topic]) => ({
     eligible,
     mail: {
       id: job.id,
       to,
-      subject: "鷹 | " + subjects[topic],
+      subject: "鷹 | " + subject,
       text: body + "\n\n通知設定を変更する\n" + options.origin + "/#notifications",
     },
   });
   // Keep task contents and AI-supplied links out of mail and lock-screen previews.
-  const taskBody = (id: string) =>
-    subjects[topic] + "。\n鷹で詳細を確認する\n" + options.origin + "/#tasks/" + encodeURIComponent(id);
+  const taskBody = (id: string, headline = subjects[topic]) =>
+    headline + "。\n鷹で詳細を確認する\n" + options.origin + "/#tasks/" + encodeURIComponent(id);
   // Node's Better Auth adapter uses camelCase, D1's Drizzle adapter uses snake_case.
   const verified =
     options.authSchema === "local"
@@ -113,14 +113,18 @@ async function message(
   if ("taskId" in job) {
     if (!(await accepted(db, { userId }))) return;
     const slot = overdueOccurrences(db, now, job.taskId);
-    const recipients = db.select({ email: user.email }).from(slot)
+    const recipients = db.select({ email: user.email, assignedToOwner: slot.assignedToOwner }).from(slot)
       .innerJoin(user, eq(user.id, slot.userId))
       .where(and(
         eq(slot.userId, userId), verified,
         channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt),
       ));
     const [recipient] = await recipients;
-    return recipient && notice(recipient.email, taskBody(job.taskId), exists(recipients));
+    if (!recipient) return;
+    const headline = recipient.assignedToOwner
+      ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です"
+      : subjects.schedule_overdue;
+    return notice(recipient.email, taskBody(job.taskId, headline), exists(recipients), headline);
   }
   const recipients = db
     .select({ email: user.email })

@@ -407,3 +407,8 @@ body .reply .review-decision .revision-draft button:first-child {
   padding:5px 10px; background:var(--header-shortcut-tint,#edf5ff); color:var(--header-shortcut-ink,#1a4388);
   border-radius:10px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
+.plan-owner-hint:not([hidden]) {
+  display:block; margin-top:-6px; padding:9px 11px; border-radius:10px;
+  background:var(--header-shortcut-tint,#eaf7f3); color:var(--soft,#175045);
+  font-size:13px; line-height:1.55;
+}

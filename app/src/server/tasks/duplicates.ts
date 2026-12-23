@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
@@ -16,12 +16,13 @@ import {
 
 const visible = or(
   ne(taskState.status, "pending"),
+  isNotNull(task.ownerCompletedAt),
   sql`${taskCandidate.taskId} IS NOT NULL`,
 );
 const summary = {
   id: task.id,
   title: task.title,
-  status: taskState.status,
+  status: sql<typeof taskState.$inferSelect.status>`CASE WHEN ${task.cancelledAt} IS NOT NULL THEN 'cancelled' WHEN ${task.ownerCompletedAt} IS NOT NULL THEN 'completed' ELSE ${taskState.status} END`,
   version: task.duplicateVersion,
 };
 

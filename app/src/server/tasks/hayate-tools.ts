@@ -106,7 +106,7 @@ function parse<K extends Name>(key: K, args: unknown) {
   return schemas[key].safeParse(args).data as z.infer<(typeof schemas)[K]> | undefined;
 }
 const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
-const agent = (t: Item) => t.agentName ?? t.assignedAgentName;
+const agent = (t: Item) => (t.assignedToOwner ? "自分" : t.agentName ?? t.assignedAgentName);
 const publicItem = (t: Item) => ({
   number: t.number, title: t.title, status: t.status, project: t.projectName,
   agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
@@ -180,7 +180,7 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
       if (f.status && f.status !== t.status || f.priority && f.priority !== t.priority) return false;
       if (f.project && normalize(t.projectName ?? "") !== normalize(f.project)) return false;
       if (f.agent && normalize(agent(t) ?? "") !== normalize(f.agent)) return false;
-      if (f.unassigned !== undefined && f.unassigned !== !(t.agentId || t.assignedAgentId)) return false;
+      if (f.unassigned !== undefined && f.unassigned !== !(t.assignedToOwner || t.agentId || t.assignedAgentId)) return false;
       if (q && !histories.get(q)!.has(t.id) && ![t.title,t.description,t.projectName,agent(t)]
         .some(s => s && normalize(s).includes(q))) return false;
       if (!f.date) return true;

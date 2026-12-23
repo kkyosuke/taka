@@ -16,7 +16,7 @@ test("一覧と詳細から担当を予約・変更でき、本人が引き受�
   const list = page.getByRole("button", { name: /担当をつける.*担当変更の検証/ }).filter({ visible: true });
   await list.focus();
   await page.keyboard.press("Enter");
-  const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+  const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
   const options = picker.getByRole("group", { name: "担当予定" });
   const unassigned = options.getByRole("radio", { name: "担当未定" });
   const first = options.getByRole("radio", { name: "先行AI" });
@@ -86,7 +86,7 @@ test("画面が狭く候補が多くても一覧をスクロールして保存�
   await page.goto("/#tasks");
   await page.reload();
   await page.getByRole("button", { name: /担当をつける.*候補数の多い担当変更/ }).filter({ visible: true }).click();
-  const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+  const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
   const options = picker.locator(".assignment-options");
   expect(await options.evaluate((node) => node.scrollHeight)).toBeGreaterThan(
     await options.evaluate((node) => node.clientHeight),

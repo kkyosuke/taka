@@ -9,6 +9,11 @@ test("先行タスク、予定時刻、引き受けの順で待ち理由を示�
   assert.equal(reason({...row,blockedBy:["b"]},0)[0],"先行タスク待ち 1件");
   assert.equal(reason(row,Date.parse(row.scheduledAt))[0],"引き受け待ち");
   assert.equal(reason({...row,status:"cancelled"}),null);
+  const own = {status:"pending", blockedBy:[], assignedToOwner:true, scheduledAt:"2026-12-21"};
+  assert.equal(reason(own, 0)?.[0], "開始時刻待ち");
+  assert.equal(reason({...own, blockedBy:["b"]}, Date.parse(own.scheduledAt))?.[0], "先行タスク待ち 1件");
+  assert.equal(reason(own, Date.parse(own.scheduledAt))?.[0], "自分のタスク");
+  assert.equal(reason({status:"pending", blockedBy:[], assignedToOwner:true, scheduledAt:null}, 0)?.[0], "自分のタスク");
 });
 
 test("直下の子だけで進捗を計算し、中止と孫は分母から外す", () => {

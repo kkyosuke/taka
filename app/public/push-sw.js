@@ -12,12 +12,14 @@ function taskLink(id) {
   return typeof id === "string" && /^[a-z0-9-]{1,128}$/i.test(id) ? "#tasks/" + id : null;
 }
 
-function noticeOptions({ topic, taskId, eventTaskId }) {
+function noticeOptions({ topic, taskId, eventTaskId, assignedToOwner }) {
   // Older workers treat any taskId as an overdue reminder.
   if (taskId !== undefined) {
     if (topic !== undefined || eventTaskId !== undefined || !taskLink(taskId)) return null;
     return {
-      body: "予定時刻から1時間以上、定期タスクが引き受けられていません。",
+      body: assignedToOwner === true
+        ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です。"
+        : "予定時刻から1時間以上、定期タスクが引き受けられていません。",
       tag: "taka-schedule-" + taskId,
       data: { taskId },
     };

@@ -29,29 +29,40 @@ function planControls(data) {
   });
 }
 
+const OWNER_ASSIGNEE_VALUE = "__owner__";
+
 function editPlan(plan) {
   const data = liveBoard.overview();
   if (!data) return;
   const box = workDialog(plan ? "定期予定を編集" : "定期予定を追加");
   const body = box.querySelector(".work-body");
-  if (!plan && !data.agents.length) {
-    body.innerHTML = '<a href="#agents">先に担当AIを登録してください →</a>';
-    body.querySelector("a").onclick = () => box.close();
-    return;
-  }
   const rule = plan?.rule ?? {frequency:"daily",hour:9,minute:0};
   const flow = plan?.workflow ?? {overlap:"parallel",steps:[],depends_on:[]};
   const options = (items, selected) => items.map(item =>
-    `<option value="${escapeHtml(item.id)}" ${selected.includes(item.id)?"selected":""}>${escapeHtml(item.name)}</option>`).join("");
-  const available = data.tasks.filter(t => !t.scheduleId && !t.parentId && t.status!=="cancelled")
+    `<option value="${escapeHtml(item.id)}" ${selected.includes(item.id)?"selected":""}${item.disabled ? " disabled" : ""}>${escapeHtml(item.name)}</option>`).join("");
+  const currentAssignee = plan
+    ? (plan.assignedToOwner ? OWNER_ASSIGNEE_VALUE : (plan.assigneeAgentId ?? plan.createdBy ?? ""))
+    : (data.agents[0]?.id ?? OWNER_ASSIGNEE_VALUE);
+  const assignees = [
+    ...data.agents.map(a => ({ id: a.id, name: a.name })),
+    { id: OWNER_ASSIGNEE_VALUE, name: "自分" },
+  ];
+  const deletedCurrentAgent = Boolean(
+    plan && !plan.assignedToOwner && currentAssignee &&
+    !data.agents.some(a => a.id === currentAssignee),
+  );
+  if (deletedCurrentAgent)
+    assignees.unshift({ id: "", name: "担当 AI（削除済み）" });
+  const available = data.tasks.filter(t => !t.scheduleId && !t.parentId && !t.assignedToOwner && t.status!=="cancelled")
     .map(t=>({id:t.id,name:"#"+t.number+" "+t.title}));
   for (const id of flow.depends_on)
     if (!available.some(t=>t.id===id)) available.push({id,name:"参照できないタスク（解除してください）"});
   const pad = n=>String(n).padStart(2,"0");
   body.innerHTML = `<form class="plan-form">
     <label>タイトル<input name="title" required maxlength="160"></label>
-    ${plan ? '<label>実行状態<select name="enabled"><option value="yes">有効</option><option value="no">停止中</option></select></label>'
-      : `<label>担当AI<select name="agentId" required>${options(data.agents,[])}</select></label>`}
+    ${plan ? '<label>実行状態<select name="enabled"><option value="yes">有効</option><option value="no">停止中</option></select></label>' : ""}
+    <label>担当<select name="agentId" ${deletedCurrentAgent ? "" : "required"}>${options(assignees, [deletedCurrentAgent ? "" : currentAssignee])}</select></label>
+    <small class="plan-owner-hint" hidden>自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。</small>
     <label>プロジェクト<select name="project"><option value="">タグなし</option>${options(data.projects,[plan?.projectId])}</select></label>
     <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
     <label>曜日<select name="day">${[..."月火水木金土日"].map((d,i)=>`<option value="${i+1}">${d}曜</option>`).join("")}</select></label>
@@ -85,6 +96,16 @@ function editPlan(plan) {
   for (const key of ["goal","work","done"]) if (f[key]) f[key].value = plan?.structuredBrief?.[key] ?? "";
   f.overlap.value = flow.overlap;
   setupPlanSteps(form, flow.steps);
+  const stepsBox = form.querySelector(".plan-steps");
+  const ownerHint = form.querySelector(".plan-owner-hint");
+  function syncAssigneeMode() {
+    const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE;
+    ownerHint.hidden = !isOwner;
+    stepsBox.hidden = isOwner;
+    for (const input of form.querySelectorAll("[name=step]")) input.disabled = isOwner;
+  }
+  f.agentId.addEventListener("change", syncAssigneeMode);
+  syncAssigneeMode();
   f.frequency.value = rule.frequency;
   f.day.value = rule.iso_weekday ?? 1;
   f.monthDay.value = rule.day_of_month ?? 1;
@@ -168,12 +189,20 @@ function editPlan(plan) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
+    const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE;
+    const assigneeFields = isOwner
+      ? { assignee: "owner" }
+      : f.agentId.value
+        ? { agentId: f.agentId.value }
+        : {};
     const change = {
-      ...timing(), ...(plan ? {enabled:f.enabled.value==="yes"} : {agentId:f.agentId.value}),
+      ...timing(),
+      ...(plan ? { enabled: f.enabled.value === "yes" } : {}),
+      ...assigneeFields,
       title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
-        steps:Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
+        steps:isOwner ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
     };
     button.disabled = true;
     try {

@@ -81,7 +81,7 @@ for (const width of [320, 390]) {
         await toggle.click();
         await expect(sheet.getByRole("heading")).toBeFocused();
         await expect(sheet.getByRole("combobox", { name: "プロジェクト" })).toBeDisabled();
-        await expect(sheet.getByRole("combobox", { name: "担当 AI" })).toBeDisabled();
+        await expect(sheet.getByRole("combobox", { name: "担当" })).toBeDisabled();
         await expect(sheet.getByRole("combobox", { name: "ステータス" })).toBeEnabled();
         await page.keyboard.press("Escape");
         await expect(toggle).toBeFocused();

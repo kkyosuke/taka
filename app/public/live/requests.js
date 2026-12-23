@@ -53,7 +53,7 @@ function editRequest(projects, task, parentId, createHost) {
     <label>作業内容${optional}<textarea name="description" rows="3" maxlength="10000" placeholder="目的、進め方、期待する成果など"></textarea></label>
     ${fromMobileAdd || task ? '<div class="request-plan" role="group" aria-label="分類と予定">' : ""}
     <label>プロジェクト${optional}<select name="projectId"><option value="">タグなし</option></select></label>
-    ${task ? "" : `<label>担当 AI${optional}<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
+    ${task ? "" : `<label>担当${optional}<select name="assignedAgentId"><option value="">指定しない</option></select></label>`}
     ${task?.quickRequest && !task.quickProjectLocked && !task.projectId
       ? '<label class="request-unclassified"><input type="checkbox" name="keepUnclassified"><span>未分類のままにする（AIで分類しない）</span></label>' : ""}
     <div class="plan-inputs">
@@ -67,7 +67,7 @@ function editRequest(projects, task, parentId, createHost) {
       <fieldset><legend>先行タスク</legend><small>すべて完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
     </details>
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
-    <p>AIが引き受けるまで編集できます。</p>
+    <p>${task?.assignedToOwner ? "完了するまで編集できます。" : "着手または完了するまで編集できます。"}</p>
     </div>
     <p role="alert" hidden></p>
     <footer><button type="button">キャンセル</button>
@@ -98,6 +98,7 @@ function editRequest(projects, task, parentId, createHost) {
   let manualAssignee = draft?.detailed?.manualAssignee ?? false;
   if (assignee) {
     for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
+    if (!parentId) assignee.add(new Option("自分", "__owner__"));
     assignee.value = draft?.detailed?.agentId ?? "";
     assignee.addEventListener("change", () => { manualAssignee = true; });
     function suggestAgent() {
@@ -108,10 +109,21 @@ function editRequest(projects, task, parentId, createHost) {
     }
     projectId.addEventListener("change", suggestAgent);
     assignee.onchange = () => {
-      if (assignee.value && form.elements.intake) form.elements.intake.value = "";
+      if (assignee.value && form.elements.intake) {
+        form.elements.intake.value = "";
+        form.elements.intake.syncChoice?.();
+      }
+      if (assignee.value === "__owner__" && form.elements.parentId.value) {
+        form.elements.parentId.value = "";
+        form.elements.parentId.syncChoice?.();
+      }
     };
     if (form.elements.intake) form.elements.intake.onchange = () => {
-      if (form.elements.intake.value) { assignee.value = ""; assignee.onchange(); }
+      if (form.elements.intake.value) {
+        assignee.value = "";
+        assignee.syncChoice?.();
+        assignee.onchange();
+      }
     };
     assignee.onchange();
     suggestAgent();
@@ -123,7 +135,7 @@ function editRequest(projects, task, parentId, createHost) {
     const selected = new Set(task?.dependencyIds ?? draft?.detailed?.dependencyIds);
     for (const row of rows) {
       const t = row.raw;
-      if (t.id === task?.id || (t.scheduleId && t.status === "pending")) continue;
+      if (t.id === task?.id || t.assignedToOwner || (t.scheduleId && t.status === "pending")) continue;
       const label = taskCode(row) + " " + t.title;
       const canParent = !["completed", "cancelled"].includes(t.status);
       const checked = selected.has(t.id);
@@ -151,6 +163,14 @@ function editRequest(projects, task, parentId, createHost) {
     const count = links.querySelector(".link-count");
     function updateLinks() {
       const parentId = form.elements.parentId.value;
+      if (parentId && assignee?.value === "__owner__") {
+        assignee.value = "";
+        assignee.syncChoice?.();
+      }
+      if (task?.assignedToOwner) {
+        form.elements.parentId.value = "";
+        form.elements.parentId.disabled = true;
+      }
       for (const { input, parent, label } of candidates) {
         const isParent = parentId === input.value;
         if (input.disabled !== isParent) {
@@ -166,7 +186,7 @@ function editRequest(projects, task, parentId, createHost) {
           parent.text = input.checked ? "先行に選択中 · " + label : label;
         }
       }
-      const total = Number(!!parentId) + deps().length;
+      const total = Number(!!form.elements.parentId.value) + deps().length;
       count.hidden = !total;
       count.textContent = total ? total + "件" : "";
     }
@@ -249,7 +269,8 @@ function editRequest(projects, task, parentId, createHost) {
     };
     try {
       const attachment = await drawing?.prepare();
-      if (assignee?.value) payload.assignedAgentId = assignee.value;
+      if (assignee?.value === "__owner__") payload.assignedToOwner = true;
+      else if (assignee?.value) payload.assignedAgentId = assignee.value;
       if (form.elements.intake?.value) payload.intake = true;
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {

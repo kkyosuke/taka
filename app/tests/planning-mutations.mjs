@@ -288,6 +288,23 @@ const cases = [
     'channelEnabled(db, slot.userId, "email", "schedule_overdue")',
     "schedule-email",
   ],
+  ["service", 'if (kind === "claim" && current.assignedToOwner)', 'if (false && current.assignedToOwner)', "tasks"],
+  ["service", 'if (!current.assignedToOwner)', 'if (false)', "tasks"],
+  ["service", 'if (!actor.userId) forbidden();\n  fields(input, "assignmentVersion", "message");', 'fields(input, "assignmentVersion", "message");', "tasks"],
+  ["service", 'if (current.blockedBy.length)\n    throw new TaskError(409, "先行タスクの完了を待ってください。");', 'if (false)\n    throw new TaskError(409, "先行タスクの完了を待ってください。");', "tasks"],
+  ["service", 'if (assignedToOwner && assignedAgentId !== null)', 'if (false)', "tasks"],
+  ["service", 'if (assignedToOwner && input.intake)', 'if (false)', "tasks"],
+  ["schedules", 'prior?.assigneeKind === "owner"', 'false', "schedules"],
+  ["schedules", 'if (assigneeKind === "owner" && effectiveWorkflow?.steps.length)', 'if (false && effectiveWorkflow?.steps.length)', "schedules"],
+  ["schedules", 'isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),', 'isNull(task.cancelledAt), isNull(task.parentId),', "schedules"],
+  ["schedules", 'assignedToOwner: sql`CASE WHEN ${task.assignmentVersion} = 0 THEN ${targetOwner ? 1 : 0} ELSE ${task.assignedToOwner} END`,', 'assignedToOwner: sql`${targetOwner ? 1 : 0}`,', "schedules"],
+  ["schedules", 'isNull(task.ownerCompletedAt),\n          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,', 'sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,', "schedules"],
+  ["queries", 'isNull(task.ownerCompletedAt),', 'undefined,', "push"],
+  ["queries", 'AND pt.owner_completed_at IS NULL', 'AND 1 = 1', "push"],
+  ["delivery", 'const headline = recipient.assignedToOwner', 'const headline = false', "schedule-email"],
+  ["reminder", 'return row?.assignedToOwner ? { taskId: taken.taskId, assignedToOwner: true as const } : taken;', 'return taken;', "push"],
+  ["pushWorker", 'body: assignedToOwner === true', 'body: false', "push-sw"],
+  ["reasons", 'if (t.assignedToOwner) return [', 'if (false) return [', "reasons"],
 ];
 const temp = mkdtempSync(join(tmpdir(), "taka-planning-"));
 const dir = join(temp, "app");

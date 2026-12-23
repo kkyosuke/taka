@@ -53,12 +53,13 @@ export const priorityOrder = sql`CASE ${task.priority} ${sql.join(
 export function readyCandidate(now: Date, taskScope?: SQL) {
   // SQLite can otherwise build task_blocker's UNION over the whole history.
   // Apply the same task-only predicate outside and inside so no blocker is lost.
-  const bound = taskScope ? sql` AND task_id IN (SELECT id FROM task WHERE ${taskScope})` : sql``;
+  const bound = taskScope ? sql` AND task_blocker.task_id IN (SELECT id FROM task WHERE ${taskScope})` : sql``;
   return and(
     taskScope,
     isNotNull(taskCandidate.taskId),
+    isNull(task.ownerCompletedAt),
     or(eq(task.intake, false), isNotNull(task.assignedAgentId)),
-    sql`NOT EXISTS (SELECT 1 FROM task_blocker WHERE task_id = ${task.id}${bound})`,
+    sql`NOT EXISTS (SELECT 1 FROM task_blocker LEFT JOIN task pt ON pt.id = task_blocker.prerequisite WHERE task_blocker.task_id = ${task.id}${bound} AND pt.owner_completed_at IS NULL)`,
     or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
   );
 }

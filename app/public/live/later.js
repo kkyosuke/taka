@@ -145,7 +145,7 @@ function laterDialog(task, trigger) {
 function bindLater(cards, visible) {
   for (const [i, card] of cards.querySelectorAll("article.card").entries()) {
     const task = visible[i];
-    if (!task) continue;
+    if (!task || task.ownerTodo) continue;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "later-trigger";

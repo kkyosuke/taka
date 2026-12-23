@@ -48,6 +48,11 @@ export const task = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     createdBy: text("created_by"),
     assignedAgentId: text("assigned_agent_id").references(() => agent.id),
+    assignedToOwner: integer("assigned_to_owner", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    ownerCompletedAt: integer("owner_completed_at", { mode: "timestamp_ms" }),
+    ownerCompletionNote: text("owner_completion_note"),
     // Initial reservations start at creation. Later changes are stamped by the DB.
     assignedAt: integer("assigned_at", { mode: "timestamp_ms" }),
     assignmentVersion: integer("assignment_version").notNull().default(0),
@@ -101,6 +106,15 @@ export const task = sqliteTable(
     index("task_due_idx").on(t.boardId, t.scheduledAt),
     index("task_schedule_due_idx").on(t.scheduledAt).where(sql`${t.scheduledAt} IS NOT NULL`),
     check("task_title", sql`length(trim(${t.title})) > 0`),
+    check("task_assigned_to_owner", sql`${t.assignedToOwner} IN (0, 1)`),
+    check(
+      "task_owner_completed_at",
+      sql`${t.ownerCompletedAt} IS NULL OR (${t.assignedToOwner} = 1 AND ${t.cancelledAt} IS NULL AND typeof(${t.ownerCompletedAt}) = 'integer')`,
+    ),
+    check(
+      "task_owner_completion_note",
+      sql`${t.ownerCompletionNote} IS NULL OR ${t.ownerCompletedAt} IS NOT NULL`,
+    ),
     check(
       "task_source",
       sql`

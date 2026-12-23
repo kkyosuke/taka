@@ -255,7 +255,7 @@ test.describe("スマホでのスクロール", () => {
     await expect(appended.getByRole("link", { name: "https://example.test/paged" })).toHaveAttribute("target", "_blank");
     const assignment = appended.getByRole("button", { name: /担当をつける.*未着手 13/ });
     await assignment.click();
-    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
     await picker.getByRole("radio", { name: "一覧確認" }).check();
     await picker.getByRole("button", { name: "保存" }).click();
     await expect(picker).toHaveCount(0);

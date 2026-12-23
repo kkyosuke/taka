@@ -5,10 +5,12 @@ export function dependencyEligibility(input: {
   scheduledAt: Date | null;
   intake: boolean;
   assignedAgentId: string | null;
+  assignedToOwner?: boolean;
   activeReservation: unknown;
   hasAgent: unknown;
 }, now: Date) {
   if (input.scheduledAt && input.scheduledAt > now) return "scheduled";
+  if (input.assignedToOwner) return input.candidate ? "owner" : "unavailable";
   if (input.intake && !input.assignedAgentId) return "intake";
   if (!input.candidate || (input.assignedAgentId ? !input.activeReservation : !input.hasAgent))
     return "unavailable";
@@ -17,7 +19,7 @@ export function dependencyEligibility(input: {
 
 // Apply the same non-dependency conditions to a board snapshot and its browser preview.
 export function snapshotEligibility(
-  task: { scheduledAt: Date | string | null; intake: boolean; assignedAgentId: string | null },
+  task: { scheduledAt: Date | string | null; intake: boolean; assignedAgentId: string | null; assignedToOwner?: boolean },
   active: ReadonlyMap<string, unknown>,
   now: Date,
 ) {
@@ -25,6 +27,7 @@ export function snapshotEligibility(
     scheduledAt: typeof task.scheduledAt === "string" ? new Date(task.scheduledAt) : task.scheduledAt,
     intake: task.intake,
     assignedAgentId: task.assignedAgentId,
+    assignedToOwner: task.assignedToOwner,
     candidate: true,
     activeReservation: task.assignedAgentId && active.has(task.assignedAgentId),
     hasAgent: active.size > 0,

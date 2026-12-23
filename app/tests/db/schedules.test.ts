@@ -25,6 +25,7 @@ import {
 import {
   assignTask,
   boardSnapshot,
+  completeOwnTask,
   listTasks,
   saveRequest,
   recordEvent,
@@ -299,6 +300,8 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     boardId: "b",
     effectiveAt: new Date(0),
     changedBy: "a",
+    assigneeKind: "agent",
+    assigneeAgentId: null,
     enabled: true,
     projectId: null,
     title: "X",
@@ -556,4 +559,170 @@ test("定期予定の事前表示と保存は月末・31日・既存の版を同
   const next = await previewSchedule(db,owner,adjust,due);
   assert.deepEqual(next.nextRunAt,new Date("2024-03-31T07:15+09:00"));
   assert.deepEqual((await saveSchedule(db,actor,adjust,due)).nextRunAt,next.nextRunAt);
+});
+
+test("自分担当の定期予定はAI0件でも作成・編集でき、手動割当・完了済みを維持しAIの編集と工程を拒否する", async (t) => {
+  const { db, sqlite } = fixture(t);
+  // Create a clean board with zero active AI agents.
+  sqlite.exec(`
+    INSERT INTO user VALUES ('solo','solo@example.test');
+    INSERT INTO board VALUES ('solo-board','solo',0);
+    INSERT INTO board_plan(board_id,plan_id,tier,updated_at) VALUES ('solo-board','pro','premium',0);
+  `);
+  const solo = { boardId: "solo-board", userId: "solo" };
+  const owner = { boardId: "b", userId: "u" };
+  const otherOwner = { boardId: "other", userId: "v" };
+  const now = new Date(start + 10 * HOUR + 15 * 60_000);
+
+  // 0-AI-agent user can create an owner-assigned schedule and see clean sentinel-free output.
+  const soloPlan = await manageSchedule(db, solo, {
+    title: "自分の毎時チェック",
+    brief: { goal: "確認", work: "手作業で確認", done: "メモを残す" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 0 },
+    assignee: "owner",
+  }, now);
+  assert.equal(soloPlan.assignedToOwner, true);
+  assert.equal(soloPlan.assigneeAgentId, null);
+  assert.equal(soloPlan.createdBy, null);
+  const soloBoard = await boardSnapshot(db, solo);
+  assert.equal(soloBoard.agents.length, 0);
+  assert.equal(soloBoard.schedules.length, 1);
+  assert.equal(soloBoard.schedules[0].assignedToOwner, true);
+  assert.ok(soloBoard.tasks.length >= 13);
+  assert.ok(soloBoard.tasks.every((x) => x.assignedToOwner && x.assignedAgentId === null && x.assignedAgentName === null));
+
+  // Reject workflow.steps on owner-assigned schedule and invalid assignee combinations.
+  await assert.rejects(manageSchedule(db, owner, {
+    ...input,
+    assignee: "owner",
+    workflow: { overlap: "parallel", steps: ["子工程"], depends_on: [] },
+  }, now), { status: 400, message: /子タスク/ });
+  await assert.rejects(manageSchedule(db, owner, {
+    ...input,
+    assignee: "owner",
+    agentId: "a",
+  }, now), { status: 400 });
+
+  // Owner task cannot be referenced in workflow.depends_on.
+  const ownOneOff = await saveRequest(db, owner, {
+    requestId: crypto.randomUUID(),
+    title: "自分の単発タスク",
+    assignedToOwner: true,
+  });
+  await assert.rejects(manageSchedule(db, owner, {
+    ...input,
+    agentId: "a",
+    workflow: { overlap: "parallel", steps: [], depends_on: [ownOneOff.id] },
+  }, now), { status: 400 });
+
+  // Owner schedule with serial overlap: completing first occurrence unblocks the next one.
+  const serialPlan = await manageSchedule(db, owner, {
+    title: "順番にやる自分のタスク",
+    brief: { goal: "順次", work: "順番に確認", done: "完了" },
+    time_zone: "Asia/Tokyo",
+    rule: { frequency: "hourly", minute: 0 },
+    assignee: "owner",
+    workflow: { overlap: "serial", steps: [], depends_on: [] },
+  }, now);
+  const serialRuns = (await listTasks(db, owner, new URLSearchParams()))
+    .filter((x) => x.scheduleId === serialPlan.id)
+    .sort((x, y) => x.scheduledAt!.getTime() - y.scheduledAt!.getTime());
+  assert.equal(serialRuns[0].blockedBy.length, 0);
+  assert.deepEqual(serialRuns[1].blockedBy, [serialRuns[0].id]);
+  // AI cannot claim owner-assigned occurrence or edit owner-assigned schedule.
+  await assert.rejects(recordEvent(db, actor, serialRuns[0].id, "claim", {}), { status: 409 });
+  await assert.rejects(saveSchedule(db, actor, {
+    schedule_id: serialPlan.id,
+    version: serialPlan.version,
+    title: "AIからの改ざん",
+  }, new Date(now.getTime() + 1000)), { status: 403 });
+  await assert.rejects(manageSchedule(db, otherOwner, {
+    schedule_id: serialPlan.id,
+    version: serialPlan.version,
+    enabled: false,
+  }, new Date(now.getTime() + 1000)), { status: 404 });
+
+  // Completing run[0] via completeOwnTask unblocks run[1] and preserves run[0] on schedule edits/pause.
+  const completedRun = await completeOwnTask(db, owner, serialRuns[0].id, {
+    assignmentVersion: serialRuns[0].assignmentVersion,
+    message: "11時分を確認完了",
+  }, new Date(serialRuns[0].scheduledAt!.getTime() + 5 * 60_000));
+  assert.equal(completedRun.status, "completed");
+  assert.equal(completedRun.ownerCompletionNote, "11時分を確認完了");
+  assert.deepEqual((await detail(db, owner, serialRuns[1].id)).blockedBy, []);
+
+  // Renaming the owner schedule updates pending run[1] without overwriting completed run[0].
+  const renamed = await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: serialPlan.version,
+    title: "順番にやる自分のタスク（更新）",
+  }, new Date(now.getTime() + 1500));
+  assert.equal((await detail(db, owner, serialRuns[0].id)).title, "順番にやる自分のタスク");
+  assert.equal((await detail(db, owner, serialRuns[1].id)).title, "順番にやる自分のタスク（更新）");
+
+  // Manually override run[2] to agent 'c', then switch schedule from owner -> agent 'a':
+  // - run[0] (owner-completed) stays owner + completed
+  // - run[1] (untouched assignmentVersion=0) follows edit to agent 'a'
+  // - run[2] (manual override assignmentVersion=1) keeps agent 'c'
+  await assignTask(db, owner, serialRuns[2].id, {
+    assignedToOwner: false,
+    agentId: "c",
+    assignmentVersion: serialRuns[2].assignmentVersion,
+  });
+  const toAi = await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: renamed.version,
+    agentId: "a",
+  }, new Date(now.getTime() + 2000));
+  assert.equal(toAi.assignedToOwner, false);
+  assert.equal(toAi.assigneeAgentId, "a");
+  const r0After = await detail(db, owner, serialRuns[0].id);
+  const r1After = await detail(db, owner, serialRuns[1].id);
+  const r2After = await detail(db, owner, serialRuns[2].id);
+  assert.equal(r0After.assignedToOwner, true);
+  assert.equal(r0After.status, "completed");
+  assert.equal(r1After.assignedToOwner, false);
+  assert.equal(r1After.assignedAgentId, "a");
+  assert.equal(r2After.assignedToOwner, false);
+  assert.equal(r2After.assignedAgentId, "c");
+
+  // Switch back to owner -> run[1] becomes owner, run[2] keeps manual override 'c'.
+  const backToOwner = await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: toAi.version,
+    assignee: "owner",
+  }, new Date(now.getTime() + 3000));
+  assert.equal(backToOwner.assignedToOwner, true);
+  assert.equal((await detail(db, owner, serialRuns[1].id)).assignedToOwner, true);
+  assert.equal((await detail(db, owner, serialRuns[2].id)).assignedAgentId, "c");
+
+  // Pausing preserves owner-completed run in task list while hiding uncompleted future runs.
+  await manageSchedule(db, owner, {
+    schedule_id: serialPlan.id,
+    version: backToOwner.version,
+    enabled: false,
+  }, new Date(now.getTime() + 4000));
+  const afterPause = await listTasks(db, owner, new URLSearchParams());
+  assert.ok(afterPause.some((x) => x.id === serialRuns[0].id && x.status === "completed"));
+  assert.ok(!afterPause.some((x) => x.id === serialRuns[1].id));
+
+  // AI-created schedule switched to owner by the board owner can no longer be edited by that AI.
+  const aiCreated = await saveSchedule(db, actor, { ...input, title: "AI作成予定の引き取り" }, new Date(now.getTime() + 5000));
+  const takenByOwner = await manageSchedule(db, owner, {
+    schedule_id: aiCreated.id,
+    version: aiCreated.version,
+    assignee: "owner",
+  }, new Date(now.getTime() + 6000));
+  await assert.rejects(saveSchedule(db, actor, {
+    schedule_id: aiCreated.id,
+    version: takenByOwner.version,
+    title: "元作成AIによる改ざん",
+  }, new Date(now.getTime() + 7000)), { status: 403 });
+
+  // DB CHECK constraint rejects invalid assignee_kind on schedule_revision.
+  assert.throws(() => sqlite.prepare(
+    `INSERT INTO schedule_revision(schedule_id,effective_at,board_id,changed_by,enabled,title,description,time_zone,frequency,minute,assignee_kind)
+     VALUES (?, ?, 'b', 'a', 1, 'bad', '', 'Asia/Tokyo', 'hourly', 0, 'invalid')`,
+  ).run(serialPlan.id, now.getTime() + 8000));
 });

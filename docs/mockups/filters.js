@@ -80,7 +80,7 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
     read() {
       if (sheet.open) syncDraftOptions();
       const applied = selects.flatMap((select, index) => select.value ? [{
-        kind: index ? "プロジェクト" : "担当 AI", name:select.selectedOptions[0].text,
+        kind: index ? "プロジェクト" : "担当", name:select.selectedOptions[0].text,
         clear:() => { select.value = ""; select.syncChoice?.(); },
       }] : []);
       const stage = stages.find(([key]) => key === getStage());

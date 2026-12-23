@@ -55,6 +55,6 @@ test("プロジェクトのアイコンと既定担当を保存し、依頼で�
   await expect(select).toHaveValue("");
   await page.getByRole("link", { name: "タスク一覧" }).click();
   await page.goBack();
-  await expect(page.locator("#create-editor").getByRole("combobox",{name:"担当 AI"})).toBeVisible();
+  await expect(page.locator("#create-editor").getByRole("combobox",{name:"担当"})).toBeVisible();
   await expect(select).toHaveValue("");
 });

@@ -32,6 +32,7 @@ function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
   const dependencies = db.select({
     taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
     scheduledAt: task.scheduledAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
+    assignedToOwner: task.assignedToOwner,
     activeReservation: reservation.id, assignee: reservation.name,
     hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`,
     candidate: taskCandidate.taskId,
@@ -40,8 +41,9 @@ function queries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
     .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
     .leftJoin(reservation, and(eq(reservation.id, task.assignedAgentId), eq(reservation.boardId, task.boardId), isNull(reservation.disabledAt)))
     .where(and(eq(dependencyNotice.boardId, boardId), eq(taskState.status, "pending"),
+      isNull(task.ownerCompletedAt),
       gte(dependencyNotice.at, from), lte(dependencyNotice.at, now),
-      sql`NOT EXISTS (SELECT 1 FROM task_blocker b WHERE b.task_id = ${task.id})`,
+      sql`NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL)`,
       // Withdrawn scheduled occurrences aren't visible in the task list.
       or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
       key ? and(eq(task.id, key.taskId), eq(dependencyNotice.eventId, key.eventId)) : noAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency")))
@@ -57,9 +59,9 @@ export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date)
     ...stalls.flatMap(({ eventId, at, ...item }) => eventId && at ? [{
       ...item, eventId, kind: "stalled" as const, at,
     }] : []),
-    ...releases.map(({ taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, activeReservation, hasAgent, assignee, candidate }) => ({
-      taskId, eventId, title, at, kind: "dependency" as const, assignee,
-      eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, activeReservation, hasAgent, candidate }, now),
+    ...releases.map(({ taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, assignee, candidate }) => ({
+      taskId, eventId, title, at, kind: "dependency" as const, assignee: assignedToOwner ? "自分" : assignee,
+      eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, candidate }, now),
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime() || a.taskId.localeCompare(b.taskId)).slice(0, maxNotices);
 }
