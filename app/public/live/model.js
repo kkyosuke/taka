@@ -1360,6 +1360,10 @@ window.takaBoard = (() => {
     edit(task, parentId) {
       editRequest(data.projects, task, parentId);
     },
+    assigneeAvatar(id) {
+      const index = id === "__owner__" ? ownerIndex : data.agents.findIndex(agent => agent.id === id) + 1;
+      return index > 0 ? avatar(index) : "";
+    },
     agentLamp(index) {
       const agent = data?.agents[index - 1];
       if (!agent) return 'aria-hidden="true"';
