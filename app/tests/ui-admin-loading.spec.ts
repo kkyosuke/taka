@@ -8,7 +8,7 @@ test("管理画面は固定部分を先に表示し、絞り込み・再試行�
 }) => {
   await loginByAPI(page.request, "operator@example.test");
   const title = page.getByRole("heading", { level: 1 });
-  await page.request.get("/admin");
+  await page.request.get("/_admin");
   const { actor } = await (
     await page.request.get("/api/admin?section=users")
   ).json();
@@ -76,7 +76,7 @@ test("管理画面は固定部分を先に表示し、絞り込み・再試行�
 
   try {
     const cold = hold("users");
-    await page.goto("/admin/users");
+    await page.goto("/_admin/users");
     await cold.arrived;
     await expect(title).toHaveText("ユーザー管理");
     await expect(button("アカウントを作成")).toBeVisible();
@@ -85,7 +85,7 @@ test("管理画面は固定部分を先に表示し、絞り込み・再試行�
     await expect(results).not.toHaveAttribute("aria-busy", "true");
 
     const initial = hold("dashboard");
-    await page.goto("/admin");
+    await page.goto("/_admin");
     await initial.arrived;
     await expect(title).toHaveText("ダッシュボード");
     await expect(page.getByRole("heading", { name: "利用推移" })).toBeVisible();

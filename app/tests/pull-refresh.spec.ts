@@ -34,7 +34,7 @@ test("4画面とも引いた本文だけが弾んで戻り、更新中はヘッ�
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const { ask } = await setup(page, "pull-bounce");
   await ask("更新後もここに表示");
-  await page.goto("/?pull=bounce#todo");
+  await page.goto("/app?pull=bounce#todo");
   await expect(page.locator("#cards textarea")).toBeVisible();
   const pull = await finger(page);
   const bars = await fixedBounds(page);
@@ -81,7 +81,7 @@ test("短く引くと本文が元の位置を少し越えて戻り、更新を�
   await page.setViewportSize({ width: 320, height: 720 });
   const { api } = await setup(page, "pull-spring");
   await api("", { title: "動きの確認" }, 201);
-  await page.goto("/?pull=short#tasks");
+  await page.goto("/app?pull=short#tasks");
   await expect(page.locator("#list")).toContainText("動きの確認");
   const top = await boardTop(page);
   let reads = 0;
@@ -114,7 +114,7 @@ test("短く引くと本文が元の位置を少し越えて戻り、更新を�
 test("Todoを上端から引いて更新し、固定バー・返信下書きを保つ。失敗から再試行できる", async ({ page }) => {
   const { ask } = await setup(page, "pull-refresh-todo");
   await ask("下書きを残す");
-  await page.goto("/?pull=todo#todo");
+  await page.goto("/app?pull=todo#todo");
   const draft = page.getByRole("textbox", { name: "下書きを残すへの返信" });
   await expect(draft).toBeVisible();
   await draft.fill("送信していない下書き");
@@ -174,7 +174,7 @@ test("Todoを上端から引いて更新し、固定バー・返信下書きを�
 test("スマホのタスク一覧では上端で引いて更新し、検索を保持する。横・短い引き・別画面・PCでは更新しない", async ({ page }) => {
   const { api } = await setup(page, "pull-refresh-list");
   for (let i = 0; i < 10; i++) await api("", { title: "画面テスト " + i }, 201);
-  await page.goto("/?pull=list#tasks");
+  await page.goto("/app?pull=list#tasks");
   await expect(page.getByRole("link", { name: "画面テスト 0", exact: true })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   await search.fill("画面テスト");
@@ -227,7 +227,7 @@ test("タスク一覧のスクロール途中から指を離さず更新でき�
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const { api } = await setup(page, "pull-continuous");
   for (let i = 0; i < 14; i++) await api("", { title: "連続スクロール確認 " + i }, 201);
-  await page.goto("/?pull=continuous#tasks");
+  await page.goto("/app?pull=continuous#tasks");
   await expect(page.locator("#list")).toContainText("連続スクロール確認");
   const chrome = await fixedBounds(page);
   const top = await boardTop(page);
@@ -286,7 +286,7 @@ test("自動取得中の引っ張りは同じリクエストを待ち、未送�
   const task = await api("", { title }, 201);
   await api("/" + task.id + "/claim", {});
   await api("/" + task.id + "/questions", { version: 1, message: "公開しますか？", questionType: "permission" });
-  await page.goto("/?pull=existing#todo");
+  await page.goto("/app?pull=existing#todo");
   const decision = page.getByRole("radio", { name: "許可", exact: true });
   const memo = page.getByRole("textbox", { name: title + "への返信" });
   await decision.check();
@@ -353,7 +353,7 @@ test("自動取得中の引っ張りは同じリクエストを待ち、未送�
 test("定期タスク・お知らせでも上端から更新でき、画面と絞り込みを保つ", async ({ page }) => {
   const { agent, api } = await setup(page, "pull-more-tabs");
   const task = await api("", { title: "進捗を確認する作業" }, 201);
-  await page.goto("/?pull=tabs#schedules");
+  await page.goto("/app?pull=tabs#schedules");
   const active = page.locator("#active").getByRole("button", { name: /^有効/ });
   await expect(active).toContainText("0");
   await active.tap();
@@ -391,7 +391,7 @@ test("定期タスク・お知らせでも上端から更新でき、画面と�
 test("引いて失敗した表示は再取得成功時と追加画面への移動時に消える", async ({ page }) => {
   const { api } = await setup(page, "pull-recovered");
   await api("", { title: "最初の作業" }, 201);
-  await page.goto("/?pull=recovered#tasks");
+  await page.goto("/app?pull=recovered#tasks");
   await expect(page.locator("#list")).toContainText("最初の作業");
   const pull = await finger(page);
   const failOnce = async () => {
@@ -424,7 +424,7 @@ test("引いて失敗した表示は再取得成功時と追加画面への移�
 test("ボードの応答が止まってもタイムアウトし、再試行できる", async ({ page }) => {
   const { ask } = await setup(page, "pull-timeout");
   await ask("再試行時の質問");
-  await page.goto("/?pull=timeout#todo");
+  await page.goto("/app?pull=timeout#todo");
   await expect(page.locator("#cards textarea")).toBeVisible();
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
@@ -453,7 +453,7 @@ test("予定カード上で下に引いて更新し、有効の絞り込みと�
     expect(saved.ok()).toBe(true);
   };
   await add("予約を確認");
-  await page.goto("/?refresh=card#schedules");
+  await page.goto("/app?refresh=card#schedules");
   const filter=page.locator("#active button").filter({hasText:"有効"});
   await filter.tap();
   const card=page.locator("#plans a.plan-summary").first();

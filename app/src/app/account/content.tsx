@@ -314,7 +314,7 @@ export default function AccountContent({
         </details>
       ) : (
         <>
-          <AccountHeading href="/" back="Todo を開く" title="アカウント設定" />
+          <AccountHeading href="/app" back="Todo を開く" title="アカウント設定" />
           <section
             className="account-section"
             aria-labelledby="account-support-heading"

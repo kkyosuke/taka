@@ -84,7 +84,7 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
   await panel.getByRole("link", { name: "準備完了のお知らせ2" }).focus();
   const other = await page.context().newPage();
   try {
-    await other.goto("/#todo-notices");
+    await other.goto("/app#todo-notices");
     await expect(other.getByRole("heading", { name: "お知らせ", exact: true })).toBeFocused();
     await other.locator("#todo-notices").getByRole("button", { name: "確認済みにする：準備完了のお知らせ2" }).click();
     await expect(other.getByText("新しいお知らせはありません")).toBeVisible();

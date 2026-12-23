@@ -2,6 +2,7 @@ import { homeLaunch } from "@/ui/home-screen";
 import { redirect } from "next/navigation";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { consentStatus } from "@/server/legal";
+import { boardLaunchTarget, isAllowedAdminNext } from "@/shared/routes";
 import ConsentPanel from "./panel";
 import { startupCompanion } from "../startup-companion";
 
@@ -15,11 +16,9 @@ export default async function Consent({
   const startup = !next && homeLaunch(launch);
   const session = await getSession();
   if (!session) redirect(startup ? "/login" + startup.entry : "/login");
-  const resume =
-    typeof next === "string" &&
-    /^\/admin(?:\/(?:users|announcements|operators|logs|support))?$/.test(next)
-      ? next
-      : startup ? "/" + startup.query : "/";
+  const resume = isAllowedAdminNext(next)
+    ? next
+    : boardLaunchTarget(startup || undefined);
   const documents = await consentStatus(getTaskDatabase(), session.user.id);
   if (documents.every((d) => d.acceptedAt)) redirect(resume);
   return (

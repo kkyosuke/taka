@@ -78,6 +78,8 @@ test("dev は Cloudflare の IP の完全一致だけで画面と素材を許可
   for (const ip of ["", "192.0.2.10", "192.0.2.1,192.0.2.2", "2001:db8::2"]) {
     for (const path of [
       "/",
+      "/app",
+      "/_admin",
       "/admin",
       "/api/tasks",
       "/brand/icon.svg",
@@ -196,9 +198,9 @@ test("prd は種類・IP ごとに制限し、超過した要求を処理せず�
   }
 });
 
-test("マイクはボードの同一オリジンのみ許可", async () => {
-  for (const path of ["/", "/admin", "/login"]) {
+test("マイクはボード（/app）の同一オリジンのみ許可", async () => {
+  for (const path of ["/", "/app", "/_admin", "/login"]) {
     const response = await handleWebRequest(request(path), { TAKA_STAGE:"dev", WHITELIST_IPS:"192.0.2.1" }, next);
-    assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/" ? "(self)" : "()"}, geolocation=()`);
+    assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
   }
 });

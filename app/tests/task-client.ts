@@ -106,6 +106,6 @@ export async function loginByAPI(request: APIRequestContext, email: string) {
 
 export async function login(page: Page, email: string) {
   await loginByAPI(page.request, email);
-  await page.goto("/");
+  await page.goto("/app");
   await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
 }

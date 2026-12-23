@@ -61,7 +61,7 @@ for (const [width, launch] of [[320, "menu"], [390, "orb"]] as const) {
     });
     const { ask } = await setup(page, "hayate-alignment-" + width);
     await ask("資料の仕上がり確認");
-    await page.goto("/?composer-test#todo");
+    await page.goto("/app?composer-test#todo");
     await expect(page.getByText("資料の仕上がり確認").first()).toBeVisible();
 
     if (launch === "orb") {
@@ -236,7 +236,7 @@ test("B案の未設定と指定を送信し、確認後だけ選んだプロジ�
     if (request.url().endsWith("/api/tasks/ask") && request.method() === "POST")
       payloads.push(request.postDataJSON().projectId);
   });
-  await page.goto("/?project-composer#tasks");
+  await page.goto("/app?project-composer#tasks");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
@@ -315,7 +315,7 @@ test("最初の質問でもキーボード直上に着地し、閉じると元�
   await page.setViewportSize({width:390,height:844});
   await setup(page,"chat-keyboard-fit");
   await stubHayate(page);
-  await page.goto("/?keyboard#todo");
+  await page.goto("/app?keyboard#todo");
   const dialog = await openHayate(page);
   const field = dialog.getByRole("textbox");
   const form = dialog.locator("form");
@@ -336,7 +336,7 @@ test("最初の質問でもキーボード直上に着地し、閉じると元�
 
 test("同じボード内の戻る操作でも未送信の本文を保ち、破棄後は空の状態で開く",async ({page})=>{
   await setup(page,"hayate-back");
-  await page.goto("/?draft=back#todo");
+  await page.goto("/app?draft=back#todo");
   await page.getByRole("link",{name:"タスク一覧",exact:true}).click();
   await expect(page).toHaveURL(/#tasks$/);
   const chat = await openHayate(page,false);
@@ -359,7 +359,7 @@ for (const width of [320, 390]) test("キーボードの途中で反転しても
   await page.setViewportSize({width, height});
   await page.emulateMedia({ reducedMotion: width === 320 ? "reduce" : "no-preference" });
   await setup(page, "keyboard-motion-"+width);
-  await page.goto("/?motion#todo");
+  await page.goto("/app?motion#todo");
   const dialog = await openHayate(page);
   const field = dialog.getByRole("textbox");
   await expect(field).not.toBeFocused();
@@ -429,7 +429,7 @@ for (const width of [320, 390]) test("キーボードの途中で反転しても
 test("3枚目に自動移動し、重複を確認しても本文と同名の別画像を保つ",async({page})=>{
   await page.setViewportSize({width:320,height:740});
   await setup(page,"hayate-tray");
-  await page.goto("/?tray#todo");
+  await page.goto("/app?tray#todo");
   const dialog = await openHayate(page);
   const field = dialog.getByRole("textbox");
   await field.fill("会場図を見直す");

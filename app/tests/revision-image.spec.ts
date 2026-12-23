@@ -64,7 +64,7 @@ for (const mobile of [true, false]) test((mobile ? "スマホ Todo" : "PC 詳細
   if (!mobile) await page.setViewportSize({ width: 1280, height: 860 });
   const { id, file, tool, api, upload } = await submit(page, mode, !mobile);
   if (!mobile) await setDarkMode(page);
-  await page.goto("/?revision=" + mode + (mobile ? "#todo" : "#tasks/" + id));
+  await page.goto("/app?revision=" + mode + (mobile ? "#todo" : "#tasks/" + id));
   const root = page.locator(mobile ? "#cards" : "#w02");
   const form = root.locator("form.reply");
   const field = form.locator("textarea");
@@ -186,7 +186,7 @@ for (const mobile of [true, false]) test((mobile ? "スマホ Todo" : "PC 詳細
     .toMatchObject({ attachment_id: file.id, media: "image/png" });
   await api("/" + id + "/resume", { version: 3, message: "日付とボタンを調整しました。" });
   await upload(4, "26");
-  await page.goto("/?history=" + mode + "#tasks/" + id);
+  await page.goto("/app?history=" + mode + "#tasks/" + id);
   const history = page.locator(".revision-history");
   await history.locator("summary").click();
   await expect(history).toContainText("日付とボタンを調整しました。");
@@ -205,7 +205,7 @@ for (const mode of ["承認", "通常返信", "共有解除"]) test(mode + " の
   const { id, file, tool } = await submit(page, ["承認", "通常返信", "共有解除"].indexOf(mode).toString());
   await page.setViewportSize({ width: 320, height: 800 });
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
-  await page.goto("/?check#todo");
+  await page.goto("/app?check#todo");
   const form = page.locator("#cards form.reply");
   const picker = page.locator("#cards .artifact-open");
   const select = async () => {
@@ -253,7 +253,7 @@ for (const mode of ["承認", "通常返信", "共有解除"]) test(mode + " の
 
 test("拡大した画像を移動してペンだけで指示し、元画像の座標で送る", async ({ page }) => {
   const { file, tool } = await submit(page, "zoom");
-  await page.goto("/?zoom#todo");
+  await page.goto("/app?zoom#todo");
   const form = page.locator("#cards form.reply");
   await page.locator("#cards .artifact-open").click();
   await chooseOption(page.getByRole("combobox", { name:"成果物を選ぶ" }), file.id);

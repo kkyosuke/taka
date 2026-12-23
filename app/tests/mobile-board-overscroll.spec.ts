@@ -12,7 +12,7 @@ test("スマホは短いTodoと長い一覧の上下端でメニューを固定�
     const { id } = await api("", { title: `表示確認用の依頼 ${n}` }, 201);
     await api("/" + id + "/claim", {});
   }
-  await page.goto("/?overscroll-check#todo");
+  await page.goto("/app?overscroll-check#todo");
   await expect(page.getByText("お疲れさま！", { exact: true })).toBeVisible();
   const root = page.locator("html");
   await expect(root).toHaveCSS("overscroll-behavior-y", "none");

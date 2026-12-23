@@ -22,7 +22,7 @@ for (const width of [390, 1280]) {
       headers: { origin: "https://invalid.example" },
     })).status()).toBe(403);
 
-    await page.goto("/?manage#agents");
+    await page.goto("/app?manage#agents");
     const selected = page.locator(`a[href="#mcp/${agent.id}"]`);
     await selected.click();
     const remove = page.getByRole("button", { name: "エージェントを削除", exact: true });
@@ -51,11 +51,11 @@ for (const width of [390, 1280]) {
     await api("", undefined, 401);
     await agentClient(page, other.token)("");
     expect((await page.request.delete("/api/tasks" + path, { headers })).status()).toBe(404);
-    await page.goto("/?manage#tasks/" + task.id);
+    await page.goto("/app?manage#tasks/" + task.id);
     await expect(page.locator("#w02 .w-author").last()).toContainText("調査チーム <A>（削除済み）");
     await expect(page.locator("#w02")).toContainText("調査完了");
     await capture(page, "agent-history-" + width);
-    await page.goto("/?manage#mcp/" + agent.id);
+    await page.goto("/app?manage#mcp/" + agent.id);
     await expect(page.getByText("エージェントが見つかりません。")).toBeVisible();
     await expect(remove).toHaveCount(0);
   });
@@ -64,7 +64,7 @@ for (const width of [390, 1280]) {
 test("削除を二重送信せず、削除後の再取得が失敗しても一覧から外して読み込みだけ再試行する", async ({ page }) => {
   await login(page, "agent-delete-refresh@example.test");
   const agent = await registerAgent(page, "調査担当");
-  await page.goto("/?manage#mcp/" + agent.id);
+  await page.goto("/app?manage#mcp/" + agent.id);
   await page.getByRole("button", { name: "エージェントを削除" }).click();
   const dialog = page.getByRole("dialog", { name: "エージェントを削除しますか？" });
   const confirm = dialog.getByRole("button", { name: "削除する" });
@@ -100,7 +100,7 @@ test("削除の確認中に AI が着手したら接続と担当を維持し、�
   const agent = await registerAgent(page, "調査担当");
   const api = agentClient(page, agent.token);
   const task = await api("", { title: "新商品の調査" }, 201);
-  await page.goto("/?manage#mcp/" + agent.id);
+  await page.goto("/app?manage#mcp/" + agent.id);
   const remove = page.getByRole("button", { name: "エージェントを削除" });
   await remove.click();
   await api("/" + task.id + "/claim", {});
@@ -120,7 +120,7 @@ test("削除の確認中に AI が着手したら接続と担当を維持し、�
     headers: { origin: new URL(page.url()).origin }, data: { version: 1 },
   });
   expect(result.ok()).toBe(true);
-  await page.goto("/?cancelled#mcp/" + agent.id);
+  await page.goto("/app?cancelled#mcp/" + agent.id);
   await remove.click();
   await confirm.click();
   await expect(page).toHaveURL(/#agents$/);
@@ -150,7 +150,7 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
   });
 
   await page.setViewportSize({ width: 320, height: 680 });
-  await page.goto("/#agents");
+  await page.goto("/app#agents");
   await page.reload();
   const card = page.locator(`a[href="#mcp/${active.id}"]`);
   const empty = page.locator(`a[href="#mcp/${quiet.id}"]`);
@@ -185,7 +185,7 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
   await summary.press("Enter");
   await task.click();
   await expect(page.locator("#w02")).toContainText("確認をお願いします");
-  await page.goto("/#agents");
+  await page.goto("/app#agents");
   await card.click();
   await expect(page.getByRole("heading", { name: "MCP接続設定" })).toBeVisible();
 });
@@ -195,7 +195,7 @@ test("接続ガイドはホバー・押下で行全体を塗らず、キーボ�
 }) => {
   await login(page, "agent-guide@example.test");
   await page.setViewportSize({ width: 1200, height: 720 });
-  await page.goto("/#agents");
+  await page.goto("/app#agents");
   const guide = page.getByRole("link", { name: "プラグインの接続ガイド" });
   await expect(guide).toBeVisible();
   const background = await guide.evaluate((link) => getComputedStyle(link).backgroundColor);
@@ -212,5 +212,6 @@ test("接続ガイドはホバー・押下で行全体を塗らず、キーボ�
   await expect(guide).toBeFocused();
   await expect(guide).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\?view=plugins#plugins$/);
+  await expect(page).toHaveURL(/\/#plugins$/);
+  await expect(page.getByRole("banner").getByRole("link", { name: "ボードを開く" })).toHaveAttribute("href", "/app");
 });

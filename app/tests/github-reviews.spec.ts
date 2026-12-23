@@ -36,7 +36,7 @@ for (const width of [390,1280]) {
       if (saves.length===1) return route.fulfill({status:503,json:{error:"GitHubに接続できませんでした。"}});
       return route.fulfill({json:{id:"created-review"}});
     });
-    await page.goto("/#todo");
+    await page.goto("/app#todo");
     const dialog=await openHayate(page,false);
     const field=dialog.getByRole("textbox");
     const say=async(text:string)=>{
@@ -105,7 +105,7 @@ test("依頼ゼロ、内容の変更、連携解除を区別し、古い一覧�
     const {status,error}=invalid.shift()!;
     return route.fulfill({status,json:{error}});
   });
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   const dialog=await openHayate(page,false);
   const field=dialog.getByRole("textbox");
   const ask=async()=>{

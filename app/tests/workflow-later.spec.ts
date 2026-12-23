@@ -44,7 +44,7 @@ test("全件があとで確認なら相棒の預かりメモ、返信待ちも�
   await page.setViewportSize({ width: 390, height: 844 });
   const now = new Date();
   await page.clock.setFixedTime(now);
-  await page.goto("/?later-design=1#todo");
+  await page.goto("/app?later-design=1#todo");
   const postpone = async () => {
     await page.locator("#cards .later-trigger").click();
     await page.getByRole("dialog", { name: "あとで確認" }).getByRole("button", { name: "30分後" }).click();

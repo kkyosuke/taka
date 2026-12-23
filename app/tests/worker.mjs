@@ -245,6 +245,9 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     "/recordings/demo.mp4",
     "/recordings/demo.webm",
     "/demo/preview.html",
+    "/app",
+    "/_admin",
+    "/admin",
     "/does-not-exist",
   ]) {
     const res = await check(path, 403, outside);
@@ -401,7 +404,7 @@ test("Worker で GitHub の認証、インストール先、レビューのタ�
   const state = new URL(url).searchParams.get("state");
   const result = await check(path + "/callback?code=test-code&state=" + state, 303, { headers, redirect:"manual" });
   assert.equal(result.headers.get("referrer-policy"), "no-referrer");
-  assert.equal(new URL(result.headers.get("location"), origin).href, origin + "/#integrations/connected");
+  assert.equal(new URL(result.headers.get("location"), origin).href, origin + "/app#integrations/connected");
   const view = await (await check(path, 200, { headers })).json();
   assert.equal(view.status, "connected");
   assert.equal(view.login, "aozora");
@@ -439,7 +442,17 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const challenge = await check("/.well-known/openai-apps-challenge", 200);
   assert.match(challenge.headers.get("content-type"), /^text\/plain\b/);
   assert.equal(challenge.headers.get("set-cookie"), null);
-  await check("/", 200);
+  const home = await check("/", 200);
+  assert.equal(home.headers.get("x-robots-tag"), null);
+  assert.match(await home.text(), /href="\/login"/);
+  const unauthedApp = await check("/app", 307, { redirect: "manual" });
+  assert.equal(unauthedApp.headers.get("location"), "/login");
+  const legacyLaunch = await check("/?launch=home", 307, { redirect: "manual" });
+  assert.equal(legacyLaunch.headers.get("location"), "/app?launch=home");
+  const unauthedAdmin = await check("/_admin", 307, { redirect: "manual" });
+  assert.equal(unauthedAdmin.headers.get("location"), "/login");
+  const oldAdmin = await check("/admin", 404);
+  assert.match(await oldAdmin.text(), /ページが見つかりません/);
   const login = await check("/login", 200);
   assert.equal(login.headers.get("x-content-type-options"), "nosniff");
   assert.equal(login.headers.get("x-frame-options"), "SAMEORIGIN");
@@ -480,6 +493,12 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.match(await demo.text(), /<video\b[^>]*\bcontrols\b/);
   await check("/api/tasks/board", 403, { headers: { cookie } });
   await accept(initial, ["terms", "privacy"]);
+  const authedSite = await check("/", 200, { headers: { cookie } });
+  assert.equal(authedSite.headers.get("x-robots-tag"), null);
+  assert.match(await authedSite.text(), /href="\/app"[^>]*>ボードを開く/);
+  const authedApp = await check("/app", 200, { headers: { cookie } });
+  assert.equal(authedApp.headers.get("x-robots-tag"), "noindex, nofollow");
+  assert.match(await authedApp.text(), /<body data-authenticated/);
   const integrations = "/api/account/github";
   const unloaded = await check(integrations, 200, { headers: { cookie } });
   assert.deepEqual(await unloaded.json(), { added: false, status: "unconfigured", login: null });
@@ -540,7 +559,9 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     await db.prepare("SELECT count(*) AS n FROM task").first("n"),
     1,
   );
-  await check("/admin", 403, { headers: { cookie } });
+  const forbiddenAdmin = await check("/_admin", 403, { headers: { cookie } });
+  assert.equal(forbiddenAdmin.headers.get("x-robots-tag"), "noindex, nofollow");
+  await check("/admin", 404, { headers: { cookie } });
   await check("/api/internal/schedules", 200, {
     method: "POST",
     headers: {
@@ -580,7 +601,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
     (await received(2)).some(
       (text) =>
         text.includes("お知らせ本文") &&
-        text.includes(origin + "/#notifications"),
+        text.includes(origin + "/app#notifications"),
     ),
   );
   // Exercise packaged Next.js routes and the real D1 column mappings.

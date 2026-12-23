@@ -31,7 +31,7 @@ for (const width of [390, 1280]) {
       });
       expect(response.ok()).toBe(true);
       const project = await response.json();
-      await page.goto("/?rules#tasks");
+      await page.goto("/app?rules#tasks");
       await page.locator("#profile").click();
       await page.locator("#settings-menu").getByRole("link",{name:"AIへの指示"}).click();
       await expect(page).toHaveURL(/#instructions$/);
@@ -52,14 +52,14 @@ for (const width of [390, 1280]) {
       await expect(rules.getByText("v1",{exact:true})).toBeVisible();
       expect((await call("get_instructions")).structuredContent).toMatchObject({version:1,instructions:first});
       expect((await call("update_instructions",{version:1,instructions:next})).isError).toBe(true);
-      await page.goto("/?rules#mcp/" + agent.id);
+      await page.goto("/app?rules#mcp/" + agent.id);
       const permission = page.getByRole("switch",{name:/指示の更新を許可/});
       await expect(permission).not.toBeChecked();
       await permission.check();
       await expect(page.locator("#instructions-permission-status")).toHaveText("許可しました。");
       await permission.scrollIntoViewIfNeeded();
       await capture(page, "instructions-permission-" + width);
-      await page.goto("/?rules#instructions");
+      await page.goto("/app?rules#instructions");
       await expect(field).toHaveValue(first);
       await field.fill("編集中の下書き");
       expect((await call("update_instructions",{version:1,instructions:next})).structuredContent)
@@ -121,7 +121,7 @@ for (const width of [390, 1280]) {
         await scope.press("Escape");
         expect(await rules.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
       }
-      await page.goto("/?rules#mcp/" + agent.id);
+      await page.goto("/app?rules#mcp/" + agent.id);
       await permission.uncheck();
       await expect(page.locator("#instructions-permission-status")).toHaveText("許可を取り消しました。");
       expect((await call("update_instructions",{version:3,instructions:"変更不可"})).isError).toBe(true);

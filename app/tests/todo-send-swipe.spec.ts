@@ -34,7 +34,7 @@ test("上スワイプで返信、失敗しても下書きを保ち、再送後�
   const {ask,api} = await setup(page,"swipe-send-" + test.info().repeatEachIndex);
   const id = await ask("週末の案内を確認", "urgent");
   await ask("会場の地図を更新");
-  await page.goto("/?swipe-send#todo");
+  await page.goto("/app?swipe-send#todo");
   const deck = page.locator("#cards .deck:not(.outgoing)");
   const start = deck.locator(".question");
   const field = deck.getByRole("textbox");
@@ -116,7 +116,7 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
   const {id}=await api("",{title:"印刷の手配"},201);
   await api("/"+id+"/claim",{});
   await api("/"+id+"/questions",{version:1,questionType:"permission",message:"確認してください。\n".repeat(40)});
-  await page.goto("/?swipe-review#todo");
+  await page.goto("/app?swipe-review#todo");
   const deck = page.locator("#cards .deck");
   await deck.getByRole("radio",{name:"拒否"}).check();
   await deck.getByRole("button",{name:/全文を表示/}).click();
@@ -140,7 +140,7 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
 test("ハヤテのタスク案は概要のスクロールを優先し、上に引いて離したときだけ1件作成", async ({page})=>{
   await setup(page,"swipe-proposal-" + test.info().repeatEachIndex);
   await stubHayate(page);
-  await page.goto("/?swipe=proposal#todo");
+  await page.goto("/app?swipe=proposal#todo");
   const chat=await openHayate(page);
   await proposeQuick(chat,"来週の案内を準備したい");
   const modal=chat.locator(".hayate-task-confirm");
@@ -184,7 +184,7 @@ test("見送った画像は別の案で上スワイプしても共有されな�
   await page.emulateMedia({reducedMotion:"reduce"});
   await setup(page,"swipe-private");
   const asks = await stubHayate(page);
-  await page.goto("/?private#todo");
+  await page.goto("/app?private#todo");
   const chat = await openHayate(page);
   const uploads:string[] = [];
   page.on("request", request => {
@@ -246,7 +246,7 @@ test("判断を選んで上に引くと確定内容が分かり、戻すと選�
     const {id}=await api("",{title:"イベント告知の確認"},201);
     await api("/"+id+"/claim",{});
     await api("/"+id+"/questions",{version:1,questionType:type,message:"この内容で案内を出してもよいですか？"});
-    await page.goto("/?swipe="+type+"#todo");
+    await page.goto("/app?swipe="+type+"#todo");
     for (const label of labels) {
       const radio = deck.getByRole("radio",{name:label,exact:true});
       await radio.check();

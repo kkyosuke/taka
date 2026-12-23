@@ -11,7 +11,7 @@ for (const width of [320, 390, 1280]) test(`回答前に本文と画像を同時
   await page.addInitScript(dark => localStorage.setItem("taka.display.v1", JSON.stringify({
     theme:dark ? "dark" : "light", textSize:dark ? "largest" : "standard",
   })), width === 320);
-  await page.goto("/?quick-photo#todo");
+  await page.goto("/app?quick-photo#todo");
   const chat = await openHayate(page, false);
   const buffer = await page.evaluate(() => {
     const canvas = document.createElement("canvas");

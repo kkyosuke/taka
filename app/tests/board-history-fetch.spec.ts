@@ -46,7 +46,7 @@ test("会話検索を巡回更新で繰り返さず、新しい作業履歴を�
       return original.call(window, input, init);
     };
   });
-  await page.goto("/?board-history-fetch=1#tasks");
+  await page.goto("/app?board-history-fetch=1#tasks");
   const cards = page.locator(".task-list-card:visible");
   await expect(cards).toHaveCount(2);
   await page.clock.install();

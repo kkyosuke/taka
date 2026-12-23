@@ -20,7 +20,7 @@ async function enableRouting(page: import("@playwright/test").Page) {
   await expect(toggle).toBeEnabled();
   await toggle.check();
   await expect(toggle).toBeChecked();
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
 }
 
 test("アカウントの一つのスイッチで自動振り分けと同一ボードの外部許可を切り替える", async ({ page }) => {
@@ -46,7 +46,7 @@ test("アカウントの一つのスイッチで自動振り分けと同一ボ�
   let visit = 0;
   const open = async () => {
     // A fresh document guarantees the latest mocked board availability is read.
-    await page.goto("/?routing-test=" + ++visit + "#tasks");
+    await page.goto("/app?routing-test=" + ++visit + "#tasks");
     await expect(page.locator(".search select option").filter({ hasText: "表示担当" }).first()).toBeAttached();
     await openHayate(page);
     await expect(dialog.getByRole("textbox")).toHaveCount(1);
@@ -151,7 +151,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   page.on("request", (req) => {
     if (req.method() === "POST" && new URL(req.url()).pathname === "/api/tasks/requests") requests.push(req.postDataJSON());
   });
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   const beforeCreate = page.url();
   await add.click();
   await expect(editor.getByRole("heading", { name: "作成", exact: true })).toBeFocused();
@@ -254,7 +254,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
       requests: [expect.objectContaining({ id: task_id, projectId: wrong, quickProjectOpen: false })],
     });
   } finally { await client.close(); }
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   const listCta = page.getByRole("button", { name: "依頼する", exact: true });
   await expect(listCta).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 850 });
@@ -268,7 +268,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
 test("PCでも普段の質問はそのまま。意図の確認と再送は明示する", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await login(page, "quick-independent@example.test");
-  await page.goto("/#todo");
+  await page.goto("/app#todo");
   const dialog = await openHayate(page, false);
   const field = dialog.getByRole("textbox");
   const create = dialog.getByRole("button", { name: "タスクを作成", exact: true });
@@ -365,7 +365,7 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
   const assigned = await api("/" + initial.id);
   expect(assigned).toMatchObject({ assignedAgentId: ai.id, projectId: project.id, status: "pending", events: [] });
   expect(assigned).not.toHaveProperty("hayateDecision");
-  await page.goto("/#tasks");
+  await page.goto("/app#tasks");
   await page.reload();
   await expect(page.locator("#list").getByRole("button", { name: /担当予定: デザイン担当/ })).toBeVisible();
 });

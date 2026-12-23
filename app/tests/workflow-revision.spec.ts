@@ -12,7 +12,7 @@ test("修正依頼とその後の報告を同じ回で読める", async ({page})
   expect(response.ok()).toBe(true);
   await api("/"+id+"/resume",{version:3,message:"日付を太字にしました"});
   await setDarkMode(page);
-  await page.goto("/#tasks/"+id);
+  await page.goto("/app#tasks/"+id);
   await page.reload();
   const history = page.locator(".revision-history");
   await expect(history).toHaveCSS("background-color", "rgb(24, 42, 74)");

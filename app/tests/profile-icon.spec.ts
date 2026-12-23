@@ -6,7 +6,7 @@ import { login } from "./task-client";
 test("個人アイコンをプレビューして保存し、再読み込み後も表示して解除できる", async ({ page, browser }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "personal-icon@example.test");
-  await page.goto("/#account");
+  await page.goto("/app#account");
   await page.getByLabel("プロフィールを編集").click();
   const region = page.getByRole("region", { name: "個人のアイコン" });
   const choose = region.getByRole("button", { name: "画像を選ぶ" });
@@ -132,7 +132,7 @@ test("プロフィールはアイコンと名前が横に並び、それぞれ�
   await capture(page, "profile-row-1280");
   await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", textSize: "largest" })));
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto("/?compact#todo");
+  await page.goto("/app?compact#todo");
   await open();
   await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
   await expect(name).toHaveValue("青空");
