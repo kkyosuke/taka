@@ -194,3 +194,38 @@ html:has(body[data-authenticated]) {
     display: flex;
   }
 }
+
+.board-load[role="status"] {
+  color: var(--bright, #244678);
+  font-size: calc(14px * var(--taka-text-scale, 1));
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: clamp(16px, 5vh, 48px) 0;
+}
+.board-load .loading-flight {
+  width: 112px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #80beff38, #80beff0a 70%);
+}
+.board-load[role="status"] span {
+  border-radius: 24px;
+  padding: 7px 10px;
+  background: var(--surface, #fff);
+  box-shadow: 0 3px 14px #14386610;
+}
+/* Mobile keeps the companion in the orb, schedules in the daily overview. */
+.board-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #2967cb);
+  box-shadow: -15px 0 #85b9fa, 15px 0 #85b9fa;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .board-pulse { animation: todo-skeleton-breathe 1s ease-in-out infinite alternate; }
+}

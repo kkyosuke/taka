@@ -370,10 +370,20 @@ window.takaBoard = (() => {
         })),
     );
   }
-  function initialPanel() {
+  function initialPanel(label = "タスク", { flight = false } = {}) {
     return initialError
       ? '<div class="empty board-load" role="alert">タスクを取得できませんでした。<button type="button" data-board-retry>再読み込み</button></div>'
-      : '<div class="empty board-load" role="status">タスクを読み込んでいます…</div>';
+      : `<div class="board-load" role="status" aria-atomic="true">
+          ${flight ? loadingFlight() : '<i class="board-pulse" aria-hidden="true"></i>'}
+          <span>${escapeHtml(label)}を読み込んでいます…</span>
+        </div>`;
+  }
+  // Keep the live region and its animation intact during searches and tab changes.
+  function showInitialPanel(host, label, options) {
+    const role = initialError ? "alert" : "status";
+    if (!host.firstElementChild?.matches(`.board-load[role="${role}"]`)) {
+      host.innerHTML = initialPanel(label, options);
+    }
   }
   function showTodoLoading() {
     const state = data ? "ready" : initialError ? "error" : "loading";
@@ -969,7 +979,7 @@ window.takaBoard = (() => {
       },
     );
     if (pending) {
-      $("#plans").innerHTML = initialPanel();
+      showInitialPanel($("#plans"), "定期タスク");
       return;
     }
     const container = $("#plans");
@@ -1179,6 +1189,7 @@ window.takaBoard = (() => {
     boardId: () => data?.boardId,
     geminiBoardId: () => data?.geminiBoardId,
     initialPanel,
+    showInitialPanel,
     showTodoLoading,
     downstreamTasks(id) {
       return downstreamByTask.get(id) || [];
@@ -1202,15 +1213,10 @@ window.takaBoard = (() => {
       if (!host) return;
       const form = host.querySelector("form");
       if (!form && !data) {
-        const markup = initialPanel();
-        if (host.dataset.loading !== markup) {
-          host.dataset.loading = markup;
-          host.innerHTML = markup;
-        }
+        showInitialPanel(host, "作成画面");
         return;
       }
       if (!form) {
-        delete host.dataset.loading;
         editRequest(data.projects, undefined, undefined, host);
       }
       if (!preview) host.activateRequest?.();

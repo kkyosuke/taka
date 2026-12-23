@@ -387,8 +387,8 @@ function renderBoard({ historyOnly = false } = {}) {
   );
   $("#board").classList.toggle("single", k !== -1);
   if (pending) {
-    $("#board").innerHTML = liveBoard.initialPanel();
-    $("#list").innerHTML = liveBoard.initialPanel();
+    liveBoard.showInitialPanel($("#board"), "タスク", { flight: true });
+    liveBoard.showInitialPanel($("#list"));
     return;
   }
   const latest = (r) => r.resumed || r.text;

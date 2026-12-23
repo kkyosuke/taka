@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { capture } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 const spot = async (el: Locator) => {
@@ -7,13 +8,13 @@ const spot = async (el: Locator) => {
   return { x: box!.x, y: box!.y };
 };
 
-for (const width of [390, 1366]) {
+for (const [width, ip] of [[320, 206], [390, 201], [1280, 207], [1366, 202]]) {
   test(`遅いボード取得で画面を切り替えても固定UIは動かない (${width}px)`, async ({
     page,
   }) => {
-    await page.setExtraHTTPHeaders({ "x-forwarded-for": width === 390 ? "192.0.2.201" : "192.0.2.202" });
-    await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setExtraHTTPHeaders({ "x-forwarded-for": `192.0.2.${ip}` });
+    await page.setViewportSize({ width, height: width === 320 ? 700 : 900 });
+    await page.emulateMedia({ reducedMotion: width === 1280 ? "no-preference" : "reduce" });
     await login(page, `board-loading-${width}@example.test`);
     const origin = new URL(page.url()).origin;
     expect(
@@ -31,6 +32,10 @@ for (const width of [390, 1366]) {
       message: "続けてもいいですか？",
     });
 
+    await page.evaluate(night => localStorage.setItem("taka.display.v1", JSON.stringify({
+      theme: night ? "dark" : "light", textSize: night ? "largest" : "standard",
+      companion: night ? "nagi" : "hayate",
+    })), width === 320);
     await page.addInitScript(() => {
       const shifts: { startTime: number; value: number; hadRecentInput: boolean }[] = [];
       Object.defineProperty(window, "boardTestShifts", { value: shifts });
@@ -38,9 +43,11 @@ for (const width of [390, 1366]) {
         for (const e of entries.getEntries()) shifts.push(e as unknown as typeof shifts[number]);
       }).observe({ type: "layout-shift", buffered: true });
     });
+    let requests = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/api/tasks/board", async (route) => {
+      requests++;
       await gate;
       await route.continue();
     });
@@ -55,17 +62,38 @@ for (const width of [390, 1366]) {
       else await expect(requestButton).toBeDisabled();
       const results = page.locator(width <= 800 ? "#list" : "#board");
       await expect(results.getByText("タスクを読み込んでいます…")).toBeVisible();
+      await capture(page, "tasks-" + width);
+      const pending = results.getByRole("status");
+      await expect(pending.locator(width <= 800 ? ".board-pulse" : ".loading-flight")).toHaveAttribute("aria-hidden", "true");
+      const animation = pending.locator(width <= 800 ? ".board-pulse" : ".flight-bird");
+      await expect(animation).toHaveCSS("animation-name", width === 1280 ? "flight-lap" : "none");
+      if (width <= 800) {
+        await nav.getByRole("link", { name: "タスクを追加" }).click();
+        const editor = page.locator("#create-editor");
+        await expect(editor.getByRole("status")).toHaveText("作成画面を読み込んでいます…");
+        await capture(page, "create-" + width);
+      }
       await nav.getByRole("link", { name: "定期タスク" }).click();
       await expect(page.getByRole("heading", { name: "定期タスク" })).toBeVisible();
       await expect(page.locator("#plans").getByText("タスクを読み込んでいます…")).toBeVisible();
+      await capture(page, "plans-" + width);
+      await expect(page.locator("#plans").getByRole("status")).toContainText("定期タスクを読み込んでいます");
       await nav.getByRole("link", { name: "Todo" }).click();
       const loadingTodo = width <= 800
         ? page.locator("#mobile-sky")
         : page.locator("#cards").getByText("タスクを読み込んでいます…");
       await expect(loadingTodo).toBeVisible();
+      if (width <= 800) {
+        const status = page.locator("#todo-load-status");
+        await expect(status).toHaveText("返信待ちのタスクを読み込んでいます");
+      }
+      await capture(page, "todo-" + width);
+      expect(requests).toBe(1);
       await expect(page.getByText("返信待ちはありません")).toBeHidden();
       await nav.getByRole("link", { name: "タスク一覧" }).click();
+      const statusNode = await pending.elementHandle();
       await search.fill("読み込み");
+      expect(await statusNode.evaluate(node => node.isConnected)).toBe(true);
       await expect(search).toBeFocused();
       const fixed = [title, search, ...(width <= 800 ? [] : [requestButton]), nav.getByRole("link", { name: "定期タスク" })];
       const before = await Promise.all(fixed.map(spot));
@@ -76,6 +104,8 @@ for (const width of [390, 1366]) {
       if (width > 800) await expect(requestButton).toBeEnabled();
       await expect(results.getByText("読み込みの確認")).toBeVisible();
       await expect(search).toHaveValue("読み込み");
+      await expect(page.locator(".board-load:visible")).toHaveCount(0);
+      expect(requests).toBe(1);
       await expect(search).toBeFocused();
       expect(await Promise.all(fixed.map(spot))).toEqual(before);
       const cls = await page.evaluate(async (startTime) => {
