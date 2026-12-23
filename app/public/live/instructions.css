@@ -179,7 +179,7 @@
 #board-instructions .rules-inherited[open] summary::after {
   transform:rotate(225deg); margin:4px 3px 0 0;
 }
-#board-instructions .rules-inherited p {
+#board-instructions .rules-inherited [data-inherited-text] {
   margin:0 0 12px; padding-top:8px; border-top:1px solid var(--rule-edge);
   font-size:calc(14px * var(--taka-text-scale,1)); line-height:1.6;
   color:var(--rule-muted); white-space:pre-wrap; overflow-wrap:anywhere;
@@ -261,4 +261,22 @@
     align-items:center;
     gap:8px;
   }
+}
+
+#board-instructions .rules-jiku {
+  grid-area:2 / 1;
+  min-width:0;
+  margin:10px 0 8px;
+  font-size:calc(16px * var(--taka-text-scale,1));
+}
+#board-instructions .task-message { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+#board-instructions .task-message .jiku-fence { color:#142949; background:#fff; }
+#board-instructions .rules-editor [hidden] { display:none; }
+@media (max-width:800px) {
+  #mobile-sky[data-light=night] ~ main #board-instructions .jiku-fence {
+    color:#eef5ff; background:#132440; border-color:var(--rule-edge);
+  }
+  #mobile-sky[data-light=night] ~ main #board-instructions .jiku-fence :is(.jk-hdr,.jk-id,.jk-kw) { color:#98c7ff; }
+  #mobile-sky[data-light=night] ~ main #board-instructions .jiku-fence .jk-str { color:#a7f3d0; }
+  #mobile-sky[data-light=night] ~ main #board-instructions .jiku-fence .jk-cmt { color:#becce4; }
 }

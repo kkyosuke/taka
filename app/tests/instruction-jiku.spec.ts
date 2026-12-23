@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+import { login } from "./task-client";
+import { capture } from "./workflow";
+
+for (const width of [320,390,1280]) test("指示のJikuと未完の原文をタイミング別に安全に読む "+width, async ({page})=>{
+  await page.setViewportSize({width,height:844});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await login(page,"jiku-rule-"+width+"@example.test");
+  const headers = {origin:new URL(page.url()).origin};
+  const {boardId} = await (await page.request.get("/api/tasks/instructions")).json();
+  const project = await page.request.post("/api/tasks/projects",{headers,data:{name:"架空の読書会",color:"#2555dd"}});
+  expect(project.ok()).toBe(true);
+  const body = '[[overview #sample]] "架空の読書会"\n[scenario] "候補を整理する"\nwhen = "依頼を受け取ったとき"';
+  const broken = '~~~jiku\n[[未完 <img src=x> ';
+  const write = async (version:number,hook:string,instructions:string)=>{
+    expect((await page.request.patch("/api/tasks/instructions",{headers,data:{boardId,hook,version,instructions}})).ok()).toBe(true);
+  };
+  await write(0,"on_claim","最初に確認してください。\n~~~jiku\n"+body+"\n~~~\n候補を報告します。");
+  await write(1,"on_resume",broken);
+  await write(2,"on_complete",body+'\nthen = "<img src=x onerror=alert(1)>"');
+  await page.evaluate(night=>localStorage.setItem("taka.display.v1",JSON.stringify(
+    night?{theme:"dark",textSize:"largest"}:{theme:"light"})),width===320);
+  await page.goto("/app?jiku-test#tasks");
+  await page.locator("#profile").click();
+  await page.locator("#settings-menu").getByRole("link",{name:"AIへの指示"}).click();
+  const root = page.locator("#board-instructions");
+  const open = (hook:string)=>root.locator('button[data-hook="'+hook+'"]').click();
+  const back = root.locator("[data-back]");
+  const preview = root.locator(".rules-editor .jiku-fence");
+  await open("on_claim");
+  await expect(preview.locator(".jk-str").first()).toContainText("架空の読書会");
+  await expect(root.locator(".rules-editor .task-message")).toContainText("最初に確認");
+  await preview.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await capture(page,"jiku-"+width);
+  await root.locator("[data-history]").click();
+  await expect(root.locator("#rule-history .jiku-fence")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await back.click();
+  await open("on_resume");
+  await expect(root.getByRole("textbox")).toHaveValue(broken.trim());
+  await expect(preview).toHaveCount(0);
+  await back.click();
+  await open("on_complete");
+  await expect(preview).toContainText("<img src=x");
+  await expect(root.locator(".rules-editor img")).toHaveCount(0);
+  await back.click();
+  await root.getByRole("combobox").click();
+  await root.getByRole("option",{name:"架空の読書会"}).click();
+  await open("on_claim");
+  await expect(root.getByRole("textbox")).toHaveValue("");
+  await root.locator("[data-inherited] summary").click();
+  await expect(root.locator("[data-inherited] .jiku-fence")).toBeVisible();
+  await back.click();
+  await page.route("**/api/tasks/instructions?*",async route=>{
+    const response = await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),boardId:"foreign",instructions:body}});
+  });
+  await open("on_resume");
+  await expect(root.locator("[data-detail-note]")).toContainText("取得できません");
+  await expect(root.locator(".rules-detail-view .jiku-fence")).toHaveCount(0);
+});
