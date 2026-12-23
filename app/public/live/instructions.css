@@ -20,22 +20,22 @@
 }
 #board-instructions textarea {
   display:block; width:100%; min-width:0; padding:12px 14px; border-radius:14px;
-  font:inherit; font-size:16px; line-height:1.65; border:1px solid var(--rule-edge);
-  background:var(--surface,#fff); color:inherit;
+  font:inherit; font-size:calc(16px * var(--taka-text-scale,1)); line-height:1.65; border:0;
+  background:var(--field,#f2f6fc); color:inherit;
 }
 #board-instructions .taka-select :is(button[role=combobox],[role=listbox]) {
   font-size:calc(16px * var(--taka-text-scale,1));
 }
-#board-instructions textarea { margin:12px 0 8px; resize:vertical; min-height:130px; }
+#board-instructions textarea { margin:12px 0 8px; resize:none; min-height:130px; }
 #board-instructions textarea::placeholder { color:var(--rule-muted); }
 #board-instructions :focus-visible { outline:2px solid var(--rule-link); outline-offset:2px; }
-#board-instructions .rules-editor { margin:22px 0 16px; }
+#board-instructions .rules-editor { margin:14px 0 12px; }
 #board-instructions small { color:var(--rule-muted); font-size:12px; line-height:1.5; }
-#board-instructions :is([data-version],[data-length]) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+#board-instructions [data-version] { white-space:nowrap; font-variant-numeric:tabular-nums; }
 #board-instructions [data-version]:not(:empty) { padding:2px 9px; border-radius:12px; background:var(--field,#edf3ff); color:var(--rule-link); font-weight:700; }
 #board-instructions .rules-actions { justify-content:flex-end; }
 #board-instructions .rules-actions button { padding-inline:16px; }
-#board-instructions .s-primary { color:white; background:#204bc4; width:auto; min-width:108px; border-radius:13px; font-size:16px; }
+#board-instructions .rules-actions .s-primary[data-consult] { color:white; background:#204bc4; width:100%; border-radius:13px; font-size:16px; }
 #board-instructions :disabled { cursor:default; opacity:.58; }
 #board-instructions [role=status]:not(:empty) { font-size:14px; padding-top:12px; color:var(--rule-muted); }
 #rule-history {
@@ -65,7 +65,7 @@
 /* Share the textarea's grid cell without changing the editor's height. */
 #board-instructions .rules-editor { display:grid; grid-template-columns:minmax(0,1fr); }
 #board-instructions :is(textarea,.rules-progress) { grid-area:2 / 1; }
-#board-instructions textarea[aria-busy=true]::placeholder { opacity:0; }
+#board-instructions textarea:disabled::placeholder { opacity:0; }
 #board-instructions .rules-progress { pointer-events:none; }
 #board-instructions .rules-progress:not(:empty) {
   z-index:1;

@@ -803,7 +803,7 @@
 
 
 
-/* Spend spare height on the draft. Short screens still scroll as one panel. */
+/* Spend spare height on the instructions. Short screens still scroll as one panel. */
 @media (max-width:800px) {
   .settings-panel:has(> #board-instructions),
   .settings-panel > #board-instructions {

@@ -946,7 +946,8 @@ function bindAskPull(dialog, available, release) {
   });
 }
 
-function openHayate(orb = null) {
+function openHayate(orb = null, consultation = null) {
+  if (document.querySelector(".hayate-ask[open]")) return;
   const companion = window.takaCompanion.current;
   const screen = detailIsOpen() ? "タスク詳細" : currentPage === "settings" ? "設定" : pages[currentPage];
   const fromScene = !!orb && !detailIsOpen() &&
@@ -1445,6 +1446,12 @@ function openHayate(orb = null) {
   const snapshot = liveBoard.overview();
   if (snapshot) showProjects(snapshot);
   else void Promise.resolve(liveBoard.initialRead()).then(() => showProjects(liveBoard.overview())).catch(() => {});
+  if (consultation) {
+    projectPicker.setValue(consultation.projectId);
+    form.querySelector("[data-project-choice] [role=combobox]").disabled = true;
+    field.value = consultation.draft;
+    syncSubmit();
+  }
   if (orb) {
     flight = animateHayate(dialog, orb, false, origin);
     if (flight.length) {

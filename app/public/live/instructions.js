@@ -9,13 +9,14 @@ function mountInstructions(host, projects) {
     <select id="rule-scope"><option value="">ボード全体</option></select>
     <div class="rules-editor">
       <div class="rules-top"><label for="rule-text">作業・報告のルール</label><small data-version></small></div>
-      <textarea id="rule-text" rows="6" aria-describedby="rule-sharing" placeholder="例　進捗は日本語で、結論から短く報告する"></textarea>
+      <textarea id="rule-text" rows="6" readonly inputmode="none" aria-describedby="rule-sharing" placeholder="この適用先に指示はありません"></textarea>
       <div class="rules-progress" role="status"></div>
-      <div class="rules-meta"><small id="rule-sharing">履歴も接続したAIに共有されます</small><small data-length></small></div>
+      <div class="rules-meta"><small id="rule-sharing">接続したAIは指示と履歴を閲覧できます。相談には本文を含めません。</small></div>
     </div>
     <div class="rules-actions">
-      <button type="button" data-reset>元に戻す</button>
-      <button type="button" data-save class="s-primary">${icon("M4 12l5 5L20 6")}保存</button>
+      <button type="button" data-consult class="s-primary" aria-haspopup="dialog">
+        ${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span></span>
+      </button>
     </div>
     <div role="status"></div>
     <button type="button" data-reload hidden>最新版を読み込む</button>
@@ -30,7 +31,8 @@ function mountInstructions(host, projects) {
   const find = selector => host.querySelector(selector);
   const scope = find("select"), field = find("textarea"), note = find(":scope > [role=status]");
   const progress = find(".rules-progress");
-  const save = find("[data-save]"), reset = find("[data-reset]"), reload = find("[data-reload]");
+  const consult = find("[data-consult]"), reload = find("[data-reload]");
+  consult.querySelector("span").textContent = window.takaCompanion.current.name + "に相談";
   const history = find("#rule-history"), toggle = find("[data-history]"), more = find("[data-more]");
   const entries = find("[data-entries]");
   if (projects.length) {
@@ -40,20 +42,15 @@ function mountInstructions(host, projects) {
     scope.append(group);
   }
   mountBoardChoices(host, projects);
-  let current, busy = false, before, sequence = 0, conflict = false;
+  let current, busy = false, before, sequence = 0;
   const active = () => host.isConnected && liveBoard.boardId() === boardId;
   const target = () => scope.value ? { project_id: scope.value } : {};
   function refresh() {
-    const dirty = current && current.instructions !== field.value.trim();
-    scope.disabled = busy || !!dirty;
-    field.disabled = busy || !current;
-    field.setAttribute("aria-busy", String(busy && !current));
-    save.disabled = busy || !dirty || conflict;
-    reset.disabled = busy || !current || !dirty;
-    toggle.disabled = busy || !current;
-    reload.hidden = busy || !(conflict || !current);
+    scope.disabled = busy;
+    field.disabled = consult.disabled = toggle.disabled = busy || !current;
+    field.setAttribute("aria-busy", String(busy));
+    reload.hidden = busy || !!current;
     find("[data-version]").textContent = current ? "v" + current.version : "";
-    find("[data-length]").textContent = current ? field.value.length + " / " + field.maxLength : "";
   }
   function closeHistory() {
     sequence++;
@@ -66,10 +63,8 @@ function mountInstructions(host, projects) {
   async function load() {
     closeHistory();
     busy = true;
-    field.maxLength = scope.value ? 1200 : 4000;
     field.value = "";
     current = undefined;
-    conflict = false;
     note.textContent = "";
     progress.textContent = "指示を読み込んでいます";
     refresh();
@@ -89,45 +84,21 @@ function mountInstructions(host, projects) {
       refresh();
     }
   }
-  field.oninput = () => {
-    if (!conflict) note.textContent = "";
-    refresh();
-  };
-  reset.onclick = () => {
-    field.value = current.instructions;
-    field.oninput();
-    field.focus();
-  };
   scope.onchange = load;
-  reload.onclick = () => {
-    if (current && current.instructions !== field.value.trim() &&
-        !confirm("編集中の内容を破棄し、最新版を読み込みますか？")) return;
-    load();
-  };
-  save.onclick = async () => {
-    if (!active() || busy || !current || conflict) return;
-    const instructions = field.value.trim();
-    if (!instructions && current.instructions && !confirm("この指示を空にしますか？変更履歴は残ります。")) return;
-    busy = true;
-    closeHistory();
-    note.textContent = "保存中…";
-    refresh();
-    try {
-      const result = await liveBoard.api("instructions", "PATCH", {
-        boardId, ...target(), instructions, version: current.version,
-      });
-      if (!active()) return;
-      current = { instructions, version: result.version };
-      field.value = instructions;
-      note.textContent = "保存しました。";
-      if (scope.value) void liveBoard.sync(true).catch(() => {});
-    } catch (error) {
-      conflict = error.status === 409;
-      note.textContent = conflict ? "別の変更があります。履歴で最新版を確認してください。" : "保存できませんでした。もう一度お試しください。";
-    } finally {
-      busy = false;
-      refresh();
+  reload.onclick = load;
+  consult.onclick = () => {
+    if (!active() || busy || !current || document.querySelector(".hayate-ask[open]")) return;
+    const projectId = scope.value;
+    if (projectId && !liveBoard.overview()?.projects?.some(p => p.id === projectId && !p.archivedAt)) {
+      note.textContent = "適用先を確認できません。画面を開き直してください。";
+      return;
     }
+    // The chat only receives the visible draft and the existing project selection.
+    const label = projectId ? "選択中のプロジェクト" : "ボード全体";
+    openHayate(null, {
+      projectId,
+      draft: `${label}の「AIへの指示」（v${current.version}）を見直したいです。変更はせず、まず相談に乗ってください。`,
+    });
   };
   async function readHistory() {
     const ticket = ++sequence;
