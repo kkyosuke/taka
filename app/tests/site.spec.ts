@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
 import { readable } from "./contrast";
 import { login } from "./task-client";
@@ -655,4 +656,120 @@ test("公開サイト（/）・ボード（/app）・運営管理（/_admin）�
   expect(appResponse.headers()["x-robots-tag"]).toBe("noindex, nofollow");
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.locator("body")).toHaveAttribute("data-authenticated", "");
+});
+
+test("サーバーエラー時に日本語の500ページを表示し、内部情報を漏らさず再試行で復帰できる", async ({
+  page,
+}) => {
+  const dbPath = process.env.TAKA_TEST_DIR + "/auth.sqlite";
+  const toggleLegalTable = (hide: boolean) => {
+    const sqlite = new DatabaseSync(dbPath);
+    try {
+      const exists = (name: string) =>
+        Boolean(
+          sqlite
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .get(name),
+        );
+      if (hide && exists("legal_document") && !exists("legal_document_500_test")) {
+        sqlite.exec("ALTER TABLE legal_document RENAME TO legal_document_500_test");
+      } else if (!hide && exists("legal_document_500_test") && !exists("legal_document")) {
+        sqlite.exec("ALTER TABLE legal_document_500_test RENAME TO legal_document");
+      }
+    } finally {
+      sqlite.close();
+    }
+  };
+
+  toggleLegalTable(true);
+  try {
+    const response = await page.goto("/terms");
+    expect(response?.status()).toBe(500);
+    await expect(page).toHaveTitle("エラーが発生しました | TAKA");
+
+    const robotsContents = await page
+      .locator('meta[name="robots"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute("content") ?? ""));
+    expect(robotsContents.length).toBeGreaterThanOrEqual(1);
+    expect(robotsContents.some((c) => c.includes("noindex") && c.includes("nofollow"))).toBe(true);
+
+    const badge = page.locator(".server-error-badge");
+    const heading = page.getByRole("heading", { level: 1, name: "エラーが発生しました" });
+    const description = page.getByText(
+      "ページの表示中に問題が発生しました。時間をおいて再度お試しください。",
+    );
+    const digest = page.locator(".server-error-digest");
+    const retry = page.getByRole("button", { name: "もう一度試す" });
+    const nav = page.getByRole("navigation", { name: "関連リンク" });
+    const homeLink = nav.getByRole("link", { name: "トップページへ戻る" });
+    const appLink = nav.getByRole("link", { name: "ボードを開く" });
+    const contactLink = nav.getByRole("link", { name: "お問い合わせ" });
+
+    await expect(badge).toHaveText("500");
+    await expect(heading).toBeVisible();
+    await expect(description).toBeVisible();
+    await expect(digest).toHaveText(/^お問い合わせ番号：[A-Za-z0-9_-]{1,64}$/);
+    await expect(retry).toBeVisible();
+    await expect(homeLink).toHaveAttribute("href", "/");
+    await expect(appLink).toHaveAttribute("href", "/app");
+    await expect(contactLink).toHaveAttribute(
+      "href",
+      "https://kyosuke.dev/about?service=taka#contact",
+    );
+
+    const mainText = (await page.locator("main").textContent()) ?? "";
+    expect(mainText).not.toContain("legal_document");
+    expect(mainText).not.toContain("no such table");
+
+    const mascot = page.locator('main img[src="/brand/mascot.svg"]');
+    await expect(mascot).toBeVisible();
+    expect(
+      await mascot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
+    ).toBe(true);
+
+    for (const target of [badge, heading, description, digest, retry, homeLink, appLink, contactLink]) {
+      await readable(target);
+    }
+
+    for (const [width, height] of [
+      [320, 640],
+      [390, 844],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      for (const control of [retry, homeLink, appLink, contactLink]) {
+        const box = (await control.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      if (process.env.TAKA_SCREENSHOTS && (width === 390 || width === 1280)) {
+        await page.screenshot({
+          path: `${process.env.TAKA_SCREENSHOTS}/error-500-${width}.png`,
+        });
+      }
+    }
+
+    // Restore DB and verify in-place recovery via 「もう一度試す」.
+    toggleLegalTable(false);
+    await retry.click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "利用規約" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "エラーが発生しました" })).toHaveCount(0);
+
+    // Verify recovery via 「トップページへ戻る」 during an active error.
+    toggleLegalTable(true);
+    const secondErr = await page.goto("/privacy");
+    expect(secondErr?.status()).toBe(500);
+    await expect(heading).toBeVisible();
+    await homeLink.click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: /散らばるAIの仕事を/ }),
+    ).toBeVisible();
+  } finally {
+    toggleLegalTable(false);
+  }
 });

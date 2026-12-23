@@ -33,6 +33,7 @@ function denied(status: number, code: string) {
       headers: {
         "Cache-Control": "private, no-store",
         ...(status === 429 ? { "Retry-After": "60" } : {}),
+        ...(status >= 500 ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
       },
     },
   );
@@ -98,5 +99,6 @@ export async function handleWebRequest(
   if (headers.get("Referrer-Policy") !== "no-referrer")
     headers.set("Referrer-Policy", "same-origin");
   headers.set("Permissions-Policy", `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
+  if (response.status >= 500) headers.set("X-Robots-Tag", "noindex, nofollow");
   return response;
 }
