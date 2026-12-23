@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import type { TaskDatabase } from "./db/queries.ts";
 import { notificationDelivery as mail, pushSubscription as push, schedulePush } from "./db/schema/operations.ts";
 import { scheduleEmail } from "./db/schema/schedule-email.ts";
@@ -40,8 +40,7 @@ export async function observeJob(database:()=>TaskDatabase, job:Job, processed:n
   catch { console.error("Job observation failed",job); }
 }
 
-export async function jobHealth(db:TaskDatabase, now=Date.now()) {
-  const rows = await db.select().from(beats);
+function formatJobHealth(rows: (typeof beats.$inferSelect)[], now = Date.now()) {
   return (Object.keys(limits) as Job[]).map(job=>{
     const row=rows.find(r=>r.job===job);
     if (!row) return {job,status:"unknown" as const,success:null,seen:null,processed:null,failures:null};
@@ -55,23 +54,44 @@ export async function jobHealth(db:TaskDatabase, now=Date.now()) {
   });
 }
 
-export async function health(db:TaskDatabase, now=new Date()) {
+export async function jobHealth(db:TaskDatabase, now=Date.now()) {
+  const rows = await db.select().from(beats);
+  return formatJobHealth(rows, now);
+}
+
+export function healthQueries(db:TaskDatabase, now=new Date()) {
   const cutoff = now.getTime()-limits.notifications;
-  const [jobs,active,[emails],[web],[reminders],[overdueEmails],[events]] = await Promise.all([
-    jobHealth(db,now.getTime()),
-    db.select({status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
-      paused:state.paused, stallAt:state.stallAt, pendingProposal})
-      .from(state).where(and(
-        sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId})`,
-        sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`,
-        inArray(state.status,["in_progress","waiting_for_input"]),
-      )),
-    db.select({n:count()}).from(mail).where(and(eq(mail.status,"pending"),lte(mail.nextAttemptAt,new Date(cutoff)))),
-    db.select({n:count()}).from(push).where(and(sql`${push.eventId} IS NOT NULL`,lte(push.nextAt,cutoff))),
-    db.select({n:count()}).from(schedulePush).where(lte(schedulePush.nextAt, cutoff)),
-    db.select({n:count()}).from(scheduleEmail).where(and(eq(scheduleEmail.status,"pending"),lte(scheduleEmail.nextAttemptAt,new Date(cutoff)))),
-    db.select({n:count()}).from(eventPush).where(lte(eventPush.nextAt, cutoff)),
-  ]);
+  const n = sql<number>`count(*)`.as("n");
+  return {
+    beats: db.select().from(beats),
+    active: db.select({
+      status:state.status, updatedAt:state.updatedAt, latestKind:state.latestKind,
+      paused:state.paused, stallAt:state.stallAt,
+      pendingProposal: sql<boolean>`${pendingProposal}`.mapWith(Boolean).as("pending_proposal"),
+    }).from(state).where(and(
+      sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId})`,
+      sql`NOT EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${state.taskId} AND e.kind = 'complete')`,
+      inArray(state.status,["in_progress","waiting_for_input"]),
+    )),
+    emails: db.select({n}).from(mail).where(and(eq(mail.status,"pending"),lte(mail.nextAttemptAt,new Date(cutoff)))),
+    web: db.select({n}).from(push).where(and(sql`${push.eventId} IS NOT NULL`,lte(push.nextAt,cutoff))),
+    reminders: db.select({n}).from(schedulePush).where(lte(schedulePush.nextAt, cutoff)),
+    overdueEmails: db.select({n}).from(scheduleEmail).where(and(eq(scheduleEmail.status,"pending"),lte(scheduleEmail.nextAttemptAt,new Date(cutoff)))),
+    events: db.select({n}).from(eventPush).where(lte(eventPush.nextAt, cutoff)),
+  };
+}
+
+export function formatHealth(
+  beatRows: (typeof beats.$inferSelect)[],
+  active: { status: string; updatedAt: Date; latestKind: string | null; paused: boolean; stallAt: Date | null; pendingProposal: boolean }[],
+  emails: { n: number },
+  web: { n: number },
+  reminders: { n: number },
+  overdueEmails: { n: number },
+  events: { n: number },
+  now = new Date(),
+) {
+  const jobs = formatJobHealth(beatRows, now.getTime());
   let waiting=0, stalled=0, longestMs=0;
   for (const item of active) {
     if (isStalled(item,now)) stalled++;
@@ -81,4 +101,12 @@ export async function health(db:TaskDatabase, now=new Date()) {
     }
   }
   return {jobs,waiting,stalled,longestMs,mail:emails.n+overdueEmails.n,push:web.n+reminders.n+events.n};
+}
+
+export async function health(db:TaskDatabase, now=new Date()) {
+  const q = healthQueries(db, now);
+  const [beatRows,active,[emails],[web],[reminders],[overdueEmails],[events]] = await db.batch([
+    q.beats, q.active, q.emails, q.web, q.reminders, q.overdueEmails, q.events,
+  ]);
+  return formatHealth(beatRows, active, emails, web, reminders, overdueEmails, events, now);
 }

@@ -14,7 +14,7 @@ import { askBoard, hayateAvailable } from "@/server/tasks/ask";
 import { readAskBody } from "@/server/tasks/hayate-images";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
-import { accepted, consentRequired } from "@/server/legal";
+import { consentRequired } from "@/server/legal";
 import { report } from "@/lib/operations";
 import {
   channelPreferences,
@@ -23,10 +23,16 @@ import {
   setPreference,
 } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { manage, resolveActor } from "@/server/tasks/identity";
+import {
+  activeAgentAccess,
+  bearerAgentId,
+  manage,
+  resolveSessionAccess,
+  type Actor,
+} from "@/server/tasks/identity";
 import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
-import { decideFollowup, followupDetail } from "@/server/tasks/followups";
-import { duplicateGroup, saveDuplicate } from "@/server/tasks/duplicates";
+import { decideFollowup } from "@/server/tasks/followups";
+import { saveDuplicate } from "@/server/tasks/duplicates";
 import {
   snoozeQuestion,
   searchHistory,
@@ -37,6 +43,7 @@ import {
   detail,
   listProjects,
   listTasks,
+  ownerTaskDetail,
   recordEvent,
   saveRequest,
   writeTask,
@@ -82,16 +89,18 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     )
       forbidden();
     const db = getTaskDatabase();
-    const session = authorization === null ? await getSession() : null;
-    if (session && !(await accepted(db, { userId: session.user.id })))
-      return consentRequired();
-    const actor = await resolveActor(
-      db,
-      authorization,
-      async () => session?.user.id,
-    );
-    if (actor.agentId && !(await accepted(db, { boardId: actor.boardId })))
-      return consentRequired();
+    let actor: Actor;
+    if (authorization !== null) {
+      const access = await activeAgentAccess(db, await bearerAgentId(db, authorization));
+      if (!access.accepted) return consentRequired();
+      actor = access.actor;
+    } else {
+      const session = await getSession();
+      if (!session) throw new TaskError(401, "認証が必要です。");
+      const access = await resolveSessionAccess(db, session.user.id);
+      if (!access.accepted) return consentRequired();
+      actor = access.actor;
+    }
     trace.enter("request");
     if (id === "forecast" && path.length === 2 && method === "GET") {
       if (!actor.userId) forbidden();
@@ -204,11 +213,11 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
           geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
           hayateUsesGemini: hayateAvailable(hayateEnv()),
         });
-        const record = await detail(db, actor, id);
-        return json(actor.userId
-          ? { ...record, duplicateGroup: await duplicateGroup(db, actor, id),
-              ...await followupDetail(db, actor, id, record.status) }
-          : record);
+        return json(
+          actor.userId
+            ? await ownerTaskDetail(db, actor, id)
+            : await detail(db, actor, id),
+        );
       }
       missing();
     }

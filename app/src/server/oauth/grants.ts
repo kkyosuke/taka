@@ -140,7 +140,7 @@ export async function revoke(
     );
 }
 
-export async function oauthActor(db: TaskDatabase, token: string) {
+export async function oauthAgentId(db: TaskDatabase, token: string) {
   const now = new Date();
   const [key] = await db
     .update(grant)
@@ -153,6 +153,10 @@ export async function oauthActor(db: TaskDatabase, token: string) {
       ),
     )
     .returning({ id: grant.agentId });
-  if (key) return activeAgent(db, key.id);
+  if (key) return key.id;
   throw new TaskError(401, "認証が必要です。");
+}
+
+export async function oauthActor(db: TaskDatabase, token: string) {
+  return activeAgent(db, await oauthAgentId(db, token));
 }

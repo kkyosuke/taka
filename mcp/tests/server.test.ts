@@ -909,3 +909,41 @@ test("プラン上限超過（429）は権限エラーと区別して案内を�
   assert.doesNotMatch(failed.content[0].text, /private|登録した AI のみ/);
 });
 
+test("引き受け: report_progress は getState があれば詳細取得せず再開判定し、enrichments を並列実行する", async () => {
+  let recordedAction = "";
+  let appliedPending = false;
+  let inboxRanConcurrently = false;
+  const fastOps: TaskOperations = {
+    ...tasks,
+    get: async () => {
+      throw Error("report_progress should prefer getState over get");
+    },
+    getState: async () => ({ latestKind: "reply" }),
+    record: async (id, action) => {
+      recordedAction = action;
+      return { id, status: "in_progress", version: 3, projectId: "p-1" };
+    },
+    appliedInstructions: async (hook, target) => {
+      appliedPending = true;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      appliedPending = false;
+      return { hook, label: "再開前", version: 1, project: target?.projectId ?? "", note: "参考ルール" };
+    },
+    inbox: async () => {
+      inboxRanConcurrently = appliedPending;
+      return { has_pending_replies: false, has_pending_actions: false };
+    },
+  };
+  const result = await call(
+    "report_progress",
+    { task_id: "t-fast", version: 2, status: "in_progress", message: "再開します" },
+    fastOps,
+  );
+  assert.equal(result.isError, undefined);
+  assert.equal(recordedAction, "resume");
+  assert.equal(inboxRanConcurrently, true);
+  assert.equal(result.structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal(result.structuredContent.agent_inbox?.has_pending_replies, false);
+});
+
+

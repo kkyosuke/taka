@@ -10,7 +10,12 @@ import { saveSchedule } from "../../src/server/schedules/service.ts";
 import { listAttachments } from "../../src/server/attachments/service.ts";
 import { readPage } from "../../src/server/admin/read.ts";
 import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
-import { listIntake } from "../../src/server/tasks/intake.ts";
+import { identify } from "../../src/server/admin/service.ts";
+import { activeAgentAccess, resolveSessionAccess } from "../../src/server/tasks/identity.ts";
+import { resolveHayateContexts } from "../../src/server/tasks/hayate-contexts.ts";
+import { duplicateGroup, saveDuplicate } from "../../src/server/tasks/duplicates.ts";
+import { followupDetail, proposeFollowup } from "../../src/server/tasks/followups.ts";
+import { listIntake, routeIntake } from "../../src/server/tasks/intake.ts";
 import {
   assignTask,
   boardSnapshot,
@@ -18,9 +23,11 @@ import {
   controlTask,
   detail,
   listTasks,
+  ownerTaskDetail,
   recordEvent,
   saveRequest,
   searchHistory,
+  taskLatestKind,
   writeTask,
 } from "../../src/server/tasks/service.ts";
 import { listTodoNotices, markTodoNoticeRead } from "../../src/server/tasks/todo-notices.ts";
@@ -330,3 +337,124 @@ test("最適化後も blockedBy・claimableTasks・inbox・health・searchHistor
   const hits = await searchHistory(db, ownerA, { q: "検索キーワード" });
   assert.deepEqual(hits, [completedTask.id]);
 });
+
+test("バッチ化後のアクセス検証・詳細統合・スケジュール依存・受付振分・管理認証の境界条件を満たす", async (t) => {
+  const { sqlite, db, trace } = fixture(t);
+  const now = new Date();
+
+  // 1. resolveSessionAccess & activeAgentAccess consent + restriction precedence
+  const beforeConsent = await resolveSessionAccess(db, "u1");
+  assert.deepEqual(beforeConsent, { accepted: false });
+  const agentBeforeConsent = await activeAgentAccess(db, "a1");
+  assert.equal(agentBeforeConsent.accepted, false);
+  assert.equal(agentBeforeConsent.actor.boardId, "b1");
+
+  sqlite.exec(`
+    INSERT INTO legal_acceptance(user_id,kind,version,accepted_at)
+    SELECT 'u1', kind, max(version), 1000 FROM legal_document GROUP BY kind;
+  `);
+  const afterConsent = await resolveSessionAccess(db, "u1");
+  assert.deepEqual(afterConsent, { accepted: true, actor: { boardId: "b1", userId: "u1" } });
+  const agentAfterConsent = await activeAgentAccess(db, "a1");
+  assert.equal(agentAfterConsent.accepted, true);
+
+  sqlite.prepare("INSERT INTO user_restriction(user_id,kind,since,reason) VALUES('u1','suspended',?,?)")
+    .run(now.getTime(), "test");
+  await assert.rejects(resolveSessionAccess(db, "u1"), { status: 403 });
+  await assert.rejects(activeAgentAccess(db, "a1"), { status: 401 });
+  sqlite.exec("DELETE FROM user_restriction WHERE user_id='u1'");
+
+  // 2. ownerTaskDetail matches detail + duplicateGroup + followupDetail identically
+  const rep = await writeTask(db, aiA, { title: "代表タスク" });
+  const dup = await writeTask(db, aiA, { title: "重複タスク" });
+  await saveDuplicate(db, ownerA, dup.id, { representativeId: rep.id, version: 0 });
+  await recordEvent(db, aiA, dup.id, "claim", {});
+  await proposeFollowup(db, aiA, dup.id, { title: "次タスク案", description: "詳細", reason: "継続" });
+
+  const combined = await ownerTaskDetail(db, ownerA, dup.id);
+  const separate = {
+    ...(await detail(db, ownerA, dup.id)),
+    duplicateGroup: await duplicateGroup(db, ownerA, dup.id),
+    ...(await followupDetail(db, ownerA, dup.id, "in_progress")),
+  };
+  assert.deepEqual(combined, separate);
+  assert.equal(combined.duplicateGroup.representative?.id, rep.id);
+  assert.equal(combined.followupProposals.length, 1);
+
+  // 3. taskLatestKind returns latestKind and isolates boards
+  const latest = await taskLatestKind(db, aiA, dup.id);
+  assert.equal(latest.latestKind, "claim");
+  await assert.rejects(taskLatestKind(db, aiB, dup.id), { status: 404 });
+
+  // 4. resolveHayateContexts targets only requested task IDs (never loads full board)
+  const hayateRun = await trace(() =>
+    resolveHayateContexts(db, ownerA, [{ kind: "task", taskId: rep.id }]),
+  );
+  assert.equal(hayateRun.result.length, 1);
+  assert.equal(hayateRun.result[0]?.kind, "task");
+  if (hayateRun.result[0]?.kind === "task") {
+    assert.equal(hayateRun.result[0].title, "代表タスク");
+  }
+  const hayateTaskPlan = hayateRun.queries[0]!.plan.join("\n");
+  assert.match(hayateTaskPlan, /SEARCH task USING INDEX task_board_id_uidx \(board_id=\? AND id=\?\)/, hayateTaskPlan);
+  assert.doesNotMatch(hayateTaskPlan, /\bSCAN task\b/, hayateTaskPlan);
+
+  // 5. saveSchedule depends_on batch check rejects partial invalid prerequisites and allows duplicate valid IDs
+  await assert.rejects(
+    saveSchedule(
+      db,
+      aiA,
+      {
+        title: "部分不正依存",
+        brief: { goal: "確認", work: "巡回", done: "報告" },
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 9, minute: 0 },
+        workflow: { overlap: "serial", depends_on: [rep.id, "nonexistent-task"], steps: [] },
+      },
+      now,
+    ),
+    { status: 400 },
+  );
+  const validSched = await saveSchedule(
+    db,
+    aiA,
+    {
+      title: "有効依存",
+      brief: { goal: "確認", work: "巡回", done: "報告" },
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 10, minute: 0 },
+      workflow: { overlap: "serial", depends_on: [rep.id], steps: [] },
+    },
+    now,
+  );
+  assert.equal(validSched.workflow?.depends_on.length, 1);
+
+  // 6. routeIntake rejects partial missing target (valid task + nonexistent agent -> 404)
+  const intakeTask = await saveRequest(db, ownerA, {
+    title: "受付対象",
+    description: "テスト",
+    requestId: crypto.randomUUID(),
+    intake: true,
+  });
+  await assert.rejects(
+    routeIntake(db, aiA, intakeTask.id, {
+      agentId: "missing-agent",
+      reason: "存在しないエージェント",
+      assignmentVersion: 0,
+      requestVersion: intakeTask.requestUpdatedAt!.getTime(),
+    }),
+    { status: 404 },
+  );
+
+  // 7. listAttachments preserves 404-before-400 on missing task with bad cursor
+  await assert.rejects(listAttachments(db, ownerA, "missing-task", "bad-cursor"), { status: 404 });
+  await assert.rejects(listAttachments(db, ownerA, dup.id, "bad-cursor"), { status: 400 });
+
+  // 8. admin identify returns staff in 1 query and returns undefined for non-operator
+  assert.equal(await identify(db, "u1"), undefined);
+  sqlite.prepare("INSERT INTO operator(user_id,role,granted_at) VALUES('u1','admin',?)").run(now.getTime());
+  const idRun = await trace(() => identify(db, "u1"));
+  assert.deepEqual(idRun.result, { id: "u1", name: "A", role: "admin" });
+  assert.equal(idRun.queries.length, 1);
+});
+

@@ -4,14 +4,14 @@ import { getAttachmentBucket } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
 import { listAttachments, readAttachment, submitArtifact } from "@/server/attachments/service";
 import { proposeWork } from "@/server/tasks/collaboration";
-import { accepted, consentRequired } from "@/server/legal";
-import { oauthActor } from "@/server/oauth/grants";
+import { consentRequired } from "@/server/legal";
+import { oauthAgentId } from "@/server/oauth/grants";
 import { issuer } from "@/server/oauth/protocol";
 import { report } from "@/lib/operations";
 import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
-import { resolveActor } from "@/server/tasks/identity";
+import { activeAgentAccess, bearerAgentId } from "@/server/tasks/identity";
 import { listIntake, routeIntake } from "@/server/tasks/intake";
 import { recordPatrol, agentInbox, getPendingActions, hasPendingReplies } from "@/server/tasks/inbox";
 import { proposeFollowup } from "@/server/tasks/followups";
@@ -21,6 +21,7 @@ import {
   listProjects,
   listTasks,
   recordEvent,
+  taskLatestKind,
   writeTask,
 } from "@/server/tasks/service";
 import { taskErrorStatus } from "@/server/tasks/validation";
@@ -62,11 +63,12 @@ async function respond(request: Request) {
     const db = getTaskDatabase();
     // Never use the browser's session as an MCP identity.
     const oauth = /^Bearer (taka_mcp_[A-Za-z0-9_-]{43})$/i.exec(authorization);
-    const actor = oauth
-      ? await oauthActor(db, oauth[1])
-      : await resolveActor(db, authorization, async () => undefined);
-    if (!(await accepted(db, { boardId: actor.boardId })))
-      return consentRequired();
+    const agentId = oauth
+      ? await oauthAgentId(db, oauth[1])
+      : await bearerAgentId(db, authorization);
+    const access = await activeAgentAccess(db, agentId);
+    if (!access.accepted) return consentRequired();
+    const { actor } = access;
     return await handleMcp(request, {
       observeTool: (name, failed, elapsed) => sampleServer(db,{channel:"mcp",result:name+(failed?"/error":"/ok"),elapsed}),
       inbox: () => agentInbox(db, actor),
@@ -97,6 +99,7 @@ async function respond(request: Request) {
       listIntake: (after) => listIntake(db, actor, after),
       routeIntake: (id, change) => routeIntake(db, actor, id, change),
       get: (id) => detail(db, actor, id),
+      getState: (id) => taskLatestKind(db, actor, id),
       proposeWork: (id, draft) => proposeWork(db, actor, id, draft),
       attachments: (id, cursor) => listAttachments(db, actor, id, cursor ?? null),
       attachment: async (id, file) => {

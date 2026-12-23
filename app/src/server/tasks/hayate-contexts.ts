@@ -4,13 +4,18 @@ import {
   isProjectSupportedHook,
   type InstructionHook,
 } from "@taka/mcp/instruction-hooks";
-import { and, desc, eq, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { project } from "../db/schema/board.ts";
 import { taskEvent } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
-import { getInstructions, listInstructionSummary } from "./instructions.ts";
-import { listTasks } from "./service.ts";
+import {
+  formatInstructionRead,
+  formatInstructionSummary,
+  instructionReadQuery,
+  instructionSummaryQueries,
+} from "./instructions.ts";
+import { hydrateListedTasks, listTasksQuery } from "./service.ts";
 import { bad, fields, missing, value } from "./validation.ts";
 
 export const maxHayateContexts = 5;
@@ -122,32 +127,102 @@ export async function resolveHayateContexts(
   const refs = parseHayateContexts(raw);
   if (!refs.length) return [];
 
+  const now = new Date();
+  const projectIds = [...new Set(
+    refs.flatMap((ref) => (ref.kind !== "task" && ref.projectId ? [ref.projectId] : [])),
+  )];
+  const batch: unknown[] = [];
+  const projectQueryIndex = projectIds.length
+    ? batch.push(
+        db
+          .select({ id: project.id, name: project.name })
+          .from(project)
+          .where(and(inArray(project.id, projectIds), eq(project.boardId, actor.boardId), isNull(project.archivedAt))),
+      ) - 1
+    : -1;
+
+  const refSlots = refs.map((ref) => {
+    if (ref.kind === "task") {
+      return {
+        kind: "task" as const,
+        index: batch.push(listTasksQuery(db, actor, new URLSearchParams(), ref.taskId, true, false, now)) - 1,
+      };
+    }
+    if (ref.kind === "instruction") {
+      return {
+        kind: "instruction" as const,
+        index: batch.push(instructionReadQuery(db, actor, ref.projectId, ref.hook)) - 1,
+      };
+    }
+    const q = instructionSummaryQueries(db, actor, ref.projectId);
+    const stateIndex = batch.push(q.state) - 1;
+    const boardIndex = batch.push(q.boardRows) - 1;
+    const projectIndex = q.projectRows ? batch.push(q.projectRows) - 1 : -1;
+    return { kind: "instruction_overview" as const, stateIndex, boardIndex, projectIndex };
+  });
+
+  type BatchItem = ReturnType<typeof listTasksQuery>;
+  const results: unknown[] = batch.length === 1
+    ? [await (batch[0] as BatchItem)]
+    : await db.batch(batch as [BatchItem, ...BatchItem[]]);
+
   const projectNames = new Map<string, string>();
-  async function projectNameFor(projectId: string) {
-    if (projectNames.has(projectId)) return projectNames.get(projectId)!;
-    const [found] = await db
-      .select({ name: project.name })
-      .from(project)
-      .where(and(eq(project.id, projectId), eq(project.boardId, actor.boardId), isNull(project.archivedAt)));
+  if (projectQueryIndex >= 0) {
+    for (const row of results[projectQueryIndex] as { id: string; name: string }[]) {
+      projectNames.set(row.id, row.name);
+    }
+  }
+  function projectNameFor(projectId: string) {
+    const found = projectNames.get(projectId);
     if (!found) missing();
-    projectNames.set(projectId, found.name);
-    return found.name;
+    return found;
   }
 
-  let boardTasks: Awaited<ReturnType<typeof listTasks>> | undefined;
-  const resolved: ResolvedHayateContext[] = [];
+  type ListedTask = ReturnType<typeof hydrateListedTasks>[number];
+  const matchedTasks = new Map<number, ListedTask>();
+  const eventQueries: ReturnType<typeof eventHistoryQuery>[] = [];
+  const eventRefIndices: number[] = [];
+  function eventHistoryQuery(taskId: string, version: number) {
+    return db
+      .select({ kind: taskEvent.kind, body: taskEvent.body, at: taskEvent.occurredAt })
+      .from(taskEvent)
+      .where(and(eq(taskEvent.taskId, taskId), lte(taskEvent.sequence, version)))
+      .orderBy(desc(taskEvent.sequence))
+      .limit(6);
+  }
 
-  for (const ref of refs) {
-    if (ref.kind === "task") {
-      boardTasks ??= await listTasks(db, actor, new URLSearchParams(), undefined, true);
-      const match = boardTasks.find((t) => t.id === ref.taskId);
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i]!;
+    const slot = refSlots[i]!;
+    if (ref.kind === "task" && slot.kind === "task") {
+      const [rawMatch] = results[slot.index] as Awaited<ReturnType<typeof listTasksQuery>>;
+      const match = rawMatch ? hydrateListedTasks([rawMatch], actor, now)[0] : undefined;
       if (!match) missing();
-      const rows = await db
-        .select({ kind: taskEvent.kind, body: taskEvent.body, at: taskEvent.occurredAt })
-        .from(taskEvent)
-        .where(and(eq(taskEvent.taskId, match.id), lte(taskEvent.sequence, match.version)))
-        .orderBy(desc(taskEvent.sequence))
-        .limit(6);
+      matchedTasks.set(i, match);
+      eventRefIndices.push(i);
+      eventQueries.push(eventHistoryQuery(match.id, match.version));
+    } else if (ref.kind !== "task" && ref.projectId) {
+      projectNameFor(ref.projectId);
+    }
+  }
+
+  const taskEvents = new Map<number, Awaited<ReturnType<typeof eventHistoryQuery>>>();
+  if (eventQueries.length) {
+    const eventResults = eventQueries.length === 1
+      ? [await eventQueries[0]!]
+      : await db.batch(eventQueries as [typeof eventQueries[0], ...typeof eventQueries[0][]]);
+    for (let i = 0; i < eventRefIndices.length; i++) {
+      taskEvents.set(eventRefIndices[i]!, eventResults[i]!);
+    }
+  }
+
+  const resolved: ResolvedHayateContext[] = [];
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i]!;
+    const slot = refSlots[i]!;
+    if (ref.kind === "task") {
+      const match = matchedTasks.get(i)!;
+      const rows = taskEvents.get(i) ?? [];
       resolved.push({
         kind: "task",
         number: match.number,
@@ -158,18 +233,16 @@ export async function resolveHayateContexts(
         project: match.projectName ?? null,
         agent: match.assignedToOwner ? "自分" : (match.agentName ?? match.assignedAgentName ?? null),
         ...(match.description ? { description: match.description.slice(0, 1600) } : {}),
-        messages: rows.reverse().map(({ kind, body, at }) => ({
+        messages: [...rows].reverse().map(({ kind, body, at }) => ({
           kind,
           ...(body ? { text: body.slice(0, 500) } : {}),
           at,
         })),
       });
-    } else if (ref.kind === "instruction") {
-      const scopeName = ref.projectId ? `プロジェクト「${await projectNameFor(ref.projectId)}」` : "ボード全体";
-      const result = await getInstructions(db, actor, {
-        hook: ref.hook,
-        ...(ref.projectId ? { project_id: ref.projectId } : {}),
-      });
+    } else if (ref.kind === "instruction" && slot.kind === "instruction") {
+      const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
+      const [row] = results[slot.index] as Awaited<ReturnType<typeof instructionReadQuery>>;
+      const result = formatInstructionRead(row, ref.hook, ref.projectId);
       resolved.push({
         kind: "instruction",
         hook: ref.hook,
@@ -179,9 +252,16 @@ export async function resolveHayateContexts(
         instructions: result.instructions,
         ...(result.board_instructions !== undefined ? { boardInstructions: result.board_instructions } : {}),
       });
-    } else {
-      const scopeName = ref.projectId ? `プロジェクト「${await projectNameFor(ref.projectId)}」` : "ボード全体";
-      const summary = await listInstructionSummary(db, actor, ref.projectId ? { project_id: ref.projectId } : {});
+    } else if (ref.kind === "instruction_overview" && slot.kind === "instruction_overview") {
+      const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
+      const summary = formatInstructionSummary(
+        results[slot.stateIndex] as { version: number; found: number; projectText: string }[],
+        results[slot.boardIndex] as { hook: string; version: number; configured: number; instructions: string }[],
+        slot.projectIndex >= 0
+          ? (results[slot.projectIndex] as { hook: string; version: number; configured: number; instructions: string }[])
+          : [],
+        ref.projectId,
+      );
       const hooks: Extract<ResolvedHayateContext, { kind: "instruction_overview" }>["hooks"] = [];
       for (const item of summary.hooks) {
         const meta = instructionHookById[item.hook];
@@ -191,15 +271,14 @@ export async function resolveHayateContexts(
           : item.board_configured;
         let text: string | undefined;
         if (hasText) {
-          const detail = await getInstructions(db, actor, {
-            hook: item.hook,
-            ...(useProject && ref.projectId ? { project_id: ref.projectId } : {}),
-          });
           const combined = useProject
-            ? [detail.instructions, detail.board_instructions ? `（ボード全体）${detail.board_instructions}` : ""]
+            ? [
+                item.project_instructions ?? "",
+                item.board_instructions ? `（ボード全体）${item.board_instructions}` : "",
+              ]
                 .filter(Boolean)
                 .join("\n")
-            : detail.instructions;
+            : item.board_instructions;
           if (combined) text = combined.slice(0, 800);
         }
         hooks.push({

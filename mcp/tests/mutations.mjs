@@ -83,6 +83,7 @@ const cases = [
   ["返信候補", "replyOptions: reply_options", "replyOptions: []"],
   ["返信候補", "!input.reply_options ||", "true ||"],
   ["引き受け", 'latestKind === "reply"', 'latestKind !== "reply"'],
+  ["引き受け", "tasks.getState ? tasks.getState(task_id) : tasks.get(task_id)", "tasks.get(task_id)"],
   ["引き受け", "message: summary", "message: task_id"],
   ["引き受け", "/^https$/", "/^https?$/"],
   ["引き受け", ".nonnegative()", ".optional()"],

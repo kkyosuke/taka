@@ -14,7 +14,12 @@ import {
   consentStatus,
   document as legalDocument,
 } from "../../src/server/legal.ts";
-import { manage } from "../../src/server/tasks/identity.ts";
+import { activeAgentAccess, manage, resolveSessionAccess } from "../../src/server/tasks/identity.ts";
+import { resolveHayateContexts } from "../../src/server/tasks/hayate-contexts.ts";
+import { listIntake } from "../../src/server/tasks/intake.ts";
+import { listAttachments } from "../../src/server/attachments/service.ts";
+import { dashboard } from "../../src/server/admin/read.ts";
+import { health } from "../../src/server/health.ts";
 import { agentInbox, getPendingActions } from "../../src/server/tasks/inbox.ts";
 import { claimSchedulePush, pendingSchedulePush, takeScheduleNotice } from "../../src/server/notifications/schedule-push.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
@@ -31,6 +36,8 @@ import {
   writeTask,
   saveRequest,
   detail,
+  ownerTaskDetail,
+  taskLatestKind,
 } from "../../src/server/tasks/service.ts";
 import {
   unansweredQuestions,
@@ -629,7 +636,7 @@ test("D1 のボードは最新の進捗、詳細はすべての報告を返す",
   );
 });
 
-test("D1 の認証済みボードは同じデータを5往復で取得する", async () => {
+test("D1 の認証済みボードは同じデータを1往復で取得する", async () => {
   const owner = { boardId: "one", userId: "u" };
   const worker = { boardId: "one", agentId: "perf-reader" };
   const now = Date.now();
@@ -724,7 +731,9 @@ test("D1 の認証済みボードは同じデータを5往復で取得する", a
   assert.equal(agent?.lastUsedAt?.getTime(), keySeen);
   assert.equal(agent?.lastSeenAt?.getTime(), oauthSeen);
   assert.equal(agent?.recentlyActive, true);
-  assert.deepEqual({ calls, statements, batches }, { calls: 5, statements: 9, batches: [5] });
+  assert.ok(Array.isArray(snap.schedules));
+  assert.ok(Array.isArray(snap.todoNotices));
+  assert.deepEqual({ calls, statements, batches }, { calls: 1, statements: 9, batches: [9] });
 
   const other = await boardSnapshot(measured, { boardId: "two", userId: "v" });
   assert.ok(!other.tasks.some(t => [answered.id, waiting.id].includes(t.id)));
@@ -1868,3 +1877,185 @@ test("D1 0060 の追加型インデックス 10 件がすべて適用され、�
     .all<{ name: string }>();
   assert.equal(results.length, 10);
 });
+
+test("D1 のバッチ化により主要読取・詳細・コンテキスト・管理画面が最小往復かつ正しくデコードされる", async () => {
+  const owner = { boardId: "one", userId: "u" };
+  const now = new Date();
+  const triagerId = "perf-triager";
+  await run(
+    "INSERT OR IGNORE INTO agent(id,board_id,name,created_at,route_intake) VALUES (?,?,?,?,1)",
+    triagerId,
+    owner.boardId,
+    "架空の振分AI",
+    now.getTime(),
+  );
+  const worker = { boardId: "one", agentId: "perf-reader" };
+  const triager = { boardId: "one", agentId: triagerId };
+  const taskItem = await writeTask(appDb, worker, { title: "バッチ検証タスク", projectId: "perf-project" });
+  await recordEvent(appDb, worker, taskItem.id, "claim", {});
+  const q = await recordEvent(appDb, worker, taskItem.id, "questions", {
+    version: 1,
+    message: "確認してください",
+  });
+  await recordEvent(appDb, owner, taskItem.id, "replies", {
+    version: 2,
+    questionId: q.latestEventId,
+    message: "問題ありません",
+  });
+
+  function createMetered() {
+    let calls = 0, statements = 0;
+    const batches: number[] = [];
+    const proxyStatements = new WeakMap<object, ReturnType<TestDB["prepare"]>>();
+    const wrap = (stmt: ReturnType<TestDB["prepare"]>) => {
+      const proxy: typeof stmt = new Proxy(stmt, {
+        get(target, name) {
+          if (name === "bind") return (...parameters: unknown[]) => wrap(target.bind(...parameters));
+          if (name === "run" || name === "all" || name === "first" || name === "raw")
+            return async (...parameters: unknown[]) => {
+              calls++;
+              statements++;
+              return Reflect.apply(target[name], target, parameters);
+            };
+          return Reflect.get(target, name, target);
+        },
+      });
+      proxyStatements.set(proxy, stmt);
+      return proxy;
+    };
+    const binding = new Proxy(db, {
+      get(target, name) {
+        if (name === "prepare") return (statement: string) => wrap(target.prepare(statement));
+        if (name === "batch") return async (prepared: ReturnType<TestDB["prepare"]>[]) => {
+          calls++;
+          statements += prepared.length;
+          batches.push(prepared.length);
+          return target.batch(prepared.map(statement => proxyStatements.get(statement) ?? statement));
+        };
+        return Reflect.get(target, name, target);
+      },
+    });
+    return {
+      db: createAppDatabase(binding),
+      reset: () => { calls = 0; statements = 0; batches.length = 0; },
+      stats: () => ({ calls, statements, batches: [...batches] }),
+    };
+  }
+
+  const meter = createMetered();
+
+  // 1. resolveSessionAccess & activeAgentAccess: 1 RTT each
+  meter.reset();
+  const sess = await resolveSessionAccess(meter.db, "u");
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 3, batches: [3] });
+  assert.equal(sess.accepted, false);
+
+  meter.reset();
+  const agentAccess = await activeAgentAccess(meter.db, worker.agentId);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 2, batches: [2] });
+  assert.equal(agentAccess.actor.boardId, "one");
+  assert.equal(agentAccess.actor.agentId, worker.agentId);
+
+  // 2. ownerTaskDetail & detail & taskLatestKind
+  meter.reset();
+  const full = await ownerTaskDetail(meter.db, owner, taskItem.id);
+  assert.equal(meter.stats().calls, 2);
+  assert.equal(full.id, taskItem.id);
+  assert.equal(full.events.length, 3);
+  assert.equal(full.duplicateGroup.representativeId, null);
+  assert.deepEqual(full.followupProposals, []);
+  assert.equal(full.followupSource, null);
+
+  meter.reset();
+  const agentDetail = await detail(meter.db, worker, taskItem.id);
+  assert.equal(meter.stats().calls, 2);
+  assert.equal(agentDetail.events.length, 3);
+
+  meter.reset();
+  const latest = await taskLatestKind(meter.db, worker, taskItem.id);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(latest.latestKind, "reply");
+
+  // 3. updateInstructionsBatch (3 hooks -> 1 read batch + 1 write = 2 calls)
+  const initialSummary = await listInstructionSummary(appDb, owner, {});
+  meter.reset();
+  const updatedRules = await updateInstructionsBatch(meter.db, owner, {
+    version: initialSummary.version,
+    changes: [
+      { hook: "on_claim", instructions: "着手時の架空ルール" },
+      { hook: "on_resume", instructions: "再開時の架空ルール" },
+      { hook: "on_complete", instructions: "完了時の架空ルール" },
+    ],
+  });
+  assert.equal(updatedRules.changed, true);
+  assert.equal(meter.stats().calls, 2);
+  assert.deepEqual(meter.stats().batches, [3]);
+
+  // 4. resolveHayateContexts (task + instruction_overview -> 2 calls, no full-board scan)
+  meter.reset();
+  const ctx = await resolveHayateContexts(meter.db, owner, [
+    { kind: "task", taskId: taskItem.id },
+    { kind: "instruction_overview", projectId: "perf-project" },
+  ]);
+  assert.equal(meter.stats().calls, 2);
+  assert.equal(ctx.length, 2);
+  assert.equal(ctx[0]?.kind, "task");
+  if (ctx[0]?.kind === "task") {
+    assert.equal(ctx[0].title, "バッチ検証タスク");
+    assert.equal(ctx[0].project, "架空の性能測定プロジェクト");
+    assert.equal(ctx[0].messages.length, 3);
+  }
+  assert.equal(ctx[1]?.kind, "instruction_overview");
+  if (ctx[1]?.kind === "instruction_overview") {
+    const claimHook = ctx[1].hooks.find((h) => h.hook === "on_claim");
+    assert.equal(claimHook?.boardConfigured, true);
+    assert.match(claimHook?.instructions ?? "", /着手時の架空ルール/);
+  }
+
+  // 5. listIntake (1 batch of 4) & listAttachments (1 batch of 2)
+  meter.reset();
+  const intake = await listIntake(meter.db, triager);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 4, batches: [4] });
+  assert.ok(Array.isArray(intake.requests));
+
+  meter.reset();
+  const files = await listAttachments(meter.db, owner, taskItem.id, null);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 2, batches: [2] });
+  assert.deepEqual(files.attachments, []);
+
+  // 6. health (1 batch of 7) & admin dashboard (1 batch of 15)
+  meter.reset();
+  const healthSnapshot = await health(meter.db, now);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 7, batches: [7] });
+  assert.equal(typeof healthSnapshot.waiting, "number");
+
+  meter.reset();
+  const dash = await dashboard(meter.db, now, 30);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 15, batches: [15] });
+  assert.equal(dash.series.length, 3);
+  assert.equal(dash.portions.length, 4);
+  assert.equal(dash.health.jobs.length, 3);
+
+  // 7. generateDay preloads schedule histories in 1 query instead of N queries
+  const sweepAt = new Date("2025-02-01T00:00:00+09:00");
+  for (let i = 0; i < 3; i++) {
+    await saveSchedule(
+      appDb,
+      worker,
+      {
+        title: `バッチ予定${i}`,
+        brief: { goal: "確認", work: "巡回", done: "報告" },
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 9 + i, minute: 0 },
+      },
+      sweepAt,
+    );
+  }
+  meter.reset();
+  const generated = await generateDay(meter.db, "2025-02-01", sweepAt);
+  assert.ok(generated.written >= 3);
+  assert.ok(meter.stats().batches.length >= 3);
+  // 1 enabled-IDs query + 1 preloaded histories query + 1 batch per due schedule (no per-schedule history read)
+  assert.equal(meter.stats().calls, 2 + meter.stats().batches.length);
+});
+

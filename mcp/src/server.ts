@@ -81,6 +81,7 @@ export interface TaskOperations {
     paused?: boolean;
     projectId?: string | null;
   }>;
+  getState?(id: string): Promise<{ latestKind: string | null }>;
   proposeWork(id: string, draft: { version: number; reason: string } & (
     { steps: { title: string; description: string }[] } | { targetId: string }
   )): Promise<object>;
@@ -221,29 +222,31 @@ export function createServer(tasks: TaskOperations) {
     try {
       const data = await operation();
       let result: object = "taskOrigin" in data ? { ...data, boardGuidance } : data;
-      // Hook instructions are read-only context and must not fail a committed write.
+      // Hook instructions and inbox totals are independent read-only enrichments
+      // and must not fail a committed write.
       const hookTarget = resolveHook?.(data);
-      if (hookTarget && tasks.appliedInstructions) {
-        try {
-          const applied = await tasks.appliedInstructions(hookTarget.hook, {
-            projectId: hookTarget.projectId,
-            taskId: hookTarget.taskId,
-          });
-          if (applied) result = { ...result, appliedInstructions: applied };
-        } catch {
-          // Omitting appliedInstructions leaves the committed result intact.
-        }
-      }
-      // This is a read-only signal, not part of the operation. In particular,
-      // never turn a committed write into a retryable failure if it is unavailable.
-      let inbox: { has_pending_replies: boolean } | undefined;
-      try {
-        // The action page already carries its own atomic snapshot of the totals.
-        if (kind !== "actions")
-          inbox = tasks.inbox ? await tasks.inbox() : { has_pending_replies: await tasks.hasPendingReplies() };
-      } catch {
-        // Absence means unknown; do not return a misleading false.
-      }
+      const [applied, inbox] = await Promise.all([
+        hookTarget && tasks.appliedInstructions
+          ? tasks
+              .appliedInstructions(hookTarget.hook, {
+                projectId: hookTarget.projectId,
+                taskId: hookTarget.taskId,
+              })
+              .catch(() => undefined)
+          : Promise.resolve(undefined),
+        (async () => {
+          try {
+            // The action page already carries its own atomic snapshot of the totals.
+            if (kind !== "actions")
+              return tasks.inbox
+                ? await tasks.inbox()
+                : { has_pending_replies: await tasks.hasPendingReplies() };
+          } catch {
+            // Absence means unknown; do not return a misleading false.
+          }
+        })(),
+      ]);
+      if (applied) result = { ...result, appliedInstructions: applied };
       const text = JSON.stringify(
         inbox ? { ...result, agent_inbox: inbox } : result,
       );
@@ -659,7 +662,7 @@ export function createServer(tasks: TaskOperations) {
         const action =
           status === "waiting_for_input"
             ? "questions"
-            : (await tasks.get(task_id)).latestKind === "reply"
+            : (await (tasks.getState ? tasks.getState(task_id) : tasks.get(task_id))).latestKind === "reply"
               ? "resume"
               : "progress";
         resumed = action === "resume";

@@ -1,8 +1,8 @@
 import { previewDeleteOnly } from "@/server/attachments/policy";
 import { redirect } from "next/navigation";
-import { accepted } from "@/server/legal";
+import { acceptedQuery, isAccepted } from "@/server/legal";
 import pages from "../../../.generated/pages.json";
-import { getProfileIconRevision, profileIconRevision } from "@/server/profile-icon";
+import { profileIconRevision, profileIconRevisionQuery } from "@/server/profile-icon";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { homeLaunch, homeScreen } from "@/ui/home-screen";
 import { savedHomeCompanion } from "../startup-companion";
@@ -12,7 +12,15 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const launch = homeLaunch(searchParams.get("launch"));
   if (!session) redirect(launch ? "/login" + launch.entry : "/login");
-  if (!(await accepted(getTaskDatabase(), { userId: session.user.id })))
+  const db = getTaskDatabase();
+  const [[consentRows, [iconRow]], choice] = await Promise.all([
+    db.batch([
+      acceptedQuery(db, { userId: session.user.id }),
+      profileIconRevisionQuery(db, session.user.id),
+    ]),
+    savedHomeCompanion(),
+  ]);
+  if (!isAccepted(consentRows))
     redirect(launch ? "/consent" + launch.query : "/consent");
 
   let html = pages.board;
@@ -38,7 +46,6 @@ export async function GET(request: Request) {
       );
   }
   // Installers may read the original document before the UI initializes.
-  const choice = await savedHomeCompanion();
   if (choice) {
     const home = homeScreen(choice);
     const original = homeScreen();
@@ -50,7 +57,7 @@ export async function GET(request: Request) {
       .replace(`href="${original.appleIcon}"`, `href="${home.appleIcon}"`)
       .replaceAll(`href="${original.launchPrefix}`, `href="${home.launchPrefix}`);
   }
-  const revision = await getProfileIconRevision(getTaskDatabase(), session.user.id);
+  const revision = iconRow?.revision ?? null;
   const icon =
     revision && profileIconRevision.test(revision)
       ? ` data-profile-icon="${revision}"`

@@ -81,6 +81,7 @@ const files = {
   hayatePrompt: "src/server/tasks/hayate-prompt.ts",
   domainMigrate: "scripts/domain.ts",
   adminRead: "src/server/admin/read.ts",
+  intake: "src/server/tasks/intake.ts",
 };
 const cases = [
   ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
@@ -428,6 +429,48 @@ const cases = [
     ".orderBy(desc(systemLog.occurredAt), asc(systemLog.id))\n      .limit(size)",
     "query-performance",
   ],
+  [
+    "identity",
+    "if (!isAccepted(consentRows)) return { accepted: false };",
+    "if (false) return { accepted: false };",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "if (!identity) unauthorized();",
+    "if (false) unauthorized();",
+    "query-performance",
+  ],
+  [
+    "hayateContexts",
+    "listTasksQuery(db, actor, new URLSearchParams(), ref.taskId, true, false, now)",
+    "listTasksQuery(db, actor, new URLSearchParams(), undefined, true, false, now)",
+    "query-performance",
+  ],
+  [
+    "schedules",
+    "if (found.length !== prerequisites.length)",
+    "if (found.length === 0)",
+    "query-performance",
+  ],
+  [
+    "intake",
+    "if (checked.some((rows) => !rows.length)) missing();",
+    "if (checked.every((rows) => !rows.length)) missing();",
+    "query-performance",
+  ],
+  [
+    "attachments",
+    "if (cursor !== null && !validAttachmentId.test(cursor)) {\n    await verifyTask(db, actor, taskId);\n    bad();\n  }",
+    "if (cursor !== null && !validAttachmentId.test(cursor)) bad();",
+    "query-performance",
+  ],
+  [
+    "monitor",
+    'if (account.role) return { id, name: account.name || "運営者", role: account.role };',
+    "",
+    "query-performance",
+  ],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -456,7 +499,7 @@ function run(dir, tests) {
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
-    }, tests.length > 1 ? 180000 : 60000);
+    }, tests.length > 1 || tests.includes("schema") ? 180000 : 60000);
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
     });
