@@ -46,12 +46,18 @@ export async function listInquiries(db: TaskDatabase, page: number) {
   return { entries: rows.slice(0, supportPageSize), hasNext: page < maxPage && rows.length > supportPageSize };
 }
 
-export async function readInquiry(db: TaskDatabase, userId: string, id: string) {
-  if (userId.length > 128 || !uuid.test(id)) return;
-  const [row] = await db.select({
+export function readInquiryQuery(db: TaskDatabase, userId: string, id: string) {
+  if (userId.length > 128 || !uuid.test(id)) return null;
+  return db.select({
     body: inquiry.body, subject: inquiry.subject, receivedAt: inquiry.receivedAt, name: people.name, email: people.email,
   }).from(inquiry).innerJoin(people, eq(people.id, inquiry.userId))
     .where(and(eq(inquiry.userId, userId), eq(inquiry.id, id))).limit(1);
+}
+
+export async function readInquiry(db: TaskDatabase, userId: string, id: string) {
+  const query = readInquiryQuery(db, userId, id);
+  if (!query) return;
+  const [row] = await query;
   return row;
 }
 

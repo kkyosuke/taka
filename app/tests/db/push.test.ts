@@ -512,3 +512,33 @@ test("自分担当の定期タスクが1時間未完了なら所有者向け通�
   const pendingAfter = await pendingSchedulePush(serial.db, secondRun.scheduled_at + 3_600_000);
   assert.deepEqual(pendingAfter.map((item) => item.job.taskId), [secondRun.id]);
 });
+
+test("1 回の push 配信で同一オリジンの VAPID JWT を再利用し、別オリジンには別 aud を署名する", async (t) => {
+  const { db, owner, secret, ask } = fixture(t);
+  const fcm1 = "https://fcm.googleapis.com/fcm/send/device-one";
+  const fcm2 = "https://fcm.googleapis.com/fcm/send/device-two";
+  const apple = "https://web.push.apple.com/device-three";
+  for (const endpoint of [fcm1, fcm2, apple]) {
+    await configurePush(db, owner, secret, { endpoint, enabled: true });
+  }
+  await ask();
+  const sent: { url: string; auth: string }[] = [];
+  const counts = await deliverPush(
+    db,
+    secret,
+    "https://example.org",
+    async (url, init) => {
+      const req = new Request(url, init);
+      sent.push({ url: req.url, auth: req.headers.get("authorization") ?? "" });
+      return new Response(null, { status: 201 });
+    },
+    Date.now() + 1_000,
+  );
+  assert.equal(counts.sent, 3);
+  const authByUrl = new Map(sent.map((item) => [item.url, item.auth]));
+  assert.equal(authByUrl.get(fcm1), authByUrl.get(fcm2));
+  assert.notEqual(authByUrl.get(fcm1), authByUrl.get(apple));
+  const extractToken = (header: string) => /^vapid t=([^,]+), k=/.exec(header)?.[1] ?? "";
+  assert.equal(decodeJwt(extractToken(authByUrl.get(fcm1)!)).aud, "https://fcm.googleapis.com");
+  assert.equal(decodeJwt(extractToken(authByUrl.get(apple)!)).aud, "https://web.push.apple.com");
+});

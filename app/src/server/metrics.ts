@@ -71,11 +71,15 @@ export async function signal(db:TaskDatabase,user:string|undefined,body:Input,no
   }
 }
 
-export async function purgeStats(db:TaskDatabase,now=Date.now()) {
-  await db.batch([
+export function purgeStatsQueries(db:TaskDatabase,now=Date.now()) {
+  return [
     db.delete(signalReceipt).where(lte(signalReceipt.expires,now)),
     db.delete(daily).where(lt(daily.day,statsDay(now)-89)),
-  ]);
+  ] as const;
+}
+
+export async function purgeStats(db:TaskDatabase,now=Date.now()) {
+  await db.batch(purgeStatsQueries(db, now));
 }
 
 export function metricsQuery(db:TaskDatabase, now:number, period:number) {

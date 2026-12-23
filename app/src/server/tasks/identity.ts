@@ -7,7 +7,7 @@ import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { saveProject } from "./projects.ts";
 import { activeAgentCountSql, boardPlanLimitSql } from "../plans/service.ts";
 import { userRestriction } from "../db/schema/operations.ts";
-import { acceptedQuery, isAccepted } from "../legal.ts";
+import { acceptedCountForOwner, acceptedQuery, isAccepted, isAcceptedCount } from "../legal.ts";
 import {
   bad,
   fields,
@@ -24,6 +24,7 @@ export type Actor = { boardId: string } & (
 );
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
+const lastUsedThrottleMs = 60_000;
 function unauthorized(): never {
   throw new TaskError(401, "認証が必要です。");
 }
@@ -46,25 +47,96 @@ function activeAgentQuery(db: TaskDatabase, id: string) {
     );
 }
 
+export async function authenticateBearer(
+  db: TaskDatabase,
+  authorization: string,
+  now = new Date(),
+): Promise<
+  | { accepted: false }
+  | { accepted: true; actor: Actor; touchLastUsed?: () => Promise<unknown> }
+> {
+  const token = /^Bearer (taka_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1];
+  if (!token) unauthorized();
+  const tokenHash = digest(token);
+  const [row] = await db
+    .select({
+      boardId: sql<string>`${board.id}`.as("board_id"),
+      agentId: sql<string>`${agent.id}`.as("agent_id"),
+      lastUsedAt: agentCredential.lastUsedAt,
+      acceptedCount: acceptedCountForOwner(board.ownerId),
+    })
+    .from(agentCredential)
+    .innerJoin(agent, eq(agent.id, agentCredential.agentId))
+    .innerJoin(board, eq(board.id, agent.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(agentCredential.tokenHash, tokenHash),
+        gt(agentCredential.expiresAt, now),
+        isNull(agentCredential.revokedAt),
+        isNull(agent.disabledAt),
+        isNull(userRestriction.userId),
+      ),
+    );
+  if (!row) unauthorized();
+  if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };
+  const needsTouch =
+    !row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs;
+  return {
+    accepted: true,
+    actor: { boardId: row.boardId, agentId: row.agentId },
+    ...(needsTouch
+      ? {
+          touchLastUsed: () =>
+            db
+              .update(agentCredential)
+              .set({ lastUsedAt: now })
+              .where(
+                and(
+                  eq(agentCredential.tokenHash, tokenHash),
+                  gt(agentCredential.expiresAt, now),
+                  isNull(agentCredential.revokedAt),
+                ),
+              ),
+        }
+      : {}),
+  };
+}
+
 export async function bearerAgentId(
   db: TaskDatabase,
   authorization: string,
+  now = new Date(),
 ): Promise<string> {
-  const now = new Date();
   const token = /^Bearer (taka_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1];
   if (!token) unauthorized();
+  const tokenHash = digest(token);
   const [key] = await db
-    .update(agentCredential)
-    .set({ lastUsedAt: now })
+    .select({
+      id: agentCredential.agentId,
+      lastUsedAt: agentCredential.lastUsedAt,
+    })
+    .from(agentCredential)
     .where(
       and(
-        eq(agentCredential.tokenHash, digest(token)),
+        eq(agentCredential.tokenHash, tokenHash),
         gt(agentCredential.expiresAt, now),
         isNull(agentCredential.revokedAt),
       ),
-    )
-    .returning({ id: agentCredential.agentId });
+    );
   if (!key) unauthorized();
+  if (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= lastUsedThrottleMs) {
+    await db
+      .update(agentCredential)
+      .set({ lastUsedAt: now })
+      .where(
+        and(
+          eq(agentCredential.tokenHash, tokenHash),
+          gt(agentCredential.expiresAt, now),
+          isNull(agentCredential.revokedAt),
+        ),
+      );
+  }
   return key.id;
 }
 

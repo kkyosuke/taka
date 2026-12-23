@@ -50,6 +50,19 @@ export function isAccepted(rows: { kind: string }[]) {
   return rows.length === legalKinds.length;
 }
 
+export function acceptedCountForOwner(ownerId: typeof board.ownerId) {
+  return sql<number>`(
+    SELECT count(*) FROM legal_document d
+    INNER JOIN legal_acceptance a
+      ON a.kind = d.kind AND a.version = d.version AND a.user_id = ${ownerId}
+    WHERE d.version = (SELECT max(v.version) FROM legal_document v WHERE v.kind = d.kind)
+  )`.as("accepted_count");
+}
+
+export function isAcceptedCount(count: number) {
+  return count === legalKinds.length;
+}
+
 export async function accepted(
   db: TaskDatabase,
   owner: { userId: string } | { boardId: string } | { agentId: string },

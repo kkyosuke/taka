@@ -591,7 +591,15 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(PNG.sync.read(Buffer.from(await picture.arrayBuffer())).width, 1);
   const board = await check("/api/tasks/board", 200, { headers: { cookie } });
   assert.equal(board.headers.get("cache-control"), "private, no-store");
+  const boardEtag = board.headers.get("etag");
+  assert.match(boardEtag ?? "", /^W\/"[A-Za-z0-9_-]{22}"$/);
   assert.match(await board.text(), /Worker からの依頼/);
+  const boardNotModified = await check("/api/tasks/board", 304, {
+    headers: { cookie, "if-none-match": boardEtag },
+  });
+  assert.equal(boardNotModified.headers.get("cache-control"), "private, no-store");
+  assert.equal(boardNotModified.headers.get("etag"), boardEtag);
+  assert.equal(await boardNotModified.text(), "");
   assert.equal(
     await db.prepare("SELECT count(*) AS n FROM task").first("n"),
     1,

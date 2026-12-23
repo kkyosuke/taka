@@ -1,5 +1,5 @@
 import { scheduledCheck } from "@/server/alerts";
-import { purgeStats } from "@/server/metrics";
+import { purgeStatsQueries } from "@/server/metrics";
 import { observeJob } from "@/server/health";
 import { purgeDiagnostics } from "@/server/diagnostics";
 import { deliverPush } from "@/server/notifications/push";
@@ -14,8 +14,9 @@ export async function POST(request: Request) {
   if (rejected) return rejected;
   try {
     const db = getTaskDatabase();
-    await purgeStats(db).catch(() => console.error("Aggregate retention failed"));
-    await purgeDiagnostics(db).catch(() => console.error("Diagnostic retention failed"));
+    const now = Date.now();
+    await db.batch([...purgeStatsQueries(db, now), purgeDiagnostics(db, now)])
+      .catch(() => console.error("Telemetry retention failed"));
     const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
     // An unavailable mail binding must not prevent Web Push, or vice versa.
     // Wait for both queues before returning to the scheduler.

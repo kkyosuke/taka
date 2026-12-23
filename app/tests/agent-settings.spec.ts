@@ -196,6 +196,7 @@ test("接続ガイドはホバー・押下で行全体を塗らず、キーボ�
   await loginByAPI(page.request, "agent-guide@example.test");
   await page.setViewportSize({ width: 1200, height: 720 });
   await page.goto("/app#agents");
+  await expect(page.locator(".s-list-heading h2")).toHaveText("エージェント一覧 0");
   const guide = page.getByRole("link", { name: "プラグインの接続ガイド" });
   await expect(guide).toBeVisible();
   const background = await guide.evaluate((link) => getComputedStyle(link).backgroundColor);

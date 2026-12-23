@@ -226,3 +226,33 @@ test("5xx 応答には X-Robots-Tag: noindex, nofollow を付与し、200 公開
   assert.equal(denied403.status, 403);
   assert.equal(denied403.headers.get("x-robots-tag"), null);
 });
+
+test("公開デモ動画は 200・206 Range の両方で 1 日キャッシュを許可し、404 は透過する", async () => {
+  const { demoVideo } = await import("../../src/server/demo-video.ts");
+  const payload = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
+  const assets = {
+    async fetch(req: Request) {
+      if (new URL(req.url).pathname === "/recordings/demo.mp4") {
+        return new Response(payload, { status: 200, headers: { "Content-Type": "video/mp4" } });
+      }
+      return new Response("Not Found", { status: 404 });
+    },
+  };
+  const full = await demoVideo(new Request("https://taka.example/demo.mp4"), assets);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("cache-control"), "public, max-age=86400");
+  assert.equal(full.headers.get("accept-ranges"), "bytes");
+
+  const partial = await demoVideo(
+    new Request("https://taka.example/demo.mp4", { headers: { Range: "bytes=2-5" } }),
+    assets,
+  );
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get("cache-control"), "public, max-age=86400");
+  assert.equal(partial.headers.get("content-range"), "bytes 2-5/8");
+  assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), new Uint8Array([2, 3, 4, 5]));
+
+  const notFound = await demoVideo(new Request("https://taka.example/missing.mp4"), assets);
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.headers.get("cache-control"), null);
+});

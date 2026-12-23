@@ -458,3 +458,101 @@ test("バッチ化後のアクセス検証・詳細統合・スケジュール�
   assert.equal(idRun.queries.length, 1);
 });
 
+test("authenticateBearer と authenticateOAuth は単一 SELECT で認証・制限・同意・60秒スロットルを判定し、Hayate ツール定義を遅延生成する", async (t) => {
+  const { createHash } = await import("node:crypto");
+  const { authenticateBearer } = await import("../../src/server/tasks/identity.ts");
+  const { authenticateOAuth } = await import("../../src/server/oauth/grants.ts");
+  const { selectHayateTools } = await import("../../src/server/tasks/hayate-tools.ts");
+  const { sqlite, db, trace } = fixture(t);
+
+  const t0 = new Date("2026-01-10T00:00:00Z");
+  const bearerToken = "taka_" + "A".repeat(43);
+  const bearerHash = createHash("sha256").update(bearerToken).digest("hex");
+  const oauthToken = "taka_mcp_" + "B".repeat(43);
+  const oauthHash = createHash("sha256").update(oauthToken).digest("hex");
+  const expiresAt = t0.getTime() + 3_600_000;
+
+  sqlite.prepare(`
+    INSERT INTO agent_credential(id,agent_id,token_hash,expires_at,created_at)
+    VALUES ('cred1','a1',?,?,?)
+  `).run(bearerHash, expiresAt, t0.getTime() - 1000);
+  sqlite.prepare(`
+    INSERT INTO mcp_grant(id,agent_id,client_hash,client_name,access_hash,access_until,refresh_hash,expires_at)
+    VALUES ('grant1','a1','chash','client',?,?,'rhash',?)
+  `).run(oauthHash, expiresAt, expiresAt);
+
+  // 1. Before legal consent -> { accepted: false } in 1 SELECT, no lastUsedAt write.
+  const bearerNoConsent = await trace(() => authenticateBearer(db, `Bearer ${bearerToken}`, t0));
+  assert.deepEqual(bearerNoConsent.result, { accepted: false });
+  assert.equal(bearerNoConsent.queries.length, 1);
+
+  const oauthNoConsent = await trace(() => authenticateOAuth(db, oauthToken, t0));
+  assert.deepEqual(oauthNoConsent.result, { accepted: false });
+  assert.equal(oauthNoConsent.queries.length, 1);
+
+  // 2. Grant legal consent -> 1 SELECT, returns touchLastUsed on first use.
+  sqlite.exec(`
+    INSERT INTO legal_acceptance(user_id,kind,version,accepted_at)
+    SELECT 'u1', kind, max(version), 1000 FROM legal_document GROUP BY kind;
+  `);
+  const bearerFirst = await trace(() => authenticateBearer(db, `Bearer ${bearerToken}`, t0));
+  assert.equal(bearerFirst.queries.length, 1);
+  assert.equal(bearerFirst.result.accepted, true);
+  if (bearerFirst.result.accepted) {
+    assert.deepEqual(bearerFirst.result.actor, { boardId: "b1", agentId: "a1" });
+    assert.equal(typeof bearerFirst.result.touchLastUsed, "function");
+    await bearerFirst.result.touchLastUsed!();
+  }
+
+  // Within 59.999s -> throttled (no touchLastUsed).
+  const bearerWithin = await authenticateBearer(db, `Bearer ${bearerToken}`, new Date(t0.getTime() + 59_999));
+  assert.equal(bearerWithin.accepted, true);
+  if (bearerWithin.accepted) assert.equal(bearerWithin.touchLastUsed, undefined);
+
+  // At exact 60.000s -> returns touchLastUsed again.
+  const bearerAt60 = await authenticateBearer(db, `Bearer ${bearerToken}`, new Date(t0.getTime() + 60_000));
+  assert.equal(bearerAt60.accepted, true);
+  if (bearerAt60.accepted) assert.equal(typeof bearerAt60.touchLastUsed, "function");
+
+  // Same 1-SELECT + 60s throttle checks for authenticateOAuth.
+  const oauthFirst = await trace(() => authenticateOAuth(db, oauthToken, t0));
+  assert.equal(oauthFirst.queries.length, 1);
+  assert.equal(oauthFirst.result.accepted, true);
+  if (oauthFirst.result.accepted) {
+    assert.deepEqual(oauthFirst.result.actor, { boardId: "b1", agentId: "a1" });
+    assert.equal(typeof oauthFirst.result.touchLastUsed, "function");
+    await oauthFirst.result.touchLastUsed!();
+  }
+  const oauthWithin = await authenticateOAuth(db, oauthToken, new Date(t0.getTime() + 59_999));
+  assert.equal(oauthWithin.accepted, true);
+  if (oauthWithin.accepted) assert.equal(oauthWithin.touchLastUsed, undefined);
+  const oauthAt60 = await authenticateOAuth(db, oauthToken, new Date(t0.getTime() + 60_000));
+  assert.equal(oauthAt60.accepted, true);
+  if (oauthAt60.accepted) assert.equal(typeof oauthAt60.touchLastUsed, "function");
+
+  // 3. Invalid token / expired / restricted owner / disabled agent -> 401.
+  await assert.rejects(authenticateBearer(db, "Bearer invalid", t0), { status: 401 });
+  await assert.rejects(authenticateOAuth(db, "taka_mcp_unknown", t0), { status: 401 });
+  await assert.rejects(authenticateBearer(db, `Bearer ${bearerToken}`, new Date(expiresAt)), { status: 401 });
+  await assert.rejects(authenticateOAuth(db, oauthToken, new Date(expiresAt)), { status: 401 });
+
+  sqlite.prepare("INSERT INTO user_restriction(user_id,kind,since,reason) VALUES('u1','suspended',?,?)")
+    .run(t0.getTime(), "test");
+  await assert.rejects(authenticateBearer(db, `Bearer ${bearerToken}`, t0), { status: 401 });
+  await assert.rejects(authenticateOAuth(db, oauthToken, t0), { status: 401 });
+  sqlite.exec("DELETE FROM user_restriction WHERE user_id='u1'");
+
+  sqlite.prepare("UPDATE agent SET disabled_at=? WHERE id='a1'").run(t0.getTime());
+  await assert.rejects(authenticateBearer(db, `Bearer ${bearerToken}`, t0), { status: 401 });
+  await assert.rejects(authenticateOAuth(db, oauthToken, t0), { status: 401 });
+
+  // 4. selectHayateTools builds prefix lazily and returns frozen identical reference.
+  const tools = selectHayateTools();
+  assert.equal(tools.allows("search_tasks"), true);
+  assert.equal(tools.allows("list_github_reviews"), false);
+  const firstPrefix = tools.prefix;
+  const secondPrefix = tools.prefix;
+  assert.equal(firstPrefix, secondPrefix);
+  assert.ok(firstPrefix.tools?.[0]?.functionDeclarations.some((d) => d.name === "search_tasks"));
+});
+

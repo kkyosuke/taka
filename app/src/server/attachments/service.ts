@@ -8,8 +8,8 @@ import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
 import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
-import { allowsAttachmentStorageChange, type BoardPlan } from "../plans/policy.ts";
-import { boardPlanLimitSql, getBoardPlan } from "../plans/service.ts";
+import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
+import { boardPlanLimitSql, boardPlanQuery } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
 import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
@@ -59,10 +59,25 @@ export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: str
   if (!actor.agentId || !Number.isSafeInteger(version)) forbidden();
   const bytes = Buffer.from(data, "base64");
   if (!bytes.length || bytes.toString("base64") !== data || !name.isWellFormed()) bad();
-  const request = new Request("https://taka.invalid/artifact", { method: "POST",
-    headers: { "x-attachment-name": encodeURIComponent(name), "content-type": mediaForName(name) },
-    body: new Uint8Array(bytes) });
-  return saveAttachment(db, actor, taskId, request, bucket, undefined, version);
+  const media = mediaForName(name);
+  return saveAttachmentCore(
+    db,
+    actor,
+    taskId,
+    {
+      name: name.trim(),
+      media,
+      contentType: media,
+      rawMarks: null,
+      sharing: null,
+      retryId: null,
+      policyNotice: null,
+      readBody: async () => bytes,
+    },
+    bucket,
+    undefined,
+    version,
+  );
 }
 
 export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null, artifactsOnly = false) {
@@ -84,50 +99,61 @@ export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: st
   return { attachments, cursor: results.length > pageSize ? attachments.at(-1)!.id : null };
 }
 
-export async function saveAttachment(
+type AttachmentUpload = {
+  name: string;
+  media: ReturnType<typeof mediaForName>;
+  contentType: string | undefined;
+  rawMarks: string | null;
+  sharing: string | null;
+  retryId: string | null;
+  policyNotice: string | null;
+  readBody: () => Promise<Buffer>;
+};
+
+async function saveAttachmentCore(
   db: TaskDatabase,
   actor: Actor,
   taskId: string,
-  request: Request,
+  upload: AttachmentUpload,
   bucket: AttachmentBucket,
   plan?: BoardPlan,
   version?: number,
 ) {
   if (actor.agentId && version === undefined) forbidden();
   await verifyTask(db, actor, taskId, version);
-  let name: string;
-  try {
-    name = decodeURIComponent(request.headers.get("x-attachment-name") ?? "").trim();
-  } catch {
-    bad();
-  }
+  const { name, media, contentType, rawMarks, sharing, retryId, policyNotice } = upload;
   if (!name || name.length > 160 || /[/\\]/.test(name) || [...name].some((c) =>
     c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
     bad("ファイル名を確認してください。");
-  const media = mediaForName(name);
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== media)
     throw new TaskError(415, "ファイルの種類と拡張子が一致しません。");
-  const bytes = prepareAttachment(await readAttachmentBody(request), media);
-  const marks = imageMarks(request.headers.get("X-Image-Marks"));
+  // Validate cheap headers before reading the payload and running pure-JS re-encoding.
+  const marks = imageMarks(rawMarks);
   if (marks && (!actor.userId || media !== "image/jpeg")) bad();
-  const sharing = request.headers.get("X-Attachment-Share");
   if (sharing !== null && (!actor.userId || sharing !== "assigned")) bad();
   // Share only on insert. A retried upload must not undo a later revocation.
   const shared = !!actor.agentId || sharing === "assigned";
-  const retryId = request.headers.get("X-Attachment-Retry-Id");
   if (retryId !== null && (!actor.userId || !validAttachmentId.test(retryId) || marks || media === "text/html")) bad();
+  const deleteOnly = !!actor.userId && previewDeleteOnly();
+  const policyMismatch =
+    actor.userId && (policyNotice !== (deleteOnly ? "delete-only-v1" : null) || (deleteOnly && !shared));
+  if (retryId === null && policyMismatch)
+    throw new TaskError(409, "添付の共有方法が変わりました。再読み込みして内容を確認してください。");
+
+  const bytes = prepareAttachment(await upload.readBody(), media);
   const size = bytes.length;
   // Idempotent only for exactly the same owner's image on the same task.
   // Scope the lookup before comparing the name and digest. Never read cross-board data.
   async function existing() {
     if (retryId === null) return;
-    const [row] = await db.select({ ...metadata, sha256: files.sha256 }).from(files)
-      .where(and(scope(actor, taskId), eq(files.id, retryId)));
+    const [[row], [retired]] = await db.batch([
+      db.select({ ...metadata, sha256: files.sha256 }).from(files)
+        .where(and(scope(actor, taskId), eq(files.id, retryId))),
+      db.select({ id: retiredAttachment.id }).from(retiredAttachment)
+        .where(eq(retiredAttachment.id, retryId)),
+    ]);
     if (!row) {
       // Check before staging bytes and again atomically at INSERT.
-      const [retired] = await db.select({id:retiredAttachment.id}).from(retiredAttachment)
-        .where(eq(retiredAttachment.id, retryId));
       if (retired) throw new TaskError(409, "削除済みの添付は再送できません。");
       return;
     }
@@ -140,15 +166,22 @@ export async function saveAttachment(
   const saved = await existing();
   if (saved) return saved;
   // Exact replays above return the original policy, never an upgrade.
-  const deleteOnly = !!actor.userId && previewDeleteOnly();
-  const notice = request.headers.get("X-Attachment-Policy");
-  if (actor.userId && (notice !== (deleteOnly ? "delete-only-v1" : null) || (deleteOnly && !shared)))
+  if (policyMismatch)
     throw new TaskError(409, "添付の共有方法が変わりました。再読み込みして内容を確認してください。");
-  const activePlan = plan ?? await getBoardPlan(db, actor.boardId);
+  const usageQuery = db.select({ used: sql<number>`coalesce(sum(${files.size}), 0)`.as("used") })
+    .from(files).where(eq(files.boardId, actor.boardId));
+  let activePlan: BoardPlan;
+  let usage: { used: number } | undefined;
+  if (plan !== undefined) {
+    activePlan = plan;
+    [usage] = await usageQuery;
+  } else {
+    const [[planRow], [usageRow]] = await db.batch([boardPlanQuery(db, actor.boardId), usageQuery]);
+    activePlan = resolveBoardPlan(planRow?.tier ?? planRow?.planId ?? "free");
+    usage = usageRow;
+  }
   const limit = activePlan.attachmentStorageLimitBytes;
   const quotaError = () => new TaskError(413, "ボードの添付ファイル保存容量を超えます。不要な添付を削除するか、プラン画面からプランを変更してください。");
-  const [usage] = await db.select({ used: sql<number>`coalesce(sum(${files.size}), 0)` })
-    .from(files).where(eq(files.boardId, actor.boardId));
   if (!allowsAttachmentStorageChange(activePlan, Number(usage?.used ?? 0), size)) throw quotaError();
   // The capacity predicate is evaluated in the same INSERT as the write, so independent
   // concurrent uploads or concurrent downgrades cannot exceed the live board plan limit.
@@ -190,6 +223,55 @@ export async function saveAttachment(
     throw quotaError();
   }
   return stored;
+}
+
+export async function saveAttachment(
+  db: TaskDatabase,
+  actor: Actor,
+  taskId: string,
+  request: Request,
+  bucket: AttachmentBucket,
+  plan?: BoardPlan,
+  version?: number,
+) {
+  if (actor.agentId && version === undefined) forbidden();
+  let name: string;
+  try {
+    name = decodeURIComponent(request.headers.get("x-attachment-name") ?? "").trim();
+  } catch {
+    await verifyTask(db, actor, taskId, version);
+    bad();
+  }
+  if (!name || name.length > 160 || /[/\\]/.test(name) || [...name].some((c) =>
+    c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
+    await verifyTask(db, actor, taskId, version);
+    bad("ファイル名を確認してください。");
+  }
+  let media: ReturnType<typeof mediaForName>;
+  try {
+    media = mediaForName(name);
+  } catch (error) {
+    await verifyTask(db, actor, taskId, version);
+    throw error;
+  }
+  return saveAttachmentCore(
+    db,
+    actor,
+    taskId,
+    {
+      name,
+      media,
+      contentType: request.headers.get("content-type")?.split(";")[0].trim().toLowerCase(),
+      rawMarks: request.headers.get("X-Image-Marks"),
+      sharing: request.headers.get("X-Attachment-Share"),
+      retryId: request.headers.get("X-Attachment-Retry-Id"),
+      policyNotice: request.headers.get("X-Attachment-Policy"),
+      readBody: () => readAttachmentBody(request),
+    },
+    bucket,
+    plan,
+    version,
+  );
 }
 
 export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {

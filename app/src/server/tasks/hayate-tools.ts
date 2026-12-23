@@ -62,21 +62,46 @@ type Item = Awaited<ReturnType<typeof listTasks>>[number];
 type Call = { name?: string; args?: unknown; id?: string };
 
 // Generate the model contract and the runtime allowlist from the same schemas.
-const declarations = (Object.keys(schemas) as Name[]).map(name => {
-  const schema = schemas[name];
-  const { $schema: _schema, description, ...parametersJsonSchema } = z.toJSONSchema(schema, { target: "draft-7" });
-  return Object.freeze({ name, description, parametersJsonSchema });
-});
+// Convert Zod schemas to JSON Schema lazily on first AI call instead of Worker cold start.
+const declarations = (Object.keys(schemas) as Name[]).map((name) => Object.freeze({ name }));
+type ToolDeclaration = Readonly<{
+  name: Name;
+  description: string | undefined;
+  parametersJsonSchema: Record<string, unknown>;
+}>;
+let builtDeclarations: readonly ToolDeclaration[] | undefined;
+function getBuiltDeclarations(): readonly ToolDeclaration[] {
+  if (!builtDeclarations) {
+    builtDeclarations = declarations.map(({ name }) => {
+      const schema = schemas[name];
+      const { $schema: _schema, description, ...parametersJsonSchema } = z.toJSONSchema(schema, { target: "draft-7" });
+      return Object.freeze({ name, description, parametersJsonSchema });
+    });
+  }
+  return builtDeclarations;
+}
 
 function buildProfile(selected: readonly (typeof declarations)[number][]) {
   const allows = (name?: string) => selected.some(d => d.name === name);
-  const sections = [instructions, ...selected.map(d => guidance[d.name])];
-  if (allows("search_tasks") || allows("aggregate_tasks")) sections.push(filterGuidance);
+  type Prefix = Readonly<{
+    systemInstruction: { parts: { text: string }[] };
+    tools?: { functionDeclarations: readonly ToolDeclaration[] }[];
+  }>;
+  let builtPrefix: Prefix | undefined;
   return Object.freeze({
     allows,
-    prefix: {
-      systemInstruction: { parts: [{ text: sections.join("\n\n") }] },
-      ...(selected.length ? { tools: [{ functionDeclarations: selected }] } : {}),
+    get prefix(): Prefix {
+      if (!builtPrefix) {
+        const sections = [instructions, ...selected.map(d => guidance[d.name])];
+        if (allows("search_tasks") || allows("aggregate_tasks")) sections.push(filterGuidance);
+        const byName = new Map(getBuiltDeclarations().map(d => [d.name, d]));
+        const functionDeclarations = Object.freeze(selected.map(d => byName.get(d.name)!));
+        builtPrefix = Object.freeze({
+          systemInstruction: { parts: [{ text: sections.join("\n\n") }] },
+          ...(functionDeclarations.length ? { tools: [{ functionDeclarations }] } : {}),
+        });
+      }
+      return builtPrefix;
     },
   });
 }

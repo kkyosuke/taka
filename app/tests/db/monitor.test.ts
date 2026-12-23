@@ -252,3 +252,25 @@ test("通知ジョブが未起動でも別経路で警告し、0件成功で復�
   await scheduledCheck(()=>db,now+7*86400000);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM http_minute").get()?.n,0);
 });
+
+test("checkAlerts(includeList=false) はインシデント一覧取得を省略しつつ状態遷移を維持し、保持削除を 1 バッチで実行できる", async (t) => {
+  const { purgeStatsQueries } = await import("../../src/server/metrics.ts");
+  const { db, sqlite } = await fixture(t);
+  const now = 1800000000000;
+  for (let i = 0; i < 3; i++) await recordHttp(db, "tasks", 503, undefined, now);
+  const withoutList = await checkAlerts(db, now + 1, false);
+  assert.deepEqual(withoutList.incidents, []);
+  const withList = await checkAlerts(db, now + 2, true);
+  assert.equal(withList.incidents.length, 1);
+  assert.equal(withList.incidents[0].operation, "tasks");
+
+  // Verify batched purgeStatsQueries + purgeDiagnostics cleans all 3 telemetry tables together.
+  const diag = new Diagnostic("tasks");
+  await recordFailure(db, "tasks", 503, diag.finish(503, "dev", now));
+  await signal(db, "a", { nonce: crypto.randomUUID(), route: "greeting", outcome: "shown", kind: "intent", consent: true }, now);
+  const future = now + 90 * 86400000;
+  await db.batch([...purgeStatsQueries(db, future), purgeDiagnostics(db, future)]);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM signal_receipt").get()?.n, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM daily_stat").get()?.n, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM diagnostic").get()?.n, 0);
+});

@@ -1,14 +1,15 @@
-import { accepted, consentRequired } from "@/server/legal";
+import { acceptedQuery, consentRequired, isAccepted } from "@/server/legal";
 import { authSchema, getSession, getTaskDatabase } from "@/lib/auth";
-import { report } from "@/lib/operations";
-import { change, identify } from "@/server/admin/service";
+import { deferWork, report } from "@/lib/operations";
+import { change, identifyQuery, resolveIdentify } from "@/server/admin/service";
 import { readPage } from "@/server/admin/read";
 import { operator } from "@/server/db/schema/operations";
-import { eq } from "drizzle-orm";
-import { inquiryReplies, readInquiry, sendInquiryReply, supportInbox } from "@/server/support/service";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { inquiryReplies, readInquiryQuery, sendInquiryReply, supportInbox } from "@/server/support/service";
 import { forbidden, missing, parseBody, TaskError } from "@/server/tasks/validation";
 
 export const runtime = "nodejs";
+const adminAccessThrottleMs = 60_000;
 function json(data: unknown, status = 200) {
   return Response.json(data, {
     status,
@@ -31,11 +32,16 @@ async function respond(request: Request) {
     const session = await getSession();
     if (!session) throw new TaskError(401, "ログインしてください。");
     const db = getTaskDatabase();
-    if (!(await accepted(db, { userId: session.user.id })))
+    const [consentRows, [account]] = await db.batch([
+      acceptedQuery(db, { userId: session.user.id }),
+      identifyQuery(db, session.user.id),
+    ]);
+    if (!isAccepted(consentRows))
       return consentRequired();
-    const actor = await identify(
+    const actor = await resolveIdentify(
       db,
       session.user.id,
+      account,
       process.env.TAKA_ADMIN_EMAILS,
     );
     if (!actor) forbidden();
@@ -53,14 +59,29 @@ async function respond(request: Request) {
       if (params.get("section") === "support") return json({ actor, data: await supportInbox(db, params) });
       const sender = params.get("sender"), id = params.get("id");
       if (!sender || !id) missing();
-      const inquiry = await readInquiry(db, sender, id);
+      const inquiryQuery = readInquiryQuery(db, sender, id);
+      if (!inquiryQuery) missing();
+      const [[inquiry], replies] = await db.batch([
+        inquiryQuery,
+        inquiryReplies(db, sender, id),
+      ]);
       if (!inquiry) missing();
-      return json({ actor, data: { ...inquiry, replies: await inquiryReplies(db, sender, id) } });
+      return json({ actor, data: { ...inquiry, replies } });
     }
-    await db
-      .update(operator)
-      .set({ lastAccessedAt: new Date() })
-      .where(eq(operator.userId, actor.id));
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - adminAccessThrottleMs);
+    await deferWork(() =>
+      db
+        .update(operator)
+        .set({ lastAccessedAt: now })
+        .where(
+          and(
+            eq(operator.userId, actor.id),
+            or(isNull(operator.lastAccessedAt), lt(operator.lastAccessedAt, staleBefore)),
+          ),
+        )
+        .catch(() => undefined),
+    );
     return json({
       actor,
       data: await readPage(db, params, actor.role === "admin"),

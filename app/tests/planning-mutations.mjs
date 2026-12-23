@@ -82,6 +82,8 @@ const files = {
   domainMigrate: "scripts/domain.ts",
   adminRead: "src/server/admin/read.ts",
   intake: "src/server/tasks/intake.ts",
+  grants: "src/server/oauth/grants.ts",
+  forecast: "src/server/forecast.ts",
 };
 const cases = [
   ["domainMigrate", "db.location() === null &&", "true &&", "domain-migrate"],
@@ -470,6 +472,60 @@ const cases = [
     'if (account.role) return { id, name: account.name || "運営者", role: account.role };',
     "",
     "query-performance",
+  ],
+  [
+    "identity",
+    "if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };",
+    "if (false) return { accepted: false };",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs",
+    "true",
+    "query-performance",
+  ],
+  [
+    "identity",
+    "now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs",
+    "now.getTime() - row.lastUsedAt.getTime() > lastUsedThrottleMs",
+    "query-performance",
+  ],
+  [
+    "grants",
+    "if (!isAcceptedCount(row.acceptedCount)) return { accepted: false };",
+    "if (false) return { accepted: false };",
+    "query-performance",
+  ],
+  [
+    "grants",
+    "!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= lastUsedThrottleMs",
+    "true",
+    "query-performance",
+  ],
+  [
+    "forecast",
+    "if (cached && cached.expiresAt > now.getTime()) return cached.value;",
+    "if (cached) return cached.value;",
+    "forecast",
+  ],
+  [
+    "alerts",
+    "if (!includeList) return { at:now, jobs, incidents:[] as Incident[] };",
+    "if (false) return { at:now, jobs, incidents:[] as Incident[] };",
+    "monitor",
+  ],
+  [
+    "push",
+    "if (!tokenPromise) {",
+    "if (true) {",
+    "push",
+  ],
+  [
+    "attachments",
+    "if (retryId === null && policyMismatch)",
+    "if (false)",
+    "attachments",
   ],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);

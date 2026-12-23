@@ -14,8 +14,9 @@ import { askBoard, hayateAvailable } from "@/server/tasks/ask";
 import { readAskBody } from "@/server/tasks/hayate-images";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
+import { createHash } from "node:crypto";
 import { consentRequired } from "@/server/legal";
-import { report } from "@/lib/operations";
+import { deferWork, report } from "@/lib/operations";
 import {
   channelPreferences,
   preferences,
@@ -24,8 +25,7 @@ import {
 } from "@/server/notifications/preferences";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import {
-  activeAgentAccess,
-  bearerAgentId,
+  authenticateBearer,
   manage,
   resolveSessionAccess,
   type Actor,
@@ -91,8 +91,12 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     const db = getTaskDatabase();
     let actor: Actor;
     if (authorization !== null) {
-      const access = await activeAgentAccess(db, await bearerAgentId(db, authorization));
+      const access = await authenticateBearer(db, authorization);
       if (!access.accepted) return consentRequired();
+      if (access.touchLastUsed) {
+        const touch = access.touchLastUsed;
+        await deferWork(() => touch().catch(() => undefined));
+      }
       actor = access.actor;
     } else {
       const session = await getSession();
@@ -208,11 +212,36 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (path.length === 1 && id === "projects")
         return json({ projects: await listProjects(db, actor) });
       if (path.length === 1) {
-        if (id === "board") return json({
-          ...await boardSnapshot(db, actor),
-          geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
-          hayateUsesGemini: hayateAvailable(hayateEnv()),
-        });
+        if (id === "board") {
+          const payload = JSON.stringify({
+            ...await boardSnapshot(db, actor),
+            geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
+            hayateUsesGemini: hayateAvailable(hayateEnv()),
+          });
+          const tagBody = `"${createHash("sha256").update(payload).digest("base64url").slice(0, 22)}"`;
+          const etag = `W/${tagBody}`;
+          const ifNoneMatch = request.headers.get("if-none-match");
+          if (
+            ifNoneMatch &&
+            ifNoneMatch.split(",").some((part) => part.trim().replace(/^W\//, "") === tagBody)
+          ) {
+            return new Response(null, {
+              status: 304,
+              headers: {
+                "Cache-Control": "private, no-store",
+                ETag: etag,
+              },
+            });
+          }
+          return new Response(payload, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "private, no-store",
+              ETag: etag,
+            },
+          });
+        }
         return json(
           actor.userId
             ? await ownerTaskDetail(db, actor, id)

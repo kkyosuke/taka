@@ -5,13 +5,13 @@ import { Buffer } from "node:buffer";
 import { listAttachments, readAttachment, submitArtifact } from "@/server/attachments/service";
 import { proposeWork } from "@/server/tasks/collaboration";
 import { consentRequired } from "@/server/legal";
-import { oauthAgentId } from "@/server/oauth/grants";
+import { authenticateOAuth } from "@/server/oauth/grants";
 import { issuer } from "@/server/oauth/protocol";
-import { report } from "@/lib/operations";
+import { deferWork, report } from "@/lib/operations";
 import { listSchedules, saveSchedule } from "@/server/schedules/service";
 import { handleMcp } from "@taka/mcp";
 import { getTaskDatabase } from "@/lib/auth";
-import { activeAgentAccess, bearerAgentId } from "@/server/tasks/identity";
+import { authenticateBearer } from "@/server/tasks/identity";
 import { listIntake, routeIntake } from "@/server/tasks/intake";
 import { recordPatrol, agentInbox, getPendingActions, hasPendingReplies } from "@/server/tasks/inbox";
 import { proposeFollowup } from "@/server/tasks/followups";
@@ -63,19 +63,21 @@ async function respond(request: Request) {
     const db = getTaskDatabase();
     // Never use the browser's session as an MCP identity.
     const oauth = /^Bearer (taka_mcp_[A-Za-z0-9_-]{43})$/i.exec(authorization);
-    const agentId = oauth
-      ? await oauthAgentId(db, oauth[1])
-      : await bearerAgentId(db, authorization);
-    const access = await activeAgentAccess(db, agentId);
+    const access = oauth
+      ? await authenticateOAuth(db, oauth[1])
+      : await authenticateBearer(db, authorization);
     if (!access.accepted) return consentRequired();
-    const { actor } = access;
+    const { actor, touchLastUsed } = access;
+    if (touchLastUsed) await deferWork(() => touchLastUsed().catch(() => undefined));
     return await handleMcp(request, {
-      observeTool: (name, failed, elapsed) => sampleServer(db,{channel:"mcp",result:name+(failed?"/error":"/ok"),elapsed}),
+      observeTool: async (name, failed, elapsed) => {
+        await deferWork(() => sampleServer(db, { channel: "mcp", result: name + (failed ? "/error" : "/ok"), elapsed }));
+      },
       inbox: () => agentInbox(db, actor),
       appliedInstructions: (hook, target) => resolveHookInstructions(db, actor, hook, target),
       pendingActions: async (page) => {
         const result = await getPendingActions(db, actor, page);
-        await recordPatrol(db, actor, "get_pending_actions").catch(() => undefined);
+        await deferWork(() => recordPatrol(db, actor, "get_pending_actions").catch(() => undefined));
         return result;
       },
       hasPendingReplies: () => hasPendingReplies(db, actor),
@@ -93,7 +95,7 @@ async function respond(request: Request) {
       list: async (params) => {
         const result = await listTasks(db, actor, params);
         // Telemetry failure cannot invalidate an otherwise usable response.
-        await recordPatrol(db, actor, params).catch(() => undefined);
+        await deferWork(() => recordPatrol(db, actor, params).catch(() => undefined));
         return result;
       },
       listIntake: (after) => listIntake(db, actor, after),
