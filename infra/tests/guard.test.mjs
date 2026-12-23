@@ -58,11 +58,17 @@ test("空の検証 DB でも既存行が満たせない必須列を拒否する"
   assert.throws(() => applyAdditions(db, "ALTER TABLE existing ADD invalid TEXT NOT NULL DEFAULT NULL"));
 });
 
-test("PR・preview・中断では通知しない。本番の自動反映条件を維持する", () => {
+test("PR・preview・中断では通知しない。main と v* タグの本番反映失敗を通知対象にする", () => {
   const jobs = parse(readFileSync("../.github/workflows/ci.yml", "utf8")).jobs;
   const alert = jobs.release_failure;
-  assert.deepEqual(alert.needs, ["plan", "checks", "mutations", "e2e", "verify", "release_head", "deploy", "deploy_prd"]);
-  assert.equal(alert.if.replace(/\s+/g, " "), "failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'up')) && contains(needs.*.result, 'failure')");
+  assert.deepEqual(alert.needs, [
+    "plan", "checks", "mutations", "e2e", "e2e_pr", "verify",
+    "release_head", "deploy", "releasable", "release_tag", "deploy_prd",
+  ]);
+  assert.equal(
+    alert.if.replace(/\s+/g, " "),
+    "failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && (github.ref == 'refs/heads/main' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v'))) && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'up')) && contains(needs.*.result, 'failure')",
+  );
   const steps = jobs.plan.steps;
   assert.match(steps.at(-3).run, /scan.sh history/);
   assert.equal(steps.at(-2).run, "node infra/ci/migrations.mjs");
@@ -90,22 +96,50 @@ test("Webhook は任意。URL と応答を公開せずリダイレクトを拒�
   assert.doesNotMatch(JSON.stringify([sent, messages]), /hooks\.slack|sensitive-detail/);
 });
 
-test("保護設定の監査は GitHub Actions の verify と prd の main 制限を確認する", () => {
-  const required = { context: "verify", integration_id: 15368 };
-  const rules = ["deletion", "non_fast_forward", "pull_request"].map(type => ({ type }));
+test("保護設定の監査は main/verify、v* タグの releasable 保護、dev/prd 環境制限を確認する", () => {
+  const requiredVerify = { context: "verify", integration_id: 15368 };
+  const requiredReleasable = { context: "releasable", integration_id: 15368 };
+  const tagStatusRule = {
+    type: "required_status_checks",
+    parameters: { do_not_enforce_on_create: false, required_status_checks: [requiredReleasable] },
+  };
+  const branchRules = ["deletion", "non_fast_forward", "pull_request"].map(type => ({ type }));
+  const tagRules = ["update", "deletion", "non_fast_forward"].map(type => ({ type }));
   const env = { deployment_branch_policy: { custom_branch_policies: true } };
   const main = { type: "branch", name: "main" };
+  const releaseTags = { type: "tag", name: "v*" };
   const settings = {
-    "/rules/branches/main": [...rules, { type: "required_status_checks", parameters: { required_status_checks: [required] } }],
+    "/rules/branches/main": [...branchRules, { type: "required_status_checks", parameters: { required_status_checks: [requiredVerify] } }],
+    "/rulesets?targets=tag": [{ id: 42, target: "tag", enforcement: "active" }],
+    "/rulesets/42": {
+      id: 42,
+      target: "tag",
+      enforcement: "active",
+      conditions: { ref_name: { include: ["refs/tags/v*"], exclude: [] } },
+      rules: [...tagRules, tagStatusRule],
+    },
     "/environments/dev": env, "/environments/prd": env,
     "/environments/dev/deployment-branch-policies": { total_count: 2, branch_policies: [main, { type: "branch", name: "staging" }] },
-    "/environments/prd/deployment-branch-policies": { total_count: 1, branch_policies: [main] },
+    "/environments/prd/deployment-branch-policies": { total_count: 2, branch_policies: [releaseTags, main] },
     "": { security_and_analysis: { secret_scanning: { status: "enabled" }, secret_scanning_push_protection: { status: "enabled" } } },
   };
   const read = path => settings[path];
   assert.deepEqual(audit(read), []);
-  required.integration_id = 1;
-  settings["/environments/prd/deployment-branch-policies"].total_count++;
+  // Tag-only prd environment policy is also valid.
+  settings["/environments/prd/deployment-branch-policies"] = { total_count: 1, branch_policies: [releaseTags] };
+  assert.deepEqual(audit(read), []);
+  // Allowing creation without status checks violates releasable protection.
+  tagStatusRule.parameters.do_not_enforce_on_create = true;
+  assert.deepEqual(audit(read), ["tags/v*/releasable"]);
+  tagStatusRule.parameters.do_not_enforce_on_create = false;
+  requiredVerify.integration_id = 1;
+  requiredReleasable.integration_id = 1;
+  settings["/environments/prd/deployment-branch-policies"] = {
+    total_count: 2,
+    branch_policies: [releaseTags, { type: "branch", name: "staging" }],
+  };
   settings[""] = {};
-  assert.deepEqual(audit(read), ["main/verify", "prd", "secret_scanning", "secret_scanning_push_protection"]);
+  assert.deepEqual(audit(read), [
+    "main/verify", "tags/v*/releasable", "prd", "secret_scanning", "secret_scanning_push_protection",
+  ]);
 });

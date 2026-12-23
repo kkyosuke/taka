@@ -142,6 +142,9 @@ const live = deploy("web", web, {
     { type: "d1", name: binding.binding, id: db.id },
     { type: "r2_bucket", name: app.r2_buckets[0].binding, bucketName: attachments.name },
     { type: "plain_text", name: "TAKA_STAGE", text: cfg.stage },
+    ...(cfg.releaseVersion
+      ? [{ type: "plain_text", name: "TAKA_RELEASE_VERSION", text: cfg.releaseVersion }]
+      : []),
     ...(cfg.stage === "dev"
       ? [secret("WHITELIST_IPS", cfg.whitelist!)]
       : app.ratelimits.map(

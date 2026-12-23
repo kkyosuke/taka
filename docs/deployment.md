@@ -26,20 +26,20 @@ flowchart LR
 
 ## 環境の選択
 
-dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディングと鍵を設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check` を手動で選択する。prd は main 限定。疎通確認では以下のデプロイ処理は実行されない。
+dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディングと鍵を設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check` を手動で選択する。prd は `main` または `v*` タグ限定。疎通確認では以下のデプロイ処理は実行されない。
 
-| GitHub Environment・Pulumi スタック | Web | Cron | D1 | 手動実行の対象 |
+| GitHub Environment・Pulumi スタック | Web | Cron | D1 | 反映・手動実行の対象 |
 | --- | --- | --- | --- | --- |
-| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | リポジトリのブランチ |
-| `prd` | `taka-web` | `taka-schedules` | `taka-prd` | `main` のみ |
+| `dev` | `taka-web-dev` | `taka-schedules-dev` | `taka-dev` | `main` への push で自動反映／手動はリポジトリのブランチ |
+| `prd` | `taka-web` | `taka-schedules` | `taka-prd` | `v*`（SemVer）タグ作成で自動反映／手動 `preview`・`gateway-check` は `main` または `v*` タグ、手動 `up` は `v*` タグ限定 |
 
-図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず、ローカルで両スタックをプレビューする。main の検証が成功すると dev に自動反映する。申請準備期間は dev の HTTPS 検査に成功した同じコミットを prd にも自動反映する。
+図の名前は本番用。ホスト名と各種秘密鍵は環境ごとに別の値を使う。PR では秘密情報を使わず簡易検証のみ行い、`main` へのマージ時に全件検証とローカルのプレビュー・`dev` 反映・`releasable` の記録まで実行する。本番反映は `releasable` が完了したコミットに SemVer タグ（`vMAJOR.MINOR.PATCH`）を作成したときだけ実行する。
 
 Pulumi の `cloudflare.getZones` がアカウント ID とホスト名から Zone ID を取得する。例えば `taka.dev.example.org` はホスト名全体、`dev.example.org`、`example.org` の順に完全一致を検索する。対象アカウントの有効なゾーン 1 件を確認できない場合は停止する。ゾーンの手入力は不要。該当なし・403 の場合は対象ゾーンの `Zone Read` とトークンのリソース範囲を確認する。複数階層のサブドメインは、対象ホストをカバーするエッジ証明書も確認する。
 
 ## 添付と成果物の R2 移行
 
-1. マージ前に dev と prd の各 GitHub Environment の `CLOUDFLARE_API_TOKEN` が、対象アカウントの **Workers R2 Storage → Edit** を持つことを確認する。既存トークンを差し替える場合は D1 や Workers の既存権限も維持する。Pulumi の state 専用キーの権限拡張や、Web 用のアクセスキーの追加は不要。自動本番反映を保留する場合はマージ前にリポジトリ変数 `TAKA_AUTO_DEPLOY_PRD=false` を確認する。
+1. マージ前に dev と prd の各 GitHub Environment の `CLOUDFLARE_API_TOKEN` が、対象アカウントの **Workers R2 Storage → Edit** を持つことを確認する。既存トークンを差し替える場合は D1 や Workers の既存権限も維持する。Pulumi の state 専用キーの権限拡張や、Web 用のアクセスキーの追加は不要。
 2. Pulumi が非公開の `taka-attachments-dev` と `taka-attachments-prd` を環境ごとに作成し、各 Web Worker に `ATTACHMENTS` として接続する。既存の同名バケットがある場合は所有者と中身を確認してから取込方針を決める。公開 URL、独自ドメイン、自動削除ルールは設定しない。state バケットとの名前の重複は設定検査で拒否する。
 3. 事前に D1 の復旧可能時点と空き容量を確認する。0022 は既存の添付テーブルを複製して制約を変更する。新しい Web Worker の反映後は新規ファイルを R2 に保存する。旧データの読み出しは移行中も可能。
 4. Cron が5分ごとにサービスバインディング経由で認証付きの `POST /api/internal/attachments` を実行する。1回で最大4件を移行し、最大6件を回収する。サイズ・SHA-256 が一致したデータだけを切り替える。処理中の中断と一時エラーは15分後から再試行する。保存処理が途切れたオブジェクトは24時間後から回収対象になる。
@@ -81,12 +81,18 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 
 超過時は `429` と `Retry-After: 60` を返す。IP や制限の設定が取得できないときは `503`（自動振り分けの Gemini 確認では見送り扱い）。既存の OTP・Better Auth の上限も適用する。静的ファイルと内部 Cron は上記の対象外。IP 単位の枠は共有 IP の利用者が枠を共有するが、`PUSH_TEST_LIMIT` と `AI_LIMIT` はログイン中のユーザー ID ごとに独立して集計する。Cloudflare の分散カウンターは概算であり、厳密な課金上限には使わない。変更する場合は同じファイルの上限と Worker の境界値テストを一緒に更新する。
 
-## 申請期間の自動反映
+## リリースフローとタグ保護（SemVer）
 
-- PR は検証だけを行う。main への push は検証 → dev 反映と HTTPS 検査 → prd 反映と HTTPS 検査の順。同じコミットの dev 反映と HTTPS 検査が実際に成功した場合だけ、自動で prd に進む。手動で dev を選んだ場合は prd に連動しない。
-- 自動・手動とも Pulumi の直前に対象ブランチの先頭と照合する。コミットが一致しなければ **Deployment superseded** と表示し、Pulumi を実行せず正常終了する。dev のスキップから prd に進むことはない。GitHub API の取得失敗・不正な SHA・デプロイの失敗はエラー扱いのまま後続を停止する。
-- 申請が終わったら **Settings → Secrets and variables → Actions → Variables → Repository variables** の `TAKA_AUTO_DEPLOY_PRD` を `false` にする。次回から dev のみ自動反映する。未設定または `true` で自動反映が有効になるので、停止中は削除しない。既に開始した実行は別途確認する。
-- prd の Environment と初回のスタック作成は事前に済ませる。自動実行ではスタックを初期化しない。手動実行は従来どおり main から `prd` の `preview` または `up` を選択できる。
+- **PR**: 簡易検証（資格情報・D1 移行検査、`checks` の Lint・型・単体/結合・ビルド・`@api`、および変更された `app/tests/*.spec.ts` のみ）を実行し、`verify` で判定する。
+- **`main` へのマージ（push）**: 全件検証（`checks` 全工程・全ミューテーション・Playwright 8 分割）→ `verify` → `dev` 反映と HTTPS 検査 → **`releasable`** の順に実行する。`dev` の反映が古いコミットでスキップされた場合や失敗した場合は `releasable` を記録しない。`main` から `prd` への自動反映は行わない。
+- **本番（`prd`）リリース**: `releasable` が成功した `main` コミットにセマンティックバージョニングのタグ（`vMAJOR.MINOR.PATCH`、例 `v0.1.0`）を作成して push（または GitHub Release を作成）する。
+  - `release_tag` が厳密な SemVer 形式、タグが指すコミット SHA、`main` 履歴への到達性、既存の SemVer タグより古くないこと、GitHub Actions（`integration_id: 15368`）による `releasable` 成功、`ci.yml` の `main` push 実行で作成した有効な配布物の存在をすべて照合する。
+  - `deploy_prd` は `main` の検証済み実行から同一の配布物を `artifact-ids` とダイジェスト照合で復元（再ビルドなし）し、反映直前に最新 SemVer タグであることを再確認したうえで `TAKA_RELEASE_VERSION=vX.Y.Z` を付与して `prd` に反映・HTTPS 検査する。
+- 自動・手動とも反映直前に最新性を照合し、より新しいコミット（`dev`）やより新しい SemVer タグ（`prd`）があれば **Deployment superseded** と表示して Pulumi を実行せず正常終了する。GitHub API の取得失敗・不正な SHA/タグ・検証不足はエラーで停止する。
+- **GitHub 側の保護設定（管理者）**:
+  1. **Settings → Rules → Rulesets → New ruleset → New tag ruleset** で `v*` タグ（`refs/tags/v*`）を対象に Active なタグルールセットを作成する。**Restrict updates**・**Restrict deletions**・**Block force pushes** を有効化し、**Require status checks to pass** に **`releasable`**（ソース **GitHub Actions**）を追加する（**Do not require status checks on creation** はオフのままにする）。これにより `releasable` 未完了のコミットへの `v*` タグ作成自体を GitHub が拒否する。
+  2. **Settings → Environments** で `dev` の Deployment branches and tags に `main`（必要に応じて開発ブランチ）、`prd` にタグ `v*`（`main` から手動 `preview` / `gateway-check` を実行する場合はブランチ `main` も追加。他のブランチ・タグは許可しない）を設定する。
+  3. 初回のスタック作成や手動の差分確認は `main`（`preview`）または `v*` タグ（`preview` / `up`）から **Run workflow** を実行する。設定状況は `node infra/ci/protect.mjs` で読み取り専用に監査できる。
 
 ## 初回準備
 
@@ -94,7 +100,7 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
 3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage** の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
 4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
-5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は信頼できるブランチ、`prd` は `main` に制限し、利用できる場合は承認者を指定する。ブランチ保護では `verify` を必須にする。以下を環境に登録する。
+5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は `main`（必要に応じて信頼できる開発ブランチ）、`prd` は `v*` タグ（および `preview` / `gateway-check` 用の `main`）に制限し、利用できる場合は承認者を指定する。ブランチ保護では `main` に `verify`、タグルールセットでは `v*` に `releasable` を必須にする。以下を環境に登録する。
 
 | 種別 | 名前 | 値 |
 | --- | --- | --- |
@@ -118,7 +124,7 @@ Pulumi が Web Worker にだけ [`send_email` バインディング](https://dev
 
 ## CI の検証
 
-`plan` が[テスト方針](testing.md#pr-の検証範囲)に沿って PR の検証範囲を決め、対象のジョブを並列に開始する。main への push、手動の `preview` と `up` は常に全件実行する。ブランチ保護では `verify` を必須にする。計画や検証の失敗・キャンセル・予定外のスキップがあると `verify` は通らず、デプロイに進まない。手動の `gateway-check` は疎通確認だけを行う。
+`plan` が[テスト方針](testing.md#pr-の検証範囲)に沿って PR の検証範囲（`docs` / `pr-fast` / `pr-specs`）を決め、対象のジョブを並列に開始する。`main` への push とブランチからの手動 `preview`・`up` は常に `full`（全件実行）となる。ブランチ保護では `verify` を必須にする。計画や検証の失敗・キャンセル・予定外のスキップがあると `verify` は通らず、デプロイに進まない。`v*` タグ作成時は `main` で検証済みの `releasable` と成果物を `release_tag` で照合する。手動の `gateway-check` は疎通確認だけを行う。
 
 検証範囲を絞る前に `plan` で次の2点を検査する。履歴が取得できなければ停止する。
 
@@ -138,13 +144,16 @@ bash infra/ci/install-age.sh "$RUNNER_TEMP/taka-tools"
 bash infra/ci/test-age.sh
 ```
 
-任意の `bash infra/ci/setup-hooks.sh` は確認済みの検査スクリプトを Git フックに複写する。コミット前にステージ済みの内容と作成者・コミット者の GitHub noreply アドレスを確認する。別のフックがある場合は既存設定を維持し `bash infra/ci/scan.sh staged` で確認する。管理者は `node infra/ci/protect.mjs` で main のルールセット、環境のブランチ制限、シークレット保護を読み取り専用で点検できる。dev で main 以外の許可対象が信頼できるかは別途確認する。
+任意の `bash infra/ci/setup-hooks.sh` は確認済みの検査スクリプトを Git フックに複写する。コミット前にステージ済みの内容と作成者・コミット者の GitHub noreply アドレスを確認する。別のフックがある場合は既存設定を維持し `bash infra/ci/scan.sh staged` で確認する。管理者は `node infra/ci/protect.mjs` で `main` のルールセット、`v*` タグのルールセット（`releasable` 必須・更新/削除禁止）、`dev`/`prd` 環境の制限、シークレット保護を読み取り専用で点検できる。dev で main 以外の許可対象が信頼できるかは別途確認する。
 
 | ジョブ | 検証内容 |
 | --- | --- |
-| `checks` | Lint、型、単体・結合テスト、ビルド、ローカル D1 移行、Worker のビルドとテスト、dev・prd のローカル Pulumi プレビュー、配布ファイルの確認。`no-browser` の場合は Playwright の `@api` も実行 |
-| `mutations` | アプリ、MCP、インフラのミューテーションテスト |
-| `e2e` | Playwright がテストファイルを8組に分け、組ごとに別のランナーで実行する。SQLite とテストメールを共有するため、各組の中は1ワーカーで実行する |
+| `checks` | PR では Lint、型、単体・結合テスト、`@api` E2E、ビルドを実行。`main`・手動実行（`full`）では加えて配布物の暗号化テスト、ローカル D1 移行、Worker のビルドとテスト、dev・prd のローカル Pulumi プレビュー、配布ファイルの作成と保存を実行 |
+| `e2e_pr` | PR で新規追加・変更された `app/tests/*.spec.ts` のみを Playwright で実行 |
+| `mutations` | `full` 時のみ実行。アプリ、MCP、インフラのミューテーションテスト |
+| `e2e` | `full` 時のみ実行。Playwright がテストファイルを8組に分け、組ごとに別のランナーで実行する。SQLite とテストメールを共有するため、各組の中は1ワーカーで実行する |
+| `releasable` | `main` への push で `verify`（全件テスト）と `deploy`（`dev` 反映＋HTTPS 検査）が両方成功したときにだけ成功を記録する。`v*` タグルールセットの必須チェック |
+| `release_tag` | `v*` タグ（またはタグでの手動実行）で SemVer・`main` 履歴・`releasable`・最新性・検証済み成果物を照合する |
 
 - E2E は1組が失敗しても残りの組を最後まで実行する。例えば2組目はルートから `bun run test:e2e --shard=2/8` で再現できる。全件の実行は[ローカル検証](#ローカル検証)を参照。
 - ランナーの一時障害など、同じコミットで再試行するときは **Re-run failed jobs** を選ぶ。成功した組を再実行せず、失敗したジョブと後続の判定をやり直せる。
@@ -153,26 +162,26 @@ bash infra/ci/test-age.sh
 ### 失敗時の診断と通知
 
 - 失敗した E2E の組だけ、件数、ファイル名、行、失敗区分、所要時間を `report.json` にまとめ、3日間保存する。完全なレポート・画面・Trace は既定でアップロードしない。必要なら手元で `age-keygen` を使い、公開鍵だけを Repository variable `TAKA_E2E_RECIPIENT` に設定する。秘密鍵は手元に保管する。診断ファイルは `age -d -i key.txt -o details.tar.gz details.tar.gz.age` で復号する。復号したデータは公開しない。
-- main の push と main での手動 `up` の失敗時は `release_failure` に注記を残す。Repository secret `TAKA_DEPLOY_ALERT_WEBHOOK` に Slack の Incoming Webhook を設定した場合だけ、失敗した段階と実行 URL を送る。PR、preview、中断、古い版のスキップでは送らない。
+- `main` の push、`v*` タグの push、および `main`・`v*` タグでの手動 `up` の失敗時は `release_failure` に注記を残す。Repository secret `TAKA_DEPLOY_ALERT_WEBHOOK` に Slack の Incoming Webhook を設定した場合だけ、失敗した段階と実行 URL を送る。PR、preview、中断、古い版のスキップでは送らない。
 
 ## リリース
 
-- PR は検証のみ。main への push（マージを含む）は検証後に dev の既存スタックへ自動で `up` を実行し、申請期間はその成功後に prd へも反映する。
-- `checks` は検証した `app/.open-next/upload/worker.js`、`app/.open-next/assets`、`cron/dist/index.js`、`infra/dist/index.js` と版の照合用の `app/.generated/release.json` を `release.tar` にまとめる。PR では内容の照合まで行う。push と手動の差分確認・反映では GitHub Actions に7日間保存する。秘密情報は各環境の反映時に渡す。
+- PR は簡易検証のみ。`main` への push（マージを含む）は全件検証後に `dev` の既存スタックへ自動で `up` を実行し、成功すると `releasable` を記録する。`prd` への反映は `releasable` 完了コミットに SemVer タグ（`vX.Y.Z`）を作成したときに実行する。
+- `checks`（`full` 時）は検証した `app/.open-next/upload/worker.js`、`app/.open-next/assets`、`cron/dist/index.js`、`infra/dist/index.js` と版の照合用の `app/.generated/release.json` を `release.tar` にまとめる。`main` push と手動の差分確認・反映では GitHub Actions に 30 日間保存する。秘密情報は各環境の反映時に渡す。
 - 配布物を暗号化する場合は診断用とは別の age 鍵を使う。まず dev と prd 両方の Environment secret `TAKA_RELEASE_IDENTITY` に同じ秘密鍵を登録し、その後 Repository variable `TAKA_RELEASE_RECIPIENT` に公開鍵を設定する。設定後は `release.tar.age` だけを保存し、鍵の欠落・復号失敗・版の不一致があれば停止する。公開鍵が未設定なら従来どおり `release.tar` を使う。鍵を切り替えたら古い実行の再試行ではなく、新しい実行で検証する。
-- `deploy` と `deploy_prd` は `verify` が渡す同一実行の成果物 ID で取得し、ダイジェストを照合して展開する。ID の欠落・取得失敗・不一致では反映を中止する。期限切れならブランチの先頭を確認して **Re-run all jobs** で検証からやり直す。手動実行は実行ごとに新たに検証する。
-- main への次の push で、前の push の検証をジョブ・E2E の組ごとにキャンセルする。同じ PR の次のコミットは古い PR 検証を中断する。別の PR、**Run workflow**、**Re-run jobs** の検証は実行 ID ごとに分け、古い実行の再試行でも最新の検証を止めない。
-- `deploy` と `deploy_prd` は手動実行と同じ環境別の排他制御を使う。各環境で実行中の1件は中断せず、待機中は最後にキューに入った1件だけを残す。反映準備前と各環境の反映直前にブランチの先頭が変わっていれば **Deployment superseded** としてスキップする。
-- 初回構築や手動の差分確認は GitHub Actions の **CI and Cloudflare** → **Run workflow** でブランチと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
-- 置換・削除や予期しない公開先がないか確認し、同じ環境・同じコミットで `up` を実行する。検証成功と選択したブランチの先頭であることを確認してから、D1 と添付用 R2 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1、添付用 R2、Worker、ドメインは Pulumi の削除保護付き。
-- prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。実行番号とコミット先頭16桁を dev では公開済みの OAuth 保護リソース情報の `X-TAKA-Release`、prd では `/api/release` と照合する。dev の同 API は IP 制限を維持する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
+- `deploy`（`dev`）は `verify` が渡す同一実行の成果物 ID で取得し、`deploy_prd`（`prd`）は `release_tag` が特定した `main` 実行の `run-id` と `artifact-ids` で同一の検証済み成果物を取得してダイジェスト照合・展開する。ID の欠落・取得失敗・不一致・期限切れでは反映を中止する。期限切れの場合は `main` の CI を再実行してからタグを切る。
+- main への次の push で、前の push の検証をジョブ・E2E の組ごとにキャンセルする。同じ PR の次のコミットは古い PR 検証を中断する。別の PR、タグ push、**Run workflow**、**Re-run jobs** の検証は実行 ID ごとに分け、古い実行の再試行でも最新の検証を止めない。
+- `deploy` と `deploy_prd` は手動実行と同じ環境別の排他制御を使う。各環境で実行中の1件は中断せず、待機中は最後にキューに入った1件だけを残す。反映直前に `dev` はブランチ先頭、`prd` は最新 SemVer タグが変わっていれば **Deployment superseded** としてスキップする。
+- 初回構築や手動の差分確認は GitHub Actions の **CI and Cloudflare** → **Run workflow** で対象ブランチまたは `v*` タグと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
+- 置換・削除や予期しない公開先がないか確認し、`dev` は同じブランチ、`prd` は検証済みの `v*` タグで `up` を実行する。検証成功と最新性を確認してから、D1 と添付用 R2 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1、添付用 R2、Worker、ドメインは Pulumi の削除保護付き。
+- prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。実行番号とコミット先頭16桁を dev では公開済みの OAuth 保護リソース情報の `X-TAKA-Release`、prd では `/api/release`（タグ配信時は `version` の SemVer タグも含む）と照合する。dev の同 API は IP 制限を維持する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
 
 ### 開いたままのボードで反映を検知する
 
-ビルド時に `boardRelease` でアカウントメニューと更新確認用の版を一緒に決める。GitHub Actions 上で正の安全な整数の実行番号と40桁の小文字の16進コミット ID が揃うと、メニューに対象コミットの日付と同じ実行番号を表示する。条件を満たさない場合はメニューを開発版とし、API は `null` を返し、更新確認用のスクリプトは読み込まない。
+ビルド時に `boardRelease` でアカウントメニュー・PC 設定サイドバーと更新確認用の版を決める。GitHub Actions 上で正の安全な整数の実行番号と40桁の小文字の16進コミット ID が揃うと、`dev` などタグ未指定の配信では対象コミットの日付と実行番号を「バージョン YYYY.MM.DD（ビルド N）」と表示する。本番の `v*` タグ反映では Worker バインディング `TAKA_RELEASE_VERSION` に渡した SemVer（例 `v0.1.0`）を `/app` の画面表示（「バージョン v0.1.0」）と `GET /api/release` の `version` に反映する。条件を満たさないローカルビルドではメニューを「バージョン 開発版」とし、API は `null` を返し、更新確認用のスクリプトは読み込まない。
 
-認証済みボード HTML は、同じビルドから配信される `GET /api/release` と版を比較する。API は版の順序とコミット ID の先頭16桁だけを返し、認証情報・ボードデータを読み取らずキャッシュもしない。[GitHub Actions の同一ワークフローの実行番号](https://docs.github.com/ja/actions/reference/workflows-and-actions/variables)を順序に使う（リトライでは番号が変わらない）。dev と prd はそれぞれ自分の配信元を確認し、GitHub の未配信のビルドは見ない。ローカルビルドで版がない場合は案内しない。ワークフローを別の新規ワークフローに置き換える場合は、順序が継続するよう版を移行する。
+認証済みボード HTML は、同じビルドから配信される `GET /api/release` と版を比較する。API は版の順序・コミット ID の先頭16桁（本番タグ時は `version`）だけを返し、認証情報・ボードデータを読み取らずキャッシュもしない。[GitHub Actions の同一ワークフローの実行番号](https://docs.github.com/ja/actions/reference/workflows-and-actions/variables)を順序に使う（リトライでは番号が変わらず、本番のタグ昇格時も `main` で検証したビルドの順序を維持する）。dev と prd はそれぞれ自分の配信元を確認し、GitHub の未配信のビルドは見ない。ローカルビルドで版がない場合は案内しない。ワークフローを別の新規ワークフローに置き換える場合は、順序が継続するよう版を移行する。
 
 前面表示・接続時だけ、通常5分ごとに確認する。別のコミットの新しい版を確認したときだけ、アカウントアイコンに点を出し、設定メニューに未送信の入力への注意と更新の選択肢を表示する。ブラウザーの「更新する」と単独起動のPWAの「アプリを更新」は、現在のURLのまま同じ画面を再読み込みする。「あとで」は入力を残して、そのタブで同じ版を見送る。プッシュ用 Service Worker は通知専用で、画面の更新やキャッシュは扱わない。
 

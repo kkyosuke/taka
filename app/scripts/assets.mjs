@@ -359,7 +359,7 @@ const todoCompact = `<div id="todo-compact-status">
 const { release, version } = boardRelease(process.env);
 const board = demo
   .replace("<head>", `<head><script src="${preflightBundle}"></script>`)
-  .replace("<!-- board-version -->",
+  .replaceAll("<!-- board-version -->",
     `<small class="board-version">バージョン ${version}</small>`)
   .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
   .replace('id="profile-name">Kyosuke', 'id="profile-name">')

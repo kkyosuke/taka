@@ -6,6 +6,7 @@ import pages from "../../../.generated/pages.json";
 import { profileIconRevision, profileIconRevisionQuery } from "@/server/profile-icon";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { homeLaunch, homeScreen } from "@/ui/home-screen";
+import { releaseVersion } from "@/lib/runtime";
 import { savedHomeCompanion } from "../startup-companion";
 
 export async function GET(request: Request) {
@@ -25,6 +26,13 @@ export async function GET(request: Request) {
     redirect(launch ? "/consent" + launch.query : "/consent");
 
   let html = pages.board;
+  const version = releaseVersion();
+  if (version) {
+    html = html.replaceAll(
+      /<small class="board-version">[^<]*<\/small>/g,
+      `<small class="board-version">バージョン ${version}</small>`,
+    );
+  }
   if (launch) {
     html = html
       .replace(

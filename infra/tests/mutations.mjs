@@ -59,12 +59,13 @@ const moduleCases = [
     ['.trim() !== base', '.trim() === base'],
     ['"--no-renames"', '"--find-renames"'],
     ['!paths.length', 'false'],
-    ['changes.every', 'changes.some'],
-    ['return "no-browser"', 'return "docs"'],
+    ['specPath.test(path) && exists(path)', 'specPath.test(path)'],
+    ['if (specs.length) return { scope: "pr-specs", specs };', 'if (false) return { scope: "pr-specs", specs };'],
   ]],
   ["config", [
     ['"taka-intake-" + stack', '"taka-intake-dev"'],
     ['const geminiApiKey = env.GEMINI_API_KEY', 'const geminiApiKey = stack === "dev" && env.GEMINI_API_KEY'],
+    ['stack === "prd" && env.TAKA_RELEASE_VERSION', 'env.TAKA_RELEASE_VERSION'],
     ['rateLimitingLimit: stack === "prd" ? 120 : 30', 'rateLimitingLimit: stack === "prd" ? 1200 : 30'],
     ['rateLimitingLimit: stack === "prd" ? 120 : 30', 'rateLimitingLimit: stack === "prd" ? 120 : 300'],
     ["[A-Za-z0-9._~-]{16,512}", "[A-Za-z0-9._~-]{15,512}"],
@@ -163,6 +164,16 @@ const guardCases = [
   ["migrations", "(?:`?legal_document`?|\"legal_document\")", "\\w+"],
   ["notify", 'redirect: "error"', 'redirect: "follow"'],
   ["protect", 'check.integration_id === 15368', "true"],
+  ["protect", "rule.parameters?.do_not_enforce_on_create !== true", "true"],
+  ["protect", 'check.context === "releasable" && check.integration_id === 15368', 'check.context === "releasable"'],
+  ["protect", 'p.type === "tag" && p.name === "v*"', "true"],
+  ["release-tag", "resolveTagCommit(repo, tag, api) !== sha", "false"],
+  ["release-tag", "compareSemverTags(candidate, tag) > 0", "false"],
+  ["release-tag", "compare?.ahead_by !== 0", "false"],
+  ["release-tag", "check?.app?.id !== ACTIONS_APP_ID", "false"],
+  ["release-tag", "releasableRunIds.has(String(run.id))", "true"],
+  ["release-tag", "artifact?.expired !== false", "false"],
+  ["release-tag", "attempt > run.run_attempt", "false"],
   ["e2e-report", "basename(spec.file)", "spec.file"],
 ];
 const guardSources = new Map();
@@ -178,29 +189,34 @@ for (const [file, from] of guardCases) {
 const yamlDir = dirname(fileURLToPath(import.meta.resolve("yaml/package.json")));
 const guardWorkerCount = Math.min(defaultWorkers, guardCases.length);
 const guardRoots = [];
+const guardTests = [
+  "tests/guard.test.mjs",
+  "tests/e2e-report.test.mjs",
+  "tests/release-tag.test.mjs",
+];
 try {
   for (let i = 0; i < guardWorkerCount; i++) {
     const root = mkdtempSync(join(tmpdir(), "taka-guards-"));
     const project = join(root, "infra");
-    for (const path of ["ci", "tests", "node_modules", "../.github/workflows"])
+    for (const path of ["ci", "tests", "node_modules", "../.github/workflows", "../app/scripts"])
       mkdirSync(join(project, path), { recursive: true });
     symlinkSync(yamlDir, join(project, "node_modules/yaml"), "dir");
     copyFileSync("../.github/workflows/ci.yml", join(root, ".github/workflows/ci.yml"));
+    copyFileSync("../app/scripts/deployment-release.mjs", join(root, "app/scripts/deployment-release.mjs"));
     for (const path of [
       "ci/protect.mjs",
       "ci/notify.mjs",
       "ci/migrations.mjs",
       "ci/e2e-report.mjs",
+      "ci/release-tag.mjs",
       "tests/guard.test.mjs",
       "tests/e2e-report.test.mjs",
+      "tests/release-tag.test.mjs",
     ])
       copyFileSync(path, join(project, path));
     guardRoots.push({ root, project });
   }
-  const baseline = await runNodeTest(guardRoots[0].project, [
-    "tests/guard.test.mjs",
-    "tests/e2e-report.test.mjs",
-  ]);
+  const baseline = await runNodeTest(guardRoots[0].project, guardTests);
   if (baseline.status !== 0)
     throw Error("Guard baseline failed\n" + baseline.stdout + baseline.stderr);
 
@@ -217,10 +233,7 @@ try {
         writeFileSync(target, original.replace(from, to));
         let result;
         try {
-          result = await runNodeTest(project, [
-            "tests/guard.test.mjs",
-            "tests/e2e-report.test.mjs",
-          ]);
+          result = await runNodeTest(project, guardTests);
         } finally {
           writeFileSync(target, original);
         }

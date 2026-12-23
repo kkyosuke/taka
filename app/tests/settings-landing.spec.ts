@@ -419,10 +419,16 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
   const release = await response.json();
   const meta = page.locator('meta[name="taka-release"]');
   const listener = page.locator('script[src="/live/release-notice.js"]');
+  const releaseTag = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(
+    process.env.TAKA_RELEASE_VERSION ?? "",
+  )
+    ? process.env.TAKA_RELEASE_VERSION!
+    : null;
   if (release) {
     expect(release).toEqual({
       sequence: Number(process.env.GITHUB_RUN_NUMBER),
       revision: process.env.GITHUB_SHA?.slice(0, 16),
+      ...(releaseTag ? { version: releaseTag } : {}),
     });
     await expect(meta).toHaveAttribute("content", release.sequence + ":" + release.revision);
     await expect(listener).toHaveCount(1);
@@ -430,9 +436,11 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
     await expect(meta).toHaveCount(0);
     await expect(listener).toHaveCount(0);
   }
-  const expectedVersion = release
-    ? new RegExp(`^バージョン \\d{4}\\.\\d{2}\\.\\d{2}（ビルド ${release.sequence}）$`)
-    : "バージョン 開発版";
+  const expectedVersion = releaseTag
+    ? `バージョン ${releaseTag}`
+    : release
+      ? new RegExp(`^バージョン \\d{4}\\.\\d{2}\\.\\d{2}（ビルド ${release.sequence}）$`)
+      : "バージョン 開発版";
   const profile = page.locator("#profile");
   const popup = page.locator(menu);
   const settings = page.locator("#settings-content");
@@ -479,6 +487,10 @@ test("スマホとPCでメニューは左のアイコンだけを表示し、一
         const sidebar = page.locator("#page-settings aside");
         await expect(sidebar.locator(".preferences-list :is(a,button)")).toHaveText(items);
         await expect(sidebar.locator('[aria-current="page"]')).toHaveAttribute("href", "#" + section);
+        const sidebarVersion = sidebar.locator(".board-version");
+        await expect(sidebarVersion).toBeInViewport({ ratio: 1 });
+        await expect(sidebarVersion).toHaveText(expectedVersion);
+        if (section === "projects") await capture(page, "settings-sidebar-1280");
       }
       const add = settings.getByRole("button", { name: label + "を追加" });
       await expect(add).toBeEnabled();
