@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
+import { noIndexRobots } from "@/shared/seo";
 import "./demo.css";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "TAKA MCP デモ | 質問に返信して作業を再開する",
-  robots: { index: false, follow: false },
+  robots: noIndexRobots,
 };
 
 const recording = "/demo.mp4";

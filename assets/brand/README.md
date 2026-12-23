@@ -45,7 +45,7 @@ for name in icon mascot wordmark; do
 done
 ```
 
-ブラウザのタブには SVG と [ICO](favicon.ico)、iPhone のホーム画面には [Apple Touch Icon](apple-touch-icon.png) を使います。横顔を更新したときは、PNG の更新後に ImageMagick で各サイズを書き出してください。
+ブラウザのタブには SVG と [ICO](favicon.ico)、iPhone のホーム画面には [Apple Touch Icon](apple-touch-icon.png)、SNS シェア時の OGP カードには 1200×630 px の [OGP 画像](ogp.png) を使います。横顔を更新したときは、PNG の更新後に ImageMagick で各サイズを書き出してください。
 
 ```sh
 convert assets/brand/icon.png -define icon:auto-resize=48,32,16 assets/brand/favicon.ico

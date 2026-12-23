@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { homeLaunch } from "@/ui/home-screen";
+import { noIndexRobots } from "@/shared/seo";
 import { redirect } from "next/navigation";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { consentStatus } from "@/server/legal";
@@ -6,7 +8,10 @@ import { boardLaunchTarget, isAllowedAdminNext } from "@/shared/routes";
 import ConsentPanel from "./panel";
 import { startupCompanion } from "../startup-companion";
 
-export const metadata = { title: "ご利用前の確認 | TAKA" };
+export const metadata: Metadata = {
+  title: "ご利用前の確認 | TAKA",
+  robots: noIndexRobots,
+};
 export default async function Consent({
   searchParams,
 }: {
