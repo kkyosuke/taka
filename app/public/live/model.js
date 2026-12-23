@@ -624,7 +624,7 @@ window.takaBoard = (() => {
     return sending ||
       $(".voice-active, #request-editor[open], .work-dialog[open], .image-editor[open], [data-work-controls] details[open]") ||
       document.activeElement?.matches("textarea, .review-decision input, #cards :is(.todo-question-preview, .todo-context) a") ||
-      $("#cards .outgoing");
+      $("#cards .outgoing, #cards [data-send-swipe]");
   }
   function syncAfterSave() {
     // A successful write must never be retried or discard another form's draft.
@@ -1354,6 +1354,7 @@ window.takaBoard = (() => {
       if (!host || host.querySelector("form")?.inert) return;
       host.saveRequestDraft?.();
       host.replaceChildren();
+      delete host.dataset.loading;
       delete host.activateRequest;
       delete host.saveRequestDraft;
     },

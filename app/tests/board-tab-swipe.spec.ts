@@ -221,9 +221,10 @@ test("小さな横移動から追従し、往復中は追加のフォームを�
 });
 
 test("横移動中に2本目の指が触れたらプレビューを閉じ、次の操作で再び動かせる", async ({ page }) => {
-  await setup(page, "swipe-multi-touch");
+  await setup(page, "swipe-multi-touch-" + test.info().repeatEachIndex);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/app?swipe=pinch#todo");
+  await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-compact", "");
   const y = await top(page, "todo");
   const cdp = await page.context().newCDPSession(page);
   const first = { id: 0, x: 290, y };
@@ -238,6 +239,41 @@ test("横移動中に2本目の指が触れたらプレビューを閉じ、次�
   await expect(page).toHaveURL(/#todo$/);
   await finger(page, { x: 270, y }, -143, 0);
   await expect(page).toHaveURL(/#schedules$/);
+});
+
+test("初回読込の完了前に作成タブをプレビューしても、取得完了後にフォームを表示する", async ({ page }) => {
+  await setup(page, "swipe-create-hydrate-" + test.info().repeatEachIndex);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  let releaseBoard!: () => void;
+  const gate = new Promise<void>(resolve => { releaseBoard = resolve; });
+  await page.route("**/api/tasks/board", async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.goto("/app?swipe=hydrate#todo");
+    await expect(page.locator("#page-todo")).toHaveAttribute("data-todo-loading", "");
+    const y = await top(page, "todo");
+    const loading = page.locator('#create-editor .board-load[role="status"]');
+    await finger(page, { x: 145, y }, 145, 0, async () => {
+      await expect(page.locator("#page-create")).toHaveAttribute("data-tab-swipe-neighbor", "");
+      await expect(loading).toBeVisible();
+    }, "touchCancel");
+    await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
+    await expect(loading).toHaveCount(0);
+    await finger(page, { x: 145, y }, 145, 0, async () => {
+      await expect(page.locator("#page-create")).toHaveAttribute("data-tab-swipe-neighbor", "");
+      await expect(loading).toBeVisible({ timeout: 3000 });
+      await expect(page.locator("#create-editor form")).toHaveCount(0);
+      releaseBoard();
+      await expect(page.locator("#create-editor form")).toBeVisible({ timeout: 4000 });
+      await capture(page, "create-preview-hydrated-390", "allow");
+    });
+    await expect(page).toHaveURL(/#create$/);
+    await expect(page.locator("#create-editor form")).toBeVisible();
+  } finally {
+    releaseBoard();
+  }
 });
 
 test.describe("マウスでの操作", () => {

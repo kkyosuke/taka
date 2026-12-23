@@ -578,6 +578,8 @@ function renderDependencies() {
 function refresh() {
   if (currentPage === "dependencies") renderDependencies();
   if (currentPage === "create") liveBoard?.renderCreate();
+  else if ($("#page-create")?.hasAttribute("data-tab-swipe-neighbor"))
+    liveBoard?.renderCreate({ preview: true });
   renderTodo();
   renderBoard();
   renderPlans();
