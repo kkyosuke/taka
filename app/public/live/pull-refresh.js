@@ -119,7 +119,9 @@ function installBoardPullRefresh(refreshBoard) {
         document.activeElement?.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]") ||
         insideScroller(event.target, board) || getSelection()?.isCollapsed === false) return;
     const control = event.target.closest(controls);
-    if (control && !control.matches("#page-schedules:not([data-plan-detail]) a.plan-summary")) return;
+    if (control && !control.matches(
+      "#page-schedules:not([data-plan-detail]) a.plan-summary, #todo-later[data-featured] :is(.later-note-title, .later-note-return)"
+    )) return;
     const { identifier, clientX, clientY } = event.touches[0];
     const startsAtEdge = scrollY <= 1;
     gesture = { board, identifier, clientX, clientY, state: "",
