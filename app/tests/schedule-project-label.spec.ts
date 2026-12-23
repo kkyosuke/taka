@@ -1,11 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { capture, setup } from "./workflow";
-import { readable } from "./contrast";
+import { readable, seedDisplay } from "./contrast";
 import { PNG } from "pngjs";
 
 test("定期タスクのプロジェクトは一覧と同じアイコンと名前、未設定は表示しない", async ({ page }) => {
-  const { agent } = await setup(page, "plan-project-label");
-  const origin = new URL(page.url()).origin;
+  const { agent, origin } = await setup(page, "plan-project-label");
   const png = new PNG({ width: 64, height: 64 });
   for (let i = 0; i < png.data.length; i += 4) png.data.set([39, 88, 202, 255], i);
   const icon = "data:image/png;base64," + PNG.sync.write(png).toString("base64");
@@ -37,7 +36,7 @@ test("定期タスクのプロジェクトは一覧と同じアイコンと名�
     });
     expect(saved.ok()).toBe(true);
   }
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await page.goto("/app?project-label#schedules");
   const card = page.locator("#plans .plan").filter({ hasText: withProject });
   const badge = card.locator(".project-label");

@@ -1,5 +1,5 @@
 // Run each mutation against the real tool schemas, without editing the checkout.
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const cases = [
@@ -93,16 +93,51 @@ const cases = [
   ["stdio", "url.search ||", "", "stdio.ts"],
   ["stdio", "!/^taka_[A-Za-z0-9_-]{43}$/.test(token)", "false", "stdio.ts"],
 ];
-const dir = mkdtempSync(join(tmpdir(), "taka-mcp-"));
-function test(name) {
+const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
+const workerCount = Math.max(
+  1,
+  Math.min(
+    cases.length,
+    Number.isInteger(requestedWorkers) && requestedWorkers > 0
+      ? requestedWorkers
+      : Math.min(availableParallelism(), 8),
+  ),
+);
+
+function runTest(dir, name) {
   const args = name ? ["--test-name-pattern=^" + name] : [];
-  return spawnSync(
-    process.execPath,
-    ["--test", ...args, "tests/server.test.ts"],
-    { cwd: dir, encoding: "utf8", timeout: 30000 },
-  );
+  return new Promise((done) => {
+    const child = spawn(
+      process.execPath,
+      ["--test", "--test-isolation=none", ...args, "tests/server.test.ts"],
+      { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, 30000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      done({ status: timedOut ? null : status, stdout, stderr });
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      done({ status: null, stdout, stderr: stderr + String(error) });
+    });
+  });
 }
-try {
+
+function createWorkspace() {
+  const dir = mkdtempSync(join(tmpdir(), "taka-mcp-"));
   for (const path of ["package.json", "src", "tests"])
     cpSync(path, join(dir, path), { recursive: true });
   symlinkSync(
@@ -110,25 +145,65 @@ try {
     join(dir, "node_modules"),
     "junction",
   );
-  const baseline = test();
+  return dir;
+}
+
+const dirs = [];
+try {
+  const originals = new Map();
+  for (const [, before, , source] of cases) {
+    const name = source ?? "server.ts";
+    let text = originals.get(name);
+    if (text === undefined) {
+      text = readFileSync(join("src", name), "utf8");
+      originals.set(name, text);
+    }
+    if (!text.includes(before)) throw Error("Missing target " + before);
+  }
+
+  for (let i = 0; i < workerCount; i++) dirs.push(createWorkspace());
+  const baseline = await runTest(dirs[0]);
   if (baseline.status !== 0) throw Error(baseline.stdout + baseline.stderr);
+
+  let nextIndex = 0;
+  const outcomes = Array.from({ length: cases.length });
+  await Promise.all(
+    dirs.map(async (dir) => {
+      while (true) {
+        const index = nextIndex++;
+        if (index >= cases.length) break;
+        const [name, before, after, source] = cases[index];
+        const sourceName = source ?? "server.ts";
+        const file = join(dir, "src", sourceName);
+        const original = originals.get(sourceName);
+        writeFileSync(file, original.replace(before, after));
+        let result;
+        try {
+          result = await runTest(dir, name);
+        } finally {
+          writeFileSync(file, original);
+        }
+        outcomes[index] = {
+          before,
+          detected: result.status === 1 && result.stdout.includes("ERR_ASSERTION"),
+          stdout: result.stdout,
+          stderr: result.stderr,
+        };
+      }
+    }),
+  );
+
   let count = 0;
-  for (const [name, before, after, source] of cases) {
-    const file = join(dir, "src", source ?? "server.ts");
-    const original = readFileSync(file, "utf8");
-    if (!original.includes(before)) throw Error("Missing target " + before);
-    writeFileSync(file, original.replace(before, after));
-    const result = test(name);
-    writeFileSync(file, original);
-    if (result.status === 1 && result.stdout.includes("ERR_ASSERTION")) {
+  for (const outcome of outcomes) {
+    if (outcome.detected) {
       count++;
-      console.log("Detected", before);
+      console.log("Detected", outcome.before);
     } else {
-      console.error("Review", before, result.stdout, result.stderr);
+      console.error("Review", outcome.before, outcome.stdout, outcome.stderr);
     }
   }
   console.log(count + "/" + cases.length);
   if (count !== cases.length) process.exitCode = 1;
 } finally {
-  rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 }

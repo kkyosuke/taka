@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { seedDisplay } from "./contrast";
 import { setup } from "./workflow";
 
 test.use({ hasTouch: true, isMobile: true });
@@ -40,7 +41,7 @@ async function checkHop(button: Locator, art: Locator) {
 }
 
 test("スマホTodoの待機中の相棒が小さく跳ね、返信や設定は変えない", async ({ page }) => {
-  const { ask } = await setup(page, "todo-react-hop");
+  const { ask } = await setup(page, "todo-react-hop", { open: true });
   const todo = page.locator("#page-todo");
   const greeting = todo.getByRole("button", { name: "ハヤテに声をかける" });
   await expect(greeting).toBeVisible();
@@ -70,7 +71,7 @@ test("スマホTodoの待機中の相棒が小さく跳ね、返信や設定は�
 
 test("横向きの絵を取得できなくても、跳ねている途中で相棒が消えない", async ({ page }) => {
   await page.route("**/brand/hayate-profile.svg", route => route.abort());
-  await setup(page, "todo-react-fallback");
+  await setup(page, "todo-react-fallback", { open: true });
   const greeting = page.getByRole("button", { name: "ハヤテに声をかける" });
   await expect(greeting).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
@@ -79,8 +80,8 @@ test("横向きの絵を取得できなくても、跳ねている途中で相�
 
 test("ナギも正面を保ってその場から跳ねる", async ({ page }) => {
   await setup(page, "todo-react-nagi");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "nagi" })));
-  await page.reload();
+  await seedDisplay(page, { companion: "nagi" });
+  await page.goto("/app");
   const greeting = page.getByRole("button", { name: "ナギに声をかける" });
   await expect(greeting).toBeVisible();
   await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
@@ -91,8 +92,8 @@ test("動きを減らす設定のナギは移動せず、カード上で静止�
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { ask } = await setup(page, "todo-react-still");
   await ask("いつものカード");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "nagi" })));
-  await page.reload();
+  await seedDisplay(page, { companion: "nagi" });
+  await page.goto("/app");
   const todo = page.locator("#page-todo");
   const bird = todo.locator(".todo-perched-bird");
   const perch = todo.getByRole("button", { name: "ナギに声をかける" });

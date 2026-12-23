@@ -1,17 +1,19 @@
 import { expect, type Page } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, localOrigin, login, loginByAPI, registerAgent } from "./task-client";
 
-export async function setup(page: Page, name: string) {
-  await login(page, name + "@example.test");
+export async function setup(page: Page, name: string, options?: { open?: boolean }) {
+  if (options?.open) await login(page, name + "@example.test");
+  else await loginByAPI(page.request, name + "@example.test");
   const agent = await registerAgent(page, "Codex");
   const api = agentClient(page, agent.token);
+  const origin = localOrigin();
   const ask = async (title: string, priority = "normal") => {
     const { id } = await api("", { title, priority }, 201);
     await api("/" + id + "/claim", {});
     await api("/" + id + "/questions", { version: 1, message: "この内容で公開してもよいですか？" });
     return id;
   };
-  return { ask, api, agent };
+  return { ask, api, agent, origin };
 }
 
 // Use "allow" for frames already paused by the test. Disabling animations

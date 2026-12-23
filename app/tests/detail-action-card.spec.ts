@@ -1,18 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 // Keep the test login separate from the mobile-optics rate-limit bucket.
 test.use({ hasTouch: true, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.199" } });
 
 test("スマホのタスク操作はまとまったカード。停止・添付・まとめ・PCへの切替は従来どおり", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
-  await login(page, "task-actions-layout@example.test");
+  await loginByAPI(page.request, "task-actions-layout@example.test");
   const agent = await registerAgent(page, "確認担当");
   const api = agentClient(page, agent.token);
   const item = await api("", { title: "サンプルの作業" }, 201);
   await api("/" + item.id + "/claim", {});
   await page.goto("/app#tasks/" + item.id);
-  await page.reload();
   const card = page.locator(".detail-action-card");
   const title = card.getByRole("heading", { name: "このタスクでできること" });
   const pause = card.getByRole("button", { name: "一時停止", exact: true });

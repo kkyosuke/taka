@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { setDarkMode } from "./contrast";
 import { capture, setup } from "./workflow";
 import { agentClient, login, registerAgent } from "./task-client";
 
 test("担当を指定した依頼でタグが折り返しても、本文と編集ボタンが重ならない", async ({ page }) => {
-  const { agent } = await setup(page, "detail-spacing");
-  const headers = { origin: new URL(page.url()).origin };
+  const { agent, origin } = await setup(page, "detail-spacing");
+  const headers = { origin };
   const text = "アプリの起動時に表示するイラストを季節ごとに切り替えられますか？";
   const created = await page.request.post("/api/tasks/requests", {
     headers, data: {
@@ -137,8 +138,8 @@ test("複数のタグと長い担当名を表示し、着手後は編集ボタ�
 });
 
 test("題名だけの依頼は繰り返さず、同じ内容がリンクの場合はリンクを残す", async ({ page }) => {
-  const { agent } = await setup(page, "detail-compact");
-  const headers = { origin: new URL(page.url()).origin };
+  const { agent, origin } = await setup(page, "detail-compact");
+  const headers = { origin };
   const detail = page.locator("#w02");
   await page.clock.setFixedTime(new Date(2026, 11, 19, 16, 22));
   for (const [quickText, assignedAgentId] of [
@@ -182,7 +183,7 @@ test("一覧から詳細を開くとハヤテが履歴を待ち、通信後は�
   const { id } = await api("", { title }, 201);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({theme:"dark"})));
+  await setDarkMode(page);
   await page.goto("/app?detail-loading#tasks");
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });

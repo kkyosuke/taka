@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seedDisplay } from "./contrast";
 import { capture, setup } from "./workflow";
-import { login, submitEmailCode } from "./task-client";
+import { loginByAPI, submitEmailCode } from "./task-client";
 
 test.use({ isMobile: true, hasTouch: true });
 
@@ -99,7 +100,7 @@ async function expectLanding(page: Page, selector: string, screenshot: string) {
 test("中央の相棒の下に起動中を表示し、空のオーブを経由せず挨拶へつなぐ", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.219" });
   await page.setViewportSize({width: 390, height: 844});
-  await login(page, "pwa-startup-motion@example.test");
+  await loginByAPI(page.request, "pwa-startup-motion@example.test");
   await observeLanding(page, true);
   const release = await holdBoard(page);
   try {
@@ -124,7 +125,7 @@ test("中央の相棒の下に起動中を表示し、空のオーブを経由�
 test("選んだアカネがカードの上、全件保留時は預かりメモに直接着地する", async ({ page }) => {
   const { ask } = await setup(page, "pwa-card");
   const id = await ask("公開日の確認");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ companion: "akane" })));
+  await seedDisplay(page, { companion: "akane" });
   await observeLanding(page, true);
   await page.goto("/app?launch=home#todo");
   await expect(startup(page).locator("svg")).toHaveAttribute("data-companion-id", "akane");
@@ -179,7 +180,7 @@ test.describe("PC", () => {
 test("起動時の大きさで旋回を始め、途中で全件保留と分かればメモの上に移る", async ({ page }) => {
   const { ask } = await setup(page, "pwa-late-note");
   await ask("日程の確認");
-  await page.reload();
+  await page.goto("/app");
   await page.locator("#cards .later-trigger").click();
   await page.getByRole("button", { name: "30分後" }).click();
   await expect(page.locator("#todo-later[data-featured]")).toBeVisible();
@@ -203,7 +204,7 @@ test("起動時の大きさで旋回を始め、途中で全件保留と分か�
 
 test("起動表示の期限を過ぎてもオーブには向かわず、中央から旋回して挨拶へ移る", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.215" });
-  await login(page, "pwa-late-greeting@example.test");
+  await loginByAPI(page.request, "pwa-late-greeting@example.test");
   await observeLanding(page);
   const release = await holdBoard(page);
   try {
@@ -218,7 +219,7 @@ test("起動表示の期限を過ぎてもオーブには向かわず、中央�
 
 test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.218" });
-  await login(page, "pwa-pending-flight@example.test");
+  await loginByAPI(page.request, "pwa-pending-flight@example.test");
   await observeLanding(page);
   const release = await holdBoard(page);
   try {
@@ -234,7 +235,7 @@ test("起動画面を閉じても取得中なら中央の旋回を引き継ぐ",
 
 test("起動中に初回取得が失敗しても、再試行の待機中は旋回する", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.216" });
-  await login(page, "pwa-retry-flight@example.test");
+  await loginByAPI(page.request, "pwa-retry-flight@example.test");
   await observeLanding(page);
   await page.route("**/api/tasks/board", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await page.goto("/app?launch=home");
@@ -255,7 +256,7 @@ test("視差を減らす設定では飛ばず、通常URLもインストール�
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.220" });
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.setViewportSize({width: 320, height: 760});
-  await login(page, "pwa-startup-reduced@example.test");
+  await loginByAPI(page.request, "pwa-startup-reduced@example.test");
   await observeLanding(page);
   await page.goto("/app?launch=home");
   await expect(todo(page)).toBeVisible();

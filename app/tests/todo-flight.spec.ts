@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./workflow";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({
   viewport: { width: 390, height: 820 },
@@ -71,7 +71,7 @@ const traces = (page: Page) => page.evaluate(() =>
 const phases = async (page: Page) => (await traces(page)).map((flight) => flight.phase);
 
 test("取得待ちだけ中央を旋回し、取得後は実カードを待たずに着地させる", async ({ page }) => {
-  await login(page, "todo-flight-positive@example.test");
+  await loginByAPI(page.request, "todo-flight-positive@example.test");
   const { token } = await registerAgent(page, "ハヤテ担当");
   const api = agentClient(page, token);
   const { id } = await api("", { title: "すぐ確認できる質問" }, 201);
@@ -170,7 +170,7 @@ test("取得待ちだけ中央を旋回し、取得後は実カードを待た�
 
 test("取得失敗では飛行を消し、再試行で確認した0件だけをねぎらう", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
-  await login(page, "todo-flight-zero@example.test");
+  await loginByAPI(page.request, "todo-flight-zero@example.test");
   await registerAgent(page, "ハヤテ担当");
   await recordFlights(page);
   await page.route(route, (request) => request.fulfill({ status: 503, json: {} }), { times: 1 });
@@ -209,7 +209,7 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
   // Give this scenario a separate login bucket when run with the picker suite.
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.201" });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await login(page, "todo-flight-reduced@example.test");
+  await loginByAPI(page.request, "todo-flight-reduced@example.test");
   await recordFlights(page);
   const pending = gate();
   await page.route(route, async (request) => {
@@ -233,7 +233,7 @@ test("モーションの低減時は雲だけを表示し、0件に切り替え�
 
 test("0件のハヤテは吹き出しの下で浮かび、タップとキーボードで翼を振り直せる", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.245" });
-  await login(page, "todo-greeting@example.test");
+  await loginByAPI(page.request, "todo-greeting@example.test");
   await registerAgent(page, "ハヤテ確認");
   await recordFlights(page);
   await page.goto("/app?greeting#tasks");
@@ -363,7 +363,7 @@ test("オーブに戻る途中でTodoを開き直しても同じ位置と姿勢�
 
 test("初回の横絵が失敗しても正面を保ち、通信復帰時に旋回中の横絵を取り直す", async ({ page }) => {
   await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.232" });
-  await login(page, "todo-profile-retry@example.test");
+  await loginByAPI(page.request, "todo-profile-retry@example.test");
   const pending = gate();
   // Keep interception active while the board request is parked. Removing
   // the last handler can resume every paused Chromium request, including it.

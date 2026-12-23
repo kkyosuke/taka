@@ -1,6 +1,7 @@
 import { PNG } from "pngjs";
 import { chooseOption } from "./board-choice";
 import { expect, test, type Page } from "@playwright/test";
+import { seedDisplay } from "./contrast";
 import { capture, setup } from "./workflow";
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
@@ -41,8 +42,7 @@ test("返信カードと下書きを保ち、定期・追加の両側から同�
   await ask("お出かけの予定");
   await ask("写真の整理");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1",
-    JSON.stringify({ companion: "akane", theme: "light", sky: "off" })));
+  await seedDisplay(page, { companion: "akane", theme: "light", sky: "off" });
   await page.goto("/app?swipe=card#todo");
   const nav = page.locator("nav");
   const input = page.locator("#cards .reply textarea").first();
@@ -119,8 +119,7 @@ test("320pxの夜空と0件の相棒は短い引き・中断で元に戻り、�
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await setup(page, "swipe-empty-sky");
-  await page.evaluate(() => localStorage.setItem("taka.display.v1",
-    JSON.stringify({ companion: "nagi", theme: "dark", sky: "off" })));
+  await seedDisplay(page, { companion: "nagi", theme: "dark", sky: "off" });
   await page.goto("/app?swipe=empty#schedules");
   const sky = page.locator("#mobile-sky");
   await expect(sky).toHaveAttribute("data-light", "night");
@@ -532,9 +531,9 @@ test("短い横操作と端からの操作、指の中断は移動しない。�
 });
 
 test("定期予定のカードを左右にスワイプでき、短い操作では移動せずタップは詳細を開く", async ({ page }) => {
-  const { agent } = await setup(page, "swipe-schedule-card-" + test.info().repeatEachIndex);
+  const { agent, origin } = await setup(page, "swipe-schedule-card-" + test.info().repeatEachIndex);
   const response = await page.request.post("/api/tasks/schedules", {
-    headers: { origin: new URL(page.url()).origin },
+    headers: { origin },
     data: {
       title: "明日の予約を確認", agentId: agent.id, time_zone: "Asia/Tokyo",
       rule: { frequency: "daily", hour: 7, minute: 0 },
@@ -604,7 +603,7 @@ test("定期の長いタイムラインは縦スクロールし、予定を横�
 
 for (const width of [320, 390]) test("作成ボタン上から縦スクロールと横移動を使い分ける " + width, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
-  await setup(page, "create-control-" + width + "-" + test.info().repeatEachIndex);
+  await setup(page, "create-control-" + width + "-" + test.info().repeatEachIndex, { open: true });
   await page.locator('nav a[href="#create"]').tap();
   const form = page.locator("#create-editor");
   const links = form.locator(".task-links > summary");
@@ -699,8 +698,7 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
 for (const width of [320, 390]) test("返信待ち0件の「タスク一覧へ」は横に引くと隣タブに移動し、タップで一覧を開く " + width, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 780 });
   await setup(page, "empty-link-" + width + "-" + test.info().repeatEachIndex);
-  await page.evaluate(theme => localStorage.setItem("taka.display.v1", JSON.stringify({theme, sky:"off"})),
-    width === 320 ? "dark" : "light");
+  await seedDisplay(page, { theme: width === 320 ? "dark" : "light", sky: "off" });
   await page.goto("/app?empty-link#todo");
   const todo = page.locator("#page-todo[data-todo-compact]");
   const link = todo.getByRole("link", { name:"タスク一覧へ" });

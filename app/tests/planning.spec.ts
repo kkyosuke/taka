@@ -1,7 +1,7 @@
 import { chooseOption } from "./board-choice";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
-import { agentClient, registerAgent, login } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -110,7 +110,7 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
 test("AIの通信だけでは停滞は解消せず、進捗を報告すると解消する", async ({
   page,
 }) => {
-  await login(page, "stalled@example.test");
+  await loginByAPI(page.request, "stalled@example.test");
   const agent = await registerAgent(page, "調査 AI");
   const api = agentClient(page, agent.token);
   const db = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
@@ -127,7 +127,6 @@ test("AIの通信だけでは停滞は解消せず、進捗を報告すると解
   }
   expect((await api("/slow-work")).stalled).toBe(true);
   await page.goto("/app#tasks");
-  await page.reload();
   await expect(page.locator("#stall-alert")).toContainText("1 件");
   await expect(page.locator("#list")).toContainText("停滞中");
   await page.screenshot({ path: test.info().outputPath("stalled.png") });
@@ -149,7 +148,7 @@ test("AIの通信だけでは停滞は解消せず、進捗を報告すると解
 test("停滞の発生・件数変更・解消で一覧の操作位置が動かない", async ({
   page,
 }) => {
-  await login(page, "task-layout@example.test");
+  await loginByAPI(page.request, "task-layout@example.test");
   const agent = await registerAgent(page, "調査 AI");
   const api = agentClient(page, agent.token);
   for (const title of ["調査結果の整理", "レポートの確認", "資料の更新"]) {
@@ -178,7 +177,6 @@ test("停滞の発生・件数変更・解消で一覧の操作位置が動か�
     await route.fulfill({ response, json });
   });
   await page.goto("/app#tasks");
-  await page.reload();
   await expect(page.locator("#list .row")).toHaveCount(3);
   const settle = () =>
     page.evaluate(

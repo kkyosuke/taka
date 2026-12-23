@@ -1,15 +1,18 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
-// Better Auth already owns the first six tables on Node (camelCase columns).
-// Normalize the user view and session references for the local Better Auth adapter.
-export function migrateDomain(db: DatabaseSync) {
+let cachedSteps: readonly (readonly [string, string])[] | undefined;
+const memorySnapshots = new Map<string, Uint8Array>();
+
+function migrationSteps() {
+  if (cachedSteps) return cachedSteps;
   const read = (file: string) =>
     readFileSync(new URL("../drizzle/" + file, import.meta.url), "utf8");
   const initial = read("0000_initial.sql");
   const start = initial.indexOf("CREATE TABLE `agent` (");
   if (start < 0) throw new Error("Missing domain schema in 0000_initial.sql");
-  const steps = [
+  cachedSteps = [
     ["0000_domain", initial.slice(start)],
     ["0001_domain_guards", read("0001_domain_guards.sql")],
     ["0002_notification_delivery", read("0002_notification_delivery.sql")],
@@ -80,6 +83,26 @@ export function migrateDomain(db: DatabaseSync) {
     ["0058_instruction_hooks", read("0058_instruction_hooks.sql")],
     ["0059_instruction_batch", read("0059_instruction_batch.sql")],
   ];
+  return cachedSteps;
+}
+
+// Better Auth already owns the first six tables on Node (camelCase columns).
+// Normalize the user view and session references for the local Better Auth adapter.
+export function migrateDomain(db: DatabaseSync) {
+  let cacheKey: string | null = null;
+  if (
+    db.location() === null &&
+    process.env.TAKA_NO_MIGRATION_CACHE !== "1" &&
+    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taka_migration'").get()
+  ) {
+    cacheKey = createHash("sha256").update(db.serialize()).digest("base64");
+    const cached = memorySnapshots.get(cacheKey);
+    if (cached) {
+      db.deserialize(cached);
+      return;
+    }
+  }
+  const steps = migrationSteps();
   db.exec("BEGIN IMMEDIATE");
   try {
     db.exec(
@@ -103,4 +126,5 @@ export function migrateDomain(db: DatabaseSync) {
     db.exec("ROLLBACK");
     throw error;
   }
+  if (cacheKey) memorySnapshots.set(cacheKey, db.serialize());
 }

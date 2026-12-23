@@ -8,7 +8,7 @@ test("ハヤテの初回・続きの質問は送信操作ごとに1回だけ送�
   const { ask } = await setup(page, "ask-hayate");
   const id = await ask("週末のイベント告知を確認");
   const sent = await stubHayate(page);
-  await page.reload();
+  await page.goto("/app");
   await expect(page.locator("#cards h1")).toBeVisible();
   await openHayateShortcut(page);
   const dialog = page.getByRole("dialog", {name:"ハヤテに聞く"});
@@ -84,7 +84,7 @@ test("音声認識の結果を編集してから質問できる",async ({page})=
   await stubHayate(page);
   const {ask}=await setup(page,"voice-ask-hayate");
   await ask("今週の振り返り");
-  await page.reload();
+  await page.goto("/app");
   await expect(page.locator("#cards h1")).toBeVisible();
   await openHayateShortcut(page);
   const dialog=page.locator(".hayate-ask");
@@ -371,7 +371,7 @@ test("要約を再利用し、自由入力と明示的な見送りを次の発�
 
 test("Gemini未設定時は入力を残し、挨拶・検索・作成依頼を端末で判定しない", async ({page}) => {
   await setup(page, "hayate-unavailable");
-  await page.reload();
+  await page.goto("/app");
   await openHayateShortcut(page);
   const dialog = page.locator(".hayate-ask");
   const field = dialog.getByRole("textbox");
@@ -425,14 +425,14 @@ test("初回取得中に開いた質問画面で入力を保ち、取得後に�
 });
 
 test("一時停止解除後の再開待ちをTodoと相棒で同じように数える", async ({ page }) => {
-  const { api } = await setup(page, "ask-restart");
+  const { api, origin } = await setup(page, "ask-restart");
   await stubHayate(page);
   const { id } = await api("", { title: "再開を待つ依頼" }, 201);
   const claimed = await api("/" + id + "/claim", {});
   let version = claimed.version;
   for (const kind of ["pause", "restart"]) {
     const result = await page.request.post("/api/tasks/" + id + "/work", {
-      headers: { origin: new URL(page.url()).origin }, data: { kind, version },
+      headers: { origin }, data: { kind, version },
     });
     expect(result.ok()).toBe(true);
     version = (await result.json()).version;

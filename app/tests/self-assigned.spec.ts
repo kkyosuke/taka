@@ -1,16 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { chooseOption } from "./board-choice";
 import { readable, setDarkMode } from "./contrast";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.186" } });
 
 test("AI エージェント0件でも自分担当の定期タスクを作成し、予定時刻の Todo と詳細から完了できる", async ({ page }) => {
-  await login(page, "owner-solo@example.test");
+  await loginByAPI(page.request, "owner-solo@example.test");
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto("/app#schedules");
-  await page.reload();
 
   // 0-AI-agent user opens schedule editor and sees "自分" selected by default with steps hidden.
   await page.locator("#new-plan").click();
@@ -112,7 +111,7 @@ test("AI エージェント0件でも自分担当の定期タスクを作成し�
 });
 
 test("担当変更・定期予定の AI⇄自分 切替・詳細からの完了・AI 引き受け拒否を検証する", async ({ page }) => {
-  await login(page, "owner-hybrid@example.test");
+  await loginByAPI(page.request, "owner-hybrid@example.test");
   const agent = await registerAgent(page, "作業AI");
   const api = agentClient(page, agent.token);
   const task = await api("", { title: "公開チェックリストの確認", description: "リリース前に確認する" }, 201);
@@ -120,7 +119,6 @@ test("担当変更・定期予定の AI⇄自分 切替・詳細からの完了�
   // Reassign pending task from unassigned -> 自分 via picker on PC tasks board.
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto("/app#tasks");
-  await page.reload();
   await page.getByRole("button", { name: /担当をつける.*公開チェックリストの確認/ }).filter({ visible: true }).click();
   const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
   const ownRadio = picker.getByRole("radio", { name: "自分", exact: true });

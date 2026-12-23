@@ -6,7 +6,6 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await setup(page,"web-plan");
   await setDarkMode(page);
   await page.goto("/app#schedules");
-  await page.reload();
   await page.getByRole("button",{name:"定期予定を追加"}).click();
   const form = page.locator(".plan-form");
   for (const [key,value] of Object.entries({title:"朝の分析",goal:"週末の売上を確認",work:"日別に集計",done:"結果を共有"}))
@@ -74,7 +73,6 @@ test("PCのドラッグは中断で元に戻り、ドロップで確定する", 
   await page.setViewportSize({width:1280,height:800});
   await setup(page,"plan-drag");
   await page.goto("/app#schedules");
-  await page.reload();
   await page.locator("#new-plan").click();
   const form = page.locator(".plan-form");
   const add = form.locator("[data-add-step]");
@@ -123,8 +121,7 @@ test("PCのドラッグは中断で元に戻り、ドロップで確定する", 
 
 test("定期タスクはPCでもすべて全幅で揃う", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const { agent } = await setup(page, "plan-width");
-  const origin = new URL(page.url()).origin;
+  const { agent, origin } = await setup(page, "plan-width");
   for (const title of ["朝の点検", "午後の振り返りと次に進めることの整理"]) {
     const response = await page.request.post("/api/tasks/schedules", {
       headers: { origin },
@@ -296,8 +293,7 @@ test("繰り返しで平日と複数曜日を選び、プリセット・0件検�
 test.describe("定期予定の詳細", () => {
   test.use({ hasTouch: true });
   test("カード全体から予定に移動し、戻ると絞り込みとフォーカスを保つ", async ({ page }) => {
-    const { agent } = await setup(page, "plan-detail");
-    const origin = new URL(page.url()).origin;
+    const { agent, origin } = await setup(page, "plan-detail");
     for (const title of ["朝の点検", "夕方の集計"]) {
       const response = await page.request.post("/api/tasks/schedules", {
         headers: { origin },
@@ -309,7 +305,7 @@ test.describe("定期予定の詳細", () => {
       });
       expect(response.ok()).toBe(true);
     }
-    await page.reload();
+    await page.goto("/app");
     await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
     const filter = page.locator("#active").getByRole("button", { name: /有効/ });
     await filter.click();
@@ -350,7 +346,7 @@ test.describe("定期予定の詳細", () => {
 });
 
 test("予定詳細は親の開始条件と工程を分け、本文をキーボードで開閉できる", async ({ page }) => {
-  const { agent, api } = await setup(page, "plan-flow-read");
+  const { agent, api, origin } = await setup(page, "plan-flow-read");
   const before = await api("", { title: "資料の準備" }, 201);
   const steps = ["前日の記録を集める", "集計して差分を確認する", "レポートを共有する"];
   const long = "記録を確認" + "a".repeat(155);
@@ -363,7 +359,7 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
     ["手順なし", [], []],
   ] as const) {
     const response = await page.request.post("/api/tasks/schedules", {
-      headers: { origin: new URL(page.url()).origin },
+      headers: { origin },
       data: {
         title, agentId: agent.id, time_zone: "Asia/Tokyo",
         rule: { frequency: "weekly", iso_weekday: isoWeekday, hour: 7, minute: 0 },
@@ -373,7 +369,7 @@ test("予定詳細は親の開始条件と工程を分け、本文をキーボ�
     });
     expect(response.ok()).toBe(true);
   }
-  await page.reload();
+  await page.goto("/app");
   await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
   const card = page.locator("#plans article");
   const flow = card.getByRole("region", { name: "実行フロー" });
@@ -439,7 +435,7 @@ test("同じ予定の実行履歴更新で本文の開閉とフォーカスを�
     await route.fulfill({ response, json: data });
   });
   await page.setViewportSize({ width: 390, height: 400 });
-  await page.reload();
+  await page.goto("/app");
   await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "定期タスク" }).click();
   await page.locator("#plan-inspection").press("Enter");
   const summary = page.locator("#plans .plan-brief > summary");

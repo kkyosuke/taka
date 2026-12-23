@@ -1,12 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./workflow";
 import { readable, setDarkMode } from "./contrast";
-import {
-  agentClient,
-  login,
-  registerAgent,
-  submitEmailCode,
-} from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent, submitEmailCode } from "./task-client";
 
 const safari =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1";
@@ -196,7 +191,7 @@ test.describe("Android", () => {
   test("閉じても一覧が動かず、アプリ検出・インストール完了時は非表示", async ({
     page,
   }) => {
-    await login(page, "install-close@example.test");
+    await loginByAPI(page.request, "install-close@example.test");
     await page.goto("/app#tasks");
     await expect(chip(page)).toBeVisible();
     await expect(page.locator("#page-tasks")).toBeVisible();

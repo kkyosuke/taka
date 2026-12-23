@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ hasTouch: true, isMobile: true });
 
@@ -13,7 +13,7 @@ for (const { width, height, elapsed, result, octet } of [
   test(`${width}px: オーブを出て中央で円を描き、結果が見えたら ${result} へ切り替わる`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
     await page.setExtraHTTPHeaders({ "x-forwarded-for": `192.0.2.${octet}` });
-    await login(page, `todo-central-orbit-${width}@example.test`);
+    await loginByAPI(page.request, `todo-central-orbit-${width}@example.test`);
     if (result === "card") {
       const { token } = await registerAgent(page, "中央ローダー確認");
       const api = agentClient(page, token);

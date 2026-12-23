@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { agentClient, login, registerAgent } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({
   isMobile: true,
@@ -49,7 +49,7 @@ test("初回描画から中央の鷹の左右に同じ余白を確保する", as
 });
 
 test("本人情報の読み込み中は仮名を出さず、詳細のタグで題名を動かさない", async ({page}) => {
-  await login(page, "mobile-detail-stable@example.test");
+  await loginByAPI(page.request, "mobile-detail-stable@example.test");
   const api = agentClient(page, (await registerAgent(page, "確認用")).token);
   const { id } = await api("", { title: "タイトルの末尾がタグと重なる幅でも最初から同じ位置で折り返す" }, 201);
   await page.route("**/api/auth/get-session", route => route.abort());
@@ -71,7 +71,7 @@ test("本人情報の読み込み中は仮名を出さず、詳細のタグで�
 });
 
 test("時間帯が変わっても操作位置は固定", async ({page}) => {
-  await login(page, "mobile-daylight@example.test");
+  await loginByAPI(page.request, "mobile-daylight@example.test");
   await page.goto("/app?daylight#tasks");
   const sky = page.locator("#mobile-sky");
   const search = page.getByRole("searchbox");

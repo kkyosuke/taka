@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { setDarkMode } from "./contrast";
 import { setup, capture } from "./workflow";
 
 test("同時刻の予定は時刻を共有し、件数・状態・詳細へのリンクは実行回ごとに保つ", async ({page}) => {
@@ -18,7 +19,7 @@ test("同時刻の予定は時刻を共有し、件数・状態・詳細への�
     });
     await route.fulfill({response,json:data});
   });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark" })));
+  await setDarkMode(page);
   await page.goto("/app?timeline#schedules");
   const panel = page.locator("#day-timeline");
   const summary = panel.locator("summary");

@@ -62,8 +62,12 @@ test("plan の後に対象の検証を並列で開始し、E2E は全シャー�
   }
   assert.deepEqual(e2e.strategy, {
     "fail-fast": false,
-    matrix: { shard: [1, 2, 3, 4] },
+    matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
   });
+  const cache = e2e.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/cache@"));
+  assert.ok(cache);
+  assert.match(cache.uses, /^actions\/cache@[0-9a-f]{40}$/);
+  assert.equal(cache.with.path, "~/.cache/ms-playwright");
   assert.equal(e2e.steps.at(-3).run, "bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}");
 });
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login, registerAgent, agentClient } from "./task-client";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.161" } });
 
@@ -152,7 +152,7 @@ test.describe("スマホでは返信候補を選んでも入力欄を開かな�
 
   test("Todoと詳細のタップは下書きだけを更新し、入力欄へのタップで編集できる", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 720 });
-    await login(page, "reply-suggestion-focus@example.test");
+    await loginByAPI(page.request, "reply-suggestion-focus@example.test");
     const agent = await registerAgent(page, "確認担当");
     const api = agentClient(page, agent.token);
     const { id } = await api("", { title: "お知らせの文案を確認" }, 201);
@@ -165,7 +165,6 @@ test.describe("スマホでは返信候補を選んでも入力欄を開かな�
       if (request.url().endsWith(path + "/replies")) replies.push(request.url());
     });
     await page.goto("/app#todo");
-    await page.reload();
 
     const evidence = process.env.TAKA_REPLY_PREFILL_SCREENSHOTS;
     const check = async (area: string, draft: string, screenshot: string) => {

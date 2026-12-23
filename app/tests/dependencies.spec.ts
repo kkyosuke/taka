@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { capture, setup } from "./workflow";
-import { setDarkMode } from "./contrast";
-import { agentClient, login, registerAgent } from "./task-client";
+import { seedDisplay, setDarkMode } from "./contrast";
+import { agentClient, login, loginByAPI, registerAgent } from "./task-client";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.116" } });
 
@@ -159,9 +159,8 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
     data.tasks.find((t: { id: string }) => t.id === guide).scheduledAt = "2099-05-01T06:00:00Z";
     await route.fulfill({ response, json: data });
   });
-  await page.evaluate(() => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light" })));
+  await seedDisplay(page, { theme: "light" });
   await page.goto("/app#dependencies");
-  await page.reload();
   const view = page.locator("#page-dependencies");
   const panel = view.locator(".df-panel");
   const node = (title: string) => panel.locator(".df-node").filter({ hasText: title });
@@ -236,7 +235,7 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
 });
 
 test("タスク一覧はPCで操作を残し、スマホでは依存関係だけを見出しに表示する", async ({ page }) => {
-  await login(page, "task-list-actions@example.test");
+  await loginByAPI(page.request, "task-list-actions@example.test");
   await page.goto("/app#tasks");
   const dependency = page.getByRole("link", { name: "依存関係", exact: true });
   const request = page.getByRole("button", { name: "依頼する", exact: true });
@@ -307,14 +306,13 @@ test("タスク一覧はPCで操作を残し、スマホでは依存関係だけ
 
 
 test("PCでタスク一覧をスクロールしても列の状態と件数が上部に残る", async ({ page }) => {
-  await login(page, "sticky-task-status@example.test");
+  await loginByAPI(page.request, "sticky-task-status@example.test");
   const agent = await registerAgent(page, "列見出しの確認 AI");
   const api = agentClient(page, agent.token);
   for (let i = 1; i <= 12; i++)
     await api("", { title: "スクロール確認 " + i }, 201);
 
   await page.goto("/app#tasks");
-  await page.reload();
   const first = page.locator("#board .column").first();
   const heading = first.getByRole("heading", { name: /未着手\s*12/ });
   const top = page.locator("body > header");
