@@ -68,6 +68,9 @@ try {
     ['? "-dev"', '? ""'],
     ['"taka-" + stack', '"taka-prd"'],
     ['"noreply@"', '"someone@"'],
+    ["/^(?:sk|rk)_live_[A-Za-z0-9]{16,512}$/", "/^(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,512}$/"],
+    ["/^(?:sk|rk)_test_[A-Za-z0-9]{16,512}$/", "/^(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,512}$/"],
+    ["/^(?:sk|rk)_live_[A-Za-z0-9]{16,512}$/", "/^(?:sk|rk)_live_[A-Za-z0-9]{15,512}$/"],
   ]);
   check("zone", [
     ["zone.account?.id !== accountId", "false"],

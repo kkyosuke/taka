@@ -160,3 +160,22 @@ test("GitHub App は任意で、設定した環境だけ3項目をまとめて�
     assert.throws(() => deployment({ ...configured, TAKA_GITHUB_CLIENT_SECRET:value }, "prd"),
       /^Error: Missing or invalid TAKA_GITHUB_CLIENT_SECRET$/);
 });
+
+test("Stripe は任意で、dev はテスト鍵・prd は本番鍵のみ許可する", () => {
+  const devEnv = { ...env, WHITELIST_IPS: "192.0.2.1" };
+  assert.equal(deployment(devEnv, "dev").stripe, undefined);
+  assert.equal(deployment(env, "prd").stripe, undefined);
+  const testKey = "sk_" + "test_" + "a".repeat(24);
+  const restrictedTestKey = "rk_" + "test_" + "b".repeat(24);
+  const liveKey = "sk_" + "live_" + "c".repeat(24);
+  const restrictedLiveKey = "rk_" + "live_" + "d".repeat(24);
+  assert.equal(deployment({ ...devEnv, STRIPE_SECRET_KEY: testKey }, "dev").stripe?.secretKey, testKey);
+  assert.equal(deployment({ ...devEnv, STRIPE_SECRET_KEY: restrictedTestKey }, "dev").stripe?.secretKey, restrictedTestKey);
+  assert.equal(deployment({ ...env, STRIPE_SECRET_KEY: liveKey }, "prd").stripe?.secretKey, liveKey);
+  assert.equal(deployment({ ...env, STRIPE_SECRET_KEY: restrictedLiveKey }, "prd").stripe?.secretKey, restrictedLiveKey);
+  // Cross-environment keys and malformed keys are strictly rejected.
+  assert.throws(() => deployment({ ...devEnv, STRIPE_SECRET_KEY: liveKey }, "dev"), /^Error: Missing or invalid STRIPE_SECRET_KEY$/);
+  assert.throws(() => deployment({ ...env, STRIPE_SECRET_KEY: testKey }, "prd"), /^Error: Missing or invalid STRIPE_SECRET_KEY$/);
+  for (const bad of ["pk_" + "live_" + "a".repeat(24), "sk_" + "live_" + "a".repeat(15), liveKey + " bad"])
+    assert.throws(() => deployment({ ...env, STRIPE_SECRET_KEY: bad }, "prd"), /^Error: Missing or invalid STRIPE_SECRET_KEY$/);
+});

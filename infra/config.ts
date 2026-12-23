@@ -76,13 +76,21 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
   const geminiApiKey = env.GEMINI_API_KEY
     ? required("GEMINI_API_KEY", /^[A-Za-z0-9._~-]{16,512}$/)
     : undefined;
+  const stripePattern =
+    stack === "prd"
+      ? /^(?:sk|rk)_live_[A-Za-z0-9]{16,512}$/
+      : /^(?:sk|rk)_test_[A-Za-z0-9]{16,512}$/;
+  const stripe = env.STRIPE_SECRET_KEY
+    ? { secretKey: required("STRIPE_SECRET_KEY", stripePattern) }
+    : undefined;
   if (env.R2_STATE_BUCKET && /^taka-attachments-(dev|prd)$/.test(stateBucket(env.R2_STATE_BUCKET, accountId)))
     throw Error("R2_STATE_BUCKET must be separate from attachment storage");
   return {
-    stage: stack,
+    stage: stack as "dev" | "prd",
     gateway,
     geminiApiKey,
     github,
+    stripe,
     attachmentBucket,
     whitelist,
     accountId,

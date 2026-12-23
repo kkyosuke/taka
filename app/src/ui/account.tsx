@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import AccountContent, { type AccountData } from "@/app/account/content";
 import BoardPlanPanel, {
+  type PlanBillingData,
   type PlanSummaryData,
   type PlanUsageData,
 } from "@/app/account/plan-panel";
@@ -8,8 +9,9 @@ import SupportForm from "@/app/account/support/support-form";
 
 type PlanResponse = {
   boardId: string;
-  plan: Omit<PlanSummaryData, "usage">;
+  plan: Omit<PlanSummaryData, "usage" | "billing">;
   usage: PlanUsageData;
+  billing?: PlanBillingData;
 };
 
 // This bundle is fetched only when someone opens the account or plan tab.
@@ -56,7 +58,7 @@ export function mount(
         root.render(
           <BoardPlanPanel
             boardId={data.boardId}
-            plan={{ ...data.plan, usage: data.usage }}
+            plan={{ ...data.plan, usage: data.usage, billing: data.billing }}
             headingLevel="h2"
             refresh={refresh}
           />,

@@ -1,7 +1,26 @@
 import { sql } from "drizzle-orm";
-import { check, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { planIds } from "../../../shared/plans.ts";
 import { board } from "./board.ts";
+
+export const stripeSubscriptionStatuses = [
+  "incomplete",
+  "incomplete_expired",
+  "trialing",
+  "active",
+  "past_due",
+  "canceled",
+  "unpaid",
+  "paused",
+] as const;
+export type StripeSubscriptionStatus = (typeof stripeSubscriptionStatuses)[number];
 
 // Boards without a row default to the free plan.
 // `plan_id` preserves 0054's ('free', 'pro') CHECK for additive zero-downtime rollout;
@@ -44,3 +63,49 @@ export const boardAiUsage = sqliteTable(
     ),
   ],
 );
+
+// Per-board Stripe customer and subscription state synced exclusively via verified webhooks and Checkout/Portal APIs.
+export const boardBilling = sqliteTable(
+  "board_billing",
+  {
+    boardId: text("board_id")
+      .primaryKey()
+      .references(() => board.id),
+    stripeCustomerId: text("stripe_customer_id"),
+    stripeSubscriptionId: text("stripe_subscription_id"),
+    stripePriceId: text("stripe_price_id"),
+    subscriptionStatus: text("subscription_status", {
+      enum: stripeSubscriptionStatuses,
+    }),
+    currentPeriodEnd: integer("current_period_end", { mode: "timestamp_ms" }),
+    cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    lastEventCreated: integer("last_event_created").notNull().default(0),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("board_billing_customer_uidx")
+      .on(t.stripeCustomerId)
+      .where(sql`${t.stripeCustomerId} IS NOT NULL`),
+    uniqueIndex("board_billing_subscription_uidx")
+      .on(t.stripeSubscriptionId)
+      .where(sql`${t.stripeSubscriptionId} IS NOT NULL`),
+    check(
+      "board_billing_status",
+      sql`${t.subscriptionStatus} IS NULL OR ${t.subscriptionStatus} IN ('incomplete','incomplete_expired','trialing','active','past_due','canceled','unpaid','paused')`,
+    ),
+    check("board_billing_cancel", sql`${t.cancelAtPeriodEnd} IN (0, 1)`),
+    check(
+      "board_billing_event_created",
+      sql`typeof(${t.lastEventCreated}) = 'integer' AND ${t.lastEventCreated} >= 0`,
+    ),
+  ],
+);
+
+// Records processed Stripe webhook event IDs so duplicate deliveries are idempotent.
+export const stripeWebhookEvent = sqliteTable("stripe_webhook_event", {
+  eventId: text("event_id").primaryKey(),
+  eventType: text("event_type").notNull(),
+  receivedAt: integer("received_at", { mode: "timestamp_ms" }).notNull(),
+});

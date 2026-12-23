@@ -19,12 +19,21 @@ declare global {
     TAKA_STAGE: string;
     PUSH_TEST_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> };
     TAKA_SIGNUP_POLICY?: string;
+    STRIPE_SECRET_KEY?: string;
+    STRIPE_WEBHOOK_SECRET?: string;
+    STRIPE_PRICE_PRO_MONTHLY?: string;
+    STRIPE_PRICE_PREMIUM_MONTHLY?: string;
+    STRIPE_PORTAL_CONFIGURATION_ID?: string;
+    STRIPE_API_BASE?: string;
   }
 }
 
 export const authSchema = "d1" as const;
 
 export function hayateEnv() { return getCloudflareContext().env; }
+export function billingEnv(): import("@/server/billing/config").BillingEnv {
+  return getCloudflareContext().env;
+}
 export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserver, userId?: string) {
   return workerAdvisor(getCloudflareContext().env, observe, { userId });
 }

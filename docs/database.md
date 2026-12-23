@@ -79,6 +79,8 @@ erDiagram
 | request_template | 名前はボード内で一意。作成方法と再利用する文章・分類・優先度を保存し、依頼 ID や期限を複製しない |
 | board_plan | ボードごとの選択プラン（`tier`: `free` / `pro` / `premium`。0054 の `plan_id` は互換維持のため `free` / `pro` を保持し、`tier` が NULL の既存行は `plan_id` を引き継ぐ）と更新日時。行がない既存・新規ボードは既定で `free` として扱う |
 | board_ai_usage | `(board_id, month)` 主キーで日本時間の暦月（`YYYY-MM`）ごとの相棒 AI 利用回数を保持。上限判定と加算を同一 SQL で実行する |
+| board_billing | ボードごとの Stripe 顧客 ID・サブスクリプション ID・価格 ID・契約状態・期間終了日時・期間末解約予約・最終反映イベント時刻を保持。ID 類はクライアントへ返さない |
+| stripe_webhook_event | 処理済みの Stripe Webhook イベント ID（`event_id` 主キー）を記録し、重複配信の二重反映を防ぐ |
 
 Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後はイベント、作業の管理操作、提案への判断のうち最新の時刻を使う。
 

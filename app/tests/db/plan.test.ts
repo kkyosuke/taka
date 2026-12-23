@@ -13,6 +13,7 @@ import { accept, consentStatus } from "../../src/server/legal.ts";
 import {
   allowsAttachmentStorageChange as allows,
   allowsCountAddition,
+  formatPlanPriceYen,
   formatStorageBytes,
   jstMonth,
   jstMonthBounds,
@@ -83,6 +84,7 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     id: "free",
     name: "無料",
     summary: planCatalog.free.summary,
+    monthlyPriceYen: 0,
     attachmentStorageLimitBytes: 50 * 1024 * 1024,
     monthlyAiCallsLimit: 30,
     monthlyScheduledTasksLimit: 10,
@@ -93,6 +95,7 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     id: "pro",
     name: "Pro",
     summary: planCatalog.pro.summary,
+    monthlyPriceYen: 300,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 300,
     monthlyScheduledTasksLimit: 30,
@@ -103,11 +106,16 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     id: "premium",
     name: "Premium",
     summary: planCatalog.premium.summary,
+    monthlyPriceYen: 500,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 1000,
     monthlyScheduledTasksLimit: null,
     activeAgentLimit: 10,
   });
+
+  assert.equal(formatPlanPriceYen(0), "無料");
+  assert.equal(formatPlanPriceYen(300), "¥300／月");
+  assert.equal(formatPlanPriceYen(500), "¥500／月");
 
   assert.equal(nextUpgradePlanId("free"), "pro");
   assert.equal(nextUpgradePlanId("pro"), "premium");

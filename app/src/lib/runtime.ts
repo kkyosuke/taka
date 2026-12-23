@@ -31,3 +31,14 @@ export function getAttachmentBucket() {
 }
 export function pushSecret() { return process.env.TAKA_VAPID_JWK; }
 export async function allowPushTest(_userId: string) { return true; }
+export function billingEnv(): import("@/server/billing/config").BillingEnv {
+  return {
+    TAKA_STAGE: process.env.TAKA_STAGE,
+    STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
+    STRIPE_PRICE_PRO_MONTHLY: process.env.STRIPE_PRICE_PRO_MONTHLY,
+    STRIPE_PRICE_PREMIUM_MONTHLY: process.env.STRIPE_PRICE_PREMIUM_MONTHLY,
+    STRIPE_PORTAL_CONFIGURATION_ID: process.env.STRIPE_PORTAL_CONFIGURATION_ID,
+    STRIPE_API_BASE: process.env.STRIPE_API_BASE,
+  };
+}

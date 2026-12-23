@@ -98,7 +98,7 @@ test("dev は Cloudflare の IP の完全一致だけで画面と素材を許可
   assert.equal((await handleWebRequest(request("/"), {}, next)).status, 503);
 });
 
-test("許可外でも MCP の認証と内部 Cron の認証処理には到達できる", async () => {
+test("許可外でも MCP の認証、内部 Cron、Stripe Webhook の認証処理には到達できる", async () => {
   const env = { TAKA_STAGE: "dev" };
   for (const path of [
     "/mcp",
@@ -108,6 +108,7 @@ test("許可外でも MCP の認証と内部 Cron の認証処理には到達で
     "/api/internal/schedules",
     "/api/internal/notifications",
     "/api/internal/attachments",
+    "/api/billing/webhook",
   ]) {
     assert.equal(
       (await handleWebRequest(request(path, "", "POST"), env, next)).status,
@@ -115,10 +116,17 @@ test("許可外でも MCP の認証と内部 Cron の認証処理には到達で
       path,
     );
   }
+  assert.equal(
+    (await handleWebRequest(request("/api/billing/webhook", "", "GET"), env, next)).status,
+    403,
+    "GET /api/billing/webhook",
+  );
   for (const path of [
     "/oauth/consent",
     "/api/internal/other",
     "/api/auth/sign-in/email-otp",
+    "/api/billing/checkout",
+    "/api/billing/portal",
   ])
     assert.equal(
       (await handleWebRequest(request(path, "", "POST"), env, next)).status,

@@ -45,12 +45,13 @@ export async function handleWebRequest(
 ) {
   const path = new URL(request.url).pathname;
   const { method } = request;
-  // These routes independently require the Cron service's bearer secret.
+  // These routes independently require the Cron service's bearer secret or Stripe's webhook HMAC signature.
   if (
     method === "POST" &&
     (path === "/api/internal/schedules" ||
       path === "/api/internal/notifications" ||
-      path === "/api/internal/attachments")
+      path === "/api/internal/attachments" ||
+      path === "/api/billing/webhook")
   )
     return next();
 
