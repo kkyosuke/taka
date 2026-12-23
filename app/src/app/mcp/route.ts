@@ -1,4 +1,4 @@
-import { getInstructions, updateInstructions, listInstructionHistory } from "@/server/tasks/instructions";
+import { getInstructions, listInstructionHistory, resolveHookInstructions, updateInstructions } from "@/server/tasks/instructions";
 import { sampleServer } from "@/server/metrics";
 import { getAttachmentBucket } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
@@ -70,6 +70,7 @@ async function respond(request: Request) {
     return await handleMcp(request, {
       observeTool: (name, failed, elapsed) => sampleServer(db,{channel:"mcp",result:name+(failed?"/error":"/ok"),elapsed}),
       inbox: () => agentInbox(db, actor),
+      appliedInstructions: (hook, target) => resolveHookInstructions(db, actor, hook, target),
       pendingActions: async (page) => {
         const result = await getPendingActions(db, actor, page);
         await recordPatrol(db, actor, "get_pending_actions").catch(() => undefined);

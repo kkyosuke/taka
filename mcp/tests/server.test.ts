@@ -790,11 +790,20 @@ test("指示の初回取得、版と対象を指定した更新、履歴、競�
   assert.deepEqual((await call("update_instructions",{version:1,instructions:""})).structuredContent,
     {version:1,instructions:"",...emptyInbox});
   assert.equal((await call("get_instructions",{project_id:"p"})).structuredContent.project_id,"p");
+  assert.equal((await call("get_instructions",{hook:"on_pick"})).structuredContent.hook,"on_pick");
+  assert.equal((await call("update_instructions",{hook:"on_resume",project_id:"p",version:2,instructions:"再開手順"})).structuredContent.hook,"on_resume");
+  assert.equal((await call("list_instruction_history",{before_version:2,hook:"before_review"})).structuredContent.hook,"before_review");
   assert.equal((await call("list_instruction_history",{before_version:2})).structuredContent.before_version,2);
   assert.equal((await call("list_instruction_history",{before_version:0})).isError,true);
   assert.equal((await call("get_instructions",{board_id:"other"})).isError,true);
+  assert.equal((await call("get_instructions",{hook:"on_pick",project_id:"p"})).isError,true);
+  assert.equal((await call("get_instructions",{hook:"on_intake",project_id:"p"})).isError,true);
+  assert.equal((await call("list_instruction_history",{hook:"on_pick",project_id:"p"})).isError,true);
   for (const args of [{instructions:"未指定"}, {version:2}, {...change,version:-1}, {...change, agent_id:"m"},
-    {...change,version:1.5}, {...change,instructions:"x".repeat(1201)}, {version:1,instructions:"x".repeat(4001)}]) {
+    {...change,version:1.5}, {...change,instructions:"x".repeat(1201)}, {version:1,instructions:"x".repeat(4001)},
+    {hook:"invalid",version:0,instructions:"x"},
+    {hook:"on_pick",project_id:"p",version:0,instructions:"全体のみ"},
+    {hook:"on_intake",project_id:"p",version:0,instructions:"全体のみ"}]) {
     assert.equal((await call("update_instructions",args)).isError,true);
   }
   for (const code of [403,409,500]) {
@@ -805,6 +814,78 @@ test("指示の初回取得、版と対象を指定した更新、履歴、競�
     assert.match(failed.content[0].text,code===403 ? /許可/ : /get_instructions/);
     assert.doesNotMatch(failed.content[0].text, /private|claim_task/);
   }
+});
+
+test("指示Hookが各MCPツールの応答に自動同封され、取得失敗でも書き込みを失敗させない", async () => {
+  const calls: { hook: string; projectId?: string | null; taskId?: string }[] = [];
+  const hooked: TaskOperations = {
+    ...tasks,
+    appliedInstructions: async (hook, target) => {
+      calls.push({ hook, ...target });
+      return {
+        hook,
+        label: hook,
+        version: 4,
+        board: "board-" + hook,
+        ...(target?.projectId ? { project: "project-" + target.projectId } : {}),
+        note: "参考",
+      };
+    },
+    record: async (id, action, body) => ({
+      id,
+      action,
+      projectId: "p-1",
+      ...body,
+    }),
+    get: async (id) => {
+      if (id === "reply-task") return { latestKind: "reply", status: "waiting_for_input", isAssignee: true, projectId: "p-1" };
+      if (id === "handoff-task") return { latestKind: "progress", status: "in_progress", isAssignee: true, controlKind: "handoff", projectId: "p-1" };
+      if (id === "work-task") return { latestKind: "claim", status: "in_progress", isAssignee: true, paused: false, projectId: "p-1" };
+      if (id === "paused-task") return { latestKind: "claim", status: "in_progress", isAssignee: true, paused: true, projectId: "p-1" };
+      if (id === "other-task") return { latestKind: "claim", status: "in_progress", isAssignee: false, projectId: "p-1" };
+      return { latestKind: null, status: "pending", isAssignee: false, projectId: "p-1" };
+    },
+  };
+
+  assert.equal((await call("get_pending_actions", {}, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { assigned_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { claimable_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { awaiting_agent_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { q: "検索だけ" }, hooked)).structuredContent.appliedInstructions, undefined);
+  assert.equal((await call("list_intake", {}, hooked)).structuredContent.appliedInstructions?.hook, "on_intake");
+
+  const claimed = (await call("claim_task", { task_id: "t1" }, hooked)).structuredContent;
+  assert.equal(claimed.appliedInstructions?.hook, "on_claim");
+  assert.equal(claimed.appliedInstructions?.project, "project-p-1");
+
+  assert.equal((await call("get_task", { task_id: "reply-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal((await call("get_task", { task_id: "handoff-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal((await call("get_task", { task_id: "work-task" }, hooked)).structuredContent.appliedInstructions?.hook, "before_review");
+  assert.equal((await call("get_task", { task_id: "paused-task" }, hooked)).structuredContent.appliedInstructions, undefined);
+  assert.equal((await call("get_task", { task_id: "other-task" }, hooked)).structuredContent.appliedInstructions, undefined);
+  assert.equal((await call("get_task", { task_id: "pending-task" }, hooked)).structuredContent.appliedInstructions, undefined);
+
+  const resumed = (await call("report_progress", { task_id: "reply-task", version: 2, status: "in_progress", message: "再開" }, hooked)).structuredContent;
+  assert.equal(resumed.appliedInstructions?.hook, "on_resume");
+  const plainProgress = (await call("report_progress", { task_id: "work-task", version: 2, status: "in_progress", message: "途中" }, hooked)).structuredContent;
+  assert.equal(plainProgress.appliedInstructions, undefined);
+
+  const artifact = (await call("submit_artifact", { task_id: "t-art", version: 2, name: "check.html", html: "<p>ok</p>" }, hooked)).structuredContent;
+  assert.equal(artifact.appliedInstructions?.hook, "before_review");
+  assert.equal(calls.at(-1)?.taskId, "t-art");
+
+  const done = (await call("complete_task", { task_id: "t1", version: 3, summary: "完了" }, hooked)).structuredContent;
+  assert.equal(done.appliedInstructions?.hook, "on_complete");
+  assert.equal(done.appliedInstructions?.project, "project-p-1");
+
+  // Hook 取得失敗でも確定した書き込みは成功として返す
+  const resilient = await call("claim_task", { task_id: "t1" }, {
+    ...hooked,
+    appliedInstructions: async () => { throw Error("hook storage down"); },
+  });
+  assert.equal(resilient.isError, undefined);
+  assert.equal(resilient.structuredContent.id, "t1");
+  assert.equal(resilient.structuredContent.appliedInstructions, undefined);
 });
 
 test("プラン上限超過（429）は権限エラーと区別して案内を返す", async () => {

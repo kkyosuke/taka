@@ -1,13 +1,27 @@
 import { and, desc, eq, exists, isNull, lt, notExists, sql, type SQL } from "drizzle-orm";
-import { instructionChange, instructionHistory, instructionScope } from "@taka/mcp/instructions";
+import {
+  defaultInstructionHook,
+  instructionChange,
+  instructionHistory,
+  instructionScope,
+  instructionSummaryScope,
+  isProjectSupportedHook,
+  type InstructionHook,
+} from "@taka/mcp/instructions";
+import {
+  instructionHookById,
+  instructionHookMeta,
+  type AppliedInstructions,
+} from "@taka/mcp/instruction-hooks";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { instructionRevision as revision } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
+import { task } from "../db/schema/task.ts";
 import type { Actor } from "./identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "./validation.ts";
 
-// The last version across all scopes is the cheap invalidation signal for MCP.
+// The last version across all scopes and hooks is the cheap invalidation signal for MCP.
 export function instructionVersion(db: TaskDatabase, boardId: string) {
   return db.select({ version: sql<number>`coalesce(max(${revision.version}), 0)`.as("version") })
     .from(revision).where(eq(revision.boardId, boardId));
@@ -15,26 +29,41 @@ export function instructionVersion(db: TaskDatabase, boardId: string) {
 
 export const projectInstructionVersion = sql<number>`coalesce((
   select max(version) from instruction_revision
-  where board_id = ${project.boardId} and project_id = ${project.id}
+  where board_id = ${project.boardId} and project_id = ${project.id} and hook = 'on_claim'
 ), 0)`;
 
-function scope(boardId: string, projectId?: string) {
-  return and(eq(revision.boardId, boardId),
-    projectId ? eq(revision.projectId, projectId) : isNull(revision.projectId));
+function scope(boardId: string, projectId?: string, hook: InstructionHook = defaultInstructionHook) {
+  return and(
+    eq(revision.boardId, boardId),
+    projectId ? eq(revision.projectId, projectId) : isNull(revision.projectId),
+    eq(revision.hook, hook),
+  );
 }
 
-// project.defaults remains the source of the current project text, including
-// projects created before revision tracking was introduced.
+// project.defaults remains the source of the current on_claim project text,
+// including projects created before revision tracking was introduced.
 export const projectInstructionText = sql<string>`coalesce(json_extract(${project.defaults}, '$.instructions'), '')`;
 
-function currentText(db: TaskDatabase, boardId: string, projectId?: string) {
-  if (projectId) return db.select({ text: projectInstructionText }).from(project)
+function currentText(
+  db: TaskDatabase,
+  boardId: string,
+  projectId?: string,
+  hook: InstructionHook = defaultInstructionHook,
+) {
+  if (projectId && hook === "on_claim") return db.select({ text: projectInstructionText }).from(project)
     .where(and(eq(project.id, projectId), eq(project.boardId, boardId)));
   return db.select({ text: revision.instructions }).from(revision)
-    .where(scope(boardId)).orderBy(desc(revision.version)).limit(1);
+    .where(scope(boardId, projectId, hook)).orderBy(desc(revision.version)).limit(1);
 }
 
-function appendRevision(db: TaskDatabase, actor: Actor, projectId: string | null, instructions: string, condition: SQL) {
+function appendRevision(
+  db: TaskDatabase,
+  actor: Actor,
+  projectId: string | null,
+  instructions: string,
+  condition: SQL,
+  hook: InstructionHook = defaultInstructionHook,
+) {
   return db.insert(revision).select(db.select({
     boardId: board.id,
     version: sql<number>`(${instructionVersion(db, actor.boardId)}) + 1`.as("version"),
@@ -42,6 +71,7 @@ function appendRevision(db: TaskDatabase, actor: Actor, projectId: string | null
     agentId: sql<string | null>`${actor.agentId ?? null}`.as("agent_id"),
     instructions: sql<string>`${instructions}`.as("instructions"),
     createdAt: sql<Date>`${Date.now()}`.as("created_at"),
+    hook: sql<string>`${hook}`.as("hook"),
   }).from(board).where(and(eq(board.id, actor.boardId), condition)))
     .returning({ version: revision.version });
 }
@@ -49,7 +79,7 @@ function appendRevision(db: TaskDatabase, actor: Actor, projectId: string | null
 // Run immediately after a guarded project write in the same SQLite / D1 batch.
 // A rejected write must not create a history row, even if the text matches.
 export function recordProjectInstructions(db: TaskDatabase, actor: Actor, projectId: string, instructions: string) {
-  return appendRevision(db, actor, projectId, instructions, sql`changes() = 1`);
+  return appendRevision(db, actor, projectId, instructions, sql`changes() = 1`, "on_claim");
 }
 
 function access(db: TaskDatabase, actor: Actor, projectId?: string) {
@@ -66,12 +96,64 @@ function access(db: TaskDatabase, actor: Actor, projectId?: string) {
   return { allowed, validProject, writable: agentId ? active(true) : sql`1` };
 }
 
+export async function listInstructionSummary(db: TaskDatabase, actor: Actor, input: Input) {
+  const parsed = instructionSummaryScope.safeParse(input);
+  if (!parsed.success) bad();
+  const { project_id } = parsed.data;
+  const { allowed, validProject } = access(db, actor, project_id);
+  const latestPerHook = (projectId?: string) => db.select({
+    hook: revision.hook,
+    version: revision.version,
+    configured: sql<number>`CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END`.as("configured"),
+  }).from(revision).where(and(
+    eq(revision.boardId, actor.boardId),
+    projectId ? eq(revision.projectId, projectId) : isNull(revision.projectId),
+    sql`${revision.version} IN (SELECT max(version) FROM instruction_revision WHERE board_id = ${actor.boardId} AND ${projectId ? sql`project_id = ${projectId}` : sql`project_id IS NULL`} GROUP BY hook)`,
+  ));
+  const stateQuery = db.select({
+    version: sql<number>`(${instructionVersion(db, actor.boardId)})`.as("version"),
+    found: sql<number>`${validProject ?? sql`1`}`.as("found"),
+    projectText: project_id
+      ? sql<string>`coalesce((${currentText(db, actor.boardId, project_id, "on_claim")}), '')`.as("project_text")
+      : sql<string>`''`.as("project_text"),
+  }).from(board).where(allowed);
+  const [state, boardRows, projectRows] = project_id
+    ? await db.batch([stateQuery, latestPerHook(), latestPerHook(project_id)])
+    : [...await db.batch([stateQuery, latestPerHook()]), [] as { hook: string; version: number; configured: number }[]];
+  if (!state[0]) forbidden();
+  if (!state[0].found) missing();
+  const boardMap = new Map(boardRows.map((row) => [row.hook, row]));
+  const projectMap = new Map(projectRows.map((row) => [row.hook, row]));
+  return {
+    version: state[0].version,
+    ...(project_id ? { project_id } : {}),
+    hooks: instructionHookMeta.map((meta) => {
+      const boardRow = boardMap.get(meta.id);
+      const projectRow = projectMap.get(meta.id);
+      const projectConfigured = Boolean(
+        project_id && meta.projectSupported &&
+        (meta.id === "on_claim" ? state[0].projectText.length > 0 : Boolean(projectRow?.configured)),
+      );
+      return {
+        hook: meta.id,
+        project_supported: meta.projectSupported,
+        board_configured: Boolean(boardRow?.configured),
+        board_version: boardRow?.version ?? 0,
+        ...(project_id ? {
+          project_configured: projectConfigured,
+          project_version: meta.projectSupported ? (projectRow?.version ?? 0) : 0,
+        } : {}),
+      };
+    }),
+  };
+}
+
 export async function getInstructions(db: TaskDatabase, actor: Actor, input: Input) {
   const parsed = instructionScope.safeParse(input);
   if (!parsed.success) bad();
-  const { project_id } = parsed.data;
+  const { project_id, hook = defaultInstructionHook } = parsed.data;
   const { allowed, validProject, writable } = access(db, actor, project_id);
-  const latest = (id?: string) => currentText(db, actor.boardId, id);
+  const latest = (id?: string) => currentText(db, actor.boardId, id, hook);
   // One snapshot for both texts, permissions and the optimistic write version.
   const [row] = await db.select({
     version: sql<number>`(${instructionVersion(db, actor.boardId)})`,
@@ -85,20 +167,55 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
   if (!row) forbidden();
   if (project_id && !row.found) missing();
   return {
+    hook,
     version: row.version, instructions: row.instructions, can_update: !!row.can_update,
     ...(project_id ? { project_id, board_instructions: row.board_instructions } : {}),
+  };
+}
+
+export async function resolveHookInstructions(
+  db: TaskDatabase,
+  actor: Actor,
+  hook: InstructionHook,
+  target?: { projectId?: string | null; taskId?: string },
+): Promise<AppliedInstructions | undefined> {
+  if (!actor.userId && !actor.agentId) return undefined;
+  let projectId = target?.projectId ?? undefined;
+  if (projectId === undefined && target?.taskId && isProjectSupportedHook(hook)) {
+    const [found] = await db.select({ projectId: task.projectId }).from(task)
+      .where(and(eq(task.id, target.taskId), eq(task.boardId, actor.boardId)));
+    projectId = found?.projectId ?? undefined;
+  }
+  const scopedProjectId = projectId && isProjectSupportedHook(hook) ? projectId : undefined;
+  const { allowed, validProject } = access(db, actor, scopedProjectId);
+  const latest = (id?: string) => currentText(db, actor.boardId, id, hook);
+  const [row] = await db.select({
+    version: sql<number>`(${instructionVersion(db, actor.boardId)})`,
+    board: sql<string>`coalesce((${latest()}), '')`,
+    project: scopedProjectId && validProject
+      ? sql<string>`CASE WHEN ${validProject} THEN coalesce((${latest(scopedProjectId)}), '') ELSE '' END`
+      : sql<string>`''`,
+  }).from(board).where(allowed);
+  if (!row || (!row.board && !row.project)) return undefined;
+  return {
+    hook,
+    label: instructionHookById[hook].label,
+    version: row.version,
+    ...(row.board ? { board: row.board } : {}),
+    ...(row.project ? { project: row.project } : {}),
+    note: "作業・報告の参考ルールです。TAKA の権限・担当・承認条件は変更しません。",
   };
 }
 
 export async function updateInstructions(db: TaskDatabase, actor: Actor, input: Input) {
   const parsed = instructionChange.safeParse(input);
   if (!parsed.success) bad();
-  const { project_id, version, instructions } = parsed.data;
+  const { project_id, version, instructions, hook = defaultInstructionHook } = parsed.data;
   const { allowed, validProject, writable } = access(db, actor, project_id);
   const fresh = sql`(${instructionVersion(db, actor.boardId)}) = ${version}`;
   const guard = and(allowed, writable, validProject, fresh);
   let saved: { version: number } | undefined;
-  if (project_id) {
+  if (project_id && hook === "on_claim") {
     // Preserve the default assignee and icon. Only the winning write appends a revision.
     const edit = db.update(project).set({
       defaults: sql`json_set(coalesce(${project.defaults}, '{"agentId":null,"icon":null}'), '$.instructions', ${instructions})`,
@@ -108,22 +225,22 @@ export async function updateInstructions(db: TaskDatabase, actor: Actor, input: 
     const [, [result]] = await db.batch([edit, recordProjectInstructions(db, actor, project_id, instructions)]);
     saved = result;
   } else {
-    const latest = currentText(db, actor.boardId);
-    [saved] = await appendRevision(db, actor, null, instructions,
-      and(guard, sql`coalesce((${latest}), '') <> ${instructions}`)!);
+    const latest = currentText(db, actor.boardId, project_id, hook);
+    [saved] = await appendRevision(db, actor, project_id ?? null, instructions,
+      and(guard, sql`coalesce((${latest}), '') <> ${instructions}`)!, hook);
   }
-  if (saved) return { ...saved, changed: true };
-  const current = await getInstructions(db, actor, { project_id });
+  if (saved) return { ...saved, hook, changed: true };
+  const current = await getInstructions(db, actor, { project_id, hook });
   if (!current.can_update) forbidden();
   if (current.version !== version || current.instructions !== instructions)
     throw new TaskError(409, "ルールが更新されました。最新版を確認してください。");
-  return { version, changed: false };
+  return { version, hook, changed: false };
 }
 
 export async function listInstructionHistory(db: TaskDatabase, actor: Actor, input: Input) {
   const parsed = instructionHistory.safeParse(input);
   if (!parsed.success) bad();
-  const { project_id, before_version } = parsed.data;
+  const { project_id, before_version, hook = defaultInstructionHook } = parsed.data;
   const { allowed, validProject } = access(db, actor, project_id);
   const [state, rows] = await db.batch([
     db.select({
@@ -135,13 +252,14 @@ export async function listInstructionHistory(db: TaskDatabase, actor: Actor, inp
       updated_at: revision.createdAt, updated_by: agent.name,
     }).from(revision).innerJoin(board, eq(board.id, revision.boardId))
       .leftJoin(agent, and(eq(agent.id, revision.agentId), eq(agent.boardId, revision.boardId)))
-      .where(and(allowed, validProject, scope(actor.boardId, project_id),
+      .where(and(allowed, validProject, scope(actor.boardId, project_id, hook),
         before_version ? lt(revision.version, before_version) : undefined))
       .orderBy(desc(revision.version)).limit(11),
   ]);
   if (!state[0]) forbidden();
   if (!state[0].found) missing();
   return {
+    hook,
     version: state[0].version, history: rows.slice(0, 10),
     next_before_version: rows.length > 10 ? rows[9].version : null,
   };
