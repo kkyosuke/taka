@@ -164,6 +164,8 @@ const cases = [
   ["diagnostic", "if (!quota.ok) {", "if (false) {", "plan"],
   ["diagnostic", "await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});", "", "plan"],
   ["intakeRunner", "if (!quota.ok) {", "if (false) {", "plan"],
+  ["instructions", "current.version !== version) throw stale()", "false) throw stale()", "instructions"],
+  ["instructions", "if (current.instructions !== change.instructions)", "if (true)", "instructions"],
   ["instructions", "eq(agent.manageInstructions, true)", "undefined", "instructions"],
   ["instructions", "eq(project.boardId, boardId), eq(project.id, projectId)", "undefined, eq(project.id, projectId)", "instructions"],
   ["instructions", "changes() = 1", "1 = 1", "instructions"],

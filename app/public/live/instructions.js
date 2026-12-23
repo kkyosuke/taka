@@ -50,18 +50,14 @@ function mountInstructions(host, projects) {
         <div class="task-message rules-jiku" hidden tabindex="0" role="region" aria-labelledby="rule-label" aria-describedby="rule-sharing"></div>
         <textarea id="rule-text" rows="6" readonly inputmode="none" aria-describedby="rule-sharing" placeholder="このタイミングに指示はありません"></textarea>
         <div class="rules-progress" data-detail-progress role="status"></div>
-        <div class="rules-meta"><small id="rule-sharing">接続したAIは該当タイミングの操作時にこの指示を自動で受け取ります。相談ボタンを押すとコンテキストブロックとして添付され、送信するまで通信しません。</small></div>
-      </div>
-      <div class="rules-trigger-box" data-trigger-box>
-        <p class="rules-when" data-hook-when></p>
-        <div class="rules-tools" data-hook-tools></div>
+        <span id="rule-sharing" hidden>対象のAIと共有する指示です。</span>
       </div>
       <details class="rules-inherited" data-inherited hidden>
         <summary>一緒に送信されるボード全体のルール</summary>
         <div data-inherited-text></div>
       </details>
       <div class="rules-actions">
-        <button type="button" data-consult class="s-primary" aria-haspopup="dialog">
+        <button type="button" data-consult aria-haspopup="dialog">
           ${chatIcon}<span></span>
         </button>
       </div>
@@ -89,8 +85,6 @@ function mountInstructions(host, projects) {
   const consultOverview = find("[data-consult-overview]");
   const backButton = find("[data-back]");
   const hookTitle = find("[data-hook-title]");
-  const hookWhen = find("[data-hook-when]");
-  const hookTools = find("[data-hook-tools]");
   const boardOnlyNotice = find("[data-board-only]");
   const bodyLabel = find("[data-body-label]");
   const field = find("textarea");
@@ -238,13 +232,6 @@ function mountInstructions(host, projects) {
     const meta = hookById.get(selectedHook);
     if (!meta) return;
     hookTitle.textContent = meta.label;
-    hookWhen.textContent = meta.when;
-    hookTools.replaceChildren();
-    for (const name of meta.tools) {
-      const code = document.createElement("code");
-      code.textContent = name;
-      hookTools.append(code);
-    }
     const boardOnly = Boolean(scope.value && !meta.projectSupported);
     boardOnlyNotice.hidden = !boardOnly;
     bodyLabel.textContent = boardOnly

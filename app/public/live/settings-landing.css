@@ -817,7 +817,7 @@
   #board-instructions .rules-detail-view:not([hidden]),
   #board-instructions .rules-list-view:not([hidden]),
   #board-instructions .rules-editor { flex:1 0 auto; }
-  #board-instructions .rules-list-stage { flex:1 0 auto; }
+  #board-instructions .rules-list-stage { flex:none; }
   #board-instructions .rules-editor {
     display:grid;
     grid-template-rows:auto minmax(150px,1fr) auto;

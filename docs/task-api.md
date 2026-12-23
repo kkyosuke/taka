@@ -132,6 +132,8 @@ Web からの依頼では `createdBy` は null、`requestUpdatedAt` は最終依
 
 マイグレーション `0052_instructions.sql` と `0058_instruction_hooks.sql` はテーブル、タイミング列（`hook`、既定 `on_claim`）、索引、権限列だけを追加する。既存の指示は `on_claim` として引き継ぎ、プロジェクトの `on_claim` 本文は `project.defaults` と同期する。`GET /instructions/summary` は全 6 タイミングの設定有無と版を返し、`GET /instructions`・`GET /instructions/history`・`PATCH /instructions` は任意の `hook`（省略時は `on_claim`）を受け付ける。`on_pick` と `on_intake` はボード全体のみ。`version` はボード共通で、ボード全体は 4000 文字、プロジェクトは 1200 文字まで。空文字で解除でき、過去の版は残る。接続した AI は [MCP の専用ツール](mcp.md#aiへの指示を共有する) と自動同封（`appliedInstructions`）を使う。
 
+`0059_instruction_batch.sql` は既存履歴に任意の `extra_hooks` 列と `instruction_entry` ビューを追加する。MCP 一括更新は変更分の先頭（着手時を優先）を従来の列に、他の変更を同じ行の JSON に記録する。履歴・現行本文・一覧はビューでタイミングごとに展開し、着手時のプロジェクト設定も同じトランザクションで同期する。旧コードは追加列を解釈しないため、全インスタンス更新と MCP メタデータの再取得後に利用を開始する。
+
 既存のプロジェクト編集画面で `defaults` を送るときは、一覧で受け取った当該プロジェクトの `instructionsVersion`（そのプロジェクトの `on_claim` 最終更新版、未登録は0）を送る。未指定は0として扱い、競合時は設定全体を保存せず 409 を返す。名前・色だけの変更では指示の版は不要。
 
 ## 計画と進捗

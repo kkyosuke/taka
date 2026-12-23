@@ -75,6 +75,14 @@ for (const width of [320, 390, 1280]) test("指示の相談は明示送信まで
   await rules.getByRole("option", { name: "読書アプリ" }).click();
   await expect(field).toHaveValue(secret);
   await expect(field).not.toBeFocused();
+  const box = (await field.boundingBox())!;
+  const button = (await consult.boundingBox())!;
+  console.log("指示欄と相談ボタン",width,box.height,button.width,button.height);
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  expect(button.width).toBeLessThan(box.width * .8);
+  expect(box.height).toBeGreaterThanOrEqual(200);
+  await expect(rules.locator(".rules-trigger-box,.rules-meta")).toHaveCount(0);
+  await consult.scrollIntoViewIfNeeded();
   await capture(page, "rules-" + width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (width <= 800) {

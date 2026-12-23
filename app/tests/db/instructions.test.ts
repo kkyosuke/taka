@@ -10,7 +10,7 @@ import {
   listInstructionHistory,
   listInstructionSummary,
   resolveHookInstructions,
-  updateInstructions,
+  updateInstructions, updateInstructionsBatch,
 } from "../../src/server/tasks/instructions.ts";
 import { boardSnapshot, detail, saveRequest } from "../../src/server/tasks/service.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
@@ -260,4 +260,54 @@ test("Hookごとの分離管理・一覧サマリー・自動同封解決・DB�
   assert.throws(() => {
     sqlite.prepare("INSERT INTO instruction_revision (board_id, version, project_id, agent_id, instructions, created_at, hook) VALUES (?, 101, ?, NULL, 'x', 0, 'on_intake')").run(owner.boardId, p.id);
   }, /CHECK constraint failed/);
+});
+
+test("一括更新は指定した変更だけを共通の1版で履歴化し、失敗時は全体を戻す", async t => {
+  const {db, owner, other, ai, grant, sqlite} = await fixture(t);
+  const p = await saveProject(db,owner,{name:"検証",color:"#336699"});
+  const foreign = await saveProject(db,other,{name:"別",color:"#336699"});
+  const target = {project_id:p.id};
+  const resume = {hook:"on_resume",instructions:"再開"};
+  const claim = {hook:"on_claim",instructions:"開始"};
+  const end = {hook:"on_complete",instructions:"完了"};
+  const batch = { ...target, version:0, changes:[resume,claim,end] };
+  const run = (input:Record<string,unknown>) => updateInstructionsBatch(db,ai,input);
+  const history = async (hook:string) => (await listInstructionHistory(db,ai,{...target,hook})).history;
+  await assert.rejects(run(batch),{status:403});
+  await grant(true);
+  await assert.rejects(run({...batch,project_id:foreign.id}),{status:404});
+  for (const changes of [[],[claim,claim],[claim,{...end,hook:"on_pick"}],[claim,{...end,hook:"bad"}],
+    [claim,{...end,instructions:"x".repeat(1201)}],[claim,{...end,project_id:"other"}]]) {
+    await assert.rejects(run({...batch,changes}),{status:400});
+  }
+  assert.equal((await getInstructions(db,ai,target)).version,0);
+  assert.deepEqual(await run(batch),{version:1,changed:true,changed_hooks:["on_resume","on_claim","on_complete"]});
+  assert.deepEqual(await run({...batch,version:1}),{version:1,changed:false,changed_hooks:[]});
+  await assert.rejects(run(batch),{status:409});
+  await assert.rejects(run({...batch,version:1,changes:[claim,{...resume,instructions:"x".repeat(1201)}]}),{status:400});
+  for (const c of batch.changes) {
+    assert.deepEqual((await history(c.hook)).map(r=>[r.version,r.instructions,r.updated_by]),[[1,c.instructions,"テストAI"]]);
+    assert.equal((await getInstructions(db,ai,{...target,hook:c.hook})).instructions,c.instructions);
+    assert.equal((await getInstructions(db,ai,{hook:c.hook})).instructions,"");
+  }
+  assert.deepEqual(await run({...target,version:1,changes:[claim,{...resume,instructions:""}]}),
+    {version:2,changed:true,changed_hooks:["on_resume"]});
+  assert.equal((await history("on_claim")).length,1);
+  assert.equal((await history("on_complete")).length,1);
+  const summary = await listInstructionSummary(db,ai,target);
+  assert.equal(summary.hooks.find(h=>h.hook==="on_resume")?.project_configured,false);
+  assert.equal(summary.hooks.find(h=>h.hook==="on_complete")?.project_version,1);
+  assert.equal((await resolveHookInstructions(db,ai,"on_complete",{projectId:p.id}))?.project,"完了");
+  sqlite.exec("CREATE TRIGGER batch_abort BEFORE INSERT ON instruction_revision BEGIN SELECT RAISE(ABORT,'stop'); END;");
+  await assert.rejects(run({...target,version:2,changes:[resume,{...claim,instructions:"取り消す"}]}),/stop/);
+  assert.equal((await getInstructions(db,ai,target)).instructions,"開始");
+  assert.equal((await history("on_resume")).length,2);
+  sqlite.exec("DROP TRIGGER batch_abort");
+  const race = await Promise.allSettled(["甲","乙"].map(instructions=>run({version:2,
+    changes:[{hook:"on_pick",instructions},{hook:"on_intake",instructions}]})));
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  const pick = await getInstructions(db,ai,{hook:"on_pick"});
+  assert.equal(pick.version,3);
+  assert.equal((await getInstructions(db,ai,{hook:"on_intake"})).instructions,pick.instructions);
+  assert.equal((await updateInstructions(db,ai,{version:3,instructions:"互換"})).version,4);
 });

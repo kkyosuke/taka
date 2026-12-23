@@ -1,4 +1,4 @@
-import { getInstructions, listInstructionHistory, resolveHookInstructions, updateInstructions } from "@/server/tasks/instructions";
+import { getInstructions, listInstructionHistory, resolveHookInstructions, updateInstructions, updateInstructionsBatch } from "@/server/tasks/instructions";
 import { sampleServer } from "@/server/metrics";
 import { getAttachmentBucket } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
@@ -80,6 +80,7 @@ async function respond(request: Request) {
       schedules: (enabled) => listSchedules(db, actor, enabled),
       saveSchedule: (change) => saveSchedule(db, actor, change),
       getInstructions: scope => getInstructions(db, actor, scope),
+      updateInstructionsBatch: change => updateInstructionsBatch(db, actor, change),
       updateInstructions: change => updateInstructions(db, actor, change),
       instructionHistory: scope => listInstructionHistory(db, actor, scope),
       projects: () => listProjects(db, actor),

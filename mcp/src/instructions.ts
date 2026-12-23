@@ -52,3 +52,16 @@ export type InstructionSummaryScope = z.infer<typeof instructionSummaryScope>;
 export type InstructionScope = z.infer<typeof instructionScope>;
 export type InstructionChange = z.infer<typeof instructionChange>;
 export type InstructionHistory = z.infer<typeof instructionHistory>;
+
+export const instructionBatch = z.strictObject({
+  project_id: instructionChange.shape.project_id,
+  version: instructionChange.shape.version,
+  changes: z.array(z.strictObject({
+    hook: instructionHookSchema,
+    instructions: instructionChange.shape.instructions,
+  })).min(1).max(instructionHooks.length),
+}).refine(v => new Set(v.changes.map(c => c.hook)).size === v.changes.length,
+  "同じタイミングは一度だけ指定してください。")
+  .refine(v => !v.project_id || v.changes.every(c =>
+    isProjectSupportedHook(c.hook) && c.instructions.length <= projectInstructionLimit));
+export type InstructionBatch = z.infer<typeof instructionBatch>;

@@ -4,6 +4,7 @@ import {
   listInstructionSummary,
   resolveHookInstructions,
   updateInstructions,
+  updateInstructionsBatch,
 } from "../../src/server/tasks/instructions.ts";
 import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
 import {
@@ -1793,6 +1794,11 @@ test("D1 0058 は既存の指示を on_claim に引き継ぎ、Hook の制約・
   assert.equal(summary.version, 3);
   assert.equal(summary.hooks.find(h => h.hook === "on_claim")?.project_configured, true);
   assert.equal(summary.hooks.find(h => h.hook === "on_pick")?.board_configured, true);
+  const batch = {project_id:"p",version:3,changes:[{hook:"on_complete",instructions:"確認"},{hook:"on_claim",instructions:"着手"}]};
+  assert.equal((await updateInstructionsBatch(store,actor,batch)).version,4);
+  assert.equal((await getInstructions(store,actor,{project_id:"p"})).instructions,"着手");
+  const after = await listInstructionHistory(store,actor,{project_id:"p",hook:"on_complete"});
+  assert.deepEqual(after.history.map(h=>[h.version,h.instructions]),[[4,"確認"]]);
   await assert.rejects(
     exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at,hook) VALUES ('b',99,'p',NULL,'不正',300,'on_pick')"),
   );
