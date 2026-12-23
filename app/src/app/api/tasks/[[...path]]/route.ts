@@ -32,6 +32,7 @@ import {
   searchHistory,
   assignTask,
   boardSnapshot,
+  completeOwnTask,
   controlTask,
   detail,
   listProjects,
@@ -222,6 +223,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       return json(await saveDuplicate(db, actor, id, input));
     if (method === "PATCH" && path.length === 1)
       return json(await writeTask(db, actor, input, id));
+    if (method === "POST" && path.length === 2 && action === "owner-complete")
+      return json(await completeOwnTask(db, actor, id, input));
     if (
       method === "POST" &&
       path.length === 2 &&

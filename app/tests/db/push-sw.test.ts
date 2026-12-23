@@ -113,7 +113,15 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
   assert.equal(requests[0].body, JSON.stringify({ endpoint }));
   assert.equal(options.tag, "taka-schedule-task-1");
   assert.match(options.body!, /1時間/);
+  assert.match(options.body!, /引き受けられていません/);
   assert.deepEqual({ ...options.data }, { taskId: "task-1" });
+  notice = { taskId: "task-own", assignedToOwner: true } as typeof notice;
+  await emit("push");
+  assert.equal(options.tag, "taka-schedule-task-own");
+  assert.equal(options.body, "予定時刻から1時間以上、自分担当の定期タスクが未完了です。");
+  assert.deepEqual({ ...options.data }, { taskId: "task-own" });
+  notice = { taskId: "task-1" };
+  await emit("push");
   await emit("notificationclick", options.data);
   for (const [topic, body, tag] of [
     ["completion", "タスクが完了しました。", "taka-completion-task-1"],

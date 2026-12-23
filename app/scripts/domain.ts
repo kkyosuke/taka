@@ -76,6 +76,7 @@ export function migrateDomain(db: DatabaseSync) {
     ["0054_board_plans", read("0054_board_plans.sql")],
     ["0055_board_plan_tiers", read("0055_board_plan_tiers.sql")],
     ["0056_schedule_weekdays", read("0056_schedule_weekdays.sql")],
+    ["0057_owner_assigned_tasks", read("0057_owner_assigned_tasks.sql")],
   ];
   db.exec("BEGIN IMMEDIATE");
   try {

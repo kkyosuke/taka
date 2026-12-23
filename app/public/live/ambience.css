@@ -218,6 +218,8 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #cards {
       & .cardtitle .project-label { background:#233f6b; }
       & .question :is(.ask-label, .ask-label time, .todo-question-toggle) { color:#ffda88; }
+      & .card-owner-todo .question { background:#16383b; color:#d8f8ee; }
+      & .card-owner-todo .question :is(.owner-todo-label, .owner-todo-label time, .todo-question-toggle) { color:#8be9ce; }
       & :is(.todo-context,.todo-downstream) { --line:var(--edge); }
       & :is(.todo-context summary,.todo-downstream a,.reports time) { color:var(--accent); }
       & .todo-context, & .reports li { color:var(--soft); }
@@ -226,6 +228,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & :is(#cards,#w02) .jiku-fence { color:var(--ink); }
     & #plans :is(.meta span:last-child, .plan-title svg, .schedule-description, .runs small),
     & #plans .runs time, & #plans .plan-agent small { color:var(--soft); }
+    & #plans .plan-agent-owner { color:var(--bright); }
     & #list .meta :is(time,.due), & #cards .due { color:var(--soft); }
     & .bar .brand img:last-child { filter:brightness(0) invert(1); }
     & nav :is(a, button), & #page-schedules .title time, & #reply-history,

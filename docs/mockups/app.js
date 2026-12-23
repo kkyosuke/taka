@@ -43,6 +43,9 @@ let answered = false,
   toastTimer;
 
 function composer(r) {
+  if (r.ownerTodo) {
+    return `<form class="reply owner-complete-form" data-task="${r.id}" data-owner-todo="true"><textarea aria-label="${r.title}の完了メモ（任意）" placeholder="完了メモ（任意）" rows="1"></textarea><button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span>完了にする</span></button></form>`;
+  }
   return `<form class="reply" data-task="${r.id}"><textarea aria-label="${r.title}への返信" placeholder="${names[r.a]} に返信…" rows="1" required></textarea><button type="submit" class="icon-button" aria-label="返信" title="返信" disabled>${icon("M21 3 3 10l8 3 3 8zM11 13 21 3")}</button></form>`;
 }
 function bindDrafts(container) {
@@ -51,10 +54,12 @@ function bindDrafts(container) {
       liveBoard ? form.dataset.task : Number(form.dataset.task),
     );
     if (!task) return;
+    const ownerTodo = form.dataset.ownerTodo === "true";
     const field = form.querySelector("textarea");
     field.value = task.draft || "";
-    liveBoard?.bindReplyOptions(form, task, field);
+    if (!ownerTodo) liveBoard?.bindReplyOptions(form, task, field);
     const canReply = () => {
+      if (ownerTodo) return true;
       const decision = form.elements.namedItem("reviewDecision")?.value;
       return decision || (!form.querySelector("input[type=radio][required]") && field.value.trim());
     };
@@ -69,6 +74,13 @@ function bindDrafts(container) {
     field.oninput();
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (ownerTodo) {
+        if (!task.raw?.assignedToOwner || task.raw?.status !== "pending") return;
+        const deck = form.closest(".deck");
+        if (deck?.inert) return;
+        if (liveBoard) await liveBoard.completeOwn(form, task, field.value.trim(), deck);
+        return;
+      }
       if (task.k !== 2 || !canReply()) return;
       const deck = form.closest(".deck");
       if (deck?.inert) return;
@@ -154,9 +166,11 @@ function renderTodo() {
     });
     return;
   }
-  const openQuestions = questions.filter((r) => r.k === 2 && !r.reply);
+  const openQuestions = questions.filter((r) => (r.k === 2 && !r.reply) || r.ownerTodo);
   const waiting = orderTodoWaiting(liveBoard ? showLater(openQuestions) : openQuestions);
   const n = waiting.length;
+  const ownerCount = waiting.filter((r) => r.ownerTodo).length;
+  const questionCount = n - ownerCount;
   const emptyState = liveBoard && !answered && !openQuestions.length ? liveBoard.todoEmptyStatus() : "";
   const compact = phone.matches && ["ready", "setup"].includes(emptyState);
   if (liveBoard) {
@@ -179,9 +193,17 @@ function renderTodo() {
   $("#badge").textContent = n + decisions;
   $("#badge").hidden = !n && !decisions;
   $("#attention").hidden = !n;
-  $("#attention").innerHTML = `返信待ち ${n} 件 ${arrow}`;
+  $("#attention").innerHTML = ownerCount === 0
+    ? `返信待ち ${n} 件 ${arrow}`
+    : questionCount === 0
+      ? `自分のタスク ${n} 件 ${arrow}`
+      : `対応待ち ${n} 件 ${arrow}`;
   $("#prompt").innerHTML = n
-    ? `<strong>返信待ちのタスクが <b>${n}</b> 件あります</strong><small>カードから担当 AI に直接返信できます。</small>`
+    ? ownerCount === 0
+      ? `<strong>返信待ちのタスクが <b>${n}</b> 件あります</strong><small>カードから担当 AI に直接返信できます。</small>`
+      : questionCount === 0
+        ? `<strong>自分のタスクが <b>${n}</b> 件あります</strong><small>作業が終わったらカードから完了を記録できます。</small>`
+        : `<strong>対応待ちのタスクが <b>${n}</b> 件あります</strong><small>AI への返信や自分担当タスクの完了をここから行えます。</small>`
     : openQuestions.length ? "<strong>あとで確認する質問があります</strong>"
     : emptyState === "stale"
       ? "<strong>返信待ちを確認できませんでした</strong>"
@@ -190,7 +212,7 @@ function renderTodo() {
         : "<strong>返信待ちはありません</strong><small>すべての質問に返信しました。</small>";
   tabs(
     "#inbox",
-    [`返信待ち <b>${n}</b>`, `返信済み <b>${questions.length - openQuestions.length}</b>`],
+    [`${ownerCount > 0 ? "対応待ち" : "返信待ち"} <b>${n}</b>`, `返信済み <b>${questions.length - openQuestions.length}</b>`],
     Number(answered),
     (i) => {
       answered = !!i;
@@ -210,9 +232,10 @@ function renderTodo() {
     bindDrafts(cards);
     if (!liveBoard) return;
     if (!answered && !phone.matches) {
-      cards.querySelectorAll(":scope > .card").forEach((card, index) =>
-        card.insertAdjacentHTML("beforeend", `<div class="todo-context-slot">${todoContext(visible[index])}</div>`),
-      );
+      cards.querySelectorAll(":scope > .card").forEach((card, index) => {
+        const ctx = todoContext(visible[index]);
+        if (ctx) card.insertAdjacentHTML("beforeend", `<div class="todo-context-slot">${ctx}</div>`);
+      });
     }
     if (!answered) bindLater(cards, visible);
     const remeasure = bindTodoQuestions(cards);
@@ -234,9 +257,9 @@ function renderTodo() {
     visible
       .map(
         (r) => `
-  <article class="card">
+  <article class="card${r.ownerTodo ? " card-owner-todo" : ""}">
   <a href="${link(r, "todo")}" class="cardtitle"><strong>${r.title}</strong><span>詳細 ${arrow}</span></a>
-  <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}<time>${r.time}</time></div>
+  <div class="author"><span class="task-number">${taskCode(r)}</span>${avatar(r.a)}${names[r.a]}${r.ownerTodo && r.due ? `<span class="due">${repeat}${r.due} 予定</span>` : ""}<time>${r.time}</time></div>
   ${liveBoard ? `<div class="question">${todoQuestionText(r)}</div>` : `<p class="question">${r.text}</p>`}
   ${liveBoard && !answered ? artifactButton(r.raw) : ""}
   ${answered ? `<div class="mine"><b>あなたの返信${liveBoard ? reviewDecisionBadge(r.reviewDecision ?? r.permissionDecision) : ""}</b>${liveBoard ? '<div class="task-message" data-todo-reply></div>' : "<p></p>"}</div>` : `${todoDownstream(r)}<div class="card-response">${composer(r)}</div>`}</article>`,
@@ -342,7 +365,7 @@ function renderBoard({ historyOnly = false } = {}) {
   const matches = rows.filter(
     (r) =>
       (!agent ||
-        (liveBoard ? r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none") : names[r.a]) === agent) &&
+        (liveBoard ? (r.raw.assignedToOwner ? "owner" : r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none")) : names[r.a]) === agent) &&
       (!liveBoard || liveBoard.matches(r)) &&
       (exactNumber ? taskCode(r) === q : historyIds?.has(r.id) || [
         taskCode(r),

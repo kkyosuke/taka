@@ -240,8 +240,8 @@ ${filterCss}</style>`)
   )
   .replace(/<time>6月16日（月）<\/time>/g, "<time></time>")
   .replace(
-    /<select aria-label="担当 AI">[\s\S]*?<\/select>/,
-    '<select aria-label="担当 AI" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
+    /<select aria-label="担当">[\s\S]*?<\/select>/,
+    '<select aria-label="担当" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
   .replace('<div class="sr-only" role="status" id="deck-status">', '<details id="work-queue" hidden></details><div class="sr-only" role="status" id="deck-status">')

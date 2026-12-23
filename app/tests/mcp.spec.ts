@@ -442,7 +442,7 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
     await initial.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("scheduled-assignment.png"), animations: "disabled" });
     await initial.click();
-    const picker = page.getByRole("dialog", { name: "担当 AI を選ぶ" });
+    const picker = page.getByRole("dialog", { name: "担当を選ぶ" });
     await expect(picker.getByRole("radio", { name: "Codex" })).toBeChecked();
     await page.screenshot({ path: test.info().outputPath("scheduled-picker.png"), animations: "disabled" });
     await picker.getByRole("radio", { name: "Schedule runner" }).check();

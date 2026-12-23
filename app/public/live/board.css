@@ -2824,3 +2824,55 @@ dialog.draft-discard,dialog.hayate-duplicate {
 }
 
 .attachment-policy { margin: 10px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+
+#cards .card-owner-todo .question {
+  background: #eaf7f3;
+  color: #123e36;
+}
+#cards .card-owner-todo .owner-todo-label {
+  color: #0b6b57;
+}
+#cards .card-owner-todo .owner-todo-label time {
+  color: #1a6657;
+}
+.owner-complete-form .owner-complete-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: #0b7a61;
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.deck .owner-complete-form .owner-complete-submit {
+  padding: 0 10px;
+}
+.owner-complete-form .owner-complete-submit:enabled:hover {
+  background: #09644f;
+}
+.owner-complete-form .owner-complete-submit:disabled {
+  background: #4a9685;
+}
+.owner-complete-form .owner-complete-submit svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+#w02 .w-feed .owner-complete-form {
+  margin-inline: 0;
+}
+@media (max-width: 480px) {
+  #w02 .owner-complete-form {
+    flex-wrap: wrap;
+  }
+  #w02 .owner-complete-form textarea {
+    flex-basis: 100%;
+  }
+  #w02 .owner-complete-form .owner-complete-submit {
+    width: 100%;
+  }
+}

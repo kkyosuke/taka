@@ -29,7 +29,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   const search = page.getByRole("searchbox", { name: "タスクを検索" });
   const toggle = page.getByRole("button", { name: /^絞り込み(?:\s*\d+)?$/ });
   const sheet = page.getByRole("dialog", { name: "絞り込み" });
-  const assignee = sheet.getByRole("combobox", { name: "担当 AI" });
+  const assignee = sheet.getByRole("combobox", { name: "担当" });
   const project = sheet.getByRole("combobox", { name: "プロジェクト" });
   const stage = sheet.getByRole("combobox", { name: "ステータス" });
   const active = page.getByRole("list", { name: "適用中の絞り込み" });
@@ -150,7 +150,7 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
 
   await page.setViewportSize({ width: 1280, height: 840 });
   const desktop = page.locator("#task-filter-options");
-  const desktopAssignee = desktop.getByRole("combobox", { name: "担当 AI" });
+  const desktopAssignee = desktop.getByRole("combobox", { name: "担当" });
   const desktopProject = desktop.getByRole("combobox", { name: "プロジェクト" });
   await expect(toggle).toBeHidden();
   await expect(desktopAssignee).toBeVisible();

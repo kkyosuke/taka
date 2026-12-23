@@ -93,7 +93,10 @@ window.takaBoard = (() => {
     sending = false,
     lastSnapshot = "",
     lastPlanMarkup = "",
-    generation = 0;
+    generation = 0,
+    ownerIndex = -1,
+    ownerTodoTimer,
+    nextOwnerTodoAt = Infinity;
   const drafts = new Map();
   const reviewDrafts = new Map();
   async function api(path, method = "GET", payload) {
@@ -209,8 +212,11 @@ window.takaBoard = (() => {
         ["#162747", "#cf643d", "#5865de", "#167064"][(colors.length - 1) % 4],
       );
     }
+    ownerIndex = names.push("自分") - 1;
+    colors.push("#0c7c66");
     options($(".search select"), [
       ["", "すべての担当"],
+      ["owner", "自分"],
       ...agents.map((a) => [a.id, a.name]),
       ...(tasks.some((t) => t.hayate === "classifying") ? [["hayate", "ハヤテ（分類中）"]] : []),
       ["none", "担当未定"],
@@ -268,6 +274,7 @@ window.takaBoard = (() => {
           : t.quickRequest && t.status === "pending" && t.description === t.title
             ? ""
             : t.message || t.description;
+      const draftKey = () => (t.assignedToOwner ? "owner:" + t.id : t.latestEventId);
       const row = {
         id: t.id,
         number: t.number,
@@ -277,7 +284,7 @@ window.takaBoard = (() => {
         title: escapeHtml(t.title),
         text: escapeHtml(text),
         messageText: text,
-        a: agentIndexes.get(t.agentId || t.assignedAgentId) || former.get(t.agentId) || 0,
+        a: t.assignedToOwner ? ownerIndex : agentIndexes.get(t.agentId || t.assignedAgentId) || former.get(t.agentId) || 0,
         k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
         childProgress: progressChart(progress.get(t.id), "border"),
@@ -286,11 +293,12 @@ window.takaBoard = (() => {
         due: t.scheduledAt ? formatTime(t.scheduledAt) : "",
         reports: details.get(t.id) || [],
         get draft() {
-          return drafts.get(t.latestEventId) || "";
+          return drafts.get(draftKey()) || "";
         },
         set draft(value) {
-          if (value) drafts.set(t.latestEventId, value);
-          else drafts.delete(t.latestEventId);
+          const key = draftKey();
+          if (value) drafts.set(key, value);
+          else drafts.delete(key);
         },
       };
       return row;
@@ -319,7 +327,9 @@ window.takaBoard = (() => {
         .reverse();
       plans.push({
         ...schedule,
-        creator: agentIndexes.get(schedule.createdBy),
+        creator: schedule.assignedToOwner
+          ? null
+          : agentIndexes.get(schedule.assigneeAgentId ?? schedule.createdBy),
         when: scheduleText(schedule),
         today,
         runs: [...today, ...past],
@@ -337,8 +347,37 @@ window.takaBoard = (() => {
         downstreamByTask.get(id).push(row);
       }
     }
+    const dueNow = snapshotTime.getTime();
+    clearTimeout(ownerTodoTimer);
+    nextOwnerTodoAt = Infinity;
+    const ownerTodos = [];
+    for (const row of rows) {
+      if (!row.raw.assignedToOwner || row.raw.status !== "pending" || row.raw.blockedBy.length) continue;
+      const scheduledMs = row.raw.scheduledAt ? Date.parse(row.raw.scheduledAt) : NaN;
+      if (Number.isFinite(scheduledMs) && scheduledMs > dueNow) {
+        if (scheduledMs < nextOwnerTodoAt) nextOwnerTodoAt = scheduledMs;
+        continue;
+      }
+      ownerTodos.push({
+        ...row,
+        ownerTodo: true,
+        questionKey: "owner-" + row.id,
+        questionBody: row.raw.description || "",
+      });
+    }
+    if (Number.isFinite(nextOwnerTodoAt)) {
+      ownerTodoTimer = setTimeout(() => {
+        if (data && !editingBoard()) {
+          apply(data);
+          refresh();
+        }
+      }, Math.min(Math.max(250, nextOwnerTodoAt - dueNow + 250), 3_600_000));
+    }
     questions = rankQuestions(
-      rows.filter((r) => r.k === 2 && r.raw.latestKind === "question"),
+      [
+        ...rows.filter((r) => r.k === 2 && r.raw.latestKind === "question"),
+        ...ownerTodos,
+      ],
       downstreamByTask, data.today,
     );
     for (const reply of replies) {
@@ -530,6 +569,7 @@ window.takaBoard = (() => {
     const labels = {
       available: "引き受け候補になりました。",
       reserved: "担当予定のAIが引き受けられます。",
+      owner: "自分で着手できます。",
       scheduled: "実行予定の時刻を待っています。",
       intake: "担当の振り分けを待っています。",
       unavailable: "引き受け可能なAIがいません。",
@@ -646,7 +686,7 @@ window.takaBoard = (() => {
       pullRefresh?.recovered();
       const recovered = boardRefreshFailed;
       boardRefreshFailed = false;
-      if (!force && serialized === lastSnapshot) {
+      if (!force && serialized === lastSnapshot && nextOwnerTodoAt > Date.now()) {
         if (recovered) renderTodo();
         return true;
       }
@@ -871,6 +911,68 @@ window.takaBoard = (() => {
       sending = false;
     }
   }
+  async function completeOwn(form, row, message, deck) {
+    if (sending || !row.raw.assignedToOwner || row.raw.status !== "pending") return;
+    sending = true;
+    generation++;
+    loading = false;
+    const field = form.querySelector("textarea");
+    field.readOnly = true;
+    form.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    form.parentElement.querySelector(".reply-error")?.remove();
+    let result;
+    try {
+      result = await api(row.id + "/owner-complete", "POST", {
+        assignmentVersion: row.raw.assignmentVersion,
+        ...(message ? { message } : {}),
+      });
+    } catch (error) {
+      const alert = document.createElement("p");
+      if (deck) clearSendSwipe(deck);
+      alert.className = "reply-error";
+      alert.setAttribute("role", "alert");
+      alert.textContent =
+        error instanceof TypeError
+          ? "完了を記録できませんでした。接続を確認して再試行してください。"
+          : error.message;
+      form.before(alert);
+      field.readOnly = false;
+      form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      sending = false;
+      return;
+    }
+    try {
+      window.takaPulse?.("sent");
+      drafts.delete("owner:" + row.id);
+      const { events, ...summary } = result;
+      data.tasks = data.tasks.map((t) => t.id === row.id
+        ? {
+            ...summary,
+            completedAt: summary.completedAt ?? summary.ownerCompletedAt,
+            runWorkflow: t.runWorkflow,
+            flowStep: t.flowStep,
+            number: t.number,
+          }
+        : t);
+      apply(data);
+      lastSnapshot = "";
+      if (deck?.isConnected && currentPage === "todo" && !detailIsOpen())
+        await advanceCard(deck, "deliver");
+      else {
+        refresh();
+        if (detailIsOpen() && location.hash.endsWith("/" + row.id))
+          showDetail(findTask(row.id));
+        else {
+          $("#sent").textContent = "完了にしました";
+          $("#sent").hidden = false;
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => ($("#sent").hidden = true), 3000);
+        }
+      }
+    } finally {
+      sending = false;
+    }
+  }
   function scheduleText({ rule, timeZone }) {
     const pad = (n) => String(n).padStart(2, "0");
     const days = rule.frequency === "weekdays" ? (rule.iso_weekdays ?? [1, 2, 3, 4, 5]) : null;
@@ -998,9 +1100,13 @@ window.takaBoard = (() => {
           return `<article class="card plan" id="plan-${id}">
         <div class="plan-summary">${summary}</div>
         <div class="plan-tools">
-        ${p.creator ? `<a class="plan-agent" href="#mcp/${escapeHtml(p.createdBy)}">${avatar(p.creator)}
+        ${p.assignedToOwner
+          ? `<div class="plan-agent plan-agent-owner">${avatar(ownerIndex)}<span>新規実行の担当 · 自分</span><small>予定時刻に Todo へ表示</small></div>`
+          : p.creator
+            ? `<a class="plan-agent" href="#mcp/${escapeHtml(p.assigneeAgentId ?? p.createdBy)}">${avatar(p.creator)}
           <span>新規実行の担当 · ${names[p.creator]}</span>
-          <small>${connection(data.agents[p.creator - 1]).label}</small></a>` : ""}
+          <small>${connection(data.agents[p.creator - 1]).label}</small></a>`
+            : ""}
         <button type="button" class="plan-edit icon-button" aria-label="予定を編集" title="予定を編集" data-edit-plan="${escapeHtml(p.id)}">${actionIcons.edit}</button>
         </div>
         ${planPreview(p.workflow)}
@@ -1037,9 +1143,13 @@ window.takaBoard = (() => {
       "<strong>AI と仕事を始めましょう</strong><small>エージェントを登録すると、AI からの質問にここで返信できます。</small>";
   }
   function assignmentButton(row) {
-    const label = row.raw.hayate === "classifying" ? "ハヤテ · 担当を選ぶ" : row.raw.assignedAgentName
-      ? `担当予定: ${row.raw.assignedAgentName}`
-      : "担当未定 · 担当をつける";
+    const label = row.raw.hayate === "classifying"
+      ? "ハヤテ · 担当を選ぶ"
+      : row.raw.assignedToOwner
+        ? "担当予定: 自分"
+        : row.raw.assignedAgentName
+          ? `担当予定: ${row.raw.assignedAgentName}`
+          : "担当未定 · 担当をつける";
     return `<button type="button" class="assignment-button" data-assignment="${escapeHtml(row.id)}" aria-label="${escapeHtml(label)}（${row.title}）">${escapeHtml(label)}</button>`;
   }
   function editAssignment(button) {
@@ -1048,8 +1158,8 @@ window.takaBoard = (() => {
     const box = document.createElement("dialog");
     box.className = "assignment-dialog";
     box.setAttribute("aria-labelledby", "assignment-title");
-    box.innerHTML = `<form><h2 id="assignment-title">担当 AI を選ぶ</h2>
-      <p>${row.title}</p><p>指定した AI が引き受けるまでは未着手のままです。</p>
+    box.innerHTML = `<form><h2 id="assignment-title">担当を選ぶ</h2>
+      <p>${row.title}</p><p>AI を選ぶと引き受けるまで未着手のままです。「自分」を選ぶと Todo や詳細から完了できます。</p>
       <fieldset class="assignment-choices"><legend>担当予定</legend><div class="assignment-options"></div></fieldset>
       <p role="alert" hidden></p>
       <div class="assignment-actions"><button type="button" data-dismiss>キャンセル</button><button type="submit">保存</button></div></form>`;
@@ -1060,9 +1170,17 @@ window.takaBoard = (() => {
     const cancel = box.querySelector("[data-dismiss]");
     const save = box.querySelector('[type="submit"]');
     const surface = button.closest("#board, #list, #w02");
-    const current = row.raw.assignedAgentId;
+    const current = row.raw.assignedToOwner ? "__owner__" : (row.raw.assignedAgentId || "");
+    const ownerUnavailable = Boolean(
+      !row.raw.assignedToOwner && (
+        row.raw.parentId ||
+        row.raw.childIds?.length ||
+        downstreamByTask.get(row.id)?.length ||
+        data.schedules.some((s) => s.enabled && s.workflow?.depends_on?.includes(row.id))
+      ),
+    );
     const addChoice = (id, name, index, unavailable = false) => {
-      const expected = (current || "") === id;
+      const expected = current === id;
       const choice = document.createElement("label");
       choice.className = "assignment-choice";
       const control = document.createElement("input");
@@ -1087,7 +1205,8 @@ window.takaBoard = (() => {
     for (const [i, agent] of data.agents.entries()) {
       addChoice(agent.id, agent.name, i + 1);
     }
-    if (current && !data.agents.some((agent) => agent.id === current)) {
+    addChoice("__owner__", ownerUnavailable ? "自分（親子・依存タスクあり）" : "自分", ownerIndex, ownerUnavailable);
+    if (current && current !== "__owner__" && !data.agents.some((agent) => agent.id === current)) {
       addChoice(current, `${row.raw.assignedAgentName || "担当予定"}（利用停止）`, 0, true);
     }
     cancel.onclick = () => box.close();
@@ -1099,15 +1218,22 @@ window.takaBoard = (() => {
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (save.disabled) return;
-      const target = options.querySelector("input:checked")?.value || null;
+      const target = options.querySelector("input:checked")?.value ?? "";
       if (target === current && row.raw.hayate !== "classifying") return box.close();
       save.disabled = cancel.disabled = choices.disabled = true;
       alert.hidden = true;
       try {
-        await api(row.id + "/assignment", "PATCH", {
-          agentId: target,
-          assignmentVersion: row.raw.assignmentVersion,
-        });
+        await api(row.id + "/assignment", "PATCH", target === "__owner__"
+          ? {
+              assignedToOwner: true,
+              agentId: null,
+              assignmentVersion: row.raw.assignmentVersion,
+            }
+          : {
+              assignedToOwner: false,
+              agentId: target || null,
+              assignmentVersion: row.raw.assignmentVersion,
+            });
         await syncAfterSave();
         box.close();
       } catch (error) {
@@ -1191,6 +1317,7 @@ window.takaBoard = (() => {
     },
     start,
     send,
+    completeOwn,
     emptyInbox,
     readyPrerequisites: () => data?.readyPrerequisites ?? [],
     todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
@@ -1235,6 +1362,7 @@ window.takaBoard = (() => {
       return `role="img" data-connection="${state}" aria-label="${label}" title="${label}"`;
     },
     initial(index) {
+      if (index === ownerIndex) return "自";
       const name = data?.agents[index - 1]?.name;
       if (!name) return "–";
       if (name === "Claude Code") return "✺";

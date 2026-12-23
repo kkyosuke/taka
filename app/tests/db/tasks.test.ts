@@ -10,6 +10,8 @@ import { changeWork } from "../../src/server/tasks/collaboration.ts";
 import { saveProject } from "../../src/server/tasks/projects.ts";
 import {
   assignTask,
+  completeOwnTask,
+  controlTask,
   detail,
   listTasks,
   recordEvent,
@@ -974,4 +976,197 @@ test("質問種別の組み合わせと実行許可を検証し、成果承認�
   assert.equal(result.events.at(-1)?.body, "確認用のみ");
   assert.equal(result.events.at(-1)?.permissionDecision, "allow");
   assert.equal(result.events.at(-2)?.questionType, "permission");
+});
+
+test("自分担当の単発タスク・担当変更・完了・AI引き受け拒否・DB制約を検証する", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  const outsider = await owner("v");
+  const registered = await manage(db, human, ["agents"], "POST", { name: "作業AI" });
+  assert.ok("id" in registered);
+  const key = await manage(db, human, ["agents", registered.id, "key"], "POST", {});
+  assert.ok("token" in key && typeof key.token === "string");
+  const ai = await login(key.token);
+
+  // Create one-off self-assigned task + idempotent retry with same requestId.
+  const reqId = crypto.randomUUID();
+  const created = await saveRequest(db, human, {
+    requestId: reqId,
+    title: "請求書の振込確認",
+    description: "銀行口座を確認して記録する",
+    assignedToOwner: true,
+  });
+  assert.equal(created.assignedToOwner, true);
+  assert.equal(created.assignedAgentId, null);
+  assert.equal(created.assignedAgentName, null);
+  assert.equal(created.status, "pending");
+  const retried = await saveRequest(db, human, {
+    requestId: reqId,
+    title: "請求書の振込確認",
+    description: "銀行口座を確認して記録する",
+    assignedToOwner: true,
+  });
+  assert.equal(retried.id, created.id);
+  await assert.rejects(saveRequest(db, human, {
+    requestId: reqId,
+    title: "請求書の振込確認",
+    description: "銀行口座を確認して記録する",
+    assignedToOwner: false,
+  }), { status: 409 });
+
+  // Invalid combinations on create.
+  await assert.rejects(saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "不正な組み合わせ",
+    assignedToOwner: true,
+    assignedAgentId: registered.id,
+  }), { status: 400 });
+  await assert.rejects(saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "受付と同時指定不可",
+    assignedToOwner: true,
+    intake: true,
+  }), { status: 400 });
+
+  // Owner task cannot be parent or prerequisite of another task.
+  await assert.rejects(saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "自分担当の子",
+    parentId: created.id,
+  }), { status: 400 });
+  await assert.rejects(saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "自分担当への依存",
+    dependencyIds: [created.id],
+  }), { status: 400 });
+
+  // AI cannot see owner task in claimable_only or assigned_only, cannot claim via API or raw SQLite trigger.
+  assert.ok(!(await listTasks(db, ai, new URLSearchParams({ claimable_only: "true" }))).some((x) => x.id === created.id));
+  assert.ok(!(await listTasks(db, ai, new URLSearchParams({ assigned_only: "true" }))).some((x) => x.id === created.id));
+  await assert.rejects(recordEvent(db, ai, created.id, "claim", {}), { status: 409, message: /自分担当/ });
+  assert.throws(
+    () => sqlite.prepare(
+      "INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES (?,?,1,'claim',?,?)",
+    ).run(crypto.randomUUID(), created.id, Date.now(), registered.id),
+    /invalid task transition/,
+  );
+
+  // Filter by assignee=owner and ensure sentinel agent never leaks to snapshot.
+  const ownerFiltered = await listTasks(db, human, new URLSearchParams({ assignee: "owner" }));
+  assert.deepEqual(ownerFiltered.map((x) => x.id), [created.id]);
+  const snap = await boardSnapshot(db, human);
+  assert.deepEqual(snap.agents.map((a) => a.id), [registered.id]);
+
+  // Prerequisite blocking + unblocking for owner task.
+  const prereq = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "先行タスク" });
+  const dependentOwn = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "先行完了後に自分で確認",
+    assignedToOwner: true,
+    dependencyIds: [prereq.id],
+  });
+  // prereq cannot be reassigned to owner while dependentOwn depends on it.
+  await assert.rejects(assignTask(db, human, prereq.id, {
+    assignedToOwner: true,
+    agentId: null,
+    assignmentVersion: prereq.assignmentVersion,
+  }), { status: 409 });
+  // Cannot complete dependentOwn while prereq is incomplete.
+  await assert.rejects(completeOwnTask(db, human, dependentOwn.id, {
+    assignmentVersion: dependentOwn.assignmentVersion,
+  }), { status: 409, message: /先行タスク/ });
+  // Complete prereq by AI -> dependentOwn becomes completable.
+  await recordEvent(db, ai, prereq.id, "claim", {});
+  await recordEvent(db, ai, prereq.id, "complete", { version: 1, message: "完了" });
+  assert.deepEqual((await detail(db, human, dependentOwn.id)).blockedBy, []);
+
+  // Reassign pending task to owner, then back to AI, then back to owner; reject subtask/parent reassignment.
+  const parent = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "親タスク" });
+  const child = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "子タスク", parentId: parent.id });
+  await assert.rejects(assignTask(db, human, parent.id, {
+    assignedToOwner: true,
+    agentId: null,
+    assignmentVersion: parent.assignmentVersion,
+  }), { status: 409 });
+  await assert.rejects(assignTask(db, human, child.id, {
+    assignedToOwner: true,
+    agentId: null,
+    assignmentVersion: child.assignmentVersion,
+  }), { status: 400 });
+  const standalone = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "担当切替テスト" });
+  const asOwner = await assignTask(db, human, standalone.id, {
+    assignedToOwner: true,
+    agentId: null,
+    assignmentVersion: standalone.assignmentVersion,
+  });
+  assert.equal(asOwner.assignedToOwner, true);
+  assert.equal(asOwner.assignedAgentId, null);
+  const backToAi = await assignTask(db, human, standalone.id, {
+    assignedToOwner: false,
+    agentId: registered.id,
+    assignmentVersion: asOwner.assignmentVersion,
+  });
+  assert.equal(backToAi.assignedToOwner, false);
+  assert.equal(backToAi.assignedAgentId, registered.id);
+
+  // completeOwnTask guards: non-owner 403, outsider 404, AI-assigned 409, stale version 409, double complete 409.
+  await assert.rejects(completeOwnTask(db, ai, created.id, { assignmentVersion: created.assignmentVersion }), { status: 403 });
+  await assert.rejects(completeOwnTask(db, outsider, created.id, { assignmentVersion: created.assignmentVersion }), { status: 404 });
+  await assert.rejects(completeOwnTask(db, human, standalone.id, { assignmentVersion: backToAi.assignmentVersion }), { status: 409, message: /自分担当/ });
+  await assert.rejects(completeOwnTask(db, human, created.id, { assignmentVersion: created.assignmentVersion + 1 }), { status: 409 });
+
+  const doneWithoutMemo = await completeOwnTask(db, human, dependentOwn.id, {
+    assignmentVersion: dependentOwn.assignmentVersion,
+    message: "   ",
+  });
+  assert.equal(doneWithoutMemo.status, "completed");
+  assert.equal(doneWithoutMemo.ownerCompletionNote, null);
+  assert.ok(doneWithoutMemo.ownerCompletedAt instanceof Date);
+
+  const race = await Promise.allSettled([
+    completeOwnTask(db, human, created.id, { assignmentVersion: created.assignmentVersion, message: "振込済み" }),
+    completeOwnTask(db, human, created.id, { assignmentVersion: created.assignmentVersion, message: "二重完了" }),
+  ]);
+  assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
+  const finished = await detail(db, human, created.id);
+  assert.equal(finished.status, "completed");
+  assert.equal(finished.ownerCompletionNote, "振込済み");
+  const finishedSnap = (await boardSnapshot(db, human)).tasks.find((x) => x.id === created.id);
+  assert.equal(finishedSnap?.completedAt?.getTime(), finished.ownerCompletedAt?.getTime());
+  assert.ok((await listTasks(db, human, new URLSearchParams({ status: "completed" }))).some((x) => x.id === created.id));
+
+  // After owner completion: cannot edit request, cancel, retry, or reassign.
+  await assert.rejects(saveRequest(db, human, {
+    title: "完了後編集不可",
+    requestVersion: finished.requestUpdatedAt!.getTime(),
+  }, created.id), { status: 409 });
+  await assert.rejects(controlTask(db, human, created.id, "cancel", { version: finished.version }), { status: 409 });
+  await assert.rejects(controlTask(db, human, created.id, "retry", { version: finished.version }), { status: 409 });
+  await assert.rejects(assignTask(db, human, created.id, {
+    assignedToOwner: false,
+    agentId: null,
+    assignmentVersion: finished.assignmentVersion,
+  }), { status: 409 });
+
+  // Cancelling a pending owner task blocks completeOwnTask, and retry reopens it.
+  const toCancel = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "中止と再実行の検証",
+    assignedToOwner: true,
+  });
+  await controlTask(db, human, toCancel.id, "cancel", { version: toCancel.version });
+  await assert.rejects(completeOwnTask(db, human, toCancel.id, { assignmentVersion: toCancel.assignmentVersion }), { status: 409 });
+  const retriedOwn = await controlTask(db, human, toCancel.id, "retry", { version: toCancel.version });
+  assert.equal(retriedOwn.status, "pending");
+  assert.equal(retriedOwn.assignedToOwner, true);
+  assert.equal(retriedOwn.assignedAgentId, null);
+
+  // DB CHECK constraints on task.owner_completed_at and task.owner_completion_note.
+  assert.throws(() => sqlite.prepare(
+    "UPDATE task SET owner_completed_at = ? WHERE id = ?",
+  ).run(Date.now(), standalone.id));
+  assert.throws(() => sqlite.prepare(
+    "UPDATE task SET owner_completion_note = 'orphan' WHERE id = ?",
+  ).run(retriedOwn.id));
 });
