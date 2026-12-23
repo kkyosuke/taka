@@ -12,8 +12,10 @@ export async function GET(request: Request) {
   // Preserve previously installed PWA start_url and shortcut links targeting "/?launch=...".
   if (launch) redirect(appPath + launch.query);
 
+  const cookie = request.headers.get("cookie") ?? "";
+  const hasSessionCookie = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/i.test(cookie);
   const [session, announcements] = await Promise.all([
-    getSession(),
+    hasSessionCookie ? getSession() : Promise.resolve(null),
     publicNews(getTaskDatabase()),
   ]);
   const html = pages.site

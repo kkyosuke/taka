@@ -5,7 +5,6 @@ import { cloudflareMailer } from "@/server/cloudflare-mail";
 import type { D1Database, R2Bucket, SendEmail } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
 import { createAppDatabase, createAuthAdapter } from "@/server/db";
-import images from "../../.generated/email-images.json";
 import { verificationEmail } from "@/server/verification-email";
 import { authSettings } from "./auth-settings";
 
@@ -24,6 +23,41 @@ declare global {
 
 export const authSchema = "d1" as const;
 
+function buildAuth(env: CloudflareEnv) {
+  const db = getTaskDatabase();
+  const send = notificationMailer();
+  return betterAuth({
+    ...authSettings(
+      db,
+      {
+        sendCode: async (email, otp) => {
+          const { default: images } = await import("../../.generated/email-images.json");
+          return send(verificationEmail(email, otp, images));
+        },
+      },
+      env.TAKA_SIGNUP_POLICY,
+    ),
+    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+    database: createAuthAdapter(db),
+  });
+}
+
+type RequestRuntime = {
+  db?: ReturnType<typeof createAppDatabase>;
+  auth?: ReturnType<typeof buildAuth>;
+};
+// WeakMap keyed by the request-scoped env avoids retaining bindings across requests
+// while preventing repeated Drizzle / Better Auth construction within one request.
+const runtimeCache = new WeakMap<CloudflareEnv, RequestRuntime>();
+function cachedRuntime(env: CloudflareEnv): RequestRuntime {
+  let entry = runtimeCache.get(env);
+  if (!entry) {
+    entry = {};
+    runtimeCache.set(env, entry);
+  }
+  return entry;
+}
+
 export function hayateEnv() { return getCloudflareContext().env; }
 export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserver, userId?: string) {
   return workerAdvisor(getCloudflareContext().env, observe, { userId });
@@ -31,9 +65,13 @@ export function intakeAdvisor(observe?: import("@/server/ai-usage").AdviceObserv
 
 // Do not keep request-bound Workers bindings on globalThis.
 export function getTaskDatabase() {
-  const { DB } = getCloudflareContext().env;
-  if (!DB) throw Error("D1 binding DB is required");
-  return createAppDatabase(DB);
+  const env = getCloudflareContext().env;
+  const entry = cachedRuntime(env);
+  if (!entry.db) {
+    if (!env.DB) throw Error("D1 binding DB is required");
+    entry.db = createAppDatabase(env.DB);
+  }
+  return entry.db;
 }
 export function notificationMailer() {
   const { EMAIL, TAKA_EMAIL_FROM } = getCloudflareContext().env;
@@ -41,19 +79,10 @@ export function notificationMailer() {
 }
 
 export function getAuth() {
-  const db = getTaskDatabase();
-  const send = notificationMailer();
-  return betterAuth({
-    ...authSettings(
-      db,
-      {
-        sendCode: (email, otp) => send(verificationEmail(email, otp, images)),
-      },
-      getCloudflareContext().env.TAKA_SIGNUP_POLICY,
-    ),
-    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
-    database: createAuthAdapter(db),
-  });
+  const env = getCloudflareContext().env;
+  const entry = cachedRuntime(env);
+  if (!entry.auth) entry.auth = buildAuth(env);
+  return entry.auth;
 }
 
 export function getAttachmentBucket(): AttachmentBucket {

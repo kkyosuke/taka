@@ -40,7 +40,7 @@ export async function observeJob(database:()=>TaskDatabase, job:Job, processed:n
   catch { console.error("Job observation failed",job); }
 }
 
-function formatJobHealth(rows: (typeof beats.$inferSelect)[], now = Date.now()) {
+export function formatJobHealth(rows: (typeof beats.$inferSelect)[], now = Date.now()) {
   return (Object.keys(limits) as Job[]).map(job=>{
     const row=rows.find(r=>r.job===job);
     if (!row) return {job,status:"unknown" as const,success:null,seen:null,processed:null,failures:null};

@@ -115,13 +115,21 @@ async function transmit(
   credentials: Awaited<ReturnType<typeof keys>>,
   origin: string,
   send: typeof fetch,
+  jwtCache?: Map<string, Promise<string>>,
 ) {
   const { signer, publicKey } = credentials;
-  const token = await new SignJWT({ sub: origin })
-    .setProtectedHeader({ alg: "ES256", typ: "JWT" })
-    .setAudience(url.origin)
-    .setExpirationTime("1h")
-    .sign(signer);
+  const signToken = () =>
+    new SignJWT({ sub: origin })
+      .setProtectedHeader({ alg: "ES256", typ: "JWT" })
+      .setAudience(url.origin)
+      .setExpirationTime("1h")
+      .sign(signer);
+  let tokenPromise = jwtCache?.get(url.origin);
+  if (!tokenPromise) {
+    tokenPromise = signToken();
+    jwtCache?.set(url.origin, tokenPromise);
+  }
+  const token = await tokenPromise;
   try {
     // Workers rejects redirect:"error" with the current compatibility flags.
     // Never follow a redirect with this credential. All 3xx responses fail.
@@ -174,6 +182,7 @@ type PushBatch = {
   db: TaskDatabase;
   now: number;
   credentials: () => ReturnType<typeof keys>;
+  jwtCache: Map<string, Promise<string>>;
   origin: string;
   send: typeof fetch;
   counts: { sent: number; skipped: number; retry: number; failed: number };
@@ -188,7 +197,15 @@ export async function deliverPush(
 ) {
   const counts = { sent: 0, skipped: 0, retry: 0, failed: 0 };
   let key: ReturnType<typeof keys> | undefined;
-  const batch = { db, now, credentials: () => key ??= keys(secret), origin, send, counts };
+  const batch: PushBatch = {
+    db,
+    now,
+    credentials: () => key ??= keys(secret),
+    jwtCache: new Map(),
+    origin,
+    send,
+    counts,
+  };
   // Each queue can make progress even if another fails.
   const results = await Promise.allSettled([
     deliverQuestions(batch),
@@ -199,7 +216,7 @@ export async function deliverPush(
   return counts;
 }
 
-async function deliverQuestions({ db, now, credentials, origin, send, counts }: PushBatch) {
+async function deliverQuestions({ db, now, credentials, jwtCache, origin, send, counts }: PushBatch) {
   // Read the current snooze before limiting the batch. A shortened or cancelled
   // snooze then takes effect on the next run without rewriting retry times.
   const jobs = await db
@@ -247,7 +264,7 @@ async function deliverQuestions({ db, now, credentials, origin, send, counts }: 
       if (skipped) counts.skipped++;
       continue;
     }
-    const status = await transmit(target(job.endpoint), signingKeys, origin, send);
+    const status = await transmit(target(job.endpoint), signingKeys, origin, send, jwtCache);
     if (status === 404 || status === 410) {
       await db.delete(sub).where(own);
       counts.skipped++;
@@ -263,7 +280,7 @@ async function deliverQuestions({ db, now, credentials, origin, send, counts }: 
 }
 
 async function deliverNotices<T extends { job: { endpoint: string; attempts: number }; userId: string }>(
-  { db, now, credentials, origin, send, counts }: PushBatch,
+  { db, now, credentials, jwtCache, origin, send, counts }: PushBatch,
   queue: typeof schedulePush | typeof eventPush,
   pending: (db: TaskDatabase, now: number) => Promise<T[]>,
   claim: (db: TaskDatabase, notice: T, now: number) => Promise<SQL | undefined>,
@@ -278,7 +295,7 @@ async function deliverNotices<T extends { job: { endpoint: string; attempts: num
       counts.skipped++;
       continue;
     }
-    const status = await transmit(target(job.endpoint), signingKeys, origin, send);
+    const status = await transmit(target(job.endpoint), signingKeys, origin, send, jwtCache);
     if (status === 404 || status === 410) {
       await db.delete(sub).where(and(eq(sub.endpoint, job.endpoint), eq(sub.userId, userId)));
       counts.skipped++;

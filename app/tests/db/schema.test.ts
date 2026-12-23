@@ -2057,5 +2057,81 @@ test("D1 のバッチ化により主要読取・詳細・コンテキスト・�
   assert.ok(meter.stats().batches.length >= 3);
   // 1 enabled-IDs query + 1 preloaded histories query + 1 batch per due schedule (no per-schedule history read)
   assert.equal(meter.stats().calls, 2 + meter.stats().batches.length);
+
+  // 8. Single-SELECT authenticateBearer & authenticateOAuth, batched checkAlerts & maintainAttachments on D1
+  const { createHash } = await import("node:crypto");
+  const { authenticateBearer } = await import("../../src/server/tasks/identity.ts");
+  const { authenticateOAuth } = await import("../../src/server/oauth/grants.ts");
+  const { checkAlerts } = await import("../../src/server/alerts.ts");
+  const { maintainAttachments } = await import("../../src/server/attachments/storage.ts");
+
+  await run(
+    `INSERT OR IGNORE INTO legal_acceptance(user_id,kind,version,accepted_at)
+     SELECT 'u', kind, max(version), 1000 FROM legal_document GROUP BY kind`,
+  );
+  const bearerTok = "taka_" + "C".repeat(43);
+  const oauthTok = "taka_mcp_" + "D".repeat(43);
+  const futureMs = now.getTime() + 3_600_000;
+  await run(
+    "INSERT OR REPLACE INTO agent_credential(id,agent_id,token_hash,expires_at,created_at) VALUES ('perf-cred',?,?,?,?)",
+    worker.agentId,
+    createHash("sha256").update(bearerTok).digest("hex"),
+    futureMs,
+    now.getTime() - 1000,
+  );
+  await run(
+    "INSERT OR REPLACE INTO mcp_grant(id,agent_id,client_hash,client_name,access_hash,access_until,refresh_hash,expires_at) VALUES ('perf-grant',?,'c','cli',?,?,'rhash',?)",
+    worker.agentId,
+    createHash("sha256").update(oauthTok).digest("hex"),
+    futureMs,
+    futureMs,
+  );
+
+  meter.reset();
+  const bearerRes = await authenticateBearer(meter.db, `Bearer ${bearerTok}`, now);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(bearerRes.accepted, true);
+  if (bearerRes.accepted) await bearerRes.touchLastUsed?.();
+
+  meter.reset();
+  const bearerWarm = await authenticateBearer(meter.db, `Bearer ${bearerTok}`, new Date(now.getTime() + 30_000));
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(bearerWarm.accepted, true);
+  if (bearerWarm.accepted) assert.equal(bearerWarm.touchLastUsed, undefined);
+
+  meter.reset();
+  const oauthRes = await authenticateOAuth(meter.db, oauthTok, now);
+  assert.deepEqual(meter.stats(), { calls: 1, statements: 1, batches: [] });
+  assert.equal(oauthRes.accepted, true);
+  if (oauthRes.accepted) await oauthRes.touchLastUsed?.();
+
+  // checkAlerts(includeList=false) starts with 1 batch of 3 and skips the final list SELECT.
+  await checkAlerts(appDb, now.getTime(), false);
+  meter.reset();
+  const alertRes = await checkAlerts(meter.db, now.getTime() + 10, false);
+  assert.equal(alertRes.incidents.length, 0);
+  assert.deepEqual(meter.stats().batches, [3]);
+  const callsWithoutList = meter.stats().calls;
+  meter.reset();
+  await checkAlerts(meter.db, now.getTime() + 20, true);
+  assert.equal(meter.stats().calls, callsWithoutList + 1);
+
+  // maintainAttachments deletes multiple garbage keys in 1 batched D1 DELETE.
+  for (const key of ["garbage-1", "garbage-2", "garbage-3"]) {
+    await run("INSERT OR REPLACE INTO attachment_cleanup(object_key,due_at,staged) VALUES (?,0,0)", key);
+  }
+  const deletedKeys: string[] = [];
+  const fakeBucket = {
+    async put() {},
+    async get() { return null; },
+    async delete(key: string) { deletedKeys.push(key); },
+  };
+  meter.reset();
+  const sweepCounts = await maintainAttachments(meter.db, fakeBucket, now.getTime());
+  assert.equal(sweepCounts.removed, 3);
+  assert.equal(sweepCounts.failed, 0);
+  assert.equal(deletedKeys.length, 3);
+  // 1 lease-update + 1 single inArray delete + 1 select migrate + 1 remaining count = 4 calls (not 3 separate deletes).
+  assert.equal(meter.stats().calls, 4);
 });
 

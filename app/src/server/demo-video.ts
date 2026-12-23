@@ -11,6 +11,7 @@ export async function demoVideo(
 
   const headers = new Headers(asset.headers);
   headers.set("Accept-Ranges", "bytes");
+  headers.set("Cache-Control", "public, max-age=86400");
   const range = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get("range") ?? "");
   if (
     request.method !== "GET" ||

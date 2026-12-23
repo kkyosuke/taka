@@ -74,14 +74,18 @@ export function activeAgentCountSql(boardId: string): SQL<number> {
   )`;
 }
 
+export function boardPlanQuery(db: TaskDatabase, boardId: string) {
+  return db
+    .select({ planId: boardPlan.planId, tier: boardPlan.tier })
+    .from(boardPlan)
+    .where(eq(boardPlan.boardId, boardId));
+}
+
 export async function getBoardPlan(
   db: TaskDatabase,
   boardId: string,
 ): Promise<BoardPlan> {
-  const [row] = await db
-    .select({ planId: boardPlan.planId, tier: boardPlan.tier })
-    .from(boardPlan)
-    .where(eq(boardPlan.boardId, boardId));
+  const [row] = await boardPlanQuery(db, boardId);
   return resolveBoardPlan(row?.tier ?? row?.planId ?? "free");
 }
 

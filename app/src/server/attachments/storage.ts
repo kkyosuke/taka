@@ -65,12 +65,25 @@ export async function maintainAttachments(db: TaskDatabase, bucket: AttachmentBu
     .set({ staged: false, dueAt: now + retryMs })
     .where(inArray(queue.key, pending))
     .returning({ key: queue.key });
-  for (const { key } of garbage) {
-    try {
-      await removeObject(db, bucket, key);
-      counts.removed++;
-    } catch {
-      counts.failed++;
+  if (garbage.length) {
+    const deletedKeys: string[] = [];
+    const results = await Promise.allSettled(
+      garbage.map(async ({ key }) => {
+        await bucket.delete(key);
+        return key;
+      }),
+    );
+    for (const result of results) {
+      if (result.status === "fulfilled") deletedKeys.push(result.value);
+      else counts.failed++;
+    }
+    if (deletedKeys.length) {
+      try {
+        await db.delete(queue).where(and(inArray(queue.key, deletedKeys), eq(queue.staged, false)));
+        counts.removed += deletedKeys.length;
+      } catch {
+        counts.failed += deletedKeys.length;
+      }
     }
   }
   const due = and(isNull(files.objectKey), lte(files.migrateAfter, now));

@@ -10,7 +10,7 @@ import {
 } from "../db/schema/operations.ts";
 import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { scheduleEmail } from "../db/schema/schedule-email.ts";
-import { accepted } from "../legal.ts";
+import { acceptedQuery, isAccepted } from "../legal.ts";
 import { DAY } from "../schedules/clock.ts";
 import { channelEnabled, defaults } from "./preferences.ts";
 import { overdueOccurrences } from "./schedule-push.ts";
@@ -39,7 +39,6 @@ const maxAge = 23 * 60 * minute;
 // No task event is written when a scheduled run is left unclaimed. Discover
 // eligible slots independently of device registration, including on late ticks.
 async function enqueueOverdue(db: TaskDatabase, now: number) {
-  await db.delete(scheduleEmail).where(lte(scheduleEmail.dueAt, now - DAY));
   const slot = overdueOccurrences(db, now);
   const unseen = db.select({
     id: sql`lower(hex(randomblob(16)))`.as("id"),
@@ -58,7 +57,10 @@ async function enqueueOverdue(db: TaskDatabase, now: number) {
     ))
     .orderBy(asc(slot.scheduledAt), asc(slot.taskId))
     .limit(batchSize);
-  await db.insert(scheduleEmail).select(unseen).onConflictDoNothing();
+  await db.batch([
+    db.delete(scheduleEmail).where(lte(scheduleEmail.dueAt, now - DAY)),
+    db.insert(scheduleEmail).select(unseen).onConflictDoNothing(),
+  ]);
 }
 
 // Merge both queues in delivery order, sharing the five-email budget.
@@ -111,16 +113,21 @@ async function message(
       ? sql`"user"."emailVerified" = 1`
       : eq(user.emailVerified, true);
   if ("taskId" in job) {
-    if (!(await accepted(db, { userId }))) return;
     const slot = overdueOccurrences(db, now, job.taskId);
-    const recipients = db.select({ email: user.email, assignedToOwner: slot.assignedToOwner }).from(slot)
+    const recipients = db.select({
+      email: user.email,
+      assignedToOwner: sql<boolean>`${slot.assignedToOwner}`.mapWith(Boolean).as("assigned_to_owner"),
+    }).from(slot)
       .innerJoin(user, eq(user.id, slot.userId))
       .where(and(
         eq(slot.userId, userId), verified,
         channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt),
       ));
-    const [recipient] = await recipients;
-    if (!recipient) return;
+    const [consentRows, [recipient]] = await db.batch([
+      acceptedQuery(db, { userId }),
+      recipients,
+    ]);
+    if (!isAccepted(consentRows) || !recipient) return;
     const headline = recipient.assignedToOwner
       ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です"
       : subjects.schedule_overdue;
@@ -141,8 +148,6 @@ async function message(
       eq(user.id, userId), verified, isNull(userRestriction.userId),
       sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[job.topic])}) = 1`,
     ));
-  const [recipient] = await recipients;
-  if (!recipient) return;
   if (job.announcementId !== null) {
     const items = db
       .select()
@@ -154,8 +159,8 @@ async function message(
           channelEnabled(db, userId, "email", "all", announcement.publishedAt),
         ),
       );
-    const [item] = await items;
-    if (!item) return;
+    const [[recipient], [item]] = await db.batch([recipients, items]);
+    if (!recipient || !item) return;
     return notice(recipient.email, item.title + "\n\n" + item.body,
       sql`${exists(recipients)} AND ${exists(items)}`);
   } else {
@@ -174,8 +179,8 @@ async function message(
           channelEnabled(db, userId, "email", "all", taskEvent.occurredAt),
         ),
       );
-    const [source] = await sources;
-    if (!source) return;
+    const [[recipient], [source]] = await db.batch([recipients, sources]);
+    if (!recipient || !source) return;
     return notice(recipient.email, taskBody(source.id),
       sql`${exists(recipients)} AND ${exists(sources)}`);
   }
