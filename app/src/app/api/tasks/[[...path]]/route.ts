@@ -1,4 +1,4 @@
-import { getInstructions, updateInstructions, listInstructionHistory } from "@/server/tasks/instructions";
+import { getInstructions, listInstructionHistory, listInstructionSummary, updateInstructions } from "@/server/tasks/instructions";
 import { readSignal, sampleServer, signal } from "@/server/metrics";
 import { Diagnostic } from "@/server/diagnostics";
 import { getForecast } from "@/server/forecast";
@@ -132,9 +132,15 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (!actor.userId) forbidden();
       if (method === "GET") {
         const params = new URL(request.url).searchParams;
-        const scope = params.has("project_id") ? { project_id: params.get("project_id") } : {};
+        const projectScope = params.has("project_id") ? { project_id: params.get("project_id") } : {};
+        const scope = {
+          ...projectScope,
+          ...(params.has("hook") ? { hook: params.get("hook") } : {}),
+        };
         if (path.length === 1)
           return json({ boardId: actor.boardId, ...await getInstructions(db, actor, scope) });
+        if (path.length === 2 && action === "summary")
+          return json({ boardId: actor.boardId, ...await listInstructionSummary(db, actor, projectScope) });
         if (path.length === 2 && action === "history")
           return json(await listInstructionHistory(db, actor, { ...scope,
             ...(params.has("before_version") && { before_version: Number(params.get("before_version")) }),

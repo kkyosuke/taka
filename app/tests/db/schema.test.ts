@@ -1,4 +1,10 @@
-import { getInstructions, updateInstructions, listInstructionHistory } from "../../src/server/tasks/instructions.ts";
+import {
+  getInstructions,
+  listInstructionHistory,
+  listInstructionSummary,
+  resolveHookInstructions,
+  updateInstructions,
+} from "../../src/server/tasks/instructions.ts";
 import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
 import {
   accept,
@@ -52,7 +58,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "INSTRUCTION_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1739,7 +1745,7 @@ test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく
   const actor = {boardId:"b",agentId:"a"};
   const target = {project_id:"p"};
   assert.deepEqual(await getInstructions(store,actor,target),
-    {...target,version:0,instructions:"初期",board_instructions:"",can_update:false});
+    {...target,hook:"on_claim",version:0,instructions:"初期",board_instructions:"",can_update:false});
   assert.deepEqual((await listInstructionHistory(store,actor,target)).history,[]);
   const existing = {defaults:{instructions:"初期",agentId:"a"},instructionsVersion:0};
   await saveProject(store,owner,existing,"p");
@@ -1763,6 +1769,36 @@ test("D1 0052 は既存のプロジェクト指示を引き継ぎ、重複なく
     [2,null,"再編集"],[1,"作業AI","改訂"],
   ]);
   assert.equal((await getInstructions(store,owner,{project_id:"q"})).instructions,"");
+});
+
+test("D1 0058 は既存の指示を on_claim に引き継ぎ、Hook の制約・サマリー・自動同封を検証する", async () => {
+  const binding = await mf.getD1Database("INSTRUCTION_HOOK_UPGRADE");
+  await migrate(binding, 0, 57);
+  const exec = (statement: string) => binding.prepare(statement).run();
+  await exec("INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','hook@example.test',0,0)");
+  await exec("INSERT INTO board VALUES ('b','u',0)");
+  await exec("INSERT INTO agent(id,board_id,name,created_at,manage_instructions) VALUES ('a','b','作業AI',0,1)");
+  await exec(`INSERT INTO project(id,board_id,name,color,created_at,defaults)
+    VALUES ('p','b','制作','#112233',10,'{"instructions":"既存プロジェクト着手ルール","agentId":"a","icon":null}')`);
+  await exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at) VALUES ('b',1,NULL,NULL,'既存ボード全体ルール',100),('b',2,'p',NULL,'既存プロジェクト着手ルール',200)");
+  await migrate(binding, 58, Infinity);
+  const store = createAppDatabase(binding);
+  const owner = { boardId: "b", userId: "u" };
+  const actor = { boardId: "b", agentId: "a" };
+  const claim = await resolveHookInstructions(store, actor, "on_claim", { projectId: "p" });
+  assert.equal(claim?.board, "既存ボード全体ルール");
+  assert.equal(claim?.project, "既存プロジェクト着手ルール");
+  await updateInstructions(store, actor, { hook: "on_pick", version: 2, instructions: "優先度順に着手する" });
+  const summary = await listInstructionSummary(store, owner, { project_id: "p" });
+  assert.equal(summary.version, 3);
+  assert.equal(summary.hooks.find(h => h.hook === "on_claim")?.project_configured, true);
+  assert.equal(summary.hooks.find(h => h.hook === "on_pick")?.board_configured, true);
+  await assert.rejects(
+    exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at,hook) VALUES ('b',99,'p',NULL,'不正',300,'on_pick')"),
+  );
+  await assert.rejects(
+    exec("INSERT INTO instruction_revision(board_id,version,project_id,agent_id,instructions,created_at,hook) VALUES ('b',100,NULL,NULL,'不正',300,'bad_hook')"),
+  );
 });
 
 test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制約と3プラン変更を検証する", async () => {

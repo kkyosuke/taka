@@ -9,56 +9,100 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
   await page.emulateMedia({ reducedMotion: width === 320 ? "reduce" : "no-preference" });
   await login(page, "scope-load-" + width + "@example.test");
   await page.evaluate(dark => localStorage.setItem("taka.display.v1", JSON.stringify(
-    dark ? { theme:"dark", textSize:"largest" } : { theme:"light" })), width === 320);
+    dark ? { theme: "dark", textSize: "largest" } : { theme: "light" })), width === 320);
   expect((await page.request.post("/api/tasks/projects", {
-    headers: { origin: new URL(page.url()).origin }, data: { name:"読書アプリ", color:"#2555dd" },
+    headers: { origin: new URL(page.url()).origin }, data: { name: "読書アプリ", color: "#2555dd" },
   })).ok()).toBe(true);
-  const {boardId} = await (await page.request.get("/api/tasks/instructions")).json();
+  const { boardId } = await (await page.request.get("/api/tasks/instructions")).json();
   expect((await page.request.patch("/api/tasks/instructions", {
-    headers:{origin:new URL(page.url()).origin}, data:{boardId,version:0,instructions:"報告は日本語で。"},
+    headers: { origin: new URL(page.url()).origin }, data: { boardId, version: 0, instructions: "報告は日本語で。" },
   })).ok()).toBe(true);
   await page.goto("/app?scope-test#tasks");
   await page.locator("#profile").click();
-  await page.locator("#settings-menu").getByRole("link", { name:"AIへの指示" }).click();
+  await page.locator("#settings-menu").getByRole("link", { name: "AIへの指示" }).click();
   const rules = page.locator("#board-instructions");
-  const field = rules.getByRole("textbox");
   const scope = rules.getByRole("combobox");
+  const overviewConsult = rules.locator("[data-consult-overview]");
+  await expect(rules.locator('button[data-hook="on_claim"] .rules-hook-status')).toHaveText("設定あり");
+  await expect(rules.locator("[data-board-version]")).toHaveText("v1");
+
+  // 一覧画面での適用先切替エラー・不一致拒否・再取得
+  let releaseSummary!: () => void;
+  const summaryGate = new Promise<void>(resolve => { releaseSummary = resolve; });
+  let summaryReads = 0;
+  await page.route("**/api/tasks/instructions/summary?project_id=*", async route => {
+    if (++summaryReads === 2) {
+      const result = await route.fetch();
+      return route.fulfill({ json: { ...await result.json(), project_id: "other" } });
+    }
+    if (summaryReads > 2) return route.continue();
+    await summaryGate;
+    await route.fulfill({ status: 503, json: { error: "一時エラー" } });
+  });
+  try {
+    await scope.click();
+    await rules.getByRole("option", { name: "読書アプリ" }).click();
+    await expect(rules.locator("button.rules-hook-row")).toHaveCount(0);
+    await expect(rules.locator("[data-board-version]")).toBeEmpty();
+    await expect(scope).toBeDisabled();
+    await expect(overviewConsult).toBeDisabled();
+    await expect(rules.locator("[data-list-progress]")).toHaveText("指示を読み込んでいます", { timeout: 3000 });
+  } finally {
+    releaseSummary();
+  }
+  await expect(rules).toContainText("指示を取得できませんでした");
+  await rules.locator("[data-reload-summary]").click();
+  await expect.poll(() => summaryReads).toBe(2);
+  await expect(rules.locator("[data-reload-summary]")).toBeVisible({ timeout: 3000 });
+  await rules.locator("[data-reload-summary]").click();
+  await expect(rules.locator('button[data-hook="on_claim"] .rules-hook-status')).toHaveText("全体適用");
+  expect(summaryReads).toBe(3);
+
+  // ボード全体に戻して「タスクを始めるとき」詳細へ入り、詳細側の切替読み込み・履歴遅延耐性を検証
+  await scope.click();
+  await rules.getByRole("option", { name: "ボード全体" }).click();
+  await expect(rules.locator('button[data-hook="on_claim"] .rules-hook-status')).toHaveText("設定あり");
+  await rules.locator('button[data-hook="on_claim"]').click();
+
+  const field = rules.getByRole("textbox");
   const consult = rules.locator("[data-consult]");
   const history = rules.locator("[data-history]");
   await expect(field).toBeEnabled();
   await expect(field).not.toBeFocused();
   await field.tap();
   await expect(field).toBeFocused();
-  await expect(field).toHaveJSProperty("readOnly",true);
+  await expect(field).toHaveJSProperty("readOnly", true);
   await expect(rules.locator("[data-version]")).toHaveText("v1");
+
   let finishHistory!: () => void;
   const delayed = new Promise<void>(resolve => { finishHistory = resolve; });
   await page.route("**/api/tasks/instructions/history*", async route => {
     const result = await route.fetch();
     await delayed;
-    await route.fulfill({response:result});
-  }, {times:1});
+    await route.fulfill({ response: result });
+  }, { times: 1 });
   const started = page.waitForRequest(r => r.url().includes("instructions/history"));
   await history.click();
   await started;
   await page.keyboard.press("Escape");
+
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let reads = 0;
   await page.route("**/api/tasks/instructions?project_id=*", async route => {
     if (++reads === 2) {
       const result = await route.fetch();
-      return route.fulfill({json:{...await result.json(), project_id:"other", instructions:"別の指示"}});
+      return route.fulfill({ json: { ...await result.json(), project_id: "other", instructions: "別の指示" } });
     }
     if (reads > 2) return route.continue();
     await gate;
-    await route.fulfill({status:503, json:{error:"一時エラー"}});
+    await route.fulfill({ status: 503, json: { error: "一時エラー" } });
   });
   const pos = async () => Promise.all([field, consult].map(node => node.boundingBox()));
   const before = await pos();
   try {
     await scope.click();
-    await rules.getByRole("option", { name:"読書アプリ" }).click();
+    await rules.getByRole("option", { name: "読書アプリ" }).click();
     await expect(field).toBeDisabled();
     await expect(field).toHaveValue("");
     await expect(rules.locator("[data-version]")).toBeEmpty();
@@ -66,26 +110,28 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
     expect(await field.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("0");
     await capture(page, "switch-" + width);
     const status = rules.locator(".rules-editor [role=status]");
-    await expect(status).toHaveText("指示を読み込んでいます", {timeout:3000});
+    await expect(status).toHaveText("指示を読み込んでいます", { timeout: 3000 });
     await expect(status).toBeInViewport();
     expect(await status.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(width === 320 ? "none" : "rules-spin");
     expect(await pos()).toEqual(before);
     if (width === 390) {
-      await page.setViewportSize({width, height:520});
+      await page.setViewportSize({ width, height: 520 });
       const indicator = (await status.boundingBox())!;
       const editor = (await field.boundingBox())!;
       const orb = (await page.locator("nav .home-icon").boundingBox())!;
       expect(indicator.y).toBeGreaterThan(editor.y);
       expect(indicator.y + indicator.height).toBeLessThan(Math.min(orb.y, editor.y + editor.height));
       await capture(page, "switch-short");
-      await page.setViewportSize({width, height:844});
+      await page.setViewportSize({ width, height: 844 });
     }
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await expect(rules).toContainText("指示を取得できませんでした");
   await expect(field).toBeDisabled();
   await rules.locator("[data-reload]").click();
   await expect.poll(() => reads).toBe(2);
-  await expect(rules.locator("[data-reload]")).toBeVisible({timeout:3000});
+  await expect(rules.locator("[data-reload]")).toBeVisible({ timeout: 3000 });
   await expect(field).toHaveValue("");
   await rules.locator("[data-reload]").click();
   await expect(field).toBeEnabled();
@@ -103,6 +149,6 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
   await expect(rules.locator("[data-entries]")).toHaveText("変更履歴はありません。");
   await page.keyboard.press("Escape");
   await scope.click();
-  await rules.getByRole("option", {name:"ボード全体"}).click();
+  await rules.getByRole("option", { name: "ボード全体" }).click();
   await expect(field).toHaveValue("報告は日本語で。");
 });
