@@ -245,12 +245,19 @@ function showHayateThinking(answer, companion, action) {
 }
 
 // Keep the complete transcript on screen. Only the current card is interactive.
-function hayateChat(dialog, section, answer, companion) {
+function hayateChat(dialog, section, answer, companion, openContextModal) {
   const past = section.querySelector(".hayate-chat-history");
   const prompt = section.querySelector(".hayate-chat-prompt");
+  const contextStore = new Map();
   const photos = document.createElement("div");
   photos.className = "hayate-chat-images";
   prompt.after(photos);
+  section.addEventListener("click", event => {
+    const chip = event.target.closest("button.hayate-ctx-history[data-ctx-uid]");
+    if (!chip || !dialog.open) return;
+    const item = contextStore.get(chip.dataset.ctxUid);
+    if (item) openContextModal?.(item, chip);
+  });
   function showImages(urls) {
     for (const [i, url] of urls.entries()) {
       const image = document.createElement("img");
@@ -302,18 +309,19 @@ function hayateChat(dialog, section, answer, companion) {
   dialog.addEventListener("close", () => {
     changes.disconnect();
     reducedMotion.removeEventListener("change", stopMotion);
+    contextStore.clear();
     stopMotion();
   }, { once: true });
 
   let failedUpload = false;
   function discardPreview() {
-    if (!photos.childElementCount) return;
+    if (!photos.childElementCount && !prompt.querySelector(".hayate-ctx-history")) return;
     photos.replaceChildren();
     prompt.replaceChildren();
     failedUpload = true;
   }
 
-  function start(text, retry, urls) {
+  function start(text, retry, urls, sentContexts = []) {
     // An unsent turn never belongs in history, even if the draft has changed.
     retry ||= failedUpload;
     failedUpload = false;
@@ -322,7 +330,7 @@ function hayateChat(dialog, section, answer, companion) {
     if (prior && !retry) {
       const turn = document.createElement("div");
       turn.className = "hayate-chat-turn";
-      if (prompt.textContent) turn.append(prompt.cloneNode(true));
+      if (prompt.textContent || prompt.querySelector(".hayate-ctx-history")) turn.append(prompt.cloneNode(true));
       if (photos.childElementCount) turn.append(photos.cloneNode(true));
       const reply = answer.cloneNode(true);
       reply.className = "hayate-chat-reply";
@@ -346,12 +354,39 @@ function hayateChat(dialog, section, answer, companion) {
     }
     answer.replaceChildren();
     photos.replaceChildren();
-    setChatText(prompt, text);
+    prompt.replaceChildren();
+    if (sentContexts.length) {
+      const inline = document.createElement("span");
+      inline.className = "hayate-prompt-inline";
+      for (const ctx of sentContexts) {
+        const uid = crypto.randomUUID();
+        contextStore.set(uid, ctx);
+        inline.append(createHayateContextChip(ctx, { history: true, uid }));
+      }
+      if (text) {
+        const span = document.createElement("span");
+        span.className = "hayate-prompt-text";
+        setChatText(span, text);
+        inline.append(span);
+      }
+      prompt.append(inline);
+    } else {
+      setChatText(prompt, text);
+    }
     showImages(urls);
     delete section.dataset.editing;
     follow = true;
     if (!prior) play(enterHayateChat(dialog, section, sky, current));
-    else if (!retry) play(flyToHayateReply(section, sky, previous, prompt));
+    else if (!retry) {
+      const replyFlight = flyToHayateReply(section, sky, previous, prompt);
+      if (sentContexts.length && !reducedMotion.matches) {
+        prompt.animate([
+          { opacity: 0, transform: "translateY(16px) scale(.96)" },
+          { opacity: 1, transform: "none" },
+        ], { duration: 260, easing: "cubic-bezier(.22,1,.36,1)" });
+      }
+      play(replyFlight);
+    }
     prior = true;
     bottom();
   }
@@ -967,7 +1002,7 @@ function openHayate(orb = null, consultation = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。ファイル名や過去の画像は送りません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -984,7 +1019,7 @@ function openHayate(orb = null, consultation = null) {
     </div>
     <section hidden tabindex="0" aria-label="会話の履歴">
       <div class="hayate-chat-history"></div>
-      <p class="hayate-chat-prompt"></p>
+      <div class="hayate-chat-prompt"></div>
       <div class="hayate-current">
         <div class="reply-stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="hayate-answer" aria-live="polite"></div>
@@ -996,10 +1031,14 @@ function openHayate(orb = null, consultation = null) {
       <button type="button" class="hayate-attach-button" aria-label="ファイルを添付" title="ファイルを添付（PNG・JPEG）">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
-      <label class="ask-message">
+      <button type="button" class="hayate-context-button" aria-label="コンテキストを追加" aria-haspopup="dialog" aria-expanded="false" title="タスクやAIへの指示をコンテキストに追加（@）">
+        ${hayateContextIcons.at}
+      </button>
+      <div class="ask-message">
+        <div class="hayate-context-inline" role="list" aria-label="添付したコンテキスト" hidden></div>
         <textarea rows="2" maxlength="10000" aria-label="${companion.name}へのメッセージ"
           enterkeyhint="enter" autocomplete="off" placeholder="メッセージ"></textarea>
-      </label>
+      </div>
       ${projectChoiceMarkup("hayate")}
       <button type="submit" aria-label="質問する" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
@@ -1023,21 +1062,51 @@ function openHayate(orb = null, consultation = null) {
   form.addEventListener("focusin", () => { dialog.querySelector(".ask-data-info").open = false; });
   const projectContext = dialog.querySelector(".ask-project-context");
   let selectedProject;
-  function showProjects(data) {
-    if (!dialog.open || selectedProject || (board && data?.boardId !== board)) return;
-    projectPicker.update(data?.projects?.filter(project => !project.archivedAt));
-  }
   const submit = form.querySelector("button[type=submit]");
   const attachments = hayateAttachmentDraft(form);
   const section = dialog.querySelector("section");
   const answer = section.querySelector(".hayate-answer");
-  const chat = hayateChat(dialog, section, answer, companion);
-  if (orb) submit.setAttribute("aria-label", "送信");
-  submit.title = "送信（Ctrl / ⌘ + Enter）";
-  submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   const close = () => dialog.close();
   let flight = [];
   let returning = false;
+  let board = liveBoard.boardId();
+  function navigateFromContext(hash) {
+    if (!hash || !dialog.open) return;
+    if (!hasDraft()) {
+      close();
+      location.hash = hash;
+      return;
+    }
+    requestDismiss(() => {
+      close();
+      location.hash = hash;
+    });
+  }
+  const openContextModal = (item, originEl) => openHayateContextModal(dialog, item, {
+    boardId: board || liveBoard.boardId(),
+    originEl,
+    onNavigate: navigateFromContext,
+  });
+  const contexts = hayateContextDraft({
+    dialog,
+    form,
+    field,
+    getBoardId: () => board || liveBoard.boardId(),
+    getProjectId: () => selectedProject?.id ?? projectPicker.value()?.id ?? "",
+    getProjectName: () => selectedProject?.name ?? projectPicker.value()?.name ?? "",
+    onOpenModal: openContextModal,
+  });
+  function showProjects(data) {
+    if (!dialog.open) return;
+    if (!selectedProject && (!board || data?.boardId === board)) {
+      projectPicker.update(data?.projects?.filter(project => !project.archivedAt));
+    }
+    contexts.refreshBoard();
+  }
+  const chat = hayateChat(dialog, section, answer, companion, openContextModal);
+  if (orb) submit.setAttribute("aria-label", "送信");
+  submit.title = "送信（Ctrl / ⌘ + Enter）";
+  submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   function dismiss() {
     if (returning) return;
     if (!orb || reducedMotion.matches) return close();
@@ -1058,7 +1127,7 @@ function openHayate(orb = null, consultation = null) {
     }
     Promise.allSettled(flight.map(a => a.finished)).then(close);
   }
-  const hasDraft = () => !!field.value.trim() || attachments.hasDraft();
+  const hasDraft = () => !!field.value.trim() || attachments.hasDraft() || contexts.hasDraft();
   function requestDismiss(proceed = dismiss) {
     if (!dialog.open || returning || dialog.querySelector(".draft-discard[open]")) return;
     if (!hasDraft()) return proceed();
@@ -1067,6 +1136,10 @@ function openHayate(orb = null, consultation = null) {
   dialog.querySelector("header button").onclick = () => requestDismiss();
   dialog.oncancel = event => {
     event.preventDefault();
+    if (contexts.isPickerOpen()) {
+      contexts.closePicker(true);
+      return;
+    }
     requestDismiss();
   };
   enableVoice(field, form);
@@ -1074,7 +1147,7 @@ function openHayate(orb = null, consultation = null) {
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
-  bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing &&
+  bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing && !contexts.isPickerOpen() &&
     !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, [aria-expanded=true]") &&
     !document.querySelector("dialog[open]:not(.hayate-ask)"), settle => {
       if (hasDraft()) {
@@ -1112,9 +1185,11 @@ function openHayate(orb = null, consultation = null) {
   function syncSubmit() {
     fitMessage();
     field.setCustomValidity(attachments.warning());
-    submit.disabled = sending || attachments.busy() || field.readOnly || composing || (!field.value.trim() && !attachments.pending().length);
+    submit.disabled = sending || attachments.busy() || field.readOnly || composing ||
+      (!field.value.trim() && !attachments.pending().length && !contexts.pending().length);
   }
   form.addEventListener("hayate:attachments", syncSubmit);
+  form.addEventListener("hayate:contexts", syncSubmit);
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
         event.isComposing || composing || event.keyCode === 229) return;
@@ -1134,7 +1209,6 @@ function openHayate(orb = null, consultation = null) {
   let summary, focus;
   const history = [];
   const conversationId = crypto.randomUUID();
-  let board = liveBoard.boardId();
   let quick, feedback, reviews;
   // A dialog may open while the first board read is still pending.
   function bindBoard(data) {
@@ -1271,11 +1345,14 @@ function openHayate(orb = null, consultation = null) {
     const draft = field.value;
     const text = attachments.messageText();
     const selected = attachments.pending();
-    if (!text && !selected.length) return field.focus();
-    const retry = text === question;
-    question = text;
+    const selectedContexts = contexts.pending();
+    if (!text && !selected.length && !selectedContexts.length) return field.focus();
+    const turnKey = JSON.stringify([text, selectedContexts.map(hayateContextKey)]);
+    const retry = turnKey === question;
+    question = turnKey;
     const ticket = ++generation;
     field.blur();
+    contexts.closePicker(false);
     if (!selectedProject) {
       projectPicker.close();
       selectedProject = projectPicker.value();
@@ -1287,7 +1364,7 @@ function openHayate(orb = null, consultation = null) {
         projectContext.hidden = false;
       }
     }
-    chat.start(question, retry, selected.map(item => item.url));
+    chat.start(text, retry, selected.map(item => item.url), selectedContexts);
     if (!board && !liveBoard.boardId()) {
       answer.textContent = "ボードの読み込み後に送信できます。";
       await liveBoard.initialRead();
@@ -1311,9 +1388,11 @@ function openHayate(orb = null, consultation = null) {
     // The existing Send action is the only trigger; the server checks the current legal versions.
     sending = true;
     field.value = "";
+    const sentContexts = contexts.take();
     syncSubmit();
     showHayateThinking(answer, companion);
     attachments.lock(true);
+    contexts.lock(true);
     let preparing = true;
     try {
       const images = await attachments.message(selected);
@@ -1321,6 +1400,7 @@ function openHayate(orb = null, consultation = null) {
       preparing = false;
       const result = await liveBoard.api("ask", "POST", {
         ...(images.length ? { images } : {}),
+        ...(sentContexts.length ? { contexts: sentContexts.map(hayateContextRef) } : {}),
         question: text, consent: true, boardId: board, conversationId, companion: companion.id, summary, focus, screen,
         ...(selectedProject?.id ? { projectId: selectedProject.id } : {}),
         ...(history.length ? { history: history.map(t => ({ question: t.question, answer: t.answer.slice(0, 5000) })) } : {}),
@@ -1328,7 +1408,11 @@ function openHayate(orb = null, consultation = null) {
       if (!dialog.open || liveBoard.boardId() !== board) return;
       attachments.sent(selected, ticket === generation ? result.tool : undefined);
       if (ticket !== generation) return;
-      const turn = { question: text || "（画像のみ）", answer: "" };
+      const contextPrefix = sentContexts.length
+        ? `[参照コンテキスト: ${sentContexts.map(hayateContextSummaryLine).join(" / ")}]`
+        : "";
+      const historyQuestion = [contextPrefix, text].filter(Boolean).join("\n") || "（画像のみ）";
+      const turn = { question: historyQuestion, answer: "" };
       showResult(result, turn);
       if (result.memory) {
         summary = result.memory.summary;
@@ -1340,6 +1424,7 @@ function openHayate(orb = null, consultation = null) {
       chat.discardPreview();
       if (ticket === generation && dialog.open) {
         field.value = draft;
+        contexts.restore(sentContexts);
         syncSubmit();
         answer.textContent = preparing
           ? "画像を読み込めませんでした。選び直してください。"
@@ -1371,6 +1456,7 @@ function openHayate(orb = null, consultation = null) {
       }
     } finally {
       attachments.lock(false);
+      contexts.lock(false);
       sending = false;
       syncSubmit();
     }
@@ -1447,10 +1533,20 @@ function openHayate(orb = null, consultation = null) {
   if (snapshot) showProjects(snapshot);
   else void Promise.resolve(liveBoard.initialRead()).then(() => showProjects(liveBoard.overview())).catch(() => {});
   if (consultation) {
-    projectPicker.setValue(consultation.projectId);
-    form.querySelector("[data-project-choice] [role=combobox]").disabled = true;
-    field.value = consultation.draft;
+    projectPicker.setValue(consultation.projectId || "");
+    if (consultation.lockProject !== false) {
+      form.querySelector("[data-project-choice] [role=combobox]").disabled = true;
+    }
+    let firstChip = null;
+    for (const ctx of consultation.contexts || []) {
+      const chipEl = contexts.add(ctx, { silent: true });
+      if (!firstChip) firstChip = chipEl;
+    }
+    if (consultation.draft) field.value = consultation.draft;
     syncSubmit();
+    if (!orb && firstChip && consultation.sourceRect) {
+      flight = animateHayateContextFlight(dialog, firstChip, consultation.sourceRect);
+    }
   }
   if (orb) {
     flight = animateHayate(dialog, orb, false, origin);

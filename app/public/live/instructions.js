@@ -49,7 +49,7 @@ function mountInstructions(host, projects) {
         <div class="rules-top"><label for="rule-text" data-body-label>作業・報告のルール</label></div>
         <textarea id="rule-text" rows="6" readonly inputmode="none" aria-describedby="rule-sharing" placeholder="このタイミングに指示はありません"></textarea>
         <div class="rules-progress" data-detail-progress role="status"></div>
-        <div class="rules-meta"><small id="rule-sharing">接続したAIは該当タイミングの操作時にこの指示を自動で受け取ります。相談には本文を含めません。</small></div>
+        <div class="rules-meta"><small id="rule-sharing">接続したAIは該当タイミングの操作時にこの指示を自動で受け取ります。相談ボタンを押すとコンテキストブロックとして添付され、送信するまで通信しません。</small></div>
       </div>
       <div class="rules-trigger-box" data-trigger-box>
         <p class="rules-when" data-hook-when></p>
@@ -360,14 +360,15 @@ function mountInstructions(host, projects) {
     }
   }
 
-  function openConsultDialog({ projectId, draft, noteTarget }) {
+  function openConsultDialog({ projectId, contexts, sourceEl, noteTarget }) {
     if (!active() || busy || document.querySelector(".hayate-ask[open]")) return;
     if (projectId && !liveBoard.overview()?.projects?.some(p => p.id === projectId && !p.archivedAt)) {
       noteTarget.textContent = "適用先を確認できません。画面を開き直してください。";
       return;
     }
-    // The chat only receives the visible draft and the existing project selection.
-    openHayate(null, { projectId, draft });
+    const sourceRect = sourceEl?.getBoundingClientRect?.() ?? null;
+    // Open chat with a structured inline context block; never send until explicit submission.
+    openHayate(null, { projectId, contexts, sourceRect, lockProject: true });
   }
 
   scope.onchange = () => {
@@ -381,11 +382,18 @@ function mountInstructions(host, projects) {
   consultOverview.onclick = () => {
     if (!summary) return;
     const projectId = scope.value;
-    const label = projectId ? "選択中のプロジェクト" : "ボード全体";
+    const scopeName = projectId ? (scope.selectedOptions[0]?.textContent || "プロジェクト") : "ボード全体";
     openConsultDialog({
       projectId,
       noteTarget: listNote,
-      draft: `${label}の「AIへの指示」（v${summary.version}）のタイミング分けを見直したいです。変更はせず、まず相談に乗ってください。`,
+      sourceEl: consultOverview,
+      contexts: [{
+        kind: "instruction_overview",
+        projectId,
+        label: "AIへの指示（全体）",
+        scopeName,
+        version: summary.version,
+      }],
     });
   };
 
@@ -393,11 +401,21 @@ function mountInstructions(host, projects) {
     if (!current || !selectedHook) return;
     const meta = hookById.get(selectedHook);
     const projectId = effectiveProjectId(selectedHook);
-    const label = projectId ? "選択中のプロジェクト" : "ボード全体";
+    const scopeName = projectId ? (scope.selectedOptions[0]?.textContent || "プロジェクト") : "ボード全体";
     openConsultDialog({
       projectId,
       noteTarget: detailNote,
-      draft: `${label}の「AIへの指示：${meta.label}」（v${current.version}）を見直したいです。変更はせず、まず相談に乗ってください。`,
+      sourceEl: find(".rules-detail-head") || consult,
+      contexts: [{
+        kind: "instruction",
+        hook: selectedHook,
+        projectId,
+        label: meta.label,
+        scopeName,
+        version: current.version,
+        instructions: current.instructions,
+        ...(projectId ? { boardInstructions: current.board_instructions } : {}),
+      }],
     });
   };
 

@@ -451,7 +451,7 @@ test("ハヤテの指示にAIへの指示の6タイミングと閲覧・変更�
   const systemText = selectHayateTools().prefix.systemInstruction.parts[0].text;
   assert.match(systemText, /基本4枠は「タスクを選ぶとき」（ボード全体のみ）・「タスクを始めるとき」・「返信・引き継ぎで再開するとき」・「確認依頼・報告するとき」/);
   assert.match(systemText, /拡張2枠は「ざっくり依頼を振り分けるとき」（ボード全体のみ）・「タスクを完了したあと」/);
-  assert.match(systemText, /ハヤテは保存済みの指示本文を読めず直接変更もできないため/);
+  assert.match(systemText, /ハヤテはコンテキストで添付されていない保存済みの指示本文を自律的には読めず直接変更もできないため/);
   assert.match(systemText, /タスク提案や検索をせず文章で応え/);
   assert.doesNotMatch(systemText, /claim_task|get_instructions|update_instructions/);
 

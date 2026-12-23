@@ -184,8 +184,16 @@ async function openTask(row, origin) {
     const restoreToggle = same && matchMedia("(max-width: 800px)").matches &&
       ((active?.matches(workToggle) && active.matches(":focus-visible")) || (active === document.body && restoreWorkToggleFor === row.id));
     if (restoreWorkToggleFor === row.id) restoreWorkToggleFor = undefined;
+    const companionName = window.takaCompanion?.current?.name || "ハヤテ";
+    const consultAction = typeof openHayate === "function"
+      ? `<button type="button" class="w-consult" data-task-consult aria-haspopup="dialog" aria-label="${escapeHtml(companionName)}にこのタスクを相談" title="${escapeHtml(companionName)}に相談">${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span><span class="w-consult-prefix">${escapeHtml(companionName)}に</span>相談</span></button>`
+      : "";
+    const loadedBack = `<div class="w-context">
+      <button type="button" class="w-return icon-button" aria-label="${origin}に戻る" title="${origin}に戻る">${actionIcons.back}</button>
+      <span class="w-task-code task-number">${taskCode(row)}</span>${statusTag(row.k)}${consultAction}
+    </div>`;
     dialog.innerHTML = `<div class="w-max w-inner">
-      ${back}
+      ${loadedBack}
       ${titleBar(escapeHtml(task.title))}
       ${revisionHistory(task.events)}
       ${currentQuestion ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
@@ -224,6 +232,18 @@ async function openTask(row, origin) {
       </div>
       </div></div>
     </div>`;
+    const taskConsult = dialog.querySelector("[data-task-consult]");
+    if (taskConsult && typeof openHayate === "function" && typeof hayateContextFromTask === "function") {
+      taskConsult.onclick = () => {
+        const sourceRect = (dialog.querySelector("#w-title") || taskConsult).getBoundingClientRect();
+        openHayate(null, {
+          projectId: task.projectId || "",
+          lockProject: false,
+          contexts: [hayateContextFromTask({ ...task, number: row.number })],
+          sourceRect,
+        });
+      };
+    }
     const edit = dialog.querySelector("#edit-request");
     if (edit) edit.onclick = () => liveBoard.edit(task);
     bindDuplicateActions(task, row, origin);
