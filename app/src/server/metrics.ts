@@ -8,7 +8,8 @@ import { statsDay } from "./stats-day.ts";
 import { gatewayModel } from "./ai-usage.ts";
 const versions = {
   intake:gatewayModel+" / prompt 1 / schema 1", mcp:"tools 1", create:"rules 1", device:"rules 1",
-  ask:gatewayModel+" / prompt 6 / tools 5", intent:"AI 2", feedback:"votes 2"};
+  ask:gatewayModel+" / prompt 6 / tools 5", intent:"AI 2", feedback:"votes 2",
+  instruction_learning:gatewayModel+" / prompt 1 / schema 1"};
 type Channel = keyof typeof versions;
 type Usage = { input:number; output:number };
 type Sample = { channel:Channel; result:string; elapsed?:number; usage?:Usage };

@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { getInstructions, listInstructionHistory, resolveHookInstructions, updateInstructions, updateInstructionsBatch } from "@/server/tasks/instructions";
+import { runInstructionLearningOnComplete } from "@/server/tasks/instruction-learning";
 import { sampleServer } from "@/server/metrics";
-import { getAttachmentBucket } from "@/lib/runtime";
+import { getAttachmentBucket, hayateEnv } from "@/lib/runtime";
 import { Buffer } from "node:buffer";
 import { listAttachments, readAttachment, submitArtifact } from "@/server/attachments/service";
 import { proposeWork } from "@/server/tasks/collaboration";
@@ -111,7 +113,16 @@ async function respond(request: Request) {
       submitArtifact: (id, version, name, data) => submitArtifact(db, actor, id, version, name, data, getAttachmentBucket()),
       proposeFollowup: (id, input) => proposeFollowup(db, actor, id, input),
       write: (change, id) => writeTask(db, actor, change, id),
-      record: (id, action, body) => recordEvent(db, actor, id, action, body),
+      record: async (id, action, body) => {
+        const res = await recordEvent(db, actor, id, action, body);
+        if (action === "complete") {
+          const env = hayateEnv();
+          after(() => runInstructionLearningOnComplete(db, actor.boardId, id, env, {
+            observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
+          }));
+        }
+        return res;
+      },
       errorStatus: taskErrorStatus,
     });
   } catch (error) {

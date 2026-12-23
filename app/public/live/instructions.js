@@ -34,6 +34,19 @@ function mountInstructions(host, projects) {
       </div>
       <div role="status" data-list-note></div>
       <button type="button" data-reload-summary hidden>最新版を読み込む</button>
+      <section class="rules-learning" data-learning-panel aria-labelledby="rules-learning-heading">
+        <div class="rules-learning-head">
+          <h3 id="rules-learning-heading">修正依頼からの自動学習</h3>
+          <span class="rules-premium-badge">Premium</span>
+        </div>
+        <p class="rules-learning-desc">修正依頼があったタスクの完了時に、再発防止ルールを抽出してボード全体またはプロジェクトの適切なタイミングへ反映します。確認待ちや反映結果はお知らせに届きます。</p>
+        <fieldset class="rules-learning-modes" data-learning-modes>
+          <legend class="sr-only">修正依頼からの反映方法</legend>
+        </fieldset>
+        <p class="rules-learning-upsell" data-learning-upsell hidden>Premium プランで利用できます。<a href="#plan">プランを確認</a></p>
+        <p class="rules-learning-privacy" data-learning-privacy>「都度確認」または「自動反映」を選ぶと、修正依頼の返信本文と現在のAIへの指示を Gemini に送信します（月次の相棒 AI 枠を使用）。</p>
+        <p class="rules-learning-status" role="status" data-learning-status></p>
+      </section>
     </div>
     <div class="rules-detail-view" data-view="detail" hidden>
       <div class="rules-top rules-detail-nav">
@@ -83,6 +96,9 @@ function mountInstructions(host, projects) {
   const listNote = find("[data-list-note]");
   const reloadSummary = find("[data-reload-summary]");
   const consultOverview = find("[data-consult-overview]");
+  const learningModesEl = find("[data-learning-modes]");
+  const learningUpsell = find("[data-learning-upsell]");
+  const learningStatus = find("[data-learning-status]");
   const backButton = find("[data-back]");
   const hookTitle = find("[data-hook-title]");
   const boardOnlyNotice = find("[data-board-only]");
@@ -119,6 +135,30 @@ function mountInstructions(host, projects) {
   const companionName = window.takaCompanion.current.name;
   consultOverview.querySelector("span").textContent = companionName + "に相談";
   consult.querySelector("span").textContent = companionName + "に相談";
+
+  const learningModeList = window.instructionLearningModes || [
+    { id: "off", label: "反映しない", description: "タスク完了時に自動でルール案を抽出しません。" },
+    { id: "confirm", label: "都度確認", description: "修正依頼から抽出した修正方針をお知らせに出し、承認するとAIが最新のルールへ反映します。" },
+    { id: "auto", label: "自動反映", description: "修正依頼から抽出したルールを完了後に自動で反映し、お知らせで通知します。" },
+  ];
+  for (const item of learningModeList) {
+    const label = document.createElement("label");
+    label.className = "rules-learning-option";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "instruction-learning-mode";
+    radio.value = item.id;
+    radio.disabled = true;
+    const body = document.createElement("span");
+    body.className = "rules-learning-option-body";
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = item.label;
+    const descEl = document.createElement("small");
+    descEl.textContent = item.description;
+    body.append(titleEl, descEl);
+    label.append(radio, body);
+    learningModesEl.append(label);
+  }
 
   if (projects.length) {
     const group = document.createElement("optgroup");
@@ -267,7 +307,7 @@ function mountInstructions(host, projects) {
     before = undefined;
   }
 
-  async function loadSummary() {
+  async function loadSummary(initial = false) {
     const ticket = ++readSeq;
     const requestedScope = scope.value;
     closeHistory();
@@ -278,17 +318,21 @@ function mountInstructions(host, projects) {
     listNote.textContent = "";
     listProgress.textContent = "指示を読み込んでいます";
     refresh();
+    const learningDone = initial ? loadLearningSetting() : Promise.resolve();
     try {
       const query = requestedScope ? "?" + new URLSearchParams({ project_id: requestedScope }) : "";
       const result = await liveBoard.api("instructions/summary" + query);
       if (!active() || ticket !== readSeq) return;
       if (result.boardId !== boardId || (result.project_id ?? "") !== requestedScope)
         throw Error("指示の適用先が一致しません");
+      await learningDone;
+      if (!active() || ticket !== readSeq) return;
       summary = result;
       summaryScope = requestedScope;
       listNote.textContent = "";
       renderSummaryList();
     } catch {
+      await learningDone;
       if (!active() || ticket !== readSeq) return;
       listNote.textContent = "指示を取得できませんでした。";
     } finally {
@@ -448,6 +492,11 @@ function mountInstructions(host, projects) {
       if (before) query.set("before_version", before);
       const result = await liveBoard.api("instructions/history?" + query);
       if (!active() || ticket !== historySeq) return;
+      const sourceLabels = {
+        learning_auto: "相棒AI（自動反映）",
+        learning_confirm: "自分（ルール案から反映）",
+        learning_revert: "自分（自動反映を取消）",
+      };
       for (const item of result.history) {
         const entry = document.createElement("details");
         const summaryEl = document.createElement("summary");
@@ -457,7 +506,7 @@ function mountInstructions(host, projects) {
         const badge = document.createElement("b");
         badge.textContent = "v" + item.version;
         const by = document.createElement("span");
-        by.textContent = item.updated_by ?? "自分";
+        by.textContent = sourceLabels[item.source] || item.updated_by || "自分";
         const time = document.createElement("time");
         time.dateTime = item.updated_at;
         time.textContent = date;
@@ -482,6 +531,69 @@ function mountInstructions(host, projects) {
     }
   }
 
+  let learningState;
+  let learningBusy = false;
+  let learningSeq = 0;
+
+  function renderLearningState() {
+    const radios = [...learningModesEl.querySelectorAll('input[type="radio"]')];
+    const currentMode = learningState?.effectiveMode || "off";
+    const eligible = Boolean(learningState?.eligible);
+    for (const radio of radios) {
+      radio.checked = radio.value === currentMode;
+      radio.disabled = !learningState || learningBusy || (!eligible && radio.value !== "off");
+    }
+    learningUpsell.hidden = !learningState || eligible;
+  }
+
+  async function loadLearningSetting() {
+    const ticket = ++learningSeq;
+    learningBusy = true;
+    renderLearningState();
+    try {
+      const result = await liveBoard.api("instructions/learning");
+      if (!active() || ticket !== learningSeq) return;
+      if (result.boardId !== boardId) return;
+      learningState = result;
+      learningStatus.textContent = "";
+    } catch {
+      if (!active() || ticket !== learningSeq) return;
+      learningState = undefined;
+      learningStatus.textContent = "自動学習の設定を取得できませんでした。";
+    } finally {
+      if (ticket === learningSeq) {
+        learningBusy = false;
+        renderLearningState();
+      }
+    }
+  }
+
+  learningModesEl.onchange = async (event) => {
+    const radio = event.target.closest('input[type="radio"]');
+    if (!radio || !learningState || learningBusy) return;
+    const nextMode = radio.value;
+    if (nextMode === learningState.effectiveMode && nextMode === learningState.mode) return;
+    learningBusy = true;
+    learningStatus.textContent = "保存しています…";
+    renderLearningState();
+    try {
+      const saved = await liveBoard.api("instructions/learning", "PATCH", {
+        boardId,
+        mode: nextMode,
+      });
+      if (!active() || saved.boardId !== boardId) return;
+      learningState = saved;
+      const matched = learningModeList.find(item => item.id === saved.effectiveMode);
+      learningStatus.textContent = matched ? `「${matched.label}」に保存しました。` : "設定を保存しました。";
+    } catch (error) {
+      if (!active()) return;
+      learningStatus.textContent = error?.message || "設定を保存できませんでした。";
+    } finally {
+      learningBusy = false;
+      renderLearningState();
+    }
+  };
+
   find("[data-close]").onclick = closeHistory;
   history.onclose = () => { if (!history.open) closeHistory(); };
   more.onclick = () => void readHistory();
@@ -495,5 +607,5 @@ function mountInstructions(host, projects) {
     void readHistory();
   };
 
-  void loadSummary();
+  void loadSummary(true);
 }

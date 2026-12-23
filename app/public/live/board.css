@@ -2424,15 +2424,19 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     color:#087359; background:#d4f5ea;
   }
   #page-notices #todo-notices .stalled { color:#985200; background:#ffefd6; }
+  #page-notices #todo-notices .learning { color:#5b21b6; background:#ede9fe; }
+  #page-notices #todo-notices .learning-applied { color:#1d4ed8; background:#dbeafe; }
   body:has(#mobile-sky[data-light=night]) #page-notices .notice-kind.ready { color:#82e1c1; background:#124c4c; }
   body:has(#mobile-sky[data-light=night]) #page-notices .notice-kind.stalled { color:#ffd394; background:#503c2a; }
-  #page-notices #todo-notices li button {
+  body:has(#mobile-sky[data-light=night]) #page-notices .notice-kind.learning { color:#ddd6fe; background:#3b2768; }
+  body:has(#mobile-sky[data-light=night]) #page-notices .notice-kind.learning-applied { color:#bfdbfe; background:#1e3a6d; }
+  #page-notices #todo-notices li > button:not(.notice-inline-action) {
     grid-area:1 / 3 / 3; padding:0; width:44px; display:grid; place-items:center;
     color:var(--accent,#2449b6); background:var(--header-shortcut-tint,#edf4ff); border-radius:14px;
   }
   #page-notices #todo-notices ul { margin:0; }
-  #page-notices #todo-notices li button svg { display:block; width:22px; height:22px; }
-  #page-notices #todo-notices li button span { display:none; }
+  #page-notices #todo-notices li > button:not(.notice-inline-action) svg { display:block; width:22px; height:22px; }
+  #page-notices #todo-notices li > button:not(.notice-inline-action) span { display:none; }
   #page-notices #todo-notices {
     background: white;
     padding: 2px 14px;
@@ -2904,6 +2908,272 @@ dialog.draft-discard,dialog.hayate-duplicate {
     flex-basis: 100%;
   }
   #w02 .owner-complete-form .owner-complete-submit {
+    width: 100%;
+  }
+}
+
+#todo-notices .notice-inline-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 2px 12px;
+  margin-inline-start: 4px;
+  border: 1px solid var(--edge, #c5d6f3);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--accent, #1d4ed8);
+  font-size: 12.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+dialog.instruction-learning-dialog {
+  width: min(560px, calc(100% - 24px));
+  max-height: 86dvh;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  padding: 18px 20px 18px;
+  border: 1px solid var(--edge, #d4e2f8);
+  border-radius: 22px;
+  background: var(--surface, #fff);
+  color: var(--bright, #142949);
+  box-shadow: 0 18px 60px #07123038;
+}
+dialog.instruction-learning-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.instruction-learning-dialog::backdrop {
+  background: #05153188;
+  backdrop-filter: blur(5px);
+}
+.instruction-learning-dialog .learning-dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.instruction-learning-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.instruction-learning-dialog .learning-dialog-close {
+  min-width: 44px;
+  min-height: 44px;
+  margin-right: -8px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--soft, #506586);
+}
+.instruction-learning-dialog .learning-dialog-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.instruction-learning-dialog .learning-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding-right: 2px;
+}
+.instruction-learning-dialog .learning-dialog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.instruction-learning-dialog .learning-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--header-shortcut-tint, #edf3ff);
+  color: var(--accent, #174fc1);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.instruction-learning-dialog .learning-dialog-source,
+.instruction-learning-dialog .learning-dialog-loading {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--soft, #506586);
+  overflow-wrap: anywhere;
+}
+.instruction-learning-dialog .learning-dialog-section {
+  display: grid;
+  gap: 6px;
+}
+.instruction-learning-dialog .learning-dialog-section strong,
+.instruction-learning-dialog .learning-dialog-field-head label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--bright, #142949);
+}
+.instruction-learning-dialog .learning-dialog-section p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.instruction-learning-dialog .learning-dialog-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.instruction-learning-dialog .learning-dialog-field-head small {
+  font-size: 12px;
+  color: var(--soft, #506586);
+  font-variant-numeric: tabular-nums;
+}
+.instruction-learning-dialog .learning-diff-box {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--field, #f2f6fc);
+  color: var(--bright, #142949);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
+.instruction-learning-dialog textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge, #c8d7f0);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--bright, #142949);
+  font: inherit;
+  font-size: max(16px, calc(15px * var(--taka-text-scale, 1)));
+  line-height: 1.6;
+  resize: vertical;
+}
+.instruction-learning-dialog .learning-dialog-warn {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.instruction-learning-dialog .learning-dialog-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--soft, #506586);
+  overflow-wrap: anywhere;
+}
+.instruction-learning-dialog .learning-dialog-progress {
+  flex: none;
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--accent, #174fc1);
+  overflow-wrap: anywhere;
+}
+.instruction-learning-dialog .learning-dialog-error {
+  flex: none;
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+.instruction-learning-dialog .learning-dialog-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge, #e3ecfa);
+}
+.instruction-learning-dialog .learning-dialog-actions button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.instruction-learning-dialog .learning-btn-primary {
+  background: #204bc4;
+  color: #fff;
+}
+.instruction-learning-dialog .learning-btn-secondary {
+  background: var(--header-shortcut-tint, #edf3ff);
+  color: var(--accent, #174fc1);
+}
+.instruction-learning-dialog .learning-btn-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.instruction-learning-dialog .learning-btn-ghost {
+  background: transparent;
+  color: var(--soft, #506586);
+}
+.instruction-learning-dialog button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog {
+  background: #13223b;
+  color: #eef4ff;
+  border-color: #2f466d;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-diff-box,
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog textarea {
+  background: #0d182b;
+  color: #eef4ff;
+  border-color: #324b75;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-hint {
+  color: #b8cbe8;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-progress {
+  color: #93c5fd;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-error {
+  color: #fca5a5;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-btn-danger {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .learning-dialog-actions {
+  border-top-color: #263b5e;
+}
+@media (max-width: 520px) {
+  dialog.instruction-learning-dialog {
+    padding: 16px;
+  }
+  .instruction-learning-dialog .learning-dialog-actions {
+    flex-direction: column;
+  }
+  .instruction-learning-dialog .learning-dialog-actions button {
     width: 100%;
   }
 }

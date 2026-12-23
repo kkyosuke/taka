@@ -54,7 +54,11 @@ export function workerAdvisor(
 const maxResponseBytes = 16_384;
 const token = /^[A-Za-z0-9._~-]{16,512}$/;
 
-export async function boundedJson(response: Response, oversized?: () => void): Promise<unknown> {
+export async function boundedJson(
+  response: Response,
+  oversized?: () => void,
+  maxBytes = maxResponseBytes,
+): Promise<unknown> {
   if (!response.ok || !response.body) {
     void response.body?.cancel().catch(() => undefined);
     return undefined;
@@ -68,7 +72,7 @@ export async function boundedJson(response: Response, oversized?: () => void): P
       const { done, value } = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       length += value.byteLength;
-      if (length > maxResponseBytes) { oversized?.(); return undefined; }
+      if (length > maxBytes) { oversized?.(); return undefined; }
       text += decoder.decode(value, { stream: true });
     }
   } finally {

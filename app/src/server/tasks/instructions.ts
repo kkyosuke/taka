@@ -13,6 +13,7 @@ import {
   instructionHookMeta,
   type AppliedInstructions,
 } from "@taka/mcp/instruction-hooks";
+import type { InstructionRevisionSource } from "../../shared/instruction-learning.ts";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { instructionEntry as revision, instructionRevision as log } from "../db/schema/instructions.ts";
@@ -64,6 +65,7 @@ function appendRevision(
   condition: SQL,
   hook: InstructionHook = defaultInstructionHook,
   extra: string | null = null,
+  source: InstructionRevisionSource = "manual",
 ) {
   return db.insert(log).select(db.select({
     boardId: board.id,
@@ -74,14 +76,21 @@ function appendRevision(
     createdAt: sql<Date>`${Date.now()}`.as("created_at"),
     hook: sql<string>`${hook}`.as("hook"),
     extraHooks: sql<string | null>`${extra}`.as("extra_hooks"),
+    source: sql<string>`${source}`.as("source"),
   }).from(board).where(and(eq(board.id, actor.boardId), condition)))
     .returning({ version: log.version });
 }
 
 // Run immediately after a guarded project write in the same SQLite / D1 batch.
 // A rejected write must not create a history row, even if the text matches.
-export function recordProjectInstructions(db: TaskDatabase, actor: Actor, projectId: string, instructions: string) {
-  return appendRevision(db, actor, projectId, instructions, sql`changes() = 1`, "on_claim");
+export function recordProjectInstructions(
+  db: TaskDatabase,
+  actor: Actor,
+  projectId: string,
+  instructions: string,
+  source: InstructionRevisionSource = "manual",
+) {
+  return appendRevision(db, actor, projectId, instructions, sql`changes() = 1`, "on_claim", null, source);
 }
 
 function access(db: TaskDatabase, actor: Actor, projectId?: string) {
@@ -256,7 +265,12 @@ export async function resolveHookInstructions(
   };
 }
 
-export async function updateInstructions(db: TaskDatabase, actor: Actor, input: Input) {
+export async function updateInstructions(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  source: InstructionRevisionSource = "manual",
+) {
   const parsed = instructionChange.safeParse(input);
   if (!parsed.success) bad();
   const { project_id, version, instructions, hook = defaultInstructionHook } = parsed.data;
@@ -271,12 +285,12 @@ export async function updateInstructions(db: TaskDatabase, actor: Actor, input: 
     }).where(and(eq(project.boardId, actor.boardId), eq(project.id, project_id),
       exists(db.select({ id: board.id }).from(board).where(guard)),
       sql`${projectInstructionText} <> ${instructions}`));
-    const [, [result]] = await db.batch([edit, recordProjectInstructions(db, actor, project_id, instructions)]);
+    const [, [result]] = await db.batch([edit, recordProjectInstructions(db, actor, project_id, instructions, source)]);
     saved = result;
   } else {
     const latest = currentText(db, actor.boardId, project_id, hook);
     [saved] = await appendRevision(db, actor, project_id ?? null, instructions,
-      and(guard, sql`coalesce((${latest}), '') <> ${instructions}`)!, hook);
+      and(guard, sql`coalesce((${latest}), '') <> ${instructions}`)!, hook, null, source);
   }
   if (saved) return { ...saved, hook, changed: true };
   const current = await getInstructions(db, actor, { project_id, hook });
@@ -342,7 +356,10 @@ export async function listInstructionHistory(db: TaskDatabase, actor: Actor, inp
     db.select({
       version: revision.version, instructions: revision.instructions,
       updated_at: revision.createdAt, updated_by: agent.name,
-    }).from(revision).innerJoin(board, eq(board.id, revision.boardId))
+      source: log.source,
+    }).from(revision)
+      .innerJoin(board, eq(board.id, revision.boardId))
+      .innerJoin(log, and(eq(log.boardId, revision.boardId), eq(log.version, revision.version)))
       .leftJoin(agent, and(eq(agent.id, revision.agentId), eq(agent.boardId, revision.boardId)))
       .where(and(allowed, validProject, scope(actor.boardId, project_id, hook),
         before_version ? lt(revision.version, before_version) : undefined))
