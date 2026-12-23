@@ -172,7 +172,7 @@
 #board-instructions .rules-inherited[open] summary::after {
   transform:rotate(225deg); margin:4px 3px 0 0;
 }
-#board-instructions .rules-inherited p {
+#board-instructions .rules-inherited [data-inherited-text] {
   margin:0 0 12px; padding-top:8px; border-top:1px solid var(--rule-edge);
   font-size:calc(14px * var(--taka-text-scale,1)); line-height:1.6;
   color:var(--rule-muted); white-space:pre-wrap; overflow-wrap:anywhere;
@@ -255,3 +255,43 @@
     gap:8px;
   }
 }
+
+#board-instructions .rules-jiku {
+  grid-area:2 / 1;
+  min-width:0;
+  margin:10px 0 8px;
+  font-size:calc(16px * var(--taka-text-scale,1));
+}
+#board-instructions .task-message { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
+#board-instructions .rules-editor [hidden] { display:none; }
+#board-instructions .instruction-document {
+  white-space:normal; color:var(--rule-ink); line-height:1.55;
+  font-size:calc(15px * var(--taka-text-scale,1));
+  padding:14px; background:var(--field,#f2f6fc); border-radius:14px;
+}
+#board-instructions .instruction-document :is(h3,h4,h5) {
+  color:inherit; margin:0; line-height:1.4; font-weight:700;
+  font-size:1em; white-space:pre-wrap;
+}
+#board-instructions .instruction-document h3 { font-size:1.18em; }
+#board-instructions .instruction-document h4 {
+  border-top:1px solid var(--rule-edge); margin-top:12px; padding-top:12px;
+}
+#board-instructions .instruction-document > .instruction-key {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; margin-bottom:4px;
+  font-size:.83em; font-weight:600; color:var(--rule-muted);
+}
+#board-instructions .instruction-document .instruction-key strong {
+  color:var(--rule-link); letter-spacing:.06em;
+}
+#board-instructions .instruction-case { margin-top:10px; }
+#board-instructions .instruction-case h5 {
+  padding-inline-start:9px; border-inline-start:3px solid var(--rule-link);
+}
+#board-instructions .instruction-document dl {
+  display:grid; grid-template-columns: minmax(0,4em) minmax(0,1fr);
+  margin:10px 0 0; gap:8px; align-items:baseline;
+}
+#board-instructions .instruction-document dt { color:var(--rule-muted); font-weight:600; font-size:.9em; }
+#board-instructions .instruction-document dd { margin:0; white-space:pre-wrap; }
+#board-instructions .instruction-document ul { padding-left:1.2em; margin:0; }

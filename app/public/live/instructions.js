@@ -46,14 +46,15 @@ function mountInstructions(host, projects) {
       </div>
       <p class="rules-board-only" data-board-only hidden>このタイミングはプロジェクト確定前に発火するため、ボード全体のルールのみ設定できます。</p>
       <div class="rules-editor">
-        <div class="rules-top"><label for="rule-text" data-body-label>作業・報告のルール</label></div>
+        <div class="rules-top"><label id="rule-label" for="rule-text" data-body-label>作業・報告のルール</label></div>
+        <div class="task-message rules-jiku" hidden tabindex="0" role="region" aria-labelledby="rule-label" aria-describedby="rule-sharing"></div>
         <textarea id="rule-text" rows="6" readonly inputmode="none" aria-describedby="rule-sharing" placeholder="このタイミングに指示はありません"></textarea>
         <div class="rules-progress" data-detail-progress role="status"></div>
         <span id="rule-sharing" hidden>対象のAIと共有する指示です。</span>
       </div>
       <details class="rules-inherited" data-inherited hidden>
         <summary>一緒に送信されるボード全体のルール</summary>
-        <p data-inherited-text></p>
+        <div data-inherited-text></div>
       </details>
       <div class="rules-actions">
         <button type="button" data-consult aria-haspopup="dialog">
@@ -87,6 +88,22 @@ function mountInstructions(host, projects) {
   const boardOnlyNotice = find("[data-board-only]");
   const bodyLabel = find("[data-body-label]");
   const field = find("textarea");
+  const preview = find(".rules-jiku");
+
+  // Leave plain or incomplete documents in their original text representation.
+  async function instructionMarkup(text) {
+    if (!text) return null;
+    try {
+      const { renderInstructionDocument } = await import("/live/task-message.bundle.js");
+      const html = await renderInstructionDocument(text);
+      if (!html) return null;
+      const template = document.createElement("template");
+      template.innerHTML = withMessageLinkIcons(html);
+      return template.content.querySelector(".instruction-document") ? template.content : null;
+    } catch {
+      return null;
+    }
+  }
   const detailProgress = find("[data-detail-progress]");
   const detailNote = find("[data-detail-note]");
   const detailVersion = find("[data-version]");
@@ -289,7 +306,10 @@ function mountInstructions(host, projects) {
     closeHistory();
     busy = true;
     current = undefined;
+    field.hidden = false;
     field.value = "";
+    preview.hidden = true;
+    preview.replaceChildren();
     inherited.hidden = true;
     inherited.open = false;
     inheritedText.textContent = "";
@@ -304,12 +324,22 @@ function mountInstructions(host, projects) {
           result.hook !== hookId ||
           (result.project_id ?? "") !== expectedProjectId)
         throw Error("指示の適用先が一致しません");
+      const [body, common] = await Promise.all([
+        instructionMarkup(result.instructions), instructionMarkup(result.board_instructions),
+      ]);
+      if (!active() || ticket !== readSeq) return;
       current = result;
+      if (body) {
+        preview.replaceChildren(body);
+        preview.hidden = false;
+        field.hidden = true;
+      }
       field.value = current.instructions;
       detailNote.textContent = "";
       if (expectedProjectId) {
         inherited.hidden = false;
-        inheritedText.textContent = current.board_instructions || "（ボード全体の指示はありません）";
+        inheritedText.classList.toggle("task-message", !!common);
+        inheritedText.replaceChildren(common || current.board_instructions || "（ボード全体の指示はありません）");
       }
     } catch {
       if (!active() || ticket !== readSeq) return;
@@ -433,8 +463,11 @@ function mountInstructions(host, projects) {
         time.textContent = date;
         summaryEl.append(badge, by, time);
         entry.open = !entries.childElementCount;
-        const text = document.createElement("p");
-        text.textContent = item.instructions || "（指示なし）";
+        const markup = await instructionMarkup(item.instructions);
+        if (!active() || ticket !== historySeq) return;
+        const text = document.createElement(markup ? "div" : "p");
+        if (markup) text.className = "task-message";
+        text.append(markup || item.instructions || "（指示なし）");
         entry.append(summaryEl, text);
         entries.append(entry);
       }
