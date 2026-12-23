@@ -89,7 +89,8 @@ for (const coast of [false, true]) {
     await ask("週末のイベントのお知らせ");
     await seedDisplay(page, { companion: id, theme: "light" });
     await page.goto("/app?flight#tasks");
-    await expect(page.locator("#board .board-load")).toHaveCount(0);
+    await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
+    await expect(page.locator("#list .board-load")).toHaveCount(0);
     const orb = page.locator("nav .home-icon");
     const layers = () => orb.evaluate(el => ["::before", "::after"].map(p => getComputedStyle(el, p).backgroundImage));
     const before = await layers();

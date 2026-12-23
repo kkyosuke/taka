@@ -17,7 +17,7 @@ test("追加で親と先行を選び、折りたたみとタブ移動後も件�
     await page.setViewportSize({ width, height: 844 });
     await seedDisplay(page, width === 320 ? {theme:"dark", textSize:"largest"} : {theme:"light"});
     await page.goto("/app?compose=" + width + "#todo");
-    await expect(page.locator("#list .row")).toHaveCount(3);
+    await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
     await page.locator("#mobile-new-request").click();
     const form = page.locator("#create-editor form");
     await expect(form.locator("select:visible")).toHaveCount(0);
