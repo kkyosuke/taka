@@ -393,7 +393,6 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .detail-action-card :is(.detail-utility-head,.task-buttons,.work-buttons) :is(button,.attachment-choose,.detail-utility-icon) {
         background:transparent;
       }
-      & .detail-action-card .attachment-rules summary { color:var(--soft); }
       & .detail-action-card .work-status[data-paused] { color:#ffcc90; }
       & :is(.assignment-button,.detail-utility-action,.detail-utility-icon,
             .detail-question-jump,.task-buttons button:not([data-command="cancel"]),.wait-label) {
