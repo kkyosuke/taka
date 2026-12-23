@@ -54,6 +54,7 @@ function fakeAskEnv(answer = "はい、確認しました。", fail = false) {
     TAKA_STAGE: "dev",
     GEMINI_API_KEY: "test-key",
     INTAKE_GATEWAY: "taka-intake-dev",
+    AI_LIMIT: { limit: async () => ({ success: true }) },
     AI: {
       gateway: () => ({
         run: async () => {

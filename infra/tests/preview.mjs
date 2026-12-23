@@ -50,11 +50,17 @@ const server = createServer((req, res) => {
   );
 });
 async function pulumi(...args) {
+  let output = "";
   const child = spawn("pulumi", [...args, "--non-interactive"], {
-    stdio: "inherit",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+    process.stdout.write(chunk);
   });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
+  return output;
 }
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -70,8 +76,14 @@ try {
     );
     process.env.STRIPE_SECRET_KEY =
       (stack === "prd" ? "sk_" + "live_" : "sk_" + "test_") + "0".repeat(24);
-    await pulumi("preview", "--stack", stack, "--config-file", config);
+    const preview = await pulumi("preview", "--stack", stack, "--config-file", config);
     assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
+    if (stack === "dev") {
+      assert.match(preview, /ZeroTrustAccessPolicy\s+dev-public-access-policy/);
+      assert.match(preview, /ZeroTrustAccessApplication\s+dev-public-access-app/);
+    } else {
+      assert.doesNotMatch(preview, /ZeroTrustAccess/);
+    }
   }
 } finally {
   server.close();

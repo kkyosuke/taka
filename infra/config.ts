@@ -1,7 +1,62 @@
-import { isIP } from "node:net";
-
 const domain =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+// Paths that bypass Cloudflare Access on dev so daily app use, auth (still gated
+// by TAKA_SIGNUP_POLICY), MCP/OAuth, PWA assets, and internal probes work without
+// an Access prompt, while unauthenticated public pages (/, /site/*, /terms,
+// /privacy, /demo, /demo/preview.html, /demo.mp4, /recordings/*, /robots.txt,
+// /sitemap.xml, /.well-known/openai-apps-challenge) remain behind Access.
+// Cloudflare Access allows at most 25 destination overrides per hostname.
+export const devAccessPublicPaths = [
+  "/app",
+  "/_admin",
+  "/_admin/*",
+  "/account",
+  "/account/*",
+  "/consent",
+  "/login",
+  "/register",
+  "/oauth/*",
+  "/api/*",
+  "/mcp",
+  "/.well-known/oauth-*",
+  "/_next/*",
+  "/live/*",
+  "/demo/app.js",
+  "/demo/headermetrics.css",
+  "/demo/admin/*",
+  "/brand/*",
+  "/taka.webmanifest",
+  "/push-sw.js",
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+] as const;
+
+export type RateLimitRule = {
+  name: string;
+  namespace_id: string;
+  simple: { limit: number; period: number };
+};
+
+// Workers Rate Limiting namespaces are account-scoped; offset dev by +100 so
+// dev traffic never consumes prd counters while enforcing identical quotas.
+export function rateLimitBindings(
+  rules: RateLimitRule[],
+  stack: "dev" | "prd",
+) {
+  const offset = stack === "dev" ? 100 : 0;
+  return rules.map((rule) => {
+    const base = Number(rule.namespace_id);
+    if (!Number.isSafeInteger(base) || base <= 0)
+      throw Error("Invalid ratelimit namespace_id");
+    return {
+      type: "ratelimit" as const,
+      name: rule.name,
+      namespaceId: String(base + offset),
+      simple: rule.simple,
+    };
+  });
+}
 
 export function stateBucket(value: string | undefined, accountId: string) {
   const prefix = "https://" + accountId + ".r2.cloudflarestorage.com/";
@@ -17,6 +72,7 @@ export function stateBucket(value: string | undefined, accountId: string) {
 
 export function deployment(env: NodeJS.ProcessEnv, stack: string) {
   if (stack !== "prd" && stack !== "dev") throw Error("Select dev or prd");
+  const stage: "dev" | "prd" = stack;
   function required(key: string, pattern = /^\S+$/) {
     const value = env[key];
     if (!value || !pattern.test(value))
@@ -39,21 +95,28 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
   const from = domain.test(sender) ? "noreply@" + sender : sender;
   if (!mail.test(from) || !domain.test(from.split("@")[1]))
     throw Error("Invalid TAKA_EMAIL_FROM");
-  let whitelist: string | undefined;
-  if (stack === "dev") {
-    const ips = (env.WHITELIST_IPS ?? "").split(",").map((ip) => ip.trim());
-    if (!ips.every((ip) => isIP(ip) && !ip.includes("%")))
-      throw Error("Missing or invalid WHITELIST_IPS");
-    whitelist = ips
-      .map((ip) =>
-        isIP(ip) === 6 ? new URL(`http://[${ip}]/`).hostname.slice(1, -1) : ip,
+  let access:
+    | { emails: string[]; publicPaths: readonly string[] }
+    | undefined;
+  if (stage === "dev") {
+    const raw = (env.TAKA_DEV_ACCESS_EMAILS ?? "").split(",");
+    const emails = raw.map((address) => address.trim().toLowerCase());
+    if (
+      !emails.length ||
+      !emails.every(
+        (address) => mail.test(address) && domain.test(address.split("@")[1]),
       )
-      .join(",");
+    )
+      throw Error("Missing or invalid TAKA_DEV_ACCESS_EMAILS");
+    access = {
+      emails: [...new Set(emails)],
+      publicPaths: devAccessPublicPaths,
+    };
   }
-  const attachmentBucket = "taka-attachments-" + stack;
+  const attachmentBucket = "taka-attachments-" + stage;
   const gateway = {
     accountId,
-    aiGatewayId: "taka-intake-" + stack,
+    aiGatewayId: "taka-intake-" + stage,
     authentication: true,
     byokOnly: true,
     multiproviderEnabled: false,
@@ -63,7 +126,7 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     cacheInvalidateOnUpdate: true,
     retryMaxAttempts: 1,
     rateLimitingInterval: 60,
-    rateLimitingLimit: stack === "prd" ? 120 : 30,
+    rateLimitingLimit: 120,
     rateLimitingTechnique: "fixed",
   };
   const github = env.TAKA_GITHUB_CLIENT_ID || env.TAKA_GITHUB_CLIENT_SECRET || env.TAKA_GITHUB_APP_SLUG
@@ -84,28 +147,28 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     ? { secretKey: required("STRIPE_SECRET_KEY", stripePattern) }
     : undefined;
   const releaseVersion =
-    stack === "prd" && env.TAKA_RELEASE_VERSION
+    stage === "prd" && env.TAKA_RELEASE_VERSION
       ? required("TAKA_RELEASE_VERSION", /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/)
       : undefined;
   if (env.R2_STATE_BUCKET && /^taka-attachments-(dev|prd)$/.test(stateBucket(env.R2_STATE_BUCKET, accountId)))
     throw Error("R2_STATE_BUCKET must be separate from attachment storage");
   return {
-    stage: stack as "dev" | "prd",
+    stage,
     gateway,
     geminiApiKey,
     releaseVersion,
     github,
     stripe,
     attachmentBucket,
-    whitelist,
+    access,
     accountId,
-    databaseName: "taka-" + stack,
+    databaseName: "taka-" + stage,
     // SHA-256 of the single lowercased dev address. Never publish the address.
     signupPolicy:
-      stack === "dev"
+      stage === "dev"
         ? "534079879518eaeb1d5d4b8e61812788d8ca22caf393b990fe5e1843c41057e4"
         : "open",
-    workerSuffix: stack === "dev" ? "-dev" : "",
+    workerSuffix: stage === "dev" ? "-dev" : "",
     hostname,
     origin: "https://" + hostname,
     auth,

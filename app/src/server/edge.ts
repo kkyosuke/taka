@@ -3,7 +3,6 @@ import { demoVideo } from "./demo-video.ts";
 type Limiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
 interface WebEnv {
   TAKA_STAGE?: string;
-  WHITELIST_IPS?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
   AUTH_LIMIT?: Limiter;
   MCP_LIMIT?: Limiter;
@@ -17,7 +16,6 @@ const discovery = new Set([
 ]);
 const exchange = new Set(["/oauth/register", "/oauth/token", "/oauth/revoke"]);
 
-// Keep the consent UI and all session-based APIs behind the dev allowlist.
 function machine(path: string, method: string) {
   if (path === "/mcp") return method === "GET" || method === "POST";
   return method === "POST"
@@ -25,7 +23,7 @@ function machine(path: string, method: string) {
     : (method === "GET" || method === "HEAD") && discovery.has(path);
 }
 
-function denied(status: number, code: string) {
+function denied(status: number, code: string, noindex = false) {
   return Response.json(
     { code },
     {
@@ -33,7 +31,7 @@ function denied(status: number, code: string) {
       headers: {
         "Cache-Control": "private, no-store",
         ...(status === 429 ? { "Retry-After": "60" } : {}),
-        ...(status >= 500 ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
+        ...(status >= 500 || noindex ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
       },
     },
   );
@@ -56,18 +54,9 @@ export async function handleWebRequest(
   )
     return next();
 
-  const ip = request.headers.get("CF-Connecting-IP");
-  if (env.TAKA_STAGE === "dev") {
-    if (!machine(path, method)) {
-      if (!ip || !env.WHITELIST_IPS?.split(",").includes(ip))
-        return denied(403, "IP_NOT_ALLOWED");
-      if (method === "GET" || method === "HEAD") {
-        const asset = await env.ASSETS?.fetch(request);
-        if (asset && asset.status !== 404) return asset;
-        await asset?.body?.cancel();
-      }
-    }
-  } else if (env.TAKA_STAGE === "prd") {
+  const isDev = env.TAKA_STAGE === "dev";
+  if (isDev || env.TAKA_STAGE === "prd") {
+    const ip = request.headers.get("CF-Connecting-IP");
     const limiter =
       path.startsWith("/api/auth/") ||
       path === "/oauth/register" ||
@@ -76,12 +65,12 @@ export async function handleWebRequest(
         : machine(path, method)
           ? env.MCP_LIMIT
           : env.WEB_LIMIT;
-    if (!ip || !limiter) return denied(503, "LIMIT_UNAVAILABLE");
+    if (!ip || !limiter) return denied(503, "LIMIT_UNAVAILABLE", isDev);
     try {
       if (!(await limiter.limit({ key: ip })).success)
-        return denied(429, "RATE_LIMITED");
+        return denied(429, "RATE_LIMITED", isDev);
     } catch {
-      return denied(503, "LIMIT_UNAVAILABLE");
+      return denied(503, "LIMIT_UNAVAILABLE", isDev);
     }
   } else {
     return denied(503, "STAGE_UNAVAILABLE");
@@ -100,6 +89,6 @@ export async function handleWebRequest(
   if (headers.get("Referrer-Policy") !== "no-referrer")
     headers.set("Referrer-Policy", "same-origin");
   headers.set("Permissions-Policy", `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
-  if (response.status >= 500) headers.set("X-Robots-Tag", "noindex, nofollow");
+  if (isDev || response.status >= 500) headers.set("X-Robots-Tag", "noindex, nofollow");
   return response;
 }

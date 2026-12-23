@@ -57,15 +57,16 @@ PRAGMA foreign_key_check;
 
 Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `infra/config.ts` に登録した 1 件の SHA-256 ハッシュと、小文字化したメールアドレスのハッシュを照合する。別名（`+` 付きなど）は許可しない。許可先の更新時は平文をコミットせず、前後の空白や改行を除いた小文字のアドレスからハッシュを再計算する。ハッシュは候補の照合ができるため、本人確認には引き続きメール認証を使う。
 
-登録制限は確認コードの発行前とユーザー作成直前に適用する。設定の欠落時は新規登録を拒否する。既存アカウントのログインは維持し、運営者権限とは独立して判定する。`prd` とローカルは `open`。許可した IP での登録拒否と OTP はデプロイ前の Worker テストで確認する。
+登録制限は確認コードの発行前とユーザー作成直前に適用する。設定の欠落時は新規登録を拒否する。既存アカウントのログインは維持し、運営者権限とは独立して判定する。`prd` とローカルは `open`。登録拒否と OTP はデプロイ前の Worker テストで確認する。
 
-## dev の IP 制限
+## dev の Cloudflare Access 保護
 
-GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アドレスをカンマ区切りで設定する。IPv4・IPv6 の完全一致を使い、ワイルドカード・CIDR・空欄は受け付けない。未設定や不正な設定では反映を止める。更新後は dev に再反映する。値はリポジトリやログに書かず、Pulumi の secret として dev Worker にだけ渡す。
+`dev` ではアプリ利用時の IP 制限を行わず、本番と同じ条件で動作させる。一方で、本番で認証なしに閲覧できる公開ページ（`/`、`/site/*`、`/terms`、`/privacy`、`/tokushoho`、`/demo`、`/demo/preview.html`、`/demo.mp4`、`/demo.webm`、`/demo.webp`、`/recordings/*`、`/robots.txt`、`/sitemap.xml`、`/ogp.png`、`/.well-known/openai-apps-challenge`、存在しない URL など）は Pulumi が管理する Cloudflare Access（`ZeroTrustAccessPolicy` と `ZeroTrustAccessApplication`）で保護する。
 
-- Web、ログイン、管理画面、ブラウザ用 API、OAuth の同意画面、静的ファイルを保護する。Cloudflare の `CF-Connecting-IP` を使用し、`X-Forwarded-For` は使わない。
-- 外部 AI は `/mcp`、OAuth 検出、動的登録・交換・失効にアクセス可能。最初の同意は許可 IP のブラウザで行う。トークンや API キーの検証は継続する。Cron 用の 3 経路は専用鍵で認証する。Stripe Webhook の `POST /api/billing/webhook` も IP 制限を経由せず、エンドポイント側で `Stripe-Signature` の HMAC 署名を検証する。
-- 静的ファイルも dev では Worker を先に実行する。許可外の GitHub ランナーからは `403 IP_NOT_ALLOWED` を確認する。ログインの成功を装うための検査用例外は設けない。
+- GitHub の `dev` Environment の Secret `TAKA_DEV_ACCESS_EMAILS` に許可するメールアドレスをカンマ区切りで設定する。未設定や不正な形式では反映を止める。値はリポジトリやログに書かず、Pulumi の secret として管理する。
+- `dev` の `CLOUDFLARE_API_TOKEN` にはアカウントの **Access: Apps and Policies → Edit** を付与し、対象アカウントで Cloudflare Zero Trust とログイン方法（One-time PIN など）を有効にしておく。
+- ホスト全体を対象とする 1 件の Self-Hosted アプリを作成し、日常利用するアプリ本体・認証・API・MCP・PWA 用資産（`/app`、`/_admin`、`/account`、`/consent`、`/login`、`/register`、`/oauth/*`、`/api/*`、`/mcp`、`/.well-known/oauth-*`、およびボード・管理画面・PWA 用の静的資産）だけを Public Path Override（`behavior: "public"`）でバイパスする。これによりアプリ利用、MCP 接続、および Stripe Webhook（`POST /api/billing/webhook`、`Stripe-Signature` の HMAC 署名検証）に追加の Cloudflare Access 認証は不要となる。
+- Access のポリシーとアプリケーションは Worker 反映より先に適用する。検索エンジン対策の多層防御として、`dev` のすべての Worker 応答には `X-Robots-Tag: noindex, nofollow` を付与する。`dev`・`prd` とも静的ファイル配信には `runWorkerFirst: false` を使う。
 
 ## Stripe 課金リソース（Pulumi 管理）
 
@@ -78,9 +79,9 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 - 環境ごとの鍵種別は [infra/config.ts](../infra/config.ts) で検証する。`dev` は `sk_test_` / `rk_test_` のみ、`prd` は `sk_live_` / `rk_live_` のみを許可し、逆環境の鍵は反映前に拒否する。
 - `STRIPE_SECRET_KEY` 未設定時は、`dev` ではローカル同様に直接切替モード、`prd` ではフェイルクローズ（503・準備中表示）となる。
 
-## 本番のレート制限
+## レート制限（dev・prd）
 
-[Worker 設定](../app/wrangler.json) の `ratelimits` から Pulumi が prd にバインディングを作る。初期値は Cloudflare の拠点・対象キーごとに次のとおり。別枠なので認証が上限でも通常のページや MCP を利用できる。
+[Worker 設定](../app/wrangler.json) の `ratelimits` から Pulumi が `dev` と `prd` の両環境に同じ上限でバインディングを作る。Workers のレート制限の `namespace_id` はアカウント単位で共有されるため、環境間の干渉を防ぐ目的で `dev` では `namespace_id` を `+100` した値（`40201`〜`40205`、`prd` は `40101`〜`40105`）を使う。初期値は Cloudflare の拠点・対象キーごとに次のとおり。別枠なので認証が上限でも通常のページや MCP を利用できる。
 
 | 対象 | 集計単位 | 60 秒あたり |
 | --- | --- | ---: |
@@ -109,7 +110,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 
 1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。一般ユーザーのメールアドレス宛に送る本番環境には Workers Paid が必要。Workers Free ではアカウントに登録した確認済み宛先に限られる。[送信先の制限](https://developers.cloudflare.com/email-service/platform/limits/)を確認する。
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
-3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage** の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
+3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage**、**AI Gateway**（および `dev` は **Access: Apps and Policies**）の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
 4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
 5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は `main`（必要に応じて信頼できる開発ブランチ）、`prd` は `v*` タグ（および `preview` / `gateway-check` 用の `main`）に制限し、利用できる場合は承認者を指定する。ブランチ保護では `main` に `verify`、タグルールセットでは `v*` に `releasable` を必須にする。以下を環境に登録する。
 
@@ -126,7 +127,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |
 | Secrets | `BETTER_AUTH_SECRET`, `TAKA_CRON_SECRET` | 用途別の独立した乱数。パスフレーズも含め `openssl rand -hex 32` を毎回別に実行 |
-| Secrets | `WHITELIST_IPS` | dev のみ。許可する IP アドレスをカンマ区切りで指定 |
+| Secrets | `TAKA_DEV_ACCESS_EMAILS` | `dev` のみ。公開ページの Cloudflare Access で許可するメールアドレスをカンマ区切りで指定 |
 | Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
 | Secrets | `TAKA_VAPID_JWK` | 任意。未設定ならPulumiが環境別に自動生成し維持する。既存のP-256秘密鍵を引き継ぐ場合のみJWK全体を指定。[プッシュ通知の設定と確認](web-push.md) |
 
@@ -186,7 +187,7 @@ bash infra/ci/test-age.sh
 - `deploy` と `deploy_prd` は手動実行と同じ環境別の排他制御を使う。各環境で実行中の1件は中断せず、待機中は最後にキューに入った1件だけを残す。反映直前に `dev` はブランチ先頭、`prd` は最新 SemVer タグが変わっていれば **Deployment superseded** としてスキップする。
 - 初回構築や手動の差分確認は GitHub Actions の **CI and Cloudflare** → **Run workflow** で対象ブランチまたは `v*` タグと `target`（既定 `dev`）を選び、最初は `preview` を実行する。初回だけ `create_stack` をオンにして R2 の空スタックを作成する。以後はオフにする。preview ではアプリ用リソースと D1 のデータは変更しない。SQL の内容は別途 `app/drizzle` の差分で確認する。
 - 置換・削除や予期しない公開先がないか確認し、`dev` は同じブランチ、`prd` は検証済みの `v*` タグで `up` を実行する。検証成功と最新性を確認してから、D1 と添付用 R2 の作成・確認 → スタック出力の UUID で未適用 SQL を実行 → Web、ドメイン、Cron の順で反映する。`app/wrangler.json` の仮 ID はローカル用。D1、添付用 R2、Worker、ドメインは Pulumi の削除保護付き。
-- prd では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。dev ではこの 4 経路の IP 制限を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認する。実行番号とコミット先頭16桁を dev では公開済みの OAuth 保護リソース情報の `X-TAKA-Release`、prd では `/api/release`（タグ配信時は `version` の SemVer タグも含む）と照合する。dev の同 API は IP 制限を維持する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
+- `prd` では `/`、`/login`、`/brand/icon.svg` の 200 と未認証の `/api/tasks` の 401 を確認する。`dev` では公開ページ（`/`、`/terms`、`/privacy`、`/tokushoho`、`/robots.txt`、`/.well-known/openai-apps-challenge`、`/demo`、`/demo.mp4`）が Cloudflare Access のログイン画面へ `302` リダイレクトすることを確認し、`/login`・`/brand/icon.svg`・`/taka.webmanifest` の 200、未認証の `/api/tasks` の 401、およびすべての Worker 応答の `X-Robots-Tag: noindex, nofollow` を確認する。両環境で OAuth の検出と未認証の MCP の 401 を確認し、実行番号とコミット先頭16桁（タグ配信時は `version` の SemVer タグも含む）を `/api/release` と照合する。初回は DNS と TLS の反映後に、実メールの OTP、パスキー、MCP、Cron の実行履歴も確認する。401 の確認はアプリのシステムログに残る場合がある。
 - 新規 D1 への既存 SQLite データの転送は自動化していない。既存利用者の移行時は[移行手順](database.md#d1-に切り替える際の手順)に従う。
 
 ### 開いたままのボードで反映を検知する

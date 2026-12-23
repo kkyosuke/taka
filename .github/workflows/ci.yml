@@ -380,7 +380,7 @@ jobs:
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}
-          WHITELIST_IPS: ${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}
+          TAKA_DEV_ACCESS_EMAILS: ${{ env.TARGET == 'dev' && secrets.TAKA_DEV_ACCESS_EMAILS || '' }}
           TAKA_EMAIL_FROM: ${{ vars.TAKA_EMAIL_FROM }}
 
   # Required status check for v* tag ruleset: passes only after main full tests + dev deploy succeed.

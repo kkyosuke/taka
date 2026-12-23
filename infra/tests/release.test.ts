@@ -253,9 +253,10 @@ test("main はフルテストと dev 反映後に releasable を記録し、prd 
   assert.equal(release.if, "steps.head.outputs.current == 'true'");
   assert.equal(release.shell, "bash");
   assert.equal(
-    release.env.WHITELIST_IPS,
-    "${{ env.TARGET == 'dev' && secrets.WHITELIST_IPS || '' }}",
+    release.env.TAKA_DEV_ACCESS_EMAILS,
+    "${{ env.TARGET == 'dev' && secrets.TAKA_DEV_ACCESS_EMAILS || '' }}",
   );
+  assert.equal(release.env.WHITELIST_IPS, undefined);
 
   // main push records releasable only after verify + dev deploy succeeded.
   assert.deepEqual(releasable.needs, ["verify", "deploy"]);
@@ -533,6 +534,10 @@ if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 2 ]]; then
   echo 'error: cloudflare:index/workerVersion:WorkerVersion (web-version): 403 Forbidden private-detail' >&2
   exit 1
 fi
+if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 4 ]]; then
+  echo 'error: cloudflare:index/zeroTrustAccessApplication:ZeroTrustAccessApplication (dev-public-access-app): 403 Forbidden private-detail' >&2
+  exit 1
+fi
 if [[ "$2" == output ]]; then echo "$ID"; fi
 `,
     { mode: 0o700 },
@@ -577,7 +582,7 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
       BETTER_AUTH_SECRET: "a".repeat(32),
       TAKA_CRON_SECRET: "b".repeat(32),
       TAKA_EMAIL_FROM: "test@example.org",
-      WHITELIST_IPS: "192.0.2.1",
+      TAKA_DEV_ACCESS_EMAILS: "owner@example.org",
     };
     const proc = spawnSync("bash", ["infra/release.sh", action, stack], {
       cwd: dir,
@@ -595,6 +600,10 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
     }
     if (result === 3) {
       assert.match(proc.stderr, /::error .*Workers R2 Storage Edit.*403/);
+      assert.doesNotMatch(proc.stderr, /private-detail/);
+    }
+    if (result === 4) {
+      assert.match(proc.stderr, /::error .*Access: Apps and Policies Edit.*403/);
       assert.doesNotMatch(proc.stderr, /private-detail/);
     }
     if (database === "invalid") assert.match(proc.stderr, /::error .*D1 ID/);
@@ -618,6 +627,10 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
   assert.deepEqual(run("up", false, 0, "invalid"), db);
   assert.deepEqual(run("up", false, 1), [...db, "migrate"]);
   assert.deepEqual(run("up", false, 2), [...db, "migrate", up]);
+  assert.deepEqual(
+    run("up", false, 4, id, "dev"),
+    [...db, "migrate", up].map((s) => s.replaceAll("prd", "dev")),
+  );
   const success = [...db, "migrate", up, "smoke"];
   assert.deepEqual(run("up", true), success);
   assert.deepEqual(
@@ -644,6 +657,26 @@ test("設定不足を値を含めず Actions のエラー欄に表示する", ()
   assert.match(proc.stderr, /::error .*R2_ACCESS_KEY_ID/);
   assert.doesNotMatch(proc.stderr, /private|example-short/);
   assert.equal(proc.stdout, "");
+
+  const badAccess = spawnSync(process.execPath, ["preflight.mjs", "dev"], {
+    env: {
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+      CLOUDFLARE_API_TOKEN: "example-private",
+      CLOUDFLARE_CUSTOM_DOMAIN: "taka.example.org",
+      R2_STATE_BUCKET: "taka-state",
+      AWS_ACCESS_KEY_ID: "k",
+      AWS_SECRET_ACCESS_KEY: "s",
+      PULUMI_CONFIG_PASSPHRASE: "p",
+      BETTER_AUTH_SECRET: "a".repeat(32),
+      TAKA_CRON_SECRET: "b".repeat(32),
+      TAKA_EMAIL_FROM: "noreply@example.org",
+      TAKA_DEV_ACCESS_EMAILS: "secret-bad-address",
+    },
+    encoding: "utf8",
+  });
+  assert.equal(badAccess.status, 1);
+  assert.match(badAccess.stderr, /::error .*TAKA_DEV_ACCESS_EMAILS/);
+  assert.doesNotMatch(badAccess.stderr, /secret-bad-address/);
 });
 
 test("HTTPS 検査がリトライを使い切ったらパスとステータスだけを報告する", () => {
@@ -678,60 +711,77 @@ test("HTTPS 検査がリトライを使い切ったらパスとステータス�
   );
 });
 
-test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセスを確認する", () => {
+test("dev は公開画面の Cloudflare Access 保護とアプリ・MCP の通常応答を、prd は通常アクセスを確認する", () => {
   const script = `
     import timers from "node:timers/promises";
     import {syncBuiltinESMExports} from "node:module";
     timers.setTimeout = async () => {};
     syncBuiltinESMExports();
+    const devProtected = new Set([
+      "/", "/terms", "/privacy", "/tokushoho", "/demo", "/demo.mp4", "/robots.txt", "/.well-known/openai-apps-challenge",
+    ]);
     globalThis.fetch = async (url, options) => {
       const path = new URL(url).pathname;
+      const origin = new URL(url).origin;
+      const stage = process.argv[2];
+      const mode = process.argv[3];
       console.log(path);
-      if (path === "/demo" && process.argv[2] === "prd") {
-        return new Response(process.argv[3] === "no-player" ? "private-detail" :
+      const devHeaders = stage === "dev" && mode !== "missing-noindex"
+        ? { "X-Robots-Tag": "noindex, nofollow" }
+        : {};
+      if (stage === "dev" && devProtected.has(path)) {
+        if (mode === "unprotected") return new Response("leaked", { status: 200 });
+        if (mode === "wrong-redirect")
+          return new Response(null, { status: 302, headers: { Location: "https://evil.example/cdn-cgi/access/login/taka" } });
+        if (mode === "wrong-redirect-path")
+          return new Response(null, { status: 302, headers: { Location: "https://team.cloudflareaccess.com/other" } });
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/taka.example.org?kid=1" },
+        });
+      }
+      if (path === "/demo" && stage === "prd") {
+        return new Response(mode === "no-player" ? "private-detail" :
           '<video controls><source src="/demo.mp4" type="video/mp4"></video>');
       }
-      if (path === "/demo.mp4" && process.argv[2] === "prd") {
+      if (path === "/demo.mp4" && stage === "prd") {
         if (new Headers(options.headers).get("range") !== "bytes=0-15") throw Error("Range");
-        return new Response(process.argv[3] === "broken-video" ? "private-detail" : "0000ftypisom0000", {
-          status: process.argv[3] === "no-seek" ? 200 : 206,
+        return new Response(mode === "broken-video" ? "private-detail" : "0000ftypisom0000", {
+          status: mode === "no-seek" ? 200 : 206,
           headers: {"Content-Type":"video/mp4", "Content-Range":"bytes 0-15/1000"},
         });
       }
-      if (path === "/mcp") return new Response(null, {status: Number(process.argv[4])});
-      const origin = new URL(url).origin;
+      if (path === "/mcp") return new Response(null, { status: Number(process.argv[4]), headers: devHeaders });
       if (path.endsWith("oauth-authorization-server")) return Response.json({
-        issuer: process.argv[3] === "wrong-issuer" ? "https://other.example" : origin,
+        issuer: mode === "wrong-issuer" ? "https://other.example" : origin,
         registration_endpoint: origin + "/oauth/register",
         authorization_response_iss_parameter_supported: true,
         code_challenge_methods_supported: ["S256"]
-      });
+      }, { headers: devHeaders });
       if (path.endsWith("oauth-protected-resource/mcp")) return Response.json({
-        resource: origin + (process.argv[3] === "wrong-resource" ? "/other" : "/mcp"),
+        resource: origin + (mode === "wrong-resource" ? "/other" : "/mcp"),
         authorization_servers: [origin]
-      }, { headers: { "X-TAKA-Release": process.argv[5] === "stale" ? "18:aaaaaaaaaaaaaaaa" :
+      }, { headers: { ...devHeaders, "X-TAKA-Release": process.argv[5] === "stale" ? "18:aaaaaaaaaaaaaaaa" :
         process.argv[5] === "wrong" ? "19:bbbbbbbbbbbbbbbb" : "19:aaaaaaaaaaaaaaaa" } });
-      if (path === "/api/release" && process.argv[2] === "prd")
+      if (path === "/api/release")
         return Response.json({
           sequence: process.argv[5] === "stale" ? 18 : 19,
           revision: process.argv[5] === "wrong" ? "bbbbbbbbbbbbbbbb" : "aaaaaaaaaaaaaaaa",
           ...(process.argv[6] ? { version: process.argv[6] } : {}),
-        });
-      if (path === "/" && process.argv[2] === "prd") {
-        return new Response(process.argv[3] === "old-site" ? "private-detail" :
+        }, { headers: devHeaders });
+      if (path === "/" && stage === "prd") {
+        return new Response(mode === "old-site" ? "private-detail" :
           '<section id="plugins">codex plugin marketplace add kkyosuke/' +
-          (process.argv[3] === "old-marketplace" ? "taka" : "taka-plugin") +
+          (mode === "old-marketplace" ? "taka" : "taka-plugin") +
           '\\ncodex plugin add taka@taka ' + origin + '/mcp</section>');
       }
-      if (process.argv[2] !== "dev") return new Response(null, {status:path === "/api/tasks" ? 401 : 200});
-      if (process.argv[3] === "unprotected") return new Response(null);
-      return Response.json({code:process.argv[3]}, {status:403});
+      return new Response(null, { status: path === "/api/tasks" ? 401 : 200, headers: devHeaders });
     };
     await import("./smoke.mjs");
   `;
   function run(
     stack: string,
-    code: string,
+    mode: string,
     mcp = 401,
     version = "current",
     servedTag = "",
@@ -739,7 +789,7 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
   ) {
     return spawnSync(
       process.execPath,
-      ["--input-type=module", "-e", script, "smoke", stack, code, String(mcp), version, servedTag],
+      ["--input-type=module", "-e", script, "smoke", stack, mode, String(mcp), version, servedTag],
       {
         encoding: "utf8",
         env: {
@@ -753,19 +803,40 @@ test("dev は許可外 IP の拒否と MCP の公開を、prd は通常アクセ
       },
     );
   }
-  const dev = run("dev", "IP_NOT_ALLOWED");
+  const dev = run("dev", "OK");
   assert.equal(dev.status, 0, dev.stderr);
-  assert.match(dev.stdout, /brand\/icon.svg/);
-  assert.match(dev.stdout, /^\/demo$/m);
-  assert.match(dev.stdout, /^\/demo\.mp4$/m);
-  assert.match(dev.stdout, /oauth-authorization-server/);
-  assert.equal(run("dev", "FORBIDDEN").status, 1);
-  assert.equal(run("dev", "unprotected").status, 1);
-  assert.equal(run("dev", "IP_NOT_ALLOWED", 403).status, 1);
-  assert.match(dev.stdout, /api\/release/);
+  for (const path of [
+    "/",
+    "/terms",
+    "/privacy",
+    "/tokushoho",
+    "/robots.txt",
+    "/.well-known/openai-apps-challenge",
+    "/login",
+    "/brand/icon.svg",
+    "/taka.webmanifest",
+    "/demo",
+    "/demo.mp4",
+    "/api/tasks",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/mcp",
+    "/api/release",
+  ]) {
+    assert.match(dev.stdout, new RegExp("^" + path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "m"));
+  }
+  for (const mode of ["unprotected", "wrong-redirect", "wrong-redirect-path"]) {
+    const failed = run("dev", mode);
+    assert.equal(failed.status, 1, mode);
+    assert.match(failed.stderr, /Cloudflare Access login redirect/);
+  }
+  const missingNoindex = run("dev", "missing-noindex");
+  assert.equal(missingNoindex.status, 1);
+  assert.match(missingNoindex.stderr, /X-Robots-Tag: noindex, nofollow/);
+  assert.equal(run("dev", "OK", 403).status, 1);
   for (const stack of ["dev", "prd"]) {
     for (const version of ["stale", "wrong"]) {
-      const stale = run(stack, "IP_NOT_ALLOWED", 401, version);
+      const stale = run(stack, "OK", 401, version);
       assert.equal(stale.status, 1);
       assert.match(stale.stderr, /current deployment version/);
     }
@@ -812,5 +883,33 @@ test("web WorkerVersion は app/assets.headers を _headers (text/plain) モジ�
   );
   assert.match(infraIndex, /"\.\.\/\.\.\/app\/assets\.headers"/);
   assert.ok(readFileSync("../app/assets.headers", "utf8").includes("/live/bundles/*"));
+});
+
+test("infra/index.ts は dev で Access を Worker 反映前に作成し、全環境で runWorkerFirst: false と分離レート制限を使う", async () => {
+  const infraIndex = readFileSync("index.ts", "utf8");
+  assert.match(infraIndex, /new cf\.ZeroTrustAccessPolicy\(/);
+  assert.match(infraIndex, /new cf\.ZeroTrustAccessApplication\(/);
+  assert.match(infraIndex, /additionalSecretOutputs:\s*\["includes"\]/);
+  assert.match(infraIndex, /runWorkerFirst:\s*false/);
+  assert.match(infraIndex, /\.\.\.rateLimitBindings\(app\.ratelimits,\s*cfg\.stage\)/);
+  assert.match(infraIndex, /accessApp \? \[accessApp\] : \[\]/);
+  assert.doesNotMatch(infraIndex, /WHITELIST_IPS/);
+
+  const { rateLimitBindings } = await import("../config.ts");
+  const wrangler = JSON.parse(readFileSync("../app/wrangler.json", "utf8"));
+  const devBindings = rateLimitBindings(wrangler.ratelimits, "dev");
+  const prdBindings = rateLimitBindings(wrangler.ratelimits, "prd");
+  assert.deepEqual(
+    devBindings.map((b) => b.name),
+    ["AUTH_LIMIT", "WEB_LIMIT", "MCP_LIMIT", "PUSH_TEST_LIMIT", "AI_LIMIT"],
+  );
+  assert.deepEqual(
+    prdBindings.map((b) => b.name),
+    ["AUTH_LIMIT", "WEB_LIMIT", "MCP_LIMIT", "PUSH_TEST_LIMIT", "AI_LIMIT"],
+  );
+  const prdIds = new Set(prdBindings.map((b) => b.namespaceId));
+  for (const b of devBindings) {
+    assert.equal(prdIds.has(b.namespaceId), false, `dev namespace ${b.namespaceId} must not collide with prd`);
+  }
 });
 

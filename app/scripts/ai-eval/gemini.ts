@@ -63,6 +63,7 @@ export function gemini(key: string, send: Send) {
       TAKA_STAGE: "dev", INTAKE_GATEWAY: "taka-intake-dev",
       // Only the transport needs the actual key.
       GEMINI_API_KEY: "synthetic-evaluation-key",
+      AI_LIMIT: { limit: async () => ({ success: true }) },
       AI: { gateway: () => ({ run }) },
     },
     startCase() { detail = undefined; },

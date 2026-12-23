@@ -802,13 +802,15 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
   const input = { question: "今日の予定は？", consent: true };
   let payload = "";
   let parts: unknown[] = [{ text:"回答" }];
-  const env = { TAKA_STAGE:"dev", GEMINI_API_KEY:"test", INTAKE_GATEWAY:"taka-intake-dev",
+  const allowAi = { limit: async () => ({ success: true }) };
+  const env = { TAKA_STAGE:"dev", GEMINI_API_KEY:"test", INTAKE_GATEWAY:"taka-intake-dev", AI_LIMIT: allowAi,
     AI: { gateway: () => ({ run: async (request: unknown) => {
       payload = JSON.stringify(request);
       return Response.json({ candidates: [{ finishReason:"STOP", content: { parts } }] });
     } }) } };
   await assert.rejects(askBoard(db, human, { ...input, consent:false }, env), {status:400});
   await assert.rejects(askBoard(db, human, input, {}), {status:503});
+  await assert.rejects(askBoard(db, human, input, { ...env, AI_LIMIT: undefined }), {status:503});
   assert.equal(payload, "");
   assert.deepEqual(await askBoard(db, human, input, env), {answer:"回答"});
   assert.doesNotMatch(payload, /対象の文章/);
@@ -818,7 +820,7 @@ test("ハヤテの自由質問は本人の同意と環境別の設定が必要�
     ...env,
     TAKA_STAGE: "prd",
     INTAKE_GATEWAY: "taka-intake-prd",
-    AI_LIMIT: { limit: async () => ({ success: true }) },
+    AI_LIMIT: allowAi,
   };
   await assert.rejects(askBoard(db, human, input, {...env, TAKA_STAGE:"prd"}), {status:503});
   await assert.rejects(askBoard(db, human, input, { ...prd, AI_LIMIT: undefined }), {status:503});
