@@ -118,7 +118,8 @@ for (const width of [390, 1280]) {
       await expect(field).toHaveJSProperty("readOnly", true);
       await expect(field).toHaveValue(next);
       await expect(rules.locator("[data-version]")).toHaveText("v6");
-      await expect(rules.locator("[data-hook-tools]")).toContainText("claim_task");
+      await expect(rules.locator("[data-hook-tools]")).toHaveCount(0);
+      await expect(rules.locator("[data-consult]")).toBeEnabled();
       await capture(page, "instructions-detail-" + width);
 
       // 変更履歴ダイアログを確認

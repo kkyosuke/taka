@@ -6,7 +6,7 @@
   color:var(--rule-ink);
 }
 #board-instructions [hidden] { display:none; }
-#board-instructions :is(.rules-top,.rules-meta,.rules-actions,.rules-detail-head,.rules-group-head) {
+#board-instructions :is(.rules-top,.rules-actions,.rules-detail-head,.rules-group-head) {
   display:flex; justify-content:space-between; align-items:center; gap:8px;
 }
 #board-instructions label { color:inherit; margin:0; font-size:16px; font-weight:700; }
@@ -38,7 +38,7 @@
 }
 #board-instructions .rules-actions { justify-content:flex-end; }
 #board-instructions .rules-actions button { padding-inline:16px; }
-#board-instructions .rules-actions .s-primary:is([data-consult],[data-consult-overview]) {
+#board-instructions .rules-actions .s-primary[data-consult-overview] {
   color:white; background:#204bc4; width:100%; border-radius:13px; font-size:16px;
 }
 #board-instructions :disabled { cursor:default; opacity:.58; }
@@ -142,22 +142,15 @@
 #board-instructions .rules-detail-head h2 {
   margin:0; font-size:calc(18px * var(--taka-text-scale,1)); line-height:1.35; overflow-wrap:anywhere;
 }
-#board-instructions .rules-trigger-box {
-  margin:0 0 12px; padding:10px 12px; border-radius:14px;
-  border:1px solid var(--rule-edge); background:var(--field,#f4f7fc);
-  display:grid; gap:8px;
+#board-instructions .rules-detail-view .rules-actions [data-consult] {
+  min-height:44px; max-width:100%; padding:6px 14px;
+  border:1px solid var(--rule-edge); border-radius:999px;
+  color:var(--rule-link); background:var(--field,#f2f6fc);
+  font-size:calc(14px * var(--taka-text-scale,1)); overflow-wrap:anywhere;
 }
-#board-instructions .rules-when {
-  margin:0; font-size:calc(13px * var(--taka-text-scale,1)); line-height:1.5; color:var(--rule-muted);
-}
-#board-instructions .rules-tools {
-  display:flex; flex-wrap:wrap; gap:6px;
-}
-#board-instructions .rules-tools code {
-  padding:2px 8px; border-radius:8px;
-  background:var(--surface,#fff); border:1px solid var(--rule-edge);
-  color:var(--rule-ink); font-size:12px; line-height:1.45; overflow-wrap:anywhere;
-}
+#board-instructions .rules-detail-view .rules-actions [data-consult]:active { opacity:.75; }
+#board-instructions .rules-detail-view textarea { min-height:clamp(200px,32dvh,420px); }
+#board-instructions .rules-detail-view .rules-editor { margin-bottom:4px; }
 #board-instructions .rules-board-only {
   margin:10px 0 0; padding:9px 12px; border-radius:12px;
   border:1px solid var(--rule-edge); background:var(--field,#f4f7fc);
