@@ -413,27 +413,30 @@ const preferences = (() => {
     const agent = agents[i];
     if (live) {
       if (!agent) return loaded ? '<p class="s-note" role="status">エージェントが見つかりません。</p>' : boardPending("接続設定");
-      return `<div class="s-line">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
-        <h3>Streamable HTTP</h3>
-        <p class="s-lead">Codex・ChatGPT・Claude Code では次の URL で OAuth 接続を開始し、ブラウザでこの AI エージェントを選んでください。</p>
+      return `<div class="s-line mcp-agent">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
+        <h3>接続と認証</h3>
+        <div class="mcp-states">
+          <span>OAuth　${agent.oauth ? "接続中" : "未接続"}</span>
+          <span>${agent.active ? "API キー　有効" : "有効な API キーなし"}</span>
+        </div>
+        <p class="s-note">Codex・ChatGPT・Claude Code に次の URL（Streamable HTTP）を設定し、OAuth でこの AI を選択します。</p>
         <div class="s-code"><code>${escape(location.origin)}/mcp</code><button data-action="copy" aria-label="MCP の URL をコピー" title="MCP の URL をコピー">${glyph("copy")}</button></div>
         <p class="s-note" id="copy-status" role="status"></p>
-        <h3>プロジェクトの権限</h3>
-        <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
-          <input type="checkbox" role="switch" data-projects-permission="${agent.id}" ${agent.manageProjects ? "checked" : ""}></label>
-        <p class="s-note" id="project-permission-status" role="status"></p>
-        <h3>AIへの指示</h3>
-        <label class="s-line"><div><strong>指示の更新を許可</strong><small>ボード全体とプロジェクトの指示を変更できます。</small></div>
-          <input type="checkbox" role="switch" data-instructions-permission="${agent.id}" ${agent.manageInstructions ? "checked" : ""}></label>
-        <p class="s-note" id="instructions-permission-status" role="status"></p>
-        <h3>依頼の振り分け</h3>
-        <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
-          <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
-        <p class="s-note" id="intake-permission-status" role="status"></p>
-        <h3>OAuth</h3>
-        <p class="s-note">${agent.oauth ? escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "未接続です。OAuth なら API キーの発行は不要です。"}</p>
+        <p class="s-note">${agent.oauth ? "OAuth　" + escape(agent.oauthName) + "　有効期限 " + formatTime(agent.oauthExpiresAt) + "（日本時間）" : "OAuth なら API キーの発行は不要です。"}</p>
         ${agent.oauth ? `<button class="s-danger" data-action="disconnect-oauth" data-agent-id="${agent.id}">OAuth 接続を解除</button>` : ""}
         <p id="oauth-status" role="status"></p>
+        <div class="mcp-permissions" role="group" aria-labelledby="mcp-permissions-title">
+          <h3 id="mcp-permissions-title">このAIの権限</h3>
+          <label class="s-line"><div><strong>プロジェクトの作成・編集を許可</strong><small>この AI の OAuth と API キーに適用されます。削除はできません。</small></div>
+            <input type="checkbox" role="switch" data-projects-permission="${agent.id}" ${agent.manageProjects ? "checked" : ""}></label>
+          <p class="s-note" id="project-permission-status" role="status"></p>
+          <label class="s-line"><div><strong>指示の更新を許可</strong><small>ボード全体とプロジェクトの指示を変更できます。</small></div>
+            <input type="checkbox" role="switch" data-instructions-permission="${agent.id}" ${agent.manageInstructions ? "checked" : ""}></label>
+          <p class="s-note" id="instructions-permission-status" role="status"></p>
+          <label class="s-line"><div><strong>受付依頼の振り分けを許可</strong><small>未割当のざっくり依頼だけに担当予定を設定できます。AI は自動で起動しません。</small></div>
+            <input type="checkbox" role="switch" data-intake-permission="${agent.id}" ${agent.routeIntake ? "checked" : ""}></label>
+          <p class="s-note" id="intake-permission-status" role="status"></p>
+        </div>
         <h3>API キー</h3>
         <p class="s-note">このキーを持つ AI はボード全体のタスクと返信を読み、タスクを登録・更新できます。AI ごとに別のキーを使ってください。</p>
         <p class="s-note">${agent.active ? "有効期限　" + formatTime(agent.expiresAt) + "（日本時間）" : "キーは発行から 90 日間有効です。"}</p>

@@ -1,3 +1,41 @@
+/* Connection state and permissions share the agent's settings surface. */
+#settings-content .settings-panel:has(> .mcp-agent) {
+  & .mcp-agent, & .mcp-permissions label {
+    min-height:56px;
+    padding-block:10px;
+    border-color:var(--edge,var(--line));
+  }
+  & .mcp-permissions strong { color:var(--bright,#142949); }
+  & .s-line small { color:var(--soft,#506586); line-height:1.45; }
+  & h3 { margin:18px 0 6px; }
+  & .s-note { line-height:1.5; margin-top:6px; overflow-wrap:anywhere; }
+  & .s-code { margin-top:8px; }
+  & .s-code button { min-width:44px; min-height:44px; }
+  & .s-note:empty { margin:0; }
+  & .mcp-states {
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    margin-block:8px;
+  }
+  & .mcp-states span {
+    border-radius:10px;
+    padding:5px 9px;
+    font-size:calc(12px * var(--taka-text-scale,1));
+    font-weight:600;
+    color:var(--bright,#254778);
+    background:var(--field,#eef4ff);
+  }
+  & .mcp-permissions {
+    margin-top:18px;
+    border:1px solid var(--edge,var(--line));
+    border-radius:16px;
+    padding:12px 14px 4px;
+  }
+  & .mcp-permissions h3 { margin:0; }
+  & .mcp-permissions label:last-of-type { border:0; }
+  & .mcp-permissions [role=status]:not(:empty) { margin-bottom:8px; }
+}
 /* Settings sit on the same board. Only the foreground scrolls past the sky. */
 .settings-scene {
   position:relative;

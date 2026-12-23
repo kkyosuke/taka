@@ -10,6 +10,7 @@ function mountInstructions(host, projects) {
     <div class="rules-editor">
       <div class="rules-top"><label for="rule-text">作業・報告のルール</label><small data-version></small></div>
       <textarea id="rule-text" rows="6" aria-describedby="rule-sharing" placeholder="例　進捗は日本語で、結論から短く報告する"></textarea>
+      <div class="rules-progress" role="status"></div>
       <div class="rules-meta"><small id="rule-sharing">履歴も接続したAIに共有されます</small><small data-length></small></div>
     </div>
     <div class="rules-actions">
@@ -27,7 +28,8 @@ function mountInstructions(host, projects) {
       <button type="button" data-more hidden>続きを見る</button>
     </dialog>`;
   const find = selector => host.querySelector(selector);
-  const scope = find("select"), field = find("textarea"), note = find("[role=status]");
+  const scope = find("select"), field = find("textarea"), note = find(":scope > [role=status]");
+  const progress = find(".rules-progress");
   const save = find("[data-save]"), reset = find("[data-reset]"), reload = find("[data-reload]");
   const history = find("#rule-history"), toggle = find("[data-history]"), more = find("[data-more]");
   const entries = find("[data-entries]");
@@ -45,16 +47,18 @@ function mountInstructions(host, projects) {
     const dirty = current && current.instructions !== field.value.trim();
     scope.disabled = busy || !!dirty;
     field.disabled = busy || !current;
+    field.setAttribute("aria-busy", String(busy && !current));
     save.disabled = busy || !dirty || conflict;
     reset.disabled = busy || !current || !dirty;
     toggle.disabled = busy || !current;
     reload.hidden = busy || !(conflict || !current);
     find("[data-version]").textContent = current ? "v" + current.version : "";
-    find("[data-length]").textContent = field.value.length + " / " + field.maxLength;
+    find("[data-length]").textContent = current ? field.value.length + " / " + field.maxLength : "";
   }
   function closeHistory() {
     sequence++;
     if (history.open) history.close();
+    find("[data-target]").textContent = "";
     entries.replaceChildren();
     more.hidden = true;
     before = undefined;
@@ -66,17 +70,21 @@ function mountInstructions(host, projects) {
     field.value = "";
     current = undefined;
     conflict = false;
-    note.textContent = "読み込み中…";
+    note.textContent = "";
+    progress.textContent = "指示を読み込んでいます";
     refresh();
     try {
       const result = await liveBoard.api("instructions?" + new URLSearchParams(target()));
-      if (!active() || result.boardId !== boardId) return;
+      if (!active()) return;
+      if (result.boardId !== boardId || (result.project_id ?? "") !== scope.value)
+        throw Error("指示の適用先が一致しません");
       current = result;
       field.value = current.instructions;
       note.textContent = "";
     } catch {
       note.textContent = "指示を取得できませんでした。";
     } finally {
+      progress.textContent = "";
       busy = false;
       refresh();
     }
