@@ -802,3 +802,21 @@
 }
 
 
+
+/* Spend spare height on the instructions. Short screens still scroll as one panel. */
+@media (max-width:800px) {
+  .settings-panel:has(> #board-instructions),
+  .settings-panel > #board-instructions {
+    display:flex;
+    flex-direction:column;
+  }
+  .settings-panel:has(> #board-instructions) { padding-bottom:calc(var(--settings-clearance) + 8px); }
+  .settings-panel > #board-instructions,
+  #board-instructions .rules-editor { flex:1 0 auto; }
+  #board-instructions .rules-editor {
+    display:grid;
+    grid-template-rows:auto minmax(150px,1fr) auto;
+    grid-template-columns:minmax(0,1fr);
+  }
+  #board-instructions textarea { align-self:stretch; }
+}

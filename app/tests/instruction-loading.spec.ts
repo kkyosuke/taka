@@ -13,21 +13,23 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
   expect((await page.request.post("/api/tasks/projects", {
     headers: { origin: new URL(page.url()).origin }, data: { name:"読書アプリ", color:"#2555dd" },
   })).ok()).toBe(true);
+  const {boardId} = await (await page.request.get("/api/tasks/instructions")).json();
+  expect((await page.request.patch("/api/tasks/instructions", {
+    headers:{origin:new URL(page.url()).origin}, data:{boardId,version:0,instructions:"報告は日本語で。"},
+  })).ok()).toBe(true);
   await page.goto("/app?scope-test#tasks");
   await page.locator("#profile").click();
   await page.locator("#settings-menu").getByRole("link", { name:"AIへの指示" }).click();
   const rules = page.locator("#board-instructions");
   const field = rules.getByRole("textbox");
   const scope = rules.getByRole("combobox");
-  const save = rules.locator("[data-save]");
+  const consult = rules.locator("[data-consult]");
   const history = rules.locator("[data-history]");
   await expect(field).toBeEnabled();
   await expect(field).not.toBeFocused();
   await field.tap();
   await expect(field).toBeFocused();
-  await field.fill("報告は日本語で。");
-  await expect(scope).toBeDisabled();
-  await save.click();
+  await expect(field).toHaveJSProperty("readOnly",true);
   await expect(rules.locator("[data-version]")).toHaveText("v1");
   let finishHistory!: () => void;
   const delayed = new Promise<void>(resolve => { finishHistory = resolve; });
@@ -52,7 +54,7 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
     await gate;
     await route.fulfill({status:503, json:{error:"一時エラー"}});
   });
-  const pos = async () => Promise.all([field, save].map(node => node.boundingBox()));
+  const pos = async () => Promise.all([field, consult].map(node => node.boundingBox()));
   const before = await pos();
   try {
     await scope.click();
@@ -60,7 +62,7 @@ for (const width of [320, 390, 1280]) test("適用先の取得中は前の指示
     await expect(field).toBeDisabled();
     await expect(field).toHaveValue("");
     await expect(rules.locator("[data-version]")).toBeEmpty();
-    for (const item of [save, scope, history]) await expect(item).toBeDisabled();
+    for (const item of [consult, scope, history]) await expect(item).toBeDisabled();
     expect(await field.evaluate(el => getComputedStyle(el, "::placeholder").opacity)).toBe("0");
     await capture(page, "switch-" + width);
     const status = rules.locator(".rules-editor [role=status]");

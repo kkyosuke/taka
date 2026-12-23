@@ -190,7 +190,11 @@ window.takaBoard = (() => {
   }
   let progress = new Map();
   function apply(snapshot) {
-    if (data && data.boardId !== snapshot.boardId) document.querySelector(".hayate-ask[open]")?.close();
+    const boardChanged = data && data.boardId !== snapshot.boardId;
+    if (boardChanged) {
+      document.querySelector(".hayate-ask[open]")?.close();
+      document.querySelector("#board-instructions")?.remove();
+    }
     if (historyQuery && !sameConversationScope(snapshot)) invalidateConversationSearch();
     progress = childProgress(snapshot.tasks);
     data = snapshot;
@@ -230,6 +234,7 @@ window.takaBoard = (() => {
     $("#project-filter").disabled = false;
     mountBoardChoices($("#task-filter-options"),projects);
     preferences.update(agents, projects, tasks);
+    if (boardChanged && location.hash === "#instructions") preferences.route("instructions", null, "");
     const stalled = tasks.filter((t) => t.stalled);
     const notice = $("#stall-alert");
     notice.hidden = !stalled.length;
