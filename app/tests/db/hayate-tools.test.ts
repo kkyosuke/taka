@@ -440,3 +440,36 @@ test("質問APIは長さヘッダーがなくても読み込みを制限し、JS
   await assert.rejects(readAskBody(new Request("https://example.test/api/tasks/ask",{method:"POST"})),{status:400});
   await assert.rejects(readAskBody(request(" ".repeat(3*1024*1024))),{status:413});
 });
+
+test("ハヤテの指示にAIへの指示の6タイミングと閲覧・変更不可の境界を含め、相談時に漏洩や変更を起こさない", async t => {
+  const { db, actor } = await fixture(t);
+  const project = await saveProject(db, actor, {
+    name: "読書アプリ",
+    color: "#205bda",
+    defaults: { agentId: null, icon: null, instructions: "非公開のルール本文" },
+  });
+  const systemText = selectHayateTools().prefix.systemInstruction.parts[0].text;
+  assert.match(systemText, /基本4枠は「タスクを選ぶとき」（ボード全体のみ）・「タスクを始めるとき」・「返信・引き継ぎで再開するとき」・「確認依頼・報告するとき」/);
+  assert.match(systemText, /拡張2枠は「ざっくり依頼を振り分けるとき」（ボード全体のみ）・「タスクを完了したあと」/);
+  assert.match(systemText, /ハヤテはコンテキストで添付されていない保存済みの指示本文を自律的には読めず直接変更もできないため/);
+  assert.match(systemText, /タスク提案や検索をせず文章で応え/);
+  assert.doesNotMatch(systemText, /claim_task|get_instructions|update_instructions/);
+
+  const overviewDraft = "ボード全体の「AIへの指示」（v2）のタイミング分けを見直したいです。変更はせず、まず相談に乗ってください。";
+  const detailDraft = "選択中のプロジェクトの「AIへの指示：タスクを始めるとき」（v2）を見直したいです。変更はせず、まず相談に乗ってください。";
+  const { env, queries } = provider([
+    { text: "現在のルールと困っている点を教えてください。6つのタイミングに分けて整理します。" },
+    { text: "着手時に伝えたい前提を教えていただければ文面案を作ります。" },
+  ]);
+  const first = await askBoard(db, actor, { ...input, question: overviewDraft, screen: "設定" }, env);
+  assert.ok("answer" in first && first.answer?.includes("6つのタイミング"));
+  const second = await askBoard(db, actor, { ...input, question: detailDraft, projectId: project.id, screen: "設定" }, env);
+  assert.ok("answer" in second && second.answer?.includes("文面案"));
+  assert.equal(queries.length, 2);
+  assert.equal(JSON.parse(queries[0]).systemInstruction.parts[0].text, systemText);
+  assert.equal(JSON.parse(queries[1]).systemInstruction.parts[0].text, systemText);
+  assert.doesNotMatch(queries.join(""), /非公開のルール本文/);
+  assert.ok(!queries[1].includes(project.id));
+  assert.equal((await boardTools(db, actor, new Date())({ name: "search_tasks" }))?.view?.total, 0);
+});
+

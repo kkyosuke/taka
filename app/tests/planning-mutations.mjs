@@ -78,6 +78,7 @@ const files = {
   appRoute: "src/app/app/route.ts",
   adminRoute: "src/app/%5Fadmin/[[...section]]/route.ts",
   edge: "src/server/edge.ts",
+  hayatePrompt: "src/server/tasks/hayate-prompt.ts",
 };
 const cases = [
   ["serverErrorShared", "/^[A-Za-z0-9_-]{1,64}$/", "/^[A-Za-z0-9_-]{1,100}$/", "server-error"],
@@ -211,6 +212,9 @@ const cases = [
   ["notices", "if (input.read === false)", "if (false)", "schema"],
   ["chat", "Math.min(44, Math.max(0, space))", "44", "hayate"],
   ["chat", "if (distance <= 0) return [];", "if (distance < 0) return [];", "hayate"],
+  ["hayatePrompt", "item.tier === tier", "true", "hayate-tools"],
+  ["hayatePrompt", 'item.projectSupported ? "" : "（ボード全体のみ）"', '""', "hayate-tools"],
+  ["hayatePrompt", "ハヤテはコンテキストで添付されていない保存済みの指示本文を自律的には読めず直接変更もできないため", "ハヤテは保存済みの指示本文を直接変更できるため", "hayate-tools"],
   ["noteEditor", "0x2460 + index", "0x2460", "image-notes"],
   ["noteEditor", "!owned.has(i)", "true", "image-notes"],
   ["noteEditor", "rows.filter(identical).length < previous.filter(identical).length", "false", "image-notes"],
