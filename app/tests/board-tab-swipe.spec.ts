@@ -749,17 +749,18 @@ test("高さが足りない0件Todoで一覧ボタンから縦にスクロール
   await expect(page).toHaveURL(/#tasks$/);
 });
 
-for (const [tab, width, destination, dx] of [
+for (const [tab, width, destination, dx, field] of [
   ["tasks", 390, "create", -125],
-  ["create", 320, "tasks", 110],
-] as const) test("共通の横移動とタップを使い分ける " + tab, async ({page}) => {
+  ["create", 320, "tasks", 110, "プロジェクト"],
+  ["create", 390, "tasks", 120, "担当"],
+] as const) test("共通の横移動とタップを使い分ける " + tab + (field ?? ""), async ({page}) => {
   await page.setViewportSize({width, height:780});
-  await setup(page, "common-swipe-" + tab);
+  await setup(page, "common-swipe-" + tab + width);
   await page.goto("/app?common-swipe#" + tab);
   const panel = page.locator("#page-" + tab);
   const control = tab === "tasks"
     ? panel.getByRole("button", {name:/^絞り込み/})
-    : panel.getByRole("combobox", {name:"プロジェクト"});
+    : panel.getByRole("combobox", {name:field});
   const popup = page.getByRole(tab === "tasks" ? "dialog" : "listbox");
   await expect(control).toBeVisible();
   await control.scrollIntoViewIfNeeded();
