@@ -838,7 +838,27 @@
   font-variant-numeric:tabular-nums;
 }
 #account-controls .board-plan .primary { margin-top:4px; }
-#account-controls .board-plan :is(input,button):focus-visible {
+#account-controls .board-plan .plan-legal-link {
+  color:var(--account-accent);
+  text-decoration:underline;
+  text-underline-offset:2px;
+}
+#account-controls .board-plan .plan-legal-links {
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 16px;
+  margin-top:12px;
+  font-size:13px;
+}
+#account-controls .board-plan .plan-legal-links a {
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  color:var(--soft,var(--muted));
+  text-decoration:underline;
+  text-underline-offset:2px;
+}
+#account-controls .board-plan :is(input,button,a):focus-visible {
   outline:2px solid var(--account-accent);
   outline-offset:2px;
 }

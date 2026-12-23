@@ -180,7 +180,7 @@ test("再送前にも着手・中止・停止・利用制限・規約と登録�
     if (state === "cancel") sqlite.prepare("UPDATE task SET cancelled_at=? WHERE id=?").run(due, id);
     if (state === "pause") await saveSchedule(db, ai, { schedule_id: plan.id, version: plan.version, enabled: false }, new Date(due));
     if (state === "suspend") sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
-    if (state === "consent") sqlite.exec("INSERT INTO legal_document VALUES ('terms',3,'2026-01-01','変更','変更')");
+    if (state === "consent") sqlite.exec("INSERT INTO legal_document SELECT 'terms',max(version)+1,'2026-01-01','変更','変更' FROM legal_document WHERE kind='terms'");
     if (state === "unsubscribe") await configurePush(db, owner, secret, { endpoint, enabled: false });
     await flush(due + 60_000);
     assert.equal(calls.length, 1, state);

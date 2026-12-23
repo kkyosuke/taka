@@ -1,0 +1,118 @@
+// Single source of truth for the Specified Commercial Transactions Act disclosure (/tokushoho).
+// Keep this module free of ORM/SDK dependencies so server, UI, and tests share one definition.
+
+import { formatPlanPriceYen, planList } from "./plans.ts";
+
+export const TOKUSHOHO_CONTACT_URL =
+  "https://kyosuke.dev/about?service=taka#contact";
+
+export const TOKUSHOHO_UPDATED_ON = "2026-12-23";
+
+export type TokushohoRowId =
+  | "seller"
+  | "manager"
+  | "address"
+  | "phone"
+  | "contact"
+  | "price"
+  | "extraFees"
+  | "paymentMethod"
+  | "paymentTiming"
+  | "deliveryTiming"
+  | "cancellation"
+  | "environment";
+
+export type TokushohoRow = Readonly<{
+  id: TokushohoRowId;
+  label: string;
+  lines: readonly string[];
+}>;
+
+const planPriceLines: readonly string[] = Object.freeze([
+  ...planList.map((plan) =>
+    plan.monthlyPriceYen <= 0
+      ? `${plan.name}プラン：無料（¥0／月）`
+      : `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）`,
+  ),
+  "表示価格はすべて消費税込みの月額料金です。各プランの利用上限はログイン後の「プラン」画面に表示します。",
+]);
+
+export const tokushohoRows: readonly TokushohoRow[] = Object.freeze([
+  Object.freeze({
+    id: "seller",
+    label: "販売業者",
+    lines: Object.freeze(["TAKA運営者"]),
+  }),
+  Object.freeze({
+    id: "manager",
+    label: "運営統括責任者",
+    lines: Object.freeze(["ご請求いただいた場合に遅滞なく開示いたします。"]),
+  }),
+  Object.freeze({
+    id: "address",
+    label: "所在地",
+    lines: Object.freeze(["ご請求いただいた場合に遅滞なく開示いたします。"]),
+  }),
+  Object.freeze({
+    id: "phone",
+    label: "電話番号",
+    lines: Object.freeze(["ご請求いただいた場合に遅滞なく開示いたします。"]),
+  }),
+  Object.freeze({
+    id: "contact",
+    label: "メールアドレス・お問い合わせ窓口",
+    lines: Object.freeze([
+      "メールアドレスはご請求いただいた場合に遅滞なく開示いたします。",
+      "お問い合わせは kyosuke.dev のお問い合わせフォーム、またはログイン後のアプリ内「サポートに問い合わせ」からご連絡ください（お問い合わせ内容に「TAKA」とご記入ください）。",
+    ]),
+  }),
+  Object.freeze({
+    id: "price",
+    label: "販売価格（利用料金）",
+    lines: planPriceLines,
+  }),
+  Object.freeze({
+    id: "extraFees",
+    label: "販売価格以外に発生する費用",
+    lines: Object.freeze([
+      "インターネット接続料金、通信料金、パケット通信料等は利用者のご負担となります。",
+    ]),
+  }),
+  Object.freeze({
+    id: "paymentMethod",
+    label: "支払方法",
+    lines: Object.freeze([
+      "クレジットカード決済（Stripe 社の決済サービス「Stripe Checkout」を利用します。対応するカードブランドは決済画面に表示されます）。",
+    ]),
+  }),
+  Object.freeze({
+    id: "paymentTiming",
+    label: "支払時期",
+    lines: Object.freeze([
+      "初回のお申し込み手続き完了時に当月分が決済されます。以降は毎月同じ日（該当日がない月は月末）に自動で継続課金されます。",
+    ]),
+  }),
+  Object.freeze({
+    id: "deliveryTiming",
+    label: "役務の提供時期",
+    lines: Object.freeze([
+      "決済完了の確認後、ただちに有料プランの利用上限が対象ボードへ反映されます。",
+    ]),
+  }),
+  Object.freeze({
+    id: "cancellation",
+    label: "返品・キャンセル・解約について",
+    lines: Object.freeze([
+      "デジタルサービスの性質上、決済完了後の返品・キャンセルおよび日割りを含む返金には原則として応じられません（法令により返金が必要な場合を除きます）。",
+      "定期課金の解約は、ログイン後のプラン画面にある「お支払い・解約を管理」（Stripe Customer Portal）からいつでも手続きできます。解約手続き後も現在の請求期間の終了日までは有料プランをご利用いただけ、期間終了後に無料プランへ自動移行します。次回更新日の前日までに解約を完了された場合、次回以降の請求は発生しません。",
+      "解約やダウングレードにより既存データが無料プランの上限を超えている場合でも、既存データの閲覧・削除・停止は継続でき、上限未満になるまで新規追加のみが制限されます。",
+    ]),
+  }),
+  Object.freeze({
+    id: "environment",
+    label: "動作環境",
+    lines: Object.freeze([
+      "最新版の主要 Web ブラウザ（Chrome、Safari、Edge、Firefox 等）およびインターネット接続環境。",
+    ]),
+  }),
+]);

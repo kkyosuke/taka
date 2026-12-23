@@ -187,6 +187,9 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   await expect(dialog.getByText("¥300／月")).toBeVisible();
   await expect(dialog.getByText("¥500／月")).toBeVisible();
   await expect(dialog.getByText(/表示価格はすべて税込です/)).toBeVisible();
+  await expect(
+    dialog.getByRole("link", { name: "特定商取引法に基づく表記" }),
+  ).toHaveAttribute("href", "/tokushoho");
   const proceedCheckout = dialog.getByRole("button", { name: "お支払いへ進む" });
   await expect(proceedCheckout).toBeEnabled();
   await capture(page, "stripe-free-modal-1280");

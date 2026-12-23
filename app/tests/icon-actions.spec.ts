@@ -59,7 +59,7 @@ async function checkLayout(page: Page, name: string, width: number) {
 }
 
 test("ログイン前と同意・設定画面はスマホから PC まで画面幅に収まる", async ({ page }) => {
-  for (const path of ["/", "/terms", "/privacy", "/register", "/login"]) {
+  for (const path of ["/", "/terms", "/privacy", "/tokushoho", "/register", "/login"]) {
     await page.goto(path);
     await expect(page.locator("h1").first()).toBeVisible();
     for (const width of widths) {

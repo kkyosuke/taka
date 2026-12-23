@@ -18,7 +18,7 @@ export const ogImage = Object.freeze({
   alt: "taka（鷹）｜散らばるAIの仕事を、ひとつの流れに。人とAIのタスク管理ボード",
 });
 
-export const indexablePaths = ["/", "/terms", "/privacy"] as const;
+export const indexablePaths = ["/", "/terms", "/privacy", "/tokushoho"] as const;
 
 export const disallowedPaths = [
   "/api/",
@@ -48,6 +48,12 @@ const legalMeta = {
     path: "/privacy",
     title: "プライバシーポリシー | TAKA",
     description: "人とAIのタスク管理ボード「TAKA」のプライバシーポリシーです。",
+  },
+  tokushoho: {
+    path: "/tokushoho",
+    title: "特定商取引法に基づく表記 | TAKA",
+    description:
+      "タスク管理サービス TAKA の有料プランに関する特定商取引法に基づく表記です。",
   },
 } as const;
 

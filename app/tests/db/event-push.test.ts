@@ -141,7 +141,7 @@ test("送信枠の取得後も直前の解除、利用停止、同意の失効�
     const [job] = await pendingEventPush(db, 100);
     if (change === "unsubscribe") sqlite.exec("DELETE FROM push_subscription");
     if (change === "suspend") sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
-    if (change === "consent") sqlite.exec("INSERT INTO legal_document VALUES ('terms',3,'2026-01-01','改定','変更')");
+    if (change === "consent") sqlite.exec("INSERT INTO legal_document SELECT 'terms',max(version)+1,'2026-01-01','改定','変更' FROM legal_document WHERE kind='terms'");
     if (change === "unpublish") sqlite.exec("UPDATE announcement SET published_at=NULL");
     if (change === "off") await set("announcement", false, 101);
     const now = change === "expired" ? 100 + 86_400_000 : 101;

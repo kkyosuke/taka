@@ -338,6 +338,56 @@ test("D1 の第2版公開で既存ユーザーと接続済みAIを停止し、�
   assert.equal(await accepted(legal, { userId: "owner" }), true);
   assert.equal(await accepted(legal, { boardId: "legacy" }), true);
   assert.equal((await consentHistory(legal, "owner")).length, 7);
+
+  const oldTerms2 = await legalDocument(legal, "terms", 2);
+  const oldPrivacy5 = await legalDocument(legal, "privacy", 5);
+  await migrate(previous, 63, 63);
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  await migrate(previous, 64, 64);
+  assert.equal(await accepted(legal, { userId: "owner" }), false);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), false);
+  assert.deepEqual(
+    (await consentStatus(legal, "owner")).map((d) => [d.kind, d.version, !!d.acceptedAt, d.previouslyAccepted]),
+    [
+      ["terms", 3, false, true],
+      ["privacy", 6, false, true],
+    ],
+  );
+  assert.deepEqual(await legalDocument(legal, "terms", 2), oldTerms2);
+  assert.deepEqual(await legalDocument(legal, "privacy", 5), oldPrivacy5);
+  const t3 = await legalDocument(legal, "terms");
+  assert.equal(t3.version, 3);
+  assert.match(t3.body, /第3条の3　有料プランと利用料金/);
+  assert.match(t3.body, /月額300円（税込）/);
+  assert.match(t3.body, /月額500円（税込）/);
+  assert.match(t3.body, /Stripe Checkout/);
+  assert.match(t3.body, /Stripe Customer Portal/);
+  assert.match(t3.body, /退会処理にあわせて定期課金を終了/);
+  const p6 = await legalDocument(legal, "privacy");
+  assert.equal(p6.version, 6);
+  assert.match(p6.body, /4の6　修正依頼からの「AIへの指示」の学習/);
+  assert.match(p6.body, /4の7　決済サービス連携（Stripe）/);
+  assert.match(p6.body, /TAKAのサーバーには保存しません/);
+  assert.match(p6.body, /サブスクリプションID/);
+  assert.match(p6.body, /受信済みWebhookイベントID/);
+  assert.match(p6.body, /修正依頼からの「AIへの指示」の学習設定/);
+  await assert.rejects(
+    accept(legal, "owner", { ...revised, privacy: 5, confirmed: ["privacy"] }),
+    { status: 409 },
+  );
+  await assert.rejects(
+    accept(legal, "owner", { subject: "owner", terms: 3, privacy: 6, confirmed: ["terms"] }),
+    { status: 400 },
+  );
+  await accept(legal, "owner", {
+    subject: "owner",
+    terms: 3,
+    privacy: 6,
+    confirmed: ["terms", "privacy"],
+  });
+  assert.equal(await accepted(legal, { userId: "owner" }), true);
+  assert.equal(await accepted(legal, { boardId: "legacy" }), true);
+  assert.equal((await consentHistory(legal, "owner")).length, 9);
 });
 
 test("D1でもChrome形式のプッシュ購読を保存し、上限時は同じ端末の再試行だけ通す", async () => {

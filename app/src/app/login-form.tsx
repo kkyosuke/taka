@@ -291,6 +291,9 @@ export default function LoginForm({
           <a href="/privacy" target="_blank" rel="noreferrer">
             プライバシーポリシー
           </a>
+          <a href="/tokushoho" target="_blank" rel="noreferrer">
+            特定商取引法に基づく表記
+          </a>
         </p>
       )}
       {error && (

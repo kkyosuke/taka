@@ -65,6 +65,7 @@ export default async function LegalDocument({
       <nav className="legal-links">
         <a href="/terms">利用規約</a>
         <a href="/privacy">プライバシーポリシー</a>
+        <a href="/tokushoho">特定商取引法に基づく表記</a>
         <a href="/">TAKAに戻る</a>
       </nav>
     </article>

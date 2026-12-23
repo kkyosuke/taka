@@ -38,13 +38,16 @@ test("robots.txt と sitemap.xml は公開ページだけを案内し、非公�
       "https://taka.kyosuke.dev/",
       "https://taka.kyosuke.dev/terms",
       "https://taka.kyosuke.dev/privacy",
+      "https://taka.kyosuke.dev/tokushoho",
     ],
   );
   assert.equal(entries[0].priority, 1);
   assert.equal(entries[1].priority, 0.4);
   assert.equal(entries[2].priority, 0.4);
+  assert.equal(entries[3].priority, 0.4);
   assert.equal(entries[0].changeFrequency, "weekly");
   assert.equal(entries[1].changeFrequency, "monthly");
+  assert.equal(entries[3].changeFrequency, "monthly");
 
   // Indexable paths must never overlap with disallowed paths.
   for (const path of indexablePaths) {
@@ -55,7 +58,7 @@ test("robots.txt と sitemap.xml は公開ページだけを案内し、非公�
   }
 });
 
-test("利用規約とプライバシーポリシーのメタデータは最新版を公開し、過去版だけ noindex にする", () => {
+test("利用規約・プライバシーポリシー・特定商取引法に基づく表記のメタデータは最新版を公開し、過去版だけ noindex にする", () => {
   const termsLatest = legalPageMetadata("terms", false);
   assert.equal(termsLatest.title, "利用規約 | TAKA");
   assert.equal(termsLatest.alternates.canonical, "/terms");
@@ -77,6 +80,12 @@ test("利用規約とプライバシーポリシーのメタデータは最新�
 
   const privacyOld = legalPageMetadata("privacy", true);
   assert.deepEqual(privacyOld.robots, { index: false, follow: false });
+
+  const tokushoho = legalPageMetadata("tokushoho", false);
+  assert.equal(tokushoho.title, "特定商取引法に基づく表記 | TAKA");
+  assert.equal(tokushoho.alternates.canonical, "/tokushoho");
+  assert.equal(tokushoho.openGraph.url, "/tokushoho");
+  assert.equal("robots" in tokushoho, false);
 });
 
 test("OGP 画像は 1200x630 の PNG であり、公開トップページ HTML の設定と一致する", () => {

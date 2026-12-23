@@ -86,6 +86,7 @@ function migrationSteps() {
     ["0061_instruction_learning", read("0061_instruction_learning.sql")],
     ["0062_privacy_instruction_learning", read("0062_privacy_instruction_learning.sql")],
     ["0063_stripe_billing", read("0063_stripe_billing.sql")],
+    ["0064_billing_legal_revision", read("0064_billing_legal_revision.sql")],
   ];
   return cachedSteps;
 }
