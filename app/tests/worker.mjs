@@ -507,6 +507,24 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.equal(mainMatch[1].includes("does-not-exist-check"), false);
   const missingTerms = await check("/terms?v=999", 404);
   assert.match(await missingTerms.text(), /ページが見つかりません/);
+  await db.prepare("ALTER TABLE legal_document RENAME TO legal_document_500_test").run();
+  try {
+    const serverErr = await check("/terms", 500);
+    assert.equal(serverErr.headers.get("x-robots-tag"), "noindex, nofollow");
+    assert.equal(serverErr.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(serverErr.headers.get("x-frame-options"), "SAMEORIGIN");
+    const errHtml = await serverErr.text();
+    assert.match(errHtml, /<meta name="robots" content="noindex"/);
+    assert.match(errHtml, /\\"errorScripts\\":\[\[/);
+    assert.match(errHtml, /E\{\\"digest\\":\\"[A-Za-z0-9_-]{1,64}\\"\}/);
+    assert.equal(errHtml.includes("legal_document_500_test"), false);
+    assert.equal(errHtml.includes("no such table"), false);
+    assert.equal(errHtml.includes("D1_ERROR"), false);
+  } finally {
+    await db.prepare("ALTER TABLE legal_document_500_test RENAME TO legal_document").run();
+  }
+  const recoveredTerms = await check("/terms", 200);
+  assert.equal(recoveredTerms.headers.get("x-robots-tag"), null);
   const demo = await check("/demo", 200);
   assert.equal(demo.headers.get("set-cookie"), null);
   assert.match(await demo.text(), /<video\b[^>]*\bcontrols\b/);

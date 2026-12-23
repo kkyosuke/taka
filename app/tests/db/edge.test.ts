@@ -204,3 +204,25 @@ test("マイクはボード（/app）の同一オリジンのみ許可", async (
     assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
   }
 });
+
+test("5xx 応答には X-Robots-Tag: noindex, nofollow を付与し、200 公開応答には付与しない", async () => {
+  const env = { TAKA_STAGE: "dev", WHITELIST_IPS: "192.0.2.1" };
+  const ok = await handleWebRequest(request("/terms"), env, async () => new Response("ok", { status: 200 }));
+  assert.equal(ok.headers.get("x-robots-tag"), null);
+
+  const err500 = await handleWebRequest(
+    request("/terms"),
+    env,
+    async () => new Response("error", { status: 500 }),
+  );
+  assert.equal(err500.status, 500);
+  assert.equal(err500.headers.get("x-robots-tag"), "noindex, nofollow");
+
+  const denied503 = await handleWebRequest(request("/terms"), {}, next);
+  assert.equal(denied503.status, 503);
+  assert.equal(denied503.headers.get("x-robots-tag"), "noindex, nofollow");
+
+  const denied403 = await handleWebRequest(request("/terms", ""), env, next);
+  assert.equal(denied403.status, 403);
+  assert.equal(denied403.headers.get("x-robots-tag"), null);
+});
