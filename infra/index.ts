@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { findZoneId } from "./zone.ts";
 import { deployment } from "./config.ts";
+import { provisionStripe } from "./stripe.ts";
 import { pushKey } from "./vapid.ts";
 
 const cfg = deployment(process.env, pulumi.getStack());
@@ -32,6 +33,13 @@ const attachments = new cf.R2Bucket(
 export const attachmentBucketName = attachments.name;
 export const databaseId = db.id;
 export const url = origin;
+
+const billing = cfg.stripe
+  ? provisionStripe(cfg.stage, origin, cfg.stripe.secretKey)
+  : undefined;
+export const stripeProPriceId = billing?.proMonthlyPriceId;
+export const stripePremiumPriceId = billing?.premiumMonthlyPriceId;
+export const stripePortalConfigurationId = billing?.portalConfigurationId;
 
 // Removing the key disables the binding without deleting the stack's gateway.
 const gateway = new cf.AiGateway("intake-gateway", cfg.gateway, { protect: true });
@@ -167,6 +175,15 @@ const live = deploy("web", web, {
       { type: "plain_text", name: "TAKA_GITHUB_APP_SLUG", text: cfg.github.slug },
       secret("TAKA_GITHUB_CLIENT_SECRET", cfg.github.clientSecret),
     ] : []),
+    ...(cfg.stripe && billing
+      ? [
+          secret("STRIPE_SECRET_KEY", cfg.stripe.secretKey),
+          secret("STRIPE_WEBHOOK_SECRET", billing.webhookSecret),
+          { type: "plain_text", name: "STRIPE_PRICE_PRO_MONTHLY", text: billing.proMonthlyPriceId },
+          { type: "plain_text", name: "STRIPE_PRICE_PREMIUM_MONTHLY", text: billing.premiumMonthlyPriceId },
+          { type: "plain_text", name: "STRIPE_PORTAL_CONFIGURATION_ID", text: billing.portalConfigurationId },
+        ]
+      : []),
     ...(cfg.geminiApiKey
       ? [
           { type: "ai", name: "AI" },

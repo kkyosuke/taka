@@ -1,0 +1,669 @@
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { isPaidPlanId, type PlanId } from "../../shared/plans.ts";
+import { appPath } from "../../shared/routes.ts";
+import type { TaskDatabase } from "../db/queries.ts";
+import { board } from "../db/schema/board.ts";
+import { userRestriction } from "../db/schema/operations.ts";
+import {
+  boardBilling,
+  boardPlan,
+  stripeWebhookEvent,
+  type StripeSubscriptionStatus,
+} from "../db/schema/plan.ts";
+import { getBoardPlan } from "../plans/service.ts";
+import type { Actor } from "../tasks/identity.ts";
+import {
+  bad,
+  fields,
+  forbidden,
+  TaskError,
+  type Input,
+} from "../tasks/validation.ts";
+import {
+  effectivePlanForSubscription,
+  isActiveStripeSubscription,
+  priceIdForPlan,
+  resolveBillingConfig,
+  type BillingEnv,
+  type BillingMode,
+} from "./config.ts";
+import {
+  cancelSubscription,
+  createCheckoutSession,
+  createPortalSession,
+  createStripeCustomer,
+  parseStripeSubscription,
+  retrieveSubscription,
+  StripeApiError,
+  verifyStripeWebhookSignature,
+  type StripeSubscriptionObject,
+} from "./stripe-client.ts";
+
+export type BoardBillingSummary = Readonly<{
+  mode: BillingMode;
+  status: StripeSubscriptionStatus | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  hasCustomer: boolean;
+  managedByStripe: boolean;
+}>;
+
+export async function getBoardBillingSummary(
+  db: TaskDatabase,
+  boardId: string,
+  env: BillingEnv,
+): Promise<BoardBillingSummary> {
+  const { mode } = resolveBillingConfig(env);
+  const [row] = await db
+    .select({
+      stripeCustomerId: boardBilling.stripeCustomerId,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+      currentPeriodEnd: boardBilling.currentPeriodEnd,
+      cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+    })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, boardId));
+
+  const status = row?.subscriptionStatus ?? null;
+  return {
+    mode,
+    status,
+    currentPeriodEnd: row?.currentPeriodEnd
+      ? row.currentPeriodEnd.toISOString()
+      : null,
+    cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
+    hasCustomer: Boolean(row?.stripeCustomerId),
+    managedByStripe: Boolean(
+      row?.stripeSubscriptionId && isActiveStripeSubscription(status),
+    ),
+  };
+}
+
+async function verifyBoardOwner(db: TaskDatabase, actor: Actor) {
+  if (!actor.userId) forbidden();
+  const [owned] = await db
+    .select({ id: board.id })
+    .from(board)
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(board.id, actor.boardId),
+        eq(board.ownerId, actor.userId),
+        isNull(userRestriction.userId),
+      ),
+    );
+  if (!owned) forbidden();
+}
+
+type BillingReturnTarget = "plan" | "account";
+
+function parseReturnTarget(value: unknown): BillingReturnTarget {
+  if (value === undefined) return "plan";
+  if (value === "plan" || value === "account") return value;
+  bad("戻り先の指定が不正です。");
+}
+
+function billingReturnUrls(origin: string, target: BillingReturnTarget) {
+  const base = target === "account" ? `${origin}/account` : `${origin}${appPath}`;
+  const hash = target === "account" ? "" : "#plan";
+  return {
+    successUrl: `${base}?billing=success${hash}`,
+    cancelUrl: `${base}?billing=cancel${hash}`,
+    returnUrl: `${base}?billing=portal${hash}`,
+  };
+}
+
+export async function createBoardCheckout(
+  db: TaskDatabase,
+  actor: Actor,
+  user: { email: string; name: string },
+  input: Input,
+  env: BillingEnv,
+  origin: string,
+  now = new Date(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string }> {
+  if (!actor.userId) forbidden();
+  fields(input, "planId", "boardId", "returnTo");
+  if (input.boardId !== undefined && input.boardId !== actor.boardId) {
+    forbidden();
+  }
+  if (!isPaidPlanId(input.planId)) {
+    bad("有料プラン（Pro または Premium）を選択してください。");
+  }
+  const returnTarget = parseReturnTarget(input.returnTo);
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    throw new TaskError(
+      resolved.mode === "unavailable" ? 503 : 400,
+      resolved.mode === "unavailable"
+        ? "有料プランのお申し込みは現在準備中です。"
+        : "この環境では決済連携が無効です。",
+    );
+  }
+  await verifyBoardOwner(db, actor);
+
+  const [existing] = await db
+    .select({
+      stripeCustomerId: boardBilling.stripeCustomerId,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+    })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, actor.boardId));
+
+  if (
+    existing?.stripeSubscriptionId &&
+    isActiveStripeSubscription(existing.subscriptionStatus)
+  ) {
+    throw new TaskError(
+      409,
+      "すでに有料プランをご契約中です。プラン変更や解約は「お支払い・解約を管理」から行ってください。",
+    );
+  }
+
+  let customerId = existing?.stripeCustomerId ?? null;
+  if (!customerId) {
+    try {
+      customerId = await createStripeCustomer(
+        resolved.config,
+        {
+          email: user.email,
+          name: user.name,
+          boardId: actor.boardId,
+          userId: actor.userId,
+        },
+        fetchImpl,
+      );
+    } catch (error) {
+      if (error instanceof StripeApiError) {
+        throw new TaskError(502, "決済サービスの準備に失敗しました。しばらくしてからもう一度お試しください。");
+      }
+      throw error;
+    }
+
+    const [saved] = await db
+      .insert(boardBilling)
+      .select(
+        db
+          .select({
+            boardId: board.id,
+            stripeCustomerId: sql<string | null>`${customerId}`.as(
+              "stripe_customer_id",
+            ),
+            stripeSubscriptionId: sql<string | null>`NULL`.as(
+              "stripe_subscription_id",
+            ),
+            stripePriceId: sql<string | null>`NULL`.as("stripe_price_id"),
+            subscriptionStatus: sql<StripeSubscriptionStatus | null>`NULL`.as(
+              "subscription_status",
+            ),
+            currentPeriodEnd: sql<Date | null>`NULL`.as("current_period_end"),
+            cancelAtPeriodEnd: sql<boolean>`0`.as("cancel_at_period_end"),
+            lastEventCreated: sql<number>`0`.as("last_event_created"),
+            updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+          })
+          .from(board)
+          .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+          .where(
+            and(
+              eq(board.id, actor.boardId),
+              eq(board.ownerId, actor.userId),
+              isNull(userRestriction.userId),
+            ),
+          ),
+      )
+      .onConflictDoUpdate({
+        target: boardBilling.boardId,
+        set: {
+          stripeCustomerId: sql`coalesce(${boardBilling.stripeCustomerId}, ${customerId})`,
+          updatedAt: now,
+        },
+      })
+      .returning({ stripeCustomerId: boardBilling.stripeCustomerId });
+    if (!saved?.stripeCustomerId) forbidden();
+    customerId = saved.stripeCustomerId;
+  }
+
+  const urls = billingReturnUrls(origin, returnTarget);
+  try {
+    const url = await createCheckoutSession(
+      resolved.config,
+      {
+        customerId,
+        priceId: priceIdForPlan(resolved.config, input.planId),
+        successUrl: urls.successUrl,
+        cancelUrl: urls.cancelUrl,
+        boardId: actor.boardId,
+        userId: actor.userId,
+        planId: input.planId,
+      },
+      fetchImpl,
+    );
+    return { url };
+  } catch (error) {
+    if (error instanceof StripeApiError) {
+      throw new TaskError(
+        502,
+        "お支払いページの作成に失敗しました。しばらくしてからもう一度お試しください。",
+      );
+    }
+    throw error;
+  }
+}
+
+export async function createBoardPortal(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  env: BillingEnv,
+  origin: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string }> {
+  if (!actor.userId) forbidden();
+  fields(input, "boardId", "returnTo");
+  if (input.boardId !== undefined && input.boardId !== actor.boardId) {
+    forbidden();
+  }
+  const returnTarget = parseReturnTarget(input.returnTo);
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    throw new TaskError(
+      resolved.mode === "unavailable" ? 503 : 400,
+      resolved.mode === "unavailable"
+        ? "有料プランのお申し込みは現在準備中です。"
+        : "この環境では決済連携が無効です。",
+    );
+  }
+  await verifyBoardOwner(db, actor);
+
+  const [existing] = await db
+    .select({ stripeCustomerId: boardBilling.stripeCustomerId })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, actor.boardId));
+
+  if (!existing?.stripeCustomerId) {
+    bad("ご契約情報が見つかりません。先に有料プランをお申し込みください。");
+  }
+
+  const urls = billingReturnUrls(origin, returnTarget);
+  try {
+    const url = await createPortalSession(
+      resolved.config,
+      {
+        customerId: existing.stripeCustomerId,
+        returnUrl: urls.returnUrl,
+      },
+      fetchImpl,
+    );
+    return { url };
+  } catch (error) {
+    if (error instanceof StripeApiError) {
+      throw new TaskError(
+        502,
+        "契約管理ページの作成に失敗しました。しばらくしてからもう一度お試しください。",
+      );
+    }
+    throw error;
+  }
+}
+
+async function resolveBoardForSubscription(
+  db: TaskDatabase,
+  sub: StripeSubscriptionObject,
+): Promise<{ boardId: string; ownerWithdrawn: boolean } | null> {
+  // Prefer existing database binding by subscription ID or customer ID so metadata cannot cross boards.
+  const [bySub] = await db
+    .select({
+      boardId: boardBilling.boardId,
+      restrictionKind: userRestriction.kind,
+    })
+    .from(boardBilling)
+    .innerJoin(board, eq(board.id, boardBilling.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(eq(boardBilling.stripeSubscriptionId, sub.id));
+  if (bySub) {
+    return {
+      boardId: bySub.boardId,
+      ownerWithdrawn: bySub.restrictionKind === "withdrawn",
+    };
+  }
+
+  const [byCustomer] = await db
+    .select({
+      boardId: boardBilling.boardId,
+      restrictionKind: userRestriction.kind,
+    })
+    .from(boardBilling)
+    .innerJoin(board, eq(board.id, boardBilling.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(eq(boardBilling.stripeCustomerId, sub.customer));
+  if (byCustomer) {
+    return {
+      boardId: byCustomer.boardId,
+      ownerWithdrawn: byCustomer.restrictionKind === "withdrawn",
+    };
+  }
+
+  if (sub.metadataBoardId) {
+    const [byBoard] = await db
+      .select({
+        boardId: board.id,
+        existingCustomer: boardBilling.stripeCustomerId,
+        restrictionKind: userRestriction.kind,
+      })
+      .from(board)
+      .leftJoin(boardBilling, eq(boardBilling.boardId, board.id))
+      .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+      .where(eq(board.id, sub.metadataBoardId));
+    if (
+      byBoard &&
+      (!byBoard.existingCustomer || byBoard.existingCustomer === sub.customer)
+    ) {
+      return {
+        boardId: byBoard.boardId,
+        ownerWithdrawn: byBoard.restrictionKind === "withdrawn",
+      };
+    }
+  }
+  return null;
+}
+
+export async function processStripeWebhook(
+  db: TaskDatabase,
+  rawBody: string,
+  signatureHeader: string | null | undefined,
+  env: BillingEnv,
+  now = new Date(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<{
+  received: true;
+  duplicate?: boolean;
+  ignored?: boolean;
+  boardId?: string;
+  planId?: PlanId;
+}> {
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    throw new TaskError(503, "決済連携が有効ではありません。");
+  }
+  if (
+    !verifyStripeWebhookSignature(
+      rawBody,
+      signatureHeader,
+      resolved.config.webhookSecret,
+      now.getTime(),
+    )
+  ) {
+    throw new TaskError(400, "署名の検証に失敗しました。");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    bad("イベント本文が不正です。");
+  }
+  if (!parsed || typeof parsed !== "object") bad("イベント本文が不正です。");
+  const event = parsed as Record<string, unknown>;
+  const eventId = typeof event.id === "string" && event.id ? event.id : null;
+  const eventType =
+    typeof event.type === "string" && event.type ? event.type : null;
+  const eventCreated =
+    typeof event.created === "number" &&
+    Number.isSafeInteger(event.created) &&
+    event.created >= 0
+      ? event.created
+      : Math.floor(now.getTime() / 1000);
+  const dataObject =
+    event.data &&
+    typeof event.data === "object" &&
+    (event.data as Record<string, unknown>).object &&
+    typeof (event.data as Record<string, unknown>).object === "object"
+      ? ((event.data as Record<string, unknown>).object as Record<string, unknown>)
+      : null;
+
+  if (!eventId || !eventType || !dataObject) {
+    bad("イベント形式が不正です。");
+  }
+
+  const [seen] = await db
+    .select({ eventId: stripeWebhookEvent.eventId })
+    .from(stripeWebhookEvent)
+    .where(eq(stripeWebhookEvent.eventId, eventId));
+  if (seen) {
+    return { received: true, duplicate: true };
+  }
+
+  const recordOnly = async () => {
+    await db
+      .insert(stripeWebhookEvent)
+      .values({ eventId, eventType, receivedAt: now })
+      .onConflictDoNothing();
+    return { received: true as const, ignored: true };
+  };
+
+  let subscription: StripeSubscriptionObject | null = null;
+  if (
+    eventType === "customer.subscription.created" ||
+    eventType === "customer.subscription.updated" ||
+    eventType === "customer.subscription.deleted"
+  ) {
+    subscription = parseStripeSubscription(dataObject);
+  } else if (eventType === "checkout.session.completed") {
+    if (dataObject.mode !== "subscription") return recordOnly();
+    const subId =
+      typeof dataObject.subscription === "string"
+        ? dataObject.subscription
+        : dataObject.subscription &&
+            typeof dataObject.subscription === "object" &&
+            typeof (dataObject.subscription as Record<string, unknown>).id === "string"
+          ? ((dataObject.subscription as Record<string, unknown>).id as string)
+          : null;
+    if (!subId) return recordOnly();
+    subscription = await retrieveSubscription(resolved.config, subId, fetchImpl);
+    if (!subscription.metadataBoardId) {
+      const meta =
+        dataObject.metadata && typeof dataObject.metadata === "object"
+          ? (dataObject.metadata as Record<string, unknown>)
+          : null;
+      const fallbackBoardId =
+        (typeof dataObject.client_reference_id === "string" &&
+          dataObject.client_reference_id) ||
+        (meta && typeof meta.board_id === "string" && meta.board_id) ||
+        null;
+      if (fallbackBoardId) {
+        subscription = { ...subscription, metadataBoardId: fallbackBoardId };
+      }
+    }
+  } else if (
+    eventType === "invoice.paid" ||
+    eventType === "invoice.payment_failed"
+  ) {
+    const parent =
+      dataObject.parent && typeof dataObject.parent === "object"
+        ? (dataObject.parent as Record<string, unknown>)
+        : null;
+    const subDetails =
+      parent?.subscription_details &&
+      typeof parent.subscription_details === "object"
+        ? (parent.subscription_details as Record<string, unknown>)
+        : null;
+    const subId =
+      typeof dataObject.subscription === "string"
+        ? dataObject.subscription
+        : typeof subDetails?.subscription === "string"
+          ? subDetails.subscription
+          : null;
+    if (!subId) return recordOnly();
+    subscription = await retrieveSubscription(resolved.config, subId, fetchImpl);
+  } else {
+    return recordOnly();
+  }
+
+  if (!subscription) return recordOnly();
+
+  const target = await resolveBoardForSubscription(db, subscription);
+  if (!target) return recordOnly();
+
+  const [priorBilling] = await db
+    .select({
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+      lastEventCreated: boardBilling.lastEventCreated,
+    })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, target.boardId));
+
+  // Ignore stale out-of-order Stripe webhook events while still recording eventId.
+  if (priorBilling && eventCreated < priorBilling.lastEventCreated) {
+    return recordOnly();
+  }
+  // Ignore non-active events for a superseded subscription while a newer one is active.
+  if (
+    priorBilling?.stripeSubscriptionId &&
+    priorBilling.stripeSubscriptionId !== subscription.id &&
+    isActiveStripeSubscription(priorBilling.subscriptionStatus) &&
+    !isActiveStripeSubscription(subscription.status)
+  ) {
+    return recordOnly();
+  }
+
+  let effectiveStatus = subscription.status;
+  let effectiveCancelAtPeriodEnd = subscription.cancelAtPeriodEnd;
+  if (target.ownerWithdrawn && isActiveStripeSubscription(effectiveStatus)) {
+    await cancelSubscription(resolved.config, subscription.id, fetchImpl);
+    effectiveStatus = "canceled";
+    effectiveCancelAtPeriodEnd = false;
+  }
+
+  const currentPlan = await getBoardPlan(db, target.boardId);
+  const nextPlanId: PlanId = target.ownerWithdrawn
+    ? "free"
+    : effectivePlanForSubscription(
+        resolved.config,
+        effectiveStatus,
+        subscription.priceId,
+        currentPlan.id,
+      );
+  const legacyPlanId: "free" | "pro" = nextPlanId === "free" ? "free" : "pro";
+  const periodEndDate =
+    subscription.currentPeriodEndMs !== null
+      ? new Date(subscription.currentPeriodEndMs)
+      : null;
+
+  await db.batch([
+    db
+      .insert(stripeWebhookEvent)
+      .values({ eventId, eventType, receivedAt: now })
+      .onConflictDoNothing(),
+    db
+      .insert(boardBilling)
+      .values({
+        boardId: target.boardId,
+        stripeCustomerId: subscription.customer,
+        stripeSubscriptionId: subscription.id,
+        stripePriceId: subscription.priceId,
+        subscriptionStatus: effectiveStatus,
+        currentPeriodEnd: periodEndDate,
+        cancelAtPeriodEnd: effectiveCancelAtPeriodEnd,
+        lastEventCreated: eventCreated,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: boardBilling.boardId,
+        set: {
+          stripeCustomerId: subscription.customer,
+          stripeSubscriptionId: subscription.id,
+          stripePriceId: subscription.priceId,
+          subscriptionStatus: effectiveStatus,
+          currentPeriodEnd: periodEndDate,
+          cancelAtPeriodEnd: effectiveCancelAtPeriodEnd,
+          lastEventCreated: eventCreated,
+          updatedAt: now,
+        },
+        setWhere: sql`${boardBilling.lastEventCreated} <= ${eventCreated}`,
+      }),
+    db
+      .insert(boardPlan)
+      .values({
+        boardId: target.boardId,
+        planId: legacyPlanId,
+        tier: nextPlanId,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: boardPlan.boardId,
+        set: {
+          planId: legacyPlanId,
+          tier: nextPlanId,
+          updatedAt: now,
+        },
+        setWhere: sql`coalesce((SELECT last_event_created FROM board_billing WHERE board_id = ${target.boardId}), 0) <= ${eventCreated}`,
+      }),
+  ]);
+
+  return {
+    received: true,
+    boardId: target.boardId,
+    planId: nextPlanId,
+  };
+}
+
+// Cancels any active Stripe subscription owned by a withdrawing user and resets their board to Free.
+export async function cancelBoardSubscriptionForUser(
+  db: TaskDatabase,
+  userId: string,
+  env: BillingEnv,
+  now = new Date(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ canceled: boolean; subscriptionId: string | null }> {
+  const [row] = await db
+    .select({
+      boardId: board.id,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+    })
+    .from(board)
+    .leftJoin(boardBilling, eq(boardBilling.boardId, board.id))
+    .where(eq(board.ownerId, userId));
+
+  if (!row?.stripeSubscriptionId || row.subscriptionStatus === "canceled") {
+    return { canceled: false, subscriptionId: null };
+  }
+
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode === "stripe") {
+    await cancelSubscription(
+      resolved.config,
+      row.stripeSubscriptionId,
+      fetchImpl,
+    );
+  }
+
+  await db.batch([
+    db
+      .update(boardBilling)
+      .set({
+        subscriptionStatus: "canceled",
+        cancelAtPeriodEnd: false,
+        updatedAt: now,
+      })
+      .where(eq(boardBilling.boardId, row.boardId)),
+    db
+      .insert(boardPlan)
+      .values({
+        boardId: row.boardId,
+        planId: "free",
+        tier: "free",
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: boardPlan.boardId,
+        set: { planId: "free", tier: "free", updatedAt: now },
+      }),
+  ]);
+
+  return { canceled: true, subscriptionId: row.stripeSubscriptionId };
+}

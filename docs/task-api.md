@@ -220,14 +220,17 @@ GitHub の検索はユーザー認可で `is:pr is:open user-review-requested:@m
 
 返信後に1時間以上再開がない場合は `resumeOverdue` を返す。進捗・返信後の再開には `nextUpdateMinutes` を指定できる。添付の HTTP ルートは引き続き利用者専用。担当 AI は [MCP](mcp.md) を利用する。
 
-## ボードのプラン
+## ボードのプランと課金
 
-同意済みのボード所有者は `/api/account/plan` で現在のプラン（`free` / `pro` / `premium`）とボード全体の利用状況を取得・変更できる。AI の Bearer キーや OAuth、別オリジン、他ボード指定は 403 で拒否する。
+同意済みのボード所有者は `/api/account/plan` で現在のプラン（`free` / `pro` / `premium`）、月額料金、ボード全体の利用状況、Stripe 課金状態（`billing`）を取得できる。AI の Bearer キーや OAuth、別オリジン、他ボード指定は 403 で拒否する。
 
 | メソッドとパス | 利用者 | 引数と結果 |
 | --- | --- | --- |
-| GET /api/account/plan | ボード所有者 | `boardId`、`plan`（現在プランと各上限）、`usage`（添付合計バイト数、今月の相棒 AI 利用回数、今月の定期タスク自動作成数、有効な AI エージェント数）、`plans`（選択可能なプラン一覧）を返す |
-| PATCH /api/account/plan | ボード所有者 | `{ "planId": "free" \| "pro" \| "premium" }`（任意の `boardId`）を指定して変更し、最新のプランと利用状況を返す。不正な値は 400 |
+| GET /api/account/plan | ボード所有者 | `boardId`、`plan`（現在プラン・月額料金・各上限）、`usage`（添付合計バイト数、今月の相棒 AI 利用回数、今月の定期タスク自動作成数、有効な AI エージェント数）、`plans`（選択可能なプラン一覧）、`billing`（`mode`・`status`・`currentPeriodEnd`・`cancelAtPeriodEnd`・`hasCustomer`・`managedByStripe`）を返す |
+| PATCH /api/account/plan | ボード所有者 | Stripe 未設定のローカル・`dev`（`billing.mode = "direct"`）でのみ `{ "planId": "free" \| "pro" \| "premium" }`（任意の `boardId`）を指定して変更し、最新のプランと利用状況を返す。Stripe 有効時は 403、本番未設定・一部設定欠落時は 503、不正な値は 400 |
+| POST /api/billing/checkout | ボード所有者 | Stripe 有効時に `{ "planId": "pro" \| "premium" }`（任意の `boardId`・`returnTo`: `"plan" \| "account"`）で Stripe Checkout セッションを作成し `{ "url" }` を返す。すでに有効な契約がある場合は 409、本番未設定・一部設定欠落時は 503 |
+| POST /api/billing/portal | ボード所有者 | Stripe 有効時に `{}`（任意の `boardId`・`returnTo`: `"plan" \| "account"`）で Stripe Customer Portal セッションを作成し `{ "url" }` を返す。Stripe 顧客未作成の場合は 400 |
+| POST /api/billing/webhook | Stripe | `Stripe-Signature` ヘッダー（HMAC-SHA256・許容誤差 ±300 秒）を生ボディで検証し、`checkout.session.completed`・`customer.subscription.*`・`invoice.paid`・`invoice.payment_failed` から `board_billing` と `board_plan` を冪等かつ順序保証付きで同期する。署名不正は 400、Stripe 未設定は 503 |
 
-上限超過時は、添付ファイル保存容量が 413、相棒 AI の月間回数・有効な AI エージェント数が 429 を返す。定期タスクの自動作成数が月間上限に達した場合は、その月の未作成の新規実行回だけを見送る。ダウングレードで超過状態になっても既存データの閲覧・削除・停止・編集は継続でき、新規追加・新規生成のみ制限される。
+上限超過時は、添付ファイル保存容量が 413、相棒 AI の月間回数・有効な AI エージェント数が 429 を返す。定期タスクの自動作成数が月間上限に達した場合は、その月の未作成の新規実行回だけを見送る。ダウングレードや解約で超過状態になっても既存データの閲覧・削除・停止・編集は継続でき、新規追加・新規生成のみ制限される。
 

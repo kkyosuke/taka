@@ -1,0 +1,138 @@
+import * as pulumi from "@pulumi/pulumi";
+import * as stripe from "pulumi-stripe";
+import {
+  planCatalog,
+  stripeWebhookEvents,
+  type PaidPlanId,
+} from "../app/src/shared/plans.ts";
+import { appPath } from "../app/src/shared/routes.ts";
+
+export type StripeProvisioning = Readonly<{
+  proProductId: pulumi.Output<string>;
+  premiumProductId: pulumi.Output<string>;
+  proMonthlyPriceId: pulumi.Output<string>;
+  premiumMonthlyPriceId: pulumi.Output<string>;
+  webhookEndpointId: pulumi.Output<string>;
+  webhookSecret: pulumi.Output<string>;
+  portalConfigurationId: pulumi.Output<string>;
+}>;
+
+// Declaratively manages TAKA's Stripe catalog, webhook endpoint, and Customer Portal
+// using the community pulumi-stripe provider. Products, prices, and portal configs use
+// retainOnDelete so billing history and active subscriptions are never disrupted on destroy.
+export function provisionStripe(
+  stage: "dev" | "prd",
+  origin: string,
+  secretKey: string,
+): StripeProvisioning {
+  const provider = new stripe.Provider("stripe", {
+    apiKey: pulumi.secret(secretKey),
+  });
+  const keepOpts: pulumi.CustomResourceOptions = {
+    provider,
+    retainOnDelete: true,
+  };
+
+  function paidPlan(id: PaidPlanId) {
+    const def = planCatalog[id];
+    const product = new stripe.Product(
+      `taka-plan-${id}`,
+      {
+        name: `TAKA ${def.name}`,
+        description: def.summary,
+        active: true,
+        metadata: {
+          taka_plan: id,
+          taka_stage: stage,
+        },
+      },
+      keepOpts,
+    );
+    const price = new stripe.Price(
+      `taka-price-${id}-monthly`,
+      {
+        product: product.id,
+        active: true,
+        currency: "jpy",
+        unitAmount: def.monthlyPriceYen,
+        taxBehavior: "inclusive",
+        nickname: `TAKA ${def.name}（月額）`,
+        lookupKey: `taka_${id}_monthly`,
+        transferLookupKey: true,
+        recurring: {
+          interval: "month",
+          intervalCount: 1,
+        },
+        metadata: {
+          taka_plan: id,
+          taka_stage: stage,
+        },
+      },
+      keepOpts,
+    );
+    return { product, price };
+  }
+
+  const pro = paidPlan("pro");
+  const premium = paidPlan("premium");
+
+  const webhook = new stripe.WebhookEndpoint(
+    "taka-billing-webhook",
+    {
+      url: `${origin}/api/billing/webhook`,
+      description: `TAKA billing webhook (${stage})`,
+      enabledEvents: [...stripeWebhookEvents],
+      metadata: {
+        taka_stage: stage,
+      },
+    },
+    { provider },
+  );
+
+  const portal = new stripe.PortalConfiguration(
+    "taka-billing-portal",
+    {
+      active: true,
+      businessProfile: {
+        headline: "TAKA プランとお支払いの管理",
+        privacyPolicyUrl: `${origin}/privacy`,
+        termsOfServiceUrl: `${origin}/terms`,
+      },
+      defaultReturnUrl: `${origin}${appPath}?billing=portal#plan`,
+      features: {
+        invoiceHistory: { enabled: true },
+        paymentMethodUpdate: { enabled: true },
+        subscriptionCancel: {
+          enabled: true,
+          mode: "at_period_end",
+          prorationBehavior: "none",
+        },
+        subscriptionUpdates: [
+          {
+            enabled: true,
+            defaultAllowedUpdates: ["price"],
+            prorationBehavior: "create_prorations",
+            products: [
+              { product: pro.product.id, prices: [pro.price.id] },
+              { product: premium.product.id, prices: [premium.price.id] },
+            ],
+          },
+        ],
+      },
+      metadata: {
+        taka_stage: stage,
+      },
+    },
+    keepOpts,
+  );
+
+  return {
+    proProductId: pro.product.id,
+    premiumProductId: premium.product.id,
+    proMonthlyPriceId: pro.price.id,
+    premiumMonthlyPriceId: premium.price.id,
+    webhookEndpointId: webhook.id,
+    webhookSecret: pulumi.secret(webhook.secret),
+    portalConfigurationId: portal.id,
+  };
+}

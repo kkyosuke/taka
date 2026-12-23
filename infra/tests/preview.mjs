@@ -68,6 +68,8 @@ try {
         server.address().port +
         "/client/v4/\n",
     );
+    process.env.STRIPE_SECRET_KEY =
+      (stack === "prd" ? "sk_" + "live_" : "sk_" + "test_") + "0".repeat(24);
     await pulumi("preview", "--stack", stack, "--config-file", config);
     assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
   }

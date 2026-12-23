@@ -765,6 +765,62 @@
   align-items:center;
   gap:6px;
 }
+#account-controls .plan-option-price {
+  margin-left:auto;
+  font-size:13px;
+  font-weight:700;
+  color:var(--bright,var(--ink));
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .plan-price {
+  font-size:13px;
+  font-weight:650;
+  color:var(--soft,var(--muted));
+  font-variant-numeric:tabular-nums;
+}
+#account-controls .board-plan .plan-billing-meta {
+  font-size:13px;
+  font-weight:600;
+  color:var(--bright,var(--ink));
+  line-height:1.6;
+}
+#account-controls .board-plan .plan-billing-alert {
+  padding:8px 0 8px 10px;
+  border-left:3px solid var(--danger,#bc3929);
+  font-size:13px;
+  font-weight:600;
+  color:var(--danger,#a62619);
+  line-height:1.6;
+}
+#account-controls .board-plan .plan-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-top:14px;
+}
+#account-controls .board-plan .plan-actions > button {
+  flex:1 1 180px;
+  min-height:44px;
+  margin-top:0;
+}
+#account-controls .board-plan .plan-secondary {
+  min-height:44px;
+  padding:10px 16px;
+  border:1px solid var(--edge,var(--line));
+  border-radius:12px;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  font-weight:600;
+  cursor:pointer;
+}
+#account-controls .board-plan .plan-secondary:disabled {
+  opacity:.55;
+  cursor:default;
+}
+#account-controls .board-plan .plan-unavailable-note {
+  margin-top:14px;
+}
 #account-controls .plan-option-body small {
   color:var(--soft,var(--muted));
   font-size:13px;
@@ -787,10 +843,17 @@
   outline-offset:2px;
 }
 @media (max-width:800px) {
+  #account-controls .board-plan .plan-actions > button {
+    flex-basis:100%;
+  }
   #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="reached"],
   #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="over"] {
     color:#ffd2cc;
     background:rgba(255,130,118,.22);
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .board-plan .plan-billing-alert {
+    color:#ffd2cc;
+    border-left-color:#ff8276;
   }
   #mobile-sky[data-light=night] ~ main #account-controls .plan-remaining[data-state="warning"] {
     color:#ffd38a;

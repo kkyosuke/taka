@@ -64,8 +64,19 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アドレスをカンマ区切りで設定する。IPv4・IPv6 の完全一致を使い、ワイルドカード・CIDR・空欄は受け付けない。未設定や不正な設定では反映を止める。更新後は dev に再反映する。値はリポジトリやログに書かず、Pulumi の secret として dev Worker にだけ渡す。
 
 - Web、ログイン、管理画面、ブラウザ用 API、OAuth の同意画面、静的ファイルを保護する。Cloudflare の `CF-Connecting-IP` を使用し、`X-Forwarded-For` は使わない。
-- 外部 AI は `/mcp`、OAuth 検出、動的登録・交換・失効にアクセス可能。最初の同意は許可 IP のブラウザで行う。トークンや API キーの検証は継続する。Cron 用の 3 経路は専用鍵で認証する。
+- 外部 AI は `/mcp`、OAuth 検出、動的登録・交換・失効にアクセス可能。最初の同意は許可 IP のブラウザで行う。トークンや API キーの検証は継続する。Cron 用の 3 経路は専用鍵で認証する。Stripe Webhook の `POST /api/billing/webhook` も IP 制限を経由せず、エンドポイント側で `Stripe-Signature` の HMAC 署名を検証する。
 - 静的ファイルも dev では Worker を先に実行する。許可外の GitHub ランナーからは `403 IP_NOT_ALLOWED` を確認する。ログインの成功を装うための検査用例外は設けない。
+
+## Stripe 課金リソース（Pulumi 管理）
+
+Stripe アカウントの作成・本人確認・銀行口座登録などの初期設定は Stripe 側（または Stripe MCP）で行い、商品・価格・Webhook・Customer Portal 設定は [infra/stripe.ts](../infra/stripe.ts) で Pulumi（`pulumi-stripe` プロバイダー）が環境ごとに管理する。
+
+- 各 GitHub Environment の Secret `STRIPE_SECRET_KEY` を設定すると、Pulumi が次を自動作成し Web Worker にバインディングする。
+  - **Product / Price**: `Pro`（月額 ¥300・税込・JPY）と `Premium`（月額 ¥500・税込・JPY）。削除時は `retainOnDelete: true` で既存契約を保護する。
+  - **WebhookEndpoint**: `https://<独自ドメイン>/api/billing/webhook` を作成し、生成された署名シークレットを `STRIPE_WEBHOOK_SECRET` として secret バインディングへ自動注入する。
+  - **PortalConfiguration**: 請求履歴の確認、支払い方法の更新、期間末解約、Pro ↔ Premium 切替を有効化した Customer Portal 設定を作成し、`STRIPE_PORTAL_CONFIGURATION_ID` に注入する。
+- 環境ごとの鍵種別は [infra/config.ts](../infra/config.ts) で検証する。`dev` は `sk_test_` / `rk_test_` のみ、`prd` は `sk_live_` / `rk_live_` のみを許可し、逆環境の鍵は反映前に拒否する。
+- `STRIPE_SECRET_KEY` 未設定時は、`dev` ではローカル同様に直接切替モード、`prd` ではフェイルクローズ（503・準備中表示）となる。
 
 ## 本番のレート制限
 
@@ -110,6 +121,7 @@ GitHub の dev Environment の Secret `WHITELIST_IPS` に許可する IP アド�
 | Variables | `TAKA_EMAIL_FROM` | 有効化した送信元アドレス。ドメインだけなら `example.org` → `noreply@example.org` |
 | Variables | `TAKA_GITHUB_CLIENT_ID`, `TAKA_GITHUB_APP_SLUG` | 任意。[GitHub 連携](github-app.md) を有効にする環境で Client secret と一緒に設定 |
 | Secrets | `TAKA_GITHUB_CLIENT_SECRET` | 任意。対応する GitHub App の Client secret |
+| Secrets | `STRIPE_SECRET_KEY` | 任意（課金有効化時に設定）。`dev` は `sk_test_...` / `rk_test_...`、`prd` は `sk_live_...` / `rk_live_...`。設定すると Pulumi が Stripe 商品・価格・Webhook・Portal を自動構築する |
 | Secrets | `CLOUDFLARE_API_TOKEN` | Cloudflare リソース管理と D1 適用用 |
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |

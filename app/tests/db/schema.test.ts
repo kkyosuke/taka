@@ -7,6 +7,7 @@ import {
   updateInstructionsBatch,
 } from "../../src/server/tasks/instructions.ts";
 import { boardPlanOverview, updateBoardPlan } from "../../src/server/plans/service.ts";
+import { getBoardBillingSummary, processStripeWebhook } from "../../src/server/billing/service.ts";
 import {
   accept,
   accepted,
@@ -45,7 +46,7 @@ import {
 } from "../../src/server/db/queries.ts";
 import type { taskEvent } from "../../src/server/db/schema/task.ts";
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createHmac, generateKeyPairSync } from "node:crypto";
 import { configurePush } from "../../src/server/notifications/push.ts";
 import { deliverPending } from "../../src/server/notifications/delivery.ts";
 import { claimEventPush, pendingEventPush, takeEventNotice } from "../../src/server/notifications/event-push.ts";
@@ -66,7 +67,7 @@ const mf = new Miniflare(
     modules: true,
     script: "export default {}",
     r2Buckets: ["ATTACHMENTS"],
-    d1Databases: ["DB", "PLAN_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
+    d1Databases: ["DB", "PLAN_UPGRADE", "BILLING_UPGRADE", "INSTRUCTION_UPGRADE", "INSTRUCTION_HOOK_UPGRADE", "LEGAL_UPGRADE", "UPGRADE", "NUMBER_UPGRADE", "NOTICE_UPGRADE", "FILE_UPGRADE", "SCHEDULE_SWEEP", "PUSH_UPGRADE", "INBOX_UPGRADE", "CHANNEL_UPGRADE"],
     compatibilityDate: "2026-01-01",
   }),
 );
@@ -1876,6 +1877,96 @@ test("D1 0054・0055 は既存ボードと 0054 の Pro 行を引き継ぎ、制
   assert.equal(downgraded.plan.id, "free");
   const storedFree = await binding.prepare("SELECT plan_id, tier FROM board_plan WHERE board_id='b'").first<{ plan_id: string; tier: string }>();
   assert.deepEqual(storedFree, { plan_id: "free", tier: "free" });
+});
+
+test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一意インデックス・Webhook 同期を検証する", async () => {
+  const binding = await mf.getD1Database("BILLING_UPGRADE");
+  await migrate(binding, 0, 62);
+  const exec = (statement: string) => binding.prepare(statement).run();
+  await exec(
+    "INSERT INTO user(id,name,email,created_at,updated_at) VALUES('u','A','billing-u@example.test',0,0),('v','B','billing-v@example.test',0,0)",
+  );
+  await exec("INSERT INTO board VALUES ('b1','u',0),('b2','v',0)");
+  await migrate(binding, 63, Infinity);
+
+  // Multiple NULL stripe_customer_id / stripe_subscription_id rows are allowed by partial unique indexes.
+  await exec(
+    "INSERT INTO board_billing(board_id,stripe_customer_id,stripe_subscription_id,subscription_status,cancel_at_period_end,last_event_created,updated_at) VALUES('b1',NULL,NULL,NULL,0,0,100),('b2',NULL,NULL,NULL,0,0,100)",
+  );
+  // Duplicate non-null customer/subscription IDs are rejected.
+  await exec("UPDATE board_billing SET stripe_customer_id='cus_dup', stripe_subscription_id='sub_dup' WHERE board_id='b1'");
+  await assert.rejects(exec("UPDATE board_billing SET stripe_customer_id='cus_dup' WHERE board_id='b2'"));
+  await assert.rejects(exec("UPDATE board_billing SET stripe_subscription_id='sub_dup' WHERE board_id='b2'"));
+  // CHECK constraints reject invalid status, non-boolean cancel_at_period_end, and negative last_event_created.
+  await assert.rejects(exec("UPDATE board_billing SET subscription_status='invalid' WHERE board_id='b2'"));
+  await assert.rejects(exec("UPDATE board_billing SET cancel_at_period_end=2 WHERE board_id='b2'"));
+  await assert.rejects(exec("UPDATE board_billing SET last_event_created=-1 WHERE board_id='b2'"));
+
+  // Real D1 batch webhook synchronization + out-of-order protection.
+  const store = createAppDatabase(binding);
+  const secretKey = ["sk", "test", "9".repeat(24)].join("_");
+  const webhookSecret = ["whsec", "test", "8".repeat(24)].join("_");
+  const env = {
+    TAKA_STAGE: "prd",
+    STRIPE_SECRET_KEY: secretKey,
+    STRIPE_WEBHOOK_SECRET: webhookSecret,
+    STRIPE_PRICE_PRO_MONTHLY: "price_d1_pro",
+    STRIPE_PRICE_PREMIUM_MONTHLY: "price_d1_premium",
+  };
+  const nowSec = 1_760_000_000;
+  const now = new Date(nowSec * 1000);
+  const sign = (body: string) =>
+    `t=${nowSec},v1=${createHmac("sha256", webhookSecret).update(`${nowSec}.${body}`).digest("hex")}`;
+
+  const body1 = JSON.stringify({
+    id: "evt_d1_1",
+    type: "customer.subscription.created",
+    created: nowSec + 20,
+    data: {
+      object: {
+        id: "sub_d1_2",
+        customer: "cus_d1_2",
+        status: "active",
+        current_period_end: nowSec + 30 * 86400,
+        cancel_at_period_end: false,
+        metadata: { board_id: "b2" },
+        items: { data: [{ price: { id: "price_d1_premium" } }] },
+      },
+    },
+  });
+  const synced = await processStripeWebhook(store, body1, sign(body1), env, now);
+  assert.deepEqual(synced, { received: true, boardId: "b2", planId: "premium" });
+  const overview = await boardPlanOverview(store, "b2");
+  assert.equal(overview.plan.id, "premium");
+  const summary = await getBoardBillingSummary(store, "b2", env);
+  assert.equal(summary.managedByStripe, true);
+  assert.equal(summary.status, "active");
+
+  // Duplicate event is deduplicated via stripe_webhook_event.
+  assert.deepEqual(await processStripeWebhook(store, body1, sign(body1), env, now), {
+    received: true,
+    duplicate: true,
+  });
+
+  // Older out-of-order event does not regress board_plan or board_billing.
+  const staleBody = JSON.stringify({
+    id: "evt_d1_stale",
+    type: "customer.subscription.deleted",
+    created: nowSec + 10,
+    data: {
+      object: {
+        id: "sub_d1_2",
+        customer: "cus_d1_2",
+        status: "canceled",
+        items: { data: [{ price: { id: "price_d1_premium" } }] },
+      },
+    },
+  });
+  assert.deepEqual(await processStripeWebhook(store, staleBody, sign(staleBody), env, now), {
+    received: true,
+    ignored: true,
+  });
+  assert.equal((await boardPlanOverview(store, "b2")).plan.id, "premium");
 });
 
 test("D1 0060 の追加型インデックス 10 件がすべて適用され、主要クエリで利用できる", async () => {

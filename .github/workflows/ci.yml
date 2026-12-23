@@ -376,6 +376,7 @@ jobs:
           TAKA_GITHUB_CLIENT_ID: ${{ vars.TAKA_GITHUB_CLIENT_ID }}
           TAKA_GITHUB_APP_SLUG: ${{ vars.TAKA_GITHUB_APP_SLUG }}
           TAKA_GITHUB_CLIENT_SECRET: ${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
           TAKA_ADMIN_EMAILS: ${{ secrets.TAKA_ADMIN_EMAILS }}

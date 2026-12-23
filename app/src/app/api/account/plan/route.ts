@@ -1,4 +1,6 @@
-import { getSession, getTaskDatabase } from "@/lib/auth";
+import { billingEnv, getSession, getTaskDatabase } from "@/lib/auth";
+import { resolveBillingConfig } from "@/server/billing/config";
+import { getBoardBillingSummary } from "@/server/billing/service";
 import { accepted, consentRequired } from "@/server/legal";
 import { boardPlanOverview, updateBoardPlan } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
@@ -27,17 +29,44 @@ async function handle(request: Request) {
     if (!(await accepted(db, { userId: session.user.id })))
       return consentRequired();
     const actor = await resolveActor(db, null, async () => session.user.id);
+    const env = billingEnv();
     if (request.method === "GET") {
+      const [overview, billing] = await Promise.all([
+        boardPlanOverview(db, actor.boardId),
+        getBoardBillingSummary(db, actor.boardId, env),
+      ]);
       return json({
         boardId: actor.boardId,
-        ...(await boardPlanOverview(db, actor.boardId)),
+        ...overview,
+        billing,
       });
     }
     if (request.method === "PATCH") {
+      const resolved = resolveBillingConfig(env);
+      if (resolved.mode === "stripe") {
+        return json(
+          {
+            error:
+              "有料プランの変更はお支払いページまたは契約管理ページから行ってください。",
+          },
+          403,
+        );
+      }
+      if (resolved.mode === "unavailable") {
+        return json(
+          { error: "有料プランのお申し込みは現在準備中です。" },
+          503,
+        );
+      }
       const body = await parseBody(request);
+      const [updated, billing] = await Promise.all([
+        updateBoardPlan(db, actor, body),
+        getBoardBillingSummary(db, actor.boardId, env),
+      ]);
       return json({
         boardId: actor.boardId,
-        ...(await updateBoardPlan(db, actor, body)),
+        ...updated,
+        billing,
       });
     }
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, PATCH" } });

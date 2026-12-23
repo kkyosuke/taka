@@ -4,6 +4,9 @@
 export const planIds = ["free", "pro", "premium"] as const;
 export type PlanId = (typeof planIds)[number];
 
+export const paidPlanIds = ["pro", "premium"] as const;
+export type PaidPlanId = (typeof paidPlanIds)[number];
+
 export type PlanLimits = Readonly<{
   attachmentStorageLimitBytes: number | null;
   monthlyAiCallsLimit: number | null;
@@ -15,8 +18,18 @@ export type PlanDefinition = Readonly<{
   id: PlanId;
   name: string;
   summary: string;
+  monthlyPriceYen: number;
   limits: PlanLimits;
 }>;
+
+export const stripeWebhookEvents = [
+  "checkout.session.completed",
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+  "invoice.paid",
+  "invoice.payment_failed",
+] as const;
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
@@ -26,6 +39,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "free",
     name: "無料",
     summary: "個人利用や少数の AI 連携を試すための標準プラン",
+    monthlyPriceYen: 0,
     limits: Object.freeze({
       attachmentStorageLimitBytes: 50 * MiB,
       monthlyAiCallsLimit: 30,
@@ -37,6 +51,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "pro",
     name: "Pro",
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
+    monthlyPriceYen: 300,
     limits: Object.freeze({
       attachmentStorageLimitBytes: 1 * GiB,
       monthlyAiCallsLimit: 300,
@@ -48,6 +63,7 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "premium",
     name: "Premium",
     summary: "多数の AI 連携や定期タスクの自動生成を余裕をもって活用する上位プラン",
+    monthlyPriceYen: 500,
     limits: Object.freeze({
       attachmentStorageLimitBytes: 5 * GiB,
       monthlyAiCallsLimit: 1000,
@@ -63,6 +79,14 @@ export const planList: readonly PlanDefinition[] = Object.freeze(
 
 export function isPlanId(value: unknown): value is PlanId {
   return typeof value === "string" && (planIds as readonly string[]).includes(value);
+}
+
+export function isPaidPlanId(value: unknown): value is PaidPlanId {
+  return typeof value === "string" && (paidPlanIds as readonly string[]).includes(value);
+}
+
+export function formatPlanPriceYen(yen: number): string {
+  return yen <= 0 ? "無料" : `¥${yen.toLocaleString("ja-JP")}／月`;
 }
 
 export function nextUpgradePlanId(planId: PlanId): PlanId | null {

@@ -6,8 +6,11 @@ import {
 } from "../../shared/plans.ts";
 
 export {
+  formatPlanPriceYen,
+  isPaidPlanId,
   isPlanId,
   nextUpgradePlanId,
+  paidPlanIds,
   planCatalog,
   planIds,
   planList,
@@ -16,6 +19,7 @@ export {
   supportsInstructionLearning,
 } from "../../shared/plans.ts";
 export type {
+  PaidPlanId,
   PlanDefinition,
   PlanId,
   PlanLimits,
@@ -29,6 +33,7 @@ export type BoardPlan = Readonly<
     id: PlanId;
     name: string;
     summary: string;
+    monthlyPriceYen: number;
   } & PlanLimits
 >;
 
@@ -51,6 +56,7 @@ export function resolveBoardPlan(
     id: definition.id,
     name: definition.name,
     summary: definition.summary,
+    monthlyPriceYen: definition.monthlyPriceYen,
     attachmentStorageLimitBytes: validateLimit(
       overrides?.attachmentStorageLimitBytes !== undefined
         ? overrides.attachmentStorageLimitBytes
