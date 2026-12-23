@@ -179,7 +179,6 @@ async function openTask(row, origin) {
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
     // Keep the FileList and any in-flight upload across same-task refreshes.
     const upload = same && dialog.querySelector(".task-attachments:has(.attachment-selection:not([hidden]))");
-    const attachmentHelpOpen = same && Boolean(dialog.querySelector(".attachment-rules[open]"));
     const active = document.activeElement;
     const restoreToggle = same && matchMedia("(max-width: 800px)").matches &&
       ((active?.matches(workToggle) && active.matches(":focus-visible")) || (active === document.body && restoreWorkToggleFor === row.id));
@@ -228,7 +227,7 @@ async function openTask(row, origin) {
         ${workControls(task)}
         ${taskControls(task)}
         ${duplicateSection(task.duplicateGroup)}
-        ${attachmentSection(attachmentHelpOpen)}
+        ${attachmentSection()}
       </div>
       </div></div>
     </div>`;
@@ -553,7 +552,7 @@ function bindTaskActions(task) {
   };
 }
 
-function attachmentSection(helpOpen) {
+function attachmentSection() {
   const { notice } = attachmentSharing;
   const hint = "PNG・JPEG・静的 HTML · 最大 512 KiB" +
     (notice ? "" : "<br>添付時に担当 AI に共有します。引き継ぎ先の AI も閲覧できます。");
@@ -571,9 +570,6 @@ function attachmentSection(helpOpen) {
         <button class="detail-utility-action" type="submit" aria-describedby="attachment-hint">${notice ? notice + "して保存" : "添付する"}</button>
       </div>
       <p id="attachment-hint" class="detail-utility-muted attachment-hint">${hint}</p>
-      <details class="attachment-rules"${helpOpen ? " open" : ""}><summary>添付形式${notice ? "" : "・共有"}について</summary>
-        <p class="detail-utility-muted">${hint}</p>
-      </details>
     </form>
     <p class="detail-utility-muted attachment-status" role="status">添付ファイルを読み込んでいます…</p>
     <p class="attachment-error" role="alert" hidden></p>

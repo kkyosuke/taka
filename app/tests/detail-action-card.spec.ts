@@ -132,7 +132,7 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
     await card.screenshot({ path: evidence + "/mobile-390.png", animations: "disabled" });
   }
 
-  await page.setViewportSize({ width: 1200, height: 840 });
+  await page.setViewportSize({ width: 1280, height: 840 });
   await expect(title).toBeHidden();
   await expect(card).toHaveCSS("display", "contents");
   await expect(pause.locator(".detail-action-label")).toBeHidden();

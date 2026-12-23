@@ -2554,7 +2554,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 /* One mobile action card, independent of the report and proposal cards. */
 .detail-action-card, .detail-utility-desktop-glyph { display: contents; }
 .attachment-selection[hidden] + .attachment-hint,
-.detail-action-heading, .detail-action-label, .attachment-rules,
+.detail-action-heading, .detail-action-label,
 .detail-utility-affordance, .detail-utility-mobile-glyph,
 .attachment-choose .detail-utility-affordance { display: none; }
 
@@ -2653,18 +2653,6 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     display: none;
   }
   #w02 .detail-action-card :is(.attachment-pick-full, .detail-utility-desktop-glyph) { display: none; }
-  #w02 .detail-action-card .attachment-rules { display: block; }
-  #w02 .detail-action-card .attachment-rules summary {
-    display: list-item;
-    list-style: inside disclosure-closed;
-    padding: 12px 0 8px;
-    box-sizing: border-box;
-    color: #526789;
-    font-size: .75rem;
-    cursor: pointer;
-  }
-  #w02 .detail-action-card .attachment-rules[open] summary { list-style-type: disclosure-open; }
-  #w02 .detail-action-card form:has(.attachment-selection:not([hidden])) .attachment-rules { display: none; }
 }
 
 /* Keep the initials fallback in place without covering the update dot. */
