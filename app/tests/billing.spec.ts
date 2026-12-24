@@ -141,6 +141,18 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
 
   let lastCheckoutRequest: Record<string, unknown> | null = null;
   let lastPortalRequest: Record<string, unknown> | null = null;
+  let patchPlanCalls = 0;
+  const accountBundleResponses: Array<{ pathname: string; cacheControl: string | null }> = [];
+
+  page.on("response", (response) => {
+    const { pathname } = new URL(response.url());
+    if (pathname.includes("account.") && pathname.endsWith(".bundle.js")) {
+      accountBundleResponses.push({
+        pathname,
+        cacheControl: response.headers()["cache-control"] ?? null,
+      });
+    }
+  });
 
   await page.route("**/api/account/plan", async (route) => {
     if (route.request().method() === "GET") {
@@ -150,6 +162,9 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
         body: JSON.stringify(mockedPlanPayload),
       });
       return;
+    }
+    if (route.request().method() === "PATCH") {
+      patchPlanCalls++;
     }
     await route.continue();
   });
@@ -176,6 +191,16 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   await page.goto("/app#plan");
   const content = page.locator("#settings-content");
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
+  expect(
+    accountBundleResponses.some(
+      (item) =>
+        /^\/live\/bundles\/account\.[a-f0-9]{10}\.bundle\.js$/.test(item.pathname) &&
+        item.cacheControl === "public, max-age=31536000, immutable",
+    ),
+  ).toBe(true);
+  expect(
+    accountBundleResponses.some((item) => item.pathname === "/live/account.bundle.js"),
+  ).toBe(false);
   const upgradeButton = content.getByRole("button", {
     name: "Pro プランにアップグレード",
   });
@@ -332,4 +357,45 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   await expect(content.getByRole("button", { name: "プランを選択" })).toHaveCount(0);
   await expect(content.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
   await capture(page, "stripe-unavailable-1280");
+
+  // 6. Legacy non-Stripe Pro board (e.g. switched on dev before Stripe was enabled) can still start Checkout for Pro.
+  mockedPlanPayload = {
+    ...initialPlan,
+    plan: {
+      id: "pro",
+      name: "Pro",
+      summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
+      monthlyPriceYen: 300,
+      attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
+      monthlyAiCallsLimit: 300,
+      monthlyScheduledTasksLimit: 30,
+      activeAgentLimit: 5,
+    },
+    billing: {
+      mode: "stripe",
+      status: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      hasCustomer: false,
+      managedByStripe: false,
+    },
+  };
+  lastCheckoutRequest = null;
+  await page.reload();
+  await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
+  await content.getByRole("button", { name: "プランを選択" }).click();
+  await expect(dialog).toBeVisible();
+  const legacyCheckoutButton = dialog.getByRole("button", { name: "お支払いへ進む" });
+  await expect(legacyCheckoutButton).toBeEnabled();
+  await capture(page, "stripe-legacy-pro-1280");
+  await legacyCheckoutButton.click();
+  await expect(content.getByRole("status")).toContainText(
+    "お支払い手続きを受け付けました。",
+  );
+  expect(lastCheckoutRequest).toEqual({
+    planId: "pro",
+    boardId,
+    returnTo: "plan",
+  });
+  expect(patchPlanCalls).toBe(0);
 });

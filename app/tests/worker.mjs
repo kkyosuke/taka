@@ -56,11 +56,25 @@ test("Cloudflare の静的ファイルに鷹の SVG と各サイズのアイコ�
 test("ハッシュ付きバンドルと縮小メール画像が生成され、_headers は静的アセットに含まれない", () => {
   assert.equal(existsSync(".open-next/assets/_headers"), false);
   const builtAssets = JSON.parse(readFileSync(".generated/assets.json", "utf8"));
+  assert.match(
+    builtAssets.accountBundle,
+    /^\/live\/bundles\/account\.[a-f0-9]{10}\.bundle\.js$/,
+  );
   for (const path of Object.values(builtAssets)) {
     const built = readFileSync(".open-next/assets" + path);
     assert.ok(built.length > 0, path);
     assert.deepEqual(built, readFileSync("public" + path));
   }
+  const boardCoreSource = readFileSync(".open-next/assets" + builtAssets.boardCoreJs, "utf8");
+  assert.ok(
+    boardCoreSource.includes(builtAssets.accountBundle),
+    "board-core must import content-hashed accountBundle",
+  );
+  assert.equal(
+    boardCoreSource.includes("/live/account.bundle.js"),
+    false,
+    "board-core must not import unhashed /live/account.bundle.js",
+  );
   const board = readFileSync(".generated/board.html", "utf8");
   const release = JSON.parse(readFileSync(".generated/release.json", "utf8"));
   const stylesheets = board.match(/<link[^>]+rel="stylesheet"[^>]*>/g) ?? [];
