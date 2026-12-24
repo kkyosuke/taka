@@ -18,7 +18,11 @@ import {
   getBoardBillingSummary,
   processStripeWebhook,
 } from "../../src/server/billing/service.ts";
-import { verifyStripeWebhookSignature } from "../../src/server/billing/stripe-client.ts";
+import {
+  createStripeCustomer,
+  StripeApiError,
+  verifyStripeWebhookSignature,
+} from "../../src/server/billing/stripe-client.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { getBoardPlan } from "../../src/server/plans/service.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
@@ -275,6 +279,7 @@ test("createBoardCheckout と createBoardPortal は権限・顧客再利用・�
 
   const calls: { method: string; url: string; body: string; idem: string | null }[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
+    assert.equal(init?.redirect, "manual");
     const url = String(input);
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? init.body : "";
@@ -846,3 +851,79 @@ test("cancelBoardSubscriptionForUser は退会時に有効契約を Stripe 解�
   assert.deepEqual(goneRes, { canceled: true, subscriptionId: "sub_already_gone" });
   assert.equal((await getBoardPlan(db, other.boardId)).id, "free");
 });
+
+test("stripe-client は redirect:'manual' で 3xx を拒否し、安全なエラーコードのみ記録する", async () => {
+  const resolved = resolveBillingConfig(stripeEnv());
+  assert.equal(resolved.mode, "stripe");
+  const config = resolved.config!;
+  const input = {
+    email: "owner@example.test",
+    name: "Owner",
+    boardId: "board-redirect-test",
+    userId: "u",
+  };
+
+  // 3xx redirect must fail with code "redirect" without parsing redirect JSON body.
+  await assert.rejects(
+    createStripeCustomer(config, input, async (_url, init) => {
+      assert.equal(init?.redirect, "manual");
+      return new Response(
+        JSON.stringify({ error: { code: "should_not_be_read" } }),
+        {
+          status: 302,
+          headers: { Location: "https://evil.example/steal" },
+        },
+      );
+    }),
+    (err: unknown) =>
+      err instanceof StripeApiError && err.status === 302 && err.code === "redirect",
+  );
+
+  // Safe allowlisted Stripe error code is preserved; raw message is never exposed in code.
+  await assert.rejects(
+    createStripeCustomer(config, input, async () =>
+      Response.json(
+        {
+          error: {
+            type: "invalid_request_error",
+            code: "permissions_error",
+            message: "secret@example.test",
+          },
+        },
+        { status: 403 },
+      ),
+    ),
+    (err: unknown) =>
+      err instanceof StripeApiError &&
+      err.status === 403 &&
+      err.code === "permissions_error",
+  );
+
+  // Unsafe error code falls back to allowlisted error.type or null.
+  await assert.rejects(
+    createStripeCustomer(config, input, async () =>
+      Response.json(
+        {
+          error: {
+            type: "authentication_error",
+            code: "bad code with spaces & PII",
+          },
+        },
+        { status: 401 },
+      ),
+    ),
+    (err: unknown) =>
+      err instanceof StripeApiError &&
+      err.status === 401 &&
+      err.code === "authentication_error",
+  );
+
+  await assert.rejects(
+    createStripeCustomer(config, input, async () => {
+      throw new TypeError("network failed");
+    }),
+    (err: unknown) =>
+      err instanceof StripeApiError && err.status === 502 && err.code === "network",
+  );
+});
+

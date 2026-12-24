@@ -178,6 +178,11 @@ export async function createBoardCheckout(
       );
     } catch (error) {
       if (error instanceof StripeApiError) {
+        console.error(
+          "Billing Stripe customer creation failed",
+          error.status,
+          error.code ?? "unknown",
+        );
         throw new TaskError(502, "決済サービスの準備に失敗しました。しばらくしてからもう一度お試しください。");
       }
       throw error;
@@ -244,6 +249,11 @@ export async function createBoardCheckout(
     return { url };
   } catch (error) {
     if (error instanceof StripeApiError) {
+      console.error(
+        "Billing Stripe checkout creation failed",
+        error.status,
+        error.code ?? "unknown",
+      );
       throw new TaskError(
         502,
         "お支払いページの作成に失敗しました。しばらくしてからもう一度お試しください。",
@@ -300,6 +310,11 @@ export async function createBoardPortal(
     return { url };
   } catch (error) {
     if (error instanceof StripeApiError) {
+      console.error(
+        "Billing Stripe portal creation failed",
+        error.status,
+        error.code ?? "unknown",
+      );
       throw new TaskError(
         502,
         "契約管理ページの作成に失敗しました。しばらくしてからもう一度お試しください。",
