@@ -91,7 +91,7 @@ const checks = [
         ["/terms", 302, accessProtected],
         ["/privacy", 302, accessProtected],
         ["/tokushoho", 302, accessProtected],
-        ["/robots.txt", 302, accessProtected],
+        ["/sitemap.xml", 302, accessProtected],
         ["/.well-known/openai-apps-challenge", 302, accessProtected],
       ]
     : []),
