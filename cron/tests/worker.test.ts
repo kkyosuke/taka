@@ -9,7 +9,7 @@ const secret = "s".repeat(32);
 const env = { TAKA_ORIGIN: "https://taka.example", TAKA_CRON_SECRET: secret };
 test("Cloudflare の scheduled イベントから JST の対象日を認証付きで送信する", async (t) => {
   const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
-  assert.deepEqual(config.triggers.crons, ["0 15 * * *", "* * * * *", "*/5 * * * *"]);
+  assert.deepEqual(config.triggers.crons, ["0 15 * * *", "* * * * *", "*/5 * * * *", "17 * * * *"]);
   const requests: unknown[] = [];
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -155,6 +155,30 @@ test("添付の移行と削除は専用の起動で認証し、不正な件数�
   await run();
   counts.failed = 1;
   await assert.rejects(run(), /maintenance failed/);
+  counts.failed = -1;
+  await assert.rejects(run(), /Unexpected/);
+});
+
+test("課金の定期突き合わせは毎時専用の起動で認証し、不正な件数や部分失敗を検知する", async () => {
+  const event = { cron: "17 * * * *", scheduledTime: 0 } as Parameters<typeof worker.scheduled>[0];
+  const counts = { checked: 3, updated: 1, failed: 0, remaining: 0 };
+  const run = () =>
+    worker.scheduled(event, {
+      ...env,
+      WEB: {
+        async fetch(url, init) {
+          assert.equal(String(url), env.TAKA_ORIGIN + "/api/internal/billing");
+          assert.equal(init?.method, "POST");
+          assert.equal(init?.redirect, "manual");
+          assert.equal(new Headers(init?.headers).get("authorization"), "Bearer " + secret);
+          assert.equal(init?.body, undefined);
+          return globalThis.Response.json(counts);
+        },
+      },
+    });
+  await run();
+  counts.failed = 1;
+  await assert.rejects(run(), /reconcile failed/);
   counts.failed = -1;
   await assert.rejects(run(), /Unexpected/);
 });

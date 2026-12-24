@@ -50,6 +50,7 @@ export async function handleWebRequest(
     (path === "/api/internal/schedules" ||
       path === "/api/internal/notifications" ||
       path === "/api/internal/attachments" ||
+      path === "/api/internal/billing" ||
       path === "/api/billing/webhook")
   )
     return next();

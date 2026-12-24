@@ -22,7 +22,7 @@ export const diagnostic = sqliteTable("diagnostic", {
 
 // One row per scheduler, never a record per recipient.
 export const heartbeat = sqliteTable("heartbeat", {
-  job: text("job", { enum: ["notifications","attachments","schedules"] }).primaryKey(),
+  job: text("job", { enum: ["notifications","attachments","schedules","billing"] }).primaryKey(),
   seen: integer("seen").notNull(),
   success: integer("success"),
   processed: integer("processed").notNull(),

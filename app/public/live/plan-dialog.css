@@ -63,16 +63,28 @@ html:has(.plan-dialog[open]) {
   color: #9a5200;
   background: #fff3de;
 }
-.board-plan .plan-inline-link {
+.board-plan .plan-inline-link,
+.board-plan button.plan-sync-button,
+#account-controls .board-plan button.plan-sync-button {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
   color: var(--account-accent, var(--blue));
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
+}
+.board-plan button.plan-sync-button:disabled,
+#account-controls .board-plan button.plan-sync-button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .board-plan .plan-secondary.plan-danger,
 #account-controls .board-plan .plan-secondary.plan-danger {

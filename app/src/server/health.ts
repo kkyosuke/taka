@@ -10,7 +10,7 @@ import { isStalled, pendingProposal, resumeOverdue } from "./tasks/activity.ts";
 
 type Job = typeof beats.$inferSelect["job"];
 const minute = 60000;
-export const limits = { notifications: 5 * minute, attachments: 15 * minute, schedules: DAY + 15 * minute };
+export const limits = { notifications: 5 * minute, attachments: 15 * minute, schedules: DAY + 15 * minute, billing: 2 * HOUR };
 const midnight = (now:number) => Math.floor((now + 9 * HOUR) / DAY) * DAY - 9 * HOUR;
 
 export async function recordJob(db:TaskDatabase, job:Job, processed:number, failures:number,
