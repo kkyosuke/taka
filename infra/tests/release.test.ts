@@ -253,8 +253,8 @@ test("main はフルテストと dev 反映後に releasable を記録し、prd 
   assert.equal(release.if, "steps.head.outputs.current == 'true'");
   assert.equal(release.shell, "bash");
   assert.equal(
-    release.env.TAKA_DEV_ACCESS_EMAILS,
-    "${{ env.TARGET == 'dev' && secrets.TAKA_DEV_ACCESS_EMAILS || '' }}",
+    release.env.TAKA_USER_WHITELISTS,
+    "${{ env.TARGET == 'dev' && secrets.TAKA_USER_WHITELISTS || '' }}",
   );
   assert.equal(release.env.WHITELIST_IPS, undefined);
 
@@ -582,7 +582,7 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
       BETTER_AUTH_SECRET: "a".repeat(32),
       TAKA_CRON_SECRET: "b".repeat(32),
       TAKA_EMAIL_FROM: "test@example.org",
-      TAKA_DEV_ACCESS_EMAILS: "owner@example.org",
+      TAKA_USER_WHITELISTS: "owner@example.org",
     };
     const proc = spawnSync("bash", ["infra/release.sh", action, stack], {
       cwd: dir,
@@ -670,12 +670,12 @@ test("設定不足を値を含めず Actions のエラー欄に表示する", ()
       BETTER_AUTH_SECRET: "a".repeat(32),
       TAKA_CRON_SECRET: "b".repeat(32),
       TAKA_EMAIL_FROM: "noreply@example.org",
-      TAKA_DEV_ACCESS_EMAILS: "secret-bad-address",
+      TAKA_USER_WHITELISTS: "secret-bad-address",
     },
     encoding: "utf8",
   });
   assert.equal(badAccess.status, 1);
-  assert.match(badAccess.stderr, /::error .*TAKA_DEV_ACCESS_EMAILS/);
+  assert.match(badAccess.stderr, /::error .*TAKA_USER_WHITELISTS/);
   assert.doesNotMatch(badAccess.stderr, /secret-bad-address/);
 });
 

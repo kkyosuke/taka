@@ -63,7 +63,7 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 
 `dev` ではアプリ利用時の IP 制限を行わず、本番と同じ条件で動作させる。一方で、本番で認証なしに閲覧できる公開ページ（`/`、`/site/*`、`/terms`、`/privacy`、`/tokushoho`、`/demo`、`/demo/preview.html`、`/demo.mp4`、`/demo.webm`、`/demo.webp`、`/recordings/*`、`/robots.txt`、`/sitemap.xml`、`/ogp.png`、`/.well-known/openai-apps-challenge`、存在しない URL など）は Pulumi が管理する Cloudflare Access（`ZeroTrustAccessPolicy` と `ZeroTrustAccessApplication`）で保護する。
 
-- GitHub の `dev` Environment の Secret `TAKA_DEV_ACCESS_EMAILS` に許可するメールアドレスをカンマ区切りで設定する。未設定や不正な形式では反映を止める。値はリポジトリやログに書かず、Pulumi の secret として管理する。
+- GitHub の `dev` Environment の Secret `TAKA_USER_WHITELISTS` に許可するメールアドレスをカンマ区切りで設定する。未設定や不正な形式では反映を止める。値はリポジトリやログに書かず、Pulumi の secret として管理する。
 - `dev` の `CLOUDFLARE_API_TOKEN` にはアカウントの **Access: Apps and Policies → Edit** を付与し、対象アカウントで Cloudflare Zero Trust とログイン方法（One-time PIN など）を有効にしておく。
 - ホスト全体を対象とする 1 件の Self-Hosted アプリを作成し、日常利用するアプリ本体・認証・API・MCP・PWA 用資産（`/app`、`/_admin`、`/account`、`/consent`、`/login`、`/register`、`/oauth/*`、`/api/*`、`/mcp`、`/.well-known/oauth-*`、およびボード・管理画面・PWA 用の静的資産）だけを Public Path Override（`behavior: "public"`）でバイパスする。これによりアプリ利用、MCP 接続、および Stripe Webhook（`POST /api/billing/webhook`、`Stripe-Signature` の HMAC 署名検証）に追加の Cloudflare Access 認証は不要となる。
 - Access のポリシーとアプリケーションは Worker 反映より先に適用する。検索エンジン対策の多層防御として、`dev` のすべての Worker 応答には `X-Robots-Tag: noindex, nofollow` を付与する。`dev`・`prd` とも静的ファイル配信には `runWorkerFirst: false` を使う。
@@ -127,7 +127,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 | Secrets | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | state 専用キーのペア |
 | Secrets | `PULUMI_CONFIG_PASSPHRASE` | state の秘密値を暗号化する固定の乱数 |
 | Secrets | `BETTER_AUTH_SECRET`, `TAKA_CRON_SECRET` | 用途別の独立した乱数。パスフレーズも含め `openssl rand -hex 32` を毎回別に実行 |
-| Secrets | `TAKA_DEV_ACCESS_EMAILS` | `dev` のみ。公開ページの Cloudflare Access で許可するメールアドレスをカンマ区切りで指定 |
+| Secrets | `TAKA_USER_WHITELISTS` | `dev` のみ。公開ページの Cloudflare Access で許可するメールアドレスをカンマ区切りで指定 |
 | Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
 | Secrets | `TAKA_VAPID_JWK` | 任意。未設定ならPulumiが環境別に自動生成し維持する。既存のP-256秘密鍵を引き継ぐ場合のみJWK全体を指定。[プッシュ通知の設定と確認](web-push.md) |
 
