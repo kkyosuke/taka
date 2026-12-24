@@ -26,6 +26,15 @@ test(
     ).toBe(401);
     expect(
       (
+        await request.patch("/api/billing/subscription", {
+          headers: { origin: baseURL! },
+          data: { action: "cancel" },
+        })
+      ).status(),
+    ).toBe(401);
+    expect((await request.get("/api/billing/invoices")).status()).toBe(401);
+    expect(
+      (
         await request.post("/api/billing/webhook", {
           headers: { "stripe-signature": "t=1,v1=0" },
           data: "{}",
@@ -47,7 +56,15 @@ test(
       managedByStripe: false,
     });
 
-    // Cross-origin POST is rejected with 403.
+    const invoicesRes = await request.get("/api/billing/invoices");
+    expect(invoicesRes.status()).toBe(200);
+    expect(await invoicesRes.json()).toEqual({
+      mode: "direct",
+      paymentMethod: null,
+      invoices: [],
+    });
+
+    // Cross-origin writes are rejected with 403.
     expect(
       (
         await request.post("/api/billing/checkout", {
@@ -61,6 +78,14 @@ test(
         await request.post("/api/billing/portal", {
           headers: { origin: "https://evil.example.test" },
           data: {},
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await request.patch("/api/billing/subscription", {
+          headers: { origin: "https://evil.example.test" },
+          data: { action: "cancel" },
         })
       ).status(),
     ).toBe(403);
@@ -89,8 +114,26 @@ test(
         })
       ).status(),
     ).toBe(403);
+    expect(
+      (
+        await request.patch("/api/billing/subscription", {
+          headers: {
+            origin: baseURL!,
+            authorization: `Bearer ${token}`,
+          },
+          data: { action: "cancel" },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await request.get("/api/billing/invoices", {
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).status(),
+    ).toBe(403);
 
-    // Local direct mode rejects Stripe Checkout / Portal with 400.
+    // Local direct mode rejects Stripe Checkout / Portal / Subscription updates with 400.
     expect(
       (
         await request.post("/api/billing/checkout", {
@@ -107,10 +150,18 @@ test(
         })
       ).status(),
     ).toBe(400);
+    expect(
+      (
+        await request.patch("/api/billing/subscription", {
+          headers: { origin: baseURL! },
+          data: { action: "cancel" },
+        })
+      ).status(),
+    ).toBe(400);
   },
 );
 
-test("Stripe 課金モードの申込・契約管理・戻り通知・支払い遅延・準備中表示を PC とスマホで確認できる", async ({
+test("Stripe 課金モードの2画面分離・画面内プラン変更・解約／解約取消・請求書詳細・カード変更を PC とスマホで確認できる", async ({
   page,
   baseURL,
 }) => {
@@ -120,6 +171,27 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
 
   const initialPlan = await (await page.request.get("/api/account/plan")).json();
   const boardId = initialPlan.boardId as string;
+
+  const proPlanDef = {
+    id: "pro",
+    name: "Pro",
+    summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
+    monthlyPriceYen: 300,
+    attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
+    monthlyAiCallsLimit: 300,
+    monthlyScheduledTasksLimit: 30,
+    activeAgentLimit: 5,
+  };
+  const premiumPlanDef = {
+    id: "premium",
+    name: "Premium",
+    summary: "大規模な自動化と大容量の添付・相棒 AI を使い切るプラン",
+    monthlyPriceYen: 500,
+    attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
+    monthlyAiCallsLimit: 1000,
+    monthlyScheduledTasksLimit: null,
+    activeAgentLimit: 10,
+  };
 
   let mockedPlanPayload: Record<string, unknown> = {
     ...initialPlan,
@@ -139,10 +211,51 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     },
   };
 
+  let mockedInvoicesPayload: Record<string, unknown> = {
+    mode: "stripe",
+    paymentMethod: {
+      brand: "visa",
+      last4: "4242",
+      expMonth: 12,
+      expYear: 2030,
+    },
+    invoices: [
+      {
+        id: "in_demo_1",
+        number: "TAKA-2026-0001",
+        status: "paid",
+        currency: "jpy",
+        amountDue: 300,
+        amountPaid: 300,
+        total: 300,
+        subtotal: 300,
+        tax: 27,
+        createdAt: "2026-12-24T00:00:00.000Z",
+        periodStart: "2026-12-24T00:00:00.000Z",
+        periodEnd: "2027-01-24T00:00:00.000Z",
+        hostedInvoiceUrl: "https://invoice.stripe.com/i/acct_demo/in_demo_1",
+        invoicePdf: "https://pay.stripe.com/invoice/acct_demo/in_demo_1/pdf",
+        lines: [
+          {
+            description: "1 × TAKA Pro（月額）",
+            amount: 300,
+            currency: "jpy",
+            periodStart: "2026-12-24T00:00:00.000Z",
+            periodEnd: "2027-01-24T00:00:00.000Z",
+          },
+        ],
+      },
+    ],
+  };
+
   let lastCheckoutRequest: Record<string, unknown> | null = null;
   let lastPortalRequest: Record<string, unknown> | null = null;
+  const subscriptionRequests: Record<string, unknown>[] = [];
   let patchPlanCalls = 0;
-  const accountBundleResponses: Array<{ pathname: string; cacheControl: string | null }> = [];
+  const accountBundleResponses: Array<{
+    pathname: string;
+    cacheControl: string | null;
+  }> = [];
 
   page.on("response", (response) => {
     const { pathname } = new URL(response.url());
@@ -169,6 +282,14 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     await route.continue();
   });
 
+  await page.route("**/api/billing/invoices", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(mockedInvoicesPayload),
+    });
+  });
+
   await page.route("**/api/billing/checkout", async (route) => {
     lastCheckoutRequest = JSON.parse(route.request().postData() ?? "{}");
     await route.fulfill({
@@ -187,10 +308,43 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     });
   });
 
-  // 1. Free plan on Stripe mode (limit reached -> Upgrade opens pricing modal -> Checkout redirect -> ?billing=success).
-  await page.goto("/app#plan");
+  await page.route("**/api/billing/subscription", async (route) => {
+    const req = JSON.parse(route.request().postData() ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    subscriptionRequests.push(req);
+    const currentBilling = mockedPlanPayload.billing as Record<string, unknown>;
+    if (req.action === "cancel") {
+      mockedPlanPayload = {
+        ...mockedPlanPayload,
+        billing: { ...currentBilling, cancelAtPeriodEnd: true },
+      };
+    } else if (req.action === "resume") {
+      mockedPlanPayload = {
+        ...mockedPlanPayload,
+        billing: { ...currentBilling, cancelAtPeriodEnd: false },
+      };
+    } else if (req.action === "change_plan") {
+      mockedPlanPayload = {
+        ...mockedPlanPayload,
+        plan: req.planId === "premium" ? premiumPlanDef : proPlanDef,
+        billing: { ...currentBilling, cancelAtPeriodEnd: false },
+      };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(mockedPlanPayload),
+    });
+  });
+
+  // 1. #usage shows live usage + upgrade prompt on Free; clicking Upgrade opens pricing modal -> Checkout.
+  await page.goto("/app#usage");
   const content = page.locator("#settings-content");
+  await expect(content.getByRole("heading", { level: 1, name: "使用量" })).toBeVisible();
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
+  await expect(content.getByText("2 体 / 2 体")).toBeVisible();
   expect(
     accountBundleResponses.some(
       (item) =>
@@ -201,6 +355,8 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   expect(
     accountBundleResponses.some((item) => item.pathname === "/live/account.bundle.js"),
   ).toBe(false);
+  await capture(page, "usage-limit-1280");
+
   const upgradeButton = content.getByRole("button", {
     name: "Pro プランにアップグレード",
   });
@@ -217,27 +373,17 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   ).toHaveAttribute("href", "/tokushoho");
   const proceedCheckout = dialog.getByRole("button", { name: "お支払いへ進む" });
   await expect(proceedCheckout).toBeEnabled();
-  await capture(page, "stripe-free-modal-1280");
 
-  // Switching to Free disables the Checkout button.
+  // Switching to Free disables Checkout button.
   await dialog.getByRole("radio", { name: /^無料/ }).check();
   await expect(proceedCheckout).toBeDisabled();
   await dialog.getByRole("radio", { name: /^Pro/ }).check();
   await expect(proceedCheckout).toBeEnabled();
 
-  // Confirming Checkout posts planId="pro" and lands back on /app?billing=success#plan (query cleaned).
+  // Confirming Checkout posts planId="pro" and lands back on /app?billing=success#plan.
   mockedPlanPayload = {
     ...initialPlan,
-    plan: {
-      id: "pro",
-      name: "Pro",
-      summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
-      monthlyPriceYen: 300,
-      attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
-      monthlyAiCallsLimit: 300,
-      monthlyScheduledTasksLimit: 30,
-      activeAgentLimit: 5,
-    },
+    plan: proPlanDef,
     usage: {
       ...initialPlan.usage,
       activeAgents: 2,
@@ -247,7 +393,7 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     billing: {
       mode: "stripe",
       status: "active",
-      currentPeriodEnd: "2027-01-23T00:00:00.000Z",
+      currentPeriodEnd: "2027-01-24T00:00:00.000Z",
       cancelAtPeriodEnd: false,
       hasCustomer: true,
       managedByStripe: true,
@@ -264,54 +410,152 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     returnTo: "plan",
   });
   await expect(page).toHaveURL(/\/app#plan$/);
+  await expect(
+    content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
+  ).toBeVisible();
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.getByText("¥300／月（税込）")).toBeVisible();
-  await expect(content.getByText("次回更新日：2027年1月23日", { exact: true })).toBeVisible();
-  const portalButton = content.getByRole("button", { name: "お支払い・解約を管理" });
-  await expect(portalButton).toBeVisible();
-  await portalButton.scrollIntoViewIfNeeded();
-  await capture(page, "stripe-active-pro-1280");
-
-  // 2. Active Pro subscription can open Customer Portal directly or compare plans first.
-  await content.getByRole("button", { name: "プランを比較" }).click();
-  await expect(
-    dialog.getByRole("button", { name: "契約管理ページへ進む" }),
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-
-  await portalButton.click();
-  await expect(content.getByRole("status")).toContainText(
-    "契約管理ページから戻りました。",
+  await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
+  // #plan stays uncluttered: usage metrics live in #usage, linked via shortcut.
+  await expect(content.getByRole("region", { name: "利用統計" })).toHaveCount(0);
+  await expect(content.getByRole("link", { name: /今月の使用量/ })).toHaveAttribute(
+    "href",
+    "#usage",
   );
-  expect(lastPortalRequest).toEqual({ boardId, returnTo: "plan" });
+  await expect(content.getByText("Visa •••• 4242（有効期限 12/2030）")).toBeVisible();
+  await expect(content.getByText(/TAKA-2026-0001/)).toBeVisible();
+  await expect(content.getByText("支払い済み")).toBeVisible();
+  await capture(page, "stripe-plan-billing-1280");
+
+  // 2. In-app invoice detail dialog shows line items, tax, total, and Stripe PDF/receipt links.
+  await content.getByRole("button", { name: /請求書を見る/ }).click();
+  const invoiceDialog = content.getByRole("dialog", { name: "請求書詳細" });
+  await expect(invoiceDialog).toBeVisible();
+  await expect(invoiceDialog.getByText("TAKA-2026-0001")).toBeVisible();
+  await expect(invoiceDialog.getByText("1 × TAKA Pro（月額）")).toBeVisible();
+  await expect(invoiceDialog.getByText("消費税")).toBeVisible();
+  await expect(
+    invoiceDialog.getByRole("link", { name: "PDF をダウンロード" }),
+  ).toHaveAttribute("href", "https://pay.stripe.com/invoice/acct_demo/in_demo_1/pdf");
+  await expect(
+    invoiceDialog.getByRole("link", { name: "Stripe 領収書ページを開く" }),
+  ).toHaveAttribute("href", "https://invoice.stripe.com/i/acct_demo/in_demo_1");
+  await capture(page, "stripe-invoice-detail-1280");
+  await invoiceDialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(invoiceDialog).toBeHidden();
+
+  // 3. In-app Pro -> Premium plan switch without leaving TAKA.
+  await content.getByRole("button", { name: "プランを変更" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "プランを変更" })).toBeDisabled();
+  await dialog.getByRole("radio", { name: /^Premium/ }).check();
+  await dialog.getByRole("button", { name: "Premium へ変更する" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(content.getByRole("status")).toContainText(
+    "「Premium」プランに変更しました。",
+  );
+  await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
+  await expect(content.getByText("¥500／月（税込）")).toBeVisible();
+  expect(subscriptionRequests[0]).toEqual({
+    action: "change_plan",
+    planId: "premium",
+    boardId,
+  });
+
+  // 4. In-app period-end cancellation confirmation dialog & resume without leaving TAKA.
+  await content.getByRole("button", { name: "プランを解約" }).click();
+  const cancelDialog = content.getByRole("dialog", { name: "有料プランを解約する" });
+  await expect(cancelDialog).toBeVisible();
+  await expect(cancelDialog.getByText(/2027年1月24日/)).toBeVisible();
+  await capture(page, "stripe-cancel-dialog-1280");
+  await cancelDialog.getByRole("button", { name: "期間終了時に解約する" }).click();
+  await expect(cancelDialog).toBeHidden();
+  await expect(content.getByRole("status")).toContainText("解約を予約しました");
+  await expect(
+    content.getByText("解約予約中（2027年1月24日 まで Premium を利用できます）"),
+  ).toBeVisible();
+  expect(subscriptionRequests[1]).toEqual({ action: "cancel", boardId });
+
+  const resumeButton = content.getByRole("button", { name: "解約を取り消す" });
+  await expect(resumeButton).toBeVisible();
+  await resumeButton.click();
+  await expect(content.getByRole("status")).toContainText("解約予約を取り消しました");
+  await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
+  expect(subscriptionRequests[2]).toEqual({ action: "resume", boardId });
+
+  // 5. Card update opens Stripe payment_method_update flow directly.
+  await content.getByRole("button", { name: "カードを変更" }).click();
+  await expect(content.getByRole("status")).toContainText(
+    "お支払い設定から戻りました。",
+  );
+  expect(lastPortalRequest).toEqual({
+    flow: "payment_method_update",
+    boardId,
+    returnTo: "plan",
+  });
   await expect(page).toHaveURL(/\/app#plan$/);
 
-  // 3. Cancel return query parameter shows cancellation notice and strips query param.
+  // 6. Cancel return query parameter shows cancellation notice and strips query param.
   await page.goto("/app?billing=cancel#plan");
   await expect(content.getByRole("status")).toContainText(
     "お支払い手続きをキャンセルしました。",
   );
   await expect(page).toHaveURL(/\/app#plan$/);
 
-  // 4. Mobile 390px and 320px dark/largest: past_due alert + cancelAtPeriodEnd + zero overflow.
+  // 7. Mobile 390px and 320px dark/largest: past_due alert + open invoice pay link + zero overflow.
   mockedPlanPayload = {
     ...mockedPlanPayload,
+    plan: proPlanDef,
     billing: {
       mode: "stripe",
       status: "past_due",
-      currentPeriodEnd: "2027-01-23T00:00:00.000Z",
+      currentPeriodEnd: "2027-01-24T00:00:00.000Z",
       cancelAtPeriodEnd: true,
       hasCustomer: true,
       managedByStripe: true,
     },
   };
+  mockedInvoicesPayload = {
+    ...mockedInvoicesPayload,
+    invoices: [
+      {
+        id: "in_open_1",
+        number: "TAKA-2026-0002",
+        status: "open",
+        currency: "jpy",
+        amountDue: 300,
+        amountPaid: 0,
+        total: 300,
+        subtotal: 300,
+        tax: null,
+        createdAt: "2026-12-24T00:00:00.000Z",
+        periodStart: "2026-12-24T00:00:00.000Z",
+        periodEnd: "2027-01-24T00:00:00.000Z",
+        hostedInvoiceUrl: "https://invoice.stripe.com/i/acct_demo/in_open_1",
+        invoicePdf: null,
+        lines: [
+          {
+            description: "1 × TAKA Pro（月額）",
+            amount: 300,
+            currency: "jpy",
+            periodStart: "2026-12-24T00:00:00.000Z",
+            periodEnd: "2027-01-24T00:00:00.000Z",
+          },
+        ],
+      },
+    ],
+  };
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(content.getByText("お支払い要確認")).toBeVisible();
-  await expect(content.getByText(/解約予約中（2027年1月23日 まで Pro を利用できます）/)).toBeVisible();
+  await expect(
+    content.getByText(/解約予約中（2027年1月24日 まで Pro を利用できます）/),
+  ).toBeVisible();
   await expect(content.getByRole("alert")).toContainText("お支払いの確認が必要です。");
-  await capture(page, "stripe-past-due-390");
+  await expect(
+    content.getByRole("link", { name: "未払い請求書を支払う" }),
+  ).toHaveAttribute("href", "https://invoice.stripe.com/i/acct_demo/in_open_1");
+  await capture(page, "stripe-plan-billing-390");
 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() =>
@@ -326,13 +570,13 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(overflow).toBe(false);
-  const manageBox = await content
-    .getByRole("button", { name: "お支払い・解約を管理" })
+  const resumeBox = await content
+    .getByRole("button", { name: "解約を取り消す" })
     .boundingBox();
-  expect(manageBox!.height).toBeGreaterThanOrEqual(44);
-  await capture(page, "stripe-past-due-320-dark");
+  expect(resumeBox!.height).toBeGreaterThanOrEqual(44);
+  await capture(page, "stripe-plan-billing-320-dark");
 
-  // 5. Production fail-closed unavailable mode hides purchase buttons and displays notice.
+  // 8. Production fail-closed unavailable mode hides purchase buttons and displays notice.
   mockedPlanPayload = {
     ...initialPlan,
     usage: {
@@ -355,22 +599,11 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
     content.getByText("有料プランのお申し込みは現在準備中です。").first(),
   ).toBeVisible();
   await expect(content.getByRole("button", { name: "プランを選択" })).toHaveCount(0);
-  await expect(content.getByRole("button", { name: /アップグレード/ })).toHaveCount(0);
-  await capture(page, "stripe-unavailable-1280");
 
-  // 6. Legacy non-Stripe Pro board (e.g. switched on dev before Stripe was enabled) can still start Checkout for Pro.
+  // 9. Legacy non-Stripe Pro board can still start Checkout for Pro.
   mockedPlanPayload = {
     ...initialPlan,
-    plan: {
-      id: "pro",
-      name: "Pro",
-      summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
-      monthlyPriceYen: 300,
-      attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
-      monthlyAiCallsLimit: 300,
-      monthlyScheduledTasksLimit: 30,
-      activeAgentLimit: 5,
-    },
+    plan: proPlanDef,
     billing: {
       mode: "stripe",
       status: null,
@@ -387,7 +620,6 @@ test("Stripe 課金モードの申込・契約管理・戻り通知・支払い�
   await expect(dialog).toBeVisible();
   const legacyCheckoutButton = dialog.getByRole("button", { name: "お支払いへ進む" });
   await expect(legacyCheckoutButton).toBeEnabled();
-  await capture(page, "stripe-legacy-pro-1280");
   await legacyCheckoutButton.click();
   await expect(content.getByRole("status")).toContainText(
     "お支払い手続きを受け付けました。",

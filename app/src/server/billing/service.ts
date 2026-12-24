@@ -1,4 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
+import type {
+  BillingInvoicesResponse,
+  BillingPortalFlow,
+} from "../../shared/billing.ts";
 import { isPaidPlanId, type PlanId } from "../../shared/plans.ts";
 import { appPath } from "../../shared/routes.ts";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -10,7 +14,7 @@ import {
   stripeWebhookEvent,
   type StripeSubscriptionStatus,
 } from "../db/schema/plan.ts";
-import { getBoardPlan } from "../plans/service.ts";
+import { boardPlanOverview, getBoardPlan } from "../plans/service.ts";
 import type { Actor } from "../tasks/identity.ts";
 import {
   bad,
@@ -32,9 +36,12 @@ import {
   createCheckoutSession,
   createPortalSession,
   createStripeCustomer,
+  listStripeInvoices,
   parseStripeSubscription,
+  retrieveDefaultPaymentMethod,
   retrieveSubscription,
   StripeApiError,
+  updateStripeSubscription,
   verifyStripeWebhookSignature,
   type StripeSubscriptionObject,
 } from "./stripe-client.ts";
@@ -263,6 +270,12 @@ export async function createBoardCheckout(
   }
 }
 
+function parsePortalFlow(value: unknown): BillingPortalFlow | undefined {
+  if (value === undefined) return undefined;
+  if (value === "payment_method_update") return value;
+  bad("遷移先の指定が不正です。");
+}
+
 export async function createBoardPortal(
   db: TaskDatabase,
   actor: Actor,
@@ -272,11 +285,12 @@ export async function createBoardPortal(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ url: string }> {
   if (!actor.userId) forbidden();
-  fields(input, "boardId", "returnTo");
+  fields(input, "boardId", "returnTo", "flow");
   if (input.boardId !== undefined && input.boardId !== actor.boardId) {
     forbidden();
   }
   const returnTarget = parseReturnTarget(input.returnTo);
+  const flow = parsePortalFlow(input.flow);
   const resolved = resolveBillingConfig(env);
   if (resolved.mode !== "stripe") {
     throw new TaskError(
@@ -304,6 +318,7 @@ export async function createBoardPortal(
       {
         customerId: existing.stripeCustomerId,
         returnUrl: urls.returnUrl,
+        flow,
       },
       fetchImpl,
     );
@@ -318,6 +333,259 @@ export async function createBoardPortal(
       throw new TaskError(
         502,
         "契約管理ページの作成に失敗しました。しばらくしてからもう一度お試しください。",
+      );
+    }
+    throw error;
+  }
+}
+
+export async function updateBoardSubscription(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  env: BillingEnv,
+  now = new Date(),
+  fetchImpl: typeof fetch = fetch,
+) {
+  if (!actor.userId) forbidden();
+  fields(input, "action", "planId", "boardId");
+  if (input.boardId !== undefined && input.boardId !== actor.boardId) {
+    forbidden();
+  }
+  const action = input.action;
+  if (action !== "cancel" && action !== "resume" && action !== "change_plan") {
+    bad("操作の指定が不正です。");
+  }
+  if (action === "change_plan" && !isPaidPlanId(input.planId)) {
+    bad("変更先の有料プラン（Pro または Premium）を選択してください。");
+  }
+  if (action !== "change_plan" && input.planId !== undefined) {
+    bad("この操作ではプランを指定できません。");
+  }
+
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    throw new TaskError(
+      resolved.mode === "unavailable" ? 503 : 400,
+      resolved.mode === "unavailable"
+        ? "有料プランのお申し込みは現在準備中です。"
+        : "この環境では決済連携が無効です。",
+    );
+  }
+  await verifyBoardOwner(db, actor);
+
+  const [existing] = await db
+    .select({
+      stripeCustomerId: boardBilling.stripeCustomerId,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+    })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, actor.boardId));
+
+  if (
+    !existing?.stripeCustomerId ||
+    !existing.stripeSubscriptionId ||
+    !isActiveStripeSubscription(existing.subscriptionStatus)
+  ) {
+    throw new TaskError(
+      409,
+      "有効な有料プランの契約が見つかりません。先に有料プランをお申し込みください。",
+    );
+  }
+
+  if (action === "change_plan" && existing.subscriptionStatus === "past_due") {
+    throw new TaskError(
+      409,
+      "お支払いの確認が必要なためプランを変更できません。先にお支払い方法をご確認ください。",
+    );
+  }
+
+  let updatedSub: StripeSubscriptionObject;
+  try {
+    if (action === "cancel") {
+      updatedSub = await updateStripeSubscription(
+        resolved.config,
+        existing.stripeSubscriptionId,
+        { cancelAtPeriodEnd: true },
+        fetchImpl,
+      );
+    } else if (action === "resume") {
+      updatedSub = await updateStripeSubscription(
+        resolved.config,
+        existing.stripeSubscriptionId,
+        { cancelAtPeriodEnd: false },
+        fetchImpl,
+      );
+    } else {
+      const targetPlanId = input.planId as "pro" | "premium";
+      const liveSub = await retrieveSubscription(
+        resolved.config,
+        existing.stripeSubscriptionId,
+        fetchImpl,
+      );
+      if (liveSub.customer !== existing.stripeCustomerId) {
+        throw new StripeApiError(502, "Stripe subscription customer mismatch");
+      }
+      if (!liveSub.itemId) {
+        throw new StripeApiError(502, "Stripe subscription item missing");
+      }
+      const targetPriceId = priceIdForPlan(resolved.config, targetPlanId);
+      updatedSub =
+        liveSub.priceId === targetPriceId && !liveSub.cancelAtPeriodEnd
+          ? liveSub
+          : await updateStripeSubscription(
+              resolved.config,
+              existing.stripeSubscriptionId,
+              {
+                itemId: liveSub.itemId,
+                priceId: targetPriceId,
+                planId: targetPlanId,
+                cancelAtPeriodEnd: false,
+              },
+              fetchImpl,
+            );
+    }
+    if (updatedSub.customer !== existing.stripeCustomerId) {
+      throw new StripeApiError(502, "Stripe subscription customer mismatch");
+    }
+  } catch (error) {
+    if (error instanceof StripeApiError) {
+      console.error(
+        "Billing Stripe subscription update failed",
+        action,
+        error.status,
+        error.code ?? "unknown",
+      );
+      throw new TaskError(
+        502,
+        action === "cancel"
+          ? "解約手続きを完了できませんでした。しばらくしてからもう一度お試しください。"
+          : action === "resume"
+            ? "解約予約の取り消しに失敗しました。しばらくしてからもう一度お試しください。"
+            : "プランの変更に失敗しました。しばらくしてからもう一度お試しください。",
+      );
+    }
+    throw error;
+  }
+
+  const currentPlan = await getBoardPlan(db, actor.boardId);
+  const nextPlanId = effectivePlanForSubscription(
+    resolved.config,
+    updatedSub.status,
+    updatedSub.priceId,
+    currentPlan.id,
+  );
+  const legacyPlanId: "free" | "pro" = nextPlanId === "free" ? "free" : "pro";
+  const periodEndDate =
+    updatedSub.currentPeriodEndMs !== null
+      ? new Date(updatedSub.currentPeriodEndMs)
+      : null;
+
+  // Keep last_event_created unchanged so Stripe's asynchronous confirmation webhook is never ignored.
+  await db.batch([
+    db
+      .update(boardBilling)
+      .set({
+        stripePriceId: updatedSub.priceId,
+        subscriptionStatus: updatedSub.status,
+        currentPeriodEnd: periodEndDate,
+        cancelAtPeriodEnd: updatedSub.cancelAtPeriodEnd,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(boardBilling.boardId, actor.boardId),
+          eq(boardBilling.stripeSubscriptionId, existing.stripeSubscriptionId),
+        ),
+      ),
+    db
+      .insert(boardPlan)
+      .values({
+        boardId: actor.boardId,
+        planId: legacyPlanId,
+        tier: nextPlanId,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: boardPlan.boardId,
+        set: {
+          planId: legacyPlanId,
+          tier: nextPlanId,
+          updatedAt: now,
+        },
+      }),
+  ]);
+
+  const [overview, billing] = await Promise.all([
+    boardPlanOverview(db, actor.boardId),
+    getBoardBillingSummary(db, actor.boardId, env),
+  ]);
+  return {
+    boardId: actor.boardId,
+    ...overview,
+    billing,
+  };
+}
+
+export async function getBoardBillingInvoices(
+  db: TaskDatabase,
+  actor: Actor,
+  env: BillingEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<BillingInvoicesResponse> {
+  if (!actor.userId) forbidden();
+  const resolved = resolveBillingConfig(env);
+  await verifyBoardOwner(db, actor);
+  if (resolved.mode !== "stripe") {
+    return {
+      mode: resolved.mode,
+      paymentMethod: null,
+      invoices: [],
+    };
+  }
+
+  const [row] = await db
+    .select({
+      stripeCustomerId: boardBilling.stripeCustomerId,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+    })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, actor.boardId));
+
+  if (!row?.stripeCustomerId) {
+    return {
+      mode: "stripe",
+      paymentMethod: null,
+      invoices: [],
+    };
+  }
+
+  try {
+    const [invoices, paymentMethod] = await Promise.all([
+      listStripeInvoices(resolved.config, row.stripeCustomerId, 24, fetchImpl),
+      retrieveDefaultPaymentMethod(
+        resolved.config,
+        row.stripeCustomerId,
+        row.stripeSubscriptionId,
+        fetchImpl,
+      ),
+    ]);
+    return {
+      mode: "stripe",
+      paymentMethod,
+      invoices,
+    };
+  } catch (error) {
+    if (error instanceof StripeApiError) {
+      console.error(
+        "Billing Stripe invoices fetch failed",
+        error.status,
+        error.code ?? "unknown",
+      );
+      throw new TaskError(
+        502,
+        "請求履歴を取得できませんでした。しばらくしてからもう一度お試しください。",
       );
     }
     throw error;

@@ -866,6 +866,10 @@
   #account-controls .board-plan .plan-actions > button {
     flex-basis:100%;
   }
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="warning"] {
+    color:#ffd38a;
+    background:rgba(243,177,75,.2);
+  }
   #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="reached"],
   #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="over"] {
     color:#ffd2cc;
@@ -874,6 +878,19 @@
   #mobile-sky[data-light=night] ~ main #account-controls .board-plan .plan-billing-alert {
     color:#ffd2cc;
     border-left-color:#ff8276;
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .board-plan .plan-secondary.plan-danger {
+    color:#ffd2cc;
+    border-color:rgba(255,130,118,.48);
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .board-plan .plan-invoice-status[data-status="paid"] {
+    color:#9ff0cf;
+    background:rgba(46,204,143,.18);
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .board-plan .plan-invoice-status[data-status="open"],
+  #mobile-sky[data-light=night] ~ main #account-controls .board-plan .plan-invoice-status[data-status="uncollectible"] {
+    color:#ffd2cc;
+    background:rgba(255,130,118,.22);
   }
   #mobile-sky[data-light=night] ~ main #account-controls .plan-remaining[data-state="warning"] {
     color:#ffd38a;

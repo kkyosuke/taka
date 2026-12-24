@@ -1,5 +1,16 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  formatBillingCurrencyAmount,
+  formatBillingDate,
+  formatCardBrand,
+  invoiceStatusLabel,
+  type BillingInvoice,
+  type BillingInvoicesResponse,
+  type BillingMode,
+  type BillingPaymentMethod,
+  type BillingPortalFlow,
+} from "@/shared/billing";
 import {
   formatPlanPriceYen,
   formatStorageBytes,
@@ -23,7 +34,7 @@ export type PlanUsageData = Readonly<{
   activeAgents: number;
 }>;
 
-export type PlanBillingMode = "stripe" | "direct" | "unavailable";
+export type PlanBillingMode = BillingMode;
 
 export type PlanBillingStatus =
   | "incomplete"
@@ -54,6 +65,8 @@ export type PlanSummaryData = Readonly<
     billing?: PlanBillingData;
   } & PlanLimits
 >;
+
+export type BoardPlanSectionMode = "all" | "plan" | "usage";
 
 const defaultBilling: PlanBillingData = {
   mode: "direct",
@@ -87,16 +100,11 @@ function formatCountLimit(limit: number | null, unit: string): string {
     : `${limit.toLocaleString("ja-JP")} ${unit}`;
 }
 
-function formatBillingDate(iso: string | null): string | null {
-  if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }).format(date);
+function formatPeriodRange(start: string | null, end: string | null): string | null {
+  const s = formatBillingDate(start);
+  const e = formatBillingDate(end);
+  if (s && e) return `${s} 〜 ${e}`;
+  return s ?? e;
 }
 
 export function buildPlanMetrics(plan: PlanSummaryData): MetricRow[] {
@@ -200,6 +208,9 @@ export function buildPlanMetrics(plan: PlanSummaryData): MetricRow[] {
 
 export function planMenuValue(plan: PlanSummaryData): string {
   if (plan.billing?.status === "past_due") return `${plan.name}・お支払い要確認`;
+  if (plan.billing?.managedByStripe && plan.billing.cancelAtPeriodEnd) {
+    return `${plan.name}・解約予約中`;
+  }
   const metrics = buildPlanMetrics(plan);
   if (metrics.some((m) => m.state === "over")) return `${plan.name}・上限超過中`;
   if (metrics.some((m) => m.state === "reached")) return `${plan.name}・上限到達`;
@@ -211,25 +222,42 @@ export default function BoardPlanPanel({
   plan,
   busy = false,
   headingLevel = "h2",
+  section = "all",
   refresh,
 }: {
   boardId?: string;
   plan: PlanSummaryData;
   busy?: boolean;
   headingLevel?: "h2" | "h3";
+  section?: BoardPlanSectionMode;
   refresh?: () => void;
 }) {
   const chooser = useRef<HTMLDialogElement>(null);
+  const cancelDialog = useRef<HTMLDialogElement>(null);
+  const invoiceDialog = useRef<HTMLDialogElement>(null);
   const chooseButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const lastOpener = useRef<HTMLElement | null>(null);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+
   const [currentPlan, setCurrentPlan] = useState(plan);
   const [selectedId, setSelectedId] = useState<PlanId>(plan.id);
   const [saving, setSaving] = useState(false);
   const [portalOpening, setPortalOpening] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [activeInvoice, setActiveInvoice] = useState<BillingInvoice | null>(null);
   const [planError, setPlanError] = useState("");
   const [planNotice, setPlanNotice] = useState("");
+
+  const [invoicesState, setInvoicesState] = useState<
+    "idle" | "loading" | "loaded" | "error"
+  >("idle");
+  const [invoices, setInvoices] = useState<readonly BillingInvoice[]>([]);
+  const [paymentMethod, setPaymentMethod] =
+    useState<BillingPaymentMethod | null>(null);
+  const [invoicesError, setInvoicesError] = useState("");
 
   useEffect(() => {
     setCurrentPlan(plan);
@@ -239,9 +267,78 @@ export default function BoardPlanPanel({
     setSelectedId(plan.id);
   }, [plan.id]);
 
+  const billing = currentPlan.billing ?? defaultBilling;
+  const currentPriceYen =
+    currentPlan.monthlyPriceYen ?? planCatalog[currentPlan.id].monthlyPriceYen;
+  const isStripe = billing.mode === "stripe";
+  const isUnavailable = billing.mode === "unavailable";
+  const managedByStripe = isStripe && billing.managedByStripe;
+  const isPastDue = isStripe && billing.status === "past_due";
+  const periodEndLabel = formatBillingDate(billing.currentPeriodEnd);
+
+  const showPlanControls = section !== "usage";
+  const showUsageStats = section !== "plan";
+  const showBillingDetails =
+    showPlanControls &&
+    Boolean(boardId) &&
+    isStripe &&
+    (billing.hasCustomer || managedByStripe);
+
+  const loadInvoices = useCallback(async (signal?: AbortSignal) => {
+    setInvoicesState("loading");
+    setInvoicesError("");
+    try {
+      const response = await fetch("/api/billing/invoices", {
+        cache: "no-store",
+        signal,
+      });
+      if (signal?.aborted) return;
+      if (response.status === 401) {
+        setInvoicesState("error");
+        setInvoicesError("再ログインしてからお試しください。");
+        return;
+      }
+      const payload = (await response.json().catch(() => null)) as
+        | (BillingInvoicesResponse & { error?: string; code?: string })
+        | null;
+      if (signal?.aborted) return;
+      if (payload?.code === "CONSENT_REQUIRED") {
+        location.replace("/consent" + location.hash);
+        return;
+      }
+      if (!response.ok || !payload || !Array.isArray(payload.invoices)) {
+        setInvoicesState("error");
+        setInvoicesError(
+          payload?.error || "請求履歴を取得できませんでした。",
+        );
+        return;
+      }
+      setPaymentMethod(payload.paymentMethod ?? null);
+      setInvoices(payload.invoices);
+      setInvoicesState("loaded");
+    } catch {
+      if (signal?.aborted) return;
+      setInvoicesState("error");
+      setInvoicesError("請求履歴を取得できませんでした。通信状況をご確認ください。");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!showBillingDetails) {
+      setInvoicesState("idle");
+      setInvoices([]);
+      setPaymentMethod(null);
+      setInvoicesError("");
+      return;
+    }
+    const controller = new AbortController();
+    void loadInvoices(controller.signal);
+    return () => controller.abort();
+  }, [showBillingDetails, loadInvoices, billing.status, billing.cancelAtPeriodEnd, currentPlan.id]);
+
   // Display post-redirect billing status once and strip the query parameter cleanly.
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || section === "usage") return;
     const params = new URLSearchParams(window.location.search);
     const outcome = params.get("billing");
     if (!outcome) return;
@@ -256,7 +353,7 @@ export default function BoardPlanPanel({
       );
     } else if (outcome === "portal") {
       setPlanNotice(
-        "契約管理ページから戻りました。変更内容の反映まで数秒かかる場合があります。",
+        "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
       );
       refreshRef.current?.();
     }
@@ -264,16 +361,7 @@ export default function BoardPlanPanel({
     const nextSearch = params.toString();
     const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
     window.history.replaceState(window.history.state, "", nextUrl);
-  }, []);
-
-  const billing = currentPlan.billing ?? defaultBilling;
-  const currentPriceYen =
-    currentPlan.monthlyPriceYen ?? planCatalog[currentPlan.id].monthlyPriceYen;
-  const isStripe = billing.mode === "stripe";
-  const isUnavailable = billing.mode === "unavailable";
-  const managedByStripe = isStripe && billing.managedByStripe;
-  const isPastDue = isStripe && billing.status === "past_due";
-  const periodEndLabel = formatBillingDate(billing.currentPeriodEnd);
+  }, [section]);
 
   const usage = currentPlan.usage;
   const metrics = buildPlanMetrics(currentPlan);
@@ -284,7 +372,10 @@ export default function BoardPlanPanel({
   const nextPlanId = nextUpgradePlanId(currentPlan.id);
   const nextPlan = nextPlanId ? planCatalog[nextPlanId] : null;
   const showUpgradePrompt =
-    Boolean(boardId) && Boolean(nextPlan) && reachedOrOver.length > 0;
+    showUsageStats &&
+    Boolean(boardId) &&
+    Boolean(nextPlan) &&
+    reachedOrOver.length > 0;
 
   const targetLimits = planCatalog[selectedId].limits;
   const exceedsTarget =
@@ -300,7 +391,21 @@ export default function BoardPlanPanel({
       ) ||
       isOverLimit(usage.activeAgents, targetLimits.activeAgentLimit));
 
+  const freeLimits = planCatalog.free.limits;
+  const exceedsFreeLimits =
+    isOverLimit(
+      usage.attachmentStorageBytes,
+      freeLimits.attachmentStorageLimitBytes,
+    ) ||
+    isOverLimit(usage.monthlyAiCalls, freeLimits.monthlyAiCallsLimit) ||
+    isOverLimit(
+      usage.monthlyScheduledTasks,
+      freeLimits.monthlyScheduledTasksLimit,
+    ) ||
+    isOverLimit(usage.activeAgents, freeLimits.activeAgentLimit);
+
   const actionBusy = busy || saving || portalOpening;
+  const anyDialogOpen = dialogOpen || cancelDialogOpen || Boolean(activeInvoice);
 
   function returnTarget(): "plan" | "account" {
     if (
@@ -312,7 +417,8 @@ export default function BoardPlanPanel({
     return "plan";
   }
 
-  function openChoices(target: PlanId) {
+  function openChoices(target: PlanId, opener?: HTMLElement | null) {
+    lastOpener.current = opener ?? chooseButton.current;
     setSelectedId(target);
     setPlanError("");
     setPlanNotice("");
@@ -324,6 +430,32 @@ export default function BoardPlanPanel({
     dialog
       .querySelector<HTMLInputElement>(`input[value="${target}"]`)
       ?.focus({ preventScroll: true });
+  }
+
+  function openCancelConfirm(opener?: HTMLElement | null) {
+    lastOpener.current = opener ?? cancelButton.current;
+    setPlanError("");
+    setPlanNotice("");
+    const dialog = cancelDialog.current;
+    if (!dialog) return;
+    dialog.showModal();
+    setCancelDialogOpen(true);
+    dialog.scrollTop = 0;
+  }
+
+  function openInvoiceDetail(
+    invoice: BillingInvoice,
+    opener?: HTMLElement | null,
+  ) {
+    lastOpener.current = opener ?? null;
+    setActiveInvoice(invoice);
+    requestAnimationFrame(() => {
+      const dialog = invoiceDialog.current;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+        dialog.scrollTop = 0;
+      }
+    });
   }
 
   async function openBillingRedirect(
@@ -366,12 +498,95 @@ export default function BoardPlanPanel({
       }
       window.location.assign(payload.url);
     } catch {
-      setPlanError(
-        `${fallbackError}通信と端末の設定をご確認ください。`,
-      );
+      setPlanError(`${fallbackError}通信と端末の設定をご確認ください。`);
     } finally {
       if (mode === "checkout") setSaving(false);
       else setPortalOpening(false);
+    }
+  }
+
+  async function submitSubscriptionAction(
+    action: "cancel" | "resume" | "change_plan",
+    targetPlanId?: PlanId,
+  ) {
+    if (!boardId || actionBusy) return;
+    setSaving(true);
+    setPlanError("");
+    setPlanNotice("");
+    try {
+      const response = await fetch("/api/billing/subscription", {
+        method: "PATCH",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          boardId,
+          ...(action === "change_plan" && targetPlanId
+            ? { planId: targetPlanId }
+            : {}),
+        }),
+      });
+      if (response.status === 401) {
+        setPlanError("再ログインしてからお試しください。");
+        return;
+      }
+      const payload = (await response.json().catch(() => null)) as
+        | {
+            plan?: Omit<PlanSummaryData, "usage" | "billing">;
+            usage?: PlanUsageData;
+            billing?: PlanBillingData;
+            error?: string;
+            code?: string;
+          }
+        | null;
+      if (payload?.code === "CONSENT_REQUIRED") {
+        location.replace("/consent" + location.hash);
+        return;
+      }
+      if (!response.ok || !payload?.plan || !payload.usage) {
+        setPlanError(
+          payload?.error ||
+            (response.status === 403
+              ? "再ログインしてからお試しください。"
+              : "契約内容を更新できませんでした。もう一度お試しください。"),
+        );
+        return;
+      }
+      const nextBilling = payload.billing ?? billing;
+      setCurrentPlan({
+        ...payload.plan,
+        usage: payload.usage,
+        billing: nextBilling,
+      });
+      setSelectedId(payload.plan.id);
+      const nextPeriodEnd = formatBillingDate(nextBilling.currentPeriodEnd);
+      if (action === "cancel") {
+        setPlanNotice(
+          nextPeriodEnd
+            ? `${nextPeriodEnd}での解約を予約しました。期間終了前であればいつでも取り消せます。`
+            : "期間終了時の解約を予約しました。期間終了前であればいつでも取り消せます。",
+        );
+      } else if (action === "resume") {
+        setPlanNotice(
+          "解約予約を取り消しました。引き続き自動更新でご利用いただけます。",
+        );
+      } else {
+        setPlanNotice(
+          `「${payload.plan.name}」プランに変更しました。差額は日割り計算され、次回請求で精算されます。`,
+        );
+      }
+      chooser.current?.close();
+      cancelDialog.current?.close();
+      refresh?.();
+      if (showBillingDetails) {
+        void loadInvoices();
+      }
+    } catch {
+      setPlanError(
+        "契約内容を更新できませんでした。通信と端末の設定をご確認ください。",
+      );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -381,12 +596,19 @@ export default function BoardPlanPanel({
 
     if (isStripe) {
       if (managedByStripe) {
-        await openBillingRedirect(
-          "/api/billing/portal",
-          {},
-          "契約管理ページを開けませんでした。",
-          "portal",
-        );
+        if (targetId === "free") {
+          if (billing.cancelAtPeriodEnd) return;
+          await submitSubscriptionAction("cancel");
+          return;
+        }
+        if (targetId === currentPlan.id) {
+          if (billing.cancelAtPeriodEnd) {
+            await submitSubscriptionAction("resume");
+          }
+          return;
+        }
+        if (isPastDue) return;
+        await submitSubscriptionAction("change_plan", targetId);
         return;
       }
       // Any board without an active Stripe subscription (including pre-Stripe direct-mode Pro/Premium)
@@ -462,23 +684,62 @@ export default function BoardPlanPanel({
     if (chooser.current?.open) void submitPlan(selectedId);
   }
 
+  function openPaymentMethodUpdate() {
+    const body: { flow?: BillingPortalFlow } = {
+      flow: "payment_method_update",
+    };
+    void openBillingRedirect(
+      "/api/billing/portal",
+      body,
+      "カード変更ページを開けませんでした。",
+      "portal",
+    );
+  }
+
   const dialogSubmitDisabled = isStripe
     ? managedByStripe
-      ? actionBusy
+      ? actionBusy ||
+        (selectedId === "free" && billing.cancelAtPeriodEnd) ||
+        (selectedId === currentPlan.id && !billing.cancelAtPeriodEnd) ||
+        (selectedId !== "free" && selectedId !== currentPlan.id && isPastDue)
       : actionBusy || !isPaidPlanId(selectedId)
     : actionBusy || selectedId === currentPlan.id;
 
   const dialogSubmitLabel = isStripe
     ? managedByStripe
-      ? portalOpening
-        ? "契約管理ページを開いています…"
-        : "契約管理ページへ進む"
+      ? saving
+        ? "更新しています…"
+        : selectedId === "free"
+          ? "期間終了時に解約する"
+          : selectedId === currentPlan.id && billing.cancelAtPeriodEnd
+            ? "解約を取り消す"
+            : selectedId !== currentPlan.id
+              ? `${planCatalog[selectedId].name} へ変更する`
+              : "プランを変更"
       : saving
         ? "お支払いページを開いています…"
         : "お支払いへ進む"
     : saving
       ? "変更しています…"
       : "プランを変更";
+
+  const dialogNoteText = isStripe
+    ? managedByStripe
+      ? selectedId === "free"
+        ? billing.cancelAtPeriodEnd
+          ? "すでに期間終了時の解約が予約されています。"
+          : periodEndLabel
+            ? `表示価格はすべて税込です。無料プランへの変更は ${periodEndLabel} での解約予約として画面内で完了し、期間終了後に無料プランへ自動移行します。`
+            : "表示価格はすべて税込です。無料プランへの変更は現在の契約期間終了時の解約予約として画面内で完了します。"
+        : selectedId === currentPlan.id
+          ? billing.cancelAtPeriodEnd
+            ? "解約予約を取り消し、現在のプランを自動更新で継続します。"
+            : "表示価格はすべて税込です。別のプランを選ぶと画面内で変更・解約予約ができます。"
+          : isPastDue
+            ? "お支払いの確認が必要なため、先に「カードを変更」からお支払い方法をご確認ください。"
+            : `表示価格はすべて税込です。${planCatalog[selectedId].name} プランへ画面内でそのまま切り替えます（差額は日割り計算され、次回請求で精算されます）。`
+      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きします。"
+    : "表示価格はすべて税込です。";
 
   const billingMetaText = isUnavailable
     ? "有料プランのお申し込みは現在準備中です。"
@@ -495,6 +756,7 @@ export default function BoardPlanPanel({
       : null;
 
   const Heading = headingLevel;
+  const openInvoice = invoices.find((inv) => inv.status === "open");
 
   return (
     <div className="board-plan">
@@ -503,7 +765,7 @@ export default function BoardPlanPanel({
           <p className="plan-current">
             現在のプラン：<strong>{currentPlan.name}</strong>
           </p>
-          {currentPriceYen > 0 && (
+          {showPlanControls && currentPriceYen > 0 && (
             <span className="plan-price">
               {formatPlanPriceYen(currentPriceYen)}（税込）
             </span>
@@ -511,6 +773,10 @@ export default function BoardPlanPanel({
           {isPastDue ? (
             <span className="plan-status-tag" data-state="over">
               お支払い要確認
+            </span>
+          ) : managedByStripe && billing.cancelAtPeriodEnd ? (
+            <span className="plan-status-tag" data-state="warning">
+              解約予約中
             </span>
           ) : hasCurrentOverage ? (
             <span className="plan-status-tag" data-state="over">
@@ -525,17 +791,37 @@ export default function BoardPlanPanel({
               利用中
             </span>
           )}
+          {section === "usage" && (
+            <a className="plan-nav-link plan-inline-link" href="#plan">
+              プラン・お支払いを見る
+            </a>
+          )}
         </div>
-        <p className="plan-lead">{currentPlan.summary}</p>
-        {billingMetaText && (
+        {showPlanControls && <p className="plan-lead">{currentPlan.summary}</p>}
+        {showPlanControls && billingMetaText && (
           <p className="plan-billing-meta">{billingMetaText}</p>
         )}
-        <p className="plan-reset-note">
-          相棒 AI と定期タスクの自動作成数は毎月1日 0:00（日本時間）にリセットされます。
-        </p>
+        {showUsageStats && (
+          <p className="plan-reset-note">
+            相棒 AI と定期タスクの自動作成数は毎月1日 0:00（日本時間）にリセットされます。
+          </p>
+        )}
         {isPastDue && (
           <p className="plan-billing-alert" role="alert">
-            お支払いの確認が必要です。カード情報やお支払い状況を「お支払い・解約を管理」からご確認ください。
+            お支払いの確認が必要です。カード情報を更新するか、未払いの請求書からお支払いください。
+            {openInvoice?.hostedInvoiceUrl && (
+              <>
+                {" "}
+                <a
+                  className="plan-legal-link"
+                  href={openInvoice.hostedInvoiceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  未払い請求書を支払う
+                </a>
+              </>
+            )}
           </p>
         )}
         {planNotice && (
@@ -543,7 +829,7 @@ export default function BoardPlanPanel({
             {planNotice}
           </p>
         )}
-        {!dialogOpen && planError && (
+        {!anyDialogOpen && planError && (
           <p className="error plan-feedback" role="alert">
             {planError}
           </p>
@@ -585,10 +871,10 @@ export default function BoardPlanPanel({
               className="primary plan-upgrade-button"
               disabled={actionBusy}
               aria-haspopup="dialog"
-              onClick={() => openChoices(nextPlan.id)}
+              onClick={(event) => openChoices(nextPlan.id, event.currentTarget)}
             >
               {saving && selectedId === nextPlan.id
-                ? isStripe
+                ? isStripe && !managedByStripe
                   ? "お支払いページを開いています…"
                   : "変更しています…"
                 : `${nextPlan.name} プランにアップグレード`}
@@ -599,125 +885,276 @@ export default function BoardPlanPanel({
 
       {boardId && (
         <>
-          <section className="plan-stats-section" aria-label="利用統計">
-            <Heading className="plan-subheading">利用統計</Heading>
-            <ul className="plan-metrics">
-              {metrics.map((row) => (
-                <li
-                  key={row.key}
-                  className="plan-metric-row"
-                  data-state={row.state}
-                >
-                  <div className="plan-metric-head">
-                    <span className="plan-metric-label">{row.label}</span>
-                    <span className="plan-remaining" data-state={row.state}>
-                      {row.remainingText}
-                    </span>
-                  </div>
-                  <div className="plan-metric-counts">
-                    <span className="plan-metric-value">
-                      <strong>{row.usedText}</strong> / {row.limitText}
-                    </span>
-                    {!row.unlimited && (
-                      <span className="plan-metric-percent">
-                        {row.percent}% 使用
+          {showUsageStats && (
+            <section className="plan-stats-section" aria-label="利用統計">
+              <Heading className="plan-subheading">利用統計</Heading>
+              <ul className="plan-metrics">
+                {metrics.map((row) => (
+                  <li
+                    key={row.key}
+                    className="plan-metric-row"
+                    data-state={row.state}
+                  >
+                    <div className="plan-metric-head">
+                      <span className="plan-metric-label">{row.label}</span>
+                      <span className="plan-remaining" data-state={row.state}>
+                        {row.remainingText}
                       </span>
-                    )}
-                  </div>
-                  {!row.unlimited && (
-                    <div
-                      className="plan-meter"
-                      role="progressbar"
-                      aria-valuenow={row.percent}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label={`${row.label}の使用率`}
-                    >
-                      <span
-                        className="plan-meter-fill"
-                        data-state={row.state}
-                        style={{ width: `${row.percent}%` }}
-                      />
                     </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {hasCurrentOverage && !showUpgradePrompt && (
-              <p className="plan-note">
-                上限を超えている項目も既存データは閲覧・削除できます。上限未満になるまで新規追加できません。
-              </p>
-            )}
-          </section>
-
-          {isUnavailable ? (
-            <p className="plan-note plan-unavailable-note">
-              有料プランのお申し込みは現在準備中です。
-            </p>
-          ) : managedByStripe ? (
-            <div className="plan-actions">
-              <button
-                type="button"
-                className="primary"
-                disabled={actionBusy}
-                onClick={() =>
-                  void openBillingRedirect(
-                    "/api/billing/portal",
-                    {},
-                    "契約管理ページを開けませんでした。",
-                    "portal",
-                  )
-                }
-              >
-                {portalOpening
-                  ? "契約管理ページを開いています…"
-                  : "お支払い・解約を管理"}
-              </button>
-              <button
-                type="button"
-                className="plan-secondary"
-                ref={chooseButton}
-                aria-haspopup="dialog"
-                disabled={actionBusy}
-                onClick={() => openChoices(currentPlan.id)}
-              >
-                プランを比較
-              </button>
-            </div>
-          ) : (
-            <div className="plan-actions">
-              <button
-                type="button"
-                className="primary"
-                ref={chooseButton}
-                aria-haspopup="dialog"
-                disabled={actionBusy}
-                onClick={() => openChoices(currentPlan.id)}
-              >
-                プランを選択
-              </button>
-              {isStripe && billing.hasCustomer && (
-                <button
-                  type="button"
-                  className="plan-secondary"
-                  disabled={actionBusy}
-                  onClick={() =>
-                    void openBillingRedirect(
-                      "/api/billing/portal",
-                      {},
-                      "お支払い履歴ページを開けませんでした。",
-                      "portal",
-                    )
-                  }
-                >
-                  {portalOpening
-                    ? "契約管理ページを開いています…"
-                    : "お支払い履歴を確認"}
-                </button>
+                    <div className="plan-metric-counts">
+                      <span className="plan-metric-value">
+                        <strong>{row.usedText}</strong> / {row.limitText}
+                      </span>
+                      {!row.unlimited && (
+                        <span className="plan-metric-percent">
+                          {row.percent}% 使用
+                        </span>
+                      )}
+                    </div>
+                    {!row.unlimited && (
+                      <div
+                        className="plan-meter"
+                        role="progressbar"
+                        aria-valuenow={row.percent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${row.label}の使用率`}
+                      >
+                        <span
+                          className="plan-meter-fill"
+                          data-state={row.state}
+                          style={{ width: `${row.percent}%` }}
+                        />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {hasCurrentOverage && !showUpgradePrompt && (
+                <p className="plan-note">
+                  上限を超えている項目も既存データは閲覧・削除できます。上限未満になるまで新規追加できません。
+                </p>
               )}
-            </div>
+            </section>
           )}
 
+          {showPlanControls && (
+            <>
+              {isUnavailable ? (
+                <p className="plan-note plan-unavailable-note">
+                  有料プランのお申し込みは現在準備中です。
+                </p>
+              ) : managedByStripe ? (
+                <div className="plan-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    ref={chooseButton}
+                    aria-haspopup="dialog"
+                    disabled={actionBusy}
+                    onClick={(event) =>
+                      openChoices(currentPlan.id, event.currentTarget)
+                    }
+                  >
+                    プランを変更
+                  </button>
+                  {billing.cancelAtPeriodEnd ? (
+                    <button
+                      type="button"
+                      className="plan-secondary"
+                      disabled={actionBusy}
+                      onClick={() => void submitSubscriptionAction("resume")}
+                    >
+                      {saving ? "更新しています…" : "解約を取り消す"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="plan-secondary plan-danger"
+                      ref={cancelButton}
+                      aria-haspopup="dialog"
+                      disabled={actionBusy}
+                      onClick={(event) =>
+                        openCancelConfirm(event.currentTarget)
+                      }
+                    >
+                      プランを解約
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="plan-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    ref={chooseButton}
+                    aria-haspopup="dialog"
+                    disabled={actionBusy}
+                    onClick={(event) =>
+                      openChoices(currentPlan.id, event.currentTarget)
+                    }
+                  >
+                    プランを選択
+                  </button>
+                </div>
+              )}
+
+              {section === "plan" && (
+                <div className="plan-usage-shortcut-row">
+                  <a className="plan-usage-shortcut plan-nav-link" href="#usage">
+                    <span>今月の使用量</span>
+                    <small>
+                      {hasCurrentOverage
+                        ? "上限超過中の項目があります"
+                        : reachedOrOver.length > 0
+                          ? "上限到達の項目があります"
+                          : "相棒 AI・エージェント・定期タスク・容量を確認"}
+                    </small>
+                  </a>
+                </div>
+              )}
+
+              {showBillingDetails && (
+                <>
+                  <section
+                    className="plan-payment-section"
+                    aria-label="お支払い方法"
+                  >
+                    <div className="plan-payment-row">
+                      <div className="plan-payment-info">
+                        <Heading className="plan-subheading">
+                          お支払い方法
+                        </Heading>
+                        <p className="plan-lead">
+                          {invoicesState === "loading" && !paymentMethod
+                            ? "お支払い方法を確認しています…"
+                            : paymentMethod
+                              ? `${formatCardBrand(paymentMethod.brand)} •••• ${paymentMethod.last4}（有効期限 ${String(paymentMethod.expMonth).padStart(2, "0")}/${paymentMethod.expYear}）`
+                              : "登録済みのお支払い方法はありません。"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="plan-secondary plan-compact-button"
+                        disabled={actionBusy}
+                        onClick={openPaymentMethodUpdate}
+                      >
+                        {portalOpening
+                          ? "カード変更ページを開いています…"
+                          : "カードを変更"}
+                      </button>
+                    </div>
+                  </section>
+
+                  <section
+                    className="plan-invoices-section"
+                    aria-label="請求書・お支払い履歴"
+                    aria-busy={invoicesState === "loading"}
+                  >
+                    <div className="plan-section-head">
+                      <Heading className="plan-subheading">
+                        請求書・お支払い履歴
+                      </Heading>
+                      {invoicesState === "loaded" && invoices.length > 0 && (
+                        <span className="plan-count-meta">
+                          {invoices.length} 件
+                        </span>
+                      )}
+                    </div>
+                    {invoicesState === "loading" && invoices.length === 0 ? (
+                      <p className="plan-note">
+                        請求履歴を読み込んでいます…
+                      </p>
+                    ) : invoicesState === "error" ? (
+                      <div className="plan-invoices-error">
+                        <p className="error" role="alert">
+                          {invoicesError}
+                        </p>
+                        <button
+                          type="button"
+                          className="plan-secondary plan-compact-button"
+                          onClick={() => void loadInvoices()}
+                        >
+                          再読み込み
+                        </button>
+                      </div>
+                    ) : invoices.length === 0 ? (
+                      <p className="plan-note">まだ請求書はありません。</p>
+                    ) : (
+                      <ul className="plan-invoice-list">
+                        {invoices.map((invoice) => {
+                          const dateText =
+                            formatBillingDate(invoice.createdAt) ?? "—";
+                          const periodText = formatPeriodRange(
+                            invoice.periodStart,
+                            invoice.periodEnd,
+                          );
+                          const primaryDesc =
+                            invoice.lines[0]?.description ||
+                            "TAKA プラン利用料";
+                          return (
+                            <li key={invoice.id} className="plan-invoice-row">
+                              <div className="plan-invoice-main">
+                                <span className="plan-invoice-title">
+                                  {dateText} ・ {primaryDesc}
+                                </span>
+                                <span className="plan-invoice-sub">
+                                  {invoice.number ? `${invoice.number}` : invoice.id}
+                                  {periodText ? ` ・ 対象期間 ${periodText}` : ""}
+                                </span>
+                              </div>
+                              <div className="plan-invoice-aside">
+                                <span className="plan-invoice-amount">
+                                  {formatBillingCurrencyAmount(
+                                    invoice.total,
+                                    invoice.currency,
+                                  )}
+                                </span>
+                                <span
+                                  className="plan-invoice-status"
+                                  data-status={invoice.status}
+                                >
+                                  {invoiceStatusLabel(invoice.status)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="plan-invoice-detail-btn"
+                                  aria-haspopup="dialog"
+                                  aria-label={`${dateText}の請求書を見る`}
+                                  onClick={(event) =>
+                                    openInvoiceDetail(
+                                      invoice,
+                                      event.currentTarget,
+                                    )
+                                  }
+                                >
+                                  請求書を見る
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
+
+              <p className="plan-legal-links">
+                <a href="/tokushoho" target="_blank" rel="noreferrer">
+                  特定商取引法に基づく表記
+                </a>
+                <a href="/terms" target="_blank" rel="noreferrer">
+                  利用規約
+                </a>
+                <a href="/privacy" target="_blank" rel="noreferrer">
+                  プライバシーポリシー
+                </a>
+              </p>
+            </>
+          )}
+
+          {/* Plan Selection / In-app Plan Change Dialog */}
           <dialog
             className="plan-dialog"
             ref={chooser}
@@ -728,7 +1165,7 @@ export default function BoardPlanPanel({
             onClose={() => {
               setDialogOpen(false);
               if (document.activeElement === document.body) {
-                chooseButton.current?.focus();
+                (lastOpener.current ?? chooseButton.current)?.focus();
               }
             }}
           >
@@ -797,12 +1234,7 @@ export default function BoardPlanPanel({
                 })}
               </fieldset>
               <p className="plan-note">
-                {isStripe
-                  ? managedByStripe
-                    ? "表示価格はすべて税込です。プランの変更・お支払い方法の更新・解約は Stripe の契約管理ページから行えます。"
-                    : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きします。"
-                  : "表示価格はすべて税込です。"}
-                {" "}
+                {dialogNoteText}{" "}
                 <a
                   className="plan-legal-link"
                   href="/tokushoho"
@@ -840,17 +1272,244 @@ export default function BoardPlanPanel({
             </form>
           </dialog>
 
-          <p className="plan-legal-links">
-            <a href="/tokushoho" target="_blank" rel="noreferrer">
-              特定商取引法に基づく表記
-            </a>
-            <a href="/terms" target="_blank" rel="noreferrer">
-              利用規約
-            </a>
-            <a href="/privacy" target="_blank" rel="noreferrer">
-              プライバシーポリシー
-            </a>
-          </p>
+          {/* In-app Cancellation Confirmation Dialog */}
+          <dialog
+            className="plan-dialog"
+            ref={cancelDialog}
+            aria-labelledby="plan-cancel-title"
+            onCancel={(event) => {
+              if (saving) event.preventDefault();
+            }}
+            onClose={() => {
+              setCancelDialogOpen(false);
+              if (document.activeElement === document.body) {
+                (lastOpener.current ?? cancelButton.current)?.focus();
+              }
+            }}
+          >
+            <div className="plan-form">
+              <h3 id="plan-cancel-title" className="plan-dialog-title">
+                有料プランを解約する
+              </h3>
+              <p className="plan-note">
+                {periodEndLabel
+                  ? `解約手続きを行っても、現在の契約期間終了日（${periodEndLabel}）までは引き続き ${currentPlan.name} プランをご利用いただけます。`
+                  : `解約手続きを行っても、現在の契約期間終了日までは引き続き ${currentPlan.name} プランをご利用いただけます。`}
+              </p>
+              <p className="plan-note">
+                期間終了後は自動的に無料プランへ移行し、次回以降の請求は発生しません。期間終了前であれば、この画面からいつでも解約を取り消せます。
+              </p>
+              {exceedsFreeLimits && (
+                <p className="plan-note">
+                  無料プランの上限を超えている項目も既存データは削除されませんが、上限未満になるまで新規追加できなくなります。
+                </p>
+              )}
+              <button
+                type="button"
+                className="plan-cancel"
+                disabled={saving}
+                onClick={() => cancelDialog.current?.close()}
+              >
+                やめる
+              </button>
+              <button
+                type="button"
+                className="plan-danger-solid"
+                disabled={saving}
+                onClick={() => void submitSubscriptionAction("cancel")}
+              >
+                {saving ? "解約しています…" : "期間終了時に解約する"}
+              </button>
+              {cancelDialogOpen && planError && (
+                <p className="error" role="alert">
+                  {planError}
+                </p>
+              )}
+            </div>
+          </dialog>
+
+          {/* In-app Invoice Detail Dialog */}
+          <dialog
+            className="plan-dialog plan-invoice-dialog"
+            ref={invoiceDialog}
+            aria-labelledby="plan-invoice-title"
+            onClose={() => {
+              setActiveInvoice(null);
+              if (document.activeElement === document.body) {
+                lastOpener.current?.focus();
+              }
+            }}
+          >
+            {activeInvoice && (
+              <div className="plan-form">
+                <div className="plan-invoice-dialog-head">
+                  <div>
+                    <h3 id="plan-invoice-title" className="plan-dialog-title">
+                      請求書詳細
+                    </h3>
+                    <p className="plan-invoice-number">
+                      {activeInvoice.number ?? activeInvoice.id}
+                    </p>
+                  </div>
+                  <span
+                    className="plan-invoice-status"
+                    data-status={activeInvoice.status}
+                  >
+                    {invoiceStatusLabel(activeInvoice.status)}
+                  </span>
+                </div>
+
+                <dl className="plan-invoice-meta">
+                  <div>
+                    <dt>発行日</dt>
+                    <dd>{formatBillingDate(activeInvoice.createdAt) ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>対象期間</dt>
+                    <dd>
+                      {formatPeriodRange(
+                        activeInvoice.periodStart,
+                        activeInvoice.periodEnd,
+                      ) ?? "—"}
+                    </dd>
+                  </div>
+                  {paymentMethod && (
+                    <div>
+                      <dt>お支払い方法</dt>
+                      <dd>
+                        {formatCardBrand(paymentMethod.brand)} ••••{" "}
+                        {paymentMethod.last4}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                <div className="plan-invoice-lines-block">
+                  <p className="plan-invoice-lines-heading">明細</p>
+                  <ul className="plan-invoice-lines">
+                    {activeInvoice.lines.length > 0 ? (
+                      activeInvoice.lines.map((line, idx) => {
+                        const linePeriod = formatPeriodRange(
+                          line.periodStart,
+                          line.periodEnd,
+                        );
+                        return (
+                          <li key={idx} className="plan-invoice-line-item">
+                            <div>
+                              <span>{line.description}</span>
+                              {linePeriod && <small>{linePeriod}</small>}
+                            </div>
+                            <strong className="plan-invoice-amount">
+                              {formatBillingCurrencyAmount(
+                                line.amount,
+                                line.currency,
+                              )}
+                            </strong>
+                          </li>
+                        );
+                      })
+                    ) : (
+                      <li className="plan-invoice-line-item">
+                        <div>
+                          <span>TAKA プラン利用料</span>
+                        </div>
+                        <strong className="plan-invoice-amount">
+                          {formatBillingCurrencyAmount(
+                            activeInvoice.total,
+                            activeInvoice.currency,
+                          )}
+                        </strong>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="plan-invoice-totals">
+                  {activeInvoice.subtotal !== activeInvoice.total && (
+                    <div className="plan-invoice-total-row">
+                      <span>小計</span>
+                      <span>
+                        {formatBillingCurrencyAmount(
+                          activeInvoice.subtotal,
+                          activeInvoice.currency,
+                        )}
+                      </span>
+                    </div>
+                  )}
+                  {activeInvoice.tax !== null && activeInvoice.tax > 0 && (
+                    <div className="plan-invoice-total-row">
+                      <span>消費税</span>
+                      <span>
+                        {formatBillingCurrencyAmount(
+                          activeInvoice.tax,
+                          activeInvoice.currency,
+                        )}
+                      </span>
+                    </div>
+                  )}
+                  <div className="plan-invoice-total-row plan-invoice-grand-total">
+                    <span>
+                      ご請求合計
+                      {activeInvoice.currency.toLowerCase() === "jpy"
+                        ? "（税込）"
+                        : ""}
+                    </span>
+                    <strong>
+                      {formatBillingCurrencyAmount(
+                        activeInvoice.total,
+                        activeInvoice.currency,
+                      )}
+                    </strong>
+                  </div>
+                </div>
+
+                {(activeInvoice.invoicePdf || activeInvoice.hostedInvoiceUrl) && (
+                  <div className="plan-invoice-links">
+                    {activeInvoice.status === "open" &&
+                      activeInvoice.hostedInvoiceUrl && (
+                        <a
+                          className="plan-legal-link"
+                          href={activeInvoice.hostedInvoiceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          今すぐ支払う
+                        </a>
+                      )}
+                    {activeInvoice.invoicePdf && (
+                      <a
+                        className="plan-legal-link"
+                        href={activeInvoice.invoicePdf}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        PDF をダウンロード
+                      </a>
+                    )}
+                    {activeInvoice.status !== "open" &&
+                      activeInvoice.hostedInvoiceUrl && (
+                        <a
+                          className="plan-legal-link"
+                          href={activeInvoice.hostedInvoiceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Stripe 領収書ページを開く
+                        </a>
+                      )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="plan-cancel"
+                  onClick={() => invoiceDialog.current?.close()}
+                >
+                  閉じる
+                </button>
+              </div>
+            )}
+          </dialog>
         </>
       )}
     </div>

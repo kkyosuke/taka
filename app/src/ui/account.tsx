@@ -27,7 +27,7 @@ export function mount(
     const { signal } = controller;
     if (signal.aborted) return;
     try {
-      if (view === "plan") {
+      if (view === "plan" || view === "usage") {
         const response = await fetch("/api/account/plan", {
           cache: "no-store",
           signal,
@@ -47,7 +47,10 @@ export function mount(
           }
           root.render(
             <p role="alert">
-              {body?.error || "現在このボードのプランを表示できません。"}
+              {body?.error ||
+                (view === "usage"
+                  ? "現在このボードの使用量を表示できません。"
+                  : "現在このボードのプランを表示できません。")}
             </p>,
           );
           return;
@@ -60,6 +63,7 @@ export function mount(
             boardId={data.boardId}
             plan={{ ...data.plan, usage: data.usage, billing: data.billing }}
             headingLevel="h2"
+            section={view === "usage" ? "usage" : "plan"}
             refresh={refresh}
           />,
         );
@@ -94,9 +98,11 @@ export function mount(
       if (!signal.aborted)
         root.render(
           <p role="alert">
-            {view === "plan"
-              ? "プラン情報を取得できませんでした。"
-              : "設定を取得できませんでした。"}
+            {view === "usage"
+              ? "使用量を取得できませんでした。"
+              : view === "plan"
+                ? "プラン・お支払い情報を取得できませんでした。"
+                : "設定を取得できませんでした。"}
             <button type="button" onClick={refresh}>
               再読み込み
             </button>

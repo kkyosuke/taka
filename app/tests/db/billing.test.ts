@@ -15,14 +15,21 @@ import {
   cancelBoardSubscriptionForUser,
   createBoardCheckout,
   createBoardPortal,
+  getBoardBillingInvoices,
   getBoardBillingSummary,
   processStripeWebhook,
+  updateBoardSubscription,
 } from "../../src/server/billing/service.ts";
 import {
   createStripeCustomer,
   StripeApiError,
   verifyStripeWebhookSignature,
 } from "../../src/server/billing/stripe-client.ts";
+import {
+  formatBillingCurrencyAmount,
+  formatCardBrand,
+  invoiceStatusLabel,
+} from "../../src/shared/billing.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { getBoardPlan } from "../../src/server/plans/service.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
@@ -926,4 +933,418 @@ test("stripe-client は redirect:'manual' で 3xx を拒否し、安全なエラ
       err instanceof StripeApiError && err.status === 502 && err.code === "network",
   );
 });
+
+test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due・顧客一致を検証し、解約・再開・プラン変更を即時反映する", async () => {
+  const { sqlite, db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  const other = await resolveActor(db, null, async () => "v");
+  const agentRes = await manage(db, owner, ["agents"], "POST", {
+    name: "Sub Test AI",
+  });
+  assert.ok("id" in agentRes);
+  const aiActor = { boardId: owner.boardId, agentId: agentRes.id };
+  const env = stripeEnv();
+  const origin = "https://taka.example.org";
+  const now = new Date("2026-06-15T00:00:00Z");
+
+  // Rejects unauthenticated/AI/foreign/invalid input/non-Stripe modes/no active subscription.
+  await assert.rejects(
+    updateBoardSubscription(db, aiActor, { action: "cancel" }, env, now),
+    { status: 403 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(
+      db,
+      owner,
+      { action: "cancel", boardId: other.boardId },
+      env,
+      now,
+    ),
+    { status: 403 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(db, owner, { action: "unknown" }, env, now),
+    { status: 400 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(
+      db,
+      owner,
+      { action: "cancel", planId: "pro" },
+      env,
+      now,
+    ),
+    { status: 400 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(
+      db,
+      owner,
+      { action: "change_plan", planId: "free" },
+      env,
+      now,
+    ),
+    { status: 400 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(db, owner, { action: "cancel" }, { TAKA_STAGE: "prd" }, now),
+    { status: 503 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(db, owner, { action: "cancel" }, { TAKA_STAGE: "dev" }, now),
+    { status: 400 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(db, owner, { action: "cancel" }, env, now),
+    { status: 409 },
+  );
+
+  // Seed an active Pro subscription via webhook.
+  const baseSec = Math.floor(now.getTime() / 1000);
+  const seedRaw = JSON.stringify({
+    id: "evt_seed_inapp_1",
+    type: "customer.subscription.created",
+    created: baseSec,
+    data: {
+      object: {
+        id: "sub_inapp_1",
+        customer: "cus_inapp_1",
+        status: "active",
+        current_period_end: baseSec + 86400 * 30,
+        cancel_at_period_end: false,
+        metadata: { board_id: owner.boardId },
+        items: { data: [{ id: "si_inapp_1", price: { id: TEST_PRO_PRICE } }] },
+      },
+    },
+  });
+  await processStripeWebhook(
+    db,
+    seedRaw,
+    signWebhook(seedRaw, TEST_WEBHOOK_SECRET, baseSec),
+    env,
+    now,
+  );
+
+  const calls: { method: string; url: string; body: string }[] = [];
+  let currentSub = {
+    id: "sub_inapp_1",
+    customer: "cus_inapp_1",
+    status: "active",
+    current_period_end: baseSec + 86400 * 30,
+    cancel_at_period_end: false,
+    metadata: { board_id: owner.boardId },
+    items: { data: [{ id: "si_inapp_1", price: { id: TEST_PRO_PRICE } }] },
+  };
+  let mismatchCustomer = false;
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    assert.equal(init?.redirect, "manual");
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : "";
+    calls.push({ method, url, body });
+    if (method === "GET" && url.endsWith("/v1/subscriptions/sub_inapp_1")) {
+      return Response.json(currentSub);
+    }
+    if (method === "POST" && url.endsWith("/v1/subscriptions/sub_inapp_1")) {
+      const params = new URLSearchParams(body);
+      if (params.has("cancel_at_period_end")) {
+        currentSub = {
+          ...currentSub,
+          cancel_at_period_end: params.get("cancel_at_period_end") === "true",
+        };
+      }
+      if (params.get("items[0][price]")) {
+        currentSub = {
+          ...currentSub,
+          items: {
+            data: [{ id: "si_inapp_1", price: { id: params.get("items[0][price]")! } }],
+          },
+        };
+      }
+      return Response.json({
+        ...currentSub,
+        customer: mismatchCustomer ? "cus_wrong_owner" : currentSub.customer,
+      });
+    }
+    if (method === "POST" && url.endsWith("/v1/billing_portal/sessions")) {
+      return Response.json({ url: "https://billing.stripe.com/p/session/bps_pm_1" });
+    }
+    throw new Error(`Unexpected Stripe fetch: ${method} ${url}`);
+  };
+
+  // 1. Period-end cancel succeeds in-app without advancing last_event_created.
+  const canceled = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "cancel", boardId: owner.boardId },
+    env,
+    new Date(now.getTime() + 5_000),
+    fakeFetch,
+  );
+  assert.equal(canceled.plan.id, "pro");
+  assert.equal(canceled.billing.cancelAtPeriodEnd, true);
+  assert.equal(canceled.billing.managedByStripe, true);
+  const lastEventAfterCancel = sqlite
+    .prepare("SELECT last_event_created FROM board_billing WHERE board_id = ?")
+    .get(owner.boardId) as { last_event_created: number };
+  assert.equal(lastEventAfterCancel.last_event_created, baseSec);
+
+  // 2. Resume clears cancel_at_period_end in-app.
+  const resumed = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "resume", boardId: owner.boardId },
+    env,
+    new Date(now.getTime() + 10_000),
+    fakeFetch,
+  );
+  assert.equal(resumed.billing.cancelAtPeriodEnd, false);
+
+  // 3. Pro -> Premium change_plan uses create_prorations and updates D1 immediately.
+  const upgraded = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "premium", boardId: owner.boardId },
+    env,
+    new Date(now.getTime() + 15_000),
+    fakeFetch,
+  );
+  assert.equal(upgraded.plan.id, "premium");
+  assert.equal(upgraded.billing.cancelAtPeriodEnd, false);
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "premium");
+  const upgradeParams = new URLSearchParams(calls[calls.length - 1]!.body);
+  assert.equal(upgradeParams.get("items[0][id]"), "si_inapp_1");
+  assert.equal(upgradeParams.get("items[0][price]"), TEST_PREMIUM_PRICE);
+  assert.equal(upgradeParams.get("proration_behavior"), "create_prorations");
+  assert.equal(upgradeParams.get("cancel_at_period_end"), "false");
+  assert.equal(upgradeParams.get("metadata[plan_id]"), "premium");
+
+  // 4. Customer mismatch returned by Stripe is rejected with 502 and does not corrupt DB.
+  mismatchCustomer = true;
+  await assert.rejects(
+    updateBoardSubscription(db, owner, { action: "cancel" }, env, now, fakeFetch),
+    { status: 502 },
+  );
+  mismatchCustomer = false;
+
+  // 5. Portal with flow="payment_method_update" passes Stripe deep-link flow_data; invalid flow fails 400.
+  await assert.rejects(
+    createBoardPortal(db, owner, { flow: "invalid_flow" }, env, origin, fakeFetch),
+    { status: 400 },
+  );
+  const pmPortal = await createBoardPortal(
+    db,
+    owner,
+    { flow: "payment_method_update", returnTo: "plan" },
+    env,
+    origin,
+    fakeFetch,
+  );
+  assert.equal(pmPortal.url, "https://billing.stripe.com/p/session/bps_pm_1");
+  const pmCall = calls[calls.length - 1]!;
+  const pmParams = new URLSearchParams(pmCall.body);
+  assert.equal(pmParams.get("flow_data[type]"), "payment_method_update");
+  assert.equal(pmParams.get("flow_data[after_completion][type]"), "redirect");
+  assert.equal(
+    pmParams.get("flow_data[after_completion][redirect][return_url]"),
+    `${origin}/app?billing=portal#plan`,
+  );
+
+  // 6. past_due blocks plan switching (409) while still allowing cancellation.
+  sqlite
+    .prepare("UPDATE board_billing SET subscription_status = 'past_due' WHERE board_id = ?")
+    .run(owner.boardId);
+  await assert.rejects(
+    updateBoardSubscription(
+      db,
+      owner,
+      { action: "change_plan", planId: "pro" },
+      env,
+      now,
+      fakeFetch,
+    ),
+    { status: 409 },
+  );
+  currentSub = { ...currentSub, status: "past_due" };
+  const canceledPastDue = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "cancel" },
+    env,
+    now,
+    fakeFetch,
+  );
+  assert.equal(canceledPastDue.billing.cancelAtPeriodEnd, true);
+
+  // 7. A canceled subscription (customer/subscription IDs still present) must reject updates with 409.
+  sqlite
+    .prepare("UPDATE board_billing SET subscription_status = 'canceled' WHERE board_id = ?")
+    .run(owner.boardId);
+  await assert.rejects(
+    updateBoardSubscription(db, owner, { action: "resume" }, env, now, fakeFetch),
+    { status: 409 },
+  );
+  await assert.rejects(
+    updateBoardSubscription(
+      db,
+      owner,
+      { action: "change_plan", planId: "pro" },
+      env,
+      now,
+      fakeFetch,
+    ),
+    { status: 409 },
+  );
+});
+
+test("getBoardBillingInvoices と共通フォーマッタは請求書一覧・draft除外・URLサニタイズ・カード表示を検証する", async () => {
+  const { db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  const agentRes = await manage(db, owner, ["agents"], "POST", {
+    name: "Invoice AI",
+  });
+  assert.ok("id" in agentRes);
+  const aiActor = { boardId: owner.boardId, agentId: agentRes.id };
+  const env = stripeEnv();
+  const now = new Date("2026-06-20T00:00:00Z");
+
+  await assert.rejects(getBoardBillingInvoices(db, aiActor, env), { status: 403 });
+
+  // Direct mode and customer-less Stripe board return empty lists cleanly without calling Stripe.
+  assert.deepEqual(
+    await getBoardBillingInvoices(db, owner, { TAKA_STAGE: "dev" }),
+    { mode: "direct", paymentMethod: null, invoices: [] },
+  );
+  assert.deepEqual(await getBoardBillingInvoices(db, owner, env), {
+    mode: "stripe",
+    paymentMethod: null,
+    invoices: [],
+  });
+
+  // Seed customer + subscription.
+  const baseSec = Math.floor(now.getTime() / 1000);
+  const seedRaw = JSON.stringify({
+    id: "evt_seed_inv_1",
+    type: "customer.subscription.created",
+    created: baseSec,
+    data: {
+      object: {
+        id: "sub_inv_1",
+        customer: "cus_inv_1",
+        status: "active",
+        current_period_end: baseSec + 86400 * 30,
+        cancel_at_period_end: false,
+        metadata: { board_id: owner.boardId },
+        items: { data: [{ id: "si_inv_1", price: { id: TEST_PRO_PRICE } }] },
+      },
+    },
+  });
+  await processStripeWebhook(
+    db,
+    seedRaw,
+    signWebhook(seedRaw, TEST_WEBHOOK_SECRET, baseSec),
+    env,
+    now,
+  );
+
+  const fakeFetch: typeof fetch = async (input, init) => {
+    assert.equal(init?.redirect, "manual");
+    const url = String(input);
+    if (url.includes("/v1/invoices?customer=cus_inv_1")) {
+      return Response.json({
+        data: [
+          {
+            id: "in_draft_ignored",
+            status: "draft",
+            created: baseSec,
+            currency: "jpy",
+            total: 300,
+          },
+          {
+            id: "in_paid_1",
+            number: "TAKA-2026-0001",
+            status: "paid",
+            created: baseSec,
+            currency: "jpy",
+            amount_due: 300,
+            amount_paid: 300,
+            subtotal: 300,
+            total: 300,
+            total_taxes: [{ amount: 27 }],
+            period_start: baseSec,
+            period_end: baseSec + 86400 * 30,
+            hosted_invoice_url: "https://invoice.stripe.com/i/acct_test/test_1",
+            invoice_pdf: "https://pay.stripe.com/invoice/acct_test/pdf",
+            lines: {
+              data: [
+                {
+                  description: "1 × TAKA Pro（月額）",
+                  amount: 300,
+                  currency: "jpy",
+                  period: { start: baseSec, end: baseSec + 86400 * 30 },
+                },
+              ],
+            },
+          },
+          {
+            id: "in_unsafe_url",
+            number: "TAKA-2026-0002",
+            status: "open",
+            created: baseSec - 3600,
+            currency: "jpy",
+            amount_due: 500,
+            amount_paid: 0,
+            subtotal: 500,
+            total: 500,
+            hosted_invoice_url: "https://evil.example/phish",
+            invoice_pdf: "javascript:alert(1)",
+            lines: { data: [] },
+          },
+        ],
+      });
+    }
+    if (url.includes("/v1/subscriptions/sub_inv_1?expand[]=default_payment_method")) {
+      return Response.json({
+        id: "sub_inv_1",
+        default_payment_method: {
+          id: "pm_1",
+          card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030 },
+        },
+      });
+    }
+    throw new Error(`Unexpected Stripe fetch: ${url}`);
+  };
+
+  const result = await getBoardBillingInvoices(db, owner, env, fakeFetch);
+  assert.equal(result.mode, "stripe");
+  assert.deepEqual(result.paymentMethod, {
+    brand: "visa",
+    last4: "4242",
+    expMonth: 12,
+    expYear: 2030,
+  });
+  assert.equal(result.invoices.length, 2);
+  assert.equal(result.invoices[0]!.id, "in_paid_1");
+  assert.equal(result.invoices[0]!.tax, 27);
+  assert.equal(
+    result.invoices[0]!.hostedInvoiceUrl,
+    "https://invoice.stripe.com/i/acct_test/test_1",
+  );
+  assert.equal(
+    result.invoices[0]!.invoicePdf,
+    "https://pay.stripe.com/invoice/acct_test/pdf",
+  );
+  assert.equal(result.invoices[1]!.id, "in_unsafe_url");
+  assert.equal(result.invoices[1]!.hostedInvoiceUrl, null);
+  assert.equal(result.invoices[1]!.invoicePdf, null);
+
+  // Shared formatters
+  assert.equal(formatCardBrand("visa"), "Visa");
+  assert.equal(formatCardBrand("jcb"), "JCB");
+  assert.match(formatBillingCurrencyAmount(300, "jpy"), /300/);
+  assert.equal(invoiceStatusLabel("paid"), "支払い済み");
+  assert.equal(invoiceStatusLabel("open"), "未払い");
+});
+
 
