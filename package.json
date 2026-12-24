@@ -16,5 +16,8 @@
     "typecheck": "bun run --cwd cron typecheck && bun run --cwd mcp typecheck && bun run --cwd app typecheck && bun run --cwd infra typecheck",
     "test": "bun run --cwd cron test && bun run --cwd mcp test && bun run --cwd app test:db && bun run --cwd infra test",
     "test:e2e": "bun run --cwd app test:e2e"
+  },
+  "overrides": {
+    "undici@8.13.1": "8.14.1"
   }
 }
