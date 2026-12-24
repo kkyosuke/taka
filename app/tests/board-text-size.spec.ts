@@ -28,7 +28,7 @@ test("文字サイズは6段階をプレビューでき、保存した端末でT
   const api = agentClient(page, (await registerAgent(page, "確認担当")).token);
   const title = "スマートフォンでも読みやすい文字の大きさを確認する";
   const replyTask = await api("", { title, description: "長めの説明もタスク詳細で読みやすく表示することを確認します。" }, 201);
-  await api("/" + replyTask.id + "/claim", {});
+  await api("/" + replyTask.id + "/claim", { assignedOnly: false });
   await api("/" + replyTask.id + "/questions", { version: 1, message: "見出しと本文が狭い画面でも読みやすく折り返すか確認してください。" });
   await page.goto("/app?text-size#todo");
   const deck = page.locator("#cards .deck");

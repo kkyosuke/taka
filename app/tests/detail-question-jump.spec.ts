@@ -26,7 +26,7 @@ test("現在の未返信の質問にだけ移動し、入力・下書きと閲�
   await expect(detail.getByText("報告履歴")).toBeVisible();
   await expect(jump).toHaveCount(0);
 
-  let current = await api(path + "/claim", {});
+  let current = await api(path + "/claim", { assignedOnly: false });
   current = await api(path + "/questions", { version: current.version, message: "前回の質問です。" });
   const response = await page.request.post("/api/tasks" + path + "/replies", {
     headers: { origin: new URL(page.url()).origin },

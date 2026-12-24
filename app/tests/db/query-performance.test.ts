@@ -120,10 +120,10 @@ test("主要クエリはマルチテナントの task/schedule_revision/system_l
     now,
   );
   // Create a question + reply on A and complete preA to generate a dependency notice.
-  await recordEvent(db, aiA, plainA.id, "claim", {});
+  await recordEvent(db, aiA, plainA.id, "claim", { assignedOnly: false });
   const askedA = await recordEvent(db, aiA, plainA.id, "questions", { version: 1, message: "確認事項です" });
   await recordEvent(db, ownerA, plainA.id, "replies", { version: 2, questionId: askedA.latestEventId, message: "承認しました" });
-  await recordEvent(db, aiA, preA.id, "claim", {});
+  await recordEvent(db, aiA, preA.id, "claim", { assignedOnly: false });
   await recordEvent(db, aiA, preA.id, "complete", { version: 1, message: "先行完了" });
 
   sqlite.prepare(`
@@ -279,7 +279,7 @@ test("最適化後も blockedBy・claimableTasks・inbox・health・searchHistor
   await writeTask(db, aiB, { title: "他ボード後続", dependencyIds: [foreignPre.id] });
 
   // Complete donePre (AI) and ownTask (owner).
-  await recordEvent(db, aiA, donePre.id, "claim", {});
+  await recordEvent(db, aiA, donePre.id, "claim", { assignedOnly: false });
   await recordEvent(db, aiA, donePre.id, "complete", { version: 1, message: "先行完了" });
   await completeOwnTask(db, ownerA, ownTask.id, { assignmentVersion: 1, message: "完了メモ" });
 
@@ -317,12 +317,12 @@ test("最適化後も blockedBy・claimableTasks・inbox・health・searchHistor
   await controlTask(db, ownerA, cancelledTask.id, "cancel", { version: 0 });
 
   const replyTask = await writeTask(db, aiA, { title: "返信待ち再開" });
-  await recordEvent(db, aiA, replyTask.id, "claim", {});
+  await recordEvent(db, aiA, replyTask.id, "claim", { assignedOnly: false });
   const asked = await recordEvent(db, aiA, replyTask.id, "questions", { version: 1, message: "質問" });
   await recordEvent(db, ownerA, replyTask.id, "replies", { version: 2, questionId: asked.latestEventId, message: "返信" });
 
   // Foreign board matching keyword must not leak into searchHistory.
-  await recordEvent(db, aiB, foreignPre.id, "claim", {});
+  await recordEvent(db, aiB, foreignPre.id, "claim", { assignedOnly: false });
   await recordEvent(db, aiB, foreignPre.id, "progress", { version: 1, message: "検索キーワード1" });
 
   const inbox = await agentInbox(db, aiA, new Date(now.getTime() + 2 * 3_600_000));
@@ -368,7 +368,7 @@ test("バッチ化後のアクセス検証・詳細統合・スケジュール�
   const rep = await writeTask(db, aiA, { title: "代表タスク" });
   const dup = await writeTask(db, aiA, { title: "重複タスク" });
   await saveDuplicate(db, ownerA, dup.id, { representativeId: rep.id, version: 0 });
-  await recordEvent(db, aiA, dup.id, "claim", {});
+  await recordEvent(db, aiA, dup.id, "claim", { assignedOnly: false });
   await proposeFollowup(db, aiA, dup.id, { title: "次タスク案", description: "詳細", reason: "継続" });
 
   const combined = await ownerTaskDetail(db, ownerA, dup.id);

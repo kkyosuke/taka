@@ -4,7 +4,7 @@ import { readable, setDarkMode } from "./contrast";
 test("2件の成果物を同時に安全にプレビューする", async ({page}) => {
   const {agent,api} = await setup(page,"compare-files");
   const {id} = await api("",{title:"新しいお知らせ"},201);
-  await api("/"+id+"/claim",{});
+  await api("/"+id+"/claim",{ assignedOnly: false });
   for (const title of ["お知らせ","春のイベントのお知らせ"]) {
     const response = await page.request.post("/mcp", {
       headers:{Authorization:"Bearer "+agent.token,Accept:"application/json, text/event-stream"},

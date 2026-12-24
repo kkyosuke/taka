@@ -260,10 +260,20 @@ test("巡回は自分宛ての絞り込みと引き受けの条件をサーバ�
   const list = (await call("list_tasks", own)).structuredContent;
   assert.deepEqual(list.tasks, [{ assigned_only: "true" }]);
   assert.match(list.boardGuidance, /巡回/);
+  assert.match(list.boardGuidance, /get_pending_actions/);
   assert.match(list.boardGuidance, /個別の仕事/);
   assert.equal((await call("get_task", { task_id: "a" })).structuredContent.boardGuidance, list.boardGuidance);
-  const claim = await call("claim_task", { task_id: "a", ...own });
-  assert.equal(claim.structuredContent.assignedOnly, true);
+  // Default claim_task enforces assignedOnly=true; explicit false opts in for unassigned tasks.
+  assert.equal((await call("claim_task", { task_id: "a" })).structuredContent.assignedOnly, true);
+  assert.equal((await call("claim_task", { task_id: "a", ...own })).structuredContent.assignedOnly, true);
+  assert.equal((await call("claim_task", { task_id: "a", assigned_only: false })).structuredContent.assignedOnly, false);
+  const claimConflict = await call("claim_task", { task_id: "a" }, {
+    ...tasks,
+    record: async () => { throw Error("unassigned"); },
+    errorStatus: () => 409,
+  });
+  assert.equal(claimConflict.isError, true);
+  assert.match(claimConflict.content[0].text, /assigned_only=false/);
   for (const tool of ["list_tasks", "claim_task"]) {
     assert.equal((await call(tool, { ...(tool === "claim_task" && { task_id: "a" }), assigned_only: "true" })).isError, true);
   }
@@ -300,7 +310,11 @@ test("登録と編集で省略・タグ解除・境界値を区別する", async
 test("引き受け、進捗、質問、返信後の再開、完了に版と本文を渡す", async () => {
   assert.deepEqual(
     (await call("claim_task", { task_id: "a" })).structuredContent,
-    { id: "a", action: "claim", version: 0, ...emptyInbox },
+    { id: "a", action: "claim", version: 0, assignedOnly: true, ...emptyInbox },
+  );
+  assert.deepEqual(
+    (await call("claim_task", { task_id: "a", assigned_only: false })).structuredContent,
+    { id: "a", action: "claim", version: 0, assignedOnly: false, ...emptyInbox },
   );
   const args = {
     task_id: "a",
@@ -586,7 +600,13 @@ test("返信候補は確認待ちの質問でのみ指定できる", async () =>
       ...args, question_type, ...(question_type === "choice" && { reply_options: options }),
     });
     assert.equal(response.structuredContent?.questionType, question_type);
+    assert.equal(response.structuredContent?.reviewRequired, question_type === "review" ? true : undefined);
   }
+  const optionalReview = await call("report_progress", {
+    ...args, question_type: "review", review_required: false,
+  });
+  assert.equal(optionalReview.structuredContent?.questionType, "review");
+  assert.equal(optionalReview.structuredContent?.reviewRequired, false);
   for (const input of [
     { question_type: "unknown" }, { question_type: "choice" },
     { question_type: "choice", reply_options: ["A"] },
@@ -845,6 +865,7 @@ test("指示Hookが各MCPツールの応答に自動同封され、取得失敗�
     get: async (id) => {
       if (id === "reply-task") return { latestKind: "reply", status: "waiting_for_input", isAssignee: true, projectId: "p-1" };
       if (id === "handoff-task") return { latestKind: "progress", status: "in_progress", isAssignee: true, controlKind: "handoff", projectId: "p-1" };
+      if (id === "restart-task") return { latestKind: "progress", status: "in_progress", isAssignee: true, controlKind: "restart", projectId: "p-1" };
       if (id === "work-task") return { latestKind: "claim", status: "in_progress", isAssignee: true, paused: false, projectId: "p-1" };
       if (id === "paused-task") return { latestKind: "claim", status: "in_progress", isAssignee: true, paused: true, projectId: "p-1" };
       if (id === "other-task") return { latestKind: "claim", status: "in_progress", isAssignee: false, projectId: "p-1" };
@@ -856,6 +877,7 @@ test("指示Hookが各MCPツールの応答に自動同封され、取得失敗�
   assert.equal((await call("list_tasks", { assigned_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
   assert.equal((await call("list_tasks", { claimable_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
   assert.equal((await call("list_tasks", { awaiting_agent_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
+  assert.equal((await call("list_tasks", { mine_only: true }, hooked)).structuredContent.appliedInstructions?.hook, "on_pick");
   assert.equal((await call("list_tasks", { q: "検索だけ" }, hooked)).structuredContent.appliedInstructions, undefined);
   assert.equal((await call("list_intake", {}, hooked)).structuredContent.appliedInstructions?.hook, "on_intake");
 
@@ -865,6 +887,7 @@ test("指示Hookが各MCPツールの応答に自動同封され、取得失敗�
 
   assert.equal((await call("get_task", { task_id: "reply-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
   assert.equal((await call("get_task", { task_id: "handoff-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
+  assert.equal((await call("get_task", { task_id: "restart-task" }, hooked)).structuredContent.appliedInstructions?.hook, "on_resume");
   assert.equal((await call("get_task", { task_id: "work-task" }, hooked)).structuredContent.appliedInstructions?.hook, "before_review");
   assert.equal((await call("get_task", { task_id: "paused-task" }, hooked)).structuredContent.appliedInstructions, undefined);
   assert.equal((await call("get_task", { task_id: "other-task" }, hooked)).structuredContent.appliedInstructions, undefined);

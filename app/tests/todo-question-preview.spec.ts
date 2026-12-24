@@ -17,7 +17,7 @@ test("mobile Todo limits a long question without cutting its links, draft or det
     const api = agentClient(page, agent.token);
     const row = await api("", { title: "長文の確認カード" }, 201);
     const path = "/" + row.id;
-    await api(path + "/claim", {});
+    await api(path + "/claim", { assignedOnly: false });
     await api(path + "/questions", { version: 1, message: question, replyOptions: ["確認しました"] });
     await page.reload();
     const card = page.locator("#cards .card");
@@ -109,7 +109,7 @@ test("desktop Todo leaves short links readable and keeps independent previews wi
     ["長い質問B", question + "\n別の質問"],
   ]) {
     const row = await api("", { title }, 201);
-    await api("/" + row.id + "/claim", {});
+    await api("/" + row.id + "/claim", { assignedOnly: false });
     await api("/" + row.id + "/questions", { version: 1, message });
   }
   await page.reload();

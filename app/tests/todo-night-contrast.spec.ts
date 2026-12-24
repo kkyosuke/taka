@@ -17,7 +17,7 @@ test("夜のTodoはタグ、全文の開閉、後続タスクと経緯を背景�
     description: "集合場所と受付時間を案内に追記する。",
     projectId: (await project.json()).id,
   }, 201);
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   await api("/" + id + "/progress", { version: 1, message: "会場への地図を更新しました。" });
   await api("/" + id + "/questions", {
     version: 2,

@@ -876,7 +876,7 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const report = (action, body, taskId = createdTask) => check("/api/tasks/"+taskId+"/"+action, 200, {
     method:"POST", headers:{authorization:"Bearer "+token,"content-type":"application/json"}, body:JSON.stringify(body),
   });
-  await report("claim",{});
+  await report("claim",{assignedOnly:false});
   await report("questions",{version:1,message:"通知に含めない質問"});
   await check("/api/tasks/notifications",200,{
     method:"PATCH",headers:{cookie,origin,"content-type":"application/json"},

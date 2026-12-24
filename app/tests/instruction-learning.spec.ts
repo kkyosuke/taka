@@ -98,7 +98,7 @@ for (const width of [390, 1280]) {
 
     // 4) 完了タスクを作成し、テスト用 DB に「都度確認（方針）2 件」と「自動反映 1 件」を登録
     const taskRes = await aiApi("", { title: "確認画面のレイアウト改善", projectId: project.id }, 201);
-    await aiApi("/" + taskRes.id + "/claim", {});
+    await aiApi("/" + taskRes.id + "/claim", { assignedOnly: false });
     await aiApi("/" + taskRes.id + "/complete", { version: 1, message: "完了しました。" });
 
     const boardProposalId = randomUUID();

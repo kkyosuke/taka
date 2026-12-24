@@ -46,7 +46,7 @@ test("両方の MCP 接続に確認待ちの運用を案内し、人の承認後
     const { id: task_id } = await call(http, "create_task", {
       title: "成果の確認",
     });
-    const assigned = await call(stdio, "claim_task", { task_id });
+    const assigned = await call(stdio, "claim_task", { task_id, assigned_only: false });
     const review = "修正しました。E2E 成功。差分をご確認ください。";
     const requested = await call(stdio, "report_progress", {
       task_id,

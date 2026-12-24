@@ -131,7 +131,7 @@ test("スマホの依頼を再送しても1件。PCで編集し、MCPの着手�
     });
     const claim = await mcp.callTool({
       name: "claim_task",
-      arguments: { task_id },
+      arguments: { task_id, assigned_only: false },
     });
     expect(claim.structuredContent).toMatchObject({
       version: 1,

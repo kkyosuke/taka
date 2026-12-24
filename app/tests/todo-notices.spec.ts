@@ -19,7 +19,7 @@ test("先行完了・進行中停滞はスマホのお知らせに集約し、�
   const first = await api("", { title: "一番目の先行" }, 201);
   const second = await api("", { title: "最後の先行" }, 201);
   const next = await api("", { title: "先行がなくなる作業", dependencyIds: [first.id, second.id] }, 201);
-  for (const id of [first.id, second.id]) await api("/" + id + "/claim", {});
+  for (const id of [first.id, second.id]) await api("/" + id + "/claim", { assignedOnly: false });
   await page.goto("/app?notifications#todo");
   const region = page.locator("#todo-notices");
   await expect(region).toBeHidden();

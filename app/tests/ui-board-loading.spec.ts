@@ -25,7 +25,7 @@ for (const width of [390, 1366]) {
     const agent = await registerAgent(page, "Codex");
     const request = agentClient(page, agent.token);
     const { id } = await request("", { title: "読み込みの確認" }, 201);
-    await request(`/${id}/claim`, {});
+    await request(`/${id}/claim`, { assignedOnly: false });
     await request(`/${id}/questions`, {
       version: 1,
       message: "続けてもいいですか？",

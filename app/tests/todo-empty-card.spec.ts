@@ -88,7 +88,7 @@ for (const width of [320, 390, 1280]) {
     expect(quiet.ok()).toBe(true);
     const api = agentClient(page, agent.token);
     const { id } = await api("", { title: "最後の確認" }, 201);
-    await api("/" + id + "/claim", {});
+    await api("/" + id + "/claim", { assignedOnly: false });
     await api("/" + id + "/questions", { version: 1, message: "一件だけ確認をお願いします。" });
     await page.reload();
     const reply = cards.getByRole("textbox");

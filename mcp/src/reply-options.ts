@@ -24,6 +24,13 @@ export const replyOptionsSchema = z
 
 export const questionTypeSchema = z.enum(questionTypes);
 
+export function resolveReviewRequired(
+  type: typeof questionTypes[number] | undefined,
+  reviewRequired?: boolean,
+): boolean {
+  return reviewRequired ?? type === "review";
+}
+
 export function validQuestion(type: typeof questionTypes[number] | undefined, options?: string[], reviewRequired?: boolean) {
   if (type === undefined) return true; // Legacy mixed reply form.
   if (reviewRequired && type !== "review") return false;

@@ -18,7 +18,7 @@ test("AIの候補を詳細とTodoで下書きにし、編集後の本文だけ�
     201,
   );
   const path = "/" + id;
-  await api(path + "/claim", {});
+  await api(path + "/claim", { assignedOnly: false });
   const replyOptions = [
     "マージしました。",
     "修正をお願いします。",
@@ -122,7 +122,7 @@ test("小さい画面でも長文とタグを含む候補をテキストとし�
   const agent = await registerAgent(page, "ChatGPT");
   const api = agentClient(page, agent.token);
   const { id } = await api("", { title: "表示内容の確認" }, 201);
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   const replyOptions = [
     "<b>承認</b>",
     "あ".repeat(80),
@@ -157,7 +157,7 @@ test.describe("スマホでは返信候補を選んでも入力欄を開かな�
     const api = agentClient(page, agent.token);
     const { id } = await api("", { title: "お知らせの文案を確認" }, 201);
     const path = "/" + id;
-    await api(path + "/claim", {});
+    await api(path + "/claim", { assignedOnly: false });
     const drafts = ["この文案で進めてください。", "見出しを少し短くしてください。"];
     await api(path + "/questions", { version: 1, message: "公開前に文案を確認してください。", replyOptions: drafts });
     const replies: string[] = [];
@@ -212,7 +212,7 @@ test("質問の種類に合わせてTodoと詳細を切り替え、明示した�
   const api = agentClient(page, agent.token);
   const { id } = await api("", { title: "案内ページの更新" }, 201);
   const path = "/" + id;
-  await api(path + "/claim", {});
+  await api(path + "/claim", { assignedOnly: false });
   let version = 1;
   for (const [questionType, message, answer, labels] of [
     ["choice", "どちらの方針で進めますか？", "写真を使う", []],

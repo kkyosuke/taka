@@ -151,3 +151,102 @@ test("返信、停滞、定期遅延、単発遅延、新規を重複なく並�
   assert.deepEqual(second.agent_inbox, all.agent_inbox);
   assert.deepEqual((await read(now, peer)).actions, []);
 });
+
+test("引き継ぎ直後と一時停止解除直後は1時間待たず即座に対応待ちに入り、進捗報告で解消する", async t => {
+  const { db, create, read, sqlite } = fixture(t);
+  t.mock.timers.enable({ apis: ["Date"], now: slot + 60_000 });
+  for (const id of ["handoff", "restarted", "stalled", "replied"]) {
+    create(id);
+    sqlite.prepare("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES (?,?,1,'claim',?,'a')")
+      .run("claim-" + id, id, slot);
+  }
+  const q = await recordEvent(db, ai, "replied", "questions", { version: 1, message: "確認" });
+  await recordEvent(db, owner, "replied", "replies", { version: 2, questionId: q.latestEventId, message: "了解" });
+
+  // Owner hands off "handoff" to peer (unacknowledged), and pauses then restarts "restarted" for ai.
+  t.mock.timers.setTime(slot + 120_000);
+  await changeWork(db, owner, "handoff", { kind: "handoff", version: 1, targetId: "peer", note: "引き継ぎます" });
+  await changeWork(db, owner, "restarted", { kind: "pause", version: 1 });
+  assert.deepEqual((await read(slot + 120_000, ai)).actions.map(a => [a.id, a.reason]), [["replied", "pending_reply"]]);
+
+  t.mock.timers.setTime(slot + 180_000);
+  await changeWork(db, owner, "restarted", { kind: "restart", version: 2 });
+
+  // Immediately (well before 1h), peer sees handoff and ai sees pending_reply > restarted.
+  const peerImmediate = await read(slot + 180_000, peer);
+  assert.deepEqual(peerImmediate.actions.map(a => [a.id, a.reason, a.since.getTime()]), [
+    ["handoff", "handoff", slot + 120_000],
+  ]);
+  assert.deepEqual(peerImmediate.agent_inbox, {
+    ...empty, has_pending_actions: true, handoffs: 1, in_progress: 1,
+  });
+
+  // Once peer submits a pending proposal on the handed-off task, it stops nagging until decided.
+  await proposeWork(db, peer, "handoff", {
+    version: 2, reason: "分解案",
+    steps: [{ title: "A", description: "a" }, { title: "B", description: "b" }],
+  });
+  assert.deepEqual((await read(slot + 180_000, peer)).actions, []);
+  assert.deepEqual((await read(slot + 180_000, peer)).agent_inbox, { ...empty, in_progress: 1 });
+
+  // Hand off another task to ai directly to verify full priority ordering:
+  // pending_reply > handoff > restarted > stalled.
+  create("handoff-to-ai", "peer");
+  sqlite.prepare("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('claim-h2a','handoff-to-ai',1,'claim',?,'peer')")
+    .run(slot);
+  t.mock.timers.setTime(slot + 240_000);
+  await changeWork(db, owner, "handoff-to-ai", { kind: "handoff", version: 1, targetId: "a", note: "続きをお願いします" });
+
+  const ordered = await read(slot + hour, ai);
+  assert.deepEqual(ordered.actions.map(a => [a.id, a.reason]), [
+    ["replied", "pending_reply"],
+    ["handoff-to-ai", "handoff"],
+    ["restarted", "restarted"],
+    ["stalled", "stalled"],
+  ]);
+  assert.deepEqual(ordered.agent_inbox, {
+    has_pending_actions: true,
+    has_pending_replies: true,
+    pending_replies: 1,
+    handoffs: 1,
+    restarted_tasks: 1,
+    stalled_tasks: 1,
+    in_progress: 3,
+  });
+
+  // Reporting progress acknowledges handoff and restart immediately.
+  t.mock.timers.setTime(slot + hour + 10_000);
+  await recordEvent(db, ai, "handoff-to-ai", "progress", { version: 2, message: "引き継ぎを確認して再開します" });
+  await recordEvent(db, ai, "restarted", "progress", { version: 3, message: "再開しました" });
+  const afterAck = await read(slot + hour + 10_000, ai);
+  assert.deepEqual(afterAck.actions.map(a => [a.id, a.reason]), [
+    ["replied", "pending_reply"],
+    ["stalled", "stalled"],
+  ]);
+  assert.deepEqual(afterAck.agent_inbox, {
+    has_pending_actions: true,
+    has_pending_replies: true,
+    pending_replies: 1,
+    stalled_tasks: 1,
+    in_progress: 3,
+  });
+
+  // Verify standalone restarted sets has_pending_actions=true and pending proposal suppresses it.
+  create("restarted-only", "peer");
+  sqlite.prepare("INSERT INTO task_event(id,task_id,sequence,kind,occurred_at,agent_id) VALUES ('claim-ro','restarted-only',1,'claim',?,'peer')")
+    .run(slot);
+  t.mock.timers.setTime(slot + hour + 20_000);
+  await changeWork(db, owner, "restarted-only", { kind: "pause", version: 1 });
+  t.mock.timers.setTime(slot + hour + 30_000);
+  await changeWork(db, owner, "restarted-only", { kind: "restart", version: 2 });
+  const peerRestarted = await read(slot + hour + 30_000, peer);
+  assert.deepEqual(peerRestarted.actions.map(a => [a.id, a.reason]), [["restarted-only", "restarted"]]);
+  assert.deepEqual(peerRestarted.agent_inbox, {
+    ...empty, has_pending_actions: true, restarted_tasks: 1, in_progress: 2,
+  });
+  await proposeWork(db, peer, "restarted-only", {
+    version: 3, reason: "見直し案",
+    steps: [{ title: "X", description: "x" }, { title: "Y", description: "y" }],
+  });
+  assert.deepEqual((await read(slot + hour + 30_000, peer)).actions, []);
+});

@@ -40,7 +40,7 @@ async function setup(t: TestContext, jpeg = false) {
   const ai = await register("担当");
   async function start(title: string) {
     const { id } = await writeTask(db, ai, { title });
-    await recordEvent(db, ai, id, "claim", {});
+    await recordEvent(db, ai, id, "claim", { assignedOnly: false });
     return id;
   }
   const id = await start("提出画像を確認");

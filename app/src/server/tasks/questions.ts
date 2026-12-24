@@ -1,4 +1,4 @@
-import { questionTypeSchema, replyOptionsSchema, validQuestion } from "@taka/mcp/reply-options";
+import { questionTypeSchema, replyOptionsSchema, resolveReviewRequired, validQuestion } from "@taka/mcp/reply-options";
 import { permissionDecisions, reviewDecisions, type questionTypes } from "@taka/mcp/task-values";
 import { bad, type Input } from "./validation.ts";
 
@@ -6,13 +6,13 @@ const optionsSchema = replyOptionsSchema.optional();
 const typeSchema = questionTypeSchema.optional();
 
 export function questionFields(input: Input) {
-  const { reviewRequired = false } = input;
-  if (typeof reviewRequired !== "boolean")
+  if (input.reviewRequired !== undefined && typeof input.reviewRequired !== "boolean")
     bad("reviewRequired は true または false を指定してください。");
   const options = optionsSchema.safeParse(input.replyOptions);
   if (!options.success)
     bad("返信候補は重複しない1行の文章を1〜4件、各80文字以内で指定してください。");
   const type = typeSchema.safeParse(input.questionType);
+  const reviewRequired = resolveReviewRequired(type.data, input.reviewRequired);
   if (!type.success || !validQuestion(type.data, options.data, reviewRequired))
     bad("質問の種類と返信候補・成果確認の組み合わせを確認してください。");
   return { questionType: type.data, replyOptions: options.data, reviewRequired };

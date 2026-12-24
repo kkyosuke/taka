@@ -127,7 +127,7 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   await expect(toggle("返信待ち")).toBeDisabled();
   await expect(page.getByRole("switch", { name: "返信待ちのプッシュ通知" })).toBeEnabled();
   const muted = await api("", { title: "メール停止中の確認" }, 201);
-  await api("/" + muted.id + "/claim", {});
+  await api("/" + muted.id + "/claim", { assignedOnly: false });
   await api("/" + muted.id + "/questions", { version: 1, message: "停止中の質問" });
   expect((await dispatch()).sent).toBe(0);
   await master.click();
@@ -141,7 +141,7 @@ test("スマホとPCで通知設定を共有し、AIの質問メールから詳�
   });
   await page.screenshot({ path: test.info().outputPath("notify-pc.png") });
   const { id } = await api("", { title: "対象の確認" }, 201);
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   const q = await api("/" + id + "/questions", {
     version: 1,
     message: "社外秘の確認事項",

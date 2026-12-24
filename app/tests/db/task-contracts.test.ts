@@ -31,6 +31,13 @@ test("担当限定の絞り込みだけが巡回になり、本人の通常検�
 
 test("質問の種類、空のメモ、旧形式の回答を区別する", () => {
   assert.equal(questionFields({}).reviewRequired, false);
+  assert.equal(questionFields({ reviewRequired: true }).reviewRequired, true);
+  assert.equal(questionFields({ questionType: "review" }).reviewRequired, true);
+  assert.equal(questionFields({ questionType: "review", reviewRequired: false }).reviewRequired, false);
+  assert.equal(questionFields({ questionType: "text" }).reviewRequired, false);
+  assert.equal(questionFields({ questionType: "permission" }).reviewRequired, false);
+  assert.equal(questionFields({ questionType: "choice", replyOptions: ["A", "B"] }).reviewRequired, false);
+  assert.throws(() => questionFields({ questionType: "text", reviewRequired: true }), { status: 400 });
   assert.throws(() => questionFields({ reviewRequired: null }), { status: 400 });
   assert.throws(() => replyFields({ permissionDecision: "allow" }, "text"), { status: 400 });
   assert.equal(replyFields({ message: "許可" }, "text").permissionDecision, undefined);

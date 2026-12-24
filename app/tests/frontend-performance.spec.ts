@@ -5,7 +5,7 @@ test("未変更のポーリングは If-None-Match で 304 を受け取り DOM �
   await page.setViewportSize({ width: 1280, height: 840 });
   const { api } = await setup(page, "perf-etag-304");
   const created = await api("", { title: "キャッシュ確認タスク" }, 201);
-  await api("/" + created.id + "/claim", {});
+  await api("/" + created.id + "/claim", { assignedOnly: false });
   await api("/" + created.id + "/progress", { version: 1, message: "初期進捗です" });
 
   const boardLog: Array<{ status: number; ifNoneMatch: string | undefined }> = [];
@@ -52,7 +52,7 @@ test("プレーンテキストのみのボードでは task-message.bundle.js �
   await page.setViewportSize({ width: 1280, height: 840 });
   const { api } = await setup(page, "perf-plain-msg");
   const task = await api("", { title: "通常メッセージのみ" }, 201);
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   await api("/" + task.id + "/progress", { version: 1, message: "問題なく進行中です。次はテストを実行します。" });
 
   let bundleRequests = 0;

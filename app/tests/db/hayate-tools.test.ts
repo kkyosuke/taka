@@ -205,7 +205,7 @@ test("履歴検索のキャッシュは会話・イベントの版・有効期�
   const agent=await manage(db,actor,["agents"],"POST",{name:"開発"});
   assert.ok("id" in agent);
   const worker={agentId:agent.id,boardId:actor.boardId};
-  await recordEvent(db,worker,task.id,"claim",{});
+  await recordEvent(db,worker,task.id,"claim",{assignedOnly:false});
   const now=Date.now();
   t.mock.timers.enable({apis:["Date"],now});
   const prepare=t.mock.method(sqlite,"prepare");

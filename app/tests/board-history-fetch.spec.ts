@@ -5,7 +5,7 @@ test("会話検索を巡回更新で繰り返さず、新しい作業履歴を�
   const { api } = await setup(page, "board-history-fetch");
   async function taskWithHistory(title: string, message: string) {
     const { id } = await api("", { title }, 201);
-    await api("/" + id + "/claim", {});
+    await api("/" + id + "/claim", { assignedOnly: false });
     await api("/" + id + "/progress", { version: 1, message });
     return id;
   }

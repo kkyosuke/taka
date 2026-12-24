@@ -8,7 +8,7 @@ test.use({ hasTouch: true, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.16
 async function submit(page: Page, key: string, review = false) {
   const { api, agent } = await setup(page, "revision-image-" + key);
   const { id } = await api("", { title: "読書会のお知らせ" }, 201);
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   async function tool(name: string, args = {}) {
     const response = await page.request.post("/mcp", {
       headers: { Authorization: "Bearer " + agent.token, Accept: "application/json, text/event-stream" },

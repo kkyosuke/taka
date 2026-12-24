@@ -3,7 +3,7 @@ import { setup, capture } from "./workflow";
 test("古い報告の語句で検索し、解除すると一覧に戻る", async ({page}) => {
   const {api} = await setup(page,"search-archive");
   const {id} = await api("",{title:"特集ページの確認"},201);
-  await api("/"+id+"/claim",{});
+  await api("/"+id+"/claim",{ assignedOnly: false });
   await api("/"+id+"/progress",{version:1,message:"見出しを調整"});
   await api("/"+id+"/progress",{version:2,message:"写真を変更"});
   await api("",{title:"別の仕事"},201);

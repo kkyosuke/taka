@@ -163,7 +163,7 @@ test("ざっくり依頼の Gemini 確認も同一ユーザーの制限枠を共
     const agentActor = { boardId: owner.boardId, agentId: created.id };
     for (let i = 0; i < 2; i++) {
       const done = await writeTask(db, agentActor, { title: `画面レイアウト修正 ${i}` });
-      await recordEvent(db, agentActor, done.id, "claim", {});
+      await recordEvent(db, agentActor, done.id, "claim", { assignedOnly: false });
       await recordEvent(db, agentActor, done.id, "complete", { version: 1, message: "完了" });
     }
     return created.id;

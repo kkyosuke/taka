@@ -118,7 +118,7 @@ test("再試行前にメールの許可、認証・同意、タスクの現在�
     if (state === "unverified") sqlite.exec("UPDATE user SET emailVerified=0");
     if (state === "consent") sqlite.exec("INSERT INTO legal_document SELECT 'terms',max(version)+1,'2026-12-20','変更','変更' FROM legal_document WHERE kind='terms'");
     if (state === "withdrawn") sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES('u','withdrawn',1)");
-    if (state === "claim") await recordEvent(db, agent, id, "claim", {});
+    if (state === "claim") await recordEvent(db, agent, id, "claim", { assignedOnly: false });
     if (state === "pause") await saveSchedule(db, agent, { schedule_id: plan.id, version: plan.version, enabled: false }, new Date(due));
     if (state === "cancel") sqlite.prepare("UPDATE task SET cancelled_at=? WHERE id=?").run(due, id);
     assert.equal((await deliver(due + 60_000)).skipped, 1, state);

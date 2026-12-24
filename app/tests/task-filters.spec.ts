@@ -17,12 +17,12 @@ test("タスクの検索・担当・プロジェクトをスマホとPCで組み
   const { id: projectId } = await response.json();
   const api = agentClient(page, agent.token);
   const chosen = await api("", { title: "レビュー 本命", projectId }, 201);
-  await api("/" + chosen.id + "/claim", {});
+  await api("/" + chosen.id + "/claim", { assignedOnly: false });
   const untagged = await api("", { title: "レビュー タグなし" }, 201);
-  await api("/" + untagged.id + "/claim", {});
+  await api("/" + untagged.id + "/claim", { assignedOnly: false });
   await api("", { title: "レビュー 未担当", projectId }, 201);
   const unrelated = await api("", { title: "別の作業", projectId }, 201);
-  await api("/" + unrelated.id + "/claim", {});
+  await api("/" + unrelated.id + "/claim", { assignedOnly: false });
 
   await page.goto("/app#tasks");
   await page.reload();

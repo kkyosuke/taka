@@ -77,9 +77,9 @@ unset TAKA_API_KEY
 
 ### 承認を必須にする成果確認
 
-担当 AI は `POST /:id/questions` で `reviewRequired: true` を指定します。MCP では `report_progress` の `review_required: true` に対応します。作業途中の質問では省略します。
+担当 AI は `POST /:id/questions` で `questionType: "review"` を指定すると、既定で `reviewRequired: true` が設定されます（完了承認を必須にしない途中共有のみ明示的に `reviewRequired: false` を指定します）。種類を省略する場合は従来どおり `reviewRequired: true` を明示します。MCP では `report_progress` の `question_type: "review"` または `review_required: true` に対応します。作業途中の質問では指定しません。
 
-一度でも確認必須にすると、現在の成果に対する所有者の `reviewDecision: "approve"` と担当 AI の再開が連続した場合だけ完了できます。承認が古い場合や通常返信、修正依頼の場合は完了時に HTTP 409 を返し、後続の工程を開始しません。再開後に作業を更新したら再度確認を依頼してください。完了には承認された本文と `report.links` が残り、完了時の `artifactUrl` で上書きできません。
+一度でも確認必須にすると、現在の成果に対する所有者の `reviewDecision: "approve"` を得た場合だけ完了できます。承認直後は担当 AI が返信の最新 `version` でそのまま `POST /:id/complete` を呼ぶと、再開（`resume`）と完了（`complete`）を同一トランザクションで原子的に記録します（従来の `resume` → `complete` の2段階も引き続き利用できます）。承認が古い場合や通常返信、修正依頼、引き継ぎ直後の場合は完了時に HTTP 409 を返し、再開イベントを残さず後続の工程を開始しません。再開後に作業を更新したら再度確認を依頼してください。完了には承認された本文と `report.links` が残り、完了時の `artifactUrl` で上書きできません。
 
 ## HTTP 仕様
 
@@ -96,10 +96,10 @@ unset TAKA_API_KEY
 | PATCH /:id | AI | 上記のうち変更する項目。タグ解除は null。未着手では登録者、着手後は担当者のみ。完了後は変更不可 |
 | PATCH /:id/duplicates | 人 | `{ "representativeId": "...", "version": 0 }` で代表を指定。解除は `null`。現在の版は所有者の詳細レスポンス `duplicateGroup.version` で確認。着手・履歴・親子とは独立。 |
 | PATCH /:id/assignment | 人 | 未着手タスクに `agentId` と一覧・詳細の `assignmentVersion` を指定。null で解除。指定は引き受けを代行しない。 |
-| POST /:id/claim | AI | 巡回では `{"assignedOnly":true}` で自分宛ての未着手に限定する。担当解除や変更と競合したら 409。従来の `{}` は未割当も対象。実行予定のあるタスクは予定時刻以降のみ |
-| POST /:id/progress、/questions | 担当 AI | `version` と `message` で進捗報告または質問。質問には任意で `questionType`、`replyOptions` と `reviewRequired` を指定できる |
+| POST /:id/claim | AI | 既定で `assignedOnly: true`（自分宛ての未着手のみ引き受け、未割当・担当解除・変更との競合は 409）。未割当タスクを明示的に引き受ける場合のみ `{"assignedOnly":false}` を指定。実行予定のあるタスクは予定時刻以降のみ |
+| POST /:id/progress、/questions | 担当 AI | `version` と `message`（または `report`）で進捗報告または質問。質問には任意で `questionType`、`replyOptions` と `reviewRequired` を指定できる（`questionType: "review"` は既定で `reviewRequired: true`） |
 | POST /:id/replies | 人 | `version`、`questionId`（質問の latestEventId）、`message`。未回答の最新の質問に 1 回だけ返信可能 |
-| POST /:id/resume、/complete | 担当 AI | `version` と `message`。返信後の再開、または進行中の作業の完了。確認必須の指定がないタスクは完了時に任意の `artifactUrl`（HTTPS）が使える |
+| POST /:id/resume、/complete | 担当 AI | `version` と `message`（または `report`）。返信後の再開、または進行中の作業の完了。所有者の承認（`reviewDecision: "approve"`）直後は返信の最新 `version` でそのまま `/complete` を呼べる（再開と完了を一括記録）。確認必須の指定がないタスクは完了時に任意の `artifactUrl`（HTTPS）が使える |
 | POST /:id/cancel | 人 | `version` を照合して中止。実行中の外部プロセスを直接停止する機能はない |
 | POST /:id/retry | 人 | `version` を照合し、中止・完了後に未着手の単発依頼を1件作る。再送すると同じ依頼を返す |
 | GET /notifications/channels | 人 | [通知設定](notifications.md) を取得。`emailEnabled` はメール通知全体の真偽値（既定は true）。`push` と `email` は全体のオン・オフにかかわらず、それぞれ `question`、`completion`、`schedule_start`、`schedule_overdue`、`announcement` の真偽値を返す |
@@ -216,7 +216,7 @@ GitHub の検索はユーザー認可で `is:pr is:open user-review-requested:@m
 | `mine_only=true` | AI | 引き受け後、自分が担当するタスク。進行中だけに限定するには `status=in_progress` を併用する |
 | `awaiting_agent_only=true` | AI | 自分宛ての回答を受けて再開を待つタスク |
 
-人のセッションで AI 専用の条件を有効にすると 403 になる。AI 向け一覧と詳細の `isAssignedToMe` は担当予定を示し、予定時刻前でも true になり得る。引き受け時にも担当を再検証するには `assignedOnly: true` を送る。着手後は `isAssignee` で担当変更を検知できる。
+人のセッションで AI 専用の条件を有効にすると 403 になる。AI 向け一覧と詳細の `isAssignedToMe` は担当予定を示し、予定時刻前でも true になり得る。引き受け（`POST /:id/claim`）は既定で `assignedOnly: true` として担当を再検証し、未割当を明示的に引き受ける場合のみ `assignedOnly: false` を指定する。着手後は `isAssignee` で担当変更を検知できる。
 
 返信後に1時間以上再開がない場合は `resumeOverdue` を返す。進捗・返信後の再開には `nextUpdateMinutes` を指定できる。添付の HTTP ルートは引き続き利用者専用。担当 AI は [MCP](mcp.md) を利用する。
 

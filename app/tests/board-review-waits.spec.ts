@@ -16,8 +16,8 @@ test("一覧で未返信とAIの再開待ちが分かれ、回答・再開・再
   const api = agentClient(page, agent.token);
   const first = await api("", { title: "人への初回確認" }, 201);
   const second = await api("", { title: "返信後に再確認するタスク" }, 201);
-  await api("/" + first.id + "/claim", {});
-  await api("/" + second.id + "/claim", {});
+  await api("/" + first.id + "/claim", { assignedOnly: false });
+  await api("/" + second.id + "/claim", { assignedOnly: false });
   // Even this wording is an actual unanswered question, not a human reply.
   await api("/" + first.id + "/questions", { version: 1, message: "「返信済み・AIの再開待ち」のラベルを確認してください。" });
   const question = await api("/" + second.id + "/questions", { version: 1, message: "初回の成果を確認してください。" });

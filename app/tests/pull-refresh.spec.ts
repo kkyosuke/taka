@@ -284,7 +284,7 @@ test("自動取得中の引っ張りは同じリクエストを待ち、未送�
   const { api, ask } = await setup(page, "pull-refresh-existing-read");
   const title = "公開前の許可を確認";
   const task = await api("", { title }, 201);
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   await api("/" + task.id + "/questions", { version: 1, message: "公開しますか？", questionType: "permission" });
   await page.goto("/app?pull=existing#todo");
   const decision = page.getByRole("radio", { name: "許可", exact: true });

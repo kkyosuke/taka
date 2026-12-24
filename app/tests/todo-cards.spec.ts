@@ -25,7 +25,7 @@ test("Todoの2列表示でカードの高さと返信位置を揃え、送信エ
     },
   ]) {
     const { id } = await api("", { title }, 201);
-    await api("/" + id + "/claim", {});
+    await api("/" + id + "/claim", { assignedOnly: false });
     await api("/" + id + "/questions", { version: 1, message, replyOptions });
   }
   await page.reload();

@@ -18,9 +18,9 @@ test("320pxの常設お知らせと追加を使い、別タブで既読後も戻
   const prep = await api("", { title: "最後の準備" }, 201);
   const first = await api("", { title: "準備完了のお知らせ1", dependencyIds: [prep.id] }, 201);
   await api("", { title: "準備完了のお知らせ2", dependencyIds: [prep.id] }, 201);
-  await api("/" + prep.id + "/claim", {});
+  await api("/" + prep.id + "/claim", { assignedOnly: false });
   const question = await api("", { title: "返信下書きの確認" }, 201);
-  await api("/" + question.id + "/claim", {});
+  await api("/" + question.id + "/claim", { assignedOnly: false });
   await api("/" + question.id + "/questions", { version: 1, message: "下書きを記入してください。" });
   await page.reload();
 

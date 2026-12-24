@@ -129,7 +129,7 @@ test("長い質問はスクロールを優先し、許可の選択を変えず�
   await page.emulateMedia({reducedMotion:"reduce"});
   const {api}=await setup(page,"swipe-decision-" + test.info().repeatEachIndex);
   const {id}=await api("",{title:"印刷の手配"},201);
-  await api("/"+id+"/claim",{});
+  await api("/"+id+"/claim",{ assignedOnly: false });
   await api("/"+id+"/questions",{version:1,questionType:"permission",message:"確認してください。\n".repeat(40)});
   await page.goto("/app?swipe-review#todo");
   const deck = page.locator("#cards .deck");
@@ -261,7 +261,7 @@ test("判断を選んで上に引くと確定内容が分かり、戻すと選�
   const button = deck.locator('.reply button[type="submit"]');
   for (const [type,labels] of [["review",["修正依頼","承認"]],["permission",["拒否","許可"]]] as const) {
     const {id}=await api("",{title:"イベント告知の確認"},201);
-    await api("/"+id+"/claim",{});
+    await api("/"+id+"/claim",{ assignedOnly: false });
     await api("/"+id+"/questions",{version:1,questionType:type,message:"この内容で案内を出してもよいですか？"});
     await page.goto("/app?swipe="+type+"#todo");
     for (const label of labels) {
@@ -288,7 +288,7 @@ test("上スワイプの送信準備中や判断選択後に定期同期が起�
   await page.emulateMedia({reducedMotion:"reduce"});
   const {api, ask}=await setup(page,"swipe-sync-" + test.info().repeatEachIndex);
   const {id}=await api("",{title:"配布の確認"},201);
-  await api("/"+id+"/claim",{});
+  await api("/"+id+"/claim",{ assignedOnly: false });
   await api("/"+id+"/questions",{version:1,questionType:"permission",message:"このまま配布してよいですか？"});
   const textId = await ask("自由返信の質問");
   await page.goto("/app?swipe-sync#todo");

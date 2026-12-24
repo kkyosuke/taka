@@ -45,7 +45,7 @@ function fixture(t: TestContext) {
     });
   const question = async () => {
     const task = await writeTask(db, agent, { title: "secret title" });
-    await recordEvent(db, agent, task.id, "claim", {});
+    await recordEvent(db, agent, task.id, "claim", { assignedOnly: false });
     return recordEvent(db, agent, task.id, "questions", {
       version: 1,
       message: "secret message",
@@ -144,12 +144,12 @@ test("定期タスクの開始は設定オンで実際に引き受けた回だ�
   const runs = sqlite
     .prepare("SELECT id FROM task ORDER BY scheduled_at")
     .all();
-  await recordEvent(db, agent, String(runs[0].id), "claim", {});
+  await recordEvent(db, agent, String(runs[0].id), "claim", { assignedOnly: false });
   await setPreference(db, owner, { topic: "schedule_start", enabled: true });
   assert.deepEqual(await deliver(), zero);
   const single = await writeTask(db, agent, { title: "単発" });
-  await recordEvent(db, agent, single.id, "claim", {});
-  await recordEvent(db, agent, String(runs[1].id), "claim", {});
+  await recordEvent(db, agent, single.id, "claim", { assignedOnly: false });
+  await recordEvent(db, agent, String(runs[1].id), "claim", { assignedOnly: false });
   assert.deepEqual(await deliver(), { ...zero, sent: 1 });
   assert.match(messages[0].subject, /定期タスク/);
 });
@@ -195,7 +195,7 @@ test("メール全体の停止中は4種類とも予約せず、質問のプッ�
     time_zone: "Asia/Tokyo", rule: { frequency: "hourly", minute: 0 },
   }, new Date("2025-01-01T00:00:00+09:00"));
   const id = String(sqlite.prepare("SELECT id FROM task WHERE schedule_id IS NOT NULL").get()!.id);
-  await recordEvent(db, agent, id, "claim", {});
+  await recordEvent(db, agent, id, "claim", { assignedOnly: false });
   await recordEvent(db, agent, id, "complete", { version: 1, message: "完了" });
   sqlite.exec(`INSERT INTO announcement(id,author_id,category,title,body,created_at,updated_at,published_at)
     VALUES ('news','u','news','更新','内容',0,0,1)`);

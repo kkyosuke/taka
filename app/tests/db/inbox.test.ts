@@ -32,7 +32,7 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
   const peer = await connect(human, "別担当");
   const foreign = await connect(other, "別ボード");
   const note = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "回答待ち" });
-  await recordEvent(db, assignee, note.id, "claim", {});
+  await recordEvent(db, assignee, note.id, "claim", { assignedOnly: false });
   const question = await recordEvent(db, assignee, note.id, "questions", { version: 1, message: "対象は？" });
   assert.equal(await hasPendingReplies(db, assignee), false);
   const reply = await recordEvent(db, human, note.id, "replies", {
@@ -85,7 +85,7 @@ test("自分宛ての未再開返信だけを読み出し、同じボードや�
   assert.deepEqual(await listTasks(db, assignee, assigned), []);
   assert.deepEqual(await agentInbox(db, assignee), {has_pending_replies:false,has_pending_actions:false,in_progress:1});
   const cancelled = await saveRequest(db, human, { requestId: crypto.randomUUID(), title: "中止" });
-  await recordEvent(db, assignee, cancelled.id, "claim", {});
+  await recordEvent(db, assignee, cancelled.id, "claim", { assignedOnly: false });
   const q = await recordEvent(db, assignee, cancelled.id, "questions", { version: 1, message: "対象は？" });
   const r = await recordEvent(db, human, cancelled.id, "replies", {
     version: 2, questionId: q.latestEventId, message: "全件",

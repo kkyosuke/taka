@@ -32,7 +32,7 @@ function fixture(t: TestContext) {
   const input = { endpoint, enabled: true };
   const ask = async () => {
     const task = await saveRequest(db, owner, { requestId: crypto.randomUUID(), title: "社外秘" });
-    await recordEvent(db, ai, task.id, "claim", {});
+    await recordEvent(db, ai, task.id, "claim", { assignedOnly: false });
     return recordEvent(db, ai, task.id, "questions", { version: 1, message: "質問" });
   };
   return { db, sqlite, owner, ai, secret, input, ask, endpoint };
@@ -151,7 +151,7 @@ test("通知処理の再開が遅れても直近24時間だけ補い、配信後
   const { db, ai, owner, id, endpoint, flush } = await scheduled(t);
   const now = due + 86_399_999;
   assert.equal((await flush(now)).sent, 1);
-  await recordEvent(db, ai, id, "claim", {});
+  await recordEvent(db, ai, id, "claim", { assignedOnly: false });
   assert.equal((await takeScheduleNotice(db, owner, { endpoint }, now)).taskId, null);
   const expired = await scheduled(t);
   assert.equal((await expired.flush(due + 86_400_000)).sent, 0);
@@ -176,7 +176,7 @@ test("再送前にも着手・中止・停止・利用制限・規約と登録�
     const { db, sqlite, ai, owner, secret, plan, id, endpoint, flush, calls } = await scheduled(t);
     assert.equal((await flush(due, 503)).retry, 1);
     assert.equal((await takeScheduleNotice(db, owner, { endpoint }, due)).taskId, null);
-    if (state === "claim") await recordEvent(db, ai, id, "claim", {});
+    if (state === "claim") await recordEvent(db, ai, id, "claim", { assignedOnly: false });
     if (state === "cancel") sqlite.prepare("UPDATE task SET cancelled_at=? WHERE id=?").run(due, id);
     if (state === "pause") await saveSchedule(db, ai, { schedule_id: plan.id, version: plan.version, enabled: false }, new Date(due));
     if (state === "suspend") sqlite.exec("INSERT INTO user_restriction(user_id,kind,since) VALUES ('u','suspended',1)");
@@ -212,8 +212,8 @@ test("先行タスク待ち・前回待ちと引き受け済みの回は知ら�
     workflow: { overlap: "serial", depends_on: [], steps: [] },
   }, new Date(slot - 3_600_000));
   const first = sqlite.prepare("SELECT id FROM task WHERE scheduled_at=?").get(slot - 3_600_000)!.id as string;
-  await recordEvent(db, ai, first, "claim", {});
-  await recordEvent(db, ai, id, "claim", {});
+  await recordEvent(db, ai, first, "claim", { assignedOnly: false });
+  await recordEvent(db, ai, id, "claim", { assignedOnly: false });
   await flush(due);
   assert.equal(calls.length, 0);
   await recordEvent(db, ai, first, "complete", { version: 1, message: "完了" });

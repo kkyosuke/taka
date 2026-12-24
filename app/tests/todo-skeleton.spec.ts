@@ -20,7 +20,7 @@ for (const mobile of [true, false]) {
       const { token } = await registerAgent(page, "Todo表示");
       const api = agentClient(page, token);
       const { id } = await api("", { title: "今回の質問" }, 201);
-      await api(`/${id}/claim`, {});
+      await api(`/${id}/claim`, { assignedOnly: false });
       await api(`/${id}/questions`, { version: 1, message: "続けてもいいですか？" });
       const endpoint = "**/api/tasks/board";
       let release!: () => void;

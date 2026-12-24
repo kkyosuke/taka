@@ -95,7 +95,7 @@ async function completeTaskWithOptionalRejections(
     description: "テスト用タスク",
     ...(opts.projectId ? { projectId: opts.projectId } : {}),
   });
-  let state = await recordEvent(db, ai, created.id, "claim", {});
+  let state = await recordEvent(db, ai, created.id, "claim", { assignedOnly: false });
   for (const feedback of opts.changeRequests ?? []) {
     state = await recordEvent(db, ai, created.id, "questions", {
       version: state.version,

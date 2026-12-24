@@ -32,7 +32,7 @@ for (const width of [320, 390]) {
       expect(quiet.ok()).toBe(true);
       const api = agentClient(page, agent.token);
       const item = await api("", { title: "返信下書きは保存" }, 201);
-      await api("/" + item.id + "/claim", {});
+      await api("/" + item.id + "/claim", { assignedOnly: false });
       await api("/" + item.id + "/questions", { version: 1, message: "確認してください。" });
 
       await page.clock.setFixedTime(new Date(2026, 0, 15, width === 390 ? 7 : 20));

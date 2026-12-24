@@ -113,7 +113,7 @@ test("AIへの指示・一覧・タスクを複数コンテキストとして解
     requestId: crypto.randomUUID(),
   });
   const worker = { agentId: agentRes.id, boardId: actor.boardId };
-  await recordEvent(db, worker, savedTask.id, "claim", {});
+  await recordEvent(db, worker, savedTask.id, "claim", { assignedOnly: false });
   await recordEvent(db, worker, savedTask.id, "progress", { version: 1, message: "スタイル調整を完了しました。" });
 
   const { env, queries } = provider([{ text: "指示とタスクを確認しました。" }]);

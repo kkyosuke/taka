@@ -10,7 +10,7 @@ test("Todoでは直接依存する未終了の後続だけを数え、開閉や�
   const agent = await registerAgent(page, "後続を確認するAI");
   const api = agentClient(page, agent.token);
   const before = await api("", { title: "公開前の確認" }, 201);
-  await api("/" + before.id + "/claim", {});
+  await api("/" + before.id + "/claim", { assignedOnly: false });
   await api("/" + before.id + "/questions", { version: 1, message: "この内容で公開しますか？" });
 
   const next = await api("", { title: "公開する", dependencyIds: [before.id] }, 201);

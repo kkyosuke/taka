@@ -111,7 +111,7 @@ test("ChromiumのService Workerが質問と定期タスクの未着手・開始�
         });
         expect(saved.ok()).toBe(true);
       }
-      await api("/" + id + "/claim", {});
+      await api("/" + id + "/claim", { assignedOnly: false });
       await api("/" + id + "/complete", { version: 1, message: "非公開の報告" });
       await dispatch();
       expect(sends.filter(r => r.url === endpoint).map(r => r.body)).toEqual([null, null, null]);

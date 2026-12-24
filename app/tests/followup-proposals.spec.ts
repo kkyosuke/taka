@@ -15,7 +15,7 @@ for (const [label, width] of [["スマホ", 320], ["PC", 1280]] as const) {
     const api = agentClient(page, actor.token);
     const source = await api("", { title: "フォローアップの元タスク" }, 201);
     const path = "/" + source.id;
-    await api(path + "/claim", {});
+    await api(path + "/claim", { assignedOnly: false });
     const client = new Client({ name: "taka-test", version: "1" });
     const url = new URL("/mcp", page.url());
     const transport = width === 320

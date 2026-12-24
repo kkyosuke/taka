@@ -89,8 +89,8 @@ test("依存関係を段階別に確認し、実際の先行完了が反映さ�
   await expect(view).toBeVisible();
   await expect(page).toHaveURL(/#dependencies$/);
 
-  await api("/" + review.id + "/claim", {}, 409);
-  await api("/" + design.id + "/claim", {});
+  await api("/" + review.id + "/claim", { assignedOnly: false }, 409);
+  await api("/" + design.id + "/claim", { assignedOnly: false });
   await api("/" + design.id + "/complete", { version: 1, message: "完了" });
   await page.reload();
   await expect(view.locator(".dependency-stats")).toContainText("先行待ち3件");
@@ -145,7 +145,7 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
   const add = async (title: string, ...dependencyIds: string[]) =>
     (await api("", { title, dependencyIds }, 201)).id as string;
   const decision = await add("通知方法を決める");
-  await api("/" + decision + "/claim", {});
+  await api("/" + decision + "/claim", { assignedOnly: false });
   await api("/" + decision + "/questions", { version: 1, message: "メールでも通知しますか？" });
   const backend = await add("配信APIを準備する");
   const copy = await add("通知文を作る", decision);
@@ -197,7 +197,7 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
   await expect(node("配信を実装する")).toContainText("先行待ち 2件");
   await expect(panel.locator(".df-count")).toHaveText("先行待ち 4件");
   expect(writes).toEqual([]);
-  await api("/" + copy + "/claim", {}, 409);
+  await api("/" + copy + "/claim", { assignedOnly: false }, 409);
   const review = await add("公開内容を確認する");
   await add("更新のお知らせを送る", review);
   await page.reload();

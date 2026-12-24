@@ -122,7 +122,7 @@ test("複数のタグと長い担当名を表示し、着手後は編集ボタ�
   expect(last!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await capture(page, "detail-tags");
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   await api("/" + id + "/questions", { version: 1, message: "トップページの新しい画像を公開してよいですか？" });
   await page.setViewportSize({ width: 390, height: 884 });
   await page.clock.setFixedTime(new Date(2026, 11, 19, 21));
