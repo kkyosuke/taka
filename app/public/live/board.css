@@ -2662,6 +2662,125 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 /* Keep the initials fallback in place without covering the update dot. */
 .initials { position:relative; }
 .initials > img { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; object-fit:cover; }
+.profile-plan-badge { display:none; }
+.profile-avatar-frame { position:relative; display:grid; place-items:center; flex:none; isolation:isolate; }
+
+/* Aurora plan badge ring for Pro and Premium accounts.
+   Keeps #profile at exact 44x44 and leaves ::after free for the release dot. */
+body[data-authenticated]:is([data-plan="pro"], [data-plan="premium"]) {
+  & #profile,
+  & #account-controls .account-avatar {
+    position:relative;
+    isolation:isolate;
+  }
+  & #profile::before,
+  & #settings-menu .profile-avatar-frame::before,
+  & #account-controls .account-avatar::before {
+    content:"";
+    position:absolute;
+    border-radius:50%;
+    pointer-events:none;
+  }
+  & #profile::before {
+    inset:1px;
+    z-index:0;
+  }
+  & :is(#settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    inset:-3.5px;
+    z-index:0;
+  }
+  & #profile .initials {
+    z-index:1;
+    border:2px solid var(--surface, #fff);
+  }
+  & #profile[data-release-available]::after {
+    z-index:3;
+  }
+  & #settings-menu .profile-avatar-frame .initials {
+    z-index:1;
+    border:2px solid #fff;
+    box-shadow:none;
+  }
+  & #account-controls .account-avatar::before {
+    z-index:-1;
+  }
+  & #account-controls .account-avatar {
+    box-shadow:0 0 0 2px var(--surface, #fff);
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge {
+    display:grid;
+    place-items:center;
+    position:absolute;
+    z-index:2;
+    border-radius:50%;
+    border:1.5px solid var(--surface, #fff);
+    pointer-events:none;
+  }
+  & #profile > .profile-plan-badge {
+    inset-block-end:1px;
+    inset-inline-end:1px;
+    width:15px;
+    height:15px;
+  }
+  & :is(#settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge {
+    inset-block-end:-2px;
+    inset-inline-end:-2px;
+    width:17px;
+    height:17px;
+  }
+  & #settings-menu .profile-avatar-frame > .profile-plan-badge {
+    border-color:#fff;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge::before {
+    content:"";
+    display:block;
+    background:#fff;
+  }
+}
+body[data-authenticated][data-plan="pro"] {
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    background:conic-gradient(from 0deg, #06b6d4, #38bdf8, #818cf8, #2dd4bf, #06b6d4);
+    box-shadow:0 0 10px #38bdf859;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge {
+    background:linear-gradient(135deg, #06b6d4, #38bdf8, #818cf8);
+    box-shadow:0 1px 4px #0284c755;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge::before {
+    width:9px;
+    height:9px;
+    clip-path:polygon(50% 4%, 64% 36%, 96% 50%, 64% 64%, 50% 96%, 36% 64%, 4% 50%, 36% 36%);
+  }
+}
+body[data-authenticated][data-plan="premium"] {
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    background:conic-gradient(from 0deg, #34d399, #38bdf8, #a78bfa, #f472b6, #fde047, #34d399);
+    box-shadow:0 0 14px #a78bfa70, 0 0 6px #34d39966;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge {
+    background:linear-gradient(135deg, #10b981, #38bdf8, #a855f7);
+    box-shadow:0 1px 6px #7c3aed66;
+  }
+  & :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar) > .profile-plan-badge::before {
+    width:10px;
+    height:9px;
+    clip-path:polygon(8% 84%, 14% 24%, 38% 52%, 50% 12%, 62% 52%, 86% 24%, 92% 84%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-authenticated][data-plan="pro"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    animation:profile-aurora-spin 12s linear infinite;
+  }
+  body[data-authenticated][data-plan="premium"] :is(#profile, #settings-menu .profile-avatar-frame, #account-controls .account-avatar)::before {
+    animation:profile-aurora-spin 6.5s linear infinite;
+  }
+  body[data-authenticated]:has(dialog[open]) #profile::before {
+    animation-play-state:paused;
+  }
+}
+@keyframes profile-aurora-spin {
+  to { transform:rotate(360deg); }
+}
 
 /* Only the two nav pseudo-elements need per-frame changes. */
 @property --mobile-nav-shift { syntax: "<length>"; initial-value: 0px; inherits: false; }

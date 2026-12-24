@@ -81,6 +81,14 @@ export function boardPlanQuery(db: TaskDatabase, boardId: string) {
     .where(eq(boardPlan.boardId, boardId));
 }
 
+export function ownerPlanQuery(db: TaskDatabase, userId: string) {
+  return db
+    .select({ planId: boardPlan.planId, tier: boardPlan.tier })
+    .from(board)
+    .leftJoin(boardPlan, eq(boardPlan.boardId, board.id))
+    .where(eq(board.ownerId, userId));
+}
+
 export async function getBoardPlan(
   db: TaskDatabase,
   boardId: string,

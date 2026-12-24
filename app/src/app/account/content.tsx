@@ -299,6 +299,7 @@ export default function AccountContent({
             <span className="account-avatar" aria-hidden="true">
               {initials}
               {revision && <IconImage key={revision} src={iconUrl(revision)} />}
+              <span className="profile-plan-badge" aria-hidden="true" />
             </span>
             <span>
               <strong>{name || "プロフィール"}</strong>

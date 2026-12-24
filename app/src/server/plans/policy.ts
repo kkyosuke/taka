@@ -15,6 +15,7 @@ export {
   planIds,
   planList,
   planUsageStatus,
+  resolvePlanId,
   formatStorageBytes,
   supportsInstructionLearning,
 } from "../../shared/plans.ts";

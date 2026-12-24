@@ -1,0 +1,373 @@
+import { expect, test, type Page } from "@playwright/test";
+import { PNG } from "pngjs";
+import { readable } from "./contrast";
+import { seedDisplay } from "./contrast";
+import { setup, capture } from "./workflow";
+
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.226" } });
+
+async function setPlan(page: Page, planId: "free" | "pro" | "premium", origin: string) {
+  const response = await page.request.patch("/api/account/plan", {
+    headers: { origin },
+    data: { planId },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function evidenceShot(page: Page, name: string) {
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/${name}.png` });
+  }
+}
+
+test("オーロラバッジリングは無料では非表示で、Pro・Premium でヘッダーとメニューに即時反映され PC/スマホ・写真・更新ドットと両立する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { origin } = await setup(page, "plan-aurora-badge");
+  await seedDisplay(page, { companion: "hayate", theme: "light", sky: "off" });
+
+  await page.goto("/app?badge-free#todo");
+  const body = page.locator("body");
+  const profile = page.locator("#profile");
+  const badge = profile.locator(".profile-plan-badge");
+
+  // 1. Free plan: no aurora ring or corner badge; #profile stays 44x44.
+  await expect(body).toHaveAttribute("data-plan", "free");
+  await expect(badge).toBeHidden();
+  const freeBox = (await profile.boundingBox())!;
+  expect(freeBox.width).toBe(44);
+  expect(freeBox.height).toBe(44);
+  expect(await profile.evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
+
+  // 2. Switch to Pro via in-board #plan UI -> updates data-plan immediately without reload.
+  await profile.click();
+  await page.locator('#settings-menu a[href="#plan"]').click();
+  await expect(page.getByRole("button", { name: "プランを選択" })).toBeVisible();
+  await page.getByRole("button", { name: "プランを選択" }).click();
+  await page.locator('.plan-dialog input[value="pro"]').check();
+  await page.locator('.plan-dialog button[type="submit"]').click();
+  await expect(body).toHaveAttribute("data-plan", "pro");
+  await expect(badge).toBeVisible();
+
+  // #profile bounding box never shifts; ring uses cyan/blue aurora conic-gradient & rotates.
+  expect(await profile.boundingBox()).toEqual(freeBox);
+  const proRing = await profile.evaluate((el) => {
+    const style = getComputedStyle(el, "::before");
+    return {
+      bg: style.backgroundImage,
+      anim: style.animationName,
+    };
+  });
+  expect(proRing.bg).toContain("conic-gradient");
+  expect(proRing.bg).toContain("rgb(6, 182, 212)");
+  expect(proRing.anim).toBe("profile-aurora-spin");
+
+  // Desktop 1280px check for Pro badge ring.
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto("/app?badge-pro-desktop#todo");
+  await expect(body).toHaveAttribute("data-plan", "pro");
+  await expect(badge).toBeVisible();
+  await evidenceShot(page, "pro-badge-desktop-1280");
+
+  // 3. Upgrade to Premium via API and reload -> SSR /app injects data-plan="premium".
+  await setPlan(page, "premium", origin);
+  await page.reload();
+  await expect(body).toHaveAttribute("data-plan", "premium");
+  await expect(badge).toBeVisible();
+  const premRing = await profile.evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
+  expect(premRing).toContain("conic-gradient");
+  expect(premRing).toContain("rgb(52, 211, 153)");
+
+  // Settings menu identity avatar also displays the aurora badge ring.
+  await profile.click();
+  const menu = page.locator("#settings-menu");
+  await expect(menu.locator(".profile-avatar-frame .profile-plan-badge")).toBeVisible();
+  await expect.poll(() => menu.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await evidenceShot(page, "premium-badge-menu-desktop-1280");
+  await page.keyboard.press("Escape");
+
+  // Coexistence with photo profile icon and top-right release update dot.
+  const png = new PNG({ width: 128, height: 128 });
+  for (let i = 0; i < png.data.length; i += 4) {
+    png.data[i] = 44;
+    png.data[i + 1] = 110;
+    png.data[i + 2] = 210;
+    png.data[i + 3] = 255;
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app#account");
+  await page.getByLabel("プロフィールを編集").click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "画像を選ぶ" }).click(),
+  ]);
+  await chooser.setFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
+  await page.getByRole("button", { name: "アイコンを保存" }).click();
+  await expect(profile.locator(".initials img")).toHaveJSProperty("naturalWidth", 128);
+  await expect(page.locator("#account-controls .account-avatar .profile-plan-badge")).toBeVisible();
+  await page.addStyleTag({ url: "/live/release-notice.css" });
+  await profile.evaluate((el) => el.setAttribute("data-release-available", ""));
+  expect(await profile.evaluate((el) => getComputedStyle(el, "::after").content)).not.toBe("none");
+  expect(await profile.evaluate((el) => getComputedStyle(el, "::after").zIndex)).toBe("3");
+  await expect(badge).toBeVisible();
+  await evidenceShot(page, "premium-badge-photo-390");
+
+  // Reduced motion keeps aurora ring visible without spinning animation.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await profile.evaluate((el) => getComputedStyle(el, "::before").animationName)).toBe("none");
+  await expect(badge).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  // Narrow mobile (320px) stays within viewport without horizontal overflow.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(profile).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  // 4. Downgrade back to Free -> aurora ring & badge vanish cleanly.
+  await setPlan(page, "free", origin);
+  await page.reload();
+  await expect(body).toHaveAttribute("data-plan", "free");
+  await expect(badge).toBeHidden();
+  expect(await profile.evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
+  await capture(page, "badge-downgraded-free");
+});
+
+test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛び立ち演出と動きを減らす設定を守る", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  const { ask, origin } = await setup(page, "plan-motion-tiered");
+  await seedDisplay(page, { companion: "hayate", theme: "light", sky: "off" });
+
+  // --- Pro: tap reaction & celebration ---
+  await setPlan(page, "pro", origin);
+  await ask("Proプランの確認事項");
+  await page.goto("/app?motion-pro#tasks");
+  await expect(page.locator("#cards")).toHaveAttribute("data-todo-state", "ready");
+
+  // Verify Takeoff trail remains unchanged (exact 12 particles).
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const trail = document.querySelector(".todo-trail");
+      if (!trail) return;
+      observer.disconnect();
+      document.body.dataset.trailCount = String(trail.querySelectorAll("i").length);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator("nav .home-icon").click();
+  await expect(page.locator(".todo-perched-bird")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-trail-count", "12");
+
+  // Tap perched companion on Pro -> 8 stars burst, then auto-cleaned up.
+  await page.locator(".todo-perched-react").click();
+  const perchedBurst = page.locator(".todo-perched-react .todo-react-burst[data-plan='pro']");
+  await expect(perchedBurst).toHaveCount(1);
+  await expect(perchedBurst.locator("i.star")).toHaveCount(8);
+  await expect(perchedBurst).toHaveCount(0);
+
+  // Reply to last question on Pro -> 2 celebrate rings + 32 burst pieces.
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const burst = document.querySelector(".todo-confetti");
+      if (!burst) return;
+      observer.disconnect();
+      for (const anim of burst.parentElement!.getAnimations({ subtree: true })) {
+        if (anim instanceof CSSAnimation || anim instanceof CSSTransition) continue;
+        anim.pause();
+        anim.currentTime = 420;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const deck = page.locator("#cards .deck:not(.outgoing)");
+  await deck.locator("textarea").fill("Proで確認しました");
+  await deck.locator("button[type=submit]").click();
+  const proConfetti = page.locator(".todo-confetti[data-plan='pro']");
+  await expect(proConfetti).toBeVisible();
+  await expect(proConfetti.locator("i.celebrate-ring")).toHaveCount(2);
+  await expect(proConfetti.locator("i")).toHaveCount(34);
+  await evidenceShot(page, "pro-celebrate-390");
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) {
+      if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
+    }
+  });
+  await expect(proConfetti).toHaveCount(0);
+
+  // --- Premium: tap reaction & celebration ---
+  await setPlan(page, "premium", origin);
+  await ask("Premiumプランの確認事項");
+  await page.goto("/app?motion-premium#todo");
+  await expect(page.locator(".todo-perched-bird")).toBeVisible();
+
+  // Pause celebration on Premium to inspect aurora rings + 42 pieces + 720deg spin.
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const burst = document.querySelector(".todo-confetti");
+      if (!burst) return;
+      observer.disconnect();
+      for (const anim of burst.parentElement!.getAnimations({ subtree: true })) {
+        if (anim instanceof CSSAnimation || anim instanceof CSSTransition) continue;
+        anim.pause();
+        anim.currentTime = 460;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const premDeck = page.locator("#cards .deck:not(.outgoing)");
+  await premDeck.locator("textarea").fill("Premiumで承認します");
+  await premDeck.locator("button[type=submit]").click();
+  const premConfetti = page.locator(".todo-confetti[data-plan='premium']");
+  await expect(premConfetti).toBeVisible();
+  await expect(premConfetti.locator("i.celebrate-aurora-ring")).toHaveCount(3);
+  await expect(premConfetti.locator("i.aurora-star")).toHaveCount(14);
+  await expect(premConfetti.locator("i.feather")).toHaveCount(14);
+  const premSpin720 = await page.locator("#todo-greeting-replay svg").evaluate((el) => {
+    const anim = el.getAnimations().find((a) => a.id === "todo-celebrate");
+    return (anim?.effect as KeyframeEffect)?.getKeyframes().some((k) => String(k.transform).includes("720deg"));
+  });
+  expect(premSpin720).toBe(true);
+  await evidenceShot(page, "premium-celebrate-390");
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) {
+      if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
+    }
+  });
+  await expect(premConfetti).toHaveCount(0);
+
+  // Tap empty Todo companion on Premium -> aurora ring + 14 sparkles, paused briefly for screenshot.
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const burst = document.querySelector(".todo-react-burst");
+      if (!burst) return;
+      observer.disconnect();
+      for (const anim of burst.parentElement!.getAnimations({ subtree: true })) {
+        if (anim instanceof CSSAnimation || anim instanceof CSSTransition) continue;
+        anim.pause();
+        anim.currentTime = 260;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator("#todo-greeting-replay").click();
+  const tapBurst = page.locator("#todo-greeting-replay .todo-react-burst[data-plan='premium']");
+  await expect(tapBurst).toBeVisible();
+  await expect(tapBurst.locator("i.react-aurora-ring")).toHaveCount(1);
+  await expect(tapBurst.locator("i.aurora-star")).toHaveCount(7);
+  await evidenceShot(page, "premium-tap-390");
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) {
+      if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
+    }
+  });
+  await expect(tapBurst).toHaveCount(0);
+
+  // Reduced motion: tapping creates zero burst particles and zero WAAPI animations.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("#todo-greeting-replay").click();
+  await expect(page.locator(".todo-react-burst")).toHaveCount(0);
+  expect(await page.locator("#todo-greeting-replay .hayate-lift").evaluate((el) => el.getAnimations().length)).toBe(0);
+});
+
+test("時間帯と天気に応じた低確率の雲海・オーロラと、飛行機・ほかの鳥が表示され可読性と動き設定を守る", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { ask, origin } = await setup(page, "sky-rare-visitors");
+  await setPlan(page, "premium", origin);
+  await seedDisplay(page, { companion: "hayate", theme: "auto", sky: "off" });
+
+  // 1. Morning (06:30): low roll reveals Sea of Clouds + daytime birds & airplane.
+  await page.clock.install({ time: new Date(2026, 11, 24, 6, 30) });
+  await page.goto("/app?sky-morning#todo");
+  const sky = page.locator("#mobile-sky");
+  await expect(sky).toHaveAttribute("data-light", "morning");
+  await expect(page.locator(".todo-flight-stage")).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.05));
+  await expect(sky).toHaveAttribute("data-rare-sky", "sea-of-clouds");
+  await expect(sky.locator(".mobile-sky__sea-of-clouds")).toBeVisible();
+  await expect(sky.locator(".mobile-sky__aurora")).toBeHidden();
+  expect(await sky.locator(".mobile-sky__sea-of-clouds").evaluate((el) => getComputedStyle(el).stroke)).toBe("none");
+
+  // Spawn airplane & birds in morning sea-of-clouds sky and freeze mid-flight for verification.
+  await page.evaluate(() => {
+    const api = (window as unknown as { takaMobileSky: { spawnVisitor: (k: string, d: number) => HTMLElement | null } }).takaMobileSky;
+    const plane = api.spawnVisitor("plane", 1);
+    const birds = api.spawnVisitor("birds", -1);
+    for (const [node, time] of [[plane, 5200], [birds, 5400]] as const) {
+      if (!node) continue;
+      for (const anim of node.getAnimations()) {
+        anim.pause();
+        anim.currentTime = time;
+      }
+    }
+  });
+  await expect(sky.locator(".sky-visitor--plane")).toBeVisible();
+  await expect(sky.locator(".sky-visitor--birds")).toBeVisible();
+  expect(await sky.locator(".sky-visitor--plane").evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+  expect((await sky.locator(".sky-visitor--plane svg").boundingBox())!.width).toBeGreaterThanOrEqual(100);
+  expect((await sky.locator(".sky-visitor--birds svg").boundingBox())!.width).toBeGreaterThanOrEqual(60);
+  await evidenceShot(page, "sky-sea-of-clouds-visitors-390");
+
+  // High roll clears Sea of Clouds.
+  await page.evaluate(() => (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.5));
+  await expect(sky).not.toHaveAttribute("data-rare-sky");
+
+  // 2. Daytime (12:00): even roll 0 produces neither Sea of Clouds nor Aurora.
+  await page.clock.setFixedTime(new Date(2026, 11, 24, 12, 0));
+  await page.evaluate(() => {
+    const api = (window as unknown as { takaMobileSky: { updateLight: () => void; refreshPhenomena: (r?: number) => unknown } }).takaMobileSky;
+    api.updateLight();
+    api.refreshPhenomena(0);
+  });
+  await expect(sky).toHaveAttribute("data-light", "day");
+  await expect(sky).not.toHaveAttribute("data-rare-sky");
+
+  // 3. Night (22:00) empty Todo: low roll reveals Aurora + night airplane with blinking beacon.
+  await page.clock.setFixedTime(new Date(2026, 11, 24, 22, 0));
+  await page.evaluate(() => {
+    const api = (window as unknown as {
+      takaMobileSky: {
+        updateLight: () => void;
+        clearVisitors: () => void;
+        refreshPhenomena: (r?: number) => unknown;
+        spawnVisitor: (k: string, d: number) => HTMLElement | null;
+      };
+    }).takaMobileSky;
+    api.clearVisitors();
+    api.updateLight();
+    api.refreshPhenomena(0.05);
+    const plane = api.spawnVisitor("plane", 1);
+    if (plane) {
+      for (const anim of plane.getAnimations()) {
+        anim.pause();
+        anim.currentTime = 5600;
+      }
+    }
+  });
+  await expect(sky).toHaveAttribute("data-light", "night");
+  await expect(sky).toHaveAttribute("data-rare-sky", "aurora");
+  await expect(sky.locator(".mobile-sky__aurora")).toBeVisible();
+  expect(await sky.locator(".mobile-sky__aurora").evaluate((el) => getComputedStyle(el).stroke)).toBe("none");
+  await expect(sky.locator(".sky-visitor--plane .sky-plane-beacon")).toBeVisible();
+  await evidenceShot(page, "sky-aurora-night-390");
+
+  // 4. Night Todo card over Aurora sky keeps text contrast readable.
+  await ask("オーロラの夜の確認事項");
+  await page.goto("/app?sky-night-card#todo");
+  await expect(sky).toHaveAttribute("data-light", "night");
+  await page.evaluate(() => (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.05));
+  await expect(sky).toHaveAttribute("data-rare-sky", "aurora");
+  await readable(page.locator("#cards .deck .card h1"));
+
+  // Reduced motion: clears moving visitors and refuses to spawn new ones, while static aurora remains.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(sky.locator(".sky-visitor")).toHaveCount(0);
+  const spawned = await page.evaluate(() =>
+    (window as unknown as { takaMobileSky: { spawnVisitor: (k: string, d: number) => HTMLElement | null } }).takaMobileSky.spawnVisitor("plane", 1) !== null,
+  );
+  expect(spawned).toBe(false);
+  await expect(sky.locator(".mobile-sky__aurora")).toBeVisible();
+  await expect(sky.locator(".mobile-sky__aurora-band-a").first()).toHaveCSS("animation-name", "none");
+  await expect(sky.locator(".mobile-sky__aurora-band-a").nth(1)).toHaveCSS("animation-name", "none");
+
+  // Weather=snow clears Aurora cleanly.
+  await page.evaluate(() => {
+    const el = document.querySelector("#mobile-sky") as HTMLElement;
+    el.dataset.weather = "snow";
+    (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.01);
+  });
+  await expect(sky).not.toHaveAttribute("data-rare-sky");
+});

@@ -141,3 +141,149 @@
 @keyframes sky-sunrise {
   0%, 38% { opacity: 0; translate: calc((2 - var(--sky-index)) * var(--sun-step)) -16px; }
 }
+
+@media (max-width: 800px) {
+  #mobile-sky .mobile-sky__aurora,
+  #mobile-sky .mobile-sky__sea-of-clouds {
+    display: none;
+    position: absolute;
+    pointer-events: none;
+    fill: initial;
+    stroke: none;
+    stroke-width: 0;
+  }
+  #mobile-sky[data-rare-sky="aurora"] .mobile-sky__aurora {
+    display: block;
+    inset: 0 0 auto 0;
+    inline-size: 100%;
+    block-size: 62%;
+    width: 100%;
+    height: 62%;
+    opacity: .96;
+  }
+  #mobile-sky[data-rare-sky="sea-of-clouds"] .mobile-sky__sea-of-clouds {
+    display: block;
+    inset: auto 0 0 0;
+    inline-size: 100%;
+    block-size: 52%;
+    width: 100%;
+    height: 52%;
+    opacity: .95;
+  }
+  body:has(#page-settings:not([hidden])) #mobile-sky .mobile-sky__sea-of-clouds {
+    display: none;
+  }
+  body:has(#page-settings:not([hidden])) #mobile-sky[data-rare-sky="aurora"] .mobile-sky__aurora {
+    opacity: .55;
+  }
+  #mobile-sky .mobile-sky__visitors {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  #mobile-sky .sky-visitor {
+    position: absolute;
+    inset: 0 auto auto 0;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+  #mobile-sky .sky-visitor svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: initial;
+    stroke: none;
+    overflow: visible;
+  }
+  #mobile-sky .sky-visitor--plane {
+    width: 126px;
+    height: 26px;
+    color: #fff;
+    filter: drop-shadow(0 1px 2px #0c244b38);
+  }
+  #mobile-sky[data-light="night"] .sky-visitor--plane {
+    color: #e0f2fe;
+  }
+  #mobile-sky .sky-visitor--plane .sky-plane-beacon {
+    display: none;
+  }
+  #mobile-sky[data-light="night"] .sky-visitor--plane .sky-plane-beacon {
+    display: block;
+  }
+  #mobile-sky .sky-visitor--birds {
+    width: 78px;
+    height: 38px;
+    color: #2f5483;
+    opacity: .76;
+  }
+  #mobile-sky[data-light="evening"] .sky-visitor--birds {
+    color: #53406d;
+    opacity: .72;
+  }
+  #mobile-sky[data-light="morning"] .sky-visitor--birds {
+    color: #3f608d;
+    opacity: .72;
+  }
+  #mobile-sky .sky-visitor[data-direction="-1"] svg {
+    transform: scaleX(-1);
+  }
+}
+
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  #mobile-sky[data-rare-sky="aurora"] .mobile-sky__aurora-band-a {
+    animation: sky-aurora-sway-a 9s ease-in-out infinite;
+    will-change: transform, opacity;
+  }
+  #mobile-sky[data-rare-sky="aurora"] .mobile-sky__aurora-band-b {
+    animation: sky-aurora-sway-b 11.5s ease-in-out infinite;
+    will-change: transform, opacity;
+  }
+  #mobile-sky[data-rare-sky="sea-of-clouds"] .mobile-sky__sea-layer-a {
+    animation: sky-cloud-sea-a 16s ease-in-out infinite;
+    will-change: transform;
+  }
+  #mobile-sky[data-rare-sky="sea-of-clouds"] .mobile-sky__sea-layer-b {
+    animation: sky-cloud-sea-b 12s ease-in-out infinite;
+    will-change: transform;
+  }
+  #mobile-sky .sky-bird-wings {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: sky-bird-flap 1.15s ease-in-out infinite;
+  }
+  #mobile-sky .sky-bird-wings--offset {
+    animation-delay: -.42s;
+  }
+  #mobile-sky[data-light="night"] .sky-plane-beacon {
+    animation: sky-beacon-blink 1.4s ease-in-out infinite;
+  }
+  body:has(dialog[open]) > #mobile-sky :is(.mobile-sky__aurora-band-a, .mobile-sky__aurora-band-b, .mobile-sky__sea-layer-a, .mobile-sky__sea-layer-b, .sky-bird-wings, .sky-plane-beacon) {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes sky-aurora-sway-a {
+  0%, 100% { transform: translate3d(-12px, 0, 0) scaleY(1); opacity: .78; }
+  50% { transform: translate3d(14px, -4px, 0) scaleY(1.07); opacity: .96; }
+}
+@keyframes sky-aurora-sway-b {
+  0%, 100% { transform: translate3d(12px, 0, 0) scaleY(1.04); opacity: .64; }
+  50% { transform: translate3d(-16px, 3px, 0) scaleY(.94); opacity: .88; }
+}
+@keyframes sky-cloud-sea-a {
+  0%, 100% { transform: translate3d(-14px, 0, 0); }
+  50% { transform: translate3d(14px, 0, 0); }
+}
+@keyframes sky-cloud-sea-b {
+  0%, 100% { transform: translate3d(18px, 0, 0); }
+  50% { transform: translate3d(-18px, 0, 0); }
+}
+@keyframes sky-bird-flap {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(.42); }
+}
+@keyframes sky-beacon-blink {
+  0%, 60%, 100% { opacity: .25; }
+  30% { opacity: 1; }
+}

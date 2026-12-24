@@ -6,6 +6,7 @@ import BoardPlanPanel, {
   type PlanUsageData,
 } from "@/app/account/plan-panel";
 import SupportForm from "@/app/account/support/support-form";
+import { resolvePlanId, type PlanId } from "@/shared/plans";
 
 type PlanResponse = {
   boardId: string;
@@ -13,6 +14,12 @@ type PlanResponse = {
   usage: PlanUsageData;
   billing?: PlanBillingData;
 };
+
+function syncBodyPlan(planId: PlanId) {
+  if (document.body.hasAttribute("data-authenticated")) {
+    document.body.dataset.plan = resolvePlanId(planId);
+  }
+}
 
 // This bundle is fetched only when someone opens the account or plan tab.
 export function mount(
@@ -58,6 +65,7 @@ export function mount(
         if (!response.ok) throw new Error();
         const data: PlanResponse = await response.json();
         if (signal.aborted) return;
+        syncBodyPlan(data.plan.id);
         root.render(
           <BoardPlanPanel
             boardId={data.boardId}
@@ -82,6 +90,7 @@ export function mount(
       const props: AccountData = await response.json();
       if (signal.aborted) return;
       identity(props.name, props.email, props.iconRevision);
+      if (props.plan?.id) syncBodyPlan(props.plan.id);
       root.render(
         view === "support" ? (
           <SupportForm />

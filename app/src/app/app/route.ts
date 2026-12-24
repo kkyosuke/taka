@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { acceptedQuery, isAccepted } from "@/server/legal";
 import assets from "../../../.generated/assets.json";
 import pages from "../../../.generated/pages.json";
+import { ownerPlanQuery } from "@/server/plans/service";
 import { profileIconRevision, profileIconRevisionQuery } from "@/server/profile-icon";
+import { resolvePlanId } from "@/shared/plans";
 import { getSession, getTaskDatabase } from "@/lib/auth";
 import { homeLaunch, homeScreen } from "@/ui/home-screen";
 import { releaseVersion } from "@/lib/runtime";
@@ -15,10 +17,11 @@ export async function GET(request: Request) {
   const launch = homeLaunch(searchParams.get("launch"));
   if (!session) redirect(launch ? "/login" + launch.entry : "/login");
   const db = getTaskDatabase();
-  const [[consentRows, [iconRow]], choice] = await Promise.all([
+  const [[consentRows, [iconRow], [planRow]], choice] = await Promise.all([
     db.batch([
       acceptedQuery(db, { userId: session.user.id }),
       profileIconRevisionQuery(db, session.user.id),
+      ownerPlanQuery(db, session.user.id),
     ]),
     savedHomeCompanion(),
   ]);
@@ -71,13 +74,15 @@ export async function GET(request: Request) {
     revision && profileIconRevision.test(revision)
       ? ` data-profile-icon="${revision}"`
       : "";
+  const planId = resolvePlanId(planRow?.tier ?? planRow?.planId);
+  const planAttr = ` data-plan="${planId}"`;
   // Match the OS background while the board's first script is loading.
   const tint =
     launch && choice ? ` style="--launch-background:${choice.launchColor}"` : "";
   const policy = previewDeleteOnly() ? " data-attachment-delete-only" : "";
   html = html.replace(
     "<body data-authenticated>",
-    `<body data-authenticated${policy}${icon}${tint}>`,
+    `<body data-authenticated${policy}${icon}${planAttr}${tint}>`,
   );
 
   return new Response(html, {
