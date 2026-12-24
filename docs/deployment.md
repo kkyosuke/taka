@@ -22,7 +22,7 @@ flowchart LR
   Actions -->|Wrangler SQL| DB
 ```
 
-本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信バインディング、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分、添付の移行と回収は5分ごと。
+本番用のアプリは Next.js を OpenNext でビルドする。Web、MCP、管理画面、Better Auth がリクエスト単位で同じ D1 に接続する。公開先は HTTPS の独自ドメインのみ。両 Worker の workers.dev とプレビュー URL は無効にする。Cron には DB、メール送信バインディング、外部公開用のルートを持たせない。日次生成は日本時間 0 時、メール配信は毎分、添付の移行と回収は5分ごと、課金状態の Stripe 突き合わせ同期は毎時（17 分）。
 
 ## 環境の選択
 

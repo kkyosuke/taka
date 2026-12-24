@@ -1968,23 +1968,29 @@ test("D1 0063 は board_billing と stripe_webhook_event の制約・部分一�
   const sign = (body: string) =>
     `t=${nowSec},v1=${createHmac("sha256", webhookSecret).update(`${nowSec}.${body}`).digest("hex")}`;
 
+  const subObj = {
+    id: "sub_d1_2",
+    customer: "cus_d1_2",
+    status: "active",
+    current_period_end: nowSec + 30 * 86400,
+    cancel_at_period_end: false,
+    metadata: { board_id: "b2" },
+    items: { data: [{ price: { id: "price_d1_premium" } }] },
+  };
   const body1 = JSON.stringify({
     id: "evt_d1_1",
     type: "customer.subscription.created",
     created: nowSec + 20,
-    data: {
-      object: {
-        id: "sub_d1_2",
-        customer: "cus_d1_2",
-        status: "active",
-        current_period_end: nowSec + 30 * 86400,
-        cancel_at_period_end: false,
-        metadata: { board_id: "b2" },
-        items: { data: [{ price: { id: "price_d1_premium" } }] },
-      },
-    },
+    data: { object: subObj },
   });
-  const synced = await processStripeWebhook(store, body1, sign(body1), env, now);
+  const synced = await processStripeWebhook(
+    store,
+    body1,
+    sign(body1),
+    env,
+    now,
+    async () => Response.json(subObj),
+  );
   assert.deepEqual(synced, { received: true, boardId: "b2", planId: "premium" });
   const overview = await boardPlanOverview(store, "b2");
   assert.equal(overview.plan.id, "premium");
@@ -2194,7 +2200,7 @@ test("D1 のバッチ化により主要読取・詳細・コンテキスト・�
   assert.deepEqual(meter.stats(), { calls: 1, statements: 15, batches: [15] });
   assert.equal(dash.series.length, 3);
   assert.equal(dash.portions.length, 4);
-  assert.equal(dash.health.jobs.length, 3);
+  assert.equal(dash.health.jobs.length, 4);
 
   // 7. generateDay preloads schedule histories in 1 query instead of N queries
   const sweepAt = new Date("2025-02-01T00:00:00+09:00");

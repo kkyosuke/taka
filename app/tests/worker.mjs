@@ -1199,6 +1199,12 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
           url: "https://checkout.stripe.com/c/pay/cs_worker_1",
         });
       }
+      if (req.method === "GET" && url.pathname === "/v1/subscriptions") {
+        assert.equal(url.searchParams.get("customer"), "cus_worker_1");
+        assert.equal(url.searchParams.get("status"), "all");
+        liveSub.metadata.board_id = capturedBoardId;
+        return Response.json({ data: [liveSub] });
+      }
       if (req.method === "GET" && url.pathname === "/v1/subscriptions/sub_worker_1") {
         liveSub.metadata.board_id = capturedBoardId;
         if (url.searchParams.getAll("expand[]").includes("default_payment_method")) {
@@ -1403,6 +1409,82 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   ).json();
   assert.equal(switched.plan.id, "premium");
 
+  // Same-second stale customer.subscription.updated webhook carrying old Pro + cancel_at_period_end=true
+  // must re-fetch authoritative liveSub (Premium + cancel_at_period_end=false) from Stripe.
+  const staleHookBody = JSON.stringify({
+    id: "evt_worker_stale_sub_update",
+    type: "customer.subscription.updated",
+    created: nowSec,
+    data: {
+      object: {
+        id: "sub_worker_1",
+        customer: "cus_worker_1",
+        status: "active",
+        cancel_at_period_end: true,
+        items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+      },
+    },
+  });
+  const staleHookSig = createHmac("sha256", webhookSecret)
+    .update(`${nowSec}.${staleHookBody}`)
+    .digest("hex");
+  const staleHookRes = await (
+    await check("/api/billing/webhook", 200, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "stripe-signature": `t=${nowSec},v1=${staleHookSig}`,
+      },
+      body: staleHookBody,
+    })
+  ).json();
+  assert.equal(staleHookRes.planId, "premium");
+
+  // On-demand POST /api/billing/sync reconciles an out-of-band Stripe change (back to Pro + cancelAtPeriodEnd=true).
+  liveSub = {
+    ...liveSub,
+    cancel_at_period_end: true,
+    items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+  };
+  const synced = await (
+    await check("/api/billing/sync", 200, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ boardId: capturedBoardId }),
+    })
+  ).json();
+  assert.equal(synced.synced, true);
+  assert.equal(synced.changed, true);
+  assert.equal(synced.plan.id, "pro");
+  assert.equal(synced.billing.cancelAtPeriodEnd, true);
+
+  // Cron POST /api/internal/billing requires Cron secret (401 without), then reconciles expired subscription and logs heartbeat.
+  await check("/api/internal/billing", 401, { method: "POST" });
+  liveSub = {
+    ...liveSub,
+    status: "canceled",
+    cancel_at_period_end: false,
+    current_period_end: nowSec - 60,
+  };
+  await db
+    .prepare("UPDATE board_billing SET current_period_end = ? WHERE board_id = ?")
+    .bind(Date.now() - 120_000, capturedBoardId)
+    .run();
+  const reconciled = await (
+    await check("/api/internal/billing", 200, {
+      method: "POST",
+      headers: { authorization: "Bearer " + "c".repeat(32) },
+    })
+  ).json();
+  assert.deepEqual(reconciled, { checked: 1, updated: 1, failed: 0, remaining: 0 });
+  const afterCronPlan = await (await check("/api/account/plan", 200, { headers: { cookie } })).json();
+  assert.equal(afterCronPlan.plan.id, "free");
+  assert.equal(afterCronPlan.billing.status, "canceled");
+  const beat = await db
+    .prepare("SELECT job, processed, failures FROM heartbeat WHERE job = 'billing'")
+    .first();
+  assert.deepEqual(beat, { job: "billing", processed: 1, failures: 0 });
+
   const invoicePayload = await (
     await check("/api/billing/invoices", 200, { headers: { cookie } })
   ).json();
@@ -1429,6 +1511,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
     url: "https://billing.stripe.com/p/session/bps_worker_1",
   });
   assert.ok(stripeCalls.some((c) => c.method === "POST" && c.path === "/v1/subscriptions/sub_worker_1"));
+  assert.ok(stripeCalls.some((c) => c.method === "GET" && c.path === "/v1/subscriptions"));
   assert.ok(stripeCalls.some((c) => c.method === "GET" && c.path === "/v1/invoices"));
 });
 

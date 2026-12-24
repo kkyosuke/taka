@@ -20,6 +20,7 @@ export type StripeSubscriptionObject = Readonly<{
   status: StripeSubscriptionStatus;
   itemId: string | null;
   priceId: string | null;
+  createdSec: number | null;
   currentPeriodEndMs: number | null;
   cancelAtPeriodEnd: boolean;
   metadataBoardId: string | null;
@@ -178,12 +179,20 @@ export function parseStripeSubscription(
       ? metadata.board_id
       : null;
 
+  const createdSec =
+    typeof obj.created === "number" &&
+    Number.isFinite(obj.created) &&
+    obj.created >= 0
+      ? Math.trunc(obj.created)
+      : null;
+
   return {
     id,
     customer,
     status: obj.status,
     itemId,
     priceId,
+    createdSec,
     currentPeriodEndMs: topPeriodEnd ?? itemPeriodEnd,
     cancelAtPeriodEnd: obj.cancel_at_period_end === true,
     metadataBoardId,
@@ -354,6 +363,30 @@ export async function retrieveSubscription(
     throw new StripeApiError(502, "Invalid Stripe subscription response");
   }
   return parsed;
+}
+
+export async function listCustomerSubscriptions(
+  config: StripeBillingConfig,
+  customerId: string,
+  limit = 20,
+  fetchImpl: typeof fetch = fetch,
+): Promise<StripeSubscriptionObject[]> {
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const raw = await stripeRequest<{ data?: unknown[] }>(
+    config,
+    "GET",
+    `/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=${safeLimit}`,
+    undefined,
+    undefined,
+    fetchImpl,
+  );
+  if (!Array.isArray(raw?.data)) return [];
+  return raw.data
+    .map(parseStripeSubscription)
+    .filter(
+      (sub): sub is StripeSubscriptionObject =>
+        sub !== null && sub.customer === customerId,
+    );
 }
 
 export async function updateStripeSubscription(

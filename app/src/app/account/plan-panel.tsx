@@ -245,11 +245,13 @@ export default function BoardPlanPanel({
   const [selectedId, setSelectedId] = useState<PlanId>(plan.id);
   const [saving, setSaving] = useState(false);
   const [portalOpening, setPortalOpening] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<BillingInvoice | null>(null);
   const [planError, setPlanError] = useState("");
   const [planNotice, setPlanNotice] = useState("");
+  const autoSyncedKey = useRef<string | null>(null);
 
   const [invoicesState, setInvoicesState] = useState<
     "idle" | "loading" | "loaded" | "error"
@@ -323,6 +325,130 @@ export default function BoardPlanPanel({
     }
   }, []);
 
+  const syncBillingState = useCallback(
+    async ({
+      mode,
+      signal,
+    }: {
+      mode: "manual" | "return_success" | "return_portal" | "overdue";
+      signal?: AbortSignal;
+    }) => {
+      if (!boardId) return;
+      if (mode === "manual") {
+        setSyncing(true);
+        setPlanError("");
+        setPlanNotice("");
+      }
+      try {
+        const response = await fetch("/api/billing/sync", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ boardId }),
+          signal,
+        });
+        if (signal?.aborted) return;
+        if (response.status === 401) {
+          if (mode === "manual") {
+            setPlanError("再ログインしてからお試しください。");
+          }
+          return;
+        }
+        const payload = (await response.json().catch(() => null)) as
+          | {
+              plan?: Omit<PlanSummaryData, "usage" | "billing">;
+              usage?: PlanUsageData;
+              billing?: PlanBillingData;
+              synced?: boolean;
+              changed?: boolean;
+              error?: string;
+              code?: string;
+            }
+          | null;
+        if (signal?.aborted) return;
+        if (payload?.code === "CONSENT_REQUIRED") {
+          location.replace("/consent" + location.hash);
+          return;
+        }
+        if (!response.ok || !payload?.plan || !payload.usage) {
+          if (mode === "manual") {
+            setPlanError(
+              payload?.error ||
+                (response.status === 403
+                  ? "再ログインしてからお試しください。"
+                  : "契約状態を同期できませんでした。もう一度お試しください。"),
+            );
+          } else if (mode === "return_success") {
+            setPlanNotice(
+              "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+            );
+            refreshRef.current?.();
+          } else if (mode === "return_portal") {
+            setPlanNotice(
+              "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+            );
+            refreshRef.current?.();
+          }
+          return;
+        }
+        setCurrentPlan((prev) => ({
+          ...payload.plan!,
+          usage: payload.usage!,
+          billing: payload.billing ?? prev.billing,
+        }));
+        setSelectedId(payload.plan.id);
+        if (mode === "manual") {
+          setPlanNotice(
+            payload.changed
+              ? "Stripe の最新の契約状態を反映しました。"
+              : "契約状態は最新です。",
+          );
+        } else if (mode === "return_success") {
+          setPlanNotice(
+            payload.changed
+              ? "お支払い手続きが完了し、最新のプランを反映しました。"
+              : "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+          );
+        } else if (mode === "return_portal") {
+          setPlanNotice(
+            payload.changed
+              ? "お支払い設定の変更を反映しました。"
+              : "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+          );
+        } else if (payload.changed) {
+          setPlanNotice("最新の契約状態を反映しました。");
+        }
+        refreshRef.current?.();
+        if (
+          payload.billing?.mode === "stripe" &&
+          (payload.billing.hasCustomer || payload.billing.managedByStripe)
+        ) {
+          void loadInvoices();
+        }
+      } catch {
+        if (signal?.aborted) return;
+        if (mode === "manual") {
+          setPlanError(
+            "契約状態を同期できませんでした。通信と端末の設定をご確認ください。",
+          );
+        } else if (mode === "return_success") {
+          setPlanNotice(
+            "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+          );
+          refreshRef.current?.();
+        } else if (mode === "return_portal") {
+          setPlanNotice(
+            "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+          );
+          refreshRef.current?.();
+        }
+      } finally {
+        if (mode === "manual") setSyncing(false);
+      }
+    },
+    [boardId, loadInvoices],
+  );
+
   useEffect(() => {
     if (!showBillingDetails) {
       setInvoicesState("idle");
@@ -336,32 +462,77 @@ export default function BoardPlanPanel({
     return () => controller.abort();
   }, [showBillingDetails, loadInvoices, billing.status, billing.cancelAtPeriodEnd, currentPlan.id]);
 
-  // Display post-redirect billing status once and strip the query parameter cleanly.
+  // Display post-redirect billing status once, strip the query parameter cleanly,
+  // and immediately reconcile with Stripe so Checkout/Portal changes never stall on a missed webhook.
   useEffect(() => {
     if (typeof window === "undefined" || section === "usage") return;
     const params = new URLSearchParams(window.location.search);
     const outcome = params.get("billing");
     if (!outcome) return;
+    params.delete("billing");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
     if (outcome === "success") {
-      setPlanNotice(
-        "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
-      );
-      refreshRef.current?.();
+      if (isStripe && boardId) {
+        setPlanNotice(
+          "お支払い手続きを受け付けました。最新の契約状態を確認しています…",
+        );
+        void syncBillingState({ mode: "return_success" });
+      } else {
+        setPlanNotice(
+          "お支払い手続きを受け付けました。プランの反映まで数秒かかる場合があります。",
+        );
+        refreshRef.current?.();
+      }
     } else if (outcome === "cancel") {
       setPlanNotice(
         "お支払い手続きをキャンセルしました。現在のプランのままご利用いただけます。",
       );
     } else if (outcome === "portal") {
-      setPlanNotice(
-        "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
-      );
-      refreshRef.current?.();
+      if (isStripe && boardId) {
+        setPlanNotice(
+          "お支払い設定から戻りました。最新の契約状態を確認しています…",
+        );
+        void syncBillingState({ mode: "return_portal" });
+      } else {
+        setPlanNotice(
+          "お支払い設定から戻りました。変更内容の反映まで数秒かかる場合があります。",
+        );
+        refreshRef.current?.();
+      }
     }
-    params.delete("billing");
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-    window.history.replaceState(window.history.state, "", nextUrl);
-  }, [section]);
+  }, [section, isStripe, boardId, syncBillingState]);
+
+  // Auto-reconcile once if a managed subscription's currentPeriodEnd is already in the past.
+  useEffect(() => {
+    if (
+      !showPlanControls ||
+      !isStripe ||
+      !boardId ||
+      !managedByStripe ||
+      !billing.currentPeriodEnd
+    ) {
+      return;
+    }
+    const endMs = Date.parse(billing.currentPeriodEnd);
+    if (!Number.isFinite(endMs) || endMs >= Date.now() - 60_000) return;
+    const key = `${boardId}:${billing.currentPeriodEnd}:${billing.status}:${billing.cancelAtPeriodEnd}`;
+    if (autoSyncedKey.current === key) return;
+    autoSyncedKey.current = key;
+    const controller = new AbortController();
+    void syncBillingState({ mode: "overdue", signal: controller.signal });
+    return () => controller.abort();
+  }, [
+    showPlanControls,
+    isStripe,
+    boardId,
+    managedByStripe,
+    billing.currentPeriodEnd,
+    billing.status,
+    billing.cancelAtPeriodEnd,
+    syncBillingState,
+  ]);
 
   const usage = currentPlan.usage;
   const metrics = buildPlanMetrics(currentPlan);
@@ -404,7 +575,7 @@ export default function BoardPlanPanel({
     ) ||
     isOverLimit(usage.activeAgents, freeLimits.activeAgentLimit);
 
-  const actionBusy = busy || saving || portalOpening;
+  const actionBusy = busy || saving || portalOpening || syncing;
   const anyDialogOpen = dialogOpen || cancelDialogOpen || Boolean(activeInvoice);
 
   function returnTarget(): "plan" | "account" {
@@ -791,10 +962,21 @@ export default function BoardPlanPanel({
               利用中
             </span>
           )}
-          {section === "usage" && (
+          {section === "usage" ? (
             <a className="plan-nav-link plan-inline-link" href="#plan">
               プラン・お支払いを見る
             </a>
+          ) : (
+            showBillingDetails && (
+              <button
+                type="button"
+                className="plan-sync-button"
+                disabled={actionBusy}
+                onClick={() => void syncBillingState({ mode: "manual" })}
+              >
+                {syncing ? "同期しています…" : "最新の状態に同期"}
+              </button>
+            )
           )}
         </div>
         {showPlanControls && <p className="plan-lead">{currentPlan.summary}</p>}

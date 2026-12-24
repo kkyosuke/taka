@@ -161,7 +161,7 @@ test("通知処理と独立して異常と復旧を表示し、監視取得失�
     if (phase===2) return route.fulfill({status:503,json:{}});
     const response=await route.fetch();
     const json=await response.json();
-    expect(json.data.jobs).toHaveLength(3);
+    expect(json.data.jobs).toHaveLength(4);
     const now=json.data.at;
     json.data.incidents=[{operation:"tasks.ask",opened:now-300000,
       reason:"AI_UPSTREAM_429",total:20,errors:5,recovered:phase?now:null},

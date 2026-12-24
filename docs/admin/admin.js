@@ -356,7 +356,7 @@ function renderAlerts(data) {
     el.innerHTML='<div role="alert" class="issue">監視情報を取得できません。次回の確認まで状態は不明です。</div>';
     return;
   }
-  const names={notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成","tasks.ask":"相棒の質問",
+  const names={notifications:"通知配信",attachments:"添付整理",schedules:"定期タスク生成",billing:"課金同期","tasks.ask":"相棒の質問",
     "tasks.requests":"タスク依頼","tasks.board":"ボード取得",tasks:"タスクAPI",auth:"認証",admin:"運営管理",mcp:"MCP"};
   el.innerHTML=`<div class="checked">監視の最終確認　${esc(data.time)}（日本時間）・1分ごとに確認</div>`+
     data.incidents.map(i=>`<div class="${i.recovered?"resolved":"issue"}">

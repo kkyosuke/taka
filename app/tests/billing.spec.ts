@@ -35,6 +35,17 @@ test(
     expect((await request.get("/api/billing/invoices")).status()).toBe(401);
     expect(
       (
+        await request.post("/api/billing/sync", {
+          headers: { origin: baseURL! },
+          data: {},
+        })
+      ).status(),
+    ).toBe(401);
+    expect([401, 503]).toContain(
+      (await request.post("/api/internal/billing")).status(),
+    );
+    expect(
+      (
         await request.post("/api/billing/webhook", {
           headers: { "stripe-signature": "t=1,v1=0" },
           data: "{}",
@@ -89,6 +100,14 @@ test(
         })
       ).status(),
     ).toBe(403);
+    expect(
+      (
+        await request.post("/api/billing/sync", {
+          headers: { origin: "https://evil.example.test" },
+          data: {},
+        })
+      ).status(),
+    ).toBe(403);
 
     // AI agent bearer token is rejected with 403.
     const { token } = await registerAgent({ request }, "billing-api-ai");
@@ -127,13 +146,24 @@ test(
     ).toBe(403);
     expect(
       (
+        await request.post("/api/billing/sync", {
+          headers: {
+            origin: baseURL!,
+            authorization: `Bearer ${token}`,
+          },
+          data: {},
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
         await request.get("/api/billing/invoices", {
           headers: { authorization: `Bearer ${token}` },
         })
       ).status(),
     ).toBe(403);
 
-    // Local direct mode rejects Stripe Checkout / Portal / Subscription updates with 400.
+    // Local direct mode rejects Stripe Checkout / Portal / Subscription / Sync with 400.
     expect(
       (
         await request.post("/api/billing/checkout", {
@@ -155,6 +185,14 @@ test(
         await request.patch("/api/billing/subscription", {
           headers: { origin: baseURL! },
           data: { action: "cancel" },
+        })
+      ).status(),
+    ).toBe(400);
+    expect(
+      (
+        await request.post("/api/billing/sync", {
+          headers: { origin: baseURL! },
+          data: {},
         })
       ).status(),
     ).toBe(400);
@@ -308,6 +346,39 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     });
   });
 
+  const syncRequests: Record<string, unknown>[] = [];
+  let nextSyncMode: "ok_unchanged" | "ok_changed" | "fail_502" = "ok_changed";
+  let nextSyncOverride: Record<string, unknown> | null = null;
+  await page.route("**/api/billing/sync", async (route) => {
+    syncRequests.push(JSON.parse(route.request().postData() ?? "{}"));
+    if (nextSyncMode === "fail_502") {
+      nextSyncMode = "ok_unchanged";
+      await route.fulfill({
+        status: 502,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "契約状態の同期に失敗しました。しばらくしてからもう一度お試しください。",
+        }),
+      });
+      return;
+    }
+    const changed = nextSyncMode === "ok_changed";
+    if (nextSyncOverride) {
+      mockedPlanPayload = nextSyncOverride;
+      nextSyncOverride = null;
+    }
+    nextSyncMode = "ok_unchanged";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...mockedPlanPayload,
+        synced: true,
+        changed,
+      }),
+    });
+  });
+
   await page.route("**/api/billing/subscription", async (route) => {
     const req = JSON.parse(route.request().postData() ?? "{}") as Record<
       string,
@@ -380,8 +451,9 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await dialog.getByRole("radio", { name: /^Pro/ }).check();
   await expect(proceedCheckout).toBeEnabled();
 
-  // Confirming Checkout posts planId="pro" and lands back on /app?billing=success#plan.
-  mockedPlanPayload = {
+  // Confirming Checkout posts planId="pro" and lands back on /app?billing=success#plan,
+  // which immediately triggers POST /api/billing/sync to reflect Pro even if webhook was delayed.
+  const syncedProPayload = {
     ...initialPlan,
     plan: proPlanDef,
     usage: {
@@ -399,16 +471,19 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
       managedByStripe: true,
     },
   };
+  nextSyncMode = "ok_changed";
+  nextSyncOverride = syncedProPayload;
 
   await proceedCheckout.click();
   await expect(content.getByRole("status")).toContainText(
-    "お支払い手続きを受け付けました。",
+    "お支払い手続きが完了し、最新のプランを反映しました。",
   );
   expect(lastCheckoutRequest).toEqual({
     planId: "pro",
     boardId,
     returnTo: "plan",
   });
+  expect(syncRequests[0]).toEqual({ boardId });
   await expect(page).toHaveURL(/\/app#plan$/);
   await expect(
     content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
@@ -416,6 +491,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
   await expect(content.getByText("¥300／月（税込）")).toBeVisible();
   await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
+  await expect(content.getByRole("button", { name: "最新の状態に同期" })).toBeVisible();
   // #plan stays uncluttered: usage metrics live in #usage, linked via shortcut.
   await expect(content.getByRole("region", { name: "利用統計" })).toHaveCount(0);
   await expect(content.getByRole("link", { name: /今月の使用量/ })).toHaveAttribute(
@@ -483,7 +559,16 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
   expect(subscriptionRequests[2]).toEqual({ action: "resume", boardId });
 
-  // 5. Card update opens Stripe payment_method_update flow directly.
+  // 4b. Manual "最新の状態に同期" handles 502 error gracefully and succeeds on retry.
+  nextSyncMode = "fail_502";
+  const syncButton = content.getByRole("button", { name: "最新の状態に同期" });
+  await syncButton.click();
+  await expect(content.getByRole("alert")).toContainText("契約状態の同期に失敗しました");
+  await syncButton.click();
+  await expect(content.getByRole("status")).toContainText("契約状態は最新です。");
+
+  // 5. Card update opens Stripe payment_method_update flow directly and auto-syncs on return.
+  nextSyncMode = "ok_unchanged";
   await content.getByRole("button", { name: "カードを変更" }).click();
   await expect(content.getByRole("status")).toContainText(
     "お支払い設定から戻りました。",
@@ -494,6 +579,40 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     returnTo: "plan",
   });
   await expect(page).toHaveURL(/\/app#plan$/);
+
+  // 5b. Overdue currentPeriodEnd automatically triggers one-shot sync and heals drifted state.
+  const syncCountBeforeOverdue = syncRequests.length;
+  mockedPlanPayload = {
+    ...mockedPlanPayload,
+    plan: premiumPlanDef,
+    billing: {
+      mode: "stripe",
+      status: "active",
+      currentPeriodEnd: "2026-01-01T00:00:00.000Z",
+      cancelAtPeriodEnd: true,
+      hasCustomer: true,
+      managedByStripe: true,
+    },
+  };
+  nextSyncMode = "ok_changed";
+  nextSyncOverride = {
+    ...mockedPlanPayload,
+    plan: initialPlan.plan,
+    billing: {
+      mode: "stripe",
+      status: "canceled",
+      currentPeriodEnd: "2026-01-01T00:00:00.000Z",
+      cancelAtPeriodEnd: false,
+      hasCustomer: true,
+      managedByStripe: false,
+    },
+  };
+  await page.reload();
+  await expect(content.getByRole("status")).toContainText(
+    "最新の契約状態を反映しました。",
+  );
+  await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
+  expect(syncRequests.length).toBe(syncCountBeforeOverdue + 1);
 
   // 6. Cancel return query parameter shows cancellation notice and strips query param.
   await page.goto("/app?billing=cancel#plan");

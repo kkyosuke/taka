@@ -66,11 +66,21 @@ export default {
       .slice(0, 10);
     const notifications = controller.cron === "* * * * *";
     const attachments = controller.cron === "*/5 * * * *";
-    if (!notifications && !attachments && controller.cron !== "0 15 * * *")
+    const billing = controller.cron === "17 * * * *";
+    if (
+      !notifications &&
+      !attachments &&
+      !billing &&
+      controller.cron !== "0 15 * * *"
+    )
       throw Error("Unknown cron trigger");
-    const endpoint = attachments ? "/api/internal/attachments" : notifications
-      ? "/api/internal/notifications"
-      : "/api/internal/schedules";
+    const endpoint = attachments
+      ? "/api/internal/attachments"
+      : billing
+        ? "/api/internal/billing"
+        : notifications
+          ? "/api/internal/notifications"
+          : "/api/internal/schedules";
     const send = env.WEB ? env.WEB.fetch.bind(env.WEB) : fetch;
     const post = (body?: string) => send(new URL(endpoint, origin), {
       method: "POST",
@@ -81,7 +91,7 @@ export default {
       },
       body,
     });
-    if (!notifications && !attachments) return sweepSchedules(date, post);
+    if (!notifications && !attachments && !billing) return sweepSchedules(date, post);
     const response = await post();
     if (!response.ok)
       throw Error(endpoint + " failed (" + response.status + ")");
@@ -94,6 +104,17 @@ export default {
       if (migrated || removed || remaining || failed)
         console.log("Attachment maintenance", { migrated, removed, remaining, failed });
       if (failed) throw Error("Attachment maintenance failed: " + failed);
+      return;
+    }
+    if (billing) {
+      const counts = (await response.json()) as Record<string, number>;
+      if (!["checked", "updated", "failed", "remaining"].every(
+        (key) => Number.isSafeInteger(counts[key]) && counts[key] >= 0,
+      )) throw Error("Unexpected billing response");
+      const { checked, updated, remaining, failed } = counts;
+      if (checked || updated || remaining || failed)
+        console.log("Billing reconcile", { checked, updated, remaining, failed });
+      if (failed) throw Error("Billing reconcile failed: " + failed);
       return;
     }
     if (notifications) {

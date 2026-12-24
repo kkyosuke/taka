@@ -110,6 +110,7 @@ test("dev と prd はともに種類・IP ごとに制限し、超過した要�
       "/api/internal/schedules",
       "/api/internal/notifications",
       "/api/internal/attachments",
+      "/api/internal/billing",
       "/api/billing/webhook",
     ]) {
       assert.equal(
@@ -130,10 +131,17 @@ test("dev と prd はともに種類・IP ごとに制限し、超過した要�
       503,
       "GET /api/billing/webhook must not bypass rate limiting",
     );
+    assert.equal(
+      (await handleWebRequest(request("/api/internal/billing", "", "GET"), env, app))
+        .status,
+      503,
+      "GET /api/internal/billing must not bypass rate limiting",
+    );
     for (const nonBypass of [
       "/api/internal/other",
       "/api/billing/checkout",
       "/api/billing/portal",
+      "/api/billing/sync",
     ]) {
       assert.equal(
         (await handleWebRequest(request(nonBypass, "", "POST"), env, app)).status,

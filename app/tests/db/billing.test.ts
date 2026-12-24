@@ -18,10 +18,14 @@ import {
   getBoardBillingInvoices,
   getBoardBillingSummary,
   processStripeWebhook,
+  reconcileBillingSubscriptions,
+  selectAuthoritativeSubscription,
+  syncBoardBilling,
   updateBoardSubscription,
 } from "../../src/server/billing/service.ts";
 import {
   createStripeCustomer,
+  listCustomerSubscriptions,
   StripeApiError,
   verifyStripeWebhookSignature,
 } from "../../src/server/billing/stripe-client.ts";
@@ -490,15 +494,20 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   const baseSec = 1_760_000_000;
   const now = new Date(baseSec * 1000);
 
-  let latestSubFromApi: Record<string, unknown> = {
-    id: "sub_1",
-    customer: "cus_1",
-    status: "active",
-    current_period_end: baseSec + 30 * 86400,
-    cancel_at_period_end: false,
-    metadata: { board_id: owner.boardId },
-    items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
-  };
+  const subsById = new Map<string, Record<string, unknown>>([
+    [
+      "sub_1",
+      {
+        id: "sub_1",
+        customer: "cus_1",
+        status: "active",
+        current_period_end: baseSec + 30 * 86400,
+        cancel_at_period_end: false,
+        metadata: { board_id: owner.boardId },
+        items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+      },
+    ],
+  ]);
   const canceledSubs: string[] = [];
   let retrieveCalls = 0;
 
@@ -507,7 +516,10 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
     const method = init?.method ?? "GET";
     if (method === "GET" && url.includes("/v1/subscriptions/")) {
       retrieveCalls++;
-      return Response.json(latestSubFromApi);
+      const subId = decodeURIComponent(url.split("/v1/subscriptions/")[1]!.split("?")[0]!);
+      const found = subsById.get(subId);
+      if (!found) return new Response("not found", { status: 404 });
+      return Response.json(found);
     }
     if (method === "DELETE" && url.includes("/v1/subscriptions/")) {
       const subId = url.split("/v1/subscriptions/")[1]!;
@@ -588,7 +600,15 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   assert.deepEqual(dupRes, { received: true, duplicate: true });
   assert.equal(retrieveCalls, 1);
 
-  // 3. customer.subscription.updated upgrades Pro -> Premium and schedules cancel_at_period_end.
+  // 3. customer.subscription.updated fetches live Stripe state (Premium + cancel_at_period_end: true).
+  subsById.set("sub_1", {
+    id: "sub_1",
+    customer: "cus_1",
+    status: "active",
+    current_period_end: baseSec + 60 * 86400,
+    cancel_at_period_end: true,
+    items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+  });
   const updRes = await deliver({
     id: "evt_sub_premium",
     type: "customer.subscription.updated",
@@ -613,7 +633,65 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   const summaryAfterPremium = await getBoardBillingSummary(db, owner.boardId, env);
   assert.equal(summaryAfterPremium.cancelAtPeriodEnd, true);
 
-  // 4. Stale out-of-order event (created < lastEventCreated) is ignored and preserves Premium.
+  // 3b. Same-second out-of-order event carrying a stale snapshot (Pro / cancel_at_period_end: false)
+  // re-fetches live Stripe state so newer Premium / cancel_at_period_end: true is NEVER rolled back.
+  const sameSecondRes = await deliver({
+    id: "evt_sub_same_second_stale",
+    type: "customer.subscription.updated",
+    created: baseSec + 20,
+    data: {
+      object: {
+        id: "sub_1",
+        customer: "cus_1",
+        status: "active",
+        current_period_end: baseSec + 30 * 86400,
+        cancel_at_period_end: false,
+        items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+      },
+    },
+  });
+  assert.equal(sameSecondRes.planId, "premium");
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "premium");
+  assert.equal(
+    (await getBoardBillingSummary(db, owner.boardId, env)).cancelAtPeriodEnd,
+    true,
+  );
+
+  // 3c. Mismatched customer in live Stripe response is rejected with StripeApiError(502).
+  subsById.set("sub_1", {
+    id: "sub_1",
+    customer: "cus_hijack",
+    status: "active",
+    items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+  });
+  await assert.rejects(
+    deliver({
+      id: "evt_sub_customer_mismatch",
+      type: "customer.subscription.updated",
+      created: baseSec + 25,
+      data: {
+        object: {
+          id: "sub_1",
+          customer: "cus_1",
+          status: "active",
+          items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+        },
+      },
+    }),
+    (err: unknown) => err instanceof StripeApiError && err.status === 502,
+  );
+  // Restore valid live state for sub_1 before testing out-of-order stale event handling.
+  subsById.set("sub_1", {
+    id: "sub_1",
+    customer: "cus_1",
+    status: "active",
+    current_period_end: baseSec + 60 * 86400,
+    cancel_at_period_end: true,
+    items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+  });
+
+  // 4. Stale out-of-order event (created < lastEventCreated) is ignored WITHOUT calling Stripe API.
+  const retrieveBeforeStale = retrieveCalls;
   const staleRes = await deliver({
     id: "evt_stale_pro",
     type: "customer.subscription.updated",
@@ -629,6 +707,7 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
     },
   });
   assert.deepEqual(staleRes, { received: true, ignored: true });
+  assert.equal(retrieveCalls, retrieveBeforeStale);
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "premium");
   assert.equal(
     (await getBoardBillingSummary(db, owner.boardId, env)).status,
@@ -636,14 +715,14 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   );
 
   // 5. invoice.payment_failed sets status to past_due while keeping Premium until Stripe cancels.
-  latestSubFromApi = {
+  subsById.set("sub_1", {
     id: "sub_1",
     customer: "cus_1",
     status: "past_due",
     current_period_end: baseSec + 60 * 86400,
     cancel_at_period_end: true,
     items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
-  };
+  });
   const pastDueRes = await deliver({
     id: "evt_inv_failed",
     type: "invoice.payment_failed",
@@ -656,7 +735,7 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
     "past_due",
   );
 
-  // 6. Late canceled event for an older superseded subscription does NOT overwrite active sub_1.
+  // 6. Late canceled event for an older superseded subscription does NOT overwrite active sub_1 (even when Stripe returns 404).
   const supersededRes = await deliver({
     id: "evt_old_sub_canceled",
     type: "customer.subscription.deleted",
@@ -674,6 +753,12 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "premium");
 
   // 7. Unknown price ID fails closed to Free.
+  subsById.set("sub_1", {
+    id: "sub_1",
+    customer: "cus_1",
+    status: "active",
+    items: { data: [{ price: { id: "price_unrecognized" } }] },
+  });
   const unknownPriceRes = await deliver({
     id: "evt_unknown_price",
     type: "customer.subscription.updated",
@@ -690,7 +775,13 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   assert.equal(unknownPriceRes.planId, "free");
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "free");
 
-  // Restore Pro then cancel via customer.subscription.deleted -> Free.
+  // Restore Pro then cancel via customer.subscription.deleted -> Free (including 404 fallback).
+  subsById.set("sub_1", {
+    id: "sub_1",
+    customer: "cus_1",
+    status: "active",
+    items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+  });
   await deliver({
     id: "evt_restore_pro",
     type: "customer.subscription.updated",
@@ -706,6 +797,7 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   });
   assert.equal((await getBoardPlan(db, owner.boardId)).id, "pro");
 
+  subsById.delete("sub_1");
   const deletedRes = await deliver({
     id: "evt_deleted",
     type: "customer.subscription.deleted",
@@ -730,6 +822,13 @@ test("processStripeWebhook は決済完了・プラン変更・支払い遅延�
   sqlite.exec(
     `INSERT INTO user_restriction(user_id, kind, since, reason) VALUES ('w', 'withdrawn', 100, '退会')`,
   );
+  subsById.set("sub_withdrawn_1", {
+    id: "sub_withdrawn_1",
+    customer: "cus_withdrawn_1",
+    status: "active",
+    metadata: { board_id: withdrawnOwner.boardId },
+    items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+  });
   const withdrawnRes = await deliver({
     id: "evt_withdrawn_sub",
     type: "customer.subscription.created",
@@ -768,7 +867,26 @@ test("cancelBoardSubscriptionForUser は退会時に有効契約を Stripe 解�
   const canceled: string[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     const url = String(input);
-    if (init?.method === "DELETE" && url.includes("/v1/subscriptions/")) {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.includes("/v1/subscriptions/sub_to_cancel")) {
+      return Response.json({
+        id: "sub_to_cancel",
+        customer: "cus_to_cancel",
+        status: "active",
+        metadata: { board_id: owner.boardId },
+        items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+      });
+    }
+    if (method === "GET" && url.includes("/v1/subscriptions/sub_already_gone")) {
+      return Response.json({
+        id: "sub_already_gone",
+        customer: "cus_404",
+        status: "active",
+        metadata: { board_id: other.boardId },
+        items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+      });
+    }
+    if (method === "DELETE" && url.includes("/v1/subscriptions/")) {
       const subId = url.split("/v1/subscriptions/")[1]!;
       canceled.push(subId);
       if (subId === "sub_already_gone") {
@@ -1001,21 +1119,20 @@ test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due�
 
   // Seed an active Pro subscription via webhook.
   const baseSec = Math.floor(now.getTime() / 1000);
+  const seedSub = {
+    id: "sub_inapp_1",
+    customer: "cus_inapp_1",
+    status: "active",
+    current_period_end: baseSec + 86400 * 30,
+    cancel_at_period_end: false,
+    metadata: { board_id: owner.boardId },
+    items: { data: [{ id: "si_inapp_1", price: { id: TEST_PRO_PRICE } }] },
+  };
   const seedRaw = JSON.stringify({
     id: "evt_seed_inapp_1",
     type: "customer.subscription.created",
     created: baseSec,
-    data: {
-      object: {
-        id: "sub_inapp_1",
-        customer: "cus_inapp_1",
-        status: "active",
-        current_period_end: baseSec + 86400 * 30,
-        cancel_at_period_end: false,
-        metadata: { board_id: owner.boardId },
-        items: { data: [{ id: "si_inapp_1", price: { id: TEST_PRO_PRICE } }] },
-      },
-    },
+    data: { object: seedSub },
   });
   await processStripeWebhook(
     db,
@@ -1023,6 +1140,7 @@ test("updateBoardSubscription と createBoardPortal(flow) は権限・past_due�
     signWebhook(seedRaw, TEST_WEBHOOK_SECRET, baseSec),
     env,
     now,
+    async () => Response.json(seedSub),
   );
 
   const calls: { method: string; url: string; body: string }[] = [];
@@ -1224,21 +1342,20 @@ test("getBoardBillingInvoices と共通フォーマッタは請求書一覧・dr
 
   // Seed customer + subscription.
   const baseSec = Math.floor(now.getTime() / 1000);
+  const seedSub = {
+    id: "sub_inv_1",
+    customer: "cus_inv_1",
+    status: "active",
+    current_period_end: baseSec + 86400 * 30,
+    cancel_at_period_end: false,
+    metadata: { board_id: owner.boardId },
+    items: { data: [{ id: "si_inv_1", price: { id: TEST_PRO_PRICE } }] },
+  };
   const seedRaw = JSON.stringify({
     id: "evt_seed_inv_1",
     type: "customer.subscription.created",
     created: baseSec,
-    data: {
-      object: {
-        id: "sub_inv_1",
-        customer: "cus_inv_1",
-        status: "active",
-        current_period_end: baseSec + 86400 * 30,
-        cancel_at_period_end: false,
-        metadata: { board_id: owner.boardId },
-        items: { data: [{ id: "si_inv_1", price: { id: TEST_PRO_PRICE } }] },
-      },
-    },
+    data: { object: seedSub },
   });
   await processStripeWebhook(
     db,
@@ -1246,6 +1363,7 @@ test("getBoardBillingInvoices と共通フォーマッタは請求書一覧・dr
     signWebhook(seedRaw, TEST_WEBHOOK_SECRET, baseSec),
     env,
     now,
+    async () => Response.json(seedSub),
   );
 
   const fakeFetch: typeof fetch = async (input, init) => {
@@ -1345,6 +1463,384 @@ test("getBoardBillingInvoices と共通フォーマッタは請求書一覧・dr
   assert.match(formatBillingCurrencyAmount(300, "jpy"), /300/);
   assert.equal(invoiceStatusLabel("paid"), "支払い済み");
   assert.equal(invoiceStatusLabel("open"), "未払い");
+});
+
+test("syncBoardBilling は権限・欠落 Webhook 回復・未完了 Checkout の旧プラン保全・解約反映・異常系を整合処理する", async () => {
+  const { sqlite, db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  const other = await resolveActor(db, null, async () => "v");
+  const agentRes = await manage(db, owner, ["agents"], "POST", {
+    name: "sync-bot",
+  });
+  assert.ok("id" in agentRes);
+  const aiActor = { boardId: owner.boardId, agentId: agentRes.id };
+  const env = stripeEnv();
+  const baseSec = 1_770_000_000;
+  const now = new Date(baseSec * 1000);
+
+  // Permission and mode guards.
+  await assert.rejects(syncBoardBilling(db, aiActor, {}, env, now), { status: 403 });
+  await assert.rejects(
+    syncBoardBilling(db, owner, { boardId: other.boardId }, env, now),
+    { status: 403 },
+  );
+  await assert.rejects(
+    syncBoardBilling(db, owner, {}, { TAKA_STAGE: "dev" }, now),
+    { status: 400 },
+  );
+  await assert.rejects(
+    syncBoardBilling(db, owner, {}, { TAKA_STAGE: "prd" }, now),
+    { status: 503 },
+  );
+
+  // Without customer row: clean no-op without calling Stripe.
+  const noCust = await syncBoardBilling(db, owner, {}, env, now, async () => {
+    throw new Error("should not call Stripe when customer missing");
+  });
+  assert.equal(noCust.synced, false);
+  assert.equal(noCust.changed, false);
+  assert.equal(noCust.plan.id, "free");
+
+  // 1. Abandoned Checkout on a pre-Stripe legacy Pro board (stripeSubscriptionId=NULL, Stripe has 0 subs)
+  // MUST preserve legacy Pro plan instead of wiping it to Free.
+  sqlite
+    .prepare(
+      `INSERT INTO board_plan(board_id, plan_id, tier, updated_at) VALUES (?, 'pro', 'pro', ?)`,
+    )
+    .run(owner.boardId, baseSec * 1000 - 3600_000);
+  sqlite
+    .prepare(
+      `INSERT INTO board_billing(board_id, stripe_customer_id, stripe_subscription_id, stripe_price_id, subscription_status, current_period_end, cancel_at_period_end, last_event_created, updated_at)
+       VALUES (?, 'cus_sync_1', NULL, NULL, NULL, NULL, 0, 0, ?)`,
+    )
+    .run(owner.boardId, baseSec * 1000 - 3600_000);
+
+  // Include a stray cross-customer subscription to verify listCustomerSubscriptions filters strictly by customerId.
+  let stripeSubs: Record<string, unknown>[] = [
+    {
+      id: "sub_foreign_customer",
+      customer: "cus_other_board",
+      status: "active",
+      created: baseSec,
+      current_period_end: baseSec + 30 * 86400,
+      cancel_at_period_end: false,
+      items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+    },
+  ];
+  let failStripe = false;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    assert.equal(init?.redirect, "manual");
+    const url = String(input);
+    if (failStripe) return new Response("upstream error", { status: 503 });
+    if (url.includes("/v1/subscriptions?customer=cus_sync_1")) {
+      return Response.json({ data: stripeSubs });
+    }
+    if (url.includes("/v1/subscriptions/")) {
+      return new Response("not found", { status: 404 });
+    }
+    throw new Error(`Unexpected Stripe fetch: ${url}`);
+  };
+
+  const resolvedConfig = resolveBillingConfig(env).config!;
+  assert.deepEqual(
+    await listCustomerSubscriptions(resolvedConfig, "cus_sync_1", 20, fakeFetch),
+    [],
+  );
+
+  const preservedLegacy = await syncBoardBilling(
+    db,
+    owner,
+    { boardId: owner.boardId },
+    env,
+    now,
+    fakeFetch,
+  );
+  assert.equal(preservedLegacy.synced, true);
+  assert.equal(preservedLegacy.changed, false);
+  assert.equal(preservedLegacy.plan.id, "pro");
+  assert.equal((await getBoardPlan(db, owner.boardId)).id, "pro");
+
+  // 2. Dropped Checkout webhook: Stripe now has an older canceled sub + a newer active Premium sub.
+  stripeSubs = [
+    {
+      id: "sub_old_canceled",
+      customer: "cus_sync_1",
+      status: "canceled",
+      created: baseSec - 1000,
+      current_period_end: baseSec - 500,
+      cancel_at_period_end: false,
+      items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+    },
+    {
+      id: "sub_new_premium",
+      customer: "cus_sync_1",
+      status: "active",
+      created: baseSec - 10,
+      current_period_end: baseSec + 30 * 86400,
+      cancel_at_period_end: false,
+      items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+    },
+  ];
+  const recovered = await syncBoardBilling(db, owner, {}, env, now, fakeFetch);
+  assert.equal(recovered.synced, true);
+  assert.equal(recovered.changed, true);
+  assert.equal(recovered.plan.id, "premium");
+  assert.equal(recovered.billing.status, "active");
+  assert.equal(recovered.billing.managedByStripe, true);
+
+  // Syncing again with identical state reports changed: false and leaves last_event_created untouched.
+  const unchanged = await syncBoardBilling(db, owner, {}, env, now, fakeFetch);
+  assert.equal(unchanged.synced, true);
+  assert.equal(unchanged.changed, false);
+  const billingRow = sqlite
+    .prepare(
+      `SELECT stripe_subscription_id, last_event_created FROM board_billing WHERE board_id = ?`,
+    )
+    .get(owner.boardId) as {
+    stripe_subscription_id: string;
+    last_event_created: number;
+  };
+  assert.equal(billingRow.stripe_subscription_id, "sub_new_premium");
+  assert.equal(billingRow.last_event_created, 0);
+
+  // 3. Dropped period-end cancellation webhook: Stripe now has only canceled subscriptions -> reverts to Free.
+  stripeSubs = [
+    {
+      id: "sub_new_premium",
+      customer: "cus_sync_1",
+      status: "canceled",
+      created: baseSec - 10,
+      current_period_end: baseSec - 1,
+      cancel_at_period_end: false,
+      items: { data: [{ price: { id: TEST_PREMIUM_PRICE } }] },
+    },
+  ];
+  const canceled = await syncBoardBilling(db, owner, {}, env, now, fakeFetch);
+  assert.equal(canceled.changed, true);
+  assert.equal(canceled.plan.id, "free");
+  assert.equal(canceled.billing.status, "canceled");
+  assert.equal(canceled.billing.managedByStripe, false);
+
+  // 4. Upstream Stripe failure returns sanitized 502.
+  failStripe = true;
+  await assert.rejects(syncBoardBilling(db, owner, {}, env, now, fakeFetch), {
+    status: 502,
+  });
+});
+
+test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有効契約を優先して自動修復し、失敗を分離して巡回する", async () => {
+  const { sqlite, db } = setup();
+  const ownerExpired = await resolveActor(db, null, async () => "u");
+  const ownerStale = await resolveActor(db, null, async () => "v");
+  const ownerWithdrawn = await resolveActor(db, null, async () => "w");
+  const env = stripeEnv();
+  const baseSec = 1_780_000_000;
+  const now = new Date(baseSec * 1000);
+
+  // Non-stripe mode is a safe zero-work no-op.
+  assert.deepEqual(
+    await reconcileBillingSubscriptions(db, { TAKA_STAGE: "dev" }, { now }),
+    { checked: 0, updated: 0, failed: 0, remaining: 0 },
+  );
+
+  // Unit-check selectAuthoritativeSubscription precedence.
+  const picked = selectAuthoritativeSubscription(
+    [
+      {
+        id: "sub_c",
+        customer: "cus_x",
+        status: "canceled",
+        itemId: null,
+        priceId: TEST_PRO_PRICE,
+        createdSec: 300,
+        currentPeriodEndMs: null,
+        cancelAtPeriodEnd: false,
+        metadataBoardId: null,
+      },
+      {
+        id: "sub_a_old",
+        customer: "cus_x",
+        status: "active",
+        itemId: null,
+        priceId: TEST_PRO_PRICE,
+        createdSec: 100,
+        currentPeriodEndMs: null,
+        cancelAtPeriodEnd: false,
+        metadataBoardId: null,
+      },
+      {
+        id: "sub_a_new",
+        customer: "cus_x",
+        status: "active",
+        itemId: null,
+        priceId: TEST_PREMIUM_PRICE,
+        createdSec: 200,
+        currentPeriodEndMs: null,
+        cancelAtPeriodEnd: false,
+        metadataBoardId: null,
+      },
+    ],
+    "sub_a_old",
+  );
+  assert.equal(picked?.id, "sub_a_new");
+
+  // Seed 3 boards:
+  // (1) ownerExpired: active Pro in D1 with period ended 1h ago (urgent!) -> canceled in Stripe
+  // (2) ownerWithdrawn: withdrawn user with active Pro in D1 (urgent!) -> auto-canceled on Stripe
+  // (3) ownerStale: active Pro updated 8h ago (routine stale) -> unchanged on Stripe
+  sqlite.exec(
+    `INSERT INTO user_restriction(user_id, kind, since, reason) VALUES ('w', 'withdrawn', 100, '退会')`,
+  );
+  for (const [bId, custId, subId, periodEndMs, updatedAtMs] of [
+    [
+      ownerExpired.boardId,
+      "cus_rec_expired",
+      "sub_rec_expired",
+      now.getTime() - 3600_000,
+      now.getTime() - 600_000,
+    ],
+    [
+      ownerWithdrawn.boardId,
+      "cus_rec_withdrawn",
+      "sub_rec_withdrawn",
+      now.getTime() + 10 * 86400_000,
+      now.getTime() - 1200_000,
+    ],
+    [
+      ownerStale.boardId,
+      "cus_rec_stale",
+      "sub_rec_stale",
+      now.getTime() + 20 * 86400_000,
+      now.getTime() - 8 * 3600_000,
+    ],
+  ] as const) {
+    sqlite
+      .prepare(
+        `INSERT INTO board_plan(board_id, plan_id, tier, updated_at) VALUES (?, 'pro', 'pro', ?)`,
+      )
+      .run(bId, updatedAtMs);
+    sqlite
+      .prepare(
+        `INSERT INTO board_billing(board_id, stripe_customer_id, stripe_subscription_id, stripe_price_id, subscription_status, current_period_end, cancel_at_period_end, last_event_created, updated_at)
+         VALUES (?, ?, ?, ?, 'active', ?, 0, 100, ?)`,
+      )
+      .run(bId, custId, subId, TEST_PRO_PRICE, periodEndMs, updatedAtMs);
+  }
+
+  const visitedCustomers: string[] = [];
+  const deletedSubs: string[] = [];
+  let failStale = true;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (method === "DELETE" && url.includes("/v1/subscriptions/")) {
+      const subId = url.split("/v1/subscriptions/")[1]!;
+      deletedSubs.push(subId);
+      return Response.json({ id: subId, status: "canceled" });
+    }
+    if (method === "GET" && url.includes("/v1/subscriptions?customer=")) {
+      const customer = new URL(url).searchParams.get("customer")!;
+      visitedCustomers.push(customer);
+      if (customer === "cus_rec_expired") {
+        // Customer vanished / subscription canceled on Stripe -> 404 safe fallback.
+        return new Response("not found", { status: 404 });
+      }
+      if (customer === "cus_rec_withdrawn") {
+        return Response.json({
+          data: [
+            {
+              id: "sub_rec_withdrawn",
+              customer,
+              status: "active",
+              created: baseSec - 1000,
+              current_period_end: Math.floor((now.getTime() + 10 * 86400_000) / 1000),
+              cancel_at_period_end: false,
+              items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+            },
+          ],
+        });
+      }
+      if (customer === "cus_rec_stale") {
+        if (failStale) return new Response("rate limit", { status: 429 });
+        return Response.json({
+          data: [
+            {
+              id: "sub_rec_stale",
+              customer,
+              status: "active",
+              created: baseSec - 2000,
+              current_period_end: Math.floor((now.getTime() + 20 * 86400_000) / 1000),
+              cancel_at_period_end: false,
+              items: { data: [{ price: { id: TEST_PRO_PRICE } }] },
+            },
+          ],
+        });
+      }
+    }
+    if (method === "GET" && url.includes("/v1/subscriptions/sub_rec_expired")) {
+      return new Response("not found", { status: 404 });
+    }
+    throw new Error(`Unexpected Stripe fetch: ${method} ${url}`);
+  };
+
+  // Run 1: Urgent boards run BEFORE routine stale board; stale board fails (429) without blocking the first two.
+  const firstRun = await reconcileBillingSubscriptions(
+    db,
+    env,
+    { limit: 10, now },
+    fakeFetch,
+  );
+  assert.deepEqual(firstRun, {
+    checked: 2,
+    updated: 2,
+    failed: 1,
+    remaining: 1,
+  });
+  assert.equal(visitedCustomers[2], "cus_rec_stale");
+  assert.deepEqual(deletedSubs, ["sub_rec_withdrawn"]);
+  assert.equal((await getBoardPlan(db, ownerExpired.boardId)).id, "free");
+  assert.equal(
+    (await getBoardBillingSummary(db, ownerExpired.boardId, env)).status,
+    "canceled",
+  );
+  assert.equal((await getBoardPlan(db, ownerWithdrawn.boardId)).id, "free");
+  assert.equal(
+    (await getBoardBillingSummary(db, ownerWithdrawn.boardId, env)).status,
+    "canceled",
+  );
+
+  // Run 2 (1 minute later, Stripe healthy): only previously failed stale board is retried.
+  failStale = false;
+  visitedCustomers.length = 0;
+  const secondRun = await reconcileBillingSubscriptions(
+    db,
+    env,
+    { limit: 10, now: new Date(now.getTime() + 60_000) },
+    fakeFetch,
+  );
+  assert.deepEqual(secondRun, {
+    checked: 1,
+    updated: 0,
+    failed: 0,
+    remaining: 0,
+  });
+  assert.deepEqual(visitedCustomers, ["cus_rec_stale"]);
+
+  // Run 3 (2 minutes later): all boards are fresh -> 0 Stripe API calls.
+  visitedCustomers.length = 0;
+  const thirdRun = await reconcileBillingSubscriptions(
+    db,
+    env,
+    { limit: 10, now: new Date(now.getTime() + 120_000) },
+    fakeFetch,
+  );
+  assert.deepEqual(thirdRun, {
+    checked: 0,
+    updated: 0,
+    failed: 0,
+    remaining: 0,
+  });
+  assert.deepEqual(visitedCustomers, []);
 });
 
 

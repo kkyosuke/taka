@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type {
   BillingInvoicesResponse,
   BillingPortalFlow,
@@ -30,12 +30,14 @@ import {
   resolveBillingConfig,
   type BillingEnv,
   type BillingMode,
+  type StripeBillingConfig,
 } from "./config.ts";
 import {
   cancelSubscription,
   createCheckoutSession,
   createPortalSession,
   createStripeCustomer,
+  listCustomerSubscriptions,
   listStripeInvoices,
   parseStripeSubscription,
   retrieveDefaultPaymentMethod,
@@ -592,6 +594,492 @@ export async function getBoardBillingInvoices(
   }
 }
 
+const subscriptionStatusRank: Readonly<Record<StripeSubscriptionStatus, number>> = {
+  active: 6,
+  trialing: 5,
+  past_due: 4,
+  paused: 3,
+  unpaid: 2,
+  incomplete: 1,
+  canceled: 0,
+  incomplete_expired: 0,
+};
+
+export function selectAuthoritativeSubscription(
+  subs: readonly StripeSubscriptionObject[],
+  currentSubId: string | null,
+): StripeSubscriptionObject | null {
+  if (subs.length === 0) return null;
+  let best = subs[0];
+  for (let i = 1; i < subs.length; i++) {
+    const candidate = subs[i];
+    const rankDiff =
+      subscriptionStatusRank[candidate.status] -
+      subscriptionStatusRank[best.status];
+    if (rankDiff !== 0) {
+      if (rankDiff > 0) best = candidate;
+      continue;
+    }
+    const createdDiff = (candidate.createdSec ?? 0) - (best.createdSec ?? 0);
+    if (createdDiff !== 0) {
+      if (createdDiff > 0) best = candidate;
+      continue;
+    }
+    const currentDiff =
+      Number(candidate.id === currentSubId) - Number(best.id === currentSubId);
+    if (currentDiff !== 0) {
+      if (currentDiff > 0) best = candidate;
+      continue;
+    }
+    if (candidate.id > best.id) best = candidate;
+  }
+  return best;
+}
+
+type ReconcileBillingRow = Readonly<{
+  boardId: string;
+  ownerWithdrawn: boolean;
+  stripeCustomerId: string;
+  stripeSubscriptionId: string | null;
+  stripePriceId: string | null;
+  subscriptionStatus: StripeSubscriptionStatus | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+}>;
+
+async function reconcileBoardWithStripe(
+  db: TaskDatabase,
+  config: StripeBillingConfig,
+  row: ReconcileBillingRow,
+  now: Date,
+  fetchImpl: typeof fetch,
+): Promise<{
+  changed: boolean;
+  planId: PlanId;
+  status: StripeSubscriptionStatus | null;
+}> {
+  let subs: StripeSubscriptionObject[];
+  try {
+    subs = await listCustomerSubscriptions(
+      config,
+      row.stripeCustomerId,
+      20,
+      fetchImpl,
+    );
+  } catch (error) {
+    if (error instanceof StripeApiError && error.status === 404) {
+      subs = [];
+    } else {
+      throw error;
+    }
+  }
+
+  if (
+    row.stripeSubscriptionId &&
+    !subs.some((s) => s.id === row.stripeSubscriptionId)
+  ) {
+    try {
+      const direct = await retrieveSubscription(
+        config,
+        row.stripeSubscriptionId,
+        fetchImpl,
+      );
+      if (direct.customer === row.stripeCustomerId) {
+        subs = [...subs, direct];
+      }
+    } catch (error) {
+      if (!(error instanceof StripeApiError && error.status === 404)) {
+        throw error;
+      }
+    }
+  }
+
+  const authoritative = selectAuthoritativeSubscription(
+    subs,
+    row.stripeSubscriptionId,
+  );
+  const currentPlan = await getBoardPlan(db, row.boardId);
+
+  if (!authoritative) {
+    if (!row.stripeSubscriptionId) {
+      // Customer never completed a subscription (e.g. abandoned Checkout); preserve current plan and advance updatedAt.
+      await db
+        .update(boardBilling)
+        .set({ updatedAt: now })
+        .where(
+          and(
+            eq(boardBilling.boardId, row.boardId),
+            eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
+          ),
+        );
+      return {
+        changed: false,
+        planId: currentPlan.id,
+        status: row.subscriptionStatus,
+      };
+    }
+
+    const changed =
+      row.subscriptionStatus !== "canceled" ||
+      Boolean(row.cancelAtPeriodEnd) ||
+      currentPlan.id !== "free";
+    await db.batch([
+      db
+        .update(boardBilling)
+        .set({
+          subscriptionStatus: "canceled",
+          cancelAtPeriodEnd: false,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(boardBilling.boardId, row.boardId),
+            eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
+          ),
+        ),
+      db
+        .insert(boardPlan)
+        .values({
+          boardId: row.boardId,
+          planId: "free",
+          tier: "free",
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: boardPlan.boardId,
+          set: { planId: "free", tier: "free", updatedAt: now },
+        }),
+    ]);
+    return { changed, planId: "free", status: "canceled" };
+  }
+
+  if (authoritative.customer !== row.stripeCustomerId) {
+    throw new StripeApiError(502, "Stripe subscription customer mismatch");
+  }
+
+  let effectiveStatus = authoritative.status;
+  let effectiveCancelAtPeriodEnd = authoritative.cancelAtPeriodEnd;
+  if (row.ownerWithdrawn && isActiveStripeSubscription(effectiveStatus)) {
+    await cancelSubscription(config, authoritative.id, fetchImpl);
+    effectiveStatus = "canceled";
+    effectiveCancelAtPeriodEnd = false;
+  }
+
+  const nextPlanId: PlanId = row.ownerWithdrawn
+    ? "free"
+    : effectivePlanForSubscription(
+        config,
+        effectiveStatus,
+        authoritative.priceId,
+        currentPlan.id,
+      );
+  const legacyPlanId: "free" | "pro" = nextPlanId === "free" ? "free" : "pro";
+  const nextPeriodEndMs = authoritative.currentPeriodEndMs;
+  const periodEndDate =
+    nextPeriodEndMs !== null ? new Date(nextPeriodEndMs) : null;
+  const prevPeriodEndMs = row.currentPeriodEnd
+    ? row.currentPeriodEnd.getTime()
+    : null;
+
+  const changed =
+    row.stripeSubscriptionId !== authoritative.id ||
+    row.stripePriceId !== authoritative.priceId ||
+    row.subscriptionStatus !== effectiveStatus ||
+    prevPeriodEndMs !== nextPeriodEndMs ||
+    Boolean(row.cancelAtPeriodEnd) !== effectiveCancelAtPeriodEnd ||
+    currentPlan.id !== nextPlanId;
+
+  if (!changed) {
+    await db
+      .update(boardBilling)
+      .set({ updatedAt: now })
+      .where(
+        and(
+          eq(boardBilling.boardId, row.boardId),
+          eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
+        ),
+      );
+    return { changed: false, planId: nextPlanId, status: effectiveStatus };
+  }
+
+  // Keep last_event_created unchanged so subsequent Stripe webhooks continue applying cleanly.
+  await db.batch([
+    db
+      .update(boardBilling)
+      .set({
+        stripeSubscriptionId: authoritative.id,
+        stripePriceId: authoritative.priceId,
+        subscriptionStatus: effectiveStatus,
+        currentPeriodEnd: periodEndDate,
+        cancelAtPeriodEnd: effectiveCancelAtPeriodEnd,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(boardBilling.boardId, row.boardId),
+          eq(boardBilling.stripeCustomerId, row.stripeCustomerId),
+        ),
+      ),
+    db
+      .insert(boardPlan)
+      .values({
+        boardId: row.boardId,
+        planId: legacyPlanId,
+        tier: nextPlanId,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: boardPlan.boardId,
+        set: {
+          planId: legacyPlanId,
+          tier: nextPlanId,
+          updatedAt: now,
+        },
+      }),
+  ]);
+
+  return { changed: true, planId: nextPlanId, status: effectiveStatus };
+}
+
+export async function syncBoardBilling(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  env: BillingEnv,
+  now = new Date(),
+  fetchImpl: typeof fetch = fetch,
+) {
+  if (!actor.userId) forbidden();
+  fields(input, "boardId");
+  if (input.boardId !== undefined && input.boardId !== actor.boardId) {
+    forbidden();
+  }
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    throw new TaskError(
+      resolved.mode === "unavailable" ? 503 : 400,
+      resolved.mode === "unavailable"
+        ? "有料プランのお申し込みは現在準備中です。"
+        : "この環境では決済連携が無効です。",
+    );
+  }
+  await verifyBoardOwner(db, actor);
+
+  const [row] = await db
+    .select({
+      boardId: boardBilling.boardId,
+      stripeCustomerId: boardBilling.stripeCustomerId,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      stripePriceId: boardBilling.stripePriceId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+      currentPeriodEnd: boardBilling.currentPeriodEnd,
+      cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+    })
+    .from(boardBilling)
+    .where(eq(boardBilling.boardId, actor.boardId));
+
+  let synced = false;
+  let changed = false;
+  if (row?.stripeCustomerId) {
+    try {
+      const outcome = await reconcileBoardWithStripe(
+        db,
+        resolved.config,
+        {
+          boardId: row.boardId,
+          ownerWithdrawn: false,
+          stripeCustomerId: row.stripeCustomerId,
+          stripeSubscriptionId: row.stripeSubscriptionId,
+          stripePriceId: row.stripePriceId,
+          subscriptionStatus: row.subscriptionStatus,
+          currentPeriodEnd: row.currentPeriodEnd,
+          cancelAtPeriodEnd: Boolean(row.cancelAtPeriodEnd),
+        },
+        now,
+        fetchImpl,
+      );
+      synced = true;
+      changed = outcome.changed;
+    } catch (error) {
+      if (error instanceof StripeApiError) {
+        console.error(
+          "Billing Stripe sync failed",
+          error.status,
+          error.code ?? "unknown",
+        );
+        throw new TaskError(
+          502,
+          "契約状態の同期に失敗しました。しばらくしてからもう一度お試しください。",
+        );
+      }
+      throw error;
+    }
+  }
+
+  const [overview, billing] = await Promise.all([
+    boardPlanOverview(db, actor.boardId),
+    getBoardBillingSummary(db, actor.boardId, env),
+  ]);
+  return {
+    boardId: actor.boardId,
+    ...overview,
+    billing,
+    synced,
+    changed,
+  };
+}
+
+export type BillingReconcileCounts = Readonly<{
+  checked: number;
+  updated: number;
+  failed: number;
+  remaining: number;
+}>;
+
+const defaultReconcileStaleMs = 6 * 3600_000;
+const defaultReconcileLimit = 20;
+
+export async function reconcileBillingSubscriptions(
+  db: TaskDatabase,
+  env: BillingEnv,
+  options: {
+    limit?: number;
+    staleAfterMs?: number;
+    now?: Date;
+  } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<BillingReconcileCounts> {
+  const resolved = resolveBillingConfig(env);
+  if (resolved.mode !== "stripe") {
+    return { checked: 0, updated: 0, failed: 0, remaining: 0 };
+  }
+
+  const now = options.now ?? new Date();
+  const safeLimit = Math.max(
+    1,
+    Math.min(50, Math.trunc(options.limit ?? defaultReconcileLimit)),
+  );
+  const staleAfterMs = Math.max(
+    60_000,
+    Math.trunc(options.staleAfterMs ?? defaultReconcileStaleMs),
+  );
+  const staleBefore = new Date(now.getTime() - staleAfterMs);
+
+  const urgentCondition = or(
+    and(
+      inArray(boardBilling.subscriptionStatus, [
+        "active",
+        "trialing",
+        "past_due",
+      ]),
+      or(
+        isNull(boardBilling.currentPeriodEnd),
+        lte(boardBilling.currentPeriodEnd, now),
+      ),
+    ),
+    inArray(boardBilling.subscriptionStatus, [
+      "past_due",
+      "incomplete",
+      "unpaid",
+    ]),
+    and(
+      eq(userRestriction.kind, "withdrawn"),
+      inArray(boardBilling.subscriptionStatus, [
+        "active",
+        "trialing",
+        "past_due",
+      ]),
+    ),
+  );
+
+  const eligibleCondition = and(
+    isNotNull(boardBilling.stripeCustomerId),
+    or(urgentCondition, lte(boardBilling.updatedAt, staleBefore)),
+  );
+
+  const [countRow] = await db
+    .select({ n: sql<number>`count(*)`.as("n") })
+    .from(boardBilling)
+    .innerJoin(board, eq(board.id, boardBilling.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(eligibleCondition);
+
+  const totalEligible = Number(countRow?.n ?? 0);
+  if (totalEligible === 0) {
+    return { checked: 0, updated: 0, failed: 0, remaining: 0 };
+  }
+
+  const rows = await db
+    .select({
+      boardId: boardBilling.boardId,
+      restrictionKind: userRestriction.kind,
+      stripeCustomerId: boardBilling.stripeCustomerId,
+      stripeSubscriptionId: boardBilling.stripeSubscriptionId,
+      stripePriceId: boardBilling.stripePriceId,
+      subscriptionStatus: boardBilling.subscriptionStatus,
+      currentPeriodEnd: boardBilling.currentPeriodEnd,
+      cancelAtPeriodEnd: boardBilling.cancelAtPeriodEnd,
+    })
+    .from(boardBilling)
+    .innerJoin(board, eq(board.id, boardBilling.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(eligibleCondition)
+    .orderBy(
+      sql`CASE WHEN ${urgentCondition} THEN 0 ELSE 1 END`,
+      asc(boardBilling.updatedAt),
+    )
+    .limit(safeLimit);
+
+  let checked = 0;
+  let updated = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    if (!row.stripeCustomerId) continue;
+    try {
+      const outcome = await reconcileBoardWithStripe(
+        db,
+        resolved.config,
+        {
+          boardId: row.boardId,
+          ownerWithdrawn: row.restrictionKind === "withdrawn",
+          stripeCustomerId: row.stripeCustomerId,
+          stripeSubscriptionId: row.stripeSubscriptionId,
+          stripePriceId: row.stripePriceId,
+          subscriptionStatus: row.subscriptionStatus,
+          currentPeriodEnd: row.currentPeriodEnd,
+          cancelAtPeriodEnd: Boolean(row.cancelAtPeriodEnd),
+        },
+        now,
+        fetchImpl,
+      );
+      checked++;
+      if (outcome.changed) updated++;
+    } catch (error) {
+      failed++;
+      if (error instanceof StripeApiError) {
+        console.error(
+          "Billing reconcile failed",
+          error.status,
+          error.code ?? "unknown",
+        );
+      } else {
+        console.error(
+          "Billing reconcile failed",
+          error instanceof Error ? error.name : "Unknown",
+        );
+      }
+    }
+  }
+
+  return {
+    checked,
+    updated,
+    failed,
+    remaining: Math.max(0, totalEligible - checked),
+  };
+}
+
 async function resolveBoardForSubscription(
   db: TaskDatabase,
   sub: StripeSubscriptionObject,
@@ -728,12 +1216,14 @@ export async function processStripeWebhook(
   };
 
   let subscription: StripeSubscriptionObject | null = null;
+  let refreshFromStripe = false;
   if (
     eventType === "customer.subscription.created" ||
     eventType === "customer.subscription.updated" ||
     eventType === "customer.subscription.deleted"
   ) {
     subscription = parseStripeSubscription(dataObject);
+    refreshFromStripe = true;
   } else if (eventType === "checkout.session.completed") {
     if (dataObject.mode !== "subscription") return recordOnly();
     const subId =
@@ -802,6 +1292,34 @@ export async function processStripeWebhook(
   // Ignore stale out-of-order Stripe webhook events while still recording eventId.
   if (priorBilling && eventCreated < priorBilling.lastEventCreated) {
     return recordOnly();
+  }
+  // Fetch live subscription state from Stripe so same-second or out-of-order event snapshots never roll back newer state.
+  if (refreshFromStripe) {
+    const eventSub = subscription;
+    let liveSub: StripeSubscriptionObject;
+    try {
+      liveSub = await retrieveSubscription(
+        resolved.config,
+        eventSub.id,
+        fetchImpl,
+      );
+    } catch (error) {
+      if (error instanceof StripeApiError && error.status === 404) {
+        liveSub =
+          eventType === "customer.subscription.deleted"
+            ? { ...eventSub, status: "canceled", cancelAtPeriodEnd: false }
+            : eventSub;
+      } else {
+        throw error;
+      }
+    }
+    if (liveSub.customer !== eventSub.customer) {
+      throw new StripeApiError(502, "Stripe subscription customer mismatch");
+    }
+    subscription =
+      !liveSub.metadataBoardId && eventSub.metadataBoardId
+        ? { ...liveSub, metadataBoardId: eventSub.metadataBoardId }
+        : liveSub;
   }
   // Ignore non-active events for a superseded subscription while a newer one is active.
   if (
