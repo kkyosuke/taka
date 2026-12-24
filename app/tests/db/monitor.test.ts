@@ -57,6 +57,7 @@ test("上流の障害と応答の検証失敗を区別し、外部本文を保�
   ] as const) {
     const trace=new Diagnostic("tasks");
     const env={TAKA_STAGE:"dev",GEMINI_API_KEY:"秘密",INTAKE_GATEWAY:"taka-intake-dev",
+      AI_LIMIT:{limit:async()=>({success:true})},
       AI:{gateway:()=>({run:async()=>new Response(body,{status})})}};
     await assert.rejects(askBoard(db,human,{question:"秘密",consent:true},env,trace),{status:502});
     const info=trace.finish(502);
@@ -137,6 +138,7 @@ test("改善統計は同意・形式・量を検証し、重複と少数内訳�
 test("Geminiの採用ツール、拒否、トークン不明、計測失敗時の応答維持",async t=>{
   const {db,human,sqlite}=await fixture(t);
   const provider=(name:string)=>({TAKA_STAGE:"dev",GEMINI_API_KEY:"鍵",INTAKE_GATEWAY:"taka-intake-dev",
+    AI_LIMIT:{limit:async()=>({success:true})},
     AI:{gateway:()=>({run:async()=>Response.json({
       usageMetadata:{promptTokenCount:12,candidatesTokenCount:3,private:"secret"},
       candidates:[{finishReason:"STOP",content:{parts:[{functionCall:{name,args:{keyword:"secret"}}}]}}]
@@ -171,6 +173,7 @@ test("速度の区間、トークン取得の母数、JSTの集計期間と振�
   assert.deepEqual(ask.usage,{input:250,output:50,measured:5});
   assert.equal((await performanceSummary(db,now,30))[0].p95,12000);
   const advisor=workerAdvisor({TAKA_STAGE:"dev",INTAKE_GATEWAY:"taka-intake-dev",GEMINI_API_KEY:"a".repeat(24),
+    AI_LIMIT:{limit:async()=>({success:true})},
     AI:{gateway:()=>({run:async()=>Response.json({
       usageMetadata:{promptTokenCount:5,candidatesTokenCount:2},
       candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({candidate:"c1",reason:"related_completions"})}]}}]

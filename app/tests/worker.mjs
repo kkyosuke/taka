@@ -155,7 +155,7 @@ async function worker(t, signupPolicy, stage = "prd", github, ai = false, releas
             assets: {
               directory: assetsDir,
               binding: "ASSETS",
-              run_worker_first: true,
+              run_worker_first: false,
               routerConfig: { has_user_worker: true },
             },
           }
@@ -214,7 +214,6 @@ export default {
         } : {}),
         TAKA_STAGE: stage,
         ...(releaseVersion !== undefined ? { TAKA_RELEASE_VERSION: releaseVersion } : {}),
-        ...(stage === "dev" ? { WHITELIST_IPS: "192.0.2.1" } : {}),
         ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
         BETTER_AUTH_SECRET: crypto.randomUUID(),
         TAKA_CRON_SECRET: secret,
@@ -269,83 +268,68 @@ export default {
   return { origin, secret, check, db, post, received, pushes, vapid, bucket: await mf.getR2Bucket("ATTACHMENTS") };
 }
 
-test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザーのログインは維持する", async (t) => {
+test("dev は IP 制限なしで本番同様に動作しつつ、noindex・指定1件の新規登録制限・既存ユーザーログインを維持する", async (t) => {
   const email = "owner@example.org";
   const other = "owner+other@example.org";
   const policy = createHash("sha256").update(email).digest("hex");
-  const { db, post, received, check } = await worker(t, policy, "dev");
-  const outside = {
+  const { origin, db, post, received, check } = await worker(t, policy, "dev", undefined, true);
+  const anyIp = {
     headers: {
-      "CF-Connecting-IP": "192.0.2.2",
-      "X-Forwarded-For": "192.0.2.1",
+      "CF-Connecting-IP": "198.51.100.42",
     },
   };
-  for (const path of [
-    "/",
-    "/login",
-    "/api/tasks",
-    "/api/release",
-    "/.well-known/openai-apps-challenge",
-    "/oauth/authorize",
-    "/favicon.ico",
-    "/brand/icon.svg",
-    "/demo",
-    "/demo.mp4",
-    "/demo.webm",
-    "/demo.webp",
-    "/recordings/demo.mp4",
-    "/recordings/demo.webm",
-    "/demo/preview.html",
-    "/app",
-    "/_admin",
-    "/admin",
-    "/does-not-exist",
-  ]) {
-    const res = await check(path, 403, outside);
-    assert.equal((await res.json()).code, "IP_NOT_ALLOWED");
-  }
-  await check("/mcp", 401, outside);
-  await check("/api/internal/intake-gateway-check", 401, { ...outside, method: "POST" });
-  await check("/.well-known/oauth-authorization-server", 200, outside);
-  await check("/login", 200);
+  // Any client IP can access app/auth/MCP routes without an IP allowlist.
+  const loginRes = await check("/login", 200, anyIp);
+  assert.equal(loginRes.headers.get("x-robots-tag"), "noindex, nofollow");
+  const unauthedApp = await check("/app", 307, { ...anyIp, redirect: "manual" });
+  assert.equal(unauthedApp.headers.get("location"), "/login");
+  assert.equal(unauthedApp.headers.get("x-robots-tag"), "noindex, nofollow");
+  const tasksRes = await check("/api/tasks", 401, anyIp);
+  assert.equal(tasksRes.headers.get("x-robots-tag"), "noindex, nofollow");
+  await check("/mcp", 401, anyIp);
+  await check("/api/internal/intake-gateway-check", 401, { ...anyIp, method: "POST" });
+  await check("/.well-known/oauth-authorization-server", 200, anyIp);
+
   const builtAssets = JSON.parse(readFileSync(".generated/assets.json", "utf8"));
   assert.equal(
-    (await check("/brand/icon.svg", 200)).headers.get("cache-control"),
+    (await check("/brand/icon.svg", 200, anyIp)).headers.get("cache-control"),
     "public, max-age=86400, stale-while-revalidate=604800",
   );
   assert.equal(
-    (await check("/brand/taka-nagi.webmanifest", 200)).headers.get("cache-control"),
+    (await check("/brand/taka-nagi.webmanifest", 200, anyIp)).headers.get("cache-control"),
     "public, max-age=3600",
   );
   assert.equal(
-    (await check(builtAssets.boardBaseCss, 200)).headers.get("cache-control"),
+    (await check(builtAssets.boardBaseCss, 200, anyIp)).headers.get("cache-control"),
     "public, max-age=31536000, immutable",
   );
   assert.equal(
-    (await check(builtAssets.boardCoreJs, 200)).headers.get("cache-control"),
+    (await check(builtAssets.boardCoreJs, 200, anyIp)).headers.get("cache-control"),
     "public, max-age=31536000, immutable",
   );
   assert.equal(
-    (await check("/live/install.js", 200)).headers.get("cache-control"),
+    (await check("/live/install.js", 200, anyIp)).headers.get("cache-control"),
     "public, max-age=3600, stale-while-revalidate=86400",
   );
-  await check("/_headers", 404);
+  await check("/_headers", 404, anyIp);
   for (const format of ["mp4", "webm"]) {
     const path = "/demo." + format;
     const video = await check(path, 206, { headers: { Range: "bytes=1-15" } });
     assert.equal(video.headers.get("accept-ranges"), "bytes");
     assert.equal(video.headers.get("content-type"), "video/" + format);
+    assert.equal(video.headers.get("x-robots-tag"), "noindex, nofollow");
     const source = readFileSync("public/recordings" + path);
     assert.equal(video.headers.get("content-range"), "bytes 1-15/" + source.length);
     assert.deepEqual(Buffer.from(await video.arrayBuffer()), source.subarray(1, 16));
   }
-  const release = await check("/api/release", 200);
+  const release = await check("/api/release", 200, anyIp);
   assert.equal(release.headers.get("cache-control"), "no-store");
+  assert.equal(release.headers.get("x-robots-tag"), "noindex, nofollow");
   const current = await release.json();
   assert.deepEqual(current, JSON.parse(readFileSync(".generated/release.json", "utf8")));
-  const resource = await check("/.well-known/oauth-protected-resource/mcp", 200, outside);
+  const resource = await check("/.well-known/oauth-protected-resource/mcp", 200, anyIp);
   assert.equal(resource.headers.get("X-TAKA-Release"), current ? current.sequence + ":" + current.revision : null);
-  const sw = await check("/push-sw.js", 200);
+  const sw = await check("/push-sw.js", 200, anyIp);
   assert.match(sw.headers.get("content-type"), /javascript/);
   assert.equal(sw.headers.get("cache-control"), "no-cache, must-revalidate");
   const send = (email, status) =>
@@ -375,11 +359,45 @@ test("dev は指定した 1 件のみ新規登録を許可し、既存ユーザ�
     0,
   );
 
-  await post("sign-in/email-otp", { email, otp });
+  const ownerLogin = await post("sign-in/email-otp", { email, otp });
+  const ownerCookie = ownerLogin.headers.getSetCookie().map((h) => h.split(";")[0]).join("; ");
   assert.equal(
     await db.prepare("SELECT email FROM user").first("email"),
     email,
   );
+  // dev enforces PUSH_TEST_LIMIT and AI_LIMIT just like prd.
+  const ownerVersions = await legalVersions(check, ownerCookie);
+  await check("/api/legal", 200, {
+    method: "POST",
+    headers: { cookie: ownerCookie, origin, "content-type": "application/json" },
+    body: JSON.stringify({ ...ownerVersions, confirmed: ["terms", "privacy"] }),
+  });
+  const endpoint = "https://web.push.apple.com/test-device";
+  await check("/api/tasks/push", 200, {
+    method: "POST",
+    headers: { cookie: ownerCookie, origin, "content-type": "application/json" },
+    body: JSON.stringify({ endpoint, enabled: true }),
+  });
+  await delay(rateLimitWaitMs("PUSH_TEST_LIMIT", Date.now()));
+  for (let i = 0; i < 3; i++) {
+    await check("/api/tasks/push/test", 200, {
+      method: "POST",
+      headers: { cookie: ownerCookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    });
+  }
+  await check("/api/tasks/push/test", 429, {
+    method: "POST",
+    headers: { cookie: ownerCookie, origin, "content-type": "application/json" },
+    body: JSON.stringify({ endpoint }),
+  });
+  const askRes = await check("/api/tasks/ask", 200, {
+    method: "POST",
+    headers: { cookie: ownerCookie, origin, "content-type": "application/json" },
+    body: JSON.stringify({ question: "こんにちは", consent: true }),
+  });
+  assert.deepEqual(await askRes.json(), { answer: "Worker応答" });
+
   await db
     .prepare(
       "INSERT INTO user(id,name,email,email_verified,created_at,updated_at) VALUES('existing','Existing',?,1,0,0)",

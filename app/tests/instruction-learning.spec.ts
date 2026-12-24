@@ -155,6 +155,7 @@ for (const width of [390, 1280]) {
             TAKA_STAGE: "dev",
             INTAKE_GATEWAY: "taka-intake-dev",
             GEMINI_API_KEY: "test-key",
+            AI_LIMIT: { limit: async () => ({ success: true }) },
             AI: {
               gateway: () => ({
                 run: async (request) => {

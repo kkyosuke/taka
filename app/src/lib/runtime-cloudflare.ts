@@ -106,7 +106,6 @@ export function releaseVersion() {
   return parseSemverTag(getCloudflareContext().env.TAKA_RELEASE_VERSION);
 }
 export async function allowPushTest(userId: string) {
-  const { TAKA_STAGE, PUSH_TEST_LIMIT } = getCloudflareContext().env;
-  if (TAKA_STAGE === "dev") return true; // The development stack uses its IP allowlist.
+  const { PUSH_TEST_LIMIT } = getCloudflareContext().env;
   return (await PUSH_TEST_LIMIT?.limit({ key: userId }))?.success === true;
 }

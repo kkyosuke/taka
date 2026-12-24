@@ -58,7 +58,7 @@ async function fixture(t:TestContext) {
       return Response.json({ candidates:[{finishReason:"STOP",content:{parts:[part]}}] });
     };
     return askBoard(db, owner, { question:"レビュー待ちのPRを見せて", boardId:owner.boardId, consent:true },
-      {TAKA_STAGE:"dev",INTAKE_GATEWAY:"taka-intake-dev",GEMINI_API_KEY:"test",AI:{gateway:()=>({run})}},
+      {TAKA_STAGE:"dev",INTAKE_GATEWAY:"taka-intake-dev",GEMINI_API_KEY:"test",AI_LIMIT:{limit:async()=>({success:true})},AI:{gateway:()=>({run})}},
       undefined, tools, settings);
   }
   const input = {boardId:actor.boardId, id:pr.id,title:pr.title, url:"https://github.com/bookclub/reader/pull/12"};

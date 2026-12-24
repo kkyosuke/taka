@@ -46,6 +46,7 @@ export async function stubHayate(
       const board = sqlite.prepare("SELECT owner_id FROM board WHERE id=?").get(input.boardId)!;
       const result = await askBoard(localDatabase(sqlite), {userId:String(board.owner_id), boardId:input.boardId}, input, {
         TAKA_STAGE:"dev", INTAKE_GATEWAY:"taka-intake-dev", GEMINI_API_KEY:"test",
+        AI_LIMIT:{limit:async()=>({success:true})},
         AI:{gateway:()=>({run:async ({query})=>{
           inspectQuery?.(query);
           const {contents}=query as {contents:{parts:{text:string}[]}[]};

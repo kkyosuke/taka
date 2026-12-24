@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deployment, stateBucket } from "../config.ts";
+import {
+  deployment,
+  devAccessPublicPaths,
+  rateLimitBindings,
+  stateBucket,
+} from "../config.ts";
 
 const env = {
   CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
@@ -9,6 +14,14 @@ const env = {
   BETTER_AUTH_SECRET: "a".repeat(32),
   TAKA_CRON_SECRET: "b".repeat(32),
 };
+
+function matchesOverride(pattern: string, path: string) {
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*");
+  return new RegExp("^" + escaped + "$", "i").test(path);
+}
+
 test("prd の認証・Cron では同じ HTTPS origin を使用する", () => {
   assert.equal(deployment(env, "prd").origin, "https://taka.example.org");
   assert.throws(() => deployment(env, "other"), /prd/);
@@ -57,7 +70,7 @@ test("本番ドメイン・ID・秘密鍵・メールの不正な値を拒否す
 });
 test("dev と prd は別の Worker と D1 を使う。送信元はドメインだけでも指定できる", () => {
   const dev = deployment(
-    { ...env, WHITELIST_IPS: "192.0.2.1", TAKA_EMAIL_FROM: "example.org" },
+    { ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org", TAKA_EMAIL_FROM: "example.org" },
     "dev",
   );
   const prd = deployment(env, "prd");
@@ -76,21 +89,21 @@ test("dev と prd は別の Worker と D1 を使う。送信元はドメイン�
       assert.throws(() => deployment({ ...env, R2_STATE_BUCKET: bucket }, "prd"), /must be separate/);
   }
 });
-test("AI Gateway は dev と prd で分離し、鍵の削除後も保持する", () => {
-  const input = { ...env, WHITELIST_IPS: "192.0.2.1", GEMINI_API_KEY: "test-only-gemini-key" };
+test("AI Gateway は dev と prd で分離し、上限は本番と同じ 120/分で鍵の削除後も保持する", () => {
+  const input = { ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org", GEMINI_API_KEY: "test-only-gemini-key" };
   const dev = deployment(input, "dev");
   assert.deepEqual(dev.gateway, {
     accountId: env.CLOUDFLARE_ACCOUNT_ID, aiGatewayId: "taka-intake-dev",
     authentication: true, byokOnly: true, multiproviderEnabled: false,
     collectLogs: false, logpush: false, cacheTtl: 0, cacheInvalidateOnUpdate: true,
-    retryMaxAttempts: 1, rateLimitingInterval: 60, rateLimitingLimit: 30, rateLimitingTechnique: "fixed",
+    retryMaxAttempts: 1, rateLimitingInterval: 60, rateLimitingLimit: 120, rateLimitingTechnique: "fixed",
   });
   assert.equal(dev.geminiApiKey, input.GEMINI_API_KEY);
   const paused = deployment({ ...input, GEMINI_API_KEY: "" }, "dev");
   assert.deepEqual(paused.gateway, dev.gateway);
   assert.equal(paused.geminiApiKey, undefined);
   const prd = deployment(input, "prd");
-  assert.deepEqual(prd.gateway, { ...dev.gateway, aiGatewayId: "taka-intake-prd", rateLimitingLimit: 120 });
+  assert.deepEqual(prd.gateway, { ...dev.gateway, aiGatewayId: "taka-intake-prd" });
   assert.equal(prd.geminiApiKey, input.GEMINI_API_KEY);
   assert.deepEqual(deployment(env, "prd").gateway, prd.gateway);
   assert.equal(deployment(env, "prd").geminiApiKey, undefined);
@@ -123,25 +136,147 @@ test("R2 は同一アカウントのバケット URL、またはバケット名�
     assert.throws(() => stateBucket(raw, id), /R2_STATE_BUCKET/);
 });
 
-test("dev の許可 IP は必須。prd には渡さず、不正な値をエラーに含めない", () => {
-  const config = { ...env, WHITELIST_IPS: "192.0.2.1, 2001:0db8::2" };
-  assert.equal(deployment(config, "dev").whitelist, "192.0.2.1,2001:db8::2");
-  assert.equal(deployment(config, "prd").whitelist, undefined);
-  for (const WHITELIST_IPS of [
+test("dev の Cloudflare Access 許可メールは必須。prd には渡さず、不正な値をエラーに含めない", () => {
+  const config = {
+    ...env,
+    TAKA_DEV_ACCESS_EMAILS: "Owner@Example.org, reviewer@example.net, owner@example.org",
+  };
+  assert.deepEqual(deployment(config, "dev").access, {
+    emails: ["owner@example.org", "reviewer@example.net"],
+    publicPaths: devAccessPublicPaths,
+  });
+  assert.equal(deployment(config, "prd").access, undefined);
+  for (const TAKA_DEV_ACCESS_EMAILS of [
     undefined,
     "",
+    "   ",
     "*",
-    "192.0.2.1,",
-    "192.0.2.1/24",
-    "2001:db8::1%eth0",
-    "localhost",
-    "192.0.2.1,garbage",
+    "owner@example.org,",
+    ",owner@example.org",
+    "owner@localhost",
+    "owner@-bad.example.org",
+    "owner@bad..example.org",
+    "owner@example.org\ncc:other@example.org",
+    "not-an-email",
+    "owner@example.org,bad",
   ]) {
     assert.throws(
-      () => deployment({ ...env, WHITELIST_IPS }, "dev"),
-      /^Error: Missing or invalid WHITELIST_IPS$/,
+      () => deployment({ ...env, TAKA_DEV_ACCESS_EMAILS }, "dev"),
+      /^Error: Missing or invalid TAKA_DEV_ACCESS_EMAILS$/,
     );
   }
+});
+
+test("dev の Cloudflare Access public path override は上限25件以内で、公開画面を保護しつつアプリ・認証・MCP・PWAを通す", () => {
+  assert.ok(devAccessPublicPaths.length > 0 && devAccessPublicPaths.length <= 25);
+  assert.equal(new Set(devAccessPublicPaths).size, devAccessPublicPaths.length);
+  for (const pattern of devAccessPublicPaths) {
+    assert.ok(pattern.startsWith("/"), pattern);
+    for (const segment of pattern.slice(1).split("/")) {
+      assert.ok((segment.match(/\*/g) ?? []).length <= 1, pattern);
+    }
+  }
+  const isBypassed = (path: string) =>
+    devAccessPublicPaths.some((pattern) => matchesOverride(pattern, path));
+
+  // Unauthenticated public pages and assets must stay behind Cloudflare Access.
+  for (const protectedPath of [
+    "/",
+    "/site/site.css",
+    "/site/site.js",
+    "/terms",
+    "/privacy",
+    "/tokushoho",
+    "/demo",
+    "/demo/preview.html",
+    "/demo/data.js",
+    "/demo.mp4",
+    "/demo.webm",
+    "/demo.webp",
+    "/recordings/demo.mp4",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/ogp.png",
+    "/.well-known/openai-apps-challenge",
+    "/unknown-page",
+  ]) {
+    assert.equal(isBypassed(protectedPath), false, `Must stay protected: ${protectedPath}`);
+  }
+
+  // App, auth, admin, MCP, OAuth, APIs, and PWA assets must bypass Cloudflare Access.
+  for (const appPath of [
+    "/app",
+    "/_admin",
+    "/_admin/users",
+    "/_admin/logs",
+    "/account",
+    "/account/support",
+    "/account/support/history",
+    "/consent",
+    "/login",
+    "/register",
+    "/oauth/authorize",
+    "/oauth/consent",
+    "/oauth/register",
+    "/oauth/token",
+    "/oauth/revoke",
+    "/api/auth/sign-in/email-otp",
+    "/api/tasks",
+    "/api/tasks/board",
+    "/api/release",
+    "/api/internal/intake-gateway-check",
+    "/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/_next/static/chunks/app.js",
+    "/live/bundles/board-core.js",
+    "/live/release-notice.js",
+    "/demo/app.js",
+    "/demo/headermetrics.css",
+    "/demo/admin/admin.css",
+    "/demo/admin/admin.js",
+    "/brand/icon.svg",
+    "/brand/taka-nagi.webmanifest",
+    "/taka.webmanifest",
+    "/push-sw.js",
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+  ]) {
+    assert.equal(isBypassed(appPath), true, `Must bypass Access: ${appPath}`);
+  }
+});
+
+test("dev と prd のレート制限バインディングは同一の上限を持ち、アカウント内で namespace_id を分離する", () => {
+  const rules = [
+    { name: "AUTH_LIMIT", namespace_id: "40101", simple: { limit: 30, period: 60 } },
+    { name: "WEB_LIMIT", namespace_id: "40102", simple: { limit: 240, period: 60 } },
+    { name: "MCP_LIMIT", namespace_id: "40103", simple: { limit: 600, period: 60 } },
+    { name: "PUSH_TEST_LIMIT", namespace_id: "40104", simple: { limit: 3, period: 60 } },
+    { name: "AI_LIMIT", namespace_id: "40105", simple: { limit: 10, period: 60 } },
+  ];
+  const prd = rateLimitBindings(rules, "prd");
+  const dev = rateLimitBindings(rules, "dev");
+  assert.equal(dev.length, prd.length);
+  const prdNamespaces = new Set(prd.map((entry) => entry.namespaceId));
+  const devNamespaces = new Set(dev.map((entry) => entry.namespaceId));
+  assert.equal(prdNamespaces.size, prd.length);
+  assert.equal(devNamespaces.size, dev.length);
+  for (const [index, rule] of prd.entries()) {
+    assert.equal(dev[index].name, rule.name);
+    assert.deepEqual(dev[index].simple, rule.simple);
+    assert.equal(rule.namespaceId, rules[index].namespace_id);
+    assert.equal(dev[index].namespaceId, String(Number(rule.namespaceId) + 100));
+    assert.equal(prdNamespaces.has(dev[index].namespaceId), false);
+  }
+  assert.throws(
+    () =>
+      rateLimitBindings(
+        [{ name: "BAD", namespace_id: "not-a-number", simple: { limit: 1, period: 60 } }],
+        "dev",
+      ),
+    /namespace_id/,
+  );
 });
 
 test("GitHub App は任意で、設定した環境だけ3項目をまとめて検証する", () => {
@@ -162,7 +297,7 @@ test("GitHub App は任意で、設定した環境だけ3項目をまとめて�
 });
 
 test("Stripe は任意で、dev はテスト鍵・prd は本番鍵のみ許可する", () => {
-  const devEnv = { ...env, WHITELIST_IPS: "192.0.2.1" };
+  const devEnv = { ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org" };
   assert.equal(deployment(devEnv, "dev").stripe, undefined);
   assert.equal(deployment(env, "prd").stripe, undefined);
   const testKey = "sk_" + "test_" + "a".repeat(24);
@@ -187,7 +322,7 @@ test("SemVer のリリース版は prd だけで検証して渡し、dev には�
     "v0.1.0",
   );
   assert.equal(
-    deployment({ ...env, WHITELIST_IPS: "192.0.2.1", TAKA_RELEASE_VERSION: "v0.1.0" }, "dev").releaseVersion,
+    deployment({ ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org", TAKA_RELEASE_VERSION: "v0.1.0" }, "dev").releaseVersion,
     undefined,
   );
   for (const invalid of ["1.0.0", "v1", "v01.0.0", "v1.0.0-beta", "v1.0.0\n", "<script>"]) {

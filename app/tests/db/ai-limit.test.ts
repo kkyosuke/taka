@@ -46,8 +46,8 @@ async function setupBoard() {
   return { sqlite, db, userU, userV };
 }
 
-test("checkAiUserLimit はユーザー単位で判定し、prd での欠落・障害時はフェイルクローズする", async () => {
-  assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev" }, "u"), "allowed");
+test("checkAiUserLimit はユーザー単位で判定し、dev・prd の欠落・障害時はフェイルクローズする", async () => {
+  assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev" }, "u"), "unavailable");
   assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev" }, ""), "unavailable");
   assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev" }, undefined), "unavailable");
   assert.equal(await checkAiUserLimit({ TAKA_STAGE: "prd" }, "u"), "unavailable");
@@ -85,8 +85,11 @@ test("checkAiUserLimit はユーザー単位で判定し、prd での欠落・�
   assert.equal(await checkAiUserLimit(prd, "v"), "allowed");
   assert.equal(counts.get("u"), 3);
   assert.equal(counts.get("v"), 1);
-  // Explicit limiter is also honored on dev (e.g. in tests).
+  // Explicit limiter is also honored on dev, and missing userId still fails closed without calling AI_LIMIT.
   const devLimiter = createPerUserLimiter(1);
+  assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev", AI_LIMIT: devLimiter.limiter }, ""), "unavailable");
+  assert.equal(await checkAiUserLimit({ TAKA_STAGE: "prd", AI_LIMIT: devLimiter.limiter }, undefined), "unavailable");
+  assert.equal(devLimiter.counts.size, 0);
   assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev", AI_LIMIT: devLimiter.limiter }, "u"), "allowed");
   assert.equal(await checkAiUserLimit({ TAKA_STAGE: "dev", AI_LIMIT: devLimiter.limiter }, "u"), "limited");
 });

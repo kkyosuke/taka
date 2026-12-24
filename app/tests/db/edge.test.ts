@@ -58,86 +58,7 @@ test("本番のデモ動画だけに単一範囲を返し、末尾指定と範�
   assert.equal(await (await handleWebRequest(request("/demo"), env, next)).text(), "next");
 });
 
-test("dev は Cloudflare の IP の完全一致だけで画面と素材を許可する", async () => {
-  const env = {
-    TAKA_STAGE: "dev",
-    WHITELIST_IPS: "192.0.2.1,2001:db8::1",
-    ASSETS: {
-      async fetch() {
-        return new Response("asset");
-      },
-    },
-  };
-  for (const ip of ["192.0.2.1", "2001:db8::1"])
-    assert.equal(
-      await (
-        await handleWebRequest(request("/favicon.ico", ip), env, next)
-      ).text(),
-      "asset",
-    );
-  for (const ip of ["", "192.0.2.10", "192.0.2.1,192.0.2.2", "2001:db8::2"]) {
-    for (const path of [
-      "/",
-      "/app",
-      "/_admin",
-      "/admin",
-      "/api/tasks",
-      "/brand/icon.svg",
-      "/mcp/other",
-      "/oauth/authorize",
-      "/oauth/token",
-      "/.well-known/another",
-    ]) {
-      const res = await handleWebRequest(request(path, ip), env, next);
-      assert.equal(res.status, 403, path);
-      assert.equal(res.headers.get("cache-control"), "private, no-store");
-    }
-  }
-  assert.equal(
-    (await handleWebRequest(request("/"), { TAKA_STAGE: "dev" }, next)).status,
-    403,
-  );
-  assert.equal((await handleWebRequest(request("/"), {}, next)).status, 503);
-});
-
-test("許可外でも MCP の認証、内部 Cron、Stripe Webhook の認証処理には到達できる", async () => {
-  const env = { TAKA_STAGE: "dev" };
-  for (const path of [
-    "/mcp",
-    "/oauth/register",
-    "/oauth/token",
-    "/oauth/revoke",
-    "/api/internal/schedules",
-    "/api/internal/notifications",
-    "/api/internal/attachments",
-    "/api/billing/webhook",
-  ]) {
-    assert.equal(
-      (await handleWebRequest(request(path, "", "POST"), env, next)).status,
-      200,
-      path,
-    );
-  }
-  assert.equal(
-    (await handleWebRequest(request("/api/billing/webhook", "", "GET"), env, next)).status,
-    403,
-    "GET /api/billing/webhook",
-  );
-  for (const path of [
-    "/oauth/consent",
-    "/api/internal/other",
-    "/api/auth/sign-in/email-otp",
-    "/api/billing/checkout",
-    "/api/billing/portal",
-  ])
-    assert.equal(
-      (await handleWebRequest(request(path, "", "POST"), env, next)).status,
-      403,
-      path,
-    );
-});
-
-test("prd は種類・IP ごとに制限し、超過した要求を処理せず、別 IP と他の種類は利用できる", async () => {
+test("dev と prd はともに種類・IP ごとに制限し、超過した要求を処理せず、別 IP と他の種類は利用できる", async () => {
   const bucket = () => {
     const seen = new Set<string>();
     return {
@@ -148,79 +69,129 @@ test("prd は種類・IP ごとに制限し、超過した要求を処理せず�
       },
     };
   };
-  const env = {
-    TAKA_STAGE: "prd",
-    AUTH_LIMIT: bucket(),
-    WEB_LIMIT: bucket(),
-    MCP_LIMIT: bucket(),
-  };
-  let calls = 0;
-  const app = async () => {
-    calls++;
-    return next();
-  };
-  for (const path of ["/api/auth/sign-in/email-otp", "/api/tasks", "/mcp"]) {
-    const first = await handleWebRequest(
-      request(path, "192.0.2.1", "POST"),
-      env,
-      app,
-    );
-    assert.equal(first.status, 200, path);
-    const retry = await handleWebRequest(
-      request(path, "192.0.2.1", "POST"),
-      env,
-      app,
-    );
-    assert.equal(retry.status, 429);
-    assert.equal(retry.headers.get("retry-after"), "60");
-    assert.equal(
-      (await handleWebRequest(request(path, "192.0.2.2", "POST"), env, app))
-        .status,
-      200,
-    );
-  }
-  assert.equal(calls, 6);
-  assert.equal(
-    (
-      await handleWebRequest(
-        request("/api/internal/schedules", "", "POST"),
+  for (const stage of ["dev", "prd"] as const) {
+    const env = {
+      TAKA_STAGE: stage,
+      AUTH_LIMIT: bucket(),
+      WEB_LIMIT: bucket(),
+      MCP_LIMIT: bucket(),
+    };
+    let calls = 0;
+    const app = async () => {
+      calls++;
+      return next();
+    };
+    for (const path of ["/api/auth/sign-in/email-otp", "/api/tasks", "/mcp"]) {
+      const first = await handleWebRequest(
+        request(path, "192.0.2.1", "POST"),
         env,
         app,
-      )
-    ).status,
-    200,
-  );
-  const broken = {
-    async limit() {
-      throw Error("private");
-    },
-  };
-  for (const WEB_LIMIT of [undefined, broken]) {
-    const res = await handleWebRequest(
-      request("/"),
-      { ...env, WEB_LIMIT },
-      app,
+      );
+      assert.equal(first.status, 200, `${stage} ${path}`);
+      const retry = await handleWebRequest(
+        request(path, "192.0.2.1", "POST"),
+        env,
+        app,
+      );
+      assert.equal(retry.status, 429, `${stage} ${path}`);
+      assert.equal(retry.headers.get("retry-after"), "60");
+      assert.equal(
+        retry.headers.get("x-robots-tag"),
+        stage === "dev" ? "noindex, nofollow" : null,
+      );
+      assert.equal(
+        (await handleWebRequest(request(path, "192.0.2.2", "POST"), env, app))
+          .status,
+        200,
+      );
+    }
+    assert.equal(calls, 6);
+    for (const internal of [
+      "/api/internal/schedules",
+      "/api/internal/notifications",
+      "/api/internal/attachments",
+      "/api/billing/webhook",
+    ]) {
+      assert.equal(
+        (
+          await handleWebRequest(
+            request(internal, "", "POST"),
+            env,
+            app,
+          )
+        ).status,
+        200,
+        internal,
+      );
+    }
+    assert.equal(
+      (await handleWebRequest(request("/api/billing/webhook", "", "GET"), env, app))
+        .status,
+      503,
+      "GET /api/billing/webhook must not bypass rate limiting",
     );
-    assert.equal(res.status, 503);
-    assert.doesNotMatch(await res.text(), /private/);
+    for (const nonBypass of [
+      "/api/internal/other",
+      "/api/billing/checkout",
+      "/api/billing/portal",
+    ]) {
+      assert.equal(
+        (await handleWebRequest(request(nonBypass, "", "POST"), env, app)).status,
+        503,
+        nonBypass,
+      );
+    }
+    const broken = {
+      async limit() {
+        throw Error("private");
+      },
+    };
+    for (const WEB_LIMIT of [undefined, broken]) {
+      const res = await handleWebRequest(
+        request("/"),
+        { ...env, WEB_LIMIT },
+        app,
+      );
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
+      assert.doesNotMatch(await res.text(), /private/);
+    }
+    const noIp = await handleWebRequest(request("/", ""), env, app);
+    assert.equal(noIp.status, 503);
+    assert.equal(noIp.headers.get("x-robots-tag"), "noindex, nofollow");
   }
+  assert.equal((await handleWebRequest(request("/"), {}, next)).status, 503);
 });
 
 test("マイクはボード（/app）の同一オリジンのみ許可", async () => {
+  const allowAll = { async limit() { return { success: true }; } };
   for (const path of ["/", "/app", "/_admin", "/login"]) {
-    const response = await handleWebRequest(request(path), { TAKA_STAGE:"dev", WHITELIST_IPS:"192.0.2.1" }, next);
-    assert.equal(response.headers.get("permissions-policy"), `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`);
+    const response = await handleWebRequest(
+      request(path),
+      { TAKA_STAGE: "dev", WEB_LIMIT: allowAll },
+      next,
+    );
+    assert.equal(
+      response.headers.get("permissions-policy"),
+      `camera=(), microphone=${path === "/app" ? "(self)" : "()"}, geolocation=()`,
+    );
   }
 });
 
-test("5xx 応答には X-Robots-Tag: noindex, nofollow を付与し、200 公開応答には付与しない", async () => {
-  const env = { TAKA_STAGE: "dev", WHITELIST_IPS: "192.0.2.1" };
-  const ok = await handleWebRequest(request("/terms"), env, async () => new Response("ok", { status: 200 }));
-  assert.equal(ok.headers.get("x-robots-tag"), null);
+test("prd は 5xx のみに、dev はすべての応答に X-Robots-Tag: noindex, nofollow を付与する", async () => {
+  const allowAll = { async limit() { return { success: true }; } };
+  const prdEnv = { TAKA_STAGE: "prd", WEB_LIMIT: allowAll };
+  const devEnv = { TAKA_STAGE: "dev", WEB_LIMIT: allowAll };
+
+  const prdOk = await handleWebRequest(request("/terms"), prdEnv, async () => new Response("ok", { status: 200 }));
+  assert.equal(prdOk.headers.get("x-robots-tag"), null);
+
+  const devOk = await handleWebRequest(request("/terms"), devEnv, async () => new Response("ok", { status: 200 }));
+  assert.equal(devOk.headers.get("x-robots-tag"), "noindex, nofollow");
 
   const err500 = await handleWebRequest(
     request("/terms"),
-    env,
+    prdEnv,
     async () => new Response("error", { status: 500 }),
   );
   assert.equal(err500.status, 500);
@@ -230,9 +201,14 @@ test("5xx 応答には X-Robots-Tag: noindex, nofollow を付与し、200 公開
   assert.equal(denied503.status, 503);
   assert.equal(denied503.headers.get("x-robots-tag"), "noindex, nofollow");
 
-  const denied403 = await handleWebRequest(request("/terms", ""), env, next);
-  assert.equal(denied403.status, 403);
-  assert.equal(denied403.headers.get("x-robots-tag"), null);
+  const denyLimit = { async limit() { return { success: false }; } };
+  const prd429 = await handleWebRequest(request("/terms"), { TAKA_STAGE: "prd", WEB_LIMIT: denyLimit }, next);
+  assert.equal(prd429.status, 429);
+  assert.equal(prd429.headers.get("x-robots-tag"), null);
+
+  const dev429 = await handleWebRequest(request("/terms"), { TAKA_STAGE: "dev", WEB_LIMIT: denyLimit }, next);
+  assert.equal(dev429.status, 429);
+  assert.equal(dev429.headers.get("x-robots-tag"), "noindex, nofollow");
 });
 
 test("公開デモ動画は 200・206 Range の両方で 1 日キャッシュを許可し、404 は透過する", async () => {

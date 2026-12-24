@@ -35,6 +35,7 @@ function provider(parts: object[]) {
     return Response.json({candidates:[{finishReason:"STOP",content:{parts:[parts.shift()]}}]});
   };
   return { queries, env:{ TAKA_STAGE:"dev", INTAKE_GATEWAY:"taka-intake-dev", GEMINI_API_KEY:"test",
+    AI_LIMIT:{limit:async()=>({success:true})},
     AI:{gateway:()=>({ run })} } };
 }
 const input = { question:"調べて",consent:true };

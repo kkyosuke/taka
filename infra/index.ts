@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { findZoneId } from "./zone.ts";
-import { deployment } from "./config.ts";
+import { deployment, rateLimitBindings } from "./config.ts";
 import { provisionStripe } from "./stripe.ts";
 import { pushKey } from "./vapid.ts";
 
@@ -43,6 +43,42 @@ export const stripePortalConfigurationId = billing?.portalConfigurationId;
 
 // Removing the key disables the binding without deleting the stack's gateway.
 const gateway = new cf.AiGateway("intake-gateway", cfg.gateway, { protect: true });
+
+// Protect unauthenticated public pages on dev before deploying a Worker without
+// the legacy IP allowlist, leaving app/auth/MCP/PWA paths directly usable.
+let accessApp: cf.ZeroTrustAccessApplication | undefined;
+if (cfg.access) {
+  const accessPolicy = new cf.ZeroTrustAccessPolicy(
+    "dev-public-access-policy",
+    {
+      accountId,
+      name: "taka-dev-public-allow",
+      decision: "allow",
+      includes: cfg.access.emails.map((email) => ({
+        email: { email: pulumi.secret(email) },
+      })),
+    },
+    { additionalSecretOutputs: ["includes"] },
+  );
+  accessApp = new cf.ZeroTrustAccessApplication("dev-public-access-app", {
+    accountId,
+    type: "self_hosted",
+    name: "taka-dev-public",
+    domain: cfg.hostname,
+    appLauncherVisible: false,
+    destinations: [
+      {
+        type: "public",
+        uri: cfg.hostname,
+        overrides: cfg.access.publicPaths.map((pathPattern) => ({
+          behavior: "public",
+          pathPattern,
+        })),
+      },
+    ],
+    policies: [{ id: accessPolicy.id, precedence: 1 }],
+  });
+}
 
 function worker(baseName: string) {
   const name = baseName + cfg.workerSuffix;
@@ -130,78 +166,70 @@ const secret = (name: string, value: pulumi.Input<string>) => ({
   text: pulumi.secret(value),
 });
 const web = worker(app.name);
-const live = deploy("web", web, {
-  ...bundle(
-    "../../app/.open-next/upload/worker.js",
-    "../../app/" + app.assets.directory,
-    "../../app/assets.headers",
-  ),
-  compatibilityDate: app.compatibility_date,
-  compatibilityFlags: app.compatibility_flags,
-  assets: {
-    directory: resolve("../../app", app.assets.directory),
-    config: {
-      htmlHandling: app.assets.html_handling,
-      runWorkerFirst: cfg.stage === "dev",
+const live = deploy(
+  "web",
+  web,
+  {
+    ...bundle(
+      "../../app/.open-next/upload/worker.js",
+      "../../app/" + app.assets.directory,
+      "../../app/assets.headers",
+    ),
+    compatibilityDate: app.compatibility_date,
+    compatibilityFlags: app.compatibility_flags,
+    assets: {
+      directory: resolve("../../app", app.assets.directory),
+      config: {
+        htmlHandling: app.assets.html_handling,
+        runWorkerFirst: false,
+      },
     },
+    bindings: [
+      { type: "assets", name: app.assets.binding },
+      { type: "d1", name: binding.binding, id: db.id },
+      { type: "r2_bucket", name: app.r2_buckets[0].binding, bucketName: attachments.name },
+      { type: "plain_text", name: "TAKA_STAGE", text: cfg.stage },
+      ...(cfg.releaseVersion
+        ? [{ type: "plain_text", name: "TAKA_RELEASE_VERSION", text: cfg.releaseVersion }]
+        : []),
+      ...rateLimitBindings(app.ratelimits, cfg.stage),
+      { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
+      { type: "plain_text", name: "TAKA_SIGNUP_POLICY", text: cfg.signupPolicy },
+      { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
+      ...(cfg.github ? [
+        { type: "plain_text", name: "TAKA_GITHUB_CLIENT_ID", text: cfg.github.clientId },
+        { type: "plain_text", name: "TAKA_GITHUB_APP_SLUG", text: cfg.github.slug },
+        secret("TAKA_GITHUB_CLIENT_SECRET", cfg.github.clientSecret),
+      ] : []),
+      ...(cfg.stripe && billing
+        ? [
+            secret("STRIPE_SECRET_KEY", cfg.stripe.secretKey),
+            secret("STRIPE_WEBHOOK_SECRET", billing.webhookSecret),
+            { type: "plain_text", name: "STRIPE_PRICE_PRO_MONTHLY", text: billing.proMonthlyPriceId },
+            { type: "plain_text", name: "STRIPE_PRICE_PREMIUM_MONTHLY", text: billing.premiumMonthlyPriceId },
+            { type: "plain_text", name: "STRIPE_PORTAL_CONFIGURATION_ID", text: billing.portalConfigurationId },
+          ]
+        : []),
+      ...(cfg.geminiApiKey
+        ? [
+            { type: "ai", name: "AI" },
+            { type: "plain_text", name: "INTAKE_GATEWAY", text: gateway.aiGatewayId },
+            secret("GEMINI_API_KEY", cfg.geminiApiKey),
+          ]
+        : []),
+      secret("BETTER_AUTH_SECRET", cfg.auth),
+      secret("TAKA_VAPID_JWK", pushKey(process.env.TAKA_VAPID_JWK)),
+      secret("TAKA_CRON_SECRET", cfg.cron),
+      {
+        type: "send_email",
+        name: app.send_email[0].name,
+        allowedSenderAddresses: [cfg.from],
+      },
+      ...(cfg.admins ? [secret("TAKA_ADMIN_EMAILS", cfg.admins)] : []),
+    ],
   },
-  bindings: [
-    { type: "assets", name: app.assets.binding },
-    { type: "d1", name: binding.binding, id: db.id },
-    { type: "r2_bucket", name: app.r2_buckets[0].binding, bucketName: attachments.name },
-    { type: "plain_text", name: "TAKA_STAGE", text: cfg.stage },
-    ...(cfg.releaseVersion
-      ? [{ type: "plain_text", name: "TAKA_RELEASE_VERSION", text: cfg.releaseVersion }]
-      : []),
-    ...(cfg.stage === "dev"
-      ? [secret("WHITELIST_IPS", cfg.whitelist!)]
-      : app.ratelimits.map(
-          (rule: {
-            name: string;
-            namespace_id: string;
-            simple: { limit: number; period: number };
-          }) => ({
-            type: "ratelimit",
-            name: rule.name,
-            namespaceId: rule.namespace_id,
-            simple: rule.simple,
-          }),
-        )),
-    { type: "plain_text", name: "BETTER_AUTH_URL", text: origin },
-    { type: "plain_text", name: "TAKA_SIGNUP_POLICY", text: cfg.signupPolicy },
-    { type: "plain_text", name: "TAKA_EMAIL_FROM", text: cfg.from },
-    ...(cfg.github ? [
-      { type: "plain_text", name: "TAKA_GITHUB_CLIENT_ID", text: cfg.github.clientId },
-      { type: "plain_text", name: "TAKA_GITHUB_APP_SLUG", text: cfg.github.slug },
-      secret("TAKA_GITHUB_CLIENT_SECRET", cfg.github.clientSecret),
-    ] : []),
-    ...(cfg.stripe && billing
-      ? [
-          secret("STRIPE_SECRET_KEY", cfg.stripe.secretKey),
-          secret("STRIPE_WEBHOOK_SECRET", billing.webhookSecret),
-          { type: "plain_text", name: "STRIPE_PRICE_PRO_MONTHLY", text: billing.proMonthlyPriceId },
-          { type: "plain_text", name: "STRIPE_PRICE_PREMIUM_MONTHLY", text: billing.premiumMonthlyPriceId },
-          { type: "plain_text", name: "STRIPE_PORTAL_CONFIGURATION_ID", text: billing.portalConfigurationId },
-        ]
-      : []),
-    ...(cfg.geminiApiKey
-      ? [
-          { type: "ai", name: "AI" },
-          { type: "plain_text", name: "INTAKE_GATEWAY", text: gateway.aiGatewayId },
-          secret("GEMINI_API_KEY", cfg.geminiApiKey),
-        ]
-      : []),
-    secret("BETTER_AUTH_SECRET", cfg.auth),
-    secret("TAKA_VAPID_JWK", pushKey(process.env.TAKA_VAPID_JWK)),
-    secret("TAKA_CRON_SECRET", cfg.cron),
-    {
-      type: "send_email",
-      name: app.send_email[0].name,
-      allowedSenderAddresses: [cfg.from],
-    },
-    ...(cfg.admins ? [secret("TAKA_ADMIN_EMAILS", cfg.admins)] : []),
-  ],
-});
+  accessApp ? [accessApp] : [],
+);
 const domain = new cf.WorkersCustomDomain(
   "web-domain",
   {
