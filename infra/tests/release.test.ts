@@ -718,7 +718,7 @@ test("dev は公開画面の Cloudflare Access 保護とアプリ・MCP の通�
     timers.setTimeout = async () => {};
     syncBuiltinESMExports();
     const devProtected = new Set([
-      "/", "/terms", "/privacy", "/tokushoho", "/demo", "/demo.mp4", "/robots.txt", "/.well-known/openai-apps-challenge",
+      "/", "/terms", "/privacy", "/tokushoho", "/demo", "/demo.mp4", "/sitemap.xml", "/.well-known/openai-apps-challenge",
     ]);
     globalThis.fetch = async (url, options) => {
       const path = new URL(url).pathname;
@@ -810,7 +810,7 @@ test("dev は公開画面の Cloudflare Access 保護とアプリ・MCP の通�
     "/terms",
     "/privacy",
     "/tokushoho",
-    "/robots.txt",
+    "/sitemap.xml",
     "/.well-known/openai-apps-challenge",
     "/login",
     "/brand/icon.svg",
