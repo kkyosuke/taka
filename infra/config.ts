@@ -99,7 +99,7 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     | { emails: string[]; publicPaths: readonly string[] }
     | undefined;
   if (stage === "dev") {
-    const raw = (env.TAKA_DEV_ACCESS_EMAILS ?? "").split(",");
+    const raw = (env.TAKA_USER_WHITELISTS ?? "").split(",");
     const emails = raw.map((address) => address.trim().toLowerCase());
     if (
       !emails.length ||
@@ -107,7 +107,7 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
         (address) => mail.test(address) && domain.test(address.split("@")[1]),
       )
     )
-      throw Error("Missing or invalid TAKA_DEV_ACCESS_EMAILS");
+      throw Error("Missing or invalid TAKA_USER_WHITELISTS");
     access = {
       emails: [...new Set(emails)],
       publicPaths: devAccessPublicPaths,

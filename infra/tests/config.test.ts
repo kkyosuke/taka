@@ -70,7 +70,7 @@ test("本番ドメイン・ID・秘密鍵・メールの不正な値を拒否す
 });
 test("dev と prd は別の Worker と D1 を使う。送信元はドメインだけでも指定できる", () => {
   const dev = deployment(
-    { ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org", TAKA_EMAIL_FROM: "example.org" },
+    { ...env, TAKA_USER_WHITELISTS: "owner@example.org", TAKA_EMAIL_FROM: "example.org" },
     "dev",
   );
   const prd = deployment(env, "prd");
@@ -90,7 +90,7 @@ test("dev と prd は別の Worker と D1 を使う。送信元はドメイン�
   }
 });
 test("AI Gateway は dev と prd で分離し、上限は本番と同じ 120/分で鍵の削除後も保持する", () => {
-  const input = { ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org", GEMINI_API_KEY: "test-only-gemini-key" };
+  const input = { ...env, TAKA_USER_WHITELISTS: "owner@example.org", GEMINI_API_KEY: "test-only-gemini-key" };
   const dev = deployment(input, "dev");
   assert.deepEqual(dev.gateway, {
     accountId: env.CLOUDFLARE_ACCOUNT_ID, aiGatewayId: "taka-intake-dev",
@@ -139,14 +139,14 @@ test("R2 は同一アカウントのバケット URL、またはバケット名�
 test("dev の Cloudflare Access 許可メールは必須。prd には渡さず、不正な値をエラーに含めない", () => {
   const config = {
     ...env,
-    TAKA_DEV_ACCESS_EMAILS: "Owner@Example.org, reviewer@example.net, owner@example.org",
+    TAKA_USER_WHITELISTS: "Owner@Example.org, reviewer@example.net, owner@example.org",
   };
   assert.deepEqual(deployment(config, "dev").access, {
     emails: ["owner@example.org", "reviewer@example.net"],
     publicPaths: devAccessPublicPaths,
   });
   assert.equal(deployment(config, "prd").access, undefined);
-  for (const TAKA_DEV_ACCESS_EMAILS of [
+  for (const TAKA_USER_WHITELISTS of [
     undefined,
     "",
     "   ",
@@ -161,8 +161,8 @@ test("dev の Cloudflare Access 許可メールは必須。prd には渡さず�
     "owner@example.org,bad",
   ]) {
     assert.throws(
-      () => deployment({ ...env, TAKA_DEV_ACCESS_EMAILS }, "dev"),
-      /^Error: Missing or invalid TAKA_DEV_ACCESS_EMAILS$/,
+      () => deployment({ ...env, TAKA_USER_WHITELISTS }, "dev"),
+      /^Error: Missing or invalid TAKA_USER_WHITELISTS$/,
     );
   }
 });
@@ -297,7 +297,7 @@ test("GitHub App は任意で、設定した環境だけ3項目をまとめて�
 });
 
 test("Stripe は任意で、dev はテスト鍵・prd は本番鍵のみ許可する", () => {
-  const devEnv = { ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org" };
+  const devEnv = { ...env, TAKA_USER_WHITELISTS: "owner@example.org" };
   assert.equal(deployment(devEnv, "dev").stripe, undefined);
   assert.equal(deployment(env, "prd").stripe, undefined);
   const testKey = "sk_" + "test_" + "a".repeat(24);
@@ -322,7 +322,7 @@ test("SemVer のリリース版は prd だけで検証して渡し、dev には�
     "v0.1.0",
   );
   assert.equal(
-    deployment({ ...env, TAKA_DEV_ACCESS_EMAILS: "owner@example.org", TAKA_RELEASE_VERSION: "v0.1.0" }, "dev").releaseVersion,
+    deployment({ ...env, TAKA_USER_WHITELISTS: "owner@example.org", TAKA_RELEASE_VERSION: "v0.1.0" }, "dev").releaseVersion,
     undefined,
   );
   for (const invalid of ["1.0.0", "v1", "v01.0.0", "v1.0.0-beta", "v1.0.0\n", "<script>"]) {
