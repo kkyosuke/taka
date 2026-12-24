@@ -1,4 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type {
+  BillingInvoice,
+  BillingInvoiceLine,
+  BillingInvoiceStatus,
+  BillingPaymentMethod,
+  BillingPortalFlow,
+} from "../../shared/billing.ts";
 import type { PaidPlanId } from "../../shared/plans.ts";
 import {
   stripeSubscriptionStatuses,
@@ -11,6 +18,7 @@ export type StripeSubscriptionObject = Readonly<{
   id: string;
   customer: string;
   status: StripeSubscriptionStatus;
+  itemId: string | null;
   priceId: string | null;
   currentPeriodEndMs: number | null;
   cancelAtPeriodEnd: boolean;
@@ -131,12 +139,16 @@ export function parseStripeSubscription(
         : null;
   if (!id || !customer || !isStripeSubscriptionStatus(obj.status)) return null;
 
+  let itemId: string | null = null;
   let priceId: string | null = null;
   let itemPeriodEnd: number | null = null;
   const items = obj.items as { data?: unknown[] } | undefined;
   const firstItem = Array.isArray(items?.data) ? items.data[0] : undefined;
   if (firstItem && typeof firstItem === "object") {
     const item = firstItem as Record<string, unknown>;
+    if (typeof item.id === "string" && item.id) {
+      itemId = item.id;
+    }
     if (
       item.price &&
       typeof item.price === "object" &&
@@ -170,6 +182,7 @@ export function parseStripeSubscription(
     id,
     customer,
     status: obj.status,
+    itemId,
     priceId,
     currentPeriodEndMs: topPeriodEnd ?? itemPeriodEnd,
     cancelAtPeriodEnd: obj.cancel_at_period_end === true,
@@ -195,6 +208,30 @@ function assertSafeRedirectUrl(url: unknown, config: StripeBillingConfig): strin
       parsed.hostname.endsWith(".stripe.com"));
   if (!isHttpsStripe && parsed.origin !== allowedOrigin) {
     throw new TaskError(502, "決済ページの遷移先を確認できませんでした。");
+  }
+  return parsed.href;
+}
+
+function sanitizeStripeExternalUrl(
+  url: unknown,
+  config: StripeBillingConfig,
+): string | null {
+  if (typeof url !== "string" || !url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const allowedOrigin = new URL(config.apiBase).origin;
+  const isStripeInvoiceHost =
+    parsed.protocol === "https:" &&
+    (parsed.hostname === "invoice.stripe.com" ||
+      parsed.hostname === "pay.stripe.com" ||
+      parsed.hostname === "files.stripe.com" ||
+      parsed.hostname.endsWith(".stripe.com"));
+  if (!isStripeInvoiceHost && parsed.origin !== allowedOrigin) {
+    return null;
   }
   return parsed.href;
 }
@@ -272,6 +309,7 @@ export async function createPortalSession(
   input: {
     customerId: string;
     returnUrl: string;
+    flow?: BillingPortalFlow;
   },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
@@ -284,6 +322,13 @@ export async function createPortalSession(
       return_url: input.returnUrl,
       configuration: config.portalConfigurationId ?? undefined,
       locale: "ja",
+      ...(input.flow === "payment_method_update"
+        ? {
+            "flow_data[type]": "payment_method_update",
+            "flow_data[after_completion][type]": "redirect",
+            "flow_data[after_completion][redirect][return_url]": input.returnUrl,
+          }
+        : {}),
     },
     undefined,
     fetchImpl,
@@ -309,6 +354,269 @@ export async function retrieveSubscription(
     throw new StripeApiError(502, "Invalid Stripe subscription response");
   }
   return parsed;
+}
+
+export async function updateStripeSubscription(
+  config: StripeBillingConfig,
+  subscriptionId: string,
+  input: {
+    cancelAtPeriodEnd?: boolean;
+    itemId?: string;
+    priceId?: string;
+    planId?: PaidPlanId;
+  },
+  fetchImpl: typeof fetch = fetch,
+): Promise<StripeSubscriptionObject> {
+  const params: Record<string, string | undefined> = {};
+  if (input.cancelAtPeriodEnd !== undefined) {
+    params.cancel_at_period_end = input.cancelAtPeriodEnd ? "true" : "false";
+  }
+  if (input.itemId && input.priceId) {
+    params["items[0][id]"] = input.itemId;
+    params["items[0][price]"] = input.priceId;
+    params.proration_behavior = "create_prorations";
+    if (input.planId) {
+      params["metadata[plan_id]"] = input.planId;
+    }
+  }
+  const raw = await stripeRequest<unknown>(
+    config,
+    "POST",
+    `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
+    params,
+    undefined,
+    fetchImpl,
+  );
+  const parsed = parseStripeSubscription(raw);
+  if (!parsed) {
+    throw new StripeApiError(502, "Invalid Stripe subscription response");
+  }
+  return parsed;
+}
+
+const allowedInvoiceStatuses = new Set<BillingInvoiceStatus>([
+  "paid",
+  "open",
+  "void",
+  "uncollectible",
+  "draft",
+]);
+
+function unixSecondsToIso(value: unknown): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return new Date(Math.trunc(value) * 1000).toISOString();
+}
+
+function parseStripeInvoiceLine(raw: unknown): BillingInvoiceLine | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const amount =
+    typeof item.amount === "number" && Number.isFinite(item.amount)
+      ? Math.trunc(item.amount)
+      : null;
+  if (amount === null) return null;
+  const currency =
+    typeof item.currency === "string" && item.currency ? item.currency : "jpy";
+  const description =
+    typeof item.description === "string" && item.description.trim()
+      ? item.description.trim()
+      : "TAKA プラン利用料";
+  const period =
+    item.period && typeof item.period === "object"
+      ? (item.period as Record<string, unknown>)
+      : null;
+  return {
+    description,
+    amount,
+    currency,
+    periodStart: unixSecondsToIso(period?.start),
+    periodEnd: unixSecondsToIso(period?.end),
+  };
+}
+
+function parseStripeInvoice(
+  raw: unknown,
+  config: StripeBillingConfig,
+): BillingInvoice | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === "string" && obj.id ? obj.id : null;
+  const status =
+    typeof obj.status === "string" &&
+    allowedInvoiceStatuses.has(obj.status as BillingInvoiceStatus)
+      ? (obj.status as BillingInvoiceStatus)
+      : null;
+  if (!id || !status || status === "draft") return null;
+  const createdAt = unixSecondsToIso(obj.created);
+  if (!createdAt) return null;
+  const currency =
+    typeof obj.currency === "string" && obj.currency ? obj.currency : "jpy";
+  const intField = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0;
+  let tax: number | null = null;
+  if (typeof obj.tax === "number" && Number.isFinite(obj.tax)) {
+    tax = Math.trunc(obj.tax);
+  } else if (Array.isArray(obj.total_taxes) && obj.total_taxes.length > 0) {
+    let sum = 0;
+    let found = false;
+    for (const entry of obj.total_taxes) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as Record<string, unknown>).amount === "number" &&
+        Number.isFinite((entry as Record<string, unknown>).amount)
+      ) {
+        sum += Math.trunc((entry as Record<string, unknown>).amount as number);
+        found = true;
+      }
+    }
+    if (found) tax = sum;
+  }
+  const rawLines = (obj.lines as { data?: unknown[] } | undefined)?.data;
+  const lines = Array.isArray(rawLines)
+    ? rawLines
+        .map(parseStripeInvoiceLine)
+        .filter((line): line is BillingInvoiceLine => line !== null)
+    : [];
+  const periodStart =
+    unixSecondsToIso(obj.period_start) ?? lines[0]?.periodStart ?? null;
+  const periodEnd =
+    unixSecondsToIso(obj.period_end) ?? lines[0]?.periodEnd ?? null;
+  return {
+    id,
+    number:
+      typeof obj.number === "string" && obj.number.trim()
+        ? obj.number.trim()
+        : null,
+    status,
+    currency,
+    amountDue: intField(obj.amount_due),
+    amountPaid: intField(obj.amount_paid),
+    total: intField(obj.total),
+    subtotal: intField(obj.subtotal),
+    tax,
+    createdAt,
+    periodStart,
+    periodEnd,
+    hostedInvoiceUrl: sanitizeStripeExternalUrl(obj.hosted_invoice_url, config),
+    invoicePdf: sanitizeStripeExternalUrl(obj.invoice_pdf, config),
+    lines,
+  };
+}
+
+export async function listStripeInvoices(
+  config: StripeBillingConfig,
+  customerId: string,
+  limit = 24,
+  fetchImpl: typeof fetch = fetch,
+): Promise<BillingInvoice[]> {
+  const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
+  const raw = await stripeRequest<{ data?: unknown[] }>(
+    config,
+    "GET",
+    `/v1/invoices?customer=${encodeURIComponent(customerId)}&limit=${safeLimit}`,
+    undefined,
+    undefined,
+    fetchImpl,
+  );
+  if (!Array.isArray(raw?.data)) return [];
+  return raw.data
+    .map((entry) => parseStripeInvoice(entry, config))
+    .filter((invoice): invoice is BillingInvoice => invoice !== null);
+}
+
+function parsePaymentMethodCard(raw: unknown): BillingPaymentMethod | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const card =
+    obj.card && typeof obj.card === "object"
+      ? (obj.card as Record<string, unknown>)
+      : null;
+  if (!card) return null;
+  const brand =
+    typeof card.brand === "string" && /^[a-z0-9_-]{1,32}$/i.test(card.brand)
+      ? card.brand.toLowerCase()
+      : null;
+  const last4 =
+    typeof card.last4 === "string" && /^\d{4}$/.test(card.last4)
+      ? card.last4
+      : null;
+  const expMonth =
+    typeof card.exp_month === "number" &&
+    Number.isInteger(card.exp_month) &&
+    card.exp_month >= 1 &&
+    card.exp_month <= 12
+      ? card.exp_month
+      : null;
+  const expYear =
+    typeof card.exp_year === "number" &&
+    Number.isInteger(card.exp_year) &&
+    card.exp_year >= 2000 &&
+    card.exp_year <= 2200
+      ? card.exp_year
+      : null;
+  if (!brand || !last4 || expMonth === null || expYear === null) return null;
+  return { brand, last4, expMonth, expYear };
+}
+
+export async function retrieveDefaultPaymentMethod(
+  config: StripeBillingConfig,
+  customerId: string,
+  subscriptionId: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<BillingPaymentMethod | null> {
+  if (subscriptionId) {
+    try {
+      const sub = await stripeRequest<{ default_payment_method?: unknown }>(
+        config,
+        "GET",
+        `/v1/subscriptions/${encodeURIComponent(subscriptionId)}?expand[]=default_payment_method`,
+        undefined,
+        undefined,
+        fetchImpl,
+      );
+      const fromSub = parsePaymentMethodCard(sub?.default_payment_method);
+      if (fromSub) return fromSub;
+    } catch {
+      // Fallback to customer-level payment method below.
+    }
+  }
+  try {
+    const customer = await stripeRequest<{
+      invoice_settings?: { default_payment_method?: unknown };
+    }>(
+      config,
+      "GET",
+      `/v1/customers/${encodeURIComponent(customerId)}?expand[]=invoice_settings.default_payment_method`,
+      undefined,
+      undefined,
+      fetchImpl,
+    );
+    const fromCustomer = parsePaymentMethodCard(
+      customer?.invoice_settings?.default_payment_method,
+    );
+    if (fromCustomer) return fromCustomer;
+  } catch {
+    // Fallback to customer card list below.
+  }
+  try {
+    const methods = await stripeRequest<{ data?: unknown[] }>(
+      config,
+      "GET",
+      `/v1/payment_methods?customer=${encodeURIComponent(customerId)}&type=card&limit=1`,
+      undefined,
+      undefined,
+      fetchImpl,
+    );
+    if (Array.isArray(methods?.data) && methods.data.length > 0) {
+      return parsePaymentMethodCard(methods.data[0]);
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export async function cancelSubscription(

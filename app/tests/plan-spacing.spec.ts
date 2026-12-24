@@ -15,7 +15,7 @@ test("現在のプランと上限通知の余白を保ち、制約と上限の�
     });
     await page.goto("/app?spacing=" + width + "#tasks");
     await page.locator("#profile").click();
-    await page.locator('#settings-menu a[href="#plan"]').click();
+    await page.locator('#settings-menu a[href="#usage"]').click();
     const panel = page.locator("#account-controls .board-plan");
     const alert = panel.getByRole("region", {name:"無料プランの上限に達した項目があります"});
     await expect(alert).toBeVisible();

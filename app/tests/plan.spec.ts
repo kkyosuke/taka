@@ -216,16 +216,17 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   const planAfterSchedule = await (await page.request.get("/api/account/plan")).json();
   expect(planAfterSchedule.usage.monthlyScheduledTasks).toBeLessThanOrEqual(10);
 
-  // Open the account icon menu and verify the "プラン" item under ボード管理.
+  // Open the account icon menu and verify both "使用量" and "プラン・お支払い" under ボード管理.
   await page.getByRole("button", { name: "設定" }).click();
   const popup = page.locator("#settings-menu");
-  await expect(popup.getByRole("link", { name: "プラン" })).toBeVisible();
+  await expect(popup.getByRole("link", { name: "使用量" })).toBeVisible();
+  await expect(popup.getByRole("link", { name: "プラン・お支払い" })).toBeVisible();
   await capture(page, "plan-menu-1280");
-  await popup.getByRole("link", { name: "プラン" }).click();
+  await popup.getByRole("link", { name: "使用量" }).click();
 
-  await expect(page).toHaveURL(/#plan$/);
+  await expect(page).toHaveURL(/#usage$/);
   const content = page.locator("#settings-content");
-  await expect(content.getByRole("heading", { level: 1, name: "プラン" })).toBeVisible();
+  await expect(content.getByRole("heading", { level: 1, name: "使用量" })).toBeVisible();
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
   await expect(content.getByText("2 体 / 2 体")).toBeVisible();
   await expect(content.getByText("上限到達（残り 0 体）")).toBeVisible();
@@ -244,7 +245,7 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   const planAfterDelete = await (await page.request.get("/api/account/plan")).json();
   expect(planAfterDelete.usage.attachmentStorageBytes).toBe(0);
 
-  // Upgrade Free -> Pro via the modal chooser; no PATCH fires until confirmed.
+  // Upgrade Free -> Pro via the modal chooser directly from #usage; no PATCH fires until confirmed.
   const dialog = content.getByRole("dialog", { name: "プランを選択" });
   let writes = 0;
   page.on("request", (req) => {
@@ -297,19 +298,24 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(content.getByText("上限なし")).toBeVisible();
   await capture(page, "plan-premium-1280");
 
-  // Register 6th agent on Premium, then downgrade Premium -> Free via chooser modal while over limit.
+  // Register 6th agent on Premium, then switch to #plan and downgrade Premium -> Free while over limit.
   await registerAgent(page, "QA Bot");
-  await page.reload();
-  await expect(content.getByText("6 体 / 10 体")).toBeVisible();
+  await content.getByRole("link", { name: "プラン・お支払いを見る" }).click();
+  await expect(page).toHaveURL(/#plan$/);
+  await expect(
+    content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
+  ).toBeVisible();
   await content.getByRole("button", { name: "プランを選択" }).click();
   await dialog.getByRole("radio", { name: /^無料/ }).check();
   await expect(dialog.getByText(/既存データは削除されませんが/)).toBeVisible();
   await dialog.getByRole("button", { name: "プランを変更" }).click();
   await expect(dialog).toBeHidden();
   await expect(content.getByRole("status")).toContainText("「無料」プランに変更しました。");
+  await expect(content.getByText("上限超過中", { exact: true })).toBeVisible();
+  await content.getByRole("link", { name: /今月の使用量/ }).click();
+  await expect(page).toHaveURL(/#usage$/);
   await expect(content.getByText("6 体 / 2 体")).toBeVisible();
   await expect(content.getByText("4 体超過中")).toBeVisible();
-  await expect(content.getByText("上限超過中")).toBeVisible();
   await expect(content.getByText("無料プランの上限を超えている項目があります")).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
   await capture(page, "plan-overlimit-1280");
@@ -337,10 +343,12 @@ test("未ログイン時は表示せず、アカウントアイコンの「プ�
   await expect(planLink).toContainText("無料・上限超過中");
   await planLink.click();
   await expect(page).toHaveURL(/#plan$/);
-  await expect(content.getByRole("heading", { level: 1, name: "プラン" })).toBeVisible();
+  await expect(
+    content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
+  ).toBeVisible();
 });
 
-test("スマホ（390px・320px）でもアカウントアイコンの「プラン」から変更でき、通信失敗後に再試行できる", async ({
+test("スマホ（390px・320px）でもアカウントアイコンの「使用量」「プラン・お支払い」から変更でき、通信失敗後に再試行できる", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -352,8 +360,8 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
   await registerAgent(page, "Claude Code");
 
   await page.getByRole("button", { name: "設定" }).click();
-  await page.locator('#settings-menu a[href="#plan"]').click();
-  await expect(page).toHaveURL(/#plan$/);
+  await page.locator('#settings-menu a[href="#usage"]').click();
+  await expect(page).toHaveURL(/#usage$/);
 
   const content = page.locator("#settings-content");
   await expect(content.getByText("現在のプラン：無料", { exact: true })).toBeVisible();
@@ -361,6 +369,10 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
   await expect(content.getByRole("button", { name: "Pro プランにアップグレード" })).toBeVisible();
   await expect(page.locator(".settings-traveler")).toHaveCount(0);
   await capture(page, "plan-mobile-limit-390");
+
+  // Navigate to #plan from #usage link.
+  await content.getByRole("link", { name: "プラン・お支払いを見る" }).click();
+  await expect(page).toHaveURL(/#plan$/);
 
   // Simulate one transient 500 error and verify error alert and radio selection are preserved.
   let failedOnce = false;
@@ -396,7 +408,6 @@ test("スマホ（390px・320px）でもアカウントアイコンの「プラ�
   await content.getByRole("button", { name: "プランを変更" }).click();
   await expect(content.getByRole("status")).toContainText("「Pro」プランに変更しました。");
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
-  await expect(content.getByText("上限まであと 3 体")).toBeVisible();
   await page.evaluate(() => scrollTo(0, 0));
   await capture(page, "plan-mobile-pro-390");
 

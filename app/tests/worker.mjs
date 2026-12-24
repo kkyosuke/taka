@@ -1149,7 +1149,7 @@ test("prd の TAKA_RELEASE_VERSION は正規の SemVer だけを /app と /api/r
   }
 });
 
-test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・Customer Portal が動く", async (t) => {
+test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・画面内解約／変更・請求書取得・Customer Portal が動く", async (t) => {
   const secretKey = ["sk", "test", "w".repeat(24)].join("_");
   const webhookSecret = ["whsec", "test", "w".repeat(24)].join("_");
   const proPriceId = "price_worker_pro_monthly";
@@ -1158,6 +1158,15 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・C
   const stripeCalls = [];
   let redirectNextPortal = true;
   let capturedBoardId = "";
+  let liveSub = {
+    id: "sub_worker_1",
+    customer: "cus_worker_1",
+    status: "active",
+    current_period_end: 1_800_000_000,
+    cancel_at_period_end: false,
+    metadata: { board_id: "" },
+    items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+  };
 
   const stripe = {
     secretKey,
@@ -1191,14 +1200,66 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・C
         });
       }
       if (req.method === "GET" && url.pathname === "/v1/subscriptions/sub_worker_1") {
+        liveSub.metadata.board_id = capturedBoardId;
+        if (url.searchParams.getAll("expand[]").includes("default_payment_method")) {
+          return Response.json({
+            ...liveSub,
+            default_payment_method: {
+              id: "pm_worker_1",
+              card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030 },
+            },
+          });
+        }
+        return Response.json(liveSub);
+      }
+      if (req.method === "POST" && url.pathname === "/v1/subscriptions/sub_worker_1") {
+        const params = new URLSearchParams(bodyText);
+        if (params.has("cancel_at_period_end")) {
+          liveSub = {
+            ...liveSub,
+            cancel_at_period_end: params.get("cancel_at_period_end") === "true",
+          };
+        }
+        if (params.get("items[0][price]")) {
+          assert.equal(params.get("items[0][id]"), "si_worker_1");
+          assert.equal(params.get("proration_behavior"), "create_prorations");
+          liveSub = {
+            ...liveSub,
+            items: {
+              data: [{ id: "si_worker_1", price: { id: params.get("items[0][price]") } }],
+            },
+          };
+        }
+        return Response.json(liveSub);
+      }
+      if (req.method === "GET" && url.pathname === "/v1/invoices") {
+        assert.equal(url.searchParams.get("customer"), "cus_worker_1");
         return Response.json({
-          id: "sub_worker_1",
-          customer: "cus_worker_1",
-          status: "active",
-          current_period_end: 1_800_000_000,
-          cancel_at_period_end: false,
-          metadata: { board_id: capturedBoardId },
-          items: { data: [{ price: { id: proPriceId } }] },
+          data: [
+            {
+              id: "in_worker_1",
+              number: "TAKA-WORKER-0001",
+              status: "paid",
+              created: 1_797_000_000,
+              currency: "jpy",
+              amount_due: 300,
+              amount_paid: 300,
+              subtotal: 300,
+              total: 300,
+              hosted_invoice_url: "https://invoice.stripe.com/i/acct_w/in_worker_1",
+              invoice_pdf: "https://pay.stripe.com/invoice/acct_w/in_worker_1/pdf",
+              lines: {
+                data: [
+                  {
+                    description: "1 × TAKA Pro（月額）",
+                    amount: 300,
+                    currency: "jpy",
+                    period: { start: 1_797_000_000, end: 1_800_000_000 },
+                  },
+                ],
+              },
+            },
+          ],
         });
       }
       if (req.method === "POST" && url.pathname === "/v1/billing_portal/sessions") {
@@ -1213,6 +1274,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・C
         assert.equal(params.get("customer"), "cus_worker_1");
         assert.equal(params.get("configuration"), portalConfigurationId);
         assert.equal(params.get("return_url"), "https://taka.example.org/app?billing=portal#plan");
+        assert.equal(params.get("flow_data[type]"), "payment_method_update");
         return Response.json({
           id: "bps_worker_1",
           url: "https://billing.stripe.com/p/session/bps_worker_1",
@@ -1309,23 +1371,64 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・C
   assert.equal(upgradedPlan.billing.managedByStripe, true);
   assert.equal(upgradedPlan.billing.status, "active");
 
+  // In-app period-end cancel, resume, and Pro -> Premium upgrade on real workerd + D1.
+  const canceled = await (
+    await check("/api/billing/subscription", 200, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ action: "cancel", boardId: capturedBoardId }),
+    })
+  ).json();
+  assert.equal(canceled.billing.cancelAtPeriodEnd, true);
+
+  const resumed = await (
+    await check("/api/billing/subscription", 200, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ action: "resume", boardId: capturedBoardId }),
+    })
+  ).json();
+  assert.equal(resumed.billing.cancelAtPeriodEnd, false);
+
+  const switched = await (
+    await check("/api/billing/subscription", 200, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        action: "change_plan",
+        planId: "premium",
+        boardId: capturedBoardId,
+      }),
+    })
+  ).json();
+  assert.equal(switched.plan.id, "premium");
+
+  const invoicePayload = await (
+    await check("/api/billing/invoices", 200, { headers: { cookie } })
+  ).json();
+  assert.equal(invoicePayload.mode, "stripe");
+  assert.deepEqual(invoicePayload.paymentMethod, {
+    brand: "visa",
+    last4: "4242",
+    expMonth: 12,
+    expYear: 2030,
+  });
+  assert.equal(invoicePayload.invoices.length, 1);
+  assert.equal(invoicePayload.invoices[0].number, "TAKA-WORKER-0001");
+
   const portal = await check("/api/billing/portal", 200, {
     method: "POST",
     headers,
-    body: JSON.stringify({ boardId: capturedBoardId, returnTo: "plan" }),
+    body: JSON.stringify({
+      boardId: capturedBoardId,
+      returnTo: "plan",
+      flow: "payment_method_update",
+    }),
   });
   assert.deepEqual(await portal.json(), {
     url: "https://billing.stripe.com/p/session/bps_worker_1",
   });
-  assert.deepEqual(
-    stripeCalls.map((c) => `${c.method} ${c.path}`),
-    [
-      "POST /v1/customers",
-      "POST /v1/checkout/sessions",
-      "POST /v1/billing_portal/sessions",
-      "GET /v1/subscriptions/sub_worker_1",
-      "POST /v1/billing_portal/sessions",
-    ],
-  );
+  assert.ok(stripeCalls.some((c) => c.method === "POST" && c.path === "/v1/subscriptions/sub_worker_1"));
+  assert.ok(stripeCalls.some((c) => c.method === "GET" && c.path === "/v1/invoices"));
 });
 

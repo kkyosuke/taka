@@ -1,30 +1,333 @@
 .board-plan dialog.plan-dialog {
   box-sizing: border-box;
-  width: min(460px, 100% - 24px);
+  width: min(480px, 100% - 24px);
   max-width: none;
   max-height: 90dvh;
   margin: auto;
   padding: 18px;
-  border: 1px solid var(--edge,var(--line));
+  border: 1px solid var(--edge, var(--line));
   border-radius: 20px;
   color: inherit;
   overflow: auto;
   overscroll-behavior: contain;
   box-shadow: 0 20px 64px #06163733;
 }
-.plan-dialog::backdrop { background: #06163780; }
+.plan-dialog::backdrop {
+  background: #06163780;
+}
 .board-plan dialog.plan-dialog .plan-form,
 #account-controls .board-plan .plan-dialog .plan-form {
   display: grid;
   margin: 0;
-  gap: 10px;
+  gap: 12px;
 }
-.plan-dialog .plan-choices { min-width: 0; }
+.plan-dialog .plan-choices {
+  min-width: 0;
+}
+.board-plan dialog.plan-dialog h3.plan-dialog-title,
+#account-controls .board-plan dialog.plan-dialog h3.plan-dialog-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
 .plan-dialog .plan-cancel {
   min-height: 44px;
   background: transparent;
   color: inherit;
-  border: 1px solid var(--edge,var(--line));
+  border: 1px solid var(--edge, var(--line));
   border-radius: 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
-html:has(.plan-dialog[open]) { overflow: hidden; }
+.plan-dialog .plan-danger-solid {
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #b43528;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.plan-dialog .plan-danger-solid:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+html:has(.plan-dialog[open]) {
+  overflow: hidden;
+}
+
+.board-plan .plan-status-tag[data-state="warning"] {
+  color: #9a5200;
+  background: #fff3de;
+}
+.board-plan .plan-inline-link {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--account-accent, var(--blue));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.board-plan .plan-secondary.plan-danger,
+#account-controls .board-plan .plan-secondary.plan-danger {
+  color: #a62619;
+  border-color: color-mix(in srgb, #bc3929 45%, var(--edge, var(--line)));
+}
+.board-plan .plan-compact-button {
+  flex: none;
+  white-space: nowrap;
+}
+.board-plan .plan-usage-shortcut-row {
+  margin-top: 14px;
+  border-top: 1px solid var(--edge, var(--line));
+  border-bottom: 1px solid var(--edge, var(--line));
+}
+.board-plan .plan-usage-shortcut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 48px;
+  padding: 10px 2px;
+  color: inherit;
+  text-decoration: none;
+}
+.board-plan .plan-usage-shortcut span {
+  font-size: 14px;
+  font-weight: 650;
+}
+.board-plan .plan-usage-shortcut small,
+#account-controls .board-plan .plan-usage-shortcut small {
+  font-size: 13px;
+  color: var(--account-accent, var(--blue));
+  font-weight: 600;
+}
+.board-plan .plan-usage-shortcut:hover small {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.board-plan .plan-payment-section {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--edge, var(--line));
+}
+.board-plan .plan-payment-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.board-plan .plan-payment-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.board-plan .plan-invoices-section {
+  padding: 16px 0 4px;
+  display: grid;
+  gap: 10px;
+}
+.board-plan .plan-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.board-plan .plan-count-meta {
+  font-size: 12px;
+  color: var(--soft, var(--muted));
+  font-variant-numeric: tabular-nums;
+}
+.board-plan .plan-invoices-error {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.board-plan .plan-invoice-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--edge, var(--line));
+}
+.board-plan .plan-invoice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--edge, var(--line));
+}
+.board-plan .plan-invoice-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 210px;
+}
+.board-plan .plan-invoice-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.board-plan .plan-invoice-sub {
+  font-size: 12px;
+  color: var(--soft, var(--muted));
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.board-plan .plan-invoice-aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.board-plan .plan-invoice-amount {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.board-plan .plan-invoice-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--soft, var(--muted));
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.board-plan .plan-invoice-status[data-status="paid"] {
+  color: #0b6e4f;
+  background: #e6f6ef;
+}
+.board-plan .plan-invoice-status[data-status="open"],
+.board-plan .plan-invoice-status[data-status="uncollectible"] {
+  color: #a62619;
+  background: #feeceb;
+}
+.board-plan .plan-invoice-detail-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--account-accent, var(--blue));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.plan-invoice-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--edge, var(--line));
+}
+.board-plan dialog.plan-dialog .plan-form p.plan-invoice-number,
+.plan-invoice-number {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--soft, var(--muted));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.plan-invoice-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--edge, var(--line));
+}
+.plan-invoice-meta dt {
+  font-size: 12px;
+  color: var(--soft, var(--muted));
+}
+.plan-invoice-meta dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.plan-invoice-lines-block {
+  display: grid;
+  gap: 6px;
+}
+.board-plan dialog.plan-dialog .plan-form p.plan-invoice-lines-heading,
+.plan-invoice-lines-heading {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--soft, var(--muted));
+}
+.plan-invoice-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--edge, var(--line));
+}
+.plan-invoice-line-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--edge, var(--line));
+  font-size: 13px;
+}
+.plan-invoice-line-item > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.plan-invoice-line-item small {
+  font-size: 12px;
+  color: var(--soft, var(--muted));
+}
+.plan-invoice-totals {
+  display: grid;
+  gap: 4px;
+}
+.plan-invoice-total-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-invoice-grand-total {
+  padding-top: 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.plan-invoice-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-top: 6px;
+  border-top: 1px solid var(--edge, var(--line));
+}
+.plan-invoice-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .board-plan .plan-payment-row > button {
+    width: 100%;
+  }
+}

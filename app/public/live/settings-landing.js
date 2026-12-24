@@ -5,7 +5,7 @@ window.takaSettings = (() => {
   const profile = document.querySelector("#profile");
   const flight = window.takaTodoFlight;
   const artwork = () => window.takaCompanion.clone().outerHTML;
-  const sections = new Set(["projects", "agents", "notifications", "account", "plan", "display", "integrations", "instructions"]);
+  const sections = new Set(["projects", "agents", "notifications", "account", "usage", "plan", "display", "integrations", "instructions"]);
   const page = document.querySelector("#page-settings");
   const greetingVisible = () => document.querySelector("#page-todo[data-todo-compact]:not([hidden], [data-todo-loading])");
   let origin, motion, slide;
@@ -43,7 +43,7 @@ window.takaSettings = (() => {
       back();
       return true;
     }
-    if (!sections.has(link.hash.slice(1)) || !link.closest(".preferences-list, .mcp-link, .account-plan-link")) return false;
+    if (!sections.has(link.hash.slice(1)) || !link.closest(".preferences-list, .mcp-link, .account-plan-link, .plan-nav-link")) return false;
     if (!sections.has(location.hash.slice(1))) {
       origin = { hash: location.hash, y: scrollY, opener: link.matches(".mcp-link") ? link : profile };
       history.pushState({ settingsEntry: true }, "", link.hash);
