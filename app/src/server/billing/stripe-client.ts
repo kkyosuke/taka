@@ -19,9 +19,41 @@ export type StripeSubscriptionObject = Readonly<{
 
 export class StripeApiError extends Error {
   readonly status: number;
-  constructor(status: number, message = "Stripe API request failed") {
+  readonly code: string | null;
+  constructor(
+    status: number,
+    message = "Stripe API request failed",
+    code: string | null = null,
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
+  }
+}
+
+const safeStripeCodePattern = /^[a-z0-9_]{1,64}$/i;
+
+function sanitizeStripeErrorCode(value: unknown): string | null {
+  return typeof value === "string" && safeStripeCodePattern.test(value)
+    ? value
+    : null;
+}
+
+async function readStripeErrorCode(response: Response): Promise<string | null> {
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    return "redirect";
+  }
+  try {
+    const parsed = (await response.json()) as {
+      error?: { code?: unknown; type?: unknown };
+    };
+    return (
+      sanitizeStripeErrorCode(parsed?.error?.code) ??
+      sanitizeStripeErrorCode(parsed?.error?.type)
+    );
+  } catch {
+    return null;
   }
 }
 
@@ -51,19 +83,24 @@ async function stripeRequest<T>(
   }
   let response: Response;
   try {
+    // Workers rejects redirect:"error" with the current compatibility flags.
+    // Never follow a redirect with Stripe credentials; 3xx responses fail below.
     response = await fetchImpl(`${config.apiBase}${path}`, {
       method,
       headers,
       body,
-      redirect: "error",
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
     });
   } catch {
-    throw new StripeApiError(502, "Stripe との通信に失敗しました。");
+    throw new StripeApiError(502, "Stripe との通信に失敗しました。", "network");
   }
   if (!response.ok) {
+    const code = await readStripeErrorCode(response);
     throw new StripeApiError(
       response.status,
       `Stripe API returned HTTP ${response.status}`,
+      code,
     );
   }
   return (await response.json()) as T;

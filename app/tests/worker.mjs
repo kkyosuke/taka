@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { jwtVerify } from "jose";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -120,7 +120,7 @@ test("レート制限の検証は集計期間の残りが5秒未満なら次の�
   }
 });
 
-async function worker(t, signupPolicy, stage = "prd", github, ai = false, releaseVersion) {
+async function worker(t, signupPolicy, stage = "prd", github, ai = false, releaseVersion, stripe) {
   const origin = "https://taka.example.org";
   const from = "test@example.org";
   const dir = mkdtempSync(join(tmpdir(), "taka-mail-"));
@@ -226,6 +226,13 @@ export default {
           INTAKE_GATEWAY: `taka-intake-${stage}`,
           GEMINI_API_KEY: crypto.randomUUID(),
         } : {}),
+        ...(stripe ? {
+          STRIPE_SECRET_KEY: stripe.secretKey,
+          STRIPE_WEBHOOK_SECRET: stripe.webhookSecret,
+          STRIPE_PRICE_PRO_MONTHLY: stripe.proPriceId,
+          STRIPE_PRICE_PREMIUM_MONTHLY: stripe.premiumPriceId,
+          STRIPE_PORTAL_CONFIGURATION_ID: stripe.portalConfigurationId,
+        } : {}),
         TAKA_STAGE: stage,
         ...(releaseVersion !== undefined ? { TAKA_RELEASE_VERSION: releaseVersion } : {}),
         ...(signupPolicy ? { TAKA_SIGNUP_POLICY: signupPolicy } : {}),
@@ -238,6 +245,9 @@ export default {
         if (req.url === "https://web.push.apple.com/test-device") {
           pushes.push({ auth: req.headers.get("authorization"), body: await req.text(), method: req.method });
           return new Response(null, {status:201});
+        }
+        if (stripe && req.url.startsWith("https://api.stripe.com/")) {
+          return stripe.handler(req);
         }
         if (github) return github(req);
         throw Error("External network disabled");
@@ -1138,3 +1148,184 @@ test("prd の TAKA_RELEASE_VERSION は正規の SemVer だけを /app と /api/r
     }
   }
 });
+
+test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・Customer Portal が動く", async (t) => {
+  const secretKey = ["sk", "test", "w".repeat(24)].join("_");
+  const webhookSecret = ["whsec", "test", "w".repeat(24)].join("_");
+  const proPriceId = "price_worker_pro_monthly";
+  const premiumPriceId = "price_worker_premium_monthly";
+  const portalConfigurationId = "bpc_worker_test";
+  const stripeCalls = [];
+  let redirectNextPortal = true;
+  let capturedBoardId = "";
+
+  const stripe = {
+    secretKey,
+    webhookSecret,
+    proPriceId,
+    premiumPriceId,
+    portalConfigurationId,
+    handler: async (req) => {
+      assert.equal(req.headers.get("authorization"), `Bearer ${secretKey}`);
+      const url = new URL(req.url);
+      const bodyText = req.method === "POST" ? await req.text() : "";
+      stripeCalls.push({ method: req.method, path: url.pathname, body: bodyText });
+      if (req.method === "POST" && url.pathname === "/v1/customers") {
+        const params = new URLSearchParams(bodyText);
+        assert.equal(params.get("email"), "billing-worker@example.org");
+        assert.equal(params.get("metadata[board_id]"), capturedBoardId);
+        assert.equal(req.headers.get("idempotency-key"), `taka-customer-${capturedBoardId}`);
+        return Response.json({ id: "cus_worker_1" });
+      }
+      if (req.method === "POST" && url.pathname === "/v1/checkout/sessions") {
+        const params = new URLSearchParams(bodyText);
+        assert.equal(params.get("mode"), "subscription");
+        assert.equal(params.get("customer"), "cus_worker_1");
+        assert.equal(params.get("line_items[0][price]"), proPriceId);
+        assert.equal(params.get("success_url"), "https://taka.example.org/app?billing=success#plan");
+        assert.equal(params.get("cancel_url"), "https://taka.example.org/app?billing=cancel#plan");
+        assert.equal(params.get("client_reference_id"), capturedBoardId);
+        return Response.json({
+          id: "cs_worker_1",
+          url: "https://checkout.stripe.com/c/pay/cs_worker_1",
+        });
+      }
+      if (req.method === "GET" && url.pathname === "/v1/subscriptions/sub_worker_1") {
+        return Response.json({
+          id: "sub_worker_1",
+          customer: "cus_worker_1",
+          status: "active",
+          current_period_end: 1_800_000_000,
+          cancel_at_period_end: false,
+          metadata: { board_id: capturedBoardId },
+          items: { data: [{ price: { id: proPriceId } }] },
+        });
+      }
+      if (req.method === "POST" && url.pathname === "/v1/billing_portal/sessions") {
+        if (redirectNextPortal) {
+          redirectNextPortal = false;
+          return new Response(null, {
+            status: 302,
+            headers: { Location: "https://evil.example/steal" },
+          });
+        }
+        const params = new URLSearchParams(bodyText);
+        assert.equal(params.get("customer"), "cus_worker_1");
+        assert.equal(params.get("configuration"), portalConfigurationId);
+        assert.equal(params.get("return_url"), "https://taka.example.org/app?billing=portal#plan");
+        return Response.json({
+          id: "bps_worker_1",
+          url: "https://billing.stripe.com/p/session/bps_worker_1",
+        });
+      }
+      assert.fail(`Unexpected Stripe API request: ${req.method} ${req.url}`);
+    },
+  };
+
+  const { origin, check, db, post, received } = await worker(
+    t,
+    "open",
+    "prd",
+    undefined,
+    false,
+    undefined,
+    stripe,
+  );
+  const email = "billing-worker@example.org";
+  await post("email-otp/send-verification-otp", { email, type: "sign-in" });
+  const otp = (await received(1))[0].match(/確認コードは (\d{6}) です/)?.[1];
+  assert.ok(otp);
+  const login = await post("sign-in/email-otp", { email, otp });
+  const cookie = login.headers.getSetCookie().map((h) => h.split(";")[0]).join("; ");
+  const headers = { cookie, origin, "content-type": "application/json" };
+  const versions = await legalVersions(check, cookie);
+  await check("/api/legal", 200, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...versions, confirmed: ["terms", "privacy"] }),
+  });
+
+  const initialBoard = await (await check("/api/tasks/board", 200, { headers: { cookie } })).json();
+  capturedBoardId = initialBoard.boardId;
+  const initialPlan = await (await check("/api/account/plan", 200, { headers: { cookie } })).json();
+  assert.equal(initialPlan.plan.id, "free");
+  assert.equal(initialPlan.billing.mode, "stripe");
+  assert.equal(initialPlan.billing.managedByStripe, false);
+
+  const checkout = await check("/api/billing/checkout", 200, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ planId: "pro", boardId: capturedBoardId, returnTo: "plan" }),
+  });
+  assert.deepEqual(await checkout.json(), {
+    url: "https://checkout.stripe.com/c/pay/cs_worker_1",
+  });
+  const storedBilling = await db
+    .prepare("SELECT stripe_customer_id FROM board_billing WHERE board_id = ?")
+    .bind(capturedBoardId)
+    .first();
+  assert.equal(storedBilling?.stripe_customer_id, "cus_worker_1");
+
+  // 3xx redirects from Stripe must be rejected without following Location.
+  const redirectedPortal = await check("/api/billing/portal", 502, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ boardId: capturedBoardId, returnTo: "plan" }),
+  });
+  assert.match((await redirectedPortal.json()).error, /契約管理ページ/);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const webhookBody = JSON.stringify({
+    id: "evt_worker_checkout_1",
+    type: "checkout.session.completed",
+    created: nowSec,
+    data: {
+      object: {
+        mode: "subscription",
+        subscription: "sub_worker_1",
+        client_reference_id: capturedBoardId,
+      },
+    },
+  });
+  const signature = createHmac("sha256", webhookSecret)
+    .update(`${nowSec}.${webhookBody}`)
+    .digest("hex");
+  const webhookRes = await check("/api/billing/webhook", 200, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "stripe-signature": `t=${nowSec},v1=${signature}`,
+    },
+    body: webhookBody,
+  });
+  assert.deepEqual(await webhookRes.json(), {
+    received: true,
+    boardId: capturedBoardId,
+    planId: "pro",
+  });
+
+  const upgradedPlan = await (await check("/api/account/plan", 200, { headers: { cookie } })).json();
+  assert.equal(upgradedPlan.plan.id, "pro");
+  assert.equal(upgradedPlan.billing.managedByStripe, true);
+  assert.equal(upgradedPlan.billing.status, "active");
+
+  const portal = await check("/api/billing/portal", 200, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ boardId: capturedBoardId, returnTo: "plan" }),
+  });
+  assert.deepEqual(await portal.json(), {
+    url: "https://billing.stripe.com/p/session/bps_worker_1",
+  });
+  assert.deepEqual(
+    stripeCalls.map((c) => `${c.method} ${c.path}`),
+    [
+      "POST /v1/customers",
+      "POST /v1/checkout/sessions",
+      "POST /v1/billing_portal/sessions",
+      "GET /v1/subscriptions/sub_worker_1",
+      "POST /v1/billing_portal/sessions",
+    ],
+  );
+});
+
