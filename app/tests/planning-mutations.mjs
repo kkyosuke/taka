@@ -98,6 +98,8 @@ const files = {
   instructionLearning: "src/server/tasks/instruction-learning.ts",
   tokushohoShared: "src/shared/tokushoho.ts",
   tokushohoPage: "src/app/tokushoho/page.tsx",
+  skyPhenomena: "src/shared/sky-phenomena.ts",
+  companionEffects: "src/ui/companion-effects.ts",
 };
 const cases = [
   ["tokushohoShared", '"https://kyosuke.dev/about?service=taka#contact"', '"https://kyosuke.dev/about#contact"', "tokushoho"],
@@ -689,6 +691,19 @@ const cases = [
   ["instructionLearning", 'if (fresh.instructions !== params.previousInstructions) throw error;', 'if (false) throw error;', "instruction-learning"],
   ["instructionLearning", 'if ((latestHook?.latest ?? 0) > row.appliedVersion)', 'if (false)', "instruction-learning"],
   ["notices", 'if (kind !== "dependency" && kind !== "stalled" && kind !== "instruction_auto_applied") bad();', 'if (false) bad();', "instruction-learning"],
+  ["planShared", 'return isPlanId(value) ? value : fallback;', 'return fallback;', "plan-visuals-sky"],
+  ["planService", '.where(eq(board.ownerId, userId))', '.where(eq(board.id, userId))', "plan-visuals-sky"],
+  ["appRoute", 'const planAttr = ` data-plan="${planId}"`;', 'const planAttr = "";', "plan-visuals-sky"],
+  ["skyPhenomena", 'if (safeWeather === "rain" || safeWeather === "snow") return null;\n\n  if (light === "night") {\n    if (safeWeather === "cloud") return null;', 'if (safeWeather === "rain") return null;\n\n  if (light === "night") {\n    if (safeWeather === "cloud") return null;', "plan-visuals-sky"],
+  ["skyPhenomena", 'if (safeWeather === "cloud") return null;', 'if (false) return null;', "plan-visuals-sky"],
+  ["skyPhenomena", 'return roll < AURORA_CHANCE ? "aurora" : null;', 'return roll <= AURORA_CHANCE ? "aurora" : null;', "plan-visuals-sky"],
+  ["skyPhenomena", 'if (light === "morning" || light === "evening") {', 'if (light === "morning") {', "plan-visuals-sky"],
+  ["skyPhenomena", 'return roll < SEA_OF_CLOUDS_CHANCE ? "sea-of-clouds" : null;', 'return roll <= SEA_OF_CLOUDS_CHANCE ? "sea-of-clouds" : null;', "plan-visuals-sky"],
+  ["skyPhenomena", 'return roll < NIGHT_PLANE_CHANCE ? "plane" : null;', 'return roll < NIGHT_PLANE_CHANCE ? "birds" : null;', "plan-visuals-sky"],
+  ["skyPhenomena", 'if (roll >= VISITOR_SPAWN_CHANCE) return null;', 'if (roll > VISITOR_SPAWN_CHANCE) return null;', "plan-visuals-sky"],
+  ["companionEffects", 'if (tier === "pro") {\n    for (const delay of [0, 140]) {', 'if (false) {\n    for (const delay of [0, 140]) {', "plan-visuals-sky"],
+  ["companionEffects", 'for (const delay of [0, 150, 310]) {', 'for (const delay of [0]) {', "plan-visuals-sky"],
+  ["companionEffects", 'animations.push(spawnRing(burst, "react-aurora-ring", 0, 640, 2.4));', '', "plan-visuals-sky"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -753,6 +768,9 @@ function createWorkspace() {
     files.boardTabSwipe,
     files.liveModel,
     "public/live/later.js",
+    "public/live/board.css",
+    "public/live/todo-greeting.css",
+    "public/live/todo-flight.css",
     "public/live/ambience.css",
     "public/live/hayate.css",
     "public/live/settings-landing.css",

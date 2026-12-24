@@ -1,5 +1,7 @@
 import { catalog, landscapeFor, type Companion } from "./companions.ts";
+import { reactTap } from "./companion-effects.ts";
 import { homeChoice, homeCookie, homeScreen } from "./home-screen.ts";
+import { resolvePlanId } from "../shared/plans.ts";
 
 function showScene(container: HTMLElement, companion: Companion, choice?: string) {
   const { id, image } = landscapeFor(companion, choice);
@@ -129,6 +131,8 @@ function createCompanionUI() {
   document.addEventListener("DOMContentLoaded", paint, { once: true });
   return Object.freeze({
     get current() { return active; }, get homeIcon() { return homeIcon; },
+    plan: () => resolvePlanId(root.dataset.plan),
+    reactTap,
     normalize: (id: string) => resolve(id).id, choose, clone, step, options, key, showScene,
     homeScreen, applyHomeIcon,
   });

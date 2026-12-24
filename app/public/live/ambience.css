@@ -422,6 +422,36 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
 .todo-confetti i { position:absolute; top:52%; left:50%; width:6px; height:11px; border-radius:2px; background:#ffbf13; }
 .todo-confetti i:nth-child(3n) { background:#4897ff; }
 .todo-confetti i:nth-child(3n+1) { background:#38cba7; }
+.todo-react-burst { position:absolute; inset:0; pointer-events:none; overflow:visible; }
+.todo-react-burst i { position:absolute; top:50%; left:50%; display:block; }
+:is(.todo-confetti, .todo-react-burst) i.star {
+  width:13px; height:13px; border-radius:0; background:#ffcb2f;
+  clip-path:polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+}
+:is(.todo-confetti, .todo-react-burst) i.aurora-star {
+  width:15px; height:15px; border-radius:0;
+  background:linear-gradient(135deg, #6ee7b7, #38bdf8, #c084fc);
+  clip-path:polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+}
+.todo-confetti i.feather {
+  width:13px; height:7px; border-radius:9999px 0 9999px 0;
+  background:linear-gradient(120deg, #fff, #93c5fd);
+}
+.todo-react-burst i.bubble {
+  width:11px; height:11px; border-radius:50%;
+  border:1.5px solid #fff;
+  background:radial-gradient(circle at 30% 26%, #fff 1px, transparent 2px), #66e7e466;
+}
+:is(.todo-confetti, .todo-react-burst) i.celebrate-ring {
+  width:48px; height:48px; border-radius:50%; background:transparent;
+  border:2.5px solid #fff;
+  box-shadow:0 0 12px #38bdf8a6;
+}
+:is(.todo-confetti, .todo-react-burst) i:is(.celebrate-aurora-ring, .react-aurora-ring) {
+  width:52px; height:52px; border-radius:50%; background:transparent;
+  border:2.5px solid #6ee7b7;
+  box-shadow:0 0 16px #a78bfacc, inset 0 0 10px #38bdf899;
+}
 @media (max-width:800px) and (prefers-reduced-motion:no-preference) {
   body:has(> #mobile-sky[data-weather=snow]) .precipitation { animation:snowfall 7s linear infinite; will-change:transform; }
   body:has(> #mobile-sky[data-weather=rain]) .precipitation { animation:rainfall 1s linear infinite; will-change:transform; }

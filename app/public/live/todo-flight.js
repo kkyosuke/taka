@@ -12,7 +12,8 @@ window.takaTodoFlight = (() => {
   let reaction;
   function stopReaction() {
     if (!reaction) return;
-    reaction.motion?.cancel();
+    reaction.animations.forEach((anim) => anim.cancel());
+    reaction.burst?.remove();
     clearTimeout(reaction.timeout);
     reaction.button.removeAttribute("data-todo-reacting");
     reaction = undefined;
@@ -33,16 +34,26 @@ window.takaTodoFlight = (() => {
       for (const animation of replay.querySelector(".hayate-wave")?.getAnimations() ?? [])
         animation.currentTime = 0;
     }
+    const plan = companion.plan();
     button.dataset.todoReacting = "";
-    const move = reducedMotion.matches ? undefined : image.animate([
-      { translate: "0", scale: "1", easing: "ease-in" },
-      { translate: "0 2px", scale: "1.04 .94", offset: .17, easing: "ease-out" },
-      { translate: "0 -17px", scale: "1", offset: .45, easing: "ease-in" },
-      { translate: "0", scale: "1.04 .95", offset: .83, easing: "ease-out" },
-      { translate: "0", scale: "1" },
-    ], 420);
-    if (move) move.id = "todo-companion-hop";
-    reaction = { button, motion: move, timeout: setTimeout(stopReaction, 620) };
+    let burst = null;
+    let result = { animations: [], duration: 620 };
+    if (!reducedMotion.matches) {
+      if (plan !== "free") {
+        burst = document.createElement("div");
+        burst.className = "todo-react-burst";
+        burst.dataset.plan = plan;
+        burst.setAttribute("aria-hidden", "true");
+        button.append(burst);
+      }
+      result = companion.reactTap(image, burst, companion.current.idle, plan);
+    }
+    reaction = {
+      button,
+      burst,
+      animations: result.animations,
+      timeout: setTimeout(stopReaction, result.duration),
+    };
   });
   const birdSize = 54;
   const quiet = [0, 0, 0, 0, 0];
@@ -390,12 +401,14 @@ window.takaTodoFlight = (() => {
     if (reducedMotion.matches || document.hidden || !todo.hasAttribute("data-todo-compact") ||
         !$("#badge").hidden || !replay.getClientRects().length) return;
     // Animate the landed bird itself, never a second copy.
+    const plan = companion.plan();
     greeting.textContent = companion.current.cheer;
     const burst = document.createElement("div");
     burst.className = "todo-confetti";
+    burst.dataset.plan = plan;
     burst.setAttribute("aria-hidden", "true");
     replay.parentElement.append(burst);
-    const animations = companion.current.celebrate(replay.querySelector("svg"), burst);
+    const animations = companion.current.celebrate(replay.querySelector("svg"), burst, plan);
     celebration = { burst, animations };
     Promise.allSettled(animations.map(a => a.finished)).then(() => {
       if (celebration?.burst === burst) stopCelebrating();

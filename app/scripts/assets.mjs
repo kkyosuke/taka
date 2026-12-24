@@ -154,6 +154,63 @@ const displaySettings = `<form id="display-settings" hidden>
 </form>`;
 const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
   <div class="mobile-sky__horizon"></div>
+  <svg class="mobile-sky__aurora" viewBox="0 0 400 320" preserveAspectRatio="none" focusable="false">
+    <defs>
+      <linearGradient id="mobile-sky-aurora-a" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0%" stop-color="#34d399" stop-opacity=".68"/>
+        <stop offset="46%" stop-color="#22d3ee" stop-opacity=".46"/>
+        <stop offset="82%" stop-color="#a78bfa" stop-opacity=".24"/>
+        <stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="mobile-sky-aurora-b" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0%" stop-color="#6ee7b7" stop-opacity=".56"/>
+        <stop offset="52%" stop-color="#818cf8" stop-opacity=".36"/>
+        <stop offset="100%" stop-color="#f472b6" stop-opacity="0"/>
+      </linearGradient>
+      <filter id="mobile-sky-aurora-blur" x="-15%" y="-15%" width="130%" height="130%">
+        <feGaussianBlur stdDeviation="8"/>
+      </filter>
+    </defs>
+    <g class="mobile-sky__aurora-band-a" filter="url(#mobile-sky-aurora-blur)">
+      <path d="M-24 228 Q72 150 168 198 T366 154 L426 128 V42 Q312 86 200 72 T-24 108 Z" fill="url(#mobile-sky-aurora-a)"/>
+    </g>
+    <g class="mobile-sky__aurora-band-b" filter="url(#mobile-sky-aurora-blur)">
+      <path d="M-18 262 Q114 188 224 232 T422 190 V88 Q296 126 176 116 T-18 164 Z" fill="url(#mobile-sky-aurora-b)"/>
+    </g>
+    <path class="mobile-sky__aurora-band-a" d="M-14 224 Q88 168 186 206 T414 166" fill="none" stroke="#6ee7b7" stroke-width="2" opacity=".56"/>
+    <path class="mobile-sky__aurora-band-b" d="M-14 250 Q114 198 220 236 T418 202" fill="none" stroke="#a5f3fc" stroke-width="1.5" opacity=".42"/>
+  </svg>
+  <svg class="mobile-sky__sea-of-clouds" viewBox="0 0 440 300" preserveAspectRatio="none" focusable="false">
+    <defs>
+      <radialGradient id="mobile-sky-sea-glow" cx="50%" cy="38%" r="54%">
+        <stop offset="0%" stop-color="#fff8d6" stop-opacity=".86"/>
+        <stop offset="42%" stop-color="#ffd59e" stop-opacity=".42"/>
+        <stop offset="100%" stop-color="#ffd59e" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="mobile-sky-sea-far" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#fff8ec"/><stop offset="1" stop-color="#d7e6fa"/>
+      </linearGradient>
+      <linearGradient id="mobile-sky-sea-mid" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#ffffff"/><stop offset=".68" stop-color="#e5f0fd"/><stop offset="1" stop-color="#c6dcf8"/>
+      </linearGradient>
+      <linearGradient id="mobile-sky-sea-near" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#ffffff"/><stop offset=".65" stop-color="#f1f7ff"/><stop offset="1" stop-color="#d2e4fb"/>
+      </linearGradient>
+    </defs>
+    <ellipse cx="220" cy="112" rx="190" ry="96" fill="url(#mobile-sky-sea-glow)"/>
+    <path d="M-12 152 L72 72 L144 124 L224 84 L296 122 L374 62 L456 144 V220 H-12 Z" fill="#92aed9" opacity=".52"/>
+    <path d="M72 72 L92 92 L78 96 L60 88 Z M374 62 L398 88 L376 86 L360 78 Z" fill="#fff4df" opacity=".62"/>
+    <g class="mobile-sky__sea-layer-a" opacity=".88">
+      <path d="M-44 156 Q4 118 58 136 Q108 102 168 130 Q228 96 290 128 Q352 100 408 130 Q456 116 486 152 V304 H-44 Z" fill="url(#mobile-sky-sea-far)"/>
+    </g>
+    <g class="mobile-sky__sea-layer-b">
+      <path d="M-54 196 Q14 146 88 170 Q150 132 224 166 Q292 136 360 170 Q422 142 492 184 V304 H-54 Z" fill="#ffd9b8" opacity=".46"/>
+      <path d="M-54 202 Q14 154 88 178 Q150 140 224 174 Q292 144 360 178 Q422 150 492 192 V304 H-54 Z" fill="url(#mobile-sky-sea-mid)"/>
+    </g>
+    <g class="mobile-sky__sea-layer-a">
+      <path d="M-44 244 Q28 196 112 222 Q186 186 266 220 Q342 190 416 224 Q460 208 492 238 V306 H-44 Z" fill="url(#mobile-sky-sea-near)"/>
+    </g>
+  </svg>
   <div class="precipitation"></div>
   <svg class="mobile-sky__clouds" viewBox="0 0 1040 740" preserveAspectRatio="none" focusable="false">
     <defs>
@@ -173,6 +230,7 @@ const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
     <use href="#mobile-sky-cloud" transform="translate(589 532) scale(1.24 .97)"/>
     <use href="#mobile-sky-wisp" transform="translate(892 629) scale(1.2 1)"/>
   </svg>
+  <div class="mobile-sky__visitors"></div>
 </div>`);
 
 async function readTemplate(path) {
@@ -376,6 +434,14 @@ const board = demo
   .replace("<head>", `<head><script src="${preflightBundle}"></script>`)
   .replaceAll("<!-- board-version -->",
     `<small class="board-version">バージョン ${version}</small>`)
+  .replace(
+    '<span class="initials">KK</span>\n          </button>',
+    '<span class="initials"></span><span class="profile-plan-badge" aria-hidden="true"></span>\n          </button>',
+  )
+  .replace(
+    '<div class="identity">\n        <span class="initials">KK</span>',
+    '<div class="identity">\n        <span class="profile-avatar-frame"><span class="initials"></span><span class="profile-plan-badge" aria-hidden="true"></span></span>',
+  )
   .replaceAll('<span class="initials">KK</span>', '<span class="initials"></span>')
   .replace('id="profile-name">Kyosuke', 'id="profile-name">')
   .replace('id="profile-email">kyosuke@example.com', 'id="profile-email">')

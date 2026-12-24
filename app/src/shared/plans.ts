@@ -85,6 +85,13 @@ export function isPaidPlanId(value: unknown): value is PaidPlanId {
   return typeof value === "string" && (paidPlanIds as readonly string[]).includes(value);
 }
 
+export function resolvePlanId(
+  value: unknown,
+  fallback: PlanId = "free",
+): PlanId {
+  return isPlanId(value) ? value : fallback;
+}
+
 export function formatPlanPriceYen(yen: number): string {
   return yen <= 0 ? "無料" : `¥${yen.toLocaleString("ja-JP")}／月`;
 }

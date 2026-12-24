@@ -50,6 +50,7 @@
     const {sky: choice, region: code} = preferences;
     if (choice !== "forecast" || !mobile.matches) {
       sky.dataset.weather = choice === "forecast" ? "off" : choice;
+      window.takaMobileSky.refreshPhenomena?.();
       report = "";
       return;
     }
@@ -64,10 +65,12 @@
       if (!Object.hasOwn(labels, result.sky)) throw Error();
       if (controller.signal.aborted) return;
       sky.dataset.weather = result.sky;
+      window.takaMobileSky.refreshPhenomena?.();
       report = result.district + " · " + result.day + " · " + labels[result.sky];
     } catch {
       if (controller.signal.aborted) return;
       sky.dataset.weather = "off";
+      window.takaMobileSky.refreshPhenomena?.();
       report = "予報を取得できないため、時刻に合わせた空です。";
     }
     if (form.isConnected) preview();

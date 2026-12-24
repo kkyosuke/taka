@@ -264,6 +264,15 @@ export default function BoardPlanPanel({
   }, [plan]);
 
   useEffect(() => {
+    if (
+      typeof document !== "undefined" &&
+      document.body.hasAttribute("data-authenticated")
+    ) {
+      document.body.dataset.plan = currentPlan.id;
+    }
+  }, [currentPlan.id]);
+
+  useEffect(() => {
     setSelectedId(plan.id);
   }, [plan.id]);
 
