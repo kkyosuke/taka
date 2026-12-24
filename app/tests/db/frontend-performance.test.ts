@@ -473,6 +473,10 @@ test("assets.mjs・app/route.ts・launch-images.mjs のバンドル構成と画�
   // External CSP-compliant preflight script sits first in <head>.
   assert.match(assetsScript, /emitBundle\("preflight",\s*"bundle\.js",\s*preflightSource\)/);
   assert.match(assetsScript, /\.replace\("<head>",\s*`<head><script src="\$\{preflightBundle\}"><\/script>`\)/);
+  // Lazy account/plan bundle is content-hashed and rewritten inside board-core so deploys bust /live/* cache.
+  assert.match(assetsScript, /emitBundle\(\s*"account",\s*"bundle\.js"/);
+  assert.match(assetsScript, /replaceAll\(\s*'"\/live\/account\.bundle\.js"',\s*JSON\.stringify\(accountBundle\)/);
+  assert.match(assetsScript, /accountBundle,/);
 
   // Cascade order: board-base CSS -> inline filters.css -> board-ui CSS.
   assert.match(assetsScript, /\.replace\(baseCssBlock,\s*`<link rel="stylesheet" href="\$\{boardBaseCss\}">`\)/);

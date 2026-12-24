@@ -389,7 +389,9 @@ export default function BoardPlanPanel({
         );
         return;
       }
-      if (!isPaidPlanId(targetId) || targetId === currentPlan.id) return;
+      // Any board without an active Stripe subscription (including pre-Stripe direct-mode Pro/Premium)
+      // may start Stripe Checkout for Pro or Premium.
+      if (!isPaidPlanId(targetId)) return;
       await openBillingRedirect(
         "/api/billing/checkout",
         { planId: targetId },
@@ -463,7 +465,7 @@ export default function BoardPlanPanel({
   const dialogSubmitDisabled = isStripe
     ? managedByStripe
       ? actionBusy
-      : actionBusy || !isPaidPlanId(selectedId) || selectedId === currentPlan.id
+      : actionBusy || !isPaidPlanId(selectedId)
     : actionBusy || selectedId === currentPlan.id;
 
   const dialogSubmitLabel = isStripe

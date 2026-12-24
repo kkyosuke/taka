@@ -217,6 +217,12 @@ const preflightSource = minifyJs(`(() => {
   window.__takaBoardPreflight = { controller, promise };
 })();`);
 
+const accountBundle = await emitBundle(
+  "account",
+  "bundle.js",
+  await readFile("public/live/account.bundle.js", "utf8"),
+);
+
 const [
   preflightBundle,
   boardBaseCss,
@@ -279,7 +285,16 @@ const [
     "public/live/voice.js",
     "public/live/later.js",
     "public/live/queue.js",
-  ], minifyJs),
+  ], (source) => {
+    const rewritten = source.replaceAll(
+      '"/live/account.bundle.js"',
+      JSON.stringify(accountBundle),
+    );
+    if (rewritten === source) {
+      throw new Error("Missing /live/account.bundle.js import in board-core bundle");
+    }
+    return minifyJs(rewritten);
+  }),
   bundleFiles("board-runtime", "bundle.js", [
     "public/live/todo-flight.js",
     "public/live/pull-refresh.js",
@@ -428,6 +443,7 @@ await writeFile(".generated/release.json", JSON.stringify(release));
 await writeFile(
   ".generated/assets.json",
   JSON.stringify({
+    accountBundle,
     preflightBundle,
     boardBaseCss,
     boardUiCss,

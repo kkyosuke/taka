@@ -635,6 +635,12 @@ const cases = [
     "frontend-performance",
   ],
   [
+    "assetsScript",
+    'source.replaceAll(\n      \'"/live/account.bundle.js"\',\n      JSON.stringify(accountBundle),\n    )',
+    "source",
+    "frontend-performance",
+  ],
+  [
     "appRoute",
     '"<!-- pwa-startup-slot -->",',
     '"<!-- missing-slot -->",',
