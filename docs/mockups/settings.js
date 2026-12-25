@@ -105,7 +105,12 @@ const preferences = (() => {
       if (el.firstChild?.nodeType === Node.TEXT_NODE) el.firstChild.data = initials;
       else el.prepend(document.createTextNode(initials));
     }
-    if (revision !== undefined) iconRevision = revision;
+    if (revision !== undefined) {
+      iconRevision = revision;
+      if (revision) document.body.dataset.profileIcon = revision;
+      else delete document.body.dataset.profileIcon;
+      if (live) liveBoard.refreshOwnerAvatars?.();
+    }
     if (live) paintProfileIcon();
   }
   const menuGroups = [
@@ -458,7 +463,7 @@ const preferences = (() => {
     const agent = agents[i];
     if (live) {
       if (!agent) return loaded ? '<p class="s-note" role="status">エージェントが見つかりません。</p>' : boardPending("接続設定");
-      return `<div class="s-line mcp-agent">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div></div>
+      return `<div class="s-line mcp-agent">${avatar(agent.a)}<div><strong>${escape(agent.name)}</strong><small>最終利用　${agent.last}</small></div><button type="button" class="icon-button agent-icon-edit" data-action="agent-icon" data-agent-id="${agent.id}" aria-label="アイコンを変更" title="アイコンを変更">${glyph("edit")}</button></div>
         <h3>接続と認証</h3>
         <div class="mcp-states">
           <span>OAuth　${agent.oauth ? "接続中" : "未接続"}</span>
@@ -714,9 +719,272 @@ const preferences = (() => {
       </label>
     </div></fieldset>`;
   }
+  const AGENT_ICON_MAX_FILE_BYTES = 8 * 1024 * 1024;
+  const AGENT_ICON_PNG_BUDGET = 32 * 1024;
+  async function prepareAgentIconBlob(file) {
+    if (!file || file.size > AGENT_ICON_MAX_FILE_BYTES || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      throw Error("8MB以下のPNG、JPEG、WebPを選んでください。");
+    }
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    try {
+      const side = Math.min(bitmap.width, bitmap.height);
+      if (!side) throw Error("画像を読み込めませんでした。");
+      const sx = (bitmap.width - side) / 2;
+      const sy = (bitmap.height - side) / 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("画像を変換できませんでした。");
+      ctx.clearRect(0, 0, 128, 128);
+      ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, 128, 128);
+      const pixels = ctx.getImageData(0, 0, 128, 128).data;
+      let hasAlpha = false;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] < 255) {
+          hasAlpha = true;
+          break;
+        }
+      }
+      if (hasAlpha) {
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (pngBlob && pngBlob.type === "image/png" && pngBlob.size <= AGENT_ICON_PNG_BUDGET) {
+          return { blob: pngBlob, media: "image/png", src: canvas.toDataURL("image/png") };
+        }
+      }
+      const opaque = document.createElement("canvas");
+      opaque.width = opaque.height = 128;
+      const octx = opaque.getContext("2d", { alpha: false });
+      if (!octx) throw Error("画像を変換できませんでした。");
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0, 0, 128, 128);
+      octx.drawImage(bitmap, sx, sy, side, side, 0, 0, 128, 128);
+      const jpegBlob = await new Promise((resolve) => opaque.toBlob(resolve, "image/jpeg", 0.86));
+      if (!jpegBlob || jpegBlob.type !== "image/jpeg") throw Error("画像を変換できませんでした。");
+      return { blob: jpegBlob, media: "image/jpeg", src: opaque.toDataURL("image/jpeg", 0.86) };
+    } finally {
+      bitmap.close();
+    }
+  }
+  async function uploadAgentIcon(agentId, prepared) {
+    const response = await fetch("/api/tasks/agents/" + encodeURIComponent(agentId) + "/icon", {
+      method: "POST",
+      headers: { "Content-Type": prepared.media },
+      body: prepared.blob,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !window.takaAgentIcons?.revisionPattern.test(data.revision || "")) {
+      throw Error(data.error || "アイコン画像を保存できませんでした。");
+    }
+    return data.revision;
+  }
+  async function deleteAgentIcon(agentId) {
+    const response = await fetch("/api/tasks/agents/" + encodeURIComponent(agentId) + "/icon", {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw Error(data.error || "アイコン画像を削除できませんでした。");
+    }
+  }
+  function renderPickerBadge(resolved, customSrc = "") {
+    const icons = window.takaAgentIcons;
+    const inner = resolved.kind === "preset"
+      ? icons.renderSvg(resolved.svgInner)
+      : escape(resolved.initial);
+    const img = customSrc
+      ? `<img class="agent-icon-img" src="${escape(customSrc)}" alt="">`
+      : "";
+    const kind = resolved.kind === "preset" ? resolved.preset : "initial";
+    return `<i class="agent" style="background:${resolved.background}" data-agent-icon="${kind}"${img ? ' data-agent-custom="true"' : ""} aria-hidden="true">${inner}${img}</i>`;
+  }
+  function agentIconPickerHtml(initialPreset = "") {
+    const icons = window.takaAgentIcons;
+    if (!icons) return "";
+    const choices = [
+      { value: "", label: "自動", attr: 'data-agent-auto-tile' },
+      ...icons.presets.map((preset) => ({
+        value: preset.id,
+        label: preset.label,
+        badge: `<i class="agent" style="background:${preset.background}" data-agent-icon="${preset.id}" aria-hidden="true">${icons.renderSvg(preset.svgInner)}</i>`,
+      })),
+      { value: "initial", label: "頭文字", attr: 'data-agent-initial-tile' },
+    ];
+    return `<div class="agent-icon-editor">
+      <div class="agent-icon-bar">
+        <span class="agent-icon-preview" data-agent-preview></span>
+        <div class="agent-icon-meta">
+          <strong data-agent-icon-caption>自動</strong>
+          <small>PNG・JPEG・WebP / 8MBまで</small>
+        </div>
+        <div class="agent-icon-bar-actions">
+          <label class="agent-icon-choose">
+            <span>画像を選ぶ</span>
+            <input name="agentIconFile" type="file" accept="image/png,image/jpeg,image/webp">
+          </label>
+          <button type="button" class="agent-icon-remove icon-button" data-agent-icon-clear hidden aria-label="画像を削除" title="画像を削除">${glyph("close")}</button>
+        </div>
+      </div>
+      <fieldset class="agent-icon-presets">
+        <legend>アイコンを選ぶ</legend>
+        <div class="agent-icon-grid">
+          ${choices.map((choice) => `<label class="agent-icon-choice">
+            <input type="radio" name="iconPreset" value="${choice.value}" ${choice.value === initialPreset ? "checked" : ""}>
+            <span class="agent-icon-tile"${choice.attr ? " " + choice.attr : ""}>${choice.badge || ""}</span>
+            <span class="agent-icon-label">${choice.label}</span>
+          </label>`).join("")}
+        </div>
+      </fieldset>
+    </div>`;
+  }
+  function bindAgentIconPicker(root, { getName, paletteIndex, agentId = "", savedRevision = null, initialPreset = "" }) {
+    const icons = window.takaAgentIcons;
+    if (!icons) return { getState: () => ({ preset: null, uploaded: null, removeSaved: false }) };
+    const preview = root.querySelector("[data-agent-preview]");
+    const caption = root.querySelector("[data-agent-icon-caption]");
+    const autoTile = root.querySelector("[data-agent-auto-tile]");
+    const initialTile = root.querySelector("[data-agent-initial-tile]");
+    const fileInput = root.querySelector('[name="agentIconFile"]');
+    const clearButton = root.querySelector("[data-agent-icon-clear]");
+    const alert = root.querySelector('[role="alert"]');
+    const radios = [...root.querySelectorAll('input[name="iconPreset"]')];
+    let preset = initialPreset || "";
+    let uploaded = null;
+    let removeSaved = false;
+    let fileSeq = 0;
+    const savedSrc = agentId && savedRevision && icons.revisionPattern.test(savedRevision)
+      ? icons.url(agentId, savedRevision)
+      : "";
+
+    const editorRoot = root.querySelector(".agent-icon-editor");
+    function syncPreview() {
+      const currentName = getName();
+      const autoResolved = icons.resolve(currentName, null, paletteIndex);
+      const initialResolved = icons.resolve(currentName, "initial", paletteIndex);
+      if (autoTile) autoTile.innerHTML = renderPickerBadge(autoResolved);
+      if (initialTile) initialTile.innerHTML = renderPickerBadge(initialResolved);
+      const resolved = icons.resolve(currentName, preset || null, paletteIndex);
+      const activeSrc = uploaded?.src || (!removeSaved ? savedSrc : "");
+      if (editorRoot) editorRoot.dataset.customActive = activeSrc ? "true" : "false";
+      if (preview) preview.innerHTML = renderPickerBadge(resolved, activeSrc);
+      if (caption) {
+        if (uploaded) caption.textContent = "選択した画像";
+        else if (activeSrc) caption.textContent = "カスタム画像";
+        else if (!preset) caption.textContent = resolved.kind === "preset" ? `自動（${resolved.label}）` : "自動（頭文字）";
+        else if (preset === "initial") caption.textContent = "頭文字";
+        else caption.textContent = resolved.label;
+      }
+      if (clearButton) {
+        clearButton.hidden = !activeSrc;
+        const label = uploaded ? "選択を取り消す" : "画像を削除";
+        clearButton.setAttribute("aria-label", label);
+        clearButton.title = label;
+      }
+    }
+
+    function selectPreset(value) {
+      fileSeq++;
+      preset = value;
+      uploaded = null;
+      if (fileInput) fileInput.value = "";
+      if (savedSrc) removeSaved = true;
+      if (alert) alert.textContent = "";
+      syncPreview();
+    }
+    for (const radio of radios) {
+      radio.addEventListener("change", () => {
+        if (radio.checked) selectPreset(radio.value);
+      });
+      radio.addEventListener("click", () => {
+        if (radio.checked && (uploaded || (savedSrc && !removeSaved))) {
+          selectPreset(radio.value);
+        }
+      });
+    }
+    if (fileInput) {
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const seq = ++fileSeq;
+        if (alert) alert.textContent = "";
+        try {
+          const prepared = await prepareAgentIconBlob(file);
+          if (seq !== fileSeq) return;
+          uploaded = prepared;
+          removeSaved = false;
+          syncPreview();
+        } catch (error) {
+          if (seq !== fileSeq) return;
+          uploaded = null;
+          fileInput.value = "";
+          if (alert) alert.textContent = error.message || "8MB以下のPNG、JPEG、WebPを選んでください。";
+          syncPreview();
+        }
+      });
+    }
+    if (clearButton) {
+      clearButton.addEventListener("click", () => {
+        fileSeq++;
+        if (uploaded) {
+          uploaded = null;
+          if (fileInput) fileInput.value = "";
+        } else if (savedSrc) {
+          removeSaved = true;
+        }
+        if (alert) alert.textContent = "";
+        syncPreview();
+      });
+    }
+    syncPreview();
+    return {
+      syncPreview,
+      getState: () => ({ preset: preset || null, uploaded, removeSaved }),
+    };
+  }
+  function editAgentIcon(button) {
+    const id = button.dataset.agentId;
+    const agent = agents.find((item) => item.id === id);
+    if (!agent || location.hash !== "#mcp/" + id) return;
+    let picker;
+    modal(
+      "アイコンを変更",
+      `<p class="agent-icon-target"><strong>${escape(agent.name)}</strong></p>${agentIconPickerHtml(agent.iconPreset ?? "")}`,
+      "保存",
+      async () => {
+        const state = picker.getState();
+        try {
+          if (state.uploaded) {
+            await uploadAgentIcon(agent.id, state.uploaded);
+          } else if (state.removeSaved && agent.iconRevision) {
+            await deleteAgentIcon(agent.id);
+          }
+          if ((state.preset ?? null) !== (agent.iconPreset ?? null)) {
+            await liveBoard.api("agents/" + agent.id, "PATCH", { iconPreset: state.preset });
+          }
+        } catch (error) {
+          await liveBoard.sync(true);
+          return error.message || "アイコンを保存できませんでした。もう一度お試しください。";
+        }
+        await liveBoard.sync(true);
+        const latestIndex = agents.findIndex((item) => item.id === id);
+        if (latestIndex >= 0 && location.hash === "#mcp/" + id) {
+          show("mcp", latestIndex);
+          content.querySelector('[data-action="agent-icon"]')?.focus({ preventScroll: true });
+        }
+      },
+      { focusName: false },
+    );
+    picker = bindAgentIconPicker(editor, {
+      getName: () => agent.name,
+      paletteIndex: agent.a,
+      agentId: agent.id,
+      savedRevision: agent.iconRevision ?? null,
+      initialPreset: agent.iconPreset ?? "",
+    });
+  }
   function edit(action, i) {
     const project = projects[i];
     const isTag = action === "project";
+    const isAgent = action === "agent";
     const title = isTag
       ? project
         ? "プロジェクトを編集"
@@ -733,7 +1001,7 @@ const preferences = (() => {
       project: "プロジェクト名",
     }[action];
     const defaults = project?.defaults;
-    const colors = isTag ? projectColors(project?.color) + (live ? `
+    const extra = isTag ? projectColors(project?.color) + (live ? `
       <label class="project-upload">
         <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
         <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
@@ -743,44 +1011,60 @@ const preferences = (() => {
       <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
       ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
       <label>詳細<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
-      <small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
+      <small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : (isAgent && live ? agentIconPickerHtml("") : "");
     const reviewFirst = phone.matches || matchMedia("(pointer: coarse)").matches;
+    let agentIconPicker = null;
+    let createdAgentId = null;
     modal(
       title,
-      `<label>${label}<input name="name" maxlength="48" required></label>${colors}`,
+      `<label>${label}<input name="name" maxlength="48" required></label>${extra}`,
       project || action === "name" ? "保存" : "追加",
       async (name, data) => {
-        if (live && (isTag || action === "agent")) {
-          const body = isTag ? { name, color: data.get("color") || data.get("customColor") } : { name };
-          if (isTag) {
-            let icon = data.has("removeIcon") ? null : defaults?.icon ?? null;
-            const file = data.get("icon");
-            if (file?.size) {
-              if (file.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(file.type))
-                return "8MB以下のPNG、JPEG、WebPを選んでください。";
-              const bitmap = await createImageBitmap(file);
-              const canvas = document.createElement("canvas");
-              canvas.width = canvas.height = 64;
-              const side = Math.min(bitmap.width, bitmap.height);
-              canvas.getContext("2d").drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side, 0, 0, 64, 64);
-              bitmap.close();
-              icon = canvas.toDataURL();
+        if (live && (isTag || isAgent)) {
+          if (isAgent) {
+            const iconState = agentIconPicker?.getState() ?? { preset: null, uploaded: null };
+            let targetId = createdAgentId;
+            try {
+              if (!targetId) {
+                const body = iconState.preset ? { name, iconPreset: iconState.preset } : { name };
+                const created = await liveBoard.api("agents", "POST", body);
+                targetId = created.id;
+                createdAgentId = targetId;
+              } else {
+                await liveBoard.api("agents/" + targetId, "PATCH", { iconPreset: iconState.preset });
+              }
+              if (iconState.uploaded) {
+                await uploadAgentIcon(targetId, iconState.uploaded);
+              }
+            } catch (error) {
+              if (createdAgentId) await liveBoard.sync(true);
+              return error.message || "操作を完了できませんでした。もう一度お試しください。";
             }
-            if (project) body.instructionsVersion = project.instructionsVersion ?? 0;
-            body.defaults = {icon, agentId:data.get("defaultAgent") || null,
-              instructions:data.get("instructions")};
+            await liveBoard.sync(true);
+            openBoardLink("#mcp/" + targetId);
+            return;
           }
-          const path = isTag
-            ? "projects" + (project ? "/" + project.id : "")
-            : "agents";
-          const result = await liveBoard.api(
-            path,
-            isTag && project ? "PATCH" : "POST",
-            body,
-          );
+          const body = { name, color: data.get("color") || data.get("customColor") };
+          let icon = data.has("removeIcon") ? null : defaults?.icon ?? null;
+          const file = data.get("icon");
+          if (file?.size) {
+            if (file.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(file.type))
+              return "8MB以下のPNG、JPEG、WebPを選んでください。";
+            const bitmap = await createImageBitmap(file);
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 64;
+            const side = Math.min(bitmap.width, bitmap.height);
+            canvas.getContext("2d").drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side, 0, 0, 64, 64);
+            bitmap.close();
+            icon = canvas.toDataURL();
+          }
+          if (project) body.instructionsVersion = project.instructionsVersion ?? 0;
+          body.defaults = {icon, agentId:data.get("defaultAgent") || null,
+            instructions:data.get("instructions")};
+          const path = "projects" + (project ? "/" + project.id : "");
+          await liveBoard.api(path, project ? "PATCH" : "POST", body);
           await liveBoard.sync(true);
-          if (isTag) show("projects");
-          else openBoardLink("#mcp/" + result.id);
+          show("projects");
           return;
         }
         if (isTag) {
@@ -790,7 +1074,7 @@ const preferences = (() => {
           if (project) Object.assign(project, attrs);
           else projects.push({ ...attrs, ids: [] });
           show("projects");
-        } else if (action === "agent") {
+        } else if (isAgent) {
           agents.push({ name, a: 0, last: "未接続", active: false });
           show("agents");
           location.hash = "mcp/" + (agents.length - 1);
@@ -804,6 +1088,18 @@ const preferences = (() => {
       },
       { focusName: !reviewFirst },
     );
+    const nameInput = editor.querySelector('input[name="name"]');
+    if (nameInput) {
+      nameInput.value = action === "name" ? demoName : project?.name || "";
+    }
+    if (isAgent && live) {
+      agentIconPicker = bindAgentIconPicker(editor, {
+        getName: () => nameInput?.value || "",
+        paletteIndex: agents.length + 1,
+        initialPreset: "",
+      });
+      nameInput?.addEventListener("input", () => agentIconPicker.syncPreview());
+    }
     if (isTag) {
       const picker = editor.querySelector("[name=customColor]");
       const mark = picker.nextElementSibling;
@@ -837,8 +1133,6 @@ const preferences = (() => {
         };
       }
     }
-    editor.querySelector("input").value =
-      action === "name" ? demoName : project?.name || "";
   }
   document.addEventListener("change", async (e) => {
     const input = e.target;
@@ -1253,6 +1547,7 @@ const preferences = (() => {
     const { action, index } = button.dataset;
     if (action === "close") editor.close();
     if (live && action === "share-project") openProjectSharing(button.dataset.projectId);
+    if (live && action === "agent-icon") editAgentIcon(button);
     if (live && action === "delete-agent") confirmDeleteAgent(button);
     if (["agent", "project", "key", "name"].includes(action))
       edit(action, Number(index));

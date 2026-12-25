@@ -363,6 +363,8 @@ const [
     "public/live/settings-landing.js",
     "public/live/integrations.js",
     "public/live/instructions.js",
+    "public/live/share-target.js",
+    "public/live/clipboard-chip.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",

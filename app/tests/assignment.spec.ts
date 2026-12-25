@@ -153,7 +153,8 @@ test("「担当を選ぶ」の「自分」は設定済みプロフィールア�
   await expect(ownerImg).toHaveCSS("object-fit", "cover");
   const aiChoice = picker.locator(".assignment-choice", { hasText: "Codex" });
   await expect(aiChoice.locator(".assignment-avatar img")).toHaveCount(0);
-  await expect(aiChoice.locator(".assignment-avatar .agent")).toHaveText("C");
+  await expect(aiChoice.locator(".assignment-avatar .agent")).toHaveAttribute("data-agent-icon", "codex");
+  await expect(aiChoice.locator(".assignment-avatar .agent svg")).toBeVisible();
   if (process.env.TAKA_EVIDENCE_DIR) {
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/assignment-owner-desktop-1280.png` });
   }

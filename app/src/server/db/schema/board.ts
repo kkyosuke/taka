@@ -7,6 +7,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { agentIconPresetIds } from "../../../shared/agent-icons.ts";
 import { user } from "./auth.ts";
 
 export const board = sqliteTable("board", {
@@ -62,10 +63,33 @@ export const agent = sqliteTable(
     manageProjects: integer("manage_projects", { mode: "boolean" })
       .notNull()
       .default(false),
+    iconPreset: text("icon_preset", { enum: agentIconPresetIds }),
   },
   (t) => [
     uniqueIndex("agent_board_id_uidx").on(t.boardId, t.id),
     check("agent_name", sql`length(trim(${t.name})) > 0`),
+    check(
+      "agent_icon_preset",
+      sql`${t.iconPreset} IS NULL OR ${t.iconPreset} IN ('claude','codex','chatgpt','gemini','grok','copilot','cursor','deepseek','perplexity','antigravity','bot','initial')`,
+    ),
+  ],
+);
+
+// Uploaded custom agent icons live outside the agent row so board snapshots only carry a revision UUID.
+export const agentIcon = sqliteTable(
+  "agent_icon",
+  {
+    agentId: text("agent_id")
+      .primaryKey()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    revision: text("revision").notNull(),
+    media: text("media", { enum: ["image/jpeg", "image/png"] }).notNull(),
+    data: text("data").notNull(),
+  },
+  (t) => [
+    check("agent_icon_media", sql`${t.media} IN ('image/jpeg','image/png')`),
+    check("agent_icon_size", sql`length(${t.data}) BETWEEN 1 AND 65536`),
   ],
 );
 

@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, exists, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
-import { agent, agentCredential, board, project } from "../db/schema/board.ts";
+import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
+import { isAgentIconPreset, type AgentIconPresetId } from "../../shared/agent-icons.ts";
 import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { saveProject } from "./projects.ts";
 import { activeAgentCountSql, boardPlanLimitSql } from "../plans/service.ts";
@@ -240,11 +241,12 @@ async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id
   // unstarted reservation cannot change this guard inside the atomic batch.
   const eligible = and(target, notExists(work));
   const canDelete = exists(db.select({ id: agent.id }).from(agent).where(eligible));
-  const [, , , , [deleted]] = await db.batch([
+  const [, , , , , [deleted]] = await db.batch([
     db.update(agentCredential).set({ revokedAt: now }).where(and(
       eq(agentCredential.agentId, id), isNull(agentCredential.revokedAt), canDelete,
     )),
     db.delete(mcpGrant).where(and(eq(mcpGrant.agentId, id), canDelete)),
+    db.delete(agentIcon).where(and(eq(agentIcon.agentId, id), canDelete)),
     db.update(task).set({
       assignedAgentId: null, intakeRoutingReason: null, hayateUntil: null,
       assignmentVersion: sql`${task.assignmentVersion} + 1`,
@@ -283,8 +285,14 @@ export async function manage(
   const now = new Date();
   if (resource === "agents") {
     if (!id && method === "POST") {
-      fields(input, "name");
+      fields(input, "name", "iconPreset");
       const name = value(input.name, 48);
+      const iconPreset: AgentIconPresetId | null =
+        input.iconPreset === undefined || input.iconPreset === null
+          ? null
+          : isAgentIconPreset(input.iconPreset)
+            ? input.iconPreset
+            : bad();
       const [created] = await db
         .insert(agent)
         .select(
@@ -299,6 +307,7 @@ export async function manage(
               manageInstructions: sql<boolean>`0`.as("manage_instructions"),
               routeIntake: sql<boolean>`0`.as("route_intake"),
               manageProjects: sql<boolean>`0`.as("manage_projects"),
+              iconPreset: sql<AgentIconPresetId | null>`${iconPreset}`.as("icon_preset"),
             })
             .from(board)
             .where(
@@ -321,25 +330,41 @@ export async function manage(
       return deleteAgent(db, boardId, actor.userId, id);
     }
     if (path.length === 2 && method === "PATCH") {
-      fields(input, "manageProjects", "manageInstructions", "routeIntake");
-      const changes: { manageProjects?: boolean; manageInstructions?: boolean; routeIntake?: boolean } = {};
+      fields(input, "manageProjects", "manageInstructions", "routeIntake", "iconPreset");
+      const changes: {
+        manageProjects?: boolean;
+        manageInstructions?: boolean;
+        routeIntake?: boolean;
+        iconPreset?: AgentIconPresetId | null;
+      } = {};
       for (const key of ["manageProjects", "manageInstructions", "routeIntake"] as const) {
         if (!Object.hasOwn(input, key)) continue;
         const enabled = input[key];
         if (typeof enabled !== "boolean") bad();
         changes[key] = enabled;
       }
+      if (Object.hasOwn(input, "iconPreset")) {
+        const preset = input.iconPreset;
+        if (preset !== null && !isAgentIconPreset(preset)) bad();
+        changes.iconPreset = preset;
+      }
       if (!Object.keys(changes).length) bad();
       const [updated] = await db
         .update(agent)
         .set(changes)
         .where(activeAgentOnBoard(boardId, id))
-        .returning({ manageProjects: agent.manageProjects, manageInstructions: agent.manageInstructions, routeIntake: agent.routeIntake });
+        .returning({
+          manageProjects: agent.manageProjects,
+          manageInstructions: agent.manageInstructions,
+          routeIntake: agent.routeIntake,
+          iconPreset: agent.iconPreset,
+        });
       if (!updated) missing();
       return {
         ...("manageProjects" in changes ? { manageProjects: updated.manageProjects } : {}),
         ...("manageInstructions" in changes ? { manageInstructions: updated.manageInstructions } : {}),
         ...("routeIntake" in changes ? { routeIntake: updated.routeIntake } : {}),
+        ...("iconPreset" in changes ? { iconPreset: updated.iconPreset } : {}),
       };
     }
     if (
