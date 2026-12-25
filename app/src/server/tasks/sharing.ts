@@ -21,6 +21,7 @@ import {
   projectMember,
   projectMemberPreference,
 } from "../db/schema/sharing.ts";
+import { task } from "../db/schema/task.ts";
 import type { Mail } from "../notifications/delivery.ts";
 import { DAY } from "../schedules/clock.ts";
 import { projectAccessExistsSql, projectManageGuardSql, resolveProjectAccess } from "./access.ts";
@@ -1034,6 +1035,40 @@ export async function acceptInviteToken(
   };
 }
 
+function unassignInactiveMemberTasks(
+  db: TaskDatabase,
+  boardId: string,
+  projectId: string,
+  targetUserId: string,
+) {
+  return db
+    .update(task)
+    .set({
+      assignedToOwner: false,
+      assignedUserId: null,
+      assignedAgentId: null,
+      assignmentVersion: sql`${task.assignmentVersion} + 1`,
+    })
+    .where(
+      and(
+        eq(task.boardId, boardId),
+        eq(task.projectId, projectId),
+        eq(task.assignedToOwner, true),
+        eq(task.assignedUserId, targetUserId),
+        isNull(task.cancelledAt),
+        isNull(task.ownerCompletedAt),
+        sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM project_member pm
+          WHERE pm.project_id = ${projectId}
+            AND pm.board_id = ${boardId}
+            AND pm.user_id = ${targetUserId}
+            AND pm.role IN ('admin', 'editor')
+        )`,
+      ),
+    );
+}
+
 export async function updateMemberRole(
   db: TaskDatabase,
   actor: Actor,
@@ -1091,6 +1126,7 @@ export async function updateMemberRole(
                 sql`changes() = 1`,
               ),
             ),
+          unassignInactiveMemberTasks(db, access.boardId, access.projectId, targetUserId),
         ]
       : []),
   ]);
@@ -1144,6 +1180,7 @@ export async function removeMember(
           sql`changes() = 1`,
         ),
       ),
+    unassignInactiveMemberTasks(db, access.boardId, access.projectId, targetUserId),
   ]);
 
   if (!removed) missing();
@@ -1181,6 +1218,7 @@ export async function leaveProject(
           eq(projectMemberPreference.userId, actor.userId),
         ),
       ),
+    unassignInactiveMemberTasks(db, access.boardId, access.projectId, actor.userId),
   ]);
 
   if (!left) missing();

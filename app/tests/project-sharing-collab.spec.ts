@@ -487,12 +487,12 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     await expect(reqDialog).toBeVisible();
     await chooseOption(reqDialog.getByRole("combobox", { name: /プロジェクト/ }), sharedProj.id);
 
-    // Assignee combobox must show only Owner A's agent (no "個人エージェント", no "自分")
+    // Assignee combobox must show Owner A's agent and shared project editable members, but NOT B's personal AI agent
     const assigneeCombo = reqDialog.getByRole("combobox", { name: /担当/ });
     await assigneeCombo.click();
     await expect(pageB.getByRole("option", { name: "相棒Codex" })).toBeVisible();
     await expect(pageB.getByRole("option", { name: "個人エージェント" })).toHaveCount(0);
-    await expect(pageB.getByRole("option", { name: "自分" })).toHaveCount(0);
+    await expect(pageB.getByRole("option", { name: /自分/ })).toBeVisible();
     await pageB.getByRole("option", { name: "相棒Codex" }).click();
     await expect(assigneeCombo).toHaveAttribute("data-value", agentA.id);
 
@@ -518,7 +518,7 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     await expect(assignDialog).toBeVisible();
     await expect(assignDialog).toContainText("相棒Codex");
     await expect(assignDialog).not.toContainText("個人エージェント");
-    await expect(assignDialog).not.toContainText("自分");
+    await expect(assignDialog).toContainText("自分");
     await assignDialog.getByLabel("相棒Codex").check();
     await assignDialog.getByRole("button", { name: "保存" }).click();
     await expect(assignDialog).toBeHidden();

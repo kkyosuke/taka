@@ -274,6 +274,8 @@ window.takaBoard = (() => {
   let progress = new Map();
   let agentIndexById = new Map();
   let agentById = new Map();
+  let memberIndexById = new Map();
+  let memberMetaByIndex = new Map();
   function apply(snapshot) {
     const boardChanged = data && data.boardId !== snapshot.boardId;
     if (boardChanged) {
@@ -319,6 +321,60 @@ window.takaBoard = (() => {
     agentById = agentsMap;
     ownerIndex = names.push("自分") - 1;
     colors.push("#0c7c66");
+    const memberIndexes = new Map();
+    const memberMeta = new Map();
+    const memberPalette = ["#2563eb", "#7c3aed", "#b45309", "#0f766e", "#be123c"];
+    const ensureMemberIndex = (key, rawName) => {
+      if (!key) return ownerIndex;
+      const existing = memberIndexes.get(key);
+      if (existing !== undefined) return existing;
+      const label = rawName || "メンバー";
+      const idx = names.push(escapeHtml(label)) - 1;
+      colors.push(memberPalette[memberIndexes.size % memberPalette.length]);
+      memberIndexes.set(key, idx);
+      memberMeta.set(idx, { key, name: label });
+      return idx;
+    };
+    const projectOwnerIdOf = (pid) =>
+      projectById.get(pid)?.members?.find((m) => m.role === "owner")?.userId || null;
+    for (const proj of projects) {
+      for (const m of proj.members || []) {
+        if (!m.isSelf) ensureMemberIndex(m.userId, m.name);
+      }
+    }
+    const humanAssigneeIndex = (assignedToMe, assignedUserId, projId, assignedUserName) => {
+      if (assignedToMe) return ownerIndex;
+      if (assignedUserId) return ensureMemberIndex(assignedUserId, assignedUserName || "メンバー");
+      const ownerUid = projId ? projectOwnerIdOf(projId) : null;
+      if (ownerUid) {
+        return ensureMemberIndex(
+          ownerUid,
+          assignedUserName || projectById.get(projId)?.ownerName || "所有者",
+        );
+      }
+      return ensureMemberIndex(
+        `shared-owner:${projId || ""}`,
+        assignedUserName || projectById.get(projId)?.ownerName || "所有者",
+      );
+    };
+    const filterMemberMap = new Map();
+    for (const t of tasks) {
+      if (!t.assignedToOwner || t.assignedToMe) continue;
+      if (t.assignedUserId) {
+        const label = t.assignedUserName || "メンバー";
+        ensureMemberIndex(t.assignedUserId, label);
+        if (!filterMemberMap.has(t.assignedUserId)) filterMemberMap.set(t.assignedUserId, label);
+      } else {
+        const ownerUid = t.projectId ? projectOwnerIdOf(t.projectId) : null;
+        if (ownerUid && !filterMemberMap.has(ownerUid)) {
+          const label = t.assignedUserName || projectById.get(t.projectId)?.ownerName || "所有者";
+          ensureMemberIndex(ownerUid, label);
+          filterMemberMap.set(ownerUid, label);
+        }
+      }
+    }
+    memberIndexById = memberIndexes;
+    memberMetaByIndex = memberMeta;
     const editableProjects = projects.filter((p) => p.canEditTasks !== false);
     const sharedAgentIdsInTasks = new Set(
       tasks.flatMap((t) => [t.agentId, t.assignedAgentId]).filter(Boolean),
@@ -329,6 +385,7 @@ window.takaBoard = (() => {
     options($(".search select"), [
       ["", "すべての担当"],
       ["owner", "自分"],
+      ...[...filterMemberMap.entries()].map(([uid, label]) => [`user:${uid}`, label]),
       ...agents.map((a) => [a.id, a.name]),
       ...filterSharedAgents.map((a) => [a.id, `${a.name}（共有）`]),
       ...(tasks.some((t) => t.hayate === "classifying") ? [["hayate", "ハヤテ（分類中）"]] : []),
@@ -398,7 +455,9 @@ window.takaBoard = (() => {
         title: escapeHtml(t.title),
         text: escapeHtml(text),
         messageText: text,
-        a: t.assignedToOwner ? ownerIndex : agentIndexes.get(t.agentId || t.assignedAgentId) || former.get(t.agentId) || 0,
+        a: t.assignedToOwner
+          ? humanAssigneeIndex(t.assignedToMe, t.assignedUserId, t.projectId, t.assignedUserName)
+          : agentIndexes.get(t.agentId || t.assignedAgentId) || former.get(t.agentId) || 0,
         k: taskStatuses.indexOf(t.status),
         labels: planLabels(t, false, data.today),
         childProgress: progressChart(progress.get(t.id), "border"),
@@ -442,7 +501,12 @@ window.takaBoard = (() => {
       plans.push({
         ...schedule,
         creator: schedule.assignedToOwner
-          ? null
+          ? humanAssigneeIndex(
+              schedule.assignedToMe,
+              schedule.assigneeUserId,
+              schedule.projectId,
+              schedule.assigneeUserName,
+            )
           : agentIndexes.get(schedule.assigneeAgentId ?? schedule.createdBy),
         when: scheduleText(schedule),
         today,
@@ -468,10 +532,11 @@ window.takaBoard = (() => {
     const ownerTodos = [];
     for (const row of rows) {
       if (
-        row.raw.sharedProject ||
-        !row.raw.assignedToOwner ||
+        !row.raw.assignedToMe ||
         row.raw.status !== "pending" ||
         row.raw.blockedBy.length ||
+        row.raw.hasPrivateBlocker ||
+        row.raw.canEdit === false ||
         (row.raw.projectId && projectById.get(row.raw.projectId)?.preferences?.showInTodo === false)
       ) continue;
       const scheduledMs = row.raw.scheduledAt ? Date.parse(row.raw.scheduledAt) : NaN;
@@ -1528,7 +1593,7 @@ window.takaBoard = (() => {
     }
   }
   async function completeOwn(form, row, message, deck) {
-    if (sending || !row.raw.assignedToOwner || row.raw.status !== "pending") return;
+    if (sending || !row.raw.assignedToMe || row.raw.status !== "pending") return;
     sending = true;
     generation++;
     loading = false;
@@ -1742,7 +1807,7 @@ window.takaBoard = (() => {
         <div class="plan-summary">${summary}</div>
         <div class="plan-tools">
         ${p.assignedToOwner
-          ? `<div class="plan-agent plan-agent-owner">${avatar(ownerIndex)}<span>新規実行の担当 · 自分</span><small>予定時刻に Todo へ表示</small></div>`
+          ? `<div class="plan-agent plan-agent-owner">${avatar(p.creator || ownerIndex)}<span>新規実行の担当 · ${p.assignedToMe ? "自分" : escapeHtml(p.assigneeUserName || "所有者")}</span><small>${p.assignedToMe ? "予定時刻に Todo へ表示" : "予定時刻に担当メンバーの Todo へ表示"}</small></div>`
           : p.creator
             ? data.agents[p.creator - 1]
               ? `<a class="plan-agent" href="#mcp/${escapeHtml(p.assigneeAgentId ?? p.createdBy)}">${avatar(p.creator)}
@@ -1799,12 +1864,24 @@ window.takaBoard = (() => {
     }
     return data.agents;
   }
+  function availableMembersForProject(projectId) {
+    if (!data || !projectId) return [];
+    const proj = data.projects.find((p) => p.id === projectId);
+    return Array.isArray(proj?.members) ? proj.members : [];
+  }
+  function projectOwnerIdFor(projectId) {
+    if (!data || !projectId) return null;
+    const proj = data.projects.find((p) => p.id === projectId);
+    return proj?.members?.find((m) => m.role === "owner")?.userId || null;
+  }
   function assignmentButton(row) {
     if (row.raw.canEdit === false) return "";
     const label = row.raw.hayate === "classifying"
       ? "ハヤテ · 担当を選ぶ"
       : row.raw.assignedToOwner
-        ? (row.raw.sharedProject ? "担当予定: 所有者" : "担当予定: 自分")
+        ? (row.raw.assignedToMe
+            ? "担当予定: 自分"
+            : `担当予定: ${row.raw.assignedUserName || "所有者"}`)
         : row.raw.assignedAgentName
           ? `担当予定: ${row.raw.assignedAgentName}`
           : "担当未定 · 担当をつける";
@@ -1823,11 +1900,13 @@ window.takaBoard = (() => {
     if (row?.raw.status !== "pending" || row.raw.canEdit === false) return;
     const isSharedTask = Boolean(row.raw.sharedProject);
     const boardAgents = availableAgentsForProject(row.raw.projectId);
+    const projectMembers = availableMembersForProject(row.raw.projectId);
+    const projectOwnerId = projectOwnerIdFor(row.raw.projectId);
     const box = document.createElement("dialog");
     box.className = "assignment-dialog";
     box.setAttribute("aria-labelledby", "assignment-title");
     box.innerHTML = `<form><h2 id="assignment-title">担当を選ぶ</h2>
-      <p>${row.title}</p><p>${isSharedTask ? "この共有プロジェクトの AI を選ぶと引き受けるまで未着手のままです。" : "AI を選ぶと引き受けるまで未着手のままです。「自分」を選ぶと Todo や詳細から完了できます。"}</p>
+      <p>${row.title}</p><p>AI を選ぶと引き受けるまで未着手のままです。人を選ぶと担当メンバーの Todo や詳細から完了できます。</p>
       <fieldset class="assignment-choices"><legend>担当予定</legend><div class="assignment-options"></div></fieldset>
       <p role="alert" hidden></p>
       <div class="assignment-actions"><button type="button" data-dismiss>キャンセル</button><button type="submit">保存</button></div></form>`;
@@ -1838,7 +1917,15 @@ window.takaBoard = (() => {
     const cancel = box.querySelector("[data-dismiss]");
     const save = box.querySelector('[type="submit"]');
     const surface = button.closest("#board, #list, #w02");
-    const current = row.raw.assignedToOwner ? "__owner__" : (row.raw.assignedAgentId || "");
+    const current = row.raw.assignedToOwner
+      ? (!isSharedTask && row.raw.assignedToMe
+          ? "__owner__"
+          : row.raw.assignedUserId
+            ? "__user__:" + row.raw.assignedUserId
+            : isSharedTask && projectOwnerId
+              ? "__user__:" + projectOwnerId
+              : "__owner__")
+      : (row.raw.assignedAgentId || "");
     const ownerUnavailable = Boolean(
       !row.raw.assignedToOwner && (
         row.raw.parentId ||
@@ -1847,7 +1934,9 @@ window.takaBoard = (() => {
         data.schedules.some((s) => s.enabled && s.workflow?.depends_on?.includes(row.id))
       ),
     );
+    const addedIds = new Set();
     const addChoice = (id, name, index, unavailable = false) => {
+      addedIds.add(id);
       const expected = current === id;
       const choice = document.createElement("label");
       choice.className = "assignment-choice";
@@ -1863,8 +1952,9 @@ window.takaBoard = (() => {
       badge.setAttribute("aria-hidden", "true");
       if (index) {
         badge.innerHTML = avatar(index);
-        if (!isSharedTask) {
-          if (id === "__owner__") attachOwnerProfileIcon(badge.firstElementChild);
+        if (id === "__owner__") attachOwnerProfileIcon(badge.firstElementChild);
+        else if (id === "__user__:" + data?.currentUserId) {
+          attachOwnerProfileIcon(badge.firstElementChild);
         }
       } else {
         badge.textContent = "—";
@@ -1881,11 +1971,31 @@ window.takaBoard = (() => {
     }
     if (!isSharedTask) {
       addChoice("__owner__", ownerUnavailable ? "自分（親子・依存タスクあり）" : "自分", ownerIndex, ownerUnavailable);
-    } else if (current === "__owner__") {
-      addChoice("__owner__", "プロジェクト所有者", ownerIndex, true);
+      for (const m of projectMembers) {
+        if (m.isSelf) continue;
+        addChoice(
+          "__user__:" + m.userId,
+          ownerUnavailable ? `${m.name}（親子・依存タスクあり）` : m.name,
+          memberIndexById.get(m.userId) ?? 0,
+          ownerUnavailable,
+        );
+      }
+    } else {
+      for (const m of projectMembers) {
+        const baseLabel = m.isSelf ? `自分（${m.name}）` : m.name;
+        addChoice(
+          "__user__:" + m.userId,
+          ownerUnavailable ? `${baseLabel}（親子・依存タスクあり）` : baseLabel,
+          m.isSelf ? ownerIndex : (memberIndexById.get(m.userId) ?? 0),
+          ownerUnavailable,
+        );
+      }
     }
-    if (current && current !== "__owner__" && !boardAgents.some((agent) => agent.id === current)) {
-      addChoice(current, `${row.raw.assignedAgentName || "担当予定"}（利用停止）`, 0, true);
+    if (current && !addedIds.has(current)) {
+      const label = row.raw.assignedToOwner
+        ? `${row.raw.assignedUserName || "プロジェクト所有者"}（変更不可）`
+        : `${row.raw.assignedAgentName || "担当予定"}（利用停止）`;
+      addChoice(current, label, row.raw.assignedToOwner ? (row.a || ownerIndex) : 0, true);
     }
     cancel.onclick = () => box.close();
     box.addEventListener("close", () => {
@@ -1904,14 +2014,22 @@ window.takaBoard = (() => {
         await api(row.id + "/assignment", "PATCH", target === "__owner__"
           ? {
               assignedToOwner: true,
+              assignedUserId: null,
               agentId: null,
               assignmentVersion: row.raw.assignmentVersion,
             }
-          : {
-              assignedToOwner: false,
-              agentId: target || null,
-              assignmentVersion: row.raw.assignmentVersion,
-            });
+          : target.startsWith("__user__:")
+            ? {
+                assignedToOwner: true,
+                assignedUserId: target.slice(9),
+                agentId: null,
+                assignmentVersion: row.raw.assignmentVersion,
+              }
+            : {
+                assignedToOwner: false,
+                agentId: target || null,
+                assignmentVersion: row.raw.assignmentVersion,
+              });
         await syncAfterSave();
         box.close();
       } catch (error) {
@@ -1986,6 +2104,9 @@ window.takaBoard = (() => {
     searchConversation,
     progress: id => progress.get(id),
     availableAgents: availableAgentsForProject,
+    availableMembers: availableMembersForProject,
+    projectOwnerId: projectOwnerIdFor,
+    currentUserId: () => data?.currentUserId,
     snoozed: () => data?.snoozed ?? [],
     boardId: () => data?.boardId,
     geminiBoardId: () => data?.geminiBoardId,
@@ -2042,7 +2163,14 @@ window.takaBoard = (() => {
       editRequest(data.projects.filter((p) => p.canEditTasks !== false), task, parentId);
     },
     assigneeAvatar(id) {
-      if (id === "__owner__" || id === "owner") return ownerIndex > 0 ? this.avatar(ownerIndex) : "";
+      if (id === "__owner__" || id === "owner" || (data?.currentUserId && id === "__user__:" + data.currentUserId)) {
+        return ownerIndex > 0 ? this.avatar(ownerIndex) : "";
+      }
+      if (typeof id === "string" && (id.startsWith("__user__:") || id.startsWith("user:"))) {
+        const uid = id.startsWith("__user__:") ? id.slice(9) : id.slice(5);
+        const idx = memberIndexById.get(uid);
+        return idx ? this.avatar(idx) : "";
+      }
       if (id === "hayate") return '<img class="agent" src="/brand/mascot.svg" alt="">';
       const ownIndex = data?.agents.findIndex(agent => agent.id === id) ?? -1;
       if (ownIndex >= 0) return this.avatar(ownIndex + 1);
@@ -2053,9 +2181,14 @@ window.takaBoard = (() => {
       return sharedIndex >= 0 ? this.avatar(data.agents.length + sharedIndex + 1) : "";
     },
     assigneeIconKey(id) {
-      if (id === "__owner__" || id === "owner") {
+      if (id === "__owner__" || id === "owner" || (data?.currentUserId && id === "__user__:" + data.currentUserId)) {
         const rev = document.body?.dataset.profileIcon || "";
         return "owner:" + rev;
+      }
+      if (typeof id === "string" && (id.startsWith("__user__:") || id.startsWith("user:"))) {
+        const uid = id.startsWith("__user__:") ? id.slice(9) : id.slice(5);
+        const idx = memberIndexById.get(uid);
+        return idx ? `member:${uid}:${names[idx]}` : "";
       }
       if (id === "hayate") return "hayate";
       const agent = data?.agents.find(a => a.id === id);
@@ -2074,6 +2207,12 @@ window.takaBoard = (() => {
           ? `<img class="agent-icon-img" src="/api/account/profile-icon?v=${encodeURIComponent(rev)}" alt="">`
           : "";
         return `<i class="agent" style="background:${colors[index] || "#0c7c66"}" data-agent-icon="owner" aria-hidden="true">自${img}</i>`;
+      }
+      const member = memberMetaByIndex.get(index);
+      if (member) {
+        const bg = colors[index] || "#2563eb";
+        const ch = escapeHtml(icons ? icons.initial(member.name) : Array.from(member.name)[0].toUpperCase());
+        return `<i class="agent" style="background:${bg}" data-agent-icon="member" aria-hidden="true">${ch}</i>`;
       }
       const ownAgent = data?.agents[index - 1];
       const uniqueShared = !ownAgent && index > 0 && index < ownerIndex
@@ -2114,6 +2253,10 @@ window.takaBoard = (() => {
     },
     initial(index) {
       if (index === ownerIndex) return "自";
+      const member = memberMetaByIndex.get(index);
+      if (member) {
+        return escapeHtml(window.takaAgentIcons ? window.takaAgentIcons.initial(member.name) : Array.from(member.name)[0].toUpperCase());
+      }
       const allAgents = [...(data?.agents || []), ...(data?.sharedAgents || [])];
       const name = allAgents[index - 1]?.name;
       if (!name) return "–";

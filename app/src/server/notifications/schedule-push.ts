@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, gt, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { board } from "../db/schema/board.ts";
 import { pushSubscription as sub, schedulePush as queue, userRestriction } from "../db/schema/operations.ts";
@@ -25,6 +25,7 @@ export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: strin
     boardId: task.boardId, userId: board.ownerId,
     projectId: task.projectId,
     assignedToOwner: task.assignedToOwner,
+    assignedUserId: task.assignedUserId,
   })
     .from(task)
     .innerJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
@@ -47,6 +48,7 @@ function occurrences(db: TaskDatabase, now: number, taskId?: string) {
     .from(slot)
     .innerJoin(sub, eq(sub.userId, slot.userId))
     .where(and(
+      or(eq(slot.assignedToOwner, false), isNull(slot.assignedUserId)),
       lte(sub.registeredAt, slot.dueAt),
       channelEnabled(db, slot.userId, "push", "schedule_overdue", slot.dueAt),
       projectChannelEnabled(db, slot.userId, slot.projectId, "push", slot.dueAt),

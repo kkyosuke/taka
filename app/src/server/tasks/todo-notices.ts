@@ -13,6 +13,7 @@ import {
   hydrateSharedProjects,
   listUserSharedProjectsQuery,
   resolveTaskAccess,
+  resolveUserDisplayNames,
   type SharedProjectAccess,
 } from "./access.ts";
 import type { Actor } from "./identity.ts";
@@ -61,6 +62,7 @@ export function todoNoticeQueries(
     taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
     scheduledAt: task.scheduledAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
     assignedToOwner: task.assignedToOwner,
+    assignedUserId: task.assignedUserId,
     activeReservation: sql<string | null>`${reservation.id}`.as("active_reservation"),
     assignee: reservation.name,
     hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`.as("has_agent"),
@@ -179,6 +181,7 @@ export function sharedTodoNoticeQueries(
           intake: task.intake,
           assignedAgentId: task.assignedAgentId,
           assignedToOwner: task.assignedToOwner,
+          assignedUserId: task.assignedUserId,
           activeReservation: sql<string | null>`${reservation.id}`.as("active_reservation"),
           assignee: reservation.name,
           hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`.as("has_agent"),
@@ -265,14 +268,24 @@ export function formatTodoNotices(
   proposals: LearningNoticeRow[],
   now: Date,
   actorBoardId?: string,
+  currentUserId?: string,
+  userNames?: ReadonlyMap<string, string>,
 ) {
   return [
     ...stalls.flatMap(({ eventId, at, ...item }) => eventId && at ? [{
       ...item, eventId, kind: "stalled" as const, at,
     }] : []),
-    ...releases.map(({ boardId, taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, assignee, candidate }) => ({
+    ...releases.map(({ boardId, taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, assignedToOwner, assignedUserId, activeReservation, hasAgent, assignee, candidate }) => ({
       taskId, eventId, title, at, kind: "dependency" as const,
-      assignee: assignedToOwner ? (actorBoardId && boardId !== actorBoardId ? "所有者" : "自分") : assignee,
+      assignee: assignedToOwner
+        ? assignedUserId
+          ? currentUserId && assignedUserId === currentUserId
+            ? "自分"
+            : (userNames?.get(assignedUserId) ?? "メンバー")
+          : actorBoardId && boardId !== actorBoardId
+            ? "所有者"
+            : "自分"
+        : assignee,
       eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, candidate }, now),
     })),
     ...proposals.map((item) => {
@@ -311,7 +324,8 @@ export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date)
   ]);
   const shared = hydrateSharedProjects(sharedRows);
   if (!shared.length) {
-    return formatTodoNotices(stalls, releases, proposals, now, actor.boardId);
+    const names = await resolveUserDisplayNames(db, releases.map((r) => r.assignedUserId));
+    return formatTodoNotices(stalls, releases, proposals, now, actor.boardId, actor.userId, names);
   }
   const extra = sharedTodoNoticeQueries(db, actor.userId, shared, now);
   const [extraStalls, extraReleases, extraProposals] = await Promise.all([
@@ -319,12 +333,16 @@ export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date)
     extra.dependencies ?? Promise.resolve([]),
     extra.learning ?? Promise.resolve([]),
   ]);
+  const allReleases = [...releases, ...extraReleases];
+  const names = await resolveUserDisplayNames(db, allReleases.map((r) => r.assignedUserId));
   return formatTodoNotices(
     [...stalls, ...extraStalls],
-    [...releases, ...extraReleases],
+    allReleases,
     [...proposals, ...extraProposals],
     now,
     actor.boardId,
+    actor.userId,
+    names,
   );
 }
 

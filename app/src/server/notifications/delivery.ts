@@ -9,6 +9,7 @@ import {
   isNull,
   lte,
   ne,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -73,6 +74,7 @@ async function enqueueOverdue(db: TaskDatabase, now: number) {
     .leftJoin(scheduleEmail, eq(scheduleEmail.taskId, slot.taskId))
     .where(and(
       isNull(scheduleEmail.taskId),
+      or(eq(slot.assignedToOwner, false), isNull(slot.assignedUserId)),
       channelEnabled(db, slot.userId, "email", "schedule_overdue", slot.dueAt),
       projectChannelEnabled(db, slot.userId, slot.projectId, "email", slot.dueAt),
     ))
@@ -149,6 +151,7 @@ async function message(
       .innerJoin(user, eq(user.id, slot.userId))
       .where(and(
         eq(slot.userId, userId), verified,
+        or(eq(slot.assignedToOwner, false), isNull(slot.assignedUserId)),
         channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt),
         projectChannelEnabled(db, userId, slot.projectId, "email", job.dueAt),
       ));
@@ -400,7 +403,13 @@ function unseenMemberOverdueEmail(db: TaskDatabase, now: number) {
     .where(
       and(
         isNull(memberNotificationDelivery.id),
-        eq(slot.assignedToOwner, false),
+        or(
+          eq(slot.assignedToOwner, false),
+          and(
+            eq(slot.assignedUserId, projectMember.userId),
+            inArray(projectMember.role, ["admin", "editor"]),
+          ),
+        ),
         isNotNull(slot.projectId),
         ne(projectMember.userId, slot.userId),
         isNull(project.archivedAt),
@@ -459,7 +468,10 @@ async function memberMessage(
   if (job.topic === "schedule_overdue") {
     const slot = overdueOccurrences(db, now, job.taskId!);
     const recipients = db
-      .select({ email: user.email })
+      .select({
+        email: user.email,
+        assignedToOwner: sql<boolean>`${slot.assignedToOwner}`.mapWith(Boolean).as("assigned_to_owner"),
+      })
       .from(slot)
       .innerJoin(project, and(eq(project.id, job.projectId), eq(project.boardId, job.boardId)))
       .innerJoin(
@@ -476,7 +488,13 @@ async function memberMessage(
         and(
           eq(slot.boardId, job.boardId),
           eq(slot.projectId, job.projectId),
-          eq(slot.assignedToOwner, false),
+          or(
+            eq(slot.assignedToOwner, false),
+            and(
+              eq(slot.assignedUserId, projectMember.userId),
+              inArray(projectMember.role, ["admin", "editor"]),
+            ),
+          ),
           ne(slot.userId, userId),
           verified,
           isNull(project.archivedAt),
@@ -491,11 +509,14 @@ async function memberMessage(
       recipients,
     ]);
     if (!isAccepted(consentRows) || !recipient) return;
+    const headline = recipient.assignedToOwner
+      ? "予定時刻から1時間以上、自分担当の定期タスクが未完了です"
+      : subjects.schedule_overdue;
     return notice(
       recipient.email,
-      taskBody(job.taskId!, subjects.schedule_overdue),
+      taskBody(job.taskId!, headline),
       exists(recipients),
-      subjects.schedule_overdue,
+      headline,
     );
   }
   const recipients = db

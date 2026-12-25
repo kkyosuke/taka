@@ -30,6 +30,9 @@ function planControls(data) {
 }
 
 const OWNER_ASSIGNEE_VALUE = "__owner__";
+const USER_ASSIGNEE_PREFIX = "__user__:";
+const isHumanScheduleAssignee = (val) =>
+  val === OWNER_ASSIGNEE_VALUE || String(val || "").startsWith(USER_ASSIGNEE_PREFIX);
 
 function editPlan(plan, seedRule) {
   const data = liveBoard.overview();
@@ -46,18 +49,46 @@ function editPlan(plan, seedRule) {
   const options = (items, selected) => items.map(item =>
     `<option value="${escapeHtml(item.id)}" ${selected.includes(item.id)?"selected":""}${item.disabled ? " disabled" : ""}>${escapeHtml(item.name)}</option>`).join("");
   const currentAssignee = plan
-    ? (plan.assignedToOwner ? (lockedShared ? "" : OWNER_ASSIGNEE_VALUE) : (plan.assigneeAgentId ?? plan.createdBy ?? ""))
+    ? plan.assignedToOwner
+      ? !lockedShared && plan.assignedToMe
+        ? OWNER_ASSIGNEE_VALUE
+        : plan.assigneeUserId
+          ? USER_ASSIGNEE_PREFIX + plan.assigneeUserId
+          : lockedShared
+            ? (liveBoard.projectOwnerId?.(plan.projectId)
+                ? USER_ASSIGNEE_PREFIX + liveBoard.projectOwnerId(plan.projectId)
+                : "")
+            : OWNER_ASSIGNEE_VALUE
+      : (plan.assigneeAgentId ?? plan.createdBy ?? "")
     : (data.agents[0]?.id ?? OWNER_ASSIGNEE_VALUE);
   const initialProjectId = plan?.projectId ?? "";
   const buildAssignees = (projId, preferredValue) => {
     const proj = editableProjects.find((p) => p.id === projId) ?? null;
     const boardAgents = liveBoard.availableAgents(proj?.id);
+    const members = liveBoard.availableMembers?.(proj?.id) || [];
     const list = boardAgents.map((a) => ({ id: a.id, name: a.name }));
-    const keepSharedOwner = Boolean(plan?.sharedProject && plan.assignedToOwner && proj?.id === plan.projectId);
     if (!proj?.shared) {
       list.push({ id: OWNER_ASSIGNEE_VALUE, name: "自分" });
-    } else if (keepSharedOwner) {
-      list.unshift({ id: "", name: "プロジェクト所有者（変更しない）" });
+      for (const m of members) {
+        if (!m.isSelf) list.push({ id: USER_ASSIGNEE_PREFIX + m.userId, name: m.name });
+      }
+    } else {
+      for (const m of members) {
+        list.push({
+          id: USER_ASSIGNEE_PREFIX + m.userId,
+          name: m.isSelf ? `自分（${m.name}）` : m.name,
+        });
+      }
+    }
+    const keepUnlistedHuman = Boolean(
+      plan && plan.assignedToOwner && proj?.id === (plan.projectId ?? null) &&
+      currentAssignee && !list.some((a) => a.id === currentAssignee),
+    );
+    if (keepUnlistedHuman) {
+      list.unshift({
+        id: "",
+        name: `${plan.assigneeUserName || (plan.sharedProject ? "プロジェクト所有者" : "元メンバー")}（変更しない）`,
+      });
     }
     const deletedCurrentAgent = Boolean(
       plan && !plan.assignedToOwner && currentAssignee &&
@@ -70,7 +101,7 @@ function editPlan(plan, seedRule) {
     const selected = list.some((a) => a.id === preferredValue)
       ? preferredValue
       : (list[0]?.id ?? "");
-    return { proj, list, selected, allowBlank: keepSharedOwner || deletedCurrentAgent };
+    return { proj, list, selected, allowBlank: keepUnlistedHuman || deletedCurrentAgent };
   };
   const buildAvailableDeps = (projId) => {
     const proj = editableProjects.find((p) => p.id === projId) ?? null;
@@ -140,11 +171,16 @@ function editPlan(plan, seedRule) {
   const stepsBox = form.querySelector(".plan-steps");
   const ownerHint = form.querySelector(".plan-owner-hint");
   function syncAssigneeMode() {
-    const isSharedOwner = Boolean(plan?.sharedProject && plan.assignedToOwner && !f.agentId.value);
-    const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE || isSharedOwner;
-    ownerHint.hidden = f.agentId.value !== OWNER_ASSIGNEE_VALUE;
-    stepsBox.hidden = isOwner;
-    for (const input of form.querySelectorAll("[name=step]")) input.disabled = isOwner;
+    const val = f.agentId.value;
+    const keepHuman = Boolean(plan?.assignedToOwner && !val);
+    const isHuman = isHumanScheduleAssignee(val) || keepHuman;
+    const isSelf = val === OWNER_ASSIGNEE_VALUE || val === USER_ASSIGNEE_PREFIX + liveBoard.currentUserId?.();
+    ownerHint.hidden = !isHuman;
+    ownerHint.textContent = isSelf
+      ? "自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。"
+      : "人担当の定期タスクは予定時刻に担当メンバーの Todo へ表示され、本人が完了できます。";
+    stepsBox.hidden = isHuman;
+    for (const input of form.querySelectorAll("[name=step]")) input.disabled = isHuman;
   }
   f.agentId.addEventListener("change", syncAssigneeMode);
   syncAssigneeMode();
@@ -287,18 +323,22 @@ function editPlan(plan, seedRule) {
       return;
     }
     const selectedProj = editableProjects.find((p) => p.id === f.project.value) ?? null;
-    const keepSharedOwner = Boolean(plan?.sharedProject && plan.assignedToOwner && !f.agentId.value);
-    if (selectedProj?.shared && !f.agentId.value && !keepSharedOwner) {
-      form.querySelector("p[role=alert]").textContent = "この共有プロジェクトには有効な担当 AI がありません。";
+    const keepUnlistedHuman = Boolean(plan?.assignedToOwner && !f.agentId.value);
+    if (selectedProj?.shared && !f.agentId.value && !keepUnlistedHuman) {
+      form.querySelector("p[role=alert]").textContent = "有効な担当を選択してください。";
       return;
     }
     form.querySelector("p[role=alert]").textContent = "";
-    const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE;
+    const val = f.agentId.value;
+    const isOwner = val === OWNER_ASSIGNEE_VALUE;
+    const isMember = val.startsWith(USER_ASSIGNEE_PREFIX);
     const assigneeFields = isOwner
-      ? { assignee: "owner" }
-      : f.agentId.value
-        ? { agentId: f.agentId.value }
-        : {};
+      ? { assignee: "owner", assigneeUserId: null }
+      : isMember
+        ? { assignee: "owner", assigneeUserId: val.slice(USER_ASSIGNEE_PREFIX.length) }
+        : val
+          ? { agentId: val }
+          : {};
     const change = {
       ...timing(),
       ...(plan ? { enabled: f.enabled.value === "yes" } : {}),
@@ -306,7 +346,7 @@ function editPlan(plan, seedRule) {
       title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
-        steps:(isOwner || keepSharedOwner) ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
+        steps:(isOwner || isMember || keepUnlistedHuman) ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
     };
     button.disabled = true;
     try {

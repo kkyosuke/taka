@@ -2,7 +2,11 @@ function waitingReason(t, now = Date.now()) {
   if (t.status === "pending") {
     if (t.blockedBy.length) return [`先行タスク待ち ${t.blockedBy.length}件`, `先行${t.blockedBy.length}件の完了が必要です`];
     if (Date.parse(t.scheduledAt) > now) return ["開始時刻待ち","予定時刻になると着手できます"];
-    if (t.assignedToOwner) return ["自分のタスク", "Todo またはタスク詳細から完了できます"];
+    if (t.assignedToOwner) {
+      if (t.assignedToMe !== false) return ["自分のタスク", "Todo またはタスク詳細から完了できます"];
+      const name = t.assignedUserName || "所有者";
+      return [`${name}のタスク`, `${name}が Todo またはタスク詳細から完了できます`];
+    }
     if (t.hayate === "classifying") return null;
     if (!t.assignedAgentId) return t.hayate === "manual" ? ["担当待ち","担当 AI を指定できます"] : null;
     return ["引き受け待ち","指定した AI の次の巡回をお待ちください"];

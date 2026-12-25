@@ -92,7 +92,7 @@ erDiagram
 | member_notification_delivery | 共有プロジェクトの非所有者メンバー向けメール配信キュー（`question` / `completion` / `schedule_start` / `schedule_overdue`）。`(event_id, user_id)`・`(task_id, user_id)` の部分一意インデックスで重複配信を防止し、既存の所有者向けトリガーと独立して運用 |
 | member_push_delivery | 共有プロジェクトの非所有者メンバー向け Web Push 配信キュー（`question` / `completion` / `schedule_start` / `schedule_overdue`）。`(event_id, endpoint)`・`(task_id, endpoint)` の部分一意インデックスと `signal_at` で 1 端末あたり 1 通知の解決と `user_task_snooze` 連携を実現 |
 
-共有メンバーが実行したタスク作成・返信・作業操作・提案判断では、`task.requested_by_user_id`・`task_event.acted_by_user_id`・`followup_proposal.decided_by_user_id`・`work_change.acted_by_user_id`・`work_proposal.decided_by_user_id` に実行メンバーの `user.id`（削除時は `SET NULL`）を記録する。既存の所有ボード整合性トリガーを維持するため、`user_id` / `owner_id` / `decided_by` はボード所有者 ID を入れつつ、書き込み SQL 内の `EXISTS` ガードで共有プロジェクトの権限・アーカイブ・利用停止を原子的に再検証する。
+共有メンバーが実行したタスク作成・返信・作業操作・提案判断では、`task.requested_by_user_id`・`task_event.acted_by_user_id`・`followup_proposal.decided_by_user_id`・`work_change.acted_by_user_id`・`work_proposal.decided_by_user_id` に実行メンバーの `user.id`（削除時は `SET NULL`）を記録する。既存の所有ボード整合性トリガーを維持するため、`user_id` / `owner_id` / `decided_by` はボード所有者 ID を入れつつ、書き込み SQL 内の `EXISTS` ガードで共有プロジェクトの権限・アーカイブ・利用停止を原子的に再検証する。また、共有メンバー個人への人担当割り当てでは `task.assigned_user_id`・`schedule_revision.assignee_user_id`（削除時は `SET NULL`）に担当メンバーの `user.id` を記録し、`assigned_to_owner = 1` かつ `assigned_user_id IS NULL` をボード所有者担当（後方互換）、`assigned_to_owner = 1` かつ `assigned_user_id = <user_id>` を指定メンバー担当として扱う（`assigned_agent_id` は引き続き `owner:<board_id>` 番兵を共用して AI の誤引き受けを防ぐ）。
 
 Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後はイベント、作業の管理操作、提案への判断のうち最新の時刻を使う。
 

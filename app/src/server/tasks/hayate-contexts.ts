@@ -8,7 +8,12 @@ import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { project } from "../db/schema/board.ts";
 import { taskEvent } from "../db/schema/task.ts";
-import { resolveProjectAccess, resolveTaskAccess, type ProjectAccess } from "./access.ts";
+import {
+  resolveProjectAccess,
+  resolveTaskAccess,
+  resolveUserDisplayNames,
+  type ProjectAccess,
+} from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   formatInstructionRead,
@@ -245,6 +250,10 @@ export async function resolveHayateContexts(
       taskEvents.set(eventRefIndices[i]!, eventResults[i]!);
     }
   }
+  const assignedNames = await resolveUserDisplayNames(
+    db,
+    [...matchedTasks.values()].map(({ task }) => task.assignedUserId),
+  );
 
   const resolved: ResolvedHayateContext[] = [];
   for (let i = 0; i < refs.length; i++) {
@@ -262,9 +271,13 @@ export async function resolveHayateContexts(
         dueOn: match.dueOn ?? null,
         project: match.projectName ?? null,
         agent: match.assignedToOwner
-          ? shared
-            ? "所有者"
-            : "自分"
+          ? match.assignedUserId
+            ? match.assignedToMe
+              ? "自分"
+              : (assignedNames.get(match.assignedUserId) ?? match.assignedUserName ?? "メンバー")
+            : shared
+              ? "所有者"
+              : "自分"
           : (match.agentName ?? match.assignedAgentName ?? null),
         ...(match.description ? { description: match.description.slice(0, 1600) } : {}),
         messages: [...rows].reverse().map(({ kind, body, at }) => ({

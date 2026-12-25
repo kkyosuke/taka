@@ -272,11 +272,12 @@
       <span class="sched-cal-event__badge"></span>`;
     btn.querySelector(".sched-cal-event__time").textContent = item.time || "--:--";
     btn.querySelector(".sched-cal-event__title").textContent = item.title || "定期タスク";
-    btn.querySelector(".sched-cal-event__meta").textContent = item.sharedProject
-      ? "閲覧専用（共有）"
-      : item.assignedToOwner
-        ? "自分担当"
-        : item.agentName || "担当 AI";
+    const assigneeMeta = item.assignedToOwner
+      ? (item.assignedToMe ? "自分担当" : `${item.assignedUserName || "所有者"}担当`)
+      : item.agentName || "担当 AI";
+    btn.querySelector(".sched-cal-event__meta").textContent = item.sharedProject && item.canEdit === false
+      ? `閲覧専用（共有） · ${assigneeMeta}`
+      : assigneeMeta;
     btn.querySelector(".sched-cal-event__badge").textContent = statusLabel(item);
     btn.onclick = () => openItemAction(item);
     return btn;

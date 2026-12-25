@@ -10,6 +10,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { user } from "./auth.ts";
 import { agent, board, project } from "./board.ts";
 
 export const schedule = sqliteTable(
@@ -63,6 +64,9 @@ export const scheduleRevision = sqliteTable(
       .notNull()
       .default("agent"),
     assigneeAgentId: text("assignee_agent_id"),
+    assigneeUserId: text("assignee_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [
     primaryKey({ columns: [t.scheduleId, t.effectiveAt] }),

@@ -82,7 +82,7 @@ function bindDrafts(container) {
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (ownerTodo) {
-        if (!task.raw?.assignedToOwner || task.raw?.status !== "pending") return;
+        if (!task.raw?.assignedToOwner || task.raw?.assignedToMe === false || task.raw?.status !== "pending") return;
         const deck = form.closest(".deck");
         if (deck?.inert) return;
         if (liveBoard) await liveBoard.completeOwn(form, task, field.value.trim(), deck);
@@ -388,10 +388,29 @@ function renderBoard({ historyOnly = false } = {}) {
   const { query: q, agent } = taskFilterBar.read();
   const exactNumber = isTaskNumberQuery(q);
   const historyIds = liveBoard?.searchConversation(exactNumber ? "" : q);
+  const matchesAssignee = (r) => {
+    if (!agent) return true;
+    if (!liveBoard) return names[r.a] === agent;
+    if (r.raw.assignedToOwner) {
+      if (agent === "owner") return r.raw.assignedToMe !== false;
+      if (agent.startsWith("user:")) {
+        const uid = agent.slice(5);
+        if (r.raw.assignedToMe) return false;
+        return (
+          r.raw.assignedUserId === uid ||
+          (!r.raw.assignedUserId && liveBoard.projectOwnerId?.(r.raw.projectId) === uid)
+        );
+      }
+      return false;
+    }
+    return (
+      (r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none")) ===
+      agent
+    );
+  };
   const matches = rows.filter(
     (r) =>
-      (!agent ||
-        (liveBoard ? (r.raw.assignedToOwner ? "owner" : r.raw.agentId || r.raw.assignedAgentId || (r.raw.hayate === "classifying" ? "hayate" : "none")) : names[r.a]) === agent) &&
+      matchesAssignee(r) &&
       (!liveBoard || liveBoard.matches(r)) &&
       (exactNumber ? taskCode(r) === q : historyIds?.has(r.id) || [
         taskCode(r),

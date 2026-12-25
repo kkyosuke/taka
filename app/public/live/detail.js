@@ -112,6 +112,7 @@ async function openTask(row, origin) {
       task.status !== row.raw.status ||
       task.assignmentVersion !== row.raw.assignmentVersion ||
       task.assignedToOwner !== row.raw.assignedToOwner ||
+      task.assignedUserId !== row.raw.assignedUserId ||
       task.ownerCompletedAt !== row.raw.ownerCompletedAt ||
       task.hayate !== row.raw.hayate ||
       task.hayateDecision?.gemini !== row.raw.hayateDecision?.gemini ||
@@ -165,11 +166,11 @@ async function openTask(row, origin) {
       (task.blockedBy.length || task.hasPrivateBlocker) && !cancelled
         ? "先行タスクの完了を待っています。"
         : task.assignedToOwner && task.status === "pending"
-          ? task.sharedProject
-            ? "プロジェクト所有者担当のタスクです。"
-            : (task.scheduledAt && Date.parse(task.scheduledAt) > Date.now()
+          ? task.assignedToMe
+            ? (task.scheduledAt && Date.parse(task.scheduledAt) > Date.now()
                 ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
                 : "自分担当のタスクです。作業が終わったら完了を記録できます。")
+            : `${escapeHtml(task.assignedUserName || "所有者")}担当のタスクです。`
         : task.hayate === "classifying"
           ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
         : task.hayate === "manual"
@@ -180,9 +181,9 @@ async function openTask(row, origin) {
           ? '作業が始まると、ここに進捗が届きます。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     const ownerCompletionEntry = task.assignedToOwner && task.ownerCompletedAt && !cancelled
-      ? `<div class="mine"><b>${task.sharedProject ? "所有者" : "あなた"}　${formatTime(task.ownerCompletedAt)} <span class="review-badge">完了</span></b><div class="task-message">${renderMessage(task.ownerCompletionNote || "完了しました")}</div></div>`
+      ? `<div class="mine"><b>${task.assignedToMe ? "あなた" : escapeHtml(task.assignedUserName || "所有者")}　${formatTime(task.ownerCompletedAt)} <span class="review-badge">完了</span></b><div class="task-message">${renderMessage(task.ownerCompletionNote || "完了しました")}</div></div>`
       : "";
-    const ownerCompleteComposer = !readOnly && !task.sharedProject && task.assignedToOwner && task.status === "pending" && !task.blockedBy.length
+    const ownerCompleteComposer = !readOnly && task.assignedToMe && task.status === "pending" && !task.blockedBy.length && !task.hasPrivateBlocker
       ? `<form class="reply owner-complete-form" data-task="${row.id}" data-owner-todo="true"><textarea aria-label="${row.title}の完了メモ（任意）" placeholder="完了メモ（任意）" rows="2"></textarea><button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span>完了にする</span></button></form>`
       : "";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
