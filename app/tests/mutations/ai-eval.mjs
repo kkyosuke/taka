@@ -1,0 +1,25 @@
+export default {
+  files: {
+    "evaluation": "scripts/ai-eval/run.ts",
+    "grading": "scripts/ai-eval/cases.ts",
+    "model": "src/server/ai-usage.ts",
+    "pricing": "scripts/ai-eval/cost.ts",
+    "report": "scripts/ai-eval/summary.ts",
+    "transport": "scripts/ai-eval/gemini.ts",
+  },
+  cases: [
+    ["evaluation", "table !== \"daily_stat\" && table !== \"board_ai_usage\"", "false"],
+    ["transport", "samples.length >= maxCalls", "samples.length > maxCalls"],
+    ["transport", "body.includes(foreignMarker)", "false"],
+    ["model", "gemini-4-hydrogen", "gemini-flash-lite-latest"],
+    ["model", "thinkingLevel: \"LOW\"", "thinkingLevel: \"HIGH\""],
+    ["pricing", "cache: 0.075", "cache: 0.03"],
+    ["pricing", "usage.input - cached + tool", "usage.input + tool"],
+    ["pricing", "(sample.output + sample.thoughts) * rate.output", "sample.output * rate.output"],
+    ["pricing", "priced < calls", "false"],
+    ["grading", "item.number === n", "true"],
+    ["grading", "reply.description.includes(test.detail ?? test.subject)", "true"],
+    ["grading", "reply.description.includes(test.retain)", "true"],
+    ["report", "sample.cached > 0", "sample.cached >= 0"],
+  ],
+};

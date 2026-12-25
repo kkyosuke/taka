@@ -1,0 +1,25 @@
+export default {
+  files: {
+    "hayateLive": "public/live/hayate-live.js",
+    "liveRelay": "src/server/live/relay.ts",
+    "liveSession": "src/server/live/session.ts",
+  },
+  cases: [
+    ["liveSession", "if (p.exp <= now || p.exp > now + LIVE_SESSION_TICKET_TTL_MS + 5_000) return undefined;", "if (false) return undefined;"],
+    ["liveSession", "if (p.vp !== companion.voice.preset) return undefined;", "if (false) return undefined;"],
+    ["liveSession", "if (input.consent !== true) bad();", "if (false) bad();"],
+    ["liveSession", "if (!liveGatewayAvailable(env) || !secret || secret.length < 16) {", "if (!secret || secret.length < 16) {"],
+    ["liveSession", "if (limit === \"limited\") {", "if (false) {"],
+    ["liveSession", "if (!quota.ok) {", "if (false) {"],
+    ["liveRelay", "if ((request.headers.get(\"upgrade\") ?? \"\").toLowerCase() !== \"websocket\") {", "if (false) {"],
+    ["liveRelay", "if (request.headers.get(\"origin\") !== expectedOrigin) {", "if (false) {"],
+    ["liveRelay", "if (!toolsProfile.allows(call.name)) {", "if (false) {"],
+    ["liveRelay", "if (!setupDone) return;", "if (false) return;"],
+    ["liveRelay", "behavior: \"BLOCKING\" as const,", "behavior: \"NON_BLOCKING\" as const,"],
+    ["liveRelay", "code: \"LIVE_UPSTREAM_REJECTED\",", "code: \"LIVE_UPSTREAM_OK\","],
+    ["liveRelay", "serverSocket.binaryType = \"arraybuffer\";", "serverSocket.binaryType = \"blob\";"],
+    ["liveRelay", "const text = decodeLiveTextFrame(raw, LIVE_CLIENT_MAX_MESSAGE_BYTES);", "const text = decodeLiveTextFrame(raw, LIVE_CLIENT_MAX_MESSAGE_BYTES * 10);"],
+    ["hayateLive", "if (liveAvailable && preferredMode !== \"ptt\") return \"live\";", "if (liveAvailable) return \"live\";"],
+    ["hayateLive", "const sample = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));", "const sample = s0 + (s1 - s0) * frac;"],
+  ],
+};

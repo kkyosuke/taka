@@ -53,7 +53,7 @@ bun run test:e2e
 
 - `node --test tests/db/planning.test.ts` で依存関係、深い階層、競合、停滞判定と再実行を検証する。
 - `bun run test:e2e planning.spec.ts` でスマホからの依頼、AI の着手、PC での中止・再実行と停滞の解消を確認する。
-- `node tests/planning-mutations.mjs` は一時コピーでサービス、DB トリガー、通知の判定を一つずつ変更する。MCP は `bun run --cwd ../mcp test:mutation` で検証する。
+- `node tests/planning-mutations.mjs` は `tests/mutations/*.mjs` を自動検出し、一時コピーでサービス、DB トリガー、通知、UI 契約の判定を一つずつ変更して検証する。新しいミューテーションケースは `tests/mutations/<suite>.mjs` として独立ファイルで追加する（局所実行は `node tests/planning-mutations.mjs --suite <suite>`）。MCP は `bun run --cwd ../mcp test:mutation` で検証する。
 
 ## 通知設定
 
