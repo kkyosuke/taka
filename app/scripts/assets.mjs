@@ -171,6 +171,8 @@ const displaySettings = `<form id="display-settings" hidden>
     <small>左手モードでは送信・スキップの順序は保ちつつ、音声ボタン・Undo・シート操作を左親指側へ寄せます。</small>
     <label class="vibration"><input type="checkbox" name="deskMonitorAuto">横置きで卓上モニターを自動起動する</label>
     <small>スマホを横向きに置いたとき、大きな時計と AI の稼働状況を全画面表示します。</small>
+    <label class="vibration"><input type="checkbox" name="gyroParallax">端末の傾きで空を奥行き表示する</label>
+    <small>スマホを傾けると太陽・月・星・雲が奥行きをもって動きます。動きを減らす設定では停止します。</small>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
 const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
@@ -392,6 +394,7 @@ const [
     "public/live/radio-mode.js",
     "public/live/desk-monitor.js",
     "public/live/outbox.js",
+    "public/live/gyro-parallax.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",

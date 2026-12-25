@@ -2,7 +2,7 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness, deskMonitorAuto} = form.elements;
+  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness, deskMonitorAuto, gyroParallax} = form.elements;
   const weather = form.elements.sky;
   const typePreview = form.querySelector(".text-size-preview");
   // Keep existing string IDs in saved settings; the native range uses numbered stops.
@@ -20,7 +20,7 @@
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
   const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id,
     homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size, handedness:"right",
-    deskMonitorAuto:false};
+    deskMonitorAuto:false, gyroParallax:false};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -31,6 +31,7 @@
     if (textById.has(saved?.textSize)) preferences.textSize = saved.textSize;
     if (typeof saved?.haptics === "boolean") preferences.haptics = saved.haptics;
     if (typeof saved?.deskMonitorAuto === "boolean") preferences.deskMonitorAuto = saved.deskMonitorAuto;
+    if (typeof saved?.gyroParallax === "boolean") preferences.gyroParallax = saved.gyroParallax;
   } catch { /* Private browsing can disable storage. */ }
 
   const mobile = matchMedia("(max-width:800px)");
@@ -217,6 +218,7 @@
     landscape.value = preferences.landscape;
     handedness.value = preferences.handedness;
     deskMonitorAuto.checked = preferences.deskMonitorAuto;
+    gyroParallax.checked = preferences.gyroParallax;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
@@ -231,6 +233,9 @@
   textSize.addEventListener("input", preview);
   landscape.addEventListener("change", () => previewCompanion(0));
   homeIcon.addEventListener("change", () => showHomePreview(character.step(companion.value, 0)));
+  gyroParallax.addEventListener("change", () => {
+    if (gyroParallax.checked) void window.takaGyroParallax?.requestPermission?.();
+  });
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
@@ -239,7 +244,7 @@
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
       companion:character.normalize(companion.value), homeIcon:homeIcon.checked,
       landscape:landscape.value, textSize:pickText().dataset.size, handedness:handedness.value,
-      deskMonitorAuto:deskMonitorAuto.checked,
+      deskMonitorAuto:deskMonitorAuto.checked, gyroParallax:gyroParallax.checked,
     };
     character.choose(preferences.companion, preferences.landscape);
     try {
@@ -250,6 +255,7 @@
     setTextScale(document.body, preferences.textSize);
     document.body.dataset.handedness = preferences.handedness;
     window.takaDeskMonitor?.evaluateOrientation?.();
+    window.takaGyroParallax?.setEnabled?.(preferences.gyroParallax);
     refresh();
     window.takaSettings.back();
   };
@@ -261,5 +267,6 @@
   document.addEventListener("visibilitychange", checkForecast);
   setTextScale(document.body, preferences.textSize);
   document.body.dataset.handedness = preferences.handedness;
+  window.takaGyroParallax?.setEnabled?.(preferences.gyroParallax);
   refresh();
 })();

@@ -379,3 +379,30 @@
   0%, 60%, 100% { opacity: .25; }
   30% { opacity: 1; }
 }
+
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  #mobile-sky[data-gyro-active="true"]::before {
+    translate: calc((2 - var(--sky-index)) * var(--sun-step) + var(--sky-tilt-x, 0) * 10px) calc(var(--sky-tilt-y, 0) * 7px);
+    transition: translate 100ms ease-out;
+  }
+  #mobile-sky[data-gyro-active="true"][data-light="night"]::after {
+    translate: calc((2 - var(--sky-index)) * 10px + var(--sky-tilt-x, 0) * 5px) calc(var(--sky-tilt-y, 0) * 4px);
+    transition: translate 100ms ease-out;
+  }
+  #mobile-sky[data-gyro-active="true"] .mobile-sky__clouds {
+    transform: translate3d(calc(-7% * var(--sky-index) + var(--sky-tilt-x, 0) * 20px), calc(var(--sky-tilt-y, 0) * 12px), 0);
+    transition: transform 100ms ease-out;
+  }
+  #mobile-sky[data-gyro-active="true"] :is(.mobile-sky__aurora, .mobile-sky__sea-of-clouds) {
+    translate: calc(var(--sky-tilt-x, 0) * 14px) calc(var(--sky-tilt-y, 0) * 8px);
+    transition: translate 100ms ease-out;
+  }
+  #mobile-sky[data-gyro-active="true"] .mobile-sky__horizon {
+    translate: calc(var(--sky-tilt-x, 0) * 8px) calc(var(--sky-tilt-y, 0) * 5px);
+    transition: translate 100ms ease-out;
+  }
+  body:has(dialog[open]) > #mobile-sky[data-gyro-active="true"] {
+    --sky-tilt-x: 0;
+    --sky-tilt-y: 0;
+  }
+}
