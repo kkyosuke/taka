@@ -55,7 +55,7 @@ function hayateContextSummaryLine(item) {
 
 function hayateContextFromTask(task) {
   const assignee = task.assignedToOwner
-    ? (task.sharedProject ? "所有者" : "自分")
+    ? (task.assignedToMe ? "自分" : (task.assignedUserName || (task.sharedProject ? "所有者" : "自分")))
     : (task.agentName || task.assignedAgentName || "担当未定");
   return {
     kind: "task",
@@ -558,7 +558,7 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       heading.textContent = detail.title;
       pillLabel.textContent = statusLabels?.[detail.status] || initialStatus;
       const assignee = detail.assignedToOwner
-        ? (detail.sharedProject ? "所有者" : "自分")
+        ? (detail.assignedToMe ? "自分" : (detail.assignedUserName || (detail.sharedProject ? "所有者" : "自分")))
         : (detail.agentName || detail.assignedAgentName || "担当未定");
       fillMeta({
         projectName: detail.projectName || "",

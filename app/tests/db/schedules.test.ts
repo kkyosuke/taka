@@ -302,6 +302,7 @@ test("JST の日付境界・曜日・夏時間の欠落と重複", () => {
     changedBy: "a",
     assigneeKind: "agent",
     assigneeAgentId: null,
+    assigneeUserId: null,
     enabled: true,
     projectId: null,
     title: "X",

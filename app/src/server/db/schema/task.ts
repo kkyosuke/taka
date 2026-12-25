@@ -76,6 +76,9 @@ export const task = sqliteTable(
     requestedByUserId: text("requested_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
+    assignedUserId: text("assigned_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [
     foreignKey({
@@ -111,6 +114,9 @@ export const task = sqliteTable(
     index("task_board_assigned_agent_idx")
       .on(t.boardId, t.assignedAgentId)
       .where(sql`${t.assignedAgentId} IS NOT NULL`),
+    index("task_assigned_user_idx")
+      .on(t.assignedUserId, t.assignedToOwner, t.ownerCompletedAt)
+      .where(sql`${t.assignedUserId} IS NOT NULL`),
     index("task_board_intake_idx")
       .on(t.boardId, t.intake, t.createdAt, t.id)
       .where(sql`${t.assignedAgentId} IS NULL AND ${t.cancelledAt} IS NULL AND ${t.requestUpdatedAt} IS NOT NULL`),

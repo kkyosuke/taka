@@ -71,6 +71,9 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
         if (markup) {
           target.innerHTML = markup;
           if (project.id === "__owner__") liveBoard.attachOwnerProfileIcon?.(target.firstElementChild);
+          else if (project.id === "__user__:" + liveBoard.currentUserId?.()) {
+            liveBoard.attachOwnerProfileIcon?.(target.firstElementChild);
+          }
           return;
         }
       } else if (project.agentIcon) {

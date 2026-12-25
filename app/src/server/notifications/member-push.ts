@@ -130,7 +130,13 @@ function unseenOverduePush(db: TaskDatabase, now: number) {
     .where(
       and(
         isNull(queue.id),
-        eq(slot.assignedToOwner, false),
+        or(
+          eq(slot.assignedToOwner, false),
+          and(
+            eq(slot.assignedUserId, projectMember.userId),
+            inArray(projectMember.role, ["admin", "editor"]),
+          ),
+        ),
         isNotNull(slot.projectId),
         ne(projectMember.userId, slot.userId),
         isNull(project.archivedAt),
@@ -209,7 +215,13 @@ function eligibleMemberPush(
       .where(
         and(
           scope,
-          eq(slot.assignedToOwner, false),
+          or(
+            eq(slot.assignedToOwner, false),
+            and(
+              eq(slot.assignedUserId, projectMember.userId),
+              inArray(projectMember.role, ["admin", "editor"]),
+            ),
+          ),
           eq(slot.projectId, queue.projectId),
           ne(queue.userId, slot.userId),
           isNull(project.archivedAt),
@@ -352,7 +364,13 @@ export async function takeMemberPushNotice(
           and(
             eq(queue.topic, "schedule_overdue"),
             isNotNull(slot.taskId),
-            eq(slot.assignedToOwner, false),
+            or(
+              eq(slot.assignedToOwner, false),
+              and(
+                eq(slot.assignedUserId, projectMember.userId),
+                inArray(projectMember.role, ["admin", "editor"]),
+              ),
+            ),
             eq(slot.projectId, queue.projectId),
             channelEnabled(db, queue.userId, "push", "schedule_overdue", queue.dueAt),
           ),
@@ -388,7 +406,13 @@ export async function takeMemberPushNotice(
     });
   if (!taken) return null;
   if (taken.topic === "schedule_overdue" && taken.taskId) {
-    return { kind: "overdue" as const, taskId: taken.taskId };
+    const [row] = await db
+      .select({ assignedToOwner: task.assignedToOwner })
+      .from(task)
+      .where(eq(task.id, taken.taskId));
+    return row?.assignedToOwner
+      ? { kind: "overdue" as const, taskId: taken.taskId, assignedToOwner: true as const }
+      : { kind: "overdue" as const, taskId: taken.taskId };
   }
   if ((taken.topic === "completion" || taken.topic === "schedule_start") && taken.eventTaskId) {
     return { kind: "event" as const, topic: taken.topic, taskId: taken.eventTaskId };

@@ -1,6 +1,8 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
-import type { ProjectAccessRole, ProjectMemberRole } from "../../shared/sharing.ts";
+import { alias } from "drizzle-orm/sqlite-core";
+import { memberDisplayName, type ProjectAccessRole, type ProjectMemberRole } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
+import { user } from "../db/schema/auth.ts";
 import { board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { projectMember, projectMemberPreference } from "../db/schema/sharing.ts";
@@ -337,4 +339,189 @@ export function projectAccessExistsSql(
         )
       )
   )`;
+}
+
+export type AssignableProjectMember = Readonly<{
+  userId: string;
+  name: string;
+  role: ProjectAccessRole;
+  isSelf: boolean;
+}>;
+
+export type ResolvedAssignableUser = Readonly<{
+  userId: string;
+  isBoardOwner: boolean;
+}>;
+
+// Resolves whether `targetUserId` can be assigned a human task/schedule in `(targetBoardId, projectId)`.
+// Valid targets: the board owner (for any task on the board) or an active admin/editor member of `projectId`.
+// Viewers, outsiders, archived projects, and restricted users are rejected (returns null).
+export async function resolveAssignableUser(
+  db: TaskDatabase,
+  targetBoardId: string,
+  projectId: string | null,
+  targetUserId: string,
+): Promise<ResolvedAssignableUser | null> {
+  const ownerRestriction = alias(userRestriction, "assign_owner_restriction");
+  const targetRestriction = alias(userRestriction, "assign_target_restriction");
+  const [row] = await db
+    .select({
+      ownerId: board.ownerId,
+      ownerRestricted: ownerRestriction.userId,
+      targetRestricted: targetRestriction.userId,
+      projectFound: project.id,
+      projectArchivedAt: project.archivedAt,
+      memberRole: projectMember.role,
+    })
+    .from(board)
+    .leftJoin(ownerRestriction, eq(ownerRestriction.userId, board.ownerId))
+    .leftJoin(targetRestriction, eq(targetRestriction.userId, targetUserId))
+    .leftJoin(
+      project,
+      projectId
+        ? and(eq(project.id, projectId), eq(project.boardId, board.id))
+        : sql`0 = 1`,
+    )
+    .leftJoin(
+      projectMember,
+      projectId
+        ? and(
+            eq(projectMember.projectId, projectId),
+            eq(projectMember.boardId, board.id),
+            eq(projectMember.userId, targetUserId),
+          )
+        : sql`0 = 1`,
+    )
+    .where(eq(board.id, targetBoardId))
+    .limit(1);
+
+  if (!row || row.ownerRestricted || row.targetRestricted) return null;
+  if (projectId && (!row.projectFound || row.projectArchivedAt)) return null;
+  if (row.ownerId === targetUserId) {
+    return { userId: targetUserId, isBoardOwner: true };
+  }
+  if (!projectId) return null;
+  if (row.memberRole === "admin" || row.memberRole === "editor") {
+    return { userId: targetUserId, isBoardOwner: false };
+  }
+  return null;
+}
+
+// Atomic SQL guard mirroring `resolveAssignableUser` inside INSERT/UPDATE statements.
+export function assignableMemberExistsSql(
+  targetUserId: string | SQL,
+  boardId: string | SQL,
+  projectId: string | null | SQL,
+): SQL {
+  const projectClause =
+    projectId === null
+      ? sql`0 = 1`
+      : sql`(${projectId} IS NOT NULL AND EXISTS (
+          SELECT 1 FROM project p
+          JOIN project_member pm ON pm.project_id = p.id AND pm.board_id = p.board_id
+          WHERE p.id = ${projectId}
+            AND p.board_id = b.id
+            AND p.archived_at IS NULL
+            AND pm.user_id = ${targetUserId}
+            AND pm.role IN ('admin', 'editor')
+        ))`;
+  return sql`EXISTS (
+    SELECT 1 FROM board b
+    WHERE b.id = ${boardId}
+      AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = b.owner_id)
+      AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${targetUserId})
+      AND (
+        b.owner_id = ${targetUserId}
+        OR ${projectClause}
+      )
+  )`;
+}
+
+// Batch-loads assignable human members (owner + active admin/editor) for collaborative projects.
+export async function listAssignableMembersByProject(
+  db: TaskDatabase,
+  projects: readonly { projectId: string; boardId: string; ownerId: string }[],
+  currentUserId: string,
+): Promise<Map<string, AssignableProjectMember[]>> {
+  const result = new Map<string, AssignableProjectMember[]>();
+  if (!projects.length) return result;
+  const projectIds = [...new Set(projects.map((p) => p.projectId))];
+  const boardIds = [...new Set(projects.map((p) => p.boardId))];
+  const ownerIds = [...new Set(projects.map((p) => p.ownerId))];
+  const [ownerRows, memberRows] = await db.batch([
+    db
+      .select({
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+      })
+      .from(user)
+      .leftJoin(userRestriction, eq(userRestriction.userId, user.id))
+      .where(and(inArray(user.id, ownerIds), isNull(userRestriction.userId))),
+    db
+      .select({
+        projectId: projectMember.projectId,
+        userId: projectMember.userId,
+        role: projectMember.role,
+        name: user.name,
+        email: user.email,
+      })
+      .from(projectMember)
+      .innerJoin(user, eq(user.id, projectMember.userId))
+      .leftJoin(userRestriction, eq(userRestriction.userId, projectMember.userId))
+      .where(
+        and(
+          inArray(projectMember.boardId, boardIds),
+          inArray(projectMember.projectId, projectIds),
+          inArray(projectMember.role, ["admin", "editor"]),
+          isNull(userRestriction.userId),
+        ),
+      )
+      .orderBy(asc(projectMember.joinedAt), asc(projectMember.userId)),
+  ]);
+  const ownerMap = new Map(
+    ownerRows.map((o) => [o.userId, memberDisplayName(o.name, o.email, "所有者")]),
+  );
+  const membersByProj = new Map<string, typeof memberRows>();
+  for (const row of memberRows) {
+    const list = membersByProj.get(row.projectId) ?? [];
+    list.push(row);
+    membersByProj.set(row.projectId, list);
+  }
+  for (const spec of projects) {
+    const list: AssignableProjectMember[] = [];
+    const ownerName = ownerMap.get(spec.ownerId);
+    if (ownerName !== undefined) {
+      list.push({
+        userId: spec.ownerId,
+        name: ownerName,
+        role: "owner",
+        isSelf: spec.ownerId === currentUserId,
+      });
+    }
+    for (const m of membersByProj.get(spec.projectId) ?? []) {
+      if (m.userId === spec.ownerId) continue;
+      list.push({
+        userId: m.userId,
+        name: memberDisplayName(m.name, m.email, "メンバー"),
+        role: m.role,
+        isSelf: m.userId === currentUserId,
+      });
+    }
+    result.set(spec.projectId, list);
+  }
+  return result;
+}
+
+export async function resolveUserDisplayNames(
+  db: TaskDatabase,
+  userIds: Iterable<string | null | undefined>,
+): Promise<Map<string, string>> {
+  const unique = [...new Set([...userIds].filter((id): id is string => Boolean(id)))];
+  if (!unique.length) return new Map();
+  const rows = await db
+    .select({ id: user.id, name: user.name, email: user.email })
+    .from(user)
+    .where(inArray(user.id, unique));
+  return new Map(rows.map((r) => [r.id, memberDisplayName(r.name, r.email, "メンバー")]));
 }

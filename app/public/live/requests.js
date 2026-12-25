@@ -165,9 +165,10 @@ function editRequest(projects, task, parentId, createHost) {
   const links = form.querySelector(".task-links");
   const linkCount = links.querySelector(".link-count");
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
+  const isHumanAssigneeValue = (val) => val === "__owner__" || String(val || "").startsWith("__user__:");
   function updateLinks() {
     const currentParentId = form.elements.parentId.value;
-    if (currentParentId && assignee?.value === "__owner__") {
+    if (currentParentId && isHumanAssigneeValue(assignee?.value)) {
       assignee.value = "";
       assignee.syncChoice?.();
     }
@@ -245,9 +246,21 @@ function editRequest(projects, task, parentId, createHost) {
     function rebuildAssignees(preferredValue) {
       const proj = selectedProject();
       const boardAgents = liveBoard.availableAgents(proj?.id);
+      const members = liveBoard.availableMembers?.(proj?.id) || [];
       assignee.replaceChildren(new Option("指定しない", ""));
       for (const a of boardAgents) assignee.add(new Option(a.name, a.id));
-      if (!parentId && !proj?.shared) assignee.add(new Option("自分", "__owner__"));
+      if (!parentId) {
+        if (!proj?.shared) {
+          assignee.add(new Option("自分", "__owner__"));
+          for (const m of members) {
+            if (!m.isSelf) assignee.add(new Option(m.name, "__user__:" + m.userId));
+          }
+        } else {
+          for (const m of members) {
+            assignee.add(new Option(m.isSelf ? `自分（${m.name}）` : m.name, "__user__:" + m.userId));
+          }
+        }
+      }
       const valid = preferredValue && [...assignee.options].some((o) => o.value === preferredValue);
       assignee.value = valid ? preferredValue : "";
       assignee.refreshChoice?.();
@@ -278,7 +291,7 @@ function editRequest(projects, task, parentId, createHost) {
         form.elements.intake.value = "";
         form.elements.intake.syncChoice?.();
       }
-      if (assignee.value === "__owner__" && form.elements.parentId.value) {
+      if (isHumanAssigneeValue(assignee.value) && form.elements.parentId.value) {
         form.elements.parentId.value = "";
         form.elements.parentId.syncChoice?.();
       }
@@ -377,7 +390,10 @@ function editRequest(projects, task, parentId, createHost) {
     try {
       const attachment = await drawing?.prepare();
       if (assignee?.value === "__owner__") payload.assignedToOwner = true;
-      else if (assignee?.value) payload.assignedAgentId = assignee.value;
+      else if (assignee?.value.startsWith("__user__:")) {
+        payload.assignedToOwner = true;
+        payload.assignedUserId = assignee.value.slice(9);
+      } else if (assignee?.value) payload.assignedAgentId = assignee.value;
       if (form.elements.intake?.value) payload.intake = true;
       const requestPayload = task
         ? null

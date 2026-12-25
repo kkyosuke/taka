@@ -182,7 +182,13 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       const event = await takeEventNotice(db, actor, input);
       if (event) return json({ topic: event.topic, eventTaskId: event.taskId, badgeCount });
       const sharedNotice = await takeMemberPushNotice(db, actor, input);
-      if (sharedNotice?.kind === "overdue") return json({ taskId: sharedNotice.taskId, badgeCount });
+      if (sharedNotice?.kind === "overdue") {
+        return json({
+          taskId: sharedNotice.taskId,
+          ...(sharedNotice.assignedToOwner ? { assignedToOwner: true as const } : {}),
+          badgeCount,
+        });
+      }
       if (sharedNotice?.kind === "event") {
         return json({ topic: sharedNotice.topic, eventTaskId: sharedNotice.taskId, badgeCount });
       }

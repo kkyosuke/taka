@@ -13,6 +13,7 @@ import type { ProjectAccessRole } from "../../shared/sharing.ts";
 import { githubLinked } from "../integrations/github.ts";
 import { githubReviews, type GithubSource } from "./github-reviews.ts";
 import { TaskError } from "./validation.ts";
+import { resolveUserDisplayNames } from "./access.ts";
 import {
   hydrateListedTasks,
   listTasks,
@@ -211,7 +212,15 @@ export function boardTools(
 ) {
   const today = jstDate(now);
   const agent = (t: Item) =>
-    t.assignedToOwner ? (sharedProject ? "所有者" : "自分") : (t.agentName ?? t.assignedAgentName);
+    t.assignedToOwner
+      ? t.assignedUserId
+        ? t.assignedToMe
+          ? "自分"
+          : (t.assignedUserName ?? "メンバー")
+        : sharedProject
+          ? "所有者"
+          : "自分"
+      : (t.agentName ?? t.assignedAgentName);
   const publicItem = (t: Item) => ({
     number: t.number, title: t.title, status: t.status, project: t.projectName,
     agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
@@ -229,17 +238,20 @@ export function boardTools(
           false,
           now,
           { boardIds: [sharedProject.boardId], projectIds: [sharedProject.projectId] },
-        ).then((raw) =>
-          hydrateListedTasks(
+        ).then(async (raw) => {
+          const names = await resolveUserDisplayNames(db, raw.map((r) => r.assignedUserId));
+          return hydrateListedTasks(
             maskSharedRows(raw),
             actor,
             now,
             new Map([[sharedProject.projectId, sharedProject.role]]),
-          ),
-        )
-      : listTasksQuery(db, actor, scope, undefined, true, false, now).then((raw) =>
-          hydrateListedTasks(raw, actor, now),
-        ));
+            names,
+          );
+        })
+      : listTasksQuery(db, actor, scope, undefined, true, false, now).then(async (raw) => {
+          const names = await resolveUserDisplayNames(db, raw.map((r) => r.assignedUserId));
+          return hydrateListedTasks(raw, actor, now, undefined, names);
+        }));
   const histories = new Map<string, Set<string>>();
   const details = new Map<number, Awaited<ReturnType<typeof readDetail>>>();
 

@@ -1117,7 +1117,8 @@ test("自分担当の単発タスク・担当変更・完了・AI引き受け拒
   assert.equal(backToAi.assignedToOwner, false);
   assert.equal(backToAi.assignedAgentId, registered.id);
 
-  // completeOwnTask guards: non-owner 403, outsider 404, AI-assigned 409, stale version 409, double complete 409.
+  // completeOwnTask guards: non-owner 403 (before payload validation), outsider 404, AI-assigned 409, stale version 409, double complete 409.
+  await assert.rejects(completeOwnTask(db, ai, created.id, {}), { status: 403 });
   await assert.rejects(completeOwnTask(db, ai, created.id, { assignmentVersion: created.assignmentVersion }), { status: 403 });
   await assert.rejects(completeOwnTask(db, outsider, created.id, { assignmentVersion: created.assignmentVersion }), { status: 404 });
   await assert.rejects(completeOwnTask(db, human, standalone.id, { assignmentVersion: backToAi.assignmentVersion }), { status: 409, message: /自分担当/ });

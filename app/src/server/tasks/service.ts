@@ -44,11 +44,16 @@ import {
   summarizeScheduleRows,
 } from "../schedules/service.ts";
 import {
+  assignableMemberExistsSql,
   hydrateSharedProjects,
+  listAssignableMembersByProject,
   listUserSharedProjectsQuery,
   projectAccessExistsSql,
+  resolveAssignableUser,
   resolveProjectAccess,
   resolveTaskAccess,
+  resolveUserDisplayNames,
+  type AssignableProjectMember,
   type SharedProjectAccess,
 } from "./access.ts";
 import { workDetailQueries } from "./collaboration.ts";
@@ -176,6 +181,7 @@ export function listTasksQuery(
       updatedAt: sql<Date>`${effectiveUpdatedAt}`.mapWith(task.createdAt).as("effective_updated_at"),
       agentId: taskState.assigneeId,
       assignedToOwner: task.assignedToOwner,
+      assignedUserId: task.assignedUserId,
       ownerCompletedAt: task.ownerCompletedAt,
       ownerCompletionNote: task.ownerCompletionNote,
       assignedAgentId: sql<string | null>`CASE WHEN ${effectiveStatus} = 'pending' AND ${task.assignedToOwner} = 0 THEN ${task.assignedAgentId} END`.as("assigned_agent_id"),
@@ -236,11 +242,30 @@ export function listTasksQuery(
         parentId ? eq(task.parentId, parentId) : undefined,
         assignee
           ? assignee === "owner"
-            ? eq(task.assignedToOwner, true)
-            : or(
-                eq(taskState.assigneeId, assignee),
-                and(eq(effectiveStatus, "pending"), eq(task.assignedToOwner, false), eq(task.assignedAgentId, assignee)),
-              )
+            ? actor.userId
+              ? and(
+                  eq(task.assignedToOwner, true),
+                  or(
+                    eq(task.assignedUserId, actor.userId),
+                    and(isNull(task.assignedUserId), eq(task.boardId, actor.boardId)),
+                  ),
+                )
+              : eq(task.assignedToOwner, true)
+            : assignee.startsWith("user:") && assignee.length > 5
+              ? and(
+                  eq(task.assignedToOwner, true),
+                  or(
+                    eq(task.assignedUserId, assignee.slice(5)),
+                    and(
+                      isNull(task.assignedUserId),
+                      sql`EXISTS (SELECT 1 FROM board b WHERE b.id = ${task.boardId} AND b.owner_id = ${assignee.slice(5)})`,
+                    ),
+                  ),
+                )
+              : or(
+                  eq(taskState.assigneeId, assignee),
+                  and(eq(effectiveStatus, "pending"), eq(task.assignedToOwner, false), eq(task.assignedAgentId, assignee)),
+                )
           : undefined,
         tag ? eq(task.projectId, tag) : undefined,
         search
@@ -314,31 +339,34 @@ export function maskSharedRows<T extends ListedTaskRow>(items: T[]): (T & { hasP
   );
 }
 
-async function resolveUserDisplayNames(
-  db: TaskDatabase,
-  userIds: Iterable<string | null | undefined>,
-): Promise<Map<string, string>> {
-  const unique = [...new Set([...userIds].filter((id): id is string => Boolean(id)))];
-  if (!unique.length) return new Map();
-  const rows = await db
-    .select({ id: user.id, name: user.name, email: user.email })
-    .from(user)
-    .where(inArray(user.id, unique));
-  return new Map(rows.map((r) => [r.id, memberDisplayName(r.name, r.email, "メンバー")]));
-}
-
 export function hydrateListedTasks<T extends ListedTaskRow & { hasPrivateBlocker?: boolean }>(
   items: T[],
   actor: Actor,
   now = new Date(),
   sharedRoles?: ReadonlyMap<string, ProjectAccessRole>,
+  assignedUserNames?: ReadonlyMap<string, string>,
+  sharedOwnerNames?: ReadonlyMap<string, string>,
 ) {
   const today = jstDate(now);
   return items.map((item) => {
     const sharedRole = sharedRoles && item.projectId ? sharedRoles.get(item.projectId) : undefined;
     const isShared = sharedRole !== undefined;
+    const assignedToMe = Boolean(
+      actor.userId &&
+        item.assignedToOwner &&
+        (item.assignedUserId ? item.assignedUserId === actor.userId : !isShared),
+    );
+    const assignedUserName = item.assignedToOwner
+      ? item.assignedUserId
+        ? (assignedUserNames?.get(item.assignedUserId) ?? null)
+        : isShared
+          ? ((item.projectId && sharedOwnerNames?.get(item.projectId)) || "所有者")
+          : null
+      : null;
     return {
       ...item,
+      assignedToMe,
+      assignedUserName,
       ...(item.hasPrivateBlocker ? { hasPrivateBlocker: true as const } : {}),
       ...(actor.agentId ? {
         isAssignee: item.agentId === actor.agentId,
@@ -374,7 +402,8 @@ export async function listTasks(
   const now = new Date();
   if (!actor.userId || id) {
     const items = await listTasksQuery(db, actor, params, id, includeBoardCompletion, false, now);
-    return hydrateListedTasks(items, actor, now);
+    const assignedNames = await resolveUserDisplayNames(db, items.map((r) => r.assignedUserId));
+    return hydrateListedTasks(items, actor, now, undefined, assignedNames);
   }
   const [ownItems, sharedRows] = await db.batch([
     listTasksQuery(db, actor, params, undefined, includeBoardCompletion, false, now),
@@ -382,7 +411,8 @@ export async function listTasks(
   ]);
   const shared = hydrateSharedProjects(sharedRows);
   if (!shared.length) {
-    return hydrateListedTasks(ownItems, actor, now);
+    const assignedNames = await resolveUserDisplayNames(db, ownItems.map((r) => r.assignedUserId));
+    return hydrateListedTasks(ownItems, actor, now, undefined, assignedNames);
   }
   const sharedScope: SharedTaskScope = {
     boardIds: [...new Set(shared.map((s) => s.boardId))],
@@ -394,9 +424,23 @@ export async function listTasks(
   const sharedRoles = new Map<string, ProjectAccessRole>(
     shared.map((s) => [s.projectId, s.role]),
   );
+  const userIdsToResolve = [
+    ...ownItems.map((r) => r.assignedUserId),
+    ...sharedItems.map((r) => r.assignedUserId),
+    ...shared
+      .filter((s) => sharedItems.some((r) => r.projectId === s.projectId && r.assignedToOwner && !r.assignedUserId))
+      .map((s) => s.ownerId),
+  ];
+  const resolvedNames = await resolveUserDisplayNames(db, userIdsToResolve);
+  const sharedOwnerNames = new Map(
+    shared.flatMap((s) => {
+      const name = resolvedNames.get(s.ownerId);
+      return name ? [[s.projectId, name] as const] : [];
+    }),
+  );
   const merged = [
-    ...hydrateListedTasks(ownItems, actor, now),
-    ...hydrateListedTasks(sharedItems, actor, now, sharedRoles),
+    ...hydrateListedTasks(ownItems, actor, now, undefined, resolvedNames),
+    ...hydrateListedTasks(sharedItems, actor, now, sharedRoles, resolvedNames, sharedOwnerNames),
   ];
   merged.sort(compareListedTasks);
   return merged;
@@ -435,6 +479,7 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
   let effectiveActor = actor;
   let sharedProjectId: string | undefined;
   let sharedRole: ProjectAccessRole | undefined;
+  let sharedOwnerId: string | undefined;
   let [raw] = await listTasksQuery(db, actor, new URLSearchParams(), id, false, true, now);
   if (!raw && actor.userId) {
     const taskAccess = await resolveTaskAccess(db, actor, id);
@@ -442,6 +487,7 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
       effectiveActor = { boardId: taskAccess.boardId, userId: actor.userId };
       sharedProjectId = taskAccess.projectId;
       sharedRole = taskAccess.role;
+      sharedOwnerId = taskAccess.ownerId;
       [raw] = await listTasksQuery(
         db,
         effectiveActor,
@@ -512,6 +558,15 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
     .orderBy(asc(taskEvent.sequence));
   const canEdit = !sharedProjectId || (sharedRole ? canEditProjectTasks(sharedRole) : false);
   const work = workDetailQueries(db, effectiveActor, item, canEdit, effectiveActor.boardId);
+  const assignedLookupId = item.assignedToOwner
+    ? (item.assignedUserId ?? (sharedProjectId ? sharedOwnerId : undefined))
+    : undefined;
+  const enrichItem = (actorNames?: ReadonlyMap<string, string>) => {
+    if (!item.assignedToOwner || !assignedLookupId) return item;
+    const resolved = actorNames?.get(assignedLookupId);
+    if (!resolved) return item;
+    return { ...item, assignedUserName: resolved };
+  };
   const formatHistory = (
     history: Awaited<typeof historyQuery>,
     actorNames?: ReadonlyMap<string, string>,
@@ -530,6 +585,8 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
     sharedProjectId,
     canEdit,
     item,
+    assignedLookupId,
+    enrichItem,
     defaults,
     duplicateOf,
     duplicateVersion,
@@ -540,16 +597,20 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
 }
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
-  const { item, defaults, historyQuery, work, formatHistory } = await loadDetailCore(db, actor, id);
+  const { assignedLookupId, enrichItem, defaults, historyQuery, work, formatHistory } =
+    await loadDetailCore(db, actor, id);
   if (work.handoffCandidates) {
     const [history, controls, proposals, handoffCandidates] = await db.batch([
       historyQuery, work.controls, work.proposals, work.handoffCandidates,
     ]);
     const actorNames = actor.userId
-      ? await resolveUserDisplayNames(db, history.map((h) => h.event.actedByUserId))
+      ? await resolveUserDisplayNames(db, [
+          ...history.map((h) => h.event.actedByUserId),
+          assignedLookupId,
+        ])
       : undefined;
     return {
-      ...item, events: formatHistory(history, actorNames), controls, proposals, handoffCandidates,
+      ...enrichItem(actorNames), events: formatHistory(history, actorNames), controls, proposals, handoffCandidates,
       ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
     };
   }
@@ -557,10 +618,13 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
     historyQuery, work.controls, work.proposals,
   ]);
   const actorNames = actor.userId
-    ? await resolveUserDisplayNames(db, history.map((h) => h.event.actedByUserId))
+    ? await resolveUserDisplayNames(db, [
+        ...history.map((h) => h.event.actedByUserId),
+        assignedLookupId,
+      ])
     : undefined;
   return {
-    ...item, events: formatHistory(history, actorNames), controls, proposals, handoffCandidates: [],
+    ...enrichItem(actorNames), events: formatHistory(history, actorNames), controls, proposals, handoffCandidates: [],
     ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
   };
 }
@@ -572,6 +636,8 @@ export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string
     sharedProjectId,
     canEdit,
     item,
+    assignedLookupId,
+    enrichItem,
     defaults,
     duplicateOf,
     duplicateVersion,
@@ -604,9 +670,12 @@ export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string
   const entries = results[cursor++] as Awaited<typeof fu.entries>;
   const origin = (results[cursor++] as Awaited<typeof fu.origin>)[0];
   const visibleRepresentative = representative ?? null;
-  const actorNames = await resolveUserDisplayNames(db, history.map((h) => h.event.actedByUserId));
+  const actorNames = await resolveUserDisplayNames(db, [
+    ...history.map((h) => h.event.actedByUserId),
+    assignedLookupId,
+  ]);
   return {
-    ...item,
+    ...enrichItem(actorNames),
     events: formatHistory(history, actorNames),
     controls,
     proposals,
@@ -675,23 +744,29 @@ function formatBoardProjects(
   ownRows: OwnProjectRow[],
   sharedRows: SharedProjectMetaRow[],
   sharedAccess: readonly SharedProjectAccess[],
+  membersByProject?: ReadonlyMap<string, AssignableProjectMember[]>,
 ) {
   const accessById = new Map(sharedAccess.map((s) => [s.projectId, s]));
-  const own = ownRows.map(({ showInTodo, emailEnabled, pushEnabled, ...p }) => ({
-    ...p,
-    role: "owner" as ProjectAccessRole,
-    shared: false,
-    canManage: true,
-    canEditTasks: true,
-    preferences: {
-      showInTodo: showInTodo ?? true,
-      emailEnabled: emailEnabled ?? true,
-      pushEnabled: pushEnabled ?? true,
-    },
-  }));
+  const own = ownRows.map(({ showInTodo, emailEnabled, pushEnabled, ...p }) => {
+    const members = membersByProject?.get(p.id);
+    return {
+      ...p,
+      role: "owner" as ProjectAccessRole,
+      shared: false,
+      canManage: true,
+      canEditTasks: true,
+      ...(members ? { members } : {}),
+      preferences: {
+        showInTodo: showInTodo ?? true,
+        emailEnabled: emailEnabled ?? true,
+        pushEnabled: pushEnabled ?? true,
+      },
+    };
+  });
   const joined = sharedRows.flatMap((p) => {
     const info = accessById.get(p.id);
     if (!info || info.boardId !== p.boardId) return [];
+    const members = membersByProject?.get(p.id);
     return [
       {
         id: p.id,
@@ -706,6 +781,7 @@ function formatBoardProjects(
         ownerName: memberDisplayName(p.ownerName, p.ownerEmail, "所有者"),
         canManage: canManageProject(info.role),
         canEditTasks: canEditProjectTasks(info.role),
+        ...(members ? { members } : {}),
         preferences: {
           showInTodo: info.showInTodo,
           emailEnabled: info.emailEnabled,
@@ -937,8 +1013,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     sharedMemberships,
   ]);
   const sharedAccess = hydrateSharedProjects(sharedAccessRows);
-  let tasks = hydrateListedTasks(taskRows, actor, now);
-  let projects = formatBoardProjects(ownProjectRows, [], []);
+  let sharedTaskRows: Awaited<typeof boardTasks> = [];
+  let sharedProjectRows: Awaited<ReturnType<typeof sharedProjectsRowsQuery>> = [];
   let rawReplies = ownReplies;
   let reports = ownReports;
   let snoozed = ownSnoozed;
@@ -947,6 +1023,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   let dependencyNotices = ownDependencyNotices;
   let learningNotices = ownLearningNotices;
   let sharedAgents: { id: string; name: string; boardId: string; iconPreset: typeof agent.$inferSelect.iconPreset }[] = [];
+  let sharedRoles: Map<string, ProjectAccessRole> | undefined;
   let sharedMemberRoles: Map<string, ProjectMemberRole> | undefined;
 
   if (sharedAccess.length) {
@@ -986,7 +1063,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
         .orderBy(desc(taskEvent.occurredAt)),
       db
         .select({
-          taskId: taskEvent.taskId,
+          taskId: taskState.taskId,
           at: taskEvent.occurredAt,
           body: taskEvent.body,
           sequence: taskEvent.sequence,
@@ -1034,8 +1111,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       sharedBatch as unknown as [typeof boardTasks, ...typeof boardTasks[]],
     );
     let idx = 0;
-    const sharedTaskRows = batchResults[idx++] as Awaited<typeof boardTasks>;
-    const sharedProjectRows = batchResults[idx++] as Awaited<ReturnType<typeof sharedProjectsRowsQuery>>;
+    sharedTaskRows = batchResults[idx++] as Awaited<typeof boardTasks>;
+    sharedProjectRows = batchResults[idx++] as Awaited<ReturnType<typeof sharedProjectsRowsQuery>>;
     const sharedReplyRows = batchResults[idx++] as Awaited<typeof boardReplies>;
     const sharedReportRows = batchResults[idx++] as Awaited<typeof boardReports>;
     const sharedScheduleRows = batchResults[idx++] as Awaited<typeof boardSchedules>;
@@ -1050,19 +1127,12 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     const extraLearning = extraNotices.learning
       ? (batchResults[idx++] as Awaited<typeof notices.learning>)
       : [];
-    const sharedRoles = new Map<string, ProjectAccessRole>(
+    sharedRoles = new Map<string, ProjectAccessRole>(
       sharedAccess.map((s) => [s.projectId, s.role]),
     );
     sharedMemberRoles = new Map<string, ProjectMemberRole>(
       sharedAccess.map((s) => [s.projectId, s.role]),
     );
-    const maskedSharedTasks = maskSharedRows(sharedTaskRows);
-    tasks = [
-      ...tasks,
-      ...hydrateListedTasks(maskedSharedTasks, actor, now, sharedRoles),
-    ];
-    tasks.sort(compareListedTasks);
-    projects = formatBoardProjects(ownProjectRows, sharedProjectRows, sharedAccess);
     rawReplies = [...ownReplies, ...sharedReplyRows].sort(
       (a, b) => b.askedAt.getTime() - a.askedAt.getTime(),
     );
@@ -1075,21 +1145,67 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     sharedAgents = sharedAgentRows;
   }
 
-  const replyActorNames = await resolveUserDisplayNames(
-    db,
-    rawReplies.map((r) => r.actedByUserId),
+  const collaborativeSpecs = [
+    ...ownProjectRows
+      .filter((p) => p.memberCount > 0)
+      .map((p) => ({ projectId: p.id, boardId, ownerId: actor.userId! })),
+    ...sharedAccess.map((s) => ({ projectId: s.projectId, boardId: s.boardId, ownerId: s.ownerId })),
+  ];
+  const membersByProject = collaborativeSpecs.length
+    ? await listAssignableMembersByProject(db, collaborativeSpecs, actor.userId)
+    : undefined;
+  const projects = formatBoardProjects(ownProjectRows, sharedProjectRows, sharedAccess, membersByProject);
+  const sharedOwnerNames = new Map<string, string>(
+    sharedProjectRows.map((p) => [p.id, memberDisplayName(p.ownerName, p.ownerEmail, "所有者")]),
   );
+
+  // Seed user names from already-loaded assignable members, then resolve any remaining IDs in 1 query (0 queries for solo boards).
+  const knownNames = new Map<string, string>();
+  if (membersByProject) {
+    for (const members of membersByProject.values()) {
+      for (const m of members) knownNames.set(m.userId, m.name);
+    }
+  }
+  const unresolvedUserIds = [
+    ...rawReplies.map((r) => r.actedByUserId),
+    ...taskRows.map((t) => t.assignedUserId),
+    ...sharedTaskRows.map((t) => t.assignedUserId),
+    ...scheduleRows.map((s) => s.revision.assigneeUserId),
+    ...dependencyNotices.map((d) => d.assignedUserId),
+  ].filter((uid): uid is string => Boolean(uid && !knownNames.has(uid)));
+  const extraNames = await resolveUserDisplayNames(db, unresolvedUserIds);
+  for (const [uid, name] of extraNames) knownNames.set(uid, name);
+
+  let tasks = hydrateListedTasks(taskRows, actor, now, undefined, knownNames);
+  if (sharedTaskRows.length) {
+    const maskedSharedTasks = maskSharedRows(sharedTaskRows);
+    tasks = [
+      ...tasks,
+      ...hydrateListedTasks(maskedSharedTasks, actor, now, sharedRoles, knownNames, sharedOwnerNames),
+    ];
+    tasks.sort(compareListedTasks);
+  }
   const replies = rawReplies.map(({ actedByUserId, ...rest }) => ({
     ...rest,
-    ...(actedByUserId && replyActorNames.has(actedByUserId)
-      ? { actedByName: replyActorNames.get(actedByUserId) }
+    ...(actedByUserId && knownNames.has(actedByUserId)
+      ? { actedByName: knownNames.get(actedByUserId) }
       : {}),
   }));
 
-  const schedules = summarizeScheduleRows(scheduleRows, undefined, now, boardId, sharedMemberRoles);
+  const schedules = summarizeScheduleRows(
+    scheduleRows,
+    undefined,
+    now,
+    boardId,
+    sharedMemberRoles,
+    actor.userId,
+    knownNames,
+    sharedOwnerNames,
+  );
   return {
     tasks,
     boardId,
+    currentUserId: actor.userId,
     snoozed,
     readyPrerequisites: readyPrerequisites(tasks, [...agents, ...sharedAgents], now),
     agents: agents.map((a) => {
@@ -1116,7 +1232,15 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     replies,
     reports,
     schedules,
-    todoNotices: formatTodoNotices(stalledNotices, dependencyNotices, learningNotices, now, boardId),
+    todoNotices: formatTodoNotices(
+      stalledNotices,
+      dependencyNotices,
+      learningNotices,
+      now,
+      boardId,
+      actor.userId,
+      knownNames,
+    ),
     today: jstDate(now),
   };
 }
@@ -1156,6 +1280,7 @@ export async function pendingTodoBadgeCount(
       and(
         eq(task.boardId, boardId),
         eq(task.assignedToOwner, true),
+        or(isNull(task.assignedUserId), eq(task.assignedUserId, actor.userId)),
         isNull(task.cancelledAt),
         isNull(task.ownerCompletedAt),
         eq(taskState.status, "pending"),
@@ -1214,6 +1339,23 @@ export async function pendingTodoBadgeCount(
           or(isNull(userTaskSnooze.until), lte(userTaskSnooze.until, now)),
         ),
       );
+    const sharedMemberTasks = db
+      .select({ n: count() })
+      .from(task)
+      .innerJoin(taskState, eq(taskState.taskId, task.id))
+      .where(
+        and(
+          inArray(task.boardId, sharedBoardIds),
+          inArray(task.projectId, sharedProjectIds),
+          eq(task.assignedToOwner, true),
+          eq(task.assignedUserId, actor.userId),
+          isNull(task.cancelledAt),
+          isNull(task.ownerCompletedAt),
+          eq(taskState.status, "pending"),
+          sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
+          or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+        ),
+      );
     const sharedDecisions = db
       .select({ n: count() })
       .from(task)
@@ -1228,8 +1370,8 @@ export async function pendingTodoBadgeCount(
           ),
         ),
       );
-    const [[sq], [sd]] = await db.batch([sharedQuestions, sharedDecisions]);
-    total += (sq?.n ?? 0) + (sd?.n ?? 0);
+    const [[sq], [sm], [sd]] = await db.batch([sharedQuestions, sharedMemberTasks, sharedDecisions]);
+    total += (sq?.n ?? 0) + (sm?.n ?? 0) + (sd?.n ?? 0);
   }
   return total;
 }
@@ -1351,13 +1493,25 @@ export async function assignTask(
   input: Input,
 ) {
   if (!actor.userId) forbidden();
-  fields(input, "agentId", "assignedToOwner", "assignmentVersion");
+  fields(input, "agentId", "assignedToOwner", "assignedUserId", "assignmentVersion");
   if ("assignedToOwner" in input && typeof input.assignedToOwner !== "boolean")
     bad("最新の担当設定を確認してください。");
-  const toOwner = input.assignedToOwner === true;
-  if (toOwner && input.agentId !== undefined && input.agentId !== null)
-    bad("担当 AI と自分担当は同時に指定できません。");
-  const target = toOwner || input.agentId === null ? null : value(input.agentId, 128);
+  if (
+    "assignedUserId" in input &&
+    input.assignedUserId !== null &&
+    input.assignedUserId !== undefined &&
+    typeof input.assignedUserId !== "string"
+  ) {
+    bad("最新の担当設定を確認してください。");
+  }
+  const requestedUserId =
+    input.assignedUserId == null ? null : value(input.assignedUserId, 128);
+  const toHuman = input.assignedToOwner === true || requestedUserId !== null;
+  if (input.assignedToOwner === false && requestedUserId !== null)
+    bad("担当メンバーと担当解除は同時に指定できません。");
+  if (toHuman && input.agentId !== undefined && input.agentId !== null)
+    bad("担当 AI と人担当は同時に指定できません。");
+  const target = toHuman || input.agentId === null ? null : value(input.agentId, 128);
   const version = Number(input.assignmentVersion);
   if (typeof input.assignmentVersion !== "number" || !Number.isSafeInteger(version) || version < 0)
     bad("最新の担当設定を確認してください。");
@@ -1365,23 +1519,30 @@ export async function assignTask(
   if (!taskAccess) missing();
   if (!canEditProjectTasks(taskAccess.role)) forbidden();
   const shared = taskAccess.boardId !== actor.boardId;
-  if (shared && toOwner) forbidden();
+  if (shared && toHuman && !requestedUserId) forbidden();
   const targetBoardId = taskAccess.boardId;
   const current = await loadAccessibleTask(db, actor, id, taskAccess);
   if (!current) missing();
   if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
-  if (toOwner) {
-    if (current.parentId) bad("サブタスクは自分担当にできません。");
+  if (toHuman) {
+    if (current.parentId) bad("サブタスクは人担当にできません。");
     if (current.childIds.length)
-      throw new TaskError(409, "サブタスクがあるため、自分担当に変更できません。");
+      throw new TaskError(409, "サブタスクがあるため、人担当に変更できません。");
+    const resolvedHuman = requestedUserId
+      ? await resolveAssignableUser(db, targetBoardId, taskAccess.projectId, requestedUserId)
+      : { userId: actor.userId, isBoardOwner: true };
+    if (!resolvedHuman) {
+      throw new TaskError(403, "このプロジェクトで担当に指定できるメンバーではありません。");
+    }
+    const storedUserId = resolvedHuman.isBoardOwner ? null : resolvedHuman.userId;
     const dependentTask = sql`EXISTS (
-      SELECT 1 FROM task d WHERE d.board_id = ${actor.boardId}
+      SELECT 1 FROM task d WHERE d.board_id = ${targetBoardId}
         AND d.cancelled_at IS NULL
         AND EXISTS (SELECT 1 FROM json_each(d.dependency_ids) dep WHERE dep.value = ${id})
     )`;
     const dependentSchedule = sql`EXISTS (
       SELECT 1 FROM schedule_revision sr
-      WHERE sr.board_id = ${actor.boardId}
+      WHERE sr.board_id = ${targetBoardId}
         AND sr.enabled = 1
         AND sr.effective_at = (
           SELECT max(r2.effective_at) FROM schedule_revision r2 WHERE r2.schedule_id = sr.schedule_id
@@ -1392,28 +1553,47 @@ export async function assignTask(
     const [blockedByLink] = await db
       .select({ id: task.id })
       .from(task)
-      .where(and(eq(task.id, id), eq(task.boardId, actor.boardId), or(dependentTask, dependentSchedule)))
+      .where(and(eq(task.id, id), eq(task.boardId, targetBoardId), or(dependentTask, dependentSchedule)))
       .limit(1);
     if (blockedByLink)
-      throw new TaskError(409, "他のタスクの先行タスクになっているため、自分担当に変更できません。");
-    const sentinel = await ensureOwnerAgent(db, actor.boardId);
+      throw new TaskError(409, "他のタスクの先行タスクになっているため、人担当に変更できません。");
+    const sentinel = await ensureOwnerAgent(db, targetBoardId);
     const [updated] = await db.update(task).set({
       assignedToOwner: true,
+      assignedUserId: storedUserId,
       assignedAgentId: sentinel,
       hayateUntil: null,
       intakeRoutingReason: null,
       assignmentVersion: sql`${task.assignmentVersion} + 1`,
     }).where(and(
-      eq(task.id, id), eq(task.boardId, actor.boardId),
+      eq(task.id, id), eq(task.boardId, targetBoardId),
       eq(task.assignmentVersion, version), isNull(task.cancelledAt),
       isNull(task.ownerCompletedAt), isNull(task.parentId),
+      shared ? eq(task.projectId, taskAccess.projectId!) : undefined,
+      shared ? projectAccessExistsSql(actor.userId, targetBoardId, taskAccess.projectId!, "edit") : undefined,
+      storedUserId
+        ? assignableMemberExistsSql(storedUserId, targetBoardId, sql`${task.projectId}`)
+        : undefined,
       exists(db.select({ id: taskCandidate.taskId }).from(taskCandidate).where(eq(taskCandidate.taskId, id))),
       sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${id})`,
       sql`NOT EXISTS (SELECT 1 FROM task c WHERE c.parent_id = ${id})`,
       sql`NOT ${dependentTask}`,
       sql`NOT ${dependentSchedule}`,
     )).returning({ id: task.id });
-    if (!updated) conflict();
+    if (!updated) {
+      if (shared) {
+        const fresh = await resolveTaskAccess(db, actor, id);
+        if (!fresh) missing();
+        if (!canEditProjectTasks(fresh.role)) forbidden();
+      }
+      if (storedUserId) {
+        const freshTarget = await resolveAssignableUser(db, targetBoardId, taskAccess.projectId, storedUserId);
+        if (!freshTarget) {
+          throw new TaskError(403, "このプロジェクトで担当に指定できるメンバーではありません。");
+        }
+      }
+      conflict();
+    }
     return detail(db, actor, id);
   }
   const eligibleAgent = target
@@ -1422,6 +1602,7 @@ export async function assignTask(
   if (eligibleAgent && !(await eligibleAgent).length) missing();
   const [updated] = await db.update(task).set({
     assignedToOwner: false,
+    assignedUserId: null,
     assignedAgentId: target,
     hayateUntil: null,
     intakeRoutingReason: sql`CASE WHEN ${task.assignedToOwner} = 0 AND ${task.assignedAgentId} IS ${target} THEN ${task.intakeRoutingReason} ELSE NULL END`,
@@ -1464,12 +1645,18 @@ export async function completeOwnTask(
   const note = typeof input.message === "string" && input.message.trim()
     ? value(input.message, 5000)
     : null;
-  const [current] = await listTasks(db, actor, new URLSearchParams(), id);
+  const taskAccess = await resolveTaskAccess(db, actor, id);
+  if (!taskAccess) missing();
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  const shared = taskAccess.boardId !== actor.boardId;
+  const current = await loadAccessibleTask(db, actor, id, taskAccess);
   if (!current) missing();
   if (!current.assignedToOwner)
     throw new TaskError(409, "自分担当のタスクではありません。");
+  if (!current.assignedToMe)
+    throw new TaskError(403, "担当メンバー本人のみ完了できます。");
   if (current.status !== "pending" || current.assignmentVersion !== version) conflict();
-  if (current.blockedBy.length)
+  if (current.blockedBy.length || ("hasPrivateBlocker" in current && current.hasPrivateBlocker))
     throw new TaskError(409, "先行タスクの完了を待ってください。");
   const [saved] = await db
     .update(task)
@@ -1480,8 +1667,15 @@ export async function completeOwnTask(
     .where(
       and(
         eq(task.id, id),
-        eq(task.boardId, actor.boardId),
+        eq(task.boardId, taskAccess.boardId),
         eq(task.assignedToOwner, true),
+        shared
+          ? eq(task.assignedUserId, actor.userId)
+          : or(isNull(task.assignedUserId), eq(task.assignedUserId, actor.userId)),
+        shared ? eq(task.projectId, taskAccess.projectId!) : undefined,
+        shared
+          ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit")
+          : undefined,
         eq(task.assignmentVersion, version),
         isNull(task.cancelledAt),
         isNull(task.ownerCompletedAt),
@@ -1496,7 +1690,14 @@ export async function completeOwnTask(
       ),
     )
     .returning({ id: task.id });
-  if (!saved) conflict();
+  if (!saved) {
+    if (shared) {
+      const fresh = await resolveTaskAccess(db, actor, id);
+      if (!fresh) missing();
+      if (!canEditProjectTasks(fresh.role)) forbidden();
+    }
+    conflict();
+  }
   return detail(db, actor, id);
 }
 
@@ -1857,7 +2058,9 @@ export async function saveRequest(
     "description",
     "projectId",
     ...planFields,
-    ...(id ? ["requestVersion", "keepUnclassified"] : ["requestId", "intake", "assignedAgentId", "assignedToOwner"]),
+    ...(id
+      ? ["requestVersion", "keepUnclassified"]
+      : ["requestId", "intake", "assignedAgentId", "assignedToOwner", "assignedUserId"]),
   );
   let targetBoardId = boardId;
   let sharedProjectId: string | undefined;
@@ -1892,15 +2095,39 @@ export async function saveRequest(
   if (!id) {
     if ("intake" in input && typeof input.intake !== "boolean") bad();
     if ("assignedToOwner" in input && typeof input.assignedToOwner !== "boolean") bad();
-    const assignedToOwner = input.assignedToOwner === true;
+    if (
+      "assignedUserId" in input &&
+      input.assignedUserId !== null &&
+      input.assignedUserId !== undefined &&
+      typeof input.assignedUserId !== "string"
+    ) {
+      bad();
+    }
+    const requestedUserId =
+      input.assignedUserId == null ? null : value(input.assignedUserId, 128);
+    if (input.assignedToOwner === false && requestedUserId !== null) bad();
+    const assignedToOwner = input.assignedToOwner === true || requestedUserId !== null;
     const assignedAgentId = input.assignedAgentId == null ? null : value(input.assignedAgentId, 128);
     if (assignedToOwner && assignedAgentId !== null)
-      bad("担当 AI と自分担当は同時に指定できません。");
+      bad("担当 AI と人担当は同時に指定できません。");
     if (assignedToOwner && input.intake)
       bad("受付方法と担当のどちらかを指定してください。");
     if (assignedToOwner && attrs.parentId)
-      bad("サブタスクは自分担当にできません。");
-    if (shared && assignedToOwner) forbidden();
+      bad("サブタスクは人担当にできません。");
+    if (shared && assignedToOwner && !requestedUserId) forbidden();
+    let storedAssignedUserId: string | null = null;
+    if (requestedUserId) {
+      const resolvedHuman = await resolveAssignableUser(
+        db,
+        targetBoardId,
+        attrs.projectId ?? null,
+        requestedUserId,
+      );
+      if (!resolvedHuman) {
+        throw new TaskError(403, "このプロジェクトで担当に指定できるメンバーではありません。");
+      }
+      storedAssignedUserId = resolvedHuman.isBoardOwner ? null : resolvedHuman.userId;
+    }
     const available = assignedAgentId
       ? db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(targetBoardId, assignedAgentId))
       : null;
@@ -1919,15 +2146,22 @@ export async function saveRequest(
     const now = new Date();
     const ownerSentinel = assignedToOwner ? await ensureOwnerAgent(db, targetBoardId) : null;
     const runIntakeRunner = autoAssign && !shared && Boolean(onQuickCreated);
+    const boardIdGuardParts = [
+      shared ? projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit") : undefined,
+      storedAssignedUserId
+        ? assignableMemberExistsSql(storedAssignedUserId, targetBoardId, attrs.projectId ?? null)
+        : undefined,
+    ].filter((clause): clause is ReturnType<typeof projectAccessExistsSql> => Boolean(clause));
+    const guardedBoardId = boardIdGuardParts.length
+      ? sql<string>`CASE WHEN ${and(...boardIdGuardParts)} THEN ${targetBoardId} ELSE NULL END`
+      : targetBoardId;
     let created: { id: string } | undefined;
     try {
       [created] = await db
         .insert(task)
         .values({
           id: randomUUID(),
-          boardId: shared
-            ? sql<string>`CASE WHEN ${projectAccessExistsSql(actor.userId, targetBoardId, sharedProjectId!, "edit")} THEN ${targetBoardId} ELSE NULL END`
-            : targetBoardId,
+          boardId: guardedBoardId,
           requestId,
           intake,
           quickRequest: quick,
@@ -1935,7 +2169,11 @@ export async function saveRequest(
           requestedByUserId: shared ? actor.userId : null,
           // If deletion raced the check, keep the request without a reservation.
           ...(ownerSentinel
-            ? { assignedToOwner: true, assignedAgentId: ownerSentinel }
+            ? {
+                assignedToOwner: true,
+                assignedUserId: storedAssignedUserId,
+                assignedAgentId: ownerSentinel,
+              }
             : { assignedAgentId: available ? sql`(${available})` : null }),
           hayateUntil: runIntakeRunner ? new Date(now.getTime() + 30_000) : null,
           hayateDecision: runIntakeRunner
@@ -1954,6 +2192,17 @@ export async function saveRequest(
         const fresh = await resolveProjectAccess(db, actor, sharedProjectId!);
         if (!fresh) missing();
         if (!canEditProjectTasks(fresh.role)) forbidden();
+      }
+      if (storedAssignedUserId) {
+        const freshTarget = await resolveAssignableUser(
+          db,
+          targetBoardId,
+          attrs.projectId ?? null,
+          storedAssignedUserId,
+        );
+        if (!freshTarget) {
+          throw new TaskError(403, "このプロジェクトで担当に指定できるメンバーではありません。");
+        }
       }
       throw error;
     }
@@ -1977,6 +2226,7 @@ export async function saveRequest(
       saved.intake !== intake ||
       saved.quickRequest !== quick ||
       saved.assignedToOwner !== assignedToOwner ||
+      saved.assignedUserId !== storedAssignedUserId ||
       (assignedAgentId !== null && saved.assignedAgentId !== assignedAgentId) ||
       saved.description !== attrs.description ||
       ((!quick || fixedQuickProject) && saved.projectId !== (attrs.projectId ?? null)) ||
@@ -2012,14 +2262,24 @@ export async function saveRequest(
     !Object.keys(attrs).length
   )
     bad();
+  const clearMovedMember =
+    "projectId" in attrs
+      ? sql`${task.assignedToOwner} = 1 AND ${task.assignedUserId} IS NOT NULL AND NOT ${assignableMemberExistsSql(sql`${task.assignedUserId}`, targetBoardId, attrs.projectId ?? null)}`
+      : null;
   const [updated] = await db
     .update(task)
     .set({
       ...attrs,
       hayateUntil: null,
-      ...("projectId" in attrs ? {
-        quickProjectLocked: sql`CASE WHEN ${task.quickRequest} = 1 THEN 1 ELSE ${task.quickProjectLocked} END`,
-      } : {}),
+      ...(clearMovedMember
+        ? {
+            quickProjectLocked: sql`CASE WHEN ${task.quickRequest} = 1 THEN 1 ELSE ${task.quickProjectLocked} END`,
+            assignedToOwner: sql<boolean>`CASE WHEN ${clearMovedMember} THEN 0 ELSE ${task.assignedToOwner} END`,
+            assignedUserId: sql<string | null>`CASE WHEN ${clearMovedMember} THEN NULL ELSE ${task.assignedUserId} END`,
+            assignedAgentId: sql<string | null>`CASE WHEN ${clearMovedMember} THEN NULL ELSE ${task.assignedAgentId} END`,
+            assignmentVersion: sql<number>`CASE WHEN ${clearMovedMember} THEN ${task.assignmentVersion} + 1 ELSE ${task.assignmentVersion} END`,
+          }
+        : {}),
       requestUpdatedAt: new Date(Math.max(Date.now(), version + 1)),
     })
     .where(
@@ -2125,9 +2385,28 @@ export async function controlTask(
       ? parent.id
       : null;
   const next = randomUUID();
-  const ownerSentinel = !shared && current.assignedToOwner && !parentId
-    ? await ensureOwnerAgent(db, targetBoardId)
-    : null;
+  let retryAssignedUserId: string | null = null;
+  let ownerSentinel: string | null = null;
+  if (current.assignedToOwner && !parentId) {
+    if (current.assignedUserId) {
+      const stillAssignable = await resolveAssignableUser(
+        db,
+        targetBoardId,
+        current.projectId,
+        current.assignedUserId,
+      );
+      if (stillAssignable) {
+        retryAssignedUserId = stillAssignable.isBoardOwner ? null : stillAssignable.userId;
+        ownerSentinel = await ensureOwnerAgent(db, targetBoardId);
+      }
+    } else {
+      ownerSentinel = await ensureOwnerAgent(db, targetBoardId);
+    }
+  }
+  const retryMemberGuard =
+    ownerSentinel && retryAssignedUserId
+      ? assignableMemberExistsSql(retryAssignedUserId, targetBoardId, current.projectId)
+      : undefined;
   try {
     await db
       .insert(task)
@@ -2148,8 +2427,15 @@ export async function controlTask(
         dueOn: current.dueOn,
         parentId,
         dependencyIds: current.dependencyIds,
-        assignedToOwner: Boolean(ownerSentinel),
-        assignedAgentId: ownerSentinel,
+        assignedToOwner: retryMemberGuard
+          ? sql<boolean>`CASE WHEN ${retryMemberGuard} THEN 1 ELSE 0 END`
+          : Boolean(ownerSentinel),
+        assignedUserId: retryMemberGuard
+          ? sql<string | null>`CASE WHEN ${retryMemberGuard} THEN ${retryAssignedUserId} ELSE NULL END`
+          : retryAssignedUserId,
+        assignedAgentId: retryMemberGuard
+          ? sql<string | null>`CASE WHEN ${retryMemberGuard} THEN ${ownerSentinel} ELSE NULL END`
+          : ownerSentinel,
         retryOf: id,
       })
       .onConflictDoNothing({ target: task.retryOf });
