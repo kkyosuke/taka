@@ -99,12 +99,13 @@ function enableVoice(field, host, request = false) {
     preview.classList.toggle("is-placeholder", !text);
   }
 
-  function startPtt(pointerId, startX, startY) {
-    if (!available() || button.classList.contains("voice-active")) return;
+  function startPtt(pointerId, startX, startY, options = null) {
+    if (!available() || button.classList.contains("voice-active")) return false;
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      alert("このブラウザでは音声入力を利用できません。キーボードのマイクをお試しください。");
-      return;
+      if (options?.onUnavailable) options.onUnavailable();
+      else alert("このブラウザでは音声入力を利用できません。キーボードのマイクをお試しください。");
+      return false;
     }
     activeDictation?.abort();
     const recognition = new Recognition();
@@ -141,7 +142,7 @@ function enableVoice(field, host, request = false) {
       stopFallback: null,
     };
     ptt = state;
-    suppressNextClick = true;
+    if (!options?.external) suppressNextClick = true;
     setRecording(true);
     button.classList.add("voice-ptt-active");
     window.takaPulse?.("hold");
@@ -173,6 +174,7 @@ function enableVoice(field, host, request = false) {
       document.removeEventListener("visibilitychange", onVisibility);
       field.form?.removeEventListener("submit", abortPtt);
       observer.disconnect();
+      options?.onEnd?.();
     }
 
     function commitAndCleanup() {
@@ -241,11 +243,34 @@ function enableVoice(field, host, request = false) {
     };
     try {
       recognition.start();
+      return true;
     } catch {
       state.cancelled = true;
       cleanup();
       alert("マイクを開始できません。文字で入力してください。");
+      return false;
     }
+  }
+
+  function movePtt(pointerId, clientX, clientY) {
+    if (!ptt || ptt.pointerId !== pointerId) return false;
+    const nextMode = classifyPttMove(clientX - ptt.startX, clientY - ptt.startY);
+    if (nextMode !== ptt.mode) {
+      if (nextMode === "cancel") window.takaPulse?.("skip");
+      ptt.mode = nextMode;
+      updateHud(ptt);
+    }
+    return true;
+  }
+
+  function endPtt(pointerId, cancelled) {
+    if (!ptt || ptt.pointerId !== pointerId) return false;
+    if (cancelled || ptt.mode === "cancel") {
+      ptt.abort();
+    } else {
+      ptt.commit();
+    }
+    return true;
   }
 
   let pendingPointer = null;
@@ -270,15 +295,7 @@ function enableVoice(field, host, request = false) {
     }, PTT_HOLD_MS);
   });
   button.addEventListener("pointermove", (event) => {
-    if (ptt && ptt.pointerId === event.pointerId) {
-      const nextMode = classifyPttMove(event.clientX - ptt.startX, event.clientY - ptt.startY);
-      if (nextMode !== ptt.mode) {
-        if (nextMode === "cancel") window.takaPulse?.("skip");
-        ptt.mode = nextMode;
-        updateHud(ptt);
-      }
-      return;
-    }
+    if (movePtt(event.pointerId, event.clientX, event.clientY)) return;
     if (pendingPointer && pendingPointer.id === event.pointerId) {
       if (Math.hypot(event.clientX - pendingPointer.x, event.clientY - pendingPointer.y) > PTT_HOLD_DRIFT_PX) {
         clearHoldTimer();
@@ -291,12 +308,7 @@ function enableVoice(field, host, request = false) {
       clearHoldTimer();
       pendingPointer = null;
     }
-    if (!ptt || ptt.pointerId !== event.pointerId) return;
-    if (cancelled || ptt.mode === "cancel") {
-      ptt.abort();
-    } else {
-      ptt.commit();
-    }
+    endPtt(event.pointerId, cancelled);
   }
   button.addEventListener("pointerup", (event) => endPointer(event, false));
   button.addEventListener("pointercancel", (event) => endPointer(event, true));
@@ -356,5 +368,14 @@ function enableVoice(field, host, request = false) {
     };
     try { recognition.start(); }
     catch { finish(); alert("マイクを開始できません。文字で入力してください。"); }
+  };
+
+  return {
+    button,
+    startPtt: (pointerId, startX, startY, options) => startPtt(pointerId, startX, startY, { ...options, external: true }),
+    movePtt,
+    endPtt,
+    isPttActive: () => Boolean(ptt),
+    abortPtt: () => ptt?.abort(),
   };
 }

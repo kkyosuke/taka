@@ -105,7 +105,7 @@ function setupTodoHawk(icon) {
 
   // Only the authenticated board has the question dialog. Share the
   // existing pointer capture so steering and asking are mutually exclusive.
-  let startX, startY, started, dragged, hold;
+  let startX, startY, lastX, lastY, started, dragged, hold;
   // The modal can replace the orb under a held finger before touchend.
   // Suppress only that touch's synthetic click, never the next real tap.
   let openedByHold = false;
@@ -135,8 +135,8 @@ function setupTodoHawk(icon) {
     if (!event.isPrimary || event.button !== 0) return;
     openedByHold = false;
     icon.setPointerCapture(event.pointerId);
-    startX = event.clientX;
-    startY = event.clientY;
+    startX = lastX = event.clientX;
+    startY = lastY = event.clientY;
     started = event.timeStamp;
     dragged = false;
     if (!window.openHayate || !phone.matches) return;
@@ -152,11 +152,22 @@ function setupTodoHawk(icon) {
       dragged = true; // Suppress the link click after a long press.
       window.takaPulse?.("hold");
       openedByHold = event.pointerType === "touch";
-      window.openHayate(icon);
+      window.openHayate(icon, null, {
+        holdPointer: {
+          id: event.pointerId,
+          pointerType: event.pointerType,
+          button: event.button,
+          isPrimary: event.isPrimary,
+          x: lastX,
+          y: lastY,
+        },
+      });
     }, 460);
   };
   icon.onpointermove = (event) => {
     if (!icon.hasPointerCapture(event.pointerId)) return;
+    lastX = event.clientX;
+    lastY = event.clientY;
     const dx = Math.abs(event.clientX - startX);
     const dy = Math.abs(event.clientY - startY);
     if (event.pointerType === "touch") {

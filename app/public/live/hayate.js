@@ -1,3 +1,26 @@
+const ORB_VOICE_HOLD_MS = 420;
+const ORB_VOICE_DRIFT_PX = 28;
+
+function shouldArmOrbVoiceHold(holdPointer) {
+  if (!holdPointer || typeof holdPointer !== "object") return false;
+  if (!holdPointer.isPrimary) return false;
+  if (holdPointer.pointerType === "mouse" && holdPointer.button !== 0) return false;
+  return Number.isFinite(holdPointer.x) && Number.isFinite(holdPointer.y);
+}
+
+function classifyOrbVoiceHoldMove(dx, dy) {
+  return Math.hypot(dx, dy) > ORB_VOICE_DRIFT_PX ? "cancel" : "charging";
+}
+
+if (typeof window !== "undefined") {
+  window.takaOrbVoiceHold = {
+    ORB_VOICE_HOLD_MS,
+    ORB_VOICE_DRIFT_PX,
+    shouldArmOrbVoiceHold,
+    classifyOrbVoiceHoldMove,
+  };
+}
+
 function hayateLinks(items) {
   return items.map(t => `<a href="${link(t, "tasks")}"><span>#${t.number}</span>
     <strong>${escapeHtml(t.title)}</strong><span>›</span></a>`).join("");
@@ -981,7 +1004,7 @@ function bindAskPull(dialog, available, release) {
   });
 }
 
-function openHayate(orb = null, consultation = null) {
+function openHayate(orb = null, consultation = null, options = null) {
   if (document.querySelector(".hayate-ask[open]")) return;
   const companion = window.takaCompanion.current;
   const screen = detailIsOpen() ? "タスク詳細" : currentPage === "settings" ? "設定" : pages[currentPage];
@@ -1107,8 +1130,10 @@ function openHayate(orb = null, consultation = null) {
   if (orb) submit.setAttribute("aria-label", "送信");
   submit.title = "送信（Ctrl / ⌘ + Enter）";
   submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+  let orbVoiceCleanup = null;
   function dismiss() {
     if (returning) return;
+    orbVoiceCleanup?.(true);
     if (!orb || reducedMotion.matches) return close();
     returning = true;
     generation++;
@@ -1142,13 +1167,13 @@ function openHayate(orb = null, consultation = null) {
     }
     requestDismiss();
   };
-  enableVoice(field, form);
+  const voice = enableVoice(field, form);
   submit.before(form.querySelector(".voice-button"));
   // Do not consume the native Enter key while the IME confirms a candidate.
   let composing = false;
   let sending = false;
   bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing && !contexts.isPickerOpen() &&
-    !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, [aria-expanded=true]") &&
+    !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, .ask-voice-hold, [aria-expanded=true]") &&
     !document.querySelector("dialog[open]:not(.hayate-ask)"), settle => {
       if (hasDraft()) {
         settle();
@@ -1530,6 +1555,7 @@ function openHayate(orb = null, consultation = null) {
   const onNavigate = () => requestDismiss(close);
   window.addEventListener("hashchange", onNavigate);
   dialog.onclose = () => {
+    orbVoiceCleanup?.(true);
     generation++;
     attachments.close();
     history.length = 0;
@@ -1577,6 +1603,89 @@ function openHayate(orb = null, consultation = null) {
         form.inert = false;
       });
     }
+    if (shouldArmOrbVoiceHold(options?.holdPointer)) {
+      const hold = options.holdPointer;
+      const badge = document.createElement("aside");
+      badge.className = "ask-voice-hold";
+      badge.setAttribute("role", "status");
+      badge.setAttribute("aria-live", "polite");
+      badge.dataset.orbVoiceStage = "charging";
+      badge.innerHTML = `<div class="ask-voice-hold__badge" aria-hidden="true">
+          <svg class="ask-voice-hold__ring" viewBox="0 0 44 44">
+            <circle cx="22" cy="22" r="20" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"/>
+          </svg>
+          <svg class="ask-voice-hold__mic" viewBox="0 0 24 24">
+            <rect x="9" y="3" width="6" height="11" rx="3"/>
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/>
+          </svg>
+        </div>
+        <div class="ask-voice-hold__copy">
+          <strong>押し続けて音声入力</strong>
+          <small>指を離すとそのまま文字入力できます</small>
+        </div>`;
+      dialog.dataset.orbVoiceHold = "active";
+      dialog.append(badge);
+      const events = new AbortController();
+      let stage = "charging";
+      let currentX = hold.x;
+      let currentY = hold.y;
+      let timer = null;
+      const cleanup = (abortActivePtt = false) => {
+        if (stage === "done") return;
+        const wasPtt = stage === "ptt";
+        stage = "done";
+        clearTimeout(timer);
+        timer = null;
+        delete dialog.dataset.orbVoiceHold;
+        badge.remove();
+        events.abort();
+        if (orbVoiceCleanup === cleanup) orbVoiceCleanup = null;
+        if (abortActivePtt && wasPtt) voice?.abortPtt();
+      };
+      orbVoiceCleanup = cleanup;
+      const abortCurrent = () => {
+        if (stage === "ptt") voice?.endPtt(hold.id, true);
+        else cleanup();
+      };
+      window.addEventListener("touchmove", event => {
+        if (event.cancelable) event.preventDefault();
+      }, { capture: true, passive: false, signal: events.signal });
+      window.addEventListener("pointerdown", event => {
+        if (event.pointerType === "touch" && !event.isPrimary) abortCurrent();
+      }, { capture: true, signal: events.signal });
+      window.addEventListener("pointermove", event => {
+        if (event.pointerId !== hold.id) return;
+        currentX = event.clientX;
+        currentY = event.clientY;
+        if (stage === "charging") {
+          if (classifyOrbVoiceHoldMove(currentX - hold.x, currentY - hold.y) === "cancel") cleanup();
+        } else if (stage === "ptt") {
+          voice?.movePtt(hold.id, currentX, currentY);
+        }
+      }, { capture: true, signal: events.signal });
+      window.addEventListener("pointerup", event => {
+        if (event.pointerId !== hold.id) return;
+        if (stage === "ptt") voice?.endPtt(hold.id, false);
+        else cleanup();
+      }, { capture: true, signal: events.signal });
+      window.addEventListener("pointercancel", event => {
+        if (event.pointerId !== hold.id) return;
+        abortCurrent();
+      }, { capture: true, signal: events.signal });
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) abortCurrent();
+      }, { signal: events.signal });
+      window.addEventListener("blur", abortCurrent, { signal: events.signal });
+      timer = setTimeout(() => {
+        timer = null;
+        if (stage !== "charging" || !dialog.open || returning || document.hidden) return cleanup();
+        badge.remove();
+        form.inert = false;
+        const started = voice?.startPtt(hold.id, currentX, currentY, { onEnd: () => cleanup() });
+        if (started) stage = "ptt";
+        else cleanup();
+      }, ORB_VOICE_HOLD_MS);
+    }
   }
 }
 
@@ -1597,8 +1706,8 @@ if (typeof document !== "undefined") {
   </svg>`;
   ask.onclick = () => openHayate();
   const orb = document.querySelector("nav .home-icon");
-  orb.dataset.companionTitle = "長押しで{name}に聞く";
-  orb.title = `長押しで${questionLabel}`;
+  orb.dataset.companionTitle = "長押しで{name}に聞く（押し続けて音声入力）";
+  orb.title = `長押しで${questionLabel}（押し続けて音声入力）`;
   orb.insertAdjacentHTML("beforeend", `<svg class="ask-ring" viewBox="0 0 76 76">
     <circle cx="38" cy="38" r="36" pathLength="1" stroke-dasharray="1"/>
   </svg>`);
