@@ -31,6 +31,7 @@ import {
   consumeLiveSession,
   extractLiveTicket,
   LIVE_SESSION_IDLE_TIMEOUT_SEC,
+  LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC,
   LIVE_SESSION_MAX_DURATION_SEC,
   LIVE_WS_SUBPROTOCOL,
   liveWsPath,
@@ -117,6 +118,21 @@ export type LiveSessionSummary = Readonly<{
 }>;
 
 type ToolExecutor = ReturnType<typeof boardTools>;
+type LiveServerContentMessage = Extract<
+  NonNullable<ReturnType<typeof parseLiveServerMessage>>,
+  { kind: "serverContent" }
+>;
+
+export function hasMeaningfulLiveServerActivity(msg: LiveServerContentMessage): boolean {
+  return Boolean(
+    msg.interrupted ||
+      msg.turnComplete ||
+      msg.audioChunks.length > 0 ||
+      msg.inputTranscript?.trim() ||
+      msg.outputTranscript?.trim() ||
+      msg.text?.trim(),
+  );
+}
 
 export type BridgeLiveOptions = {
   client: LiveSocket;
@@ -127,6 +143,7 @@ export type BridgeLiveOptions = {
   executeTool: ToolExecutor;
   onFinish?: (summary: LiveSessionSummary) => void | Promise<void>;
   maxDurationMs?: number;
+  initialIdleTimeoutMs?: number;
   idleTimeoutMs?: number;
   setupTimeoutMs?: number;
   now?: () => number;
@@ -152,6 +169,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     onFinish,
     maxDurationMs = LIVE_SESSION_MAX_DURATION_SEC * 1000,
     idleTimeoutMs = LIVE_SESSION_IDLE_TIMEOUT_SEC * 1000,
+    initialIdleTimeoutMs = Math.min(idleTimeoutMs, LIVE_SESSION_INITIAL_IDLE_TIMEOUT_SEC * 1000),
     setupTimeoutMs = LIVE_SETUP_TIMEOUT_MS,
     now = () => Date.now(),
   } = options;
@@ -160,6 +178,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
   const startedAt = now();
   let closed = false;
   let setupDone = false;
+  let hasDialogueActivity = false;
   let latestUsage: { input: number; output: number } | undefined;
   const cancelledToolIds = new Set<string>();
   let toolChain = Promise.resolve();
@@ -196,16 +215,24 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     });
   };
 
-  const armIdleTimer = () => {
+  const armIdleTimer = (delayMs: number) => {
     clearTimeout(idleTimer);
     if (closed) return;
     idleTimer = setTimeout(() => {
-      closeAll("idle_timeout", 1000, {
+      const reason = hasDialogueActivity ? "idle_timeout" : "initial_idle_timeout";
+      closeAll(reason, 1000, {
         type: "closed",
-        reason: "idle_timeout",
-        message: "しばらく発話がなかったため音声会話を終了しました。",
+        reason,
+        message: hasDialogueActivity
+          ? "しばらく発話がなかったため音声会話を終了しました。"
+          : "発話が確認できなかったため音声会話を終了しました。",
       });
-    }, idleTimeoutMs);
+    }, delayMs);
+  };
+
+  const noteDialogueActivity = () => {
+    hasDialogueActivity = true;
+    armIdleTimer(idleTimeoutMs);
   };
 
   setupTimer = setTimeout(() => {
@@ -260,7 +287,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       setupDone = true;
       clearTimeout(setupTimer);
       setupTimer = undefined;
-      armIdleTimer();
+      armIdleTimer(initialIdleTimeoutMs);
       safeSend(client, {
         type: "ready",
         sessionId: ticket.sid,
@@ -297,7 +324,7 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     }
 
     if (parsed.kind === "toolCall") {
-      armIdleTimer();
+      noteDialogueActivity();
       const calls = parsed.calls;
       toolChain = toolChain.then(async () => {
         if (closed) return;
@@ -362,7 +389,9 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     }
 
     if (parsed.kind === "serverContent" && setupDone) {
-      armIdleTimer();
+      if (hasMeaningfulLiveServerActivity(parsed)) {
+        noteDialogueActivity();
+      }
       if (parsed.interrupted) safeSend(client, { type: "interrupted" });
       if (parsed.inputTranscript) {
         safeSend(client, { type: "inputTranscript", text: parsed.inputTranscript });
@@ -440,10 +469,11 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       return;
     }
     if (!setupDone) return;
-    armIdleTimer();
     if (msg.type === "audio") {
+      // Raw PCM audio frames stream continuously even during silence; do NOT reset idle timeout here.
       safeSend(upstream, buildLiveAudioChunk(msg.data));
     } else if (msg.type === "text") {
+      noteDialogueActivity();
       safeSend(upstream, buildLiveRealtimeText(msg.text));
     }
   };
