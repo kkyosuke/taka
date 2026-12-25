@@ -742,4 +742,9 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - AI Gateway でのログ収集・本文保存は無効（`cf-aig-collect-log: false`・`cf-aig-collect-log-payload: false`）を強制する。`dev`・`prd` 以外のステージや、`INTAKE_GATEWAY`・`CLOUDFLARE_ACCOUNT_ID`・`AI_GATEWAY_TOKEN`・`GEMINI_API_KEY` のいずれかが欠落・不正な場合はフェイルクローズ（未設定扱い）とし、既存のテキスト相談・自動振り分けには影響しない。
 - `POST /api/internal/live-gateway-check` は環境・送信先・60 秒以内の時刻に限定した HMAC-SHA256 署名（`TAKA_CRON_SECRET`）でのみ実行でき、合成 1 メッセージで `setupComplete` と応答受信を検証して `204`（未設定 `503`、署名不正 `401`、不正経路/メソッド `404`、疎通失敗 `502`）を返す。GitHub Actions の `workflow_dispatch`（`action=live-gateway-check`）から実運用環境で安全に疎通確認できる。
 
+### 地下鉄・トンネルでも止まらない「オフライン送信キュー（Outbox）」
+
+- 認証済みボード（`/app`）がオフライン状態（`navigator.onLine === false`）のときに Todo への返信・自分担当タスクの完了・新規依頼登録（画像添付なし・冪等な `requestId` 付き）を行うと、通信エラーで止めず端末のボード別 `localStorage` キュー（`taka.outbox.v1:<boardId>`・最大 25 件・128KB 上限・許可種別と相対パスのみ検証）へ保存し、「相棒が N 件預かりました（通信復帰後に自動送信）」バナー（`.outbox-banner`）を表示する。
+- オンライン時の通信断では既存のエラーアラートと手動再試行導線を維持する。
+- 通信復帰時（`online` イベント・再読み込み時のオンライン起動・バナーの「今すぐ再送」）にキューを先頭から順次送信し、成功分を除去してボードを最新化する。`4xx` 競合・権限エラーの項目は無限再試行せずエラー状態として保持・通知し、「取り消し」で破棄できる。ログアウト時は全 Outbox を端末から確実に削除する。
 

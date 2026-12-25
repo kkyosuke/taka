@@ -317,14 +317,45 @@ function editRequest(projects, task, parentId, createHost) {
       if (assignee?.value === "__owner__") payload.assignedToOwner = true;
       else if (assignee?.value) payload.assignedAgentId = assignee.value;
       if (form.elements.intake?.value) payload.intake = true;
+      const requestPayload = task
+        ? null
+        : { ...payload, requestId: requestIdFor(attempts, payload) };
+      if (
+        !task &&
+        !attachment &&
+        typeof navigator !== "undefined" &&
+        navigator.onLine === false &&
+        window.takaOutbox
+      ) {
+        const queued = window.takaOutbox.enqueue({
+          kind: "request",
+          label: "依頼：" + payload.title,
+          path: "requests",
+          method: "POST",
+          payload: requestPayload,
+        });
+        if (queued.ok) {
+          savedOnce = true;
+          if (draft) {
+            delete draft.detailed;
+            attempts.clear();
+          }
+          form.inert = false;
+          if (createHost) {
+            history.replaceState({}, "", "#tasks");
+            route();
+          } else if (editor.open) {
+            editor.close();
+          }
+          return;
+        }
+      }
       const saved = task
         ? await liveBoard.api("requests/" + task.id, "PATCH", {
             ...payload,
             requestVersion: Date.parse(task.requestUpdatedAt),
           })
-        : await liveBoard.api("requests", "POST", {
-            ...payload, requestId: requestIdFor(attempts, payload),
-          });
+        : await liveBoard.api("requests", "POST", requestPayload);
       savedOnce = true;
       if (attachment) {
         try { await attachment(saved.id); }

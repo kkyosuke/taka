@@ -5231,3 +5231,76 @@ body:has(#mobile-sky[data-light=night]) .desk-monitor__exit {
   background: #2563eb;
   border-color: #3b82f6;
 }
+
+.outbox-banner {
+  position: fixed;
+  z-index: 34;
+  right: 20px;
+  bottom: 24px;
+  width: min(392px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: #10284c;
+  color: #ffffff;
+  border: 1px solid #3f63a8;
+  box-shadow: 0 14px 36px rgba(10, 24, 52, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+.outbox-banner[data-state="error"] {
+  background: #7f1d1d;
+  border-color: #f87171;
+}
+.outbox-banner__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.outbox-banner__title {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.outbox-banner__sub {
+  font-size: 12px;
+  color: #c7dcff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outbox-banner__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.outbox-banner__actions button {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.outbox-banner__actions [data-outbox-retry] {
+  background: #2563eb;
+  border-color: #60a5fa;
+}
+@media (max-width: 800px) {
+  .outbox-banner {
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .outbox-banner__actions button {
+    min-height: 44px;
+  }
+  body[data-handedness="left"] .outbox-banner__actions {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+  }
+}
