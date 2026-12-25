@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
 import {
   ALL_WEEKDAYS_MASK,
@@ -14,7 +14,7 @@ import type { TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
-import { task, type HayateDecision } from "../db/schema/task.ts";
+import { task, taskState, type HayateDecision } from "../db/schema/task.ts";
 import { jstMonthBounds } from "../plans/policy.ts";
 import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/service.ts";
 import { listUserSharedProjects, type SharedProjectAccess } from "../tasks/access.ts";
@@ -23,6 +23,7 @@ import { ensureOwnerAgent, ownerAgentId } from "../tasks/owner-agent.ts";
 import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
 import {
   DAY,
+  HOUR,
   dayStart,
   jstDate,
   nextRun,
@@ -679,4 +680,175 @@ export async function manageSchedule(
     assigneeAgentId: id,
     changedBy: id,
   });
+}
+
+export type ScheduleCalendarEntry = {
+  kind: "task" | "planned";
+  status: string;
+  scheduleId: string;
+  taskId: string | null;
+  title: string;
+  date: string;
+  time: string;
+  scheduledAt: string;
+  frequency: "hourly" | "daily" | "weekdays" | "weekly" | "monthly";
+  assignedToOwner: boolean;
+  agentName: string | null;
+  sharedProject: boolean;
+  canEdit: boolean;
+};
+
+function revisionFrequency(r: Revision): ScheduleCalendarEntry["frequency"] {
+  if (r.weekdayMask !== null) return "weekdays";
+  if (r.monthDay !== null) return "monthly";
+  return r.frequency;
+}
+
+function jstParts(ms: number) {
+  const iso = new Date(ms + 9 * HOUR).toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
+
+export async function scheduleCalendar(
+  db: TaskDatabase,
+  actor: Actor,
+  query: { month?: string | null },
+  now = new Date(),
+) {
+  if (!actor.userId) forbidden();
+  const rawMonth = query.month?.trim() || jstDate(now).slice(0, 7);
+  const match = /^(\d{4})-(\d{2})$/.exec(rawMonth);
+  if (!match) bad("表示月は YYYY-MM 形式で指定してください。");
+  const year = Number(match[1]);
+  const monthNum = Number(match[2]);
+  if (year < 2000 || year > 2100 || monthNum < 1 || monthNum > 12)
+    bad("表示月は 2000-01 から 2100-12 の範囲で指定してください。");
+
+  const monthStart = dayStart(`${rawMonth}-01`);
+  const nextYear = monthNum === 12 ? year + 1 : year;
+  const nextMonth = monthNum === 12 ? 1 : monthNum + 1;
+  const nextMonthStart = dayStart(`${nextYear}-${String(nextMonth).padStart(2, "0")}-01`);
+  const rangeStart = monthStart - 7 * DAY;
+  const rangeEnd = nextMonthStart + 7 * DAY;
+
+  const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
+  const shared = await listUserSharedProjects(db, actor.userId);
+  const sharedRows = shared.length ? await sharedScheduleHistoriesQuery(db, shared) : [];
+  const sharedProjectIds = new Set(shared.map((s) => s.projectId));
+  const groups = groupHistories([...ownRows, ...sharedRows]);
+  const scheduleIds = [...groups.keys()];
+
+  const days: Record<string, ScheduleCalendarEntry[]> = {};
+  const pushEntry = (entry: ScheduleCalendarEntry) => {
+    const bucket = days[entry.date] ?? [];
+    bucket.push(entry);
+    days[entry.date] = bucket;
+  };
+
+  if (scheduleIds.length) {
+    const boardIds = [...new Set([actor.boardId, ...shared.map((s) => s.boardId)])];
+    const agentRows = await db
+      .select({ id: agent.id, name: agent.name })
+      .from(agent)
+      .where(inArray(agent.boardId, boardIds));
+    const agentNames = new Map(agentRows.map((a) => [a.id, a.name]));
+
+    const taskRows = await db
+      .select({
+        id: task.id,
+        boardId: task.boardId,
+        projectId: task.projectId,
+        scheduleId: task.scheduleId,
+        scheduledAt: task.scheduledAt,
+        title: task.title,
+        assignedToOwner: task.assignedToOwner,
+        assignedAgentId: task.assignedAgentId,
+        ownerCompletedAt: task.ownerCompletedAt,
+        cancelledAt: task.cancelledAt,
+        status: taskState.status,
+      })
+      .from(task)
+      .innerJoin(taskState, eq(taskState.taskId, task.id))
+      .where(
+        and(
+          inArray(task.scheduleId, scheduleIds),
+          gte(task.scheduledAt, new Date(rangeStart)),
+          lt(task.scheduledAt, new Date(rangeEnd)),
+        ),
+      );
+
+    const seen = new Set<string>();
+    for (const row of taskRows) {
+      if (!row.scheduleId || !row.scheduledAt) continue;
+      const isShared = row.boardId !== actor.boardId;
+      if (isShared && (!row.projectId || !sharedProjectIds.has(row.projectId))) continue;
+      const history = groups.get(row.scheduleId);
+      if (!history) continue;
+      const latest = history.revisions.at(-1)!;
+      const ms = row.scheduledAt.getTime();
+      seen.add(`${row.scheduleId}:${ms}`);
+      const { date, time } = jstParts(ms);
+      const status = row.cancelledAt
+        ? "cancelled"
+        : row.ownerCompletedAt
+          ? "completed"
+          : row.status;
+      pushEntry({
+        kind: "task",
+        status,
+        scheduleId: row.scheduleId,
+        taskId: row.id,
+        title: row.title,
+        date,
+        time,
+        scheduledAt: row.scheduledAt.toISOString(),
+        frequency: revisionFrequency(latest),
+        assignedToOwner: Boolean(row.assignedToOwner),
+        agentName: row.assignedToOwner ? null : (row.assignedAgentId ? (agentNames.get(row.assignedAgentId) ?? null) : null),
+        sharedProject: isShared,
+        canEdit: !isShared,
+      });
+    }
+
+    const futureStart = Math.max(rangeStart, dayStart(jstDate(now)));
+    if (futureStart < rangeEnd) {
+      for (const history of groups.values()) {
+        const isShared = history.boardId !== actor.boardId;
+        for (const { at, revision: r } of occurrences(history.revisions, futureStart, rangeEnd)) {
+          if (seen.has(`${r.scheduleId}:${at}`)) continue;
+          if (isShared && (!r.projectId || !sharedProjectIds.has(r.projectId))) continue;
+          const { date, time } = jstParts(at);
+          const assignedToOwner = r.assigneeKind === "owner";
+          const targetAgentId = assignedToOwner ? null : (r.assigneeAgentId ?? history.createdBy);
+          pushEntry({
+            kind: "planned",
+            status: "planned",
+            scheduleId: r.scheduleId,
+            taskId: null,
+            title: r.title,
+            date,
+            time,
+            scheduledAt: new Date(at).toISOString(),
+            frequency: revisionFrequency(r),
+            assignedToOwner,
+            agentName: targetAgentId ? (agentNames.get(targetAgentId) ?? null) : null,
+            sharedProject: isShared,
+            canEdit: !isShared,
+          });
+        }
+      }
+    }
+
+    for (const bucket of Object.values(days)) {
+      bucket.sort((a, b) => a.time.localeCompare(b.time) || a.title.localeCompare(b.title));
+    }
+  }
+
+  return {
+    month: rawMonth,
+    today: jstDate(now),
+    rangeStart: jstDate(new Date(rangeStart)),
+    rangeEnd: jstDate(new Date(rangeEnd - 1)),
+    days,
+  };
 }

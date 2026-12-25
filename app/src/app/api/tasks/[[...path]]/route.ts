@@ -13,7 +13,7 @@ import { configurePush, PushError, testPush } from "@/server/notifications/push"
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { takeEventNotice } from "@/server/notifications/event-push";
 import { allowPushTest, authSecret, getAttachmentBucket, notificationMailer, pushSecret } from "@/lib/runtime";
-import { manageSchedule, previewSchedule } from "@/server/schedules/service";
+import { manageSchedule, previewSchedule, scheduleCalendar } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
 import { reviewAction } from "@/server/tasks/github-reviews";
@@ -188,6 +188,8 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
     if (id === "push" && path.length === 2 && action === "test" && method === "POST")
       return json(await testPush(db, actor, pushSecret(), new URL(process.env.BETTER_AUTH_URL!).origin,
         await parseBody(request), allowPushTest));
+    if (id === "schedules" && action === "calendar" && path.length === 2 && method === "GET")
+      return json(await scheduleCalendar(db, actor, { month: new URL(request.url).searchParams.get("month") }));
     if (id === "schedules" && action === "preview" && path.length === 2 && method === "POST")
       return json(await previewSchedule(db,actor,await parseBody(request)));
     if (id === "schedules" && path.length === 1 && method === "POST")
