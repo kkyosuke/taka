@@ -199,10 +199,36 @@ test("CLS ゼロの構造不変条件が全入口（ボード・詳細・設定�
   assert.doesNotMatch(companionPickerCss, /\.companion-voice-status:empty\s*\{\s*display:\s*none;/);
   assert.match(ambienceCss, /#display-settings \[data-district\] output\s*\{[\s\S]*min-block-size:\s*1lh;/);
 
-  // Schedule calendar UI (#399): unified month/week/day & agenda skeletons without plain-text jump.
+  // Schedule calendar UI (#399): unified month/week/day & agenda skeletons without plain-text jump,
+  // and pinch/Ctrl+Wheel zoom listeners bound before the initial-loading early return.
   const scheduleCalendarJs = readFileSync("public/live/schedule-calendar.js", "utf8");
   assert.match(scheduleCalendarJs, /window\.takaLoading\.scheduleCalendarStage\(/);
   assert.match(scheduleCalendarJs, /window\.takaLoading\.scheduleCalendarAgenda\(/);
+  const bindIdx = scheduleCalendarJs.indexOf("bindPinchZoom(stage);");
+  const loadingReturnIdx = scheduleCalendarJs.indexOf("if (loading && !calendarData) {");
+  assert.ok(
+    bindIdx > 0 && loadingReturnIdx > bindIdx,
+    "bindPinchZoom(stage) must run before the initial loading early return",
+  );
+
+  // Instructions stage height: 381px on desktop (keeps hook-to-consult gap <= 20px), 394px on mobile (zero CLS).
+  assert.match(
+    instructionsCss,
+    /#board-instructions\s+\.rules-list-stage\s*\{[^}]*min-height:\s*381px;/,
+  );
+  assert.match(
+    instructionsCss,
+    /@media\s*\(max-width:\s*800px\)\s*\{\s*#board-instructions\s+\.rules-list-stage\s*\{\s*min-height:\s*394px;\s*\}\s*\}/,
+  );
+
+  // Short-screen mobile (#day-timeline inside #plans): cap .timeline-list height so last run stays in viewport.
+  const workflowCss = readFileSync("public/live/workflow.css", "utf8");
+  assert.match(
+    workflowCss,
+    /@media\s*\(max-width:\s*800px\)\s+and\s+\(max-height:\s*640px\)\s*\{\s*\.timeline-list\s*\{\s*max-height:\s*28dvh;\s*\}\s*\}/,
+  );
+  // Support form reserves feedback slot height so receipt/error never shifts the footer paragraph.
+  assert.match(appStyleCss, /\.support-feedback\s*\{\s*min-block-size:\s*2lh;\s*\}/);
   const api = loadTakaLoading();
   for (const [name, args] of [
     ["scheduleCalendarStage", ["month", 35, "カレンダーを読み込んでいます…"]],

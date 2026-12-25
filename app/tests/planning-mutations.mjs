@@ -156,6 +156,7 @@ const files = {
   duplicates: "src/server/tasks/duplicates.ts",
   projects: "src/server/tasks/projects.ts",
   collaboration: "src/server/tasks/collaboration.ts",
+  appStyleCss: "src/app/style.css",
 };
 const cases = [
   [
@@ -195,6 +196,10 @@ const cases = [
   ["hayateCss", "animation:taka-inline-spin 0.85s linear infinite;", "animation:none;", "loading-ui"],
   ["companionPickerCss", "min-block-size: 1lh;", "display: none;", "loading-ui"],
   ["scheduleCalendarJs", 'window.takaLoading.scheduleCalendarStage(zoom, cellCount, "カレンダーを読み込んでいます…")', '"<p>loading</p>"', "loading-ui"],
+  ["scheduleCalendarJs", "    bindPinchZoom(stage);\n\n    if (loading && !calendarData) {", "    if (loading && !calendarData) {", "loading-ui"],
+  ["instructionsCss", "  min-height:381px;\n}\n@media (max-width:800px) {\n  #board-instructions .rules-list-stage { min-height:394px; }\n}", "  min-height:394px;\n}", "loading-ui"],
+  ["workflowCss", "@media (max-width: 800px) and (max-height: 640px) {\n  .timeline-list { max-height: 28dvh; }\n}\n", "", "loading-ui"],
+  ["appStyleCss", ".support-feedback { min-block-size: 2lh; }", ".support-feedback { min-block-size: 0; }", "loading-ui"],
   ["schedules", "if (!actor.userId) forbidden();\n  const rawMonth", "const rawMonth", "schedule-calendar"],
   ["schedules", "if (year < 2000 || year > 2100 || monthNum < 1 || monthNum > 12)", "if (monthNum < 1 || monthNum > 12)", "schedule-calendar"],
   ["schedules", "if (isShared && (!row.projectId || !sharedProjectIds.has(row.projectId))) continue;", "if (false) continue;", "schedule-calendar"],
