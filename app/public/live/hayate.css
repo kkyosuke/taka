@@ -197,7 +197,12 @@ body:has(.hayate-ask[open]) { overflow:hidden; }
 
 /* Only the phone orb launches the full-bleed sky. The header keeps its
    compact dialog, including the keyboard-accessible alternative to holding. */
-nav .home-icon { -webkit-touch-callout:none; }
+nav .home .home-icon {
+  -webkit-touch-callout:none;
+  user-select:none;
+  -webkit-user-select:none;
+  touch-action:none;
+}
 nav .home-icon .ask-ring {
   display:none; position:absolute; inset:0; width:100%; height:100%;
   pointer-events:none; stroke:#ffca07; stroke-width:4; transform:rotate(-90deg);
@@ -1025,6 +1030,9 @@ nav .home-icon.asking .ask-ring { display:block; }
 
 .hayate-ask[data-orb-voice-hold="active"] {
   touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
 }
 .ask-voice-hold {
   position:fixed;

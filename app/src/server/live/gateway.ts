@@ -2,7 +2,7 @@
 import { liveGatewayModel } from "../ai-usage.ts";
 import type { IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import {
-  buildLiveClientText,
+  buildLiveRealtimeText,
   buildLiveSetupMessage,
   parseLiveServerMessage,
 } from "./protocol.ts";
@@ -53,21 +53,39 @@ export function liveGatewayAvailable(env: LiveGatewayEnv): boolean {
   return liveGatewayConfig(env) !== undefined;
 }
 
-// Keep provider and gateway credentials in headers, never in URL query strings.
+// Credential-free base URL for diagnostics/invariants; never embed secrets here.
 export function liveGatewayEndpoint(config: Pick<LiveGatewayConfig, "accountId" | "gatewayId">): string {
   return `https://gateway.ai.cloudflare.com/v1/${config.accountId}/${config.gatewayId}/google`;
 }
 
+// Cloudflare AI Gateway's /google Realtime WebSockets endpoint requires ?api_key=
+// (mapped to Google BidiGenerateContent ?key=). Keep this strictly inside the
+// server-side TLS fetch call with log collection disabled, and never log it.
+export function liveGatewayRequestUrl(
+  config: Pick<LiveGatewayConfig, "accountId" | "gatewayId" | "geminiApiKey">,
+): string {
+  return `${liveGatewayEndpoint(config)}?api_key=${encodeURIComponent(config.geminiApiKey)}`;
+}
+
 export function liveGatewayHeaders(
-  config: Pick<LiveGatewayConfig, "gatewayToken" | "geminiApiKey">,
+  config: Pick<LiveGatewayConfig, "gatewayToken">,
 ): Record<string, string> {
   return {
     Upgrade: "websocket",
     "cf-aig-authorization": `Bearer ${config.gatewayToken}`,
-    "x-goog-api-key": config.geminiApiKey,
     "cf-aig-collect-log": "false",
     "cf-aig-collect-log-payload": "false",
   };
+}
+
+export class LiveGatewayUpgradeError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super("Live gateway WebSocket upgrade failed");
+    this.name = "LiveGatewayUpgradeError";
+    this.status = status;
+  }
 }
 
 export type LiveSocket = {
@@ -88,26 +106,37 @@ export async function connectLiveGatewaySocket(
   config: LiveGatewayConfig,
   fetcher: typeof fetch = fetch,
 ): Promise<LiveSocket> {
-  const response = (await fetcher(liveGatewayEndpoint(config), {
+  const response = (await fetcher(liveGatewayRequestUrl(config), {
     headers: liveGatewayHeaders(config),
   })) as CloudflareWebSocketResponse;
   if (response.status !== 101 || !response.webSocket) {
     void response.body?.cancel().catch(() => undefined);
-    throw new Error("Live gateway WebSocket upgrade failed");
+    throw new LiveGatewayUpgradeError(Number.isSafeInteger(response.status) ? response.status : 0);
   }
   response.webSocket.accept();
   return response.webSocket;
 }
 
-export type LiveProbeResult = "ok" | "not_configured" | "failed";
+export type LiveProbeStage = "upgrade" | "setup" | "reply";
+export type LiveProbeOutcome =
+  | { status: "ok" }
+  | { status: "not_configured" }
+  | { status: "failed"; stage: LiveProbeStage; code: string };
+
+class LiveConnectTimeoutError extends Error {
+  constructor() {
+    super("connect timeout");
+    this.name = "LiveConnectTimeoutError";
+  }
+}
 
 export async function runLiveGatewayProbe(
   env: LiveGatewayEnv,
   connect: LiveSocketConnector = connectLiveGatewaySocket,
   timeoutMs = 12_000,
-): Promise<LiveProbeResult> {
+): Promise<LiveProbeOutcome> {
   const config = liveGatewayConfig(env);
-  if (!config) return "not_configured";
+  if (!config) return { status: "not_configured" };
 
   let socket: LiveSocket | undefined;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -115,20 +144,26 @@ export async function runLiveGatewayProbe(
     socket = await Promise.race([
       connect(config),
       new Promise<never>((_, reject) => {
-        connectTimer = setTimeout(() => reject(new Error("connect timeout")), timeoutMs);
+        connectTimer = setTimeout(() => reject(new LiveConnectTimeoutError()), timeoutMs);
       }),
     ]);
-  } catch {
-    return "failed";
+  } catch (error) {
+    if (error instanceof LiveGatewayUpgradeError) {
+      return { status: "failed", stage: "upgrade", code: `http_${error.status}` };
+    }
+    if (error instanceof LiveConnectTimeoutError) {
+      return { status: "failed", stage: "upgrade", code: "timeout" };
+    }
+    return { status: "failed", stage: "upgrade", code: "network" };
   } finally {
     clearTimeout(connectTimer);
   }
 
-  return new Promise<LiveProbeResult>((resolve) => {
+  return new Promise<LiveProbeOutcome>((resolve) => {
     let settled = false;
     let setupDone = false;
     let receivedReply = false;
-    const done = (result: LiveProbeResult) => {
+    const done = (result: LiveProbeOutcome) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -139,7 +174,10 @@ export async function runLiveGatewayProbe(
       }
       resolve(result);
     };
-    const timer = setTimeout(() => done("failed"), timeoutMs);
+    const timer = setTimeout(
+      () => done({ status: "failed", stage: setupDone ? "reply" : "setup", code: "timeout" }),
+      timeoutMs,
+    );
 
     socket.addEventListener("message", (event) => {
       const parsed = parseLiveServerMessage(event.data);
@@ -147,36 +185,50 @@ export async function runLiveGatewayProbe(
       if (parsed.kind === "setupComplete" && !setupDone) {
         setupDone = true;
         try {
-          socket!.send(JSON.stringify(buildLiveClientText("Respond with OK.")));
+          socket!.send(JSON.stringify(buildLiveRealtimeText("Respond with OK.")));
         } catch {
-          done("failed");
+          done({ status: "failed", stage: "reply", code: "send_failed" });
         }
         return;
       }
       if (parsed.kind === "serverContent" && setupDone) {
-        if (parsed.text.trim().length > 0 || parsed.outputTranscript) {
+        if (
+          parsed.audioChunks.length > 0 ||
+          parsed.text.trim().length > 0 ||
+          Boolean(parsed.outputTranscript?.trim())
+        ) {
           receivedReply = true;
         }
         if (parsed.turnComplete) {
-          done(receivedReply ? "ok" : "failed");
+          done(receivedReply ? { status: "ok" } : { status: "failed", stage: "reply", code: "empty" });
         }
       }
     });
-    socket.addEventListener("error", () => done("failed"));
-    socket.addEventListener("close", () => done("failed"));
+    socket.addEventListener("error", () =>
+      done({ status: "failed", stage: setupDone ? "reply" : "setup", code: "error" }),
+    );
+    socket.addEventListener("close", (event) => {
+      const code =
+        typeof event?.code === "number" && Number.isSafeInteger(event.code)
+          ? `ws_${event.code}`
+          : "closed";
+      done({ status: "failed", stage: setupDone ? "reply" : "setup", code });
+    });
 
     try {
       socket.send(
         JSON.stringify(
           buildLiveSetupMessage({
             model: config.model,
-            modalities: ["TEXT"],
+            modalities: ["AUDIO"],
+            voiceName: "Puck",
+            transcribeOutput: true,
             systemInstruction: "Reply briefly with OK.",
           }),
         ),
       );
     } catch {
-      done("failed");
+      done({ status: "failed", stage: "setup", code: "send_failed" });
     }
   });
 }

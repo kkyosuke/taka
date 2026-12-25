@@ -15,6 +15,7 @@ export type LiveModality = "AUDIO" | "TEXT";
 export type LiveToolDeclaration = Readonly<{
   name: string;
   description?: string;
+  behavior?: "BLOCKING" | "NON_BLOCKING";
   parametersJsonSchema?: Record<string, unknown>;
   parameters?: Record<string, unknown>;
 }>;
@@ -85,12 +86,22 @@ export function buildLiveAudioChunk(pcmBase64: string, sampleRate = LIVE_INPUT_S
   }
   return {
     realtimeInput: {
-      mediaChunks: [
-        {
-          mimeType: `audio/pcm;rate=${sampleRate}`,
-          data: pcmBase64,
-        },
-      ],
+      audio: {
+        mimeType: `audio/pcm;rate=${sampleRate}`,
+        data: pcmBase64,
+      },
+    },
+  };
+}
+
+export function buildLiveRealtimeText(text: string) {
+  const clean = text.trim();
+  if (!clean || clean.length > 4000 || clean.includes("\0")) {
+    throw new Error("Invalid live text message");
+  }
+  return {
+    realtimeInput: {
+      text: clean,
     },
   };
 }

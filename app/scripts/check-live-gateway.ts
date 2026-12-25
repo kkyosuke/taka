@@ -31,7 +31,16 @@ export async function checkLiveGateway(
       }),
     );
     if (response.status === 204) return;
-    return `Live gateway check failed (HTTP ${response.status}).`;
+    const safeToken = /^[a-z0-9_]{1,32}$/;
+    const diagStage = response.headers.get("x-taka-live-stage");
+    const diagCode = response.headers.get("x-taka-live-code");
+    const details = [
+      diagStage && safeToken.test(diagStage) ? `stage=${diagStage}` : "",
+      diagCode && safeToken.test(diagCode) ? `code=${diagCode}` : "",
+    ].filter(Boolean);
+    return details.length
+      ? `Live gateway check failed (HTTP ${response.status}, ${details.join(", ")}).`
+      : `Live gateway check failed (HTTP ${response.status}).`;
   } catch {
     return "Live gateway connection failed or timed out.";
   }

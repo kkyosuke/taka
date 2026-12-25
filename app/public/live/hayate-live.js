@@ -367,6 +367,14 @@ function createHayateLiveController({
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
+    if (!outputCtx) {
+      try {
+        outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
+        if (outputCtx.state === "suspended") void outputCtx.resume?.();
+      } catch {
+        outputCtx = null;
+      }
+    }
     inputCtx = new AudioCtx();
     if (inputCtx.state === "suspended") void inputCtx.resume?.();
     inputSource = inputCtx.createMediaStreamSource(stream);
