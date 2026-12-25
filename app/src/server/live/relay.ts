@@ -19,8 +19,12 @@ import {
   buildLiveRealtimeText,
   buildLiveSetupMessage,
   buildLiveToolResponse,
+  decodeLiveTextFrame,
+  isLiveBlob,
+  LIVE_MAX_MESSAGE_BYTES,
   LIVE_OUTPUT_SAMPLE_RATE,
   parseLiveServerMessage,
+  readLiveMessageData,
 } from "./protocol.ts";
 import {
   LIVE_SESSION_IDLE_TIMEOUT_SEC,
@@ -49,19 +53,8 @@ export type LiveClientFrame =
 export function parseLiveClientMessage(
   raw: string | ArrayBuffer | Uint8Array,
 ): LiveClientFrame | undefined {
-  let text: string;
-  if (typeof raw === "string") {
-    if (Buffer.byteLength(raw, "utf8") > LIVE_CLIENT_MAX_MESSAGE_BYTES) return undefined;
-    text = raw;
-  } else {
-    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-    if (bytes.byteLength > LIVE_CLIENT_MAX_MESSAGE_BYTES) return undefined;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      return undefined;
-    }
-  }
+  const text = decodeLiveTextFrame(raw, LIVE_CLIENT_MAX_MESSAGE_BYTES);
+  if (!text) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -226,10 +219,37 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     });
   }, maxDurationMs);
 
-  upstream.addEventListener("message", (event) => {
-    if (closed) return;
-    const parsed = parseLiveServerMessage(event.data);
+  let pendingUpstreamBlobs = 0;
+  let upstreamFrameChain: Promise<void> = Promise.resolve();
+  const handleUpstreamPayload = (payload: string | ArrayBuffer | Uint8Array | undefined) => {
+    if (closed || payload === undefined) return;
+    const parsed = parseLiveServerMessage(payload);
     if (!parsed) return;
+
+    if (parsed.kind === "error") {
+      closeAll(
+        setupDone
+          ? parsed.code
+            ? `upstream_error_${parsed.code}`
+            : "upstream_error"
+          : parsed.code
+            ? `upstream_rejected_${parsed.code}`
+            : "upstream_rejected",
+        1011,
+        setupDone
+          ? {
+              type: "error",
+              code: "LIVE_UPSTREAM_ERROR",
+              message: "音声接続が途切れました。もう一度お試しください。",
+            }
+          : {
+              type: "error",
+              code: "LIVE_UPSTREAM_REJECTED",
+              message: "音声接続の開始に失敗しました。もう一度お試しください。",
+            },
+      );
+      return;
+    }
 
     if (parsed.kind === "setupComplete" && !setupDone) {
       setupDone = true;
@@ -351,6 +371,24 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
       }
       if (parsed.turnComplete) safeSend(client, { type: "turnComplete" });
     }
+  };
+
+  upstream.addEventListener("message", (event) => {
+    if (closed) return;
+    const raw = event.data;
+    if (isLiveBlob(raw) || pendingUpstreamBlobs > 0) {
+      pendingUpstreamBlobs += 1;
+      upstreamFrameChain = upstreamFrameChain
+        .then(async () => {
+          const payload = await readLiveMessageData(raw, LIVE_MAX_MESSAGE_BYTES);
+          handleUpstreamPayload(payload);
+        })
+        .finally(() => {
+          pendingUpstreamBlobs -= 1;
+        });
+      return;
+    }
+    handleUpstreamPayload(raw);
   });
 
   upstream.addEventListener("error", () => {
@@ -383,9 +421,11 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     });
   });
 
-  client.addEventListener("message", (event) => {
+  let pendingClientBlobs = 0;
+  let clientFrameChain: Promise<void> = Promise.resolve();
+  const handleClientPayload = (payload: string | ArrayBuffer | Uint8Array | undefined) => {
     if (closed) return;
-    const msg = parseLiveClientMessage(event.data);
+    const msg = payload !== undefined ? parseLiveClientMessage(payload) : undefined;
     if (!msg) {
       closeAll("invalid_client_frame", 1008);
       return;
@@ -401,6 +441,24 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     } else if (msg.type === "text") {
       safeSend(upstream, buildLiveRealtimeText(msg.text));
     }
+  };
+
+  client.addEventListener("message", (event) => {
+    if (closed) return;
+    const raw = event.data;
+    if (isLiveBlob(raw) || pendingClientBlobs > 0) {
+      pendingClientBlobs += 1;
+      clientFrameChain = clientFrameChain
+        .then(async () => {
+          const payload = await readLiveMessageData(raw, LIVE_CLIENT_MAX_MESSAGE_BYTES);
+          handleClientPayload(payload);
+        })
+        .finally(() => {
+          pendingClientBlobs -= 1;
+        });
+      return;
+    }
+    handleClientPayload(raw);
   });
 
   client.addEventListener("error", () => closeAll("client_error", 1000));
@@ -554,6 +612,7 @@ export async function handleLiveWebSocket(
     }
     return jsonError(503, "WEBSOCKET_UNSUPPORTED");
   }
+  serverSocket.binaryType = "arraybuffer";
   serverSocket.accept();
 
   const executeTool = boardTools(

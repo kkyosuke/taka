@@ -62,6 +62,8 @@ type FakeSocket = LiveSocket & {
   sent: Record<string, unknown>[];
   closed: boolean;
   closeCode?: number;
+  binaryType?: string;
+  binaryTypeAtAccept?: string;
   emitMessage(data: unknown): void;
   emitClose(code?: number): void;
   emitError(): void;
@@ -71,15 +73,17 @@ type FakeSocket = LiveSocket & {
 
 function makeFakeSocket(): FakeSocket {
   const listeners = {
-    message: [] as ((ev: { data: string | ArrayBuffer | Uint8Array }) => void)[],
+    message: [] as ((ev: { data: string | ArrayBuffer | Uint8Array | Blob }) => void)[],
     close: [] as ((ev: { code?: number; reason?: string }) => void)[],
     error: [] as (() => void)[],
   };
   const socket: FakeSocket = {
+    binaryType: "blob",
     sent: [],
     closed: false,
     accepted: false,
     accept() {
+      socket.binaryTypeAtAccept = socket.binaryType;
       socket.accepted = true;
     },
     send(data: string) {
@@ -93,9 +97,13 @@ function makeFakeSocket(): FakeSocket {
       listeners[type].push(listener as never);
     },
     emitMessage(data: unknown) {
-      const payload = typeof data === "string" || data instanceof Uint8Array || data instanceof ArrayBuffer
-        ? data
-        : JSON.stringify(data);
+      const payload =
+        typeof data === "string" ||
+        data instanceof Uint8Array ||
+        data instanceof ArrayBuffer ||
+        data instanceof Blob
+          ? data
+          : JSON.stringify(data);
       for (const fn of listeners.message) fn({ data: payload });
     },
     emitClose(code = 1000) {
@@ -428,6 +436,62 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.equal(rejectedOutcome, "upstream_closed_before_setup_1007");
   assert.ok(rejectedClient.sent.some((f) => f.type === "error" && f.code === "LIVE_UPSTREAM_REJECTED"));
 
+  // Upstream JSON error envelope before setupComplete fails fast with LIVE_UPSTREAM_REJECTED.
+  const errClient = makeFakeSocket();
+  const errUpstream = makeFakeSocket();
+  let errOutcome = "";
+  bridgeLiveSession({
+    client: errClient,
+    upstream: errUpstream,
+    ticket: { sid: "s-err", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      errOutcome = s.outcome;
+    },
+  });
+  errUpstream.emitMessage(new Blob([JSON.stringify({ success: false, errors: [{ code: 2003, message: "secret" }] })]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(errOutcome, "upstream_rejected_2003");
+  assert.ok(errClient.sent.some((f) => f.type === "error" && f.code === "LIVE_UPSTREAM_REJECTED"));
+
+  // Workers compat >= 2026-03-17 Blob frames from upstream and client preserve strict order.
+  const blobClient = makeFakeSocket();
+  const blobUpstream = makeFakeSocket();
+  bridgeLiveSession({
+    client: blobClient,
+    upstream: blobUpstream,
+    ticket: { sid: "s-blob", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+  });
+  blobUpstream.emitMessage(new Blob([JSON.stringify({ setupComplete: {} })]));
+  blobUpstream.emitMessage(
+    new Blob([
+      JSON.stringify({
+        serverContent: {
+          outputTranscription: { text: "はい、確認しました。" },
+          modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AQID" } }] },
+          turnComplete: true,
+        },
+      }),
+    ]),
+  );
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(blobClient.sent[0]?.type, "ready");
+  assert.ok(blobClient.sent.some((f) => f.type === "outputTranscript" && f.text === "はい、確認しました。"));
+  assert.ok(blobClient.sent.some((f) => f.type === "audio" && f.data === "AQID"));
+  assert.ok(blobClient.sent.some((f) => f.type === "turnComplete"));
+  blobClient.emitMessage(new Blob([JSON.stringify({ type: "close" })]));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(blobUpstream.closed, true);
+
   // Idle timeout closes both sockets cleanly.
   const idleClient = makeFakeSocket();
   const idleUpstream = makeFakeSocket();
@@ -509,7 +573,7 @@ test("handleLiveWebSocket は Upgrade・Origin・署名チケット・レート�
   assert.equal(failed.status, 502);
   assert.equal((await failed.text()).includes(fakeKey), false);
 
-  // Happy path upgrades, relays, and persists aggregate live telemetry on close.
+  // Happy path upgrades, sets binaryType="arraybuffer" before accept(), relays, and persists telemetry.
   const pairClient = makeFakeSocket();
   const pairServer = makeFakeSocket();
   const upstream = makeFakeSocket();
@@ -523,6 +587,7 @@ test("handleLiveWebSocket は Upgrade・Origin・署名チケット・レート�
   });
   assert.equal(upgraded.status, 101);
   assert.equal(pairServer.accepted, true);
+  assert.equal(pairServer.binaryTypeAtAccept, "arraybuffer");
   upstream.emitMessage({ setupComplete: {} });
   pairServer.emitMessage({ type: "close" });
   await pendingMetric;

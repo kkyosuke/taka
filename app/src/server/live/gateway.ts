@@ -4,7 +4,11 @@ import type { IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import {
   buildLiveRealtimeText,
   buildLiveSetupMessage,
+  isLiveBlob,
+  LIVE_MAX_MESSAGE_BYTES,
+  type LiveMessageData,
   parseLiveServerMessage,
+  readLiveMessageData,
 } from "./protocol.ts";
 
 export type LiveGatewayEnv = IntakeEnv & {
@@ -89,9 +93,10 @@ export class LiveGatewayUpgradeError extends Error {
 }
 
 export type LiveSocket = {
+  binaryType?: string;
   send(data: string): void;
   close(code?: number, reason?: string): void;
-  addEventListener(type: "message", listener: (event: { data: string | ArrayBuffer | Uint8Array }) => void): void;
+  addEventListener(type: "message", listener: (event: { data: LiveMessageData }) => void): void;
   addEventListener(type: "close", listener: (event: { code?: number; reason?: string }) => void): void;
   addEventListener(type: "error", listener: () => void): void;
 };
@@ -113,6 +118,9 @@ export async function connectLiveGatewaySocket(
     void response.body?.cancel().catch(() => undefined);
     throw new LiveGatewayUpgradeError(Number.isSafeInteger(response.status) ? response.status : 0);
   }
+  // Workers compatibility_date >= 2026-03-17 defaults WebSocket.binaryType to "blob".
+  // Google BidiGenerateContent sends JSON control/audio frames as binary WebSocket frames.
+  response.webSocket.binaryType = "arraybuffer";
   response.webSocket.accept();
   return response.webSocket;
 }
@@ -163,6 +171,10 @@ export async function runLiveGatewayProbe(
     let settled = false;
     let setupDone = false;
     let receivedReply = false;
+    let sawUnparsed = false;
+    let sawUnknown = false;
+    let pendingAsyncFrames = 0;
+    let frameChain: Promise<void> = Promise.resolve();
     const done = (result: LiveProbeOutcome) => {
       if (settled) return;
       settled = true;
@@ -174,14 +186,30 @@ export async function runLiveGatewayProbe(
       }
       resolve(result);
     };
-    const timer = setTimeout(
-      () => done({ status: "failed", stage: setupDone ? "reply" : "setup", code: "timeout" }),
-      timeoutMs,
-    );
+    const timer = setTimeout(() => {
+      const code = sawUnparsed ? "timeout_unparsed" : sawUnknown ? "timeout_unknown" : "timeout";
+      done({ status: "failed", stage: setupDone ? "reply" : "setup", code });
+    }, timeoutMs);
 
-    socket.addEventListener("message", (event) => {
-      const parsed = parseLiveServerMessage(event.data);
-      if (!parsed) return;
+    const handlePayload = (payload: string | ArrayBuffer | Uint8Array | undefined) => {
+      if (settled) return;
+      if (payload === undefined) {
+        sawUnparsed = true;
+        return;
+      }
+      const parsed = parseLiveServerMessage(payload);
+      if (!parsed) {
+        sawUnparsed = true;
+        return;
+      }
+      if (parsed.kind === "error") {
+        done({
+          status: "failed",
+          stage: setupDone ? "reply" : "setup",
+          code: parsed.code ? `err_${parsed.code}` : "upstream_error",
+        });
+        return;
+      }
       if (parsed.kind === "setupComplete" && !setupDone) {
         setupDone = true;
         try {
@@ -202,7 +230,29 @@ export async function runLiveGatewayProbe(
         if (parsed.turnComplete) {
           done(receivedReply ? { status: "ok" } : { status: "failed", stage: "reply", code: "empty" });
         }
+        return;
       }
+      if (parsed.kind === "unknown") {
+        sawUnknown = true;
+      }
+    };
+
+    socket.addEventListener("message", (event) => {
+      if (settled) return;
+      const raw = event.data;
+      if (isLiveBlob(raw) || pendingAsyncFrames > 0) {
+        pendingAsyncFrames += 1;
+        frameChain = frameChain
+          .then(async () => {
+            const payload = await readLiveMessageData(raw, LIVE_MAX_MESSAGE_BYTES);
+            handlePayload(payload);
+          })
+          .finally(() => {
+            pendingAsyncFrames -= 1;
+          });
+        return;
+      }
+      handlePayload(raw);
     });
     socket.addEventListener("error", () =>
       done({ status: "failed", stage: setupDone ? "reply" : "setup", code: "error" }),
