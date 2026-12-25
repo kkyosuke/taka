@@ -95,6 +95,7 @@ const files = {
   assetsScript: "scripts/assets.mjs",
   launchImagesScript: "scripts/launch-images.mjs",
   mockupApp: "../docs/mockups/app.js",
+  mockupSettings: "../docs/mockups/settings.js",
   instructionLearning: "src/server/tasks/instruction-learning.ts",
   tokushohoShared: "src/shared/tokushoho.ts",
   tokushohoPage: "src/app/tokushoho/page.tsx",
@@ -722,6 +723,8 @@ const cases = [
   ["companionEffects", 'if (tier === "pro") {\n    for (const delay of [0, 140]) {', 'if (false) {\n    for (const delay of [0, 140]) {', "plan-visuals-sky"],
   ["companionEffects", 'for (const delay of [0, 150, 310]) {', 'for (const delay of [0]) {', "plan-visuals-sky"],
   ["companionEffects", 'animations.push(spawnRing(burst, "react-aurora-ring", 0, 640, 2.4));', '', "plan-visuals-sky"],
+  ["mockupSettings", '<label>詳細<textarea name="instructions"', '<label>作業・レビューのルール<textarea name="instructions"', "instructions"],
+  ["mockupSettings", '<small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>', '<small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>', "instructions"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -798,7 +801,7 @@ function createWorkspace() {
     "public/push-sw.js",
   ])
     cpSync(path, join(dir, path), { recursive: true });
-  for (const external of [files.graph, files.siteHtml, files.mockupApp, "../assets/brand/ogp.png"])
+  for (const external of [files.graph, files.siteHtml, files.mockupApp, files.mockupSettings, "../assets/brand/ogp.png"])
     cpSync(external, join(dir, external));
   symlinkSync(
     resolve("../node_modules"),
