@@ -26,7 +26,7 @@ flowchart LR
 
 ## 環境の選択
 
-dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit** を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディングと鍵を設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check` を手動で選択する。prd は `main` または `v*` タグ限定。疎通確認では以下のデプロイ処理は実行されない。
+dev と prd の各デプロイ用トークンにアカウントの **AI Gateway Edit**（および Gemini Live 用の `AI_GATEWAY_TOKEN` を Pulumi で自動発行する場合は **Account API Tokens Edit**）を追加する。Pulumi は環境ごとに別の認証付き Gateway を作成し、GitHub Actions Secret の `GEMINI_API_KEY` がある場合だけ対象の Web Worker に AI バインディング・鍵・`AI Gateway Run` 専用トークンを設定する。リポジトリの Secret を共用でき、同名の環境 Secret が優先される。反映後に接続だけを確認する場合は [疎通確認手順](intake-runner.md#gemini-の疎通を確認する) に沿って対象環境と `action=gateway-check`（Live 用は `action=live-gateway-check`）を手動で選択する。prd は `main` または `v*` タグ限定。疎通確認では以下のデプロイ処理は実行されない。
 
 | GitHub Environment・Pulumi スタック | Web | Cron | D1 | 反映・手動実行の対象 |
 | --- | --- | --- | --- | --- |
@@ -110,7 +110,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 
 1. 対象の Cloudflare アカウントで有効な DNS ゾーンと未使用のホスト名を選ぶ。既存のレコード、Worker、同名の D1 があれば、所有者と取込方針を確認する。パスキーの RP ID に使うのでホスト名は固定する。一般ユーザーのメールアドレス宛に送る本番環境には Workers Paid が必要。Workers Free ではアカウントに登録した確認済み宛先に限られる。[送信先の制限](https://developers.cloudflare.com/email-service/platform/limits/)を確認する。
 2. 同じアカウントに state 専用の非公開 R2 バケットを用意する。対象バケット限定の Object Read & Write キーを作成する。公開アクセスや自動削除を設定しない。R2 の保全と暗号化パスフレーズの保管は別々に行う。
-3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage**、**AI Gateway**（および `dev` は **Access: Apps and Policies**）の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
+3. Cloudflare API トークンを対象アカウントと対象ゾーンに限定する。アカウントの Workers Scripts、D1、**Workers R2 Storage**、**AI Gateway**、**Account API Tokens**（`GEMINI_API_KEY` 設定時に Pulumi が `AI Gateway Run` 専用トークンを自動発行するため。手動 `AI_GATEWAY_TOKEN` で上書きする場合は不要）、および `dev` は **Access: Apps and Policies** の編集（Edit）、ゾーンの読み取り、Workers Routes と独自ドメイン設定に必要な DNS 編集を許可する。このトークンはデプロイにだけ使う。
 4. 同じアカウントの [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/) で送信元ドメインの Email Sending を有効にする。表示された DNS レコード（DKIM、SPF、バウンス処理用 MX など）を確認し、検証完了を待つ。送信ドメインの初期設定は手動で行う。受信用の Email Routing は不要。
 5. GitHub の Settings → Environments で `dev` と `prd` を作る。`dev` は `main`（必要に応じて信頼できる開発ブランチ）、`prd` は `v*` タグ（および `preview` / `gateway-check` 用の `main`）に制限し、利用できる場合は承認者を指定する。ブランチ保護では `main` に `verify`、タグルールセットでは `v*` に `releasable` を必須にする。以下を環境に登録する。
 
@@ -130,7 +130,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 | Secrets | `TAKA_USER_WHITELISTS` | `dev` のみ。公開ページの Cloudflare Access で許可するメールアドレスをカンマ区切りで指定 |
 | Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
 | Secrets | `TAKA_VAPID_JWK` | 任意。未設定ならPulumiが環境別に自動生成し維持する。既存のP-256秘密鍵を引き継ぐ場合のみJWK全体を指定。[プッシュ通知の設定と確認](web-push.md) |
-| Secrets | `AI_GATEWAY_TOKEN` | 任意（Gemini Live Realtime WebSockets 有効化時）。対象環境の AI Gateway 限定で `Individual AI Gateway Run` 権限のみを付与したトークン。[疎通確認](intake-runner.md#gemini-live-realtime-websockets-の疎通を確認する) |
+| Secrets | `AI_GATEWAY_TOKEN` | 任意。未設定で `GEMINI_API_KEY` がある場合は Pulumi が環境別に `AI Gateway Run` 権限のみの Account API Token を自動発行し、暗号化して Web Worker に注入する。手動発行した個別ゲートウェイ限定トークン（`Individual AI Gateway Run`）等で上書きする場合のみ指定。[疎通確認](intake-runner.md#gemini-live-realtime-websockets-の疎通を確認する) |
 
 Pulumi が Web Worker にだけ [`send_email` バインディング](https://developers.cloudflare.com/email-service/configuration/send-bindings/) を `EMAIL` という名前で設定する。送信元を `TAKA_EMAIL_FROM` の 1 件に制限し、確認コードと通知に共用する。メール送信用の API キーは不要。ローカルの Worker テストは Miniflare のメール保存先から確認コードと通知本文を取得する。外部には配信しない。
 

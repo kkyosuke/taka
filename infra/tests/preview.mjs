@@ -8,9 +8,56 @@ import { once } from "node:events";
 const state = process.argv[2];
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const queries = [];
+const permissionGroupRequests = [];
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   const page = Number(url.searchParams.get("page") || 1);
+  if (
+    req.method === "GET" &&
+    url.pathname.endsWith(`/accounts/${accountId}/tokens/permission_groups`)
+  ) {
+    if (page === 1) permissionGroupRequests.push(url.pathname);
+    const result =
+      page === 1
+        ? [
+            {
+              id: "c".repeat(32),
+              name: "AI Gateway Read",
+              scopes: ["com.cloudflare.api.account"],
+              is_selectable: true,
+            },
+            {
+              id: "1".repeat(32),
+              name: "AI Gateway Run",
+              scopes: ["com.cloudflare.api.user"],
+              is_selectable: true,
+            },
+            {
+              id: "b".repeat(32),
+              name: "AI Gateway Run",
+              scopes: ["com.cloudflare.api.account"],
+              is_selectable: true,
+            },
+          ]
+        : [];
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        success: true,
+        errors: [],
+        messages: [],
+        result,
+        result_info: {
+          page,
+          per_page: 20,
+          count: result.length,
+          total_count: result.length,
+          total_pages: 1,
+        },
+      }),
+    );
+    return;
+  }
   const name = url.searchParams.get("name");
   if (
     req.method !== "GET" ||
@@ -78,6 +125,8 @@ try {
       (stack === "prd" ? "sk_" + "live_" : "sk_" + "test_") + "0".repeat(24);
     const preview = await pulumi("preview", "--stack", stack, "--config-file", config);
     assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
+    assert.equal(permissionGroupRequests.splice(0).length, 1);
+    assert.match(preview, /cloudflare:index:AccountToken\s+ai-gateway-live-token/);
     assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price/);
     assert.match(preview, /stripe:index:Price\s+taka-price-pro-monthly-regular/);
     assert.match(preview, /stripe:index:Price\s+taka-price-premium-monthly-regular/);
@@ -90,6 +139,19 @@ try {
       assert.doesNotMatch(preview, /ZeroTrustAccess/);
     }
   }
+  const devConfig = state + "/Pulumi.dev.yaml";
+  process.env.STRIPE_SECRET_KEY = "sk_" + "test_" + "0".repeat(24);
+  process.env.AI_GATEWAY_TOKEN = "0".repeat(24);
+  const manualOverride = await pulumi("preview", "--stack", "dev", "--config-file", devConfig);
+  assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
+  assert.equal(permissionGroupRequests.splice(0).length, 0);
+  assert.doesNotMatch(manualOverride, /AccountToken/);
+  delete process.env.AI_GATEWAY_TOKEN;
+  process.env.GEMINI_API_KEY = "";
+  const geminiDisabled = await pulumi("preview", "--stack", "dev", "--config-file", devConfig);
+  assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
+  assert.equal(permissionGroupRequests.splice(0).length, 0);
+  assert.doesNotMatch(geminiDisabled, /AccountToken/);
 } finally {
   server.close();
 }

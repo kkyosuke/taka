@@ -555,6 +555,10 @@ if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 4 ]]; then
   echo 'error: cloudflare:index/zeroTrustAccessApplication:ZeroTrustAccessApplication (dev-public-access-app): 403 Forbidden private-detail' >&2
   exit 1
 fi
+if [[ "$1" == up && "$*" != *--target* && "$RESULT" == 5 ]]; then
+  echo 'error: cloudflare:index/accountToken:AccountToken (ai-gateway-live-token): 403 Forbidden private-detail' >&2
+  exit 1
+fi
 if [[ "$2" == output ]]; then echo "$ID"; fi
 `,
     { mode: 0o700 },
@@ -623,6 +627,10 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
       assert.match(proc.stderr, /::error .*Access: Apps and Policies Edit.*403/);
       assert.doesNotMatch(proc.stderr, /private-detail/);
     }
+    if (result === 5) {
+      assert.match(proc.stderr, /::error .*Account API Tokens Edit.*403/);
+      assert.doesNotMatch(proc.stderr, /private-detail/);
+    }
     if (database === "invalid") assert.match(proc.stderr, /::error .*D1 ID/);
     assert.deepEqual(readdirSync(join(dir, "app")), ["wrangler.json"]);
     return readFileSync(trace, "utf8").trim().split("\n");
@@ -648,6 +656,7 @@ if [[ "$RESULT" == 1 ]]; then exit 1; fi
     run("up", false, 4, id, "dev"),
     [...db, "migrate", up].map((s) => s.replaceAll("prd", "dev")),
   );
+  assert.deepEqual(run("up", false, 5), [...db, "migrate", up]);
   const success = [...db, "migrate", up, "smoke"];
   assert.deepEqual(run("up", true), success);
   assert.deepEqual(
@@ -928,5 +937,9 @@ test("infra/index.ts は dev で Access を Worker 反映前に作成し、全�
   for (const b of devBindings) {
     assert.equal(prdIds.has(b.namespaceId), false, `dev namespace ${b.namespaceId} must not collide with prd`);
   }
+  assert.match(infraIndex, /new cf\.AccountToken\(\s*"ai-gateway-live-token"/);
+  assert.match(infraIndex, /dependsOn:\s*\[gateway\],\s*additionalSecretOutputs:\s*\["value"\]/);
+  assert.match(infraIndex, /cfg\.aiGatewayToken \?\? managedAiGatewayToken\?\.value/);
+  assert.match(infraIndex, /secret\("AI_GATEWAY_TOKEN",\s*liveGatewayToken\)/);
 });
 

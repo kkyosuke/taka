@@ -102,6 +102,18 @@ const moduleCases = [
     ["zone.name !== name", "false"],
     ["{32}", "{1,32}"],
   ]],
+  ["ai-gateway-token", [
+    ["!accountIdPattern.test(accountId)", "false"],
+    ["group.name === AI_GATEWAY_RUN_PERMISSION_NAME &&", "true &&"],
+    ["group.scopes.includes(ACCOUNT_TOKEN_SCOPE)", "true"],
+    ["matches.length !== 1", "matches.length === 0"],
+    ["group.isSelectable === false ||", "false ||"],
+    ["!permissionGroupIdPattern.test(group.id)", "false"],
+    ['return "taka-ai-gateway-run-" + stage;', 'return "taka-ai-gateway-run-dev";'],
+    ['effect: "allow",', 'effect: "deny",'],
+    ['[`${ACCOUNT_TOKEN_SCOPE}.${accountId}`]: "*",', '["com.cloudflare.api.account.*"]: "*",'],
+    ["!permissionGroupIdPattern.test(permissionGroupId)", "false"],
+  ]],
 ];
 
 const flatModuleCases = [];
