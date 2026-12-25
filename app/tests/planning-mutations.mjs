@@ -181,8 +181,15 @@ const cases = [
   ["robots", "disallow: [...disallowedPaths],", "disallow: [],", "seo"],
   ["robots", "sitemap: `${siteOrigin}/sitemap.xml`,", "sitemap: undefined,", "seo"],
   ["sitemap", 'path === "/" ? 1 : 0.4', "0.4", "seo"],
+  ["edge", '      path === "/onboarding-demo.mp4" ||', "      false ||", "edge"],
+  ["edge", '      path === "/onboarding-demo.webm")', "      false)", "edge"],
   ["siteHtml", '<link rel="canonical" href="https://taka.kyosuke.dev/" />', "", "seo"],
   ["siteHtml", '<meta property="og:image" content="https://taka.kyosuke.dev/ogp.png" />', "", "seo"],
+  ["siteHtml", "../../app/public/recordings/onboarding-demo.mp4", "../../app/public/recordings/missing.mp4", "seo"],
+  ["siteHtml", "claude plugin install taka@taka", "claude plugin install wrong", "seo"],
+  ["siteHtml", "<s>¥600／月</s>", "<s>¥999／月</s>", "seo"],
+  ["siteHtml", "<s>¥1,000／月</s>", "<s>¥9,999／月</s>", "seo"],
+  ["siteHtml", 'id="plugins"', 'id="missing-plugins"', "seo"],
   ["routesShared", '/^\\/_admin(?:\\/(?:users|announcements|operators|logs|support))?$/', '/^\\/admin(?:\\/(?:users|announcements|operators|logs|support))?$/', "routes"],
   ["routesShared", 'typeof next === "string" && adminSectionPattern.test(next)', "true", "routes"],
   ["routesShared", "if (!startup) return appPath;", 'if (!startup) return "/";', "routes"],
@@ -806,6 +813,9 @@ function createWorkspace() {
     "public/live/mobile-sky.css",
     "public/live/queue.js",
     "public/push-sw.js",
+    "public/demo.webp",
+    "public/onboarding-demo.webp",
+    "public/recordings",
   ])
     cpSync(path, join(dir, path), { recursive: true });
   for (const external of [files.graph, files.siteHtml, files.mockupApp, "../assets/brand/ogp.png"])

@@ -526,7 +526,9 @@ for (const file of ["site.css", "site.js", "courier.svg"]) {
   await copyFile("../docs/site/" + file, "public/site/" + file);
 }
 const site = (await readTemplate("../docs/site/index.html"))
-  .replaceAll('<a href="https://taka.kyosuke.dev/', '<a href="/')
+  .replace(/(<a\b[^>]*\bhref=")https:\/\/taka\.kyosuke\.dev\//g, "$1/")
+  .replaceAll('"../../app/public/recordings/', '"/')
+  .replaceAll('"../../app/public/', '"/')
   .replace('"site.css"', '"/site/site.css"')
   .replace('"site.js"', '"/site/site.js"')
   .replace('"./courier.svg"', '"/site/courier.svg"')
