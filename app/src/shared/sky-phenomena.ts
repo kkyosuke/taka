@@ -1,5 +1,6 @@
 // Single source of truth for time-based rare sky phenomena (sea of clouds, aurora)
-// and passing sky visitors (airplanes, birds). Keep free of DOM/ORM/SDK dependencies.
+// and passing sky visitors (Taka wing-plane, crested mini-hawks, winged Taka balloon).
+// Keep free of DOM/ORM/SDK dependencies.
 
 export const skyLights = ["morning", "day", "evening", "night"] as const;
 export type SkyLight = (typeof skyLights)[number];
@@ -10,14 +11,16 @@ export type SkyWeather = (typeof skyWeathers)[number];
 export const rareSkies = ["sea-of-clouds", "aurora"] as const;
 export type RareSky = (typeof rareSkies)[number];
 
-export const skyVisitors = ["plane", "birds"] as const;
+export const skyVisitors = ["plane", "birds", "balloon"] as const;
 export type SkyVisitor = (typeof skyVisitors)[number];
 
 export const SEA_OF_CLOUDS_CHANCE = 0.15;
 export const AURORA_CHANCE = 0.15;
 export const VISITOR_SPAWN_CHANCE = 0.55;
-export const PLANE_SHARE_DAYTIME = 0.45;
-export const NIGHT_PLANE_CHANCE = 0.35;
+export const PLANE_SHARE_DAYTIME = 0.38;
+export const BALLOON_SHARE_DAYTIME = 0.22;
+export const NIGHT_PLANE_CHANCE = 0.24;
+export const NIGHT_BALLOON_CHANCE = 0.11;
 
 export function isSkyLight(value: unknown): value is SkyLight {
   return typeof value === "string" && (skyLights as readonly string[]).includes(value);
@@ -25,6 +28,10 @@ export function isSkyLight(value: unknown): value is SkyLight {
 
 export function isSkyWeather(value: unknown): value is SkyWeather {
   return typeof value === "string" && (skyWeathers as readonly string[]).includes(value);
+}
+
+export function isSkyVisitor(value: unknown): value is SkyVisitor {
+  return typeof value === "string" && (skyVisitors as readonly string[]).includes(value);
 }
 
 function isUnitRoll(roll: number): boolean {
@@ -68,9 +75,14 @@ export function selectSkyVisitor(
   if (safeWeather === "rain" || safeWeather === "snow") return null;
 
   if (light === "night") {
-    return roll < NIGHT_PLANE_CHANCE ? "plane" : null;
+    if (roll < NIGHT_PLANE_CHANCE) return "plane";
+    if (roll < NIGHT_PLANE_CHANCE + NIGHT_BALLOON_CHANCE) return "balloon";
+    return null;
   }
 
   if (roll >= VISITOR_SPAWN_CHANCE) return null;
-  return roll < VISITOR_SPAWN_CHANCE * PLANE_SHARE_DAYTIME ? "plane" : "birds";
+  const planeCutoff = VISITOR_SPAWN_CHANCE * PLANE_SHARE_DAYTIME;
+  if (roll < planeCutoff) return "plane";
+  if (roll < planeCutoff + VISITOR_SPAWN_CHANCE * BALLOON_SHARE_DAYTIME) return "balloon";
+  return "birds";
 }

@@ -8,13 +8,17 @@ import { ownerPlanQuery } from "../../src/server/plans/service.ts";
 import { resolvePlanId } from "../../src/shared/plans.ts";
 import {
   AURORA_CHANCE,
+  BALLOON_SHARE_DAYTIME,
+  NIGHT_BALLOON_CHANCE,
   NIGHT_PLANE_CHANCE,
   PLANE_SHARE_DAYTIME,
   SEA_OF_CLOUDS_CHANCE,
   VISITOR_SPAWN_CHANCE,
+  isSkyVisitor,
   rareSkyBucket,
   selectRareSky,
   selectSkyVisitor,
+  skyVisitors,
 } from "../../src/shared/sky-phenomena.ts";
 import { breeze, glide, reactTap, spin, spreadWings, starlight } from "../../src/ui/companion-effects.ts";
 
@@ -277,34 +281,52 @@ test("雲海とオーロラは時間帯・天気・低確率の境界条件に�
   assert.equal(rareSkyBucket("unknown", "unknown"), "day:off");
 });
 
-test("飛行機とほかの鳥は時間帯・天気に応じて選ばれ、雨雪や夜間の鳥を除外する", () => {
+test("飛行機・羽つき気球・小鷹の群れは時間帯と天気に応じて選ばれ、雨雪や夜間の鳥を除外する", () => {
+  assert.deepEqual([...skyVisitors], ["plane", "birds", "balloon"]);
+  assert.equal(isSkyVisitor("plane"), true);
+  assert.equal(isSkyVisitor("birds"), true);
+  assert.equal(isSkyVisitor("balloon"), true);
+  assert.equal(isSkyVisitor("ufo"), false);
+  assert.equal(isSkyVisitor(""), false);
+  assert.equal(isSkyVisitor(null), false);
+  assert.equal(isSkyVisitor(undefined), false);
+  assert.equal(isSkyVisitor(42), false);
+
   const planeCutoff = VISITOR_SPAWN_CHANCE * PLANE_SHARE_DAYTIME;
+  const balloonCutoff = planeCutoff + VISITOR_SPAWN_CHANCE * BALLOON_SHARE_DAYTIME;
   for (const light of ["morning", "day", "evening"] as const) {
     assert.equal(selectSkyVisitor(light, "off", 0), "plane");
     assert.equal(selectSkyVisitor(light, "clear", planeCutoff - 0.0001), "plane");
-    assert.equal(selectSkyVisitor(light, "clear", planeCutoff), "birds");
+    assert.equal(selectSkyVisitor(light, "clear", planeCutoff), "balloon");
+    assert.equal(selectSkyVisitor(light, "clear", balloonCutoff - 0.0001), "balloon");
+    assert.equal(selectSkyVisitor(light, "clear", balloonCutoff), "birds");
     assert.equal(selectSkyVisitor(light, "cloud", VISITOR_SPAWN_CHANCE - 0.0001), "birds");
     assert.equal(selectSkyVisitor(light, "off", VISITOR_SPAWN_CHANCE), null);
     assert.equal(selectSkyVisitor(light, "rain", 0), null);
     assert.equal(selectSkyVisitor(light, "snow", 0), null);
   }
 
-  // Night allows only occasional night planes, never daytime bird flocks.
+  // Night allows occasional night planes and glowing balloons, never daytime bird flocks.
+  const nightTotal = NIGHT_PLANE_CHANCE + NIGHT_BALLOON_CHANCE;
   assert.equal(selectSkyVisitor("night", "off", 0), "plane");
   assert.equal(selectSkyVisitor("night", "clear", NIGHT_PLANE_CHANCE - 0.0001), "plane");
-  assert.equal(selectSkyVisitor("night", "clear", NIGHT_PLANE_CHANCE), null);
+  assert.equal(selectSkyVisitor("night", "clear", NIGHT_PLANE_CHANCE), "balloon");
+  assert.equal(selectSkyVisitor("night", "cloud", nightTotal - 0.0001), "balloon");
+  assert.equal(selectSkyVisitor("night", "clear", nightTotal), null);
   assert.equal(selectSkyVisitor("night", "rain", 0), null);
   assert.equal(selectSkyVisitor("night", "snow", 0), null);
 
   // Invalid rolls / lights return null.
   assert.equal(selectSkyVisitor("day", "off", -0.1), null);
   assert.equal(selectSkyVisitor("day", "off", 1), null);
+  assert.equal(selectSkyVisitor("day", "off", Number.NaN), null);
   assert.equal(selectSkyVisitor("invalid", "off", 0), null);
 });
 
-test("オーロラバッジと空演出のCSSはGPU合成・動きを減らす設定・キーフレーム一意性を満たす", () => {
+test("オーロラバッジと空演出のCSS・JSはGPU合成・動きを減らす設定・夜間点灯・キーフレーム一意性を満たす", () => {
   const boardCss = readFileSync("public/live/board.css", "utf8");
   const mobileSkyCss = readFileSync("public/live/mobile-sky.css", "utf8");
+  const mobileSkyJs = readFileSync("public/live/mobile-sky.js", "utf8");
   const appRouteSource = readFileSync("src/app/app/route.ts", "utf8");
 
   assert.match(appRouteSource, /ownerPlanQuery\(db,\s*session\.user\.id\)/);
@@ -314,10 +336,26 @@ test("オーロラバッジと空演出のCSSはGPU合成・動きを減らす�
   assert.match(boardCss, /@keyframes profile-aurora-spin \{\s*to \{ transform:rotate\(360deg\); \}\s*\}/);
   assert.doesNotMatch(boardCss, /#profile::after\s*\{/);
 
+  // Proposal D visitors use time-of-day custom properties, reset global SVG stroke inheritance, and gate night lights.
+  assert.match(mobileSkyCss, /--sky-plane-line:\s*#1850b8;/);
+  assert.match(mobileSkyCss, /--sky-bird-line:\s*#1b54b5;/);
+  assert.match(mobileSkyCss, /--sky-balloon-line:\s*#1850b8;/);
+  assert.match(mobileSkyCss, /#mobile-sky \.sky-visitor svg \{[^}]*stroke:\s*none;[^}]*stroke-width:\s*0;/);
+  assert.match(mobileSkyCss, /#mobile-sky\[data-light="night"\] :is\(\.sky-plane-beacon, \.sky-balloon-glow, \.sky-balloon-beacon\) \{\s*display:\s*inline;\s*\}/);
+
   // Rare sky & visitors animate only GPU transform/opacity and pause when dialogs open.
   assert.match(mobileSkyCss, /@keyframes sky-aurora-sway-a \{[^}]*translate3d/);
   assert.match(mobileSkyCss, /@keyframes sky-cloud-sea-a \{[^}]*translate3d/);
-  assert.match(mobileSkyCss, /body:has\(dialog\[open\]\) > #mobile-sky :is\(/);
+  assert.match(mobileSkyCss, /@keyframes sky-visitor-bob \{[^}]*translate3d/);
+  assert.match(mobileSkyCss, /@keyframes sky-balloon-sway \{[^}]*translate3d/);
+  assert.match(mobileSkyCss, /@keyframes sky-bird-flap \{[\s\S]*?rotate\(-30deg\)[\s\S]*?56%, 88%/);
+  assert.match(mobileSkyCss, /body:has\(dialog\[open\]\) > #mobile-sky :is\([^)]*\.sky-plane-prop[^)]*\.sky-bird-wings[^)]*\.sky-balloon-sway[^)]*\.sky-balloon-beacon/);
+
+  // mobile-sky.js consults skyPhenomena SSOT and renders plane, birds, and balloon with unique gradient IDs.
+  assert.match(mobileSkyJs, /phenomena\.isSkyVisitor\(value\)/);
+  assert.match(mobileSkyJs, /if \(kind === "balloon"\)/);
+  assert.match(mobileSkyJs, /sky-balloon-glow-\$\{\+\+visitorSeq\}/);
+  assert.match(mobileSkyJs, /sky-visitor--\$\{kind\}/);
 
   // Keyframe names across board/sky/companion stylesheets stay unique.
   const seen = new Set<string>();
