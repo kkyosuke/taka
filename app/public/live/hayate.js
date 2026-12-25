@@ -464,7 +464,7 @@ function hayateFeedback(dialog, board) {
         if (button.getAttribute("aria-pressed")==="true") return render();
         choose(vote);
         panel.hidden=false;
-        panel.innerHTML=`${vote==="negative" ? `<select aria-label="本来の目的">
+        panel.innerHTML=`${vote==="negative" ? `<select name="intent" aria-label="本来の目的">
           <option value="negative">本来の目的（任意）</option>
           <option value="greeting">挨拶・お礼</option><option value="help">使い方</option>
           <option value="summary">集計</option><option value="search">検索</option>

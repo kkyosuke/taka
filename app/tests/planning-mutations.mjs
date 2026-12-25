@@ -160,6 +160,12 @@ const files = {
   memberPush: "src/server/notifications/member-push.ts",
 };
 const cases = [
+  ["projectChoice", 'if (key === "theme") return "theme";', 'if (false) return "theme";', "choice-icons"],
+  ["projectChoice", 'if (key === "handedness") return "handedness";', 'if (false) return "handedness";', "choice-icons"],
+  ["projectChoice", 'if (key === "sky") return "sky";', 'if (false) return "sky";', "choice-icons"],
+  ["projectChoice", 'if (v === "dark") return CHOICE_ICON_PATHS.moon;', 'if (v === "dark") return CHOICE_ICON_PATHS.sun;', "choice-icons"],
+  ["projectChoice", 'return v === "left" ? CHOICE_ICON_PATHS.handLeft : CHOICE_ICON_PATHS.handRight;', 'return CHOICE_ICON_PATHS.handRight;', "choice-icons"],
+  ["projectChoice", 'if (v === "viewer" || v === "閲覧者") return CHOICE_ICON_PATHS.eye;', 'if (false) return CHOICE_ICON_PATHS.eye;', "choice-icons"],
   [
     "settingsLandingJs",
     '        ? [{ translate: "0 95dvh" }, { translate: "0 0" }]',
