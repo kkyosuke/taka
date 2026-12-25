@@ -1,5 +1,48 @@
 // The draft stays outside the periodically refreshed board and task detail.
 let mobileCreationDraft;
+let pendingIntakeDraft = null;
+
+async function seedRequestDraft(draft) {
+  const title = typeof draft?.title === "string" ? draft.title : "";
+  const description = typeof draft?.description === "string" ? draft.description : "";
+  if (phone.matches) {
+    mobileCreationDraft = {
+      attempts: new Map(),
+      detailed: {
+        title,
+        description,
+        priority: "normal",
+        dependencyIds: [],
+      },
+    };
+    const existingForm = document.querySelector("#create-editor form");
+    if (currentPage === "create" && existingForm) {
+      existingForm.elements.title.value = title;
+      existingForm.elements.description.value = description;
+      existingForm.elements.title.dispatchEvent(new Event("input", { bubbles: true }));
+      existingForm.elements.description.dispatchEvent(new Event("input", { bubbles: true }));
+      existingForm.elements.title.focus({ preventScroll: true });
+      return;
+    }
+    location.hash = "#create";
+    return;
+  }
+  const openForm = document.querySelector("#request-editor[open] form");
+  if (openForm) {
+    openForm.elements.title.value = title;
+    openForm.elements.description.value = description;
+    openForm.elements.title.dispatchEvent(new Event("input", { bubbles: true }));
+    openForm.elements.description.dispatchEvent(new Event("input", { bubbles: true }));
+    openForm.elements.title.focus({ preventScroll: true });
+    return;
+  }
+  pendingIntakeDraft = { title, description };
+  if (!liveBoard.overview()) {
+    await Promise.resolve(liveBoard.initialRead()).catch(() => {});
+  }
+  if (liveBoard.overview()) liveBoard.edit();
+}
+if (typeof window !== "undefined") window.takaSeedRequestDraft = seedRequestDraft;
 
 // Match saveRequest's trimming and dependency ordering. Keep unknown outcomes
 // with this draft only, even if the user edits a field and later restores it.
@@ -31,6 +74,8 @@ function quickRoutingPreference() {
 function editRequest(projects, task, parentId, createHost) {
   const fromMobileAdd = Boolean(createHost);
   if (!createHost && document.querySelector("#request-editor[open]")) return;
+  const seeded = !task && !parentId && !createHost ? pendingIntakeDraft : null;
+  if (seeded) pendingIntakeDraft = null;
   const focusHeading = !createHost && matchMedia("(max-width: 800px), (pointer: coarse)").matches;
   const draft = fromMobileAdd ? (mobileCreationDraft ??= {
     attempts: new Map(),
@@ -79,8 +124,8 @@ function editRequest(projects, task, parentId, createHost) {
   const { title, description, projectId } = form.elements;
   const error = form.querySelector('[role="alert"]');
   const attempts = draft?.attempts ?? new Map();
-  title.value = task?.title ?? draft?.detailed?.title ?? "";
-  description.value = task?.description ?? draft?.detailed?.description ?? "";
+  title.value = task?.title ?? draft?.detailed?.title ?? seeded?.title ?? "";
+  description.value = task?.description ?? draft?.detailed?.description ?? seeded?.description ?? "";
   for (const project of projects)
     projectId.add(new Option(project.name, project.id));
   const selected = task ? task.projectId : draft?.detailed?.projectId ?? $("#project-filter").value;
