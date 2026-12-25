@@ -35,6 +35,15 @@
       "icons": [{ "src": "/brand/shortcut-today.png", "sizes": "96x96", "type": "image/png" }]
     }
   ],
+  "share_target": {
+    "action": "/app",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  },
   "related_applications": [
     { "platform": "webapp", "url": "/taka.webmanifest" }
   ]
