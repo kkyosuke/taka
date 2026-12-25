@@ -109,9 +109,14 @@ window.takaSettings = (() => {
     }
     document.body.style.setProperty("--settings-duration", duration + "ms");
     document.body.dataset.settingsScene = entering ? "in" : "out";
-    slide = (entering ? content : page).animate([
-      { translate: "0 0" }, { translate: "0 95dvh", offset: .9 }, { translate: "0 95dvh" },
-    ], { duration, direction: entering ? "reverse" : "normal", easing: "ease-in-out", fill: "both" });
+    // Entering starts moving immediately from 95dvh so a tall settings form
+    // does not sit stationary at a displaced offset where taps get yanked away.
+    slide = (entering ? content : page).animate(
+      entering
+        ? [{ translate: "0 95dvh" }, { translate: "0 0" }]
+        : [{ translate: "0 0" }, { translate: "0 95dvh", offset: .9 }, { translate: "0 95dvh" }],
+      { duration, easing: "ease-in-out", fill: "both" },
+    );
     slide.onfinish = finishScene;
   }
   function finishFlight() {

@@ -326,6 +326,7 @@
   #page-settings.settings-departure .settings-scene { top:0; }
   body[data-settings-scene] .settings-scene { overflow:clip; }
   body[data-settings-scene=in] main { overflow:clip; }
+  body[data-settings-scene=in] #settings-content { pointer-events:none; }
   body[data-settings-scene] #page-settings { overflow-anchor:none; }
   .settings-panel:has(#account-controls) { padding-top:0; }
   #account-controls[data-view=support] { padding-top:16px; }
