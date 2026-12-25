@@ -96,6 +96,7 @@ function mountInstructions(host, projects) {
   const listNote = find("[data-list-note]");
   const reloadSummary = find("[data-reload-summary]");
   const consultOverview = find("[data-consult-overview]");
+  const learningPanel = find("[data-learning-panel]");
   const learningModesEl = find("[data-learning-modes]");
   const learningUpsell = find("[data-learning-upsell]");
   const learningStatus = find("[data-learning-status]");

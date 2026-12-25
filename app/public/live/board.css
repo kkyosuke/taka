@@ -4160,7 +4160,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     right: auto;
     translate: -50% 0;
     width: min(368px, calc(100vw - 24px));
-    bottom: calc(114px + env(safe-area-inset-bottom));
+    bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .clipboard-quick-chip__close {
     min-width: 44px;
@@ -4278,7 +4278,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 }
 @media (max-width: 800px) {
   .undo-snackbar {
-    bottom: calc(114px + env(safe-area-inset-bottom));
+    bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .undo-snackbar__action,
   .undo-snackbar__close {
@@ -4553,6 +4553,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     position: fixed;
     inset: auto 0 0 0;
     margin: auto 0 0 0;
+    box-sizing: border-box;
     width: 100%;
     max-width: none;
     max-height: min(88dvh, calc(100dvh - 24px));
@@ -4562,6 +4563,14 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     transform: translateY(var(--sheet-drag-y, 0px));
     transition: transform 180ms cubic-bezier(0.2, 0.7, 0.25, 1);
     overscroll-behavior: contain;
+  }
+  #settings-menu[data-mobile-sheet][open] {
+    max-height: min(96dvh, calc(100dvh - 8px));
+    padding-top: 4px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  #settings-menu[data-mobile-sheet] .taka-sheet-handle {
+    padding: 2px 0 4px;
   }
   dialog[data-mobile-sheet][data-sheet-dragging="true"] {
     transition: none;
@@ -4580,11 +4589,6 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     height: 4px;
     border-radius: 999px;
     background: #c5d4ea;
-  }
-  body:has(#mobile-sky[data-light=night]) dialog[data-mobile-sheet][open] {
-    background: #132138;
-    color: #eef5ff;
-    border-color: #2f466b;
   }
   body:has(#mobile-sky[data-light=night]) dialog[data-mobile-sheet] .taka-sheet-handle span {
     background: #4b6894;

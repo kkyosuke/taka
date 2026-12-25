@@ -61,7 +61,7 @@
         // Clear desktop inline positioning (e.g. later-popup) so CSS anchors cleanly to bottom.
         dialog.style.removeProperty("left");
         dialog.style.removeProperty("top");
-        if (!dialog.querySelector(".sheet-handle, .taka-sheet-handle")) {
+        if (!dialog.querySelector(".sheet-handle, .taka-sheet-handle, .artifact-sheet-handle")) {
           const handle = document.createElement("div");
           handle.className = "taka-sheet-handle";
           handle.setAttribute("aria-hidden", "true");
@@ -156,7 +156,7 @@
             dialog.toggleAttribute("data-mobile-sheet", true);
             dialog.style.removeProperty("left");
             dialog.style.removeProperty("top");
-            if (!dialog.querySelector(".sheet-handle, .taka-sheet-handle")) {
+            if (!dialog.querySelector(".sheet-handle, .taka-sheet-handle, .artifact-sheet-handle")) {
               const handle = document.createElement("div");
               handle.className = "taka-sheet-handle";
               handle.setAttribute("aria-hidden", "true");
