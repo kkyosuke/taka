@@ -290,7 +290,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
             .assignment-avatar,.assignment-actions [data-dismiss],[data-duplicate-cancel],footer button[type=button]) {
         background:var(--tint); color:var(--accent);
       }
-      & :is(.work-body > a,.drawing summary) { color:var(--accent); }
+      & :is(.work-body > a,.drawing summary,.drawing-head) { color:var(--accent); }
       &.artifact-viewer {
         & .artifact-sheet-handle { background:var(--field-edge); }
         & .artifact-viewer-count { background:#2f4d7b; color:#e6f0ff; }
@@ -389,10 +389,10 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & .task-filter-bar__active button { color:var(--accent); }
     & .request-composer {
       --muted:var(--soft);
-      & :is(.drawing-actions button, footer button[type=button]) {
+      & :is(.drawing-add, .drawing-actions button, footer button[type=button]) {
         color:var(--accent); background:var(--header-shortcut-tint);
       }
-      & summary { color:var(--accent); }
+      & :is(summary,.drawing-head) { color:var(--accent); }
       & [role=alert] { color:var(--danger); }
     }
     & #cards .reply textarea, & #create-editor :is(input,textarea,select),

@@ -1088,13 +1088,29 @@ dialog:not(.hayate-ask) {
 .request-composer :is(.task-links,.drawing) {
   margin:0; min-width:0; border-radius:15px; border:1px solid var(--edge,#d4e2f5);
 }
-.request-composer :is(.task-links,.drawing) > summary {
+.request-composer .task-links > summary,
+.request-composer .drawing > .drawing-head {
   display:flex; align-items:center; gap:8px; min-height:50px; padding:8px 12px;
-  border-radius:14px; color:var(--accent,#234fb2); list-style:none;
+  border-radius:14px; color:var(--accent,#234fb2); font-weight:700; list-style:none;
   background:linear-gradient(100deg,var(--header-shortcut-tint,#edf4ff),transparent);
 }
+.request-composer .drawing {
+  padding:0; overflow:hidden;
+}
+.request-composer .drawing > .drawing-head {
+  padding:3px 4px 3px 12px;
+}
+.request-composer .drawing > .drawing-head > span {
+  flex:1; min-width:0;
+}
+.request-composer .drawing .drawing-add {
+  flex:none; width:44px; height:44px; min-height:44px; padding:0;
+  border-radius:11px; color:var(--accent,#2449bd);
+  background:var(--surface,#fff); border:1px solid var(--edge,#d4e2f5);
+  box-shadow:0 1px 4px #102d6a14;
+}
 .request-composer summary::-webkit-details-marker { display:none; }
-.request-composer summary svg:first-child {
+.request-composer :is(summary,.drawing-head) > svg:first-child {
   width:30px; height:30px; flex:none; padding:5px; border-radius:9px;
   background:var(--surface,#fff); box-shadow:0 1px 4px #102d6a14;
 }
@@ -1103,10 +1119,15 @@ dialog:not(.hayate-ask) {
 }
 .request-composer details[open] > summary svg:last-child { transform:rotate(-90deg); }
 .request-composer summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.request-composer :is(.task-links,.drawing)[open] { padding:0 12px 12px; }
-.request-composer :is(.task-links,.drawing)[open] > summary {
+.request-composer .task-links[open] { padding:0 12px 12px; }
+.request-composer .task-links[open] > summary {
   margin:0 -12px 12px; border-radius:14px 14px 0 0; border-bottom:1px solid var(--edge,#d4e2f5);
 }
+.request-composer .drawing:has(.drawing-preview:not([hidden]), [role=status]:not(:empty)) > .drawing-head {
+  border-radius:14px 14px 0 0; border-bottom:1px solid var(--edge,#d4e2f5);
+}
+.request-composer .drawing .drawing-preview { padding:12px; }
+.request-composer .drawing > p[role=status] { margin:0; padding:10px 12px 12px; }
 .request-composer .task-links > summary { text-wrap:balance; }
 @media (max-width:360px) {
   .request-composer .task-links > summary { gap:5px; padding-inline:8px; }
