@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { user } from "./auth.ts";
 import { agent, board } from "./board.ts";
 import { task } from "./task.ts";
 
@@ -21,6 +22,9 @@ export const workChange = sqliteTable(
       .references(() => agent.id),
     note: text("note").notNull(),
     ownerId: text("owner_id").notNull(),
+    actedByUserId: text("acted_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [uniqueIndex("work_sequence").on(t.taskId, t.sequence)],
@@ -44,6 +48,9 @@ export const proposal = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     decision: text("decision", { enum: ["approve", "reject"] }),
     decidedBy: text("decided_by"),
+    decidedByUserId: text("decided_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     decidedAt: integer("decided_at", { mode: "timestamp_ms" }),
   },
   (t) => [

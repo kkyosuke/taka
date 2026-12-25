@@ -35,6 +35,10 @@ function editPlan(plan, seedRule) {
   const data = liveBoard.overview();
   if (!data || plan?.canEdit === false) return;
   const editableProjects = data.projects.filter((p) => p.canEditTasks !== false);
+  const lockedShared = Boolean(plan?.sharedProject && plan.projectId);
+  const projectList = lockedShared
+    ? editableProjects.filter((p) => p.id === plan.projectId)
+    : editableProjects;
   const box = workDialog(plan ? "定期予定を編集" : "定期予定を追加");
   const body = box.querySelector(".work-body");
   const rule = plan?.rule ?? seedRule ?? {frequency:"daily",hour:9,minute:0};
@@ -42,29 +46,56 @@ function editPlan(plan, seedRule) {
   const options = (items, selected) => items.map(item =>
     `<option value="${escapeHtml(item.id)}" ${selected.includes(item.id)?"selected":""}${item.disabled ? " disabled" : ""}>${escapeHtml(item.name)}</option>`).join("");
   const currentAssignee = plan
-    ? (plan.assignedToOwner ? OWNER_ASSIGNEE_VALUE : (plan.assigneeAgentId ?? plan.createdBy ?? ""))
+    ? (plan.assignedToOwner ? (lockedShared ? "" : OWNER_ASSIGNEE_VALUE) : (plan.assigneeAgentId ?? plan.createdBy ?? ""))
     : (data.agents[0]?.id ?? OWNER_ASSIGNEE_VALUE);
-  const assignees = [
-    ...data.agents.map(a => ({ id: a.id, name: a.name })),
-    { id: OWNER_ASSIGNEE_VALUE, name: "自分" },
-  ];
-  const deletedCurrentAgent = Boolean(
-    plan && !plan.assignedToOwner && currentAssignee &&
-    !data.agents.some(a => a.id === currentAssignee),
-  );
-  if (deletedCurrentAgent)
-    assignees.unshift({ id: "", name: "担当 AI（削除済み）" });
-  const available = data.tasks.filter(t => !t.sharedProject && !t.scheduleId && !t.parentId && !t.assignedToOwner && t.status!=="cancelled")
-    .map(t=>({id:t.id,name:"#"+t.number+" "+t.title}));
-  for (const id of flow.depends_on)
-    if (!available.some(t=>t.id===id)) available.push({id,name:"参照できないタスク（解除してください）"});
+  const initialProjectId = plan?.projectId ?? "";
+  const buildAssignees = (projId, preferredValue) => {
+    const proj = editableProjects.find((p) => p.id === projId) ?? null;
+    const boardAgents = liveBoard.availableAgents(proj?.id);
+    const list = boardAgents.map((a) => ({ id: a.id, name: a.name }));
+    const keepSharedOwner = Boolean(plan?.sharedProject && plan.assignedToOwner && proj?.id === plan.projectId);
+    if (!proj?.shared) {
+      list.push({ id: OWNER_ASSIGNEE_VALUE, name: "自分" });
+    } else if (keepSharedOwner) {
+      list.unshift({ id: "", name: "プロジェクト所有者（変更しない）" });
+    }
+    const deletedCurrentAgent = Boolean(
+      plan && !plan.assignedToOwner && currentAssignee &&
+      proj?.id === plan.projectId &&
+      !boardAgents.some((a) => a.id === currentAssignee),
+    );
+    if (deletedCurrentAgent) {
+      list.unshift({ id: "", name: "担当 AI（削除済み）" });
+    }
+    const selected = list.some((a) => a.id === preferredValue)
+      ? preferredValue
+      : (list[0]?.id ?? "");
+    return { proj, list, selected, allowBlank: keepSharedOwner || deletedCurrentAgent };
+  };
+  const buildAvailableDeps = (projId) => {
+    const proj = editableProjects.find((p) => p.id === projId) ?? null;
+    const list = data.tasks
+      .filter((t) =>
+        (proj?.shared ? t.projectId === proj.id : !t.sharedProject) &&
+        !t.scheduleId && !t.parentId && !t.assignedToOwner && t.status !== "cancelled",
+      )
+      .map((t) => ({ id: t.id, name: "#" + t.number + " " + t.title }));
+    if (plan && projId === (plan.projectId ?? "")) {
+      for (const id of flow.depends_on) {
+        if (!list.some((t) => t.id === id)) list.push({ id, name: "参照できないタスク（解除してください）" });
+      }
+    }
+    return list;
+  };
+  const initialAssignees = buildAssignees(initialProjectId, currentAssignee);
+  const initialAvailable = buildAvailableDeps(initialProjectId);
   const pad = n=>String(n).padStart(2,"0");
   body.innerHTML = `<form class="plan-form">
     <label>タイトル<input name="title" required maxlength="160"></label>
     ${plan ? '<label>実行状態<select name="enabled"><option value="yes">有効</option><option value="no">停止中</option></select></label>' : ""}
-    <label>担当<select name="agentId" ${deletedCurrentAgent ? "" : "required"}>${options(assignees, [deletedCurrentAgent ? "" : currentAssignee])}</select></label>
+    <label>担当<select name="agentId" ${initialAssignees.allowBlank ? "" : "required"}>${options(initialAssignees.list, [initialAssignees.selected])}</select></label>
     <small class="plan-owner-hint" hidden>自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。</small>
-    <label>プロジェクト<select name="project"><option value="">タグなし</option>${options(editableProjects,[plan?.projectId])}</select></label>
+    <label>プロジェクト<select name="project">${lockedShared ? "" : '<option value="">タグなし</option>'}${options(projectList,[plan?.projectId])}</select></label>
     <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekdays">平日・曜日指定</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
     <label>曜日<select name="day">${[..."月火水木金土日"].map((d,i)=>`<option value="${i+1}">${d}曜</option>`).join("")}</select></label>
     <label>日にち<select name="monthDay">
@@ -90,7 +121,7 @@ function editPlan(plan, seedRule) {
       [["goal","目的",100],["work","作業",160],["done","完了条件",100]].map(([key,label,max])=>
         `<label>${label}<input name="${key}" required maxlength="${max}"></label>`).join("")}
     <label>前回が未完了のとき<select name="overlap"><option value="parallel">並行して実行</option><option value="serial">前回の終了を待つ</option></select></label>
-    ${available.length ? `<label>完了を待つタスク（任意・複数可）<select multiple size="3" name="deps">${options(available,flow.depends_on)}</select></label>` : ""}
+    <label class="plan-deps-field"${initialAvailable.length ? "" : " hidden"}>完了を待つタスク（任意・複数可）<select multiple size="3" name="deps">${options(initialAvailable,flow.depends_on)}</select></label>
     <div class="plan-dependencies" hidden></div>
     <fieldset class="plan-steps">
       <legend>子タスクの実行順（任意）</legend>
@@ -109,8 +140,9 @@ function editPlan(plan, seedRule) {
   const stepsBox = form.querySelector(".plan-steps");
   const ownerHint = form.querySelector(".plan-owner-hint");
   function syncAssigneeMode() {
-    const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE;
-    ownerHint.hidden = !isOwner;
+    const isSharedOwner = Boolean(plan?.sharedProject && plan.assignedToOwner && !f.agentId.value);
+    const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE || isSharedOwner;
+    ownerHint.hidden = f.agentId.value !== OWNER_ASSIGNEE_VALUE;
     stepsBox.hidden = isOwner;
     for (const input of form.querySelectorAll("[name=step]")) input.disabled = isOwner;
   }
@@ -143,22 +175,40 @@ function editPlan(plan, seedRule) {
   }
   f.monthDay.addEventListener("change", showMonthHint);
   mountBoardChoices(form, data.projects);
-  if (f.deps) {
-    const selected = form.querySelector(".plan-dependencies");
-    const showDependencies = () => {
-      const names = Array.from(f.deps.selectedOptions,o=>o.text);
-      selected.hidden = !names.length;
-      selected.replaceChildren(...names.slice(0,2).map(name => {
-        const tag = document.createElement("span");
-        tag.textContent = names.length === 1 ? name : name.split(" ")[0];
-        tag.title = name;
-        return tag;
-      }));
-      if (names.length > 2) selected.append("ほか" + (names.length - 2) + "件");
-    };
-    f.deps.addEventListener("change",showDependencies);
+  const depsField = form.querySelector(".plan-deps-field");
+  const selectedDepsBox = form.querySelector(".plan-dependencies");
+  const showDependencies = () => {
+    const names = Array.from(f.deps.selectedOptions,o=>o.text);
+    selectedDepsBox.hidden = !names.length;
+    selectedDepsBox.replaceChildren(...names.slice(0,2).map(name => {
+      const tag = document.createElement("span");
+      tag.textContent = names.length === 1 ? name : name.split(" ")[0];
+      tag.title = name;
+      return tag;
+    }));
+    if (names.length > 2) selectedDepsBox.append("ほか" + (names.length - 2) + "件");
+  };
+  f.deps.addEventListener("change",showDependencies);
+  showDependencies();
+  f.project.addEventListener("change", () => {
+    const nextAssignees = buildAssignees(f.project.value, f.agentId.value);
+    f.agentId.required = !nextAssignees.allowBlank;
+    f.agentId.replaceChildren(
+      ...nextAssignees.list.map((a) => new Option(a.name, a.id, false, a.id === nextAssignees.selected)),
+    );
+    f.agentId.value = nextAssignees.selected;
+    f.agentId.refreshChoice?.();
+    f.agentId.syncChoice?.();
+    syncAssigneeMode();
+    const prevDeps = new Set(Array.from(f.deps.selectedOptions, (o) => o.value));
+    const nextDeps = buildAvailableDeps(f.project.value);
+    f.deps.replaceChildren(
+      ...nextDeps.map((t) => new Option(t.name, t.id, false, prevDeps.has(t.id))),
+    );
+    depsField.hidden = !nextDeps.length;
+    f.deps.refreshChoice?.();
     showDependencies();
-  }
+  });
   const button = form.querySelector("[type=submit]");
   const snapshot = () => JSON.stringify([...new FormData(form)]);
   const initial = snapshot();
@@ -236,6 +286,12 @@ function editPlan(plan, seedRule) {
       weekdayInputs[0].focus();
       return;
     }
+    const selectedProj = editableProjects.find((p) => p.id === f.project.value) ?? null;
+    const keepSharedOwner = Boolean(plan?.sharedProject && plan.assignedToOwner && !f.agentId.value);
+    if (selectedProj?.shared && !f.agentId.value && !keepSharedOwner) {
+      form.querySelector("p[role=alert]").textContent = "この共有プロジェクトには有効な担当 AI がありません。";
+      return;
+    }
     form.querySelector("p[role=alert]").textContent = "";
     const isOwner = f.agentId.value === OWNER_ASSIGNEE_VALUE;
     const assigneeFields = isOwner
@@ -250,7 +306,7 @@ function editPlan(plan, seedRule) {
       title:f.title.value, project_id:f.project.value || null,
       ...(f.goal && {brief:{goal:f.goal.value,work:f.work.value,done:f.done.value}}),
       workflow:{overlap:f.overlap.value,depends_on:Array.from(f.deps?.selectedOptions??[],o=>o.value),
-        steps:isOwner ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
+        steps:(isOwner || keepSharedOwner) ? [] : Array.from(form.querySelectorAll("[name=step]"),field=>field.value.trim())},
     };
     button.disabled = true;
     try {

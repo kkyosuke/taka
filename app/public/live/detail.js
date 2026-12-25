@@ -43,8 +43,10 @@ function eventRow(event, row, renderMessage, currentQuestion) {
     return `<div class="mine"><b>あなた　${time}</b><div class="task-message">${text}${event.note ? "<br>" + escapeHtml(event.note) : ""}</div></div>`;
   }
   const body = structuredReportHtml(event.structuredReport, event.body, renderMessage);
-  if (event.kind === "reply")
-    return `<div class="mine"><b>あなた　${time}${reviewDecisionBadge(event.reviewDecision ?? event.permissionDecision)}</b><div class="task-message">${body}</div></div>`;
+  if (event.kind === "reply") {
+    const replier = event.actedByName ? escapeHtml(event.actedByName) : "あなた";
+    return `<div class="mine"><b>${replier}　${time}${reviewDecisionBadge(event.reviewDecision ?? event.permissionDecision)}</b><div class="task-message">${body}</div></div>`;
+  }
   const label = currentQuestion
     ? `<h2 id="detail-current-question" tabindex="-1">${eventLabels.question}</h2>`
     : `<strong>${eventLabels[event.kind]}</strong>`;
@@ -163,9 +165,11 @@ async function openTask(row, origin) {
       (task.blockedBy.length || task.hasPrivateBlocker) && !cancelled
         ? "先行タスクの完了を待っています。"
         : task.assignedToOwner && task.status === "pending"
-          ? (task.scheduledAt && Date.parse(task.scheduledAt) > Date.now()
-              ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
-              : "自分担当のタスクです。作業が終わったら完了を記録できます。")
+          ? task.sharedProject
+            ? "プロジェクト所有者担当のタスクです。"
+            : (task.scheduledAt && Date.parse(task.scheduledAt) > Date.now()
+                ? "予定時刻になると Todo にも表示されます。ここから先に完了することもできます。"
+                : "自分担当のタスクです。作業が終わったら完了を記録できます。")
         : task.hayate === "classifying"
           ? "ハヤテが完了実績をもとに担当 AI を選んでいます。"
         : task.hayate === "manual"
@@ -176,9 +180,9 @@ async function openTask(row, origin) {
           ? '作業が始まると、ここに進捗が届きます。<br><a class="artifact" href="#agents">AI エージェントの接続を確認 →</a>'
           : "まだ報告はありません";
     const ownerCompletionEntry = task.assignedToOwner && task.ownerCompletedAt && !cancelled
-      ? `<div class="mine"><b>あなた　${formatTime(task.ownerCompletedAt)} <span class="review-badge">完了</span></b><div class="task-message">${renderMessage(task.ownerCompletionNote || "完了しました")}</div></div>`
+      ? `<div class="mine"><b>${task.sharedProject ? "所有者" : "あなた"}　${formatTime(task.ownerCompletedAt)} <span class="review-badge">完了</span></b><div class="task-message">${renderMessage(task.ownerCompletionNote || "完了しました")}</div></div>`
       : "";
-    const ownerCompleteComposer = !readOnly && task.assignedToOwner && task.status === "pending" && !task.blockedBy.length
+    const ownerCompleteComposer = !readOnly && !task.sharedProject && task.assignedToOwner && task.status === "pending" && !task.blockedBy.length
       ? `<form class="reply owner-complete-form" data-task="${row.id}" data-owner-todo="true"><textarea aria-label="${row.title}の完了メモ（任意）" placeholder="完了メモ（任意）" rows="2"></textarea><button type="submit" class="owner-complete-submit">${icon("M5 12l4 4L19 6")}<span>完了にする</span></button></form>`
       : "";
     preserveBackFocus = document.activeElement?.matches("#w02 .w-return");
@@ -199,7 +203,7 @@ async function openTask(row, origin) {
     dialog.innerHTML = `<div class="w-max w-inner">
       ${loadedBack}
       ${titleBar(escapeHtml(task.title))}
-      ${readOnly ? `<p class="detail-readonly-note" role="status">共有プロジェクト（${escapeHtml(roleLabel)}・閲覧のみ）</p>` : ""}
+      ${readOnly ? `<p class="detail-readonly-note" role="status">共有プロジェクト（${escapeHtml(roleLabel)}・閲覧のみ）</p>` : task.sharedProject ? `<p class="detail-shared-note" role="status">共有プロジェクト（${escapeHtml(roleLabel)}）</p>` : ""}
       ${revisionHistory(task.events)}
       ${currentQuestion && canReply ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
       <div class="w-grid"><div class="w-info">
@@ -379,7 +383,11 @@ function openDuplicatePicker(task, save, opener) {
   const cancel = picker.querySelector("[data-duplicate-cancel]");
   const submit = picker.querySelector('[type="submit"]');
   const alert = picker.querySelector('[role="alert"]');
-  const candidates = rows.filter((r) => r.id !== task.id);
+  const candidates = rows.filter(
+    (r) =>
+      r.id !== task.id &&
+      (task.sharedProject ? r.raw.projectId === task.projectId : !r.raw.sharedProject),
+  );
   const selectCandidates = () => {
     const query = input.value.trim().toLocaleLowerCase();
     const prev = target.value;

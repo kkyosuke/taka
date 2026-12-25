@@ -1,4 +1,5 @@
 import { projectInstructionLimit } from "@taka/mcp/instructions";
+import { canManageProject } from "../../shared/sharing.ts";
 import { projectInstructionText, projectInstructionVersion, recordProjectInstructions } from "./instructions.ts";
 import { Buffer } from "node:buffer";
 import { prepareAttachment } from "../attachments/content.ts";
@@ -6,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
+import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   bad,
@@ -51,13 +53,25 @@ export async function saveProject(
     attrs.color = value(input.color, 7);
     if (!/^#[0-9a-f]{6}$/i.test(attrs.color)) bad();
   }
-  const { agentId, boardId } = actor;
-  // Guard the acting AI or the owner's choice of default AI at write time.
-  // Only owners can set defaults, so these checks are mutually exclusive.
+  const { agentId } = actor;
+  let targetBoardId = actor.boardId;
+  let sharedManageGuard: ReturnType<typeof projectAccessExistsSql> | undefined;
+  if (id !== undefined && actor.userId) {
+    const projectAccess = await resolveProjectAccess(db, actor, id);
+    if (!projectAccess) missing();
+    if (!canManageProject(projectAccess.role)) forbidden();
+    if (projectAccess.boardId !== actor.boardId) {
+      targetBoardId = projectAccess.boardId;
+      sharedManageGuard = projectAccessExistsSql(actor.userId, targetBoardId, id, "manage");
+    }
+  }
+  const effectiveActor: Actor =
+    targetBoardId !== actor.boardId ? { boardId: targetBoardId, userId: actor.userId! } : actor;
+  // Guard the acting AI or the owner/admin's choice of default AI at write time.
   const defaultId = attrs.defaults?.agentId;
   const permission = agentId
-    ? and(activeAgentOnBoard(boardId, agentId), eq(agent.manageProjects, true))
-    : defaultId ? activeAgentOnBoard(boardId, defaultId) : undefined;
+    ? and(activeAgentOnBoard(targetBoardId, agentId), eq(agent.manageProjects, true))
+    : defaultId ? activeAgentOnBoard(targetBoardId, defaultId) : undefined;
   const unavailable = () => agentId ? forbidden() : bad("有効な担当 AI を選択してください。");
   const permissionQuery = () =>
     db.select({ id: agent.id }).from(agent).where(permission);
@@ -82,17 +96,17 @@ export async function saveProject(
             .from(agent)
             .where(permission),
         )
-      : insert.values({ id: newId, boardId, name, color, createdAt, defaults: attrs.defaults })
+      : insert.values({ id: newId, boardId: targetBoardId, name, color, createdAt, defaults: attrs.defaults })
     ).returning(output);
     const [created] = attrs.defaults?.instructions
-      ? (await db.batch([create, recordProjectInstructions(db, actor, newId, attrs.defaults.instructions)]))[0]
+      ? (await db.batch([create, recordProjectInstructions(db, effectiveActor, newId, attrs.defaults.instructions)]))[0]
       : await create;
     return created ?? unavailable();
   }
   if (!Object.keys(attrs).length) bad();
   // Project edits may change only the name, icon or assignee. Compare the
   // text before saving and guard that snapshot on the write itself.
-  const target = and(eq(project.id, id), eq(project.boardId, boardId), isNull(project.archivedAt));
+  const target = and(eq(project.id, id), eq(project.boardId, targetBoardId), isNull(project.archivedAt));
   const previous = attrs.defaults
     ? (await db.select({ text: projectInstructionText }).from(project).where(target))[0]
     : undefined;
@@ -103,6 +117,7 @@ export async function saveProject(
     .where(
       and(
         target,
+        sharedManageGuard,
         previous && sql`${projectInstructionText} = ${previous.text}`,
         permission && exists(permissionQuery()),
         // A project form opened before an MCP edit must not restore the old rules.
@@ -111,9 +126,14 @@ export async function saveProject(
     )
     .returning(output);
   const [updated] = attrs.defaults && previous && attrs.defaults.instructions !== previous.text
-    ? (await db.batch([update, recordProjectInstructions(db, actor, id, attrs.defaults.instructions)]))[0]
+    ? (await db.batch([update, recordProjectInstructions(db, effectiveActor, id, attrs.defaults.instructions)]))[0]
     : await update;
   if (updated) return updated;
+  if (sharedManageGuard && actor.userId) {
+    const fresh = await resolveProjectAccess(db, actor, id);
+    if (!fresh) missing();
+    if (!canManageProject(fresh.role)) forbidden();
+  }
   if (permission && !(await permissionQuery()).length) unavailable();
   if (previous) throw new TaskError(409, "ルールが更新されました。プロジェクトを開き直してください。");
   return missing();

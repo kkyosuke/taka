@@ -1,16 +1,17 @@
 import { previewDeleteOnly } from "./policy.ts";
 import { attachmentLimits } from "../../shared/attachments.ts";
+import { canEditProjectTasks } from "../../shared/sharing.ts";
 import { access, attachmentScope as scope } from "./access.ts";
 import { readObject, removeObject, stageObject, type AttachmentBucket } from "./storage.ts";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql, type SQL } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task } from "../db/schema/task.ts";
 import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
 import { boardPlanLimitSql, boardPlanQuery } from "../plans/service.ts";
-import { resolveTaskAccess } from "../tasks/access.ts";
+import { projectAccessExistsSql, resolveTaskAccess } from "../tasks/access.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
 import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
@@ -58,12 +59,46 @@ async function resolveReadableAttachmentActor(
   return { boardId: taskAccess.boardId, userId: actor.userId };
 }
 
+async function resolveWritableAttachmentAccess(
+  db: TaskDatabase,
+  actor: Actor,
+  taskId: string,
+): Promise<{ targetActor: Actor; shared: boolean; projectId: string | null } | null> {
+  if (!actor.userId) return { targetActor: actor, shared: false, projectId: null };
+  const taskAccess = await resolveTaskAccess(db, actor, taskId);
+  if (!taskAccess) return null;
+  if (taskAccess.boardId === actor.boardId) {
+    return { targetActor: actor, shared: false, projectId: taskAccess.projectId };
+  }
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  return {
+    targetActor: { boardId: taskAccess.boardId, userId: actor.userId },
+    shared: true,
+    projectId: taskAccess.projectId,
+  };
+}
+
 export async function shareAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, shared: unknown) {
   if (!actor.userId) forbidden();
   if (typeof shared !== "boolean") bad();
-  const [updated] = await db.update(files).set({ shared }).where(and(scope(actor, taskId), eq(files.id, id), eq(files.deleteOnly, false)))
-    .returning(metadata);
-  if (!updated) missing();
+  const writable = await resolveWritableAttachmentAccess(db, actor, taskId);
+  if (!writable) missing();
+  const [updated] = await db.update(files).set({ shared }).where(and(
+    scope(writable.targetActor, taskId),
+    eq(files.id, id),
+    eq(files.deleteOnly, false),
+    writable.shared
+      ? projectAccessExistsSql(actor.userId, writable.targetActor.boardId, writable.projectId!, "edit")
+      : undefined,
+  )).returning(metadata);
+  if (!updated) {
+    if (writable.shared) {
+      const fresh = await resolveTaskAccess(db, actor, taskId);
+      if (!fresh) missing();
+      if (!canEditProjectTasks(fresh.role)) forbidden();
+    }
+    missing();
+  }
   return updated;
 }
 
@@ -141,6 +176,7 @@ async function saveAttachmentCore(
   bucket: AttachmentBucket,
   plan?: BoardPlan,
   version?: number,
+  sharedEdit?: { originalActor: Actor; guard: SQL },
 ) {
   if (actor.agentId && version === undefined) forbidden();
   await verifyTask(db, actor, taskId, version);
@@ -232,6 +268,7 @@ async function saveAttachmentCore(
       eq(task.id, taskId),
       eq(task.boardId, actor.boardId),
       access(actor, taskId, version),
+      sharedEdit?.guard,
       sql`NOT EXISTS (SELECT 1 FROM retired_attachment WHERE id = ${id})`,
       plan !== undefined
         ? (limit === null ? undefined :
@@ -240,6 +277,10 @@ async function saveAttachmentCore(
     )),
   ).onConflictDoNothing({ target: files.id }).returning(metadata);
   if (!stored) {
+    if (sharedEdit) {
+      const fresh = await resolveWritableAttachmentAccess(db, sharedEdit.originalActor, taskId);
+      if (!fresh) missing();
+    }
     const replay = await existing();
     if (replay) return replay;
     await verifyTask(db, actor, taskId, version);
@@ -258,28 +299,37 @@ export async function saveAttachment(
   version?: number,
 ) {
   if (actor.agentId && version === undefined) forbidden();
+  const writable = await resolveWritableAttachmentAccess(db, actor, taskId);
+  if (!writable) missing();
+  const targetActor = writable.targetActor;
+  const sharedEdit = writable.shared
+    ? {
+        originalActor: actor,
+        guard: projectAccessExistsSql(actor.userId!, targetActor.boardId, writable.projectId!, "edit"),
+      }
+    : undefined;
   let name: string;
   try {
     name = decodeURIComponent(request.headers.get("x-attachment-name") ?? "").trim();
   } catch {
-    await verifyTask(db, actor, taskId, version);
+    await verifyTask(db, targetActor, taskId, version);
     bad();
   }
   if (!name || name.length > 160 || /[/\\]/.test(name) || [...name].some((c) =>
     c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
-    await verifyTask(db, actor, taskId, version);
+    await verifyTask(db, targetActor, taskId, version);
     bad("ファイル名を確認してください。");
   }
   let media: ReturnType<typeof mediaForName>;
   try {
     media = mediaForName(name);
   } catch (error) {
-    await verifyTask(db, actor, taskId, version);
+    await verifyTask(db, targetActor, taskId, version);
     throw error;
   }
   return saveAttachmentCore(
     db,
-    actor,
+    targetActor,
     taskId,
     {
       name,
@@ -292,8 +342,9 @@ export async function saveAttachment(
       readBody: () => readAttachmentBody(request),
     },
     bucket,
-    plan,
+    writable.shared ? undefined : plan,
     version,
+    sharedEdit,
   );
 }
 
@@ -327,7 +378,15 @@ export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: str
 export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {
   if (!validAttachmentId.test(id)) missing();
   if (!actor.userId) forbidden();
-  const target = and(scope(actor, taskId), eq(files.id, id));
+  const writable = await resolveWritableAttachmentAccess(db, actor, taskId);
+  if (!writable) missing();
+  const target = and(
+    scope(writable.targetActor, taskId),
+    eq(files.id, id),
+    writable.shared
+      ? projectAccessExistsSql(actor.userId, writable.targetActor.boardId, writable.projectId!, "edit")
+      : undefined,
+  );
   // Record only the random ID. D1 and the local adapter commit both statements together.
   const [, [row]] = await db.batch([
     db.insert(retiredAttachment).select(
@@ -335,7 +394,14 @@ export async function deleteAttachment(db: TaskDatabase, actor: Actor, taskId: s
     ),
     db.delete(files).where(target).returning({ key: files.objectKey }),
   ]);
-  if (!row) missing();
+  if (!row) {
+    if (writable.shared) {
+      const fresh = await resolveTaskAccess(db, actor, taskId);
+      if (!fresh) missing();
+      if (!canEditProjectTasks(fresh.role)) forbidden();
+    }
+    missing();
+  }
   // D1 revoked access and durably queued deletion in the same statement.
   if (row.key) await removeObject(db, bucket, row.key).catch(() => {});
 }
@@ -372,8 +438,10 @@ export async function validateRevisionImage(
   const { attachmentId, marks: input } = raw as Input;
   if (typeof attachmentId !== "string" || !validAttachmentId.test(attachmentId) || !input) bad();
   const marks = revisionMarks(input);
+  const writable = await resolveWritableAttachmentAccess(db, actor, taskId);
+  if (!writable) missing();
   const [file] = await db.select({ shared: files.shared, by: files.submittedBy, media: files.media })
-    .from(files).where(and(scope(actor, taskId), eq(files.id, attachmentId)));
+    .from(files).where(and(scope(writable.targetActor, taskId), eq(files.id, attachmentId)));
   if (!file?.shared || !file.by || file.media === "text/html")
     throw new TaskError(409, "共有中の画像の成果物を選び直すか、書き込みを外してください。");
   const { bytes, media } = await readAttachment(db, actor, taskId, attachmentId, bucket);

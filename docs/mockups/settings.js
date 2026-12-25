@@ -332,7 +332,15 @@ const preferences = (() => {
     const sharedMarkup = sharedEntries.length
       ? `<div class="s-shared-section"><h3 class="s-subheading">共有されているプロジェクト</h3><div class="s-list s-project-list">${sharedEntries
           .map(
-            ({ p }) => `<div class="s-project-row">
+            ({ p, i }) => p.canManage
+              ? `<div class="s-project-row" data-project-id="${escape(p.id)}">
+              <button type="button" class="s-line s-line-shared" data-action="project" data-index="${i}">
+                <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
+                <span class="s-shared-copy"><strong id="proj-name-${escape(p.id)}">${escape(p.name)}</strong><small>所有者: ${escape(p.ownerName || "")} ・ ${shareRoleLabels[p.role] || "管理者"} ・ ${p.ids.length} 件</small></span>
+                ${glyph("edit")}
+              </button><button type="button" class="s-share-btn" data-action="share-project" data-project-id="${escape(p.id)}" aria-describedby="proj-name-${escape(p.id)}" title="共有設定">${glyph("share")}<span>共有${p.memberCount ? ` (${p.memberCount})` : ""}</span></button>
+            </div>`
+              : `<div class="s-project-row" data-project-id="${escape(p.id)}">
               <button type="button" class="s-line s-line-shared" data-action="share-project" data-project-id="${escape(p.id)}">
                 <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
                 <span class="s-shared-copy"><strong>${escape(p.name)}</strong><small>所有者: ${escape(p.ownerName || "")} ・ ${shareRoleLabels[p.role] || "閲覧者"} ・ ${p.ids.length} 件</small></span>
@@ -1008,6 +1016,7 @@ const preferences = (() => {
       project: "プロジェクト名",
     }[action];
     const defaults = project?.defaults;
+    const projectAgents = project?.shared ? (liveBoard.availableAgents?.(project.id) ?? []) : agents;
     const extra = isTag ? projectColors(project?.color) + (live ? `
       <label class="project-upload">
         <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
@@ -1016,7 +1025,7 @@ const preferences = (() => {
       </label>
       ${defaults?.icon ? '<label><input type="checkbox" name="removeIcon">アイコンを削除</label>' : ""}
       <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
-      ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
+      ${projectAgents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
       <label>詳細<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
       <small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : (isAgent && live ? agentIconPickerHtml("") : "");
     const reviewFirst = phone.matches || matchMedia("(pointer: coarse)").matches;

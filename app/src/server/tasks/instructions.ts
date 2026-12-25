@@ -14,12 +14,13 @@ import {
   type AppliedInstructions,
 } from "@taka/mcp/instruction-hooks";
 import type { InstructionRevisionSource } from "../../shared/instruction-learning.ts";
+import { canManageProject } from "../../shared/sharing.ts";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, board, project } from "../db/schema/board.ts";
 import { instructionEntry as revision, instructionRevision as log } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { task } from "../db/schema/task.ts";
-import { resolveProjectAccess } from "./access.ts";
+import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "./validation.ts";
 
@@ -278,7 +279,7 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
         hook,
         version: row.version,
         instructions: row.instructions,
-        can_update: false,
+        can_update: canManageProject(projectAccess.role),
         project_id,
         board_instructions: "",
       };
@@ -331,22 +332,43 @@ export async function updateInstructions(
   const parsed = instructionChange.safeParse(input);
   if (!parsed.success) bad();
   const { project_id, version, instructions, hook = defaultInstructionHook } = parsed.data;
-  const { allowed, validProject, writable } = access(db, actor, project_id);
-  const fresh = sql`(${instructionVersion(db, actor.boardId)}) = ${version}`;
-  const guard = and(allowed, writable, validProject, fresh);
+  let targetBoardId = actor.boardId;
+  let shared = false;
+  if (project_id && actor.userId) {
+    const projectAccess = await resolveProjectAccess(db, actor, project_id);
+    if (!projectAccess) missing();
+    if (projectAccess.boardId !== actor.boardId) {
+      if (!canManageProject(projectAccess.role)) forbidden();
+      targetBoardId = projectAccess.boardId;
+      shared = true;
+    }
+  }
+  const effectiveActor: Actor = shared ? { boardId: targetBoardId, userId: actor.userId! } : actor;
+  const fresh = sql`(${instructionVersion(db, targetBoardId)}) = ${version}`;
+  let guard: SQL | undefined;
+  if (shared) {
+    guard = and(
+      eq(board.id, targetBoardId),
+      projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
+      fresh,
+    );
+  } else {
+    const { allowed, validProject, writable } = access(db, actor, project_id);
+    guard = and(allowed, writable, validProject, fresh);
+  }
   let saved: { version: number } | undefined;
   if (project_id && hook === "on_claim") {
     // Preserve the default assignee and icon. Only the winning write appends a revision.
     const edit = db.update(project).set({
       defaults: sql`json_set(coalesce(${project.defaults}, '{"agentId":null,"icon":null}'), '$.instructions', ${instructions})`,
-    }).where(and(eq(project.boardId, actor.boardId), eq(project.id, project_id),
+    }).where(and(eq(project.boardId, targetBoardId), eq(project.id, project_id),
       exists(db.select({ id: board.id }).from(board).where(guard)),
       sql`${projectInstructionText} <> ${instructions}`));
-    const [, [result]] = await db.batch([edit, recordProjectInstructions(db, actor, project_id, instructions, source)]);
+    const [, [result]] = await db.batch([edit, recordProjectInstructions(db, effectiveActor, project_id, instructions, source)]);
     saved = result;
   } else {
-    const latest = currentText(db, actor.boardId, project_id, hook);
-    [saved] = await appendRevision(db, actor, project_id ?? null, instructions,
+    const latest = currentText(db, targetBoardId, project_id, hook);
+    [saved] = await appendRevision(db, effectiveActor, project_id ?? null, instructions,
       and(guard, sql`coalesce((${latest}), '') <> ${instructions}`)!, hook, null, source);
   }
   if (saved) return { ...saved, hook, changed: true };
@@ -364,7 +386,29 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
   if (!parsed.success) bad();
   const { project_id, version, changes } = parsed.data;
   const stale = () => new TaskError(409, "ルールが更新されました。最新版を確認してください。");
-  const queries = changes.map((change) => instructionReadQuery(db, actor, project_id, change.hook));
+  let targetBoardId = actor.boardId;
+  let shared = false;
+  if (project_id && actor.userId) {
+    const projectAccess = await resolveProjectAccess(db, actor, project_id);
+    if (!projectAccess) missing();
+    if (projectAccess.boardId !== actor.boardId) {
+      if (!canManageProject(projectAccess.role)) forbidden();
+      targetBoardId = projectAccess.boardId;
+      shared = true;
+    }
+  }
+  const effectiveActor: Actor = shared ? { boardId: targetBoardId, userId: actor.userId! } : actor;
+  const queries = shared
+    ? changes.map((change) =>
+        db.select({
+          version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
+          instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, change.hook)}), '')`.as("instructions"),
+          can_update: sql<number>`1`.as("can_update"),
+          board_instructions: sql<string>`''`.as("board_instructions"),
+          found: sql<number>`1`.as("found"),
+        }).from(board).where(eq(board.id, targetBoardId)),
+      )
+    : changes.map((change) => instructionReadQuery(db, actor, project_id, change.hook));
   const results = queries.length === 1
     ? [await queries[0]!]
     : await db.batch(queries as [typeof queries[0], ...typeof queries[0][]]);
@@ -382,21 +426,37 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
   const first = changed.find(c => c.hook === "on_claim") ?? changed[0]!;
   const rest = changed.filter(c => c !== first);
   const extra = rest.length ? JSON.stringify(Object.fromEntries(rest.map(c => [c.hook, c.instructions]))) : null;
-  const { allowed, writable, validProject } = access(db, actor, project_id);
-  const guard = and(allowed, writable, validProject, sql`(${instructionVersion(db, actor.boardId)}) = ${version}`)!;
-  const record = (condition: SQL) => appendRevision(db, actor, project_id ?? null,
+  let guard: SQL;
+  if (shared) {
+    guard = and(
+      eq(board.id, targetBoardId),
+      projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
+      sql`(${instructionVersion(db, targetBoardId)}) = ${version}`,
+    )!;
+  } else {
+    const { allowed, writable, validProject } = access(db, actor, project_id);
+    guard = and(allowed, writable, validProject, sql`(${instructionVersion(db, actor.boardId)}) = ${version}`)!;
+  }
+  const record = (condition: SQL) => appendRevision(db, effectiveActor, project_id ?? null,
     first.instructions, condition, first.hook, extra);
   let saved;
   if (project_id && first.hook === "on_claim") {
     const edit = db.update(project).set({
       defaults: sql`json_set(coalesce(${project.defaults}, '{"agentId":null,"icon":null}'), '$.instructions', ${first.instructions})`,
-    }).where(and(eq(project.boardId, actor.boardId), eq(project.id, project_id),
+    }).where(and(eq(project.boardId, targetBoardId), eq(project.id, project_id),
       exists(db.select({ id: board.id }).from(board).where(guard))));
     [, [saved]] = await db.batch([edit, record(sql`changes() = 1`)]);
   } else {
     [saved] = await record(guard);
   }
-  if (!saved) throw stale();
+  if (!saved) {
+    if (shared && project_id) {
+      const fresh = await resolveProjectAccess(db, actor, project_id);
+      if (!fresh) missing();
+      if (!canManageProject(fresh.role)) forbidden();
+    }
+    throw stale();
+  }
   return { ...saved, changed: true, changed_hooks: changed.map(c => c.hook) };
 }
 

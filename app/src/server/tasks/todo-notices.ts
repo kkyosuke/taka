@@ -1,12 +1,20 @@
-import { and, desc, eq, gte, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { instructionHookById, type InstructionHook } from "@taka/mcp/instruction-hooks";
+import { canEditProjectTasks, canManageProject } from "../../shared/sharing.ts";
 import { agent, project } from "../db/schema/board.ts";
 import { instructionLearningProposal } from "../db/schema/instructions.ts";
+import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { dependencyNotice, todoNoticeRead } from "../db/schema/todo-notice.ts";
 import type { TaskDatabase } from "../db/queries.ts";
+import {
+  hydrateSharedProjects,
+  listUserSharedProjectsQuery,
+  resolveTaskAccess,
+  type SharedProjectAccess,
+} from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { acknowledgeInstructionProposal } from "./instruction-learning.ts";
 import { bad, fields, forbidden, value, type Input } from "./validation.ts";
@@ -38,6 +46,7 @@ export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, 
     ? sql`b.task_id = ${key.taskId}`
     : sql`b.task_id = ${task.id} AND b.task_id IN (SELECT task_id FROM todo_dependency_notice WHERE board_id = ${boardId} AND at >= ${from.getTime()} AND at <= ${now.getTime()})`;
   const dependencies = db.select({
+    boardId: task.boardId,
     taskId: task.id, eventId: dependencyNotice.eventId, title: task.title, at: dependencyNotice.at,
     scheduledAt: task.scheduledAt, intake: task.intake, assignedAgentId: task.assignedAgentId,
     assignedToOwner: task.assignedToOwner,
@@ -91,6 +100,148 @@ export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, 
   return { stalled, dependencies, learning };
 }
 
+export function sharedTodoNoticeQueries(
+  db: TaskDatabase,
+  userId: string,
+  shared: readonly SharedProjectAccess[],
+  now: Date,
+) {
+  const from = new Date(now.getTime() - expiry);
+  const editProjects = shared.filter((s) => canEditProjectTasks(s.role) && s.showInTodo);
+  const manageProjects = shared.filter((s) => canManageProject(s.role) && s.showInTodo);
+  const noUserAck = (
+    taskId: typeof task.id | typeof dependencyNotice.taskId | typeof instructionLearningProposal.taskId,
+    eventId: typeof taskState.latestEventId | typeof dependencyNotice.eventId | typeof instructionLearningProposal.id,
+    kind: "stalled" | "dependency" | "instruction_auto_applied",
+  ) =>
+    notExists(
+      db
+        .select({ id: userTodoNoticeRead.taskId })
+        .from(userTodoNoticeRead)
+        .where(
+          and(
+            eq(userTodoNoticeRead.userId, userId),
+            eq(userTodoNoticeRead.kind, kind),
+            eq(userTodoNoticeRead.taskId, taskId),
+            eq(userTodoNoticeRead.eventId, eventId),
+          ),
+        ),
+    );
+  const editBoardIds = [...new Set(editProjects.map((s) => s.boardId))];
+  const editProjectIds = editProjects.map((s) => s.projectId);
+  const stalled = editProjectIds.length
+    ? db
+        .select({
+          taskId: task.id,
+          eventId: taskState.latestEventId,
+          title: task.title,
+          at: taskState.stallAt,
+          minutes: sql<number>`(${taskState.stallAt} - ${taskState.updatedAt}) / 60000`.as("minutes"),
+        })
+        .from(taskState)
+        .innerJoin(task, and(eq(task.id, taskState.taskId), eq(task.boardId, taskState.boardId)))
+        .where(
+          and(
+            inArray(taskState.boardId, editBoardIds),
+            inArray(task.projectId, editProjectIds),
+            stalledWork(now),
+            isNotNull(taskState.latestEventId),
+            gte(taskState.stallAt, from),
+            noUserAck(task.id, taskState.latestEventId, "stalled"),
+          ),
+        )
+        .orderBy(desc(taskState.stallAt), task.id)
+        .limit(maxNotices)
+    : undefined;
+  const reservation = alias(agent, "shared_todo_reservation");
+  const dependencies = editProjectIds.length
+    ? db
+        .select({
+          boardId: task.boardId,
+          taskId: task.id,
+          eventId: dependencyNotice.eventId,
+          title: task.title,
+          at: dependencyNotice.at,
+          scheduledAt: task.scheduledAt,
+          intake: task.intake,
+          assignedAgentId: task.assignedAgentId,
+          assignedToOwner: task.assignedToOwner,
+          activeReservation: sql<string | null>`${reservation.id}`.as("active_reservation"),
+          assignee: reservation.name,
+          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`.as("has_agent"),
+          candidate: taskCandidate.taskId,
+        })
+        .from(dependencyNotice)
+        .innerJoin(task, and(eq(task.id, dependencyNotice.taskId), eq(task.boardId, dependencyNotice.boardId)))
+        .innerJoin(taskState, eq(taskState.taskId, task.id))
+        .leftJoin(taskCandidate, eq(taskCandidate.taskId, task.id))
+        .leftJoin(
+          reservation,
+          and(eq(reservation.id, task.assignedAgentId), eq(reservation.boardId, task.boardId), isNull(reservation.disabledAt)),
+        )
+        .where(
+          and(
+            inArray(dependencyNotice.boardId, editBoardIds),
+            inArray(task.projectId, editProjectIds),
+            eq(taskState.status, "pending"),
+            isNull(task.ownerCompletedAt),
+            gte(dependencyNotice.at, from),
+            lte(dependencyNotice.at, now),
+            sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
+            or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
+            noUserAck(dependencyNotice.taskId, dependencyNotice.eventId, "dependency"),
+          ),
+        )
+        .orderBy(desc(dependencyNotice.at), task.id)
+        .limit(maxNotices)
+    : undefined;
+  const manageBoardIds = [...new Set(manageProjects.map((s) => s.boardId))];
+  const manageProjectIds = manageProjects.map((s) => s.projectId);
+  const learning = manageProjectIds.length
+    ? db
+        .select({
+          proposalId: instructionLearningProposal.id,
+          taskId: instructionLearningProposal.taskId,
+          title: task.title,
+          taskNumber: taskNumber.number,
+          projectId: instructionLearningProposal.projectId,
+          projectName: project.name,
+          hook: instructionLearningProposal.hook,
+          reason: instructionLearningProposal.reason,
+          policy: instructionLearningProposal.policy,
+          appliedVersion: instructionLearningProposal.appliedVersion,
+          fallbackReason: instructionLearningProposal.fallbackReason,
+          status: instructionLearningProposal.status,
+          at: instructionLearningProposal.createdAt,
+        })
+        .from(instructionLearningProposal)
+        .innerJoin(task, and(eq(task.id, instructionLearningProposal.taskId), eq(task.boardId, instructionLearningProposal.boardId)))
+        .leftJoin(taskNumber, and(eq(taskNumber.taskId, task.id), eq(taskNumber.boardId, task.boardId)))
+        .leftJoin(project, and(eq(project.id, instructionLearningProposal.projectId), eq(project.boardId, instructionLearningProposal.boardId)))
+        .where(
+          and(
+            inArray(instructionLearningProposal.boardId, manageBoardIds),
+            inArray(instructionLearningProposal.projectId, manageProjectIds),
+            or(
+              eq(instructionLearningProposal.status, "pending"),
+              and(
+                eq(instructionLearningProposal.status, "auto_applied"),
+                gte(instructionLearningProposal.createdAt, from),
+                noUserAck(
+                  instructionLearningProposal.taskId,
+                  instructionLearningProposal.id,
+                  "instruction_auto_applied",
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(instructionLearningProposal.createdAt), instructionLearningProposal.id)
+        .limit(maxNotices)
+    : undefined;
+  return { stalled, dependencies, learning };
+}
+
 type StalledNoticeRow = Awaited<ReturnType<typeof todoNoticeQueries>["stalled"]>[number];
 type DependencyNoticeRow = Awaited<ReturnType<typeof todoNoticeQueries>["dependencies"]>[number];
 type LearningNoticeRow = Awaited<ReturnType<typeof todoNoticeQueries>["learning"]>[number];
@@ -100,13 +251,15 @@ export function formatTodoNotices(
   releases: DependencyNoticeRow[],
   proposals: LearningNoticeRow[],
   now: Date,
+  actorBoardId?: string,
 ) {
   return [
     ...stalls.flatMap(({ eventId, at, ...item }) => eventId && at ? [{
       ...item, eventId, kind: "stalled" as const, at,
     }] : []),
-    ...releases.map(({ taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, assignee, candidate }) => ({
-      taskId, eventId, title, at, kind: "dependency" as const, assignee: assignedToOwner ? "自分" : assignee,
+    ...releases.map(({ boardId, taskId, eventId, title, at, scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, assignee, candidate }) => ({
+      taskId, eventId, title, at, kind: "dependency" as const,
+      assignee: assignedToOwner ? (actorBoardId && boardId !== actorBoardId ? "所有者" : "自分") : assignee,
       eligibility: dependencyEligibility({ scheduledAt, intake, assignedAgentId, assignedToOwner, activeReservation, hasAgent, candidate }, now),
     })),
     ...proposals.map((item) => {
@@ -137,8 +290,29 @@ export function formatTodoNotices(
 export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date) {
   if (!actor.userId) forbidden();
   const { stalled, dependencies, learning } = todoNoticeQueries(db, actor.boardId, now);
-  const [stalls, releases, proposals] = await db.batch([stalled, dependencies, learning]);
-  return formatTodoNotices(stalls, releases, proposals, now);
+  const [stalls, releases, proposals, sharedRows] = await db.batch([
+    stalled,
+    dependencies,
+    learning,
+    listUserSharedProjectsQuery(db, actor.userId),
+  ]);
+  const shared = hydrateSharedProjects(sharedRows);
+  if (!shared.length) {
+    return formatTodoNotices(stalls, releases, proposals, now, actor.boardId);
+  }
+  const extra = sharedTodoNoticeQueries(db, actor.userId, shared, now);
+  const [extraStalls, extraReleases, extraProposals] = await Promise.all([
+    extra.stalled ?? Promise.resolve([]),
+    extra.dependencies ?? Promise.resolve([]),
+    extra.learning ?? Promise.resolve([]),
+  ]);
+  return formatTodoNotices(
+    [...stalls, ...extraStalls],
+    [...releases, ...extraReleases],
+    [...proposals, ...extraProposals],
+    now,
+    actor.boardId,
+  );
 }
 
 export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: Input, now = new Date()) {
@@ -152,18 +326,44 @@ export async function markTodoNoticeRead(db: TaskDatabase, actor: Actor, input: 
   if (kind === "instruction_auto_applied") {
     return acknowledgeInstructionProposal(db, actor, eventId, input.read !== false, now);
   }
-  const { dependencies, stalled } = todoNoticeQueries(db, actor.boardId, now, { taskId, eventId, kind });
+  const taskAccess = await resolveTaskAccess(db, actor, taskId);
+  // A notice may be stale, resolved, or inaccessible by the time the user clicks.
+  // Treat missing tasks as an idempotent dismissal; no cross-board information leaks.
+  if (!taskAccess) return { read: input.read !== false };
+  if (taskAccess.boardId === actor.boardId) {
+    const { dependencies, stalled } = todoNoticeQueries(db, actor.boardId, now, { taskId, eventId, kind });
+    const current = kind === "dependency" ? await dependencies : await stalled;
+    if (current.length) {
+      if (input.read === false) {
+        await db.delete(todoNoticeRead).where(and(
+          eq(todoNoticeRead.boardId,actor.boardId), eq(todoNoticeRead.kind,kind),
+          eq(todoNoticeRead.taskId,taskId), eq(todoNoticeRead.eventId,eventId),
+        ));
+      } else {
+        await db.insert(todoNoticeRead).values({ boardId: actor.boardId, kind, taskId, eventId }).onConflictDoNothing();
+      }
+    }
+    return { read: input.read !== false };
+  }
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  const { dependencies, stalled } = todoNoticeQueries(db, taskAccess.boardId, now, { taskId, eventId, kind });
   const current = kind === "dependency" ? await dependencies : await stalled;
-  // A notice may be stale or already resolved by the time the owner clicks.
-  // Treat that as an idempotent dismissal; no cross-board information leaks.
   if (current.length) {
     if (input.read === false) {
-      await db.delete(todoNoticeRead).where(and(
-        eq(todoNoticeRead.boardId,actor.boardId), eq(todoNoticeRead.kind,kind),
-        eq(todoNoticeRead.taskId,taskId), eq(todoNoticeRead.eventId,eventId),
+      await db.delete(userTodoNoticeRead).where(and(
+        eq(userTodoNoticeRead.userId, actor.userId),
+        eq(userTodoNoticeRead.kind, kind),
+        eq(userTodoNoticeRead.taskId, taskId),
+        eq(userTodoNoticeRead.eventId, eventId),
       ));
     } else {
-      await db.insert(todoNoticeRead).values({ boardId: actor.boardId, kind, taskId, eventId }).onConflictDoNothing();
+      await db.insert(userTodoNoticeRead).values({
+        userId: actor.userId,
+        kind,
+        taskId,
+        eventId,
+        readAt: now,
+      }).onConflictDoNothing();
     }
   }
   return { read: input.read !== false };

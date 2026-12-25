@@ -272,6 +272,8 @@ window.takaBoard = (() => {
     return historyMatches;
   }
   let progress = new Map();
+  let agentIndexById = new Map();
+  let agentById = new Map();
   function apply(snapshot) {
     const boardChanged = data && data.boardId !== snapshot.boardId;
     if (boardChanged) {
@@ -297,8 +299,10 @@ window.takaBoard = (() => {
       return `<span class="project-label">${image}${escapeHtml(name)}${sharedBadge}</span>`;
     };
     const agentIndexes = new Map();
+    const agentsMap = new Map();
     for (const a of agents) {
       agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
+      agentsMap.set(a.id, a);
       colors.push(
         ["#162747", "#cf643d", "#5865de", "#167064"][(colors.length - 1) % 4],
       );
@@ -306,10 +310,13 @@ window.takaBoard = (() => {
     for (const a of sharedAgents) {
       if (agentIndexes.has(a.id)) continue;
       agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
+      agentsMap.set(a.id, a);
       colors.push(
         ["#162747", "#cf643d", "#5865de", "#167064"][(colors.length - 1) % 4],
       );
     }
+    agentIndexById = agentIndexes;
+    agentById = agentsMap;
     ownerIndex = names.push("自分") - 1;
     colors.push("#0c7c66");
     const editableProjects = projects.filter((p) => p.canEditTasks !== false);
@@ -483,7 +490,12 @@ window.takaBoard = (() => {
     }
     questions = rankQuestions(
       [
-        ...rows.filter((r) => r.k === 2 && r.raw.latestKind === "question" && r.raw.canReply !== false),
+        ...rows.filter((r) =>
+          r.k === 2 &&
+          r.raw.latestKind === "question" &&
+          r.raw.canReply !== false &&
+          (!r.raw.sharedProject || projectById.get(r.raw.projectId)?.preferences?.showInTodo !== false),
+        ),
         ...ownerTodos,
       ],
       downstreamByTask, data.today,
@@ -501,6 +513,7 @@ window.takaBoard = (() => {
           questionKey: `${row.id}-reply-${reply.sequence}`,
           time: formatTime(reply.askedAt),
           reply: reply.body,
+          actedByName: reply.actedByName,
           reviewDecision: reply.reviewDecision,
           permissionDecision: reply.permissionDecision,
         });
@@ -1483,6 +1496,7 @@ window.takaBoard = (() => {
         question: row.raw.message,
         askedAt: row.raw.updatedAt,
         body: reply.body,
+        actedByName: reply.actedByName,
         reviewDecision: reply.reviewDecision,
         permissionDecision: reply.permissionDecision,
         sequence: reply.sequence,
@@ -1767,16 +1781,24 @@ window.takaBoard = (() => {
     }
   }
   function emptyInbox() {
-    if (boardRefreshFailed || data?.agents.length) return;
+    if (boardRefreshFailed || data?.agents.length || data?.sharedAgents?.length) return;
     $("#prompt").innerHTML =
       "<strong>AI と仕事を始めましょう</strong><small>エージェントを登録すると、AI からの質問にここで返信できます。</small>";
+  }
+  function availableAgentsForProject(projectId) {
+    if (!data) return [];
+    const proj = projectId ? data.projects.find((p) => p.id === projectId) : null;
+    if (proj?.shared) {
+      return (data.sharedAgents || []).filter((a) => a.boardId === proj.boardId);
+    }
+    return data.agents;
   }
   function assignmentButton(row) {
     if (row.raw.canEdit === false) return "";
     const label = row.raw.hayate === "classifying"
       ? "ハヤテ · 担当を選ぶ"
       : row.raw.assignedToOwner
-        ? "担当予定: 自分"
+        ? (row.raw.sharedProject ? "担当予定: 所有者" : "担当予定: 自分")
         : row.raw.assignedAgentName
           ? `担当予定: ${row.raw.assignedAgentName}`
           : "担当未定 · 担当をつける";
@@ -1793,11 +1815,13 @@ window.takaBoard = (() => {
   function editAssignment(button) {
     const row = findTask(button.dataset.assignment);
     if (row?.raw.status !== "pending" || row.raw.canEdit === false) return;
+    const isSharedTask = Boolean(row.raw.sharedProject);
+    const boardAgents = availableAgentsForProject(row.raw.projectId);
     const box = document.createElement("dialog");
     box.className = "assignment-dialog";
     box.setAttribute("aria-labelledby", "assignment-title");
     box.innerHTML = `<form><h2 id="assignment-title">担当を選ぶ</h2>
-      <p>${row.title}</p><p>AI を選ぶと引き受けるまで未着手のままです。「自分」を選ぶと Todo や詳細から完了できます。</p>
+      <p>${row.title}</p><p>${isSharedTask ? "この共有プロジェクトの AI を選ぶと引き受けるまで未着手のままです。" : "AI を選ぶと引き受けるまで未着手のままです。「自分」を選ぶと Todo や詳細から完了できます。"}</p>
       <fieldset class="assignment-choices"><legend>担当予定</legend><div class="assignment-options"></div></fieldset>
       <p role="alert" hidden></p>
       <div class="assignment-actions"><button type="button" data-dismiss>キャンセル</button><button type="submit">保存</button></div></form>`;
@@ -1833,7 +1857,9 @@ window.takaBoard = (() => {
       badge.setAttribute("aria-hidden", "true");
       if (index) {
         badge.innerHTML = avatar(index);
-        if (id === "__owner__") attachOwnerProfileIcon(badge.firstElementChild);
+        if (!isSharedTask) {
+          if (id === "__owner__") attachOwnerProfileIcon(badge.firstElementChild);
+        }
       } else {
         badge.textContent = "—";
       }
@@ -1844,11 +1870,15 @@ window.takaBoard = (() => {
       options.append(choice);
     };
     addChoice("", "担当未定", 0);
-    for (const [i, agent] of data.agents.entries()) {
-      addChoice(agent.id, agent.name, i + 1);
+    for (const agent of boardAgents) {
+      addChoice(agent.id, agent.name, agentIndexById.get(agent.id) ?? 0);
     }
-    addChoice("__owner__", ownerUnavailable ? "自分（親子・依存タスクあり）" : "自分", ownerIndex, ownerUnavailable);
-    if (current && current !== "__owner__" && !data.agents.some((agent) => agent.id === current)) {
+    if (!isSharedTask) {
+      addChoice("__owner__", ownerUnavailable ? "自分（親子・依存タスクあり）" : "自分", ownerIndex, ownerUnavailable);
+    } else if (current === "__owner__") {
+      addChoice("__owner__", "プロジェクト所有者", ownerIndex, true);
+    }
+    if (current && current !== "__owner__" && !boardAgents.some((agent) => agent.id === current)) {
       addChoice(current, `${row.raw.assignedAgentName || "担当予定"}（利用停止）`, 0, true);
     }
     cancel.onclick = () => box.close();
@@ -1934,9 +1964,9 @@ window.takaBoard = (() => {
   }
   return {
     api,
-    agentIndex: id => (data?.agents.findIndex(a => a.id === id) ?? -1) + 1,
+    agentIndex: id => agentIndexById.get(id) ?? 0,
     agentName: id => {
-      const agent = data?.agents.find(a => a.id === id);
+      const agent = agentById.get(id);
       return agent ? escapeHtml(agent.name) : "";
     },
     assignmentButton,
@@ -1949,7 +1979,7 @@ window.takaBoard = (() => {
     overview: () => data && !boardRefreshFailed ? data : null,
     searchConversation,
     progress: id => progress.get(id),
-    availableAgents: () => data?.agents ?? [],
+    availableAgents: availableAgentsForProject,
     snoozed: () => data?.snoozed ?? [],
     boardId: () => data?.boardId,
     geminiBoardId: () => data?.geminiBoardId,
@@ -1969,7 +1999,7 @@ window.takaBoard = (() => {
     completeOwn,
     emptyInbox,
     readyPrerequisites: () => data?.readyPrerequisites ?? [],
-    todoEmptyStatus: () => boardRefreshFailed ? "stale" : data?.agents.length ? "ready" : "setup",
+    todoEmptyStatus: () => boardRefreshFailed ? "stale" : (data?.agents.length || data?.sharedAgents?.length) ? "ready" : "setup",
     bindReplyOptions,
     routePlan,
     renderRuns,

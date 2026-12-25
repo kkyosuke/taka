@@ -287,3 +287,50 @@ export function projectManageGuardSql(userId: string): SQL {
       )
     )`;
 }
+
+// SQL guard re-verifying inside a write statement that actor.userId can edit tasks in the project.
+export function projectEditGuardSql(userId: string): SQL {
+  return sql`${project.archivedAt} IS NULL
+    AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${board.ownerId})
+    AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${userId})
+    AND (
+      ${board.ownerId} = ${userId}
+      OR EXISTS (
+        SELECT 1 FROM project_member pm
+        WHERE pm.project_id = ${project.id}
+          AND pm.board_id = ${project.boardId}
+          AND pm.user_id = ${userId}
+          AND pm.role IN ('admin', 'editor')
+      )
+    )`;
+}
+
+// Standalone EXISTS guard for atomic write statements targeting a specific shared project.
+export function projectAccessExistsSql(
+  userId: string,
+  boardId: string,
+  projectId: string,
+  level: "edit" | "manage",
+): SQL {
+  const roleCheck =
+    level === "manage" ? sql`pm.role = 'admin'` : sql`pm.role IN ('admin', 'editor')`;
+  return sql`EXISTS (
+    SELECT 1 FROM project p
+    JOIN board b ON b.id = p.board_id
+    WHERE p.id = ${projectId}
+      AND p.board_id = ${boardId}
+      AND p.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = b.owner_id)
+      AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${userId})
+      AND (
+        b.owner_id = ${userId}
+        OR EXISTS (
+          SELECT 1 FROM project_member pm
+          WHERE pm.project_id = p.id
+            AND pm.board_id = p.board_id
+            AND pm.user_id = ${userId}
+            AND ${roleCheck}
+        )
+      )
+  )`;
+}

@@ -1,8 +1,13 @@
 // Human decisions stay separate from ordinary replies and result approvals.
 function renderWorkInbox(waiting) {
   const box = $("#work-inbox");
-  const pending = rows.filter((r) => r.raw?.pendingProposal || r.raw?.pendingFollowup);
-  const queued = rows.filter(r => awaitsAgentResume(r.raw));
+  const visibleProjects = new Map((liveBoard.overview()?.projects ?? []).map((p) => [p.id, p]));
+  const inTodoScope = (r) =>
+    !r.raw?.sharedProject || visibleProjects.get(r.raw.projectId)?.preferences?.showInTodo !== false;
+  const pending = rows.filter(
+    (r) => r.raw?.canEdit !== false && inTodoScope(r) && (r.raw?.pendingProposal || r.raw?.pendingFollowup),
+  );
+  const queued = rows.filter((r) => r.raw?.canReply !== false && inTodoScope(r) && awaitsAgentResume(r.raw));
   const queue = $("#work-queue");
   queue.hidden = !queued.length;
   const delayed = (r) => r.raw.resumeOverdue || r.raw.stalled;

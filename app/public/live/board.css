@@ -3621,7 +3621,8 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   color: #1d4ed8;
   vertical-align: middle;
 }
-.detail-readonly-note {
+.detail-readonly-note,
+.detail-shared-note {
   margin: 0 0 12px;
   padding: 8px 12px;
   border-radius: 10px;
@@ -3658,7 +3659,8 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   }
   body:has(#mobile-sky[data-light=night]) .s-role-badge,
   body:has(#mobile-sky[data-light=night]) .project-shared-badge,
-  body:has(#mobile-sky[data-light=night]) .detail-readonly-note {
+  body:has(#mobile-sky[data-light=night]) .detail-readonly-note,
+  body:has(#mobile-sky[data-light=night]) .detail-shared-note {
     background: rgba(96, 165, 250, 0.2);
     color: #bfdbfe;
   }
