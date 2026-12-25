@@ -761,3 +761,9 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - スマホ幅（`max-width: 800px`）で有効時は端末の傾き（`deviceorientation` の `beta`/`gamma`）を初回基準角からの相対角としてデッドゾーン（`±1.5°`）・最大角クランプ（`±30°`）・平滑化を通して `--sky-tilt-x` / `--sky-tilt-y` に反映し、太陽・月・星・雲・オーロラ・雲海・地平線に異なる奥行きオフセットを適用する。
 - 設定オフ・PC 幅・`prefers-reduced-motion: reduce`・タブ非表示（`visibilitychange`）・ダイアログ表示中（`dialog[open]`）では傾き反映を停止・リセットし、既存の空表示やタブスワイプ演出に干渉しない。
 
+### シェイク（端末を振る）で Undo ／ ハヤテ呼び出し
+
+- 「表示と振動」（`#display-settings`）にオプトイン選択欄「端末を振ったときの動作（シェイク）」（`shakeAction`・共通 `BoardChoice` コンボボックスで表示・`off` / `undo` / `hayate`・既定 `off`・`taka.display.v1` に保存）を設け、`off` 以外を選んだ操作起点で iOS Safari の `DeviceMotionEvent.requestPermission()` を要求できる。
+- 加速度イベント（`devicemotion` の `acceleration` または重力補正済み `accelerationIncludingGravity`）から合成加速度しきい値（`17 m/s²`）・短時間 2 ピーク（`650ms` 以内）・クールダウン（`1800ms`）を判定し、単発の衝撃や連続誤発火を防ぐ。
+- `undo` 時は有効な Undo スナックバー（`window.takaUndo.triggerLatest()`）を実行して直前の操作を取り消し、取り消し対象がない場合は軽量トースト（`.shake-toast`）で通知する。`hayate` 時はダイアログ未表示のときに `window.openHayate()` で相棒相談画面を開く。テキスト入力欄・編集可能要素にフォーカス中、タブ非表示時、および設定 `off` 時は一切発火しない。
+
