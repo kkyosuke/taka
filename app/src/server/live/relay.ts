@@ -16,7 +16,7 @@ import {
 } from "./gateway.ts";
 import {
   buildLiveAudioChunk,
-  buildLiveClientText,
+  buildLiveRealtimeText,
   buildLiveSetupMessage,
   buildLiveToolResponse,
   LIVE_OUTPUT_SAMPLE_RATE,
@@ -361,8 +361,22 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     });
   });
 
-  upstream.addEventListener("close", () => {
-    closeAll(setupDone ? "upstream_close" : "upstream_closed_before_setup", 1000, {
+  upstream.addEventListener("close", (event) => {
+    const closeCode =
+      typeof event?.code === "number" && Number.isSafeInteger(event.code) ? event.code : undefined;
+    if (!setupDone) {
+      closeAll(
+        closeCode !== undefined ? `upstream_closed_before_setup_${closeCode}` : "upstream_closed_before_setup",
+        1011,
+        {
+          type: "error",
+          code: "LIVE_UPSTREAM_REJECTED",
+          message: "音声接続の開始に失敗しました。もう一度お試しください。",
+        },
+      );
+      return;
+    }
+    closeAll("upstream_close", 1000, {
       type: "closed",
       reason: "upstream_close",
       message: "音声接続が終了しました。",
@@ -385,14 +399,17 @@ export function bridgeLiveSession(options: BridgeLiveOptions) {
     if (msg.type === "audio") {
       safeSend(upstream, buildLiveAudioChunk(msg.data));
     } else if (msg.type === "text") {
-      safeSend(upstream, buildLiveClientText(msg.text));
+      safeSend(upstream, buildLiveRealtimeText(msg.text));
     }
   });
 
   client.addEventListener("error", () => closeAll("client_error", 1000));
   client.addEventListener("close", () => closeAll("client_close", 1000));
 
-  const declarations = toolsProfile.prefix.tools?.[0]?.functionDeclarations;
+  const declarations = toolsProfile.prefix.tools?.[0]?.functionDeclarations?.map((declaration) => ({
+    ...declaration,
+    behavior: "BLOCKING" as const,
+  }));
   const setupPayload = buildLiveSetupMessage({
     model,
     modalities: ["AUDIO"],

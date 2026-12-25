@@ -47,8 +47,16 @@ export async function probeLiveGateway(
   }
   try {
     const result = await runLiveGatewayProbe(env, connect);
-    if (result === "not_configured") return reply(503);
-    return reply(result === "ok" ? 204 : 502);
+    if (result.status === "not_configured") return reply(503);
+    if (result.status === "ok") return reply(204);
+    return new Response(null, {
+      status: 502,
+      headers: {
+        "Cache-Control": "no-store",
+        "X-Taka-Live-Stage": result.stage,
+        "X-Taka-Live-Code": result.code,
+      },
+    });
   } catch {
     return reply(502);
   }

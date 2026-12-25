@@ -208,11 +208,23 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
 
   const orb = page.locator("nav .home-icon");
   await expect(orb).toBeVisible();
+  await expect(orb).toHaveCSS("touch-action", "none");
   const box = (await orb.boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
 
-  // Stage 1 (460ms) -> dialog opens with Live charge badge -> Stage 2 (+420ms) -> hands-free Live confirm.
+  await page.evaluate(() => {
+    const win = window as unknown as { __orbPointerId?: number };
+    document.addEventListener(
+      "pointerdown",
+      (ev) => {
+        if (ev.pointerType === "touch") win.__orbPointerId = ev.pointerId;
+      },
+      { capture: true },
+    );
+  });
+
+  // Stage 1 (460ms) -> dialog opens with Live charge badge -> Android contextmenu & modal pointercancel -> Stage 2 (+420ms) -> hands-free Live confirm.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -223,6 +235,18 @@ test("スマホのオーブ 2 段階長押しでリアルタイム音声会話�
   await expect(dialog).toBeVisible({ timeout: 3000 });
   const chargeBadge = dialog.locator(".ask-voice-hold");
   await expect(chargeBadge).toContainText("押し続けてハヤテと音声会話");
+
+  // Simulate Android Chrome long-press contextmenu on the modal dialog + spurious pointercancel
+  // while the user's finger is still physically touching the screen.
+  const androidGuard = await page.evaluate(() => {
+    const dlg = document.querySelector(".hayate-ask[open]");
+    const cm = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    dlg?.dispatchEvent(cm);
+    const pid = (window as unknown as { __orbPointerId?: number }).__orbPointerId ?? 1;
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: pid, pointerType: "touch" }));
+    return { contextmenuPrevented: cm.defaultPrevented };
+  });
+  expect(androidGuard.contextmenuPrevented).toBe(true);
 
   const stage = dialog.locator(".hayate-live-stage");
   await expect(stage).toBeVisible({ timeout: 3000 });

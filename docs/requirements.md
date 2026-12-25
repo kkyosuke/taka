@@ -764,15 +764,15 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 
 ### オーブ 2 段階長押しによる音声入力
 
-- スマホ幅（`max-width: 800px`）で Todo オーブを 460ms 長押しして「相棒に聞く」ダイアログが開いた直後、同じ主ポインタを離さず押し続けている間はチャージ表示（`.ask-voice-hold`：「押し続けて音声入力」）を提示し、さらに 420ms（合計約 880ms）押し続けるとトランシーバー式（Push-to-Talk）音声入力へシームレスに遷移する。
-- 1 段階目（460ms）で指を離した場合、または 2 段階目チャージ中に 28px 超の指移動・2 本目タッチ・ポインタキャンセル・タブ非表示が発生した場合は音声入力を起動せず、従来どおりテキスト入力できる相棒相談画面を維持する。
+- スマホ幅（`max-width: 800px`）で Todo オーブを 460ms 長押しして「相棒に聞く」ダイアログが開いた直後、同じ主ポインタを離さず押し続けている間はチャージ表示（`.ask-voice-hold`：「押し続けて音声入力」）を提示し、さらに 420ms（合計約 880ms）押し続けるとトランシーバー式（Push-to-Talk）音声入力へシームレスに遷移する。Todo オーブには `touch-action: none` と長押しメニュー抑止を適用し、モーダル表示時に端末ブラウザが指を離していない状態で `pointercancel` や `contextmenu` を発火しても、同一タッチが継続している間は 2 段階目チャージを維持する。
+- 1 段階目（460ms）で指を離した場合、または 2 段階目チャージ中に 28px 超の指移動・2 本目タッチ・`touchcancel`（およびアクティブなタッチが存在しない `pointercancel`）・タブ非表示が発生した場合は音声入力を起動せず、従来どおりテキスト入力できる相棒相談画面を維持する。
 - 2 段階目から開始した録音は既存の Push-to-Talk HUD（`.voice-ptt-hud`）を共用し、離陸アニメーション中でも指を離すと認識結果を入力欄へ追記して確定し（自動送信はしない）、上方向へ 64px 以上スライドして離すと認識を中断・破棄する。PC 幅やキーボード操作では引き続き既存の音声入力ボタンを利用できる。
 
 ### Gemini Live（Cloudflare AI Gateway Realtime WebSockets）基盤・疎通確認
 
-- リアルタイム双方向音声会話のモデル正本は `gemini-live-1` とし、サーバー側（Cloudflare Worker）からのみ Cloudflare AI Gateway の Realtime WebSockets API（`https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/google` の WebSocket Upgrade）へ接続する。API キー・ゲートウェイトークンは URL クエリに含めずヘッダー（`cf-aig-authorization`・`x-goog-api-key`）で送信し、ブラウザへ露出しない。
+- リアルタイム双方向音声会話のモデル正本は `gemini-live-1` とし、サーバー側（Cloudflare Worker）からのみ Cloudflare AI Gateway の Realtime WebSockets API（`https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/google` の WebSocket Upgrade）へ接続する。Cloudflare AI Gateway Realtime WebSockets の仕様に従い、ゲートウェイトークンは `cf-aig-authorization` ヘッダーで、Google API キーはサーバー間 Upgrade URL の `?api_key=` クエリで送信し、表示・ログ用エンドポイントには認証情報を含めずブラウザへ一切露出しない。
 - AI Gateway でのログ収集・本文保存は無効（`cf-aig-collect-log: false`・`cf-aig-collect-log-payload: false`）を強制する。`dev`・`prd` 以外のステージや、`INTAKE_GATEWAY`・`CLOUDFLARE_ACCOUNT_ID`・`AI_GATEWAY_TOKEN`・`GEMINI_API_KEY` のいずれかが欠落・不正な場合はフェイルクローズ（未設定扱い）とし、既存のテキスト相談・自動振り分けには影響しない。
-- `POST /api/internal/live-gateway-check` は環境・送信先・60 秒以内の時刻に限定した HMAC-SHA256 署名（`TAKA_CRON_SECRET`）でのみ実行でき、合成 1 メッセージで `setupComplete` と応答受信を検証して `204`（未設定 `503`、署名不正 `401`、不正経路/メソッド `404`、疎通失敗 `502`）を返す。GitHub Actions の `workflow_dispatch`（`action=live-gateway-check`）から実運用環境で安全に疎通確認できる。
+- `POST /api/internal/live-gateway-check` は環境・送信先・60 秒以内の時刻に限定した HMAC-SHA256 署名（`TAKA_CRON_SECRET`）でのみ実行でき、ネイティブ音声対応モデル（`AUDIO`・`outputAudioTranscription`）の設定と合成 1 メッセージ（`realtimeInput.text`）で `setupComplete` と応答受信を検証して `204`（未設定 `503`、署名不正 `401`、不正経路/メソッド `404`、疎通失敗 `502`）を返す。疎通失敗 `502` 時は秘密情報や上流本文を含まない allowlist 済みの診断ヘッダー（`X-Taka-Live-Stage`・`X-Taka-Live-Code`）のみを付与する。GitHub Actions の `workflow_dispatch`（`action=live-gateway-check`）から実運用環境で安全に疎通確認できる。
 - インフラ構成（`infra/`）では `GEMINI_API_KEY` が設定され手動の `AI_GATEWAY_TOKEN` 上書きが未指定の場合、Pulumi が対象アカウントの権限グループ一覧からアカウントスコープ（`com.cloudflare.api.account`）の `AI Gateway Run` を厳密一致 1 件のみで解決し（0 件・複数件・選択不可・不正 ID は停止）、最小権限の Account API Token（`taka-ai-gateway-run-<stage>`）を自動発行して暗号化シークレットとして Web Worker の `AI_GATEWAY_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` に注入する。`GEMINI_API_KEY` の削除または手動上書き時は管理トークンをクリーンに回収する。
 
 ### 地下鉄・トンネルでも止まらない「オフライン送信キュー（Outbox）」

@@ -316,7 +316,7 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
     },
   });
 
-  // Setup sent with Nagi's Charon voice and audio modality + transcriptions.
+  // Setup sent with Nagi's Charon voice, audio modality, BLOCKING tools, and transcriptions.
   assert.equal(upstream.sent.length, 1);
   const setup = (upstream.sent[0] as { setup: Record<string, unknown> }).setup;
   assert.equal(setup.model, `models/${liveGatewayModel}`);
@@ -325,6 +325,10 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
       .speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
     "Charon",
   );
+  const toolDecls = (setup.tools as Array<{ functionDeclarations: Array<{ behavior?: string }> }>)[0]
+    .functionDeclarations;
+  assert.ok(toolDecls.length > 0);
+  assert.equal(toolDecls.every((d) => d.behavior === "BLOCKING"), true);
   assert.deepEqual(setup.inputAudioTranscription, {});
   assert.deepEqual(setup.outputAudioTranscription, {});
 
@@ -337,12 +341,16 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.equal(client.sent[0].type, "ready");
   assert.equal((client.sent[0].companion as { voicePreset: string }).voicePreset, "Charon");
 
-  // Audio chunk after ready is relayed to upstream as 16kHz PCM.
+  // Audio chunk after ready is relayed to upstream as 16kHz PCM via realtimeInput.audio.
   client.emitMessage({ type: "audio", data: "AQIDBA==" });
   assert.equal(upstream.sent.length, 2);
   assert.deepEqual(upstream.sent[1], {
-    realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: "AQIDBA==" }] },
+    realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: "AQIDBA==" } },
   });
+
+  // Text input after ready is relayed via realtimeInput.text.
+  client.emitMessage({ type: "text", text: "今日の予定は？" });
+  assert.deepEqual(upstream.sent[2], { realtimeInput: { text: "今日の予定は？" } });
 
   // Tool calls: allowed search_tasks, allowed propose_task, and disallowed tool.
   upstream.emitMessage({
@@ -398,6 +406,27 @@ test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツ�
   assert.equal(client.closed, true);
   assert.equal(finishedSummary?.outcome, "client_close");
   assert.deepEqual(finishedSummary?.usage, { input: 80, output: 35 });
+
+  // Upstream close before setupComplete notifies client with LIVE_UPSTREAM_REJECTED error.
+  const rejectedClient = makeFakeSocket();
+  const rejectedUpstream = makeFakeSocket();
+  let rejectedOutcome = "";
+  bridgeLiveSession({
+    client: rejectedClient,
+    upstream: rejectedUpstream,
+    ticket: { sid: "s-rej", uid: actor.userId!, bid: actor.boardId, cid: "hayate", vp: "Puck", gh: false, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    idleTimeoutMs: 5000,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      rejectedOutcome = s.outcome;
+    },
+  });
+  rejectedUpstream.emitClose(1007);
+  assert.equal(rejectedOutcome, "upstream_closed_before_setup_1007");
+  assert.ok(rejectedClient.sent.some((f) => f.type === "error" && f.code === "LIVE_UPSTREAM_REJECTED"));
 
   // Idle timeout closes both sockets cleanly.
   const idleClient = makeFakeSocket();

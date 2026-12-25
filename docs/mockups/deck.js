@@ -106,9 +106,33 @@ function setupTodoHawk(icon) {
   // Only the authenticated board has the question dialog. Share the
   // existing pointer capture so steering and asking are mutually exclusive.
   let startX, startY, lastX, lastY, started, dragged, hold;
+  let activeTouchId = null;
   // The modal can replace the orb under a held finger before touchend.
   // Suppress only that touch's synthetic click, never the next real tap.
   let openedByHold = false;
+  icon.addEventListener("touchstart", event => {
+    if (event.touches.length === 1) {
+      const touch = event.changedTouches[0] ?? event.touches[0];
+      activeTouchId = touch ? touch.identifier : null;
+      if (touch) {
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+      }
+    } else {
+      activeTouchId = null;
+    }
+  }, { passive: true });
+  const clearActiveTouch = event => {
+    if (activeTouchId === null) return;
+    for (const touch of event.changedTouches) {
+      if (touch.identifier === activeTouchId) {
+        activeTouchId = null;
+        break;
+      }
+    }
+  };
+  window.addEventListener("touchend", clearActiveTouch, { capture: true, passive: true });
+  window.addEventListener("touchcancel", clearActiveTouch, { capture: true, passive: true });
   icon.addEventListener("touchend", event => {
     if (openedByHold && event.cancelable) event.preventDefault();
     openedByHold = false;
@@ -128,6 +152,11 @@ function setupTodoHawk(icon) {
   icon.addEventListener("contextmenu", event => {
     if (window.openHayate && phone.matches) event.preventDefault();
   });
+  window.addEventListener("contextmenu", event => {
+    if (window.openHayate && phone.matches && icon.classList.contains("asking")) {
+      event.preventDefault();
+    }
+  }, { capture: true });
   window.addEventListener("hashchange", cancelHold);
   document.addEventListener("visibilitychange", cancelHold);
   link.draggable = false;
@@ -160,6 +189,7 @@ function setupTodoHawk(icon) {
           isPrimary: event.isPrimary,
           x: lastX,
           y: lastY,
+          ...(event.pointerType === "touch" && activeTouchId !== null ? { touchId: activeTouchId } : {}),
         },
       });
     }, 460);
