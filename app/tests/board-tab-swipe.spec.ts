@@ -607,7 +607,7 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
   await page.locator('nav a[href="#create"]').tap();
   const form = page.locator("#create-editor");
   const links = form.locator(".task-links > summary");
-  const drawing = form.locator(".drawing > summary");
+  const drawing = form.locator(".drawing > .drawing-head");
   const choose = form.locator(".drawing [data-choose]");
   const submit = form.locator("footer button[type=submit]");
   const center = async (control: typeof links) => {
@@ -638,19 +638,18 @@ for (const width of [320, 390]) test("作成ボタン上から縦スクロール
   await expect(form.locator(".task-links")).toHaveAttribute("open");
   await links.press("Enter");
   await expect(form.locator(".task-links")).not.toHaveAttribute("open");
+  await expect(choose).toBeVisible();
   const point = await center(drawing);
   const scroll = await page.evaluate(() => scrollY);
   await finger(page, point, 5, 150);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(scroll - 30);
-  await expect(form.locator(".drawing")).not.toHaveAttribute("open");
+  expect(pickers).toBe(0);
   await finger(page, await center(drawing), 110, 0, async () => {
     await expect(page.locator("#page-tasks")).toHaveAttribute("data-tab-swipe-neighbor", "");
     await capture(page,"drawing-drag-" + width,"allow");
   }, "touchCancel");
   await expect(page.locator("html")).not.toHaveAttribute("data-tab-swipe");
-  await expect(form.locator(".drawing")).not.toHaveAttribute("open");
-  await drawing.tap();
-  await expect(choose).toBeVisible();
+  expect(pickers).toBe(0);
   await finger(page, await center(choose), -7, 0, async () => {
     await expect(page.locator("html")).toHaveAttribute("data-tab-swipe");
   });

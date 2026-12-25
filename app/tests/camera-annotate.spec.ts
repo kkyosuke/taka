@@ -73,10 +73,10 @@ test("カメラ直結「撮って丸をつけて依頼」で写真選択直後�
 
   // Applied to draft WITHOUT auto-submitting.
   expect(posts).toHaveLength(0);
-  await expect(form.locator("details.drawing")).toHaveAttribute("open", "");
-  await expect(form.locator("details.drawing output")).toContainText("丸印 1件");
+  await expect(form.locator(".drawing canvas")).toBeVisible();
+  await expect(form.locator(".drawing output")).toContainText("丸印 1件");
   await expect(form.locator('textarea[name="description"]')).toHaveValue(/① 日付を 1\/10 に更新/);
-  await form.locator("details.drawing").scrollIntoViewIfNeeded();
+  await form.locator(".drawing").scrollIntoViewIfNeeded();
   await capture(page, "camera-annotate-draft-390");
 
   // Fill title and explicitly submit -> creates task and uploads marked attachment.

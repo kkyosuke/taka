@@ -2,8 +2,10 @@ import { stubHayate } from "./hayate-provider";
 import { test, expect } from "@playwright/test";
 import { setup, capture } from "./workflow";
 import { PNG } from "pngjs";
-import { readable, setDarkMode } from "./contrast";
+import { readable, seedDisplay, setDarkMode } from "./contrast";
 import { openHayate, proposeQuick } from "./hayate-quick";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 
 test.beforeEach(async ({page}) => { await stubHayate(page); });
 
@@ -14,7 +16,7 @@ test("詳細で選んだ画像をざっくり依頼へ送らない", async ({pag
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await panel.locator(":scope > summary").click();
+  await expect(panel.locator("[data-choose]")).toBeVisible();
   const png = new PNG({width:16,height:16});
   png.data.fill(255);
   const picker = panel.locator("input[type=file]");
@@ -46,17 +48,17 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   await page.locator("#mobile-new-request").click();
   const form = page.locator("#create-editor");
   const panel = form.locator(".drawing");
-  await expect(panel.locator(":scope > summary")).toBeVisible();
+  await expect(panel.locator(".drawing-head")).toBeVisible();
+  await expect(panel.locator("[data-choose]")).toBeVisible();
   const description = form.getByLabel("作業内容");
   await description.fill("一覧画面");
   await form.getByLabel("タイトル").fill("丸印のボタンをもう少し大きく");
-  await panel.locator(":scope > summary").click();
   const png = new PNG({width:640,height:320});
   for (let y=0;y<320;y++) for(let x=0;x<640;x++) {
     const i = 4*(640*y+x);
     png.data.set((Math.abs(x-320)<84 && Math.abs(y-160)<32) ? [37,78,193,255] : [237,244,255,255],i);
   }
-  const [picker] = await Promise.all([page.waitForEvent("filechooser"), panel.getByText("画像を選ぶ").click()]);
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), panel.locator("[data-choose]").click()]);
   await picker.setFiles({name:"ボタンの配置.png",mimeType:"image/png",buffer:PNG.sync.write(png)});
   const edit = panel.getByRole("button", { name:"画像を編集" });
   await edit.click();
@@ -126,3 +128,152 @@ test("縮小した画像に丸を描いて元座標と共有設定を保持す�
   expect(attachments[0].annotations.circles).toHaveLength(1);
   expect(Math.abs(attachments[0].annotations.circles[0].x-320)).toBeLessThan(4);
 });
+
+test("スクショを添付を展開せずに画像を選んで送信でき、PCモーダル・ダーク配色でも直接添付できる", async ({ page }) => {
+  const evidenceDir = process.env.CAPTURE_EVIDENCE === "1"
+    ? path.resolve("..", "docs", "pr-evidence", "create-screenshot-direct-attach")
+    : null;
+  if (evidenceDir) mkdirSync(evidenceDir, { recursive: true });
+
+  const makeSamplePng = (w = 480, h = 280) => {
+    const png = new PNG({ width: w, height: h });
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = 4 * (w * y + x);
+        const header = y < 56;
+        const card = x > 32 && x < w - 32 && y > 84 && y < h - 36;
+        png.data.set(header ? [34, 73, 189, 255] : card ? [255, 255, 255, 255] : [234, 242, 255, 255], i);
+      }
+    }
+    return PNG.sync.write(png);
+  };
+
+  // 1. Mobile 390px light mode: single-row "ファイルを添付" + right-aligned "+" button
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, "drawing-direct-mobile", { open: false });
+  await seedDisplay(page, { theme: "light", sky: "off" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/app#create");
+
+  const mobileForm = page.locator("#create-editor");
+  const mobilePanel = mobileForm.locator(".drawing");
+  const mobileChoose = mobilePanel.locator("[data-choose]");
+  await expect(mobileForm.locator("details.drawing")).toHaveCount(0);
+  await expect(mobilePanel.locator(".drawing-head")).toContainText("ファイルを添付");
+  await expect(mobileChoose).toBeVisible();
+  await expect(mobileChoose).toHaveAttribute("aria-label", "ファイルを添付");
+  await expect(mobileForm.locator(".attachment-policy")).toBeHidden();
+
+  await mobilePanel.scrollIntoViewIfNeeded();
+  await readable(mobilePanel.locator(".drawing-head"));
+  await readable(mobileChoose);
+  const mobileMetrics = await mobilePanel.evaluate((el) => {
+    const card = el.getBoundingClientRect();
+    const label = el.querySelector(".drawing-head > span")!.getBoundingClientRect();
+    const btn = el.querySelector("[data-choose]")!.getBoundingClientRect();
+    return {
+      cardHeight: card.height,
+      btnWidth: btn.width,
+      btnHeight: btn.height,
+      sameRow: Math.abs((label.top + label.height / 2) - (btn.top + btn.height / 2)) < 4,
+      btnOnRight: btn.left >= label.right - 2,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(mobileMetrics.cardHeight).toBeLessThanOrEqual(62);
+  expect(mobileMetrics.btnWidth).toBeGreaterThanOrEqual(44);
+  expect(mobileMetrics.btnHeight).toBeGreaterThanOrEqual(44);
+  expect(mobileMetrics.sameRow).toBe(true);
+  expect(mobileMetrics.btnOnRight).toBe(true);
+  expect(mobileMetrics.overflow).toBeLessThanOrEqual(0);
+  if (evidenceDir) {
+    await page.screenshot({ path: path.join(evidenceDir, "mobile-390-light-direct.png") });
+  }
+
+  // Directly choose a file via the right-aligned "+" button
+  const sampleBuf = makeSamplePng();
+  const [mobilePicker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    mobileChoose.click(),
+  ]);
+  await mobilePicker.setFiles({ name: "sample-ui.png", mimeType: "image/png", buffer: sampleBuf });
+  await expect(mobilePanel.locator("canvas")).toBeVisible();
+  await expect(mobileChoose).toHaveAttribute("aria-label", "画像を変更");
+  const removeBtn = mobilePanel.getByRole("button", { name: "画像を外す" });
+  await expect(removeBtn).toBeVisible();
+  await expect(mobilePanel.locator("output")).toContainText("480 × 280 px");
+  if (evidenceDir) {
+    await mobilePanel.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(evidenceDir, "mobile-390-light-attached.png") });
+  }
+
+  // Remove -> invalid file error -> recover with valid image -> submit
+  await removeBtn.click();
+  await expect(mobilePanel.locator("canvas")).toBeHidden();
+  await expect(mobileChoose).toHaveAttribute("aria-label", "ファイルを添付");
+  await expect(mobileChoose).toBeFocused();
+
+  const hiddenInput = mobilePanel.locator("input[type=file]");
+  await hiddenInput.setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not-a-png"),
+  });
+  await expect(mobilePanel.locator("[role=status]")).toContainText("12MB以下のPNG、JPEG、WebPを選んでください。");
+  await hiddenInput.setInputFiles({ name: "recovered.png", mimeType: "image/png", buffer: sampleBuf });
+  await expect(mobilePanel.locator("[role=status]")).toHaveText("");
+  await expect(mobilePanel.locator("canvas")).toBeVisible();
+
+  await mobileForm.getByLabel("タイトル").fill("展開なしでスクショ送信（スマホ）");
+  await mobileForm.locator("button[type=submit]").click();
+  await expect(page).toHaveURL(/#tasks\//);
+  const mobileTaskId = page.url().split("/").pop()!;
+  const mobileAttRes = await page.request.get(`/api/tasks/${mobileTaskId}/attachments`);
+  const mobileAttJson = await mobileAttRes.json();
+  expect(mobileAttJson.attachments).toHaveLength(1);
+  expect(mobileAttJson.attachments[0].shared).toBe(true);
+
+  // 2. Mobile 390px dark mode check
+  await setDarkMode(page);
+  await page.goto("/app?dark#create");
+  const darkPanel = page.locator("#create-editor .drawing");
+  await expect(darkPanel.locator(".drawing-head")).toContainText("ファイルを添付");
+  await expect(darkPanel.locator("[data-choose]")).toBeVisible();
+  await darkPanel.scrollIntoViewIfNeeded();
+  await readable(darkPanel.locator(".drawing-head"));
+  await readable(darkPanel.locator("[data-choose]"));
+  if (evidenceDir) {
+    await page.screenshot({ path: path.join(evidenceDir, "mobile-390-dark-direct.png") });
+  }
+
+  // 3. Desktop 1280px light mode (#request-editor modal): direct attach & submit
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seedDisplay(page, { theme: "light", sky: "off" });
+  await page.goto("/app#tasks");
+  await page.getByRole("button", { name: "依頼する", exact: true }).click();
+  const desktopModal = page.locator("#request-editor[open]");
+  await expect(desktopModal).toBeVisible();
+  const desktopPanel = desktopModal.locator(".drawing");
+  const desktopChoose = desktopPanel.locator("[data-choose]");
+  await expect(desktopModal.locator("details.drawing")).toHaveCount(0);
+  await expect(desktopPanel.locator(".drawing-head")).toContainText("ファイルを添付");
+  await expect(desktopChoose).toBeVisible();
+  await desktopPanel.scrollIntoViewIfNeeded();
+  await readable(desktopPanel.locator(".drawing-head"));
+  await readable(desktopChoose);
+
+  const [desktopPicker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    desktopChoose.click(),
+  ]);
+  await desktopPicker.setFiles({ name: "desktop-shot.png", mimeType: "image/png", buffer: sampleBuf });
+  await expect(desktopPanel.locator("canvas")).toBeVisible();
+  if (evidenceDir) {
+    await desktopPanel.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(evidenceDir, "desktop-1280-attached.png") });
+  }
+  await desktopModal.getByLabel("タイトル").fill("展開なしでスクショ送信（PC）");
+  await desktopModal.locator("button[type=submit]").click();
+  await expect(desktopModal).toHaveCount(0);
+});
+

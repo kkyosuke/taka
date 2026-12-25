@@ -48,21 +48,21 @@ function attachDrawing(form) {
     </button>
     <input type="file" hidden aria-label="カメラで撮影して丸をつける" accept="image/png,image/jpeg,image/webp" capture="environment" data-camera-capture>`;
 
-  const panel = document.createElement("details");
+  const panel = document.createElement("section");
   panel.className = "drawing";
-  panel.innerHTML = `<summary>${icon("M3 4h18v16H3zM3 16l5-5 4 4 4-4 5 5M15 8h.01")}スクショを添付${arrow}</summary>
-    <input type="file" hidden aria-label="スクリーンショット" accept="image/png,image/jpeg,image/webp">
-    <div hidden>
+  panel.setAttribute("aria-label", "ファイルを添付");
+  panel.innerHTML = `<div class="drawing-head">${icon("M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48")}<span>ファイルを添付</span><button type="button" class="drawing-add" data-choose aria-label="ファイルを添付" title="ファイルを添付">${actionIcons.add}</button></div>
+    <input type="file" hidden aria-label="ファイルを添付" accept="image/png,image/jpeg,image/webp">
+    <div class="drawing-preview" hidden>
       <button type="button" class="drawing-edit" aria-label="画像を編集">
         <canvas></canvas>
         <span><b></b><span>${actionIcons.edit}画像を編集</span></span>
       </button>
       <output></output>
       <details class="mark-details" hidden><summary>座標の詳細</summary><span></span></details>
-    </div>
-    <div class="drawing-actions">
-      <button type="button" data-choose>${actionIcons.add}<span>画像を選ぶ</span></button>
-      <button type="button" hidden>画像を外す</button>
+      <div class="drawing-actions">
+        <button type="button" data-clear hidden>画像を外す</button>
+      </div>
     </div>
     <p role="status"></p>`;
   const fieldsHost = form.querySelector("[data-detailed-fields]");
@@ -86,8 +86,10 @@ function attachDrawing(form) {
   const cameraInput = cameraBar.querySelector("[data-camera-capture]");
   const input = panel.querySelector("input");
   const canvas = panel.querySelector("canvas");
-  const view = panel.querySelector("div");
-  const [edit, choose, remove] = panel.querySelectorAll("button");
+  const view = panel.querySelector(".drawing-preview");
+  const choose = panel.querySelector("[data-choose]");
+  const edit = panel.querySelector(".drawing-edit");
+  const remove = panel.querySelector("[data-clear]");
   const status = panel.querySelector("[role=status]");
   const details = panel.querySelector(".mark-details");
   const description = form.elements.description;
@@ -98,7 +100,9 @@ function attachDrawing(form) {
   function showPreview(visible) {
     view.hidden = remove.hidden = !visible;
     notice.hidden = !visible;
-    choose.querySelector("span").textContent = visible ? "画像を変更" : "画像を選ぶ";
+    const label = visible ? "画像を変更" : "ファイルを添付";
+    choose.setAttribute("aria-label", label);
+    choose.title = label;
   }
   function reset() {
     generation++;
@@ -169,16 +173,15 @@ function attachDrawing(form) {
       showPreview(true);
       draw();
       if (shouldAutoOpenAnnotation(sourceKind)) {
-        panel.open = true;
         openEditor();
       } else {
         panel.scrollIntoView({ block: "nearest" });
       }
     } catch {
       if (ticket === generation) {
-        panel.open = true;
         status.textContent = "12MB以下のPNG、JPEG、WebPを選んでください。";
         activeInput.value = "";
+        panel.scrollIntoView({ block: "nearest" });
       }
     }
   }
