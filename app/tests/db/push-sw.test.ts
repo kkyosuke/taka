@@ -165,3 +165,67 @@ test("端末で照合した通知の種類ごとに固定文面でタスクま�
   await emit("notificationclick", options.data);
   assert.deepEqual(opened.slice(4), ["/app?launch=home#todo", "/app?launch=home#todo"]);
 });
+
+test("Push 受信時の badgeCount でホーム画面アイコンの件数バッジを更新・解除し、欠落や例外で通知を妨げない", async () => {
+  const callbacks = new Map<string, (event: object) => void>();
+  const badgeOps: string[] = [];
+  const shown: string[] = [];
+  let failBadge = false;
+  const self = {
+    location: { origin: "https://taka.example.org" },
+    addEventListener: callbacks.set.bind(callbacks),
+    navigator: {
+      async setAppBadge(n: number) {
+        if (failBadge) throw Error("denied");
+        badgeOps.push("set:" + n);
+      },
+      async clearAppBadge() {
+        if (failBadge) throw Error("denied");
+        badgeOps.push("clear");
+      },
+    },
+    registration: {
+      pushManager: {
+        getSubscription: async () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/ok" }),
+      },
+      async showNotification(_title: string, notice: NotificationOptions) {
+        shown.push(notice.tag ?? "");
+      },
+    },
+    clients: { matchAll: async () => [], openWindow: async () => {} },
+  };
+  let payload: Record<string, unknown> | null = { taskId: null, badgeCount: 3 };
+  async function fetch() {
+    if (!payload) throw Error("offline");
+    return Response.json(payload);
+  }
+  runInNewContext(readFileSync("public/push-sw.js", "utf8"), { self, URL, fetch, AbortSignal });
+  const push = () =>
+    new Promise<void>((resolve) =>
+      callbacks.get("push")!({ waitUntil: resolve }),
+    );
+
+  await push();
+  assert.deepEqual(badgeOps, ["set:3"]);
+  assert.deepEqual(shown, ["taka-question"]);
+
+  payload = { topic: "completion", eventTaskId: "task-1", badgeCount: 0 };
+  await push();
+  assert.deepEqual(badgeOps, ["set:3", "clear"]);
+  assert.equal(shown.at(-1), "taka-completion-task-1");
+
+  // Missing, negative, fractional, or non-numeric badgeCount must not mutate badge.
+  for (const invalid of [{ taskId: null }, { taskId: null, badgeCount: -1 }, { taskId: null, badgeCount: 1.5 }, { taskId: null, badgeCount: "2" }]) {
+    payload = invalid;
+    await push();
+  }
+  payload = null;
+  await push();
+  assert.deepEqual(badgeOps, ["set:3", "clear"]);
+
+  // Failing Badging API must never block showNotification.
+  failBadge = true;
+  payload = { taskId: null, badgeCount: 2 };
+  await push();
+  assert.equal(shown.length, 8);
+});

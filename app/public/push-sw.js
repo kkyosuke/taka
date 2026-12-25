@@ -40,6 +40,18 @@ function noticeOptions({ topic, taskId, eventTaskId, assignedToOwner }) {
   return null;
 }
 
+async function syncAppBadge(count) {
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 0) return;
+  const nav = self.navigator;
+  if (!nav) return;
+  try {
+    if (count > 0) await nav.setAppBadge?.(count);
+    else await nav.clearAppBadge?.();
+  } catch {
+    /* Badging API failures must not prevent displaying the push notification. */
+  }
+}
+
 async function showNotice() {
   const icon = "/brand/icon-192.png";
   let unavailable = false;
@@ -56,7 +68,9 @@ async function showNotice() {
         signal: AbortSignal.timeout(4000),
       });
       if (!response.ok) throw Error();
-      const notice = noticeOptions(await response.json());
+      const payload = await response.json();
+      await syncAppBadge(payload?.badgeCount);
+      const notice = noticeOptions(payload);
       if (notice) return self.registration.showNotification("TAKA", { ...notice, icon });
     }
   } catch {

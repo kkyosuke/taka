@@ -63,6 +63,7 @@ import {
   listProjects,
   listTasks,
   ownerTaskDetail,
+  pendingTodoBadgeCount,
   recordEvent,
   saveRequest,
   writeTask,
@@ -141,10 +142,15 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       const input = await parseBody(request);
       // Each empty push signal can consume at most one pending notification.
       const reminder = await takeScheduleNotice(db, actor, input);
-      if (reminder.taskId) return json(reminder);
+      const badgeCount = await pendingTodoBadgeCount(db, actor);
+      if (reminder.taskId) return json({ ...reminder, badgeCount });
       const event = await takeEventNotice(db, actor, input);
       // Installed legacy workers interpret any taskId as an overdue reminder.
-      return json(event ? { topic: event.topic, eventTaskId: event.taskId } : reminder);
+      return json(
+        event
+          ? { topic: event.topic, eventTaskId: event.taskId, badgeCount }
+          : { ...reminder, badgeCount },
+      );
     }
     if (id === "push" && path.length === 2 && action === "test" && method === "POST")
       return json(await testPush(db, actor, pushSecret(), new URL(process.env.BETTER_AUTH_URL!).origin,

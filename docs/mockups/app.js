@@ -197,8 +197,10 @@ function renderTodo() {
   if (emptyStatus.textContent !== announcement) emptyStatus.textContent = announcement;
   $(".home-icon").dataset.flight = n === 0 ? "rest" : n < 3 ? "hover" : "dash";
   const decisions = liveBoard ? renderWorkInbox(n) : 0;
-  $("#badge").textContent = n + decisions;
-  $("#badge").hidden = !n && !decisions;
+  const badgeTotal = n + decisions;
+  $("#badge").textContent = badgeTotal;
+  $("#badge").hidden = !badgeTotal;
+  if (liveBoard) void window.takaAppBadge?.sync(badgeTotal);
   $("#attention").hidden = !n;
   $("#attention").innerHTML = ownerCount === 0
     ? `返信待ち ${n} 件 ${arrow}`
