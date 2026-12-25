@@ -126,9 +126,15 @@ const files = {
   billingTermsV4: "drizzle/0067_billing_terms_v4_revision.sql",
   radioMode: "public/live/radio-mode.js",
   authOptions: "src/lib/auth-options.ts",
+  annotateJs: "public/live/annotate.js",
 };
 const cases = [
   ["authOptions", "PRAGMA busy_timeout=15000;", "PRAGMA busy_timeout=0;", "domain-migrate"],
+  ["annotateJs", "const MAX_IMAGE_BYTES = 12_000_000;", "const MAX_IMAGE_BYTES = 1_000_000;", "camera-annotate"],
+  ["annotateJs", "if (!SUPPORTED_MIME_TYPES.includes(file.type)) return false;", "if (false) return false;", "camera-annotate"],
+  ["annotateJs", "file.size > 0 &&", "file.size >= 0 &&", "camera-annotate"],
+  ["annotateJs", "file.size <= MAX_IMAGE_BYTES", "file.size <= MAX_IMAGE_BYTES + 100", "camera-annotate"],
+  ["annotateJs", 'return sourceKind === "camera";', "return false;", "camera-annotate"],
   ["domainMigrate", '    ["0067_billing_terms_v4_revision", read("0067_billing_terms_v4_revision.sql")],\n', "", "legal"],
   ["billingTermsV4", "通常価格 Pro：月額600円（税込）、Premium：月額1,000円（税込）", "Pro：月額300円（税込）、Premium：月額500円（税込）", "legal"],
   ["billingTermsV4", "返金には原則として応じられません", "いつでも全額返金します", "legal"],
@@ -975,6 +981,7 @@ function createWorkspace() {
     files.bottomSheet,
     files.instructionsUi,
     files.radioMode,
+    files.annotateJs,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
