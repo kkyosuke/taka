@@ -303,6 +303,7 @@ test("PC の Todo カードで成果物・確認欄・作業内容・経緯が�
   await artifactCard.locator(".artifact-open").click();
   const artifactDialog = page.locator("dialog.work-dialog[open]");
   await expect(artifactDialog).toBeVisible();
+  await expect(artifactDialog.locator(".artifact-viewer-count")).toHaveText("1 / 2");
   await artifactDialog.getByRole("button", { name: "閉じる" }).click();
   await expect(artifactDialog).toHaveCount(0);
 

@@ -2576,7 +2576,7 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
   color: #13284b;
   font: inherit;
   cursor: pointer;
-  transition: background-color .14s ease, border-color .14s ease, transform .12s ease;
+  transition: transform .12s ease;
 }
 .artifact-open:active {
   transform: scale(.99);

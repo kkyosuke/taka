@@ -380,6 +380,8 @@ const cases = [
   ["collaborationJs", 'list.syncChoice?.();', '', "artifact-viewer"],
   ["collaborationJs", 'media.className = "artifact-thumb-media artifact-thumb-html";', 'media.className = "artifact-thumb-media";', "artifact-viewer"],
   ["workflowCss", '.work-dialog.artifact-viewer[open],\n  .work-dialog.artifact-viewer.comparing[open] {', '.work-dialog.disabled-viewer[open] {', "artifact-viewer"],
+  ["boardCss", '  cursor: pointer;\n  transition: transform .12s ease;\n}', '  cursor: pointer;\n  transition: background-color .14s ease, transform .12s ease;\n}', "artifact-viewer"],
+  ["workflowCss", '  cursor:pointer;\n  transition:transform .12s ease;\n}', '  cursor:pointer;\n  transition:background-color .14s ease, transform .12s ease;\n}', "artifact-viewer"],
   ["reasons", ".repeat(done)", ".repeat(1)", "reasons"],
   ["reasons", ".repeat(total - done)", ".repeat(total)", "reasons"],
   ["inbox", "${task.scheduledAt} <= ${cutoff}", "${task.scheduledAt} < ${cutoff}", "pending-actions"],

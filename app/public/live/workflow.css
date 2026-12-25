@@ -475,7 +475,7 @@ body .reply .review-decision .voice-active,body .request-composer form .voice-ac
   align-items:stretch;
   text-align:center;
   cursor:pointer;
-  transition:border-color .14s ease, background-color .14s ease, transform .12s ease;
+  transition:transform .12s ease;
 }
 .work-dialog.artifact-viewer .artifact-thumb:active {
   transform:scale(.97);
