@@ -213,6 +213,117 @@ test("ChatGPT の接続 ID 付き URL で動的登録・更新でき、別の ID
   );
 });
 
+const cursorAgents = "https://www.cursor.com/agents/mcp/oauth/callback";
+const museAgent = "https://agent.meta.ai/api/hatch/oauth/callback";
+const museMain = "https://muse.ai/api/hatch/oauth/callback";
+
+test("Grok Bot の混在登録から cursor:// を除外し、HTTPS とループバックの両方で MCP 接続できる", async ({ page }) => {
+  await login(page, "grok-bot-oauth@example.test");
+  await hostedFlow(page, cursorAgents, "http://localhost:8787/callback", {
+    clientName: "Cursor",
+    registerUris: [
+      "cursor://anysphere.cursor-mcp/oauth/callback",
+      cursorAgents,
+      "http://localhost:8787/callback",
+    ],
+    expectedRegisteredUris: [cursorAgents, "http://localhost:8787/callback"],
+    authMethod: "none",
+  });
+
+  // 同じ Grok Bot 形式で登録したクライアントはローカルのループバック戻り先でも認可・接続できる
+  const api = page.request;
+  const origin = new URL(page.url()).origin;
+  const metadata = await (
+    await api.get("/.well-known/oauth-authorization-server")
+  ).json();
+  await using callbackServer = createServer((_req, res) => res.end("callback"));
+  callbackServer.listen(0, "127.0.0.1");
+  await once(callbackServer, "listening");
+  const address = callbackServer.address();
+  assert(address && typeof address === "object");
+  const reg = await api.post(metadata.registration_endpoint, {
+    data: {
+      client_name: "Cursor",
+      redirect_uris: [
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+        cursorAgents,
+        "http://127.0.0.1:8787/callback",
+      ],
+      token_endpoint_auth_method: "none",
+    },
+  });
+  expect(reg.status()).toBe(201);
+  const regBody = await reg.json();
+  expect(regBody.redirect_uris).toEqual([
+    cursorAgents,
+    "http://127.0.0.1:8787/callback",
+  ]);
+  const redirect_uri = `http://127.0.0.1:${address.port}/callback`;
+  const code_verifier = randomBytes(32).toString("base64url");
+  const params = new URLSearchParams({
+    client_id: regBody.client_id,
+    redirect_uri,
+    response_type: "code",
+    state: "grok-loopback-state",
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256")
+      .update(code_verifier)
+      .digest("base64url"),
+    resource: origin + "/mcp",
+    scope: "mcp",
+  });
+  const legacyParams = new URLSearchParams(params);
+  legacyParams.set("redirect_uri", "cursor://anysphere.cursor-mcp/oauth/callback");
+  await page.goto(metadata.authorization_endpoint + "?" + legacyParams);
+  await expect(page.getByRole("alert")).toContainText("接続リクエストが無効です。");
+
+  await page.goto(metadata.authorization_endpoint + "?" + params);
+  await expect(page.getByText(redirect_uri, { exact: true })).toBeVisible();
+  const choice = page.getByRole("combobox", { name: "接続する AI エージェント" });
+  await expect(choice).toHaveAttribute("aria-haspopup", "listbox");
+  await chooseOption(choice, "new");
+  await page.getByRole("button", { name: "接続を許可" }).click();
+  await expect(page).toHaveURL(/code=/);
+  const callback = new URL(page.url());
+  expect(callback.searchParams.get("state")).toBe("grok-loopback-state");
+  const tokenRes = await api.post(metadata.token_endpoint, {
+    form: {
+      grant_type: "authorization_code",
+      client_id: regBody.client_id,
+      code: callback.searchParams.get("code")!,
+      code_verifier,
+      redirect_uri,
+    },
+  });
+  expect(tokenRes.status()).toBe(200);
+  const { access_token } = await tokenRes.json();
+  const listRes = await api.post("/mcp", {
+    headers: {
+      authorization: "Bearer " + access_token,
+      accept: "application/json, text/event-stream",
+    },
+    data: {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "list_tasks", arguments: {} },
+    },
+  });
+  expect(listRes.status()).toBe(200);
+  expect(await listRes.text()).toContain("Web 連携の確認");
+});
+
+test("Meta Muse の固定 HTTPS 戻り先と長い state で動的登録から MCP 接続・解除までを行える", async ({ page }) => {
+  await login(page, "muse-oauth@example.test");
+  await hostedFlow(page, museAgent, museMain, {
+    clientName: "Muse",
+    registerUris: [museAgent, museMain],
+    expectedRegisteredUris: [museAgent, museMain],
+    authMethod: "none",
+    state: "muse+a/b=" + "x".repeat(2039),
+  });
+});
+
 test("OAuth の初回同意は PC とスマホで通常ログインと同じ幅に収まり、元の認可を再開する", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await authenticate(page, "demo@example.test");
@@ -342,27 +453,47 @@ test("OAuth 許可画面は共有プロジェクト範囲を案内し、協力�
   }
 });
 
-async function openHostedAuthorization(page: Page, redirect_uri: string) {
+type HostedOptions = {
+  clientName?: string;
+  registerUris?: string[];
+  expectedRegisteredUris?: string[];
+  authMethod?: "none" | "client_secret_post" | "client_secret_basic";
+  state?: string;
+};
+
+async function openHostedAuthorization(
+  page: Page,
+  redirect_uri: string,
+  options: HostedOptions = {},
+) {
   const api = page.request;
   const origin = new URL(page.url()).origin;
   const metadata = await (
     await api.get("/.well-known/oauth-authorization-server")
   ).json();
   expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
+  const authMethod = options.authMethod ?? "client_secret_post";
   const registration = await api.post(metadata.registration_endpoint, {
     data: {
-      client_name: "ChatGPT",
-      redirect_uris: [redirect_uri],
-      token_endpoint_auth_method: "client_secret_post",
+      client_name: options.clientName ?? "ChatGPT",
+      redirect_uris: options.registerUris ?? [redirect_uri],
+      token_endpoint_auth_method: authMethod,
     },
   });
   expect(registration.status()).toBe(201);
-  const { client_id, client_secret } = await registration.json();
+  const regJson = await registration.json();
+  if (options.expectedRegisteredUris) {
+    expect(regJson.redirect_uris).toEqual(options.expectedRegisteredUris);
+  }
+  const { client_id, client_secret } = regJson as {
+    client_id: string;
+    client_secret?: string;
+  };
   const code_verifier = randomBytes(32).toString("base64url");
   const p = new URLSearchParams({
     client_id,
     redirect_uri,
-    state: "a+b/c=",
+    state: options.state ?? "a+b/c=",
     scope: "mcp",
     resource: origin + "/mcp",
     response_type: "code",
@@ -375,10 +506,15 @@ async function openHostedAuthorization(page: Page, redirect_uri: string) {
   return { origin, metadata, client_id, client_secret, code_verifier, p };
 }
 
-async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
+async function hostedFlow(
+  page: Page,
+  redirect_uri: string,
+  otherUri: string,
+  options: HostedOptions = {},
+) {
   const api = page.request;
   const { origin, metadata, client_id, client_secret, code_verifier, p } =
-    await openHostedAuthorization(page, redirect_uri);
+    await openHostedAuthorization(page, redirect_uri, options);
   await expect(page.getByText(redirect_uri, { exact: true })).toBeVisible();
   const form = await page
     .locator("form")
@@ -408,10 +544,12 @@ async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
   expect(denied.has("code")).toBe(false);
   const code = (await consent("allow")).get("code")!;
   expect(code).toBeTruthy();
-  const exchange = {
+  const clientAuth: Record<string, string> = client_secret
+    ? { client_id, client_secret }
+    : { client_id };
+  const exchange: Record<string, string> = {
     grant_type: "authorization_code",
-    client_id,
-    client_secret,
+    ...clientAuth,
     code,
     redirect_uri,
     code_verifier,
@@ -425,8 +563,7 @@ async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
   const first = await (await token(exchange)).json();
   const fresh = await (
     await token({
-      client_id,
-      client_secret,
+      ...clientAuth,
       grant_type: "refresh_token",
       refresh_token: first.refresh_token,
     })
@@ -457,9 +594,12 @@ async function hostedFlow(page: Page, redirect_uri: string, otherUri: string) {
   expect(created.status()).toBe(200);
   expect((await created.json()).result.isError).not.toBe(true);
   expect(await (await call("list_tasks")).text()).toContain(title);
-  const revoke = (secret: string) =>
+  const revoke = (secret?: string) =>
     api.post(metadata.revocation_endpoint, {
-      form: { client_id, client_secret: secret, token: fresh.access_token },
+      form:
+        secret === undefined
+          ? { client_id, token: fresh.access_token }
+          : { client_id, client_secret: secret, token: fresh.access_token },
     });
   expect((await revoke("bad")).status()).toBe(400);
   expect((await call()).status()).toBe(200);

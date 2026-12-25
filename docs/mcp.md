@@ -75,13 +75,31 @@ ChatGPT でカスタム MCP 接続を作成できるアカウントを使用す�
 
 登録が拒否された場合は、Cloudflare Workers のリアルタイムログを開いた状態で接続を再試行し、`TAKA_OAUTH_REGISTRATION_REJECTED` を確認する。`redirect_count` は戻り先の配列・件数、`redirect_combination` は複数の戻り先の組み合わせ、`redirect_connector_id` は接続 ID 付き URL の形式、`redirect_uri` はその他の許可外 URL、`token_endpoint_auth_method` は認証方式を示す。調査には理由区分だけを使い、リクエスト本文や認証情報は共有しない。
 
+### Grok・Meta Muse
+
+Grok（Grok Bot／Cursor 系・Grok Web）および Meta Muse からカスタムリモート MCP（`https://taka.kyosuke.dev/mcp`）へ OAuth で接続する場合、TAKA は次の固定 HTTPS 戻り先を完全一致で許可する。
+
+- **Grok Bot／Cursor・Grok Web**：
+  - `https://www.cursor.com/agents/mcp/oauth/callback`
+  - `https://www.cursor.com/bot/mcp/oauth/callback`
+  - `https://grok.com/connectors-oauth-exchange-code/`
+  - `https://console.x.ai/connectors-oauth-exchange-code/`
+  - Grok Bot／Cursor 系は上記の HTTPS 戻り先とループバック HTTP（`http://localhost:8787/callback` 等、最大 4 件・合計 6 件まで）の同時登録を許可する。旧カスタムスキーム `cursor://anysphere.cursor-mcp/oauth/callback` が他の許可済み Grok／Cursor 系またはループバック URL と同時に送られた場合のみ登録結果から除外して残りを登録し、単独指定・他プロバイダーとの混在・認可時の使用は拒否する。
+- **Meta Muse**：
+  - `https://agent.meta.ai/api/hatch/oauth/callback`
+  - `https://muse.ai/api/hatch/oauth/callback`
+  - `https://platform.muse.ai/oauth/credential-test/callback`
+  - Meta Muse は上記 3 件のうち 1〜3 件のみを同一クライアントとして登録できる。ループバックや他プロバイダーとの混在は拒否する。
+
+いずれも認可時は PKCE（S256）と HTTPS 戻り先に対する必須の `state`（最大 2,048 文字）を検証し、許可・拒否の両方で `iss` と `state` を返す。別プロバイダー同士の混在登録は拒否する。
+
 ### OAuth の許可と解除
 
 1. 自分で認証を開始したブラウザで鷹にログインする。クライアント名は自己申告なので、起動元と戻り先を確認する。
 2. 既存の AI エージェントを選ぶか、新規作成を選択して「接続を許可」を押す。自分のボード全体および参加中の共有プロジェクト（役割に応じた範囲）の閲覧、タスクと定期タスクの操作ができる。人としての返信や設定操作はできない。
 3. 同じエージェントで再度許可すると、以前の OAuth 連携は置き換わる。「AIエージェント管理」→ 対象の AI →「OAuth 接続を解除」で、更新トークンも含めて失効する。API キーは別に管理する。
 
-CLI のループバック HTTP と OpenAI の HTTPS は別々に登録する。どちらも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
+CLI のループバック HTTP と OpenAI・Meta Muse の HTTPS は別々に登録し、Grok Bot／Cursor 系のみ許可済み HTTPS 戻り先とループバックの併記を許可する。いずれも PKCE S256 が必要。`/.well-known/oauth-protected-resource/mcp` と `/.well-known/oauth-authorization-server` から検出できる。`/oauth/register` はクライアントの動的登録、`/oauth/authorize` は認可コードと PKCE（S256）、`/oauth/token` は交換と更新、`/oauth/revoke` は失効に使用する。登録情報は署名したクライアント ID に含める。認証方式は `none`（既定）、`client_secret_post`、`client_secret_basic`。登録時に選んだ方式をトークン取得・更新・失効で使う。
 
 対象は当該ホストの `/mcp`、スコープは `mcp` のみ。認可コードは 5 分、アクセストークンは最長 1 時間、許可は最長 30 日。更新のたびにトークンを交換し、使用済みの更新トークンを再利用するとその接続全体を失効する。署名には既存の `BETTER_AUTH_SECRET` を使う。変更後はクライアントを再登録する。デプロイ前に D1 の `0005_mcp_oauth.sql` を適用する。
 
