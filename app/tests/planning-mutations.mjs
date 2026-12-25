@@ -66,6 +66,7 @@ const files = {
   stripeClient: "src/server/billing/stripe-client.ts",
   billingService: "src/server/billing/service.ts",
   intakeRunner: "src/server/intake-runner/runner.ts",
+  intakeHistory: "src/server/intake-runner/history.ts",
   seo: "src/shared/seo.ts",
   robots: "src/app/robots.ts",
   sitemap: "src/app/sitemap.ts",
@@ -1208,6 +1209,20 @@ const cases = [
   ["boardCss", ".request-composer :is(summary,.drawing-head) > svg:first-child {", ".request-composer :is(summary,.drawing-head) svg:first-child {", "screenshot-direct-attach"],
   ["boardCss", ".request-composer .drawing .drawing-add {\n  flex:none; width:44px; height:44px;", ".request-composer .drawing .drawing-add {\n  flex:none; width:24px; height:24px;", "screenshot-direct-attach"],
   ["ambienceCss", '      & :is(.drawing-add, .drawing-actions button, footer button[type=button]) {', '      & :is(.drawing-actions button, footer button[type=button]) {', "screenshot-direct-attach"],
+  // Follow-up proxy-isolation fixes, Hayate sharing prompt, and public landing page sharing content
+  ["queries", "        isNull(agent.disabledAt),\n        isNull(agent.sourceAgentId),", "        isNull(agent.disabledAt),", "project-sharing-mcp-agents"],
+  ["intakeHistory", "        isNull(agent.disabledAt), isNull(agent.sourceAgentId),", "        isNull(agent.disabledAt),", "project-sharing-mcp-agents"],
+  ["intakeRunner", "      .where(and(eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId)));", "      .where(and(eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt)));", "project-sharing-mcp-agents"],
+  ["notices", "    assignee: reservation.name,\n    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND (a.source_agent_id IS NULL OR a.proxy_project_id = ${task.projectId}))`.as(\"has_agent\"),", "    assignee: reservation.name,\n    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`.as(\"has_agent\"),", "project-sharing-mcp-agents"],
+  ["notices", "    assignee: reservation.name,\n    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND (a.source_agent_id IS NULL OR a.proxy_project_id = ${task.projectId}))`.as(\"has_agent\"),", "    assignee: reservation.name,\n    hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND a.source_agent_id IS NULL)`.as(\"has_agent\"),", "project-sharing-mcp-agents"],
+  ["notices", "          assignee: reservation.name,\n          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND (a.source_agent_id IS NULL OR a.proxy_project_id = ${task.projectId}))`.as(\"has_agent\"),", "          assignee: reservation.name,\n          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL)`.as(\"has_agent\"),", "project-sharing-mcp-agents"],
+  ["notices", "          assignee: reservation.name,\n          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND (a.source_agent_id IS NULL OR a.proxy_project_id = ${task.projectId}))`.as(\"has_agent\"),", "          assignee: reservation.name,\n          hasAgent: sql<number>`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${task.boardId} AND a.disabled_at IS NULL AND a.source_agent_id IS NULL)`.as(\"has_agent\"),", "project-sharing-mcp-agents"],
+  ["hayatePrompt", "プロジェクト単位の共有は「ボード管理 → プロジェクト管理」の「共有」からメール招待または招待リンクで行え", "", "hayate-tools"],
+  ["siteHtml", "複数 AI とメンバーでプロジェクト共有", "複数 AI で同じボードを共有", "seo"],
+  ["siteHtml", "メール招待・リンク共有で必要なプロジェクトだけ協働", "", "seo"],
+  ["siteHtml", "各自の Codex や Claude を共有プロジェクトへ持ち寄る", "", "seo"],
+  ["siteHtml", "ボード全体および参加中の共有プロジェクト（役割に応じた範囲）", "ボード全体", "seo"],
+  ["siteHtml", "プロジェクト単位の共有とメンバー AI 連携に対応しました", "", "seo"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

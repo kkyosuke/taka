@@ -234,3 +234,25 @@ GitHub の検索はユーザー認可で `is:pr is:open user-review-requested:@m
 
 上限超過時は、添付ファイル保存容量が 413、相棒 AI の月間回数・有効な AI エージェント数が 429 を返す。定期タスクの自動作成数が月間上限に達した場合は、その月の未作成の新規実行回だけを見送る。ダウングレードや解約で超過状態になっても既存データの閲覧・削除・停止・編集は継続でき、新規追加・新規生成のみ制限される。
 
+## プロジェクト共有 API
+
+ログイン済みユーザー（同意済み）はプロジェクト単位の共有・招待・通知設定・メンバー担当を以下の `/api/tasks` 配下の API で操作する。書き込みは同一オリジンを要求し、AI の Bearer キーや OAuth からは利用できない。
+
+| メソッドとパス | 利用者 | 引数と結果 |
+| --- | --- | --- |
+| GET /projects/:id/sharing | 共有メンバー・所有者 | `role`、メンバー一覧（`members`）、保留中のメール招待（`invitations`）、有効な招待リンク（`inviteLinks`）、本人の通知・Todo 設定（`preference`）を返す |
+| POST /projects/:id/invitations | 所有者・`admin` | `{ email, role }` でメール招待を作成（7 日間有効）し、招待 URL と送信結果を返す |
+| DELETE /projects/:id/invitations/:invitationId | 所有者・`admin` | 保留中のメール招待を取り消す |
+| POST /projects/:id/invite-links | 所有者・`admin` | `{ role, maxUses?, expiresInDays? }` で再利用可能な招待リンクを発行する（トークンは SHA-256 ハッシュのみ DB 保存） |
+| DELETE /projects/:id/invite-links/:linkId | 所有者・`admin` | 招待リンクを失効させる |
+| PATCH /projects/:id/members/:userId | 所有者・`admin` | `{ role: "viewer" \| "editor" \| "admin" }` でメンバーの役割を変更。`viewer` への降格時は未着手の個人担当を解除し、当該メンバーの AI プロキシを無効化する |
+| DELETE /projects/:id/members/:userId | 所有者・`admin` | メンバーを削除し、未着手の個人担当解除・AI プロキシ無効化を行う |
+| POST /projects/:id/leave | 共有メンバー | 共有プロジェクトから退出する（所有者は退出不可） |
+| PATCH /projects/:id/preferences | 共有メンバー | `{ showInTodo?, emailEnabled?, pushEnabled? }` で共有プロジェクトごとの Todo 表示と通知を切り替える |
+| GET /invitations/preview?token=... | ログイン済み | 招待トークンのプロジェクト名・招待者名・付与役割・有効期限を確認する |
+| POST /invitations/accept | ログイン済み | `{ token }` でメール招待または招待リンクを承諾し参加する（メール招待はログイン中の確認済みメールと一致が必要） |
+
+- **メンバー個人・メンバー AI の担当**: 共有プロジェクト内のタスク・定期予定では、`PATCH /:id/assignment` や作成・更新 API で `assignedUserId`（所有者または `editor` / `admin` メンバー）または共有メンバーの有効な AI（`agentId`）を指定できる。権限失効・退出で無効化されたメンバー AI が担当中のタスクは `assigneeDisabled: true` を返し、詳細画面に引き継ぎ案内を表示する。
+- **メンバー AI の MCP 連携**: 共有メンバーの AI は通常の `/api/tasks` および `/mcp` 経由で参加中の共有プロジェクトにアクセスでき、`viewer` は閲覧専用、`editor` はタスク／共有添付／成果物／提案／定期予定、`admin` は個別フラグ（`manageInstructions` / `manageProjects`）との二重チェックで指示・プロジェクト編集を行える。
+
+

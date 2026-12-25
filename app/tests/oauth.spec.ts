@@ -246,6 +246,102 @@ test("OAuth の初回同意は PC とスマホで通常ログインと同じ幅�
   await expect(page.getByText(chatGPT, { exact: true })).toBeVisible();
 });
 
+test("OAuth 許可画面は共有プロジェクト範囲を案内し、協力者のプロキシ AI を候補や無料上限に含めない", async ({
+  browser,
+}) => {
+  const ownerCtx = await browser.newContext();
+  const collabCtx = await browser.newContext();
+  try {
+    const ownerPage = await ownerCtx.newPage();
+    const collabPage = await collabCtx.newPage();
+    const ownerEmail = `oauth-share-owner-${Date.now()}@example.test`;
+    const collabEmail = `oauth-share-collab-${Date.now()}@example.test`;
+
+    await login(ownerPage, ownerEmail);
+    await login(collabPage, collabEmail);
+
+    // Owner on Free plan creates 1 native agent (limit = 2) and 1 shared project.
+    const nativeAgent = await registerAgent(ownerPage, "Codex-Owner");
+    const collabAgent = await registerAgent(collabPage, "Claude-Collab");
+    const ownerOrigin = new URL(ownerPage.url()).origin;
+    const collabOrigin = new URL(collabPage.url()).origin;
+
+    const projRes = await ownerPage.request.post("/api/tasks/projects", {
+      headers: { origin: ownerOrigin },
+      data: { name: "共有デザイン確認", color: "#205bda" },
+    });
+    expect(projRes.status()).toBe(200);
+    const project = await projRes.json();
+
+    const linkRes = await ownerPage.request.post(`/api/tasks/projects/${project.id}/invite-links`, {
+      headers: { origin: ownerOrigin },
+      data: { role: "editor" },
+    });
+    expect(linkRes.status()).toBe(201);
+    const linkData = await linkRes.json();
+    const token = new URL(linkData.url).pathname.split("/").pop()!;
+
+    const acceptRes = await collabPage.request.post("/api/tasks/invitations/accept", {
+      headers: { origin: collabOrigin },
+      data: { token },
+    });
+    expect(acceptRes.status()).toBe(200);
+
+    // Materialize Collaborator's proxy row on Owner's board by creating a task via Collaborator's AI.
+    const collabTaskRes = await collabPage.request.post("/api/tasks", {
+      headers: { authorization: `Bearer ${collabAgent.token}` },
+      data: { title: "共有プロジェクトの資料整理", projectId: project.id },
+    });
+    expect(collabTaskRes.status()).toBe(201);
+
+    // Register a second proxy row by adding a second collaborator AI and claiming/creating a task?
+    // Even with 1 native agent + 1 collaborator proxy (total 2 rows in agent table on Free plan!),
+    // if proxy were NOT excluded, choices.length === 2 would falsely disable "新しいエージェントを作成"!
+    await openHostedAuthorization(ownerPage, chatGPT);
+    await expect(ownerPage.getByRole("heading", { name: "MCP 接続を許可しますか？" })).toBeVisible();
+    await expect(
+      ownerPage.getByText(/ボード全体および参加中の共有プロジェクト（役割に応じた範囲）/),
+    ).toBeVisible();
+    await expect(ownerPage.getByText(/共有プロジェクトでは管理者役割も必要/)).toBeVisible();
+
+    const picker = ownerPage.getByRole("combobox", { name: "接続する AI エージェント" });
+    await expect(picker).toHaveAttribute("aria-haspopup", "listbox");
+    await expect(picker).toBeVisible();
+
+    // Open combobox listbox and verify native agent is shown, proxy agent is absent, and "new" is enabled.
+    await picker.click();
+    const listbox = ownerPage.getByRole("listbox");
+    await expect(listbox).toBeVisible();
+    await expect(listbox.getByRole("option", { name: /Codex-Owner/ })).toBeVisible();
+    await expect(listbox.getByRole("option", { name: /Claude-Collab/ })).toHaveCount(0);
+    const newOption = listbox.getByRole("option", { name: "新しいエージェントを作成" });
+    await expect(newOption).toBeVisible();
+    await expect(newOption).not.toHaveAttribute("aria-disabled", "true");
+    await expect(ownerPage.getByText(/有効な AI エージェント上限/)).toHaveCount(0);
+    await ownerPage.keyboard.press("Escape");
+
+    for (const [width, height] of [
+      [1280, 900],
+      [390, 844],
+    ] as const) {
+      await ownerPage.setViewportSize({ width, height });
+      expect(
+        await ownerPage.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      if (process.env.TAKA_SCREENSHOTS) {
+        await ownerPage.screenshot({
+          path: `${process.env.TAKA_SCREENSHOTS}/oauth-authorize-shared-${width}.png`,
+          fullPage: true,
+        });
+      }
+    }
+    expect(nativeAgent.id).toBeTruthy();
+  } finally {
+    await ownerCtx.close();
+    await collabCtx.close();
+  }
+});
+
 async function openHostedAuthorization(page: Page, redirect_uri: string) {
   const api = page.request;
   const origin = new URL(page.url()).origin;

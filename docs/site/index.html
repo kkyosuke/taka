@@ -370,11 +370,11 @@
             </article>
             <article class="surface-card">
               <div class="card-top">
-                <span class="card-badge blue">MCP / OAuth</span>
+                <span class="card-badge blue">共有・MCP</span>
               </div>
-              <h3>複数 AI で同じボードを共有</h3>
+              <h3>複数 AI とメンバーでプロジェクト共有</h3>
               <p>
-                Codex CLI・Claude Code・ChatGPT Web など異なる AI を同時に接続。引き受けの競合を防ぎ、担当ごとの進捗と会話履歴を時系列で残します。
+                Codex CLI・Claude Code・ChatGPT Web を同時に接続でき、さらにプロジェクト単位でメール招待や招待リンクからメンバーを共有可能。閲覧者・編集者・管理者の役割で安全に協働し、各自の AI も持ち寄れます。
               </p>
             </article>
             <article class="surface-card">
@@ -399,9 +399,9 @@
               <div class="card-top">
                 <span class="card-badge green">PWA / パスキー</span>
               </div>
-              <h3>通知・ホーム画面・パスキー対応</h3>
+              <h3>通知・共有設定・パスキー対応</h3>
               <p>
-                Web プッシュ通知とメール通知を種別ごとに切り替え可能。スマホのホーム画面に追加でき、Face ID・指紋・PIN のパスキーですぐ開けます。
+                Web プッシュとメール通知を種別ごと・共有プロジェクトごとに切り替え可能。スマホのホーム画面に追加でき、Face ID・指紋・PIN のパスキーですぐ開けます。
               </p>
             </article>
           </div>
@@ -548,6 +548,42 @@
                 <li>自分担当タスク</li>
                 <li>完了後を試算</li>
                 <li>Web プッシュ通知</li>
+              </ul>
+            </article>
+
+            <article class="surface-card case-card">
+              <div class="case-body">
+                <div class="case-meta">
+                  <span class="card-badge blue">事例 05</span>
+                  <span>プロジェクト共有・チーム</span>
+                </div>
+                <h3>メール招待・リンク共有で必要なプロジェクトだけ協働</h3>
+                <p>
+                  ボード全体は個人のまま保ちつつ、特定のプロジェクトだけを閲覧者・編集者・管理者の役割で共有。メンバー個人への担当割り当てや、共有プロジェクトごとの Todo 表示・通知オンオフも各自で切り替えられます。
+                </p>
+              </div>
+              <ul class="tag-list" role="list">
+                <li>メール招待・招待リンク</li>
+                <li>メンバー個人担当</li>
+                <li>プロジェクト別通知</li>
+              </ul>
+            </article>
+
+            <article class="surface-card case-card">
+              <div class="case-body">
+                <div class="case-meta">
+                  <span class="card-badge blue">事例 06</span>
+                  <span>メンバー AI 連携</span>
+                </div>
+                <h3>各自の Codex や Claude を共有プロジェクトへ持ち寄る</h3>
+                <p>
+                  追加の API キー発行なしで、参加中の共有プロジェクトに各自の AI エージェントが役割に応じた範囲で参加。所有者の全体ルールや非公開タスクは自動で隔離され、メンバー削除・降格時は即座に権限が失効します。
+                </p>
+              </div>
+              <ul class="tag-list" role="list">
+                <li>共有プロジェクト MCP</li>
+                <li>役割ベースの隔離</li>
+                <li>即時失効・引き継ぎ</li>
               </ul>
             </article>
           </div>
@@ -712,7 +748,7 @@ claude plugin install taka@taka</code>
                       <li>AI 側で「Streamable HTTP」を選び、URL と Bearer トークンに使うキーを設定する</li>
                     </ol>
                     <p class="fine">
-                      キーを持つ AI はボード全体のタスクと返信を閲覧できます。デモの URL は説明用です。
+                      キーを持つ AI は自分のボード全体と参加中の共有プロジェクト（役割に応じた範囲）のタスクと返信を閲覧できます。デモの URL は説明用です。
                     </p>
                   </div>
                   <div class="connector" aria-hidden="true">
@@ -742,7 +778,7 @@ claude plugin install taka@taka</code>
 
             <div class="plugins-foot" id="mcp">
               <p>
-                許可すると AI はボード全体を閲覧し、タスクと定期予定を変更できます（AI エージェント管理からいつでも解除可能）。
+                許可すると AI は自分のボード全体および参加中の共有プロジェクト（役割に応じた範囲）を閲覧し、タスクと定期予定を変更できます（AI エージェント管理からいつでも解除可能）。
               </p>
               <div class="plugins-links">
                 <a class="text" href="https://github.com/kkyosuke/taka-plugin#readme">
@@ -917,6 +953,15 @@ claude plugin install taka@taka</code>
           <h2>お知らせ</h2>
         </div>
         <div class="news-list">
+          <details>
+            <summary>
+              <time datetime="2026-12-26">2026.12.26</time><small>機能</small
+              ><b>プロジェクト単位の共有とメンバー AI 連携に対応しました</b>
+            </summary>
+            <p>
+              プロジェクトごとにメール招待や招待リンクでメンバーを招き、閲覧者・編集者・管理者の役割で共同作業できるようになりました。共有プロジェクト別の通知・Todo 設定、メンバー個人への担当割り当て、各自の AI エージェントによる MCP 連携にも対応しています。
+            </p>
+          </details>
           <details>
             <summary>
               <time datetime="2026-12-25">2026.12.25</time><small>お知らせ</small

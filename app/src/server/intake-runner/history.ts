@@ -44,7 +44,7 @@ export async function rankHistory(
         eq(task.boardId, actor.boardId), eq(taskState.status, "completed"), gt(task.id, cursor),
         across ? undefined : sql`${task.projectId} IS ${entry.projectId}`,
         or(isNull(task.projectId), and(isNotNull(project.id), isNull(project.archivedAt))),
-        isNull(agent.disabledAt), actor.agentId ? ne(agent.id, actor.agentId) : undefined,
+        isNull(agent.disabledAt), isNull(agent.sourceAgentId), actor.agentId ? ne(agent.id, actor.agentId) : undefined,
       )).orderBy(task.id).limit(size);
     for (const row of page) {
       const previous = classify(row.title);

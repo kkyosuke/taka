@@ -108,6 +108,11 @@ const cases = [
   ["stdio", "url.username ||", "", "stdio.ts"],
   ["stdio", "url.search ||", "", "stdio.ts"],
   ["stdio", "!/^taka_[A-Za-z0-9_-]{43}$/.test(token)", "false", "stdio.ts"],
+  ["MCP", "役割が viewer のプロジェクトは閲覧専用", ""],
+  ["MCP", "update_instructions / update_instructions_batch）には admin 役割と管理権限（manageInstructions）", ""],
+  ["MCP", "所有者のボード全体ルールは参照できません", ""],
+  ["MCP", "共有役割（shared / role）", ""],
+  ["MCP", "参加中の共有プロジェクトも参照可、所有者の全体ルールは非公開", ""],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
