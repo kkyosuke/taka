@@ -779,16 +779,41 @@ main:has(.legal-form) {
 }
 .plan-option-price {
   margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px 6px;
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .plan-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
   font-size: 13px;
   font-weight: 650;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.plan-price-regular {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.plan-discount-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9b1c1c;
+  background: #feeceb;
+  white-space: nowrap;
 }
 .board-plan .plan-billing-meta {
   font-size: 13px;

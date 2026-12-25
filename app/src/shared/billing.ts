@@ -35,6 +35,7 @@ export type BillingInvoice = Readonly<{
   amountPaid: number;
   total: number;
   subtotal: number;
+  discountAmount?: number | null;
   tax: number | null;
   createdAt: string;
   periodStart: string | null;

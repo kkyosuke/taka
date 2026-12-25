@@ -6,7 +6,10 @@ import {
 } from "../../shared/plans.ts";
 
 export {
+  releaseHalfPriceDiscount,
+  discountedPriceYen,
   formatPlanPriceYen,
+  hasPlanDiscount,
   isPaidPlanId,
   isPlanId,
   nextUpgradePlanId,
@@ -22,6 +25,7 @@ export {
 export type {
   PaidPlanId,
   PlanDefinition,
+  PlanDiscount,
   PlanId,
   PlanLimits,
   PlanUsageState,
@@ -34,7 +38,9 @@ export type BoardPlan = Readonly<
     id: PlanId;
     name: string;
     summary: string;
+    regularMonthlyPriceYen: number;
     monthlyPriceYen: number;
+    discount: import("../../shared/plans.ts").PlanDiscount | null;
   } & PlanLimits
 >;
 
@@ -57,7 +63,9 @@ export function resolveBoardPlan(
     id: definition.id,
     name: definition.name,
     summary: definition.summary,
+    regularMonthlyPriceYen: definition.regularMonthlyPriceYen,
     monthlyPriceYen: definition.monthlyPriceYen,
+    discount: definition.discount,
     attachmentStorageLimitBytes: validateLimit(
       overrides?.attachmentStorageLimitBytes !== undefined
         ? overrides.attachmentStorageLimitBytes

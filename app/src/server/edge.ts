@@ -79,7 +79,10 @@ export async function handleWebRequest(
   const original =
     env.ASSETS &&
     (method === "GET" || method === "HEAD") &&
-    (path === "/demo.mp4" || path === "/demo.webm")
+    (path === "/demo.mp4" ||
+      path === "/demo.webm" ||
+      path === "/onboarding-demo.mp4" ||
+      path === "/onboarding-demo.webm")
       ? await demoVideo(request, env.ASSETS)
       : await next();
   const response = new Response(original.body, original);
