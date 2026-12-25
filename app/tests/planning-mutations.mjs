@@ -105,6 +105,9 @@ const files = {
   skyPhenomena: "src/shared/sky-phenomena.ts",
   companionEffects: "src/ui/companion-effects.ts",
   todoBoardCss: "public/live/board.css",
+  sharingShared: "src/shared/sharing.ts",
+  sharingAccess: "src/server/tasks/access.ts",
+  sharingService: "src/server/tasks/sharing.ts",
 };
 const cases = [
   ["tokushohoShared", '"https://kyosuke.dev/about?service=taka#contact"', '"https://kyosuke.dev/about#contact"', "tokushoho"],
@@ -314,7 +317,7 @@ const cases = [
   ["attachments", "total > attachmentLimits.points", "total > attachmentLimits.points + 1", "revision-image"],
   ["attachments", "inRange(point[1], marks.height)", "inRange(point[1], marks.width)", "revision-image"],
   ["attachments", "marks.width !== size.width", "false", "revision-image"],
-  ["service", "attachmentScope(actor, id),", "undefined,", "revision-image"],
+  ["service", "attachmentScope(effectiveActor, id),", "undefined,", "revision-image"],
   ["service", "reply?.reviewDecision !== \"request_changes\"", "false", "revision-image"],
   ["reasons", ".repeat(done)", ".repeat(1)", "reasons"],
   ["reasons", ".repeat(total - done)", ".repeat(total)", "reasons"],
@@ -553,7 +556,7 @@ const cases = [
   ],
   [
     "attachments",
-    "if (cursor !== null && !validAttachmentId.test(cursor)) {\n    await verifyTask(db, actor, taskId);\n    bad();\n  }",
+    "if (cursor !== null && !validAttachmentId.test(cursor)) {\n    const readable = await resolveReadableAttachmentActor(db, actor, taskId);\n    if (!readable) missing();\n    await verifyTask(db, readable, taskId);\n    bad();\n  }",
     "if (cursor !== null && !validAttachmentId.test(cursor)) bad();",
     "query-performance",
   ],
@@ -759,6 +762,22 @@ const cases = [
   ["todoBoardCss", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card > .card-response {\n    grid-row: 6;\n  }", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card > .card-response {\n    grid-row: 5;\n  }", "todo-card-subgrid"],
   ["todoBoardCss", "#cards:has(> .card > :is(.artifact-open, .todo-downstream)):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 6;\n  }", "#cards:has(> .card > :is(.artifact-open, .todo-downstream)):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 5;\n  }", "todo-card-subgrid"],
   ["todoBoardCss", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 7;\n  }", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 6;\n  }", "todo-card-subgrid"],
+  ["sharingShared", 'return role === "owner" || role === "admin";', 'return role === "owner" || role === "admin" || role === "editor";', "project-sharing"],
+  ["sharingShared", 'return role === "owner" || role === "admin" || role === "editor";', 'return true;', "project-sharing"],
+  ["sharingShared", '/^(?:inv|lnk)_[A-Za-z0-9_-]{32,64}$/', '/^(?:inv|lnk)_[A-Za-z0-9_-]{1,64}$/', "project-sharing"],
+  ["routesShared", 'return typeof next === "string" && invitePathPattern.test(next);', 'return typeof next === "string";', "project-sharing"],
+  ["sharingAccess", 'eq(projectMember.userId, userId),\n        ne(board.ownerId, userId),\n        isNull(project.archivedAt),\n        isNull(userRestriction.userId),', 'eq(projectMember.userId, userId),\n        ne(board.ownerId, userId),\n        isNull(userRestriction.userId),', "project-sharing"],
+  ["sharingAccess", 'eq(projectMember.userId, userId),\n        ne(board.ownerId, userId),\n        isNull(project.archivedAt),\n        isNull(userRestriction.userId),', 'eq(projectMember.userId, userId),\n        ne(board.ownerId, userId),\n        isNull(project.archivedAt),', "project-sharing"],
+  ["sharingAccess", 'if (!row.projectId || !row.projectFound || row.projectArchivedAt || !row.memberRole)', 'if (!row.memberRole)', "project-sharing"],
+  ["sharingService", 'if (!userInfo.emailVerified || normalizedEmail !== inv.email)', 'if (false)', "project-sharing"],
+  ["sharingService", 'if (link.maxUses !== null && link.useCount >= link.maxUses)', 'if (false)', "project-sharing"],
+  ["sharingService", 'sql`(${projectInviteLink.maxUses} IS NULL OR ${projectInviteLink.useCount} < ${projectInviteLink.maxUses})`,', 'sql`1 = 1`,', "project-sharing"],
+  ["sharingService", 'if (targetUserId === access.ownerId) {\n    throw new TaskError(403, "プロジェクト所有者の権限は変更できません。");\n  }', 'if (false) {}', "project-sharing"],
+  ["sharingService", 'if (targetUserId === actor.userId) {\n    throw new TaskError(403, "自分自身の権限は変更できません。");\n  }', 'if (false) {}', "project-sharing"],
+  ["sharingService", 'if (access.role === "owner") {\n    throw new TaskError(403, "プロジェクト所有者は自分のプロジェクトから退出できません。");\n  }', 'if (false) {}', "project-sharing"],
+  ["service", 'const hasPrivateBlocker = visibleBlockedBy.length < (item.blockedBy as string[]).length;', 'const hasPrivateBlocker = false;', "project-sharing"],
+  ["service", 'const dependencyIds = (item.dependencyIds as string[]).filter((depId: string) => sameProjectIds.has(depId));', 'const dependencyIds = item.dependencyIds as string[];', "project-sharing"],
+  ["instructions", '        can_update: false,\n        project_id,\n        board_instructions: "",', '        can_update: true,\n        project_id,\n        board_instructions: "",', "project-sharing"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

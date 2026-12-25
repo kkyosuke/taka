@@ -3342,3 +3342,247 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     width: 100%;
   }
 }
+
+/* Project sharing */
+.s-project-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.s-project-row > .s-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.s-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface, #ffffff);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.s-share-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.s-shared-section {
+  margin-top: 24px;
+}
+.s-subheading {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.s-line-shared .s-shared-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  gap: 2px;
+}
+.s-line-shared .s-shared-copy strong,
+.s-line-shared .s-shared-copy small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.s-share-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 100%;
+}
+.s-share-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.s-share-block h3,
+.s-share-block h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.s-share-members,
+.s-share-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.s-share-member,
+.s-share-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+.s-share-member-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.s-share-member-info strong,
+.s-share-member-info small {
+  overflow-wrap: anywhere;
+}
+.s-share-member-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.s-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(32, 91, 218, 0.12);
+  color: #1d4ed8;
+}
+.s-share-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.s-share-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.s-share-form input[type="email"] {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 400;
+  background: var(--surface, #ffffff);
+  color: var(--ink);
+}
+.s-share-remove,
+.s-share-subrow button {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: #b91c1c;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s-share-issued {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(32, 91, 218, 0.06);
+}
+.s-share-issued .s-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.s-share-issued code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.project-shared-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(32, 91, 218, 0.12);
+  color: #1d4ed8;
+  vertical-align: middle;
+}
+.detail-readonly-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(32, 91, 218, 0.1);
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 800px) {
+  body:has(#mobile-sky[data-light=night]) .s-share-btn {
+    background: #14233d;
+    color: #eef4ff;
+    border-color: #2f466d;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-form input[type="email"] {
+    background: #0d182b;
+    color: #eef4ff;
+    border-color: #2f466d;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-issued {
+    background: rgba(96, 165, 250, 0.12);
+    border-color: #2f466d;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-issued .s-code {
+    background: #0d182b;
+    color: #eef4ff;
+    border: 1px solid #2f466d;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-issued .s-code code {
+    color: #eef4ff;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-issued .s-code button {
+    color: #93c5fd;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-role-badge,
+  body:has(#mobile-sky[data-light=night]) .project-shared-badge,
+  body:has(#mobile-sky[data-light=night]) .detail-readonly-note {
+    background: rgba(96, 165, 250, 0.2);
+    color: #bfdbfe;
+  }
+  body:has(#mobile-sky[data-light=night]) .s-share-remove,
+  body:has(#mobile-sky[data-light=night]) .s-share-subrow button {
+    color: #fca5a5;
+    border-color: #3a4f74;
+  }
+}
+@media (max-width: 420px) {
+  .s-share-btn span {
+    font-size: 12px;
+  }
+}
+

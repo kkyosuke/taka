@@ -10,6 +10,7 @@ import { task } from "../db/schema/task.ts";
 import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
 import { boardPlanLimitSql, boardPlanQuery } from "../plans/service.ts";
+import { resolveTaskAccess } from "../tasks/access.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
 import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
@@ -44,6 +45,17 @@ function verifyTaskQuery(db: TaskDatabase, actor: Actor, taskId: string, version
 async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
   const [row] = await verifyTaskQuery(db, actor, taskId, version);
   if (!row) missing();
+}
+
+async function resolveReadableAttachmentActor(
+  db: TaskDatabase,
+  actor: Actor,
+  taskId: string,
+): Promise<Actor | null> {
+  if (!actor.userId) return actor;
+  const taskAccess = await resolveTaskAccess(db, actor, taskId);
+  if (!taskAccess) return null;
+  return { boardId: taskAccess.boardId, userId: actor.userId };
 }
 
 export async function shareAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, shared: unknown) {
@@ -82,18 +94,29 @@ export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: str
 
 export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: string, cursor: string | null, artifactsOnly = false) {
   if (cursor !== null && !validAttachmentId.test(cursor)) {
-    await verifyTask(db, actor, taskId);
+    const readable = await resolveReadableAttachmentActor(db, actor, taskId);
+    if (!readable) missing();
+    await verifyTask(db, readable, taskId);
     bad();
   }
-  const after = !cursor ? undefined : !artifactsOnly ? lt(files.id, cursor)
-    : sql`(${files.submittedAt}, ${files.id}) < (SELECT submitted_at,id FROM task_attachment
-        WHERE id=${cursor} AND board_id=${actor.boardId} AND task_id=${taskId})`;
-  const [[taskRow], results] = await db.batch([
-    verifyTaskQuery(db, actor, taskId),
-    db.select(metadata).from(files).where(
-      and(scope(actor, taskId), artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
-    ).orderBy(...(artifactsOnly ? [desc(files.submittedAt)] : []), desc(files.id)).limit(pageSize + 1),
-  ]);
+  const runList = async (targetActor: Actor) => {
+    const after = !cursor ? undefined : !artifactsOnly ? lt(files.id, cursor)
+      : sql`(${files.submittedAt}, ${files.id}) < (SELECT submitted_at,id FROM task_attachment
+          WHERE id=${cursor} AND board_id=${targetActor.boardId} AND task_id=${taskId})`;
+    return db.batch([
+      verifyTaskQuery(db, targetActor, taskId),
+      db.select(metadata).from(files).where(
+        and(scope(targetActor, taskId), artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
+      ).orderBy(...(artifactsOnly ? [desc(files.submittedAt)] : []), desc(files.id)).limit(pageSize + 1),
+    ]);
+  };
+  let [[taskRow], results] = await runList(actor);
+  if (!taskRow && actor.userId) {
+    const readable = await resolveReadableAttachmentActor(db, actor, taskId);
+    if (readable && readable.boardId !== actor.boardId) {
+      [[taskRow], results] = await runList(readable);
+    }
+  }
   if (!taskRow) missing();
   const attachments = results.slice(0, pageSize);
   return { attachments, cursor: results.length > pageSize ? attachments.at(-1)!.id : null };
@@ -276,14 +299,27 @@ export async function saveAttachment(
 
 export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {
   if (!validAttachmentId.test(id)) missing();
-  const [row] = await db.select({ media: files.media, preview: files.preview, key: files.objectKey, size: files.size, sha256: files.sha256 }).from(files)
-    .where(and(scope(actor, taskId), eq(files.id, id)));
+  let targetActor = actor;
+  let [row] = await db.select({ media: files.media, preview: files.preview, key: files.objectKey, size: files.size, sha256: files.sha256 }).from(files)
+    .where(and(scope(targetActor, taskId), eq(files.id, id)));
+  if (!row && actor.userId) {
+    const readable = await resolveReadableAttachmentActor(db, actor, taskId);
+    if (readable && readable.boardId !== actor.boardId) {
+      targetActor = readable;
+      [row] = await db.select({ media: files.media, preview: files.preview, key: files.objectKey, size: files.size, sha256: files.sha256 }).from(files)
+        .where(and(scope(targetActor, taskId), eq(files.id, id)));
+    }
+  }
   if (!row) missing();
   if (row.preview !== null) return { media: row.media, bytes: new Uint8Array(Buffer.from(row.preview, "base64")) };
   const bytes = await readObject(bucket, row.key!, row.size, row.sha256!);
-  // A share, pause or assignment can change while waiting for R2.
+  // A share, pause, assignment, or project membership can change while waiting for R2.
+  if (targetActor.boardId !== actor.boardId) {
+    const stillReadable = await resolveReadableAttachmentActor(db, actor, taskId);
+    if (!stillReadable || stillReadable.boardId !== targetActor.boardId) missing();
+  }
   const [current] = await db.select({ id: files.id }).from(files)
-    .where(and(scope(actor, taskId), eq(files.id, id), eq(files.objectKey, row.key!)));
+    .where(and(scope(targetActor, taskId), eq(files.id, id), eq(files.objectKey, row.key!)));
   if (!current) missing();
   return { media: row.media, bytes };
 }

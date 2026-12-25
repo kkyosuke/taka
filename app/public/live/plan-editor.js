@@ -33,7 +33,8 @@ const OWNER_ASSIGNEE_VALUE = "__owner__";
 
 function editPlan(plan) {
   const data = liveBoard.overview();
-  if (!data) return;
+  if (!data || plan?.canEdit === false) return;
+  const editableProjects = data.projects.filter((p) => p.canEditTasks !== false);
   const box = workDialog(plan ? "定期予定を編集" : "定期予定を追加");
   const body = box.querySelector(".work-body");
   const rule = plan?.rule ?? {frequency:"daily",hour:9,minute:0};
@@ -53,7 +54,7 @@ function editPlan(plan) {
   );
   if (deletedCurrentAgent)
     assignees.unshift({ id: "", name: "担当 AI（削除済み）" });
-  const available = data.tasks.filter(t => !t.scheduleId && !t.parentId && !t.assignedToOwner && t.status!=="cancelled")
+  const available = data.tasks.filter(t => !t.sharedProject && !t.scheduleId && !t.parentId && !t.assignedToOwner && t.status!=="cancelled")
     .map(t=>({id:t.id,name:"#"+t.number+" "+t.title}));
   for (const id of flow.depends_on)
     if (!available.some(t=>t.id===id)) available.push({id,name:"参照できないタスク（解除してください）"});
@@ -63,7 +64,7 @@ function editPlan(plan) {
     ${plan ? '<label>実行状態<select name="enabled"><option value="yes">有効</option><option value="no">停止中</option></select></label>' : ""}
     <label>担当<select name="agentId" ${deletedCurrentAgent ? "" : "required"}>${options(assignees, [deletedCurrentAgent ? "" : currentAssignee])}</select></label>
     <small class="plan-owner-hint" hidden>自分担当の定期タスクは予定時刻に Todo へ表示され、Todo またはタスク詳細から完了できます。</small>
-    <label>プロジェクト<select name="project"><option value="">タグなし</option>${options(data.projects,[plan?.projectId])}</select></label>
+    <label>プロジェクト<select name="project"><option value="">タグなし</option>${options(editableProjects,[plan?.projectId])}</select></label>
     <div class="plan-time"><label>繰り返し<select name="frequency"><option value="hourly">毎時</option><option value="daily">毎日</option><option value="weekdays">平日・曜日指定</option><option value="weekly">毎週</option><option value="monthly">毎月</option></select></label>
     <label>曜日<select name="day">${[..."月火水木金土日"].map((d,i)=>`<option value="${i+1}">${d}曜</option>`).join("")}</select></label>
     <label>日にち<select name="monthDay">

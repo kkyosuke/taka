@@ -43,7 +43,12 @@ export async function decideFollowup(db: TaskDatabase, actor: Actor, sourceId: s
   return existing;
 }
 
-export function followupDetailQueries(db: TaskDatabase, actor: Actor, taskId: string) {
+export function followupDetailQueries(
+  db: TaskDatabase,
+  actor: Actor,
+  taskId: string,
+  projectId?: string,
+) {
   if (!actor.userId) forbidden();
   return {
     entries: db.select({
@@ -54,7 +59,14 @@ export function followupDetailQueries(db: TaskDatabase, actor: Actor, taskId: st
       .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.sourceId, taskId)))
       .orderBy(desc(proposal.createdAt), desc(proposal.id)),
     origin: db.select({ id: task.id, title: task.title }).from(proposal)
-      .innerJoin(task, and(eq(task.id, proposal.sourceId), eq(task.boardId, proposal.boardId)))
+      .innerJoin(
+        task,
+        and(
+          eq(task.id, proposal.sourceId),
+          eq(task.boardId, proposal.boardId),
+          projectId ? eq(task.projectId, projectId) : undefined,
+        ),
+      )
       .where(and(eq(proposal.boardId, actor.boardId), eq(proposal.createdTaskId, taskId))),
   };
 }
