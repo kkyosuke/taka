@@ -33,15 +33,7 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
       const badge = liveBoard.assigneeAvatar(project.id);
       if (badge) {
         target.innerHTML = badge;
-        if (project.id === "__owner__") {
-          const photo = document.querySelector("#profile .initials img");
-          if (photo) {
-            const image = photo.cloneNode();
-            image.alt = "";
-            image.onerror = () => image.remove();
-            target.firstElementChild.append(image);
-          }
-        }
+        if (project.id === "__owner__") liveBoard.attachOwnerProfileIcon?.(target.firstElementChild);
         return;
       }
     }

@@ -100,6 +100,8 @@ const files = {
   tokushohoPage: "src/app/tokushoho/page.tsx",
   skyPhenomena: "src/shared/sky-phenomena.ts",
   companionEffects: "src/ui/companion-effects.ts",
+  projectChoice: "public/live/project-choice.js",
+  boardCss: "public/live/board.css",
 };
 const cases = [
   ["tokushohoShared", '"https://kyosuke.dev/about?service=taka#contact"', '"https://kyosuke.dev/about#contact"', "tokushoho"],
@@ -722,6 +724,10 @@ const cases = [
   ["companionEffects", 'if (tier === "pro") {\n    for (const delay of [0, 140]) {', 'if (false) {\n    for (const delay of [0, 140]) {', "plan-visuals-sky"],
   ["companionEffects", 'for (const delay of [0, 150, 310]) {', 'for (const delay of [0]) {', "plan-visuals-sky"],
   ["companionEffects", 'animations.push(spawnRing(burst, "react-aurora-ring", 0, 640, 2.4));', '', "plan-visuals-sky"],
+  ["liveModel", 'if (id === "__owner__") attachOwnerProfileIcon(badge.firstElementChild);', '', "assignment-avatar"],
+  ["liveModel", 'image.addEventListener("error", () => image.remove(), { once: true });', '', "assignment-avatar"],
+  ["projectChoice", 'if (project.id === "__owner__") liveBoard.attachOwnerProfileIcon?.(target.firstElementChild);', '', "assignment-avatar"],
+  ["boardCss", '.assignment-avatar .agent > img {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  border-radius: inherit;\n  object-fit: cover;\n}', '.assignment-avatar .agent > img {\n  position: static;\n}', "assignment-avatar"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -785,6 +791,7 @@ function createWorkspace() {
     files.messageView,
     files.boardTabSwipe,
     files.liveModel,
+    files.projectChoice,
     "public/live/later.js",
     "public/live/board.css",
     "public/live/todo-greeting.css",
