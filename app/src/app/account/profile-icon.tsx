@@ -84,25 +84,101 @@ export default function ProfileIcon({ revision, initials, onSaved }: {
 
   return (
     <section className="profile-icon-editor" aria-label="個人のアイコン">
-      <strong>個人のアイコン</strong>
-      <div className="profile-icon-actions">
-        <input ref={input} type="file" accept="image/jpeg,image/png" aria-label="アイコン画像" hidden
-          onChange={(event) => { void choose(event.currentTarget.files?.[0]); }} />
-        <button type="button" className="profile-icon-sample" aria-label="画像を選ぶ" disabled={busy}
-          onClick={() => input.current?.click()}>
-          <span aria-hidden="true">{initials}</span>{src && <IconImage key={src} src={src} />}
+      <div className="profile-icon-row">
+        <input
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png"
+          aria-label="アイコン画像"
+          hidden
+          onChange={(event) => {
+            void choose(event.currentTarget.files?.[0]);
+          }}
+        />
+        <button
+          type="button"
+          className="profile-icon-sample"
+          aria-label="画像を選ぶ"
+          title="画像を選ぶ"
+          disabled={busy}
+          onClick={() => input.current?.click()}
+        >
+          <span className="profile-icon-frame" aria-hidden="true">
+            <span className="profile-icon-initials">{initials}</span>
+            {src && <IconImage key={src} src={src} />}
+          </span>
+          <span className="profile-icon-badge" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 8h3l2-2h6l2 2h3v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+          </span>
         </button>
-        {(preview || revision) && <button type="button" className="profile-icon-clear" disabled={busy}
-          aria-label={preview ? "選択を取り消す" : "個人のアイコンを削除"}
-          onClick={() => { if (preview) setPreview(null); else void save(true); }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="m6 6 12 12M18 6 6 18" />
-          </svg>
-        </button>}
-        {preview && <button type="button" className="secondary" disabled={busy}
-          onClick={() => { void save(); }}>アイコンを保存</button>}
+        <div className="profile-icon-meta">
+          <strong>個人のアイコン</strong>
+          <small>
+            {preview
+              ? "プレビュー中・保存で反映"
+              : revision
+                ? "タップして画像を変更"
+                : "JPEG・PNG / 8MBまで"}
+          </small>
+        </div>
+        {(preview || revision) && (
+          <button
+            type="button"
+            className="profile-icon-clear"
+            disabled={busy}
+            title={preview ? "選択を取り消す" : "個人のアイコンを削除"}
+            aria-label={preview ? "選択を取り消す" : "個人のアイコンを削除"}
+            onClick={() => {
+              if (preview) setPreview(null);
+              else void save(true);
+            }}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        )}
       </div>
-      {error ? <p role="alert">{error}</p> : notice && <p role="status">{notice}</p>}
+      {preview && (
+        <div className="profile-icon-actions">
+          <button
+            type="button"
+            className="secondary profile-icon-save"
+            disabled={busy}
+            onClick={() => {
+              void save();
+            }}
+          >
+            アイコンを保存
+          </button>
+        </div>
+      )}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        notice && <p role="status">{notice}</p>
+      )}
     </section>
   );
 }
