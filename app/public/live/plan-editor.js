@@ -31,13 +31,13 @@ function planControls(data) {
 
 const OWNER_ASSIGNEE_VALUE = "__owner__";
 
-function editPlan(plan) {
+function editPlan(plan, seedRule) {
   const data = liveBoard.overview();
   if (!data || plan?.canEdit === false) return;
   const editableProjects = data.projects.filter((p) => p.canEditTasks !== false);
   const box = workDialog(plan ? "定期予定を編集" : "定期予定を追加");
   const body = box.querySelector(".work-body");
-  const rule = plan?.rule ?? {frequency:"daily",hour:9,minute:0};
+  const rule = plan?.rule ?? seedRule ?? {frequency:"daily",hour:9,minute:0};
   const flow = plan?.workflow ?? {overlap:"parallel",steps:[],depends_on:[]};
   const options = (items, selected) => items.map(item =>
     `<option value="${escapeHtml(item.id)}" ${selected.includes(item.id)?"selected":""}${item.disabled ? " disabled" : ""}>${escapeHtml(item.name)}</option>`).join("");
@@ -258,6 +258,7 @@ function editPlan(plan) {
       if (result.duplicate) throw new Error("同じ定期予定が登録済みです。");
       box.close();
       await liveBoard.syncAfterSave();
+      window.takaScheduleCalendar?.refresh?.();
     } catch (error) {
       form.querySelector("p").textContent = error.message;
       button.disabled = false;

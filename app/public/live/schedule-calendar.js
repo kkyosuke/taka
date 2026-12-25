@@ -1,0 +1,711 @@
+// Mobile-first Schedule Calendar UI with smooth pinch-to-zoom (Month <-> Week <-> Day Timeline).
+(() => {
+  const VIEW_STORAGE_KEY = "taka.schedules.view.v1";
+  const ZOOM_LEVELS = ["month", "week", "day"];
+  const PINCH_ZOOM_IN_SCALE = 1.22;
+  const PINCH_ZOOM_OUT_SCALE = 0.8;
+  const WEEKDAY_LABELS = ["月", "火", "水", "木", "金", "土", "日"];
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function parseYmd(dateStr) {
+    if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return { y, m, d, dt };
+  }
+
+  function formatYmd(dt) {
+    return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  }
+
+  function addDaysYmd(dateStr, days) {
+    const p = parseYmd(dateStr);
+    if (!p) return dateStr;
+    const next = new Date(p.dt.getTime() + days * 86400000);
+    return formatYmd(next);
+  }
+
+  function isoWeekdayOf(dateStr) {
+    const p = parseYmd(dateStr);
+    if (!p) return 1;
+    const day = p.dt.getUTCDay();
+    return day === 0 ? 7 : day;
+  }
+
+  function nextZoomLevel(current, scale) {
+    const idx = ZOOM_LEVELS.indexOf(current);
+    if (idx < 0) return "month";
+    if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) return current;
+    if (scale >= PINCH_ZOOM_IN_SCALE && idx < ZOOM_LEVELS.length - 1) return ZOOM_LEVELS[idx + 1];
+    if (scale <= PINCH_ZOOM_OUT_SCALE && idx > 0) return ZOOM_LEVELS[idx - 1];
+    return current;
+  }
+
+  function buildMonthGrid(monthStr) {
+    if (typeof monthStr !== "string" || !/^\d{4}-\d{2}$/.test(monthStr)) return [];
+    const [y, m] = monthStr.split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const firstIso = first.getUTCDay() === 0 ? 7 : first.getUTCDay();
+    const leading = firstIso - 1;
+    const totalCells = Math.ceil((leading + daysInMonth) / 7) * 7;
+    const cells = [];
+    for (let i = 0; i < totalCells; i++) {
+      const dt = new Date(Date.UTC(y, m - 1, 1 - leading + i));
+      const date = formatYmd(dt);
+      const inMonth = dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1;
+      const isoWeekday = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay();
+      cells.push({ date, day: dt.getUTCDate(), inMonth, isoWeekday });
+    }
+    return cells;
+  }
+
+  function buildWeekDays(anchorDateStr) {
+    const p = parseYmd(anchorDateStr);
+    if (!p) return [];
+    const iso = p.dt.getUTCDay() === 0 ? 7 : p.dt.getUTCDay();
+    const monday = new Date(p.dt.getTime() - (iso - 1) * 86400000);
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const dt = new Date(monday.getTime() + i * 86400000);
+      days.push({
+        date: formatYmd(dt),
+        day: dt.getUTCDate(),
+        month: dt.getUTCMonth() + 1,
+        isoWeekday: i + 1,
+        weekdayLabel: WEEKDAY_LABELS[i],
+      });
+    }
+    return days;
+  }
+
+  function groupDayEvents(items, collapseHourly = true) {
+    const list = Array.isArray(items) ? items : [];
+    const sorted = [...list].sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
+    if (!collapseHourly) {
+      return { regular: sorted, hourlyGroups: [] };
+    }
+    const regular = [];
+    const hourlyMap = new Map();
+    for (const item of sorted) {
+      if (item.frequency === "hourly") {
+        const key = item.scheduleId || item.title;
+        let grp = hourlyMap.get(key);
+        if (!grp) {
+          grp = {
+            scheduleId: item.scheduleId,
+            title: item.title,
+            sharedProject: Boolean(item.sharedProject),
+            canEdit: item.canEdit !== false,
+            count: 0,
+            firstTime: item.time || "00:00",
+            lastTime: item.time || "00:00",
+            items: [],
+          };
+          hourlyMap.set(key, grp);
+        }
+        grp.count++;
+        if (item.time && item.time > grp.lastTime) grp.lastTime = item.time;
+        grp.items.push(item);
+      } else {
+        regular.push(item);
+      }
+    }
+    return { regular, hourlyGroups: Array.from(hourlyMap.values()) };
+  }
+
+  function seedRuleForDate(dateStr) {
+    const p = parseYmd(dateStr);
+    if (!p) return { frequency: "daily", hour: 9, minute: 0 };
+    return {
+      frequency: "weekly",
+      iso_weekday: isoWeekdayOf(dateStr),
+      day_of_month: p.d,
+      hour: 9,
+      minute: 0,
+    };
+  }
+
+  function shiftDateByZoom(dateStr, zoom, delta) {
+    const p = parseYmd(dateStr);
+    if (!p || !delta) return dateStr;
+    if (zoom === "day") return addDaysYmd(dateStr, delta);
+    if (zoom === "week") return addDaysYmd(dateStr, delta * 7);
+    const targetMonth = new Date(Date.UTC(p.y, p.m - 1 + delta, 1));
+    const maxDay = new Date(
+      Date.UTC(targetMonth.getUTCFullYear(), targetMonth.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    const clampedDay = Math.min(p.d, maxDay);
+    return `${targetMonth.getUTCFullYear()}-${pad2(targetMonth.getUTCMonth() + 1)}-${pad2(clampedDay)}`;
+  }
+
+  function todayJst() {
+    const now = new Date(Date.now() + 9 * 3600000);
+    return now.toISOString().slice(0, 10);
+  }
+
+  let viewMode = "list";
+  let zoom = "month";
+  let selectedDate = todayJst();
+  let collapseHourly = true;
+  let loadedMonth = "";
+  let calendarData = null;
+  let loading = false;
+  let fetchSeq = 0;
+  let hostEl = null;
+  let toggleEl = null;
+
+  function readSavedView() {
+    try {
+      const saved = localStorage.getItem(VIEW_STORAGE_KEY);
+      return saved === "calendar" ? "calendar" : "list";
+    } catch {
+      return "list";
+    }
+  }
+
+  function saveView(next) {
+    viewMode = next === "calendar" ? "calendar" : "list";
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, viewMode);
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
+  async function ensureMonthLoaded(monthStr, force = false) {
+    if (typeof liveBoard === "undefined") return;
+    if (!force && loadedMonth === monthStr && calendarData) return;
+    const seq = ++fetchSeq;
+    loading = true;
+    renderCalendar();
+    try {
+      const res = await liveBoard.api("schedules/calendar?month=" + encodeURIComponent(monthStr));
+      if (seq !== fetchSeq) return;
+      loadedMonth = monthStr;
+      calendarData = res;
+      if (res?.today && !selectedDate) selectedDate = res.today;
+    } catch {
+      if (seq === fetchSeq) calendarData = null;
+    } finally {
+      if (seq === fetchSeq) {
+        loading = false;
+        renderCalendar();
+      }
+    }
+  }
+
+  function applyZoom(nextZoom, direction = "") {
+    if (!ZOOM_LEVELS.includes(nextZoom) || nextZoom === zoom) return;
+    const prevIdx = ZOOM_LEVELS.indexOf(zoom);
+    const nextIdx = ZOOM_LEVELS.indexOf(nextZoom);
+    const dir = direction || (nextIdx > prevIdx ? "in" : "out");
+    zoom = nextZoom;
+    if (hostEl) {
+      hostEl.dataset.zoomTransition = dir;
+      setTimeout(() => {
+        if (hostEl) delete hostEl.dataset.zoomTransition;
+      }, 260);
+    }
+    window.takaPulse?.("skip");
+    renderCalendar();
+  }
+
+  function selectDate(nextDate) {
+    if (!parseYmd(nextDate)) return;
+    selectedDate = nextDate;
+    const nextMonth = nextDate.slice(0, 7);
+    if (nextMonth !== loadedMonth) {
+      void ensureMonthLoaded(nextMonth);
+    } else {
+      renderCalendar();
+    }
+  }
+
+  function openItemAction(item) {
+    if (item.taskId) {
+      location.hash = "#tasks/" + item.taskId;
+      return;
+    }
+    if (item.canEdit !== false && typeof editPlan === "function") {
+      const plan = liveBoard.overview()?.schedules?.find((s) => s.id === item.scheduleId);
+      if (plan) {
+        editPlan(plan);
+        return;
+      }
+    }
+    if (item.scheduleId) {
+      location.hash = "#schedules/" + item.scheduleId;
+    }
+  }
+
+  function statusLabel(item) {
+    if (item.sharedProject) return "共有";
+    if (item.kind === "planned") return "予定";
+    return (
+      {
+        pending: "未着手",
+        in_progress: "進行中",
+        waiting_for_input: "確認待ち",
+        completed: "完了",
+        cancelled: "中止",
+      }[item.status] || "予定"
+    );
+  }
+
+  function renderEventCard(item) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sched-cal-event";
+    btn.dataset.kind = item.kind || "planned";
+    btn.dataset.status = item.status || "planned";
+    if (item.sharedProject) btn.dataset.shared = "true";
+    btn.innerHTML = `<span class="sched-cal-event__time"></span>
+      <span class="sched-cal-event__main">
+        <strong class="sched-cal-event__title"></strong>
+        <small class="sched-cal-event__meta"></small>
+      </span>
+      <span class="sched-cal-event__badge"></span>`;
+    btn.querySelector(".sched-cal-event__time").textContent = item.time || "--:--";
+    btn.querySelector(".sched-cal-event__title").textContent = item.title || "定期タスク";
+    btn.querySelector(".sched-cal-event__meta").textContent = item.sharedProject
+      ? "閲覧専用（共有）"
+      : item.assignedToOwner
+        ? "自分担当"
+        : item.agentName || "担当 AI";
+    btn.querySelector(".sched-cal-event__badge").textContent = statusLabel(item);
+    btn.onclick = () => openItemAction(item);
+    return btn;
+  }
+
+  function renderAgenda(container, dayItems) {
+    const { regular, hourlyGroups } = groupDayEvents(dayItems, collapseHourly);
+    const p = parseYmd(selectedDate);
+    const weekday = WEEKDAY_LABELS[isoWeekdayOf(selectedDate) - 1];
+    const head = document.createElement("div");
+    head.className = "sched-cal-agenda__head";
+    const title = document.createElement("h2");
+    title.textContent = p ? `${p.m}月${p.d}日（${weekday}）の予定` : "選択日の予定";
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "sched-cal-add-day";
+    addBtn.textContent = "＋ この日に予定を追加";
+    addBtn.onclick = () => {
+      if (typeof editPlan === "function") editPlan(null, seedRuleForDate(selectedDate));
+    };
+    head.append(title, addBtn);
+    container.append(head);
+
+    if (hourlyGroups.length) {
+      const hourlyWrap = document.createElement("div");
+      hourlyWrap.className = "sched-cal-hourly-strip";
+      for (const grp of hourlyGroups) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "sched-cal-hourly-pill";
+        pill.textContent = `毎時：${grp.title}（${grp.count}回・${grp.firstTime}〜${grp.lastTime}）`;
+        pill.onclick = () => openItemAction(grp.items[0]);
+        hourlyWrap.append(pill);
+      }
+      container.append(hourlyWrap);
+    }
+
+    if (!regular.length && !hourlyGroups.length) {
+      const empty = document.createElement("p");
+      empty.className = "sched-cal-empty";
+      empty.textContent = "この日に予定されている定期タスクはありません。";
+      container.append(empty);
+      return;
+    }
+
+    const list = document.createElement("div");
+    list.className = "sched-cal-event-list";
+    for (const item of regular) list.append(renderEventCard(item));
+    container.append(list);
+  }
+
+  function renderDayTimeline(stage, dayItems) {
+    const { regular, hourlyGroups } = groupDayEvents(dayItems, collapseHourly);
+    const wrap = document.createElement("div");
+    wrap.className = "sched-cal-timeline";
+
+    if (hourlyGroups.length) {
+      const strip = document.createElement("div");
+      strip.className = "sched-cal-hourly-strip";
+      for (const grp of hourlyGroups) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "sched-cal-hourly-pill";
+        pill.textContent = `毎時まとめ：${grp.title}（${grp.count}回）`;
+        pill.onclick = () => openItemAction(grp.items[0]);
+        strip.append(pill);
+      }
+      wrap.append(strip);
+    }
+
+    const byHour = new Map();
+    let minHour = 7;
+    let maxHour = 21;
+    for (const item of regular) {
+      const h = Number(String(item.time || "09:00").slice(0, 2));
+      if (Number.isFinite(h)) {
+        minHour = Math.min(minHour, h);
+        maxHour = Math.max(maxHour, h);
+        const bucket = byHour.get(h) || [];
+        bucket.push(item);
+        byHour.set(h, bucket);
+      }
+    }
+
+    const nowJst = new Date(Date.now() + 9 * 3600000);
+    const nowHour = nowJst.getUTCHours();
+    const isToday = selectedDate === (calendarData?.today || todayJst());
+
+    for (let h = minHour; h <= maxHour; h++) {
+      const row = document.createElement("div");
+      row.className = "sched-cal-tl-row";
+      if (isToday && h === nowHour) row.dataset.now = "true";
+      const label = document.createElement("span");
+      label.className = "sched-cal-tl-hour";
+      label.textContent = `${pad2(h)}:00`;
+      const slot = document.createElement("div");
+      slot.className = "sched-cal-tl-slot";
+      const items = byHour.get(h) || [];
+      if (items.length) {
+        for (const item of items) slot.append(renderEventCard(item));
+      } else {
+        const dash = document.createElement("span");
+        dash.className = "sched-cal-tl-line";
+        slot.append(dash);
+      }
+      row.append(label, slot);
+      wrap.append(row);
+    }
+
+    const addBar = document.createElement("div");
+    addBar.className = "sched-cal-timeline__foot";
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "sched-cal-add-day";
+    addBtn.textContent = "＋ この日に予定を追加";
+    addBtn.onclick = () => {
+      if (typeof editPlan === "function") editPlan(null, seedRuleForDate(selectedDate));
+    };
+    addBar.append(addBtn);
+    wrap.append(addBar);
+    stage.append(wrap);
+  }
+
+  function renderCalendar() {
+    if (!hostEl) return;
+    const page = document.getElementById("page-schedules");
+    const isCal = viewMode === "calendar";
+    if (page) page.dataset.scheduleView = viewMode;
+    hostEl.hidden = !isCal;
+    if (toggleEl) {
+      for (const b of toggleEl.querySelectorAll("button[data-sched-view]")) {
+        b.setAttribute("aria-pressed", String(b.dataset.schedView === viewMode));
+      }
+    }
+    if (!isCal) return;
+
+    const today = calendarData?.today || todayJst();
+    const daysMap = calendarData?.days || {};
+    const p = parseYmd(selectedDate);
+    const titleText =
+      zoom === "day" && p
+        ? `${p.y}年${p.m}月${p.d}日（${WEEKDAY_LABELS[isoWeekdayOf(selectedDate) - 1]}）`
+        : zoom === "week" && p
+          ? `${p.y}年${p.m}月（週表示）`
+          : p
+            ? `${p.y}年${p.m}月`
+            : "";
+
+    hostEl.dataset.zoom = zoom;
+    hostEl.innerHTML = `<div class="sched-cal-toolbar">
+        <div class="sched-cal-nav">
+          <button type="button" data-cal-shift="-1" aria-label="前へ">‹</button>
+          <strong class="sched-cal-period"></strong>
+          <button type="button" data-cal-shift="1" aria-label="次へ">›</button>
+          <button type="button" data-cal-today class="sched-cal-today">今日</button>
+        </div>
+        <div class="sched-cal-zoom-bar">
+          <div class="sched-cal-zoom-pills" role="group" aria-label="表示粒度（ピンチで切替）">
+            <button type="button" data-cal-zoom="month" aria-pressed="${zoom === "month"}">月</button>
+            <button type="button" data-cal-zoom="week" aria-pressed="${zoom === "week"}">週</button>
+            <button type="button" data-cal-zoom="day" aria-pressed="${zoom === "day"}">日</button>
+          </div>
+          <label class="sched-cal-hourly-toggle">
+            <input type="checkbox" data-cal-hourly ${collapseHourly ? "checked" : ""}>
+            <span>毎時をまとめる</span>
+          </label>
+        </div>
+      </div>
+      <div class="sched-cal-layout">
+        <div class="sched-cal-stage" data-calendar-stage>
+          <div class="sched-cal-pinch-pill" aria-live="polite" hidden></div>
+        </div>
+        <section class="sched-cal-agenda" aria-label="選択日の定期予定"></section>
+      </div>
+      <p class="sched-cal-hint">2本指ピンチ（PCは Ctrl+ホイール）で 月 ⇄ 週 ⇄ 日 を滑らかに切替</p>`;
+
+    hostEl.querySelector(".sched-cal-period").textContent = titleText;
+    for (const btn of hostEl.querySelectorAll("[data-cal-shift]")) {
+      btn.onclick = () => selectDate(shiftDateByZoom(selectedDate, zoom, Number(btn.dataset.calShift)));
+    }
+    hostEl.querySelector("[data-cal-today]").onclick = () => selectDate(today);
+    for (const btn of hostEl.querySelectorAll("[data-cal-zoom]")) {
+      btn.onclick = () => applyZoom(btn.dataset.calZoom);
+    }
+    hostEl.querySelector("[data-cal-hourly]").onchange = (e) => {
+      collapseHourly = Boolean(e.target.checked);
+      renderCalendar();
+    };
+
+    const stage = hostEl.querySelector(".sched-cal-stage");
+    const agenda = hostEl.querySelector(".sched-cal-agenda");
+
+    if (loading && !calendarData) {
+      const msg = document.createElement("p");
+      msg.className = "sched-cal-empty";
+      msg.textContent = "カレンダーを読み込んでいます…";
+      stage.append(msg);
+      agenda.hidden = true;
+      return;
+    }
+
+    const dayItems = daysMap[selectedDate] || [];
+
+    if (zoom === "month") {
+      agenda.hidden = false;
+      const head = document.createElement("div");
+      head.className = "sched-cal-weekdays";
+      for (const [i, wd] of WEEKDAY_LABELS.entries()) {
+        const s = document.createElement("span");
+        s.textContent = wd;
+        if (i === 5) s.className = "is-sat";
+        if (i === 6) s.className = "is-sun";
+        head.append(s);
+      }
+      const grid = document.createElement("div");
+      grid.className = "sched-cal-grid";
+      const cells = buildMonthGrid(selectedDate.slice(0, 7));
+      for (const cell of cells) {
+        const items = daysMap[cell.date] || [];
+        const { regular, hourlyGroups } = groupDayEvents(items, collapseHourly);
+        const total = regular.length + hourlyGroups.length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sched-cal-cell";
+        btn.dataset.date = cell.date;
+        if (!cell.inMonth) btn.dataset.outside = "true";
+        if (cell.date === today) btn.dataset.today = "true";
+        if (cell.date === selectedDate) btn.setAttribute("aria-pressed", "true");
+        btn.setAttribute("aria-label", `${cell.date} ${total}件`);
+        const num = document.createElement("span");
+        num.className = "sched-cal-cell__num";
+        num.textContent = String(cell.day);
+        const dots = document.createElement("span");
+        dots.className = "sched-cal-cell__dots";
+        const dotCount = Math.min(3, total);
+        for (let i = 0; i < dotCount; i++) {
+          const dot = document.createElement("i");
+          dots.append(dot);
+        }
+        if (total > 3) {
+          const more = document.createElement("em");
+          more.textContent = `+${total - 3}`;
+          dots.append(more);
+        }
+        btn.append(num, dots);
+        btn.onclick = () => selectDate(cell.date);
+        grid.append(btn);
+      }
+      stage.append(head, grid);
+      renderAgenda(agenda, dayItems);
+    } else if (zoom === "week") {
+      agenda.hidden = false;
+      const strip = document.createElement("div");
+      strip.className = "sched-cal-week-strip";
+      const weekDays = buildWeekDays(selectedDate);
+      for (const wd of weekDays) {
+        const items = daysMap[wd.date] || [];
+        const { regular, hourlyGroups } = groupDayEvents(items, collapseHourly);
+        const total = regular.length + hourlyGroups.length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sched-cal-week-day";
+        btn.dataset.date = wd.date;
+        if (wd.date === today) btn.dataset.today = "true";
+        if (wd.date === selectedDate) btn.setAttribute("aria-pressed", "true");
+        const barH = Math.min(100, total * 25);
+        btn.innerHTML = `<span class="sched-cal-week-day__wd">${wd.weekdayLabel}</span>
+          <strong class="sched-cal-week-day__num">${wd.day}</strong>
+          <span class="sched-cal-week-day__bar"><i style="height:${barH}%"></i></span>
+          <small class="sched-cal-week-day__cnt">${total ? total + "件" : "—"}</small>`;
+        btn.onclick = () => selectDate(wd.date);
+        strip.append(btn);
+      }
+      stage.append(strip);
+      renderAgenda(agenda, dayItems);
+    } else {
+      agenda.hidden = true;
+      renderDayTimeline(stage, dayItems);
+    }
+
+    bindPinchZoom(stage);
+  }
+
+  function bindPinchZoom(stage) {
+    let pinchStartDist = 0;
+    let lastScale = 1;
+    let wheelAccum = 0;
+    let wheelTimer = null;
+    const pill = stage.querySelector(".sched-cal-pinch-pill");
+    const zoomLabels = { month: "月表示", week: "週表示", day: "日タイムライン" };
+
+    function touchDistance(t1, t2) {
+      return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+    }
+
+    stage.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches.length === 2) {
+          pinchStartDist = Math.max(10, touchDistance(e.touches[0], e.touches[1]));
+          lastScale = 1;
+          stage.dataset.pinching = "true";
+        }
+      },
+      { passive: true },
+    );
+
+    stage.addEventListener(
+      "touchmove",
+      (e) => {
+        if (e.touches.length !== 2 || !pinchStartDist) return;
+        e.preventDefault();
+        const dist = touchDistance(e.touches[0], e.touches[1]);
+        lastScale = Math.max(0.65, Math.min(1.5, dist / pinchStartDist));
+        const visualScale = 1 + (lastScale - 1) * 0.35;
+        stage.style.setProperty("--cal-pinch-scale", visualScale.toFixed(3));
+        if (pill) {
+          const target = nextZoomLevel(zoom, lastScale);
+          if (target !== zoom) {
+            pill.textContent = `${zoomLabels[target]}へ切替`;
+            pill.hidden = false;
+          } else {
+            pill.hidden = true;
+          }
+        }
+      },
+      { passive: false },
+    );
+
+    const endPinch = () => {
+      if (!pinchStartDist) return;
+      const committed = nextZoomLevel(zoom, lastScale);
+      pinchStartDist = 0;
+      lastScale = 1;
+      delete stage.dataset.pinching;
+      stage.style.removeProperty("--cal-pinch-scale");
+      if (pill) pill.hidden = true;
+      if (committed !== zoom) applyZoom(committed);
+    };
+    stage.addEventListener("touchend", endPinch);
+    stage.addEventListener("touchcancel", endPinch);
+
+    // Desktop trackpad pinch (ctrlKey + wheel)
+    stage.addEventListener(
+      "wheel",
+      (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        wheelAccum += -e.deltaY;
+        clearTimeout(wheelTimer);
+        wheelTimer = setTimeout(() => {
+          wheelAccum = 0;
+        }, 250);
+        if (wheelAccum >= 45) {
+          wheelAccum = 0;
+          applyZoom(nextZoomLevel(zoom, PINCH_ZOOM_IN_SCALE + 0.1));
+        } else if (wheelAccum <= -45) {
+          wheelAccum = 0;
+          applyZoom(nextZoomLevel(zoom, PINCH_ZOOM_OUT_SCALE - 0.1));
+        }
+      },
+      { passive: false },
+    );
+  }
+
+  function mount() {
+    if (typeof document === "undefined" || !document.body?.hasAttribute("data-authenticated")) return;
+    const page = document.getElementById("page-schedules");
+    const activeEl = document.getElementById("active");
+    const plansEl = document.getElementById("plans");
+    if (!page || !plansEl) return;
+
+    viewMode = readSavedView();
+    if (!toggleEl) {
+      toggleEl = document.createElement("div");
+      toggleEl.className = "sched-view-toggle";
+      toggleEl.setAttribute("role", "group");
+      toggleEl.setAttribute("aria-label", "定期タスクの表示切替");
+      toggleEl.innerHTML = `<button type="button" data-sched-view="list" aria-pressed="true">リスト</button>
+        <button type="button" data-sched-view="calendar" aria-pressed="false">カレンダー</button>`;
+      for (const b of toggleEl.querySelectorAll("button")) {
+        b.onclick = () => {
+          saveView(b.dataset.schedView);
+          renderCalendar();
+          if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7));
+        };
+      }
+      (activeEl || plansEl).before(toggleEl);
+    }
+
+    if (!hostEl) {
+      hostEl = document.createElement("section");
+      hostEl.id = "schedule-calendar";
+      hostEl.className = "sched-calendar";
+      hostEl.hidden = true;
+      plansEl.after(hostEl);
+    }
+
+    renderCalendar();
+    if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7));
+  }
+
+  const api = {
+    ZOOM_LEVELS,
+    PINCH_ZOOM_IN_SCALE,
+    PINCH_ZOOM_OUT_SCALE,
+    nextZoomLevel,
+    buildMonthGrid,
+    buildWeekDays,
+    groupDayEvents,
+    seedRuleForDate,
+    shiftDateByZoom,
+    mount,
+    refresh: () => {
+      if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+    },
+    setZoom: applyZoom,
+  };
+
+  if (typeof window !== "undefined") {
+    window.takaScheduleCalendar = api;
+    if (typeof document !== "undefined") {
+      mount();
+      window.addEventListener("hashchange", () => {
+        if (location.hash === "#schedules") {
+          mount();
+          if (viewMode === "calendar") void ensureMonthLoaded(selectedDate.slice(0, 7), true);
+        }
+      });
+    }
+  }
+})();
