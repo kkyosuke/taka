@@ -11,6 +11,11 @@ function buildLiveWebSocketProtocols(ticket) {
   return [LIVE_WS_SUBPROTOCOL, `${LIVE_WS_TICKET_PREFIX}${clean}`];
 }
 
+function shouldAutoStopLiveOnHidden(state, hidden) {
+  if (!hidden) return false;
+  return state !== "idle" && state !== "confirm" && state !== "error" && state !== "ended";
+}
+
 function resolveOrbHoldAction(options) {
   const liveAvailable = Boolean(options?.liveAvailable);
   const preferredMode = options?.preferredMode;
@@ -170,7 +175,36 @@ function createHayateLiveController({
     nextPlayTime = 0;
   }
 
+  let visibilityAttached = false;
+
+  function onVisibilityChange() {
+    if (shouldAutoStopLiveOnHidden(state, document.hidden)) {
+      stop();
+    }
+  }
+
+  function onPageHide() {
+    if (shouldAutoStopLiveOnHidden(state, true)) {
+      stop({ silent: true });
+    }
+  }
+
+  function attachBackgroundGuards() {
+    if (visibilityAttached) return;
+    visibilityAttached = true;
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+  }
+
+  function detachBackgroundGuards() {
+    if (!visibilityAttached) return;
+    visibilityAttached = false;
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("pagehide", onPageHide);
+  }
+
   function releaseMediaAndSocket(sendCloseFrame) {
+    detachBackgroundGuards();
     clearInterval(clockTimer);
     clockTimer = null;
     isReady = false;
@@ -417,10 +451,19 @@ function createHayateLiveController({
     errorText = "";
     showPlanLink = false;
     setState("connecting");
+    attachBackgroundGuards();
     render();
 
+    if (document.hidden) {
+      stop({ silent: true });
+      return;
+    }
+
     const boardData = await getBoard();
-    if (myGen !== generation || !dialog.open) return;
+    if (myGen !== generation || !dialog.open || document.hidden) {
+      if (myGen === generation && document.hidden) stop({ silent: true });
+      return;
+    }
     if (!boardData?.boardId) {
       return fail("ボードを取得できません。読み込み後にもう一度お試しください。");
     }
@@ -445,7 +488,10 @@ function createHayateLiveController({
       }
       return fail(error?.message || "音声会話セッションを開始できませんでした。");
     }
-    if (myGen !== generation || !dialog.open) return;
+    if (myGen !== generation || !dialog.open || document.hidden) {
+      if (myGen === generation && document.hidden) stop({ silent: true });
+      return;
+    }
 
     sessionId = grant.sessionId || "";
     maxDurationSec = Number(grant.maxDurationSec) || 180;
@@ -464,7 +510,10 @@ function createHayateLiveController({
           : "このブラウザではマイク入力を開始できませんでした。文字入力をご利用ください。",
       );
     }
-    if (myGen !== generation || !dialog.open) return;
+    if (myGen !== generation || !dialog.open || document.hidden) {
+      if (myGen === generation && document.hidden) stop({ silent: true });
+      return;
+    }
 
     const wsBase = location.origin.replace(/^http/i, (m) => (m.toLowerCase() === "https" ? "wss" : "ws"));
     const wsUrl = `${wsBase}${grant.wsPath}`;
@@ -624,6 +673,7 @@ if (typeof window !== "undefined") {
     LIVE_WS_SUBPROTOCOL,
     LIVE_WS_TICKET_PREFIX,
     buildLiveWebSocketProtocols,
+    shouldAutoStopLiveOnHidden,
     resolveOrbHoldAction,
     encodePcm16Base64,
     decodePcm16ToFloat32,
