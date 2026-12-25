@@ -406,8 +406,11 @@ function bindWork(root, task, modal) {
       const error = card.querySelector('[role="alert"]');
       const kind = button.dataset.work;
       const input = { version: task.version, kind, decision: button.dataset.vote };
+      const mobileUndoPause =
+        kind === "pause" && matchMedia("(max-width: 800px)").matches && Boolean(window.takaUndo);
       if (
         kind === "pause" &&
+        !mobileUndoPause &&
         !confirm("一時停止しますか？ TAKA への報告を停止します。実行中の外部処理は直接停止できません。")
       )
         return;
@@ -435,6 +438,28 @@ function bindWork(root, task, modal) {
         await liveBoard.api(task.id + path, "POST", input);
         modal?.close();
         await liveBoard.syncAfterSave();
+        if (mobileUndoPause) {
+          const pausedTaskId = task.id;
+          window.takaUndo.show({
+            message: "作業を一時停止しました",
+            onUndo: async () => {
+              const latest = liveBoard.overview()?.tasks.find((t) => t.id === pausedTaskId);
+              if (!latest?.paused) return;
+              try {
+                await liveBoard.api(pausedTaskId + "/work", "POST", {
+                  version: latest.version,
+                  kind: "restart",
+                });
+                await liveBoard.syncAfterSave();
+              } catch (err) {
+                if (error.isConnected) {
+                  error.textContent = err.message;
+                  error.hidden = false;
+                }
+              }
+            },
+          });
+        }
       } catch (e) {
         card.inert = false;
         if (restoreToggle && restoreWorkToggleFor === task.id) {

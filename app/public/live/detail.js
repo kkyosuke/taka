@@ -533,6 +533,42 @@ function bindTaskActions(task) {
     const command = event.target.closest("button")?.dataset.command;
     if (!command || actions.inert) return;
     if (command === "child") return liveBoard.edit(null, task.id);
+    const executeCommand = async () => {
+      try {
+        const saved = await liveBoard.api(task.id + "/" + command, "POST", {
+          version: task.version,
+        });
+        const loaded = await liveBoard.syncAfterSave();
+        if (dialog.dataset.task !== task.id || !detailIsOpen()) return;
+        if (loaded && command === "retry") {
+          history.pushState({}, "", link(saved, "tasks"));
+          route();
+        }
+      } catch (error) {
+        if (actions.isConnected) {
+          actions.inert = false;
+          const message = actions.querySelector('[role="alert"]');
+          if (message) {
+            message.hidden = false;
+            message.textContent = error.message;
+          }
+        }
+      }
+    };
+    if (command === "cancel" && phone.matches && window.takaUndo) {
+      actions.inert = true;
+      window.takaUndo.show({
+        message: "タスクを中止します…",
+        duration: 5000,
+        onUndo: () => {
+          if (actions.isConnected) actions.inert = false;
+        },
+        onCommit: () => {
+          void executeCommand();
+        },
+      });
+      return;
+    }
     const warning =
       command === "cancel"
         ? task.assignedToOwner
@@ -541,22 +577,7 @@ function bindTaskActions(task) {
         : "同じ内容を新しい単発タスクとして依頼しますか？ 元の履歴は残ります。外部で作業が停止していることを確認してください。";
     if (!window.confirm(warning)) return;
     actions.inert = true;
-    try {
-      const saved = await liveBoard.api(task.id + "/" + command, "POST", {
-        version: task.version,
-      });
-      const loaded = await liveBoard.syncAfterSave();
-      if (dialog.dataset.task !== task.id || !detailIsOpen()) return;
-      if (loaded && command === "retry") {
-        history.pushState({}, "", link(saved, "tasks"));
-        route();
-      }
-    } catch (error) {
-      actions.inert = false;
-      const message = actions.querySelector('[role="alert"]');
-      message.hidden = false;
-      message.textContent = error.message;
-    }
+    await executeCommand();
   };
 }
 

@@ -1,4 +1,4 @@
-async function setLater(task, until, button, dialog) {
+async function setLater(task, until, button, dialog, options) {
   button.disabled = true;
   try {
     await liveBoard.api("snooze", "POST", { questionId: todoQueueKey(task), until });
@@ -7,6 +7,14 @@ async function setLater(task, until, button, dialog) {
     pausedId = null;
     currentId = until ? null : task.id;
     await liveBoard.sync(true);
+    if (until && !options?.fromUndo) {
+      window.takaUndo?.show({
+        message: "「あとで確認」に移動しました",
+        onUndo: () => {
+          void setLater(task, null, { disabled: false }, null, { fromUndo: true });
+        },
+      });
+    }
   } catch (error) {
     button.disabled = false;
     window.alert(error.message);
