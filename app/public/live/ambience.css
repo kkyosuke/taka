@@ -317,6 +317,12 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       color:var(--bright);
     }
     & :is(#cards, #w02) .artifact-open:active { background:var(--header-shortcut-active); }
+    @media (hover: hover) {
+      & :is(#cards, #w02) .artifact-open:hover {
+        background:var(--header-shortcut-active);
+        border-color:var(--field-edge);
+      }
+    }
     & :is(#cards, #w02) .artifact-open-icon,
     & :is(#cards, #w02) .artifact-open-count { background:#2f4d7b; color:#e6f0ff; }
     & :is(#cards, #w02) .artifact-open-sub { color:var(--soft); }

@@ -65,8 +65,10 @@ test("成果物ビューアーはボトムシート・サムネ帯・コンボ�
   assert.match(js, /aria-pressed/);
   assert.match(js, /box\.addEventListener\("pointerdown"/);
 
-  // CSS: 案 A のリスト行グリッド（44px 以上のタップ領域）
+  // CSS: 案 A のリスト行グリッド（44px 以上のタップ領域・ダーク遷移時の背景色フラッシュなし）
   assert.match(boardCss, /\.artifact-open\s*\{[^}]*display:\s*grid;[^}]*min-height:\s*52px;/s);
+  assert.match(boardCss, /\.artifact-open\s*\{[^}]*transition:\s*transform\s+\.12s\s+ease;/s);
+  assert.doesNotMatch(boardCss, /\.artifact-open\s*\{[^}]*transition:[^;]*background-color/s);
   assert.match(boardCss, /\.artifact-open-icon\s*\{/);
   assert.match(boardCss, /\.artifact-open-count\s*\{/);
   assert.match(boardCss, /\.artifact-open-chevron\s*\{/);
@@ -78,7 +80,8 @@ test("成果物ビューアーはボトムシート・サムネ帯・コンボ�
   assert.match(workflowCss, /\.artifact-thumb\[aria-pressed="true"\]/);
   assert.match(workflowCss, /\.work-dialog\.artifact-viewer\s+\.artifact-actions:has\(button:not\(\[hidden\]\)\)/);
 
-  // ダークテーマ（夜）でも Todo・詳細・ビューアーの配色が定義されていること
+  // ダークテーマ（夜）でも Todo・詳細・ビューアー・ホバーの配色が定義されていること
   assert.match(ambienceCss, /:is\(#cards,\s*#w02\)\s*\.artifact-open/);
+  assert.match(ambienceCss, /:is\(#cards,\s*#w02\)\s*\.artifact-open:hover/);
   assert.match(ambienceCss, /\.artifact-viewer/);
 });

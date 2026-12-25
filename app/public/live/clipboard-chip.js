@@ -73,7 +73,23 @@
     };
   }
 
-  function classifyClipboardText(raw) {
+  function isSelfOriginUrl(url, selfOrigin) {
+    if (!url) return false;
+    const origin =
+      typeof selfOrigin === "string"
+        ? selfOrigin
+        : typeof window !== "undefined" && typeof window.location?.origin === "string"
+          ? window.location.origin
+          : "";
+    if (!origin || origin === "null") return false;
+    try {
+      return new URL(url).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+
+  function classifyClipboardText(raw, selfOrigin) {
     const cleaned = cleanText(raw, MAX_LEN);
     if (cleaned.length < MIN_LEN) return null;
     if (looksSensitive(cleaned)) return null;
@@ -82,6 +98,7 @@
     let url = directUrl;
     if (directUrl) {
       kind = "url";
+      if (isSelfOriginUrl(directUrl, selfOrigin)) return null;
     } else {
       const match = cleaned.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/);
       if (match) url = sanitizeUrl(match[0]);

@@ -89,3 +89,19 @@ test("looksSensitive は秘密トークンや鍵形式の文字列を自動提�
   }
   assert.equal(looksSensitive("通常のタスクメモ https://example.test/docs"), false);
 });
+
+test("classifyClipboardText は TAKA 自身の同一オリジン URL 単体を自動提案から除外し、外部 URL やメモ文は維持する", () => {
+  const { classifyClipboardText } = loadClipboardChip() as ReturnType<typeof loadClipboardChip> & {
+    classifyClipboardText: (raw: unknown, selfOrigin?: string) => ReturnType<ReturnType<typeof loadClipboardChip>["classifyClipboardText"]>;
+  };
+  assert.equal(classifyClipboardText("https://taka.kyosuke.dev/mcp", "https://taka.kyosuke.dev"), null);
+  assert.equal(classifyClipboardText("http://127.0.0.1:3142/mcp", "http://127.0.0.1:3142"), null);
+  assert.equal(classifyClipboardText("https://taka.kyosuke.dev/invite/abc123", "https://taka.kyosuke.dev"), null);
+  // External URLs and text notes referencing URLs remain suggested.
+  const external = classifyClipboardText("https://example.test/pull/108", "https://taka.kyosuke.dev");
+  assert.ok(external);
+  assert.equal(external.kind, "url");
+  const note = classifyClipboardText("設定確認メモ https://taka.kyosuke.dev/mcp", "https://taka.kyosuke.dev");
+  assert.ok(note);
+  assert.equal(note.kind, "text");
+});
