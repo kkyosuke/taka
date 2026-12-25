@@ -150,8 +150,34 @@ const files = {
   adminCss: "../docs/admin/admin.css",
   adminJs: "../docs/admin/admin.js",
   adminHtml: "../docs/admin/index.html",
+  settingsLandingJs: "public/live/settings-landing.js",
+  settingsLandingCss: "public/live/settings-landing.css",
 };
 const cases = [
+  [
+    "settingsLandingJs",
+    '        ? [{ translate: "0 95dvh" }, { translate: "0 0" }]',
+    '        ? [{ translate: "0 95dvh" }, { translate: "0 95dvh", offset: .1 }, { translate: "0 0" }]',
+    "settings-landing",
+  ],
+  [
+    "settingsLandingJs",
+    '      entering\n        ? [{ translate: "0 95dvh" }, { translate: "0 0" }]\n        : [{ translate: "0 0" }, { translate: "0 95dvh", offset: .9 }, { translate: "0 95dvh" }],',
+    '      [{ translate: "0 0" }, { translate: "0 95dvh", offset: .9 }, { translate: "0 95dvh" }],',
+    "settings-landing",
+  ],
+  [
+    "settingsLandingJs",
+    "    delete document.body.dataset.settingsScene;",
+    "",
+    "settings-landing",
+  ],
+  [
+    "settingsLandingCss",
+    "  body[data-settings-scene=in] #settings-content { pointer-events:none; }\n",
+    "",
+    "settings-landing",
+  ],
   ["loadingCss", "from {\n      transform: translate3d(-100%, 0, 0);", "from {\n      background-position: -100% 0;", "loading-ui"],
   ["loadingCss", "visibility: hidden;", "display: none;", "loading-ui"],
   ["loadingJs", "/[&<>\"']/g", "/[&]/g", "loading-ui"],

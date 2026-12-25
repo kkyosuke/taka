@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { chooseOption } from "./board-choice";
 import { seedDisplay } from "./contrast";
 import { setup, capture } from "./workflow";
 import { authenticate, confirmPolicies } from "./task-client";
@@ -635,5 +636,51 @@ test.describe("スマホの共通の空", () => {
     await expect.poll(altitude).toBe(initial);
     await expect(page.locator(center)).toHaveAttribute("data-companion-id", "akane");
     await capture(page, "akane-todo", "allow");
+  });
+
+  test("縦長の表示設定へ入場直後に下部コンボボックスを操作してもクリックが抜けず、途中タップで即完了する", async ({ page }) => {
+    await setup(page, "display-enter-click");
+    await seedDisplay(page, { theme: "dark", sky: "forecast", region: "270000" });
+    await page.route("**/api/tasks/forecast/*", (route) => route.fulfill({ status: 503 }));
+    await page.goto("/app?enter-click#create");
+    await expect(page.locator("#page-create")).toBeVisible();
+
+    await page.locator("#profile").click();
+    const enterState = await page.locator(menu + ' a[href="#display"]').evaluate((link: HTMLAnchorElement) => {
+      link.click();
+      const content = document.querySelector("#settings-content")!;
+      const slide = content.getAnimations()[0];
+      const frames = (slide?.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
+      return {
+        scene: document.body.dataset.settingsScene ?? null,
+        pointerEvents: getComputedStyle(content).pointerEvents,
+        firstTranslate: frames[0]?.translate ?? null,
+        secondTranslate: frames[1]?.translate ?? null,
+      };
+    });
+    expect(enterState.scene).toBe("in");
+    expect(enterState.pointerEvents).toBe("none");
+    expect(enterState.firstTranslate).not.toBe(enterState.secondTranslate);
+
+    const panel = page.locator("#display-settings");
+    await expect(panel).toBeVisible();
+    await chooseOption(panel.locator("[name=sky]"), "snow");
+    await expect(panel.locator("[name=sky]")).toHaveValue("snow");
+
+    // Return to #create and re-enter #display, then confirm mid-slide pointerdown finishes cleanly.
+    await page.locator(up).click();
+    await expect(page).toHaveURL(/#create$/);
+    await expect(page.locator(traveler + ", .settings-departure")).toHaveCount(0);
+    await page.locator("#profile").click();
+    const afterSkip = await page.locator(menu + ' a[href="#display"]').evaluate((link: HTMLAnchorElement) => {
+      link.click();
+      document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      return {
+        scene: document.body.dataset.settingsScene ?? null,
+        pointerEvents: getComputedStyle(document.querySelector("#settings-content")!).pointerEvents,
+      };
+    });
+    expect(afterSkip.scene).toBeNull();
+    expect(afterSkip.pointerEvents).toBe("auto");
   });
 });
