@@ -5,6 +5,30 @@ function todoSwipeState(dx, up) {
   return up >= 80 ? "armed" : "lifting";
 }
 
+function resolveSwipeTarget(target) {
+  if (!target || typeof target !== "object") return null;
+  if (typeof target.closest === "function") return target;
+  if (target.nodeType === 3 && target.parentElement && typeof target.parentElement.closest === "function") {
+    return target.parentElement;
+  }
+  return null;
+}
+
+function isScrolledToEnd(scrollTop, clientHeight, scrollHeight) {
+  return scrollTop + clientHeight >= scrollHeight - 2;
+}
+
+function shouldPreventSendSwipeMove(dx, up, state) {
+  if (state === "lifting" || state === "armed") return true;
+  if (state === "idle") return up > 0 && up > Math.abs(dx);
+  return false;
+}
+
+function canContinueSendSwipeMove(cancelable, stillAtEnd, scrollUnchanged) {
+  if (cancelable) return true;
+  return Boolean(stillAtEnd && scrollUnchanged);
+}
+
 // Use the same text node for the visible action and its accessible name.
 function todoSendLabel(action, state) {
   if (action === "完了") {
@@ -35,15 +59,16 @@ function installTodoSendSwipe() {
   const cards = document.getElementById("cards");
   let swipe, composing;
   const decision = form => form.elements.namedItem("reviewDecision")?.value;
-  const atEnd = element => element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+  const atEnd = element => !element || isScrolledToEnd(element.scrollTop, element.clientHeight, element.scrollHeight);
   function eligible(card, button, proposal) {
     if (!phone.matches || document.hidden || button.disabled || !card.contains(button) ||
-        !card.isConnected || card.closest("[inert], .outgoing") || composing?.isConnected ||
+        !card.isConnected || card.closest("[inert], .outgoing") ||
         (window.visualViewport?.scale ?? 1) > 1.02 || getSelection()?.isCollapsed === false ||
         document.documentElement.hasAttribute("data-tab-swipe")) return false;
     // A stroke that scrolls a longer card never also submits it.
     if (proposal) return card.open && button.hasAttribute("data-swipe-create") &&
       atEnd(card) && atEnd(card.querySelector(".hayate-proposal-body"));
+    if (composing?.isConnected) return false;
     return currentPage === "todo" && !detailIsOpen() && !document.querySelector("dialog[open]") &&
       cards.contains(button) && !button.form.querySelector(".voice-active") &&
       !card.querySelector('.todo-question-toggle[aria-expanded="true"]') && atEnd(document.scrollingElement);
@@ -56,13 +81,21 @@ function installTodoSendSwipe() {
   }
   function move(event) {
     const touch = event.touches[0];
-    if (event.touches.length !== 1 || touch.identifier !== swipe.id ||
-        !event.cancelable || !swipe.card.isConnected) return reset();
+    if (event.touches.length !== 1 || touch.identifier !== swipe.id || !swipe.card.isConnected) return reset();
+    const stillAtEnd = swipe.proposal
+      ? atEnd(swipe.card) && atEnd(swipe.body)
+      : atEnd(document.scrollingElement);
+    const scrollUnchanged = swipe.proposal
+      ? Math.abs(swipe.card.scrollTop - swipe.cardScrollTop) <= 1 &&
+        Math.abs((swipe.body?.scrollTop ?? 0) - swipe.bodyScrollTop) <= 1
+      : Math.abs((document.scrollingElement?.scrollTop ?? 0) - swipe.scrollTop) <= 1;
+    if (!canContinueSendSwipeMove(event.cancelable, stillAtEnd, scrollUnchanged)) return reset();
+    const dx = touch.clientX - swipe.x;
     const up = swipe.y - touch.clientY;
-    const state = todoSwipeState(touch.clientX - swipe.x, up);
+    const state = todoSwipeState(dx, up);
     if (state === "cancel" || (state === "idle" && swipe.card.dataset.sendSwipe)) return reset();
+    if (shouldPreventSendSwipeMove(dx, up, state) && event.cancelable) event.preventDefault();
     if (state === "idle") return;
-    event.preventDefault();
     if (swipe.card.dataset.sendSwipe !== state) setSendSwipe(swipe.card, state);
     if (!reducedMotion.matches) {
       const lift = swipe.proposal ? Math.min(50, up * .4, swipe.room) :
@@ -72,11 +105,14 @@ function installTodoSendSwipe() {
   }
   cards.addEventListener("compositionstart", event => { composing = event.target; reset(); });
   cards.addEventListener("compositionend", () => { composing = null; });
+  cards.addEventListener("focusout", event => { if (event.target === composing) composing = null; });
   document.addEventListener("touchstart", event => {
     reset();
-    if (event.touches.length !== 1 || !(event.target instanceof Element)) return;
-    const card = event.target.closest(".hayate-task-confirm[open], #cards .deck");
-    if (!card || event.target.closest("a, button, textarea, input, select, label, details, [contenteditable], .jiku-fence, .reply-options")) return;
+    if (event.touches.length !== 1) return;
+    const target = resolveSwipeTarget(event.target);
+    if (!target) return;
+    const card = target.closest(".hayate-task-confirm[open], #cards .deck");
+    if (!card || target.closest("a, button, textarea, input, select, label, details, [contenteditable], .jiku-fence, .reply-options")) return;
     const proposal = card.matches(".hayate-task-confirm");
     const button = card.querySelector(proposal ? "[data-swipe-create]" : '.reply button[type="submit"]');
     if (!button || !eligible(card, button, proposal)) return;
@@ -84,7 +120,14 @@ function installTodoSendSwipe() {
     const rect = card.getBoundingClientRect();
     // Native dialogs also receive touches aimed at their backdrop.
     if (proposal && (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom)) return;
-    swipe = {card, button, proposal, x, y, id, room:Math.max(0, rect.top - 8)};
+    const body = proposal ? card.querySelector(".hayate-proposal-body") : null;
+    swipe = {
+      card, button, proposal, body, x, y, id,
+      room: Math.max(0, rect.top - 8),
+      cardScrollTop: card.scrollTop,
+      bodyScrollTop: body?.scrollTop ?? 0,
+      scrollTop: document.scrollingElement?.scrollTop ?? 0,
+    };
     if (!proposal) {
       swipe.text = button.form.querySelector("textarea").value;
       swipe.choice = decision(button.form);
@@ -94,8 +137,8 @@ function installTodoSendSwipe() {
   document.addEventListener("touchend", event => {
     if (!swipe) return;
     const {card, button, proposal, x, y, id, text, choice} = swipe;
-    const touch = event.changedTouches[0];
-    if (card.dataset.sendSwipe !== "armed" || event.touches.length || touch?.identifier !== id ||
+    const touch = [...event.changedTouches].find(t => t.identifier === id);
+    if (card.dataset.sendSwipe !== "armed" || event.touches.length || !touch ||
         todoSwipeState(touch.clientX - x, y - touch.clientY) !== "armed" || !eligible(card, button, proposal)) return reset();
     if (proposal) {
       reset();
