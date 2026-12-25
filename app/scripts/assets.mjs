@@ -359,6 +359,7 @@ const [
     "public/live/todo-flight.js",
     "public/live/pull-refresh.js",
     "public/live/todo-send-swipe.js",
+    "public/live/todo-binary-swipe.js",
     "public/live/board-tab-swipe.js",
     "public/live/mobile-sky.js",
     "public/live/settings-landing.js",
