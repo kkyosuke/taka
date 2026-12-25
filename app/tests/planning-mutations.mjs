@@ -101,6 +101,7 @@ const files = {
   assetsScript: "scripts/assets.mjs",
   launchImagesScript: "scripts/launch-images.mjs",
   mockupApp: "../docs/mockups/app.js",
+  mockupDeckCss: "../docs/mockups/deck.css",
   mockupSettings: "../docs/mockups/settings.js",
   instructionLearning: "src/server/tasks/instruction-learning.ts",
   tokushohoShared: "src/shared/tokushoho.ts",
@@ -1164,6 +1165,17 @@ const cases = [
   ["boardCss", ".request-composer :is(summary,.drawing-head) > svg:first-child {", ".request-composer :is(summary,.drawing-head) svg:first-child {", "screenshot-direct-attach"],
   ["boardCss", ".request-composer .drawing .drawing-add {\n  flex:none; width:44px; height:44px;", ".request-composer .drawing .drawing-add {\n  flex:none; width:24px; height:24px;", "screenshot-direct-attach"],
   ["ambienceCss", '      & :is(.drawing-add, .drawing-actions button, footer button[type=button]) {', '      & :is(.drawing-actions button, footer button[type=button]) {', "screenshot-direct-attach"],
+  ["mockupAppCss", '    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: transform;', '    transform: none;\n    backface-visibility: hidden;\n    will-change: transform;', "mobile-footer-scroll"],
+  ["mockupAppCss", '    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: transform;', '    transform: translate3d(0, 0, 0);\n    backface-visibility: visible;\n    will-change: transform;', "mobile-footer-scroll"],
+  ["mockupAppCss", '    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: transform;', '    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: auto;', "mobile-footer-scroll"],
+  ["boardCss", '  body[data-authenticated] > header {\n    z-index: 3;\n  }', '  body[data-authenticated] > header {\n    z-index: 1;\n  }', "mobile-footer-scroll"],
+  ["boardCss", '  body[data-authenticated]:has(#page-tasks:not([hidden])) {\n    overflow-x: clip;\n  }', '  body[data-authenticated]:has(#page-tasks:not([hidden])) {\n    overflow-x: hidden;\n  }', "mobile-footer-scroll"],
+  ["boardCss", '    position: fixed;\n    inset: auto 0 0 0;\n    width: 100%;', '    position: static;\n    inset: auto 0 0 0;\n    width: 100%;', "mobile-footer-scroll"],
+  ["boardCss", '    position: fixed;\n    inset: auto 0 0 0;\n    width: 100%;', '    position: fixed;\n    inset: auto;\n    width: 100%;', "mobile-footer-scroll"],
+  ["boardCss", '    box-shadow: 0 -4px 18px #1637680a;\n    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: transform;', '    box-shadow: 0 -4px 18px #1637680a;\n    transform: none;\n    backface-visibility: hidden;\n    will-change: transform;', "mobile-footer-scroll"],
+  ["boardCss", '    box-shadow: 0 -4px 18px #1637680a;\n    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: transform;', '    box-shadow: 0 -4px 18px #1637680a;\n    transform: translate3d(0, 0, 0);\n    backface-visibility: visible;\n    will-change: transform;', "mobile-footer-scroll"],
+  ["boardCss", '    box-shadow: 0 -4px 18px #1637680a;\n    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: transform;', '    box-shadow: 0 -4px 18px #1637680a;\n    transform: translate3d(0, 0, 0);\n    backface-visibility: hidden;\n    will-change: auto;', "mobile-footer-scroll"],
+  ["mockupDeckCss", '  body.todo-keyboard-open:has(#page-todo:not([hidden])) nav[aria-label="メイン"]', '  body.todo-keyboard-open nav[aria-label="メイン"]', "mobile-footer-scroll"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -1281,6 +1293,7 @@ function createWorkspace() {
     files.graph,
     files.siteHtml,
     files.mockupApp,
+    files.mockupDeckCss,
     files.mockupSettings,
     files.mockupAppCss,
     files.mockupSettingsCss,

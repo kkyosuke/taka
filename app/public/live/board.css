@@ -2146,6 +2146,12 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     /* Lift artwork within the same hit targets; reuse for orb clearance. */
     --mobile-tab-lift: 4px;
   }
+  body[data-authenticated] > header {
+    z-index: 3;
+  }
+  body[data-authenticated]:has(#page-tasks:not([hidden])) {
+    overflow-x: clip;
+  }
   body[data-authenticated] main {
     margin-top: 10px;
     padding-bottom: calc(92px + var(--mobile-nav-extra-gap) + env(safe-area-inset-bottom));
@@ -2157,11 +2163,18 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
     --mobile-nav-side: calc((100% - var(--mobile-nav-center)) / 4);
     --mobile-nav-orb-top: calc(-30px - var(--mobile-tab-lift));
     --mobile-nav-orb-size: 76px;
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%;
     display: grid;
     grid-template-columns: 1fr 1fr var(--mobile-nav-center) 1fr 1fr;
     padding-block-end: calc(var(--mobile-nav-extra-gap) + env(safe-area-inset-bottom));
     margin: 0;
     box-shadow: 0 -4px 18px #1637680a;
+    transform: translate3d(0, 0, 0);
+    backface-visibility: hidden;
+    will-change: transform;
+    touch-action: manipulation;
   }
   /* Keep both slots in the grid before the board handlers attach. */
   body[data-authenticated] nav .mobile-board-nav[hidden] {
