@@ -112,8 +112,15 @@ const files = {
   agentIcons: "src/shared/agent-icons.ts",
   agentIconServer: "src/server/agent-icon.ts",
   shareTarget: "public/live/share-target.js",
+  clipboardChip: "public/live/clipboard-chip.js",
 };
 const cases = [
+  ["clipboardChip", "if (cleaned.length < MIN_LEN) return null;", "if (false) return null;", "clipboard-chip"],
+  ["clipboardChip", "if (looksSensitive(cleaned)) return null;", "if (false) return null;", "clipboard-chip"],
+  ["clipboardChip", "if (directUrl) {\n      kind = \"url\";", "if (false) {\n      kind = \"url\";", "clipboard-chip"],
+  ["clipboardChip", "if (match) url = sanitizeUrl(match[0]);", "if (false) url = sanitizeUrl(match[0]);", "clipboard-chip"],
+  ["clipboardChip", "const preview = compact.length > 56 ? compact.slice(0, 56) + \"…\" : compact;", "const preview = compact;", "clipboard-chip"],
+  ["clipboardChip", "return SENSITIVE_PATTERNS.some((pattern) => pattern.test(text));", "return false;", "clipboard-chip"],
   ["shareTarget", 'if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";', 'if (false) return "";', "share-target"],
   ["shareTarget", 'if (parsed.username || parsed.password) return "";', 'if (false) return "";', "share-target"],
   ["shareTarget", "if (!rawTitle && !text && !url) return null;", "if (false) return null;", "share-target"],
@@ -880,6 +887,7 @@ function createWorkspace() {
     "public/live/queue.js",
     files.appBadge,
     files.shareTarget,
+    files.clipboardChip,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
