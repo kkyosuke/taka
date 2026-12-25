@@ -4160,7 +4160,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     right: auto;
     translate: -50% 0;
     width: min(368px, calc(100vw - 24px));
-    bottom: calc(114px + env(safe-area-inset-bottom));
+    bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .clipboard-quick-chip__close {
     min-width: 44px;
@@ -4278,7 +4278,7 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
 }
 @media (max-width: 800px) {
   .undo-snackbar {
-    bottom: calc(114px + env(safe-area-inset-bottom));
+    bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .undo-snackbar__action,
   .undo-snackbar__close {
@@ -4541,6 +4541,105 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   }
   body:has(#mobile-sky[data-light=night]) .todo-swipe-stamp[data-tone="alt"] {
     color: #93c5fd;
+    border-color: #60a5fa;
+  }
+}
+
+.taka-sheet-handle {
+  display: none;
+}
+@media (max-width: 800px) {
+  dialog[data-mobile-sheet][open] {
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: auto 0 0 0;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    max-height: min(88dvh, calc(100dvh - 24px));
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    transform: translateY(var(--sheet-drag-y, 0px));
+    transition: transform 180ms cubic-bezier(0.2, 0.7, 0.25, 1);
+    overscroll-behavior: contain;
+  }
+  #settings-menu[data-mobile-sheet][open] {
+    max-height: min(96dvh, calc(100dvh - 8px));
+    padding-top: 4px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  #settings-menu[data-mobile-sheet] .taka-sheet-handle {
+    padding: 2px 0 4px;
+  }
+  dialog[data-mobile-sheet][data-sheet-dragging="true"] {
+    transition: none;
+    will-change: transform;
+  }
+  dialog[data-mobile-sheet] .taka-sheet-handle {
+    display: flex;
+    justify-content: center;
+    padding: 4px 0 12px;
+    touch-action: none;
+    cursor: grab;
+  }
+  dialog[data-mobile-sheet] .taka-sheet-handle span {
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: #c5d4ea;
+  }
+  body:has(#mobile-sky[data-light=night]) dialog[data-mobile-sheet] .taka-sheet-handle span {
+    background: #4b6894;
+  }
+
+  /* Plan A: keep primary Skip/Send & author layout intact; shift direction-neutral auxiliary controls */
+  body[data-handedness="left"] #cards .deck .reply .review-decision:has(.voice-button) legend {
+    float: right;
+    width: calc(100% - 48px);
+    padding-left: 4px;
+    box-sizing: border-box;
+  }
+  body[data-handedness="left"] #cards .deck .reply .review-decision .voice-button {
+    float: left;
+    margin: 0 4px 4px 0;
+  }
+  body[data-handedness="left"] .request-composer footer,
+  body[data-handedness="left"] #task-filter-sheet footer,
+  body[data-handedness="left"] dialog[data-mobile-sheet] header {
+    flex-direction: row-reverse;
+  }
+  body[data-handedness="left"] .undo-snackbar {
+    flex-direction: row-reverse;
+    padding: 6px 14px 8px 6px;
+  }
+  body[data-handedness="left"] .voice-field {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 6px;
+  }
+  body[data-handedness="left"] .voice-field label {
+    grid-area: 1 / 2;
+  }
+  body[data-handedness="left"] .voice-field .voice-button {
+    grid-area: 1 / 1;
+  }
+
+  /* Plan D: button-anchored Skip flick / later popover */
+  #cards .deck .skip[data-skip-flick] {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  dialog.later-popup .hayate-choices button.is-flick-hot {
+    background: #0b57d0;
+    color: #ffffff;
+    border-color: #0b57d0;
+    transform: scale(1.03);
+  }
+  body:has(#mobile-sky[data-light=night]) dialog.later-popup .hayate-choices button.is-flick-hot {
+    background: #2563eb;
+    color: #ffffff;
     border-color: #60a5fa;
   }
 }

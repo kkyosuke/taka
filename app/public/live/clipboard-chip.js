@@ -146,6 +146,13 @@
 
   function showChip(item) {
     if (!item || !canShowChip()) return false;
+    if (item.kind === "url" && item.url && typeof location !== "undefined") {
+      try {
+        if (new URL(item.url).origin === location.origin) return false;
+      } catch {
+        /* ignore invalid URL */
+      }
+    }
     if (isDismissed(item.fingerprint)) return false;
     if (activeFp === item.fingerprint && activeChip?.isConnected) return true;
     dismissChip(false);

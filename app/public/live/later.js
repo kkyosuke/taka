@@ -110,32 +110,78 @@ function showLater(open) {
   return open.filter(t => !delayed.has(todoQueueKey(t)));
 }
 
-function laterDialog(task, trigger) {
+const FLICK_OPEN_UP_PX = 20;
+
+function shouldOpenSkipFlick(dx, dy) {
+  return Boolean(-dy >= FLICK_OPEN_UP_PX && -dy > Math.abs(dx) * 1.1);
+}
+
+function anchorPopupBox(triggerRect, popupSize, viewport) {
+  const pad = 10;
+  const triggerCenterX = triggerRect.left + triggerRect.width / 2;
+  const alignRight = triggerCenterX > viewport.width / 2;
+  const rawLeft = alignRight ? triggerRect.right - popupSize.width : triggerRect.left;
+  const rawTop =
+    triggerRect.top >= popupSize.height + 16
+      ? triggerRect.top - popupSize.height - 10
+      : triggerRect.bottom + 10;
+  return {
+    left: Math.max(pad, Math.min(rawLeft, viewport.width - popupSize.width - pad)),
+    top: Math.max(pad, Math.min(rawTop, viewport.height - popupSize.height - pad)),
+    align: alignRight ? "right" : "left",
+  };
+}
+
+function pickFlickOptionIndex(rects, x, y, padX = 24) {
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (x >= r.left - padX && x <= r.right + padX && y >= r.top && y <= r.bottom) return i;
+  }
+  return -1;
+}
+
+if (typeof window !== "undefined") {
+  window.takaLaterFlick = {
+    FLICK_OPEN_UP_PX,
+    shouldOpenSkipFlick,
+    anchorPopupBox,
+    pickFlickOptionIndex,
+  };
+}
+
+function laterDialog(task, trigger, opts = {}) {
   const dialog = document.createElement("dialog");
   dialog.className = "hayate-panel later-popup";
   dialog.setAttribute("aria-label", "あとで確認");
+  if (opts.flick) dialog.dataset.laterFlick = "true";
   dialog.innerHTML = `<div class="hayate-top"><h2>あとで確認</h2><button aria-label="閉じる">×</button></div>
-    <p>返信待ちに戻す時刻（日本時間）</p>
+    <p>${opts.flick ? "指を滑らせて離すと確定（日本時間）" : "返信待ちに戻す時刻（日本時間）"}</p>
     <div class="hayate-choices"></div>`;
   dialog.querySelector("button").onclick = () => dialog.close();
   const now = Date.now();
   const day = Date.parse(new Date(now + 9 * 3600000).toISOString().slice(0,10) + "T00:00:00+09:00");
+  const options = [];
   for (const [label, until] of [["30分後", now + 1800000], ["お昼 12時", day + 12 * 3600000],
     ["今夜 20時", day + 20 * 3600000], ["明日 9時", day + 33 * 3600000]]) {
     if (until <= now) continue;
     const option = document.createElement("button");
+    option.type = "button";
     option.textContent = label;
     option.onclick = () => setLater(task, until, option, dialog);
     dialog.querySelector(".hayate-choices").append(option);
+    options.push({ option, until });
   }
   document.body.append(dialog);
   function position() {
     const rect = trigger.getBoundingClientRect();
-    const {offsetWidth:w, offsetHeight:h} = dialog;
-    const left = rect.left + (rect.width - w) / 2;
-    const top = rect.top >= h + 20 ? rect.top - h - 10 : rect.bottom + 10;
-    dialog.style.left = Math.max(10, Math.min(left, innerWidth - w - 10)) + "px";
-    dialog.style.top = Math.max(10, Math.min(top, innerHeight - h - 10)) + "px";
+    const box = anchorPopupBox(
+      rect,
+      { width: dialog.offsetWidth, height: dialog.offsetHeight },
+      { width: innerWidth, height: innerHeight },
+    );
+    dialog.dataset.laterAlign = box.align;
+    dialog.style.left = box.left + "px";
+    dialog.style.top = box.top + "px";
   }
   dialog.onclose = () => {
     window.removeEventListener("resize", position);
@@ -149,6 +195,7 @@ function laterDialog(task, trigger) {
   dialog.showModal();
   position();
   window.addEventListener("resize", position);
+  return { dialog, options };
 }
 
 function bindLater(cards, visible) {
@@ -163,36 +210,115 @@ function bindLater(cards, visible) {
     card.querySelector(".author")?.append(button);
     const skip = card.querySelector(".skip");
     if (!skip) continue;
-    skip.title = "長押しであとで確認";
-    let timer, held;
+    skip.title = "タップでスキップ・上フリックまたは長押しであとで確認";
+    skip.dataset.skipFlick = "true";
+    let timer, held, activeFlick = null, activePointerId = null, startX = 0, startY = 0;
+
+    function highlightFlick(x, y) {
+      if (!activeFlick || !activeFlick.dialog.open) return -1;
+      const rects = activeFlick.options.map((entry) => entry.option.getBoundingClientRect());
+      const idx = pickFlickOptionIndex(rects, x, y);
+      if (idx !== activeFlick.hotIndex) {
+        if (idx >= 0) window.takaPulse?.("skip");
+        activeFlick.hotIndex = idx;
+      }
+      activeFlick.options.forEach((entry, n) => {
+        entry.option.classList.toggle("is-flick-hot", n === idx);
+      });
+      return idx;
+    }
+
+    function detachWindow() {
+      window.removeEventListener("pointermove", onWindowMove, true);
+      window.removeEventListener("pointerup", onWindowUp, true);
+      window.removeEventListener("pointercancel", onWindowCancel, true);
+    }
+
+    function openAnchored(asFlick) {
+      clearTimeout(timer);
+      timer = null;
+      if (!skip.isConnected || skip.closest("[inert]")) return;
+      held = true;
+      window.takaPulse?.("hold");
+      const opened = laterDialog(task, skip, { flick: asFlick });
+      activeFlick = { ...opened, hotIndex: -1 };
+    }
+
+    function onWindowMove(move) {
+      if (move.pointerId !== activePointerId) return;
+      const dx = move.clientX - startX;
+      const dy = move.clientY - startY;
+      if (activeFlick) {
+        highlightFlick(move.clientX, move.clientY);
+        return;
+      }
+      if (shouldOpenSkipFlick(dx, dy)) {
+        openAnchored(true);
+        highlightFlick(move.clientX, move.clientY);
+        return;
+      }
+      const movingUpward = dy < 0 && -dy > Math.abs(dx) * 1.1;
+      if (move.pointerType === "touch" && !withinTodoHold(dx, dy) && !movingUpward) {
+        interrupt();
+      }
+    }
+
+    function onWindowUp(up) {
+      if (up.pointerId !== activePointerId) return;
+      const flick = activeFlick;
+      activeFlick = null;
+      activePointerId = null;
+      clear();
+      if (flick && flick.dialog.open) {
+        const rects = flick.options.map((entry) => entry.option.getBoundingClientRect());
+        const idx = pickFlickOptionIndex(rects, up.clientX, up.clientY);
+        flick.options.forEach((entry) => entry.option.classList.remove("is-flick-hot"));
+        if (idx >= 0) {
+          const picked = flick.options[idx];
+          void setLater(task, picked.until, picked.option, flick.dialog);
+        }
+      }
+    }
+
+    function onWindowCancel(ev) {
+      if (ev.pointerId !== activePointerId) return;
+      activeFlick = null;
+      activePointerId = null;
+      clear();
+    }
+
     const clear = () => {
       clearTimeout(timer);
+      timer = null;
       document.removeEventListener("pointerdown", interrupt, true);
-      skip.onpointermove = null;
+      detachWindow();
     };
-    function interrupt() {
+    function interrupt(ev) {
+      if (ev && ev.pointerId === activePointerId) return;
       held = true; // Also suppress the click from an interrupted touch.
+      activeFlick = null;
+      activePointerId = null;
       clear();
     }
     skip.onpointerdown = event => {
       if (event.button !== 0 || !event.isPrimary) return;
       held = false;
+      activeFlick = null;
       clear();
+      activePointerId = event.pointerId;
+      startX = event.clientX;
+      startY = event.clientY;
       if (event.pointerType === "touch") {
         document.addEventListener("pointerdown", interrupt, true);
-        skip.onpointermove = move => {
-          if (!withinTodoHold(move.clientX - event.clientX, move.clientY - event.clientY)) interrupt();
-        };
       }
+      window.addEventListener("pointermove", onWindowMove, true);
+      window.addEventListener("pointerup", onWindowUp, true);
+      window.addEventListener("pointercancel", onWindowCancel, true);
       timer = setTimeout(() => {
-        clear();
-        if (!skip.isConnected || skip.closest("[inert]")) return;
-        held = true;
-        window.takaPulse?.("hold");
-        laterDialog(task, skip);
+        if (activePointerId !== event.pointerId) return;
+        openAnchored(false);
       }, 500);
     };
-    skip.onpointerleave = skip.onpointercancel = skip.onpointerup = clear;
     skip.oncontextmenu = event => event.preventDefault();
     skip.addEventListener("click", event => {
       if (held) { held = false; event.stopImmediatePropagation(); }

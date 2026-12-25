@@ -2,7 +2,7 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion, homeIcon, landscape, textSize} = form.elements;
+  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness} = form.elements;
   const weather = form.elements.sky;
   const typePreview = form.querySelector(".text-size-preview");
   // Keep existing string IDs in saved settings; the native range uses numbered stops.
@@ -19,11 +19,11 @@
   const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
   const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id,
-    homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size};
+    homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size, handedness:"right"};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    for (const select of [theme, region, weather, landscape]) {
+    for (const select of [theme, region, weather, landscape, handedness]) {
       if (Array.from(select.options).some(o => o.value === saved?.[select.name]))
         preferences[select.name] = saved[select.name];
     }
@@ -139,6 +139,7 @@
     textSize.value = textById.get(preferences.textSize).value;
     companion.value = preferences.companion;
     landscape.value = preferences.landscape;
+    handedness.value = preferences.handedness;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
@@ -159,7 +160,7 @@
     preferences = {
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
       companion:character.normalize(companion.value), homeIcon:homeIcon.checked,
-      landscape:landscape.value, textSize:pickText().dataset.size,
+      landscape:landscape.value, textSize:pickText().dataset.size, handedness:handedness.value,
     };
     character.choose(preferences.companion, preferences.landscape);
     try {
@@ -168,6 +169,7 @@
     }
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     setTextScale(document.body, preferences.textSize);
+    document.body.dataset.handedness = preferences.handedness;
     refresh();
     window.takaSettings.back();
   };
@@ -178,5 +180,6 @@
   setInterval(checkForecast, 60_000);
   document.addEventListener("visibilitychange", checkForecast);
   setTextScale(document.body, preferences.textSize);
+  document.body.dataset.handedness = preferences.handedness;
   refresh();
 })();
