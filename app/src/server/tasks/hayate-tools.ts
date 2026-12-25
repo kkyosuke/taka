@@ -9,10 +9,23 @@ import { taskEvent } from "../db/schema/task.ts";
 import { dayStart, jstDate } from "../schedules/clock.ts";
 import { filterGuidance, guidance, instructions } from "./hayate-prompt.ts";
 import type { Actor } from "./identity.ts";
+import type { ProjectAccessRole } from "../../shared/sharing.ts";
 import { githubLinked } from "../integrations/github.ts";
 import { githubReviews, type GithubSource } from "./github-reviews.ts";
 import { TaskError } from "./validation.ts";
-import { listTasks, searchHistory } from "./service.ts";
+import {
+  hydrateListedTasks,
+  listTasks,
+  listTasksQuery,
+  maskSharedRows,
+  searchHistory,
+} from "./service.ts";
+
+export type SharedHayateProject = Readonly<{
+  boardId: string;
+  projectId: string;
+  role: ProjectAccessRole;
+}>;
 
 const line = (limit: number) => z.string().trim().min(1).max(limit).refine(v => !/\p{Cc}/u.test(v));
 const number = z.int().min(1).describe("タスクの #番号");
@@ -131,11 +144,6 @@ function parse<K extends Name>(key: K, args: unknown) {
   return schemas[key].safeParse(args).data as z.infer<(typeof schemas)[K]> | undefined;
 }
 const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
-const agent = (t: Item) => (t.assignedToOwner ? "自分" : t.agentName ?? t.assignedAgentName);
-const publicItem = (t: Item) => ({
-  number: t.number, title: t.title, status: t.status, project: t.projectName,
-  agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
-});
 const pageSize = 25;
 
 // Simple lookups can answer from the verified result without a second model call.
@@ -155,10 +163,26 @@ function lookupMessage(f: Filter, total: number, scoped: boolean) {
 // complete ordered (task, event revision) vector is unchanged. No input, task
 // bodies, IDs or provider responses are retained by the worker between turns.
 const historyHits = new Map<string, { expires: number; positions: number[] }>();
-async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: string, session: string | undefined, projectId?: string) {
-  if (!session || rows.length > 4096) return new Set(await searchHistory(db, actor, { q }, projectId));
+async function matchingEvents(
+  db: TaskDatabase,
+  actor: Actor,
+  rows: Item[],
+  q: string,
+  session: string | undefined,
+  projectId?: string,
+  sharedProject?: SharedHayateProject,
+) {
+  const ownOnly = !sharedProject;
+  if (!session || rows.length > 4096) {
+    return new Set(await searchHistory(db, actor, { q }, projectId, ownOnly));
+  }
   const key = createHash("sha256").update(JSON.stringify([
-    actor.userId, actor.boardId, session, q, rows.map(t => [t.id,t.version,t.latestEventId]),
+    actor.userId,
+    sharedProject?.boardId ?? actor.boardId,
+    projectId ?? "",
+    session,
+    q,
+    rows.map(t => [t.id, t.version, t.latestEventId]),
   ])).digest("hex");
   const now = Date.now();
   for (const [id, entry] of historyHits) {
@@ -167,7 +191,7 @@ async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: s
   }
   const cached = historyHits.get(key);
   if (cached) return new Set(cached.positions.map(i => rows[i].id));
-  const matched = new Set(await searchHistory(db, actor, { q }, projectId));
+  const matched = new Set(await searchHistory(db, actor, { q }, projectId, ownOnly));
   const positions = rows.flatMap((t,i) => matched.has(t.id) ? [i] : []);
   if (historyHits.size >= 64) historyHits.delete(historyHits.keys().next().value!);
   historyHits.set(key, { expires: Date.now() + 60_000, positions });
@@ -176,11 +200,46 @@ async function matchingEvents(db: TaskDatabase, actor: Actor, rows: Item[], q: s
 
 // One actor, one request, one board snapshot. Never reuse a mutable board on
 // the next message, even if the model generates exactly the same arguments.
-export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: string, projectId?: string, github?: GithubSource) {
+export function boardTools(
+  db: TaskDatabase,
+  actor: Actor,
+  now: Date,
+  session?: string,
+  projectId?: string,
+  github?: GithubSource,
+  sharedProject?: SharedHayateProject,
+) {
   const today = jstDate(now);
-  let snapshot: ReturnType<typeof listTasks> | undefined;
+  const agent = (t: Item) =>
+    t.assignedToOwner ? (sharedProject ? "所有者" : "自分") : (t.agentName ?? t.assignedAgentName);
+  const publicItem = (t: Item) => ({
+    number: t.number, title: t.title, status: t.status, project: t.projectName,
+    agent: agent(t), priority: t.priority, dueOn: t.dueOn, updatedAt: t.updatedAt,
+  });
+  let snapshot: Promise<Item[]> | undefined;
   const scope = new URLSearchParams(projectId ? { projectId } : undefined);
-  const tasks = () => snapshot ??= listTasks(db, actor, scope, undefined, true);
+  const tasks = () =>
+    (snapshot ??= sharedProject
+      ? listTasksQuery(
+          db,
+          { ...actor, boardId: sharedProject.boardId },
+          new URLSearchParams(),
+          undefined,
+          true,
+          false,
+          now,
+          { boardIds: [sharedProject.boardId], projectIds: [sharedProject.projectId] },
+        ).then((raw) =>
+          hydrateListedTasks(
+            maskSharedRows(raw),
+            actor,
+            now,
+            new Map([[sharedProject.projectId, sharedProject.role]]),
+          ),
+        )
+      : listTasksQuery(db, actor, scope, undefined, true, false, now).then((raw) =>
+          hydrateListedTasks(raw, actor, now),
+        ));
   const histories = new Map<string, Set<string>>();
   const details = new Map<number, Awaited<ReturnType<typeof readDetail>>>();
 
@@ -199,7 +258,9 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
     const group = f.group as keyof ReturnType<typeof hayateGroups> | undefined;
     const rows = group ? hayateGroups({tasks: all, today})[group] : all;
     const q = f.keyword && normalize(f.keyword);
-    if (q && !histories.has(q)) histories.set(q, await matchingEvents(db, actor, all, q, session, projectId));
+    if (q && !histories.has(q)) {
+      histories.set(q, await matchingEvents(db, actor, all, q, session, projectId, sharedProject));
+    }
     return rows.filter(t => {
       if (f.number && f.number !== t.number) return false;
       if (f.status && f.status !== t.status || f.priority && f.priority !== t.priority) return false;
@@ -221,7 +282,7 @@ export function boardTools(db: TaskDatabase, actor: Actor, now: Date, session?: 
     const { name, args = {} } = call;
     if (name === "list_github_reviews") {
       const params = parse(name, args);
-      if (!params || !github || !actor.userId) return;
+      if (!params || !github || !actor.userId || sharedProject) return;
       // Return a terminal card to the browser, never a functionResponse to Gemini.
       if (params.position) {
         if (!await githubLinked(db, actor.userId, github.config)) return;

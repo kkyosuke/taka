@@ -467,7 +467,13 @@ window.takaBoard = (() => {
     nextOwnerTodoAt = Infinity;
     const ownerTodos = [];
     for (const row of rows) {
-      if (row.raw.sharedProject || !row.raw.assignedToOwner || row.raw.status !== "pending" || row.raw.blockedBy.length) continue;
+      if (
+        row.raw.sharedProject ||
+        !row.raw.assignedToOwner ||
+        row.raw.status !== "pending" ||
+        row.raw.blockedBy.length ||
+        (row.raw.projectId && projectById.get(row.raw.projectId)?.preferences?.showInTodo === false)
+      ) continue;
       const scheduledMs = row.raw.scheduledAt ? Date.parse(row.raw.scheduledAt) : NaN;
       if (Number.isFinite(scheduledMs) && scheduledMs > dueNow) {
         if (scheduledMs < nextOwnerTodoAt) nextOwnerTodoAt = scheduledMs;
@@ -494,7 +500,7 @@ window.takaBoard = (() => {
           r.k === 2 &&
           r.raw.latestKind === "question" &&
           r.raw.canReply !== false &&
-          (!r.raw.sharedProject || projectById.get(r.raw.projectId)?.preferences?.showInTodo !== false),
+          (!r.raw.projectId || projectById.get(r.raw.projectId)?.preferences?.showInTodo !== false),
         ),
         ...ownerTodos,
       ],

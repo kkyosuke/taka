@@ -3,15 +3,17 @@ import { SignJWT, importJWK } from "jose";
 import type { TaskDatabase } from "../db/queries.ts";
 import { pushSubscription as sub, schedulePush, userRestriction } from "../db/schema/operations.ts";
 import { board } from "../db/schema/board.ts";
-import { taskEvent, taskState } from "../db/schema/task.ts";
+import { memberPushDelivery } from "../db/schema/sharing.ts";
+import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { accepted } from "../legal.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, value, TaskError, type Input } from "../tasks/validation.ts";
 import { claimSchedulePush, pendingSchedulePush, pushTtlSeconds } from "./schedule-push.ts";
-import { channelEnabled } from "./preferences.ts";
+import { channelEnabled, projectChannelEnabled } from "./preferences.ts";
 import { eventPush } from "../db/schema/event-push.ts";
 import { claimEventPush, pendingEventPush } from "./event-push.ts";
+import { claimMemberPush, pendingMemberPush } from "./member-push.ts";
 
 export type PushFailureCode = "PUSH_ENDPOINT_UNSUPPORTED" | "PUSH_DEVICE_LIMIT" |
   "PUSH_DEVICE_IN_USE" | "PUSH_SAVE_UNAVAILABLE";
@@ -211,6 +213,7 @@ export async function deliverPush(
     deliverQuestions(batch),
     deliverNotices(batch, schedulePush, pendingSchedulePush, claimSchedulePush),
     deliverNotices(batch, eventPush, pendingEventPush, claimEventPush),
+    deliverNotices(batch, memberPushDelivery, pendingMemberPush, claimMemberPush),
   ]);
   for (const result of results) if (result.status === "rejected") throw result.reason;
   return counts;
@@ -239,16 +242,19 @@ async function deliverQuestions({ db, now, credentials, jwtCache, origin, send, 
       .select({ id: board.id })
       .from(board)
       .innerJoin(taskState, eq(taskState.boardId, board.id))
+      .innerJoin(task, eq(task.id, taskState.taskId))
       .innerJoin(taskEvent, eq(taskEvent.id, taskState.latestEventId))
       .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
       .where(
         and(
           eq(board.ownerId, job.userId),
           isNull(userRestriction.userId),
+          isNull(task.cancelledAt),
           eq(taskState.latestEventId, job.eventId),
           eq(taskState.status, "waiting_for_input"),
           eq(taskState.latestKind, "question"),
           channelEnabled(db, job.userId, "push", "question", taskEvent.occurredAt),
+          projectChannelEnabled(db, job.userId, task.projectId, "push", taskEvent.occurredAt),
         ),
       );
     const due = and(own, lte(sub.nextAt, now));
@@ -281,7 +287,7 @@ async function deliverQuestions({ db, now, credentials, jwtCache, origin, send, 
 
 async function deliverNotices<T extends { job: { endpoint: string; attempts: number }; userId: string }>(
   { db, now, credentials, jwtCache, origin, send, counts }: PushBatch,
-  queue: typeof schedulePush | typeof eventPush,
+  queue: typeof schedulePush | typeof eventPush | typeof memberPushDelivery,
   pending: (db: TaskDatabase, now: number) => Promise<T[]>,
   claim: (db: TaskDatabase, notice: T, now: number) => Promise<SQL | undefined>,
 ) {

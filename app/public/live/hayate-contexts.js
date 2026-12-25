@@ -54,7 +54,9 @@ function hayateContextSummaryLine(item) {
 }
 
 function hayateContextFromTask(task) {
-  const assignee = task.assignedToOwner ? "自分" : (task.agentName || task.assignedAgentName || "担当未定");
+  const assignee = task.assignedToOwner
+    ? (task.sharedProject ? "所有者" : "自分")
+    : (task.agentName || task.assignedAgentName || "担当未定");
   return {
     kind: "task",
     taskId: task.id,
@@ -375,7 +377,11 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
     body.append(ruleCard);
 
     let inheritedCard;
-    if (target.projectId && meta?.projectSupported !== false) {
+    const isSharedProjectTarget = Boolean(
+      target.projectId &&
+      liveBoard.overview()?.projects?.find((p) => p.id === target.projectId)?.shared,
+    );
+    if (target.projectId && meta?.projectSupported !== false && !isSharedProjectTarget) {
       inheritedCard = document.createElement("div");
       inheritedCard.className = "hayate-ctx-card";
       const inhLabel = document.createElement("h3");
@@ -454,7 +460,12 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       status.textContent = "項目を選ぶと、そのタイミングの指示全文を確認できます。";
       const byHook = new Map(summary.hooks.map(row => [row.hook, row]));
       const isProject = Boolean(target.projectId);
+      const isShared = Boolean(
+        target.projectId &&
+        liveBoard.overview()?.projects?.find((p) => p.id === target.projectId)?.shared,
+      );
       for (const meta of hooks) {
+        if (isShared && !meta.projectSupported) continue;
         const row = byHook.get(meta.id) || { board_configured: false, project_configured: false, project_supported: meta.projectSupported };
         const stateText = isProject && !row.project_supported
           ? (row.board_configured ? "全体のみ" : "未設定")
@@ -546,7 +557,9 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
       if (boardId && liveBoard.boardId() && liveBoard.boardId() !== boardId) return;
       heading.textContent = detail.title;
       pillLabel.textContent = statusLabels?.[detail.status] || initialStatus;
-      const assignee = detail.assignedToOwner ? "自分" : (detail.agentName || detail.assignedAgentName || "担当未定");
+      const assignee = detail.assignedToOwner
+        ? (detail.sharedProject ? "所有者" : "自分")
+        : (detail.agentName || detail.assignedAgentName || "担当未定");
       fillMeta({
         projectName: detail.projectName || "",
         assigneeName: assignee,
@@ -585,7 +598,9 @@ function openHayateContextModal(hostDialog, item, { boardId, originEl, onNavigat
           const head = document.createElement("div");
           head.className = "hayate-ctx-event-head";
           const label = document.createElement("strong");
-          label.textContent = ev.kind === "reply" ? "あなた（返信）" : (eventLabels?.[ev.kind] || ev.kind);
+          label.textContent = ev.kind === "reply"
+            ? (ev.actedByName ? ev.actedByName + "（返信）" : "あなた（返信）")
+            : (eventLabels?.[ev.kind] || ev.kind);
           const time = document.createElement("time");
           time.textContent = formatTime(ev.occurredAt);
           head.append(label, time);
@@ -777,6 +792,10 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     const hooks = window.instructionHooks || [];
     const projId = getProjectId?.() || "";
     const projName = projId ? (getProjectName?.() || "プロジェクト") : "ボード全体";
+    const isSharedProj = Boolean(
+      projId && liveBoard.overview()?.projects?.find((p) => p.id === projId)?.shared,
+    );
+    const availableHooks = isSharedProj ? hooks.filter((meta) => meta.projectSupported) : hooks;
     const entries = [
       {
         kind: "instruction_overview",
@@ -784,7 +803,7 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
         label: "AIへの指示（全体）",
         scopeName: projName,
       },
-      ...hooks.map(meta => ({
+      ...availableHooks.map(meta => ({
         kind: "instruction",
         hook: meta.id,
         label: meta.label,

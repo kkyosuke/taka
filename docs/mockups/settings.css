@@ -649,7 +649,7 @@ body[data-authenticated] .identity::after {
 #email-group .channel-symbol {
   color: #057965;
 }
-:is(.s-line, .channel-group, .channel-table) input[role="switch"],
+:is(.s-line, .channel-group, .channel-table, .project-pref-controls) input[role="switch"],
 .device-switch {
   appearance: none;
   margin: 0;
@@ -662,7 +662,7 @@ body[data-authenticated] .identity::after {
   flex: none;
   border: 0;
 }
-:is(.s-line, .channel-group, .channel-table) input[role="switch"]::before,
+:is(.s-line, .channel-group, .channel-table, .project-pref-controls) input[role="switch"]::before,
 .device-switch::before {
   content: "";
   display: block;
@@ -672,24 +672,118 @@ body[data-authenticated] .identity::after {
   border-radius: 50%;
   box-shadow: 0 1px 3px #10264c2e;
 }
-:is(.s-line, .channel-group, .channel-table) input[role="switch"]:checked,
+:is(.s-line, .channel-group, .channel-table, .project-pref-controls) input[role="switch"]:checked,
 [aria-checked=true] .device-switch {
   background: var(--switch-on, #1457d4);
 }
-:is(.s-line, .channel-group, .channel-table) input[role="switch"]:checked::before,
+:is(.s-line, .channel-group, .channel-table, .project-pref-controls) input[role="switch"]:checked::before,
 [aria-checked=true] .device-switch::before {
   transform: translateX(19px);
 }
 .channel-master:disabled,
-#channel-preferences input:disabled {
+#channel-preferences input:disabled,
+.project-pref-controls input:disabled {
   cursor: default;
 }
 .channel-master:disabled .device-switch,
-.channel-table input:disabled {
+.channel-table input:disabled,
+.project-pref-controls input:disabled {
   opacity: .48;
 }
+.project-prefs-section {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.project-prefs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.project-pref-card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.project-pref-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.project-pref-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--accent, var(--blue));
+  flex: none;
+}
+.project-pref-title {
+  min-width: 0;
+  flex: 1;
+}
+.project-pref-title strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.project-pref-title small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-pref-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.project-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+.project-pref-row + .project-pref-row {
+  border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+.project-pref-row[data-disabled="true"] {
+  cursor: default;
+}
+.project-pref-row span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.project-pref-row small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+#project-pref-status {
+  margin: 10px 0 0;
+  min-height: 1.75em;
+}
+#project-pref-status[data-failed] {
+  color: var(--danger, #b43528);
+  font-weight: 600;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .channel-group input[role=switch]::before, .device-switch::before {
+  .channel-group input[role=switch]::before,
+  .project-pref-controls input[role=switch]::before,
+  .device-switch::before {
     transition: transform 140ms ease-out;
   }
 }

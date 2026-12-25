@@ -310,10 +310,14 @@ export function projectAccessExistsSql(
   userId: string,
   boardId: string,
   projectId: string,
-  level: "edit" | "manage",
+  level: "read" | "edit" | "manage",
 ): SQL {
   const roleCheck =
-    level === "manage" ? sql`pm.role = 'admin'` : sql`pm.role IN ('admin', 'editor')`;
+    level === "manage"
+      ? sql`AND pm.role = 'admin'`
+      : level === "edit"
+        ? sql`AND pm.role IN ('admin', 'editor')`
+        : sql``;
   return sql`EXISTS (
     SELECT 1 FROM project p
     JOIN board b ON b.id = p.board_id
@@ -329,7 +333,7 @@ export function projectAccessExistsSql(
           WHERE pm.project_id = p.id
             AND pm.board_id = p.board_id
             AND pm.user_id = ${userId}
-            AND ${roleCheck}
+            ${roleCheck}
         )
       )
   )`;

@@ -193,7 +193,7 @@ async function openTask(row, origin) {
       ((active?.matches(workToggle) && active.matches(":focus-visible")) || (active === document.body && restoreWorkToggleFor === row.id));
     if (restoreWorkToggleFor === row.id) restoreWorkToggleFor = undefined;
     const companionName = window.takaCompanion?.current?.name || "ハヤテ";
-    const consultAction = !task.sharedProject && typeof openHayate === "function"
+    const consultAction = typeof openHayate === "function"
       ? `<button type="button" class="w-consult" data-task-consult aria-haspopup="dialog" aria-label="${escapeHtml(companionName)}にこのタスクを相談" title="${escapeHtml(companionName)}に相談">${icon("M20 11a8 8 0 0 1-8 8H5l1-3a8 8 0 1 1 14-5Z")}<span><span class="w-consult-prefix">${escapeHtml(companionName)}に</span>相談</span></button>`
       : "";
     const loadedBack = `<div class="w-context">
@@ -247,7 +247,7 @@ async function openTask(row, origin) {
         const sourceRect = (dialog.querySelector("#w-title") || taskConsult).getBoundingClientRect();
         openHayate(null, {
           projectId: task.projectId || "",
-          lockProject: false,
+          lockProject: Boolean(task.sharedProject),
           contexts: [hayateContextFromTask({ ...task, number: row.number })],
           sourceRect,
         });

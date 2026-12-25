@@ -7,7 +7,7 @@ import { accepted } from "../legal.ts";
 import { DAY, HOUR } from "../schedules/clock.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { fields, forbidden, value, type Input } from "../tasks/validation.ts";
-import { channelEnabled } from "./preferences.ts";
+import { channelEnabled, projectChannelEnabled } from "./preferences.ts";
 
 export const pushTtlSeconds = 900;
 
@@ -23,6 +23,7 @@ export function overdueOccurrences(db: TaskDatabase, now: number, taskId?: strin
     taskId: task.id, scheduledAt: task.scheduledAt,
     dueAt: sql<number>`${task.scheduledAt} + ${HOUR}`.as("remind_at"),
     boardId: task.boardId, userId: board.ownerId,
+    projectId: task.projectId,
     assignedToOwner: task.assignedToOwner,
   })
     .from(task)
@@ -48,6 +49,7 @@ function occurrences(db: TaskDatabase, now: number, taskId?: string) {
     .where(and(
       lte(sub.registeredAt, slot.dueAt),
       channelEnabled(db, slot.userId, "push", "schedule_overdue", slot.dueAt),
+      projectChannelEnabled(db, slot.userId, slot.projectId, "push", slot.dueAt),
     )).as("unclaimed");
 }
 

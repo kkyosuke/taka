@@ -8,6 +8,7 @@ import { accepted } from "../legal.ts";
 import { DAY } from "../schedules/clock.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { fields, forbidden, value, type Input } from "../tasks/validation.ts";
+import { projectChannelEnabled } from "./preferences.ts";
 import { pushTtlSeconds } from "./schedule-push.ts";
 
 // Use the same view as the enqueue triggers to recheck the device, account,
@@ -22,10 +23,15 @@ function eligible(db: TaskDatabase, scope: SQL | undefined) {
     .leftJoin(task, eq(task.id, taskEvent.taskId))
     .leftJoin(announcement, eq(announcement.id, queue.announcementId))
     .where(and(scope, or(
-      and(eq(task.boardId, board.id), isNull(task.cancelledAt), or(
-        and(eq(queue.topic, "completion"), eq(taskEvent.kind, "complete")),
-        and(eq(queue.topic, "schedule_start"), eq(taskEvent.kind, "claim"), isNotNull(task.scheduleId)),
-      )),
+      and(
+        eq(task.boardId, board.id),
+        isNull(task.cancelledAt),
+        projectChannelEnabled(db, queue.userId, task.projectId, "push", queue.dueAt),
+        or(
+          and(eq(queue.topic, "completion"), eq(taskEvent.kind, "complete")),
+          and(eq(queue.topic, "schedule_start"), eq(taskEvent.kind, "claim"), isNotNull(task.scheduleId)),
+        ),
+      ),
       and(eq(queue.topic, "announcement"), isNull(announcement.endedAt),
         sql`${announcement.publishedAt} = ${queue.dueAt}`),
     )));

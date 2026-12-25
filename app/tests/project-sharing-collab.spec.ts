@@ -544,7 +544,7 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     expect((await savedPlan).status()).toBe(200);
     await expect(planDialog).toBeHidden();
     await pageB.reload();
-    await expect(pageB.getByText("共有プロジェクト週次レビュー")).toBeVisible();
+    await expect(pageB.getByRole("link", { name: /共有プロジェクト週次レビュー/ })).toBeVisible();
 
     // 6. Admin C edits shared project settings (defaultAgent uses Owner A's agents, delete hidden)
     await pageC.goto("/app#projects");
@@ -583,9 +583,10 @@ test("共有プロジェクトで編集者がTodo返信・タスク作成・担�
     await pageC.setViewportSize({ width: 1280, height: 800 });
     await pageC.goto("/app#instructions");
     await chooseOption(pageC.locator("#board-instructions").getByRole("combobox", { name: "適用先" }), sharedProj.id);
-    await expect(pageC.locator("#board-instructions [data-consult-overview]")).toBeHidden();
+    await expect(pageC.locator("#board-instructions [data-consult-overview]")).toBeVisible();
+    await expect(pageC.locator("#board-instructions [data-learning-panel]")).toBeHidden();
     await pageC.locator('#board-instructions button[data-hook="on_claim"]').click();
-    await expect(pageC.locator("#board-instructions [data-consult]")).toBeHidden();
+    await expect(pageC.locator("#board-instructions [data-consult]")).toBeVisible();
   } finally {
     await ctxA.close();
     await ctxB.close();

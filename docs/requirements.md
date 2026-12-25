@@ -668,6 +668,13 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - 共有プロジェクトの管理者（`admin`）は、参加中の共有プロジェクトの設定（名称・色・アイコン・既定担当 AI・詳細）、プロジェクト単位の AI への指示（`get_instructions` の `can_update: true`・単体／一括更新）、およびプロジェクト単位の自動学習提案の閲覧・承認・却下・取り消し・既読管理を行える（ボード全体の AI 指示・学習モード設定・プロジェクト削除／アーカイブは所有者限定）。
 - 閲覧者（`viewer`）は引き続きすべての更新・返信・スヌーズ・既読・提案判断操作が 403 で拒否され、Todo デッキや編集ボタンも表示されない。
 
+### プロジェクト共有（Step 3: プロジェクト別通知・Todo 設定＋マルチ配信＋ハヤテ共有対応）
+
+- プロジェクト所有者および参加中の共有メンバーは、`PATCH /api/tasks/projects/:id/preferences` によりプロジェクトごとに「Todo に表示（`showInTodo`）」「メール通知（`emailEnabled`）」「プッシュ通知（`pushEnabled`）」を切り替えられる。設定は「通知設定（`#notifications`）」のプロジェクト別セクションおよび「プロジェクト管理（`#projects`）」の共有ダイアログから操作でき、ネイティブ `<select>` は増やさない。
+- 閲覧者（`viewer`）は `showInTodo: true` を設定できず（403 拒否・UI でも無効化表示）、編集者以上から閲覧者へ降格した場合も DB 上で `showInTodo` を即時オフにする。所有者・共有メンバーとも `showInTodo: false` にしたプロジェクトの質問カード・自分担当タスク・提案・Todo お知らせは Todo デッキおよび `pendingTodoBadgeCount` から除外する。
+- メール通知（`deliverPending`）および Web Push 通知（`deliverPush` / `POST /api/tasks/push/notice`）は、所有者のプロジェクト別オン／オフ（`projectChannelEnabled`）を尊重しつつ、共有プロジェクトの非所有者メンバーにも `member_notification_delivery` / `member_push_delivery` を通じて配信する。対象トピックは `question`（編集者・管理者限定、閲覧者除外、Push は `user_task_snooze` を尊重）、`completion`、`schedule_start`、`schedule_overdue`（所有者担当タスクを除く）とし、参加時刻（`joined_at`）以前のイベントは遡及配信せず、個人の全体通知設定・確認済みメール・規約同意・アーカイブ・利用停止・退出／削除を配信直前および通知取得時に再検証する。
+- ハヤテ相談（`POST /api/tasks/ask`・タスク詳細の「ハヤテに相談」・AI への指示画面の「ハヤテに相談」）は参加中の共有プロジェクトでも利用でき、AI 利用枠は質問者本人のボード（`actor.boardId`）に計上する。共有プロジェクト選択時は対象プロジェクト内のタスク・履歴のみを検索・参照し（所有ボードの他プロジェクトや未分類タスク、所有者のボード全体ルールは一切露出しない）、`list_github_reviews` を無効化する。さらに閲覧者（`viewer`）は `propose_task` を利用不可とし、編集者・管理者のみ確認カードからのタスク提案・作成を行える。
+
 ### ホーム画面アイコンの件数バッジ（Badging API）
 
 - 認証済みボード（`/app`）で Todo の未対応件数（スヌーズ中でない未回答の質問、先行条件完了かつ予定時刻到来済みの自分担当タスク、保留中の提案・次の依頼案の合計：`#badge` と同値）が確定・更新されたとき、Badging API 対応端末では `navigator.setAppBadge(count)` でホーム画面アイコンのバッジ件数を同期し、0 件になったときおよびログアウト時（ボード・アカウント設定・規約同意画面を含む）には `navigator.clearAppBadge()` で解除する。

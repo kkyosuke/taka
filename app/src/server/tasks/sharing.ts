@@ -23,7 +23,7 @@ import {
 } from "../db/schema/sharing.ts";
 import type { Mail } from "../notifications/delivery.ts";
 import { DAY } from "../schedules/clock.ts";
-import { projectManageGuardSql, resolveProjectAccess } from "./access.ts";
+import { projectAccessExistsSql, projectManageGuardSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   bad,
@@ -875,6 +875,8 @@ export async function acceptInviteToken(
               emailEnabled: sql<boolean>`1`.as("email_enabled"),
               pushEnabled: sql<boolean>`1`.as("push_enabled"),
               updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+              emailUpdatedAt: sql<number>`0`.as("email_updated_at"),
+              pushUpdatedAt: sql<number>`0`.as("push_updated_at"),
             })
             .from(projectMember)
             .where(
@@ -1008,6 +1010,8 @@ export async function acceptInviteToken(
             emailEnabled: sql<boolean>`1`.as("email_enabled"),
             pushEnabled: sql<boolean>`1`.as("push_enabled"),
             updatedAt: sql<Date>`${now.getTime()}`.as("updated_at"),
+            emailUpdatedAt: sql<number>`0`.as("email_updated_at"),
+            pushUpdatedAt: sql<number>`0`.as("push_updated_at"),
           })
           .from(projectMember)
           .where(
@@ -1181,4 +1185,150 @@ export async function leaveProject(
 
   if (!left) missing();
   return { left: true };
+}
+
+export async function updateProjectPreferences(
+  db: TaskDatabase,
+  actor: Actor,
+  projectId: string,
+  input: Input,
+  now = new Date(),
+) {
+  if (!actor.userId) forbidden();
+  fields(input, "showInTodo", "emailEnabled", "pushEnabled");
+  const hasShowInTodo = input.showInTodo !== undefined;
+  const hasEmailEnabled = input.emailEnabled !== undefined;
+  const hasPushEnabled = input.pushEnabled !== undefined;
+  if (!hasShowInTodo && !hasEmailEnabled && !hasPushEnabled) bad();
+  if (
+    (hasShowInTodo && typeof input.showInTodo !== "boolean") ||
+    (hasEmailEnabled && typeof input.emailEnabled !== "boolean") ||
+    (hasPushEnabled && typeof input.pushEnabled !== "boolean")
+  ) {
+    bad();
+  }
+
+  const access = await resolveProjectAccess(db, actor, projectId);
+  if (!access) missing();
+  if (access.role === "viewer" && input.showInTodo === true) {
+    throw new TaskError(403, "閲覧者は Todo 表示を有効にできません。");
+  }
+
+  const [existing] = await db
+    .select({
+      showInTodo: projectMemberPreference.showInTodo,
+      emailEnabled: projectMemberPreference.emailEnabled,
+      pushEnabled: projectMemberPreference.pushEnabled,
+    })
+    .from(projectMemberPreference)
+    .where(
+      and(
+        eq(projectMemberPreference.projectId, access.projectId),
+        eq(projectMemberPreference.userId, actor.userId),
+      ),
+    )
+    .limit(1);
+
+  const desiredShowInTodo =
+    access.role === "viewer"
+      ? false
+      : hasShowInTodo
+        ? (input.showInTodo as boolean)
+        : (existing?.showInTodo ?? true);
+  const desiredEmailEnabled = hasEmailEnabled
+    ? (input.emailEnabled as boolean)
+    : (existing?.emailEnabled ?? true);
+  const desiredPushEnabled = hasPushEnabled
+    ? (input.pushEnabled as boolean)
+    : (existing?.pushEnabled ?? true);
+
+  const requiredLevel = input.showInTodo === true ? "edit" : "read";
+  const accessGuard = projectAccessExistsSql(
+    actor.userId,
+    access.boardId,
+    access.projectId,
+    requiredLevel,
+  );
+  const editGuard = projectAccessExistsSql(
+    actor.userId,
+    access.boardId,
+    access.projectId,
+    "edit",
+  );
+  const effectiveShowInTodo = sql<boolean>`CASE WHEN ${editGuard} THEN ${Number(desiredShowInTodo)} ELSE 0 END`;
+
+  const nowMs = now.getTime();
+  const initialEmailUpdatedAt = desiredEmailEnabled ? 0 : nowMs;
+  const initialPushUpdatedAt = desiredPushEnabled ? 0 : nowMs;
+  const nextEmailUpdatedAt = sql<number>`CASE WHEN ${projectMemberPreference.emailEnabled} != ${Number(desiredEmailEnabled)} THEN ${nowMs} ELSE ${projectMemberPreference.emailUpdatedAt} END`;
+  const nextPushUpdatedAt = sql<number>`CASE WHEN ${projectMemberPreference.pushEnabled} != ${Number(desiredPushEnabled)} THEN ${nowMs} ELSE ${projectMemberPreference.pushUpdatedAt} END`;
+
+  const [, [saved]] = await db.batch([
+    db
+      .insert(projectMemberPreference)
+      .select(
+        db
+          .select({
+            projectId: project.id,
+            boardId: project.boardId,
+            userId: sql<string>`${actor.userId}`.as("user_id"),
+            showInTodo: effectiveShowInTodo.as("show_in_todo"),
+            emailEnabled: sql<boolean>`${Number(desiredEmailEnabled)}`.as("email_enabled"),
+            pushEnabled: sql<boolean>`${Number(desiredPushEnabled)}`.as("push_enabled"),
+            updatedAt: sql<Date>`${nowMs}`.as("updated_at"),
+            emailUpdatedAt: sql<number>`${initialEmailUpdatedAt}`.as("email_updated_at"),
+            pushUpdatedAt: sql<number>`${initialPushUpdatedAt}`.as("push_updated_at"),
+          })
+          .from(project)
+          .where(
+            and(
+              eq(project.id, access.projectId),
+              eq(project.boardId, access.boardId),
+              accessGuard,
+            ),
+          ),
+      )
+      .onConflictDoNothing(),
+    db
+      .update(projectMemberPreference)
+      .set({
+        showInTodo: effectiveShowInTodo,
+        emailEnabled: desiredEmailEnabled,
+        pushEnabled: desiredPushEnabled,
+        updatedAt: now,
+        emailUpdatedAt: nextEmailUpdatedAt,
+        pushUpdatedAt: nextPushUpdatedAt,
+      })
+      .where(
+        and(
+          eq(projectMemberPreference.projectId, access.projectId),
+          eq(projectMemberPreference.userId, actor.userId),
+          accessGuard,
+        ),
+      )
+      .returning({
+        showInTodo: projectMemberPreference.showInTodo,
+        emailEnabled: projectMemberPreference.emailEnabled,
+        pushEnabled: projectMemberPreference.pushEnabled,
+      }),
+  ]);
+
+  if (!saved) {
+    if (input.showInTodo === true) {
+      const latest = await resolveProjectAccess(db, actor, projectId);
+      if (latest?.role === "viewer") {
+        throw new TaskError(403, "閲覧者は Todo 表示を有効にできません。");
+      }
+    }
+    missing();
+  }
+
+  return {
+    projectId: access.projectId,
+    preferences: {
+      showInTodo: saved.showInTodo,
+      emailEnabled: saved.emailEnabled,
+      pushEnabled: saved.pushEnabled,
+    },
+  };
 }
