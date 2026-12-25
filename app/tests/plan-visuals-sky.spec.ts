@@ -196,6 +196,52 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   await page.goto("/app?motion-premium#todo");
   await expect(page.locator(".todo-perched-bird")).toBeVisible();
 
+  // Tap perched companion on Premium -> smooth continuous 360deg spin without pausing upside down.
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const burst = document.querySelector(".todo-perched-react .todo-react-burst");
+      if (!burst) return;
+      observer.disconnect();
+      for (const anim of document.querySelector(".todo-perched-bird")!.getAnimations()) {
+        if (anim.id === "todo-companion-hop") {
+          anim.pause();
+          anim.currentTime = 260;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator(".todo-perched-react").click();
+  const perchedPremBurst = page.locator(".todo-perched-react .todo-react-burst[data-plan='premium']");
+  await expect(perchedPremBurst).toBeVisible();
+  const perchedSamples = await page.locator(".todo-perched-bird").evaluate((el) => {
+    const hop = el.getAnimations().find((a) => a.id === "todo-companion-hop")!;
+    const savedTime = hop.currentTime;
+    const samples: { t: number; deg: number }[] = [];
+    for (let t = 100; t <= 560; t += 20) {
+      hop.currentTime = t;
+      samples.push({ t, deg: Number.parseFloat(getComputedStyle(el).rotate) || 0 });
+    }
+    hop.currentTime = savedTime;
+    return samples;
+  });
+  expect(Math.max(...perchedSamples.map((s) => s.deg))).toBeGreaterThanOrEqual(355);
+  const perchedInvertedDeltas: number[] = [];
+  for (let i = 1; i < perchedSamples.length; i++) {
+    expect(perchedSamples[i].deg).toBeGreaterThanOrEqual(perchedSamples[i - 1].deg);
+    if (perchedSamples[i].deg >= 150 && perchedSamples[i - 1].deg <= 210) {
+      perchedInvertedDeltas.push(perchedSamples[i].deg - perchedSamples[i - 1].deg);
+    }
+  }
+  expect(perchedInvertedDeltas.length).toBeGreaterThanOrEqual(2);
+  expect(Math.min(...perchedInvertedDeltas)).toBeGreaterThanOrEqual(12);
+  await evidenceShot(page, "premium-perched-tap-390");
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) {
+      if (anim.playState === "paused" && !(anim instanceof CSSAnimation)) anim.play();
+    }
+  });
+  await expect(perchedPremBurst).toHaveCount(0);
+
   // Pause celebration on Premium to inspect aurora rings + 42 pieces + 720deg spin.
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
@@ -230,7 +276,7 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   });
   await expect(premConfetti).toHaveCount(0);
 
-  // Tap empty Todo companion on Premium -> aurora ring + 14 sparkles, paused briefly for screenshot.
+  // Tap empty Todo companion on Premium -> aurora ring + 14 sparkles, smooth continuous 360deg spin without pausing at 180deg.
   await page.evaluate(() => {
     new MutationObserver((_, observer) => {
       const burst = document.querySelector(".todo-react-burst");
@@ -248,6 +294,33 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   await expect(tapBurst).toBeVisible();
   await expect(tapBurst.locator("i.react-aurora-ring")).toHaveCount(1);
   await expect(tapBurst.locator("i.aurora-star")).toHaveCount(7);
+  const spinSamples = await page.locator("#todo-greeting-replay .hayate-lift").evaluate((el) => {
+    const hop = el.getAnimations().find((a) => a.id === "todo-companion-hop")!;
+    const savedTime = hop.currentTime;
+    const samples: { t: number; deg: number; y: number }[] = [];
+    for (let t = 100; t <= 560; t += 20) {
+      hop.currentTime = t;
+      const deg = Number.parseFloat(getComputedStyle(el).rotate) || 0;
+      const tr = getComputedStyle(el).translate;
+      const y = tr === "none" ? 0 : Number.parseFloat(tr.split(" ")[1] ?? "0") || 0;
+      samples.push({ t, deg, y });
+    }
+    hop.currentTime = savedTime;
+    return samples;
+  });
+  expect(Math.max(...spinSamples.map((s) => s.deg))).toBeGreaterThanOrEqual(355);
+  expect(Math.min(...spinSamples.map((s) => s.y))).toBeLessThanOrEqual(-25);
+  const invertedDeltas: number[] = [];
+  for (let i = 1; i < spinSamples.length; i++) {
+    const prev = spinSamples[i - 1];
+    const curr = spinSamples[i];
+    expect(curr.deg).toBeGreaterThanOrEqual(prev.deg);
+    if (curr.deg >= 150 && prev.deg <= 210) {
+      invertedDeltas.push(curr.deg - prev.deg);
+    }
+  }
+  expect(invertedDeltas.length).toBeGreaterThanOrEqual(2);
+  expect(Math.min(...invertedDeltas)).toBeGreaterThanOrEqual(12);
   await evidenceShot(page, "premium-tap-390");
   await page.evaluate(() => {
     for (const anim of document.getAnimations()) {

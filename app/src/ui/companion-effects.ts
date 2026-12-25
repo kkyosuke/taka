@@ -265,11 +265,13 @@ export function reactTap(
   }
 
   // Premium: 360° spin-hop + aurora shockwave ring + aurora/gold star sparkles.
+  // Keep rotate on a single 0deg -> 360deg span (0.14 -> 0.78) and omit translate at 0.78
+  // so neither the rotation nor the vertical arc stalls at the apex (180deg).
   animations.push(image.animate([
     { translate: "0", rotate: "0deg", scale: "1", easing: "ease-in" },
     { translate: "0 5px", rotate: "0deg", scale: "1.08 .9", offset: .14, easing: "ease-out" },
-    { translate: "0 -30px", rotate: "180deg", scale: "1.07", offset: .48, easing: "ease-in-out" },
-    { translate: "0 -12px", rotate: "360deg", scale: "1.02", offset: .78, easing: "ease-in" },
+    { translate: "0 -30px", scale: "1.07", offset: .48, easing: "ease-in" },
+    { rotate: "360deg", scale: "1.02", offset: .78, easing: "ease-in" },
     { translate: "0", rotate: "360deg", scale: "1.05 .94", offset: .9, easing: "ease-out" },
     { translate: "0", rotate: "360deg", scale: "1" },
   ], { id: "todo-companion-hop", duration: 720 }));

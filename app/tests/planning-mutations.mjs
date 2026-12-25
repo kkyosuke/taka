@@ -722,6 +722,7 @@ const cases = [
   ["companionEffects", 'if (tier === "pro") {\n    for (const delay of [0, 140]) {', 'if (false) {\n    for (const delay of [0, 140]) {', "plan-visuals-sky"],
   ["companionEffects", 'for (const delay of [0, 150, 310]) {', 'for (const delay of [0]) {', "plan-visuals-sky"],
   ["companionEffects", 'animations.push(spawnRing(burst, "react-aurora-ring", 0, 640, 2.4));', '', "plan-visuals-sky"],
+  ["companionEffects", '{ translate: "0 -30px", scale: "1.07", offset: .48, easing: "ease-in" },', '{ translate: "0 -30px", rotate: "180deg", scale: "1.07", offset: .48, easing: "ease-in-out" },', "plan-visuals-sky"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
