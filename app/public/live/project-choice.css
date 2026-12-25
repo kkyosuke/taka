@@ -73,10 +73,25 @@ select.taka-choice-source, select.taka-choice-source[hidden] + .taka-select { di
 
 .taka-select .ask-project-icon .agent {
   position:relative;
+  display:grid;
+  place-items:center;
+  color:#fff;
+  font:bold 14px Arial, sans-serif;
   width:23px;
   height:23px;
   border-radius:50%;
-  font-size:14px;
+  flex:none;
+}
+.taka-select .ask-project-icon .agent > svg.agent-icon-svg {
+  width:64%;
+  height:64%;
+  margin:0;
+  flex:none;
+  display:block;
+  pointer-events:none;
+  fill:none;
+  stroke:none;
+  stroke-width:0;
 }
 .taka-select .ask-project-icon .agent > img {
   position:absolute;
@@ -85,6 +100,14 @@ select.taka-choice-source, select.taka-choice-source[hidden] + .taka-select { di
   height:100%;
   border-radius:inherit;
   object-fit:cover;
+  pointer-events:none;
+}
+.taka-select .ask-project-icon .agent:has(> img.agent-icon-img) {
+  background:#fff !important;
+  color:transparent;
+}
+.taka-select .ask-project-icon .agent:has(> img.agent-icon-img) > svg.agent-icon-svg {
+  visibility:hidden;
 }
 /* Let the selected name truncate within the grid instead of widening the page. */
 #create-editor .request-plan > label { min-width:0; }

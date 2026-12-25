@@ -109,6 +109,8 @@ const files = {
   sharingAccess: "src/server/tasks/access.ts",
   sharingService: "src/server/tasks/sharing.ts",
   appBadge: "public/live/app-badge.js",
+  agentIcons: "src/shared/agent-icons.ts",
+  agentIconServer: "src/server/agent-icon.ts",
 };
 const cases = [
   ["appBadge", "if (normalized === lastCount) return normalized;", "if (false) return normalized;", "app-badge"],
@@ -786,6 +788,15 @@ const cases = [
   ["service", 'const hasPrivateBlocker = visibleBlockedBy.length < (item.blockedBy as string[]).length;', 'const hasPrivateBlocker = false;', "project-sharing"],
   ["service", 'const dependencyIds = (item.dependencyIds as string[]).filter((depId: string) => sameProjectIds.has(depId));', 'const dependencyIds = item.dependencyIds as string[];', "project-sharing"],
   ["instructions", '        can_update: false,\n        project_id,\n        board_instructions: "",', '        can_update: true,\n        project_id,\n        board_instructions: "",', "project-sharing"],
+  ["agentIcons", 'if (iconPreset === "initial") {', 'if (false) {', "agent-icon"],
+  ["agentIcons", '["codex", /codex|コーデックス/i],', '["codex", /^$/],', "agent-icon"],
+  ["agentIcons", '(?:^|[^a-z0-9])xai(?:$|[^a-z0-9])', 'xai', "agent-icon"],
+  ["agentIconServer", '.where(and(activeAgentOnBoard(boardId, agentId), eq(agentIcon.revision, revision)))', '.where(and(eq(agent.id, agentId), eq(agentIcon.revision, revision)))', "agent-icon"],
+  ["agentIconServer", 'if (width !== AGENT_ICON_SIZE || height !== AGENT_ICON_SIZE) {', 'if (false) {', "agent-icon"],
+  ["agentIconServer", 'if (rawType !== "image/jpeg" && rawType !== "image/png") {', 'if (false) {', "agent-icon"],
+  ["agentIconServer", 'if (!found) missing();', '', "agent-icon"],
+  ["identity", 'db.delete(agentIcon).where(and(eq(agentIcon.agentId, id), canDelete)),', "db.delete(agentIcon).where(eq(agentIcon.agentId, '')),", "agent-icon"],
+  ["identity", 'if (preset !== null && !isAgentIconPreset(preset)) bad();', 'if (false) bad();', "agent-icon"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

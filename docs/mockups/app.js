@@ -15,7 +15,9 @@ const repeat = icon(
   "M4 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3",
 );
 const avatar = (a) =>
-  `<i class="agent" style="background:${colors[a]}" ${liveBoard ? liveBoard.agentLamp(a) : 'aria-hidden="true"'}>${liveBoard ? liveBoard.initial(a) : ["–", "C", "✺", "✦"][a] || "AI"}</i>`;
+  liveBoard
+    ? liveBoard.avatar(a)
+    : `<i class="agent" style="background:${colors[a]}" aria-hidden="true">${["–", "C", "✺", "✦"][a] || "AI"}</i>`;
 const statusTag = (k) =>
   `<span class="tag" style="background:${states[k][1]};color:${states[k][2]}">${states[k][0]}</span>`;
 const isTaskNumberQuery = (query) => /^#\d+$/.test(query);

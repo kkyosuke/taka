@@ -208,7 +208,7 @@ async function openTask(row, origin) {
           ${result}
           ${requestBody}
         </div>
-        <dl><div><dt>担当</dt><dd>${task.status === "pending" && !readOnly ? liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
+        <dl><div><dt>担当</dt><dd>${task.status === "pending" && !readOnly ? (row.a ? avatar(row.a) : "") + liveBoard.assignmentButton(row) : avatar(row.a) + names[row.a]}</dd></div>
         ${task.intake ? `<div><dt>受付方法</dt><dd>${task.quickRequest ? "ざっくり依頼" : "AI に担当の振り分けを依頼"}</dd></div>` : ""}
         ${task.intakeRoutingReason && !task.hayateDecision?.reserved ? `<div><dt>振り分け理由</dt><dd>${escapeHtml(task.intakeRoutingReason)}</dd></div>` : ""}
         ${task.requestUpdatedAt ? `<div><dt>依頼者</dt><dd>${task.sharedProject ? "プロジェクトメンバー" : "あなた"}</dd></div>` : ""}

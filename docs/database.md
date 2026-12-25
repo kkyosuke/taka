@@ -38,6 +38,7 @@ erDiagram
     board ||--o{ project : classifies
     board ||--o{ agent : authorizes
     agent ||--o{ agent_credential : authenticates
+    agent ||--o| agent_icon : customizes
     agent ||--o| mcp_grant : authorizes
     board ||--o{ schedule : contains
     agent ||--o{ schedule : creates
@@ -64,7 +65,8 @@ erDiagram
 | --- | --- |
 | board | owner_id 一意。作成後の所有者変更を禁止 |
 | project | 同じボードの有効なタグ名は一意。アーカイブ時も既存タスクの参照を保持 |
-| agent | board_id は固定。削除時は disabled_at を記録して接続を止め、履歴の参照元として行を残す。現在の担当が進行中・確認待ちなら削除不可。認可の失効と未着手の担当予定・プロジェクトの既定担当の解除を同じバッチで行う |
+| agent | board_id は固定。`icon_preset` に明示選択されたプリセット（`NULL` は名前から自動推測）を保持。削除時は disabled_at を記録して接続を止め、履歴の参照元として行を残す。現在の担当が進行中・確認待ちなら削除不可。認可・カスタムアイコンの削除と未着手の担当予定・プロジェクトの既定担当の解除を同じバッチで行う |
+| agent_icon | エージェントごとのカスタムアイコン（128×128 PNG/JPEG、Base64 65536 文字以下）と `revision` UUID を保持。ボード取得では `revision` だけを結合して転送量を抑える |
 | mcp_grant | エージェントごとに OAuth 接続 1 件。未交換の認可コードと PKCE、または発行後のアクセストークンと更新トークンを保持。コードとトークンはハッシュだけを保存し、同じ行の条件付き更新で再利用を防ぐ。利用停止時と接続解除時に削除する |
 | agent_credential | agent_id、token_hash 一意、expires_at、revoked_at、last_used_at。1 エージェントに複数の鍵を発行可能 |
 | schedule | id は予定の生涯を通して固定。created_by は登録した AI |

@@ -239,7 +239,7 @@ function workControls(task) {
     ${
       !task.paused && task.handoffCandidates?.length
         ? `<details><summary>担当を引き継ぐ</summary>
-      <label>次の担当 AI<select><option value="">選択してください</option>${task.handoffCandidates
+      <label>次の担当 AI<select name="handoffAgentId"><option value="">選択してください</option>${task.handoffCandidates
         .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`)
         .join("")}</select></label>
       <label>引き継ぎメモ<textarea maxlength="5000" placeholder="これまでの作業、残っていること"></textarea></label>

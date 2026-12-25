@@ -48,9 +48,12 @@ test("作成の担当候補と選択欄で同じアイコンを表示する（32
     const list = form.getByRole("listbox");
     const option = (name:string) => list.getByRole("option",{name,exact:true});
     await expect(list.getByRole("option",{name:/指定しない/}).locator("svg")).toBeVisible();
-    await expect(option("ChatGPT").locator(".agent")).toHaveText("C",{timeout:2500});
-    await expect(option("Gemini").locator(".agent")).toHaveText("G");
-    await expect(option("Grok Bot").locator(".agent")).toHaveText("G");
+    await expect(option("ChatGPT").locator(".agent")).toHaveAttribute("data-agent-icon","chatgpt",{timeout:2500});
+    await expect(option("ChatGPT").locator(".agent svg")).toBeVisible();
+    await expect(option("Gemini").locator(".agent")).toHaveAttribute("data-agent-icon","gemini");
+    await expect(option("Gemini").locator(".agent svg")).toBeVisible();
+    await expect(option("Grok Bot").locator(".agent")).toHaveAttribute("data-agent-icon","grok");
+    await expect(option("Grok Bot").locator(".agent svg")).toBeVisible();
     await expect(list.getByRole("option",{name:/調査と検証/}).locator(".agent")).toHaveText("調");
     await capture(page,"options-"+width);
     await control.press("End");
@@ -71,7 +74,8 @@ test("作成の担当候補と選択欄で同じアイコンを表示する（32
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await control.tap();
     await option("ChatGPT").tap();
-    await expect(control.locator(".agent")).toHaveText("C");
+    await expect(control.locator(".agent")).toHaveAttribute("data-agent-icon","chatgpt");
+    await expect(control.locator(".agent svg")).toBeVisible();
     await expect(control).toHaveAccessibleDescription("ChatGPT");
     await expect(control).toHaveAttribute("data-value",id);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
