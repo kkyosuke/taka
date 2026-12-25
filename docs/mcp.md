@@ -7,9 +7,9 @@
 TAKA は人が依頼・回答・確認を行い、AI が仕事を引き受けて進捗と成果を記録する共有タスクボード。MCP に接続しただけで AI が起動するわけではない。Streamable HTTP と stdio の両方で、初期化の `instructions` に以下の使い方を返す。
 
 1. 内容を `get_task` で読み、未着手のタスクは `claim_task` に成功してから着手する。一覧を確認するだけなら引き受けない。
-2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認では `review_required: true` を指定し、実施内容・検証結果・確認してほしい点を `message` または `report` に記載する。成果物のリンクは `report.links` に含める。作業中の質問には `review_required` を付けない。タスクは「確認待ち」に表示される。
+2. 質問がある、または対応が終わって確認をお願いするときは、`report_progress` に `status: "waiting_for_input"` を指定する。成果確認では `question_type: "review"`（既定で `review_required: true`、種類省略時は `review_required: true`）を指定し、実施内容・検証結果・確認してほしい点を `message` または `report` に記載する。成果物のリンクは `report.links` に含め、修正依頼後の再確認でも対象リンクを維持する（`report` で `links` を省略した場合は直前の確認依頼の `report.links` を自動で引き継ぎ、リンクを外す場合だけ `links: []` を明示する）。作業中の質問には `review_required` を付けない。タスクは「確認待ち」に表示される。
 3. 担当 AI は `get_task` で人の返信を読み、最新の版で `report_progress` に `status: "in_progress"` を指定して再開を報告する。修正依頼なら対応後に再度確認待ちにする。
-4. 人が成果を明示的に承認した場合だけ、再開報告後の最新の版で `complete_task` を呼ぶ。実装やテストが終わっただけでは完了にしない。人の返信や承認は代筆しない。
+4. 人が成果を明示的に承認した場合だけ、再開報告後の最新の版（または承認返信直後の最新の版）で `complete_task` を呼ぶ。実装やテストが終わっただけでは完了にしない。人の返信や承認は代筆しない。
 
 一度でも `review_required: true` で成果を提出したタスクは、現在の確認依頼に対する所有者の `reviewDecision: "approve"` と同じ担当 AI の再開が続いた場合だけ完了できる。通常返信や修正依頼、別の質問への承認は使えない。再開後に追加の進捗や引き継ぎがあれば、改めて成果確認を依頼する。確認必須の指定がない従来タスクは既存の完了手順を維持する。
 
@@ -212,7 +212,7 @@ Web の「依頼する」で登録した通常の単発タスクも `list_tasks`
 ## 短い作業内容と報告を書く
 
 - `create_task` / `update_task` の `brief: {goal, work, done}` は、目的（100文字）、作業（160文字）、完了条件（100文字）を各1行で指定する。従来の `description` と同時に送らない。
-- `report_progress` と `complete_task` の `report` は、短い `summary`（120文字）、任意の `checks`（各80文字・最大3件）、`links`（名前40文字の `label` と HTTPS の `url`・最大3件）、`details`（1500コード単位）に分ける。要約・確認項目・リンク名は1行で、結合文字・絵文字も表示上の文字単位で数える。リンク先URLは書き換えない。
+- `report_progress` と `complete_task` の `report` は、短い `summary`（120文字）、任意の `checks`（各80文字・最大3件）、`links`（名前40文字の `label` と HTTPS の `url`・最大3件）、`details`（1500コード単位）に分ける。要約・確認項目・リンク名は1行で、結合文字・絵文字も表示上の文字単位で数える。リンク先URLは書き換えない。成果確認（`question_type: "review"` または `review_required: true`）の再依頼で `links` を省略した場合は、同一タスクの直前の確認依頼の `links` を自動で引き継ぎ、`links: []` を指定すると引き継がない。
 - 例: `{"summary":"スマホの検索欄を修正しました","checks":["Android でボタンが見切れないこと"],"links":[{"label":"差分","url":"https://example.com/pr"}]}`。詳細は必要な場合だけ開けるので、最初に伝えたいことは要約・確認項目・リンクに置く。
 - `report` と従来の `message` / `summary` は併用しない。既存の文章・履歴・上限・承認手順は変えない。
 

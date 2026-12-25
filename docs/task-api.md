@@ -77,7 +77,7 @@ unset TAKA_API_KEY
 
 ### 承認を必須にする成果確認
 
-担当 AI は `POST /:id/questions` で `questionType: "review"` を指定すると、既定で `reviewRequired: true` が設定されます（完了承認を必須にしない途中共有のみ明示的に `reviewRequired: false` を指定します）。種類を省略する場合は従来どおり `reviewRequired: true` を明示します。MCP では `report_progress` の `question_type: "review"` または `review_required: true` に対応します。作業途中の質問では指定しません。
+担当 AI は `POST /:id/questions` で `questionType: "review"` を指定すると、既定で `reviewRequired: true` が設定されます（完了承認を必須にしない途中共有のみ明示的に `reviewRequired: false` を指定します）。種類を省略する場合は従来どおり `reviewRequired: true` を明示します。MCP では `report_progress` の `question_type: "review"` または `review_required: true` に対応します。作業途中の質問では指定しません。成果確認の `report` で `links` を省略した場合は、同一タスクの直前の成果確認イベントの `report.links` を自動で引き継ぎます（リンクを外す場合は `links: []` を明示します）。
 
 一度でも確認必須にすると、現在の成果に対する所有者の `reviewDecision: "approve"` を得た場合だけ完了できます。承認直後は担当 AI が返信の最新 `version` でそのまま `POST /:id/complete` を呼ぶと、再開（`resume`）と完了（`complete`）を同一トランザクションで原子的に記録します（従来の `resume` → `complete` の2段階も引き続き利用できます）。承認が古い場合や通常返信、修正依頼、引き継ぎ直後の場合は完了時に HTTP 409 を返し、再開イベントを残さず後続の工程を開始しません。再開後に作業を更新したら再度確認を依頼してください。完了には承認された本文と `report.links` が残り、完了時の `artifactUrl` で上書きできません。
 
