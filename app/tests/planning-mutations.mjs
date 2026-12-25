@@ -100,6 +100,7 @@ const files = {
   tokushohoPage: "src/app/tokushoho/page.tsx",
   skyPhenomena: "src/shared/sky-phenomena.ts",
   companionEffects: "src/ui/companion-effects.ts",
+  todoBoardCss: "public/live/board.css",
 };
 const cases = [
   ["tokushohoShared", '"https://kyosuke.dev/about?service=taka#contact"', '"https://kyosuke.dev/about#contact"', "tokushoho"],
@@ -739,6 +740,13 @@ const cases = [
   ["companionEffects", 'for (const delay of [0, 150, 310]) {', 'for (const delay of [0]) {', "plan-visuals-sky"],
   ["companionEffects", 'animations.push(spawnRing(burst, "react-aurora-ring", 0, 640, 2.4));', '', "plan-visuals-sky"],
   ["companionEffects", '{ translate: "0 -30px", scale: "1.07", offset: .48, easing: "ease-in" },', '{ translate: "0 -30px", rotate: "180deg", scale: "1.07", offset: .48, easing: "ease-in-out" },', "plan-visuals-sky"],
+  ["todoBoardCss", "#cards:has(> .card > :is(.artifact-open, .todo-downstream, .todo-context-slot)) > .card {\n    grid-row: span 5;\n  }", "#cards:has(> .card > :is(.artifact-open, .todo-downstream, .todo-context-slot)) > .card {\n    grid-row: span 4;\n  }", "todo-card-subgrid"],
+  ["todoBoardCss", "#cards:has(> .card > .artifact-open):has(> .card > .todo-context-slot) > .card,\n  #cards:has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card {\n    grid-row: span 6;\n  }", "#cards:has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card {\n    grid-row: span 6;\n  }", "todo-card-subgrid"],
+  ["todoBoardCss", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card {\n    grid-row: span 7;\n  }", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card {\n    grid-row: span 6;\n  }", "todo-card-subgrid"],
+  ["todoBoardCss", "#cards:has(> .card > :is(.artifact-open, .todo-downstream)) > .card > .card-response {\n    grid-row: 5;\n  }", "#cards:has(> .card > :is(.artifact-open, .todo-downstream)) > .card > .card-response {\n    grid-row: 4;\n  }", "todo-card-subgrid"],
+  ["todoBoardCss", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card > .card-response {\n    grid-row: 6;\n  }", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card > .card-response {\n    grid-row: 5;\n  }", "todo-card-subgrid"],
+  ["todoBoardCss", "#cards:has(> .card > :is(.artifact-open, .todo-downstream)):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 6;\n  }", "#cards:has(> .card > :is(.artifact-open, .todo-downstream)):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 5;\n  }", "todo-card-subgrid"],
+  ["todoBoardCss", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 7;\n  }", "#cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card > .todo-context-slot {\n    grid-row: 6;\n  }", "todo-card-subgrid"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
