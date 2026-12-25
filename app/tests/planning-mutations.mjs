@@ -127,8 +127,15 @@ const files = {
   radioMode: "public/live/radio-mode.js",
   authOptions: "src/lib/auth-options.ts",
   annotateJs: "public/live/annotate.js",
+  deskMonitor: "public/live/desk-monitor.js",
 };
 const cases = [
+  ["deskMonitor", "const MAX_COMPACT_HEIGHT = 540;", "const MAX_COMPACT_HEIGHT = 900;", "desk-monitor"],
+  ["deskMonitor", "const MIN_LANDSCAPE_WIDTH = 560;", "const MIN_LANDSCAPE_WIDTH = 200;", "desk-monitor"],
+  ["deskMonitor", "return width >= MIN_LANDSCAPE_WIDTH && height <= MAX_COMPACT_HEIGHT && width > height;", "return width >= MIN_LANDSCAPE_WIDTH && height < MAX_COMPACT_HEIGHT && width > height;", "desk-monitor"],
+  ["deskMonitor", "if (!opts || !opts.enabled) return false;", "if (!opts) return false;", "desk-monitor"],
+  ["deskMonitor", "if (opts.dismissedInSession) return false;", "if (false) return false;", "desk-monitor"],
+  ["deskMonitor", 'const inProgress = tasks.filter((t) => t.status === "in_progress" && !t.sharedProject);', 'const inProgress = tasks.filter((t) => t.status === "in_progress");', "desk-monitor"],
   ["authOptions", "PRAGMA busy_timeout=15000;", "PRAGMA busy_timeout=0;", "domain-migrate"],
   ["annotateJs", "const MAX_IMAGE_BYTES = 12_000_000;", "const MAX_IMAGE_BYTES = 1_000_000;", "camera-annotate"],
   ["annotateJs", "if (!SUPPORTED_MIME_TYPES.includes(file.type)) return false;", "if (false) return false;", "camera-annotate"],
@@ -982,6 +989,7 @@ function createWorkspace() {
     files.instructionsUi,
     files.radioMode,
     files.annotateJs,
+    files.deskMonitor,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",

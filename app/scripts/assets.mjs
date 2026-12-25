@@ -155,6 +155,8 @@ const displaySettings = `<form id="display-settings" hidden>
       <option value="left">左手</option>
     </select></label>
     <small>左手モードでは送信・スキップの順序は保ちつつ、音声ボタン・Undo・シート操作を左親指側へ寄せます。</small>
+    <label class="vibration"><input type="checkbox" name="deskMonitorAuto">横置きで卓上モニターを自動起動する</label>
+    <small>スマホを横向きに置いたとき、大きな時計と AI の稼働状況を全画面表示します。</small>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
 const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
@@ -374,6 +376,7 @@ const [
     "public/live/clipboard-chip.js",
     "public/live/bottom-sheet.js",
     "public/live/radio-mode.js",
+    "public/live/desk-monitor.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",

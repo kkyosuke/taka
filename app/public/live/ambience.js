@@ -2,7 +2,7 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness} = form.elements;
+  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness, deskMonitorAuto} = form.elements;
   const weather = form.elements.sky;
   const typePreview = form.querySelector(".text-size-preview");
   // Keep existing string IDs in saved settings; the native range uses numbered stops.
@@ -19,7 +19,8 @@
   const key = character.key;
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
   const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id,
-    homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size, handedness:"right"};
+    homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size, handedness:"right",
+    deskMonitorAuto:false};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -29,6 +30,7 @@
     }
     if (textById.has(saved?.textSize)) preferences.textSize = saved.textSize;
     if (typeof saved?.haptics === "boolean") preferences.haptics = saved.haptics;
+    if (typeof saved?.deskMonitorAuto === "boolean") preferences.deskMonitorAuto = saved.deskMonitorAuto;
   } catch { /* Private browsing can disable storage. */ }
 
   const mobile = matchMedia("(max-width:800px)");
@@ -140,6 +142,7 @@
     companion.value = preferences.companion;
     landscape.value = preferences.landscape;
     handedness.value = preferences.handedness;
+    deskMonitorAuto.checked = preferences.deskMonitorAuto;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
@@ -161,6 +164,7 @@
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
       companion:character.normalize(companion.value), homeIcon:homeIcon.checked,
       landscape:landscape.value, textSize:pickText().dataset.size, handedness:handedness.value,
+      deskMonitorAuto:deskMonitorAuto.checked,
     };
     character.choose(preferences.companion, preferences.landscape);
     try {
@@ -170,6 +174,7 @@
     catch { alert("設定を保存できないため、このページでのみ適用します。"); }
     setTextScale(document.body, preferences.textSize);
     document.body.dataset.handedness = preferences.handedness;
+    window.takaDeskMonitor?.evaluateOrientation?.();
     refresh();
     window.takaSettings.back();
   };
