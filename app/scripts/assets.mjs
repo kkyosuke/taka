@@ -344,6 +344,7 @@ const [
     "public/live/later.js",
     "public/live/queue.js",
     "public/live/app-badge.js",
+    "public/live/undo-bar.js",
   ], (source) => {
     const rewritten = source.replaceAll(
       '"/live/account.bundle.js"',

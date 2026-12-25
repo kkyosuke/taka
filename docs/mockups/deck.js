@@ -523,12 +523,25 @@ function renderDeck(waiting) {
   </div>`;
   cards.querySelector(".parcel").prepend(courier);
   cards.querySelector(".skip").onclick = () => {
+    const prevSkipped = [...skippedTodoQuestions];
+    const prevPaused = pausedId;
+    const prevCurrent = currentId;
     // Repeated skips rotate to the end of the deferred group as well.
     skippedTodoQuestions.delete(questionId);
     skippedTodoQuestions.add(questionId);
     if (waiting.length === 1) pausedId = questionId;
     else currentId = orderTodoWaiting(waiting)[0].id;
     advanceCard(cards.querySelector(".deck"), "skip-card");
+    window.takaUndo?.show({
+      message: "スキップしました",
+      onUndo: () => {
+        skippedTodoQuestions.clear();
+        for (const key of prevSkipped) skippedTodoQuestions.add(key);
+        pausedId = prevPaused;
+        currentId = prevCurrent;
+        renderTodo();
+      },
+    });
   };
 }
 
