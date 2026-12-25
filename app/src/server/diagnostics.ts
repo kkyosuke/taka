@@ -9,7 +9,7 @@ export function purgeDiagnostics(db: TaskDatabase, now = Date.now()) {
 }
 
 type Stage = "request" | "access" | "board" | "gateway" | "decode" | "tool";
-type Fault = "AI_NOT_CONFIGURED" | "AI_USER_RATE_LIMITED" | "AI_LIMIT_UNAVAILABLE" | "AI_PLAN_LIMIT" | "BOARD_READ_FAILED" | "AI_DEADLINE_EXCEEDED"
+type Fault = "AI_NOT_CONFIGURED" | "AI_USER_RATE_LIMITED" | "AI_LIMIT_UNAVAILABLE" | "AI_PLAN_LIMIT" | "LIVE_SESSION_CONFLICT" | "BOARD_READ_FAILED" | "AI_DEADLINE_EXCEEDED"
   | "AI_UPSTREAM_429" | "AI_UPSTREAM_HTTP" | "AI_TRANSPORT" | "AI_INVALID_JSON"
   | "AI_RESPONSE_TOO_LARGE" | "AI_INCOMPLETE" | "AI_TOOL_REJECTED" | PushFailureCode;
 export type Source = "auth" | "tasks" | "admin" | "mcp";
