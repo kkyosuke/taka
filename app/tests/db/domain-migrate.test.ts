@@ -122,3 +122,31 @@ test("ファイルDBはインメモリキャッシュを使わずディスクへ
     assert.deepEqual(schemaSummary(reader), schemaSummary(warm));
   }
 });
+
+test("ローカル SQLite 接続はロック競合を避ける 15 秒の busy_timeout と WAL モードを設定する", async (t) => {
+  const { authOptions } = await import("../../src/lib/auth-options.ts");
+  const dir = mkdtempSync(join(tmpdir(), "taka-auth-opts-"));
+  const previousDir = process.env.TAKA_DATA_DIR;
+  const previousSecret = process.env.BETTER_AUTH_SECRET;
+  const previousUrl = process.env.BETTER_AUTH_URL;
+  process.env.TAKA_DATA_DIR = dir;
+  process.env.BETTER_AUTH_SECRET = "0".repeat(48);
+  process.env.BETTER_AUTH_URL = "http://localhost:3142";
+  t.after(() => {
+    if (previousDir === undefined) delete process.env.TAKA_DATA_DIR;
+    else process.env.TAKA_DATA_DIR = previousDir;
+    if (previousSecret === undefined) delete process.env.BETTER_AUTH_SECRET;
+    else process.env.BETTER_AUTH_SECRET = previousSecret;
+    if (previousUrl === undefined) delete process.env.BETTER_AUTH_URL;
+    else process.env.BETTER_AUTH_URL = previousUrl;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const opts = authOptions();
+  t.after(() => opts.database.close());
+  const busy = opts.database.prepare("PRAGMA busy_timeout").get() as { timeout?: number };
+  assert.equal(busy.timeout, 15000);
+  const mode = opts.database.prepare("PRAGMA journal_mode").get() as { journal_mode?: string };
+  assert.equal(mode.journal_mode?.toLowerCase(), "wal");
+});
+
+

@@ -889,7 +889,7 @@ test("サーバーエラー時に日本語の500ページを表示し、内部�
 }) => {
   const dbPath = process.env.TAKA_TEST_DIR + "/auth.sqlite";
   const toggleLegalTable = (hide: boolean) => {
-    const sqlite = new DatabaseSync(dbPath);
+    const sqlite = new DatabaseSync(dbPath, { timeout: 15000 });
     try {
       const exists = (name: string) =>
         Boolean(
