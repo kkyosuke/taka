@@ -228,10 +228,14 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
         hooks: full.hooks.map(({ board_instructions: _b, project_instructions: _p, ...item }) => item),
       };
     }
-  } else if (project_id && actor.agentId) {
+  }
+  const queries = instructionSummaryQueries(db, actor, project_id);
+  const [state, boardRows, projectRows] = queries.projectRows
+    ? await db.batch([queries.state, queries.boardRows, queries.projectRows])
+    : [...await db.batch([queries.state, queries.boardRows]), [] as Awaited<typeof queries.boardRows>];
+  if (project_id && actor.agentId && state[0] && !state[0].found) {
     const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
-    if (!agentAccess) missing();
-    if (agentAccess.shared) {
+    if (agentAccess?.shared) {
       const full = await sharedInstructionSummary(db, agentAccess.boardId, project_id);
       return {
         version: full.version,
@@ -240,10 +244,6 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
       };
     }
   }
-  const queries = instructionSummaryQueries(db, actor, project_id);
-  const [state, boardRows, projectRows] = queries.projectRows
-    ? await db.batch([queries.state, queries.boardRows, queries.projectRows])
-    : [...await db.batch([queries.state, queries.boardRows]), [] as Awaited<typeof queries.boardRows>];
   const full = formatInstructionSummary(state, boardRows, projectRows, project_id);
   return {
     version: full.version,
@@ -309,27 +309,27 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
         board_instructions: "",
       };
     }
-  } else if (project_id && actor.agentId) {
+  }
+  const [row] = await instructionReadQuery(db, actor, project_id, hook);
+  if (project_id && actor.agentId && row && !row.found) {
     const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
-    if (!agentAccess) missing();
-    if (agentAccess.shared) {
+    if (agentAccess?.shared) {
       const targetBoardId = agentAccess.boardId;
-      const [row] = await db.select({
+      const [sharedRow] = await db.select({
         version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
         instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, hook)}), '')`.as("instructions"),
       }).from(board).where(eq(board.id, targetBoardId));
-      if (!row) missing();
+      if (!sharedRow) missing();
       return {
         hook,
-        version: row.version,
-        instructions: row.instructions,
+        version: sharedRow.version,
+        instructions: sharedRow.instructions,
         can_update: canManageProject(agentAccess.role) && agentAccess.sourceAgent.manageInstructions,
         project_id,
         board_instructions: "",
       };
     }
   }
-  const [row] = await instructionReadQuery(db, actor, project_id, hook);
   return formatInstructionRead(row, hook, project_id);
 }
 
