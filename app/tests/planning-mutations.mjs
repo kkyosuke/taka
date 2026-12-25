@@ -1120,6 +1120,13 @@ const cases = [
   ["service", '    (current.blockedBy.length || ("hasPrivateBlocker" in current && current.hasPrivateBlocker))', '    current.blockedBy.length', "project-sharing-mcp-agents"],
   ["service", '            AND a.proxy_project_id IS NOT ${attrs.projectId ?? null}', '            AND 0 = 1', "project-sharing-mcp-agents"],
   ["schedules", '        if (agentRow?.sourceAgentId && agentRow.proxyProjectId !== effectiveProjectId) {\n          forbidden();\n        }', '        if (false) {\n          forbidden();\n        }', "project-sharing-mcp-agents"],
+  ["voice", 'const VOICE_CONSENT_STORAGE_SLOT = "taka.voice-consent.v1";', 'const VOICE_CONSENT_STORAGE_SLOT = "";', "voice-consent"],
+  ["voice", "if (voiceConsentFallback) return true;", "if (false) return true;", "voice-consent"],
+  ["voice", 'return storage?.getItem?.(VOICE_CONSENT_STORAGE_SLOT) === "1";', "return Boolean(storage?.getItem?.(VOICE_CONSENT_STORAGE_SLOT));", "voice-consent"],
+  ["voice", "if (readVoiceConsent(storage)) return true;", "if (false) return true;", "voice-consent"],
+  ["voice", "if (!confirmFn(VOICE_CONSENT_MESSAGE)) return false;", "if (false) return false;", "voice-consent"],
+  ["voice", "saveVoiceConsent(storage);", "", "voice-consent"],
+  ["voice", "if (!ensureVoiceConsent()) return;", "if (!confirm(VOICE_CONSENT_MESSAGE)) return;", "voice-consent"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
