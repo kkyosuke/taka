@@ -15,17 +15,33 @@ async function headerGeometry(page: Page, selector: string) {
 }
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.97" } });
-test("利用規約第3版・プライバシーポリシー第6版・特定商取引法に基づく表記をログイン不要で公開し、過去版も閲覧できる", async ({ page }) => {
+test("利用規約第4版・プライバシーポリシー第7版・特定商取引法に基づく表記をログイン不要で公開し、過去版も閲覧できる", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/terms");
-  await expect(page.locator(".edition")).toContainText("第3版");
+  await expect(page.locator(".edition")).toContainText("第4版");
   await expect(page.getByRole("heading", { name: /有料プランと利用料金/ })).toBeVisible();
-  await expect(page.getByText(/月額300円（税込）/)).toBeVisible();
-  await expect(page.getByText(/月額500円（税込）/)).toBeVisible();
+  await expect(page.getByText(/通常価格 Pro：月額600円（税込）、Premium：月額1,000円（税込）/)).toBeVisible();
+  await expect(page.getByText(/50%OFFの特別割引（継続適用により Pro：月額300円（税込）、Premium：月額500円（税込））/)).toBeVisible();
+  await expect(page.getByText(/ログイン後の「プラン・お支払い」画面から手続きできます/)).toBeVisible();
+  await expect(page.getByText(/同画面の「カードを変更」（Stripe Customer Portal）/)).toBeVisible();
+  await expect(page.getByText(/返金には原則として応じられません/)).toBeVisible();
+  await expect(page.getByText(/契約期間途中の解約・未利用期間・更新後の解約手続き・プランの誤選択・退会に伴う返金/)).toBeVisible();
   await expect(page.getByText(/Stripe Checkout/)).toBeVisible();
   await expect(page.getByText(/退会処理にあわせて定期課金を終了/)).toBeVisible();
   await expect(page.getByRole("link", { name: "特定商取引法に基づく表記" })).toHaveAttribute("href", "/tokushoho");
-  await capture(page, "terms-v3-1280");
+  await capture(page, "terms-v4-1280");
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  const termsBillingHeading = page.getByRole("heading", { name: /有料プランと利用料金/ });
+  await termsBillingHeading.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(termsBillingHeading).toBeInViewport();
+  await capture(page, "terms-v4-390");
+
+  await page.goto("/terms?v=3");
+  await expect(page.locator(".edition")).toContainText("第3版");
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /有料プランと利用料金/ })).toBeVisible();
+  await expect(page.getByText(/50%OFFの特別割引/)).toHaveCount(0);
 
   await page.goto("/terms?v=2");
   await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
@@ -34,9 +50,12 @@ test("利用規約第3版・プライバシーポリシー第6版・特定商取
 
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/privacy");
-  await expect(page.locator(".edition")).toContainText("第6版");
+  await expect(page.locator(".edition")).toContainText("第7版");
   await expect(page.getByRole("heading", { name: /決済サービス連携（Stripe）/ })).toBeVisible();
+  await expect(page.getByText(/Stripe Checkout、Stripe APIおよびStripe Customer Portal/)).toBeVisible();
   await expect(page.getByText(/TAKAのサーバーには保存しません/)).toBeVisible();
+  await expect(page.getByText(/表示用のカードブランド・下4桁・有効期限や請求履歴・請求書情報/)).toBeVisible();
+  await expect(page.getByText(/ログイン後の「プラン・お支払い」画面から、お支払い方法の更新は同画面の「カードを変更」/)).toBeVisible();
   await expect(page.getByText(/受信済みWebhookイベントID/)).toBeVisible();
   await expect(page.getByText(/AIへの指示と変更履歴/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /外部サービス連携（GitHub）/ })).toBeVisible();
@@ -48,10 +67,16 @@ test("利用規約第3版・プライバシーポリシー第6版・特定商取
   const stripeHeading = page.getByRole("heading", { name: /決済サービス連携（Stripe）/ });
   await stripeHeading.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
   await expect(stripeHeading).toBeInViewport();
-  await capture(page, "privacy-v6-390");
+  await capture(page, "privacy-v7-390");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await capture(page, "privacy-v6-1280");
+  await capture(page, "privacy-v7-1280");
+
+  await page.goto("/privacy?v=6");
+  await expect(page.locator(".edition")).toContainText("第6版");
+  await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /決済サービス連携（Stripe）/ })).toBeVisible();
+  await expect(page.getByText(/表示用のカードブランド・下4桁/)).toHaveCount(0);
 
   await page.goto("/privacy?v=5");
   await expect(page.getByText(/過去の版を表示中/)).toBeVisible();
