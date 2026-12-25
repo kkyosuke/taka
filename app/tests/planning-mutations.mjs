@@ -123,8 +123,13 @@ const files = {
   bottomSheet: "public/live/bottom-sheet.js",
   laterJs: "public/live/later.js",
   instructionsUi: "public/live/instructions.js",
+  billingTermsV4: "drizzle/0067_billing_terms_v4_revision.sql",
 };
 const cases = [
+  ["domainMigrate", '    ["0067_billing_terms_v4_revision", read("0067_billing_terms_v4_revision.sql")],\n', "", "legal"],
+  ["billingTermsV4", "通常価格 Pro：月額600円（税込）、Premium：月額1,000円（税込）", "Pro：月額300円（税込）、Premium：月額500円（税込）", "legal"],
+  ["billingTermsV4", "返金には原則として応じられません", "いつでも全額返金します", "legal"],
+  ["billingTermsV4", "表示用のカードブランド・下4桁・有効期限や請求履歴・請求書情報は必要時にStripe APIから取得", "カード情報は都度取得しません", "legal"],
   ["instructionsUi", 'const learningPanel = find("[data-learning-panel]");', "", "instructions"],
   ["bottomSheet", 'return value === "left" ? "left" : "right";', 'return "right";', "bottom-sheet-handedness"],
   ["bottomSheet", "if (typeof dy !== \"number\" || !Number.isFinite(dy) || dy <= 0) return false;", "if (false) return false;", "bottom-sheet-handedness"],

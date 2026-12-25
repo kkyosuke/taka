@@ -165,3 +165,44 @@ test("公開済み本文と同意記録は変更・削除できず、改定と�
   sql.prepare("INSERT OR REPLACE INTO legal_acceptance VALUES('a','terms',?,123)").run(first.terms);
   assert.deepEqual(await consentHistory(db, "a"), before);
 });
+
+test("利用規約第4版とプライバシーポリシー第7版が現行料金・アプリ内契約管理・返金ポリシーと一致する", async (t) => {
+  const { db } = fixture(t);
+  const { planCatalog } = await import("../../src/shared/plans.ts");
+  const { REFUND_POLICY_SUMMARY } = await import("../../src/shared/tokushoho.ts");
+  const terms = await document(db, "terms");
+  assert.equal(terms.version, 4);
+  assert.match(
+    terms.body,
+    new RegExp(`通常価格 Pro：月額${planCatalog.pro.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）`),
+  );
+  assert.match(
+    terms.body,
+    new RegExp(`Premium：月額${planCatalog.premium.regularMonthlyPriceYen.toLocaleString("ja-JP")}円（税込）`),
+  );
+  assert.match(
+    terms.body,
+    new RegExp(`50%OFFの特別割引（継続適用により Pro：月額${planCatalog.pro.monthlyPriceYen.toLocaleString("ja-JP")}円（税込）、Premium：月額${planCatalog.premium.monthlyPriceYen.toLocaleString("ja-JP")}円（税込））`),
+  );
+  assert.match(terms.body, /ログイン後の「プラン・お支払い」画面から手続きできます/);
+  assert.match(terms.body, /同画面の「カードを変更」（Stripe Customer Portal）/);
+  assert.ok(terms.body.includes(REFUND_POLICY_SUMMARY));
+  assert.match(terms.body, /契約期間途中の解約・未利用期間・更新後の解約手続き・プランの誤選択・退会に伴う返金（日割り精算を含む）は行いません/);
+  assert.match(terms.body, /決済済みの請求期間分について、日割りを含む返金は法令上必要な場合や運営者起因の重複課金等を除き行いません/);
+
+  const termsV3 = await document(db, "terms", 3);
+  assert.equal(termsV3.version, 3);
+  assert.doesNotMatch(termsV3.body, /リリース記念特典/);
+
+  const privacy = await document(db, "privacy");
+  assert.equal(privacy.version, 7);
+  assert.match(privacy.body, /4の6　修正依頼からの「AIへの指示」の学習/);
+  assert.match(privacy.body, /Stripe Checkout、Stripe APIおよびStripe Customer Portal/);
+  assert.match(privacy.body, /表示用のカードブランド・下4桁・有効期限や請求履歴・請求書情報は必要時にStripe APIから取得/);
+  assert.match(privacy.body, /ログイン後の「プラン・お支払い」画面から、お支払い方法の更新は同画面の「カードを変更」（Stripe Customer Portal）/);
+
+  const privacyV6 = await document(db, "privacy", 6);
+  assert.equal(privacyV6.version, 6);
+  assert.doesNotMatch(privacyV6.body, /表示用のカードブランド・下4桁/);
+});
+
