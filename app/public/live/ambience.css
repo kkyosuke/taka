@@ -342,7 +342,11 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & .s-project-colors input[type=radio] { border-color:var(--surface); box-shadow:0 0 0 1px var(--field-edge); }
       & .s-project-colors input:checked, & .s-project-colors:not(:has(:checked)) .project-picker { box-shadow:0 0 0 2px var(--bright); }
       & .s-project-colors:not(:has(:checked)) .project-picker span { background:var(--accent); color:white; }
-      & :is(.project-upload,.project-picker):focus-within, & .s-project-colors input:focus-visible { outline-color:var(--bright); }
+      & :is(.project-upload-pick,.project-picker):focus-within, & .s-project-colors input:focus-visible { outline-color:var(--bright); }
+      & .project-upload small { color:var(--soft); }
+      & .project-upload .project-icon-clear { color:var(--soft); background:transparent; }
+      & .project-upload .project-icon-clear:hover { background:color-mix(in srgb, var(--danger) 16%, transparent); color:var(--danger); }
+      & .project-upload .project-icon-clear:focus-visible { outline-color:var(--bright); }
       & .agent-icon-bar { background:var(--header-shortcut-tint); border-color:var(--edge); }
       & .agent-icon-choose { background:var(--surface); color:var(--accent); border-color:var(--field-edge); }
       & .agent-icon-remove { background:var(--surface); color:var(--danger); border-color:var(--edge); }
