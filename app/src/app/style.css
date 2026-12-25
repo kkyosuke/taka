@@ -527,6 +527,8 @@ main:has(.legal-form) {
   color: var(--ink);
 }
 .support-form button { margin-top: 7px; }
+.support-feedback { min-block-size: 2lh; }
+.support-feedback p { margin: 0; overflow-wrap: anywhere; }
 .support-form :is(input,textarea,button):focus-visible,
 .support-panel :is(a,input,textarea,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .support-panel a:hover { text-decoration: underline; }

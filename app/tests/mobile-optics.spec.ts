@@ -28,7 +28,10 @@ test("初回描画から中央の鷹の左右に同じ余白を確保する", as
     await page.waitForFunction(() =>
       performance.getEntriesByName("first-contentful-paint").length > 0);
     await expect(nav).toBeVisible();
-    await expect(nav.locator(".mobile-board-nav[hidden]")).toHaveCount(2);
+    await expect(nav.locator(".mobile-board-nav[hidden]")).toHaveCount(0);
+    await expect(nav.locator(".mobile-board-nav")).toHaveCount(2);
+    await expect(page.locator("#mobile-new-request")).toBeVisible();
+    await expect(page.locator("#mobile-notices-link")).toBeVisible();
     const before = await centers();
     resume();
     await expect(page.locator("#mobile-new-request")).toBeVisible();

@@ -468,6 +468,7 @@
 
     const stage = hostEl.querySelector(".sched-cal-stage");
     const agenda = hostEl.querySelector(".sched-cal-agenda");
+    bindPinchZoom(stage);
 
     if (loading && !calendarData) {
       hostEl.setAttribute("aria-busy", "true");
@@ -570,8 +571,6 @@
       agenda.hidden = true;
       renderDayTimeline(stage, dayItems);
     }
-
-    bindPinchZoom(stage);
   }
 
   function bindPinchZoom(stage) {

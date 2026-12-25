@@ -85,8 +85,10 @@ function InquiryForm() {
       <BusyButton className="primary" type="submit" disabled={!ready} busy={busy} busyLabel="送信中…">
         問い合わせを送信
       </BusyButton>
-      {error && <p ref={feedback} className="error" role="alert">{error}</p>}
-      {receipt && <p ref={feedback} role="status">お問い合わせを受け付けました。受付ID：{receipt}</p>}
+      <div className="support-feedback">
+        {error && <p ref={feedback} className="error" role="alert">{error}</p>}
+        {receipt && <p ref={feedback} role="status">お問い合わせを受け付けました。受付ID：{receipt}</p>}
+      </div>
     </form>
   );
 }
