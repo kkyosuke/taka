@@ -11,7 +11,12 @@ import { task } from "../db/schema/task.ts";
 import { taskAttachment as files, retiredAttachment, type RevisionMarks } from "../db/schema/attachment.ts";
 import { allowsAttachmentStorageChange, resolveBoardPlan, type BoardPlan } from "../plans/policy.ts";
 import { boardPlanLimitSql, boardPlanQuery } from "../plans/service.ts";
-import { projectAccessExistsSql, resolveTaskAccess } from "../tasks/access.ts";
+import {
+  projectAccessExistsSql,
+  proxyAgentActiveSql,
+  resolveAgentTaskAccess,
+  resolveTaskAccess,
+} from "../tasks/access.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "../tasks/validation.ts";
 import { jpegDimensions, mediaForName, prepareAttachment, readAttachmentBody } from "./content.ts";
@@ -37,14 +42,14 @@ export function imageMarks(raw: string | null) {
 const metadata = { deleteOnly:files.deleteOnly, annotations:files.annotations, id: files.id, name: files.name, media: files.media, size: files.size, shared: files.shared, submittedBy: files.submittedBy, submittedAt: files.submittedAt };
 const validAttachmentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-function verifyTaskQuery(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
+function verifyTaskQuery(db: TaskDatabase, actor: Actor, taskId: string, version?: number, extraGuard?: SQL) {
   return db.select({ id: task.id }).from(task).where(
-    and(eq(task.boardId, actor.boardId), eq(task.id, taskId), access(actor, taskId, version)),
+    and(eq(task.boardId, actor.boardId), eq(task.id, taskId), access(actor, taskId, version), extraGuard),
   );
 }
 
-async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number) {
-  const [row] = await verifyTaskQuery(db, actor, taskId, version);
+async function verifyTask(db: TaskDatabase, actor: Actor, taskId: string, version?: number, extraGuard?: SQL) {
+  const [row] = await verifyTaskQuery(db, actor, taskId, version, extraGuard);
   if (!row) missing();
 }
 
@@ -52,18 +57,66 @@ async function resolveReadableAttachmentActor(
   db: TaskDatabase,
   actor: Actor,
   taskId: string,
-): Promise<Actor | null> {
-  if (!actor.userId) return actor;
-  const taskAccess = await resolveTaskAccess(db, actor, taskId);
-  if (!taskAccess) return null;
-  return { boardId: taskAccess.boardId, userId: actor.userId };
+): Promise<{ targetActor: Actor; guard?: SQL } | null> {
+  if (actor.userId) {
+    const taskAccess = await resolveTaskAccess(db, actor, taskId);
+    if (!taskAccess) return null;
+    return { targetActor: { boardId: taskAccess.boardId, userId: actor.userId } };
+  }
+  if (!actor.agentId) return null;
+  const [ownTask] = await db
+    .select({ id: task.id })
+    .from(task)
+    .where(and(eq(task.id, taskId), eq(task.boardId, actor.boardId)))
+    .limit(1);
+  if (ownTask) return { targetActor: actor };
+  const agentAccess = await resolveAgentTaskAccess(db, actor, taskId);
+  if (!agentAccess || !agentAccess.shared) return null;
+  if (!canEditProjectTasks(agentAccess.role)) return null;
+  return {
+    targetActor: { boardId: agentAccess.boardId, agentId: agentAccess.effectiveAgentId },
+    guard: proxyAgentActiveSql(
+      agentAccess.effectiveAgentId,
+      agentAccess.boardId,
+      agentAccess.projectId!,
+      agentAccess.memberUserId,
+      actor.agentId,
+      "edit",
+    ),
+  };
 }
 
 async function resolveWritableAttachmentAccess(
   db: TaskDatabase,
   actor: Actor,
   taskId: string,
-): Promise<{ targetActor: Actor; shared: boolean; projectId: string | null } | null> {
+): Promise<{ targetActor: Actor; shared: boolean; projectId: string | null; guard?: SQL } | null> {
+  if (actor.agentId) {
+    const [ownTask] = await db
+      .select({ id: task.id, projectId: task.projectId })
+      .from(task)
+      .where(and(eq(task.id, taskId), eq(task.boardId, actor.boardId)))
+      .limit(1);
+    if (ownTask) {
+      return { targetActor: actor, shared: false, projectId: ownTask.projectId };
+    }
+    const agentAccess = await resolveAgentTaskAccess(db, actor, taskId);
+    if (!agentAccess || !agentAccess.shared) return null;
+    if (!canEditProjectTasks(agentAccess.role)) forbidden();
+    return {
+      targetActor: { boardId: agentAccess.boardId, agentId: agentAccess.effectiveAgentId },
+      shared: true,
+      projectId: agentAccess.projectId,
+      guard: proxyAgentActiveSql(
+        agentAccess.effectiveAgentId,
+        agentAccess.boardId,
+        agentAccess.projectId!,
+        agentAccess.memberUserId,
+        actor.agentId,
+        "edit",
+      ),
+    };
+  }
   if (!actor.userId) return { targetActor: actor, shared: false, projectId: null };
   const taskAccess = await resolveTaskAccess(db, actor, taskId);
   if (!taskAccess) return null;
@@ -75,6 +128,7 @@ async function resolveWritableAttachmentAccess(
     targetActor: { boardId: taskAccess.boardId, userId: actor.userId },
     shared: true,
     projectId: taskAccess.projectId,
+    guard: projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
   };
 }
 
@@ -107,9 +161,14 @@ export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: str
   const bytes = Buffer.from(data, "base64");
   if (!bytes.length || bytes.toString("base64") !== data || !name.isWellFormed()) bad();
   const media = mediaForName(name);
+  const writable = await resolveWritableAttachmentAccess(db, actor, taskId);
+  if (!writable) missing();
+  const sharedEdit = writable.shared && writable.guard
+    ? { originalActor: actor, guard: writable.guard }
+    : undefined;
   return saveAttachmentCore(
     db,
-    actor,
+    writable.targetActor,
     taskId,
     {
       name: name.trim(),
@@ -124,6 +183,7 @@ export async function submitArtifact(db: TaskDatabase, actor: Actor, taskId: str
     bucket,
     undefined,
     version,
+    sharedEdit,
   );
 }
 
@@ -131,25 +191,25 @@ export async function listAttachments(db: TaskDatabase, actor: Actor, taskId: st
   if (cursor !== null && !validAttachmentId.test(cursor)) {
     const readable = await resolveReadableAttachmentActor(db, actor, taskId);
     if (!readable) missing();
-    await verifyTask(db, readable, taskId);
+    await verifyTask(db, readable.targetActor, taskId, undefined, readable.guard);
     bad();
   }
-  const runList = async (targetActor: Actor) => {
+  const runList = async (targetActor: Actor, extraGuard?: SQL) => {
     const after = !cursor ? undefined : !artifactsOnly ? lt(files.id, cursor)
       : sql`(${files.submittedAt}, ${files.id}) < (SELECT submitted_at,id FROM task_attachment
           WHERE id=${cursor} AND board_id=${targetActor.boardId} AND task_id=${taskId})`;
     return db.batch([
-      verifyTaskQuery(db, targetActor, taskId),
+      verifyTaskQuery(db, targetActor, taskId, undefined, extraGuard),
       db.select(metadata).from(files).where(
-        and(scope(targetActor, taskId), artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
+        and(scope(targetActor, taskId), extraGuard, artifactsOnly ? sql`${files.submittedBy} IS NOT NULL` : undefined, after),
       ).orderBy(...(artifactsOnly ? [desc(files.submittedAt)] : []), desc(files.id)).limit(pageSize + 1),
     ]);
   };
   let [[taskRow], results] = await runList(actor);
-  if (!taskRow && actor.userId) {
+  if (!taskRow && (actor.userId || actor.agentId)) {
     const readable = await resolveReadableAttachmentActor(db, actor, taskId);
-    if (readable && readable.boardId !== actor.boardId) {
-      [[taskRow], results] = await runList(readable);
+    if (readable && readable.targetActor.boardId !== actor.boardId) {
+      [[taskRow], results] = await runList(readable.targetActor, readable.guard);
     }
   }
   if (!taskRow) missing();
@@ -179,7 +239,7 @@ async function saveAttachmentCore(
   sharedEdit?: { originalActor: Actor; guard: SQL },
 ) {
   if (actor.agentId && version === undefined) forbidden();
-  await verifyTask(db, actor, taskId, version);
+  await verifyTask(db, actor, taskId, version, sharedEdit?.guard);
   const { name, media, contentType, rawMarks, sharing, retryId, policyNotice } = upload;
   if (!name || name.length > 160 || /[/\\]/.test(name) || [...name].some((c) =>
     c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
@@ -283,7 +343,7 @@ async function saveAttachmentCore(
     }
     const replay = await existing();
     if (replay) return replay;
-    await verifyTask(db, actor, taskId, version);
+    await verifyTask(db, actor, taskId, version, sharedEdit?.guard);
     throw quotaError();
   }
   return stored;
@@ -302,29 +362,29 @@ export async function saveAttachment(
   const writable = await resolveWritableAttachmentAccess(db, actor, taskId);
   if (!writable) missing();
   const targetActor = writable.targetActor;
-  const sharedEdit = writable.shared
+  const sharedEdit = writable.shared && writable.guard
     ? {
         originalActor: actor,
-        guard: projectAccessExistsSql(actor.userId!, targetActor.boardId, writable.projectId!, "edit"),
+        guard: writable.guard,
       }
     : undefined;
   let name: string;
   try {
     name = decodeURIComponent(request.headers.get("x-attachment-name") ?? "").trim();
   } catch {
-    await verifyTask(db, targetActor, taskId, version);
+    await verifyTask(db, targetActor, taskId, version, sharedEdit?.guard);
     bad();
   }
   if (!name || name.length > 160 || /[/\\]/.test(name) || [...name].some((c) =>
     c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
-    await verifyTask(db, targetActor, taskId, version);
+    await verifyTask(db, targetActor, taskId, version, sharedEdit?.guard);
     bad("ファイル名を確認してください。");
   }
   let media: ReturnType<typeof mediaForName>;
   try {
     media = mediaForName(name);
   } catch (error) {
-    await verifyTask(db, targetActor, taskId, version);
+    await verifyTask(db, targetActor, taskId, version, sharedEdit?.guard);
     throw error;
   }
   return saveAttachmentCore(
@@ -351,14 +411,16 @@ export async function saveAttachment(
 export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: string, id: string, bucket: AttachmentBucket) {
   if (!validAttachmentId.test(id)) missing();
   let targetActor = actor;
+  let extraGuard: SQL | undefined;
   let [row] = await db.select({ media: files.media, preview: files.preview, key: files.objectKey, size: files.size, sha256: files.sha256 }).from(files)
     .where(and(scope(targetActor, taskId), eq(files.id, id)));
-  if (!row && actor.userId) {
+  if (!row && (actor.userId || actor.agentId)) {
     const readable = await resolveReadableAttachmentActor(db, actor, taskId);
-    if (readable && readable.boardId !== actor.boardId) {
-      targetActor = readable;
+    if (readable && readable.targetActor.boardId !== actor.boardId) {
+      targetActor = readable.targetActor;
+      extraGuard = readable.guard;
       [row] = await db.select({ media: files.media, preview: files.preview, key: files.objectKey, size: files.size, sha256: files.sha256 }).from(files)
-        .where(and(scope(targetActor, taskId), eq(files.id, id)));
+        .where(and(scope(targetActor, taskId), extraGuard, eq(files.id, id)));
     }
   }
   if (!row) missing();
@@ -367,10 +429,11 @@ export async function readAttachment(db: TaskDatabase, actor: Actor, taskId: str
   // A share, pause, assignment, or project membership can change while waiting for R2.
   if (targetActor.boardId !== actor.boardId) {
     const stillReadable = await resolveReadableAttachmentActor(db, actor, taskId);
-    if (!stillReadable || stillReadable.boardId !== targetActor.boardId) missing();
+    if (!stillReadable || stillReadable.targetActor.boardId !== targetActor.boardId) missing();
+    extraGuard = stillReadable.guard;
   }
   const [current] = await db.select({ id: files.id }).from(files)
-    .where(and(scope(targetActor, taskId), eq(files.id, id), eq(files.objectKey, row.key!)));
+    .where(and(scope(targetActor, taskId), extraGuard, eq(files.id, id), eq(files.objectKey, row.key!)));
   if (!current) missing();
   return { media: row.media, bytes };
 }

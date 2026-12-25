@@ -20,7 +20,14 @@ import { agent, board, project } from "../db/schema/board.ts";
 import { instructionEntry as revision, instructionRevision as log } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { task } from "../db/schema/task.ts";
-import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
+import {
+  ensureProxyAgent,
+  projectAccessExistsSql,
+  proxyAgentActiveSql,
+  resolveAgentProjectAccess,
+  resolveAgentTaskAccess,
+  resolveProjectAccess,
+} from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "./validation.ts";
 
@@ -221,6 +228,17 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
         hooks: full.hooks.map(({ board_instructions: _b, project_instructions: _p, ...item }) => item),
       };
     }
+  } else if (project_id && actor.agentId) {
+    const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
+    if (!agentAccess) missing();
+    if (agentAccess.shared) {
+      const full = await sharedInstructionSummary(db, agentAccess.boardId, project_id);
+      return {
+        version: full.version,
+        project_id,
+        hooks: full.hooks.map(({ board_instructions: _b, project_instructions: _p, ...item }) => item),
+      };
+    }
   }
   const queries = instructionSummaryQueries(db, actor, project_id);
   const [state, boardRows, projectRows] = queries.projectRows
@@ -291,6 +309,25 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
         board_instructions: "",
       };
     }
+  } else if (project_id && actor.agentId) {
+    const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
+    if (!agentAccess) missing();
+    if (agentAccess.shared) {
+      const targetBoardId = agentAccess.boardId;
+      const [row] = await db.select({
+        version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
+        instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, hook)}), '')`.as("instructions"),
+      }).from(board).where(eq(board.id, targetBoardId));
+      if (!row) missing();
+      return {
+        hook,
+        version: row.version,
+        instructions: row.instructions,
+        can_update: canManageProject(agentAccess.role) && agentAccess.sourceAgent.manageInstructions,
+        project_id,
+        board_instructions: "",
+      };
+    }
   }
   const [row] = await instructionReadQuery(db, actor, project_id, hook);
   return formatInstructionRead(row, hook, project_id);
@@ -304,21 +341,62 @@ export async function resolveHookInstructions(
 ): Promise<AppliedInstructions | undefined> {
   if (!actor.userId && !actor.agentId) return undefined;
   let projectId = target?.projectId ?? undefined;
+  let sharedTarget: { boardId: string; projectId: string } | undefined;
   if (projectId === undefined && target?.taskId && isProjectSupportedHook(hook)) {
     const [found] = await db.select({ projectId: task.projectId }).from(task)
       .where(and(eq(task.id, target.taskId), eq(task.boardId, actor.boardId)));
-    projectId = found?.projectId ?? undefined;
+    if (found) {
+      projectId = found.projectId ?? undefined;
+    } else if (actor.agentId) {
+      const sharedTask = await resolveAgentTaskAccess(db, actor, target.taskId);
+      if (sharedTask?.shared && sharedTask.projectId) {
+        sharedTarget = { boardId: sharedTask.boardId, projectId: sharedTask.projectId };
+      }
+    }
+  } else if (projectId && actor.agentId && isProjectSupportedHook(hook)) {
+    const [ownProj] = await db.select({ id: project.id }).from(project)
+      .where(and(eq(project.id, projectId), eq(project.boardId, actor.boardId), isNull(project.archivedAt)));
+    if (!ownProj) {
+      const sharedProj = await resolveAgentProjectAccess(db, actor, projectId);
+      if (sharedProj?.shared) {
+        sharedTarget = { boardId: sharedProj.boardId, projectId: sharedProj.projectId };
+        projectId = undefined;
+      }
+    }
   }
-  const scopedProjectId = projectId && isProjectSupportedHook(hook) ? projectId : undefined;
+  const scopedProjectId = !sharedTarget && projectId && isProjectSupportedHook(hook) ? projectId : undefined;
   const { allowed, validProject } = access(db, actor, scopedProjectId);
   const latest = (id?: string) => currentText(db, actor.boardId, id, hook);
-  const [row] = await db.select({
+  const ownQuery = db.select({
     version: sql<number>`(${instructionVersion(db, actor.boardId)})`,
     board: sql<string>`coalesce((${latest()}), '')`,
     project: scopedProjectId && validProject
       ? sql<string>`CASE WHEN ${validProject} THEN coalesce((${latest(scopedProjectId)}), '') ELSE '' END`
       : sql<string>`''`,
   }).from(board).where(allowed);
+  if (sharedTarget) {
+    // Never expose the shared project owner's board-wide instructions to a member's AI agent;
+    // combine the agent's own board rules with the shared project's project-level rules only.
+    const [[ownRow], [sharedRow]] = await db.batch([
+      ownQuery,
+      db.select({
+        version: sql<number>`(${instructionVersion(db, sharedTarget.boardId)})`,
+        project: sql<string>`coalesce((${currentText(db, sharedTarget.boardId, sharedTarget.projectId, hook)}), '')`,
+      }).from(board).where(eq(board.id, sharedTarget.boardId)),
+    ]);
+    if (!ownRow) return undefined;
+    const projectText = sharedRow?.project ?? "";
+    if (!ownRow.board && !projectText) return undefined;
+    return {
+      hook,
+      label: instructionHookById[hook].label,
+      version: Math.max(ownRow.version, sharedRow?.version ?? 0),
+      ...(ownRow.board ? { board: ownRow.board } : {}),
+      ...(projectText ? { project: projectText } : {}),
+      note: "作業・報告の参考ルールです。TAKA の権限・担当・承認条件は変更しません。",
+    };
+  }
+  const [row] = await ownQuery;
   if (!row || (!row.board && !row.project)) return undefined;
   return {
     hook,
@@ -341,6 +419,8 @@ export async function updateInstructions(
   const { project_id, version, instructions, hook = defaultInstructionHook } = parsed.data;
   let targetBoardId = actor.boardId;
   let shared = false;
+  let sharedProxyGuard: SQL | undefined;
+  let effectiveActor: Actor = actor;
   if (project_id && actor.userId) {
     const projectAccess = await resolveProjectAccess(db, actor, project_id);
     if (!projectAccess) missing();
@@ -348,15 +428,41 @@ export async function updateInstructions(
       if (!canManageProject(projectAccess.role)) forbidden();
       targetBoardId = projectAccess.boardId;
       shared = true;
+      effectiveActor = { boardId: targetBoardId, userId: actor.userId };
+    }
+  } else if (project_id && actor.agentId) {
+    const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
+    if (!agentAccess) missing();
+    if (agentAccess.shared) {
+      if (!canManageProject(agentAccess.role) || !agentAccess.sourceAgent.manageInstructions) forbidden();
+      const proxyId = await ensureProxyAgent(
+        db,
+        agentAccess.boardId,
+        project_id,
+        actor.agentId,
+        agentAccess.memberUserId,
+      );
+      if (!proxyId) forbidden();
+      targetBoardId = agentAccess.boardId;
+      shared = true;
+      effectiveActor = { boardId: targetBoardId, agentId: proxyId };
+      sharedProxyGuard = proxyAgentActiveSql(
+        proxyId,
+        targetBoardId,
+        project_id,
+        agentAccess.memberUserId,
+        actor.agentId,
+        "manage",
+        "manage_instructions",
+      );
     }
   }
-  const effectiveActor: Actor = shared ? { boardId: targetBoardId, userId: actor.userId! } : actor;
   const fresh = sql`(${instructionVersion(db, targetBoardId)}) = ${version}`;
   let guard: SQL | undefined;
   if (shared) {
     guard = and(
       eq(board.id, targetBoardId),
-      projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
+      sharedProxyGuard ?? projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
       fresh,
     );
   } else {
@@ -395,6 +501,8 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
   const stale = () => new TaskError(409, "ルールが更新されました。最新版を確認してください。");
   let targetBoardId = actor.boardId;
   let shared = false;
+  let sharedProxyGuard: SQL | undefined;
+  let effectiveActor: Actor = actor;
   if (project_id && actor.userId) {
     const projectAccess = await resolveProjectAccess(db, actor, project_id);
     if (!projectAccess) missing();
@@ -402,9 +510,35 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
       if (!canManageProject(projectAccess.role)) forbidden();
       targetBoardId = projectAccess.boardId;
       shared = true;
+      effectiveActor = { boardId: targetBoardId, userId: actor.userId };
+    }
+  } else if (project_id && actor.agentId) {
+    const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
+    if (!agentAccess) missing();
+    if (agentAccess.shared) {
+      if (!canManageProject(agentAccess.role) || !agentAccess.sourceAgent.manageInstructions) forbidden();
+      const proxyId = await ensureProxyAgent(
+        db,
+        agentAccess.boardId,
+        project_id,
+        actor.agentId,
+        agentAccess.memberUserId,
+      );
+      if (!proxyId) forbidden();
+      targetBoardId = agentAccess.boardId;
+      shared = true;
+      effectiveActor = { boardId: targetBoardId, agentId: proxyId };
+      sharedProxyGuard = proxyAgentActiveSql(
+        proxyId,
+        targetBoardId,
+        project_id,
+        agentAccess.memberUserId,
+        actor.agentId,
+        "manage",
+        "manage_instructions",
+      );
     }
   }
-  const effectiveActor: Actor = shared ? { boardId: targetBoardId, userId: actor.userId! } : actor;
   const queries = shared
     ? changes.map((change) =>
         db.select({
@@ -437,7 +571,7 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
   if (shared) {
     guard = and(
       eq(board.id, targetBoardId),
-      projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
+      sharedProxyGuard ?? projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),
       sql`(${instructionVersion(db, targetBoardId)}) = ${version}`,
     )!;
   } else {
@@ -458,9 +592,15 @@ export async function updateInstructionsBatch(db: TaskDatabase, actor: Actor, in
   }
   if (!saved) {
     if (shared && project_id) {
-      const fresh = await resolveProjectAccess(db, actor, project_id);
-      if (!fresh) missing();
-      if (!canManageProject(fresh.role)) forbidden();
+      if (actor.userId) {
+        const fresh = await resolveProjectAccess(db, actor, project_id);
+        if (!fresh) missing();
+        if (!canManageProject(fresh.role)) forbidden();
+      } else if (actor.agentId) {
+        const fresh = await resolveAgentProjectAccess(db, actor, project_id);
+        if (!fresh) missing();
+        if (!canManageProject(fresh.role) || !fresh.sourceAgent.manageInstructions) forbidden();
+      }
     }
     throw stale();
   }
@@ -478,6 +618,13 @@ export async function listInstructionHistory(db: TaskDatabase, actor: Actor, inp
     if (!projectAccess) missing();
     if (projectAccess.boardId !== actor.boardId) {
       targetBoardId = projectAccess.boardId;
+      shared = true;
+    }
+  } else if (project_id && actor.agentId) {
+    const agentAccess = await resolveAgentProjectAccess(db, actor, project_id);
+    if (!agentAccess) missing();
+    if (agentAccess.shared) {
+      targetBoardId = agentAccess.boardId;
       shared = true;
     }
   }

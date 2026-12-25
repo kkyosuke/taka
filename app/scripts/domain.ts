@@ -93,6 +93,7 @@ function migrationSteps() {
     ["0068_project_sharing_collab", read("0068_project_sharing_collab.sql")],
     ["0069_project_sharing_notifications", read("0069_project_sharing_notifications.sql")],
     ["0070_project_sharing_member_assign", read("0070_project_sharing_member_assign.sql")],
+    ["0071_project_sharing_mcp_agents", read("0071_project_sharing_mcp_agents.sql")],
   ];
   return cachedSteps;
 }

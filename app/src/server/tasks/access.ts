@@ -1,9 +1,11 @@
-import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import type { AgentIconPresetId } from "../../shared/agent-icons.ts";
 import { memberDisplayName, type ProjectAccessRole, type ProjectMemberRole } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
-import { board, project } from "../db/schema/board.ts";
+import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { projectMember, projectMemberPreference } from "../db/schema/sharing.ts";
 import { task } from "../db/schema/task.ts";
@@ -524,4 +526,552 @@ export async function resolveUserDisplayNames(
     .from(user)
     .where(inArray(user.id, unique));
   return new Map(rows.map((r) => [r.id, memberDisplayName(r.name, r.email, "メンバー")]));
+}
+
+// --- Step 5: Shared member AI agent (MCP / Bearer) proxy SSOT ---
+
+export function proxyAgentId(projectId: string, sourceAgentId: string): string {
+  const raw = `proxy:${projectId}:${sourceAgentId}`;
+  if (raw.length <= 128) return raw;
+  return `proxy:${createHash("sha256").update(raw).digest("hex").slice(0, 48)}`;
+}
+
+export type AgentOwnerContext = Readonly<{
+  userId: string;
+  boardId: string;
+  agentId: string;
+  agentName: string;
+  iconPreset: AgentIconPresetId | null;
+  manageInstructions: boolean;
+  manageProjects: boolean;
+}>;
+
+export type AgentSharedProjectAccess = SharedProjectAccess & Readonly<{
+  proxyAgentId: string;
+}>;
+
+export type AgentProjectAccess = ProjectAccess & Readonly<{
+  shared: boolean;
+  effectiveAgentId: string;
+  memberUserId: string;
+  sourceAgent: AgentOwnerContext;
+}>;
+
+export type AgentTaskAccess = TaskAccess & Readonly<{
+  shared: boolean;
+  effectiveAgentId: string;
+  memberUserId: string;
+  sourceAgent: AgentOwnerContext;
+}>;
+
+// Resolves an authenticated native agent's owning user and active permission flags.
+// Excludes proxy rows, disabled agents, and restricted owners.
+export async function resolveAgentOwner(
+  db: TaskDatabase,
+  actor: Actor,
+): Promise<AgentOwnerContext | null> {
+  if (!actor.agentId) return null;
+  const [row] = await db
+    .select({
+      userId: board.ownerId,
+      boardId: board.id,
+      agentId: agent.id,
+      agentName: agent.name,
+      iconPreset: agent.iconPreset,
+      manageInstructions: agent.manageInstructions,
+      manageProjects: agent.manageProjects,
+    })
+    .from(agent)
+    .innerJoin(board, eq(board.id, agent.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        eq(agent.id, actor.agentId),
+        eq(agent.boardId, actor.boardId),
+        isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
+        isNull(userRestriction.userId),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+// Batchable single-query version of listAgentSharedProjects for 1-round-trip D1 agent reads.
+export function listAgentSharedProjectsQuery(db: TaskDatabase, actor: Actor) {
+  const ownerBoard = alias(board, "agent_owner_board");
+  const targetBoard = alias(board, "agent_target_board");
+  const ownerRestriction = alias(userRestriction, "agent_owner_restriction");
+  const targetRestriction = alias(userRestriction, "agent_target_restriction");
+  return db
+    .select({
+      ownerUserId: ownerBoard.ownerId,
+      projectId: projectMember.projectId,
+      boardId: projectMember.boardId,
+      role: projectMember.role,
+      ownerId: targetBoard.ownerId,
+      showInTodo: projectMemberPreference.showInTodo,
+      emailEnabled: projectMemberPreference.emailEnabled,
+      pushEnabled: projectMemberPreference.pushEnabled,
+    })
+    .from(agent)
+    .innerJoin(ownerBoard, eq(ownerBoard.id, agent.boardId))
+    .leftJoin(ownerRestriction, eq(ownerRestriction.userId, ownerBoard.ownerId))
+    .innerJoin(projectMember, eq(projectMember.userId, ownerBoard.ownerId))
+    .innerJoin(
+      project,
+      and(
+        eq(project.id, projectMember.projectId),
+        eq(project.boardId, projectMember.boardId),
+      ),
+    )
+    .innerJoin(targetBoard, eq(targetBoard.id, project.boardId))
+    .leftJoin(targetRestriction, eq(targetRestriction.userId, targetBoard.ownerId))
+    .leftJoin(
+      projectMemberPreference,
+      and(
+        eq(projectMemberPreference.projectId, projectMember.projectId),
+        eq(projectMemberPreference.userId, projectMember.userId),
+      ),
+    )
+    .where(
+      and(
+        eq(agent.id, actor.agentId!),
+        eq(agent.boardId, actor.boardId),
+        isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
+        isNull(ownerRestriction.userId),
+        ne(targetBoard.ownerId, ownerBoard.ownerId),
+        isNull(project.archivedAt),
+        isNull(targetRestriction.userId),
+      ),
+    )
+    .orderBy(asc(projectMember.joinedAt), asc(projectMember.projectId));
+}
+
+type AgentSharedProjectRow = Awaited<ReturnType<typeof listAgentSharedProjectsQuery>>[number];
+
+export function hydrateAgentSharedProjects(
+  rows: readonly AgentSharedProjectRow[],
+  sourceAgentId: string,
+): { ownerUserId: string; projects: AgentSharedProjectAccess[] } | null {
+  if (!rows.length) return null;
+  return {
+    ownerUserId: rows[0]!.ownerUserId,
+    projects: hydrateSharedProjects(rows).map((s) => ({
+      ...s,
+      proxyAgentId: proxyAgentId(s.projectId, sourceAgentId),
+    })),
+  };
+}
+
+// Lists active shared projects accessible to an authenticated agent's owning user.
+export async function listAgentSharedProjects(
+  db: TaskDatabase,
+  actor: Actor,
+): Promise<{ owner: AgentOwnerContext; projects: AgentSharedProjectAccess[] } | null> {
+  const owner = await resolveAgentOwner(db, actor);
+  if (!owner) return null;
+  const shared = await listUserSharedProjects(db, owner.userId);
+  return {
+    owner,
+    projects: shared.map((s) => ({
+      ...s,
+      proxyAgentId: proxyAgentId(s.projectId, owner.agentId),
+    })),
+  };
+}
+
+// Resolves an agent's live access to a single non-archived project (own board or joined shared project).
+export async function resolveAgentProjectAccess(
+  db: TaskDatabase,
+  actor: Actor,
+  projectId: string,
+): Promise<AgentProjectAccess | null> {
+  const owner = await resolveAgentOwner(db, actor);
+  if (!owner) return null;
+  const userAccess = await resolveProjectAccess(
+    db,
+    { boardId: actor.boardId, userId: owner.userId },
+    projectId,
+  );
+  if (!userAccess) return null;
+  const shared = userAccess.boardId !== actor.boardId;
+  return {
+    ...userAccess,
+    shared,
+    effectiveAgentId: shared ? proxyAgentId(userAccess.projectId, owner.agentId) : owner.agentId,
+    memberUserId: owner.userId,
+    sourceAgent: owner,
+  };
+}
+
+// Resolves an agent's live access to a single task (own board or joined active shared project).
+export async function resolveAgentTaskAccess(
+  db: TaskDatabase,
+  actor: Actor,
+  taskId: string,
+): Promise<AgentTaskAccess | null> {
+  const owner = await resolveAgentOwner(db, actor);
+  if (!owner) return null;
+  const userAccess = await resolveTaskAccess(
+    db,
+    { boardId: actor.boardId, userId: owner.userId },
+    taskId,
+  );
+  if (!userAccess) return null;
+  const shared = userAccess.boardId !== actor.boardId;
+  if (shared && !userAccess.projectId) return null;
+  return {
+    ...userAccess,
+    shared,
+    effectiveAgentId: shared ? proxyAgentId(userAccess.projectId!, owner.agentId) : owner.agentId,
+    memberUserId: owner.userId,
+    sourceAgent: owner,
+  };
+}
+
+// Atomic SQL guard re-verifying inside any shared-project agent write that:
+// 1. memberUserId still holds required project access (edit or manage), project unarchived, neither restricted;
+// 2. sourceAgentId is still an active native agent owned by memberUserId (with optional flag);
+// 3. proxyId is still an active proxy row on targetBoardId for (projectId, sourceAgentId, memberUserId).
+export function proxyAgentActiveSql(
+  proxyId: string | SQL,
+  targetBoardId: string | SQL,
+  projectId: string | SQL,
+  memberUserId: string | SQL,
+  sourceAgentId: string | SQL,
+  level: "edit" | "manage" = "edit",
+  requiredFlag?: "manage_instructions" | "manage_projects",
+): SQL {
+  const flagClause =
+    requiredFlag === "manage_instructions"
+      ? sql`AND sa.manage_instructions = 1`
+      : requiredFlag === "manage_projects"
+        ? sql`AND sa.manage_projects = 1`
+        : sql``;
+  const accessCheck =
+    typeof memberUserId === "string" &&
+    typeof targetBoardId === "string" &&
+    typeof projectId === "string"
+      ? projectAccessExistsSql(memberUserId, targetBoardId, projectId, level)
+      : sql`EXISTS (
+          SELECT 1 FROM project p
+          JOIN board b ON b.id = p.board_id
+          WHERE p.id = ${projectId}
+            AND p.board_id = ${targetBoardId}
+            AND p.archived_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = b.owner_id)
+            AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = ${memberUserId})
+            AND EXISTS (
+              SELECT 1 FROM project_member pm
+              WHERE pm.project_id = p.id
+                AND pm.board_id = p.board_id
+                AND pm.user_id = ${memberUserId}
+                AND pm.role IN (${level === "manage" ? sql`'admin'` : sql`'admin', 'editor'`})
+            )
+        )`;
+  return sql`(${accessCheck}
+    AND EXISTS (
+      SELECT 1 FROM agent sa
+      JOIN board sb ON sb.id = sa.board_id
+      WHERE sa.id = ${sourceAgentId}
+        AND sb.owner_id = ${memberUserId}
+        AND sa.source_agent_id IS NULL
+        AND sa.disabled_at IS NULL
+        ${flagClause}
+    )
+    AND EXISTS (
+      SELECT 1 FROM agent pa
+      WHERE pa.id = ${proxyId}
+        AND pa.board_id = ${targetBoardId}
+        AND pa.source_agent_id = ${sourceAgentId}
+        AND pa.proxy_project_id = ${projectId}
+        AND pa.proxy_user_id = ${memberUserId}
+        AND pa.disabled_at IS NULL
+    ))`;
+}
+
+// Atomically creates or reactivates the proxy agent row on `targetBoardId` for an editable member's
+// active native agent. Returns null if the member/agent/project is no longer eligible.
+export async function ensureProxyAgent(
+  db: TaskDatabase,
+  targetBoardId: string,
+  projectId: string,
+  sourceAgentId: string,
+  memberUserId: string,
+  now = new Date(),
+): Promise<string | null> {
+  const id = proxyAgentId(projectId, sourceAgentId);
+  const [saved] = await db
+    .insert(agent)
+    .select(
+      db
+        .select({
+          id: sql<string>`${id}`.as("id"),
+          boardId: sql<string>`${targetBoardId}`.as("board_id"),
+          name: agent.name,
+          createdAt: sql<Date>`${now.getTime()}`.as("created_at"),
+          disabledAt: sql<Date | null>`NULL`.as("disabled_at"),
+          lastPatrolAt: sql<Date | null>`NULL`.as("last_patrol_at"),
+          manageInstructions: sql<boolean>`0`.as("manage_instructions"),
+          routeIntake: sql<boolean>`0`.as("route_intake"),
+          manageProjects: sql<boolean>`0`.as("manage_projects"),
+          iconPreset: agent.iconPreset,
+          sourceAgentId: agent.id,
+          proxyProjectId: sql<string | null>`${projectId}`.as("proxy_project_id"),
+          proxyUserId: sql<string | null>`${memberUserId}`.as("proxy_user_id"),
+        })
+        .from(agent)
+        .innerJoin(board, eq(board.id, agent.boardId))
+        .where(
+          and(
+            eq(agent.id, sourceAgentId),
+            eq(board.ownerId, memberUserId),
+            isNull(agent.sourceAgentId),
+            isNull(agent.disabledAt),
+            projectAccessExistsSql(memberUserId, targetBoardId, projectId, "edit"),
+          ),
+        ),
+    )
+    .onConflictDoUpdate({
+      target: agent.id,
+      set: {
+        name: sql`excluded.name`,
+        iconPreset: sql`excluded.icon_preset`,
+        disabledAt: null,
+      },
+    })
+    .returning({ id: agent.id });
+  return saved?.id ?? null;
+}
+
+export type ResolvedAssignableAgent = Readonly<{
+  agentId: string;
+  isProxy: boolean;
+  sourceAgentId: string | null;
+  memberUserId: string | null;
+  guardSql: SQL;
+}>;
+
+// Resolves whether `candidateAgentId` can be assigned to a task/schedule/project/handoff on
+// `(targetBoardId, projectId)`. Accepts:
+// 1. An active native agent on `targetBoardId`.
+// 2. When `projectId` is set: an active native agent belonging to an active admin/editor member
+//    of `projectId` (passed either as its `sourceAgentId` or its deterministic `proxyAgentId`),
+//    materializing/syncing the proxy row on demand.
+// Rejects viewers, outsiders, wrong-project proxies, disabled agents, restricted users, and archived projects.
+export async function resolveAssignableProjectAgent(
+  db: TaskDatabase,
+  targetBoardId: string,
+  projectId: string | null,
+  candidateAgentId: string,
+): Promise<ResolvedAssignableAgent | null> {
+  // 1. Check active native agent on targetBoardId first (fast path for solo boards).
+  const [native] = await db
+    .select({ id: agent.id })
+    .from(agent)
+    .where(
+      and(
+        eq(agent.boardId, targetBoardId),
+        eq(agent.id, candidateAgentId),
+        isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
+      ),
+    )
+    .limit(1);
+  if (native) {
+    return {
+      agentId: native.id,
+      isProxy: false,
+      sourceAgentId: null,
+      memberUserId: null,
+      guardSql: sql`EXISTS (SELECT 1 FROM agent a WHERE a.board_id = ${targetBoardId} AND a.id = ${native.id} AND a.disabled_at IS NULL AND a.source_agent_id IS NULL)`,
+    };
+  }
+  if (!projectId) return null;
+
+  // 2. Match an active editable member's native agent (by sourceAgentId or deterministic proxyAgentId).
+  const sourceBoard = alias(board, "assign_agent_source_board");
+  const ownerRestriction = alias(userRestriction, "assign_agent_owner_restriction");
+  const memberRestriction = alias(userRestriction, "assign_agent_member_restriction");
+  const rows = await db
+    .select({
+      sourceAgentId: agent.id,
+      memberUserId: projectMember.userId,
+    })
+    .from(projectMember)
+    .innerJoin(
+      project,
+      and(
+        eq(project.id, projectMember.projectId),
+        eq(project.boardId, projectMember.boardId),
+      ),
+    )
+    .innerJoin(board, eq(board.id, project.boardId))
+    .innerJoin(sourceBoard, eq(sourceBoard.ownerId, projectMember.userId))
+    .innerJoin(
+      agent,
+      and(
+        eq(agent.boardId, sourceBoard.id),
+        isNull(agent.sourceAgentId),
+        isNull(agent.disabledAt),
+      ),
+    )
+    .leftJoin(ownerRestriction, eq(ownerRestriction.userId, board.ownerId))
+    .leftJoin(memberRestriction, eq(memberRestriction.userId, projectMember.userId))
+    .where(
+      and(
+        eq(projectMember.boardId, targetBoardId),
+        eq(projectMember.projectId, projectId),
+        inArray(projectMember.role, ["admin", "editor"]),
+        isNull(project.archivedAt),
+        isNull(ownerRestriction.userId),
+        isNull(memberRestriction.userId),
+      ),
+    );
+  const matched = rows.find(
+    (r) =>
+      r.sourceAgentId === candidateAgentId ||
+      proxyAgentId(projectId, r.sourceAgentId) === candidateAgentId,
+  );
+  if (!matched) return null;
+  const proxyId = await ensureProxyAgent(
+    db,
+    targetBoardId,
+    projectId,
+    matched.sourceAgentId,
+    matched.memberUserId,
+  );
+  if (!proxyId) return null;
+  return {
+    agentId: proxyId,
+    isProxy: true,
+    sourceAgentId: matched.sourceAgentId,
+    memberUserId: matched.memberUserId,
+    guardSql: proxyAgentActiveSql(
+      proxyId,
+      targetBoardId,
+      projectId,
+      matched.memberUserId,
+      matched.sourceAgentId,
+      "edit",
+    ),
+  };
+}
+
+export type AssignableProjectAgent = Readonly<{
+  id: string;
+  sourceAgentId: string;
+  name: string;
+  iconPreset: AgentIconPresetId | null;
+  ownerUserId: string;
+  ownerName: string;
+  isOwnAgent: boolean;
+}>;
+
+// Batch-loads active native AI agents belonging to active admin/editor members of collaborative projects.
+export async function listAssignableAgentsByProject(
+  db: TaskDatabase,
+  projects: readonly { projectId: string; boardId: string; ownerId: string }[],
+  currentUserId: string,
+): Promise<Map<string, AssignableProjectAgent[]>> {
+  const result = new Map<string, AssignableProjectAgent[]>();
+  if (!projects.length) return result;
+  const projectIds = [...new Set(projects.map((p) => p.projectId))];
+  const boardIds = [...new Set(projects.map((p) => p.boardId))];
+  const memberBoard = alias(board, "member_agent_board");
+  const rows = await db
+    .select({
+      projectId: projectMember.projectId,
+      memberUserId: projectMember.userId,
+      memberName: user.name,
+      memberEmail: user.email,
+      sourceAgentId: agent.id,
+      agentName: agent.name,
+      iconPreset: agent.iconPreset,
+    })
+    .from(projectMember)
+    .innerJoin(user, eq(user.id, projectMember.userId))
+    .innerJoin(memberBoard, eq(memberBoard.ownerId, projectMember.userId))
+    .innerJoin(
+      agent,
+      and(
+        eq(agent.boardId, memberBoard.id),
+        isNull(agent.sourceAgentId),
+        isNull(agent.disabledAt),
+      ),
+    )
+    .leftJoin(userRestriction, eq(userRestriction.userId, projectMember.userId))
+    .where(
+      and(
+        inArray(projectMember.boardId, boardIds),
+        inArray(projectMember.projectId, projectIds),
+        inArray(projectMember.role, ["admin", "editor"]),
+        isNull(userRestriction.userId),
+      ),
+    )
+    .orderBy(asc(projectMember.joinedAt), asc(agent.createdAt), asc(agent.id));
+  for (const spec of projects) result.set(spec.projectId, []);
+  for (const row of rows) {
+    const spec = projects.find((p) => p.projectId === row.projectId);
+    if (!spec || row.memberUserId === spec.ownerId) continue;
+    const list = result.get(row.projectId)!;
+    list.push({
+      id: proxyAgentId(row.projectId, row.sourceAgentId),
+      sourceAgentId: row.sourceAgentId,
+      name: row.agentName,
+      iconPreset: row.iconPreset,
+      ownerUserId: row.memberUserId,
+      ownerName: memberDisplayName(row.memberName, row.memberEmail, "メンバー"),
+      isOwnAgent: row.memberUserId === currentUserId,
+    });
+  }
+  return result;
+}
+
+// SQL predicate checking that a proxy agent row on `boardId` still has live edit access and an active source agent.
+export function proxyRowValidSql(agentAlias: string, boardIdExpr: SQL, projectIdExpr: SQL): SQL {
+  const col = (name: string) => sql.raw(`${agentAlias}.${name}`);
+  return sql`(${col("source_agent_id")} IS NULL OR (
+    ${col("disabled_at")} IS NULL
+    AND ${col("proxy_project_id")} = ${projectIdExpr}
+    AND EXISTS (
+      SELECT 1 FROM agent sa
+      JOIN board sb ON sb.id = sa.board_id
+      WHERE sa.id = ${col("source_agent_id")}
+        AND sb.owner_id = ${col("proxy_user_id")}
+        AND sa.source_agent_id IS NULL
+        AND sa.disabled_at IS NULL
+    )
+    AND EXISTS (
+      SELECT 1 FROM project p
+      JOIN board b ON b.id = p.board_id
+      JOIN project_member pm ON pm.project_id = p.id AND pm.board_id = p.board_id
+      WHERE p.id = ${projectIdExpr}
+        AND p.board_id = ${boardIdExpr}
+        AND p.archived_at IS NULL
+        AND pm.user_id = ${col("proxy_user_id")}
+        AND pm.role IN ('admin', 'editor')
+        AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = b.owner_id)
+        AND NOT EXISTS (SELECT 1 FROM user_restriction ur WHERE ur.user_id = pm.user_id)
+    )
+  ))`;
+}
+
+// Helper for checking whether a referenced agent row is a proxy agent on `boardId`.
+export function proxyAgentsForBoardsQuery(db: TaskDatabase, boardIds: readonly string[]) {
+  return db
+    .select({
+      id: agent.id,
+      name: agent.name,
+      boardId: agent.boardId,
+      iconPreset: agent.iconPreset,
+      disabledAt: agent.disabledAt,
+      proxyProjectId: agent.proxyProjectId,
+      proxyUserId: agent.proxyUserId,
+    })
+    .from(agent)
+    .where(and(inArray(agent.boardId, [...boardIds]), isNotNull(agent.sourceAgentId)))
+    .orderBy(asc(agent.createdAt), asc(agent.id));
 }

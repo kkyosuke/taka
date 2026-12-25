@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { briefSchema, briefText, type StructuredBrief } from "@taka/mcp/authoring";
 import {
   ALL_WEEKDAYS_MASK,
@@ -20,11 +20,18 @@ import { jstMonthBounds } from "../plans/policy.ts";
 import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/service.ts";
 import {
   assignableMemberExistsSql,
+  ensureProxyAgent,
+  listAgentSharedProjects,
   listUserSharedProjects,
   projectAccessExistsSql,
+  proxyAgentActiveSql,
+  proxyRowValidSql,
+  resolveAgentProjectAccess,
+  resolveAssignableProjectAgent,
   resolveAssignableUser,
   resolveProjectAccess,
   resolveUserDisplayNames,
+  type AgentProjectAccess,
   type ProjectAccess,
   type SharedProjectAccess,
 } from "../tasks/access.ts";
@@ -58,6 +65,7 @@ type AssigneeOverride =
       assigneeUserId: null;
       changedBy: string;
       checkAssigneeGuard?: false;
+      agentGuardSql?: SQL;
     };
 const sweepPageSize = 16;
 
@@ -153,6 +161,25 @@ async function resolveScheduleHistoryForUser(
   if (!projectAccess || projectAccess.boardId !== meta.boardId) return null;
   return { history, projectAccess };
 }
+async function resolveScheduleHistoryForAgent(
+  db: TaskDatabase,
+  actor: Actor,
+  scheduleId: string,
+): Promise<{ history: History; projectAccess: AgentProjectAccess } | null> {
+  if (!actor.agentId) return null;
+  const [meta] = await db
+    .select({ boardId: schedule.boardId })
+    .from(schedule)
+    .where(eq(schedule.id, scheduleId))
+    .limit(1);
+  if (!meta || meta.boardId === actor.boardId) return null;
+  const history = (await histories(db, { boardId: meta.boardId, id: scheduleId })).get(scheduleId);
+  const latest = history?.revisions.at(-1);
+  if (!history || !latest?.projectId) return null;
+  const projectAccess = await resolveAgentProjectAccess(db, actor, latest.projectId);
+  if (!projectAccess || !projectAccess.shared || projectAccess.boardId !== meta.boardId) return null;
+  return { history, projectAccess };
+}
 function summary(
   { createdBy, boardId, revisions }: History,
   now: Date,
@@ -237,7 +264,19 @@ export async function listSchedules(
 ) {
   const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
   if (!actor.userId) {
-    return summarizeScheduleRows(ownRows, enabled, now);
+    if (!actor.agentId) return summarizeScheduleRows(ownRows, enabled, now);
+    const sharedAgent = await listAgentSharedProjects(db, actor);
+    const shared = sharedAgent?.projects ?? [];
+    if (!shared.length) return summarizeScheduleRows(ownRows, enabled, now);
+    const sharedRows = await sharedScheduleHistoriesQuery(db, shared);
+    const sharedRoles = new Map(shared.map((s) => [s.projectId, s.role]));
+    return summarizeScheduleRows(
+      [...ownRows, ...sharedRows],
+      enabled,
+      now,
+      actor.boardId,
+      sharedRoles,
+    );
   }
   const shared = await listUserSharedProjects(db, actor.userId);
   if (!shared.length) {
@@ -326,9 +365,18 @@ function children(
       ? memberValidSql
         ? sql<string | null>`CASE WHEN ${memberValidSql} THEN (SELECT id FROM agent WHERE id = ${targetAgentId} AND board_id = ${r.boardId}) ELSE NULL END`
         : sql<string | null>`(SELECT id FROM agent WHERE id = ${targetAgentId} AND board_id = ${r.boardId})`
-      : sql<string | null>`(SELECT id FROM agent WHERE id = ${targetAgentId}
-              AND board_id = ${r.boardId} AND disabled_at IS NULL)`;
-    const keepManualAssignee = sql`${task.assignmentVersion} > 0 AND (${task.assignedUserId} IS NULL OR ${assignableMemberExistsSql(sql`${task.assignedUserId}`, r.boardId, r.projectId)})`;
+      : sql<string | null>`(SELECT a.id FROM agent a WHERE a.id = ${targetAgentId}
+              AND a.board_id = ${r.boardId} AND a.disabled_at IS NULL
+              AND ${proxyRowValidSql("a", sql`${r.boardId}`, sql`${r.projectId}`)})`;
+    const keepManualAssignee = sql`${task.assignmentVersion} > 0
+      AND (${task.assignedUserId} IS NULL OR ${assignableMemberExistsSql(sql`${task.assignedUserId}`, r.boardId, r.projectId)})
+      AND (${task.assignedToOwner} = 1 OR ${task.assignedAgentId} IS NULL OR EXISTS (
+        SELECT 1 FROM agent ma
+        WHERE ma.id = ${task.assignedAgentId}
+          AND ma.board_id = ${r.boardId}
+          AND ma.disabled_at IS NULL
+          AND ${proxyRowValidSql("ma", sql`${r.boardId}`, sql`${r.projectId}`)}
+      ))`;
     return db
       .insert(task)
       .select(
@@ -522,24 +570,61 @@ export async function saveSchedule(
   sharedProjectScope?: { userId: string; projectId: string },
 ) {
   if (!actor.agentId && !ownerTarget) forbidden();
-  const { boardId } = actor;
+  let boardId = actor.boardId;
+  let effectiveAgentId = actor.agentId;
+  let sharedAgentAccess: AgentProjectAccess | undefined;
+  let effectiveSharedScope = sharedProjectScope;
   const override: AssigneeOverride | undefined =
     typeof ownerTarget === "string"
       ? { assigneeKind: "agent", assigneeAgentId: ownerTarget, assigneeUserId: null, changedBy: ownerTarget }
       : ownerTarget;
   const edit = "schedule_id" in input;
   const id = edit ? input.schedule_id : randomUUID();
-  const initialChangedBy = actor.agentId ?? override!.changedBy;
-  const history: History | undefined = edit
-    ? (preloaded ?? (await histories(db, { boardId, id })).get(id))
-    : { boardId, createdBy: initialChangedBy, revisions: [] };
+  let history: History | undefined;
+  if (edit) {
+    history = preloaded ?? (await histories(db, { boardId, id })).get(id);
+    if (!history && actor.agentId && !override) {
+      const shared = await resolveScheduleHistoryForAgent(db, actor, id);
+      if (!shared) missing();
+      if (!canEditProjectTasks(shared.projectAccess.role)) forbidden();
+      history = shared.history;
+      boardId = shared.projectAccess.boardId;
+      effectiveAgentId = shared.projectAccess.effectiveAgentId;
+      sharedAgentAccess = shared.projectAccess;
+      effectiveSharedScope = {
+        userId: shared.projectAccess.memberUserId,
+        projectId: shared.projectAccess.projectId,
+      };
+    }
+  } else {
+    if (
+      actor.agentId &&
+      !override &&
+      typeof input.project_id === "string" &&
+      input.project_id.trim()
+    ) {
+      const projectAccess = await resolveAgentProjectAccess(db, actor, input.project_id.trim());
+      if (!projectAccess) missing();
+      if (projectAccess.shared) {
+        if (!canEditProjectTasks(projectAccess.role)) forbidden();
+        boardId = projectAccess.boardId;
+        effectiveAgentId = projectAccess.effectiveAgentId;
+        sharedAgentAccess = projectAccess;
+        effectiveSharedScope = {
+          userId: projectAccess.memberUserId,
+          projectId: projectAccess.projectId,
+        };
+      }
+    }
+    history = { boardId, createdBy: effectiveAgentId ?? override!.changedBy, revisions: [] };
+  }
   if (!history) missing();
   const prior = history.revisions.at(-1);
-  if (actor.agentId) {
+  if (effectiveAgentId) {
     const currentAgent = prior?.assigneeKind === "owner"
       ? null
       : (prior?.assigneeAgentId ?? history.createdBy);
-    if (currentAgent !== actor.agentId) forbidden();
+    if (currentAgent !== effectiveAgentId) forbidden();
   }
   if (
     edit &&
@@ -560,12 +645,12 @@ export async function saveSchedule(
       ? override.assigneeUserId
       : (prior?.assigneeUserId ?? null)
     : null;
-  const changedBy = actor.agentId ?? override!.changedBy;
+  const changedBy = effectiveAgentId ?? override!.changedBy;
   const projectId =
     input.project_id === undefined
       ? (prior?.projectId ?? null)
       : input.project_id;
-  if (sharedProjectScope && projectId !== sharedProjectScope.projectId) forbidden();
+  if (effectiveSharedScope && projectId !== effectiveSharedScope.projectId) forbidden();
   if (input.project_id) {
     const [found] = await db
       .select({ id: project.id })
@@ -600,11 +685,22 @@ export async function saveSchedule(
       const found = await db.select({ id: task.id }).from(task).where(and(
         inArray(task.id, prerequisites), eq(task.boardId, boardId), isNull(task.scheduleId),
         isNull(task.cancelledAt), isNull(task.parentId), eq(task.assignedToOwner, false),
-        sharedProjectScope ? eq(task.projectId, sharedProjectScope.projectId) : undefined,
+        effectiveSharedScope ? eq(task.projectId, effectiveSharedScope.projectId) : undefined,
       ));
       if (found.length !== prerequisites.length)
         bad("同じボードの中止されていない通常の親タスクを指定してください。");
     }
+  }
+  if (sharedAgentAccess && !edit) {
+    const ensured = await ensureProxyAgent(
+      db,
+      sharedAgentAccess.boardId,
+      sharedAgentAccess.projectId,
+      actor.agentId!,
+      sharedAgentAccess.memberUserId,
+      now,
+    );
+    if (!ensured) forbidden();
   }
   const rule = input.rule;
   const revision: Revision = {
@@ -628,23 +724,34 @@ export async function saveSchedule(
   history.revisions.push(revision);
   const end = dayStart(jstDate(now)) + DAY;
   const slots = children(db, history, now.getTime(), end, now);
-  const sharedGuard = sharedProjectScope
-    ? projectAccessExistsSql(
-        sharedProjectScope.userId,
+  const sharedGuard = sharedAgentAccess
+    ? proxyAgentActiveSql(
+        effectiveAgentId!,
         boardId,
-        sharedProjectScope.projectId,
+        sharedAgentAccess.projectId,
+        sharedAgentAccess.memberUserId,
+        actor.agentId!,
         "edit",
       )
-    : undefined;
+    : effectiveSharedScope
+      ? projectAccessExistsSql(
+          effectiveSharedScope.userId,
+          boardId,
+          effectiveSharedScope.projectId,
+          "edit",
+        )
+      : undefined;
   const assigneeGuard =
     override?.checkAssigneeGuard && assigneeKind === "owner" && assigneeUserId !== null
       ? assignableMemberExistsSql(assigneeUserId, boardId, projectId)
-      : undefined;
+      : override?.assigneeKind === "agent" && override.agentGuardSql
+        ? override.agentGuardSql
+        : undefined;
   const writeGuard =
     sharedGuard && assigneeGuard
       ? sql`${sharedGuard} AND ${assigneeGuard}`
       : (sharedGuard ?? assigneeGuard);
-  // Recheck the version (and live shared edit role / assignable member) inside the batch.
+  // Recheck the version (and live shared edit role / assignable member / proxy agent) inside the batch.
   // On mismatch the append-only trigger or NOT NULL constraint rolls back the revision and all its children.
   const append = db.insert(scheduleRevision).values({
     ...revision,
@@ -655,7 +762,12 @@ export async function saveSchedule(
       : now,
   });
   const duplicate = activeDuplicateId(revision);
-  const summaryBoardId = sharedProjectScope ? "" : boardId;
+  const summaryBoardId = effectiveSharedScope ? "" : boardId;
+  const sharedRoles = sharedAgentAccess
+    ? new Map<string, ProjectMemberRole>([
+        [sharedAgentAccess.projectId, sharedAgentAccess.role as ProjectMemberRole],
+      ])
+    : undefined;
   try {
     if (edit) await db.batch([append, ...slots]);
     else
@@ -676,28 +788,25 @@ export async function saveSchedule(
   } catch (error) {
     const cause =
       error instanceof Error ? String(error.cause ?? error.message) : "";
-    if (edit && cause.includes("invalid revision order")) {
-      if (sharedProjectScope) {
-        const fresh = await resolveProjectAccess(
-          db,
-          { boardId: "", userId: sharedProjectScope.userId },
-          sharedProjectScope.projectId,
-        );
+    if (
+      (edit && cause.includes("invalid revision order")) ||
+      (!edit && writeGuard && cause.includes("NOT NULL constraint failed"))
+    ) {
+      if (sharedAgentAccess) {
+        const fresh = await resolveAgentProjectAccess(db, actor, sharedAgentAccess.projectId);
         if (!fresh || fresh.boardId !== boardId) missing();
         if (!canEditProjectTasks(fresh.role)) forbidden();
-      }
-      if (assigneeGuard && assigneeUserId) {
-        const assignable = await resolveAssignableUser(db, boardId, projectId, assigneeUserId);
-        if (!assignable) forbidden();
-      }
-      conflict();
-    }
-    if (!edit && writeGuard && cause.includes("NOT NULL constraint failed")) {
-      if (sharedProjectScope) {
+        const [activeProxy] = await db
+          .select({ id: agent.id })
+          .from(agent)
+          .where(and(eq(agent.id, effectiveAgentId!), eq(agent.boardId, boardId), sharedGuard!))
+          .limit(1);
+        if (!activeProxy) forbidden();
+      } else if (effectiveSharedScope) {
         const fresh = await resolveProjectAccess(
           db,
-          { boardId: "", userId: sharedProjectScope.userId },
-          sharedProjectScope.projectId,
+          { boardId: "", userId: effectiveSharedScope.userId },
+          effectiveSharedScope.projectId,
         );
         if (!fresh || fresh.boardId !== boardId) missing();
         if (!canEditProjectTasks(fresh.role)) forbidden();
@@ -737,7 +846,7 @@ export async function saveSchedule(
         ) {
           const names = await resolveUserDisplayNames(db, [latest.assigneeUserId]);
           return {
-            ...summary(existing, now, summaryBoardId, undefined, actor.userId, names),
+            ...summary(existing, now, summaryBoardId, sharedRoles, actor.userId, names),
             duplicate: true as const,
           };
         }
@@ -748,7 +857,7 @@ export async function saveSchedule(
     throw error;
   }
   const names = await resolveUserDisplayNames(db, [assigneeUserId]);
-  return summary(history, now, summaryBoardId, undefined, actor.userId, names);
+  return summary(history, now, summaryBoardId, sharedRoles, actor.userId, names);
 }
 
 export async function generateDay(
@@ -838,12 +947,19 @@ export async function manageSchedule(
   if (edit && Object.keys(input).length <= 2 && !hasAssigneeChange)
     bad("変更する項目を指定してください。");
 
-  async function resolveActiveAgent(raw: unknown, targetBoardId = actor.boardId) {
-    const [selected] = await db.select({ id: agent.id }).from(agent).where(and(
-      eq(agent.boardId, targetBoardId), eq(agent.id, value(raw, 128)), isNull(agent.disabledAt),
-    ));
-    if (!selected) missing();
-    return selected.id;
+  async function resolveActiveAgent(
+    raw: unknown,
+    targetBoardId = actor.boardId,
+    effectiveProjectId: string | null = null,
+  ) {
+    const resolved = await resolveAssignableProjectAgent(
+      db,
+      targetBoardId,
+      effectiveProjectId,
+      value(raw, 128),
+    );
+    if (!resolved) missing();
+    return resolved;
   }
 
   async function resolveHumanTarget(
@@ -894,8 +1010,14 @@ export async function manageSchedule(
     if (toHuman) {
       target = await resolveHumanTarget(targetBoardId, effectiveProjectId, requestedUserId);
     } else if (agentId !== undefined && agentId !== null) {
-      const id = await resolveActiveAgent(agentId, targetBoardId);
-      target = { assigneeKind: "agent", assigneeAgentId: id, assigneeUserId: null, changedBy: id };
+      const resolved = await resolveActiveAgent(agentId, targetBoardId, effectiveProjectId);
+      target = {
+        assigneeKind: "agent",
+        assigneeAgentId: resolved.agentId,
+        assigneeUserId: null,
+        changedBy: resolved.agentId,
+        agentGuardSql: resolved.guardSql,
+      };
     } else if (assignee === "agent") {
       bad("有効な担当 AI を選択してください。");
     } else if (prior.assigneeKind === "owner") {
@@ -915,6 +1037,18 @@ export async function manageSchedule(
       }
     } else {
       const id = prior.assigneeAgentId ?? current.createdBy;
+      const projectChanged =
+        input.project_id !== undefined && input.project_id !== prior.projectId;
+      if (projectChanged) {
+        const [agentRow] = await db
+          .select({ sourceAgentId: agent.sourceAgentId, proxyProjectId: agent.proxyProjectId })
+          .from(agent)
+          .where(and(eq(agent.id, id), eq(agent.boardId, targetBoardId)))
+          .limit(1);
+        if (agentRow?.sourceAgentId && agentRow.proxyProjectId !== effectiveProjectId) {
+          forbidden();
+        }
+      }
       target = { assigneeKind: "agent", assigneeAgentId: id, assigneeUserId: null, changedBy: prior.changedBy };
     }
     const saved = await saveSchedule(
@@ -954,7 +1088,7 @@ export async function manageSchedule(
     );
     return sharedProjectScope ? { ...saved, sharedProject: true, canEdit: true } : saved;
   }
-  const id = await resolveActiveAgent(agentId, targetBoardId);
+  const resolved = await resolveActiveAgent(agentId, targetBoardId, input.project_id ?? null);
   const saved = await saveSchedule(
     db,
     sharedProjectScope ? { boardId: targetBoardId, userId: actor.userId } : actor,
@@ -962,9 +1096,10 @@ export async function manageSchedule(
     now,
     {
       assigneeKind: "agent",
-      assigneeAgentId: id,
+      assigneeAgentId: resolved.agentId,
       assigneeUserId: null,
-      changedBy: id,
+      changedBy: resolved.agentId,
+      agentGuardSql: resolved.guardSql,
     },
     undefined,
     sharedProjectScope,

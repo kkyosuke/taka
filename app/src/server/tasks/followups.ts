@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { canEditProjectTasks } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent } from "../db/schema/board.ts";
 import { followupProposal as proposal } from "../db/schema/followup.ts";
 import { task, taskState } from "../db/schema/task.ts";
-import { projectAccessExistsSql, resolveTaskAccess } from "./access.ts";
+import {
+  projectAccessExistsSql,
+  proxyAgentActiveSql,
+  resolveAgentTaskAccess,
+  resolveTaskAccess,
+} from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, conflict, fields, forbidden, missing, value, type Input } from "./validation.ts";
 
@@ -15,13 +20,73 @@ export async function proposeFollowup(db: TaskDatabase, actor: Actor, sourceId: 
   const title = value(input.title, 160);
   const description = value(input.description, 10000);
   const reason = value(input.reason, 5000);
-  const [source] = await db.select({ agentId: taskState.assigneeId, status: taskState.status })
+  let targetBoardId = actor.boardId;
+  let effectiveAgentId = actor.agentId;
+  let proxyGuard: ReturnType<typeof proxyAgentActiveSql> | undefined;
+  let [source] = await db.select({ agentId: taskState.assigneeId, status: taskState.status })
     .from(taskState).where(and(eq(taskState.taskId, sourceId), eq(taskState.boardId, actor.boardId)));
+  if (!source) {
+    const sharedAccess = await resolveAgentTaskAccess(db, actor, sourceId);
+    if (!sharedAccess) missing();
+    if (!canEditProjectTasks(sharedAccess.role)) forbidden();
+    targetBoardId = sharedAccess.boardId;
+    effectiveAgentId = sharedAccess.effectiveAgentId;
+    proxyGuard = proxyAgentActiveSql(
+      effectiveAgentId,
+      targetBoardId,
+      sharedAccess.projectId!,
+      sharedAccess.memberUserId,
+      actor.agentId,
+      "edit",
+    );
+    [source] = await db.select({ agentId: taskState.assigneeId, status: taskState.status })
+      .from(taskState).where(and(eq(taskState.taskId, sourceId), eq(taskState.boardId, targetBoardId)));
+  }
   if (!source) missing();
-  if (source.agentId !== actor.agentId) forbidden();
+  if (source.agentId !== effectiveAgentId) forbidden();
   if (!["in_progress", "waiting_for_input"].includes(source.status)) conflict();
+  if (proxyGuard) {
+    const proposalId = randomUUID();
+    const [created] = await db
+      .insert(proposal)
+      .select(
+        db
+          .select({
+            id: sql<string>`${proposalId}`.as("id"),
+            boardId: taskState.boardId,
+            sourceId: taskState.taskId,
+            agentId: sql<string>`${effectiveAgentId}`.as("agent_id"),
+            title: sql<string>`${title}`.as("title"),
+            description: sql<string>`${description}`.as("description"),
+            reason: sql<string>`${reason}`.as("reason"),
+            createdAt: sql<Date>`${Date.now()}`.as("created_at"),
+            decision: sql<null>`NULL`.as("decision"),
+            decidedBy: sql<null>`NULL`.as("decided_by"),
+            decidedByUserId: sql<null>`NULL`.as("decided_by_user_id"),
+            decidedAt: sql<null>`NULL`.as("decided_at"),
+            createdTaskId: sql<null>`NULL`.as("created_task_id"),
+          })
+          .from(taskState)
+          .where(
+            and(
+              eq(taskState.taskId, sourceId),
+              eq(taskState.boardId, targetBoardId),
+              eq(taskState.assigneeId, effectiveAgentId),
+              inArray(taskState.status, ["in_progress", "waiting_for_input"]),
+              proxyGuard,
+            ),
+          ),
+      )
+      .returning({ id: proposal.id, sourceId: proposal.sourceId });
+    if (!created) {
+      const fresh = await resolveAgentTaskAccess(db, actor, sourceId);
+      if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
+      forbidden();
+    }
+    return { ...created, status: "pending" };
+  }
   const [created] = await db.insert(proposal).values({
-    id: randomUUID(), sourceId, boardId: actor.boardId, agentId: actor.agentId,
+    id: randomUUID(), sourceId, boardId: targetBoardId, agentId: effectiveAgentId,
     title, description, reason, createdAt: new Date(),
   }).returning({ id: proposal.id, sourceId: proposal.sourceId });
   return { ...created, status: "pending" };

@@ -43,6 +43,7 @@ function activeAgentQuery(db: TaskDatabase, id: string) {
       and(
         eq(agent.id, id),
         isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
         isNull(userRestriction.userId),
       ),
     );
@@ -76,6 +77,7 @@ export async function authenticateBearer(
         gt(agentCredential.expiresAt, now),
         isNull(agentCredential.revokedAt),
         isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
         isNull(userRestriction.userId),
       ),
     );
@@ -241,7 +243,8 @@ async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id
   // unstarted reservation cannot change this guard inside the atomic batch.
   const eligible = and(target, notExists(work));
   const canDelete = exists(db.select({ id: agent.id }).from(agent).where(eligible));
-  const [, , , , , [deleted]] = await db.batch([
+  const proxyIdsSql = sql`(SELECT id FROM agent WHERE source_agent_id = ${id})`;
+  const [, , , , , , , , [deleted]] = await db.batch([
     db.update(agentCredential).set({ revokedAt: now }).where(and(
       eq(agentCredential.agentId, id), isNull(agentCredential.revokedAt), canDelete,
     )),
@@ -259,6 +262,30 @@ async function deleteAgent(db: TaskDatabase, boardId: string, userId: string, id
       defaults: sql`json_set(${project.defaults}, '$.agentId', NULL)`,
     }).where(and(
       eq(project.boardId, boardId), sql`json_extract(${project.defaults}, '$.agentId') = ${id}`, canDelete,
+    )),
+    // Also clean up any shared-project proxy rows owned by this source agent.
+    // In-progress shared tasks stay intact for handoff/cancel by project admins,
+    // while disabling the proxy row blocks further writes immediately.
+    db.update(task).set({
+      assignedAgentId: null, intakeRoutingReason: null, hayateUntil: null,
+      assignmentVersion: sql`${task.assignmentVersion} + 1`,
+    }).where(and(
+      sql`${task.assignedAgentId} IN ${proxyIdsSql}`,
+      isNull(task.cancelledAt),
+      isNull(task.ownerCompletedAt),
+      notExists(db.select({ id: taskEvent.id }).from(taskEvent).where(eq(taskEvent.taskId, task.id))),
+      canDelete,
+    )),
+    db.update(project).set({
+      defaults: sql`json_set(${project.defaults}, '$.agentId', NULL)`,
+    }).where(and(
+      sql`json_extract(${project.defaults}, '$.agentId') IN ${proxyIdsSql}`,
+      canDelete,
+    )),
+    db.update(agent).set({
+      disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false,
+    }).where(and(
+      eq(agent.sourceAgentId, id), isNull(agent.disabledAt), canDelete,
     )),
     db.update(agent).set({ disabledAt: now, manageProjects: false, manageInstructions: false, routeIntake: false })
       .where(eligible).returning({ id: agent.id }),
@@ -308,6 +335,9 @@ export async function manage(
               routeIntake: sql<boolean>`0`.as("route_intake"),
               manageProjects: sql<boolean>`0`.as("manage_projects"),
               iconPreset: sql<AgentIconPresetId | null>`${iconPreset}`.as("icon_preset"),
+              sourceAgentId: sql<string | null>`NULL`.as("source_agent_id"),
+              proxyProjectId: sql<string | null>`NULL`.as("proxy_project_id"),
+              proxyUserId: sql<string | null>`NULL`.as("proxy_user_id"),
             })
             .from(board)
             .where(
@@ -349,7 +379,7 @@ export async function manage(
         changes.iconPreset = preset;
       }
       if (!Object.keys(changes).length) bad();
-      const [updated] = await db
+      const updateOwn = db
         .update(agent)
         .set(changes)
         .where(activeAgentOnBoard(boardId, id))
@@ -359,6 +389,21 @@ export async function manage(
           routeIntake: agent.routeIntake,
           iconPreset: agent.iconPreset,
         });
+      const [updated] = "iconPreset" in changes
+        ? (await db.batch([
+            updateOwn,
+            db
+              .update(agent)
+              .set({ iconPreset: changes.iconPreset })
+              .where(
+                and(
+                  eq(agent.sourceAgentId, id),
+                  isNull(agent.disabledAt),
+                  exists(db.select({ id: agent.id }).from(agent).where(activeAgentOnBoard(boardId, id))),
+                ),
+              ),
+          ]))[0]
+        : await updateOwn;
       if (!updated) missing();
       return {
         ...("manageProjects" in changes ? { manageProjects: updated.manageProjects } : {}),

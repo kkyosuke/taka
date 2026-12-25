@@ -110,7 +110,9 @@ function fixture(t: TestContext) {
     INSERT INTO agent(id,board_id,name,created_at) VALUES
       ('a1','b1','AI-A1',0),
       ('a2','b1','AI-A2',0),
-      ('a_b','b2','AI-B',0);
+      ('a_b','b2','AI-B',0),
+      ('a_d','b4','AI-D',0),
+      ('a_e','b5','AI-E',0);
   `);
   const db = localDatabase(sqlite);
   return { sqlite, db };
@@ -138,7 +140,7 @@ test("Step 2: 共有編集者のタスク作成・編集・担当・Todo 返信(
   const privateTask = await writeTask(db, aiA1, { title: "非公開タスク", projectId: privateProj.id });
   const sharedPre = await writeTask(db, aiA1, { title: "共有先行タスク", projectId: sharedProj.id });
 
-  // Editor cannot create with assignedToOwner: true, foreign agent, or private dependencies
+  // Editor cannot create with assignedToOwner: true, viewer/outsider agent, or private dependencies
   await assert.rejects(
     () =>
       saveRequest(db, userEditor, {
@@ -152,9 +154,19 @@ test("Step 2: 共有編集者のタスク作成・編集・担当・Todo 返信(
   await assert.rejects(
     () =>
       saveRequest(db, userEditor, {
-        title: "別ボードAI拒否",
+        title: "閲覧者AI拒否",
         projectId: sharedProj.id,
-        assignedAgentId: "a_b",
+        assignedAgentId: "a_d",
+        requestId: randomUUID(),
+      }),
+    (err: unknown) => err instanceof TaskError && err.status === 400,
+  );
+  await assert.rejects(
+    () =>
+      saveRequest(db, userEditor, {
+        title: "部外者AI拒否",
+        projectId: sharedProj.id,
+        assignedAgentId: "a_e",
         requestId: randomUUID(),
       }),
     (err: unknown) => err instanceof TaskError && err.status === 400,
@@ -238,7 +250,7 @@ test("Step 2: 共有編集者のタスク作成・編集・担当・Todo 返信(
   await assert.rejects(
     () =>
       assignTask(db, userEditor, created.id, {
-        agentId: "a_b",
+        agentId: "a_d",
         assignmentVersion: edited.assignmentVersion,
       }),
     (err: unknown) => err instanceof TaskError && err.status === 404,
@@ -321,7 +333,7 @@ test("Step 2: 作業操作・提案承認・フォローアップ・重複まと
   const editorDetail = await ownerTaskDetail(db, userEditor, t1.id);
   assert.deepEqual(
     editorDetail.handoffCandidates.map((c) => c.id),
-    ["a2"],
+    ["a2", `proxy:${sharedProj.id}:a_b`],
   );
   const viewerDetail = await ownerTaskDetail(db, userViewer, t1.id);
   assert.deepEqual(viewerDetail.handoffCandidates, []);

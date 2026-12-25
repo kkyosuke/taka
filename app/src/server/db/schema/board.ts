@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnySQLiteColumn,
   check,
   index,
   integer,
@@ -64,9 +65,23 @@ export const agent = sqliteTable(
       .notNull()
       .default(false),
     iconPreset: text("icon_preset", { enum: agentIconPresetIds }),
+    // Step 5: proxy agent rows linking an editable shared member's source agent onto the shared board.
+    // Native agents always have sourceAgentId = null.
+    sourceAgentId: text("source_agent_id").references((): AnySQLiteColumn => agent.id, { onDelete: "cascade" }),
+    proxyProjectId: text("proxy_project_id"),
+    proxyUserId: text("proxy_user_id").references(() => user.id, { onDelete: "cascade" }),
   },
   (t) => [
     uniqueIndex("agent_board_id_uidx").on(t.boardId, t.id),
+    uniqueIndex("agent_proxy_uidx")
+      .on(t.boardId, t.sourceAgentId, t.proxyProjectId)
+      .where(sql`${t.sourceAgentId} IS NOT NULL`),
+    index("agent_source_idx")
+      .on(t.sourceAgentId)
+      .where(sql`${t.sourceAgentId} IS NOT NULL`),
+    index("agent_proxy_member_idx")
+      .on(t.boardId, t.proxyProjectId, t.proxyUserId)
+      .where(sql`${t.sourceAgentId} IS NOT NULL`),
     check("agent_name", sql`length(trim(${t.name})) > 0`),
     check(
       "agent_icon_preset",

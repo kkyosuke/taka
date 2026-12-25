@@ -7,7 +7,13 @@ import { randomUUID } from "node:crypto";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { activeAgentOnBoard, type TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
-import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
+import {
+  projectAccessExistsSql,
+  resolveAgentOwner,
+  resolveAgentProjectAccess,
+  resolveAssignableProjectAgent,
+  resolveProjectAccess,
+} from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   bad,
@@ -56,6 +62,7 @@ export async function saveProject(
   const { agentId } = actor;
   let targetBoardId = actor.boardId;
   let sharedManageGuard: ReturnType<typeof projectAccessExistsSql> | undefined;
+  let sharedAgentManageGuard: ReturnType<typeof and> | undefined;
   if (id !== undefined && actor.userId) {
     const projectAccess = await resolveProjectAccess(db, actor, id);
     if (!projectAccess) missing();
@@ -64,14 +71,40 @@ export async function saveProject(
       targetBoardId = projectAccess.boardId;
       sharedManageGuard = projectAccessExistsSql(actor.userId, targetBoardId, id, "manage");
     }
+  } else if (id !== undefined && agentId) {
+    const ownerCtx = await resolveAgentOwner(db, actor);
+    if (!ownerCtx || !ownerCtx.manageProjects) forbidden();
+    const agentAccess = await resolveAgentProjectAccess(db, actor, id);
+    if (!agentAccess) missing();
+    if (agentAccess.shared) {
+      if (!canManageProject(agentAccess.role)) forbidden();
+      targetBoardId = agentAccess.boardId;
+      sharedAgentManageGuard = and(
+        projectAccessExistsSql(agentAccess.memberUserId, targetBoardId, id, "manage"),
+        exists(
+          db
+            .select({ id: agent.id })
+            .from(agent)
+            .where(and(activeAgentOnBoard(actor.boardId, agentId), eq(agent.manageProjects, true))),
+        ),
+      );
+    }
   }
   const effectiveActor: Actor =
-    targetBoardId !== actor.boardId ? { boardId: targetBoardId, userId: actor.userId! } : actor;
+    targetBoardId !== actor.boardId && actor.userId
+      ? { boardId: targetBoardId, userId: actor.userId }
+      : actor;
   // Guard the acting AI or the owner/admin's choice of default AI at write time.
   const defaultId = attrs.defaults?.agentId;
-  const permission = agentId
+  let resolvedDefaultAgent: Awaited<ReturnType<typeof resolveAssignableProjectAgent>> | undefined;
+  if (!agentId && defaultId) {
+    resolvedDefaultAgent = await resolveAssignableProjectAgent(db, targetBoardId, id ?? null, defaultId);
+    if (!resolvedDefaultAgent) bad("有効な担当 AI を選択してください。");
+    attrs.defaults = { ...attrs.defaults!, agentId: resolvedDefaultAgent.agentId };
+  }
+  const permission = agentId && !sharedAgentManageGuard
     ? and(activeAgentOnBoard(targetBoardId, agentId), eq(agent.manageProjects, true))
-    : defaultId ? activeAgentOnBoard(targetBoardId, defaultId) : undefined;
+    : undefined;
   const unavailable = () => agentId ? forbidden() : bad("有効な担当 AI を選択してください。");
   const permissionQuery = () =>
     db.select({ id: agent.id }).from(agent).where(permission);
@@ -96,7 +129,23 @@ export async function saveProject(
             .from(agent)
             .where(permission),
         )
-      : insert.values({ id: newId, boardId: targetBoardId, name, color, createdAt, defaults: attrs.defaults })
+      : resolvedDefaultAgent
+        ? insert.select(
+            db
+              .select({
+                id: sql<string>`${newId}`.as("id"),
+                boardId: sql<string>`${targetBoardId}`.as("board_id"),
+                name: sql<string>`${name}`.as("name"),
+                color: sql<string>`${color}`.as("color"),
+                createdAt: sql<Date>`${createdAt.getTime()}`.as("created_at"),
+                defaults: sql`${JSON.stringify(attrs.defaults)}`.as("defaults"),
+                archivedAt: sql<Date | null>`NULL`.as("archived_at"),
+              })
+              .from(agent)
+              .where(and(eq(agent.boardId, targetBoardId), eq(agent.id, resolvedDefaultAgent.agentId), resolvedDefaultAgent.guardSql))
+              .limit(1),
+          )
+        : insert.values({ id: newId, boardId: targetBoardId, name, color, createdAt, defaults: attrs.defaults })
     ).returning(output);
     const [created] = attrs.defaults?.instructions
       ? (await db.batch([create, recordProjectInstructions(db, effectiveActor, newId, attrs.defaults.instructions)]))[0]
@@ -118,8 +167,10 @@ export async function saveProject(
       and(
         target,
         sharedManageGuard,
+        sharedAgentManageGuard,
         previous && sql`${projectInstructionText} = ${previous.text}`,
         permission && exists(permissionQuery()),
+        resolvedDefaultAgent?.guardSql,
         // A project form opened before an MCP edit must not restore the old rules.
         attrs.defaults ? sql`${projectInstructionVersion} = ${input.instructionsVersion ?? 0}` : undefined,
       ),
@@ -134,7 +185,16 @@ export async function saveProject(
     if (!fresh) missing();
     if (!canManageProject(fresh.role)) forbidden();
   }
+  if (sharedAgentManageGuard && agentId) {
+    const fresh = await resolveAgentProjectAccess(db, actor, id);
+    if (!fresh) missing();
+    if (!canManageProject(fresh.role) || !fresh.sourceAgent.manageProjects) forbidden();
+  }
   if (permission && !(await permissionQuery()).length) unavailable();
+  if (resolvedDefaultAgent) {
+    const stillValid = await resolveAssignableProjectAgent(db, targetBoardId, id, defaultId!);
+    if (!stillValid) unavailable();
+  }
   if (previous) throw new TaskError(409, "ルールが更新されました。プロジェクトを開き直してください。");
   return missing();
 }

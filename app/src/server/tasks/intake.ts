@@ -11,7 +11,7 @@ function triager(db: TaskDatabase, actor: Actor) {
   if (!actor.agentId) forbidden();
   return db.select({ id: agent.id }).from(agent).where(and(
     eq(agent.id, actor.agentId), eq(agent.boardId, actor.boardId),
-    eq(agent.routeIntake, true), isNull(agent.disabledAt),
+    eq(agent.routeIntake, true), isNull(agent.disabledAt), isNull(agent.sourceAgentId),
   ));
 }
 
@@ -27,7 +27,7 @@ function unassignedIntake(boardId: string) {
 export async function listIntake(db: TaskDatabase, actor: Actor, after?: string) {
   const permission = triager(db, actor);
   const candidatesQuery = db.select({ id: agent.id, name: agent.name }).from(agent)
-    .where(and(eq(agent.boardId, actor.boardId), isNull(agent.disabledAt),
+    .where(and(eq(agent.boardId, actor.boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId),
       ne(agent.id, actor.agentId!), exists(permission)))
     .orderBy(asc(agent.name), asc(agent.id));
   const projectsQuery = db.select({ id: project.id, name: project.name }).from(project)
@@ -92,7 +92,7 @@ export async function routeIntake(db: TaskDatabase, actor: Actor, id: string, in
       typeof requestVersion !== "number" || !Number.isSafeInteger(requestVersion) || requestVersion < 0 || requestVersion > 8640000000000000 ||
       target === actor.agentId) bad();
   const eligible = target ? db.select({ id: agent.id }).from(agent).where(and(
-    eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt),
+    eq(agent.id, target), eq(agent.boardId, actor.boardId), isNull(agent.disabledAt), isNull(agent.sourceAgentId),
   )) : undefined;
   const targetProject = projectId ? db.select({ id: project.id }).from(project).where(and(
     eq(project.id, projectId), eq(project.boardId, actor.boardId), isNull(project.archivedAt),

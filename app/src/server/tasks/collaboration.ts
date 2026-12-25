@@ -5,8 +5,14 @@ import type { TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
 import { proposal, template, workChange } from "../db/schema/collaboration.ts";
 import { priorities } from "@taka/mcp/task-values";
-import { taskState } from "../db/schema/task.ts";
-import { projectAccessExistsSql, resolveTaskAccess } from "./access.ts";
+import { task, taskState } from "../db/schema/task.ts";
+import {
+  projectAccessExistsSql,
+  proxyAgentActiveSql,
+  resolveAgentTaskAccess,
+  resolveAssignableProjectAgent,
+  resolveTaskAccess,
+} from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, conflict, fields, forbidden, missing, value, type Input } from "./validation.ts";
 
@@ -68,7 +74,12 @@ export function workDetailQueries(
           .select({ id: agent.id, name: agent.name })
           .from(agent)
           .where(
-            and(eq(agent.boardId, targetBoardId), ne(agent.id, item.agentId!), isNull(agent.disabledAt)),
+            and(
+              eq(agent.boardId, targetBoardId),
+              ne(agent.id, item.agentId!),
+              isNull(agent.disabledAt),
+              isNull(agent.sourceAgentId),
+            ),
           )
           .orderBy(asc(agent.name))
       : undefined,
@@ -108,7 +119,7 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
   if (!taskAccess) conflict();
   if (!canEditProjectTasks(taskAccess.role)) forbidden();
   const shared = taskAccess.boardId !== actor.boardId;
-  const targetId = kind === "handoff" ? value(input.targetId, 128) : "";
+  const rawTargetId = kind === "handoff" ? value(input.targetId, 128) : "";
   const note = kind === "handoff" ? value(input.note, 5000) : "";
   const [state] = await db
     .select()
@@ -120,8 +131,18 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
     state.paused !== (kind === "restart")
   )
     conflict();
-  const nextAgentId = kind === "handoff" ? targetId : state.assigneeId;
-  if (shared) {
+  let resolvedTarget: Awaited<ReturnType<typeof resolveAssignableProjectAgent>> | undefined;
+  if (kind === "handoff") {
+    resolvedTarget = await resolveAssignableProjectAgent(
+      db,
+      taskAccess.boardId,
+      taskAccess.projectId,
+      rawTargetId,
+    );
+    if (!resolvedTarget || resolvedTarget.agentId === state.assigneeId) conflict();
+  }
+  const nextAgentId = kind === "handoff" ? resolvedTarget!.agentId : state.assigneeId;
+  if (shared || resolvedTarget?.isProxy) {
     const changeId = randomUUID();
     const [inserted] = await db
       .insert(workChange)
@@ -136,21 +157,26 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
             agentId: sql<string>`${nextAgentId}`.as("agent_id"),
             note: sql<string>`${note}`.as("note"),
             ownerId: sql<string>`${taskAccess.ownerId}`.as("owner_id"),
-            actedByUserId: sql<string | null>`${actor.userId}`.as("acted_by_user_id"),
+            actedByUserId: sql<string | null>`${shared ? actor.userId : null}`.as("acted_by_user_id"),
             occurredAt: sql<Date>`${Date.now()}`.as("occurred_at"),
           })
           .from(taskState)
           .where(
             and(
               current(taskAccess.boardId, id, version),
-              projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+              shared
+                ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit")
+                : undefined,
+              resolvedTarget?.guardSql,
             ),
           ),
       )
       .returning({ id: workChange.id });
     if (!inserted) {
-      const fresh = await resolveTaskAccess(db, actor, id);
-      if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
+      if (shared) {
+        const fresh = await resolveTaskAccess(db, actor, id);
+        if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
+      }
       conflict();
     }
   } else {
@@ -184,7 +210,51 @@ export async function proposeWork(db: TaskDatabase, actor: Actor, id: string, dr
         }))
       : [];
   if ("steps" in draft && (steps.length < 2 || steps.length > 10)) bad();
-  const target = "targetId" in draft ? value(draft.targetId, 128) : null;
+  const rawTarget = "targetId" in draft ? value(draft.targetId, 128) : null;
+  let targetBoardId = actor.boardId;
+  let effectiveAgentId = actor.agentId;
+  let targetProjectId: string | null = null;
+  let proxyGuard: ReturnType<typeof proxyAgentActiveSql> | undefined;
+
+  const [ownState] = await db
+    .select({ taskId: taskState.taskId, projectId: task.projectId })
+    .from(taskState)
+    .innerJoin(task, eq(task.id, taskState.taskId))
+    .where(and(eq(taskState.boardId, actor.boardId), eq(taskState.taskId, id)))
+    .limit(1);
+  if (ownState) {
+    targetProjectId = ownState.projectId;
+  } else {
+    const sharedAccess = await resolveAgentTaskAccess(db, actor, id);
+    if (!sharedAccess) conflict();
+    if (!canEditProjectTasks(sharedAccess.role)) forbidden();
+    targetBoardId = sharedAccess.boardId;
+    effectiveAgentId = sharedAccess.effectiveAgentId;
+    targetProjectId = sharedAccess.projectId;
+    proxyGuard = proxyAgentActiveSql(
+      effectiveAgentId,
+      targetBoardId,
+      sharedAccess.projectId!,
+      sharedAccess.memberUserId,
+      actor.agentId,
+      "edit",
+    );
+  }
+
+  let target = rawTarget;
+  let targetGuard: ReturnType<typeof proxyAgentActiveSql> | undefined;
+  if (rawTarget) {
+    const resolvedTarget = await resolveAssignableProjectAgent(
+      db,
+      targetBoardId,
+      targetProjectId,
+      rawTarget,
+    );
+    if (!resolvedTarget || resolvedTarget.agentId === effectiveAgentId) conflict();
+    target = resolvedTarget.agentId;
+    if (resolvedTarget.isProxy) targetGuard = resolvedTarget.guardSql;
+  }
+
   const proposalId = randomUUID();
   const [saved] = await db
     .insert(proposal)
@@ -193,7 +263,7 @@ export async function proposeWork(db: TaskDatabase, actor: Actor, id: string, dr
         .select({
           id: sql<string>`${proposalId}`.as("id"),
           taskId: taskState.taskId,
-          agentId: sql<string>`${actor.agentId}`.as("agent_id"),
+          agentId: sql<string>`${effectiveAgentId}`.as("agent_id"),
           reason: sql<string>`${reason}`.as("reason"),
           targetId: sql`${target}`.as("target_id"),
           steps: sql`${JSON.stringify(steps)}`.as("steps"),
@@ -204,10 +274,23 @@ export async function proposeWork(db: TaskDatabase, actor: Actor, id: string, dr
           decidedAt: sql`NULL`.as("decided_at"),
         })
         .from(taskState)
-        .where(and(current(actor.boardId, id, draft.version), eq(taskState.assigneeId, actor.agentId))),
+        .where(
+          and(
+            current(targetBoardId, id, draft.version),
+            eq(taskState.assigneeId, effectiveAgentId),
+            proxyGuard,
+            targetGuard,
+          ),
+        ),
     )
     .returning({ id: proposal.id });
-  if (!saved) conflict();
+  if (!saved) {
+    if (proxyGuard) {
+      const fresh = await resolveAgentTaskAccess(db, actor, id);
+      if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
+    }
+    conflict();
+  }
   return { id: saved.id, status: "pending" };
 }
 
