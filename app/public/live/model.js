@@ -808,36 +808,74 @@ window.takaBoard = (() => {
       intake: "担当の振り分けを待っています。",
       unavailable: "引き受け可能なAIがいません。",
     };
+    const noticeKindMeta = (kind) => {
+      if (kind === "instruction_proposal") {
+        return {
+          kind: "instruction_proposal",
+          tone: "learning",
+          label: "AIへの指示の改善",
+          path: "M12 3l1.9 4.6L19 9.5l-4.2 3.2 1.4 4.8L12 14.8 7.8 17.5l1.4-4.8L5 9.5l5.1-1.9Z",
+        };
+      }
+      if (kind === "instruction_auto_applied") {
+        return {
+          kind: "instruction_auto_applied",
+          tone: "learning-applied",
+          label: "AIへの指示を自動更新",
+          path: "M9 12l2 2 4-4M12 22c5.5 0 10-4.5 10-10S17.5 2 12 2 2 6.5 2 12s4.5 10 10 10Z",
+        };
+      }
+      if (kind === "stalled") {
+        return {
+          kind: "stalled",
+          tone: "stalled",
+          label: "作業の停滞",
+          path: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+        };
+      }
+      return {
+        kind: "dependency",
+        tone: "ready",
+        label: "先行タスク完了",
+        path: "M5 3v10a4 4 0 0 0 4 4h10m-4-4 4 4-4 4M10 7l3 3 6-6",
+      };
+    };
+    const renderNoticeBadge = (meta, subLabel = "") => `<div class="notice-meta">
+      <span class="notice-kind ${meta.tone}" data-notice-type="${meta.kind}">${icon(meta.path)}<span>${meta.label}</span></span>
+      ${subLabel ? `<span class="notice-kind-sub">${escapeHtml(subLabel)}</span>` : ""}
+    </div>`;
     list.innerHTML = items.map((item, i) => {
       const taskLabel = (item.taskNumber ? "#" + Number(item.taskNumber) + " " : "") + item.title;
       const taskHref = escapeHtml(link({ id: item.taskId }, dedicatedNoticePage() ? "notices" : "tasks"));
       if (item.kind === "instruction_proposal") {
+        const meta = noticeKindMeta(item.kind);
         const target = `${item.projectName || "ボード全体"} / ${item.hookLabel}`;
         const summary = (item.policy || item.reason || "").replace(/\s+/gu, " ").trim();
-        const note = `AIへの指示の修正方針 · ${target} — ${summary}` +
-          (item.fallbackReason ? "（自動反映見送り）" : "");
-        return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="instruction_proposal">
-          <span aria-hidden="true" class="notice-kind learning">${icon("M12 3l1.9 4.6L19 9.5l-4.2 3.2 1.4 4.8L12 14.8 7.8 17.5l1.4-4.8L5 9.5l5.1-1.9Z")}</span>
+        const note = `${target} — ${summary}`;
+        return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="${meta.kind}">
+          ${renderNoticeBadge(meta, item.fallbackReason ? "自動反映見送り" : "")}
           <a href="${taskHref}">${escapeHtml(taskLabel)}</a>
           <p>${escapeHtml(note)}</p>
           <button type="button" data-instruction-review="${i}" aria-label="修正方針を確認する：${escapeHtml(item.title)}" title="修正方針を確認する">${icon("M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z")}<span>確認する</span></button>
         </li>`;
       }
       if (item.kind === "instruction_auto_applied") {
+        const meta = noticeKindMeta(item.kind);
         const target = `${item.projectName || "ボード全体"} / ${item.hookLabel}`;
-        const ver = item.appliedVersion ? `（v${Number(item.appliedVersion)}）` : "";
-        const note = `AIへの指示を自動更新${ver} · ${target} — ${item.reason}`;
-        return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="instruction_auto_applied">
-          <span aria-hidden="true" class="notice-kind learning-applied">${icon("M9 12l2 2 4-4M12 22c5.5 0 10-4.5 10-10S17.5 2 12 2 2 6.5 2 12s4.5 10 10 10Z")}</span>
+        const ver = item.appliedVersion ? `v${Number(item.appliedVersion)}` : "";
+        const note = `${target} — ${item.reason}`;
+        return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="${meta.kind}">
+          ${renderNoticeBadge(meta, ver)}
           <a href="${taskHref}">${escapeHtml(taskLabel)}</a>
           <p>${escapeHtml(note)} <button type="button" class="notice-inline-action" data-instruction-review="${i}">内容・取消</button></p>
           <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
         </li>`;
       }
-      return `<li data-notice-key="${escapeHtml(noticeKey(item))}">
-      <span aria-hidden="true" class="notice-kind ${item.kind === "stalled" ? "stalled" : "ready"}">${icon(item.kind === "stalled" ? "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2" : "M5 3v10a4 4 0 0 0 4 4h10m-4-4 4 4-4 4M10 7l3 3 6-6")}</span>
+      const meta = noticeKindMeta(item.kind);
+      return `<li data-notice-key="${escapeHtml(noticeKey(item))}" data-notice-kind="${meta.kind}">
+      ${renderNoticeBadge(meta)}
       <a href="${taskHref}">${escapeHtml(item.title)}</a>
-      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : "先行タスク完了 · " + labels[item.eligibility]}</p>
+      <p>${item.kind === "stalled" ? (item.minutes === 60 ? "1時間以上、進捗の報告がありません。" : `次の報告予定（${Number(item.minutes)}分）を過ぎています。`) : labels[item.eligibility]}</p>
       <button type="button" data-todo-read="${i}" aria-label="確認済みにする：${escapeHtml(item.title)}" title="確認済みにする">${icon("M5 12l4 4L19 6")}<span>確認済みにする</span></button>
     </li>`;
     }).join("");
