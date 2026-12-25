@@ -274,6 +274,7 @@ test("PC Todo はお知らせ出現時も #cards の上端が動かず CLS ゼ�
     const inbox = page.locator("#inbox");
     const cards = page.locator("#cards");
     await expect(cards.locator(".todo-skeleton")).toHaveCount(2);
+    await capture(page, "loading-todo-pc-1280", "allow");
     const beforeInbox = await rect(inbox);
     const beforeCardsY = (await rect(cards)).y;
 
@@ -324,6 +325,7 @@ test("設定（プロジェクト管理・AIへの指示）は読込前から高
     await expect(heading).toBeVisible();
     await expect(noteSkeleton).toBeVisible();
     await expect(placeholder.locator(".taka-sk")).toHaveCount(6);
+    await capture(page, "loading-settings-projects-390", "allow");
     const beforeHeading = await rect(heading);
     const beforeNote = await rect(noteSkeleton);
 
@@ -456,5 +458,142 @@ test("運営管理ダッシュボードは監視枠・グラフ・表を統一�
   } finally {
     dashGate.release();
     alertsGate.release();
+  }
+});
+
+test("卓上モニターは初回取得中に統一スケルトンを表示し完了時の KPI・一覧の CLS がゼロ", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.249" });
+  await page.setViewportSize({ width: 844, height: 390 });
+  const { api } = await setup(page, "cls-desk-monitor");
+  const running = await api("", { title: "卓上モニター検証タスク" }, 201);
+  await api("/" + running.id + "/claim", { assignedOnly: false });
+
+  await installClsObserver(page);
+  const hold = gate();
+  await page.route(
+    "**/api/tasks/board",
+    async (route) => {
+      await hold.wait;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await page.goto("/app?cls-desk=1#todo");
+    const fab = page.locator(".desk-monitor-fab");
+    await expect(fab).toBeVisible();
+    await fab.click();
+
+    const dialog = page.locator("dialog.desk-monitor-dialog[open]");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute("data-desk-loading", "true");
+    await expect(dialog.locator(".desk-monitor__kpi .taka-sk")).toHaveCount(3);
+    await expect(dialog.locator(".desk-monitor__list .desk-monitor__sk-row")).toHaveCount(2);
+    await capture(page, "loading-desk-monitor-844x390", "allow");
+
+    const kpis = dialog.locator(".desk-monitor__kpis");
+    const list = dialog.locator(".desk-monitor__list");
+    const beforeKpis = await rect(kpis);
+    const beforeListY = (await rect(list)).y;
+
+    await page.waitForTimeout(550);
+    const start = await page.evaluate(() => performance.now());
+    hold.release();
+
+    await expect(dialog.locator("[data-desk-running]")).toHaveText("1");
+    await expect(dialog).not.toHaveAttribute("data-desk-loading", "true");
+    await expect(dialog).toContainText("卓上モニター検証タスク");
+    expect(await rect(kpis)).toEqual(beforeKpis);
+    expect((await rect(list)).y).toBe(beforeListY);
+    expect(await measureClsSince(page, start)).toBeLessThan(0.001);
+  } finally {
+    hold.release();
+  }
+});
+
+test("表示設定の声試聴は幅・行高予約で CLS ゼロ、Outbox 再送ボタンは幅固定ビジー表示になる", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.250" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    class MockUtterance {
+      text: string;
+      lang = "";
+      pitch = 1;
+      rate = 1;
+      onend: null | (() => void) = null;
+      onerror: null | (() => void) = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    (window as unknown as Record<string, unknown>).SpeechSynthesisUtterance = MockUtterance;
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: { speak() {}, cancel() {} },
+    });
+  });
+
+  await setup(page, "cls-voice-outbox");
+  await installClsObserver(page);
+
+  // 1) Companion voice preview: button width and below-card form controls stay fixed.
+  await page.goto("/app#display");
+  const previewBtn = page.locator("[data-voice-preview]");
+  const landscapeLabel = page.locator('#display-settings label:has(select[name="landscape"])');
+  await expect(previewBtn).toBeVisible();
+  const beforeBtn = await rect(previewBtn);
+  const beforeLandscapeY = (await rect(landscapeLabel)).y;
+
+  await page.waitForTimeout(550);
+  const startVoice = await page.evaluate(() => performance.now());
+  await previewBtn.click();
+  await expect(previewBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-voice-status]")).toContainText("イメージを試聴中");
+  expect(await rect(previewBtn)).toEqual(beforeBtn);
+  expect((await rect(landscapeLabel)).y).toBe(beforeLandscapeY);
+  expect(await measureClsSince(page, startVoice)).toBeLessThan(0.001);
+
+  // 2) Outbox retry button uses fixed-width Pattern B .taka-busy-btn during flush.
+  const retryGate = gate();
+  await page.route(
+    "**/api/tasks/requests",
+    async (route) => {
+      await retryGate.wait;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const requestId = randomUUID();
+    await page.evaluate((id) => {
+      const ob = (window as unknown as {
+        takaOutbox: { enqueue: (item: unknown) => void };
+      }).takaOutbox;
+      ob.enqueue({
+        kind: "request",
+        label: "再送ビジー検証タスク",
+        path: "requests",
+        method: "POST",
+        payload: { title: "再送ビジー検証タスク", description: "", requestId: id },
+      });
+    }, requestId);
+    const retryBtn = page.locator(".outbox-banner [data-outbox-retry]");
+    await expect(retryBtn).toBeVisible();
+    const beforeRetry = await rect(retryBtn);
+
+    await retryBtn.click();
+    await expect(retryBtn).toHaveAttribute("data-busy", "true");
+    await expect(retryBtn).toBeDisabled();
+    expect(await rect(retryBtn)).toEqual(beforeRetry);
+
+    retryGate.release();
+    await expect(page.locator(".outbox-banner")).toHaveCount(0);
+  } finally {
+    retryGate.release();
   }
 });

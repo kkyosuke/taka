@@ -5123,6 +5123,9 @@ dialog.desk-monitor-dialog::backdrop {
   font-size: 14px;
   font-weight: 700;
   line-height: 1.4;
+  min-height: 1.4em;
+  display: flex;
+  align-items: center;
 }
 .desk-monitor__kpis {
   display: grid;
@@ -5145,6 +5148,10 @@ dialog.desk-monitor-dialog::backdrop {
 }
 .desk-monitor__kpi strong {
   font-size: 22px;
+  line-height: 1.25;
+  min-height: 1.25em;
+  display: flex;
+  align-items: center;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #0e388c;

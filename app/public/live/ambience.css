@@ -39,6 +39,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
   margin-top:6px; height:46px; background:var(--tint); font-size:16px;
 }
 #display-settings small, #display-settings output { display:block; margin-top:6px; color:var(--muted); font-size:13px; }
+#display-settings [data-district] output { line-height:1.45; min-height:1.45em; min-block-size:1lh; }
 #display-settings .vibration { display:flex; align-items:center; gap:8px; min-height:44px; }
 #display-settings input[type="checkbox"] { width:21px; height:21px; accent-color:#2651cf; }
 #display-settings .s-primary { width:100%; justify-content:center; margin-top:18px; }

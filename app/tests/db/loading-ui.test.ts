@@ -180,4 +180,22 @@ test("CLS ゼロの構造不変条件が全入口（ボード・詳細・設定�
   assert.match(assetsScript, /"public\/live\/loading-ui\.css"/);
   assert.match(assetsScript, /"public\/live\/loading-ui\.js"/);
   assert.match(appStyleCss, /@import "\.\.\/\.\.\/public\/live\/loading-ui\.css";/);
+
+  // Newly merged mobile features: desk-monitor, offline outbox, live voice, companion voice preview.
+  const deskMonitorJs = readFileSync("public/live/desk-monitor.js", "utf8");
+  const outboxJs = readFileSync("public/live/outbox.js", "utf8");
+  const hayateCss = readFileSync("public/live/hayate.css", "utf8");
+  const companionPickerCss = readFileSync("public/live/companion-picker.css", "utf8");
+  const ambienceCss = readFileSync("public/live/ambience.css", "utf8");
+
+  assert.match(deskMonitorJs, /dialog\.dataset\.deskLoading = "true"/);
+  assert.match(deskMonitorJs, /class="taka-sk/);
+  assert.match(loadingCss, /body:has\(> #mobile-sky\[data-light="night"\]\) dialog\.desk-monitor-dialog/);
+  assert.match(outboxJs, /window\.takaLoading\?\.setButtonBusy\(retryBtn,\s*true,/);
+  assert.match(hayateCss, /\.hayate-live-stage\[data-live-state="connecting"\] \.hayate-live-meter::before[\s\S]*animation:\s*taka-inline-spin/);
+  assert.match(hayateCss, /\.hayate-live-meter\s*\{[\s\S]*min-width:\s*56px;/);
+  assert.match(companionPickerCss, /\.companion-voice-preview-btn\s*\{[\s\S]*min-width:\s*112px;/);
+  assert.match(companionPickerCss, /\.companion-voice-status\s*\{[\s\S]*min-block-size:\s*1lh;/);
+  assert.doesNotMatch(companionPickerCss, /\.companion-voice-status:empty\s*\{\s*display:\s*none;/);
+  assert.match(ambienceCss, /#display-settings \[data-district\] output\s*\{[\s\S]*min-block-size:\s*1lh;/);
 });

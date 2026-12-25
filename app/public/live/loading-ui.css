@@ -30,6 +30,12 @@
   }
 }
 
+body:has(> #mobile-sky[data-light="night"]) dialog.desk-monitor-dialog {
+  --taka-sk-base: rgba(148, 179, 224, 0.17);
+  --taka-sk-strong: rgba(148, 179, 224, 0.26);
+  --taka-sk-shine: rgba(226, 240, 255, 0.16);
+}
+
 /* Prevent horizontal scrollbar-induced shifts across all authenticated surfaces. */
 html:has(body[data-authenticated]),
 html:has(body[data-hosted]),
