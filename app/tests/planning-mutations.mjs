@@ -122,8 +122,10 @@ const files = {
   todoBinarySwipe: "public/live/todo-binary-swipe.js",
   bottomSheet: "public/live/bottom-sheet.js",
   laterJs: "public/live/later.js",
+  instructionsUi: "public/live/instructions.js",
 };
 const cases = [
+  ["instructionsUi", 'const learningPanel = find("[data-learning-panel]");', "", "instructions"],
   ["bottomSheet", 'return value === "left" ? "left" : "right";', 'return "right";', "bottom-sheet-handedness"],
   ["bottomSheet", "if (typeof dy !== \"number\" || !Number.isFinite(dy) || dy <= 0) return false;", "if (false) return false;", "bottom-sheet-handedness"],
   ["bottomSheet", "return dy >= SHEET_DISMISS_DISTANCE || (dy >= SHEET_FLING_DISTANCE && v >= SHEET_FLING_VELOCITY);", "return dy >= SHEET_DISMISS_DISTANCE;", "bottom-sheet-handedness"],
@@ -957,6 +959,7 @@ function createWorkspace() {
     files.voice,
     files.todoBinarySwipe,
     files.bottomSheet,
+    files.instructionsUi,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
