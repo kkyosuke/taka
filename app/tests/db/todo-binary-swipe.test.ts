@@ -88,3 +88,25 @@ test("classifyBinarySwipe は横スワイプのしきい値・縦スクロール
   assert.equal(leftArmed.side, "left");
   assert.equal(leftArmed.progress, 1);
 });
+
+test("Todo カードは左右スワイプガイド（.todo-binary-cue）を表示せず、ライト／ダーク両対応の整理されたボタン UI を保つ", () => {
+  const binaryJs = readFileSync("public/live/todo-binary-swipe.js", "utf8");
+  const boardCss = readFileSync("public/live/board.css", "utf8");
+  const ambienceCss = readFileSync("public/live/ambience.css", "utf8");
+
+  assert.doesNotMatch(binaryJs, /cue\.className\s*=\s*"todo-binary-cue"/);
+  assert.doesNotMatch(binaryJs, /スワイプで判断/);
+  assert.doesNotMatch(boardCss, /\.todo-binary-cue\b/);
+  assert.match(binaryJs, /stamp\.className\s*=\s*"todo-swipe-stamp"/);
+
+  // Unified segmented tray & grouped Skip/Send bar in light mode
+  assert.match(boardCss, /\.review-decision__choices\s*\{[^}]*background:\s*#eff4fc;/);
+  assert.match(boardCss, /#cards \.deck \.reply\s*\{[^}]*border-top:\s*1px solid #e5edf8;/);
+  assert.match(boardCss, /#cards \.deck \.reply \.skip\s*\{[^}]*border-radius:\s*14px;/);
+  assert.match(boardCss, /#cards \.deck \.reply button\[type="submit"\]\s*\{[^}]*border-radius:\s*14px;/);
+
+  // Cohesive dark mode styling for decision choices, reply options, and Skip/Send buttons
+  assert.match(ambienceCss, /& \.review-decision__choices\s*\{[^}]*background:\s*#0f1f3a;/);
+  assert.match(ambienceCss, /& \.reply-options button\s*\{[^}]*background:\s*#1a3157;/);
+  assert.match(ambienceCss, /& \.reply \.skip\s*\{[^}]*background:\s*#1b3155;/);
+});
