@@ -2,7 +2,7 @@
 let mobileCreationDraft;
 let pendingIntakeDraft = null;
 
-window.takaSeedRequestDraft = async function seedRequestDraft(draft) {
+async function seedRequestDraft(draft) {
   const title = typeof draft?.title === "string" ? draft.title : "";
   const description = typeof draft?.description === "string" ? draft.description : "";
   if (phone.matches) {
@@ -41,7 +41,8 @@ window.takaSeedRequestDraft = async function seedRequestDraft(draft) {
     await Promise.resolve(liveBoard.initialRead()).catch(() => {});
   }
   if (liveBoard.overview()) liveBoard.edit();
-};
+}
+if (typeof window !== "undefined") window.takaSeedRequestDraft = seedRequestDraft;
 
 // Match saveRequest's trimming and dependency ordering. Keep unknown outcomes
 // with this draft only, even if the user edits a field and later restores it.
