@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { migrateDomain } from "../../scripts/domain.ts";
@@ -278,4 +279,20 @@ test("別ボードのタスク・プロジェクト、アーカイブ済みプ�
   assert.equal(queries.length, 0);
   const usage = await db.select().from(boardAiUsage).where(eq(boardAiUsage.boardId, actor.boardId));
   assert.equal(usage.length, 0);
+});
+
+test("ハヤテに聞く入力欄の「＋」と「＠」は44pxのタップ領域を保ちつつ余分な隙間を詰める", () => {
+  const css = readFileSync("public/live/hayate.css", "utf8");
+  assert.match(
+    css,
+    /\.hayate-ask form:has\(\.hayate-attach-button\)\s*\{[^}]*--ask-leading-size:\s*44px;[^}]*grid-template-columns:\s*var\(--ask-leading-size\)\s+calc\(var\(--ask-leading-size\)\s*-\s*var\(--ask-gap\)\)\s+minmax\(0,1fr\)\s+var\(--ask-control-size\)\s+var\(--ask-control-size\);/s,
+  );
+  assert.match(
+    css,
+    /\.hayate-ask form \.hayate-attach-button\s*\{[^}]*width:\s*var\(--ask-leading-size\);[^}]*min-width:\s*var\(--ask-leading-size\);/s,
+  );
+  assert.match(
+    css,
+    /\.hayate-ask form \.hayate-context-button\s*\{[^}]*width:\s*var\(--ask-leading-size\);[^}]*min-width:\s*var\(--ask-leading-size\);[^}]*margin-inline-start:\s*calc\(var\(--ask-gap\)\s*\*\s*-1\);/s,
+  );
 });

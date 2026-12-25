@@ -587,13 +587,17 @@ nav .home-icon.asking .ask-ring { display:block; }
 /* The controls share a bottom row while the text and image rows grow upwards. */
 .hayate-ask form:has(.hayate-attach-button) {
   position:relative;
-  grid-template-columns:var(--ask-control-size) var(--ask-control-size) minmax(0,1fr) var(--ask-control-size) var(--ask-control-size);
+  --ask-leading-size:44px;
+  grid-template-columns:var(--ask-leading-size) calc(var(--ask-leading-size) - var(--ask-gap)) minmax(0,1fr) var(--ask-control-size) var(--ask-control-size);
 }
 .hayate-ask form .hayate-attach-button {
-  position:relative; grid-column:1; display:grid; place-items:center; background:transparent; color:inherit;
+  position:relative; grid-column:1; width:var(--ask-leading-size); min-width:var(--ask-leading-size);
+  display:grid; place-items:center; background:transparent; color:inherit;
 }
 .hayate-ask form .hayate-context-button {
-  position:relative; grid-column:2; display:grid; place-items:center; background:transparent; color:inherit;
+  position:relative; grid-column:2; width:var(--ask-leading-size); min-width:var(--ask-leading-size);
+  margin-inline-start:calc(var(--ask-gap) * -1);
+  display:grid; place-items:center; background:transparent; color:inherit;
 }
 .hayate-ask form .hayate-context-button svg { width:21px; height:21px; }
 .hayate-ask form .hayate-context-button[aria-expanded=true] {

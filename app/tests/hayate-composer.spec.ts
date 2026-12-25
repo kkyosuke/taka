@@ -458,3 +458,81 @@ test("3枚目に自動移動し、重複を確認しても本文と同名の別�
   await expect(field).toHaveValue("会場図を見直す");
   expect(await field.evaluate(el=>(el as HTMLTextAreaElement).selectionStart)).toBe(3);
 });
+
+test("入力欄左下の「＋」と「＠」は44pxのタップ領域を保ちつつ余分な隙間なく並ぶ（320 / 390 / 1280px）", async ({ page }) => {
+  await setup(page, "hayate-plus-at-gap");
+  for (const [width, height, theme] of [
+    [390, 844, "dark"],
+    [390, 844, "light"],
+    [320, 640, "dark"],
+    [1280, 820, "light"],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(
+      (t) => localStorage.setItem("taka.display.v1", JSON.stringify({ theme: t, sky: "off" })),
+      theme,
+    );
+    await page.goto(`/app?gap-${width}-${theme}#todo`);
+    const dialog = await openHayate(page, width < 800);
+    const form = dialog.locator("form");
+    const attach = form.locator(".hayate-attach-button");
+    const context = form.locator(".hayate-context-button");
+    const project = form.getByRole("combobox", { name: /^プロジェクト/ });
+    await expect(attach).toBeVisible();
+    await expect(context).toBeVisible();
+
+    const metrics = await form.evaluate((root) => {
+      const a = root.querySelector(".hayate-attach-button")!.getBoundingClientRect();
+      const c = root.querySelector(".hayate-context-button")!.getBoundingClientRect();
+      const aSvg = root.querySelector(".hayate-attach-button svg")!.getBoundingClientRect();
+      const cSvg = root.querySelector(".hayate-context-button svg")!.getBoundingClientRect();
+      const p = root.querySelector("[role=combobox]")!.getBoundingClientRect();
+      const centerDist = (cSvg.x + cSvg.width / 2) - (aSvg.x + aSvg.width / 2);
+      const svgGap = cSvg.x - (aSvg.x + aSvg.width);
+      return {
+        attachW: a.width,
+        attachH: a.height,
+        contextW: c.width,
+        contextH: c.height,
+        buttonGap: c.x - (a.x + a.width),
+        projectGap: p.x - (c.x + c.width),
+        centerDist,
+        svgGap,
+        yDiff: Math.abs(a.y - c.y),
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
+    });
+
+    expect(metrics.attachW).toBeGreaterThanOrEqual(44);
+    expect(metrics.attachH).toBeGreaterThanOrEqual(44);
+    expect(metrics.contextW).toBeGreaterThanOrEqual(44);
+    expect(metrics.contextH).toBeGreaterThanOrEqual(44);
+    expect(metrics.buttonGap).toBeGreaterThanOrEqual(-0.5);
+    expect(metrics.buttonGap).toBeLessThanOrEqual(1);
+    expect(metrics.centerDist).toBeLessThanOrEqual(45);
+    expect(metrics.svgGap).toBeLessThanOrEqual(22);
+    expect(metrics.projectGap).toBeGreaterThanOrEqual(width <= 360 ? 1.5 : 5);
+    expect(metrics.yDiff).toBeLessThanOrEqual(0.5);
+    expect(metrics.overflow).toBe(false);
+
+    if (process.env.TAKA_EVIDENCE_DIR && (width === 390 || width === 1280)) {
+      await page.screenshot({
+        path: `${process.env.TAKA_EVIDENCE_DIR}/hayate-composer-${width}-${theme}.png`,
+      });
+    }
+
+    // Open @ context picker and verify active button state + keyboard/tap interaction work cleanly.
+    await context.click();
+    await expect(context).toHaveAttribute("aria-expanded", "true");
+    await expect(dialog.locator(".hayate-context-picker")).toBeVisible();
+    if (process.env.TAKA_EVIDENCE_DIR && width === 390 && theme === "dark") {
+      await page.screenshot({
+        path: `${process.env.TAKA_EVIDENCE_DIR}/hayate-composer-390-dark-picker.png`,
+      });
+    }
+    await context.click();
+    await expect(context).toHaveAttribute("aria-expanded", "false");
+    await dialog.getByRole("button", { name: "閉じる" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+});

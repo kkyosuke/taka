@@ -100,6 +100,7 @@ const files = {
   tokushohoPage: "src/app/tokushoho/page.tsx",
   skyPhenomena: "src/shared/sky-phenomena.ts",
   companionEffects: "src/ui/companion-effects.ts",
+  hayateCss: "public/live/hayate.css",
 };
 const cases = [
   ["tokushohoShared", '"https://kyosuke.dev/about?service=taka#contact"', '"https://kyosuke.dev/about#contact"', "tokushoho"],
@@ -722,6 +723,8 @@ const cases = [
   ["companionEffects", 'if (tier === "pro") {\n    for (const delay of [0, 140]) {', 'if (false) {\n    for (const delay of [0, 140]) {', "plan-visuals-sky"],
   ["companionEffects", 'for (const delay of [0, 150, 310]) {', 'for (const delay of [0]) {', "plan-visuals-sky"],
   ["companionEffects", 'animations.push(spawnRing(burst, "react-aurora-ring", 0, 640, 2.4));', '', "plan-visuals-sky"],
+  ["hayateCss", 'grid-template-columns:var(--ask-leading-size) calc(var(--ask-leading-size) - var(--ask-gap)) minmax(0,1fr) var(--ask-control-size) var(--ask-control-size);', 'grid-template-columns:var(--ask-control-size) var(--ask-control-size) minmax(0,1fr) var(--ask-control-size) var(--ask-control-size);', "hayate-contexts"],
+  ["hayateCss", 'margin-inline-start:calc(var(--ask-gap) * -1);', '', "hayate-contexts"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
