@@ -87,6 +87,10 @@ erDiagram
 | project_invitation | メールアドレス指定の単回招待。`token_hash` は SHA-256 hex 一意、同一プロジェクト×同一メールの有効招待を一意制約で重複防止 |
 | project_invite_link | ロール付きの共有招待リンク。`token_hash` 一意、`expires_at`・`max_uses`・`use_count`・`revoked_at` を保持し、承諾時に上限検査と加算を原子的に実行 |
 | project_member_preference | `(project_id, user_id)` 主キー。プロジェクト単位の Todo 表示・メール通知・Push 通知の個別オン／オフを保持 |
+| user_task_snooze | `(user_id, question_id)` 主キー。共有プロジェクトの質問に対するメンバー個別のスヌーズ期限を保持（所有ボードは既存の `task_snooze` を継続利用） |
+| user_todo_notice_read | `(user_id, kind, task_id, event_id)` 主キー。共有プロジェクトの Todo 通知（`dependency` / `stalled` / `instruction_auto_applied`）に対するメンバー個別の既読状態を保持 |
+
+共有メンバーが実行したタスク作成・返信・作業操作・提案判断では、`task.requested_by_user_id`・`task_event.acted_by_user_id`・`followup_proposal.decided_by_user_id`・`work_change.acted_by_user_id`・`work_proposal.decided_by_user_id` に実行メンバーの `user.id`（削除時は `SET NULL`）を記録する。既存の所有ボード整合性トリガーを維持するため、`user_id` / `owner_id` / `decided_by` はボード所有者 ID を入れつつ、書き込み SQL 内の `EXISTS` ガードで共有プロジェクトの権限・アーカイブ・利用停止を原子的に再検証する。
 
 Web の依頼は所有者が固定のボードに属する。ボードと request_id の組を一意にして再送による重複を防ぐ。編集は request_updated_at の一致と履歴がないことを同じ UPDATE で確認する。未着手の表示時刻は最新の依頼時刻、着手後はイベント、作業の管理操作、提案への判断のうち最新の時刻を使う。
 

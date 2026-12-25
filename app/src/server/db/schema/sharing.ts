@@ -12,6 +12,7 @@ import {
 import { projectMemberRoles } from "../../../shared/sharing.ts";
 import { user } from "./auth.ts";
 import { project } from "./board.ts";
+import { task, taskEvent } from "./task.ts";
 
 // Non-owner members granted access to a specific project. The project owner is
 // implicitly the owning board's owner and never holds a duplicate member row.
@@ -158,5 +159,46 @@ export const projectMemberPreference = sqliteTable(
       "project_pref_updated",
       sql`typeof(${t.updatedAt}) = 'integer' AND ${t.updatedAt} >= 0`,
     ),
+  ],
+);
+
+// Per-member snooze state for questions on shared projects.
+export const userTaskSnooze = sqliteTable(
+  "user_task_snooze",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    questionId: text("question_id")
+      .notNull()
+      .references(() => taskEvent.id, { onDelete: "cascade" }),
+    until: integer("until", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.questionId] }),
+    index("user_task_snooze_user_idx").on(t.userId, t.until),
+    check("user_snooze_until", sql`typeof(${t.until}) = 'integer' AND ${t.until} >= 0`),
+  ],
+);
+
+// Per-member notice read acknowledgements on shared projects.
+export const userTodoNoticeRead = sqliteTable(
+  "user_todo_notice_read",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["dependency", "stalled", "instruction_auto_applied"] }).notNull(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => task.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    readAt: integer("read_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.kind, t.taskId, t.eventId] }),
+    index("user_todo_notice_read_user_idx").on(t.userId, t.taskId),
+    check("user_notice_read_kind", sql`${t.kind} IN ('dependency', 'stalled', 'instruction_auto_applied')`),
+    check("user_notice_read_at", sql`typeof(${t.readAt}) = 'integer' AND ${t.readAt} >= 0`),
   ],
 );

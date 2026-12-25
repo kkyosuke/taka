@@ -126,14 +126,33 @@ function editRequest(projects, task, parentId, createHost) {
   const attempts = draft?.attempts ?? new Map();
   title.value = task?.title ?? draft?.detailed?.title ?? seeded?.title ?? "";
   description.value = task?.description ?? draft?.detailed?.description ?? seeded?.description ?? "";
-  for (const project of projects)
-    projectId.add(new Option(project.name, project.id));
-  const selected = task ? task.projectId : draft?.detailed?.projectId ?? $("#project-filter").value;
-  if (task?.projectId && !projects.some((p) => p.id === selected))
-    projectId.add(
-      new Option(task.projectName + "（アーカイブ済み）", selected),
+  const parentRow = parentId ? rows.find((r) => r.id === parentId) : null;
+  const lockedSharedProjectId = task?.sharedProject
+    ? task.projectId
+    : parentRow?.raw?.sharedProject
+      ? parentRow.raw.projectId
+      : null;
+  if (lockedSharedProjectId) {
+    const locked = projects.find((p) => p.id === lockedSharedProjectId);
+    projectId.replaceChildren(
+      new Option(locked?.name ?? task?.projectName ?? parentRow?.raw?.projectName ?? "共有プロジェクト", lockedSharedProjectId),
     );
-  if (selected && selected !== "none") projectId.value = selected;
+    projectId.value = lockedSharedProjectId;
+  } else {
+    for (const project of projects)
+      projectId.add(new Option(project.name, project.id));
+    const selected = task ? task.projectId : draft?.detailed?.projectId ?? $("#project-filter").value;
+    if (task?.projectId && !projects.some((p) => p.id === selected))
+      projectId.add(
+        new Option(task.projectName + "（アーカイブ済み）", selected),
+      );
+    if (selected && selected !== "none" && projects.some((p) => p.id === selected)) {
+      projectId.value = selected;
+    } else if (task?.projectId && selected) {
+      projectId.value = selected;
+    }
+  }
+  const selectedProject = () => projects.find((p) => p.id === projectId.value) ?? null;
   for (const [key, label] of Object.entries(priorityLabels))
     form.elements.priority.add(new Option(label, key));
   form.elements.priority.value = task?.priority ?? draft?.detailed?.priority ?? "normal";
@@ -141,18 +160,119 @@ function editRequest(projects, task, parentId, createHost) {
   if (form.elements.intake) form.elements.intake.value = draft?.detailed?.intake ?? "";
   const assignee = form.elements.assignedAgentId;
   let manualAssignee = draft?.detailed?.manualAssignee ?? false;
+  let linksReady = false;
+  let candidates = [];
+  const links = form.querySelector(".task-links");
+  const linkCount = links.querySelector(".link-count");
+  const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
+  function updateLinks() {
+    const currentParentId = form.elements.parentId.value;
+    if (currentParentId && assignee?.value === "__owner__") {
+      assignee.value = "";
+      assignee.syncChoice?.();
+    }
+    if (task?.assignedToOwner) {
+      form.elements.parentId.value = "";
+      form.elements.parentId.disabled = true;
+    }
+    for (const { input, parent, label } of candidates) {
+      const isParent = currentParentId === input.value;
+      if (input.disabled !== isParent) {
+        input.disabled = isParent;
+        if (isParent) {
+          const hint = document.createElement("small");
+          hint.textContent = "親に選択中";
+          input.parentElement.append(hint);
+        } else input.parentElement.querySelector("small")?.remove();
+      }
+      if (parent.disabled !== input.checked) {
+        parent.disabled = input.checked;
+        parent.text = input.checked ? "先行に選択中 · " + label : label;
+      }
+    }
+    const total = Number(!!form.elements.parentId.value) + deps().length;
+    linkCount.hidden = !total;
+    linkCount.textContent = total ? total + "件" : "";
+  }
+  links.addEventListener("change", updateLinks);
+  function populateLinks(preserveCurrent = false) {
+    linksReady = true;
+    const proj = selectedProject();
+    const prevParent = preserveCurrent
+      ? form.elements.parentId.value
+      : (task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "");
+    const selectedDeps = new Set(
+      preserveCurrent ? deps() : (task?.dependencyIds ?? draft?.detailed?.dependencyIds),
+    );
+    const parents = document.createDocumentFragment();
+    const prerequisites = document.createDocumentFragment();
+    candidates = [];
+    for (const row of rows) {
+      const t = row.raw;
+      if (proj?.shared ? t.projectId !== proj.id : t.sharedProject) continue;
+      if (t.id === task?.id || t.assignedToOwner || (t.scheduleId && t.status === "pending")) continue;
+      const label = taskCode(row) + " " + t.title;
+      const canParent = !["completed", "cancelled"].includes(t.status);
+      const checked = selectedDeps.has(t.id);
+      if (t.status === "cancelled" && !checked) continue;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = "dependency";
+      input.value = t.id;
+      input.checked = checked;
+      const option = document.createElement("label");
+      option.append(input, (t.status === "cancelled" ? "中止済み · " : "") + label);
+      prerequisites.append(option);
+      if (canParent) {
+        const parent = new Option(label, t.id);
+        parents.append(parent);
+        candidates.push({ input, parent, label });
+      }
+    }
+    const prereqHost = form.querySelector(".prerequisites");
+    prereqHost.replaceChildren();
+    if (!prerequisites.childElementCount)
+      prereqHost.textContent = "選択できるタスクはありません";
+    else prereqHost.append(prerequisites);
+    form.elements.parentId.replaceChildren(new Option("なし", ""), parents);
+    form.elements.parentId.value = [...form.elements.parentId.options].some((o) => o.value === prevParent)
+      ? prevParent
+      : "";
+    updateLinks();
+    form.elements.parentId.refreshChoice?.();
+  }
   if (assignee) {
-    for (const a of liveBoard.availableAgents()) assignee.add(new Option(a.name, a.id));
-    if (!parentId) assignee.add(new Option("自分", "__owner__"));
-    assignee.value = draft?.detailed?.agentId ?? "";
-    assignee.addEventListener("change", () => { manualAssignee = true; });
+    function rebuildAssignees(preferredValue) {
+      const proj = selectedProject();
+      const boardAgents = liveBoard.availableAgents(proj?.id);
+      assignee.replaceChildren(new Option("指定しない", ""));
+      for (const a of boardAgents) assignee.add(new Option(a.name, a.id));
+      if (!parentId && !proj?.shared) assignee.add(new Option("自分", "__owner__"));
+      const valid = preferredValue && [...assignee.options].some((o) => o.value === preferredValue);
+      assignee.value = valid ? preferredValue : "";
+      assignee.refreshChoice?.();
+      assignee.syncChoice?.();
+    }
     function suggestAgent() {
-      if (manualAssignee || form.elements.intake?.value) return;
-      const id = projects.find(p => p.id === projectId.value)?.defaults?.agentId;
-      assignee.value = liveBoard.availableAgents().some(a => a.id === id) ? id : "";
+      const proj = selectedProject();
+      const boardAgents = liveBoard.availableAgents(proj?.id);
+      const prev = assignee.value;
+      rebuildAssignees(manualAssignee ? prev : "");
+      if (manualAssignee && assignee.value) {
+        assignee.onchange();
+        return;
+      }
+      if (manualAssignee && !assignee.value) manualAssignee = false;
+      if (form.elements.intake?.value) {
+        assignee.onchange();
+        return;
+      }
+      const id = proj?.defaults?.agentId;
+      assignee.value = boardAgents.some((a) => a.id === id) ? id : "";
+      assignee.syncChoice?.();
       assignee.onchange();
     }
-    projectId.addEventListener("change", suggestAgent);
+    assignee.addEventListener("change", () => { manualAssignee = true; });
     assignee.onchange = () => {
       if (assignee.value && form.elements.intake) {
         form.elements.intake.value = "";
@@ -170,76 +290,18 @@ function editRequest(projects, task, parentId, createHost) {
         assignee.onchange();
       }
     };
-    assignee.onchange();
-    suggestAgent();
+    rebuildAssignees(draft?.detailed?.agentId ?? "");
+    if (!manualAssignee) suggestAgent();
+    else assignee.onchange();
+    projectId.addEventListener("change", () => {
+      suggestAgent();
+      if (linksReady) populateLinks(true);
+    });
+  } else {
+    projectId.addEventListener("change", () => {
+      if (linksReady) populateLinks(true);
+    });
   }
-  function populateLinks() {
-    const parents = document.createDocumentFragment();
-    const prerequisites = document.createDocumentFragment();
-    const candidates = [];
-    const selected = new Set(task?.dependencyIds ?? draft?.detailed?.dependencyIds);
-    for (const row of rows) {
-      const t = row.raw;
-      if (t.id === task?.id || t.assignedToOwner || (t.scheduleId && t.status === "pending")) continue;
-      const label = taskCode(row) + " " + t.title;
-      const canParent = !["completed", "cancelled"].includes(t.status);
-      const checked = selected.has(t.id);
-      if (t.status === "cancelled" && !checked) continue;
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.name = "dependency";
-      input.value = t.id;
-      input.checked = checked;
-      const option = document.createElement("label");
-      option.append(input, (t.status === "cancelled" ? "中止済み · " : "") + label);
-      prerequisites.append(option);
-      if (canParent) {
-        const parent = new Option(label, t.id);
-        parents.append(parent);
-        candidates.push({ input, parent, label });
-      }
-    }
-    if (!prerequisites.childElementCount)
-      prerequisites.textContent = "選択できるタスクはありません";
-    form.querySelector(".prerequisites").append(prerequisites);
-    form.elements.parentId.append(parents);
-    form.elements.parentId.value = task?.parentId ?? parentId ?? draft?.detailed?.parentId ?? "";
-    const links = form.querySelector(".task-links");
-    const count = links.querySelector(".link-count");
-    function updateLinks() {
-      const parentId = form.elements.parentId.value;
-      if (parentId && assignee?.value === "__owner__") {
-        assignee.value = "";
-        assignee.syncChoice?.();
-      }
-      if (task?.assignedToOwner) {
-        form.elements.parentId.value = "";
-        form.elements.parentId.disabled = true;
-      }
-      for (const { input, parent, label } of candidates) {
-        const isParent = parentId === input.value;
-        if (input.disabled !== isParent) {
-          input.disabled = isParent;
-          if (isParent) {
-            const hint = document.createElement("small");
-            hint.textContent = "親に選択中";
-            input.parentElement.append(hint);
-          } else input.parentElement.querySelector("small")?.remove();
-        }
-        if (parent.disabled !== input.checked) {
-          parent.disabled = input.checked;
-          parent.text = input.checked ? "先行に選択中 · " + label : label;
-        }
-      }
-      const total = Number(!!form.elements.parentId.value) + deps().length;
-      count.hidden = !total;
-      count.textContent = total ? total + "件" : "";
-    }
-    links.addEventListener("change", updateLinks);
-    updateLinks();
-    form.elements.parentId.refreshChoice?.();
-  }
-  const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
   const choice = form.elements.keepUnclassified;
   if (choice) {
     choice.onchange = () => {

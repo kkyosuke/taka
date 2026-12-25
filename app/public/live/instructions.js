@@ -286,7 +286,6 @@ function mountInstructions(host, projects) {
   function refresh() {
     const inDetail = view === "detail";
     const selectedProject = scope.value ? projectById.get(scope.value) : null;
-    const isSharedReadOnly = Boolean(selectedProject?.shared && current?.can_update !== true);
     listView.hidden = inDetail;
     detailView.hidden = !inDetail;
     scope.disabled = busy;
@@ -298,7 +297,7 @@ function mountInstructions(host, projects) {
     reloadSummary.hidden = busy || !!summary;
     hookGroups.querySelectorAll("button[data-hook]").forEach(btn => { btn.disabled = busy; });
     backButton.disabled = busy;
-    consult.hidden = isSharedReadOnly;
+    consult.hidden = Boolean(selectedProject?.shared);
     field.disabled = consult.disabled = toggle.disabled = busy || !current;
     field.setAttribute("aria-busy", String(busy));
     reload.hidden = busy || !!current;

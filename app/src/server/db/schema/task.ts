@@ -73,6 +73,9 @@ export const task = sqliteTable(
     scheduleId: text("schedule_id"),
     revisionAt: integer("revision_at", { mode: "timestamp_ms" }),
     scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
+    requestedByUserId: text("requested_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [
     foreignKey({
@@ -159,6 +162,9 @@ export const taskEvent = sqliteTable(
     occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
     agentId: text("agent_id").references(() => agent.id),
     userId: text("user_id").references(() => user.id),
+    actedByUserId: text("acted_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     questionId: text("question_id").references(
       (): AnySQLiteColumn => taskEvent.id,
     ),

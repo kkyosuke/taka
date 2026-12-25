@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
+import { canEditProjectTasks } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent } from "../db/schema/board.ts";
 import { followupProposal as proposal } from "../db/schema/followup.ts";
 import { task, taskState } from "../db/schema/task.ts";
+import { projectAccessExistsSql, resolveTaskAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, conflict, fields, forbidden, missing, value, type Input } from "./validation.ts";
 
@@ -30,13 +32,33 @@ export async function decideFollowup(db: TaskDatabase, actor: Actor, sourceId: s
   fields(input, "decision");
   const { decision } = input;
   if (decision !== "approve" && decision !== "reject") bad();
-  const scope = and(eq(proposal.boardId, actor.boardId), eq(proposal.sourceId, sourceId), eq(proposal.id, proposalId));
+  const taskAccess = await resolveTaskAccess(db, actor, sourceId);
+  if (!taskAccess) missing();
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  const shared = taskAccess.boardId !== actor.boardId;
+  const scope = and(
+    eq(proposal.boardId, taskAccess.boardId),
+    eq(proposal.sourceId, sourceId),
+    eq(proposal.id, proposalId),
+  );
   const result = { id: proposal.id, decision: proposal.decision, createdTaskId: proposal.createdTaskId };
   const [decided] = await db.update(proposal).set({
-    decision, decidedBy: actor.userId, decidedAt: new Date(),
+    decision,
+    decidedBy: taskAccess.ownerId,
+    decidedByUserId: shared ? actor.userId : null,
+    decidedAt: new Date(),
     createdTaskId: decision === "approve" ? randomUUID() : null,
-  }).where(and(scope, isNull(proposal.decision))).returning(result);
+  }).where(and(
+    scope,
+    isNull(proposal.decision),
+    shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit") : undefined,
+  )).returning(result);
   if (decided) return decided;
+  if (shared) {
+    const fresh = await resolveTaskAccess(db, actor, sourceId);
+    if (!fresh) missing();
+    if (!canEditProjectTasks(fresh.role)) forbidden();
+  }
   const [existing] = await db.select(result).from(proposal).where(scope);
   if (!existing) missing();
   if (existing.decision !== decision) conflict();
@@ -78,10 +100,11 @@ export function formatFollowupDetail(
   entries: FollowupEntryRow[],
   origin: FollowupOriginRow | undefined,
   sourceStatus: string,
+  canDecide = true,
 ) {
   return {
     followupProposals: entries.map(({ agentDisabledAt, ...entry }) => ({
-      ...entry, canApprove: !entry.decision && !agentDisabledAt && sourceStatus !== "cancelled",
+      ...entry, canApprove: canDecide && !entry.decision && !agentDisabledAt && sourceStatus !== "cancelled",
     })),
     followupSource: origin ?? null,
   };

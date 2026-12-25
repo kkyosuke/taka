@@ -21,6 +21,7 @@ import {
   type InstructionLearningRunStatus,
   type InstructionRevisionSource,
 } from "../../shared/instruction-learning.ts";
+import { canManageProject } from "../../shared/sharing.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf, type AdviceObserver } from "../ai-usage.ts";
 import type { TaskDatabase } from "../db/queries.ts";
@@ -33,12 +34,14 @@ import {
   instructionLearningRun,
 } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
+import { userTodoNoticeRead } from "../db/schema/sharing.ts";
 import { task, taskEvent } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
 import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import { accepted, consentStatus } from "../legal.ts";
 import { supportsInstructionLearning } from "../plans/policy.ts";
 import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
+import { projectAccessExistsSql, resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { getInstructions, updateInstructions } from "./instructions.ts";
 import { bad, fields, forbidden, missing, TaskError, type Input } from "./validation.ts";
@@ -838,6 +841,29 @@ export async function runInstructionLearningOnComplete(
   }
 }
 
+async function resolveLearningProposalScope(
+  db: TaskDatabase,
+  actor: Actor,
+  proposalId: string,
+): Promise<{ boardId: string; projectId: string | null; taskId: string; shared: boolean } | null> {
+  const [meta] = await db.select({
+    boardId: instructionLearningProposal.boardId,
+    projectId: instructionLearningProposal.projectId,
+    taskId: instructionLearningProposal.taskId,
+  }).from(instructionLearningProposal)
+    .where(eq(instructionLearningProposal.id, proposalId))
+    .limit(1);
+  if (!meta) return null;
+  if (meta.boardId === actor.boardId) {
+    return { ...meta, shared: false };
+  }
+  if (!meta.projectId) return null;
+  const projectAccess = await resolveProjectAccess(db, actor, meta.projectId);
+  if (!projectAccess || projectAccess.boardId !== meta.boardId) return null;
+  if (!canManageProject(projectAccess.role)) forbidden();
+  return { ...meta, shared: true };
+}
+
 export async function getInstructionProposalDetail(
   db: TaskDatabase,
   actor: Actor,
@@ -845,8 +871,11 @@ export async function getInstructionProposalDetail(
 ) {
   await verifyOwnerBoard(db, actor);
   if (!proposalId || proposalId.length > 128) bad();
+  const scope = await resolveLearningProposalScope(db, actor, proposalId);
+  if (!scope) missing();
+  const targetBoardId = scope.boardId;
   const [plan, [row]] = await Promise.all([
-    getBoardPlan(db, actor.boardId),
+    getBoardPlan(db, targetBoardId),
     db.select({
       id: instructionLearningProposal.id,
       taskId: instructionLearningProposal.taskId,
@@ -872,7 +901,7 @@ export async function getInstructionProposalDetail(
       .innerJoin(task, and(eq(task.id, instructionLearningProposal.taskId), eq(task.boardId, instructionLearningProposal.boardId)))
       .leftJoin(taskNumber, and(eq(taskNumber.taskId, task.id), eq(taskNumber.boardId, task.boardId)))
       .leftJoin(project, and(eq(project.id, instructionLearningProposal.projectId), eq(project.boardId, instructionLearningProposal.boardId)))
-      .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, actor.boardId))),
+      .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, targetBoardId))),
   ]);
   if (!row) missing();
 
@@ -883,16 +912,30 @@ export async function getInstructionProposalDetail(
     const [latestHook] = await db.select({
       latest: sql<number>`coalesce(max(${instructionEntry.version}), 0)`,
     }).from(instructionEntry).where(and(
-      eq(instructionEntry.boardId, actor.boardId),
+      eq(instructionEntry.boardId, targetBoardId),
       row.projectId ? eq(instructionEntry.projectId, row.projectId) : isNull(instructionEntry.projectId),
       eq(instructionEntry.hook, hook),
     ));
     canRevert = (latestHook?.latest ?? 0) <= row.appliedVersion;
   }
 
+  let acknowledgedAt = row.acknowledgedAt;
+  if (scope.shared && row.status === "auto_applied") {
+    const [userAck] = await db.select({ readAt: userTodoNoticeRead.readAt })
+      .from(userTodoNoticeRead)
+      .where(and(
+        eq(userTodoNoticeRead.userId, actor.userId!),
+        eq(userTodoNoticeRead.kind, "instruction_auto_applied"),
+        eq(userTodoNoticeRead.taskId, scope.taskId),
+        eq(userTodoNoticeRead.eventId, proposalId),
+      ))
+      .limit(1);
+    acknowledgedAt = userAck?.readAt ?? null;
+  }
+
   return {
     id: row.id,
-    boardId: actor.boardId,
+    boardId: targetBoardId,
     eligible: supportsInstructionLearning(plan.id),
     taskId: row.taskId,
     taskTitle: row.taskTitle,
@@ -915,7 +958,7 @@ export async function getInstructionProposalDetail(
     canRevert,
     createdAt: row.createdAt.toISOString(),
     decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
-    acknowledgedAt: row.acknowledgedAt ? row.acknowledgedAt.toISOString() : null,
+    acknowledgedAt: acknowledgedAt ? acknowledgedAt.toISOString() : null,
   };
 }
 
@@ -932,24 +975,43 @@ export async function decideInstructionProposal(
   fields(input, "decision", "policy");
   const decision = input.decision;
   if (decision !== "approve" && decision !== "reject" && decision !== "revert") bad();
+  const scope = await resolveLearningProposalScope(db, actor, proposalId);
+  if (!scope) missing();
+  const targetBoardId = scope.boardId;
+  const sharedManageGuard = scope.shared
+    ? projectAccessExistsSql(actor.userId!, targetBoardId, scope.projectId!, "manage")
+    : undefined;
   const now = options?.now ?? new Date();
 
   if (decision === "reject") {
     if (input.policy !== undefined) bad();
-    return withBoardInstructionLearningLock(db, actor.boardId, async () => {
+    return withBoardInstructionLearningLock(db, targetBoardId, async () => {
+      if (scope.shared) {
+        const fresh = await resolveProjectAccess(db, actor, scope.projectId!);
+        if (!fresh || fresh.boardId !== targetBoardId) missing();
+        if (!canManageProject(fresh.role)) forbidden();
+      }
       const [existing] = await db.select({ id: instructionLearningProposal.id, status: instructionLearningProposal.status })
         .from(instructionLearningProposal)
-        .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, actor.boardId)));
+        .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, targetBoardId)));
       if (!existing) missing();
       const [updated] = await db.update(instructionLearningProposal)
         .set({ status: "rejected", decidedAt: now })
         .where(and(
           eq(instructionLearningProposal.id, proposalId),
-          eq(instructionLearningProposal.boardId, actor.boardId),
+          eq(instructionLearningProposal.boardId, targetBoardId),
           eq(instructionLearningProposal.status, "pending"),
+          sharedManageGuard,
         ))
         .returning({ id: instructionLearningProposal.id, status: instructionLearningProposal.status });
-      if (!updated) throw new TaskError(409, "この提案はすでに処理されています。");
+      if (!updated) {
+        if (scope.shared) {
+          const fresh = await resolveProjectAccess(db, actor, scope.projectId!);
+          if (!fresh || fresh.boardId !== targetBoardId) missing();
+          if (!canManageProject(fresh.role)) forbidden();
+        }
+        throw new TaskError(409, "この提案はすでに処理されています。");
+      }
       return { id: updated.id, status: "rejected" as const };
     }, options?.lock);
   }
@@ -960,7 +1022,7 @@ export async function decideInstructionProposal(
       if (typeof input.policy !== "string" || input.policy.includes("\0")) bad();
       overridePolicy = input.policy;
     }
-    const plan = await getBoardPlan(db, actor.boardId);
+    const plan = await getBoardPlan(db, targetBoardId);
     if (!supportsInstructionLearning(plan.id)) {
       throw new TaskError(403, "修正方針のAI反映は Premium プランで利用できます。不要であれば却下してください。");
     }
@@ -969,7 +1031,12 @@ export async function decideInstructionProposal(
       throw new TaskError(503, "現在 AI 反映機能を利用できません。しばらく待ってからもう一度お試しください。");
     }
 
-    return withBoardInstructionLearningLock(db, actor.boardId, async () => {
+    return withBoardInstructionLearningLock(db, targetBoardId, async () => {
+      if (scope.shared) {
+        const fresh = await resolveProjectAccess(db, actor, scope.projectId!);
+        if (!fresh || fresh.boardId !== targetBoardId) missing();
+        if (!canManageProject(fresh.role)) forbidden();
+      }
       const [row] = await db.select({
         id: instructionLearningProposal.id,
         projectId: instructionLearningProposal.projectId,
@@ -984,7 +1051,7 @@ export async function decideInstructionProposal(
           eq(project.id, instructionLearningProposal.projectId),
           eq(project.boardId, instructionLearningProposal.boardId),
         ))
-        .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, actor.boardId)));
+        .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, targetBoardId)));
       if (!row) missing();
       if (row.status !== "pending") throw new TaskError(409, "この提案はすでに処理されています。");
       if (row.projectId && row.projectArchivedAt) {
@@ -1004,7 +1071,7 @@ export async function decideInstructionProposal(
         throw new TaskError(503, "現在 AI 反映機能を利用できません。しばらく待ってからもう一度お試しください。");
       }
 
-      const quota = await reserveAiCall(db, actor.boardId, now, plan);
+      const quota = await reserveAiCall(db, targetBoardId, now, plan);
       if (!quota.ok) {
         throw new TaskError(429, "今月の相棒 AI 利用上限に達しているため反映できません。");
       }
@@ -1028,7 +1095,7 @@ export async function decideInstructionProposal(
       }, options?.observe);
       const nextInstructions = validateAppliedInstruction(rawApplied, { projectId: row.projectId });
       if (nextInstructions === null) {
-        await releaseAiCall(db, actor.boardId, quota.month, now).catch(() => {});
+        await releaseAiCall(db, targetBoardId, quota.month, now).catch(() => {});
         throw new TaskError(502, "AI が方針に沿ったルールを生成できませんでした。方針を見直すか、もう一度お試しください。");
       }
 
@@ -1066,8 +1133,9 @@ export async function decideInstructionProposal(
         })
         .where(and(
           eq(instructionLearningProposal.id, proposalId),
-          eq(instructionLearningProposal.boardId, actor.boardId),
+          eq(instructionLearningProposal.boardId, targetBoardId),
           eq(instructionLearningProposal.status, "pending"),
+          sharedManageGuard,
         ))
         .returning({
           id: instructionLearningProposal.id,
@@ -1087,7 +1155,12 @@ export async function decideInstructionProposal(
 
   // decision === "revert"
   if (input.policy !== undefined) bad();
-  return withBoardInstructionLearningLock(db, actor.boardId, async () => {
+  return withBoardInstructionLearningLock(db, targetBoardId, async () => {
+    if (scope.shared) {
+      const fresh = await resolveProjectAccess(db, actor, scope.projectId!);
+      if (!fresh || fresh.boardId !== targetBoardId) missing();
+      if (!canManageProject(fresh.role)) forbidden();
+    }
     const [row] = await db.select({
       id: instructionLearningProposal.id,
       projectId: instructionLearningProposal.projectId,
@@ -1101,7 +1174,7 @@ export async function decideInstructionProposal(
         eq(project.id, instructionLearningProposal.projectId),
         eq(project.boardId, instructionLearningProposal.boardId),
       ))
-      .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, actor.boardId)));
+      .where(and(eq(instructionLearningProposal.id, proposalId), eq(instructionLearningProposal.boardId, targetBoardId)));
     if (!row) missing();
     if (row.status !== "auto_applied" || row.appliedVersion === null || row.previousInstructions === null) {
       throw new TaskError(409, "この反映は取り消せません。");
@@ -1113,7 +1186,7 @@ export async function decideInstructionProposal(
     const [latestHook] = await db.select({
       latest: sql<number>`coalesce(max(${instructionEntry.version}), 0)`,
     }).from(instructionEntry).where(and(
-      eq(instructionEntry.boardId, actor.boardId),
+      eq(instructionEntry.boardId, targetBoardId),
       row.projectId ? eq(instructionEntry.projectId, row.projectId) : isNull(instructionEntry.projectId),
       eq(instructionEntry.hook, hook),
     ));
@@ -1141,8 +1214,9 @@ export async function decideInstructionProposal(
       })
       .where(and(
         eq(instructionLearningProposal.id, proposalId),
-        eq(instructionLearningProposal.boardId, actor.boardId),
+        eq(instructionLearningProposal.boardId, targetBoardId),
         eq(instructionLearningProposal.status, "auto_applied"),
+        sharedManageGuard,
       ))
       .returning({
         id: instructionLearningProposal.id,
@@ -1163,6 +1237,37 @@ export async function acknowledgeInstructionProposal(
 ) {
   await verifyOwnerBoard(db, actor);
   if (!proposalId || proposalId.length > 128) bad();
+  const scope = await resolveLearningProposalScope(db, actor, proposalId);
+  if (!scope) return { read };
+  if (scope.shared) {
+    const [current] = await db.select({ id: instructionLearningProposal.id })
+      .from(instructionLearningProposal)
+      .where(and(
+        eq(instructionLearningProposal.id, proposalId),
+        eq(instructionLearningProposal.boardId, scope.boardId),
+        eq(instructionLearningProposal.status, "auto_applied"),
+      ))
+      .limit(1);
+    if (current) {
+      if (!read) {
+        await db.delete(userTodoNoticeRead).where(and(
+          eq(userTodoNoticeRead.userId, actor.userId!),
+          eq(userTodoNoticeRead.kind, "instruction_auto_applied"),
+          eq(userTodoNoticeRead.taskId, scope.taskId),
+          eq(userTodoNoticeRead.eventId, proposalId),
+        ));
+      } else {
+        await db.insert(userTodoNoticeRead).values({
+          userId: actor.userId!,
+          kind: "instruction_auto_applied",
+          taskId: scope.taskId,
+          eventId: proposalId,
+          readAt: now,
+        }).onConflictDoNothing();
+      }
+    }
+    return { read };
+  }
   await db.update(instructionLearningProposal)
     .set({ acknowledgedAt: read ? now : null })
     .where(and(

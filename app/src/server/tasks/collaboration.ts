@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, exists, isNull, lte, ne, sql } from "drizzle-orm";
+import { canEditProjectTasks } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { agent, project } from "../db/schema/board.ts";
 import { proposal, template, workChange } from "../db/schema/collaboration.ts";
 import { priorities } from "@taka/mcp/task-values";
 import { taskState } from "../db/schema/task.ts";
+import { projectAccessExistsSql, resolveTaskAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, conflict, fields, forbidden, missing, value, type Input } from "./validation.ts";
 
@@ -28,6 +30,7 @@ export function workDetailQueries(
   actor: Actor,
   item: Snapshot,
   allowHandoffCandidates = true,
+  targetBoardId = actor.boardId,
 ) {
   const candidates =
     allowHandoffCandidates &&
@@ -65,7 +68,7 @@ export function workDetailQueries(
           .select({ id: agent.id, name: agent.name })
           .from(agent)
           .where(
-            and(eq(agent.boardId, actor.boardId), ne(agent.id, item.agentId!), isNull(agent.disabledAt)),
+            and(eq(agent.boardId, targetBoardId), ne(agent.id, item.agentId!), isNull(agent.disabledAt)),
           )
           .orderBy(asc(agent.name))
       : undefined,
@@ -86,10 +89,10 @@ export async function workDetail(db: TaskDatabase, actor: Actor, item: Snapshot)
   return { controls, proposals, handoffCandidates: [] };
 }
 
-function current(actor: Actor, id: string, version: unknown) {
+function current(boardId: string, id: string, version: unknown) {
   if (typeof version !== "number" || !Number.isSafeInteger(version)) bad();
   return and(
-    eq(taskState.boardId, actor.boardId),
+    eq(taskState.boardId, boardId),
     eq(taskState.taskId, id),
     eq(taskState.version, version),
   );
@@ -100,27 +103,69 @@ export async function changeWork(db: TaskDatabase, actor: Actor, id: string, inp
   const { kind, version } = input;
   if (kind !== "pause" && kind !== "restart" && kind !== "handoff") bad();
   fields(input, "version", "kind", ...(kind === "handoff" ? ["targetId", "note"] : []));
+  if (typeof version !== "number" || !Number.isSafeInteger(version)) bad();
+  const taskAccess = await resolveTaskAccess(db, actor, id);
+  if (!taskAccess) conflict();
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  const shared = taskAccess.boardId !== actor.boardId;
+  const targetId = kind === "handoff" ? value(input.targetId, 128) : "";
+  const note = kind === "handoff" ? value(input.note, 5000) : "";
   const [state] = await db
     .select()
     .from(taskState)
-    .where(current(actor, id, version));
+    .where(current(taskAccess.boardId, id, version));
   if (
     !state?.assigneeId ||
     (kind === "handoff" ? !canTransfer(state) : state.status !== "in_progress") ||
     state.paused !== (kind === "restart")
   )
     conflict();
-  await db.insert(workChange).values({
-    id: randomUUID(),
-    taskId: id,
-    sequence: state.version + 1,
-    ownerId: actor.userId,
-    kind,
-    fromId: state.assigneeId,
-    agentId: kind === "handoff" ? value(input.targetId, 128) : state.assigneeId,
-    note: kind === "handoff" ? value(input.note, 5000) : "",
-    occurredAt: new Date(),
-  });
+  const nextAgentId = kind === "handoff" ? targetId : state.assigneeId;
+  if (shared) {
+    const changeId = randomUUID();
+    const [inserted] = await db
+      .insert(workChange)
+      .select(
+        db
+          .select({
+            id: sql<string>`${changeId}`.as("id"),
+            taskId: taskState.taskId,
+            sequence: sql<number>`${state.version + 1}`.as("sequence"),
+            kind: sql<typeof kind>`${kind}`.as("kind"),
+            fromId: sql<string>`${state.assigneeId}`.as("from_id"),
+            agentId: sql<string>`${nextAgentId}`.as("agent_id"),
+            note: sql<string>`${note}`.as("note"),
+            ownerId: sql<string>`${taskAccess.ownerId}`.as("owner_id"),
+            actedByUserId: sql<string | null>`${actor.userId}`.as("acted_by_user_id"),
+            occurredAt: sql<Date>`${Date.now()}`.as("occurred_at"),
+          })
+          .from(taskState)
+          .where(
+            and(
+              current(taskAccess.boardId, id, version),
+              projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit"),
+            ),
+          ),
+      )
+      .returning({ id: workChange.id });
+    if (!inserted) {
+      const fresh = await resolveTaskAccess(db, actor, id);
+      if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
+      conflict();
+    }
+  } else {
+    await db.insert(workChange).values({
+      id: randomUUID(),
+      taskId: id,
+      sequence: state.version + 1,
+      ownerId: actor.userId,
+      kind,
+      fromId: state.assigneeId,
+      agentId: nextAgentId,
+      note,
+      occurredAt: new Date(),
+    });
+  }
   return { kind, version: state.version + 1 };
 }
 
@@ -155,10 +200,11 @@ export async function proposeWork(db: TaskDatabase, actor: Actor, id: string, dr
           createdAt: sql`${Date.now()}`.as("created_at"),
           decision: sql`NULL`.as("decision"),
           decidedBy: sql`NULL`.as("decided_by"),
+          decidedByUserId: sql`NULL`.as("decided_by_user_id"),
           decidedAt: sql`NULL`.as("decided_at"),
         })
         .from(taskState)
-        .where(and(current(actor, id, draft.version), eq(taskState.assigneeId, actor.agentId))),
+        .where(and(current(actor.boardId, id, draft.version), eq(taskState.assigneeId, actor.agentId))),
     )
     .returning({ id: proposal.id });
   if (!saved) conflict();
@@ -176,11 +222,20 @@ export async function decideWork(
   fields(input, "version", "decision");
   const { decision } = input;
   if (decision !== "approve" && decision !== "reject") bad();
+  const taskAccess = await resolveTaskAccess(db, actor, id);
+  if (!taskAccess) conflict();
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  const shared = taskAccess.boardId !== actor.boardId;
   const scope = and(eq(proposal.taskId, id), eq(proposal.id, proposalId));
   const projection = { id: proposal.id, decision: proposal.decision };
   const [result] = await db
     .update(proposal)
-    .set({ decision, decidedAt: new Date(), decidedBy: actor.userId })
+    .set({
+      decision,
+      decidedAt: new Date(),
+      decidedBy: taskAccess.ownerId,
+      decidedByUserId: shared ? actor.userId : null,
+    })
     .where(
       and(
         scope,
@@ -189,17 +244,22 @@ export async function decideWork(
           db
             .select()
             .from(taskState)
-            .where(current(actor, id, input.version)),
+            .where(current(taskAccess.boardId, id, input.version)),
         ),
+        shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, taskAccess.projectId!, "edit") : undefined,
       ),
     )
     .returning(projection);
   if (result) return result;
+  if (shared) {
+    const fresh = await resolveTaskAccess(db, actor, id);
+    if (!fresh || !canEditProjectTasks(fresh.role)) forbidden();
+  }
   const [prior] = await db
     .select(projection)
     .from(proposal)
     .innerJoin(taskState, eq(taskState.taskId, proposal.taskId))
-    .where(and(scope, eq(taskState.boardId, actor.boardId)));
+    .where(and(scope, eq(taskState.boardId, taskAccess.boardId)));
   if (!prior || prior.decision !== decision) conflict();
   return prior;
 }

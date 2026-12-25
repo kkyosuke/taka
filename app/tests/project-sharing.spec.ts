@@ -112,7 +112,7 @@ test("プロジェクト共有の招待メール・招待リンク・権限管�
       role: "editor",
     });
 
-    // B sees shared project & shared task (read-only in Step 1), never private project/task
+    // B (editor) sees shared project & shared task with edit capability, never private project/task
     const boardBRes = await ctxB.request.get("/api/tasks/board");
     expect(boardBRes.status()).toBe(200);
     const boardB = (await boardBRes.json()) as {
@@ -123,14 +123,14 @@ test("プロジェクト共有の招待メール・招待リンク・権限管�
     expect(boardB.projects[0]?.shared).toBe(true);
     expect(boardB.tasks.map((t) => t.id)).toEqual([sharedTask.id]);
     expect(boardB.tasks[0]?.sharedProject).toBe(true);
-    expect(boardB.tasks[0]?.canEdit).toBe(false);
+    expect(boardB.tasks[0]?.canEdit).toBe(true);
 
     const detailSharedB = await ctxB.request.get(`/api/tasks/${sharedTask.id}`);
     expect(detailSharedB.status()).toBe(200);
     const detailPrivB = await ctxB.request.get(`/api/tasks/${privTask.id}`);
     expect(detailPrivB.status()).toBe(404);
 
-    // A issues single-use invite link; C accepts it; re-use fails
+    // A issues single-use invite link; C accepts it as viewer; re-use fails
     const linkRes = await ctxA.request.post(
       `/api/tasks/projects/${sharedProj.id}/invite-links`,
       {
@@ -152,6 +152,14 @@ test("プロジェクト共有の招待メール・招待リンク・権限管�
       projectId: sharedProj.id,
       role: "viewer",
     });
+
+    // Viewer C sees shared task as read-only
+    const boardCRes = await ctxC.request.get("/api/tasks/board");
+    expect(boardCRes.status()).toBe(200);
+    const boardC = (await boardCRes.json()) as {
+      tasks: { id: string; sharedProject?: boolean; canEdit?: boolean }[];
+    };
+    expect(boardC.tasks[0]?.canEdit).toBe(false);
 
     // Viewer C cannot manage sharing (403)
     const cInviteAttempt = await ctxC.request.post(
@@ -339,24 +347,20 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
       "共有",
     );
     await expect(pageB.getByText("非公開の家計メモ")).toHaveCount(0);
-    await expect(pageB.locator(".assignment-button")).toHaveCount(0);
     await capture(pageB, "shared-board-1280");
 
-    // Open shared task detail -> read-only banner visible, edit/cancel actions hidden
+    // Open shared task detail as admin -> shared note and edit button visible
     await pageB.getByText("トップ画面の配色レビュー").click();
-    await expect(pageB.locator(".detail-readonly-note")).toContainText(
-      "共有プロジェクト（管理者・閲覧のみ）",
+    await expect(pageB.locator(".detail-shared-note")).toContainText(
+      "共有プロジェクト（管理者）",
     );
     await expect(
       pageB.getByRole("button", { name: "依頼を編集" }),
-    ).toHaveCount(0);
-    await expect(
-      pageB.getByText("添付ファイルを読み込んでいます"),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await pageB.setViewportSize({ width: 390, height: 844 });
     await capture(pageB, "shared-detail-390");
 
-    // User A sees member count (1), changes User B's role via combobox, and verifies persistence
+    // User A sees member count (1), changes User B's role to viewer via combobox, and verifies persistence
     await pageA.setViewportSize({ width: 1280, height: 800 });
     await pageA.reload();
     await expect(shareBtn).toContainText("共有 (1)");
@@ -377,6 +381,19 @@ test("共有ダイアログの招待発行から未ログイン招待承諾・�
         .locator("[data-member-row]")
         .getByRole("combobox", { name: "share-ui-bの権限" }),
     ).toHaveAttribute("data-value", "viewer");
+
+    // User B reloads task detail -> now read-only as viewer
+    await pageB.setViewportSize({ width: 1280, height: 800 });
+    await pageB.reload();
+    await expect(pageB.locator(".detail-readonly-note")).toContainText(
+      "共有プロジェクト（閲覧者・閲覧のみ）",
+    );
+    await expect(
+      pageB.getByRole("button", { name: "依頼を編集" }),
+    ).toHaveCount(0);
+    await expect(
+      pageB.getByText("添付ファイルを読み込んでいます"),
+    ).toHaveCount(0);
 
     // User B opens Project Management -> sees shared section -> leaves project
     await pageB.goto("/app#projects");

@@ -1,6 +1,8 @@
 import { and, asc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
+import { canEditProjectTasks } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
+import { projectAccessExistsSql, resolveTaskAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   bad,
@@ -73,16 +75,16 @@ export function duplicateGroupQueries(
   };
 }
 
-export async function duplicateGroup(db: TaskDatabase, actor: Actor, id: string) {
+export async function duplicateGroup(db: TaskDatabase, actor: Actor, id: string, projectId?: string) {
   if (!actor.userId) forbidden();
-  const [[current], members] = await db.batch([lookup(db, actor, id), membersQuery(db, actor, id)]);
+  const [[current], members] = await db.batch([lookup(db, actor, id, projectId), membersQuery(db, actor, id, projectId)]);
   if (!current) missing();
   const [representative] = current.duplicateOf
-    ? await lookup(db, actor, current.duplicateOf)
+    ? await lookup(db, actor, current.duplicateOf, projectId)
     : [];
   return {
     version: current.version,
-    representativeId: current.duplicateOf,
+    representativeId: representative ? representative.id : projectId ? null : current.duplicateOf,
     representative: representative ?? null,
     members,
   };
@@ -96,9 +98,17 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
     bad("最新のまとめを確認してください。");
   const target = input.representativeId === null ? null : value(input.representativeId, 128);
   if (target === id) bad("同じタスクを代表にはできません。");
+  const taskAccess = await resolveTaskAccess(db, actor, id);
+  if (!taskAccess) missing();
+  if (!canEditProjectTasks(taskAccess.role)) forbidden();
+  const shared = taskAccess.boardId !== actor.boardId;
+  const effectiveActor: Actor = shared ? { boardId: taskAccess.boardId, userId: actor.userId } : actor;
+  const projectScope = shared ? taskAccess.projectId! : undefined;
   const [current, targetRow] = target
-    ? await db.batch([lookup(db, actor, id), lookup(db, actor, target)]).then(([a, b]) => [a[0], b[0]])
-    : [(await lookup(db, actor, id))[0], undefined];
+    ? await db
+        .batch([lookup(db, effectiveActor, id, projectScope), lookup(db, effectiveActor, target, projectScope)])
+        .then(([a, b]) => [a[0], b[0]])
+    : [(await lookup(db, effectiveActor, id, projectScope))[0], undefined];
   if (!current) missing();
   if (current.version !== version) conflict();
   if (target && !targetRow) missing();
@@ -108,13 +118,28 @@ export async function saveDuplicate(db: TaskDatabase, actor: Actor, id: string, 
     const [saved] = await db
       .update(task)
       .set({ duplicateOf: target, duplicateVersion: sql`${task.duplicateVersion} + 1` })
-      .where(and(eq(task.id, id), eq(task.boardId, actor.boardId), eq(task.duplicateVersion, version)))
+      .where(
+        and(
+          eq(task.id, id),
+          eq(task.boardId, effectiveActor.boardId),
+          eq(task.duplicateVersion, version),
+          shared ? eq(task.projectId, projectScope!) : undefined,
+          shared ? projectAccessExistsSql(actor.userId, taskAccess.boardId, projectScope!, "edit") : undefined,
+        ),
+      )
       .returning({ id: task.id });
-    if (!saved) conflict();
+    if (!saved) {
+      if (shared) {
+        const fresh = await resolveTaskAccess(db, actor, id);
+        if (!fresh) missing();
+        if (!canEditProjectTasks(fresh.role)) forbidden();
+      }
+      conflict();
+    }
   } catch (error) {
     if (!(error instanceof TaskError) && taskErrorStatus(error) === 409)
       throw new TaskError(409, "別のまとめに入っているタスクを代表にはできません。代表タスクを移す場合は、先にまとめを解除してください。");
     throw error;
   }
-  return duplicateGroup(db, actor, id);
+  return duplicateGroup(db, effectiveActor, id, projectScope);
 }

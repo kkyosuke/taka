@@ -1,0 +1,640 @@
+import { expect, test } from "@playwright/test";
+import { chooseOption } from "./board-choice";
+import {
+  agentClient,
+  localOrigin,
+  loginByAPI,
+  registerAgent,
+} from "./task-client";
+import { capture } from "./workflow";
+
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.91" } });
+
+async function joinViaLink(
+  ownerReq: { post: Function },
+  memberReq: { post: Function },
+  projectId: string,
+  role: "admin" | "editor" | "viewer",
+  headers: Record<string, string>,
+) {
+  const linkRes = await ownerReq.post(
+    `/api/tasks/projects/${projectId}/invite-links`,
+    { headers, data: { role, expiresInDays: 7, maxUses: 1 } },
+  );
+  expect(linkRes.status()).toBe(201);
+  const { url } = (await linkRes.json()) as { url: string };
+  const token = url.split("/invite/")[1]!;
+  const acceptRes = await memberReq.post("/api/tasks/invitations/accept", {
+    headers,
+    data: { token },
+  });
+  expect(acceptRes.status()).toBe(200);
+}
+
+test("共有プロジェクトの共同編集・Todo返信・スケジュール・管理操作・閲覧者拒否をAPIで検証する @api", async ({
+  playwright,
+}) => {
+  const origin = localOrigin();
+  const headers = { origin };
+  const contextOptions = {
+    baseURL: origin,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.91" },
+  };
+
+  const ctxA = { request: await playwright.request.newContext(contextOptions) };
+  const ctxB = { request: await playwright.request.newContext(contextOptions) };
+  const ctxC = { request: await playwright.request.newContext(contextOptions) };
+  const ctxD = { request: await playwright.request.newContext(contextOptions) };
+
+  try {
+    await loginByAPI(ctxA.request, "collab-api-owner@example.test");
+    await loginByAPI(ctxB.request, "collab-api-editor@example.test");
+    await loginByAPI(ctxC.request, "collab-api-admin@example.test");
+    await loginByAPI(ctxD.request, "collab-api-viewer@example.test");
+
+    const agentA = await registerAgent(ctxA, "Codex-A");
+    const aiA = agentClient(ctxA, agentA.token);
+    const agentB = await registerAgent(ctxB, "Codex-B");
+
+    const sharedProjRes = await ctxA.request.post("/api/tasks/projects", {
+      headers,
+      data: { name: "共同開発プロジェクト", color: "#205bda" },
+    });
+    expect(sharedProjRes.status()).toBe(200);
+    const sharedProj = (await sharedProjRes.json()) as { id: string };
+
+    const privProjRes = await ctxA.request.post("/api/tasks/projects", {
+      headers,
+      data: { name: "非公開プロジェクト", color: "#197a4b" },
+    });
+    expect(privProjRes.status()).toBe(200);
+    const privProj = (await privProjRes.json()) as { id: string };
+
+    const privTaskRes = await ctxA.request.post("/api/tasks/requests", {
+      headers,
+      data: {
+        title: "非公開タスク",
+        projectId: privProj.id,
+        requestId: crypto.randomUUID(),
+      },
+    });
+    expect(privTaskRes.status()).toBe(201);
+    const privTask = (await privTaskRes.json()) as { id: string };
+
+    await joinViaLink(ctxA.request, ctxB.request, sharedProj.id, "editor", headers);
+    await joinViaLink(ctxA.request, ctxC.request, sharedProj.id, "admin", headers);
+    await joinViaLink(ctxA.request, ctxD.request, sharedProj.id, "viewer", headers);
+
+    // Editor B creates a task in shared project assigned to Owner A's AI agent
+    const createdByEditor = await ctxB.request.post("/api/tasks/requests", {
+      headers,
+      data: {
+        title: "編集者が作成した共有タスク",
+        description: "確認ポイントを整理してください。",
+        projectId: sharedProj.id,
+        assignedAgentId: agentA.id,
+        requestId: crypto.randomUUID(),
+      },
+    });
+    expect(createdByEditor.status()).toBe(201);
+    const task1 = (await createdByEditor.json()) as {
+      id: string;
+      requestUpdatedAt: string;
+    };
+
+    // Editor B cannot assign their own board's agent to Owner A's shared project
+    const wrongAgentRes = await ctxB.request.post("/api/tasks/requests", {
+      headers,
+      data: {
+        title: "別ボードAI割当テスト",
+        projectId: sharedProj.id,
+        assignedAgentId: agentB.id,
+        requestId: crypto.randomUUID(),
+      },
+    });
+    expect(wrongAgentRes.status()).toBe(400);
+
+    // Editor B edits shared task; moving out of shared project is rejected (403)
+    const editedRes = await ctxB.request.patch(`/api/tasks/requests/${task1.id}`, {
+      headers,
+      data: {
+        title: "編集者が更新した共有タスク",
+        description: "確認ポイントを整理してください。",
+        projectId: sharedProj.id,
+        requestVersion: Date.parse(task1.requestUpdatedAt),
+      },
+    });
+    expect(editedRes.status()).toBe(200);
+    const editedTask1 = (await editedRes.json()) as { requestUpdatedAt: string };
+    const moveOutRes = await ctxB.request.patch(`/api/tasks/requests/${task1.id}`, {
+      headers,
+      data: {
+        title: "編集者が更新した共有タスク",
+        projectId: "",
+        requestVersion: Date.parse(editedTask1.requestUpdatedAt),
+      },
+    });
+    expect(moveOutRes.status()).toBe(403);
+
+    // AI-A claims task1 and asks a review_required question
+    await aiA(`/${task1.id}/claim`, { assignedOnly: false });
+    const questionRes = (await aiA(`/${task1.id}/questions`, {
+      version: 1,
+      message: "この変更内容で進めてよいでしょうか？",
+      reviewRequired: true,
+    })) as { latestEventId: string };
+    const questionId = questionRes.latestEventId;
+
+    // Editor B snoozes the question -> only B's board is snoozed, Owner A still sees it unsnoozed
+    const snoozeUntil = Date.now() + 60 * 60 * 1000;
+    const snoozeRes = await ctxB.request.post("/api/tasks/snooze", {
+      headers,
+      data: { questionId, until: snoozeUntil },
+    });
+    expect(snoozeRes.status()).toBe(200);
+    const boardA = (await (await ctxA.request.get("/api/tasks/board")).json()) as {
+      snoozed: { questionId: string; until: string }[];
+    };
+    const boardB = (await (await ctxB.request.get("/api/tasks/board")).json()) as {
+      tasks: { id: string; canReply?: boolean }[];
+      snoozed: { questionId: string; until: string }[];
+    };
+    expect(boardA.snoozed.some((s) => s.questionId === questionId)).toBe(false);
+    expect(boardB.snoozed.some((s) => s.questionId === questionId)).toBe(true);
+    expect(boardB.tasks.find((t) => t.id === task1.id)?.canReply).toBe(true);
+
+    // Viewer D cannot snooze or reply (403)
+    expect(
+      (
+        await ctxD.request.post("/api/tasks/snooze", {
+          headers,
+          data: { questionId, until: snoozeUntil },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await ctxD.request.post(`/api/tasks/${task1.id}/replies`, {
+          headers,
+          data: { message: "閲覧者からの返信", version: 2 },
+        })
+      ).status(),
+    ).toBe(403);
+
+    // Editor B approves the question -> actedByName recorded & AI-A can resume and complete
+    const replyRes = await ctxB.request.post(`/api/tasks/${task1.id}/replies`, {
+      headers,
+      data: {
+        message: "承認します。このまま完了してください。",
+        version: 2,
+        questionId,
+        reviewDecision: "approve",
+      },
+    });
+    expect(replyRes.status()).toBe(200);
+    const detailAfterReply = (await (
+      await ctxA.request.get(`/api/tasks/${task1.id}`)
+    ).json()) as {
+      events: { kind: string; actedByName?: string | null }[];
+    };
+    const replyEvent = detailAfterReply.events.find((e) => e.kind === "reply");
+    expect(replyEvent?.actedByName).toBe("collab-api-editor");
+
+    await aiA(`/${task1.id}/complete`, { version: 3, message: "完了しました。" });
+
+    // Editor B tests cancel & retry + same-project duplicate + cross-project duplicate rejection
+    const task2Res = await ctxB.request.post("/api/tasks/requests", {
+      headers,
+      data: {
+        title: "中止と再試行テスト",
+        projectId: sharedProj.id,
+        requestId: crypto.randomUUID(),
+      },
+    });
+    expect(task2Res.status()).toBe(201);
+    const task2 = (await task2Res.json()) as { id: string };
+
+    expect(
+      (
+        await ctxB.request.post(`/api/tasks/${task2.id}/cancel`, {
+          headers,
+          data: { version: 0 },
+        })
+      ).status(),
+    ).toBe(200);
+    const retryRes = await ctxB.request.post(`/api/tasks/${task2.id}/retry`, {
+      headers,
+      data: { version: 0 },
+    });
+    expect(retryRes.status()).toBe(200);
+    const retriedTask = (await retryRes.json()) as { id: string };
+
+    // Same-project duplicate succeeds, cross-project private duplicate is rejected
+    expect(
+      (
+        await ctxB.request.patch(`/api/tasks/${retriedTask.id}/duplicates`, {
+          headers,
+          data: { representativeId: task1.id, version: 0 },
+        })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await ctxB.request.patch(`/api/tasks/${retriedTask.id}/duplicates`, {
+          headers,
+          data: { representativeId: privTask.id, version: 1 },
+        })
+      ).status(),
+    ).toBe(404);
+
+    // Editor B creates & updates shared schedule (owner assignee rejected with 403)
+    const badSchedRes = await ctxB.request.post("/api/tasks/schedules", {
+      headers,
+      data: {
+        title: "所有者担当は不可",
+        project_id: sharedProj.id,
+        assignee: "owner",
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 9, minute: 0 },
+        brief: { goal: "確認", work: "確認", done: "完了" },
+      },
+    });
+    expect(badSchedRes.status()).toBe(403);
+
+    const schedRes = await ctxB.request.post("/api/tasks/schedules", {
+      headers,
+      data: {
+        title: "共有の定期レポート",
+        project_id: sharedProj.id,
+        agentId: agentA.id,
+        time_zone: "Asia/Tokyo",
+        rule: { frequency: "daily", hour: 9, minute: 0 },
+        brief: { goal: "状況把握", work: "進捗集計", done: "共有完了" },
+      },
+    });
+    expect(schedRes.status()).toBe(200);
+    const sched = (await schedRes.json()) as { id: string; version: number };
+
+    // Viewer D cannot update shared schedule (403)
+    expect(
+      (
+        await ctxD.request.post("/api/tasks/schedules", {
+          headers,
+          data: {
+            schedule_id: sched.id,
+            version: sched.version,
+            title: "閲覧者による改変",
+          },
+        })
+      ).status(),
+    ).toBe(403);
+
+    // Editor B cannot edit project settings or AI instructions (403)
+    expect(
+      (
+        await ctxB.request.patch(`/api/tasks/projects/${sharedProj.id}`, {
+          headers,
+          data: { name: "編集者による改名", color: "#205bda" },
+        })
+      ).status(),
+    ).toBe(403);
+    const instB = (await (
+      await ctxB.request.get(
+        `/api/tasks/instructions?project_id=${sharedProj.id}`,
+      )
+    ).json()) as { boardId: string; version: number; can_update: boolean };
+    expect(instB.can_update).toBe(false);
+    expect(
+      (
+        await ctxB.request.patch("/api/tasks/instructions", {
+          headers,
+          data: {
+            boardId: instB.boardId,
+            project_id: sharedProj.id,
+            version: instB.version,
+            instructions: "編集者は変更不可",
+          },
+        })
+      ).status(),
+    ).toBe(403);
+
+    // Admin C can update shared project settings and AI instructions, but cannot delete project
+    const adminProjRes = await ctxC.request.patch(
+      `/api/tasks/projects/${sharedProj.id}`,
+      {
+        headers,
+        data: {
+          name: "共同開発プロジェクト改",
+          color: "#197a4b",
+          defaults: { agentId: agentA.id, instructions: "", icon: null },
+          instructionsVersion: 0,
+        },
+      },
+    );
+    expect(adminProjRes.status()).toBe(200);
+    expect([403, 404]).toContain(
+      (
+        await ctxC.request.delete(`/api/tasks/projects/${sharedProj.id}`, {
+          headers,
+        })
+      ).status(),
+    );
+
+    const instC = (await (
+      await ctxC.request.get(
+        `/api/tasks/instructions?project_id=${sharedProj.id}`,
+      )
+    ).json()) as { boardId: string; version: number; can_update: boolean };
+    expect(instC.can_update).toBe(true);
+    const patchInstC = await ctxC.request.patch("/api/tasks/instructions", {
+      headers,
+      data: {
+        boardId: instC.boardId,
+        project_id: sharedProj.id,
+        version: instC.version,
+        instructions: "共有プロジェクトの規約: 変更前にテスト結果を確認する。",
+      },
+    });
+    expect(patchInstC.status()).toBe(200);
+    const verifyInst = (await (
+      await ctxA.request.get(
+        `/api/tasks/instructions?project_id=${sharedProj.id}`,
+      )
+    ).json()) as { instructions: string };
+    expect(verifyInst.instructions).toContain("変更前にテスト結果を確認する");
+  } finally {
+    await ctxA.request.dispose();
+    await ctxB.request.dispose();
+    await ctxC.request.dispose();
+    await ctxD.request.dispose();
+  }
+});
+
+test("共有プロジェクトで編集者がTodo返信・タスク作成・担当変更・定期タスク作成を行い、管理者がプロジェクト設定を更新できる", async ({
+  browser,
+}) => {
+  const ctxA = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.92" },
+  });
+  const ctxB = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.93" },
+  });
+  const ctxC = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.94" },
+  });
+
+  try {
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+    const pageC = await ctxC.newPage();
+
+    await loginByAPI(pageA.request, "collab-owner@example.test");
+    await loginByAPI(pageB.request, "collab-editor@example.test");
+    await loginByAPI(pageC.request, "collab-admin@example.test");
+
+    const origin = localOrigin();
+    const headers = { origin };
+
+    // Owner A sets up an AI agent, shared project, private project, and 2 shared tasks
+    const agentA = await registerAgent(pageA, "相棒Codex");
+    const aiA = agentClient(pageA, agentA.token);
+    const sharedProj = (await (
+      await pageA.request.post("/api/tasks/projects", {
+        headers,
+        data: { name: "プロダクト改善", color: "#205bda" },
+      })
+    ).json()) as { id: string };
+
+    // Editor B has their own agent and private task to confirm isolation in dropdowns
+    await registerAgent(pageB, "個人エージェント");
+    await pageB.request.post("/api/tasks/requests", {
+      headers,
+      data: {
+        title: "個人用チェックリスト",
+        requestId: crypto.randomUUID(),
+      },
+    });
+
+    // Owner A creates a shared task and AI asks a question
+    const reviewTask = (await (
+      await pageA.request.post("/api/tasks/requests", {
+        headers,
+        data: {
+          title: "リリース前チェックの最終確認",
+          description: "変更点とリリースノートを確認します。",
+          projectId: sharedProj.id,
+          assignedAgentId: agentA.id,
+          requestId: crypto.randomUUID(),
+        },
+      })
+    ).json()) as { id: string };
+    await aiA(`/${reviewTask.id}/claim`, { assignedOnly: false });
+    await aiA(`/${reviewTask.id}/questions`, {
+      version: 1,
+      message: "チェックリストをすべて確認しました。本番リリースを進めてもよいですか？",
+      replyOptions: ["問題ありません。進めてください。", "一部文言を修正してください。"],
+    });
+
+    await pageA.request.post("/api/tasks/requests", {
+      headers,
+      data: {
+        title: "公開ノートの文言調整",
+        description: "利用案内ページの表現を整えます。",
+        projectId: sharedProj.id,
+        requestId: crypto.randomUUID(),
+      },
+    });
+
+    await joinViaLink(pageA.request, pageB.request, sharedProj.id, "editor", headers);
+    await joinViaLink(pageA.request, pageC.request, sharedProj.id, "admin", headers);
+
+    // 1. Editor B opens Todo deck, sees shared AI question, and replies from card
+    await pageB.goto("/app#todo");
+    const card = pageB.locator("#cards > .card", {
+      hasText: "リリース前チェックの最終確認",
+    });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("本番リリースを進めてもよいですか？");
+    await capture(pageB, "editor-todo-1280");
+
+    await card.locator("textarea").fill("問題ありません。このまま進めてください。");
+    await card.locator('button[type="submit"]').click();
+    await expect(card).toBeHidden();
+
+    // 2. Editor B opens task detail -> sees shared editor banner and replier display name
+    await pageB.goto("/app#tasks");
+    await pageB.getByRole("link", { name: "リリース前チェックの最終確認" }).click();
+    const detail = pageB.locator("#w02");
+    await expect(detail.locator(".detail-shared-note")).toContainText(
+      "共有プロジェクト（編集者）",
+    );
+    await expect(detail).toContainText("collab-editor");
+    await expect(detail).toContainText("問題ありません。このまま進めてください。");
+    await capture(pageB, "editor-detail-1280");
+
+    await pageB.setViewportSize({ width: 390, height: 844 });
+    await expect(detail.locator(".detail-shared-note")).toBeVisible();
+    await capture(pageB, "editor-detail-390");
+    await pageB.setViewportSize({ width: 1280, height: 800 });
+
+    // 3. Editor B creates a new task in the shared project via request composer comboboxes
+    await pageB.goto("/app#tasks");
+    await pageB.locator("#new-request").click();
+    const reqDialog = pageB.getByRole("dialog", { name: "AI にタスクを依頼" });
+    await expect(reqDialog).toBeVisible();
+    await chooseOption(reqDialog.getByRole("combobox", { name: /プロジェクト/ }), sharedProj.id);
+
+    // Assignee combobox must show only Owner A's agent (no "個人エージェント", no "自分")
+    const assigneeCombo = reqDialog.getByRole("combobox", { name: /担当/ });
+    await assigneeCombo.click();
+    await expect(pageB.getByRole("option", { name: "相棒Codex" })).toBeVisible();
+    await expect(pageB.getByRole("option", { name: "個人エージェント" })).toHaveCount(0);
+    await expect(pageB.getByRole("option", { name: "自分" })).toHaveCount(0);
+    await pageB.getByRole("option", { name: "相棒Codex" }).click();
+    await expect(assigneeCombo).toHaveAttribute("data-value", agentA.id);
+
+    // Prerequisite candidates must include shared project task and exclude B's private task
+    await reqDialog.locator(".task-links summary").click();
+    await expect(reqDialog.locator(".prerequisites")).toContainText("公開ノートの文言調整");
+    await expect(reqDialog.locator(".prerequisites")).not.toContainText("個人用チェックリスト");
+
+    await reqDialog.getByLabel("タイトル").fill("共有タスクを編集者から追加");
+    await reqDialog
+      .getByLabel(/作業内容/)
+      .fill("共有プロジェクトの担当 AI へ新しい確認依頼を登録します。");
+    await capture(pageB, "editor-composer-1280");
+    await reqDialog.getByRole("button", { name: "依頼を登録" }).click();
+    await expect(reqDialog).toBeHidden();
+    await pageB.goto("/app#tasks");
+    await expect(pageB.getByText("共有タスクを編集者から追加")).toBeVisible();
+
+    // 4. Editor B edits assignment on pending shared task via assignment modal
+    await pageB.getByRole("link", { name: "公開ノートの文言調整" }).click();
+    await pageB.locator("#w02 .assignment-button").click();
+    const assignDialog = pageB.locator("dialog.assignment-dialog[open]");
+    await expect(assignDialog).toBeVisible();
+    await expect(assignDialog).toContainText("相棒Codex");
+    await expect(assignDialog).not.toContainText("個人エージェント");
+    await expect(assignDialog).not.toContainText("自分");
+    await assignDialog.getByLabel("相棒Codex").check();
+    await assignDialog.getByRole("button", { name: "保存" }).click();
+    await expect(assignDialog).toBeHidden();
+
+    // 5. Editor B creates a periodic schedule in the shared project
+    await pageB.goto("/app#schedules");
+    await pageB.locator("#new-plan").click();
+    const planDialog = pageB.getByRole("dialog", { name: "定期予定を追加" });
+    await expect(planDialog).toBeVisible();
+    await chooseOption(planDialog.getByRole("combobox", { name: "プロジェクト" }), sharedProj.id);
+    const planAssignee = planDialog.getByRole("combobox", { name: "担当" });
+    await expect(planAssignee).toHaveAttribute("data-value", agentA.id);
+    await planDialog.getByLabel("タイトル").fill("共有プロジェクト週次レビュー");
+    await chooseOption(planDialog.locator("[name=frequency]"), "daily");
+    await planDialog.locator("[name=clock]").fill("10:00");
+    await planDialog.locator("[name=goal]").fill("品質維持");
+    await planDialog.locator("[name=work]").fill("未解決の課題を棚卸しする");
+    await planDialog.locator("[name=done]").fill("優先度を合意できた");
+    const savedPlan = pageB.waitForResponse(
+      (res) => res.url().endsWith("/api/tasks/schedules") && res.request().method() === "POST",
+    );
+    await planDialog.getByRole("button", { name: "保存する" }).click();
+    expect((await savedPlan).status()).toBe(200);
+    await expect(planDialog).toBeHidden();
+    await pageB.reload();
+    await expect(pageB.getByText("共有プロジェクト週次レビュー")).toBeVisible();
+
+    // 6. Admin C edits shared project settings (defaultAgent uses Owner A's agents, delete hidden)
+    await pageC.goto("/app#projects");
+    const sharedProjRow = pageC.locator(".s-project-row", {
+      hasText: "プロダクト改善",
+    });
+    await expect(sharedProjRow.getByRole("button", { name: /^共有/ })).toBeVisible();
+    await sharedProjRow.locator('[data-action="project"]').click();
+    const editProjDialog = pageC.getByRole("dialog", { name: "プロジェクトを編集" });
+    await expect(editProjDialog).toBeVisible();
+    await expect(editProjDialog.getByRole("button", { name: "削除" })).toHaveCount(0);
+
+    // Keyboard select Owner A's AI agent in defaultAgent combobox
+    const defaultAgentCombo = editProjDialog.getByRole("combobox", {
+      name: /既定の担当 AI/,
+    });
+    await defaultAgentCombo.focus();
+    await pageC.keyboard.press("Enter");
+    await pageC.keyboard.press("ArrowDown");
+    await pageC.keyboard.press("Enter");
+    await expect(defaultAgentCombo).toHaveAttribute("data-value", agentA.id);
+
+    await editProjDialog.getByRole("textbox", { name: "プロジェクト名" }).fill("プロダクト改善 v2");
+    await capture(pageC, "admin-project-edit-1280");
+    await editProjDialog.getByRole("button", { name: "保存" }).click();
+    await expect(editProjDialog).toBeHidden();
+
+    await pageC.reload();
+    await expect(
+      pageC.locator(".s-project-row", { hasText: "プロダクト改善 v2" }),
+    ).toBeVisible();
+    await pageC.setViewportSize({ width: 390, height: 844 });
+    await capture(pageC, "admin-projects-390");
+
+    // Admin C opens AI instructions for shared project cleanly (Hayate consult hidden in Step 2)
+    await pageC.setViewportSize({ width: 1280, height: 800 });
+    await pageC.goto("/app#instructions");
+    await chooseOption(pageC.locator("#board-instructions").getByRole("combobox", { name: "適用先" }), sharedProj.id);
+    await expect(pageC.locator("#board-instructions [data-consult-overview]")).toBeHidden();
+    await pageC.locator('#board-instructions button[data-hook="on_claim"]').click();
+    await expect(pageC.locator("#board-instructions [data-consult]")).toBeHidden();
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+    await ctxC.close();
+  }
+});
+
+test.describe("タッチ操作の共有タスク作成", () => {
+  test.use({ isMobile: true, hasTouch: true });
+
+  test("タッチで共有プロジェクトと担当AIの選択欄を操作できる", async ({ browser }) => {
+    const ctxA = await browser.newContext({
+      extraHTTPHeaders: { "x-forwarded-for": "192.0.2.95" },
+    });
+    const ctxB = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      extraHTTPHeaders: { "x-forwarded-for": "192.0.2.96" },
+    });
+    try {
+      const pageA = await ctxA.newPage();
+      const pageB = await ctxB.newPage();
+      await loginByAPI(pageA.request, "collab-touch-owner@example.test");
+      await loginByAPI(pageB.request, "collab-touch-editor@example.test");
+      const headers = { origin: localOrigin() };
+      const agentA = await registerAgent(pageA, "タッチCodex");
+      const proj = (await (
+        await pageA.request.post("/api/tasks/projects", {
+          headers,
+          data: { name: "タッチ共有企画", color: "#205bda" },
+        })
+      ).json()) as { id: string };
+      await joinViaLink(pageA.request, pageB.request, proj.id, "editor", headers);
+
+      await pageB.goto("/app#create");
+      const projCombo = pageB.getByRole("combobox", { name: /プロジェクト/ });
+      await expect(projCombo).toBeVisible();
+      await projCombo.tap();
+      await pageB.getByRole("option", { name: "タッチ共有企画" }).tap();
+      await expect(projCombo).toHaveAttribute("data-value", proj.id);
+
+      const agentCombo = pageB.getByRole("combobox", { name: /担当/ });
+      await agentCombo.tap();
+      await pageB.getByRole("option", { name: "タッチCodex" }).tap();
+      await expect(agentCombo).toHaveAttribute("data-value", agentA.id);
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+});

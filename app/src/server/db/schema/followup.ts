@@ -15,6 +15,9 @@ export const followupProposal = sqliteTable("followup_proposal", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   decision: text("decision", { enum: ["approve", "reject"] }),
   decidedBy: text("decided_by").references(() => user.id),
+  decidedByUserId: text("decided_by_user_id").references(() => user.id, {
+    onDelete: "set null",
+  }),
   decidedAt: integer("decided_at", { mode: "timestamp_ms" }),
   createdTaskId: text("created_task_id").references(() => task.id),
 }, (t) => [
