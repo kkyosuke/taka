@@ -453,6 +453,9 @@ test("ハヤテの指示にAIへの指示の6タイミングと閲覧・変更�
   assert.match(systemText, /基本4枠は「タスクを選ぶとき」（ボード全体のみ）・「タスクを始めるとき」・「返信・引き継ぎで再開するとき」・「確認依頼・報告するとき」/);
   assert.match(systemText, /拡張2枠は「ざっくり依頼を振り分けるとき」（ボード全体のみ）・「タスクを完了したあと」/);
   assert.match(systemText, /ハヤテはコンテキストで添付されていない保存済みの指示本文を自律的には読めず直接変更もできないため/);
+  assert.match(systemText, /プロジェクト単位の共有は「ボード管理 → プロジェクト管理」の「共有」からメール招待または招待リンクで行え/);
+  assert.match(systemText, /役割は「管理者」「編集者」「閲覧者」から選べます/);
+  assert.match(systemText, /編集可能なメンバー個人やメンバーの接続 AI も担当に指定できます/);
   assert.match(systemText, /タスク提案や検索をせず文章で応え/);
   assert.doesNotMatch(systemText, /claim_task|get_instructions|update_instructions/);
 
