@@ -1,7 +1,91 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { setDarkMode } from "./contrast";
 import { agentClient, login, registerAgent } from "./task-client";
+import { capture } from "./workflow";
 
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.224" } });
+
+async function submitArtifact(
+  page: Page,
+  token: string,
+  taskId: string,
+  version: number,
+  name: string,
+  html: string,
+) {
+  const response = await page.request.post("/mcp", {
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/json, text/event-stream",
+    },
+    data: {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "submit_artifact",
+        arguments: { task_id: taskId, version, name, html },
+      },
+    },
+  });
+  expect(response.ok()).toBe(true);
+}
+
+async function expectCardElementsSeparatedAndClickable(
+  card: Locator,
+  targets: string[],
+) {
+  const layout = await card.evaluate((el, selectors) => {
+    const directChildren = Array.from(el.children)
+      .filter((child) => {
+        if (getComputedStyle(child).position === "absolute") return false;
+        const rect = child.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      })
+      .map((child) => {
+        const rect = child.getBoundingClientRect();
+        return {
+          className: child.className,
+          top: rect.top,
+          bottom: rect.bottom,
+        };
+      });
+
+    const overlaps: string[] = [];
+    for (let i = 0; i < directChildren.length - 1; i++) {
+      const current = directChildren[i];
+      const next = directChildren[i + 1];
+      if (current.bottom > next.top + 1) {
+        overlaps.push(
+          `${current.className}(bottom=${current.bottom.toFixed(1)}) > ${next.className}(top=${next.top.toFixed(1)})`,
+        );
+      }
+    }
+
+    const hitChecks = selectors.map((selector) => {
+      const target = el.querySelector(selector);
+      if (!target) return { selector, ok: false, reason: "missing" };
+      target.scrollIntoView({ block: "center", inline: "nearest" });
+      const rect = target.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      const ok = Boolean(hit && (target === hit || target.contains(hit) || hit.contains(target)));
+      return {
+        selector,
+        ok,
+        reason: ok ? "ok" : `covered by ${hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : "null"}`,
+      };
+    });
+
+    return { overlaps, hitChecks };
+  }, targets);
+
+  expect(layout.overlaps, "カードの直下要素が縦に重ならないこと").toEqual([]);
+  for (const check of layout.hitChecks) {
+    expect(check.ok, `${check.selector} がクリック可能であること (${check.reason})`).toBe(true);
+  }
+}
 
 test("現在の確認と短いリンクを先に表示し、前回の確認と実際の進捗だけを経緯に残す", async ({ page, context }) => {
   await page.setViewportSize({ width: 320, height: 860 });
@@ -127,3 +211,220 @@ test("現在の確認と短いリンクを先に表示し、前回の確認と�
   await expect(card.locator("form")).toHaveCount(0);
   expect((await api(path)).events.at(-1)).toMatchObject({ kind: "reply", reviewDecision: "approve", body: "下書きを維持" });
 });
+
+test("PC の Todo カードで成果物・確認欄・作業内容・経緯が重ならずクリックと承認送信ができる", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, "todo-pc-artifact-overlap@example.test");
+  const agent = await registerAgent(page, "確認AI");
+  const api = agentClient(page, agent.token);
+
+  const reviewTask = await api("", {
+    title: "編集モーダルの表示名を更新する",
+    description: "項目名と注記を最新の仕様へ統一し、検証用スクリーンショットを添えて確認依頼する。",
+  }, 201);
+  await api("/" + reviewTask.id + "/claim", { assignedOnly: false });
+  await submitArtifact(page, agent.token, reviewTask.id, 1, "desktop-check.html", "<h1>PC 表示確認</h1>");
+  await submitArtifact(page, agent.token, reviewTask.id, 1, "mobile-check.html", "<h1>スマホ表示確認</h1>");
+  await api("/" + reviewTask.id + "/questions", {
+    version: 1,
+    questionType: "review",
+    reviewRequired: true,
+    message: "項目名と注記の更新を完了しました。成果物と差分をご確認ください。\nhttps://github.com/example/repo/pull/359",
+  });
+
+  const siblingTask = await api("", {
+    title: "文言の誤字を確認する",
+    description: "ヘルプ文言の表記ゆれを一覧で確認する。",
+  }, 201);
+  await api("/" + siblingTask.id + "/claim", { assignedOnly: false });
+  await api("/" + siblingTask.id + "/questions", {
+    version: 1,
+    questionType: "review",
+    reviewRequired: true,
+    message: "ヘルプ文言を確認しました。この内容で進めてよいかご確認ください。",
+  });
+
+  await page.reload();
+  const cards = page.locator("#cards > .card");
+  await expect(cards).toHaveCount(2);
+  const artifactCard = cards.filter({ hasText: "編集モーダルの表示名を更新する" });
+  const siblingCard = cards.filter({ hasText: "文言の誤字を確認する" });
+
+  await expect(artifactCard.locator(".artifact-open")).toHaveText(/成果物を見る\s*2件/);
+  await expect(artifactCard.locator(".todo-context summary")).toHaveText("作業内容・経緯");
+
+  for (const width of [1280, 801]) {
+    await page.setViewportSize({ width, height: 860 });
+    await expectCardElementsSeparatedAndClickable(artifactCard, [
+      ".artifact-open",
+      ".review-decision__choices label:first-child",
+      ".review-decision__choices label:last-child",
+      "textarea",
+      ".todo-context summary",
+    ]);
+    await expectCardElementsSeparatedAndClickable(siblingCard, [
+      ".review-decision__choices label:first-child",
+      ".review-decision__choices label:last-child",
+      "textarea",
+      ".todo-context summary",
+    ]);
+
+    const bottoms = await cards.evaluateAll((nodes) =>
+      nodes.map((node) => node.querySelector(".card-response")!.getBoundingClientRect().bottom),
+    );
+    expect(Math.abs(bottoms[0] - bottoms[1])).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (width === 801) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await capture(page, "pc-todo-artifact-context-801");
+    }
+  }
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, "pc-todo-artifact-context-1280");
+
+  // 実際にクリックで「修正依頼」「承認」「作業内容・経緯」「成果物を見る」を操作できること
+  await artifactCard.locator(".review-decision__choices label", { hasText: "修正依頼" }).click();
+  await expect(artifactCard.getByRole("radio", { name: "修正依頼" })).toBeChecked();
+  await artifactCard.locator(".review-decision__choices label", { hasText: "承認" }).click();
+  await expect(artifactCard.getByRole("radio", { name: "承認" })).toBeChecked();
+
+  await artifactCard.locator(".todo-context summary").click();
+  await expect(artifactCard.locator(".todo-context-content")).toBeVisible();
+  await expect(artifactCard.locator(".todo-context-content")).toContainText("検証用スクリーンショットを添えて確認依頼する。");
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, "pc-todo-artifact-context-expanded-1280");
+  await artifactCard.locator(".todo-context summary").click();
+  await expect(artifactCard.locator(".todo-context-content")).toBeHidden();
+
+  await artifactCard.locator(".artifact-open").click();
+  const artifactDialog = page.locator("dialog.work-dialog[open]");
+  await expect(artifactDialog).toBeVisible();
+  await artifactDialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(artifactDialog).toHaveCount(0);
+
+  // モバイル幅（ダークテーマ）でも重ならず操作できること
+  await setDarkMode(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  const mobileCard = page.locator("#cards .deck .card");
+  await expect(mobileCard.locator(".artifact-open")).toBeVisible();
+  await expectCardElementsSeparatedAndClickable(mobileCard, [
+    ".artifact-open",
+    ".review-decision__choices label:first-child",
+    ".review-decision__choices label:last-child",
+    "textarea",
+    ".todo-context summary",
+  ]);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, "mobile-todo-artifact-context-dark-390");
+
+  // PC に戻して承認とメモを送信し、API 側へ正しく記録されること
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await artifactCard.locator(".review-decision__choices label", { hasText: "承認" }).click();
+  await artifactCard.getByRole("textbox").fill("成果物を確認しました。承認します。");
+  const sendButton = artifactCard.locator('form button[type="submit"]');
+  await expect(sendButton).toBeEnabled();
+  await expectCardElementsSeparatedAndClickable(artifactCard, ['form button[type="submit"]']);
+  await sendButton.click();
+
+  await expect(cards).toHaveCount(1);
+  await expect(siblingCard).toBeVisible();
+  expect((await api("/" + reviewTask.id)).events.at(-1)).toMatchObject({
+    kind: "reply",
+    reviewDecision: "approve",
+    body: "成果物を確認しました。承認します。",
+  });
+});
+
+test("PC の Todo カードで成果物・後続タスク・作業内容・経緯の全組み合わせが重ならず操作できる", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, "todo-pc-all-subgrid-rows@example.test");
+  const agent = await registerAgent(page, "構成確認AI");
+  const api = agentClient(page, agent.token);
+
+  // A=1, D=1, C=1（7行サブグリッド）
+  const fullTask = await api("", {
+    title: "公開前チェックを完了する",
+    description: "公開設定と成果物の最終確認を行う。",
+  }, 201);
+  await api("/" + fullTask.id + "/claim", { assignedOnly: false });
+  await submitArtifact(page, agent.token, fullTask.id, 1, "release-preview.html", "<p>公開プレビュー</p>");
+  await api("", { title: "本番環境へ案内を出す", dependencyIds: [fullTask.id] }, 201);
+  await api("/" + fullTask.id + "/questions", {
+    version: 1,
+    questionType: "review",
+    reviewRequired: true,
+    message: "公開プレビューと後続タスクをご確認ください。",
+  });
+
+  // A=1, D=0, C=0（成果物のみ・5行サブグリッド）
+  const artifactOnlyTask = await api("", {
+    title: "バナー画像だけを確認する",
+  }, 201);
+  await api("/" + artifactOnlyTask.id + "/claim", { assignedOnly: false });
+  await submitArtifact(page, agent.token, artifactOnlyTask.id, 1, "banner.html", "<p>バナー案</p>");
+  await api("/" + artifactOnlyTask.id + "/questions", {
+    version: 1,
+    questionType: "review",
+    reviewRequired: true,
+    message: "バナー案をご確認ください。",
+  });
+
+  await page.reload();
+  const cards = page.locator("#cards > .card");
+  await expect(cards).toHaveCount(2);
+  const fullCard = cards.filter({ hasText: "公開前チェックを完了する" });
+  const artifactOnlyCard = cards.filter({ hasText: "バナー画像だけを確認する" });
+
+  await expect(fullCard.locator(".artifact-open")).toBeVisible();
+  await expect(fullCard.locator(".todo-downstream summary")).toHaveText("後続タスク 1件");
+  await expect(fullCard.locator(".todo-context summary")).toHaveText("作業内容・経緯");
+
+  await expectCardElementsSeparatedAndClickable(fullCard, [
+    ".artifact-open",
+    ".todo-downstream summary",
+    ".review-decision__choices label:first-child",
+    ".review-decision__choices label:last-child",
+    "textarea",
+    ".todo-context summary",
+  ]);
+  await expectCardElementsSeparatedAndClickable(artifactOnlyCard, [
+    ".artifact-open",
+    ".review-decision__choices label:first-child",
+    ".review-decision__choices label:last-child",
+    "textarea",
+  ]);
+
+  await fullCard.locator(".todo-downstream summary").click();
+  await expect(fullCard.locator(".todo-downstream a", { hasText: "本番環境へ案内を出す" })).toBeVisible();
+  await capture(page, "pc-todo-all-rows-1280");
+
+  // fullTask を承認して送信すると、成果物のみ（A=1, D=0, C=0）の 5 行カードだけが残る
+  await fullCard.locator(".review-decision__choices label", { hasText: "承認" }).click();
+  await fullCard.locator('form button[type="submit"]').click();
+  await expect(cards).toHaveCount(1);
+  await expect(artifactOnlyCard).toBeVisible();
+  await expect(artifactOnlyCard.locator(".todo-downstream")).toHaveCount(0);
+  await expect(artifactOnlyCard.locator(".todo-context-slot")).toHaveCount(0);
+
+  await expectCardElementsSeparatedAndClickable(artifactOnlyCard, [
+    ".artifact-open",
+    ".review-decision__choices label:first-child",
+    ".review-decision__choices label:last-child",
+    "textarea",
+  ]);
+  await artifactOnlyCard.locator(".review-decision__choices label", { hasText: "承認" }).click();
+  await artifactOnlyCard.locator('form button[type="submit"]').click();
+  await expect(cards).toHaveCount(0);
+  expect((await api("/" + artifactOnlyTask.id)).events.at(-1)).toMatchObject({
+    kind: "reply",
+    reviewDecision: "approve",
+  });
+});
+

@@ -875,17 +875,52 @@ article.plan .project-label {
   margin-block: 4px 0;
 }
 @media (min-width: 801px) {
-  #cards:has(.todo-context-slot) > .card {
+  #cards > .card > .cardtitle {
+    grid-row: 1;
+  }
+  #cards > .card > .author {
+    grid-row: 2;
+  }
+  #cards > .card > .question {
+    grid-row: 3;
+  }
+  #cards > .card > :is(.card-response, .mine) {
+    grid-row: 4;
+  }
+  #cards:has(> .card > :is(.artifact-open, .todo-downstream, .todo-context-slot)) > .card {
     grid-row: span 5;
   }
-  #cards:has(.todo-context-slot):has(> .card > .todo-downstream) > .card {
-    grid-row: span 6;
+  #cards:has(> .card > .artifact-open) > .card > .artifact-open {
+    grid-row: 4;
   }
-  #cards:has(.todo-context-slot):has(> .card > .todo-downstream) > .card > .card-response {
+  #cards:has(> .card > .todo-downstream) > .card > .todo-downstream {
+    grid-row: 4;
+  }
+  #cards:has(> .card > :is(.artifact-open, .todo-downstream)) > .card > .card-response {
     grid-row: 5;
   }
-  #cards:has(.todo-context-slot):has(> .card > .todo-downstream) > .card > .todo-context-slot {
+  #cards:has(> .card > .todo-context-slot) > .card > .todo-context-slot {
+    grid-row: 5;
+  }
+  #cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card,
+  #cards:has(> .card > .artifact-open):has(> .card > .todo-context-slot) > .card,
+  #cards:has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card {
+    grid-row: span 6;
+  }
+  #cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card > .todo-downstream {
+    grid-row: 5;
+  }
+  #cards:has(> .card > .artifact-open):has(> .card > .todo-downstream) > .card > .card-response {
     grid-row: 6;
+  }
+  #cards:has(> .card > :is(.artifact-open, .todo-downstream)):has(> .card > .todo-context-slot) > .card > .todo-context-slot {
+    grid-row: 6;
+  }
+  #cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card {
+    grid-row: span 7;
+  }
+  #cards:has(> .card > .artifact-open):has(> .card > .todo-downstream):has(> .card > .todo-context-slot) > .card > .todo-context-slot {
+    grid-row: 7;
   }
 }
 #cards .deck .question .ask-label {
