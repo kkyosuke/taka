@@ -4,7 +4,7 @@
   const SHEET_FLING_DISTANCE = 36;
   const SHEET_FLING_VELOCITY = 0.45;
   const SHEET_SELECTOR =
-    "dialog.work-dialog, dialog.later-popup, dialog.share-target-sheet, dialog#task-filter-sheet, dialog#settings-menu, dialog#request-editor";
+    "dialog.work-dialog, dialog.share-target-sheet, dialog#task-filter-sheet, dialog#settings-menu, dialog#request-editor";
 
   function normalizeHandedness(value) {
     return value === "left" ? "left" : "right";
@@ -18,7 +18,7 @@
 
   function isEligibleSheet(el) {
     if (!el || typeof el.matches !== "function") return false;
-    if (el.matches(".image-editor, .draft-discard, .hayate-ask")) return false;
+    if (el.matches(".image-editor, .draft-discard, .hayate-ask, .later-popup")) return false;
     return el.matches(SHEET_SELECTOR);
   }
 

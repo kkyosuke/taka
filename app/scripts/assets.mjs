@@ -154,7 +154,7 @@ const displaySettings = `<form id="display-settings" hidden>
       <option value="right">右手（標準）</option>
       <option value="left">左手</option>
     </select></label>
-    <small>左手モードでは Todo の送信・完了やシートの主操作を左親指側へ寄せます。</small>
+    <small>左手モードでは送信・スキップの順序は保ちつつ、音声ボタン・Undo・シート操作を左親指側へ寄せます。</small>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
 const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">

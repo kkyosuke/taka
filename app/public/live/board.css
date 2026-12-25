@@ -4590,33 +4590,52 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     background: #4b6894;
   }
 
-  /* Left-handed mobile thumb-zone ergonomics */
-  body[data-handedness="left"] #cards .deck .reply {
-    grid-template-columns: 1.32fr 1fr;
+  /* Plan A: keep primary Skip/Send & author layout intact; shift direction-neutral auxiliary controls */
+  body[data-handedness="left"] #cards .deck .reply .review-decision:has(.voice-button) legend {
+    float: right;
+    width: calc(100% - 48px);
+    padding-left: 4px;
+    box-sizing: border-box;
   }
-  body[data-handedness="left"] #cards .deck .reply button[type="submit"] {
-    order: 1;
-  }
-  body[data-handedness="left"] #cards .deck .reply .skip {
-    order: 2;
-  }
-  body[data-handedness="left"] #cards .deck .author .later-trigger {
-    order: -1;
-    margin-left: 0;
-    margin-right: auto;
+  body[data-handedness="left"] #cards .deck .reply .review-decision .voice-button {
+    float: left;
+    margin: 0 4px 4px 0;
   }
   body[data-handedness="left"] .request-composer footer,
-  body[data-handedness="left"] #task-filter-sheet footer {
+  body[data-handedness="left"] #task-filter-sheet footer,
+  body[data-handedness="left"] dialog[data-mobile-sheet] header {
     flex-direction: row-reverse;
-  }
-  body[data-handedness="left"] .clipboard-quick-chip__actions {
-    direction: ltr;
   }
   body[data-handedness="left"] .undo-snackbar {
     flex-direction: row-reverse;
     padding: 6px 14px 8px 6px;
   }
   body[data-handedness="left"] .voice-field {
-    flex-direction: row-reverse;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 6px;
+  }
+  body[data-handedness="left"] .voice-field label {
+    grid-area: 1 / 2;
+  }
+  body[data-handedness="left"] .voice-field .voice-button {
+    grid-area: 1 / 1;
+  }
+
+  /* Plan D: button-anchored Skip flick / later popover */
+  #cards .deck .skip[data-skip-flick] {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  dialog.later-popup .hayate-choices button.is-flick-hot {
+    background: #0b57d0;
+    color: #ffffff;
+    border-color: #0b57d0;
+    transform: scale(1.03);
+  }
+  body:has(#mobile-sky[data-light=night]) dialog.later-popup .hayate-choices button.is-flick-hot {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #60a5fa;
   }
 }
