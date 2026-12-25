@@ -2,7 +2,7 @@
 (() => {
   const sky = document.querySelector("#mobile-sky");
   const form = document.querySelector("#display-settings");
-  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness, deskMonitorAuto, gyroParallax} = form.elements;
+  const {theme, region, haptics, companion, homeIcon, landscape, textSize, handedness, deskMonitorAuto, gyroParallax, shakeAction} = form.elements;
   const weather = form.elements.sky;
   const typePreview = form.querySelector(".text-size-preview");
   // Keep existing string IDs in saved settings; the native range uses numbered stops.
@@ -20,11 +20,11 @@
   const labels = {clear:"晴れ", cloud:"曇り", rain:"雨", snow:"雪"};
   const defaults = {theme:"auto", sky:"off", region:"130000", haptics:true, companion:character.current.id,
     homeIcon:character.homeIcon, landscape:"auto", textSize:defaultStop.dataset.size, handedness:"right",
-    deskMonitorAuto:false, gyroParallax:false};
+    deskMonitorAuto:false, gyroParallax:false, shakeAction:"off"};
   let preferences = {...defaults};
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    for (const select of [theme, region, weather, landscape, handedness]) {
+    for (const select of [theme, region, weather, landscape, handedness, shakeAction]) {
       if (Array.from(select.options).some(o => o.value === saved?.[select.name]))
         preferences[select.name] = saved[select.name];
     }
@@ -219,6 +219,7 @@
     handedness.value = preferences.handedness;
     deskMonitorAuto.checked = preferences.deskMonitorAuto;
     gyroParallax.checked = preferences.gyroParallax;
+    shakeAction.value = preferences.shakeAction;
     previewCompanion(0);
     haptics.disabled = !navigator.vibrate;
     form.querySelector("[data-vibration]").textContent = !navigator.vibrate
@@ -236,6 +237,9 @@
   gyroParallax.addEventListener("change", () => {
     if (gyroParallax.checked) void window.takaGyroParallax?.requestPermission?.();
   });
+  shakeAction.addEventListener("change", () => {
+    if (shakeAction.value !== "off") void window.takaShake?.requestPermission?.();
+  });
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
@@ -245,6 +249,7 @@
       companion:character.normalize(companion.value), homeIcon:homeIcon.checked,
       landscape:landscape.value, textSize:pickText().dataset.size, handedness:handedness.value,
       deskMonitorAuto:deskMonitorAuto.checked, gyroParallax:gyroParallax.checked,
+      shakeAction:shakeAction.value,
     };
     character.choose(preferences.companion, preferences.landscape);
     try {
@@ -256,6 +261,7 @@
     document.body.dataset.handedness = preferences.handedness;
     window.takaDeskMonitor?.evaluateOrientation?.();
     window.takaGyroParallax?.setEnabled?.(preferences.gyroParallax);
+    window.takaShake?.setAction?.(preferences.shakeAction);
     refresh();
     window.takaSettings.back();
   };
@@ -268,5 +274,6 @@
   setTextScale(document.body, preferences.textSize);
   document.body.dataset.handedness = preferences.handedness;
   window.takaGyroParallax?.setEnabled?.(preferences.gyroParallax);
+  window.takaShake?.setAction?.(preferences.shakeAction);
   refresh();
 })();

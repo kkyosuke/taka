@@ -137,8 +137,15 @@ const files = {
   hayateLive: "public/live/hayate-live.js",
   companions: "src/ui/companions.ts",
   gyroParallax: "public/live/gyro-parallax.js",
+  shakeGesture: "public/live/shake-gesture.js",
 };
 const cases = [
+  ["shakeGesture", 'return ACTIONS.includes(value) ? value : "off";', 'return "off";', "shake-gesture"],
+  ["shakeGesture", "if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return 0;", "if (false) return 0;", "shake-gesture"],
+  ["shakeGesture", "if (now - lastTrigger < cooldownMs) return false;", "if (false) return false;", "shake-gesture"],
+  ["shakeGesture", "if (mag < threshold) return false;", "if (false) return false;", "shake-gesture"],
+  ["shakeGesture", "peaks = peaks.filter((t) => now - t <= windowMs);", "peaks = peaks.filter(() => true);", "shake-gesture"],
+  ["shakeGesture", "if (peaks.length >= requiredPeaks) {", "if (peaks.length >= 1) {", "shake-gesture"],
   ["gyroParallax", "const MAX_TILT_DEG = 30;", "const MAX_TILT_DEG = 90;", "gyro-parallax"],
   ["gyroParallax", "const DEADZONE_DEG = 1.5;", "const DEADZONE_DEG = 10;", "gyro-parallax"],
   ["gyroParallax", "const x = Math.abs(dGamma) <= DEADZONE_DEG ? 0 : clamp(dGamma / MAX_TILT_DEG, -1, 1);", "const x = Math.abs(dGamma) < DEADZONE_DEG ? 0 : clamp(dGamma / MAX_TILT_DEG, -1, 1);", "gyro-parallax"],
@@ -1044,6 +1051,7 @@ function createWorkspace() {
     files.outboxJs,
     files.hayateLive,
     files.gyroParallax,
+    files.shakeGesture,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",

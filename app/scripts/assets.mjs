@@ -173,6 +173,12 @@ const displaySettings = `<form id="display-settings" hidden>
     <small>スマホを横向きに置いたとき、大きな時計と AI の稼働状況を全画面表示します。</small>
     <label class="vibration"><input type="checkbox" name="gyroParallax">端末の傾きで空を奥行き表示する</label>
     <small>スマホを傾けると太陽・月・星・雲が奥行きをもって動きます。動きを減らす設定では停止します。</small>
+    <label>端末を振ったときの動作（シェイク）<select name="shakeAction">
+      <option value="off">オフ（標準）</option>
+      <option value="undo">直前の操作を取り消す（Undo）</option>
+      <option value="hayate">相棒を呼び出す</option>
+    </select></label>
+    <small>スマホを2回軽く振ると選んだ動作を実行します。入力中や画面非表示時は誤作動を防ぎます。</small>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
 const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
@@ -395,6 +401,7 @@ const [
     "public/live/desk-monitor.js",
     "public/live/outbox.js",
     "public/live/gyro-parallax.js",
+    "public/live/shake-gesture.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",
