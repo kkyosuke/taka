@@ -432,3 +432,295 @@ test("クライアント認証の方式変更、別の秘密鍵、複数の認�
     null,
   );
 });
+
+const cursorAgents = "https://www.cursor.com/agents/mcp/oauth/callback";
+const cursorBot = "https://www.cursor.com/bot/mcp/oauth/callback";
+const grokWeb = "https://grok.com/connectors-oauth-exchange-code/";
+const xaiConsole = "https://console.x.ai/connectors-oauth-exchange-code/";
+const legacyCursor = "cursor://anysphere.cursor-mcp/oauth/callback";
+const localhost8787 = "http://localhost:8787/callback";
+const loopback8787 = "http://127.0.0.1:8787/callback";
+const museAgent = "https://agent.meta.ai/api/hatch/oauth/callback";
+const museMain = "https://muse.ai/api/hatch/oauth/callback";
+const musePlatform = "https://platform.muse.ai/oauth/credential-test/callback";
+
+test("Grok Bot / Cursor と Grok Web の戻り先を許可し、旧 cursor:// のみ除外して他プロバイダーとは分離する", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const post = (body: Record<string, unknown>) =>
+    registerRequest(
+      new Request("https://taka.example.org/oauth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  // Grok Bot の代表的な 3 件（旧 cursor:// + HTTPS + localhost:8787）は cursor:// を除いて登録する
+  const bot = register({
+    client_name: "Cursor",
+    redirect_uris: [legacyCursor, cursorAgents, localhost8787],
+  });
+  assert.ok(bot);
+  assert.deepEqual(bot.redirect_uris, [cursorAgents, localhost8787]);
+
+  // 登録したクライアントで HTTPS・ループバック双方の認可を検証し、cursor:// と未登録先を拒否する
+  const { params } = request();
+  params.set("client_id", bot.client_id);
+  params.set("redirect_uri", cursorAgents);
+  params.delete("state");
+  assert.equal(authorization(params), null);
+  params.set("state", "grok-state");
+  assert.equal(authorization(params)?.redirectUri, cursorAgents);
+
+  for (const blocked of [
+    cursorBot,
+    grokWeb,
+    xaiConsole,
+    museAgent,
+    chatGPT,
+    legacyCursor,
+    loopback8787,
+    "http://localhost:8787/other",
+  ]) {
+    const changed = new URLSearchParams(params);
+    changed.set("redirect_uri", blocked);
+    assert.equal(authorization(changed), null, blocked);
+  }
+
+  const loopbackParams = new URLSearchParams(params);
+  loopbackParams.delete("state");
+  loopbackParams.set("redirect_uri", localhost8787);
+  assert.equal(authorization(loopbackParams)?.redirectUri, localhost8787);
+  loopbackParams.set("redirect_uri", "http://localhost:9999/callback");
+  assert.equal(
+    authorization(loopbackParams)?.redirectUri,
+    "http://localhost:9999/callback",
+  );
+
+  // Cursor / Grok の全 5 件（+ 旧 cursor:// の 6 件目）と単独登録、およびループバック併記を許可する
+  const fullGrok = register({
+    redirect_uris: [
+      legacyCursor,
+      cursorAgents,
+      cursorBot,
+      grokWeb,
+      localhost8787,
+      loopback8787,
+    ],
+  });
+  assert.deepEqual(fullGrok?.redirect_uris, [
+    cursorAgents,
+    cursorBot,
+    grokWeb,
+    localhost8787,
+    loopback8787,
+  ]);
+  for (const uri of [cursorAgents, cursorBot, grokWeb, xaiConsole]) {
+    for (const method of ["none", "client_secret_basic", "client_secret_post"]) {
+      const client = register({
+        redirect_uris: [uri],
+        token_endpoint_auth_method: method,
+      });
+      assert.deepEqual(client?.redirect_uris, [uri], uri);
+      assert.equal(client?.token_endpoint_auth_method, method, uri);
+      assert.equal(Boolean(client?.client_secret), method !== "none", uri);
+      const p = request().params;
+      p.set("client_id", client!.client_id);
+      p.set("redirect_uri", uri);
+      assert.equal(authorization(p), null, uri);
+      p.set("state", "ok");
+      assert.equal(authorization(p)?.redirectUri, uri, uri);
+    }
+  }
+  const desktopLegacy = register({
+    redirect_uris: [legacyCursor, localhost8787],
+  });
+  assert.deepEqual(desktopLegacy?.redirect_uris, [localhost8787]);
+  assert.ok(
+    register({
+      redirect_uris: [
+        cursorAgents,
+        localhost8787,
+        loopback8787,
+        "http://localhost:8788/callback",
+        "http://localhost:8789/callback",
+      ],
+    }),
+  );
+
+  // 不正な形式・単独の cursor://・未知のカスタムスキーム・件数超過・他プロバイダー混在を拒否する
+  for (const bad of [
+    cursorAgents + "/",
+    cursorAgents + "?next=evil",
+    cursorAgents + "#frag",
+    cursorAgents.replace("https:", "http:"),
+    cursorAgents.replace("www.cursor.com", "cursor.com"),
+    cursorAgents.replace("www.cursor.com", "www.cursor.com.evil.test"),
+    cursorAgents.replace("www.cursor.com", "www.cursor.com:443"),
+    cursorAgents.replace("www.cursor.com", "www.cursor.com@evil.test"),
+    cursorAgents.replace("agents", "unused/../agents"),
+    cursorBot + "/",
+    grokWeb.slice(0, -1),
+    grokWeb + "extra",
+    grokWeb.replace("https:", "http:"),
+    xaiConsole.slice(0, -1),
+    xaiConsole.replace("console.x.ai", "evil.x.ai"),
+  ]) {
+    assert.equal(register({ redirect_uris: [bad] }), null, bad);
+  }
+
+  for (const [uris, reason] of [
+    [[legacyCursor], "redirect_uri"],
+    [[legacyCursor, legacyCursor], "redirect_uri"],
+    [["cursor://other.app/oauth/callback", localhost8787], "redirect_uri"],
+    [[legacyCursor, connector + "short"], "redirect_connector_id"],
+    [[chatGPT, cursorAgents], "redirect_combination"],
+    [[chatGPT, legacyCursor], "redirect_combination"],
+    [[review, grokWeb], "redirect_combination"],
+    [[cursorAgents, museAgent], "redirect_combination"],
+    [
+      [
+        legacyCursor,
+        localhost8787,
+        loopback8787,
+        "http://localhost:8788/callback",
+        "http://localhost:8789/callback",
+      ],
+      "redirect_count",
+    ],
+    [
+      [
+        cursorAgents,
+        localhost8787,
+        loopback8787,
+        "http://localhost:8788/callback",
+        "http://localhost:8789/callback",
+        "http://localhost:8790/callback",
+      ],
+      "redirect_count",
+    ],
+    [
+      [
+        legacyCursor,
+        cursorAgents,
+        cursorBot,
+        grokWeb,
+        xaiConsole,
+        localhost8787,
+        loopback8787,
+      ],
+      "redirect_count",
+    ],
+  ] as const) {
+    warn.mock.resetCalls();
+    const response = await post({ redirect_uris: uris });
+    assert.equal(response.status, 400, JSON.stringify(uris));
+    assert.deepEqual(await response.json(), { error: "invalid_redirect_uri" });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [["TAKA_OAUTH_REGISTRATION_REJECTED", reason]],
+      JSON.stringify(uris),
+    );
+  }
+});
+
+test("Meta Muse の固定 HTTPS 戻り先を完全一致で許可し、長い state とプロバイダー分離を検証する", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const post = (body: Record<string, unknown>) =>
+    registerRequest(
+      new Request("https://taka.example.org/oauth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  // 単独・複数（最大 3 件）と 3 方式の登録を許可する
+  for (const method of ["none", "client_secret_basic", "client_secret_post"]) {
+    const client = register({
+      client_name: "Muse",
+      redirect_uris: [museAgent],
+      token_endpoint_auth_method: method,
+    });
+    assert.ok(client, method);
+    assert.deepEqual(client.redirect_uris, [museAgent]);
+    assert.equal(client.token_endpoint_auth_method, method);
+  }
+  const multi = register({
+    client_name: "Muse",
+    redirect_uris: [museAgent, museMain],
+  });
+  assert.deepEqual(multi?.redirect_uris, [museAgent, museMain]);
+  const allThree = register({
+    client_name: "Muse",
+    redirect_uris: [museAgent, museMain, musePlatform],
+  });
+  assert.deepEqual(allThree?.redirect_uris, [
+    museAgent,
+    museMain,
+    musePlatform,
+  ]);
+
+  // 認可は登録済み URL のみ許可し、state は必須かつ最大 2048 文字まで受け付ける
+  const { params } = request();
+  params.set("client_id", multi!.client_id);
+  params.set("redirect_uri", museAgent);
+  params.delete("state");
+  assert.equal(authorization(params), null);
+  const maxState = "s".repeat(2048);
+  params.set("state", maxState);
+  const approved = authorization(params);
+  assert.equal(approved?.redirectUri, museAgent);
+  assert.equal(approved?.state, maxState);
+  params.set("state", "s".repeat(2049));
+  assert.equal(authorization(params), null);
+
+  params.set("state", "muse-state");
+  params.set("redirect_uri", museMain);
+  assert.equal(authorization(params)?.redirectUri, museMain);
+  for (const unregistered of [
+    musePlatform,
+    chatGPT,
+    cursorAgents,
+    localhost8787,
+  ]) {
+    params.set("redirect_uri", unregistered);
+    assert.equal(authorization(params), null, unregistered);
+  }
+
+  // 不正 URL を拒否する
+  for (const bad of [
+    museAgent + "/",
+    museAgent + "?next=evil",
+    museAgent + "#frag",
+    museAgent.replace("https:", "http:"),
+    museAgent.replace("agent.meta.ai", "meta.ai"),
+    museAgent.replace("agent.meta.ai", "agent.meta.ai.evil.test"),
+    museAgent.replace("agent.meta.ai", "agent.meta.ai:443"),
+    museAgent.replace("agent.meta.ai", "agent.meta.ai@evil.test"),
+    museAgent.replace("hatch", "unused/../hatch"),
+    museMain + "/",
+    musePlatform + "/",
+  ]) {
+    assert.equal(register({ redirect_uris: [bad] }), null, bad);
+  }
+
+  // ループバック・旧 cursor://・他プロバイダーとの混在、4 件超過を拒否する
+  for (const [uris, reason] of [
+    [[museAgent, localhost8787], "redirect_combination"],
+    [[museAgent, legacyCursor], "redirect_combination"],
+    [[museAgent, chatGPT], "redirect_combination"],
+    [[museAgent, grokWeb], "redirect_combination"],
+    [[museAgent, museMain, musePlatform, museAgent], "redirect_count"],
+  ] as const) {
+    warn.mock.resetCalls();
+    const response = await post({ redirect_uris: uris });
+    assert.equal(response.status, 400, JSON.stringify(uris));
+    assert.deepEqual(await response.json(), { error: "invalid_redirect_uri" });
+    assert.deepEqual(
+      warn.mock.calls.map((call) => call.arguments),
+      [["TAKA_OAUTH_REGISTRATION_REJECTED", reason]],
+      JSON.stringify(uris),
+    );
+  }
+});
