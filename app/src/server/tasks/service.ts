@@ -20,7 +20,7 @@ import { priorities, type statuses } from "@taka/mcp/task-values";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { activeAgentOnBoard, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
-import { agent, agentCredential, board, project } from "../db/schema/board.ts";
+import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
@@ -743,6 +743,8 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .select({
       id: agent.id,
       name: agent.name,
+      iconPreset: agent.iconPreset,
+      iconRevision: agentIcon.revision,
       manageProjects: agent.manageProjects,
       manageInstructions: agent.manageInstructions,
       routeIntake: agent.routeIntake,
@@ -755,6 +757,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       revokedAt: agentCredential.revokedAt,
     })
     .from(agent)
+    .leftJoin(agentIcon, eq(agentIcon.agentId, agent.id))
     .leftJoin(
       mcpGrant,
       and(eq(mcpGrant.agentId, agent.id), isNotNull(mcpGrant.accessHash)),
@@ -836,7 +839,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   let replies = ownReplies;
   let reports = ownReports;
   let scheduleRows = ownScheduleRows;
-  let sharedAgents: { id: string; name: string }[] = [];
+  let sharedAgents: { id: string; name: string; iconPreset: typeof agent.$inferSelect.iconPreset }[] = [];
 
   if (sharedAccess.length) {
     const sharedBoardIds = [...new Set(sharedAccess.map((s) => s.boardId))];
@@ -901,7 +904,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
         .orderBy(asc(taskEvent.sequence)),
       sharedScheduleHistoriesQuery(db, sharedAccess),
       db
-        .select({ id: agent.id, name: agent.name })
+        .select({ id: agent.id, name: agent.name, iconPreset: agent.iconPreset })
         .from(agent)
         .where(and(inArray(agent.boardId, sharedBoardIds), isNull(agent.disabledAt)))
         .orderBy(asc(agent.createdAt), asc(agent.id)),

@@ -88,6 +88,7 @@ function migrationSteps() {
     ["0063_stripe_billing", read("0063_stripe_billing.sql")],
     ["0064_billing_legal_revision", read("0064_billing_legal_revision.sql")],
     ["0065_project_sharing", read("0065_project_sharing.sql")],
+    ["0066_agent_icons", read("0066_agent_icons.sql")],
   ];
   return cachedSteps;
 }

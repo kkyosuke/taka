@@ -129,7 +129,14 @@ window.takaBoard = (() => {
         ? [id, target.raw.version, target.raw.status, target.raw.title, target.raw.updatedAt]
         : [id];
     });
-    const agentsSummary = (data?.agents || []).map((a) => [a.id, a.name, a.recentlyActive, a.connected]);
+    const agentsSummary = (data?.agents || []).map((a) => [
+      a.id,
+      a.name,
+      a.recentlyActive,
+      a.connected,
+      a.iconPreset ?? null,
+      a.iconRevision ?? null,
+    ]);
     return JSON.stringify([row.raw, row.a, row.tag, linked, agentsSummary]);
   }
   async function api(path, method = "GET", payload) {
@@ -1639,7 +1646,7 @@ window.takaBoard = (() => {
           <summary>${label}</summary>${body}</details>` : ""}
         <h2 class="plan-history">実行履歴</h2>
         <div class="runs">
-        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></article>`;
+        ${p.runs.map((run) => `<a href="${link(run, "schedules")}"><time>${run.due}</time>${statusTag(run.k)}${run.a ? avatar(run.a) : ""}<span>${names[run.a]}</span><small>${taskCode(run)}</small>${arrow}</a>`).join("") || "<p>表示できる実行回はありません。</p>"}</div></article>`;
         })
         .join("") ||
       `<div class="empty">${planId ? "この定期タスクは見つかりません。" : plans.length ? "該当する予定はありません。" : "定期予定はまだありません。"}</div>`;
@@ -1680,7 +1687,7 @@ window.takaBoard = (() => {
   }
   function attachOwnerProfileIcon(target) {
     const photo = document.querySelector("#profile .initials img");
-    if (!photo || !target) return;
+    if (!photo || !target || target.querySelector?.("img")) return;
     const image = photo.cloneNode();
     image.alt = "";
     image.addEventListener("error", () => image.remove(), { once: true });
@@ -1902,8 +1909,68 @@ window.takaBoard = (() => {
       editRequest(data.projects.filter((p) => p.canEditTasks !== false), task, parentId);
     },
     assigneeAvatar(id) {
-      const index = id === "__owner__" ? ownerIndex : data.agents.findIndex(agent => agent.id === id) + 1;
-      return index > 0 ? avatar(index) : "";
+      if (id === "__owner__" || id === "owner") return ownerIndex > 0 ? this.avatar(ownerIndex) : "";
+      if (id === "hayate") return '<img class="agent" src="/brand/mascot.svg" alt="">';
+      const ownIndex = data?.agents.findIndex(agent => agent.id === id) ?? -1;
+      if (ownIndex >= 0) return this.avatar(ownIndex + 1);
+      const uniqueShared = (data?.sharedAgents || []).filter(
+        a => !data.agents.some(own => own.id === a.id),
+      );
+      const sharedIndex = uniqueShared.findIndex(agent => agent.id === id);
+      return sharedIndex >= 0 ? this.avatar(data.agents.length + sharedIndex + 1) : "";
+    },
+    assigneeIconKey(id) {
+      if (id === "__owner__" || id === "owner") {
+        const rev = document.body?.dataset.profileIcon || "";
+        return "owner:" + rev;
+      }
+      if (id === "hayate") return "hayate";
+      const agent = data?.agents.find(a => a.id === id);
+      if (agent) {
+        const { state } = connection(agent);
+        return `agent:${agent.id}:${agent.name}:${agent.iconPreset ?? ""}:${agent.iconRevision ?? ""}:${state}`;
+      }
+      const shared = (data?.sharedAgents || []).find(a => a.id === id);
+      return shared ? `shared:${shared.id}:${shared.name}:${shared.iconPreset ?? ""}` : "";
+    },
+    avatar(index) {
+      const icons = window.takaAgentIcons;
+      if (index === ownerIndex) {
+        const rev = document.body?.dataset.profileIcon || "";
+        const img = rev && /^[0-9a-f-]{36}$/.test(rev)
+          ? `<img class="agent-icon-img" src="/api/account/profile-icon?v=${encodeURIComponent(rev)}" alt="">`
+          : "";
+        return `<i class="agent" style="background:${colors[index] || "#0c7c66"}" data-agent-icon="owner" aria-hidden="true">自${img}</i>`;
+      }
+      const ownAgent = data?.agents[index - 1];
+      const uniqueShared = !ownAgent && index > 0 && index < ownerIndex
+        ? (data?.sharedAgents || []).filter(a => !data.agents.some(own => own.id === a.id))
+        : null;
+      const agent = ownAgent || uniqueShared?.[index - 1 - (data?.agents?.length || 0)];
+      if (!agent) {
+        const bg = colors[index] || colors[0];
+        return `<i class="agent" style="background:${bg}" data-agent-icon="${index > ownerIndex ? "former" : "none"}" aria-hidden="true">–</i>`;
+      }
+      const lamp = this.agentLamp(index);
+      const resolved = icons?.resolve(agent.name, agent.iconPreset, index);
+      const bg = resolved ? resolved.background : colors[index];
+      const inner = resolved
+        ? (resolved.kind === "preset" ? icons.renderSvg(resolved.svgInner) : escapeHtml(resolved.initial))
+        : this.initial(index);
+      const rev = ownAgent?.iconRevision;
+      const img = rev && icons?.revisionPattern.test(rev)
+        ? `<img class="agent-icon-img" src="${escapeHtml(icons.url(ownAgent.id, rev))}" alt="">`
+        : "";
+      const presetAttr = resolved
+        ? (resolved.kind === "preset" ? resolved.preset : "initial")
+        : "initial";
+      return `<i class="agent" style="background:${bg}" data-agent-icon="${presetAttr}"${img ? ' data-agent-custom="true"' : ""} ${lamp}>${inner}${img}</i>`;
+    },
+    refreshOwnerAvatars() {
+      if (!data) return;
+      for (const select of document.querySelectorAll("select")) select.refreshChoice?.();
+      lastPlanMarkup = "";
+      refresh();
     },
     attachOwnerProfileIcon,
     agentLamp(index) {
@@ -1917,9 +1984,7 @@ window.takaBoard = (() => {
       const allAgents = [...(data?.agents || []), ...(data?.sharedAgents || [])];
       const name = allAgents[index - 1]?.name;
       if (!name) return "–";
-      if (name === "Claude Code") return "✺";
-      if (name === "Gemini CLI") return "✦";
-      return escapeHtml(Array.from(name)[0].toUpperCase());
+      return escapeHtml(window.takaAgentIcons ? window.takaAgentIcons.initial(name) : Array.from(name)[0].toUpperCase());
     },
     matches(row) {
       const id = $("#project-filter").value;

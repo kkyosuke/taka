@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import { noIndexRobots } from "@/shared/seo";
-import { BoardChoice } from "@/ui/board-choice";
+import { BoardChoice, type BoardChoiceAgentIcon } from "@/ui/board-choice";
 import { consentStatus } from "@/server/legal";
 import ConsentPanel from "../../consent/panel";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { getSession, getTaskDatabase } from "@/lib/auth";
-import { agent } from "@/server/db/schema/board";
+import { agent, agentIcon } from "@/server/db/schema/board";
+import {
+  agentIconRevisionPattern,
+  agentIconUrl,
+  resolveAgentIcon,
+} from "@/shared/agent-icons";
 import { getBoardPlan } from "@/server/plans/service";
 import { resolveActor } from "@/server/tasks/identity";
 import { approval, authorization } from "@/server/oauth/protocol";
@@ -50,11 +55,40 @@ export default async function Authorize({
   const owner = await resolveActor(db, null, async () => session.user.id);
   const [choices, plan] = await Promise.all([
     db
-      .select({ id: agent.id, name: agent.name })
+      .select({
+        id: agent.id,
+        name: agent.name,
+        iconPreset: agent.iconPreset,
+        iconRevision: agentIcon.revision,
+      })
       .from(agent)
-      .where(and(eq(agent.boardId, owner.boardId), isNull(agent.disabledAt))),
+      .leftJoin(agentIcon, eq(agentIcon.agentId, agent.id))
+      .where(and(eq(agent.boardId, owner.boardId), isNull(agent.disabledAt)))
+      .orderBy(asc(agent.createdAt), asc(agent.id)),
     getBoardPlan(db, owner.boardId),
   ]);
+  const agentIcons: Record<string, BoardChoiceAgentIcon> = {};
+  for (const [index, choice] of choices.entries()) {
+    const resolved = resolveAgentIcon(choice.name, choice.iconPreset, index + 1);
+    const imageUrl =
+      choice.iconRevision && agentIconRevisionPattern.test(choice.iconRevision)
+        ? agentIconUrl(choice.id, choice.iconRevision)
+        : undefined;
+    agentIcons[choice.id] =
+      resolved.kind === "preset"
+        ? {
+            background: resolved.background,
+            preset: resolved.preset,
+            svgInner: resolved.svgInner,
+            imageUrl,
+          }
+        : {
+            background: resolved.background,
+            preset: "initial",
+            initial: resolved.initial,
+            imageUrl,
+          };
+  }
   const canCreateAgent =
     plan.activeAgentLimit === null || choices.length < plan.activeAgentLimit;
   const time = String(Date.now()),
@@ -87,7 +121,11 @@ export default async function Authorize({
           name="approval"
           value={approval(session.session.id, query, time)}
         />
-        <BoardChoice label="接続する AI エージェント" name="agent">
+        <BoardChoice
+          label="接続する AI エージェント"
+          name="agent"
+          agentIcons={agentIcons}
+        >
           <option disabled value="">
             選択してください
           </option>

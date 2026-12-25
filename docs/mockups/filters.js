@@ -28,9 +28,13 @@ function createTaskFilterBar(root, stages, getStage, setStage, onChange) {
         destination.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
         destination.value = options.some(([id]) => id === value) ? value : "";
         destination.dataset.options = signature;
-        if (sheet.open && liveBoard && destination === drafts[1]) {
-          const projects = liveBoard.overview()?.projects || [];
-          destination.refreshChoice?.(new Map(projects.map(project => [project.id, project])));
+        if (sheet.open && liveBoard) {
+          if (destination === drafts[1]) {
+            const projects = liveBoard.overview()?.projects || [];
+            destination.refreshChoice?.(new Map(projects.map(project => [project.id, project])));
+          } else {
+            destination.refreshChoice?.();
+          }
         }
       }
       if (destination.disabled !== source.disabled) destination.disabled = source.disabled;

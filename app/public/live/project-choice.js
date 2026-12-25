@@ -16,7 +16,43 @@ function projectChoiceMarkup(prefix) {
 // control remains the source of truth for values, validation and submission.
 let openBoardChoice;
 let boardChoiceId = 0;
-function mountProjectChoice(picker, { unsetName = "未設定", value = "", onChange, select } = {}) {
+if (!window.__takaAgentIconErrorGuard) {
+  window.__takaAgentIconErrorGuard = true;
+  document.addEventListener("error", (event) => {
+    if (event.target instanceof HTMLImageElement && event.target.classList.contains("agent-icon-img")) {
+      event.target.remove();
+    }
+  }, true);
+}
+
+function renderStandaloneAgentIcon(target, meta) {
+  const badge = document.createElement("i");
+  badge.className = "agent";
+  badge.style.background = meta.background;
+  badge.setAttribute("aria-hidden", "true");
+  if (meta.preset) badge.dataset.agentIcon = meta.preset;
+  if (meta.svgInner) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "agent-icon-svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = meta.svgInner;
+    badge.append(svg);
+  } else {
+    badge.textContent = meta.initial || "–";
+  }
+  if (typeof meta.imageUrl === "string" && meta.imageUrl.startsWith("/api/tasks/agents/")) {
+    const img = document.createElement("img");
+    img.className = "agent-icon-img";
+    img.alt = "";
+    img.src = meta.imageUrl;
+    badge.dataset.agentCustom = "true";
+    badge.append(img);
+  }
+  target.append(badge);
+}
+
+function mountProjectChoice(picker, { unsetName = "未設定", value = "", onChange, select, isAgent = false } = {}) {
   const trigger = picker.querySelector("[role=combobox]");
   const list = picker.querySelector("[role=listbox]");
   const label = trigger.querySelector(".ask-project-name");
@@ -29,11 +65,16 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
   function setIcon(target, project) {
     target.replaceChildren();
     target.style.removeProperty("--ask-project-color");
-    if (select?.name === "assignedAgentId" && project.id) {
-      const badge = liveBoard.assigneeAvatar(project.id);
-      if (badge) {
-        target.innerHTML = badge;
-        if (project.id === "__owner__") liveBoard.attachOwnerProfileIcon?.(target.firstElementChild);
+    if (isAgent && project.id) {
+      if (typeof liveBoard !== "undefined" && liveBoard?.assigneeAvatar) {
+        const markup = liveBoard.assigneeAvatar(project.id);
+        if (markup) {
+          target.innerHTML = markup;
+          if (project.id === "__owner__") liveBoard.attachOwnerProfileIcon?.(target.firstElementChild);
+          return;
+        }
+      } else if (project.agentIcon) {
+        renderStandaloneAgentIcon(target, project.agentIcon);
         return;
       }
     }
@@ -167,11 +208,12 @@ function mountProjectChoice(picker, { unsetName = "未設定", value = "", onCha
     const sameOptions = initialized && nextItems.length === items.length &&
       nextItems.every((item, i) => item.id === items[i].id && item.name === items[i].name &&
         item.disabled === items[i].disabled && item.color === items[i].color &&
-        item.defaults?.icon === items[i].defaults?.icon);
+        item.defaults?.icon === items[i].defaults?.icon &&
+        item.iconKey === items[i].iconKey);
     if (select && sameOptions) {
       const nextSelected = select.selectedIndex;
       const nextDisabled = select.disabled || !items.length;
-      if (list.hidden && !multi && select.name !== "assignedAgentId" &&
+      if (list.hidden && !multi &&
           nextSelected === selected && trigger.disabled === nextDisabled &&
           trigger.dataset.value === select.value &&
           trigger.getAttribute("aria-required") === String(select.required)) {
@@ -225,10 +267,10 @@ window.visualViewport?.addEventListener("resize", () => openBoardChoice?.close()
 window.visualViewport?.addEventListener("scroll", () => openBoardChoice?.close());
 window.addEventListener("hashchange", () => openBoardChoice?.close());
 
-function mountBoardChoices(root, projects = liveBoard.overview()?.projects ?? []) {
+function mountBoardChoices(root, projects = (typeof liveBoard !== "undefined" ? liveBoard.overview()?.projects : null) ?? [], optionIcons = null) {
   const projectMap = new Map(projects.map(project => [project.id, project]));
   for (const select of root.querySelectorAll("select")) {
-    if (select.refreshChoice) { select.refreshChoice(projectMap); continue; }
+    if (select.refreshChoice) { select.refreshChoice(projectMap, optionIcons); continue; }
     const caption = select.labels?.[0];
     const copy = caption?.cloneNode(true);
     copy?.querySelectorAll("select,small").forEach(el => el.remove());
@@ -247,22 +289,42 @@ function mountBoardChoices(root, projects = liveBoard.overview()?.projects ?? []
     picker.querySelector(".ask-project-prefix").textContent = name;
     if (caption) caption.htmlFor = prefix;
     const isProject = ["project","projectId","project-filter","rule-scope"].includes(key);
+    const isAgent = !isProject && (/agent/i.test(key) || name.includes("担当"));
     if (!isProject) {
-      const path = /agent/i.test(key) || name.includes("担当") ?
+      const path = isAgent ?
         "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2" :
         key === "priority" ? "M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0" :
         /frequency|day|monthDay|overlap/.test(key) ? "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M8 14h2M14 14h2" :
         "M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10";
       picker.querySelector("template").content.querySelector("path").setAttribute("d", path);
     }
-    const component = mountProjectChoice(picker, {select});
+    const component = mountProjectChoice(picker, { select, isAgent });
     select.classList.add("taka-choice-source");
     let icons = projectMap;
-    select.refreshChoice = (map = icons) => {
+    let agentIconMap = optionIcons;
+    select.refreshChoice = (map = icons, nextAgentIcons = agentIconMap) => {
       icons = map;
-      component.update([...select.options].map(option => ({
-        ...(isProject && icons.get(option.value)), id:option.value, name:option.text, disabled:option.disabled,
-      })));
+      if (nextAgentIcons) agentIconMap = nextAgentIcons;
+      component.update([...select.options].map(option => {
+        const agentIcon = isAgent && agentIconMap && Object.hasOwn(agentIconMap, option.value)
+          ? agentIconMap[option.value]
+          : undefined;
+        const iconKey = isAgent
+          ? (typeof liveBoard !== "undefined" && liveBoard?.assigneeIconKey
+              ? liveBoard.assigneeIconKey(option.value)
+              : agentIcon
+                ? `${agentIcon.preset ?? ""}:${agentIcon.imageUrl ?? ""}:${agentIcon.background}:${agentIcon.initial ?? ""}`
+                : "")
+          : "";
+        return {
+          ...(isProject && icons.get(option.value)),
+          id: option.value,
+          name: option.text,
+          disabled: option.disabled,
+          iconKey,
+          agentIcon,
+        };
+      }));
     };
     select.addEventListener("change", () => {
       for (const field of root.querySelectorAll("select")) {

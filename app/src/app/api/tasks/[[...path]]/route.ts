@@ -69,6 +69,11 @@ import {
   writeTask,
 } from "@/server/tasks/service";
 import {
+  getAgentIcon,
+  removeAgentIcon,
+  saveAgentIcon,
+} from "@/server/agent-icon";
+import {
   forbidden,
   missing,
   parseBody,
@@ -78,6 +83,11 @@ import {
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ path?: string[] }> };
+const iconHeaders = {
+  "Cache-Control": "private, no-store",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "X-Content-Type-Options": "nosniff",
+};
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>) {
   return Response.json(data, {
     status,
@@ -131,6 +141,27 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       };
     }
     trace.enter("request");
+    if (id === "agents" && path.length === 3 && path[2] === "icon") {
+      if (authorization !== null || !actor.userId) forbidden();
+      if (method === "GET") {
+        const revision = new URL(request.url).searchParams.get("v") ?? "";
+        const icon = await getAgentIcon(db, actor.boardId, action, revision);
+        return icon
+          ? new Response(new Uint8Array(icon.bytes), {
+              headers: { ...iconHeaders, "Content-Type": icon.media },
+            })
+          : new Response(null, { status: 404, headers: iconHeaders });
+      }
+      if (method === "POST") {
+        const revision = await saveAgentIcon(db, actor.boardId, action, request);
+        return json({ revision }, 200, iconHeaders);
+      }
+      if (method === "DELETE") {
+        await removeAgentIcon(db, actor.boardId, action);
+        return json({ revision: null }, 200, iconHeaders);
+      }
+      missing();
+    }
     if (id === "forecast" && path.length === 2 && method === "GET") {
       if (!actor.userId) forbidden();
       const forecast = await getForecast(action);
