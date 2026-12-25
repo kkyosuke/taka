@@ -1,7 +1,37 @@
 // Only the authenticated page can opt in. Stale clients are rejected on upload.
+const MAX_IMAGE_BYTES = 12_000_000;
+const SUPPORTED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+function isSupportedImageFile(file) {
+  if (!file || typeof file !== "object") return false;
+  if (!SUPPORTED_MIME_TYPES.includes(file.type)) return false;
+  return (
+    typeof file.size === "number" &&
+    Number.isFinite(file.size) &&
+    file.size > 0 &&
+    file.size <= MAX_IMAGE_BYTES
+  );
+}
+
+function shouldAutoOpenAnnotation(sourceKind) {
+  return sourceKind === "camera";
+}
+
+if (typeof window !== "undefined") {
+  window.takaCameraAnnotate = {
+    MAX_IMAGE_BYTES,
+    SUPPORTED_MIME_TYPES,
+    isSupportedImageFile,
+    shouldAutoOpenAnnotation,
+  };
+}
+
 const attachmentSharing = (() => {
-  const active = document.body.hasAttribute("data-attachment-delete-only");
-  const headers = { "X-Attachment-Share":"assigned" };
+  const active = Boolean(
+    typeof document !== "undefined" &&
+      document.body?.hasAttribute?.("data-attachment-delete-only"),
+  );
+  const headers = { "X-Attachment-Share": "assigned" };
   if (active) headers["X-Attachment-Policy"] = "delete-only-v1";
   return {
     headers,
@@ -10,6 +40,14 @@ const attachmentSharing = (() => {
 })();
 
 function attachDrawing(form) {
+  const cameraBar = document.createElement("div");
+  cameraBar.className = "camera-annotate-bar";
+  cameraBar.innerHTML = `<button type="button" class="camera-annotate-trigger">
+      ${icon("M4 7h4l2-2h4l2 2h4v12H4zM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z")}
+      <span>撮って丸をつけて依頼</span>
+    </button>
+    <input type="file" hidden aria-label="カメラで撮影して丸をつける" accept="image/png,image/jpeg,image/webp" capture="environment" data-camera-capture>`;
+
   const panel = document.createElement("details");
   panel.className = "drawing";
   panel.innerHTML = `<summary>${icon("M3 4h18v16H3zM3 16l5-5 4 4 4-4 5 5M15 8h.01")}スクショを添付${arrow}</summary>
@@ -27,7 +65,16 @@ function attachDrawing(form) {
       <button type="button" hidden>画像を外す</button>
     </div>
     <p role="status"></p>`;
-  form.querySelector("[data-detailed-fields]").append(panel);
+  const fieldsHost = form.querySelector("[data-detailed-fields]");
+  const descAnchor =
+    form.elements.description?.closest?.(".voice-field") ||
+    form.elements.description?.closest?.("label");
+  if (descAnchor && fieldsHost.contains(descAnchor)) {
+    descAnchor.after(cameraBar);
+  } else {
+    fieldsHost.prepend(cameraBar);
+  }
+  fieldsHost.append(panel);
   const notice = document.createElement("p");
   if (attachmentSharing.notice) {
     notice.className = "attachment-policy";
@@ -35,6 +82,8 @@ function attachDrawing(form) {
     panel.after(notice);
     notice.hidden = true;
   }
+  const cameraBtn = cameraBar.querySelector(".camera-annotate-trigger");
+  const cameraInput = cameraBar.querySelector("[data-camera-capture]");
   const input = panel.querySelector("input");
   const canvas = panel.querySelector("canvas");
   const view = panel.querySelector("div");
@@ -43,8 +92,9 @@ function attachDrawing(form) {
   const details = panel.querySelector(".mark-details");
   const description = form.elements.description;
   const notes = imageEditor.notes();
-  let source, history, marks, generation = 0;
+  let source, history, marks, selectedFile = null, generation = 0;
   choose.onclick = () => input.click();
+  cameraBtn.onclick = () => cameraInput.click();
   function showPreview(visible) {
     view.hidden = remove.hidden = !visible;
     notice.hidden = !visible;
@@ -55,6 +105,7 @@ function attachDrawing(form) {
     notes.update(description, []);
     source?.close();
     source = null;
+    selectedFile = null;
     history = marks = null;
     details.open = false;
     showPreview(false);
@@ -64,15 +115,23 @@ function attachDrawing(form) {
     imageEditor.render(canvas, source, marks, null, true);
     details.hidden = !marks.circles.length;
     details.querySelector("span").textContent = marks.circles
-      .map((c,i) => `${i+1}番 (${c.x}, ${c.y}) 半径${c.radius}`).join(" / ");
-    panel.querySelector("output").textContent = [`${source.width} × ${source.height} px`, imageEditor.summary(marks)]
-      .filter(Boolean).join(" · ");
+      .map((c, i) => `${i + 1}番 (${c.x}, ${c.y}) 半径${c.radius}`)
+      .join(" / ");
+    panel.querySelector("output").textContent = [
+      `${source.width} × ${source.height} px`,
+      imageEditor.summary(marks),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
-  edit.onclick = () => {
+  function openEditor() {
+    if (!source || !selectedFile) return;
     const ticket = generation;
     notes.read(description);
     imageEditor.open({
-      source, name:input.files[0].name, history,
+      source,
+      name: selectedFile.name,
+      history,
       apply(result) {
         if (ticket !== generation || !panel.isConnected) return false;
         notes.update(description, [result.history]);
@@ -81,47 +140,89 @@ function attachDrawing(form) {
         draw();
       },
     });
-  };
-  input.onchange = async () => {
+  }
+  edit.onclick = openEditor;
+
+  async function handleFileSelection(file, sourceKind, activeInput) {
     reset();
-    const file = input.files[0], ticket = generation;
+    const ticket = generation;
     if (!file) return;
     try {
-      if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 12000000) throw Error();
+      if (!isSupportedImageFile(file)) throw Error();
       const image = await createImageBitmap(file);
       if (ticket !== generation) return image.close();
-      if (Math.max(image.width,image.height)>32768) { image.close(); throw Error(); }
+      if (Math.max(image.width, image.height) > 32768) {
+        image.close();
+        throw Error();
+      }
       source = image;
-      marks = { width:source.width, height:source.height, circles:[] };
-      const ratio = Math.min(1, 1600 / Math.max(source.width,source.height), Math.sqrt(850000/(source.width*source.height)));
-      canvas.width = Math.max(1,Math.floor(source.width*ratio));
-      canvas.height = Math.max(1,Math.floor(source.height*ratio));
+      selectedFile = file;
+      marks = { width: source.width, height: source.height, circles: [] };
+      const ratio = Math.min(
+        1,
+        1600 / Math.max(source.width, source.height),
+        Math.sqrt(850000 / (source.width * source.height)),
+      );
+      canvas.width = Math.max(1, Math.floor(source.width * ratio));
+      canvas.height = Math.max(1, Math.floor(source.height * ratio));
       edit.querySelector("b").textContent = file.name;
       showPreview(true);
       draw();
-      panel.scrollIntoView({ block:"nearest" });
+      if (shouldAutoOpenAnnotation(sourceKind)) {
+        panel.open = true;
+        openEditor();
+      } else {
+        panel.scrollIntoView({ block: "nearest" });
+      }
     } catch {
       if (ticket === generation) {
+        panel.open = true;
         status.textContent = "12MB以下のPNG、JPEG、WebPを選んでください。";
-        input.value = "";
+        activeInput.value = "";
       }
     }
+  }
+
+  input.onchange = () => {
+    cameraInput.value = "";
+    void handleFileSelection(input.files[0], "picker", input);
   };
-  remove.onclick = () => { reset(); input.value = ""; choose.focus(); };
+  cameraInput.onchange = () => {
+    input.value = "";
+    void handleFileSelection(cameraInput.files[0], "camera", cameraInput);
+  };
+  remove.onclick = () => {
+    reset();
+    input.value = "";
+    cameraInput.value = "";
+    choose.focus();
+  };
   return {
     async prepare() {
-      if (!input.files.length) return;
+      if (!selectedFile) return;
       if (!source) throw Error("画像の読み込みをお待ちください。");
-      const metadata = JSON.stringify({ width:source.width, height:source.height, circles:marks.circles });
-      const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",.78));
-      if (!blob || blob.size > attachmentLimits.bytes) throw Error("画像が大きすぎます。必要な部分だけに切り取ってください。");
-      return async id => {
+      const metadata = JSON.stringify({
+        width: source.width,
+        height: source.height,
+        circles: marks.circles,
+      });
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      if (!blob || blob.size > attachmentLimits.bytes)
+        throw Error("画像が大きすぎます。必要な部分だけに切り取ってください。");
+      return async (id) => {
         const base = `/api/tasks/${id}/attachments`;
-        const response = await fetch(base, {method:"POST", headers:{
-          "Content-Type":"image/jpeg","X-Attachment-Name":"screenshot.jpg","X-Image-Marks":metadata,...attachmentSharing.headers,
-        }, body:blob });
+        const response = await fetch(base, {
+          method: "POST",
+          headers: {
+            "Content-Type": "image/jpeg",
+            "X-Attachment-Name": "screenshot.jpg",
+            "X-Image-Marks": metadata,
+            ...attachmentSharing.headers,
+          },
+          body: blob,
+        });
         if (!response.ok) throw Error();
       };
-    }
+    },
   };
 }
