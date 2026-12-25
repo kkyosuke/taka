@@ -71,6 +71,8 @@ const moduleCases = [
     ['if (stage === "dev") {', 'if (false) {'],
     ['mail.test(address) && domain.test(address.split("@")[1])', 'mail.test(address)'],
     ["[A-Za-z0-9._~-]{16,512}", "[A-Za-z0-9._~-]{15,512}"],
+    ['required("AI_GATEWAY_TOKEN", /^[A-Za-z0-9._~-]{16,512}$/)', 'required("AI_GATEWAY_TOKEN", /^[A-Za-z0-9._~-]{15,512}$/)'],
+    ['const aiGatewayToken = env.AI_GATEWAY_TOKEN', 'const aiGatewayToken = stage === "dev" && env.AI_GATEWAY_TOKEN'],
     ['"TAKA_GITHUB_CLIENT_SECRET", /^\\S{16,512}', '"TAKA_GITHUB_CLIENT_SECRET", /^\\S{15,512}'],
     ["authentication: true", "authentication: false"],
     ["byokOnly: true", "byokOnly: false"],

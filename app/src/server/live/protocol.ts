@@ -1,0 +1,269 @@
+// Pure Gemini Live API (BidiGenerateContent WebSocket) message builders and parsers.
+// Keep free of SDK, ORM, or runtime globals so it can be shared and tested cleanly.
+import { isTokenCount } from "../ai-usage.ts";
+
+export const LIVE_INPUT_SAMPLE_RATE = 16_000;
+export const LIVE_OUTPUT_SAMPLE_RATE = 24_000;
+export const LIVE_MAX_MESSAGE_BYTES = 524_288;
+
+const modelPattern = /^gemini-[a-z0-9.-]{1,70}$/;
+const voiceNamePattern = /^[A-Za-z][A-Za-z0-9_-]{1,63}$/;
+const base64Pattern = /^[A-Za-z0-9+/=]+$/;
+
+export type LiveModality = "AUDIO" | "TEXT";
+
+export type LiveToolDeclaration = Readonly<{
+  name: string;
+  description?: string;
+  parametersJsonSchema?: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
+}>;
+
+export type LiveSetupOptions = Readonly<{
+  model: string;
+  modalities: readonly LiveModality[];
+  voiceName?: string;
+  systemInstruction?: string;
+  tools?: readonly LiveToolDeclaration[];
+  transcribeInput?: boolean;
+  transcribeOutput?: boolean;
+}>;
+
+export function isValidLiveVoiceName(value: unknown): value is string {
+  return typeof value === "string" && voiceNamePattern.test(value);
+}
+
+export function buildLiveSetupMessage(options: LiveSetupOptions) {
+  if (!modelPattern.test(options.model)) {
+    throw new Error("Invalid Gemini Live model name");
+  }
+  if (!options.modalities.length || options.modalities.some((m) => m !== "AUDIO" && m !== "TEXT")) {
+    throw new Error("Invalid Gemini Live response modalities");
+  }
+  if (options.voiceName !== undefined && !isValidLiveVoiceName(options.voiceName)) {
+    throw new Error("Invalid Gemini Live voice name");
+  }
+  const generationConfig: Record<string, unknown> = {
+    responseModalities: [...options.modalities],
+  };
+  if (options.voiceName && options.modalities.includes("AUDIO")) {
+    generationConfig.speechConfig = {
+      voiceConfig: {
+        prebuiltVoiceConfig: {
+          voiceName: options.voiceName,
+        },
+      },
+    };
+  }
+  const setup: Record<string, unknown> = {
+    model: `models/${options.model}`,
+    generationConfig,
+  };
+  if (options.systemInstruction) {
+    setup.systemInstruction = {
+      parts: [{ text: options.systemInstruction }],
+    };
+  }
+  if (options.tools?.length) {
+    setup.tools = [{ functionDeclarations: options.tools }];
+  }
+  if (options.transcribeInput) {
+    setup.inputAudioTranscription = {};
+  }
+  if (options.transcribeOutput) {
+    setup.outputAudioTranscription = {};
+  }
+  return { setup };
+}
+
+export function buildLiveAudioChunk(pcmBase64: string, sampleRate = LIVE_INPUT_SAMPLE_RATE) {
+  if (sampleRate !== LIVE_INPUT_SAMPLE_RATE) {
+    throw new Error("Gemini Live audio input must use 16kHz PCM");
+  }
+  if (!pcmBase64 || pcmBase64.length > 200_000 || !base64Pattern.test(pcmBase64)) {
+    throw new Error("Invalid PCM base64 audio payload");
+  }
+  return {
+    realtimeInput: {
+      mediaChunks: [
+        {
+          mimeType: `audio/pcm;rate=${sampleRate}`,
+          data: pcmBase64,
+        },
+      ],
+    },
+  };
+}
+
+export function buildLiveClientText(text: string, turnComplete = true) {
+  const clean = text.trim();
+  if (!clean || clean.length > 4000 || clean.includes("\0")) {
+    throw new Error("Invalid live text message");
+  }
+  return {
+    clientContent: {
+      turns: [{ role: "user", parts: [{ text: clean }] }],
+      turnComplete,
+    },
+  };
+}
+
+export function buildLiveToolResponse(
+  responses: readonly { id?: string; name: string; response: unknown }[],
+) {
+  if (!responses.length) throw new Error("Empty tool response list");
+  return {
+    toolResponse: {
+      functionResponses: responses.map(({ id, name, response }) => ({
+        ...(id ? { id } : {}),
+        name,
+        response,
+      })),
+    },
+  };
+}
+
+export type LiveAudioPart = Readonly<{ data: string; mimeType: string }>;
+export type LiveFunctionCall = Readonly<{ id?: string; name: string; args: unknown }>;
+
+export type ParsedLiveServerMessage =
+  | { kind: "setupComplete" }
+  | {
+      kind: "serverContent";
+      audioChunks: LiveAudioPart[];
+      text: string;
+      inputTranscript?: string;
+      outputTranscript?: string;
+      turnComplete: boolean;
+      interrupted: boolean;
+    }
+  | { kind: "toolCall"; calls: LiveFunctionCall[] }
+  | { kind: "toolCallCancellation"; ids: string[] }
+  | { kind: "goAway"; timeLeft?: string }
+  | { kind: "usage"; input: number; output: number }
+  | { kind: "unknown" };
+
+function decodeTextFrame(raw: string | ArrayBuffer | Uint8Array): string | undefined {
+  if (typeof raw === "string") {
+    return Buffer.byteLength(raw, "utf8") <= LIVE_MAX_MESSAGE_BYTES ? raw : undefined;
+  }
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+  if (bytes.byteLength > LIVE_MAX_MESSAGE_BYTES) return undefined;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseLiveServerMessage(
+  raw: string | ArrayBuffer | Uint8Array,
+): ParsedLiveServerMessage | undefined {
+  const decoded = decodeTextFrame(raw);
+  if (!decoded) return undefined;
+  let msg: unknown;
+  try {
+    msg = JSON.parse(decoded);
+  } catch {
+    return undefined;
+  }
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return undefined;
+  const record = msg as Record<string, unknown>;
+
+  if (record.setupComplete !== undefined) {
+    return { kind: "setupComplete" };
+  }
+
+  if (record.goAway && typeof record.goAway === "object") {
+    const timeLeft = (record.goAway as { timeLeft?: unknown }).timeLeft;
+    return { kind: "goAway", ...(typeof timeLeft === "string" ? { timeLeft } : {}) };
+  }
+
+  if (record.toolCallCancellation && typeof record.toolCallCancellation === "object") {
+    const ids = (record.toolCallCancellation as { ids?: unknown }).ids;
+    return {
+      kind: "toolCallCancellation",
+      ids: Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
+    };
+  }
+
+  if (record.toolCall && typeof record.toolCall === "object") {
+    const rawCalls = (record.toolCall as { functionCalls?: unknown }).functionCalls;
+    if (!Array.isArray(rawCalls)) return { kind: "unknown" };
+    const calls: LiveFunctionCall[] = [];
+    for (const item of rawCalls) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as { id?: unknown; name?: unknown; args?: unknown };
+      if (typeof entry.name !== "string" || !entry.name) continue;
+      calls.push({
+        ...(typeof entry.id === "string" ? { id: entry.id } : {}),
+        name: entry.name,
+        args: entry.args ?? {},
+      });
+    }
+    return calls.length ? { kind: "toolCall", calls } : { kind: "unknown" };
+  }
+
+  if (record.serverContent && typeof record.serverContent === "object") {
+    const sc = record.serverContent as {
+      modelTurn?: { parts?: unknown[] };
+      inputTranscription?: { text?: unknown };
+      outputTranscription?: { text?: unknown };
+      turnComplete?: unknown;
+      interrupted?: unknown;
+    };
+    const audioChunks: LiveAudioPart[] = [];
+    const texts: string[] = [];
+    if (Array.isArray(sc.modelTurn?.parts)) {
+      for (const part of sc.modelTurn.parts) {
+        if (!part || typeof part !== "object") continue;
+        const p = part as {
+          thought?: unknown;
+          text?: unknown;
+          inlineData?: { mimeType?: unknown; data?: unknown };
+        };
+        if (p.thought) continue;
+        if (typeof p.text === "string" && p.text && !p.text.includes("\0")) {
+          texts.push(p.text);
+        }
+        if (
+          p.inlineData &&
+          typeof p.inlineData.mimeType === "string" &&
+          p.inlineData.mimeType.startsWith("audio/pcm") &&
+          typeof p.inlineData.data === "string" &&
+          p.inlineData.data.length > 0
+        ) {
+          audioChunks.push({ mimeType: p.inlineData.mimeType, data: p.inlineData.data });
+        }
+      }
+    }
+    const inputTranscript =
+      typeof sc.inputTranscription?.text === "string" && !sc.inputTranscription.text.includes("\0")
+        ? sc.inputTranscription.text
+        : undefined;
+    const outputTranscript =
+      typeof sc.outputTranscription?.text === "string" && !sc.outputTranscription.text.includes("\0")
+        ? sc.outputTranscription.text
+        : undefined;
+    return {
+      kind: "serverContent",
+      audioChunks,
+      text: texts.join(""),
+      ...(inputTranscript !== undefined ? { inputTranscript } : {}),
+      ...(outputTranscript !== undefined ? { outputTranscript } : {}),
+      turnComplete: sc.turnComplete === true,
+      interrupted: sc.interrupted === true,
+    };
+  }
+
+  if (record.usageMetadata && typeof record.usageMetadata === "object") {
+    const meta = record.usageMetadata as Record<string, unknown>;
+    const input = meta.promptTokenCount;
+    const output = meta.responseTokenCount ?? meta.candidatesTokenCount;
+    if (isTokenCount(input) && isTokenCount(output)) {
+      return { kind: "usage", input, output };
+    }
+  }
+
+  return { kind: "unknown" };
+}

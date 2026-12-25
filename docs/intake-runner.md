@@ -33,6 +33,12 @@ API は新規依頼に自動振り分けを許可していて、明示された 
 
 [Workers の AI バインディング](https://developers.cloudflare.com/ai-gateway/usage/universal/#workers-binding-example)から `AI.gateway(INTAKE_GATEWAY).run(...)` で Google AI Studio の `gemini-4-hydrogen` を呼ぶ。Google のキーはプロバイダー用の `x-goog-api-key` にだけ渡す。8秒で打ち切り、応答は16 KiB まで。
 
+### Gemini Live（Realtime WebSockets）の疎通を確認する
+
+1. 対象環境の AI Gateway（`taka-intake-dev` / `taka-intake-prd`）限定で **Individual AI Gateway Run** 権限のみを持つトークンを作成し、GitHub Environment Secret の `AI_GATEWAY_TOKEN`（任意）として登録する。未設定でも既存のテキスト相談や自動振り分けは影響を受けない。
+2. `GEMINI_API_KEY` と `AI_GATEWAY_TOKEN` の両方が揃っている場合のみ、Pulumi が Web Worker に `CLOUDFLARE_ACCOUNT_ID` と Secret の `AI_GATEWAY_TOKEN` を設定する。
+3. **CI and Cloudflare** で対象環境と `action=live-gateway-check` を手動実行すると、署名付き `POST /api/internal/live-gateway-check` が Worker 経由で AI Gateway の Realtime WebSockets（`/google`、`cf-aig-collect-log: false`・`cf-aig-collect-log-payload: false`）へ接続し、`gemini-live-1` の `setupComplete` と合成 1 メッセージの応答を確認する（成功 204、未設定 503、署名不正 401、失敗 502）。
+
 ## 運用上の注意
 
 処理は一度限りで、永続キューや自動再試行はない。アプリ側では dev・prd 両環境の `AI_LIMIT` バインディングにより、ハヤテに聞く・ざっくり依頼の Gemini 確認を合算してユーザー ID ごとに毎分10回までに制限する（超過時は「ハヤテに聞く」で `429` と `Retry-After: 60` を返し、自動振り分けは見送る。`AI_LIMIT` が欠落・障害時は両環境でフェイルクローズし、別ユーザーの枠には影響しない）。Gateway の制限はサービス全体の安全弁（dev・prd とも毎分120回）であり、月額の上限ではない。Cloudflare の Gateway の集計で呼び出し件数とエラーを、Google 側で利用量、割り当て、課金を監視する。共通キーを利用する場合、Google 側の利用量は両環境の合算になる。停止する場合は対象の `GEMINI_API_KEY` を外して再反映する。リポジトリ共通の鍵を使う場合は影響範囲を確認する。緊急時は Google 側で当該キーを無効にする。Gateway は削除保護を維持する。

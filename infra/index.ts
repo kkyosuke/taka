@@ -221,6 +221,12 @@ const live = deploy(
             { type: "ai", name: "AI" },
             { type: "plain_text", name: "INTAKE_GATEWAY", text: gateway.aiGatewayId },
             secret("GEMINI_API_KEY", cfg.geminiApiKey),
+            ...(cfg.aiGatewayToken
+              ? [
+                  { type: "plain_text", name: "CLOUDFLARE_ACCOUNT_ID", text: accountId },
+                  secret("AI_GATEWAY_TOKEN", cfg.aiGatewayToken),
+                ]
+              : []),
           ]
         : []),
       secret("BETTER_AUTH_SECRET", cfg.auth),

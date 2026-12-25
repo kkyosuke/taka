@@ -1,6 +1,7 @@
 import type { AttachmentBucket } from "@/server/attachments/storage";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { workerAdvisor, type IntakeEnv } from "@/server/intake-runner/gemini-gateway";
+import { workerAdvisor } from "@/server/intake-runner/gemini-gateway";
+import type { LiveGatewayEnv } from "@/server/live/gateway";
 import { cloudflareMailer } from "@/server/cloudflare-mail";
 import type { D1Database, R2Bucket, SendEmail } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
@@ -10,7 +11,7 @@ import { authSettings } from "./auth-settings";
 import { parseSemverTag } from "../../scripts/deployment-release.mjs";
 
 declare global {
-  interface CloudflareEnv extends IntakeEnv {
+  interface CloudflareEnv extends LiveGatewayEnv {
     DB: D1Database;
     ATTACHMENTS: R2Bucket;
     EMAIL: SendEmail;

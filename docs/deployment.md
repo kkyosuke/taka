@@ -130,6 +130,7 @@ Stripe アカウントの作成・本人確認・銀行口座登録などの初�
 | Secrets | `TAKA_USER_WHITELISTS` | `dev` のみ。公開ページの Cloudflare Access で許可するメールアドレスをカンマ区切りで指定 |
 | Secrets | `TAKA_ADMIN_EMAILS` | 初回管理者用。任意。登録後に空にし再反映する。[権限の設定](admin.md) |
 | Secrets | `TAKA_VAPID_JWK` | 任意。未設定ならPulumiが環境別に自動生成し維持する。既存のP-256秘密鍵を引き継ぐ場合のみJWK全体を指定。[プッシュ通知の設定と確認](web-push.md) |
+| Secrets | `AI_GATEWAY_TOKEN` | 任意（Gemini Live Realtime WebSockets 有効化時）。対象環境の AI Gateway 限定で `Individual AI Gateway Run` 権限のみを付与したトークン。[疎通確認](intake-runner.md#gemini-live-realtime-websockets-の疎通を確認する) |
 
 Pulumi が Web Worker にだけ [`send_email` バインディング](https://developers.cloudflare.com/email-service/configuration/send-bindings/) を `EMAIL` という名前で設定する。送信元を `TAKA_EMAIL_FROM` の 1 件に制限し、確認コードと通知に共用する。メール送信用の API キーは不要。ローカルの Worker テストは Miniflare のメール保存先から確認コードと通知本文を取得する。外部には配信しない。
 
