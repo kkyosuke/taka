@@ -4,6 +4,11 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { findZoneId } from "./zone.ts";
+import {
+  aiGatewayRunPolicies,
+  aiGatewayRunTokenName,
+  findAiGatewayRunPermissionGroupId,
+} from "./ai-gateway-token.ts";
 import { deployment, rateLimitBindings } from "./config.ts";
 import { provisionStripe } from "./stripe.ts";
 import { pushKey } from "./vapid.ts";
@@ -46,6 +51,34 @@ export const stripePortalConfigurationId = billing?.portalConfigurationId;
 
 // Removing the key disables the binding without deleting the stack's gateway.
 const gateway = new cf.AiGateway("intake-gateway", cfg.gateway, { protect: true });
+
+// Auto-provision a least-privilege Account API Token ("AI Gateway Run" only)
+// when GEMINI_API_KEY is set and no manual AI_GATEWAY_TOKEN override is given.
+// Removing GEMINI_API_KEY revokes the managed token cleanly.
+const aiGatewayRunPermissionGroupId =
+  cfg.geminiApiKey && !cfg.aiGatewayToken
+    ? pulumi.output(
+        findAiGatewayRunPermissionGroupId(
+          accountId,
+          cf.getAccountApiTokenPermissionGroupsList,
+        ),
+      )
+    : undefined;
+const managedAiGatewayToken = aiGatewayRunPermissionGroupId
+  ? new cf.AccountToken(
+      "ai-gateway-live-token",
+      {
+        accountId,
+        name: aiGatewayRunTokenName(cfg.stage),
+        policies: aiGatewayRunPermissionGroupId.apply((id) =>
+          aiGatewayRunPolicies(accountId, id),
+        ),
+      },
+      { dependsOn: [gateway], additionalSecretOutputs: ["value"] },
+    )
+  : undefined;
+const liveGatewayToken: pulumi.Input<string> | undefined =
+  cfg.aiGatewayToken ?? managedAiGatewayToken?.value;
 
 // Protect unauthenticated public pages on dev before deploying a Worker without
 // the legacy IP allowlist, leaving app/auth/MCP/PWA paths directly usable.
@@ -221,10 +254,10 @@ const live = deploy(
             { type: "ai", name: "AI" },
             { type: "plain_text", name: "INTAKE_GATEWAY", text: gateway.aiGatewayId },
             secret("GEMINI_API_KEY", cfg.geminiApiKey),
-            ...(cfg.aiGatewayToken
+            ...(liveGatewayToken
               ? [
                   { type: "plain_text", name: "CLOUDFLARE_ACCOUNT_ID", text: accountId },
-                  secret("AI_GATEWAY_TOKEN", cfg.aiGatewayToken),
+                  secret("AI_GATEWAY_TOKEN", liveGatewayToken),
                 ]
               : []),
           ]

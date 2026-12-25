@@ -35,8 +35,8 @@ API は新規依頼に自動振り分けを許可していて、明示された 
 
 ### Gemini Live（Realtime WebSockets）の疎通を確認する
 
-1. 対象環境の AI Gateway（`taka-intake-dev` / `taka-intake-prd`）限定で **Individual AI Gateway Run** 権限のみを持つトークンを作成し、GitHub Environment Secret の `AI_GATEWAY_TOKEN`（任意）として登録する。未設定でも既存のテキスト相談や自動振り分けは影響を受けない。
-2. `GEMINI_API_KEY` と `AI_GATEWAY_TOKEN` の両方が揃っている場合のみ、Pulumi が Web Worker に `CLOUDFLARE_ACCOUNT_ID` と Secret の `AI_GATEWAY_TOKEN` を設定する。
+1. 対象環境の `CLOUDFLARE_API_TOKEN` に **Account API Tokens → Edit** を付与しておくと、`GEMINI_API_KEY` 設定時に Pulumi が `AI Gateway Run` 権限のみの Account API Token（`taka-ai-gateway-run-dev` / `taka-ai-gateway-run-prd`）を自動作成し、値を暗号化して Web Worker の `AI_GATEWAY_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` に自動注入する（`GEMINI_API_KEY` を外すと管理トークンも自動失効する）。
+2. 手動発行した個別ゲートウェイ限定トークン（`Individual AI Gateway Run`）等を使いたい場合のみ、GitHub Environment Secret の `AI_GATEWAY_TOKEN` を設定すると Pulumi 自動発行を上書きできる。
 3. **CI and Cloudflare** で対象環境と `action=live-gateway-check` を手動実行すると、署名付き `POST /api/internal/live-gateway-check` が Worker 経由で AI Gateway の Realtime WebSockets（`/google`、`cf-aig-collect-log: false`・`cf-aig-collect-log-payload: false`）へ接続し、`gemini-live-1` の `setupComplete` と合成 1 メッセージの応答を確認する（成功 204、未設定 503、署名不正 401、失敗 502）。
 
 ## 運用上の注意

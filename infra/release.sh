@@ -32,7 +32,7 @@ log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 apply() {
   local stage=$1 markers
-  local resources='AiGateway|R2Bucket|D1Database|WorkerVersion|WorkersDeployment|WorkersCustomDomain|WorkersCronTrigger|Product|Price|WebhookEndpoint|PortalConfiguration|ZeroTrustAccessApplication|ZeroTrustAccessPolicy'
+  local resources='AiGateway|AccountToken|R2Bucket|D1Database|WorkerVersion|WorkersDeployment|WorkersCustomDomain|WorkersCronTrigger|Product|Price|WebhookEndpoint|PortalConfiguration|ZeroTrustAccessApplication|ZeroTrustAccessPolicy'
   local http='400 Bad Request|401 Unauthorized|403 Forbidden|404 Not Found|409 Conflict|413 Request Entity Too Large|429 Too Many Requests'
   local errors='Authentication error|already exists|not enabled|exceeded|not authorized|permission denied|invalid binding|timed out|not found'
   shift
@@ -44,6 +44,9 @@ apply() {
     fi
     if [[ $markers == *AiGateway* && $markers == *403* ]]; then
       fail "Check account AI Gateway Edit permission. $markers"
+    fi
+    if [[ $markers == *AccountToken* && $markers == *403* ]]; then
+      fail "Check account Account API Tokens Edit permission. $markers"
     fi
     if [[ $markers == *ZeroTrustAccess* && $markers == *403* ]]; then
       fail "Check account Access: Apps and Policies Edit permission. $markers"

@@ -741,6 +741,7 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - リアルタイム双方向音声会話のモデル正本は `gemini-live-1` とし、サーバー側（Cloudflare Worker）からのみ Cloudflare AI Gateway の Realtime WebSockets API（`https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/google` の WebSocket Upgrade）へ接続する。API キー・ゲートウェイトークンは URL クエリに含めずヘッダー（`cf-aig-authorization`・`x-goog-api-key`）で送信し、ブラウザへ露出しない。
 - AI Gateway でのログ収集・本文保存は無効（`cf-aig-collect-log: false`・`cf-aig-collect-log-payload: false`）を強制する。`dev`・`prd` 以外のステージや、`INTAKE_GATEWAY`・`CLOUDFLARE_ACCOUNT_ID`・`AI_GATEWAY_TOKEN`・`GEMINI_API_KEY` のいずれかが欠落・不正な場合はフェイルクローズ（未設定扱い）とし、既存のテキスト相談・自動振り分けには影響しない。
 - `POST /api/internal/live-gateway-check` は環境・送信先・60 秒以内の時刻に限定した HMAC-SHA256 署名（`TAKA_CRON_SECRET`）でのみ実行でき、合成 1 メッセージで `setupComplete` と応答受信を検証して `204`（未設定 `503`、署名不正 `401`、不正経路/メソッド `404`、疎通失敗 `502`）を返す。GitHub Actions の `workflow_dispatch`（`action=live-gateway-check`）から実運用環境で安全に疎通確認できる。
+- インフラ構成（`infra/`）では `GEMINI_API_KEY` が設定され手動の `AI_GATEWAY_TOKEN` 上書きが未指定の場合、Pulumi が対象アカウントの権限グループ一覧からアカウントスコープ（`com.cloudflare.api.account`）の `AI Gateway Run` を厳密一致 1 件のみで解決し（0 件・複数件・選択不可・不正 ID は停止）、最小権限の Account API Token（`taka-ai-gateway-run-<stage>`）を自動発行して暗号化シークレットとして Web Worker の `AI_GATEWAY_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` に注入する。`GEMINI_API_KEY` の削除または手動上書き時は管理トークンをクリーンに回収する。
 
 ### 地下鉄・トンネルでも止まらない「オフライン送信キュー（Outbox）」
 
