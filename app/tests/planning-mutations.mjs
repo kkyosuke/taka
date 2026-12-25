@@ -95,6 +95,7 @@ const files = {
   assetsScript: "scripts/assets.mjs",
   launchImagesScript: "scripts/launch-images.mjs",
   mockupApp: "../docs/mockups/app.js",
+  mockupSettings: "../docs/mockups/settings.js",
   instructionLearning: "src/server/tasks/instruction-learning.ts",
   tokushohoShared: "src/shared/tokushoho.ts",
   tokushohoPage: "src/app/tokushoho/page.tsx",
@@ -262,6 +263,8 @@ const cases = [
   ["instructions", "if (!row || (!row.board && !row.project)) return undefined;", "if (!row) return undefined;", "instructions"],
   ["instructions", "projectId === undefined && target?.taskId && isProjectSupportedHook(hook)", "false", "instructions"],
   ["instructions", 'if (project_id && hook === "on_claim")', 'if (project_id)', "instructions"],
+  ["mockupSettings", '<label>詳細<textarea name="instructions"', '<label>作業・レビューのルール<textarea name="instructions"', "instructions"],
+  ["mockupSettings", '<small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>', '<small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>', "instructions"],
   ["githubReviews", 'pr.state !== "OPEN"', 'false', "github-reviews"],
   ["githubReviews", 'r.requestedReviewer?.databaseId === account', 'true', "github-reviews"],
   ["githubReviews", 'title !== item.title', 'false', "github-reviews"],
@@ -818,7 +821,7 @@ function createWorkspace() {
     "public/recordings",
   ])
     cpSync(path, join(dir, path), { recursive: true });
-  for (const external of [files.graph, files.siteHtml, files.mockupApp, "../assets/brand/ogp.png"])
+  for (const external of [files.graph, files.siteHtml, files.mockupApp, files.mockupSettings, "../assets/brand/ogp.png"])
     cpSync(external, join(dir, external));
   symlinkSync(
     resolve("../node_modules"),

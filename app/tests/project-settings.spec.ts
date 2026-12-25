@@ -180,3 +180,76 @@ test("狭い画面で色をキーボードで選択し、作成・編集後の�
     edit.getByLabel("その他の色"),
   ).toHaveValue("#123abc");
 });
+
+test("プロジェクト追加・編集モーダルは「詳細」と担当AI共有の注記を表示し、保存内容が引き継がれる", async ({
+  page,
+}) => {
+  await loginByAPI(page.request, "project-details-label@example.test");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto("/app#projects");
+
+  await page.getByRole("button", { name: "プロジェクトを追加" }).click();
+  const create = page.getByRole("dialog", { name: "プロジェクトを追加" });
+  const createDetails = create.getByRole("textbox", { name: "詳細", exact: true });
+  await expect(createDetails).toBeVisible();
+  await expect(create).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
+  await expect(create).not.toContainText("作業・レビューのルール");
+  await expect(create).not.toContainText("ルールは担当AIに共有されます");
+
+  await create.getByRole("textbox", { name: "プロジェクト名" }).fill("デモ案件");
+  await createDetails.fill("公開前にスクリーンショットを確認する。");
+  await create.getByRole("button", { name: "追加", exact: true }).click();
+  await expect(create).toBeHidden();
+
+  await page.reload();
+  await page.getByRole("button", { name: /デモ案件/ }).click();
+  const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
+  const editDetails = edit.getByRole("textbox", { name: "詳細", exact: true });
+  await expect(editDetails).toHaveValue("公開前にスクリーンショットを確認する。");
+  await expect(edit).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
+  await expect(edit).not.toContainText("作業・レビューのルール");
+  await expect(edit).not.toContainText("ルールは担当AIに共有されます");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-desktop-1280.png` });
+  }
+
+  await editDetails.fill("リリース前にスマホとPCの両方で確認する。");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(edit).toBeHidden();
+
+  // Verify saved 詳細 syncs with project on_claim instructions API.
+  const board = await (await page.request.get("/api/tasks/board")).json();
+  const demoProject = board.projects.find((p: { name: string }) => p.name === "デモ案件");
+  expect(demoProject).toBeTruthy();
+  const instructions = await (
+    await page.request.get(`/api/tasks/instructions?project_id=${encodeURIComponent(demoProject.id)}&hook=on_claim`)
+  ).json();
+  expect(instructions.instructions).toBe("リリース前にスマホとPCの両方で確認する。");
+
+  // Mobile dark & light checks matching real usage.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", sky: "off" }));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /デモ案件/ }).click();
+  await expect(edit).toBeVisible();
+  await expect(edit.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
+    "リリース前にスマホとPCの両方で確認する。",
+  );
+  await expect(edit).toContainText("詳細は担当AIに共有されます。秘密情報は入力しないでください。");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-mobile-dark-390.png` });
+  }
+  await edit.getByRole("button", { name: "閉じる" }).click();
+
+  await page.evaluate(() => {
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light", sky: "off" }));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /デモ案件/ }).click();
+  await expect(edit).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-mobile-light-390.png` });
+  }
+});

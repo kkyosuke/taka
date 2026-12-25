@@ -1,5 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { migrateDomain } from "../../scripts/domain.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
@@ -310,4 +311,12 @@ test("一括更新は指定した変更だけを共通の1版で履歴化し、�
   assert.equal(pick.version,3);
   assert.equal((await getInstructions(db,ai,{hook:"on_intake"})).instructions,pick.instructions);
   assert.equal((await updateInstructions(db,ai,{version:3,instructions:"互換"})).version,4);
+});
+
+test("プロジェクト追加・編集モーダルは項目名を「詳細」とし注記を詳細向けに統一する", () => {
+  const source = readFileSync("../docs/mockups/settings.js", "utf8");
+  assert.match(source, /<label>詳細<textarea name="instructions"/);
+  assert.match(source, /<small>詳細は担当AIに共有されます。秘密情報は入力しないでください。<\/small>/);
+  assert.doesNotMatch(source, /作業・レビューのルール/);
+  assert.doesNotMatch(source, /ルールは担当AIに共有されます/);
 });

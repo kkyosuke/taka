@@ -712,8 +712,8 @@ const preferences = (() => {
       ${defaults?.icon ? '<label><input type="checkbox" name="removeIcon">アイコンを削除</label>' : ""}
       <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
       ${agents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
-      <label>作業・レビューのルール<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
-      <small>ルールは担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
+      <label>詳細<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
+      <small>詳細は担当AIに共有されます。秘密情報は入力しないでください。</small>` : "") : "";
     const reviewFirst = phone.matches || matchMedia("(pointer: coarse)").matches;
     modal(
       title,
