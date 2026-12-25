@@ -323,7 +323,11 @@ function mountInstructions(host, projects) {
     summaryScope = undefined;
     hookGroups.replaceChildren();
     listNote.textContent = "";
-    listProgress.textContent = "指示を読み込んでいます";
+    if (window.takaLoading) {
+      listProgress.innerHTML = window.takaLoading.instructionList("指示を読み込んでいます");
+    } else {
+      listProgress.textContent = "指示を読み込んでいます";
+    }
     refresh();
     const learningDone = initial ? loadLearningSetting() : Promise.resolve();
     try {
@@ -344,7 +348,7 @@ function mountInstructions(host, projects) {
       listNote.textContent = "指示を取得できませんでした。";
     } finally {
       if (ticket === readSeq) {
-        listProgress.textContent = "";
+        listProgress.replaceChildren();
         busy = false;
         refresh();
       }

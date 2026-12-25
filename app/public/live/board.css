@@ -263,7 +263,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
   margin-top: 6px;
 }
 /* Only the pending detail uses this space. Never delay a ready response. */
-#w02 .detail-loading {
+#w02 .detail-loading:not(.taka-sk-host) {
   display:grid; justify-items:center; gap:18px; padding-block:clamp(24px,12dvh,128px);
   font-size:14px; font-weight:600; letter-spacing:.04em; color:var(--bright,var(--ink));
 }
@@ -280,7 +280,7 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 .loading-flight [data-companion-image=profile] { opacity:0; }
 @media (prefers-reduced-motion:no-preference) {
-  #w02 .detail-loading { animation:detail-appear .18s .12s backwards ease-out; }
+  #w02 .detail-loading:not(.taka-sk-host) { animation:detail-appear .18s .12s backwards ease-out; }
   .loading-flight::before {
     content:""; position:absolute; inset:0;
     background:radial-gradient(circle at 29% 33%,#ffd154 2.2%,transparent 2.8%),
@@ -513,7 +513,8 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 
 #page-schedules:not([data-plan-detail]) .plan-back,
-#page-schedules[data-plan-detail] > :is(#overview, #day-timeline, #active),
+#page-schedules[data-plan-detail] > :is(#overview, #active),
+#page-schedules[data-plan-detail] #day-timeline,
 #page-schedules[data-plan-detail] > .title :is(time, #new-plan) {
   display: none;
 }

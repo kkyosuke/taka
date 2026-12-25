@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { appPath } from "@/shared/routes";
+import { BusyButton } from "@/ui/loading-ui";
 
 export default function AcceptInviteForm({
   token,
@@ -44,14 +45,15 @@ export default function AcceptInviteForm({
         </p>
       )}
       <div className="actions">
-        <button
+        <BusyButton
           type="button"
           className="primary"
-          disabled={busy}
+          busy={busy}
+          busyLabel="参加しています…"
           onClick={accept}
         >
-          {busy ? "参加しています…" : `「${projectName}」に参加する`}
-        </button>
+          {`「${projectName}」に参加する`}
+        </BusyButton>
         <a className="button-link" href={appPath}>
           ボードへ戻る
         </a>

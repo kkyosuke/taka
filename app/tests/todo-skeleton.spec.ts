@@ -50,7 +50,11 @@ for (const mobile of [true, false]) {
         await expect(page.getByText("返信待ちはありません")).toBeHidden();
         await expect(cards.locator("button, textarea, input, a, [tabindex]")).toHaveCount(0);
         if (!mobile) {
-          await expect(skeleton.first().locator(".todo-skeleton-title")).toHaveCSS("animation-name", "todo-skeleton-breathe");
+          expect(
+            await skeleton.first().locator(".todo-skeleton-title").evaluate((el) =>
+              getComputedStyle(el, "::after").animationName,
+            ),
+          ).toBe("taka-skeleton-shimmer");
           const titles = skeleton.locator(".todo-skeleton-title");
           expect((await position(titles.first())).y).toBe((await position(titles.last())).y);
         }

@@ -814,10 +814,14 @@ function hayateContextDraft({ dialog, form, field, getBoardId, getProjectId, get
     listEl.replaceChildren();
     const { loading, entries } = candidatesFor(activeTab, searchInput.value);
     if (loading) {
-      const p = document.createElement("p");
-      p.className = "hayate-ctx-picker-empty";
-      p.textContent = "ボードを読み込んでいます…";
-      listEl.append(p);
+      if (window.takaLoading) {
+        listEl.innerHTML = window.takaLoading.pickerList("ボードを読み込んでいます…", 3);
+      } else {
+        const p = document.createElement("p");
+        p.className = "hayate-ctx-picker-empty";
+        p.textContent = "ボードを読み込んでいます…";
+        listEl.append(p);
+      }
       return;
     }
     if (!entries.length) {

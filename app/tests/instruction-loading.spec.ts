@@ -52,6 +52,7 @@ test("適用先の取得中は前の指示を残さず再取得できる（320 /
       await expect(scope).toBeDisabled();
       await expect(overviewConsult).toBeDisabled();
       await expect(rules.locator("[data-list-progress]")).toHaveText("指示を読み込んでいます", { timeout: 3000 });
+      await expect(rules.locator("[data-list-progress] .taka-sk-inst-row")).toHaveCount(6);
     } finally {
       releaseSummary();
     }
@@ -119,7 +120,7 @@ test("適用先の取得中は前の指示を残さず再取得できる（320 /
       const status = rules.locator(".rules-editor [role=status]");
       await expect(status).toHaveText("指示を読み込んでいます", { timeout: 3000 });
       await expect(status).toBeInViewport();
-      expect(await status.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(width === 320 ? "none" : "rules-spin");
+      expect(await status.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe(width === 320 ? "none" : "taka-inline-spin");
       expect(await pos()).toEqual(before);
       if (width === 390) {
         await page.setViewportSize({ width, height: 520 });

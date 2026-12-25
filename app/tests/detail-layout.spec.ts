@@ -177,8 +177,8 @@ test("題名だけの依頼は繰り返さず、同じ内容がリンクの場�
   }
 });
 
-test("一覧から詳細を開くとハヤテが履歴を待ち、通信後は題名の位置が変わらない", async ({ page }) => {
-  const { api } = await setup(page, "detail-loading-bird");
+test("一覧から詳細を開くと統一スケルトンで履歴を待ち、通信後は題名の位置が変わらない", async ({ page }) => {
+  const { api } = await setup(page, "detail-loading-skeleton");
   const title = "新しい会場の案内を準備";
   const { id } = await api("", { title }, 201);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -196,42 +196,20 @@ test("一覧から詳細を開くとハヤテが履歴を待ち、通信後は�
   let before;
   try {
     await page.locator("#list .task-list-detail").filter({ hasText: title }).first().click();
-    await expect(loader).toHaveAttribute("role", "status", {timeout:2500});
-    const bird = loader.locator(".flight-bird");
-    await expect(bird).toHaveCSS("animation-name","flight-lap",{timeout:2000});
-    await expect(bird.locator("[data-companion-image=profile]")).toHaveAttribute("src","/brand/hayate-profile.svg");
-    const poses = await bird.evaluate(el => {
-      const circle = el.parentElement!.getBoundingClientRect();
-      const animations = el.parentElement!.getAnimations({subtree:true});
-      for (const a of animations) a.pause();
-      return Array.from({length:8}, (_,i) => {
-        for (const a of animations) a.currentTime = Number(a.effect!.getComputedTiming().duration) * i / 8;
-        const rect = el.getBoundingClientRect();
-        const dx = rect.left + rect.width/2 - circle.left - circle.width/2;
-        const dy = rect.top + rect.height/2 - circle.top - circle.height/2;
-        const profile = getComputedStyle(el.querySelector("[data-companion-image=profile]")!);
-        const front = getComputedStyle(el.querySelector("[data-companion-image=front]")!);
-        return { dx,dy,r:Math.hypot(dx,dy),facing:new DOMMatrixReadOnly(profile.transform).a,
-          visibility: [profile.opacity,front.opacity] };
-      });
-    });
-    expect(poses[0].r).toBeGreaterThan(30);
-    for (const pose of poses) expect(pose.r).toBeCloseTo(poses[0].r,1);
-    expect(poses.map(p => p.visibility)).toEqual(poses.map((_,i) =>
-      i === 2 || i === 6 ? ["0","1"] : ["1","0"]));
-    expect(poses[0].dy).toBeLessThan(-30);
-    expect(poses[0].facing).toBeGreaterThan(0);
-    expect(poses[2].dx).toBeGreaterThan(30);
-    expect(poses[4].dy).toBeGreaterThan(30);
-    expect(poses[4].facing).toBeLessThan(0);
-    expect(poses[6].dx).toBeLessThan(-30);
+    await expect(loader).toHaveAttribute("role", "status", { timeout: 2500 });
+    await expect(loader).toHaveAttribute("aria-busy", "true");
+    await expect(loader).toContainText("履歴を読み込んでいます");
+    await expect(loader.locator(".taka-sk-detail .w-info")).toBeVisible();
+    await expect(loader.locator(".taka-sk-detail .w-feed")).toBeVisible();
+    await expect(loader.locator("button, a, input, textarea, [tabindex]")).toHaveCount(0);
+    const bar = loader.locator(".taka-sk").first();
+    expect(await bar.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("taka-skeleton-shimmer");
     await expect(heading).toHaveText(title);
     await expect(page.locator("#w02 .w-return")).toBeEnabled();
     before = await heading.boundingBox();
-    await expect(loader).toHaveCSS("opacity", "1");
-    await capture(page,"detail-loading-390","allow");
+    await capture(page, "detail-loading-390", "allow");
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(bird).toHaveCSS("animation-name","none");
+    expect(await bar.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
   } finally { release(); }
   await expect(page.locator("#w02 .w-summary")).toBeVisible();
   await expect(loader).toHaveCount(0);

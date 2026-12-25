@@ -60,7 +60,8 @@ html:has(body[data-authenticated]) {
 }
 
 /* Echo the reply card's cool frame and warm question panel without implying
-   that any controls can be used before the board data is available. */
+   that any controls can be used before the board data is available.
+   Visual shimmer is inherited from .taka-sk in loading-ui.css. */
 .todo-loading {
   grid-column: 1 / -1;
   display: grid;
@@ -68,15 +69,14 @@ html:has(body[data-authenticated]) {
   gap: 18px;
 }
 .todo-skeleton {
-  --todo-skeleton-ink: #e4edf9;
   display: flex;
   flex-direction: column;
   gap: 13px;
   min-block-size: 245px;
   padding: 16px 22px 20px;
-  border: 1px solid #d8e3f3;
+  border: 1px solid var(--taka-sk-edge, #d8e3f3);
   border-radius: 18px;
-  background: linear-gradient(135deg, #fff 66%, #f5f9ff);
+  background: linear-gradient(135deg, var(--taka-sk-surface, #fff) 66%, var(--taka-sk-surface-soft, #f5f9ff));
   box-shadow: 0 3px 12px #1539720a;
 }
 .todo-skeleton-top,
@@ -88,11 +88,6 @@ html:has(body[data-authenticated]) {
 }
 .todo-skeleton-top {
   justify-content: space-between;
-}
-.todo-skeleton-fill {
-  display: block;
-  border-radius: 999px;
-  background: var(--todo-skeleton-ink);
 }
 .todo-skeleton-ticket {
   inline-size: min(25%, 72px);
@@ -117,13 +112,11 @@ html:has(body[data-authenticated]) {
 .todo-skeleton-title {
   inline-size: 72%;
   block-size: 17px;
-  background: #d8e5fb;
 }
 .todo-skeleton-avatar {
   inline-size: 28px;
   block-size: 28px;
   border-radius: 9px;
-  background: #d4e2fa;
 }
 .todo-skeleton-name {
   inline-size: 31%;
@@ -140,7 +133,6 @@ html:has(body[data-authenticated]) {
 .todo-skeleton-message .todo-skeleton-fill {
   inline-size: 87%;
   block-size: 9px;
-  background: #f1dfad;
 }
 .todo-skeleton-message .todo-skeleton-fill:last-child {
   inline-size: 55%;
@@ -166,20 +158,18 @@ html:has(body[data-authenticated]) {
 }
 .todo-skeleton-actions .todo-skeleton-fill:last-child {
   inline-size: 78px;
-  background: #d4e2fa;
+}
+#page-todo > #work-inbox:not([hidden]),
+#page-todo > #todo-notices:not([hidden]) {
+  margin-block: 14px 0;
+}
+#page-todo:has(#cards:empty) > #work-inbox:not([hidden]),
+#page-todo:has(#cards > .todo-empty-card) > #work-inbox:not([hidden]) {
+  margin-block-start: 0;
 }
 @media (min-width: 801px) {
   .todo-skeleton-top {
     min-block-size: 20px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .todo-skeleton-fill {
-    animation: todo-skeleton-breathe 1.65s ease-in-out infinite alternate;
-  }
-  @keyframes todo-skeleton-breathe {
-    from { opacity: 0.72; }
-    to { opacity: 1; }
   }
 }
 #todo-compact-status {

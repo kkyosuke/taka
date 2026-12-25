@@ -92,12 +92,12 @@ async function openTask(row, origin) {
     `<div class="w-titlebar"><h1 id="w-title" tabindex="-1">${title}</h1></div>`;
   dialog.dataset.task = row.id;
   if (!same) {
+    const detailLoading = window.takaLoading
+      ? window.takaLoading.detail("履歴を読み込んでいます")
+      : `<div class="detail-loading" role="status">${loadingFlight()}履歴を読み込んでいます</div>`;
     dialog.innerHTML = `<div class="w-max w-inner">
       ${back}${titleBar(row.title)}
-      <div class="detail-loading" role="status">
-        ${loadingFlight()}
-        履歴を読み込んでいます
-      </div></div>`;
+      ${detailLoading}</div>`;
     dialog.hidden = false;
     scrollTo(0, 0);
   }

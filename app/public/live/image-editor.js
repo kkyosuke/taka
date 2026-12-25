@@ -183,7 +183,7 @@ const imageEditor = (() => {
         <div><strong></strong><small></small></div>
         ${apply ? `<button type="button" data-apply disabled>${icon("M4 12l5 5L20 6")}反映</button>` : ""}
       </div>
-      <div class="image-stage"><span role="status">読み込み中…</span><canvas hidden></canvas></div>
+      <div class="image-stage">${window.takaLoading ? window.takaLoading.dialogBody("読み込み中…", "image") : '<span role="status">読み込み中…</span>'}<canvas hidden></canvas></div>
       <div class="image-controls">
         <div class="image-info">
           <button type="button" data-zoom disabled aria-label="2倍に拡大">
@@ -230,6 +230,7 @@ const imageEditor = (() => {
     editor.showModal();
 
     function failed() {
+      status.removeAttribute("aria-busy");
       status.textContent = "画像を開けませんでした。閉じてからもう一度お試しください。";
     }
     if (typeof source === "string") {

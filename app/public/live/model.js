@@ -512,10 +512,19 @@ window.takaBoard = (() => {
       if (el.textContent !== todayText) el.textContent = todayText;
     });
   }
-  function initialPanel() {
-    return initialError
-      ? '<div class="empty board-load" role="alert">タスクを取得できませんでした。<button type="button" data-board-retry>再読み込み</button></div>'
-      : '<div class="empty board-load" role="status">タスクを読み込んでいます…</div>';
+  function initialPanel(kind = "list") {
+    if (initialError) {
+      return '<div class="empty board-load" role="alert">タスクを取得できませんでした。<button type="button" data-board-retry>再読み込み</button></div>';
+    }
+    const loader = window.takaLoading;
+    if (loader) {
+      if (kind === "board") return loader.taskBoard();
+      if (kind === "schedules") return loader.scheduleList();
+      if (kind === "dependencies") return loader.dependencyView();
+      if (kind === "create") return loader.createForm();
+      return loader.taskList();
+    }
+    return '<div class="empty board-load" role="status">タスクを読み込んでいます…</div>';
   }
   function showTodoLoading() {
     const state = data ? "ready" : initialError ? "error" : "loading";
@@ -620,13 +629,30 @@ window.takaBoard = (() => {
     badge.textContent = unread > 99 ? "99+" : unread;
     $("#mobile-notices-link").setAttribute("aria-label", unread ? `お知らせ 未確認 ${unread}件` : "お知らせ");
     const status = $("#notice-page-status");
-    status.hidden = !dedicated || !!unread;
-    const message = initialError ? "お知らせを取得できませんでした"
-      : data ? "新しいお知らせはありません" : "お知らせを読み込んでいます…";
-    if (status.textContent !== message) status.textContent = message;
+    const listHost = $("#notice-page-list");
+    const loadingNotices = dedicated && !data && !initialError;
+    let skeleton = listHost.querySelector("[data-notice-skeleton]");
+    if (loadingNotices) {
+      if (!skeleton) {
+        skeleton = document.createElement("div");
+        skeleton.dataset.noticeSkeleton = "";
+        skeleton.innerHTML = window.takaLoading
+          ? window.takaLoading.taskList("お知らせを読み込んでいます…", 3)
+          : '<div class="empty board-load" role="status">お知らせを読み込んでいます…</div>';
+        listHost.append(skeleton);
+      }
+      status.hidden = true;
+    } else {
+      skeleton?.remove();
+      status.hidden = !dedicated || !!unread;
+      const message = initialError
+        ? "お知らせを取得できませんでした"
+        : "新しいお知らせはありません";
+      if (status.textContent !== message) status.textContent = message;
+    }
   }
   function placeTodoNotices(panel) {
-    const anchor = phone.matches ? $("#deck-status") : $("#todo-notice-slot");
+    const anchor = $("#deck-status");
     if (panel.previousElementSibling === anchor) return;
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     anchor.after(panel);
@@ -753,10 +779,14 @@ window.takaBoard = (() => {
     progressEl.textContent = "";
     errorEl.hidden = true;
     errorEl.textContent = "";
-    const loading = document.createElement("p");
-    loading.className = "learning-dialog-loading";
-    loading.textContent = "内容を読み込んでいます…";
-    bodyEl.append(loading);
+    if (window.takaLoading) {
+      bodyEl.innerHTML = window.takaLoading.dialogBody("内容を読み込んでいます…", "learning");
+    } else {
+      const loading = document.createElement("p");
+      loading.className = "learning-dialog-loading";
+      loading.textContent = "内容を読み込んでいます…";
+      bodyEl.append(loading);
+    }
     dialog.onclose = () => {
       headCloseBtn.disabled = false;
       if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
@@ -1643,7 +1673,6 @@ window.takaBoard = (() => {
   function renderRuns() {
     const pending = !data;
     const today = plans.flatMap((p) => p.today);
-    scheduleTimeline(today);
     planControls(data);
     const count = (k) => today.filter((r) => r.k === k).length;
     $("#overview").innerHTML =
@@ -1662,7 +1691,8 @@ window.takaBoard = (() => {
       },
     );
     if (pending) {
-      $("#plans").innerHTML = initialPanel();
+      $("#plans").innerHTML = initialPanel("schedules");
+      scheduleTimeline([]);
       return;
     }
     const container = $("#plans");
@@ -1714,13 +1744,17 @@ window.takaBoard = (() => {
         .join("") ||
       `<div class="empty">${planId ? "この定期タスクは見つかりません。" : plans.length ? "該当する予定はありません。" : "定期予定はまだありません。"}</div>`;
     // Preserve focus, scroll and hydrated links on unrelated board updates.
-    if (markup === lastPlanMarkup) return;
+    if (markup === lastPlanMarkup) {
+      scheduleTimeline(today);
+      return;
+    }
     lastPlanMarkup = markup;
     const runsScroll = container.querySelector(".runs")?.scrollTop ?? 0;
     const brief = container.querySelector(".plan-brief");
     const samePlan = selected && brief?.closest("article").id === "plan-" + planId;
     const restoreFocus = samePlan && document.activeElement === brief.querySelector(":scope > summary");
     container.innerHTML = markup;
+    scheduleTimeline(today);
     const nextBrief = container.querySelector(".plan-brief");
     if (samePlan && nextBrief) {
       nextBrief.open = brief.open;
@@ -1944,7 +1978,7 @@ window.takaBoard = (() => {
       if (!host) return;
       const form = host.querySelector("form");
       if (!form && !data) {
-        const markup = initialPanel();
+        const markup = initialPanel("create");
         if (host.dataset.loading !== markup) {
           host.dataset.loading = markup;
           host.innerHTML = markup;
