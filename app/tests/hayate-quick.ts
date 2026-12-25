@@ -22,7 +22,7 @@ export async function openHayate(page: Page, viaOrb = true, name = "ハヤテ") 
       type: "touchStart",
       touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
     });
-    try { await expect(dialog).toBeVisible(); }
+    try { await dialog.waitFor({ state: "visible" }); }
     finally {
       await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await session.detach();

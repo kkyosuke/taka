@@ -13,6 +13,11 @@ function loadOrbVoiceHold() {
     ORB_VOICE_DRIFT_PX: number;
     shouldArmOrbVoiceHold: (holdPointer: unknown) => boolean;
     classifyOrbVoiceHoldMove: (dx: number, dy: number) => "charging" | "cancel";
+    canStartOrbVoiceHold: (
+      orbHoldAction: "live" | "ptt",
+      hasLive: boolean,
+      hasSpeechRecognition: boolean,
+    ) => boolean;
   };
 }
 
@@ -22,6 +27,7 @@ test("オーブ 2 段階長押し判定は主ポインタ条件・座標検証�
     ORB_VOICE_DRIFT_PX,
     shouldArmOrbVoiceHold,
     classifyOrbVoiceHoldMove,
+    canStartOrbVoiceHold,
   } = loadOrbVoiceHold();
 
   assert.equal(ORB_VOICE_HOLD_MS, 420);
@@ -69,4 +75,15 @@ test("オーブ 2 段階長押し判定は主ポインタ条件・座標検証�
   assert.equal(classifyOrbVoiceHoldMove(20, 20), "cancel"); // hypot = 28.284
   assert.equal(classifyOrbVoiceHoldMove(28.1, 0), "cancel");
   assert.equal(classifyOrbVoiceHoldMove(0, -29), "cancel");
+
+  // Stage-2 voice hold arms only when the resolved target mode is actually usable.
+  assert.equal(canStartOrbVoiceHold("live", true, false), true);
+  assert.equal(canStartOrbVoiceHold("live", false, true), false);
+  assert.equal(canStartOrbVoiceHold("ptt", false, true), true);
+  assert.equal(canStartOrbVoiceHold("ptt", true, false), false);
+  assert.equal(canStartOrbVoiceHold("ptt", false, false), false);
+
+  // Regression guard: if PTT fails mid-flight, form.inert must be restored until flight animations end.
+  const source = readFileSync("public/live/hayate.js", "utf8");
+  assert.match(source, /if \(wasInert && flight\.length && !returning\) form\.inert = true;/);
 });

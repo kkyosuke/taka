@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -233,6 +234,9 @@ const cases = [
   ["chat", 'if (holdPointer.pointerType === "mouse" && holdPointer.button !== 0) return false;', "if (false) return false;", "orb-voice-hold"],
   ["chat", "return Number.isFinite(holdPointer.x) && Number.isFinite(holdPointer.y);", "return true;", "orb-voice-hold"],
   ["chat", 'return Math.hypot(dx, dy) > ORB_VOICE_DRIFT_PX ? "cancel" : "charging";', 'return "charging";', "orb-voice-hold"],
+  ["chat", 'if (orbHoldAction === "live") return Boolean(hasLive);', "if (false) return Boolean(hasLive);", "orb-voice-hold"],
+  ["chat", "return Boolean(hasSpeechRecognition);", "return true;", "orb-voice-hold"],
+  ["chat", "if (wasInert && flight.length && !returning) form.inert = true;", "if (false) form.inert = true;", "orb-voice-hold"],
   ["undoBar", "return Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.round(raw)));", "return Math.round(raw);", "undo-bar"],
   ["undoBar", "if (active) commit(active.id);", "if (false) commit(active.id);", "undo-bar"],
   ["undoBar", "if (!entry || entry.settled) return false;\n      if (targetId != null && entry.id !== targetId) return false;\n      entry.settled = true;\n      clearTimer(entry);\n      active = null;\n      entry.onDismiss?.(\"undo\");", "if (!entry) return false;\n      if (targetId != null && entry.id !== targetId) return false;\n      entry.settled = true;\n      clearTimer(entry);\n      entry.onDismiss?.(\"undo\");", "undo-bar"],
@@ -1058,9 +1062,21 @@ function createWorkspace() {
     "public/demo.webp",
     "public/onboarding-demo.webp",
     "public/recordings",
+    ...readdirSync("public/live")
+      .filter((name) => name.endsWith(".svg"))
+      .map((name) => "public/live/" + name),
   ])
     cpSync(path, join(dir, path), { recursive: true });
-  for (const external of [files.graph, files.siteHtml, files.mockupApp, files.mockupSettings, "../assets/brand/ogp.png"])
+  for (const external of [
+    files.graph,
+    files.siteHtml,
+    files.mockupApp,
+    files.mockupSettings,
+    "../assets/brand/ogp.png",
+    ...readdirSync("../assets/brand")
+      .filter((name) => name.endsWith(".svg"))
+      .map((name) => "../assets/brand/" + name),
+  ])
     cpSync(external, join(dir, external));
   symlinkSync(
     resolve("../node_modules"),
