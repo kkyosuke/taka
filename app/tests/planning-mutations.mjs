@@ -118,8 +118,10 @@ const files = {
   undoBar: "public/live/undo-bar.js",
   voice: "public/live/voice.js",
   todoBinarySwipe: "public/live/todo-binary-swipe.js",
+  instructionsUi: "public/live/instructions.js",
 };
 const cases = [
+  ["instructionsUi", 'const learningPanel = find("[data-learning-panel]");', "", "instructions"],
   ["todoBinarySwipe", "if (ownerTodo || paused) return null;", "if (false) return null;", "todo-binary-swipe"],
   ["todoBinarySwipe", 'if (questionType === "choice" && Array.isArray(replyOptions) && replyOptions.length === 2) {', 'if (questionType === "choice" && Array.isArray(replyOptions) && replyOptions.length >= 2) {', "todo-binary-swipe"],
   ["todoBinarySwipe", "if (absX <= absY * 1.25) return { state: \"cancel\", side: null, progress: 0 };", "if (false) return { state: \"cancel\", side: null, progress: 0 };", "todo-binary-swipe"],
@@ -930,6 +932,7 @@ function createWorkspace() {
     files.undoBar,
     files.voice,
     files.todoBinarySwipe,
+    files.instructionsUi,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
