@@ -789,16 +789,59 @@
 }
 #account-controls .plan-option-price {
   margin-left:auto;
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:flex-end;
+  gap:4px 6px;
   font-size:13px;
   font-weight:700;
   color:var(--bright,var(--ink));
   font-variant-numeric:tabular-nums;
 }
 #account-controls .plan-price {
-  font-size:13px;
-  font-weight:650;
-  color:var(--soft,var(--muted));
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px 12px;
+  margin-top:4px;
+  padding:11px 14px;
+  border-radius:14px;
+  border:1px solid color-mix(in srgb,var(--account-accent) 18%,var(--edge,var(--line)));
+  background:color-mix(in srgb,var(--account-accent) 6%,transparent);
   font-variant-numeric:tabular-nums;
+}
+#account-controls .plan-price-discount {
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+#account-controls .plan-price-regular {
+  font-size:12px;
+  font-weight:500;
+  color:var(--soft,var(--muted));
+  text-decoration:line-through;
+}
+#account-controls .plan-discount-pill {
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:750;
+  letter-spacing:.02em;
+  color:#9b1c1c;
+  background:#feeceb;
+  white-space:nowrap;
+}
+#account-controls .plan-price-amount {
+  font-size:19px;
+  font-weight:800;
+  line-height:1.25;
+  letter-spacing:-.01em;
+  color:var(--bright,var(--ink));
 }
 #account-controls .board-plan .plan-billing-meta {
   font-size:13px;
@@ -815,15 +858,22 @@
   line-height:1.6;
 }
 #account-controls .board-plan .plan-actions {
-  display:flex;
-  flex-wrap:wrap;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
   gap:10px;
   margin-top:14px;
 }
+#account-controls .board-plan .plan-actions:not(:has(> button:nth-child(2))) {
+  grid-template-columns:minmax(0,1fr);
+}
 #account-controls .board-plan .plan-actions > button {
-  flex:1 1 180px;
+  width:100%;
+  min-width:0;
   min-height:44px;
   margin-top:0;
+  padding:10px 12px;
+  text-align:center;
+  line-height:1.3;
 }
 #account-controls .board-plan .plan-secondary {
   min-height:44px;
@@ -885,9 +935,23 @@
   outline:2px solid var(--account-accent);
   outline-offset:2px;
 }
-@media (max-width:800px) {
+@media (max-width:360px) {
+  #account-controls .board-plan .plan-actions {
+    gap:8px;
+  }
   #account-controls .board-plan .plan-actions > button {
-    flex-basis:100%;
+    padding:10px 8px;
+    font-size:13px;
+  }
+}
+@media (max-width:800px) {
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-price {
+    border-color:rgba(128,174,255,.28);
+    background:rgba(72,128,232,.14);
+  }
+  #mobile-sky[data-light=night] ~ main #account-controls .plan-discount-pill {
+    color:#ffd2cc;
+    background:rgba(255,130,118,.22);
   }
   #mobile-sky[data-light=night] ~ main #account-controls .plan-status-tag[data-state="warning"] {
     color:#ffd38a;

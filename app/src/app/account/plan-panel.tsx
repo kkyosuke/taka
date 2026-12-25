@@ -967,21 +967,6 @@ export default function BoardPlanPanel({
           <p className="plan-current">
             現在のプラン：<strong>{currentPlan.name}</strong>
           </p>
-          {showPlanControls && currentPriceYen > 0 && (
-            <span className="plan-price">
-              {currentHasDiscount && currentDiscount && (
-                <>
-                  <s className="plan-price-regular">
-                    通常 {formatPlanPriceYen(currentRegularPriceYen)}
-                  </s>
-                  <span className="plan-discount-pill">
-                    {currentDiscount.shortLabel}
-                  </span>
-                </>
-              )}
-              <span>{formatPlanPriceYen(currentPriceYen)}（税込）</span>
-            </span>
-          )}
           {isPastDue ? (
             <span className="plan-status-tag" data-state="over">
               お支払い要確認
@@ -1022,6 +1007,23 @@ export default function BoardPlanPanel({
             )
           )}
         </div>
+        {showPlanControls && currentPriceYen > 0 && (
+          <div className="plan-price">
+            {currentHasDiscount && currentDiscount && (
+              <div className="plan-price-discount">
+                <span className="plan-discount-pill">
+                  {currentDiscount.shortLabel}
+                </span>
+                <s className="plan-price-regular">
+                  通常 {formatPlanPriceYen(currentRegularPriceYen)}
+                </s>
+              </div>
+            )}
+            <strong className="plan-price-amount">
+              {formatPlanPriceYen(currentPriceYen)}（税込）
+            </strong>
+          </div>
+        )}
         {showPlanControls && <p className="plan-lead">{currentPlan.summary}</p>}
         {showPlanControls && billingMetaText && (
           <p className="plan-billing-meta">{billingMetaText}</p>

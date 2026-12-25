@@ -778,3 +778,123 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   });
   expect(patchPlanCalls).toBe(0);
 });
+
+test("「プラン・お支払い」画面で価格表示が整理され、「プランを変更」「プランを解約」がスマホでも左右に並ぶ", async ({
+  page,
+}) => {
+  await loginByAPI(page.request, "billing-layout-ui@example.test");
+  const initialPlan = await (await page.request.get("/api/account/plan")).json();
+  const proPlanDef = {
+    id: "pro",
+    name: "Pro",
+    summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
+    monthlyPriceYen: 300,
+    attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
+    monthlyAiCallsLimit: 300,
+    monthlyScheduledTasksLimit: 30,
+    activeAgentLimit: 5,
+  };
+  const mockedPayload = {
+    ...initialPlan,
+    plan: proPlanDef,
+    billing: {
+      mode: "stripe",
+      status: "active",
+      currentPeriodEnd: "2027-01-24T00:00:00.000Z",
+      cancelAtPeriodEnd: false,
+      hasCustomer: true,
+      managedByStripe: true,
+    },
+  };
+  await page.route("**/api/account/plan*", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockedPayload),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.route("**/api/billing/invoices*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        mode: "stripe",
+        paymentMethod: { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 },
+        invoices: [],
+      }),
+    });
+  });
+
+  const verifyLayout = async (label: string, width: number, height: number, theme: "light" | "dark") => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/app#plan");
+    await page.evaluate((t) => {
+      localStorage.setItem("taka.display.v1", JSON.stringify({ theme: t, sky: "off" }));
+    }, theme);
+    await page.reload();
+    const content = page.locator("#settings-content");
+    await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
+
+    const priceBox = content.locator(".plan-price");
+    await expect(priceBox.getByText("通常 ¥600／月")).toBeVisible();
+    await expect(priceBox.getByText("50% OFF", { exact: true })).toBeVisible();
+    await expect(priceBox.getByText("¥300／月（税込）")).toBeVisible();
+
+    // 価格表示の階層（割引後価格が通常価格より大きく強調され、50% OFF にピル背景があること）
+    const priceStyles = await priceBox.evaluate((el) => {
+      const regular = el.querySelector(".plan-price-regular");
+      const pill = el.querySelector(".plan-discount-pill");
+      const amount = el.querySelector(".plan-price-amount");
+      if (!regular || !pill || !amount) return null;
+      const rs = getComputedStyle(regular);
+      const ps = getComputedStyle(pill);
+      const as = getComputedStyle(amount);
+      return {
+        regularSize: parseFloat(rs.fontSize),
+        regularStrike: rs.textDecorationLine.includes("line-through"),
+        pillBg: ps.backgroundColor,
+        pillRadius: parseFloat(ps.borderRadius),
+        amountSize: parseFloat(as.fontSize),
+        amountWeight: Number(as.fontWeight),
+      };
+    });
+    expect(priceStyles, `${label}: price hierarchy`).not.toBeNull();
+    expect(priceStyles!.regularStrike).toBe(true);
+    expect(priceStyles!.pillBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(priceStyles!.pillRadius).toBeGreaterThanOrEqual(8);
+    expect(priceStyles!.amountSize).toBeGreaterThan(priceStyles!.regularSize);
+    expect(priceStyles!.amountWeight).toBeGreaterThanOrEqual(700);
+
+    // 「プランを変更」と「プランを解約」が左右に並んでいること
+    const changeBtn = content.getByRole("button", { name: "プランを変更" });
+    const cancelBtn = content.getByRole("button", { name: "プランを解約" });
+    const changeBox = await changeBtn.boundingBox();
+    const cancelBox = await cancelBtn.boundingBox();
+    expect(changeBox).not.toBeNull();
+    expect(cancelBox).not.toBeNull();
+    expect(Math.abs(changeBox!.y - cancelBox!.y)).toBeLessThanOrEqual(4);
+    expect(cancelBox!.x).toBeGreaterThanOrEqual(changeBox!.x + changeBox!.width - 1);
+    expect(changeBox!.height).toBeGreaterThanOrEqual(44);
+    expect(cancelBox!.height).toBeGreaterThanOrEqual(44);
+
+    // 横はみ出しがないこと
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(false);
+
+    if (process.env.TAKA_EVIDENCE_DIR) {
+      await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/${label}.png` });
+    }
+  };
+
+  await verifyLayout("plan-billing-mobile-light-390", 390, 844, "light");
+  await verifyLayout("plan-billing-mobile-dark-390", 390, 844, "dark");
+  await verifyLayout("plan-billing-mobile-narrow-320", 320, 640, "dark");
+  await verifyLayout("plan-billing-desktop-1280", 1280, 820, "light");
+});
+

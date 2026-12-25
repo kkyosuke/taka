@@ -165,6 +165,8 @@ const files = {
   accountHeadingTsx: "src/app/account/heading.tsx",
   planPanelTsx: "src/app/account/plan-panel.tsx",
   accountContentTsx: "src/app/account/content.tsx",
+  planPanel: "src/app/account/plan-panel.tsx",
+  accountStyleCss: "src/app/style.css",
 };
 const cases = [
   ["projectChoice", 'if (key === "theme") return "theme";', 'if (false) return "theme";', "choice-icons"],
@@ -285,6 +287,12 @@ const cases = [
   ["accountHeadingTsx", '<path d="M15 18l-6-6 6-6" />', '<path d="M19 12H5m6-6-6 6 6 6" />', "navigation-back-ui"],
   ["planEditorJs", 'back.title = "定期タスク一覧に戻る";', "", "navigation-back-ui"],
   ["planPanelTsx", 'className="plan-usage-shortcut-chevron"', 'className="plan-usage-shortcut-plain"', "navigation-back-ui"],
+  ["planPanel", '<strong className="plan-price-amount">', '<span className="plan-price-plain">', "plan-billing-ui"],
+  ["settingsLandingCss", "grid-template-columns:repeat(2,minmax(0,1fr));", "grid-template-columns:1fr;", "plan-billing-ui"],
+  ["settingsLandingCss", "#account-controls .board-plan .plan-actions:not(:has(> button:nth-child(2))) {\n  grid-template-columns:minmax(0,1fr);\n}", "#account-controls .board-plan .plan-actions:not(:has(> button:nth-child(2))) {\n  grid-template-columns:repeat(2,minmax(0,1fr));\n}", "plan-billing-ui"],
+  ["settingsLandingCss", "#account-controls .plan-price-amount {\n  font-size:19px;\n  font-weight:800;", "#account-controls .plan-price-amount {\n  font-size:13px;\n  font-weight:400;", "plan-billing-ui"],
+  ["accountStyleCss", ".board-plan .plan-actions {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));", ".board-plan .plan-actions {\n  display: flex;\n  flex-direction: column;", "plan-billing-ui"],
+  ["accountStyleCss", ".plan-discount-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 999px;", ".plan-discount-pill {\n  display: inline;\n  border-radius: 0;", "plan-billing-ui"],
   ["authOptions", "PRAGMA busy_timeout=15000;", "PRAGMA busy_timeout=0;", "domain-migrate"],
   ["annotateJs", "const MAX_IMAGE_BYTES = 12_000_000;", "const MAX_IMAGE_BYTES = 1_000_000;", "camera-annotate"],
   ["annotateJs", "if (!SUPPORTED_MIME_TYPES.includes(file.type)) return false;", "if (false) return false;", "camera-annotate"],
