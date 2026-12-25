@@ -259,6 +259,52 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
       & :is(.todo-context summary,.todo-downstream a,.reports time) { color:var(--accent); }
       & .todo-context, & .reports li { color:var(--soft); }
       & .todo-context strong { color:var(--bright); }
+      & .reply { border-top-color:var(--edge); }
+      & .review-decision legend { color:var(--soft); }
+      & .review-decision .voice-button:not(.voice-active) {
+        background:#1a3157; border-color:#355484; color:var(--accent);
+      }
+      & .review-decision .voice-button:not(.voice-active):hover {
+        background:#244171; border-color:#4b71ad;
+      }
+      & .review-decision__choices {
+        background:#0f1f3a; border-color:var(--edge);
+      }
+      & .review-decision__choices label {
+        --choice-ink:#c8dcf8; --choice-soft:#172b4d; --choice-edge:#2c4670; --choice-active:#1f3d6c;
+      }
+      & .review-decision__choices label:hover { background:#1f3761; }
+      & .review-decision__choices label:has(input:is([value="request_changes"],[value="deny"])) {
+        --choice-ink:#ffd494; --choice-soft:#2c2218; --choice-edge:#6c4c29; --choice-active:#493115;
+      }
+      & .review-decision__choices label:has(input:is([value="approve"],[value="allow"])) {
+        --choice-ink:#7ee8be; --choice-soft:#122e2a; --choice-edge:#265e53; --choice-active:#15473c;
+      }
+      & .review-decision__choices label:has(input:checked) {
+        box-shadow:inset 0 0 0 1px var(--choice-ink), 0 2px 8px rgba(4, 12, 28, 0.38);
+      }
+      & .reply-options button {
+        background:#1a3157; color:#dbeaff; border-color:#355484;
+      }
+      & .reply-options button:enabled:is(:hover, :active) {
+        background:#244272; color:#ffffff; border-color:#5a84c6;
+      }
+      & .reply .skip {
+        background:#1b3155; color:#dbeaff; border-color:#355484;
+      }
+      & .reply .skip:hover {
+        background:#244171; border-color:#4b71ad;
+      }
+      & .reply button[type=submit] {
+        background:linear-gradient(135deg,#3570ec,#2056cf); color:#ffffff;
+        box-shadow:0 4px 12px rgba(8, 26, 72, 0.42);
+      }
+      & .reply button[type=submit]:disabled {
+        background:#233b64; color:#c8dcf8; box-shadow:none;
+      }
+      & .deck[data-send-swipe=armed] .reply button[type=submit] {
+        background:#0b8769;
+      }
     }
     & :is(#cards,#w02) .jiku-fence { color:var(--ink); }
     & #plans :is(.meta span:last-child, .plan-title svg, .schedule-description, .runs small),
@@ -322,7 +368,7 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #work-inbox summary, & #todo-later button:where(:not(.later-note-return)) { color:var(--accent); }
     & #todo-later small, & taka-install button:last-child { color:var(--soft); }
     & #work-inbox .detail-utility-action, & #cards .later-trigger,
-    & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }
+    & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); border-color:var(--edge); }
     & :is(#cards, #w02) .artifact-open {
       background:var(--header-shortcut-tint);
       border-color:var(--edge);

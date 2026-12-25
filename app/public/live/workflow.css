@@ -88,7 +88,8 @@
 .later-popup .hayate-choices { display:grid; grid-template-columns:1fr 1fr; margin:0; font-size:14px; }
 .later-popup p { margin:2px 0 10px; }
 .skip { touch-action:manipulation; user-select:none; -webkit-touch-callout:none; -webkit-user-select:none; }
-.author .later-trigger { margin-left:auto; padding:6px 8px; color:#2747aa; border-radius:10px; background:#eef4ff; font-size:12px; flex:none; }
+.author .later-trigger { margin-left:auto; padding:6px 11px; color:#2346a8; border:1px solid #d5e3fb; border-radius:999px; background:#eef4ff; font-size:12px; font-weight:600; flex:none; transition:background-color 140ms ease, border-color 140ms ease; }
+.author .later-trigger:hover { background:#e2ecff; border-color:#b6cef8; }
 #todo-later { margin:10px 0; padding:12px; background:white; border-radius:14px; font-size:14px; }
 #todo-later summary { cursor:pointer; font-weight:700; }
 #todo-later button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:10px 0; color:#2448ba; }
@@ -102,16 +103,20 @@
 .voice-field textarea { grid-column:1 / -1; grid-row:2; }
 .voice-field .voice-button { grid-area:1 / 2; }
 body .reply .review-decision .voice-button, body .request-composer form .voice-button {
-  background:transparent; color:#2349bd; border:0; border-radius:10px;
+  background:#eff4fe; color:#1f48be; border:1px solid #d5e2f9; border-radius:12px;
   width:44px; height:44px; min-height:44px; padding:0;
+  transition:background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+body .reply .review-decision .voice-button:hover, body .request-composer form .voice-button:hover {
+  background:#e1ecff; border-color:#b4cef8;
 }
 .reply .review-decision:has(.voice-button) legend {
-  float:left; width:calc(100% - 48px); min-height:44px;
+  float:left; width:calc(100% - 52px); min-height:44px;
   display:flex; align-items:center;
 }
-.reply .review-decision .voice-button { float:right; margin:0 0 4px; }
+.reply .review-decision .voice-button { float:right; margin:0 0 6px; }
 .reply .review-decision__choices { clear:both; }
-body .reply .review-decision .voice-active,body .request-composer form .voice-active { color:#fff; background:#b63721; }
+body .reply .review-decision .voice-active,body .request-composer form .voice-active { color:#fff; background:#b63721; border-color:#b63721; }
 .voice-button.voice-active svg { fill:currentColor; }
 #edit-setting { max-height:90dvh; overflow:auto; }
 #edit-setting :is(select,textarea,input[type=file]) { width:100%; font:inherit; font-size:16px; border:1px solid #cadaf7; background:white; border-radius:10px; padding:9px; }
