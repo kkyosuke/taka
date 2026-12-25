@@ -755,3 +755,9 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - `GET /api/tasks/live`（Cloudflare Worker の WebSocket Upgrade）は `Upgrade: websocket`・厳密な `Origin` 一致・署名済みチケット・レート制限を検証し、サーバー経由で Cloudflare AI Gateway（Gemini Live API）へ接続して双方向音声（入力 16kHz PCM / 出力 24kHz PCM）と文字起こしを中継する。ツール実行（`search_tasks`・`aggregate_tasks`・`get_task`・`ask_user`・`propose_task`・連携時のみ `list_github_reviews`）はサーバー側 allowlist と権限で再検証し、`propose_task` 等は確認カードとして画面へ返却する（自動登録・自動返信はしない）。1 セッション最大 180 秒・無音 30 秒で自動終了し、割り込み（`interrupted`）時は再生中音声を即座に停止する。
 - スマホで `hayateUsesLiveVoice: true` の場合、Todo オーブの 2 段階長押し（460ms + 420ms）で指を離して話せるリアルタイム音声会話モードへ遷移し、利用不可時は従来どおり Step 1 の Push-to-Talk 音声入力へ自動フォールバックする。PC・スマホとも「相棒に聞く」ダイアログのヘッダーボタンからも音声会話を開始でき、初回開始前の確認（送信データ・上限時間の明示）・ミュート切替・終了・エラー時の文字入力／音声テキスト入力への切替と、終了後の会話履歴保持を保証する。
 
+### ジャイロ連動の「空・風景パララックス」
+
+- 「表示と振動」（`#display-settings`）にオプトイン設定「端末の傾きで空を奥行き表示する」（`gyroParallax`・既定オフ・`taka.display.v1` に保存）を追加し、有効化操作時に iOS Safari の `DeviceOrientationEvent.requestPermission()` を利用者の操作起点で要求できる。
+- スマホ幅（`max-width: 800px`）で有効時は端末の傾き（`deviceorientation` の `beta`/`gamma`）を初回基準角からの相対角としてデッドゾーン（`±1.5°`）・最大角クランプ（`±30°`）・平滑化を通して `--sky-tilt-x` / `--sky-tilt-y` に反映し、太陽・月・星・雲・オーロラ・雲海・地平線に異なる奥行きオフセットを適用する。
+- 設定オフ・PC 幅・`prefers-reduced-motion: reduce`・タブ非表示（`visibilitychange`）・ダイアログ表示中（`dialog[open]`）では傾き反映を停止・リセットし、既存の空表示やタブスワイプ演出に干渉しない。
+

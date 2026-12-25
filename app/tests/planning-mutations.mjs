@@ -136,8 +136,15 @@ const files = {
   liveRelay: "src/server/live/relay.ts",
   hayateLive: "public/live/hayate-live.js",
   companions: "src/ui/companions.ts",
+  gyroParallax: "public/live/gyro-parallax.js",
 };
 const cases = [
+  ["gyroParallax", "const MAX_TILT_DEG = 30;", "const MAX_TILT_DEG = 90;", "gyro-parallax"],
+  ["gyroParallax", "const DEADZONE_DEG = 1.5;", "const DEADZONE_DEG = 10;", "gyro-parallax"],
+  ["gyroParallax", "const x = Math.abs(dGamma) <= DEADZONE_DEG ? 0 : clamp(dGamma / MAX_TILT_DEG, -1, 1);", "const x = Math.abs(dGamma) < DEADZONE_DEG ? 0 : clamp(dGamma / MAX_TILT_DEG, -1, 1);", "gyro-parallax"],
+  ["gyroParallax", "x: prev.x + (target.x - prev.x) * a,", "x: prev.x,", "gyro-parallax"],
+  ["gyroParallax", "opts.enabled && opts.mobile && !opts.reducedMotion && !opts.hidden && !opts.hasOpenDialog,", "opts.enabled && opts.mobile && !opts.hidden && !opts.hasOpenDialog,", "gyro-parallax"],
+  ["gyroParallax", "!opts.hidden && !opts.hasOpenDialog,", "!opts.hidden,", "gyro-parallax"],
   ["outboxJs", "if (online === false) return true;", "if (false) return true;", "outbox"],
   ["outboxJs", 'if (typeof err.status === "number" && err.status >= 400) return false;', "if (false) return false;", "outbox"],
   ["outboxJs", "if (!ALLOWED_KINDS.includes(item.kind)) return null;", "if (false) return null;", "outbox"],
@@ -1036,6 +1043,7 @@ function createWorkspace() {
     files.deskMonitor,
     files.outboxJs,
     files.hayateLive,
+    files.gyroParallax,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
