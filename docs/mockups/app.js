@@ -202,7 +202,10 @@ function renderTodo() {
   const badgeTotal = n + decisions;
   $("#badge").textContent = badgeTotal;
   $("#badge").hidden = !badgeTotal;
-  if (liveBoard) void window.takaAppBadge?.sync(badgeTotal);
+  if (liveBoard) {
+    void window.takaAppBadge?.sync(badgeTotal);
+    window.takaDeskMonitor?.refresh?.();
+  }
   $("#attention").hidden = !n;
   $("#attention").innerHTML = ownerCount === 0
     ? `返信待ち ${n} 件 ${arrow}`
