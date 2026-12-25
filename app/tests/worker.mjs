@@ -10,7 +10,14 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { PNG } from "pngjs";
 
 test("Cloudflare の静的ファイルに公開デモの動画とポスターが含まれる", () => {
-  for (const file of ["recordings/demo.mp4", "recordings/demo.webm", "demo.webp"]) {
+  for (const file of [
+    "recordings/demo.mp4",
+    "recordings/demo.webm",
+    "demo.webp",
+    "recordings/onboarding-demo.mp4",
+    "recordings/onboarding-demo.webm",
+    "onboarding-demo.webp",
+  ]) {
     const source = readFileSync("public/" + file);
     assert.ok(source.length > 0);
     assert.deepEqual(readFileSync(".open-next/assets/" + file), source);

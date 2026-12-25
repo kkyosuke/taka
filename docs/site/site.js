@@ -34,6 +34,61 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+// Accessible tablist switcher for demo videos and AI setup clients.
+const tabControllers = new Map();
+for (const tablist of document.querySelectorAll("[data-tabs]")) {
+  const group = tablist.dataset.tabs;
+  const tabs = [...tablist.querySelectorAll('[role="tab"][data-tab]')];
+  const panels = [
+    ...document.querySelectorAll(`[data-tab-panel^="${group}:"]`),
+  ];
+
+  const selectTab = (key, moveFocus = false) => {
+    for (const tab of tabs) {
+      const active = tab.dataset.tab === key;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active && moveFocus) tab.focus();
+    }
+    for (const panel of panels) {
+      const active = panel.dataset.tabPanel === `${group}:${key}`;
+      if (!active) {
+        for (const video of panel.querySelectorAll("video")) {
+          if (!video.paused) video.pause();
+        }
+      }
+      panel.hidden = !active;
+    }
+  };
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => selectTab(tab.dataset.tab));
+    tab.addEventListener("keydown", (event) => {
+      const index = tabs.indexOf(tab);
+      let next = -1;
+      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft")
+        next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      if (next >= 0) {
+        event.preventDefault();
+        selectTab(tabs[next].dataset.tab, true);
+      }
+    });
+  }
+  tabControllers.set(group, selectTab);
+}
+
+// Navigating to #mcp selects the API-key MCP tab automatically so its guide is visible.
+function syncHashTabs() {
+  if (location.hash === "#mcp") {
+    tabControllers.get("client")?.("apikey");
+  }
+}
+syncHashTabs();
+window.addEventListener("hashchange", syncHashTabs);
+
 const frame = document.querySelector("#preview iframe");
 const preview = document.querySelector("#preview");
 for (const button of document.querySelectorAll("[data-preview]")) {
@@ -64,8 +119,11 @@ for (const box of document.querySelectorAll("dialog")) {
 
 for (const button of document.querySelectorAll("[data-copy]")) {
   const article = button.closest("article");
-  const code = article.querySelector("code");
-  const result = article.querySelector("[role=status]");
+  const code =
+    button.closest(".plugin-code, .prompt-box")?.querySelector("code") ??
+    article?.querySelector(".plugin-code code, .prompt-copy code, code");
+  const result = article?.querySelector("[role=status]");
+  if (!code || !result) continue;
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(code.textContent);
