@@ -45,10 +45,28 @@ function renderWorkInbox(waiting) {
   return pending.length;
 }
 
+const artifactButtonIcons = {
+  gallery:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-7 7"/></svg>',
+  chevron:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  html:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M13.5 6l-3 12"/></svg>',
+};
+
 function artifactButton(task) {
-  return task?.artifactCount
-    ? `<button type="button" class="artifact-open" data-artifacts="${escapeHtml(task.id)}">成果物を見る　${task.artifactCount}件</button>`
-    : "";
+  const count = Number(task?.artifactCount) || 0;
+  if (!count) return "";
+  const sub = count >= 2 ? "プレビュー確認・比較・赤入れ" : "プレビュー確認・赤入れ";
+  return (
+    `<button type="button" class="artifact-open" data-artifacts="${escapeHtml(task.id)}">` +
+    `<span class="artifact-open-icon" aria-hidden="true">${artifactButtonIcons.gallery}</span>` +
+    `<span class="artifact-open-title">成果物を見る</span> ` +
+    `<span class="artifact-open-count">${count}件</span> ` +
+    `<span class="artifact-open-sub">${sub}</span>` +
+    `<span class="artifact-open-chevron" aria-hidden="true">${artifactButtonIcons.chevron}</span>` +
+    `</button>`
+  );
 }
 
 function previewElement(file, path) {
@@ -80,10 +98,50 @@ async function showArtifacts(button) {
   const id = button.dataset.artifacts;
   const form = button.closest("article.card, .w-feed")?.querySelector("form.reply");
   const box = workDialog("成果物");
+  box.classList.add("artifact-viewer");
+  box.addEventListener("pointerdown", (event) => {
+    if (event.target !== box) return;
+    const rect = box.getBoundingClientRect();
+    if (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    ) {
+      box.close();
+    }
+  });
+  const handle = document.createElement("div");
+  handle.className = "artifact-sheet-handle";
+  handle.setAttribute("aria-hidden", "true");
+  box.prepend(handle);
+  const header = box.querySelector("header");
+  const heading = document.createElement("div");
+  heading.className = "artifact-viewer-heading";
+  const titleRow = document.createElement("div");
+  titleRow.className = "artifact-viewer-title-row";
+  const titleHeading = header.querySelector("h2");
+  const viewerCount = document.createElement("span");
+  viewerCount.className = "artifact-viewer-count";
+  viewerCount.hidden = true;
+  titleRow.append(titleHeading, viewerCount);
+  const viewerMeta = document.createElement("p");
+  viewerMeta.className = "artifact-viewer-meta";
+  viewerMeta.hidden = true;
+  heading.append(titleRow, viewerMeta);
+  header.prepend(heading);
+
   const body = box.querySelector(".work-body");
   const base = "/api/tasks/" + encodeURIComponent(id) + "/attachments";
+  const pickers = document.createElement("div");
+  pickers.className = "artifact-pickers";
   const list = document.createElement("select");
   list.setAttribute("aria-label", "成果物を選ぶ");
+  const before = document.createElement("select");
+  before.setAttribute("aria-label", "比較元の成果物");
+  before.hidden = true;
+  pickers.append(list, before);
+
   const preview = document.createElement("div");
   preview.className = "attachment-preview";
   const more = document.createElement("button");
@@ -91,7 +149,14 @@ async function showArtifacts(button) {
   more.className = "detail-utility-quiet";
   more.textContent = "さらに読み込む";
   const files = [];
+  const filmstrip = document.createElement("div");
+  filmstrip.className = "artifact-filmstrip";
+  filmstrip.setAttribute("role", "group");
+  filmstrip.setAttribute("aria-label", "成果物一覧");
+  filmstrip.hidden = true;
+
   const compare = document.createElement("button");
+  compare.type = "button";
   compare.className = "detail-utility-action";
   compare.textContent = "変更前と比較";
   compare.hidden = true;
@@ -103,9 +168,7 @@ async function showArtifacts(button) {
   const actions = document.createElement("div");
   actions.className = "artifact-actions";
   actions.append(compare, annotate);
-  const before = document.createElement("select");
-  before.setAttribute("aria-label", "比較元の成果物");
-  before.hidden = true;
+
   const scrubber = document.createElement("div");
   scrubber.className = "comparison-slider";
   scrubber.innerHTML = `<button type="button" data-position="100">変更前</button>
@@ -116,21 +179,87 @@ async function showArtifacts(button) {
     preview.style.setProperty("--split", range.value + "%");
     range.setAttribute("aria-valuetext", `変更前 ${range.value}%、変更後 ${100 - range.value}%`);
   };
-  for (const button of scrubber.querySelectorAll("button")) {
-    button.onclick = () => {
-      range.value = button.dataset.position;
+  for (const btn of scrubber.querySelectorAll("button")) {
+    btn.onclick = () => {
+      range.value = btn.dataset.position;
       range.oninput();
     };
   }
+
+  function addThumb(file, index) {
+    const thumb = document.createElement("button");
+    thumb.type = "button";
+    thumb.className = "artifact-thumb";
+    thumb.dataset.artifactIndex = String(index);
+    thumb.dataset.artifactId = file.id;
+    thumb.setAttribute("aria-pressed", "false");
+    thumb.title = file.name;
+    const media = document.createElement("span");
+    if (file.media === "text/html") {
+      media.className = "artifact-thumb-media artifact-thumb-html";
+      media.setAttribute("aria-hidden", "true");
+      media.innerHTML = `${artifactButtonIcons.html}<span>HTML</span>`;
+    } else {
+      media.className = "artifact-thumb-media";
+      const img = document.createElement("img");
+      img.src = base + "/" + encodeURIComponent(file.id);
+      img.alt = "";
+      img.loading = "lazy";
+      img.referrerPolicy = "no-referrer";
+      media.append(img);
+    }
+    const caption = document.createElement("span");
+    caption.className = "artifact-thumb-label";
+    caption.textContent = file.name;
+    thumb.append(media, caption);
+    thumb.onclick = () => {
+      if (list.selectedIndex === index) return;
+      list.selectedIndex = index;
+      list.syncChoice?.();
+      list.onchange();
+    };
+    filmstrip.append(thumb);
+  }
+
+  filmstrip.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    if (files.length < 2) return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const next = (list.selectedIndex + delta + files.length) % files.length;
+    list.selectedIndex = next;
+    list.syncChoice?.();
+    list.onchange();
+    filmstrip.children[next]?.focus();
+  });
+
+  function syncViewerChrome(file) {
+    viewerCount.textContent = `${list.selectedIndex + 1} / ${files.length}`;
+    viewerCount.hidden = files.length === 0;
+    viewerMeta.textContent = `${file.name} · ${formatTime(file.submittedAt)}`;
+    viewerMeta.hidden = false;
+    filmstrip.hidden = files.length < 2 || !before.hidden;
+    const thumbs = filmstrip.querySelectorAll(".artifact-thumb");
+    thumbs.forEach((node, idx) => {
+      const selected = idx === list.selectedIndex;
+      node.setAttribute("aria-pressed", String(selected));
+      if (selected && !filmstrip.hidden) {
+        node.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    });
+  }
+
   const frame = (file, label) => {
     const block = document.createElement("div");
     const caption = document.createElement("strong");
     caption.textContent = label + "　" + file.name;
-    block.append(caption,previewElement(file, base + "/" + encodeURIComponent(file.id)));
+    block.append(caption, previewElement(file, base + "/" + encodeURIComponent(file.id)));
     return block;
   };
   before.onchange = list.onchange = () => {
     const file = files[list.selectedIndex];
+    if (!file) return;
+    syncViewerChrome(file);
     annotate.hidden = !before.hidden || !revisionImages.canEdit(form) || file.media === "text/html";
     annotate.disabled = !file.shared;
     annotate.innerHTML = file.shared ? annotationLabel : "担当 AI に画像を共有すると書き込めます";
@@ -140,7 +269,8 @@ async function showArtifacts(button) {
     }
     if (before.value === list.value) before.selectedIndex = list.selectedIndex === 0 ? 1 : 0;
     for (const option of before.options) option.disabled = option.value === list.value;
-    preview.replaceChildren(frame(files[before.selectedIndex],"変更前"),frame(file,"変更後"));
+    before.syncChoice?.();
+    preview.replaceChildren(frame(files[before.selectedIndex], "変更前"), frame(file, "変更後"));
     range.value = "50";
     range.oninput();
   };
@@ -148,7 +278,7 @@ async function showArtifacts(button) {
     before.hidden = !before.hidden;
     box.classList.toggle("comparing", !before.hidden);
     compare.textContent = before.hidden ? "変更前と比較" : "比較を閉じる";
-    if (!before.hidden) before.selectedIndex = Math.min(list.selectedIndex + 1,files.length - 1);
+    if (!before.hidden) before.selectedIndex = Math.min(list.selectedIndex + 1, files.length - 1);
     list.onchange();
   };
   let cursor;
@@ -162,9 +292,11 @@ async function showArtifacts(button) {
       const data = await response.json();
       if (!box.open) return;
       for (const file of data.attachments) {
+        const index = files.length;
         files.push(file);
         before.add(new Option(file.name + " · " + formatTime(file.submittedAt), file.id));
         list.add(new Option(file.name + " · " + formatTime(file.submittedAt), file.id));
+        addThumb(file, index);
       }
       compare.hidden = files.length < 2;
       if (!files.length) {
@@ -172,9 +304,11 @@ async function showArtifacts(button) {
         return;
       }
       if (!cursor) {
-        body.replaceChildren(list, more, actions, before, scrubber, preview);
+        body.replaceChildren(pickers, more, preview, scrubber, filmstrip, actions);
         list.onchange();
         mountBoardChoices(body);
+      } else {
+        syncViewerChrome(files[list.selectedIndex]);
       }
       cursor = data.cursor;
       more.hidden = !cursor;

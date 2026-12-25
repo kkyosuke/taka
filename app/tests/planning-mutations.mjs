@@ -109,6 +109,8 @@ const files = {
   sharingAccess: "src/server/tasks/access.ts",
   sharingService: "src/server/tasks/sharing.ts",
   appBadge: "public/live/app-badge.js",
+  collaborationJs: "public/live/collaboration.js",
+  workflowCss: "public/live/workflow.css",
 };
 const cases = [
   ["appBadge", "if (normalized === lastCount) return normalized;", "if (false) return normalized;", "app-badge"],
@@ -786,6 +788,12 @@ const cases = [
   ["service", 'const hasPrivateBlocker = visibleBlockedBy.length < (item.blockedBy as string[]).length;', 'const hasPrivateBlocker = false;', "project-sharing"],
   ["service", 'const dependencyIds = (item.dependencyIds as string[]).filter((depId: string) => sameProjectIds.has(depId));', 'const dependencyIds = item.dependencyIds as string[];', "project-sharing"],
   ["instructions", '        can_update: false,\n        project_id,\n        board_instructions: "",', '        can_update: true,\n        project_id,\n        board_instructions: "",', "project-sharing"],
+  ["collaborationJs", 'const sub = count >= 2 ? "プレビュー確認・比較・赤入れ" : "プレビュー確認・赤入れ";', 'const sub = "プレビュー確認・比較・赤入れ";', "artifact-viewer"],
+  ["collaborationJs", 'data-artifacts="${escapeHtml(task.id)}"', 'data-artifacts="${task.id}"', "artifact-viewer"],
+  ["collaborationJs", 'box.classList.add("artifact-viewer");', '', "artifact-viewer"],
+  ["collaborationJs", 'list.syncChoice?.();', '', "artifact-viewer"],
+  ["collaborationJs", 'media.className = "artifact-thumb-media artifact-thumb-html";', 'media.className = "artifact-thumb-media";', "artifact-viewer"],
+  ["workflowCss", '.work-dialog.artifact-viewer[open],\n  .work-dialog.artifact-viewer.comparing[open] {', '.work-dialog.disabled-viewer[open] {', "artifact-viewer"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(
@@ -861,6 +869,8 @@ function createWorkspace() {
     "public/live/mobile-sky.css",
     "public/live/queue.js",
     files.appBadge,
+    files.collaborationJs,
+    files.workflowCss,
     "public/live/push-device.js",
     "public/push-sw.js",
     "public/demo.webp",

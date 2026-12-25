@@ -290,14 +290,37 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
         background:var(--tint); color:var(--accent);
       }
       & :is(.work-body > a,.drawing summary) { color:var(--accent); }
+      &.artifact-viewer {
+        & .artifact-sheet-handle { background:var(--field-edge); }
+        & .artifact-viewer-count { background:#2f4d7b; color:#e6f0ff; }
+        & .artifact-viewer-meta { color:var(--soft); }
+        & .artifact-thumb { background:var(--field); border-color:var(--edge); color:var(--soft); }
+        & .artifact-thumb[aria-pressed="true"] {
+          border-color:var(--accent); background:var(--header-shortcut-tint); color:var(--bright);
+        }
+        & .artifact-thumb-media { background:#132544; }
+        & .artifact-thumb-html { background:#233c63; color:var(--accent); }
+        & .artifact-actions .revision-start:enabled { background:#1f53c4; color:#ffffff; }
+        & .artifact-actions .revision-start:disabled { background:var(--header-shortcut-tint); color:var(--soft); }
+      }
     }
     & #work-inbox > div { border-color:var(--edge); }
     & #work-inbox b { background:#483922; color:#fff0c7; }
     /* The featured return button defines its own foreground/background pair. */
     & #work-inbox summary, & #todo-later button:where(:not(.later-note-return)) { color:var(--accent); }
     & #todo-later small, & taka-install button:last-child { color:var(--soft); }
-    & #work-inbox .detail-utility-action, & #cards :is(.artifact-open,.later-trigger),
+    & #work-inbox .detail-utility-action, & #cards .later-trigger,
     & .later-popup button { background:var(--header-shortcut-tint); color:var(--accent); }
+    & :is(#cards, #w02) .artifact-open {
+      background:var(--header-shortcut-tint);
+      border-color:var(--edge);
+      color:var(--bright);
+    }
+    & :is(#cards, #w02) .artifact-open:active { background:var(--header-shortcut-active); }
+    & :is(#cards, #w02) .artifact-open-icon,
+    & :is(#cards, #w02) .artifact-open-count { background:#2f4d7b; color:#e6f0ff; }
+    & :is(#cards, #w02) .artifact-open-sub { color:var(--soft); }
+    & :is(#cards, #w02) .artifact-open-chevron { color:var(--accent); }
     & .later-popup p { color:var(--soft); }
     & #settings-menu .identity {
       background:linear-gradient(115deg,#192f51 15%,#233c63 68%,#294672);

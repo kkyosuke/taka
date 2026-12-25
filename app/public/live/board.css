@@ -2558,15 +2558,102 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 .work-dialog .attachment-preview iframe { height: 55dvh; }
 .work-dialog .attachment-preview img { max-height: 60dvh; margin-inline: auto; }
 .artifact-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
   background: #edf4ff;
-  padding: 10px 14px;
+  border: 1px solid #d2e2fa;
+  padding: 8px 12px;
   margin-block: 8px;
-  border: none;
-  border-radius: 12px;
-  min-height: 44px;
-  color: #114eaf;
-  font-weight: 700;
+  border-radius: 14px;
+  min-height: 52px;
+  color: #13284b;
+  font: inherit;
   cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease, transform .12s ease;
+}
+.artifact-open:active {
+  transform: scale(.99);
+}
+@media (hover: hover) {
+  .artifact-open:hover {
+    background: #e1edff;
+    border-color: #b7d2f8;
+  }
+}
+.artifact-open-icon {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: #d9e8ff;
+  color: #0e439f;
+  flex: none;
+}
+.artifact-open-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.artifact-open-title {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: calc(.88rem * var(--taka-text-scale, 1));
+  font-weight: 700;
+  line-height: 1.25;
+  color: inherit;
+}
+.artifact-open-sub {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: calc(.75rem * var(--taka-text-scale, 1));
+  font-weight: 500;
+  line-height: 1.25;
+  color: #41587a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-open-count {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #d9e8ff;
+  color: #0e439f;
+  font-size: calc(.76rem * var(--taka-text-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.artifact-open-chevron {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  color: #114eaf;
+}
+.artifact-open-chevron svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 #w02 .task-attachments .attachment-delete {
   width:44px; min-height:44px; flex:none; display:grid; place-items:center;
