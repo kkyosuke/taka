@@ -12,12 +12,18 @@ function classifyOrbVoiceHoldMove(dx, dy) {
   return Math.hypot(dx, dy) > ORB_VOICE_DRIFT_PX ? "cancel" : "charging";
 }
 
+function canStartOrbVoiceHold(orbHoldAction, hasLive, hasSpeechRecognition) {
+  if (orbHoldAction === "live") return Boolean(hasLive);
+  return Boolean(hasSpeechRecognition);
+}
+
 if (typeof window !== "undefined") {
   window.takaOrbVoiceHold = {
     ORB_VOICE_HOLD_MS,
     ORB_VOICE_DRIFT_PX,
     shouldArmOrbVoiceHold,
     classifyOrbVoiceHoldMove,
+    canStartOrbVoiceHold,
   };
 }
 
@@ -1679,93 +1685,101 @@ function openHayate(orb = null, consultation = null, options = null) {
       const orbHoldAction = window.takaHayateLive?.resolveOrbHoldAction({
         liveAvailable: Boolean(liveBoard.overview()?.hayateUsesLiveVoice),
       }) ?? "ptt";
-      const badge = document.createElement("aside");
-      badge.className = "ask-voice-hold";
-      badge.setAttribute("role", "status");
-      badge.setAttribute("aria-live", "polite");
-      badge.dataset.orbVoiceStage = "charging";
-      badge.dataset.orbVoiceMode = orbHoldAction;
-      badge.innerHTML = `<div class="ask-voice-hold__badge" aria-hidden="true">
-          <svg class="ask-voice-hold__ring" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="20" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"/>
-          </svg>
-          <svg class="ask-voice-hold__mic" viewBox="0 0 24 24">
-            <rect x="9" y="3" width="6" height="11" rx="3"/>
-            <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/>
-          </svg>
-        </div>
-        <div class="ask-voice-hold__copy">
-          <strong>${orbHoldAction === "live" ? `押し続けて${escapeHtml(companion.name)}と音声会話` : "押し続けて音声入力"}</strong>
-          <small>指を離すとそのまま文字入力できます</small>
-        </div>`;
-      dialog.dataset.orbVoiceHold = "active";
-      dialog.append(badge);
-      const events = new AbortController();
-      let stage = "charging";
-      let currentX = hold.x;
-      let currentY = hold.y;
-      let timer = null;
-      const cleanup = (abortActivePtt = false) => {
-        if (stage === "done") return;
-        const wasPtt = stage === "ptt";
-        stage = "done";
-        clearTimeout(timer);
-        timer = null;
-        delete dialog.dataset.orbVoiceHold;
-        badge.remove();
-        events.abort();
-        if (orbVoiceCleanup === cleanup) orbVoiceCleanup = null;
-        if (abortActivePtt && wasPtt) voice?.abortPtt();
-      };
-      orbVoiceCleanup = cleanup;
-      const abortCurrent = () => {
-        if (stage === "ptt") voice?.endPtt(hold.id, true);
-        else cleanup();
-      };
-      window.addEventListener("touchmove", event => {
-        if (event.cancelable) event.preventDefault();
-      }, { capture: true, passive: false, signal: events.signal });
-      window.addEventListener("pointerdown", event => {
-        if (event.pointerType === "touch" && !event.isPrimary) abortCurrent();
-      }, { capture: true, signal: events.signal });
-      window.addEventListener("pointermove", event => {
-        if (event.pointerId !== hold.id) return;
-        currentX = event.clientX;
-        currentY = event.clientY;
-        if (stage === "charging") {
-          if (classifyOrbVoiceHoldMove(currentX - hold.x, currentY - hold.y) === "cancel") cleanup();
-        } else if (stage === "ptt") {
-          voice?.movePtt(hold.id, currentX, currentY);
-        }
-      }, { capture: true, signal: events.signal });
-      window.addEventListener("pointerup", event => {
-        if (event.pointerId !== hold.id) return;
-        if (stage === "ptt") voice?.endPtt(hold.id, false);
-        else cleanup();
-      }, { capture: true, signal: events.signal });
-      window.addEventListener("pointercancel", event => {
-        if (event.pointerId !== hold.id) return;
-        abortCurrent();
-      }, { capture: true, signal: events.signal });
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) abortCurrent();
-      }, { signal: events.signal });
-      window.addEventListener("blur", abortCurrent, { signal: events.signal });
-      timer = setTimeout(() => {
-        timer = null;
-        if (stage !== "charging" || !dialog.open || returning || document.hidden) return cleanup();
-        badge.remove();
-        form.inert = false;
-        if (orbHoldAction === "live" && live) {
-          cleanup();
-          window.takaPulse?.("hold");
-          live.open();
-          return;
-        }
-        const started = voice?.startPtt(hold.id, currentX, currentY, { onEnd: () => cleanup() });
-        if (started) stage = "ptt";
-        else cleanup();
-      }, ORB_VOICE_HOLD_MS);
+      const hasSpeechRecognition = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+      if (canStartOrbVoiceHold(orbHoldAction, Boolean(live), hasSpeechRecognition)) {
+        const badge = document.createElement("aside");
+        badge.className = "ask-voice-hold";
+        badge.setAttribute("role", "status");
+        badge.setAttribute("aria-live", "polite");
+        badge.dataset.orbVoiceStage = "charging";
+        badge.dataset.orbVoiceMode = orbHoldAction;
+        badge.innerHTML = `<div class="ask-voice-hold__badge" aria-hidden="true">
+            <svg class="ask-voice-hold__ring" viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="20" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"/>
+            </svg>
+            <svg class="ask-voice-hold__mic" viewBox="0 0 24 24">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/>
+            </svg>
+          </div>
+          <div class="ask-voice-hold__copy">
+            <strong>${orbHoldAction === "live" ? `押し続けて${escapeHtml(companion.name)}と音声会話` : "押し続けて音声入力"}</strong>
+            <small>指を離すとそのまま文字入力できます</small>
+          </div>`;
+        dialog.dataset.orbVoiceHold = "active";
+        dialog.append(badge);
+        const events = new AbortController();
+        let stage = "charging";
+        let currentX = hold.x;
+        let currentY = hold.y;
+        let timer = null;
+        const cleanup = (abortActivePtt = false) => {
+          if (stage === "done") return;
+          const wasPtt = stage === "ptt";
+          stage = "done";
+          clearTimeout(timer);
+          timer = null;
+          delete dialog.dataset.orbVoiceHold;
+          badge.remove();
+          events.abort();
+          if (orbVoiceCleanup === cleanup) orbVoiceCleanup = null;
+          if (abortActivePtt && wasPtt) voice?.abortPtt();
+        };
+        orbVoiceCleanup = cleanup;
+        const abortCurrent = () => {
+          if (stage === "ptt") voice?.endPtt(hold.id, true);
+          else cleanup();
+        };
+        window.addEventListener("touchmove", event => {
+          if (event.cancelable) event.preventDefault();
+        }, { capture: true, passive: false, signal: events.signal });
+        window.addEventListener("pointerdown", event => {
+          if (event.pointerType === "touch" && !event.isPrimary) abortCurrent();
+        }, { capture: true, signal: events.signal });
+        window.addEventListener("pointermove", event => {
+          if (event.pointerId !== hold.id) return;
+          currentX = event.clientX;
+          currentY = event.clientY;
+          if (stage === "charging") {
+            if (classifyOrbVoiceHoldMove(currentX - hold.x, currentY - hold.y) === "cancel") cleanup();
+          } else if (stage === "ptt") {
+            voice?.movePtt(hold.id, currentX, currentY);
+          }
+        }, { capture: true, signal: events.signal });
+        window.addEventListener("pointerup", event => {
+          if (event.pointerId !== hold.id) return;
+          if (stage === "ptt") voice?.endPtt(hold.id, false);
+          else cleanup();
+        }, { capture: true, signal: events.signal });
+        window.addEventListener("pointercancel", event => {
+          if (event.pointerId !== hold.id) return;
+          abortCurrent();
+        }, { capture: true, signal: events.signal });
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) abortCurrent();
+        }, { signal: events.signal });
+        window.addEventListener("blur", abortCurrent, { signal: events.signal });
+        timer = setTimeout(() => {
+          timer = null;
+          if (stage !== "charging" || !dialog.open || returning || document.hidden) return cleanup();
+          badge.remove();
+          if (orbHoldAction === "live" && live) {
+            form.inert = false;
+            cleanup();
+            window.takaPulse?.("hold");
+            live.open();
+            return;
+          }
+          const wasInert = form.inert;
+          form.inert = false;
+          const started = voice?.startPtt(hold.id, currentX, currentY, { onEnd: () => cleanup() });
+          if (started) stage = "ptt";
+          else {
+            if (wasInert && flight.length && !returning) form.inert = true;
+            cleanup();
+          }
+        }, ORB_VOICE_HOLD_MS);
+      }
     }
   }
 }
