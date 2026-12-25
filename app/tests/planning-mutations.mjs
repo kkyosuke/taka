@@ -114,8 +114,15 @@ const files = {
   shareTarget: "public/live/share-target.js",
   clipboardChip: "public/live/clipboard-chip.js",
   undoBar: "public/live/undo-bar.js",
+  voice: "public/live/voice.js",
 };
 const cases = [
+  ["voice", 'return Boolean(isPrimary && (pointerType !== "mouse" || button === 0));', 'return Boolean(isPrimary);', "voice-ptt"],
+  ["voice", 'if (-dy >= PTT_CANCEL_UP_PX) return "cancel";', 'if (false) return "cancel";', "voice-ptt"],
+  ["voice", 'if (-dy >= 28) return "warning";', 'if (false) return "warning";', "voice-ptt"],
+  ["voice", "if (maxLength >= 0 && appended.length > maxLength) {", "if (false) {", "voice-ptt"],
+  ["voice", "const PTT_HOLD_MS = 260;", "const PTT_HOLD_MS = 0;", "voice-ptt"],
+  ["voice", "const PTT_CANCEL_UP_PX = 64;", "const PTT_CANCEL_UP_PX = 160;", "voice-ptt"],
   ["undoBar", "return Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.round(raw)));", "return Math.round(raw);", "undo-bar"],
   ["undoBar", "if (active) commit(active.id);", "if (false) commit(active.id);", "undo-bar"],
   ["undoBar", "if (!entry || entry.settled) return false;\n      if (targetId != null && entry.id !== targetId) return false;\n      entry.settled = true;\n      clearTimer(entry);\n      active = null;\n      entry.onDismiss?.(\"undo\");", "if (!entry) return false;\n      if (targetId != null && entry.id !== targetId) return false;\n      entry.settled = true;\n      clearTimer(entry);\n      entry.onDismiss?.(\"undo\");", "undo-bar"],
@@ -896,6 +903,7 @@ function createWorkspace() {
     files.shareTarget,
     files.clipboardChip,
     files.undoBar,
+    files.voice,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
