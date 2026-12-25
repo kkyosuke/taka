@@ -14,8 +14,8 @@ window.takaSettings = (() => {
       back === "account" ? "アカウント設定に戻る" : "元の画面に戻る";
     const display = section === "display";
     return `<div class="settings-scene${display ? " settings-display-scene" : ""}" data-landscape="${document.body.dataset.landscape}">
-      <a class="settings-up" href="#${back}" aria-label="${backLabel}">
-        ${icon("M5 15l7-7 7 7")}${back === "agents" ? "一覧に戻る" : "戻る"}
+      <a class="settings-up" href="#${back}" aria-label="${backLabel}" title="${backLabel}">
+        ${icon("M15 18l-6-6 6-6")}${back === "agents" ? "一覧に戻る" : "戻る"}
       </a>
       <div class="s-page-heading">${title}</div>
       <div class="settings-land" aria-hidden="true">
@@ -229,8 +229,144 @@ window.takaSettings = (() => {
       moveScene(entering, scroll, greeting ? 1120 : entering ? 750 : 600);
     };
   }
+  const BACK_SWIPE_DISTANCE = 76;
+  const BACK_SWIPE_FLING_DISTANCE = 44;
+  const BACK_SWIPE_FLING_VELOCITY = 0.35;
+  const BACK_SWIPE_RATIO = 1.4;
+
+  function shouldTriggerBackSwipe(dx, dy, width, elapsedMs = 200) {
+    if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+    if (dx <= 0 || dx <= Math.abs(dy) * BACK_SWIPE_RATIO) return false;
+    const threshold = Math.min(BACK_SWIPE_DISTANCE, Math.max(48, (Number(width) || 390) * 0.22));
+    if (dx >= threshold) return true;
+    const velocity = elapsedMs > 0 ? dx / elapsedMs : 0;
+    return dx >= BACK_SWIPE_FLING_DISTANCE && velocity >= BACK_SWIPE_FLING_VELOCITY;
+  }
+
+  window.takaBackSwipe = {
+    BACK_SWIPE_DISTANCE,
+    BACK_SWIPE_FLING_DISTANCE,
+    BACK_SWIPE_FLING_VELOCITY,
+    BACK_SWIPE_RATIO,
+    shouldTriggerBackSwipe,
+  };
+
+  function isVisibleControl(el) {
+    return Boolean(el && !el.hidden && el.offsetParent !== null && !el.closest?.("[hidden], [inert]"));
+  }
+
+  function resolveSwipeBackTarget() {
+    if (!phone.matches || document.hidden || (window.visualViewport?.scale ?? 1) > 1.02) return null;
+    if (document.querySelector?.("dialog[open], [role=combobox][aria-expanded=true]")) return null;
+    if (document.activeElement?.matches?.(":read-write, textarea")) return null;
+    if (window.getSelection?.()?.isCollapsed === false) return null;
+
+    const detail = document.querySelector?.("#w02:not([hidden])");
+    if (detail) {
+      const btn = detail.querySelector?.(".w-return");
+      if (btn) return { surface: detail, trigger: () => btn.click() };
+    }
+    if (!page.hidden) {
+      const rulesBack = content.querySelector?.("#board-instructions .rules-back");
+      if (isVisibleControl(rulesBack)) return { surface: content, trigger: () => rulesBack.click() };
+      const subBack = content.querySelector?.(".s-back");
+      if (isVisibleControl(subBack)) return { surface: content, trigger: () => subBack.click() };
+      const up = content.querySelector?.(".settings-up");
+      if (up) return { surface: content, trigger: () => back() };
+    }
+    const planDetail = document.querySelector?.("#page-schedules[data-plan-detail]:not([hidden])");
+    if (planDetail) {
+      const btn = planDetail.querySelector?.(".plan-back");
+      if (btn) return { surface: planDetail, trigger: () => btn.click() };
+    }
+    return null;
+  }
+
+  function blocksBackSwipe(target, surface) {
+    if (typeof Element !== "undefined" && !(target instanceof Element)) return true;
+    if (target?.closest?.("input, textarea, select, [contenteditable], [role=slider], [draggable=true], canvas, [data-calendar-stage]"))
+      return true;
+    if (typeof getComputedStyle === "function") {
+      for (let node = target; node && node !== surface; node = node.parentElement) {
+        if (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))
+          return true;
+      }
+    }
+    return false;
+  }
+
+  let backSwipe = null;
+  let suppressBackClick = false;
+
+  function resetBackSwipe() {
+    if (!backSwipe) return;
+    backSwipe.target.surface.style?.removeProperty?.("translate");
+    delete document.documentElement?.dataset?.backSwipe;
+    backSwipe = null;
+  }
+
+  document.addEventListener("click", (event) => {
+    if (!suppressBackClick || !event?.detail) return;
+    suppressBackClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
+  document.addEventListener("pointerdown", (event) => {
+    if (event?.isPrimary) suppressBackClick = false;
+    if (!event || event.pointerType !== "touch" || !event.isPrimary) return resetBackSwipe();
+    const resolved = resolveSwipeBackTarget();
+    if (!resolved || blocksBackSwipe(event.target, resolved.surface)) return resetBackSwipe();
+    backSwipe = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: event.timeStamp || Date.now(),
+      dragging: false,
+      target: resolved,
+    };
+  }, { passive: true });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!backSwipe || !event || event.pointerId !== backSwipe.pointerId) return;
+    const dx = event.clientX - backSwipe.startX;
+    const dy = event.clientY - backSwipe.startY;
+    if (!backSwipe.dragging) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return resetBackSwipe();
+      if (dx < -10) return resetBackSwipe();
+      if (dx <= 12 || dx <= Math.abs(dy) * BACK_SWIPE_RATIO) return;
+      backSwipe.dragging = true;
+      if (document.documentElement?.dataset) document.documentElement.dataset.backSwipe = "";
+    }
+    if (!reducedMotion.matches && backSwipe.target.surface.style) {
+      const offset = Math.max(0, Math.min(96, dx * 0.45));
+      backSwipe.target.surface.style.translate = offset + "px 0";
+    }
+  }, { passive: true });
+
+  function finishBackSwipe(event, cancelled) {
+    if (!backSwipe || !event || event.pointerId !== backSwipe.pointerId) return;
+    const state = backSwipe;
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
+    const elapsed = Math.max(1, (event.timeStamp || Date.now()) - state.startTime);
+    resetBackSwipe();
+    if (cancelled || !state.dragging) return;
+    const width = typeof innerWidth === "number" ? innerWidth : 390;
+    if (shouldTriggerBackSwipe(dx, dy, width, elapsed)) {
+      suppressBackClick = true;
+      state.target.trigger();
+    }
+  }
+
+  document.addEventListener("pointerup", (event) => finishBackSwipe(event, false), { passive: true });
+  document.addEventListener("pointercancel", (event) => finishBackSwipe(event, true), { passive: true });
+
   for (const media of [phone, reducedMotion]) media.addEventListener("change", finish);
-  document.addEventListener("visibilitychange", finish);
+  document.addEventListener("visibilitychange", () => {
+    finish();
+    resetBackSwipe();
+  });
   document.addEventListener("pointerdown", finish, {capture:true});
   document.addEventListener("keydown", finish, {capture:true});
   return { before, navigate, heading, back };

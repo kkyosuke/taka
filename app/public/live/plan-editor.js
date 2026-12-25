@@ -17,7 +17,8 @@ function planControls(data) {
   title.append(add);
   const back = document.createElement("button");
   back.className = "plan-back icon-button";
-  back.setAttribute("aria-label", "定期タスク一覧に戻る");
+  back.title = "定期タスク一覧に戻る";
+  back.setAttribute("aria-label", back.title);
   back.innerHTML = actionIcons.back;
   back.onclick = goBack;
   title.prepend(back);

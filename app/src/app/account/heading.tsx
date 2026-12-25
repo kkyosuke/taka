@@ -18,7 +18,7 @@ export default function AccountHeading({ href, back, title, id }: {
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          <path d="M19 12H5m6-6-6 6 6 6" />
+          <path d="M15 18l-6-6 6-6" />
         </svg>
       </a>
       <h1 id={id}>{title}</h1>

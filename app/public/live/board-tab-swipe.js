@@ -79,7 +79,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   function available() {
     return phone.matches && !document.hidden && (visualViewport?.scale ?? 1) <= 1.02 &&
       !document.body.classList.contains("todo-keyboard-open") &&
-      !document.querySelector("dialog[open], #w02:not([hidden]), #cards .outgoing, #cards [data-send-swipe=sending]") &&
+      !document.querySelector("dialog[open], #w02:not([hidden]), #page-schedules[data-plan-detail]:not([hidden]), #cards .outgoing, #cards [data-send-swipe=sending]") &&
       !main.querySelector(':is(select:open, [role=combobox][aria-expanded=true])') &&
       !document.activeElement?.matches(":read-write, textarea") &&
       getSelection()?.isCollapsed !== false;

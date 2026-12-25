@@ -204,6 +204,17 @@ body[data-authenticated] :is(#cards .deck h1, #w-title, .task-list-detail, .stac
     & #w02 :is(.w-return,#w-title), & #settings-content :is(.s-back,h1,h3),
     & #plans .schedule-brief dd, & #plans .runs p, & #list > .empty,
     & #page-dependencies .dependency-header :is(h1,p), & #cards .mobile-task-excerpt { color:var(--bright); }
+    & #w02 .w-context .w-return, & #page-schedules .plan-back, & #settings-content .s-back,
+    & #board-instructions .rules-back {
+      background:transparent;
+      border:0;
+      color:#dbeaff;
+      box-shadow:none;
+    }
+    & #w02 .w-context .w-return:hover, & #page-schedules .plan-back:hover, & #settings-content .s-back:hover,
+    & #board-instructions .rules-back:hover {
+      background:rgba(163,200,255,.14);
+    }
     & :is(#settings-content,#page-notices) :is(.s-note,.s-lead,[role=status]),
     & #settings-content > .settings-panel > .s-line small { color:var(--soft); }
     & #settings-content > .settings-panel > :is(.s-line,details), & #settings-content #notices {

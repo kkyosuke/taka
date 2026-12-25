@@ -5,7 +5,7 @@ const icon = (d) =>
 const actionIcons = {
   add: icon("M12 5v14M5 12h14"),
   edit: icon("M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3"),
-  back: icon("M19 12H5m6-6-6 6 6 6"),
+  back: icon("M15 18l-6-6 6-6"),
   close: icon("M6 6l12 12M18 6 6 18"),
   mic: icon("M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6"),
   stop: icon("M6 6h12v12H6z"),
