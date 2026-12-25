@@ -65,8 +65,16 @@ test("成果物ビューアーはボトムシート・サムネ帯・コンボ�
   assert.match(js, /aria-pressed/);
   assert.match(js, /box\.addEventListener\("pointerdown"/);
 
-  // CSS: 案 A のリスト行グリッド（44px 以上のタップ領域）
-  assert.match(boardCss, /\.artifact-open\s*\{[^}]*display:\s*grid;[^}]*min-height:\s*52px;/s);
+  // CSS: 案 A のリスト行グリッド（44px 以上のタップ領域・テーマ切替時に背景色トランジションでフラッシュしないこと）
+  const artifactOpenBlock = boardCss.match(/^\.artifact-open\s*\{([^}]*)\}/ms);
+  assert.ok(artifactOpenBlock, ".artifact-open の基本スタイルが定義されていること");
+  assert.match(artifactOpenBlock[1], /display:\s*grid;/);
+  assert.match(artifactOpenBlock[1], /min-height:\s*52px;/);
+  assert.doesNotMatch(
+    artifactOpenBlock[1],
+    /transition:[^;]*background-color/,
+    ".artifact-open は夜間テーマ適用時の白文字フラッシュを防ぐため background-color をトランジションしないこと",
+  );
   assert.match(boardCss, /\.artifact-open-icon\s*\{/);
   assert.match(boardCss, /\.artifact-open-count\s*\{/);
   assert.match(boardCss, /\.artifact-open-chevron\s*\{/);
@@ -76,6 +84,13 @@ test("成果物ビューアーはボトムシート・サムネ帯・コンボ�
   assert.match(workflowCss, /\.work-dialog\.artifact-viewer\s+\.artifact-sheet-handle/);
   assert.match(workflowCss, /\.artifact-filmstrip/);
   assert.match(workflowCss, /\.artifact-thumb\[aria-pressed="true"\]/);
+  const thumbBlock = workflowCss.match(/\.work-dialog\.artifact-viewer\s+\.artifact-thumb\s*\{([^}]*)\}/s);
+  assert.ok(thumbBlock, ".artifact-thumb のスタイルが定義されていること");
+  assert.doesNotMatch(
+    thumbBlock[1],
+    /transition:[^;]*background-color/,
+    ".artifact-thumb もテーマ切替時の過渡的フラッシュを防ぐため background-color をトランジションしないこと",
+  );
   assert.match(workflowCss, /\.work-dialog\.artifact-viewer\s+\.artifact-actions:has\(button:not\(\[hidden\]\)\)/);
 
   // ダークテーマ（夜）でも Todo・詳細・ビューアーの配色が定義されていること
