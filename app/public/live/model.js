@@ -1346,13 +1346,27 @@ window.takaBoard = (() => {
       button.textContent = text;
       button.onclick = () => {
         if (field.readOnly || form.closest("[inert]")) return;
+        const previous = field.value;
+        const overwriting = Boolean(previous.trim() && !options.includes(previous));
+        const mobileUndo = overwriting && phone.matches && Boolean(window.takaUndo);
         if (
-          field.value.trim() &&
-          !options.includes(field.value) &&
+          overwriting &&
+          !mobileUndo &&
           !confirm("入力中の返信を選んだ候補に置き換えますか？")
         ) return;
         field.value = text;
         field.dispatchEvent(new Event("input", { bubbles: true }));
+        if (mobileUndo) {
+          window.takaUndo.show({
+            message: "入力中の返信を候補に置き換えました",
+            onUndo: () => {
+              if (!field.isConnected || field.readOnly) return;
+              field.value = previous;
+              field.dispatchEvent(new Event("input", { bubbles: true }));
+              field.focus({ preventScroll: true });
+            },
+          });
+        }
       };
       group.append(button);
     }

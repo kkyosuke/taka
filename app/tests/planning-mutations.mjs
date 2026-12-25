@@ -113,8 +113,15 @@ const files = {
   agentIconServer: "src/server/agent-icon.ts",
   shareTarget: "public/live/share-target.js",
   clipboardChip: "public/live/clipboard-chip.js",
+  undoBar: "public/live/undo-bar.js",
 };
 const cases = [
+  ["undoBar", "return Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.round(raw)));", "return Math.round(raw);", "undo-bar"],
+  ["undoBar", "if (active) commit(active.id);", "if (false) commit(active.id);", "undo-bar"],
+  ["undoBar", "if (!entry || entry.settled) return false;\n      if (targetId != null && entry.id !== targetId) return false;\n      entry.settled = true;\n      clearTimer(entry);\n      active = null;\n      entry.onDismiss?.(\"undo\");", "if (!entry) return false;\n      if (targetId != null && entry.id !== targetId) return false;\n      entry.settled = true;\n      clearTimer(entry);\n      entry.onDismiss?.(\"undo\");", "undo-bar"],
+  ["undoBar", "entry.remaining = Math.max(250, entry.remaining - elapsed);", "entry.remaining = entry.duration;", "undo-bar"],
+  ["undoBar", "if (!options || typeof options.message !== \"string\" || !options.message.trim()) {", "if (false) {", "undo-bar"],
+  ["undoBar", "entry.timer = schedule(() => commit(entry.id), entry.remaining);", "entry.timer = schedule(() => commit(entry.id), entry.duration);", "undo-bar"],
   ["clipboardChip", "if (cleaned.length < MIN_LEN) return null;", "if (false) return null;", "clipboard-chip"],
   ["clipboardChip", "if (looksSensitive(cleaned)) return null;", "if (false) return null;", "clipboard-chip"],
   ["clipboardChip", "if (directUrl) {\n      kind = \"url\";", "if (false) {\n      kind = \"url\";", "clipboard-chip"],
@@ -888,6 +895,7 @@ function createWorkspace() {
     files.appBadge,
     files.shareTarget,
     files.clipboardChip,
+    files.undoBar,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",

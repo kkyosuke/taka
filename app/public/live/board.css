@@ -4106,3 +4106,103 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     color: #dbeafe;
   }
 }
+
+.undo-snackbar {
+  position: fixed;
+  z-index: 35;
+  left: 50%;
+  bottom: 24px;
+  translate: -50% 0;
+  width: min(392px, calc(100vw - 24px));
+  padding: 6px 6px 8px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 17px;
+  background: #122a50;
+  color: #ffffff;
+  border: 1px solid #3f5e8c;
+  box-shadow: 0 12px 32px rgba(12, 28, 56, 0.28);
+  font-size: 14px;
+  overflow: hidden;
+}
+.undo-snackbar__text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.undo-snackbar__action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 0;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.undo-snackbar__close {
+  flex: none;
+  min-width: 38px;
+  min-height: 38px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: #c7d9f7;
+  cursor: pointer;
+}
+.undo-snackbar__close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.undo-snackbar__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #60a5fa;
+  transform-origin: left center;
+  animation: undo-snackbar-countdown var(--undo-duration, 5000ms) linear forwards;
+}
+.undo-snackbar[data-paused] .undo-snackbar__progress {
+  animation-play-state: paused;
+}
+@keyframes undo-snackbar-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .undo-snackbar__progress {
+    animation: none;
+  }
+}
+@media (max-width: 800px) {
+  .undo-snackbar {
+    bottom: calc(114px + env(safe-area-inset-bottom));
+  }
+  .undo-snackbar__action,
+  .undo-snackbar__close {
+    min-height: 44px;
+  }
+  .undo-snackbar__close {
+    min-width: 44px;
+  }
+  body:has(#mobile-sky[data-light=night]) .undo-snackbar {
+    background: #172b4d;
+    border-color: #4b6ea0;
+    box-shadow: 0 14px 36px rgba(4, 10, 22, 0.55);
+  }
+}
