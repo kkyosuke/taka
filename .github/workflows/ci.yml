@@ -15,10 +15,10 @@ on:
         options: [dev, prd]
       action:
         type: choice
-        description: 差分確認・反映・Gemini 疎通確認（prd の up は v* タグ限定）
+        description: 差分確認・反映・Gemini / Live 疎通確認（prd の up は v* タグ限定）
         required: true
         default: preview
-        options: [preview, up, gateway-check]
+        options: [preview, up, gateway-check, live-gateway-check]
       create_stack:
         type: boolean
         description: 初回のみ R2 に対象スタックを作成
@@ -41,7 +41,7 @@ jobs:
   # Cancel only the matching job/shard on a newer main push. Re-runs and
   # manual runs stay isolated, and a deployment in progress must finish.
   plan:
-    if: github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')
+    if: github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || (inputs.action != 'gateway-check' && inputs.action != 'live-gateway-check'))
     concurrency:
       group: taka-plan-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref || github.run_id }}
       cancel-in-progress: true
@@ -245,7 +245,8 @@ jobs:
       artifact: ${{ needs.checks.outputs.artifact }}
     if: >-
       always() && github.ref_type != 'tag' &&
-      (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')
+      (github.event_name != 'workflow_dispatch' ||
+       (inputs.action != 'gateway-check' && inputs.action != 'live-gateway-check'))
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -286,6 +287,26 @@ jobs:
       - *node
       - name: Check Gemini through AI Gateway with one synthetic example
         run: node app/scripts/check-intake-gateway.ts
+        env:
+          TAKA_STAGE: ${{ inputs.target }}
+          CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
+          TAKA_CRON_SECRET: ${{ secrets.TAKA_CRON_SECRET }}
+
+  live_gateway_check:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.action == 'live-gateway-check' &&
+      ((inputs.target == 'dev' && github.ref_type == 'branch') ||
+       (inputs.target == 'prd' &&
+        (github.ref == 'refs/heads/main' ||
+         (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')))))
+    environment: ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - *checkout
+      - *node
+      - name: Check Gemini Live through AI Gateway Realtime WebSockets
+        run: node app/scripts/check-live-gateway.ts
         env:
           TAKA_STAGE: ${{ inputs.target }}
           CLOUDFLARE_CUSTOM_DOMAIN: ${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}
@@ -373,6 +394,7 @@ jobs:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
           TAKA_VAPID_JWK: ${{ secrets.TAKA_VAPID_JWK }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AI_GATEWAY_TOKEN: ${{ secrets.AI_GATEWAY_TOKEN }}
           TAKA_GITHUB_CLIENT_ID: ${{ vars.TAKA_GITHUB_CLIENT_ID }}
           TAKA_GITHUB_APP_SLUG: ${{ vars.TAKA_GITHUB_APP_SLUG }}
           TAKA_GITHUB_CLIENT_SECRET: ${{ secrets.TAKA_GITHUB_CLIENT_SECRET }}

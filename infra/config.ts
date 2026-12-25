@@ -139,6 +139,9 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
   const geminiApiKey = env.GEMINI_API_KEY
     ? required("GEMINI_API_KEY", /^[A-Za-z0-9._~-]{16,512}$/)
     : undefined;
+  const aiGatewayToken = env.AI_GATEWAY_TOKEN
+    ? required("AI_GATEWAY_TOKEN", /^[A-Za-z0-9._~-]{16,512}$/)
+    : undefined;
   const stripePattern =
     stack === "prd"
       ? /^(?:sk|rk)_live_[A-Za-z0-9]{16,512}$/
@@ -156,6 +159,7 @@ export function deployment(env: NodeJS.ProcessEnv, stack: string) {
     stage,
     gateway,
     geminiApiKey,
+    aiGatewayToken,
     releaseVersion,
     github,
     stripe,

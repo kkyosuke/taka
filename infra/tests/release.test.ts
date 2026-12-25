@@ -17,7 +17,7 @@ import { parse } from "yaml";
 const flow = parse(readFileSync("../.github/workflows/ci.yml", "utf8"));
 const suites = ["checks", "mutations", "e2e", "e2e_pr"];
 const runChecks =
-  "github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || inputs.action != 'gateway-check')";
+  "github.ref_type != 'tag' && (github.event_name != 'workflow_dispatch' || (inputs.action != 'gateway-check' && inputs.action != 'live-gateway-check'))";
 
 test("同一 PR の更新と連続 push で検証を置き換え、手動実行・再実行・反映は分離する", () => {
   // A workflow-wide cancellation could interrupt Pulumi or a D1 migration.
@@ -367,22 +367,39 @@ test("verify 配下のジョブは上流の e2e_pr スキップで連鎖スキ�
 });
 
 test("Gemini 疎通は手動かつ prd は main または v* タグに限定し、デプロイと秘密情報を分離する", () => {
-  const { gateway_check: check, ...others } = flow.jobs;
-  assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, ["preview", "up", "gateway-check"]);
+  const { gateway_check: check, live_gateway_check: liveCheck, ...others } = flow.jobs;
+  assert.deepEqual(flow.on.workflow_dispatch.inputs.action.options, [
+    "preview",
+    "up",
+    "gateway-check",
+    "live-gateway-check",
+  ]);
   assert.equal(check.if.trim().replace(/\s+/g, " "),
     "github.event_name == 'workflow_dispatch' && inputs.action == 'gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && (github.ref == 'refs/heads/main' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')))))");
-  assert.equal(check.environment, "${{ inputs.target }}");
-  assert.equal(check.steps.length, 3);
-  assert.deepEqual(check.steps.slice(0, 2), others.checks.steps.slice(0, 2));
-  assert.equal(check.steps[2].run, "node app/scripts/check-intake-gateway.ts");
-  assert.deepEqual(check.steps[2].env, {
-    TAKA_STAGE: "${{ inputs.target }}",
-    CLOUDFLARE_CUSTOM_DOMAIN: "${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}",
-    TAKA_CRON_SECRET: "${{ secrets.TAKA_CRON_SECRET }}",
-  });
-  assert.doesNotMatch(JSON.stringify([others.verify, flow.env, check]), /CF_AIG_TOKEN|GEMINI_API_KEY|CLOUDFLARE_API_TOKEN|PULUMI|R2_SECRET/);
-  for (const job of [others.deploy, others.deploy_prd])
+  assert.equal(liveCheck.if.trim().replace(/\s+/g, " "),
+    "github.event_name == 'workflow_dispatch' && inputs.action == 'live-gateway-check' && ((inputs.target == 'dev' && github.ref_type == 'branch') || (inputs.target == 'prd' && (github.ref == 'refs/heads/main' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')))))");
+  for (const [probeJob, script] of [
+    [check, "node app/scripts/check-intake-gateway.ts"],
+    [liveCheck, "node app/scripts/check-live-gateway.ts"],
+  ] as const) {
+    assert.equal(probeJob.environment, "${{ inputs.target }}");
+    assert.equal(probeJob.steps.length, 3);
+    assert.deepEqual(probeJob.steps.slice(0, 2), others.checks.steps.slice(0, 2));
+    assert.equal(probeJob.steps[2].run, script);
+    assert.deepEqual(probeJob.steps[2].env, {
+      TAKA_STAGE: "${{ inputs.target }}",
+      CLOUDFLARE_CUSTOM_DOMAIN: "${{ vars.CLOUDFLARE_CUSTOM_DOMAIN }}",
+      TAKA_CRON_SECRET: "${{ secrets.TAKA_CRON_SECRET }}",
+    });
+  }
+  assert.doesNotMatch(
+    JSON.stringify([others.verify, flow.env, check, liveCheck]),
+    /CF_AIG_TOKEN|AI_GATEWAY_TOKEN|GEMINI_API_KEY|CLOUDFLARE_API_TOKEN|PULUMI|R2_SECRET/,
+  );
+  for (const job of [others.deploy, others.deploy_prd]) {
     assert.equal(job.steps.at(-1).env.GEMINI_API_KEY, "${{ secrets.GEMINI_API_KEY }}");
+    assert.equal(job.steps.at(-1).env.AI_GATEWAY_TOKEN, "${{ secrets.AI_GATEWAY_TOKEN }}");
+  }
 });
 test("デプロイ直前の照合: 一致のみ反映し、古い実行は成功のままスキップする", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "taka-release-head-"));

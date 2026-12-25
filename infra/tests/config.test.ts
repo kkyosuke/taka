@@ -112,6 +112,17 @@ test("AI Gateway は dev と prd で分離し、上限は本番と同じ 120/分
       assert.throws(() => deployment({ ...input, GEMINI_API_KEY: value }, stage),
         /^Error: Missing or invalid GEMINI_API_KEY$/);
   }
+  assert.equal(dev.aiGatewayToken, undefined);
+  assert.equal(prd.aiGatewayToken, undefined);
+  const withToken = { ...input, AI_GATEWAY_TOKEN: "cf-aig-run-token-123456" };
+  assert.equal(deployment(withToken, "dev").aiGatewayToken, withToken.AI_GATEWAY_TOKEN);
+  assert.equal(deployment(withToken, "prd").aiGatewayToken, withToken.AI_GATEWAY_TOKEN);
+  assert.equal(deployment({ ...withToken, AI_GATEWAY_TOKEN: "" }, "dev").aiGatewayToken, undefined);
+  for (const value of ["bad\ntoken", "x".repeat(15), "a".repeat(513)]) {
+    for (const stage of ["prd", "dev"])
+      assert.throws(() => deployment({ ...input, AI_GATEWAY_TOKEN: value }, stage),
+        /^Error: Missing or invalid AI_GATEWAY_TOKEN$/);
+  }
 });
 test("R2 は同一アカウントのバケット URL、またはバケット名に限定する", () => {
   const id = env.CLOUDFLARE_ACCOUNT_ID;

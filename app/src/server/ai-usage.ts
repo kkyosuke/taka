@@ -1,4 +1,5 @@
 export const gatewayModel = "gemini-4-hydrogen";
+export const liveGatewayModel = "gemini-live-1";
 // Use the lowest supported level for the short chat and routing deadlines.
 export const thinkingConfig = { thinkingLevel: "LOW" } as const;
 export function isTokenCount(value: unknown): value is number {
