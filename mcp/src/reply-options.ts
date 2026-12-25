@@ -31,6 +31,13 @@ export function resolveReviewRequired(
   return reviewRequired ?? type === "review";
 }
 
+export function isReviewQuestion(
+  type: typeof questionTypes[number] | null | undefined,
+  reviewRequired?: boolean,
+): boolean {
+  return Boolean(reviewRequired || type === "review");
+}
+
 export function validQuestion(type: typeof questionTypes[number] | undefined, options?: string[], reviewRequired?: boolean) {
   if (type === undefined) return true; // Legacy mixed reply form.
   if (reviewRequired && type !== "review") return false;
