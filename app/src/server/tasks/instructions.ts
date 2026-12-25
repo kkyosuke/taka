@@ -19,6 +19,7 @@ import { agent, board, project } from "../db/schema/board.ts";
 import { instructionEntry as revision, instructionRevision as log } from "../db/schema/instructions.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import { task } from "../db/schema/task.ts";
+import { resolveProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import { bad, forbidden, missing, TaskError, type Input } from "./validation.ts";
 
@@ -177,6 +178,42 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
   const parsed = instructionSummaryScope.safeParse(input);
   if (!parsed.success) bad();
   const { project_id } = parsed.data;
+  if (project_id && actor.userId) {
+    const projectAccess = await resolveProjectAccess(db, actor, project_id);
+    if (!projectAccess) missing();
+    if (projectAccess.boardId !== actor.boardId) {
+      const targetBoardId = projectAccess.boardId;
+      const [[stateRow], projectRows] = await db.batch([
+        db.select({
+          version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
+          projectText: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, "on_claim")}), '')`.as("project_text"),
+        }).from(board).where(eq(board.id, targetBoardId)),
+        db.select({
+          hook: revision.hook,
+          version: revision.version,
+          configured: sql<number>`CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END`.as("configured"),
+          instructions: revision.instructions,
+        }).from(revision).where(and(
+          eq(revision.boardId, targetBoardId),
+          eq(revision.projectId, project_id),
+          sql`(${revision.hook}, ${revision.version}) IN (SELECT hook, max(version) FROM instruction_entry WHERE board_id = ${targetBoardId} AND project_id = ${project_id} GROUP BY hook)`,
+        )),
+      ]);
+      if (!stateRow) missing();
+      // Do not expose the project owner's board-wide instructions to shared members.
+      const full = formatInstructionSummary(
+        [{ version: stateRow.version, found: 1, projectText: stateRow.projectText }],
+        [],
+        projectRows,
+        project_id,
+      );
+      return {
+        version: full.version,
+        project_id,
+        hooks: full.hooks.map(({ board_instructions: _b, project_instructions: _p, ...item }) => item),
+      };
+    }
+  }
   const queries = instructionSummaryQueries(db, actor, project_id);
   const [state, boardRows, projectRows] = queries.projectRows
     ? await db.batch([queries.state, queries.boardRows, queries.projectRows])
@@ -227,6 +264,26 @@ export async function getInstructions(db: TaskDatabase, actor: Actor, input: Inp
   const parsed = instructionScope.safeParse(input);
   if (!parsed.success) bad();
   const { project_id, hook = defaultInstructionHook } = parsed.data;
+  if (project_id && actor.userId) {
+    const projectAccess = await resolveProjectAccess(db, actor, project_id);
+    if (!projectAccess) missing();
+    if (projectAccess.boardId !== actor.boardId) {
+      const targetBoardId = projectAccess.boardId;
+      const [row] = await db.select({
+        version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
+        instructions: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, hook)}), '')`.as("instructions"),
+      }).from(board).where(eq(board.id, targetBoardId));
+      if (!row) missing();
+      return {
+        hook,
+        version: row.version,
+        instructions: row.instructions,
+        can_update: false,
+        project_id,
+        board_instructions: "",
+      };
+    }
+  }
   const [row] = await instructionReadQuery(db, actor, project_id, hook);
   return formatInstructionRead(row, hook, project_id);
 }
@@ -347,10 +404,22 @@ export async function listInstructionHistory(db: TaskDatabase, actor: Actor, inp
   const parsed = instructionHistory.safeParse(input);
   if (!parsed.success) bad();
   const { project_id, before_version, hook = defaultInstructionHook } = parsed.data;
-  const { allowed, validProject } = access(db, actor, project_id);
+  let targetBoardId = actor.boardId;
+  let shared = false;
+  if (project_id && actor.userId) {
+    const projectAccess = await resolveProjectAccess(db, actor, project_id);
+    if (!projectAccess) missing();
+    if (projectAccess.boardId !== actor.boardId) {
+      targetBoardId = projectAccess.boardId;
+      shared = true;
+    }
+  }
+  const { allowed, validProject } = shared
+    ? { allowed: eq(board.id, targetBoardId), validProject: undefined }
+    : access(db, actor, project_id);
   const [state, rows] = await db.batch([
     db.select({
-      version: sql<number>`(${instructionVersion(db, actor.boardId)})`.as("version"),
+      version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
       found: sql<number>`${validProject ?? sql`1`}`.as("found"),
     }).from(board).where(allowed),
     db.select({
@@ -361,11 +430,14 @@ export async function listInstructionHistory(db: TaskDatabase, actor: Actor, inp
       .innerJoin(board, eq(board.id, revision.boardId))
       .innerJoin(log, and(eq(log.boardId, revision.boardId), eq(log.version, revision.version)))
       .leftJoin(agent, and(eq(agent.id, revision.agentId), eq(agent.boardId, revision.boardId)))
-      .where(and(allowed, validProject, scope(actor.boardId, project_id, hook),
+      .where(and(allowed, validProject, scope(targetBoardId, project_id, hook),
         before_version ? lt(revision.version, before_version) : undefined))
       .orderBy(desc(revision.version)).limit(11),
   ]);
-  if (!state[0]) forbidden();
+  if (!state[0]) {
+    if (shared) missing();
+    forbidden();
+  }
   if (!state[0].found) missing();
   return {
     hook,

@@ -23,8 +23,16 @@ function canTransfer(item: Pick<Snapshot, "status" | "latestKind">) {
   );
 }
 
-export function workDetailQueries(db: TaskDatabase, actor: Actor, item: Snapshot) {
-  const candidates = canTransfer(item) && (actor.userId || actor.agentId === item.agentId);
+export function workDetailQueries(
+  db: TaskDatabase,
+  actor: Actor,
+  item: Snapshot,
+  allowHandoffCandidates = true,
+) {
+  const candidates =
+    allowHandoffCandidates &&
+    canTransfer(item) &&
+    (actor.userId || actor.agentId === item.agentId);
   return {
     controls: db
       .select({

@@ -26,22 +26,36 @@ const summary = {
   version: task.duplicateVersion,
 };
 
-function lookup(db: TaskDatabase, actor: Actor, id: string) {
+function lookup(db: TaskDatabase, actor: Actor, id: string, projectId?: string) {
   return db
     .select({ ...summary, duplicateOf: task.duplicateOf })
     .from(task)
     .innerJoin(taskState, eq(task.id, taskState.taskId))
     .leftJoin(taskCandidate, eq(task.id, taskCandidate.taskId))
-    .where(and(eq(task.boardId, actor.boardId), eq(task.id, id), visible));
+    .where(
+      and(
+        eq(task.boardId, actor.boardId),
+        eq(task.id, id),
+        projectId ? eq(task.projectId, projectId) : undefined,
+        visible,
+      ),
+    );
 }
 
-function membersQuery(db: TaskDatabase, actor: Actor, id: string) {
+function membersQuery(db: TaskDatabase, actor: Actor, id: string, projectId?: string) {
   return db
     .select(summary)
     .from(task)
     .innerJoin(taskState, eq(task.id, taskState.taskId))
     .leftJoin(taskCandidate, eq(task.id, taskCandidate.taskId))
-    .where(and(eq(task.boardId, actor.boardId), eq(task.duplicateOf, id), visible))
+    .where(
+      and(
+        eq(task.boardId, actor.boardId),
+        eq(task.duplicateOf, id),
+        projectId ? eq(task.projectId, projectId) : undefined,
+        visible,
+      ),
+    )
     .orderBy(asc(task.createdAt), asc(task.id));
 }
 
@@ -50,11 +64,12 @@ export function duplicateGroupQueries(
   actor: Actor,
   id: string,
   representativeId: string | null,
+  projectId?: string,
 ) {
   if (!actor.userId) forbidden();
   return {
-    representative: representativeId ? lookup(db, actor, representativeId) : undefined,
-    members: membersQuery(db, actor, id),
+    representative: representativeId ? lookup(db, actor, representativeId, projectId) : undefined,
+    members: membersQuery(db, actor, id, projectId),
   };
 }
 

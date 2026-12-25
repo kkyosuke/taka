@@ -31,6 +31,7 @@ test("robots.txt と sitemap.xml は公開ページだけを案内し、非公�
     "/consent",
     "/login",
     "/register",
+    "/invite/",
     "/oauth/",
     "/mcp",
     "/demo",

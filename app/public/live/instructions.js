@@ -160,10 +160,11 @@ function mountInstructions(host, projects) {
     learningModesEl.append(label);
   }
 
+  const projectById = new Map(projects.map((p) => [p.id, p]));
   if (projects.length) {
     const group = document.createElement("optgroup");
     group.label = "プロジェクト";
-    for (const p of projects) group.append(new Option(p.name, p.id));
+    for (const p of projects) group.append(new Option(p.shared ? `${p.name}（共有）` : p.name, p.id));
     scope.append(group);
   }
   mountBoardChoices(host, projects);
@@ -283,15 +284,20 @@ function mountInstructions(host, projects) {
 
   function refresh() {
     const inDetail = view === "detail";
+    const selectedProject = scope.value ? projectById.get(scope.value) : null;
+    const isSharedReadOnly = Boolean(selectedProject?.shared && current?.can_update !== true);
     listView.hidden = inDetail;
     detailView.hidden = !inDetail;
     scope.disabled = busy;
     boardVersion.hidden = inDetail;
     boardVersion.textContent = summary ? "v" + summary.version : "";
+    consultOverview.hidden = Boolean(selectedProject?.shared);
     consultOverview.disabled = busy || !summary;
+    learningPanel.hidden = Boolean(selectedProject?.shared);
     reloadSummary.hidden = busy || !!summary;
     hookGroups.querySelectorAll("button[data-hook]").forEach(btn => { btn.disabled = busy; });
     backButton.disabled = busy;
+    consult.hidden = isSharedReadOnly;
     field.disabled = consult.disabled = toggle.disabled = busy || !current;
     field.setAttribute("aria-busy", String(busy));
     reload.hidden = busy || !!current;

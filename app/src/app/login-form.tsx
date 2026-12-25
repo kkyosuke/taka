@@ -10,10 +10,12 @@ import type { StartupCompanion } from "./startup-companion";
 export default function LoginForm({
   registering,
   oauth = false,
+  switchHref,
   startup,
 }: {
   registering: boolean;
   oauth?: boolean;
+  switchHref?: string;
   startup?: StartupCompanion;
 }) {
   // Keep pre-hydration input from being lost when React takes over the form.
@@ -330,8 +332,8 @@ export default function LoginForm({
             コードを再送
           </button>
         </div>
-      ) : oauth ? null : (
-        <a className="link" href={(registering ? "/login" : "/register") + (startup?.entry ?? "")}>
+      ) : oauth && !switchHref ? null : (
+        <a className="link" href={switchHref ?? ((registering ? "/login" : "/register") + (startup?.entry ?? ""))}>
           {registering ? "ログインに戻る" : "新規登録はこちら"}
         </a>
       )}

@@ -17,6 +17,7 @@ import { schedule, scheduleRevision } from "../db/schema/schedule.ts";
 import { task, type HayateDecision } from "../db/schema/task.ts";
 import { jstMonthBounds } from "../plans/policy.ts";
 import { boardPlanLimitSql, monthlyScheduledTaskCountSql } from "../plans/service.ts";
+import { listUserSharedProjects, type SharedProjectAccess } from "../tasks/access.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { ensureOwnerAgent, ownerAgentId } from "../tasks/owner-agent.ts";
 import { bad, conflict, fields, forbidden, missing, value } from "../tasks/validation.ts";
@@ -31,7 +32,7 @@ import {
   type Revision,
 } from "./clock.ts";
 
-type History = { createdBy: string; revisions: Revision[] };
+type History = { createdBy: string; boardId: string; revisions: Revision[] };
 type AssigneeOverride =
   | { assigneeKind: "owner"; assigneeAgentId: null; changedBy: string }
   | { assigneeKind: "agent"; assigneeAgentId: string; changedBy: string };
@@ -65,6 +66,29 @@ export function scheduleHistoriesQuery(
     .orderBy(asc(schedule.createdAt), asc(scheduleRevision.effectiveAt));
 }
 
+export function sharedScheduleHistoriesQuery(
+  db: TaskDatabase,
+  shared: readonly SharedProjectAccess[],
+) {
+  const boardIds = [...new Set(shared.map((s) => s.boardId))];
+  const projectIds = shared.map((s) => s.projectId);
+  return db
+    .select({ createdBy: schedule.createdBy, revision: scheduleRevision })
+    .from(schedule)
+    .innerJoin(scheduleRevision, eq(schedule.id, scheduleRevision.scheduleId))
+    .innerJoin(board, eq(board.id, schedule.boardId))
+    .leftJoin(userRestriction, eq(userRestriction.userId, board.ownerId))
+    .where(
+      and(
+        isNull(userRestriction.userId),
+        inArray(schedule.boardId, boardIds),
+        // Only fetch schedules whose latest revision currently belongs to a joined shared project.
+        sql`(SELECT sr2.project_id FROM schedule_revision sr2 WHERE sr2.schedule_id = ${schedule.id} ORDER BY sr2.effective_at DESC LIMIT 1) IN (${sql.join(projectIds.map((id) => sql`${id}`), sql`,`)})`,
+      ),
+    )
+    .orderBy(asc(schedule.createdAt), asc(scheduleRevision.effectiveAt));
+}
+
 type ScheduleHistoryRow = Awaited<ReturnType<typeof scheduleHistoriesQuery>>[number];
 
 function groupHistories(rows: ScheduleHistoryRow[]) {
@@ -72,6 +96,7 @@ function groupHistories(rows: ScheduleHistoryRow[]) {
   for (const { createdBy, revision } of rows) {
     const history = groups.get(revision.scheduleId) ?? {
       createdBy,
+      boardId: revision.boardId,
       revisions: [],
     };
     history.revisions.push(revision);
@@ -86,11 +111,12 @@ async function histories(
 ) {
   return groupHistories(await scheduleHistoriesQuery(db, scope));
 }
-function summary({ createdBy, revisions }: History, now: Date) {
+function summary({ createdBy, boardId, revisions }: History, now: Date, ownBoardId?: string) {
   const r = revisions.at(-1)!;
   const assigneeKind = r.assigneeKind ?? "agent";
   const assignedToOwner = assigneeKind === "owner";
   const assigneeAgentId = assignedToOwner ? null : (r.assigneeAgentId ?? createdBy);
+  const sharedProject = ownBoardId !== undefined && boardId !== ownBoardId;
   return {
     id: r.scheduleId,
     createdBy: assignedToOwner ? null : assigneeAgentId,
@@ -103,6 +129,7 @@ function summary({ createdBy, revisions }: History, now: Date) {
     description: r.description,
     structuredBrief: r.structuredBrief,
     projectId: r.projectId,
+    ...(sharedProject ? { sharedProject: true, canEdit: false } : {}),
     ...(r.workflow && {workflow:r.workflow}),
     timeZone: r.timeZone,
     rule: {
@@ -120,13 +147,14 @@ export function summarizeScheduleRows(
   rows: ScheduleHistoryRow[],
   enabled?: boolean,
   now = new Date(),
+  ownBoardId?: string,
 ) {
   const groups = groupHistories(rows);
   return [...groups.values()]
     .filter(
       (h) => enabled === undefined || h.revisions.at(-1)!.enabled === enabled,
     )
-    .map((h) => summary(h, now));
+    .map((h) => summary(h, now, ownBoardId));
 }
 export async function listSchedules(
   db: TaskDatabase,
@@ -134,11 +162,16 @@ export async function listSchedules(
   enabled?: boolean,
   now = new Date(),
 ) {
-  return summarizeScheduleRows(
-    await scheduleHistoriesQuery(db, { boardId: actor.boardId }),
-    enabled,
-    now,
-  );
+  const ownRows = await scheduleHistoriesQuery(db, { boardId: actor.boardId });
+  if (!actor.userId) {
+    return summarizeScheduleRows(ownRows, enabled, now);
+  }
+  const shared = await listUserSharedProjects(db, actor.userId);
+  if (!shared.length) {
+    return summarizeScheduleRows(ownRows, enabled, now, actor.boardId);
+  }
+  const sharedRows = await sharedScheduleHistoriesQuery(db, shared);
+  return summarizeScheduleRows([...ownRows, ...sharedRows], enabled, now, actor.boardId);
 }
 
 function children(
@@ -366,9 +399,9 @@ export async function saveSchedule(
   const edit = "schedule_id" in input;
   const id = edit ? input.schedule_id : randomUUID();
   const initialChangedBy = actor.agentId ?? override!.changedBy;
-  const history = edit
+  const history: History | undefined = edit
     ? (preloaded ?? (await histories(db, { boardId, id })).get(id))
-    : { createdBy: initialChangedBy, revisions: [] };
+    : { boardId, createdBy: initialChangedBy, revisions: [] };
   if (!history) missing();
   const prior = history.revisions.at(-1);
   if (actor.agentId) {

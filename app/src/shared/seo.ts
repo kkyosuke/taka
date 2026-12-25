@@ -28,6 +28,7 @@ export const disallowedPaths = [
   "/consent",
   "/login",
   "/register",
+  "/invite/",
   "/oauth/",
   "/mcp",
   "/demo",

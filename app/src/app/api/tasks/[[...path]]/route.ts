@@ -12,7 +12,7 @@ import { getForecast } from "@/server/forecast";
 import { configurePush, PushError, testPush } from "@/server/notifications/push";
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { takeEventNotice } from "@/server/notifications/event-push";
-import { allowPushTest, getAttachmentBucket, pushSecret } from "@/lib/runtime";
+import { allowPushTest, getAttachmentBucket, notificationMailer, pushSecret } from "@/lib/runtime";
 import { manageSchedule, previewSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
@@ -40,6 +40,18 @@ import {
 import { markTodoNoticeRead } from "@/server/tasks/todo-notices";
 import { decideFollowup } from "@/server/tasks/followups";
 import { saveDuplicate } from "@/server/tasks/duplicates";
+import {
+  acceptInviteToken,
+  createEmailInvitation,
+  createInviteLink,
+  getProjectSharing,
+  leaveProject,
+  removeMember,
+  revokeEmailInvitation,
+  revokeInviteLink,
+  updateMemberRole,
+  type InviteMailSender,
+} from "@/server/tasks/sharing";
 import {
   snoozeQuestion,
   searchHistory,
@@ -97,6 +109,7 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       forbidden();
     const db = getTaskDatabase();
     let actor: Actor;
+    let sessionUser: { email: string; emailVerified: boolean } | undefined;
     if (authorization !== null) {
       const access = await authenticateBearer(db, authorization);
       if (!access.accepted) return consentRequired();
@@ -111,6 +124,10 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       const access = await resolveSessionAccess(db, session.user.id);
       if (!access.accepted) return consentRequired();
       actor = access.actor;
+      sessionUser = {
+        email: session.user.email,
+        emailVerified: Boolean(session.user.emailVerified),
+      };
     }
     trace.enter("request");
     if (id === "forecast" && path.length === 2 && method === "GET") {
@@ -222,6 +239,59 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (method === "GET") return json(await preferences(db, actor));
       if (method === "PATCH")
         return json(await setPreference(db, actor, await parseBody(request)));
+      missing();
+    }
+    if (id === "invitations" && action === "accept" && path.length === 2 && method === "POST") {
+      if (!actor.userId || !sessionUser) forbidden();
+      return json(await acceptInviteToken(db, actor, await parseBody(request), sessionUser));
+    }
+    if (id === "projects" && path.length >= 3) {
+      if (!actor.userId) forbidden();
+      const projectId = path[1]!;
+      const sub = path[2]!;
+      const subId = path[3];
+      const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
+      if (sub === "sharing" && path.length === 3 && method === "GET") {
+        return json(await getProjectSharing(db, actor, projectId));
+      }
+      if (sub === "invitations" && path.length === 3 && method === "POST") {
+        let sendMail: InviteMailSender | undefined;
+        try {
+          sendMail = notificationMailer();
+        } catch {
+          // Local environments without TAKA_LOCAL_MAIL still return the invite URL.
+        }
+        return json(
+          await createEmailInvitation(db, actor, projectId, await parseBody(request), {
+            origin,
+            sendMail,
+          }),
+          201,
+        );
+      }
+      if (sub === "invitations" && path.length === 4 && subId && method === "DELETE") {
+        return json(await revokeEmailInvitation(db, actor, projectId, subId));
+      }
+      if (sub === "invite-links" && path.length === 3 && method === "POST") {
+        return json(
+          await createInviteLink(db, actor, projectId, await parseBody(request), { origin }),
+          201,
+        );
+      }
+      if (sub === "invite-links" && path.length === 4 && subId && method === "DELETE") {
+        return json(await revokeInviteLink(db, actor, projectId, subId));
+      }
+      if (sub === "members" && path.length === 4 && subId && method === "PATCH") {
+        return json(
+          await updateMemberRole(db, actor, projectId, subId, await parseBody(request)),
+        );
+      }
+      if (sub === "members" && path.length === 4 && subId && method === "DELETE") {
+        return json(await removeMember(db, actor, projectId, subId));
+      }
+      if (sub === "leave" && path.length === 3 && method === "POST") {
+        return json(await leaveProject(db, actor, projectId));
+      }
       missing();
     }
     if (method === "GET") {

@@ -39,6 +39,7 @@ const preferences = (() => {
     question: "M3 5h18v12H10l-6 4v-4H3zM10 9a2 2 0 1 1 3 2l-1 1m0 2h.01",
     clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
     mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+    share: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
   };
   const glyph = (name) => icon(paths[name]);
   const palette = [
@@ -300,19 +301,47 @@ const preferences = (() => {
       <p id="integration-empty">${glyph("integrations")}現在、連携できる<wbr>サービスはありません。</p>
     </dialog></div>`;
   }
+  const shareRoleLabels = {
+    owner: "所有者",
+    admin: "管理者",
+    editor: "編集者",
+    viewer: "閲覧者",
+  };
   function projectsView() {
+    const ownEntries = projects
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => !p.shared);
+    const sharedEntries = projects
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.shared);
+    const ownMarkup = ownEntries
+      .map(
+        ({ p, i }) => `<div class="s-project-row" data-project-id="${escape(p.id)}">
+        <button class="s-line" data-action="project" data-index="${i}">
+          <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
+          <strong id="proj-name-${escape(p.id)}">${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}
+        </button>${live ? `<button type="button" class="s-share-btn" data-action="share-project" data-project-id="${escape(p.id)}" aria-describedby="proj-name-${escape(p.id)}" title="共有設定">${glyph("share")}<span>共有${p.memberCount ? ` (${p.memberCount})` : ""}</span></button>` : ""}
+      </div>`,
+      )
+      .join("");
+    const sharedMarkup = sharedEntries.length
+      ? `<div class="s-shared-section"><h3 class="s-subheading">共有されているプロジェクト</h3><div class="s-list s-project-list">${sharedEntries
+          .map(
+            ({ p }) => `<div class="s-project-row">
+              <button type="button" class="s-line s-line-shared" data-action="share-project" data-project-id="${escape(p.id)}">
+                <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
+                <span class="s-shared-copy"><strong>${escape(p.name)}</strong><small>所有者: ${escape(p.ownerName || "")} ・ ${shareRoleLabels[p.role] || "閲覧者"} ・ ${p.ids.length} 件</small></span>
+                ${glyph("share")}
+              </button>
+            </div>`,
+          )
+          .join("")}</div></div>`
+      : "";
     return (
-      listHeading("project", "プロジェクト", projects.length, "タスクを分類するタグとして使えます。") +
-      (!loaded ? boardPending("プロジェクト") : `<div class="s-list s-project-list">${projects
-        .map(
-          (
-            p,
-            i,
-          ) => `<button class="s-line" data-action="project" data-index="${i}">
-        <span class="s-tile" style="--accent:${p.color}">${p.defaults?.icon ? `<img width="36" height="36" alt="" src="${escape(p.defaults.icon)}">` : glyph("tag")}</span>
-        <strong>${escape(p.name)}</strong><small>${p.ids.length} 件</small>${glyph("edit")}</button>`,
-        )
-        .join("")}</div>`)
+      listHeading("project", "プロジェクト", ownEntries.length, "タスクを分類するタグとして使えます。") +
+      (!loaded
+        ? boardPending("プロジェクト")
+        : `<div class="s-list s-project-list">${ownMarkup}</div>${sharedMarkup}`)
     );
   }
   let saving;
@@ -601,6 +630,7 @@ const preferences = (() => {
     if (!refreshing) scrollTo(0, 0);
   }
   function modal(title, html, submit, callback, { focusName = false, destructive = false } = {}) {
+    editor.onclick = null;
     const confirm = `<button class="s-primary" type="submit">${submit}</button>`;
     editor.innerHTML = `<form><div class="s-top"><h2 id="edit-title">${title}</h2><button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button></div>
     ${html}<p role="alert" class="s-danger"></p>
@@ -885,11 +915,344 @@ const preferences = (() => {
           input.focus({ preventScroll: true });
       });
   });
+  async function openProjectSharing(projectId, freshBanner = "") {
+    const project = projects.find((item) => item.id === projectId);
+    if (!live || !project) return;
+    editor.onclick = null;
+    editor.innerHTML = `<div class="s-share-dialog">
+      <div class="s-top">
+        <h2 id="edit-title">${escape(project.name)} の共有</h2>
+        <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+      </div>
+      <p class="s-note" role="status">共有設定を読み込んでいます…</p>
+    </div>`;
+    if (!editor.open) editor.showModal();
+    let sharing;
+    try {
+      sharing = await liveBoard.api("projects/" + encodeURIComponent(projectId) + "/sharing");
+    } catch (error) {
+      if (!editor.open) return;
+      editor.innerHTML = `<div class="s-share-dialog">
+        <div class="s-top">
+          <h2 id="edit-title">${escape(project.name)} の共有</h2>
+          <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+        </div>
+        <p role="alert" class="s-danger">${escape(error?.message || "共有設定を読み込めませんでした。")}</p>
+      </div>`;
+      return;
+    }
+    if (!editor.open) return;
+    const formatExpiry = (iso) => new Date(iso).toISOString().slice(0, 10);
+    const roleOptions = (selected) =>
+      [
+        ["viewer", "閲覧者"],
+        ["editor", "編集者"],
+        ["admin", "管理者"],
+      ]
+        .map(
+          ([value, label]) =>
+            `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`,
+        )
+        .join("");
+
+    const memberListHtml = `<div class="s-share-members">
+      <div class="s-share-member">
+        <div class="s-share-member-info">
+          <strong>${escape(sharing.owner.name)}${sharing.owner.isMe ? "（あなた）" : ""}</strong>
+          ${sharing.owner.email ? `<small>${escape(sharing.owner.email)}</small>` : ""}
+        </div>
+        <span class="s-role-badge">${shareRoleLabels.owner}</span>
+      </div>
+      ${sharing.members
+        .map(
+          (m) => `<div class="s-share-member" data-member-row="${escape(m.userId)}">
+            <div class="s-share-member-info">
+              <strong>${escape(m.name)}${m.isMe ? "（あなた）" : ""}</strong>
+              ${m.email ? `<small>${escape(m.email)}</small>` : ""}
+            </div>
+            <div class="s-share-member-controls">
+              ${
+                sharing.canManage && !m.isMe
+                  ? `<label class="s-share-role-select"><span class="sr-only">${escape(m.name)}の権限</span>
+                      <select data-member-role="${escape(m.userId)}" aria-label="${escape(m.name)}の権限">${roleOptions(m.role)}</select>
+                    </label>
+                    <button type="button" class="s-share-remove" data-remove-member="${escape(m.userId)}" data-member-name="${escape(m.name)}">外す</button>`
+                  : `<span class="s-role-badge">${shareRoleLabels[m.role] || escape(m.role)}</span>`
+              }
+            </div>
+          </div>`,
+        )
+        .join("")}
+    </div>`;
+
+    const inviteSections = sharing.canManage
+      ? `<section class="s-share-block" aria-labelledby="share-email-heading">
+          <h3 id="share-email-heading">メールで招待</h3>
+          <form class="s-share-form" data-share-email-form>
+            <label>メールアドレス<input type="email" name="email" placeholder="member@example.com" required maxlength="254"></label>
+            <label>権限<select name="role" aria-label="招待する権限">${roleOptions("editor")}</select></label>
+            <button type="submit" class="s-primary">招待を送る</button>
+          </form>
+          ${
+            sharing.invitations.length
+              ? `<div class="s-share-sublist"><h4>送信済みの招待</h4>${sharing.invitations
+                  .map(
+                    (inv) => `<div class="s-share-subrow">
+                      <div><strong>${escape(inv.email)}</strong><small>${shareRoleLabels[inv.role]} ・ 期限 ${formatExpiry(inv.expiresAt)}</small></div>
+                      <button type="button" data-revoke-invitation="${escape(inv.id)}">取り消す</button>
+                    </div>`,
+                  )
+                  .join("")}</div>`
+              : ""
+          }
+        </section>
+        <section class="s-share-block" aria-labelledby="share-link-heading">
+          <h3 id="share-link-heading">招待リンクを発行</h3>
+          <form class="s-share-form" data-share-link-form>
+            <label>権限<select name="role" aria-label="リンクの権限">${roleOptions("viewer")}</select></label>
+            <label>有効期限<select name="expiresInDays" aria-label="リンクの有効期限">
+              <option value="1">1日</option>
+              <option value="7" selected>7日</option>
+              <option value="30">30日</option>
+            </select></label>
+            <label>利用回数上限<select name="maxUses" aria-label="利用回数上限">
+              <option value="">制限なし</option>
+              <option value="1">1回</option>
+              <option value="5">5回</option>
+              <option value="10">10回</option>
+            </select></label>
+            <button type="submit" class="s-primary">招待リンクを発行</button>
+          </form>
+          ${
+            sharing.inviteLinks.length
+              ? `<div class="s-share-sublist"><h4>有効な招待リンク</h4>${sharing.inviteLinks
+                  .map(
+                    (link) => `<div class="s-share-subrow">
+                      <div><strong>${shareRoleLabels[link.role]}用リンク</strong><small>${link.maxUses ? `${link.useCount}/${link.maxUses}回利用` : `${link.useCount}回利用`} ・ 期限 ${formatExpiry(link.expiresAt)}</small></div>
+                      <button type="button" data-revoke-link="${escape(link.id)}">失効させる</button>
+                    </div>`,
+                  )
+                  .join("")}</div>`
+              : ""
+          }
+        </section>`
+      : "";
+
+    const leaveSection =
+      sharing.myRole !== "owner"
+        ? `<section class="s-share-block s-share-leave">
+            <button type="button" class="s-share-remove" data-leave-project="${escape(projectId)}">このプロジェクトから退出する</button>
+          </section>`
+        : "";
+
+    editor.innerHTML = `<div class="s-share-dialog">
+      <div class="s-top">
+        <h2 id="edit-title">${escape(project.name)} の共有</h2>
+        <button type="button" aria-label="閉じる" data-action="close">${glyph("close")}</button>
+      </div>
+      <p class="s-note">あなたの権限: <strong>${shareRoleLabels[sharing.myRole] || escape(sharing.myRole)}</strong></p>
+      <div id="share-issued-url">${freshBanner}</div>
+      <p id="share-status" role="status" class="s-note"></p>
+      <p id="share-error" role="alert" class="s-danger"></p>
+      <section class="s-share-block" aria-labelledby="share-members-heading">
+        <h3 id="share-members-heading">メンバー（${sharing.members.length + 1}人）</h3>
+        ${memberListHtml}
+      </section>
+      ${inviteSections}
+      ${leaveSection}
+    </div>`;
+
+    mountBoardChoices(editor);
+    const statusEl = editor.querySelector("#share-status");
+    const errorEl = editor.querySelector("#share-error");
+    const showIssued = (url, caption) => {
+      const safeUrl = escape(url);
+      return `<div class="s-share-issued">
+        <p class="s-note">${escape(caption)}</p>
+        <div class="s-code"><code>${safeUrl}</code><button type="button" data-action="copy-share-url" data-copy-value="${safeUrl}" aria-label="招待 URL をコピー" title="招待 URL をコピー">${glyph("copy")}</button></div>
+      </div>`;
+    };
+
+    const emailForm = editor.querySelector("[data-share-email-form]");
+    if (emailForm) {
+      emailForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const btn = emailForm.querySelector('[type="submit"]');
+        if (btn.disabled) return;
+        btn.disabled = true;
+        errorEl.textContent = "";
+        statusEl.textContent = "招待を作成しています…";
+        try {
+          const fd = new FormData(emailForm);
+          const res = await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/invitations",
+            "POST",
+            { email: String(fd.get("email") || "").trim(), role: String(fd.get("role") || "editor") },
+          );
+          const msg = res.mailSent
+            ? `${res.email} 宛てに招待メールを送信しました。`
+            : `${res.email} 宛ての招待を作成しました（URL を共有してください）。`;
+          await openProjectSharing(projectId, showIssued(res.inviteUrl, msg));
+        } catch (error) {
+          statusEl.textContent = "";
+          errorEl.textContent = error?.message || "招待を作成できませんでした。";
+          btn.disabled = false;
+        }
+      };
+    }
+
+    const linkForm = editor.querySelector("[data-share-link-form]");
+    if (linkForm) {
+      linkForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const btn = linkForm.querySelector('[type="submit"]');
+        if (btn.disabled) return;
+        btn.disabled = true;
+        errorEl.textContent = "";
+        statusEl.textContent = "招待リンクを発行しています…";
+        try {
+          const fd = new FormData(linkForm);
+          const rawMax = String(fd.get("maxUses") || "").trim();
+          const res = await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/invite-links",
+            "POST",
+            {
+              role: String(fd.get("role") || "viewer"),
+              expiresInDays: Number(fd.get("expiresInDays") || 7),
+              maxUses: rawMax ? Number(rawMax) : null,
+            },
+          );
+          await openProjectSharing(
+            projectId,
+            showIssued(res.url, "招待リンクを発行しました。URL は一度だけ表示されます。"),
+          );
+        } catch (error) {
+          statusEl.textContent = "";
+          errorEl.textContent = error?.message || "招待リンクを発行できませんでした。";
+          btn.disabled = false;
+        }
+      };
+    }
+
+    editor.querySelectorAll("[data-member-role]").forEach((selectEl) => {
+      let currentRole = selectEl.value;
+      selectEl.onchange = async () => {
+        const targetId = selectEl.dataset.memberRole;
+        const role = selectEl.value;
+        selectEl.disabled = true;
+        errorEl.textContent = "";
+        statusEl.textContent = "権限を更新しています…";
+        try {
+          await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/members/" + encodeURIComponent(targetId),
+            "PATCH",
+            { role },
+          );
+          currentRole = role;
+          await liveBoard.sync(true);
+          await openProjectSharing(projectId);
+        } catch (error) {
+          statusEl.textContent = "";
+          errorEl.textContent = error?.message || "権限を変更できませんでした。";
+          selectEl.value = currentRole;
+          selectEl.syncChoice?.();
+          selectEl.disabled = false;
+        }
+      };
+    });
+
+    editor.onclick = async (ev) => {
+      const copyBtn = ev.target.closest("[data-action='copy-share-url']");
+      if (copyBtn) {
+        const val = copyBtn.dataset.copyValue || "";
+        try {
+          await navigator.clipboard.writeText(val);
+          statusEl.textContent = "招待 URL をコピーしました。";
+        } catch {
+          statusEl.textContent = "URL を選択してコピーしてください。";
+        }
+        return;
+      }
+      const revokeInv = ev.target.closest("[data-revoke-invitation]");
+      if (revokeInv) {
+        revokeInv.disabled = true;
+        errorEl.textContent = "";
+        try {
+          await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/invitations/" + encodeURIComponent(revokeInv.dataset.revokeInvitation),
+            "DELETE",
+          );
+          await openProjectSharing(projectId);
+        } catch (error) {
+          errorEl.textContent = error?.message || "招待を取り消せませんでした。";
+          revokeInv.disabled = false;
+        }
+        return;
+      }
+      const revokeLink = ev.target.closest("[data-revoke-link]");
+      if (revokeLink) {
+        revokeLink.disabled = true;
+        errorEl.textContent = "";
+        try {
+          await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/invite-links/" + encodeURIComponent(revokeLink.dataset.revokeLink),
+            "DELETE",
+          );
+          await openProjectSharing(projectId);
+        } catch (error) {
+          errorEl.textContent = error?.message || "招待リンクを失効できませんでした。";
+          revokeLink.disabled = false;
+        }
+        return;
+      }
+      const removeBtn = ev.target.closest("[data-remove-member]");
+      if (removeBtn) {
+        const targetId = removeBtn.dataset.removeMember;
+        const memberName = removeBtn.dataset.memberName || "このメンバー";
+        if (!confirm(`${memberName} さんをこのプロジェクトから外しますか？`)) return;
+        removeBtn.disabled = true;
+        errorEl.textContent = "";
+        try {
+          await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/members/" + encodeURIComponent(targetId),
+            "DELETE",
+          );
+          await liveBoard.sync(true);
+          show("projects");
+          await openProjectSharing(projectId);
+        } catch (error) {
+          errorEl.textContent = error?.message || "メンバーを外せませんでした。";
+          removeBtn.disabled = false;
+        }
+        return;
+      }
+      const leaveBtn = ev.target.closest("[data-leave-project]");
+      if (leaveBtn) {
+        if (!confirm(`「${project.name}」から退出しますか？`)) return;
+        leaveBtn.disabled = true;
+        errorEl.textContent = "";
+        try {
+          await liveBoard.api(
+            "projects/" + encodeURIComponent(projectId) + "/leave",
+            "POST",
+            {},
+          );
+          editor.close();
+          await liveBoard.sync(true);
+          show("projects");
+        } catch (error) {
+          errorEl.textContent = error?.message || "退出できませんでした。";
+          leaveBtn.disabled = false;
+        }
+      }
+    };
+  }
   document.addEventListener("click", async (e) => {
     const button = e.target.closest("[data-action]");
     if (!button) return;
     const { action, index } = button.dataset;
     if (action === "close") editor.close();
+    if (live && action === "share-project") openProjectSharing(button.dataset.projectId);
     if (live && action === "delete-agent") confirmDeleteAgent(button);
     if (["agent", "project", "key", "name"].includes(action))
       edit(action, Number(index));

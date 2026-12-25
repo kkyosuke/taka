@@ -18,7 +18,8 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { priorities, type statuses } from "@taka/mcp/task-values";
 import { briefSchema, briefText, reportSchema, reportText } from "@taka/mcp/authoring";
 import { activeAgentOnBoard, priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.ts";
-import { agent, agentCredential, project } from "../db/schema/board.ts";
+import { user } from "../db/schema/auth.ts";
+import { agent, agentCredential, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
 import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
@@ -26,8 +27,19 @@ import { revisionImage, taskAttachment } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
 import type { AttachmentBucket } from "../attachments/storage.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
+import { canManageProject, memberDisplayName, type ProjectAccessRole } from "../../shared/sharing.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
-import { scheduleHistoriesQuery, summarizeScheduleRows } from "../schedules/service.ts";
+import {
+  scheduleHistoriesQuery,
+  sharedScheduleHistoriesQuery,
+  summarizeScheduleRows,
+} from "../schedules/service.ts";
+import {
+  hydrateSharedProjects,
+  listUserSharedProjectsQuery,
+  resolveTaskAccess,
+  type SharedProjectAccess,
+} from "./access.ts";
 import { workDetailQueries } from "./collaboration.ts";
 import { readyPrerequisites } from "./dependency-readiness.ts";
 import { duplicateGroupQueries } from "./duplicates.ts";
@@ -63,6 +75,11 @@ const effectiveUpdatedAt = sql<Date>`CASE
   ELSE ${taskState.updatedAt}
 END`.mapWith(task.createdAt);
 
+type SharedTaskScope = Readonly<{
+  boardIds: string[];
+  projectIds: string[];
+}>;
+
 export function listTasksQuery(
   db: TaskDatabase,
   actor: Actor,
@@ -71,12 +88,16 @@ export function listTasksQuery(
   includeBoardCompletion = false,
   includeDetailExtras = false,
   now = new Date(),
+  sharedScope?: SharedTaskScope,
 ) {
   const { assigned, mine, awaiting, status, claimable, priority, parentId, assignee, tag, search } =
     taskFilters(params, actor);
   const reservedAgent = alias(agent, "reserved_agent");
+  const scopeFilter = sharedScope
+    ? and(inArray(task.boardId, sharedScope.boardIds), inArray(task.projectId, sharedScope.projectIds))!
+    : eq(task.boardId, actor.boardId);
   const candidateScope = and(
-    eq(task.boardId, actor.boardId),
+    scopeFilter,
     id ? eq(task.id, id) : undefined,
     actor.agentId
       ? or(
@@ -88,7 +109,15 @@ export function listTasksQuery(
   const eligible = readyCandidate(now, candidateScope);
   const blockerScope = id
     ? sql`b.task_id = ${id}`
-    : sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE board_id = ${actor.boardId} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`;
+    : sharedScope
+      ? sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE ${scopeFilter} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`
+      : sql`b.task_id = ${task.id} AND b.task_id IN (SELECT id FROM task WHERE board_id = ${actor.boardId} AND (dependency_ids <> '[]' OR schedule_id IS NOT NULL))`;
+  const childQuery = sharedScope
+    ? sql<string[]>`(SELECT json_group_array(c.id) FROM task c WHERE c.parent_id=${task.id} AND c.board_id=${task.boardId} AND c.project_id=${task.projectId})`
+    : sql<string[]>`(SELECT json_group_array(c.id) FROM task c WHERE c.parent_id=${task.id})`;
+  const retryQuery = sharedScope
+    ? sql<string | null>`(SELECT r.id FROM task r WHERE r.retry_of=${task.id} AND r.board_id=${task.boardId} AND r.project_id=${task.projectId})`
+    : sql<string | null>`(SELECT r.id FROM task r WHERE r.retry_of=${task.id})`;
   return db
     .select({
       id: task.id,
@@ -103,14 +132,8 @@ export function listTasksQuery(
       >`CASE WHEN ${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL THEN '[]' ELSE (SELECT json_group_array(b.prerequisite) FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${blockerScope} AND pt.owner_completed_at IS NULL) END`.mapWith(
         JSON.parse,
       ).as("blocked_by"),
-      childIds: sql<
-        string[]
-      >`(SELECT json_group_array(c.id) FROM task c WHERE c.parent_id=${task.id})`.mapWith(
-        JSON.parse,
-      ).as("child_ids"),
-      retryId: sql<
-        string | null
-      >`(SELECT r.id FROM task r WHERE r.retry_of=${task.id})`.as("retry_id"),
+      childIds: childQuery.mapWith(JSON.parse).as("child_ids"),
+      retryId: retryQuery.as("retry_id"),
       title: task.title,
       description: task.description,
       structuredBrief: task.structuredBrief,
@@ -186,7 +209,7 @@ export function listTasksQuery(
     .leftJoin(project, eq(project.id, task.projectId))
     .where(
       and(
-        eq(task.boardId, actor.boardId),
+        scopeFilter,
         id ? eq(task.id, id) : undefined,
         // Hide withdrawn pending occurrences without hiding started work, owner completions, or upcoming slots.
         or(
@@ -227,25 +250,94 @@ export function listTasksQuery(
 
 type ListedTaskRow = Awaited<ReturnType<typeof listTasksQuery>>[number];
 
-export function hydrateListedTasks<T extends ListedTaskRow>(items: T[], actor: Actor, now = new Date()) {
-  const today = jstDate(now);
-  return items.map((item) => ({
+function priorityRank(priority: string): number {
+  const index = (priorities as readonly string[]).indexOf(priority);
+  return index >= 0 ? index : priorities.length;
+}
+
+function compareListedTasks(
+  a: Pick<ListedTaskRow, "priority" | "dueOn" | "updatedAt" | "id">,
+  b: Pick<ListedTaskRow, "priority" | "dueOn" | "updatedAt" | "id">,
+) {
+  const rankDiff = priorityRank(a.priority) - priorityRank(b.priority);
+  if (rankDiff !== 0) return rankDiff;
+  if ((a.dueOn === null) !== (b.dueOn === null)) return a.dueOn === null ? 1 : -1;
+  if (a.dueOn && b.dueOn && a.dueOn !== b.dueOn) return a.dueOn < b.dueOn ? -1 : 1;
+  const timeDiff = b.updatedAt.getTime() - a.updatedAt.getTime();
+  if (timeDiff !== 0) return timeDiff;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function maskSharedRowLinks<T extends ListedTaskRow>(
+  item: T,
+  sameProjectIds: ReadonlySet<string>,
+): T & { hasPrivateBlocker?: boolean } {
+  const parentId = item.parentId && sameProjectIds.has(item.parentId) ? item.parentId : null;
+  const retryOf = item.retryOf && sameProjectIds.has(item.retryOf) ? item.retryOf : null;
+  const dependencyIds = (item.dependencyIds as string[]).filter((depId: string) => sameProjectIds.has(depId));
+  const visibleBlockedBy = (item.blockedBy as string[]).filter((depId: string) => sameProjectIds.has(depId));
+  const hasPrivateBlocker = visibleBlockedBy.length < (item.blockedBy as string[]).length;
+  return {
     ...item,
-    ...(actor.agentId ? {
-      isAssignee: item.agentId === actor.agentId,
-      isAssignedToMe: item.assignedAgentId === actor.agentId,
-    } : {}),
-    resumeOverdue: resumeOverdue(item, now),
-    taskOrigin: item.scheduleId === null
-      ? ("one_off" as const)
-      : ("scheduled_occurrence" as const),
-    overdue:
-      !!item.dueOn &&
-      item.dueOn < today &&
-      item.status !== "completed" &&
-      item.status !== "cancelled",
-    stalled: isStalled(item, now),
-  }));
+    parentId,
+    retryOf,
+    dependencyIds,
+    blockedBy: visibleBlockedBy,
+    ...(hasPrivateBlocker ? { hasPrivateBlocker: true } : {}),
+  };
+}
+
+function maskSharedRows<T extends ListedTaskRow>(items: T[]): (T & { hasPrivateBlocker?: boolean })[] {
+  const idsByProject = new Map<string, Set<string>>();
+  for (const item of items) {
+    if (!item.projectId) continue;
+    let set = idsByProject.get(item.projectId);
+    if (!set) {
+      set = new Set();
+      idsByProject.set(item.projectId, set);
+    }
+    set.add(item.id);
+  }
+  return items.map((item) =>
+    maskSharedRowLinks(item, (item.projectId && idsByProject.get(item.projectId)) || new Set()),
+  );
+}
+
+export function hydrateListedTasks<T extends ListedTaskRow & { hasPrivateBlocker?: boolean }>(
+  items: T[],
+  actor: Actor,
+  now = new Date(),
+  sharedRoles?: ReadonlyMap<string, ProjectAccessRole>,
+) {
+  const today = jstDate(now);
+  return items.map((item) => {
+    const sharedRole = sharedRoles && item.projectId ? sharedRoles.get(item.projectId) : undefined;
+    const isShared = sharedRole !== undefined;
+    return {
+      ...item,
+      ...(item.hasPrivateBlocker ? { hasPrivateBlocker: true as const } : {}),
+      ...(actor.agentId ? {
+        isAssignee: item.agentId === actor.agentId,
+        isAssignedToMe: item.assignedAgentId === actor.agentId,
+      } : {}),
+      ...(actor.userId && isShared ? {
+        sharedProject: true,
+        projectRole: sharedRole,
+        canEdit: false,
+        canReply: false,
+      } : {}),
+      resumeOverdue: resumeOverdue(item, now),
+      taskOrigin: item.scheduleId === null
+        ? ("one_off" as const)
+        : ("scheduled_occurrence" as const),
+      overdue:
+        !!item.dueOn &&
+        item.dueOn < today &&
+        item.status !== "completed" &&
+        item.status !== "cancelled",
+      stalled: isStalled(item, now),
+    };
+  });
 }
 
 export async function listTasks(
@@ -256,8 +348,34 @@ export async function listTasks(
   includeBoardCompletion = false,
 ) {
   const now = new Date();
-  const items = await listTasksQuery(db, actor, params, id, includeBoardCompletion, false, now);
-  return hydrateListedTasks(items, actor, now);
+  if (!actor.userId || id) {
+    const items = await listTasksQuery(db, actor, params, id, includeBoardCompletion, false, now);
+    return hydrateListedTasks(items, actor, now);
+  }
+  const [ownItems, sharedRows] = await db.batch([
+    listTasksQuery(db, actor, params, undefined, includeBoardCompletion, false, now),
+    listUserSharedProjectsQuery(db, actor.userId),
+  ]);
+  const shared = hydrateSharedProjects(sharedRows);
+  if (!shared.length) {
+    return hydrateListedTasks(ownItems, actor, now);
+  }
+  const sharedScope: SharedTaskScope = {
+    boardIds: [...new Set(shared.map((s) => s.boardId))],
+    projectIds: shared.map((s) => s.projectId),
+  };
+  const sharedItems = maskSharedRows(
+    await listTasksQuery(db, actor, params, undefined, includeBoardCompletion, false, now, sharedScope),
+  );
+  const sharedRoles = new Map<string, ProjectAccessRole>(
+    shared.map((s) => [s.projectId, s.role]),
+  );
+  const merged = [
+    ...hydrateListedTasks(ownItems, actor, now),
+    ...hydrateListedTasks(sharedItems, actor, now, sharedRoles),
+  ];
+  merged.sort(compareListedTasks);
+  return merged;
 }
 
 export async function taskLatestKind(db: TaskDatabase, actor: Actor, id: string) {
@@ -290,10 +408,64 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
     id = found.id;
   }
   const now = new Date();
-  const [raw] = await listTasksQuery(db, actor, new URLSearchParams(), id, false, true, now);
+  let effectiveActor = actor;
+  let sharedProjectId: string | undefined;
+  let sharedRole: ProjectAccessRole | undefined;
+  let [raw] = await listTasksQuery(db, actor, new URLSearchParams(), id, false, true, now);
+  if (!raw && actor.userId) {
+    const taskAccess = await resolveTaskAccess(db, actor, id);
+    if (taskAccess && taskAccess.boardId !== actor.boardId && taskAccess.projectId) {
+      effectiveActor = { boardId: taskAccess.boardId, userId: actor.userId };
+      sharedProjectId = taskAccess.projectId;
+      sharedRole = taskAccess.role;
+      [raw] = await listTasksQuery(
+        db,
+        effectiveActor,
+        new URLSearchParams(),
+        id,
+        false,
+        true,
+        now,
+        { boardIds: [taskAccess.boardId], projectIds: [taskAccess.projectId] },
+      );
+    }
+  }
   if (!raw) missing();
-  const { projectDefaults: defaults, duplicateOf, duplicateVersion, ...baseRow } = raw;
-  const [item] = hydrateListedTasks([baseRow as ListedTaskRow], actor, now);
+  let hydratedRaw: ListedTaskRow & {
+    projectDefaults?: typeof raw.projectDefaults;
+    duplicateOf?: string | null;
+    duplicateVersion?: number;
+    hasPrivateBlocker?: boolean;
+  } = raw;
+  if (sharedProjectId) {
+    const refIds = [
+      ...new Set(
+        [raw.parentId, raw.retryOf, ...raw.dependencyIds, ...raw.blockedBy].filter(
+          (ref): ref is string => Boolean(ref),
+        ),
+      ),
+    ];
+    let sameProjectIds = new Set<string>([raw.id]);
+    if (refIds.length) {
+      const visibleRefs = await db
+        .select({ id: task.id })
+        .from(task)
+        .where(
+          and(
+            eq(task.boardId, effectiveActor.boardId),
+            eq(task.projectId, sharedProjectId),
+            inArray(task.id, refIds),
+          ),
+        );
+      sameProjectIds = new Set([raw.id, ...visibleRefs.map((r) => r.id)]);
+    }
+    hydratedRaw = maskSharedRowLinks(raw, sameProjectIds);
+  }
+  const { projectDefaults: defaults, duplicateOf, duplicateVersion, ...baseRow } = hydratedRaw;
+  const sharedRoles = sharedProjectId && sharedRole
+    ? new Map<string, ProjectAccessRole>([[sharedProjectId, sharedRole]])
+    : undefined;
+  const [item] = hydrateListedTasks([baseRow as ListedTaskRow & { hasPrivateBlocker?: boolean }], actor, now, sharedRoles);
   // A concurrent event belongs to the next version, not this snapshot.
   // Use the same live sharing and assignment checks as get_attachment.
   const historyQuery = db
@@ -306,22 +478,33 @@ async function loadDetailCore(db: TaskDatabase, actor: Actor, id: string) {
       marks: revisionImage.marks,
     })
     .from(taskEvent)
-    .leftJoin(agent, and(eq(agent.id, taskEvent.agentId), eq(agent.boardId, actor.boardId), isNotNull(agent.disabledAt)))
+    .leftJoin(agent, and(eq(agent.id, taskEvent.agentId), eq(agent.boardId, effectiveActor.boardId), isNotNull(agent.disabledAt)))
     .leftJoin(revisionImage, eq(revisionImage.replyId, taskEvent.id))
     .leftJoin(taskAttachment, and(
       eq(taskAttachment.id, revisionImage.attachmentId),
-      attachmentScope(actor, id),
+      attachmentScope(effectiveActor, id),
     ))
     .where(and(eq(taskEvent.taskId, id), lte(taskEvent.sequence, item.version)))
     .orderBy(asc(taskEvent.sequence));
-  const work = workDetailQueries(db, actor, item);
+  const work = workDetailQueries(db, effectiveActor, item, !sharedProjectId);
   const formatHistory = (history: Awaited<typeof historyQuery>) =>
     history.map(({ event, formerAgentName, attachmentId, name, submittedAt, marks }) => ({
       ...event,
       ...(actor.userId && formerAgentName ? { formerAgentName } : {}),
       ...(attachmentId && marks ? { revisionImage: { attachmentId, name, submittedAt, marks } } : {}),
     }));
-  return { id, item, defaults, duplicateOf, duplicateVersion, historyQuery, work, formatHistory };
+  return {
+    id,
+    effectiveActor,
+    sharedProjectId,
+    item,
+    defaults,
+    duplicateOf,
+    duplicateVersion,
+    historyQuery,
+    work,
+    formatHistory,
+  };
 }
 
 export async function detail(db: TaskDatabase, actor: Actor, id: string) {
@@ -345,10 +528,20 @@ export async function detail(db: TaskDatabase, actor: Actor, id: string) {
 }
 
 export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string) {
-  const { id: resolvedId, item, defaults, duplicateOf, duplicateVersion, historyQuery, work, formatHistory } =
-    await loadDetailCore(db, actor, id);
-  const dup = duplicateGroupQueries(db, actor, resolvedId, duplicateOf ?? null);
-  const fu = followupDetailQueries(db, actor, resolvedId);
+  const {
+    id: resolvedId,
+    effectiveActor,
+    sharedProjectId,
+    item,
+    defaults,
+    duplicateOf,
+    duplicateVersion,
+    historyQuery,
+    work,
+    formatHistory,
+  } = await loadDetailCore(db, actor, id);
+  const dup = duplicateGroupQueries(db, effectiveActor, resolvedId, duplicateOf ?? null, sharedProjectId);
+  const fu = followupDetailQueries(db, effectiveActor, resolvedId, sharedProjectId);
   const hasHandoff = Boolean(work.handoffCandidates);
   const hasRep = Boolean(dup.representative);
   const batchQueries = [
@@ -371,6 +564,7 @@ export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string
   const members = results[cursor++] as Awaited<typeof dup.members>;
   const entries = results[cursor++] as Awaited<typeof fu.entries>;
   const origin = (results[cursor++] as Awaited<typeof fu.origin>)[0];
+  const visibleRepresentative = representative ?? null;
   return {
     ...item,
     events: formatHistory(history),
@@ -380,33 +574,139 @@ export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string
     ...(defaults ? { projectGuidance: { instructions: defaults.instructions } } : {}),
     duplicateGroup: {
       version: duplicateVersion ?? 0,
-      representativeId: duplicateOf ?? null,
-      representative: representative ?? null,
+      representativeId: visibleRepresentative ? visibleRepresentative.id : sharedProjectId ? null : (duplicateOf ?? null),
+      representative: visibleRepresentative,
       members,
     },
     ...formatFollowupDetail(entries, origin, item.status),
   };
 }
 
-export function listProjects(db: TaskDatabase, { boardId, userId }: Actor) {
+function ownProjectsQuery(db: TaskDatabase, { boardId, userId }: Actor) {
   return db
-    .select({ id: project.id, name: project.name, color: project.color, ...(userId ? {defaults:project.defaults, instructionsVersion:projectInstructionVersion.as("instructions_version")} : {}) })
+    .select({
+      id: project.id,
+      name: project.name,
+      color: project.color,
+      ...(userId
+        ? {
+            defaults: project.defaults,
+            instructionsVersion: projectInstructionVersion.as("instructions_version"),
+            memberCount: sql<number>`(SELECT count(*) FROM project_member pm WHERE pm.project_id = ${project.id} AND pm.board_id = ${project.boardId})`.as("member_count"),
+          }
+        : {}),
+    })
     .from(project)
     .where(and(eq(project.boardId, boardId), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
+}
+
+function sharedProjectsRowsQuery(db: TaskDatabase, shared: readonly SharedProjectAccess[]) {
+  const projectIds = shared.map((s) => s.projectId);
+  return db
+    .select({
+      id: project.id,
+      boardId: project.boardId,
+      name: project.name,
+      color: project.color,
+      defaults: project.defaults,
+      ownerName: sql<string>`${user.name}`.as("shared_owner_name"),
+      ownerEmail: sql<string>`${user.email}`.as("shared_owner_email"),
+      instructionsVersion: projectInstructionVersion.as("instructions_version"),
+      memberCount: sql<number>`(SELECT count(*) FROM project_member pm WHERE pm.project_id = ${project.id} AND pm.board_id = ${project.boardId})`.as("member_count"),
+    })
+    .from(project)
+    .innerJoin(board, eq(board.id, project.boardId))
+    .innerJoin(user, eq(user.id, board.ownerId))
+    .where(and(inArray(project.id, projectIds), isNull(project.archivedAt)))
+    .orderBy(asc(project.createdAt));
+}
+
+type OwnProjectRow = Awaited<ReturnType<typeof ownProjectsQuery>>[number];
+type SharedProjectMetaRow = Awaited<ReturnType<typeof sharedProjectsRowsQuery>>[number];
+
+function formatBoardProjects(
+  ownRows: OwnProjectRow[],
+  sharedRows: SharedProjectMetaRow[],
+  sharedAccess: readonly SharedProjectAccess[],
+) {
+  const accessById = new Map(sharedAccess.map((s) => [s.projectId, s]));
+  const own = ownRows.map((p) => ({
+    ...p,
+    role: "owner" as ProjectAccessRole,
+    shared: false,
+    canManage: true,
+    canEditTasks: true,
+  }));
+  const joined = sharedRows.flatMap((p) => {
+    const info = accessById.get(p.id);
+    if (!info || info.boardId !== p.boardId) return [];
+    return [
+      {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        defaults: p.defaults,
+        instructionsVersion: p.instructionsVersion,
+        memberCount: p.memberCount,
+        boardId: p.boardId,
+        role: info.role as ProjectAccessRole,
+        shared: true,
+        ownerName: memberDisplayName(p.ownerName, p.ownerEmail, "所有者"),
+        canManage: canManageProject(info.role),
+        canEditTasks: false,
+        preferences: {
+          showInTodo: info.showInTodo,
+          emailEnabled: info.emailEnabled,
+          pushEnabled: info.pushEnabled,
+        },
+      },
+    ];
+  });
+  return [...own, ...joined];
+}
+
+export async function listProjects(db: TaskDatabase, actor: Actor) {
+  if (!actor.userId) {
+    return ownProjectsQuery(db, actor);
+  }
+  const [ownRows, sharedAccessRows] = await db.batch([
+    ownProjectsQuery(db, actor),
+    listUserSharedProjectsQuery(db, actor.userId),
+  ]);
+  const sharedAccess = hydrateSharedProjects(sharedAccessRows);
+  if (!sharedAccess.length) {
+    return formatBoardProjects(ownRows, [], []);
+  }
+  const sharedRows = await sharedProjectsRowsQuery(db, sharedAccess);
+  return formatBoardProjects(ownRows, sharedRows, sharedAccess);
 }
 
 export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input, projectId?: string) {
   if (!actor.userId) forbidden();
   fields(input,"q");
   const q = value(input.q,500);
-  const matches = await db.select({id:task.id}).from(task)
+  const [ownMatches, sharedRows] = await db.batch([
+    db.select({id:task.id}).from(task)
+      .where(and(
+        eq(task.boardId,actor.boardId),
+        projectId ? eq(task.projectId, projectId) : undefined,
+        sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
+      )),
+    listUserSharedProjectsQuery(db, actor.userId),
+  ]);
+  const shared = hydrateSharedProjects(sharedRows);
+  const filteredShared = projectId
+    ? shared.filter((s) => s.projectId === projectId)
+    : shared;
+  if (!filteredShared.length) return ownMatches.map(row => row.id);
+  const sharedMatches = await db.select({ id: task.id }).from(task)
     .where(and(
-      eq(task.boardId,actor.boardId),
-      projectId ? eq(task.projectId, projectId) : undefined,
+      inArray(task.boardId, [...new Set(filteredShared.map((s) => s.boardId))]),
+      inArray(task.projectId, filteredShared.map((s) => s.projectId)),
       sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
     ));
-  return matches.map(row => row.id);
+  return [...ownMatches.map(row => row.id), ...sharedMatches.map(row => row.id)];
 }
 
 export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
@@ -432,7 +732,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
   const question = alias(taskEvent, "question");
-  // All board snapshot projections are independent read queries. Batch all 9
+  // All board snapshot projections are independent read queries. Batch all
   // statements in one Worker→D1 round-trip without caching authenticated data.
   // D1 batch rows are keyed by SQL column names, so joined/computed columns
   // carry distinct aliases and preserve their decoders.
@@ -461,7 +761,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .leftJoin(agentCredential, eq(agentCredential.id, agent.id))
     .where(and(eq(agent.boardId, boardId), isNull(agent.disabledAt)))
     .orderBy(asc(agent.createdAt), asc(agent.id));
-  const boardProjects = listProjects(db, actor);
+  const boardProjects = ownProjectsQuery(db, actor);
   const boardReplies = db
     .select({
       taskId: taskEvent.taskId,
@@ -503,26 +803,132 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
       eq(taskState.status, "waiting_for_input"), gt(snooze.until, now)));
   const boardSchedules = scheduleHistoriesQuery(db, { boardId });
   const notices = todoNoticeQueries(db, boardId, now);
-  const [taskRows, agents, projects, replies, reports, snoozed, scheduleRows, stalledNotices, dependencyNotices, learningNotices] =
-    await db.batch([
-      boardTasks,
-      boardAgents,
-      boardProjects,
-      boardReplies,
-      boardReports,
-      boardSnoozed,
-      boardSchedules,
-      notices.stalled,
-      notices.dependencies,
-      notices.learning,
+  const sharedMemberships = listUserSharedProjectsQuery(db, actor.userId);
+  const [
+    taskRows,
+    agents,
+    ownProjectRows,
+    ownReplies,
+    ownReports,
+    snoozed,
+    ownScheduleRows,
+    stalledNotices,
+    dependencyNotices,
+    learningNotices,
+    sharedAccessRows,
+  ] = await db.batch([
+    boardTasks,
+    boardAgents,
+    boardProjects,
+    boardReplies,
+    boardReports,
+    boardSnoozed,
+    boardSchedules,
+    notices.stalled,
+    notices.dependencies,
+    notices.learning,
+    sharedMemberships,
+  ]);
+  const sharedAccess = hydrateSharedProjects(sharedAccessRows);
+  let tasks = hydrateListedTasks(taskRows, actor, now);
+  let projects = formatBoardProjects(ownProjectRows, [], []);
+  let replies = ownReplies;
+  let reports = ownReports;
+  let scheduleRows = ownScheduleRows;
+  let sharedAgents: { id: string; name: string }[] = [];
+
+  if (sharedAccess.length) {
+    const sharedBoardIds = [...new Set(sharedAccess.map((s) => s.boardId))];
+    const sharedProjectIds = sharedAccess.map((s) => s.projectId);
+    const sharedScope: SharedTaskScope = {
+      boardIds: sharedBoardIds,
+      projectIds: sharedProjectIds,
+    };
+    const sharedQuestion = alias(taskEvent, "shared_question");
+    const [
+      sharedTaskRows,
+      sharedProjectRows,
+      sharedReplyRows,
+      sharedReportRows,
+      sharedScheduleRows,
+      sharedAgentRows,
+    ] = await db.batch([
+      listTasksQuery(db, actor, new URLSearchParams(), undefined, true, false, now, sharedScope),
+      sharedProjectsRowsQuery(db, sharedAccess),
+      db
+        .select({
+          taskId: taskEvent.taskId,
+          question: sql`${sharedQuestion.body}`.mapWith(sharedQuestion.body).as("question_body"),
+          askedAt: sharedQuestion.occurredAt,
+          body: taskEvent.body,
+          reviewDecision: taskEvent.reviewDecision,
+          permissionDecision: taskEvent.permissionDecision,
+          reviewRequired: taskEvent.reviewRequired,
+          sequence: taskEvent.sequence,
+        })
+        .from(taskEvent)
+        .innerJoin(task, eq(task.id, taskEvent.taskId))
+        .innerJoin(sharedQuestion, eq(sharedQuestion.id, taskEvent.questionId))
+        .where(
+          and(
+            inArray(task.boardId, sharedBoardIds),
+            inArray(task.projectId, sharedProjectIds),
+            sql`${taskEvent.kind} = 'reply'`,
+          ),
+        )
+        .orderBy(desc(taskEvent.occurredAt)),
+      db
+        .select({
+          taskId: taskEvent.taskId,
+          at: taskEvent.occurredAt,
+          body: taskEvent.body,
+          sequence: taskEvent.sequence,
+        })
+        .from(taskState)
+        .innerJoin(task, eq(task.id, taskState.taskId))
+        .innerJoin(taskEvent, eq(taskEvent.taskId, taskState.taskId))
+        .where(
+          and(
+            inArray(task.boardId, sharedBoardIds),
+            inArray(task.projectId, sharedProjectIds),
+            eq(taskState.latestKind, "question"),
+            eq(taskState.status, "waiting_for_input"),
+            inArray(taskEvent.kind, ["progress", "resume"]),
+            sql`${taskEvent.sequence} >= ${taskState.version} - 2`,
+          ),
+        )
+        .orderBy(asc(taskEvent.sequence)),
+      sharedScheduleHistoriesQuery(db, sharedAccess),
+      db
+        .select({ id: agent.id, name: agent.name })
+        .from(agent)
+        .where(and(inArray(agent.boardId, sharedBoardIds), isNull(agent.disabledAt)))
+        .orderBy(asc(agent.createdAt), asc(agent.id)),
     ]);
-  const tasks = hydrateListedTasks(taskRows, actor, now);
-  const schedules = summarizeScheduleRows(scheduleRows, undefined, now);
+    const sharedRoles = new Map<string, ProjectAccessRole>(
+      sharedAccess.map((s) => [s.projectId, s.role]),
+    );
+    const maskedSharedTasks = maskSharedRows(sharedTaskRows);
+    tasks = [
+      ...tasks,
+      ...hydrateListedTasks(maskedSharedTasks, actor, now, sharedRoles),
+    ];
+    tasks.sort(compareListedTasks);
+    projects = formatBoardProjects(ownProjectRows, sharedProjectRows, sharedAccess);
+    replies = [...ownReplies, ...sharedReplyRows].sort(
+      (a, b) => b.askedAt.getTime() - a.askedAt.getTime(),
+    );
+    reports = [...ownReports, ...sharedReportRows];
+    scheduleRows = [...ownScheduleRows, ...sharedScheduleRows];
+    sharedAgents = sharedAgentRows;
+  }
+
+  const schedules = summarizeScheduleRows(scheduleRows, undefined, now, boardId);
   return {
     tasks,
     boardId,
     snoozed,
-    readyPrerequisites: readyPrerequisites(tasks, agents, now),
+    readyPrerequisites: readyPrerequisites(tasks, [...agents, ...sharedAgents], now),
     agents: agents.map((a) => {
       const lastSeenAt = [a.lastUsedAt, a.oauthUsedAt].reduce<Date | null>(
         (last, v) => (v && (!last || v > last) ? v : last),
@@ -542,6 +948,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
         ),
       };
     }),
+    sharedAgents,
     projects,
     replies,
     reports,
