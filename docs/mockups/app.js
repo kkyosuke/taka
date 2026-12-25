@@ -249,6 +249,7 @@ function renderTodo() {
       });
     }
     if (!answered) bindLater(cards, visible);
+    if (!answered) window.takaTodoBinarySwipe?.bind(cards, visible);
     const remeasure = bindTodoQuestions(cards);
     restoreFocus();
     restoreContextFocus();

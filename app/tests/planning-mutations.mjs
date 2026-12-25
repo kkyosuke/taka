@@ -115,8 +115,15 @@ const files = {
   clipboardChip: "public/live/clipboard-chip.js",
   undoBar: "public/live/undo-bar.js",
   voice: "public/live/voice.js",
+  todoBinarySwipe: "public/live/todo-binary-swipe.js",
 };
 const cases = [
+  ["todoBinarySwipe", "if (ownerTodo || paused) return null;", "if (false) return null;", "todo-binary-swipe"],
+  ["todoBinarySwipe", 'if (questionType === "choice" && Array.isArray(replyOptions) && replyOptions.length === 2) {', 'if (questionType === "choice" && Array.isArray(replyOptions) && replyOptions.length >= 2) {', "todo-binary-swipe"],
+  ["todoBinarySwipe", "if (absX <= absY * 1.25) return { state: \"cancel\", side: null, progress: 0 };", "if (false) return { state: \"cancel\", side: null, progress: 0 };", "todo-binary-swipe"],
+  ["todoBinarySwipe", "const state = absX >= BINARY_SWIPE_THRESHOLD ? \"armed\" : \"dragging\";", "const state = \"dragging\";", "todo-binary-swipe"],
+  ["todoBinarySwipe", "if (clean.length <= MAX_COMPACT_LABEL) return clean;", "if (true) return clean;", "todo-binary-swipe"],
+  ["todoBinarySwipe", "if (!rightText || !leftText) return null;", "if (false) return null;", "todo-binary-swipe"],
   ["voice", 'return Boolean(isPrimary && (pointerType !== "mouse" || button === 0));', 'return Boolean(isPrimary);', "voice-ptt"],
   ["voice", 'if (-dy >= PTT_CANCEL_UP_PX) return "cancel";', 'if (false) return "cancel";', "voice-ptt"],
   ["voice", 'if (-dy >= 28) return "warning";', 'if (false) return "warning";', "voice-ptt"],
@@ -904,6 +911,7 @@ function createWorkspace() {
     files.clipboardChip,
     files.undoBar,
     files.voice,
+    files.todoBinarySwipe,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",

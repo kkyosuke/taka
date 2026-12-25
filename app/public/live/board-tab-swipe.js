@@ -86,7 +86,7 @@ function installBoardTabSwipe({ activePage, resetPull, prepare, finish }) {
   }
 
   function ownsHorizontalDrag(target, page) {
-    if (target.closest("input[type=range], [role=slider], [draggable=true], canvas, [role=listbox]")) return true;
+    if (target.closest("input[type=range], [role=slider], [draggable=true], canvas, [role=listbox], [data-binary-swipe] .card")) return true;
     for (let node = target; node && node !== page; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))
         return true;
