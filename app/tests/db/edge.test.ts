@@ -56,6 +56,32 @@ test("本番のデモ動画だけに単一範囲を返し、末尾指定と範�
   assert.equal(await head.text(), "");
   assert.equal(await (await read("", "POST")).text(), "next");
   assert.equal(await (await handleWebRequest(request("/demo"), env, next)).text(), "next");
+
+  for (const videoPath of ["/demo.webm", "/onboarding-demo.mp4", "/onboarding-demo.webm"]) {
+    const req = request(videoPath, "192.0.2.1", "GET");
+    req.headers.set("Range", "bytes=1-3");
+    const res = await handleWebRequest(
+      req,
+      {
+        ...env,
+        ASSETS: {
+          async fetch(assetReq: Request) {
+            assert.equal(new URL(assetReq.url).pathname, "/recordings" + videoPath);
+            return new Response("0123456789", {
+              headers: {
+                "Content-Type": videoPath.endsWith(".webm") ? "video/webm" : "video/mp4",
+                "Content-Length": "10",
+              },
+            });
+          },
+        },
+      },
+      next,
+    );
+    assert.equal(res.status, 206, videoPath);
+    assert.equal(res.headers.get("content-range"), "bytes 1-3/10", videoPath);
+    assert.equal(await res.text(), "123", videoPath);
+  }
 });
 
 test("dev と prd はともに種類・IP ごとに制限し、超過した要求を処理せず、別 IP と他の種類は利用できる", async () => {

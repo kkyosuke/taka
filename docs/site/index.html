@@ -63,6 +63,13 @@
         <symbol id="close" viewBox="0 0 24 24">
           <path d="m5 5 14 14M19 5 5 19" />
         </symbol>
+        <symbol id="copy" viewBox="0 0 24 24">
+          <rect x="8" y="8" width="13" height="13" rx="2" />
+          <path d="M15 5V3H3v12h2" />
+        </symbol>
+        <symbol id="play" viewBox="0 0 24 24">
+          <polygon points="7,5 19,12 7,19" fill="currentColor" stroke="none" />
+        </symbol>
         <symbol id="shine" viewBox="0 0 54 54">
           <path
             fill="currentColor"
@@ -79,18 +86,23 @@
             src="../../assets/brand/wordmark.svg"
             width="88"
             alt="taka"
-        /><span class="beta">ベータ版</span></a>
+          /><span class="beta">ベータ版</span></a
+        >
         <nav id="nav" aria-label="サイトメニュー">
-          <a href="#usage">使い方</a><a href="#plugins">プラグイン</a>
-          <a href="#mcp">MCP接続ガイド</a
-          ><a href="#news">お知らせ</a><a href="https://kyosuke.dev/about?service=taka#contact">お問い合わせ</a>
+          <a href="#features">できること</a>
+          <a href="#usage">使い方・事例</a>
+          <a href="#setup">初回設定</a>
+          <a href="#plans">プラン</a>
+          <a href="#news">お知らせ</a>
+          <a href="https://kyosuke.dev/about?service=taka#contact">お問い合わせ</a>
         </nav>
         <div class="actions">
           <!-- account-links -->
-          <button class="btn small" data-preview>
+          <button type="button" class="btn small" data-preview>
             デモを試す<svg><use href="#right" /></svg>
           </button>
           <button
+            type="button"
             class="hamburger"
             aria-controls="nav"
             aria-label="メニューを開く"
@@ -108,19 +120,24 @@
             <p class="kicker"><span></span>人とAIのタスク管理ボード</p>
             <h1>散らばるAIの仕事を、<br /><em>ひとつの流れに。</em></h1>
             <p class="intro">
-              「あの仕事、どこまで進んだ？」TAKAに依頼を置けば、
-              AIの担当と進捗、確認や次の作業を、同じボードで追えます。
+              Codex・Claude Code・ChatGPT など複数AIへの依頼から、
+              担当・進捗・確認・次の作業まで同じボードで追えます。
             </p>
             <ol class="hero-flow" role="list" aria-label="TAKAで仕事を進める流れ">
               <li>依頼</li><li>担当</li><li>確認</li><li>次の作業</li>
             </ol>
             <div class="hero-actions">
-              <button class="btn gold" data-preview>
-                デモを試す<svg><use href="#right" /></svg></button
-              ><a href="#plugins"
-                >AIとつなぐ<svg><use href="#down" /></svg
-              ></a>
+              <button type="button" class="btn gold" data-preview>
+                デモを試す<svg><use href="#right" /></svg>
+              </button>
+              <a class="hero-video-link" href="#demo-video">
+                <svg><use href="#play" /></svg>導入動画を見る
+              </a>
+              <a href="#plugins">AIとつなぐ<svg><use href="#down" /></svg></a>
             </div>
+            <p class="hero-note">
+              無料プラン（¥0／月）から開始可能 · パスキー対応 · 登録不要のデモあり
+            </p>
           </div>
           <div class="scene" aria-hidden="true">
             <svg class="trail" viewBox="0 0 640 540" fill="none">
@@ -168,6 +185,9 @@
                 </div>
                 <b>日次コードレビュー</b>
                 <p>自動生成ファイルも対象に含めますか？</p>
+                <div class="note-chips">
+                  <span>除外して進める</span><span>対象に含める</span>
+                </div>
                 <div class="reply">
                   返信を入力…<span
                     ><svg><use href="#send" /></svg
@@ -199,131 +219,691 @@
           />
         </svg>
       </section>
+
+      <section class="wrap section-block video-showcase" id="demo-video" aria-labelledby="demo-video-title">
+        <div class="section-head centered">
+          <p class="eyebrow">DEMO VIDEO</p>
+          <h2 id="demo-video-title">動きでわかる、TAKA の導入と使い方</h2>
+          <p class="section-lead">
+            初めて AI をつなぐ流れと、Todo からの返信で AI が作業を再開する流れを短い動画で確認できます。
+          </p>
+        </div>
+        <div class="tab-bar centered" role="tablist" aria-label="デモ動画の切り替え" data-tabs="video">
+          <button
+            type="button"
+            role="tab"
+            id="video-tab-onboarding"
+            aria-controls="video-panel-onboarding"
+            aria-selected="true"
+            tabindex="0"
+            data-tab="onboarding"
+          >
+            導入〜AI接続デモ（約30秒）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="video-tab-workflow"
+            aria-controls="video-panel-workflow"
+            aria-selected="false"
+            tabindex="-1"
+            data-tab="workflow"
+          >
+            返信→AI再開デモ（20秒）
+          </button>
+        </div>
+
+        <div
+          class="video-card"
+          id="video-panel-onboarding"
+          role="tabpanel"
+          aria-labelledby="video-tab-onboarding"
+          data-tab-panel="video:onboarding"
+        >
+          <div class="video-stage">
+            <video
+              aria-label="TAKA 導入〜AI接続デモ動画"
+              aria-describedby="onboarding-video-caption"
+              controls
+              playsinline
+              preload="metadata"
+              poster="../../app/public/onboarding-demo.webp"
+              width="1600"
+              height="900"
+            >
+              <source src="../../app/public/recordings/onboarding-demo.mp4" type="video/mp4" />
+              <source src="../../app/public/recordings/onboarding-demo.webm" type="video/webm" />
+            </video>
+            <div class="video-caption">
+              <span id="onboarding-video-caption">架空データでの実演 · 約30秒 · 音声なし</span>
+              <a href="https://taka.kyosuke.dev/onboarding-demo.mp4">MP4 を開く</a>
+            </div>
+          </div>
+          <div class="video-meta">
+            <h3>この動画で見られること</h3>
+            <ol class="numbered-list">
+              <li>メール確認コードでアカウントを作成し、規約に同意してボードを開始</li>
+              <li>Codex CLI / Claude Code でプラグインを追加し、ブラウザで OAuth 接続を許可</li>
+              <li>最初の依頼をボードに登録すると、接続した AI が自動で引き受け</li>
+              <li>AI の進捗報告と確認質問が Todo に届き、スマホから返信できる状態に</li>
+            </ol>
+            <div class="video-actions">
+              <button type="button" class="btn small" data-preview>
+                自分で触れるデモを開く<svg><use href="#right" /></svg>
+              </button>
+              <a class="text" href="#setup">初回設定をテキストで見る<svg><use href="#down" /></svg></a>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="video-card"
+          id="video-panel-workflow"
+          role="tabpanel"
+          aria-labelledby="video-tab-workflow"
+          data-tab-panel="video:workflow"
+          hidden
+        >
+          <div class="video-stage">
+            <video
+              aria-label="TAKA 返信からAI再開までのデモ動画"
+              aria-describedby="workflow-video-caption"
+              controls
+              playsinline
+              preload="metadata"
+              poster="../../app/public/demo.webp"
+              width="1600"
+              height="900"
+            >
+              <source src="../../app/public/recordings/demo.mp4" type="video/mp4" />
+              <source src="../../app/public/recordings/demo.webm" type="video/webm" />
+            </video>
+            <div class="video-caption">
+              <span id="workflow-video-caption">架空データでの実演 · 20秒 · 音声なし</span>
+              <a href="https://taka.kyosuke.dev/demo.mp4">MP4 を開く</a>
+            </div>
+          </div>
+          <div class="video-meta">
+            <h3>この動画で見られること</h3>
+            <ol class="numbered-list">
+              <li>担当 AI が「メール用かポスター用か」を質問して確認待ちへ</li>
+              <li>人がスマホの Todo で返信候補を選んで送信（相棒がカードを運ぶ演出）</li>
+              <li>担当 AI が返信を読み、同じタスクを再開して進捗を記録</li>
+            </ol>
+            <div class="video-actions">
+              <button type="button" class="btn small" data-preview>
+                自分で触れるデモを開く<svg><use href="#right" /></svg>
+              </button>
+              <a class="text" href="https://taka.kyosuke.dev/demo">デモ専用ページを見る<svg><use href="#right" /></svg></a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tinted-band" id="features" aria-labelledby="features-title">
+        <div class="wrap section-block">
+          <div class="section-head">
+            <p class="eyebrow">FEATURES</p>
+            <h2 id="features-title">TAKA でできること</h2>
+            <p class="section-lead">
+              タスク管理だけでなく、AI への依頼・確認・ルール共有・定期実行までをスマホと PC で気持ちよく回せます。
+            </p>
+          </div>
+          <div class="feature-grid">
+            <article class="surface-card">
+              <div class="card-top">
+                <span class="card-badge blue">スマホ中心</span>
+              </div>
+              <h3>Todo カードで片手返信・赤入れ</h3>
+              <p>
+                AI からの質問や成果確認が Todo に届きます。返信候補タップや承認・修正依頼はもちろん、成果物画像へのペン・番号メモでの赤入れもその場で完了します。
+              </p>
+            </article>
+            <article class="surface-card">
+              <div class="card-top">
+                <span class="card-badge amber">相棒 AI</span>
+              </div>
+              <h3>チャットで相談・音声入力・PR 取り込み</h3>
+              <p>
+                思いつきを音声や画像メモで相棒 AI に話すだけでタスク化。GitHub を連携すれば、自分宛てのレビュー待ち PR を一覧してそのまま依頼にできます。
+              </p>
+            </article>
+            <article class="surface-card">
+              <div class="card-top">
+                <span class="card-badge blue">MCP / OAuth</span>
+              </div>
+              <h3>複数 AI で同じボードを共有</h3>
+              <p>
+                Codex CLI・Claude Code・ChatGPT Web など異なる AI を同時に接続。引き受けの競合を防ぎ、担当ごとの進捗と会話履歴を時系列で残します。
+              </p>
+            </article>
+            <article class="surface-card">
+              <div class="card-top">
+                <span class="card-badge blue">自動化</span>
+              </div>
+              <h3>定期タスクと依存関係フロー</h3>
+              <p>
+                毎時・毎日・平日（月〜金）・曜日指定・毎月の予定から子タスクを自動作成。親子・先行タスクの依存関係を図で確認し、完了後の影響も試算できます。
+              </p>
+            </article>
+            <article class="surface-card">
+              <div class="card-top">
+                <span class="card-badge purple">6タイミング</span>
+              </div>
+              <h3>「AIへの指示」の自動同封と学習</h3>
+              <p>
+                着手時・再開時・確認前など 6 つのタイミングで、ボード全体やプロジェクト別のルールを自動送信。Premium では修正依頼から指示の更新案を自動学習します。
+              </p>
+            </article>
+            <article class="surface-card">
+              <div class="card-top">
+                <span class="card-badge green">PWA / パスキー</span>
+              </div>
+              <h3>通知・ホーム画面・パスキー対応</h3>
+              <p>
+                Web プッシュ通知とメール通知を種別ごとに切り替え可能。スマホのホーム画面に追加でき、Face ID・指紋・PIN のパスキーですぐ開けます。
+              </p>
+            </article>
+          </div>
+
+          <div class="companions-strip">
+            <div class="companions-copy">
+              <span class="card-badge blue">毎日開きたくなる演出</span>
+              <h3>選べる 3 体の相棒と、時間帯・天気に連動する空</h3>
+              <p>
+                ハヤテ・ナギ・アカネから好みの相棒を設定可能。返信を運んだり、完了をお祝いしたり、地域の天気に合わせて空が変わります。
+              </p>
+            </div>
+            <ul class="companions-list" role="list" aria-label="選べる相棒キャラクター">
+              <li>
+                <span class="companion-tile hayate">
+                  <img src="../../assets/brand/mascot.svg" width="52" height="52" alt="ハヤテ" />
+                </span>
+                <b>ハヤテ</b>
+              </li>
+              <li>
+                <span class="companion-tile nagi">
+                  <img src="../../assets/brand/nagi.svg" width="52" height="52" alt="ナギ" />
+                </span>
+                <b>ナギ</b>
+              </li>
+              <li>
+                <span class="companion-tile akane">
+                  <img src="../../assets/brand/akane.svg" width="52" height="52" alt="アカネ" />
+                </span>
+                <b>アカネ</b>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <section class="wrap usage" id="usage" aria-labelledby="usage-title">
         <p class="eyebrow">HOW TO USE</p>
         <h2 id="usage-title">ひとつの依頼が、次の仕事につながる</h2>
-        <p class="usage-example">たとえば、コードレビューをAIに頼むとき。</p>
+        <p class="usage-example">たとえば、コードレビューや資料作成を AI に頼むときの基本の流れ。</p>
         <ol class="flow-steps" role="list">
           <li>
             <span class="flow-step-number" aria-hidden="true">01</span>
             <h3>依頼を置く</h3>
-            <p>TAKAに「昨日の変更をレビューして」と登録。作業の対象や見てほしい点を残します。</p>
+            <p>Web フォーム、相棒チャット（音声・画像）、定期予定、GitHub の PR 一覧からタスクを登録します。</p>
           </li>
           <li>
             <span class="flow-step-number" aria-hidden="true">02</span>
             <h3>AIが担当する</h3>
-            <p>接続したAIがタスクを引き受けます。担当と進捗は、ほかのAIの仕事と同じ一覧で見られます。</p>
+            <p>接続した AI がタスクを引き受けます。ボードやプロジェクトの「AIへの指示」も自動で届きます。</p>
           </li>
           <li>
             <span class="flow-step-number" aria-hidden="true">03</span>
             <h3>確認して返す</h3>
-            <p>AIからの質問や成果物の確認はTodoへ。報告や経緯を見ながら、その場で返信できます。</p>
+            <p>AI からの質問や成果確認は Todo へ。スマホで承認・返信・画像赤入れを送ると AI が作業を再開します。</p>
           </li>
           <li>
             <span class="flow-step-number" aria-hidden="true">04</span>
             <h3>次の作業へ進む</h3>
-            <p>「指摘を修正する」など、AIが提案した次の作業を確認。必要なら承認し、元の依頼とつながるタスクにできます。</p>
+            <p>AI が提案したフォローアップを承認してタスク化。先行タスクの完了で後続の作業も自動で進みます。</p>
           </li>
         </ol>
-        <button class="btn" data-preview>
+        <button type="button" class="btn" data-preview>
           登録なしでデモを試す<svg><use href="#right" /></svg>
         </button>
       </section>
 
-      <section class="wrap" id="plugins" aria-labelledby="plugins-title">
-        <p class="eyebrow">PLUGINS</p>
-        <h2 id="plugins-title">AIとつなぐ</h2>
-        <div class="plugin-clients">
-          <article>
-            <h3>Codex CLI <span>プラグイン</span></h3>
-            <p>Codex CLIをインストールした端末で、次の3行を順番に実行し、ブラウザでTAKAにログインします。</p>
-            <div class="plugin-code">
-              <code>codex plugin marketplace add kkyosuke/taka-plugin
-codex plugin add taka@taka
-codex mcp login taka</code>
-              <button data-copy aria-label="コマンドをコピー" title="コマンドをコピー">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/>
-                </svg>
-              </button>
-            </div>
-            <p role="status"></p>
-          </article>
-          <article>
-            <h3>ChatGPT Web <span>カスタムアプリ</span></h3>
-            <p>開発者モードを有効にし、アプリの作成画面で次のMCPサーバーURLと「OAuth」を指定します。</p>
-            <div class="plugin-code">
-              <code>https://taka.kyosuke.dev/mcp</code>
-              <button data-copy aria-label="接続URLをコピー" title="接続URLをコピー">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/>
-                </svg>
-              </button>
-            </div>
-            <p role="status"></p>
-          </article>
+      <section class="tinted-band" id="cases" aria-labelledby="cases-title">
+        <div class="wrap section-block">
+          <div class="section-head">
+            <p class="eyebrow">USE CASES</p>
+            <h2 id="cases-title">こんな使い方ができます</h2>
+            <p class="section-lead">
+              日々のルーチンから、複数 AI を使った開発・制作まで、よくある活用シーンです。
+            </p>
+          </div>
+          <div class="cases-grid">
+            <article class="surface-card case-card">
+              <div class="case-body">
+                <div class="case-meta">
+                  <span class="card-badge blue">事例 01</span>
+                  <span>個人開発・エンジニア</span>
+                </div>
+                <h3>毎朝のコードレビューと PR 消化を仕組み化</h3>
+                <p>
+                  平日 9 時の定期タスクで前日の変更レビューを自動作成。さらに GitHub 連携で「レビュー待ちの PR を見せて」と相棒 AI に聞くだけで気になる PR をタスク化。移動中にスマホの Todo で判断を返し、帰宅前に修正案が揃います。
+                </p>
+              </div>
+              <ul class="tag-list" role="list">
+                <li>定期タスク（平日）</li>
+                <li>GitHub 連携</li>
+                <li>Todo 返信</li>
+              </ul>
+            </article>
+
+            <article class="surface-card case-card">
+              <div class="case-body">
+                <div class="case-meta">
+                  <span class="card-badge blue">事例 02</span>
+                  <span>複数 AI の使い分け</span>
+                </div>
+                <h3>調査・実装・レビューを別々の AI でリレー</h3>
+                <p>
+                  要件整理は ChatGPT Web、実装とテストは Codex CLI、仕上げの確認は Claude Code へ。先行タスクの依存関係で順番をつなぎ、共通の「AIへの指示」を自動同封するので、どの AI に渡しても品質基準がブレません。
+                </p>
+              </div>
+              <ul class="tag-list" role="list">
+                <li>複数 AI 連携</li>
+                <li>依存関係フロー</li>
+                <li>AIへの指示</li>
+              </ul>
+            </article>
+
+            <article class="surface-card case-card">
+              <div class="case-body">
+                <div class="case-meta">
+                  <span class="card-badge blue">事例 03</span>
+                  <span>UI 確認・デザイン修正</span>
+                </div>
+                <h3>スクショへの赤入れ修正が、次からのルールに育つ</h3>
+                <p>
+                  AI が提出した画面キャプチャに、スマホで番号マーカーや手書きの赤入れをして修正依頼。Premium プランなら、よく出す修正傾向を「AIへの指示」の更新案として自動学習し、次回から同じ指摘が減っていきます。
+                </p>
+              </div>
+              <ul class="tag-list" role="list">
+                <li>画像赤入れメモ</li>
+                <li>成果確認</li>
+                <li class="tag-purple">指示の自動学習（Premium）</li>
+              </ul>
+            </article>
+
+            <article class="surface-card case-card">
+              <div class="case-body">
+                <div class="case-meta">
+                  <span class="card-badge blue">事例 04</span>
+                  <span>人と AI のハイブリッド運用</span>
+                </div>
+                <h3>「人の判断・公開操作」も同じボードでつなぐ</h3>
+                <p>
+                  AI の下準備 → 自分の最終承認・本番リリース（自分担当タスク）→ AI による公開後チェック、と人と AI の作業を混在管理。先行タスクが終わったタイミングでプッシュ通知が届くので見落としません。
+                </p>
+              </div>
+              <ul class="tag-list" role="list">
+                <li>自分担当タスク</li>
+                <li>完了後を試算</li>
+                <li>Web プッシュ通知</li>
+              </ul>
+            </article>
+          </div>
         </div>
-        <p>接続ごとにTAKAで別のAIエージェントを選びます。許可すると、AIはボード全体を閲覧し、タスクと定期予定を変更できます。</p>
-        <p>ChatGPTでは新しい会話でTAKAを選択します。接続後は「TAKAで今できるタスクを、変更せずに一覧にして」と聞いてみましょう。</p>
-        <a class="text" href="https://github.com/kkyosuke/taka-plugin#readme">詳しい接続手順をGitHubで見る <svg><use href="#right" /></svg></a>
       </section>
 
-      <section id="mcp">
-        <div class="wrap split">
-          <div class="guide">
-            <p class="eyebrow">MCP GUIDE</p>
-            <h2>MCP接続ガイド</h2>
-            <p>
-              MCPは、AIと外部ツールをつなぐ共通の規格です。ログインすると、AIごとに接続用のキーを発行できます。
-            </p>
-            <ol>
-              <li>左上の鷹から「AIエージェント管理」を開く</li>
-              <li>AIを追加し「MCP接続設定」でURLをコピーしてAPIキーを発行する</li>
-              <li>AI側で「Streamable HTTP」を選び、URLとBearerトークンに使うキーを設定する</li>
-            </ol>
-            <p class="fine">
-              キーを持つAIはボード全体のタスクと返信を閲覧できます。デモのURLは説明用です。
-            </p>
-            <button class="text" data-preview="agents">
-              接続設定のデモを開く <svg><use href="#right" /></svg>
-            </button>
-          </div>
-          <div class="connector" aria-hidden="true">
-            <svg viewBox="0 0 500 288" fill="none" class="wires">
-              <g stroke="#8aaff8" stroke-width="2.5" stroke-dasharray="5,6">
-                <path d="M155 145H350" />
-                <path d="M155 145H220C298 145 204 54 298 54H351" />
-                <path d="M155 145H220C298 145 204 236 298 236H351" />
-              </g>
-              <circle
-                cx="242"
-                cy="145"
-                r="6"
-                fill="#2462db"
-                stroke="#fff"
-                stroke-width="3"
-              />
-            </svg>
-            <div class="hub">
-              <img src="../../assets/brand/mascot.svg" alt="" /><img
-                src="../../assets/brand/wordmark.svg"
-                alt=""
-              />
+      <section class="wrap section-block" id="setup" aria-labelledby="setup-title">
+        <div class="section-head">
+          <p class="eyebrow">GETTING STARTED</p>
+          <h2 id="setup-title">初回の設定は 3 ステップ</h2>
+          <p class="section-lead">
+            アカウント登録から AI の接続、最初の動作確認まで 3 分ほどで始められます。
+          </p>
+        </div>
+
+        <div class="setup-stack">
+          <div class="setup-step">
+            <div class="setup-step-head">
+              <span class="step-pill">STEP 1</span>
+              <h3>無料アカウントを登録し、パスキーを設定</h3>
             </div>
-            <div class="clients">
-              <div><span class="bot codex">C</span>Codex</div>
-              <div><span class="bot claude">✺</span>Claude Code</div>
-              <div><span class="bot chatgpt">G</span>ChatGPT Web</div>
+            <p class="setup-desc">
+              名前とメールアドレスを入力し、届く 6 桁の確認コードで登録完了。そのままアカウント設定でパスキー（Face ID・指紋・PIN）を登録すると、次回からワンタップで開けます。
+            </p>
+            <div class="setup-cta-row">
+              <a class="btn small" href="https://taka.kyosuke.dev/register">
+                無料でアカウントを作る<svg><use href="#right" /></svg>
+              </a>
+              <span class="setup-hint">クレジットカード登録は不要です</span>
+            </div>
+          </div>
+
+          <div class="setup-step setup-step-primary" id="plugins" aria-labelledby="plugins-title">
+            <div class="setup-step-head">
+              <span class="step-pill">STEP 2</span>
+              <h3 id="plugins-title">AIとつなぐ</h3>
+            </div>
+            <p class="setup-desc">
+              お使いの AI クライアントを選んで手順を実行し、ブラウザで TAKA にログインして接続を許可します。複数の AI をつなぐときは、接続ごとに別の AI エージェントを選んでください。
+            </p>
+
+            <div class="tab-bar" role="tablist" aria-label="AIクライアント選択" data-tabs="client">
+              <button
+                type="button"
+                role="tab"
+                id="client-tab-codex"
+                aria-controls="client-panel-codex"
+                aria-selected="true"
+                tabindex="0"
+                data-tab="codex"
+              >
+                Codex CLI
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="client-tab-claude"
+                aria-controls="client-panel-claude"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab="claude"
+              >
+                Claude Code<span class="tab-new">NEW</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="client-tab-chatgpt"
+                aria-controls="client-panel-chatgpt"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab="chatgpt"
+              >
+                ChatGPT Web
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="client-tab-apikey"
+                aria-controls="client-panel-apikey"
+                aria-selected="false"
+                tabindex="-1"
+                data-tab="apikey"
+              >
+                その他 MCP（APIキー）
+              </button>
+            </div>
+
+            <div class="client-panels">
+              <article
+                class="client-panel"
+                id="client-panel-codex"
+                role="tabpanel"
+                aria-labelledby="client-tab-codex"
+                data-tab-panel="client:codex"
+              >
+                <p>Codex CLI をインストールした端末で、次の 3 行を順番に実行し、ブラウザで TAKA にログインします。</p>
+                <div class="plugin-code">
+                  <code>codex plugin marketplace add kkyosuke/taka-plugin
+codex plugin add taka@taka
+codex mcp login taka</code>
+                  <button type="button" data-copy aria-label="コマンドをコピー" title="コマンドをコピー">
+                    <svg><use href="#copy" /></svg>
+                  </button>
+                </div>
+                <p role="status"></p>
+              </article>
+
+              <article
+                class="client-panel"
+                id="client-panel-claude"
+                role="tabpanel"
+                aria-labelledby="client-tab-claude"
+                data-tab-panel="client:claude"
+                hidden
+              >
+                <p>次の 2 行でプラグインを導入し、再起動後に <code>/mcp</code> から <code>taka</code> を選んでブラウザで接続を許可します。</p>
+                <div class="plugin-code">
+                  <code>claude plugin marketplace add kkyosuke/taka-plugin
+claude plugin install taka@taka</code>
+                  <button type="button" data-copy aria-label="Claude Code のコマンドをコピー" title="Claude Code のコマンドをコピー">
+                    <svg><use href="#copy" /></svg>
+                  </button>
+                </div>
+                <p role="status"></p>
+              </article>
+
+              <article
+                class="client-panel"
+                id="client-panel-chatgpt"
+                role="tabpanel"
+                aria-labelledby="client-tab-chatgpt"
+                data-tab-panel="client:chatgpt"
+                hidden
+              >
+                <p>開発者モードを有効にし、アプリの作成画面で次の MCP サーバー URL と「OAuth」を指定します。</p>
+                <div class="plugin-code">
+                  <code>https://taka.kyosuke.dev/mcp</code>
+                  <button type="button" data-copy aria-label="接続URLをコピー" title="接続URLをコピー">
+                    <svg><use href="#copy" /></svg>
+                  </button>
+                </div>
+                <p role="status"></p>
+              </article>
+
+              <article
+                class="client-panel"
+                id="client-panel-apikey"
+                role="tabpanel"
+                aria-labelledby="client-tab-apikey"
+                data-tab-panel="client:apikey"
+                hidden
+              >
+                <div class="apikey-split">
+                  <div class="guide">
+                    <p>
+                      MCP（Streamable HTTP）に対応する AI クライアントなら、ログイン後に AI ごとの API キーを発行して接続できます。
+                    </p>
+                    <ol>
+                      <li>画面上部のロボットアイコンから「AIエージェント管理」を開く</li>
+                      <li>AI を追加し「MCP接続設定」で URL をコピーして API キーを発行する</li>
+                      <li>AI 側で「Streamable HTTP」を選び、URL と Bearer トークンに使うキーを設定する</li>
+                    </ol>
+                    <p class="fine">
+                      キーを持つ AI はボード全体のタスクと返信を閲覧できます。デモの URL は説明用です。
+                    </p>
+                  </div>
+                  <div class="connector" aria-hidden="true">
+                    <svg viewBox="0 0 500 288" fill="none" class="wires">
+                      <g stroke="#8aaff8" stroke-width="2.5" stroke-dasharray="5,6">
+                        <path d="M155 145H350" />
+                        <path d="M155 145H220C298 145 204 54 298 54H351" />
+                        <path d="M155 145H220C298 145 204 236 298 236H351" />
+                      </g>
+                      <circle cx="242" cy="145" r="6" fill="#2462db" stroke="#fff" stroke-width="3" />
+                    </svg>
+                    <div class="hub">
+                      <img src="../../assets/brand/mascot.svg" alt="" /><img
+                        src="../../assets/brand/wordmark.svg"
+                        alt=""
+                      />
+                    </div>
+                    <div class="clients">
+                      <div><span class="bot codex">C</span>Codex</div>
+                      <div><span class="bot claude">✺</span>Claude Code</div>
+                      <div><span class="bot chatgpt">G</span>ChatGPT Web</div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div class="plugins-foot" id="mcp">
+              <p>
+                許可すると AI はボード全体を閲覧し、タスクと定期予定を変更できます（AI エージェント管理からいつでも解除可能）。
+              </p>
+              <div class="plugins-links">
+                <a class="text" href="https://github.com/kkyosuke/taka-plugin#readme">
+                  詳しい接続手順をGitHubで見る<svg><use href="#right" /></svg>
+                </a>
+                <button type="button" class="text" data-preview="agents">
+                  接続設定のデモを開く<svg><use href="#right" /></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setup-step">
+            <div class="setup-step-head">
+              <span class="step-pill">STEP 3</span>
+              <h3>最初のひと言で確認 &amp; 続けておすすめの設定</h3>
+            </div>
+            <article class="prompt-box">
+              <div class="prompt-copy">
+                <span class="prompt-label">接続確認用プロンプト（新しい会話で送ってみる）</span>
+                <code>TAKA で今引き受けられるタスクを、変更せずに一覧にして</code>
+              </div>
+              <button
+                type="button"
+                class="prompt-btn"
+                data-copy
+                aria-label="確認プロンプトをコピー"
+                title="確認プロンプトをコピー"
+              >
+                <svg><use href="#copy" /></svg>文言をコピー
+              </button>
+              <p class="prompt-status" role="status"></p>
+            </article>
+            <div class="recommended-grid">
+              <div class="mini-card">
+                <span class="mini-kicker">おすすめ設定 ①</span>
+                <h4>スマホのホーム画面に追加</h4>
+                <p>アプリのように開けて、質問が届いたときにプッシュ通知を受け取れます。</p>
+              </div>
+              <div class="mini-card">
+                <span class="mini-kicker">おすすめ設定 ②</span>
+                <h4>プロジェクトと「AIへの指示」を 1 つ</h4>
+                <p>よく頼む作業のルールを登録すると、どの AI にも自動で伝わります。</p>
+              </div>
+              <div class="mini-card">
+                <span class="mini-kicker">おすすめ設定 ③</span>
+                <h4>GitHub 連携・好みの相棒を選択</h4>
+                <p>個人設定からレビュー待ち PR 連携や、ハヤテ・ナギ・アカネを選べます。</p>
+              </div>
             </div>
           </div>
         </div>
       </section>
+
+      <section class="plans-band" id="plans" aria-labelledby="plans-title">
+        <div class="wrap section-block">
+          <div class="section-head centered">
+            <p class="eyebrow">PLANS</p>
+            <p class="campaign-banner">リリース記念特典 · 有料プラン 50% OFF</p>
+            <h2 id="plans-title">まずは無料から、今なら有料プラン半額</h2>
+            <p class="section-lead">
+              表示価格はすべて税込・月額です。ボード内の「プラン・お支払い」からいつでも変更・解約予約できます。
+            </p>
+          </div>
+
+          <div class="plans-grid">
+            <article class="plan-card" data-plan-card="free">
+              <div class="plan-card-body">
+                <span class="card-badge blue">標準プラン</span>
+                <h3>無料</h3>
+                <p class="plan-summary">個人利用や少数の AI 連携を試すための標準プラン</p>
+                <div class="plan-price-block">
+                  <p class="plan-amount"><strong>¥0</strong><span>／月</span></p>
+                </div>
+                <dl class="plan-specs">
+                  <div><dt>有効な AI エージェント</dt><dd>2 体</dd></div>
+                  <div><dt>定期タスク自動作成</dt><dd>10 件／月</dd></div>
+                  <div><dt>相棒 AI チャット</dt><dd>30 回／月</dd></div>
+                  <div><dt>添付ファイル保存容量</dt><dd>50 MB</dd></div>
+                  <div><dt>指示の自動学習</dt><dd class="muted-val">—</dd></div>
+                </dl>
+              </div>
+              <a class="plan-cta outline" href="https://taka.kyosuke.dev/register">無料で始める</a>
+            </article>
+
+            <article class="plan-card featured" data-plan-card="pro">
+              <span class="plan-ribbon gold">おすすめ · 50% OFF</span>
+              <div class="plan-card-body">
+                <span class="card-badge blue">本格活用</span>
+                <h3>Pro</h3>
+                <p class="plan-summary">複数の AI や定期タスク、相棒 AI を本格的に活用するプラン</p>
+                <div class="plan-price-block">
+                  <div class="plan-regular-row">
+                    <span>通常 <s>¥600／月</s></span>
+                    <span class="discount-pill">50% OFF</span>
+                  </div>
+                  <p class="plan-amount accent"><strong>¥300</strong><span>／月（税込）</span></p>
+                </div>
+                <dl class="plan-specs">
+                  <div><dt>有効な AI エージェント</dt><dd>5 体</dd></div>
+                  <div><dt>定期タスク自動作成</dt><dd>30 件／月</dd></div>
+                  <div><dt>相棒 AI チャット</dt><dd>300 回／月</dd></div>
+                  <div><dt>添付ファイル保存容量</dt><dd>1 GB</dd></div>
+                  <div><dt>指示の自動学習</dt><dd class="muted-val">—</dd></div>
+                </dl>
+              </div>
+              <a class="plan-cta solid" href="https://taka.kyosuke.dev/register">Pro を半額で始める</a>
+            </article>
+
+            <article class="plan-card premium" data-plan-card="premium">
+              <span class="plan-ribbon purple">50% OFF</span>
+              <div class="plan-card-body">
+                <span class="card-badge purple">上位プラン</span>
+                <h3>Premium</h3>
+                <p class="plan-summary">多数の AI 連携や定期タスクの自動生成を余裕をもって活用する上位プラン</p>
+                <div class="plan-price-block">
+                  <div class="plan-regular-row">
+                    <span>通常 <s>¥1,000／月</s></span>
+                    <span class="discount-pill">50% OFF</span>
+                  </div>
+                  <p class="plan-amount"><strong>¥500</strong><span>／月（税込）</span></p>
+                </div>
+                <dl class="plan-specs">
+                  <div><dt>有効な AI エージェント</dt><dd>10 体</dd></div>
+                  <div><dt>定期タスク自動作成</dt><dd class="highlight-blue">無制限</dd></div>
+                  <div><dt>相棒 AI チャット</dt><dd>1,000 回／月</dd></div>
+                  <div><dt>添付ファイル保存容量</dt><dd>5 GB</dd></div>
+                  <div><dt>指示の自動学習</dt><dd class="highlight-purple">対応</dd></div>
+                </dl>
+              </div>
+              <a class="plan-cta purple-outline" href="https://taka.kyosuke.dev/register">Premium を半額で選ぶ</a>
+            </article>
+          </div>
+
+          <div class="plans-notes">
+            <p>
+              ※ リリース記念特典として通常価格から 50% OFF の特別割引（継続適用）が Stripe 決済時に自動適用されます。終了時期・条件は事前にお知らせします。
+            </p>
+            <p>
+              ※ クレジットカード決済（Stripe）に対応。解約手続き後も現在の請求期間終了まで利用でき、ダウングレード後も既存データは削除されません。
+              <a href="https://taka.kyosuke.dev/tokushoho">特定商取引法に基づく表記</a>
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section id="news" class="wrap split">
         <div>
           <p class="eyebrow">NEWS</p>
           <h2>お知らせ</h2>
         </div>
         <div class="news-list">
+          <details>
+            <summary>
+              <time datetime="2026-12-25">2026.12.25</time><small>お知らせ</small
+              ><b>リリース記念特典（有料プラン 50% OFF）を実施中です</b>
+            </summary>
+            <p>
+              通常価格 Pro ¥600／月・Premium ¥1,000／月の有料プランを、リリース記念特典として 50% OFF（Pro ¥300／月・Premium ¥500／月、税込・継続適用）でご利用いただけます。
+            </p>
+          </details>
           <details>
             <summary>
               <time datetime="2026-12-17">2026.12.17</time><small>デモ</small
@@ -344,6 +924,7 @@ codex mcp login taka</code>
           </details>
         </div>
       </section>
+
       <section class="contact" id="contact">
         <div class="wrap">
           <p class="eyebrow">CONTACT</p>
@@ -384,7 +965,7 @@ codex mcp login taka</code>
     <dialog id="preview" aria-labelledby="preview-heading">
       <div class="bar">
         <b id="preview-heading">taka 操作デモ</b><span>サンプルデータ</span
-        ><button data-close aria-label="閉じる">
+        ><button type="button" data-close aria-label="閉じる">
           <svg><use href="#close" /></svg>
         </button>
       </div>

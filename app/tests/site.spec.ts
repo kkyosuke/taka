@@ -81,8 +81,10 @@ test("公開サイトからサンプルの Todo と MCP 設定を試せる", asy
   await expect(demo.locator("body")).not.toHaveAttribute("data-authenticated");
   await page.getByRole("button", { name: "閉じる" }).click();
   await page.getByRole("button", { name: "メニューを開く" }).click();
-  await page.getByRole("link", { name: "MCP接続ガイド" }).click();
-  await page.getByText("接続設定のデモを開く").click();
+  await page.getByRole("link", { name: "初回設定", exact: true }).click();
+  await page.getByRole("tab", { name: "その他 MCP（APIキー）" }).click();
+  await expect(page.locator("#client-panel-apikey")).toBeVisible();
+  await page.getByRole("button", { name: "接続設定のデモを開く" }).click();
   await demo.getByRole("link", { name: /Codex/ }).click();
   await expect(demo.getByText(/Streamable HTTP/).first()).toBeVisible();
   await page.getByRole("button", { name: "閉じる" }).click();
@@ -160,23 +162,20 @@ test("プラグインの接続手順をスマホとPCからコピーし、拒否
   page,
 }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const commands = [
+  const codexCommands = [
     "codex plugin marketplace add kkyosuke/taka-plugin",
     "codex plugin add taka@taka",
     "codex mcp login taka",
+  ].join("\n");
+  const claudeCommands = [
+    "claude plugin marketplace add kkyosuke/taka-plugin",
+    "claude plugin install taka@taka",
   ].join("\n");
   const url = "https://taka.kyosuke.dev/mcp";
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
-    if (width === 320)
-      await page.getByRole("button", { name: "メニューを開く" }).click();
-    await page
-      .getByRole("link", {
-        name: width === 390 ? "AIとつなぐ" : "プラグイン",
-        exact: true,
-      })
-      .click();
+    await page.locator(".hero").getByRole("link", { name: "AIとつなぐ" }).click();
     await expect(page).toHaveURL(/#plugins$/);
     const guide = page.locator("#plugins");
     await expect(
@@ -185,18 +184,32 @@ test("プラグインの接続手順をスマホとPCからコピーし、拒否
     await expect(
       guide.getByRole("heading", { name: "AIとつなぐ" }),
     ).toBeInViewport();
-    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
-    for (const [name, expected] of [
-      ["コマンドをコピー", commands],
-      ["接続URLをコピー", url],
-    ]) {
-      const button = guide.getByRole("button", { name });
-      await button.click();
-      await expect
-        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toBe(expected);
-    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    // Codex CLI (default active tab)
+    await guide.getByRole("button", { name: "コマンドをコピー" }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(codexCommands);
+
+    // Claude Code tab
+    await guide.getByRole("tab", { name: /Claude Code/ }).click();
+    await guide.getByRole("button", { name: "Claude Code のコマンドをコピー" }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(claudeCommands);
+
+    // ChatGPT Web tab
+    await guide.getByRole("tab", { name: "ChatGPT Web" }).click();
+    await guide.getByRole("button", { name: "接続URLをコピー" }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(url);
+
+    // Switch back to Codex CLI for fallback test
+    await guide.getByRole("tab", { name: "Codex CLI" }).click();
   }
+
   await page.evaluate(() => {
     const write = navigator.clipboard.writeText.bind(navigator.clipboard);
     navigator.clipboard.writeText = async () => {
@@ -204,21 +217,204 @@ test("プラグインの接続手順をスマホとPCからコピーし、拒否
       throw new Error("denied");
     };
   });
-  const copy = page.getByRole("button", { name: "コマンドをコピー" });
+  const copy = page.locator("#plugins").getByRole("button", { name: "コマンドをコピー" });
   await copy.click();
   await expect(
     page.getByText("上の内容を手動でコピーしてください。"),
   ).toBeVisible();
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(
-    commands,
+    codexCommands,
   );
   await copy.click();
-  await expect(page.locator("#plugins [role=status]").first()).toHaveText(
+  await expect(page.locator("#client-panel-codex [role=status]")).toHaveText(
     "コピーしました。",
   );
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    commands,
+    codexCommands,
   );
+
+  // Step 3 verification prompt copy
+  const promptCopy = page.getByRole("button", { name: "確認プロンプトをコピー" });
+  await promptCopy.click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("TAKA で今引き受けられるタスクを、変更せずに一覧にして");
+  await expect(page.locator(".prompt-status")).toHaveText("コピーしました。");
+});
+
+test("公開トップで導入デモ動画・最新機能・事例・初回設定・リリース記念50%OFFプランを閲覧・操作できる", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+
+  // HTTP 206 Range support for onboarding demo MP4.
+  const rangeRes = await page.request.get("/onboarding-demo.mp4", {
+    headers: { Range: "bytes=0-15" },
+  });
+  expect(rangeRes.status()).toBe(206);
+  expect(rangeRes.headers()["content-type"]).toMatch(/^video\/mp4\b/);
+  expect((await rangeRes.body()).toString("ascii", 4, 8)).toBe("ftyp");
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/");
+
+  // 1. Demo video showcase: playback, seek, tab switching pauses active video, keyboard arrow navigation.
+  const onboardingTab = page.getByRole("tab", { name: /導入〜AI接続デモ/ });
+  const workflowTab = page.getByRole("tab", { name: /返信→AI再開デモ/ });
+  const onboardingVideo = page.locator("#video-panel-onboarding video");
+  const workflowVideo = page.locator("#video-panel-workflow video");
+
+  await expect(onboardingTab).toHaveAttribute("aria-selected", "true");
+  await expect(onboardingVideo).toHaveAttribute("poster", "/onboarding-demo.webp");
+  await expect(onboardingVideo.locator('source[type="video/mp4"]')).toHaveAttribute(
+    "src",
+    "/onboarding-demo.mp4",
+  );
+  await expect(onboardingVideo.locator('source[type="video/webm"]')).toHaveAttribute(
+    "src",
+    "/onboarding-demo.webm",
+  );
+  await onboardingVideo.scrollIntoViewIfNeeded();
+  await onboardingVideo.evaluate((v: HTMLVideoElement) => v.play());
+  await expect
+    .poll(() => onboardingVideo.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(0.3);
+
+  // Keyboard navigation to second video tab pauses the first video automatically.
+  await onboardingTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(workflowTab).toHaveAttribute("aria-selected", "true");
+  await expect(workflowVideo).toBeVisible();
+  expect(
+    await onboardingVideo.evaluate((v: HTMLVideoElement) => v.paused),
+  ).toBe(true);
+  await expect(workflowVideo).toHaveAttribute("poster", "/demo.webp");
+  await page.keyboard.press("ArrowLeft");
+  await expect(onboardingTab).toHaveAttribute("aria-selected", "true");
+  await expect(onboardingVideo).toBeVisible();
+
+  // 2. Features & 3 companions artwork load cleanly.
+  const features = page.locator("#features");
+  await expect(features.locator(".feature-grid article")).toHaveCount(6);
+  for (const name of ["ハヤテ", "ナギ", "アカネ"]) {
+    const img = features.getByRole("img", { name });
+    await expect(img).toBeVisible();
+    expect(
+      await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0),
+    ).toBe(true);
+  }
+
+  // 3. Use cases (4 scenarios).
+  await expect(page.locator("#cases .case-card")).toHaveCount(4);
+
+  // 4. Direct /#mcp hash automatically activates API-key client tab.
+  await page.goto("/#mcp");
+  await expect(page.getByRole("tab", { name: "その他 MCP（APIキー）" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.locator("#client-panel-apikey")).toBeVisible();
+
+  // 5. Pricing plans show リリース記念特典 50% OFF matching plans.ts SSOT.
+  const plans = page.locator("#plans");
+  await plans.scrollIntoViewIfNeeded();
+  await expect(plans.getByText("リリース記念特典 · 有料プラン 50% OFF")).toBeVisible();
+  await expect(plans.locator('[data-plan-card="free"]')).toContainText("¥0");
+  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("通常 ¥600／月");
+  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("50% OFF");
+  await expect(plans.locator('[data-plan-card="pro"]')).toContainText("¥300");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("通常 ¥1,000／月");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("50% OFF");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("¥500");
+  await expect(plans.locator('[data-plan-card="premium"]')).toContainText("無制限");
+  await expect(plans.getByRole("link", { name: "特定商取引法に基づく表記" })).toHaveAttribute(
+    "href",
+    "/tokushoho",
+  );
+  await expect(plans.getByRole("link", { name: "無料で始める" })).toHaveAttribute(
+    "href",
+    "/register",
+  );
+
+  // Contrast checks on key new elements.
+  for (const el of [
+    page.locator("#demo-video h2"),
+    onboardingTab,
+    workflowTab,
+    page.locator("#features h2"),
+    page.locator("#cases h2"),
+    page.locator("#setup h2"),
+    plans.locator(".campaign-banner"),
+    plans.locator('[data-plan-card="pro"] .discount-pill'),
+    plans.locator('[data-plan-card="pro"] .plan-cta'),
+    plans.locator('[data-plan-card="premium"] .plan-cta'),
+  ]) {
+    await readable(el);
+  }
+
+  // Responsive overflow & tap target checks + evidence screenshots.
+  await page.goto("/");
+  for (const [width, height] of [
+    [320, 844],
+    [390, 844],
+    [768, 844],
+    [1280, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    for (const tab of [onboardingTab, workflowTab]) {
+      const box = (await tab.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    if (process.env.TAKA_SCREENSHOTS && (width === 1280 || width === 390 || width === 320)) {
+      const dir = process.env.TAKA_SCREENSHOTS;
+      if (width === 1280) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: `${dir}/home-hero-1280.png` });
+        await page.locator("#demo-video").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-video-1280.png` });
+        await page.locator("#features").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-features-1280.png` });
+        await page.locator("#cases").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-cases-1280.png` });
+        await page.locator("#setup").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-setup-1280.png` });
+        await page.locator("#plans").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-plans-1280.png` });
+      } else if (width === 390) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: `${dir}/home-hero-390.png` });
+        await page.locator("#demo-video").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-video-390.png` });
+        await page.locator("#plugins").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-setup-390.png` });
+        await page.locator("#plans").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-plans-390.png` });
+      } else {
+        await page.locator("#plans").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-plans-320.png` });
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test("MP4 を読み込めない場合は WebM で導入デモ動画を再生できる", async ({ page }) => {
+  await page.route("**/onboarding-demo.mp4", (route) => route.abort());
+  await page.goto("/");
+  const video = page.locator("#video-panel-onboarding video");
+  await video.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentSrc))
+    .toMatch(/\/onboarding-demo\.webm$/);
+  await video.evaluate((v: HTMLVideoElement) => v.play());
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(0);
 });
 
 test("ログイン中もAIエージェント管理から接続ガイドを開いて戻れる", async ({

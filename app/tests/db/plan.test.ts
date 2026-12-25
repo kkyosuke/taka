@@ -13,8 +13,11 @@ import { accept, consentStatus } from "../../src/server/legal.ts";
 import {
   allowsAttachmentStorageChange as allows,
   allowsCountAddition,
+  releaseHalfPriceDiscount,
+  discountedPriceYen,
   formatPlanPriceYen,
   formatStorageBytes,
+  hasPlanDiscount,
   jstMonth,
   jstMonthBounds,
   nextUpgradePlanId,
@@ -86,7 +89,9 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     id: "free",
     name: "無料",
     summary: planCatalog.free.summary,
+    regularMonthlyPriceYen: 0,
     monthlyPriceYen: 0,
+    discount: null,
     attachmentStorageLimitBytes: 50 * 1024 * 1024,
     monthlyAiCallsLimit: 30,
     monthlyScheduledTasksLimit: 10,
@@ -97,7 +102,9 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     id: "pro",
     name: "Pro",
     summary: planCatalog.pro.summary,
+    regularMonthlyPriceYen: 600,
     monthlyPriceYen: 300,
+    discount: releaseHalfPriceDiscount,
     attachmentStorageLimitBytes: 1 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 300,
     monthlyScheduledTasksLimit: 30,
@@ -108,7 +115,9 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
     id: "premium",
     name: "Premium",
     summary: planCatalog.premium.summary,
+    regularMonthlyPriceYen: 1000,
     monthlyPriceYen: 500,
+    discount: releaseHalfPriceDiscount,
     attachmentStorageLimitBytes: 5 * 1024 * 1024 * 1024,
     monthlyAiCallsLimit: 1000,
     monthlyScheduledTasksLimit: null,
@@ -118,6 +127,31 @@ test("無料・Pro・Premium の上限値、残り・使用率の丸め、JST �
   assert.equal(formatPlanPriceYen(0), "無料");
   assert.equal(formatPlanPriceYen(300), "¥300／月");
   assert.equal(formatPlanPriceYen(500), "¥500／月");
+  assert.equal(formatPlanPriceYen(600), "¥600／月");
+  assert.equal(formatPlanPriceYen(1000), "¥1,000／月");
+
+  assert.equal(discountedPriceYen(600, 50), 300);
+  assert.equal(discountedPriceYen(1000, 50), 500);
+  assert.equal(discountedPriceYen(0, 50), 0);
+  assert.equal(discountedPriceYen(600, 0), 600);
+  assert.equal(discountedPriceYen(600, 100), 0);
+  assert.equal(hasPlanDiscount(planCatalog.free), false);
+  assert.equal(hasPlanDiscount(planCatalog.pro), true);
+  assert.equal(hasPlanDiscount(planCatalog.premium), true);
+  assert.equal(
+    discountedPriceYen(
+      planCatalog.pro.regularMonthlyPriceYen,
+      planCatalog.pro.discount!.percentOff,
+    ),
+    planCatalog.pro.monthlyPriceYen,
+  );
+  assert.equal(
+    discountedPriceYen(
+      planCatalog.premium.regularMonthlyPriceYen,
+      planCatalog.premium.discount!.percentOff,
+    ),
+    planCatalog.premium.monthlyPriceYen,
+  );
 
   assert.equal(nextUpgradePlanId("free"), "pro");
   assert.equal(nextUpgradePlanId("pro"), "premium");

@@ -61,7 +61,7 @@ Pulumi が Web Worker の `TAKA_SIGNUP_POLICY` を設定する。`dev` では `i
 
 ## dev の Cloudflare Access 保護
 
-`dev` ではアプリ利用時の IP 制限を行わず、本番と同じ条件で動作させる。一方で、本番で認証なしに閲覧できる公開ページ（`/`、`/site/*`、`/terms`、`/privacy`、`/tokushoho`、`/demo`、`/demo/preview.html`、`/demo.mp4`、`/demo.webm`、`/demo.webp`、`/recordings/*`、`/robots.txt`、`/sitemap.xml`、`/ogp.png`、`/.well-known/openai-apps-challenge`、存在しない URL など）は Pulumi が管理する Cloudflare Access（`ZeroTrustAccessPolicy` と `ZeroTrustAccessApplication`）で保護する。
+`dev` ではアプリ利用時の IP 制限を行わず、本番と同じ条件で動作させる。一方で、本番で認証なしに閲覧できる公開ページ（`/`、`/site/*`、`/terms`、`/privacy`、`/tokushoho`、`/demo`、`/demo/preview.html`、`/demo.mp4`、`/demo.webm`、`/demo.webp`、`/onboarding-demo.mp4`、`/onboarding-demo.webm`、`/onboarding-demo.webp`、`/recordings/*`、`/robots.txt`、`/sitemap.xml`、`/ogp.png`、`/.well-known/openai-apps-challenge`、存在しない URL など）は Pulumi が管理する Cloudflare Access（`ZeroTrustAccessPolicy` と `ZeroTrustAccessApplication`）で保護する。
 
 - GitHub の `dev` Environment の Secret `TAKA_USER_WHITELISTS` に許可するメールアドレスをカンマ区切りで設定する。未設定や不正な形式では反映を止める。値はリポジトリやログに書かず、Pulumi の secret として管理する。
 - `dev` の `CLOUDFLARE_API_TOKEN` にはアカウントの **Access: Apps and Policies → Edit** を付与し、対象アカウントで Cloudflare Zero Trust とログイン方法（One-time PIN など）を有効にしておく。

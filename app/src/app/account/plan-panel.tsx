@@ -14,12 +14,14 @@ import {
 import {
   formatPlanPriceYen,
   formatStorageBytes,
+  hasPlanDiscount,
   isPaidPlanId,
   nextUpgradePlanId,
   planCatalog,
   planList,
   planUsageStatus,
   supportsInstructionLearning,
+  type PlanDiscount,
   type PlanId,
   type PlanLimits,
   type PlanUsageState,
@@ -60,7 +62,9 @@ export type PlanSummaryData = Readonly<
     id: PlanId;
     name: string;
     summary: string;
+    regularMonthlyPriceYen?: number;
     monthlyPriceYen?: number;
+    discount?: PlanDiscount | null;
     usage: PlanUsageData;
     billing?: PlanBillingData;
   } & PlanLimits
@@ -279,8 +283,20 @@ export default function BoardPlanPanel({
   }, [plan.id]);
 
   const billing = currentPlan.billing ?? defaultBilling;
+  const currentCatalog = planCatalog[currentPlan.id];
   const currentPriceYen =
-    currentPlan.monthlyPriceYen ?? planCatalog[currentPlan.id].monthlyPriceYen;
+    currentPlan.monthlyPriceYen ?? currentCatalog.monthlyPriceYen;
+  const currentRegularPriceYen =
+    currentPlan.regularMonthlyPriceYen ?? currentCatalog.regularMonthlyPriceYen;
+  const currentDiscount =
+    currentPlan.discount !== undefined
+      ? currentPlan.discount
+      : currentCatalog.discount;
+  const currentHasDiscount = hasPlanDiscount({
+    regularMonthlyPriceYen: currentRegularPriceYen,
+    monthlyPriceYen: currentPriceYen,
+    discount: currentDiscount,
+  });
   const isStripe = billing.mode === "stripe";
   const isUnavailable = billing.mode === "unavailable";
   const managedByStripe = isStripe && billing.managedByStripe;
@@ -918,7 +934,7 @@ export default function BoardPlanPanel({
           : isPastDue
             ? "お支払いの確認が必要なため、先に「カードを変更」からお支払い方法をご確認ください。"
             : `表示価格はすべて税込です。${planCatalog[selectedId].name} プランへ画面内でそのまま切り替えます（差額は日割り計算され、次回請求で精算されます）。`
-      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きします。"
+      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きし、リリース記念特典（50% OFF）が自動適用されます。"
     : "表示価格はすべて税込です。";
 
   const billingMetaText = isUnavailable
@@ -947,7 +963,17 @@ export default function BoardPlanPanel({
           </p>
           {showPlanControls && currentPriceYen > 0 && (
             <span className="plan-price">
-              {formatPlanPriceYen(currentPriceYen)}（税込）
+              {currentHasDiscount && currentDiscount && (
+                <>
+                  <s className="plan-price-regular">
+                    通常 {formatPlanPriceYen(currentRegularPriceYen)}
+                  </s>
+                  <span className="plan-discount-pill">
+                    {currentDiscount.shortLabel}
+                  </span>
+                </>
+              )}
+              <span>{formatPlanPriceYen(currentPriceYen)}（税込）</span>
             </span>
           )}
           {isPastDue ? (
@@ -1388,7 +1414,17 @@ export default function BoardPlanPanel({
                           <strong>{option.name}</strong>
                           {active && <span className="plan-badge">利用中</span>}
                           <span className="plan-option-price">
-                            {formatPlanPriceYen(option.monthlyPriceYen)}
+                            {hasPlanDiscount(option) && option.discount && (
+                              <>
+                                <s className="plan-price-regular">
+                                  {formatPlanPriceYen(option.regularMonthlyPriceYen)}
+                                </s>
+                                <span className="plan-discount-pill">
+                                  {option.discount.shortLabel}
+                                </span>
+                              </>
+                            )}
+                            <span>{formatPlanPriceYen(option.monthlyPriceYen)}</span>
                           </span>
                         </span>
                         <small>{option.summary}</small>
@@ -1627,6 +1663,19 @@ export default function BoardPlanPanel({
                       </span>
                     </div>
                   )}
+                  {activeInvoice.discountAmount != null &&
+                    activeInvoice.discountAmount > 0 && (
+                      <div className="plan-invoice-total-row plan-invoice-discount-row">
+                        <span>割引</span>
+                        <span>
+                          -
+                          {formatBillingCurrencyAmount(
+                            activeInvoice.discountAmount,
+                            activeInvoice.currency,
+                          )}
+                        </span>
+                      </div>
+                    )}
                   {activeInvoice.tax !== null && activeInvoice.tax > 0 && (
                     <div className="plan-invoice-total-row">
                       <span>消費税</span>

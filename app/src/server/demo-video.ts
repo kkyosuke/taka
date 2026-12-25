@@ -1,5 +1,5 @@
 // Workers Static Assets may return the whole file even for Range requests.
-// Only the two small, bundled recordings use this path.
+// Only the small, bundled demo recordings use this path.
 export async function demoVideo(
   request: Request,
   assets: { fetch(request: Request): Promise<Response> },

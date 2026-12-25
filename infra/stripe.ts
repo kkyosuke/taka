@@ -2,6 +2,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as stripe from "pulumi-stripe";
 import {
   planCatalog,
+  releaseHalfPriceDiscount,
   stripeWebhookEvents,
   type PaidPlanId,
 } from "../app/src/shared/plans.ts";
@@ -12,14 +13,18 @@ export type StripeProvisioning = Readonly<{
   premiumProductId: pulumi.Output<string>;
   proMonthlyPriceId: pulumi.Output<string>;
   premiumMonthlyPriceId: pulumi.Output<string>;
+  legacyProMonthlyPriceId: pulumi.Output<string>;
+  legacyPremiumMonthlyPriceId: pulumi.Output<string>;
+  releaseCouponId: pulumi.Output<string>;
   webhookEndpointId: pulumi.Output<string>;
   webhookSecret: pulumi.Output<string>;
   portalConfigurationId: pulumi.Output<string>;
 }>;
 
-// Declaratively manages TAKA's Stripe catalog, webhook endpoint, and Customer Portal
-// using the community pulumi-stripe provider. Products, prices, and portal configs use
-// retainOnDelete so billing history and active subscriptions are never disrupted on destroy.
+// Declaratively manages TAKA's Stripe catalog, release 50% OFF coupon, webhook endpoint,
+// and Customer Portal using the community pulumi-stripe provider. Products, prices,
+// coupons, and portal configs use retainOnDelete so billing history and active
+// subscriptions are never disrupted on destroy.
 export function provisionStripe(
   stage: "dev" | "prd",
   origin: string,
@@ -48,7 +53,9 @@ export function provisionStripe(
       },
       keepOpts,
     );
-    const price = new stripe.Price(
+    // Preserve the original discounted-unitAmount Price resource without replacement so
+    // any pre-existing subscriptions remain mapped and undisturbed.
+    const legacyPrice = new stripe.Price(
       `taka-price-${id}-monthly`,
       {
         product: product.id,
@@ -70,11 +77,49 @@ export function provisionStripe(
       },
       keepOpts,
     );
-    return { product, price };
+    const regularPrice = new stripe.Price(
+      `taka-price-${id}-monthly-regular`,
+      {
+        product: product.id,
+        active: true,
+        currency: "jpy",
+        unitAmount: def.regularMonthlyPriceYen,
+        taxBehavior: "inclusive",
+        nickname: `TAKA ${def.name}（月額・通常価格）`,
+        lookupKey: `taka_${id}_monthly_regular`,
+        transferLookupKey: true,
+        recurring: {
+          interval: "month",
+          intervalCount: 1,
+        },
+        metadata: {
+          taka_plan: id,
+          taka_stage: stage,
+          taka_pricing: "regular",
+        },
+      },
+      keepOpts,
+    );
+    return { product, legacyPrice, regularPrice };
   }
 
   const pro = paidPlan("pro");
   const premium = paidPlan("premium");
+
+  const releaseCoupon = new stripe.Coupon(
+    "taka-coupon-release-half-price",
+    {
+      name: releaseHalfPriceDiscount.label,
+      percentOff: releaseHalfPriceDiscount.percentOff,
+      duration: "forever",
+      appliesTos: [pro.product.id, premium.product.id],
+      metadata: {
+        taka_campaign: "release_half_price",
+        taka_stage: stage,
+      },
+    },
+    keepOpts,
+  );
 
   const webhook = new stripe.WebhookEndpoint(
     "taka-billing-webhook",
@@ -113,8 +158,8 @@ export function provisionStripe(
             defaultAllowedUpdates: ["price"],
             prorationBehavior: "create_prorations",
             products: [
-              { product: pro.product.id, prices: [pro.price.id] },
-              { product: premium.product.id, prices: [premium.price.id] },
+              { product: pro.product.id, prices: [pro.regularPrice.id] },
+              { product: premium.product.id, prices: [premium.regularPrice.id] },
             ],
           },
         ],
@@ -129,8 +174,11 @@ export function provisionStripe(
   return {
     proProductId: pro.product.id,
     premiumProductId: premium.product.id,
-    proMonthlyPriceId: pro.price.id,
-    premiumMonthlyPriceId: premium.price.id,
+    proMonthlyPriceId: pro.regularPrice.id,
+    premiumMonthlyPriceId: premium.regularPrice.id,
+    legacyProMonthlyPriceId: pro.legacyPrice.id,
+    legacyPremiumMonthlyPriceId: premium.legacyPrice.id,
+    releaseCouponId: releaseCoupon.id,
     webhookEndpointId: webhook.id,
     webhookSecret: pulumi.secret(webhook.secret),
     portalConfigurationId: portal.id,

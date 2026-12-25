@@ -228,6 +228,18 @@ test("タップ反応はプラン別に演出が変わり、個別transformプ�
     assert.equal(premLayer.children.filter((c) => c.className === "star").length, 7);
     assert.ok(premImg.animations[0].keyframes.some((k) => k.rotate === "360deg"));
     assert.ok(premImg.animations[0].keyframes.every((k) => k.transform === undefined));
+    // Regression: rotate must not stop at an intermediate 180deg keyframe with ease-out/ease-in-out
+    // which causes angular velocity to drop to 0 while upside down.
+    const premFrames = premImg.animations[0].keyframes;
+    const rotateFrames = premFrames.filter((k) => k.rotate !== undefined);
+    assert.deepEqual(
+      rotateFrames.map((k) => k.rotate),
+      ["0deg", "0deg", "360deg", "360deg", "360deg"],
+    );
+    const apexFrame = premFrames.find((k) => k.translate === "0 -30px");
+    assert.ok(apexFrame, "Premium hop should reach -30px apex");
+    assert.equal(apexFrame.rotate, undefined);
+    assert.equal(apexFrame.easing, "ease-in");
   });
 });
 
