@@ -373,6 +373,7 @@ const [
     "public/live/share-target.js",
     "public/live/clipboard-chip.js",
     "public/live/bottom-sheet.js",
+    "public/live/radio-mode.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",

@@ -33,8 +33,13 @@ function showMorning(data, refreshNotices) {
   const html = morningText(data);
   if (panel.lastReport === html) return;
   panel.lastReport = html;
-  panel.innerHTML = html + '<button type="button">確認済みにする</button>';
-  panel.querySelector("button").onclick = () => {
+  panel.innerHTML =
+    html +
+    '<div class="morning-actions"><button type="button" data-morning-radio>耳で聴く</button><button type="button" data-morning-dismiss>確認済みにする</button></div>';
+  panel.querySelector("[data-morning-radio]").onclick = () => {
+    window.takaRadioMode?.open(data);
+  };
+  panel.querySelector("[data-morning-dismiss]").onclick = () => {
     panel.hidden = true;
     panel.dataset.dismissed = data.today;
     try { localStorage.setItem(key, data.today); } catch { /* session only */ }

@@ -124,6 +124,7 @@ const files = {
   laterJs: "public/live/later.js",
   instructionsUi: "public/live/instructions.js",
   billingTermsV4: "drizzle/0067_billing_terms_v4_revision.sql",
+  radioMode: "public/live/radio-mode.js",
 };
 const cases = [
   ["domainMigrate", '    ["0067_billing_terms_v4_revision", read("0067_billing_terms_v4_revision.sql")],\n', "", "legal"],
@@ -131,6 +132,12 @@ const cases = [
   ["billingTermsV4", "返金には原則として応じられません", "いつでも全額返金します", "legal"],
   ["billingTermsV4", "表示用のカードブランド・下4桁・有効期限や請求履歴・請求書情報は必要時にStripe APIから取得", "カード情報は都度取得しません", "legal"],
   ["instructionsUi", 'const learningPanel = find("[data-learning-panel]");', "", "instructions"],
+  ["radioMode", 'if (typeof raw !== "string") return "";', 'if (typeof raw !== "string") return "invalid";', "radio-mode"],
+  ["radioMode", '.replace(/https?:\\/\\/[^\\s<>"{}|\\\\^`[\\]]+/g, "リンクあり")', '.replace(/never-match-url/g, "リンクあり")', "radio-mode"],
+  ["radioMode", ".slice(0, 400);", ".slice(0, 500);", "radio-mode"],
+  ["radioMode", "return RATES[(idx + 1) % RATES.length];", "return RATES[0];", "radio-mode"],
+  ["radioMode", "!t.sharedProject &&\n        !snoozed.has(t.latestEventId ?? t.id)", "!snoozed.has(t.latestEventId ?? t.id)", "radio-mode"],
+  ["radioMode", "canReply: !t.paused && t.canReply !== false,", "canReply: true,", "radio-mode"],
   ["bottomSheet", 'return value === "left" ? "left" : "right";', 'return "right";', "bottom-sheet-handedness"],
   ["bottomSheet", "if (typeof dy !== \"number\" || !Number.isFinite(dy) || dy <= 0) return false;", "if (false) return false;", "bottom-sheet-handedness"],
   ["bottomSheet", "return dy >= SHEET_DISMISS_DISTANCE || (dy >= SHEET_FLING_DISTANCE && v >= SHEET_FLING_VELOCITY);", "return dy >= SHEET_DISMISS_DISTANCE;", "bottom-sheet-handedness"],
@@ -965,6 +972,7 @@ function createWorkspace() {
     files.todoBinarySwipe,
     files.bottomSheet,
     files.instructionsUi,
+    files.radioMode,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
