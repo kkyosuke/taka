@@ -628,6 +628,8 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   const tokushohoHtml = await tokushoho.text();
   assert.match(tokushohoHtml, /特定商取引法に基づく表記/);
   assert.match(tokushohoHtml, /¥300／月（税込）/);
+  assert.match(tokushohoHtml, /id="refund-policy"/);
+  assert.match(tokushohoHtml, /返金には原則として応じられません/);
   const missingPage = await check("/does-not-exist-check", 404);
   assert.equal(missingPage.headers.get("set-cookie"), null);
   assert.equal(missingPage.headers.get("x-content-type-options"), "nosniff");
@@ -1215,6 +1217,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
         assert.equal(params.get("customer"), "cus_worker_1");
         assert.equal(params.get("line_items[0][price]"), proPriceId);
         assert.equal(params.get("discounts[0][coupon]"), releaseCouponId);
+        assert.match(params.get("custom_text[submit][message]") ?? "", /返金は原則行いません/);
         assert.equal(params.get("success_url"), "https://taka.example.org/app?billing=success#plan");
         assert.equal(params.get("cancel_url"), "https://taka.example.org/app?billing=cancel#plan");
         assert.equal(params.get("client_reference_id"), capturedBoardId);

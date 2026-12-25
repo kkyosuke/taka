@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { legalPageMetadata } from "@/shared/seo";
 import {
+  REFUND_POLICY_ANCHOR,
   TOKUSHOHO_CONTACT_URL,
   TOKUSHOHO_UPDATED_ON,
   tokushohoRows,
@@ -14,11 +15,15 @@ export default function TokushohoPage() {
       <p className="edition">最終更新日　{TOKUSHOHO_UPDATED_ON}</p>
       <h1>特定商取引法に基づく表記</h1>
       <p className="summary">
-        タスク管理サービス「TAKA」の有料プラン（Pro・Premium）に関する特定商取引法に基づく表記です。お申し込み前にご確認ください。
+        タスク管理サービス「TAKA」の有料プラン（Pro・Premium）に関する特定商取引法に基づく表記および返金ポリシーです。お申し込み前にご確認ください。
       </p>
       <dl className="tokushoho-list">
         {tokushohoRows.map((row) => (
-          <div key={row.id} className="tokushoho-row">
+          <div
+            key={row.id}
+            id={row.id === "cancellation" ? REFUND_POLICY_ANCHOR : row.id}
+            className="tokushoho-row"
+          >
             <dt>{row.label}</dt>
             <dd>
               {row.lines.map((line, index) => (

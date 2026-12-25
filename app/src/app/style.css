@@ -883,6 +883,7 @@ main:has(.legal-form) {
   color: var(--blue);
   text-decoration: underline;
   text-underline-offset: 2px;
+  white-space: nowrap;
 }
 .board-plan .plan-legal-links {
   display: flex;
@@ -906,10 +907,16 @@ main:has(.legal-form) {
 }
 .tokushoho-row {
   display: grid;
-  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  grid-template-columns: minmax(230px, 270px) minmax(0, 1fr);
   gap: 8px 20px;
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
+  scroll-margin-top: 24px;
+}
+.tokushoho-row:target {
+  background: color-mix(in srgb, var(--accent, #2462db) 7%, transparent);
+  padding: 16px 12px;
+  border-radius: 8px;
 }
 .tokushoho-row dt {
   font-size: 14px;

@@ -444,6 +444,12 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(2);
   await expect(dialog.getByText(/表示価格はすべて税込です/)).toBeVisible();
   await expect(dialog.getByText(/リリース記念特典（50% OFF）が自動適用/)).toBeVisible();
+  await expect(
+    dialog.getByText(/決済完了後のキャンセルおよび日割りを含む返金は原則行いません/),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("link", { name: "返金ポリシー" }),
+  ).toHaveAttribute("href", "/tokushoho#refund-policy");
   await capture(page, "stripe-plan-chooser-1280");
   await expect(
     dialog.getByRole("link", { name: "特定商取引法に基づく表記" }),
@@ -550,10 +556,21 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   });
 
   // 4. In-app period-end cancellation confirmation dialog & resume without leaving TAKA.
+  await expect(
+    content.locator(".plan-legal-links").getByRole("link", { name: "返金ポリシー" }),
+  ).toHaveAttribute("href", "/tokushoho#refund-policy");
   await content.getByRole("button", { name: "プランを解約" }).click();
   const cancelDialog = content.getByRole("dialog", { name: "有料プランを解約する" });
   await expect(cancelDialog).toBeVisible();
   await expect(cancelDialog.getByText(/2027年1月24日/)).toBeVisible();
+  await expect(
+    cancelDialog.getByText(
+      /すでに決済済みの請求期間分について、日割りを含む返金は原則行いません/,
+    ),
+  ).toBeVisible();
+  await expect(
+    cancelDialog.getByRole("link", { name: "返金ポリシーを確認" }),
+  ).toHaveAttribute("href", "/tokushoho#refund-policy");
   await capture(page, "stripe-cancel-dialog-1280");
   await cancelDialog.getByRole("button", { name: "期間終了時に解約する" }).click();
   await expect(cancelDialog).toBeHidden();

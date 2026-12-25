@@ -209,4 +209,21 @@ test("公開トップページ HTML は plans.ts 正本の価格・上限・リ�
       `${id} card missing attachmentStorageLimitBytes`,
     );
   }
+
+  // Refund & cancellation policy disclosure inside #plans and footer.
+  assert.ok(html.includes('id="refund-policy"'), "Missing #refund-policy callout");
+  assert.ok(html.includes("返金・解約ポリシー"), "Missing refund policy heading");
+  assert.ok(html.includes("原則返金不可"), "Missing non-refundable badge");
+  assert.ok(
+    html.includes("日割り精算を含む）は原則行いません"),
+    "Missing non-refundable policy detail",
+  );
+  assert.ok(
+    html.includes('<a href="https://taka.kyosuke.dev/tokushoho#refund-policy">返金ポリシーの詳細</a>'),
+    "Missing #plans link to /tokushoho#refund-policy",
+  );
+  assert.ok(
+    html.includes('<a href="https://taka.kyosuke.dev/tokushoho#refund-policy">返金ポリシー</a>'),
+    "Missing footer link to /tokushoho#refund-policy",
+  );
 });

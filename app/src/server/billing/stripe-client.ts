@@ -7,6 +7,7 @@ import type {
   BillingPortalFlow,
 } from "../../shared/billing.ts";
 import type { PaidPlanId } from "../../shared/plans.ts";
+import { STRIPE_CHECKOUT_REFUND_NOTICE } from "../../shared/tokushoho.ts";
 import {
   stripeSubscriptionStatuses,
   type StripeSubscriptionStatus,
@@ -337,6 +338,7 @@ export async function createCheckoutSession(
       cancel_url: input.cancelUrl,
       client_reference_id: input.boardId,
       locale: "ja",
+      "custom_text[submit][message]": STRIPE_CHECKOUT_REFUND_NOTICE,
       "metadata[board_id]": input.boardId,
       "metadata[user_id]": input.userId,
       "metadata[plan_id]": input.planId,

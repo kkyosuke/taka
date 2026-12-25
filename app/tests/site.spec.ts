@@ -335,6 +335,18 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
     "href",
     "/tokushoho",
   );
+  const refundBox = plans.locator("#refund-policy");
+  await expect(refundBox).toBeVisible();
+  await expect(refundBox.getByRole("heading", { name: "返金・解約ポリシー" })).toBeVisible();
+  await expect(refundBox.getByText("原則返金不可", { exact: true })).toBeVisible();
+  await expect(refundBox).toContainText("日割り精算を含む）は原則行いません");
+  await expect(refundBox.getByRole("link", { name: "返金ポリシーの詳細" })).toHaveAttribute(
+    "href",
+    "/tokushoho#refund-policy",
+  );
+  await expect(
+    page.locator("footer").getByRole("link", { name: "返金ポリシー" }),
+  ).toHaveAttribute("href", "/tokushoho#refund-policy");
   await expect(plans.getByRole("link", { name: "無料で始める" })).toHaveAttribute(
     "href",
     "/register",
@@ -352,9 +364,18 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
     plans.locator('[data-plan-card="pro"] .discount-pill'),
     plans.locator('[data-plan-card="pro"] .plan-cta'),
     plans.locator('[data-plan-card="premium"] .plan-cta'),
+    refundBox.locator("#refund-policy-title"),
+    refundBox.locator(".refund-policy-tag"),
+    refundBox.locator(".refund-policy-links a").first(),
   ]) {
     await readable(el);
   }
+
+  // Scenario: clicking refund policy link from #plans navigates to /tokushoho#refund-policy.
+  await refundBox.getByRole("link", { name: "返金ポリシーの詳細" }).click();
+  await expect(page).toHaveURL(/\/tokushoho#refund-policy$/);
+  await expect(page.locator("#refund-policy")).toContainText("返品・キャンセル・解約・返金ポリシー");
+  await expect(page.locator("#refund-policy")).toContainText("返金には原則として応じられません");
 
   // Responsive overflow & tap target checks + evidence screenshots.
   await page.goto("/");
@@ -385,6 +406,8 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
         await page.screenshot({ path: `${dir}/home-setup-1280.png` });
         await page.locator("#plans").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-plans-1280.png` });
+        await page.locator("#refund-policy").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-refund-1280.png` });
       } else if (width === 390) {
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: `${dir}/home-hero-390.png` });
@@ -394,6 +417,8 @@ test("公開トップで導入デモ動画・最新機能・事例・初回設�
         await page.screenshot({ path: `${dir}/home-setup-390.png` });
         await page.locator("#plans").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-plans-390.png` });
+        await page.locator("#refund-policy").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${dir}/home-refund-390.png` });
       } else {
         await page.locator("#plans").scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${dir}/home-plans-320.png` });

@@ -26,6 +26,7 @@ import {
   type PlanLimits,
   type PlanUsageState,
 } from "@/shared/plans";
+import { REFUND_POLICY_PATH } from "@/shared/tokushoho";
 
 export type PlanUsageData = Readonly<{
   attachmentStorageBytes: number;
@@ -925,8 +926,8 @@ export default function BoardPlanPanel({
         ? billing.cancelAtPeriodEnd
           ? "すでに期間終了時の解約が予約されています。"
           : periodEndLabel
-            ? `表示価格はすべて税込です。無料プランへの変更は ${periodEndLabel} での解約予約として画面内で完了し、期間終了後に無料プランへ自動移行します。`
-            : "表示価格はすべて税込です。無料プランへの変更は現在の契約期間終了時の解約予約として画面内で完了します。"
+            ? `表示価格はすべて税込です。無料プランへの変更は ${periodEndLabel} での解約予約として画面内で完了し、期間終了後に無料プランへ自動移行します（決済済み期間分の日割りを含む返金は原則行いません）。`
+            : "表示価格はすべて税込です。無料プランへの変更は現在の契約期間終了時の解約予約として画面内で完了します（決済済み期間分の日割りを含む返金は原則行いません）。"
         : selectedId === currentPlan.id
           ? billing.cancelAtPeriodEnd
             ? "解約予約を取り消し、現在のプランを自動更新で継続します。"
@@ -934,7 +935,7 @@ export default function BoardPlanPanel({
           : isPastDue
             ? "お支払いの確認が必要なため、先に「カードを変更」からお支払い方法をご確認ください。"
             : `表示価格はすべて税込です。${planCatalog[selectedId].name} プランへ画面内でそのまま切り替えます（差額は日割り計算され、次回請求で精算されます）。`
-      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きし、リリース記念特典（50% OFF）が自動適用されます。"
+      : "表示価格はすべて税込です。お支払いは Stripe の決済ページで手続きし、リリース記念特典（50% OFF）が自動適用されます。デジタルサービスの性質上、決済完了後のキャンセルおよび日割りを含む返金は原則行いません。"
     : "表示価格はすべて税込です。";
 
   const billingMetaText = isUnavailable
@@ -1358,6 +1359,9 @@ export default function BoardPlanPanel({
               )}
 
               <p className="plan-legal-links">
+                <a href={REFUND_POLICY_PATH} target="_blank" rel="noreferrer">
+                  返金ポリシー
+                </a>
                 <a href="/tokushoho" target="_blank" rel="noreferrer">
                   特定商取引法に基づく表記
                 </a>
@@ -1464,6 +1468,15 @@ export default function BoardPlanPanel({
                 {dialogNoteText}{" "}
                 <a
                   className="plan-legal-link"
+                  href={REFUND_POLICY_PATH}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  返金ポリシー
+                </a>
+                {" ・ "}
+                <a
+                  className="plan-legal-link"
                   href="/tokushoho"
                   target="_blank"
                   rel="noreferrer"
@@ -1525,6 +1538,17 @@ export default function BoardPlanPanel({
               </p>
               <p className="plan-note">
                 期間終了後は自動的に無料プランへ移行し、次回以降の請求は発生しません。期間終了前であれば、この画面からいつでも解約を取り消せます。
+              </p>
+              <p className="plan-note">
+                デジタルサービスの性質上、すでに決済済みの請求期間分について、日割りを含む返金は原則行いません（法令により必要な場合を除きます）。{" "}
+                <a
+                  className="plan-legal-link"
+                  href={REFUND_POLICY_PATH}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  返金ポリシーを確認
+                </a>
               </p>
               {exceedsFreeLimits && (
                 <p className="plan-note">

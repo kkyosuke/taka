@@ -8,6 +8,19 @@ export const TOKUSHOHO_CONTACT_URL =
 
 export const TOKUSHOHO_UPDATED_ON = "2026-12-25";
 
+export const REFUND_POLICY_ANCHOR = "refund-policy";
+
+export const REFUND_POLICY_PATH = `/tokushoho#${REFUND_POLICY_ANCHOR}`;
+
+export const REFUND_POLICY_SUMMARY =
+  "デジタルサービスの性質上、決済完了後の返品・キャンセルおよび日割りを含む返金には原則として応じられません（法令により返金が必要な場合や運営者起因の重複課金等を除きます）。";
+
+export const REFUND_POLICY_DETAIL =
+  "契約期間途中の解約・未利用期間・更新後の解約手続き・プランの誤選択・退会に伴う返金（日割り精算を含む）は行っておりません。まずは無料プランで動作や使い勝手をご確認のうえお申し込みください。";
+
+export const STRIPE_CHECKOUT_REFUND_NOTICE =
+  "デジタルサービスの性質上、決済完了後のキャンセルおよび日割りを含む返金は原則行いません（法令により必要な場合・運営者起因の重複課金等を除く）。解約はいつでも手続きでき、現在の請求期間終了までご利用いただけます。";
+
 export type TokushohoRowId =
   | "seller"
   | "manager"
@@ -103,9 +116,10 @@ export const tokushohoRows: readonly TokushohoRow[] = Object.freeze([
   }),
   Object.freeze({
     id: "cancellation",
-    label: "返品・キャンセル・解約について",
+    label: "返品・キャンセル・解約・返金ポリシー",
     lines: Object.freeze([
-      "デジタルサービスの性質上、決済完了後の返品・キャンセルおよび日割りを含む返金には原則として応じられません（法令により返金が必要な場合を除きます）。",
+      REFUND_POLICY_SUMMARY,
+      REFUND_POLICY_DETAIL,
       "定期課金の解約は、ログイン後のプラン・お支払い画面（または Stripe Customer Portal）からいつでも手続きできます。解約手続き後も現在の請求期間の終了日までは有料プランをご利用いただけ、期間終了後に無料プランへ自動移行します。次回更新日の前日までに解約を完了された場合、次回以降の請求は発生しません。",
       "解約やダウングレードにより既存データが無料プランの上限を超えている場合でも、既存データの閲覧・削除・停止は継続でき、上限未満になるまで新規追加のみが制限されます。",
     ]),

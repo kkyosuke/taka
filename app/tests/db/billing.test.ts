@@ -37,6 +37,7 @@ import {
 } from "../../src/shared/billing.ts";
 import { localDatabase } from "../../src/server/db/local.ts";
 import { getBoardPlan } from "../../src/server/plans/service.ts";
+import { STRIPE_CHECKOUT_REFUND_NOTICE } from "../../src/shared/tokushoho.ts";
 import { manage, resolveActor } from "../../src/server/tasks/identity.ts";
 
 // Construct synthetic Stripe keys dynamically so static secret scanners never false-positive.
@@ -1922,6 +1923,10 @@ test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換
   assert.equal(checkoutRes.url, "https://checkout.stripe.com/c/pay/cs_rel_1");
   assert.equal(checkoutParams!.get("line_items[0][price]"), TEST_PRO_PRICE);
   assert.equal(checkoutParams!.get("discounts[0][coupon]"), RELEASE_COUPON);
+  assert.equal(
+    checkoutParams!.get("custom_text[submit][message]"),
+    STRIPE_CHECKOUT_REFUND_NOTICE,
+  );
 
   // 3. Legacy-price Pro subscription is recognized by sync without downgrading to Free.
   const nowSec = Math.floor(Date.now() / 1000);

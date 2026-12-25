@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { planCatalog } from "../../src/shared/plans.ts";
 import {
+  REFUND_POLICY_ANCHOR,
+  REFUND_POLICY_DETAIL,
+  REFUND_POLICY_PATH,
+  REFUND_POLICY_SUMMARY,
+  STRIPE_CHECKOUT_REFUND_NOTICE,
   TOKUSHOHO_CONTACT_URL,
   TOKUSHOHO_UPDATED_ON,
   tokushohoRows,
@@ -14,6 +19,8 @@ test("特定商取引法に基づく表記の必須12項目が揃い、販売価
     TOKUSHOHO_CONTACT_URL,
     "https://kyosuke.dev/about?service=taka#contact",
   );
+  assert.equal(REFUND_POLICY_ANCHOR, "refund-policy");
+  assert.equal(REFUND_POLICY_PATH, "/tokushoho#refund-policy");
 
   const ids = tokushohoRows.map((row) => row.id);
   assert.deepEqual(ids, [
@@ -59,13 +66,25 @@ test("特定商取引法に基づく表記の必須12項目が揃い、販売価
   assert.match(byId.paymentMethod.lines.join("\n"), /Stripe Checkout/);
   assert.match(byId.paymentTiming.lines.join("\n"), /継続課金/);
   assert.match(byId.deliveryTiming.lines.join("\n"), /決済完了/);
+  assert.equal(byId.cancellation.label, "返品・キャンセル・解約・返金ポリシー");
   const cancelText = byId.cancellation.lines.join("\n");
+  assert.ok(cancelText.includes(REFUND_POLICY_SUMMARY));
+  assert.ok(cancelText.includes(REFUND_POLICY_DETAIL));
   assert.match(cancelText, /返金には原則として応じられません/);
+  assert.match(cancelText, /契約期間途中の解約/);
+  assert.match(cancelText, /未利用期間/);
+  assert.match(cancelText, /退会/);
+  assert.match(cancelText, /無料プラン/);
   assert.match(cancelText, /Stripe Customer Portal/);
   assert.match(cancelText, /終了日まで/);
+  assert.match(STRIPE_CHECKOUT_REFUND_NOTICE, /返金は原則行いません/);
+  assert.ok(
+    STRIPE_CHECKOUT_REFUND_NOTICE.length > 0 &&
+      STRIPE_CHECKOUT_REFUND_NOTICE.length <= 1200,
+  );
 });
 
-test("/tokushoho ページはメタデータと法務ナビゲーション・お問い合わせリンクを備える", async () => {
+test("/tokushoho ページはメタデータと法務ナビゲーション・返金ポリシーアンカー・お問い合わせリンクを備える", async () => {
   const { legalPageMetadata } = await import("../../src/shared/seo.ts");
   assert.equal(
     legalPageMetadata("tokushoho", false).title,
@@ -76,6 +95,7 @@ test("/tokushoho ページはメタデータと法務ナビゲーション・お
     "utf8",
   );
   assert.match(source, /export const metadata\s*:\s*Metadata\s*=\s*legalPageMetadata\("tokushoho",\s*false\)/);
+  assert.match(source, /row\.id === "cancellation" \? REFUND_POLICY_ANCHOR : row\.id/);
   assert.match(source, /href="\/terms"/);
   assert.match(source, /href="\/privacy"/);
   assert.match(source, /href="\/tokushoho"/);
