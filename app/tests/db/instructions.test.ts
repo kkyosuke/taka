@@ -320,3 +320,10 @@ test("プロジェクト追加・編集モーダルは項目名を「詳細」�
   assert.doesNotMatch(source, /作業・レビューのルール/);
   assert.doesNotMatch(source, /ルールは担当AIに共有されます/);
 });
+
+test("AIへの指示画面（instructions.js）は learningPanel を [data-learning-panel] から取得し未定義例外を起こさない", () => {
+  const source = readFileSync("public/live/instructions.js", "utf8");
+  assert.match(source, /data-learning-panel/);
+  assert.match(source, /const learningPanel = find\("\[data-learning-panel\]"\);/);
+  assert.match(source, /learningPanel\.hidden = Boolean\(selectedProject\?\.shared\);/);
+});
