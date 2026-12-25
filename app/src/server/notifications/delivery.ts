@@ -1,22 +1,42 @@
-import { and, asc, eq, exists, isNull, lte, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
-import { board } from "../db/schema/board.ts";
+import { board, project } from "../db/schema/board.ts";
 import {
   announcement,
   notificationDelivery as delivery,
   notificationPreference,
   userRestriction,
 } from "../db/schema/operations.ts";
+import {
+  memberDeliveryTopics,
+  memberNotificationDelivery,
+  projectMember,
+} from "../db/schema/sharing.ts";
 import { task, taskEvent, taskState } from "../db/schema/task.ts";
 import { scheduleEmail } from "../db/schema/schedule-email.ts";
 import { acceptedQuery, isAccepted } from "../legal.ts";
 import { DAY } from "../schedules/clock.ts";
-import { channelEnabled, defaults } from "./preferences.ts";
+import { channelEnabled, defaults, projectChannelEnabled } from "./preferences.ts";
 import { overdueOccurrences } from "./schedule-push.ts";
 
-type Queue = typeof delivery | typeof scheduleEmail;
+type Queue = typeof delivery | typeof scheduleEmail | typeof memberNotificationDelivery;
 type Job = Queue["$inferSelect"];
+type MemberEmailTopic = (typeof memberDeliveryTopics)[number];
 export type Mail = { id: string; to: string; subject: string; text: string };
 type Options = {
   origin: string;
@@ -54,6 +74,7 @@ async function enqueueOverdue(db: TaskDatabase, now: number) {
     .where(and(
       isNull(scheduleEmail.taskId),
       channelEnabled(db, slot.userId, "email", "schedule_overdue", slot.dueAt),
+      projectChannelEnabled(db, slot.userId, slot.projectId, "email", slot.dueAt),
     ))
     .orderBy(asc(slot.scheduledAt), asc(slot.taskId))
     .limit(batchSize);
@@ -63,14 +84,18 @@ async function enqueueOverdue(db: TaskDatabase, now: number) {
   ]);
 }
 
-// Merge both queues in delivery order, sharing the five-email budget.
+// Merge all queues in delivery order, sharing the five-email budget.
 function pending(db: TaskDatabase, now: number) {
-  const due = (table: Queue) => db.select({
+  const due = (table: Queue, kind: "delivery" | "overdue" | "member") => db.select({
     id: table.id,
     nextAttemptAt: table.nextAttemptAt,
-    overdue: sql<number>`${Number(table === scheduleEmail)}`.as("overdue"),
+    kind: sql<string>`${kind}`.as("kind"),
   }).from(table).where(and(eq(table.status, "pending"), lte(table.nextAttemptAt, new Date(now))));
-  return due(delivery).unionAll(due(scheduleEmail)).orderBy(sql`next_attempt_at, id`).limit(batchSize);
+  return due(delivery, "delivery")
+    .unionAll(due(scheduleEmail, "overdue"))
+    .unionAll(due(memberNotificationDelivery, "member"))
+    .orderBy(sql`next_attempt_at, id`)
+    .limit(batchSize);
 }
 
 // Recheck and claim one row atomically. Its next attempt doubles as a lease.
@@ -94,7 +119,7 @@ async function message(
   now: number,
 ): Promise<{ mail: Mail; eligible: SQL } | undefined> {
   const { userId } = job;
-  const topic = "taskId" in job ? "schedule_overdue" : job.topic;
+  const topic = "projectId" in job ? job.topic : "taskId" in job ? "schedule_overdue" : job.topic;
   const notice = (to: string, body: string, eligible: SQL, subject = subjects[topic]) => ({
     eligible,
     mail: {
@@ -112,6 +137,9 @@ async function message(
     options.authSchema === "local"
       ? sql`"user"."emailVerified" = 1`
       : eq(user.emailVerified, true);
+  if ("projectId" in job) {
+    return memberMessage(db, job, now, verified, notice, taskBody);
+  }
   if ("taskId" in job) {
     const slot = overdueOccurrences(db, now, job.taskId);
     const recipients = db.select({
@@ -122,6 +150,7 @@ async function message(
       .where(and(
         eq(slot.userId, userId), verified,
         channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt),
+        projectChannelEnabled(db, userId, slot.projectId, "email", job.dueAt),
       ));
     const [consentRows, [recipient]] = await db.batch([
       acceptedQuery(db, { userId }),
@@ -177,6 +206,7 @@ async function message(
           isNull(task.cancelledAt),
           topic === "question" ? eq(taskState.latestEventId, job.eventId!) : undefined,
           channelEnabled(db, userId, "email", "all", taskEvent.occurredAt),
+          projectChannelEnabled(db, userId, task.projectId, "email", taskEvent.occurredAt),
         ),
       );
     const [[recipient], [source]] = await db.batch([recipients, sources]);
@@ -191,9 +221,15 @@ export async function deliverPending(db: TaskDatabase, options: Options) {
   const counts = { sent: 0, skipped: 0, retry: 0, failed: 0 };
   const started = clock();
   await enqueueOverdue(db, started);
+  await enqueueSharedMemberEmails(db, started);
   for (const item of await pending(db, started)) {
     const now = clock();
-    const table = item.overdue ? scheduleEmail : delivery;
+    const table =
+      item.kind === "overdue"
+        ? scheduleEmail
+        : item.kind === "member"
+          ? memberNotificationDelivery
+          : delivery;
     const job = await claim(db, table, item.id, now);
     if (!job) continue;
     let outcome: keyof typeof counts = "failed";
@@ -250,4 +286,282 @@ export async function deliverPending(db: TaskDatabase, options: Options) {
     counts[outcome]++;
   }
   return counts;
+}
+
+function unseenMemberEventEmail(
+  db: TaskDatabase,
+  now: number,
+  topic: "question" | "completion" | "schedule_start",
+) {
+  const ownerRestriction = alias(userRestriction, `me_${topic}_owner_restriction`);
+  const memberRestriction = alias(userRestriction, `me_${topic}_member_restriction`);
+  return db
+    .select({
+      id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
+      userId: projectMember.userId,
+      boardId: task.boardId,
+      projectId: projectMember.projectId,
+      topic: sql<MemberEmailTopic>`${topic}`.as("topic"),
+      eventId: taskEvent.id,
+      taskId: sql<string | null>`NULL`.as("task_id"),
+      dueAt: sql<number>`${taskEvent.occurredAt}`.as("due_at"),
+      status: sql<"pending">`'pending'`.as("status"),
+      attempts: sql<number>`0`.as("attempts"),
+      firstAttemptAt: sql<Date | null>`NULL`.as("first_attempt_at"),
+      nextAttemptAt: sql<Date>`${taskEvent.occurredAt}`.as("next_attempt_at"),
+    })
+    .from(taskEvent)
+    .innerJoin(task, eq(task.id, taskEvent.taskId))
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .innerJoin(board, eq(board.id, task.boardId))
+    .innerJoin(project, and(eq(project.id, task.projectId), eq(project.boardId, task.boardId)))
+    .innerJoin(
+      projectMember,
+      and(eq(projectMember.projectId, project.id), eq(projectMember.boardId, project.boardId)),
+    )
+    .leftJoin(ownerRestriction, eq(ownerRestriction.userId, board.ownerId))
+    .leftJoin(memberRestriction, eq(memberRestriction.userId, projectMember.userId))
+    .leftJoin(
+      notificationPreference,
+      and(
+        eq(notificationPreference.userId, projectMember.userId),
+        eq(notificationPreference.topic, topic),
+      ),
+    )
+    .leftJoin(
+      memberNotificationDelivery,
+      and(
+        eq(memberNotificationDelivery.eventId, taskEvent.id),
+        eq(memberNotificationDelivery.userId, projectMember.userId),
+      ),
+    )
+    .where(
+      and(
+        isNull(memberNotificationDelivery.id),
+        ne(projectMember.userId, board.ownerId),
+        isNull(project.archivedAt),
+        isNull(ownerRestriction.userId),
+        isNull(memberRestriction.userId),
+        isNull(task.cancelledAt),
+        gt(taskEvent.occurredAt, new Date(now - DAY)),
+        lte(taskEvent.occurredAt, new Date(now)),
+        lte(projectMember.joinedAt, taskEvent.occurredAt),
+        sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[topic])}) = 1`,
+        channelEnabled(db, projectMember.userId, "email", "all", taskEvent.occurredAt),
+        projectChannelEnabled(db, projectMember.userId, projectMember.projectId, "email", taskEvent.occurredAt),
+        topic === "question"
+          ? and(
+              eq(taskEvent.kind, "question"),
+              eq(taskState.latestEventId, taskEvent.id),
+              eq(taskState.status, "waiting_for_input"),
+              inArray(projectMember.role, ["admin", "editor"]),
+            )
+          : topic === "completion"
+            ? eq(taskEvent.kind, "complete")
+            : and(eq(taskEvent.kind, "claim"), isNotNull(task.scheduleId)),
+      ),
+    )
+    .orderBy(asc(taskEvent.occurredAt), asc(taskEvent.sequence), asc(projectMember.userId))
+    .limit(20);
+}
+
+function unseenMemberOverdueEmail(db: TaskDatabase, now: number) {
+  const slot = overdueOccurrences(db, now);
+  const memberRestriction = alias(userRestriction, "me_overdue_member_restriction");
+  return db
+    .select({
+      id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
+      userId: projectMember.userId,
+      boardId: slot.boardId,
+      projectId: projectMember.projectId,
+      topic: sql<MemberEmailTopic>`'schedule_overdue'`.as("topic"),
+      eventId: sql<string | null>`NULL`.as("event_id"),
+      taskId: slot.taskId,
+      dueAt: slot.dueAt,
+      status: sql<"pending">`'pending'`.as("status"),
+      attempts: sql<number>`0`.as("attempts"),
+      firstAttemptAt: sql<Date | null>`NULL`.as("first_attempt_at"),
+      nextAttemptAt: sql<Date>`${slot.dueAt}`.as("next_attempt_at"),
+    })
+    .from(slot)
+    .innerJoin(project, and(eq(project.id, slot.projectId), eq(project.boardId, slot.boardId)))
+    .innerJoin(
+      projectMember,
+      and(eq(projectMember.projectId, project.id), eq(projectMember.boardId, project.boardId)),
+    )
+    .leftJoin(memberRestriction, eq(memberRestriction.userId, projectMember.userId))
+    .leftJoin(
+      memberNotificationDelivery,
+      and(
+        eq(memberNotificationDelivery.taskId, slot.taskId),
+        eq(memberNotificationDelivery.userId, projectMember.userId),
+      ),
+    )
+    .where(
+      and(
+        isNull(memberNotificationDelivery.id),
+        eq(slot.assignedToOwner, false),
+        isNotNull(slot.projectId),
+        ne(projectMember.userId, slot.userId),
+        isNull(project.archivedAt),
+        isNull(memberRestriction.userId),
+        sql`${projectMember.joinedAt} <= ${slot.dueAt}`,
+        channelEnabled(db, projectMember.userId, "email", "schedule_overdue", slot.dueAt),
+        projectChannelEnabled(db, projectMember.userId, projectMember.projectId, "email", slot.dueAt),
+      ),
+    )
+    .orderBy(asc(slot.scheduledAt), asc(slot.taskId), asc(projectMember.userId))
+    .limit(20);
+}
+
+async function enqueueSharedMemberEmails(db: TaskDatabase, now: number) {
+  await db.batch([
+    db.delete(memberNotificationDelivery).where(lte(memberNotificationDelivery.dueAt, now - DAY)),
+    db
+      .insert(memberNotificationDelivery)
+      .select(unseenMemberEventEmail(db, now, "question"))
+      .onConflictDoNothing(),
+    db
+      .insert(memberNotificationDelivery)
+      .select(unseenMemberEventEmail(db, now, "completion"))
+      .onConflictDoNothing(),
+    db
+      .insert(memberNotificationDelivery)
+      .select(unseenMemberEventEmail(db, now, "schedule_start"))
+      .onConflictDoNothing(),
+    db
+      .insert(memberNotificationDelivery)
+      .select(unseenMemberOverdueEmail(db, now))
+      .onConflictDoNothing(),
+  ]);
+}
+
+type MemberJob = typeof memberNotificationDelivery.$inferSelect;
+type NoticeBuilder = (
+  to: string,
+  body: string,
+  eligible: SQL,
+  subject?: string,
+) => { eligible: SQL; mail: Mail };
+type TaskBodyBuilder = (id: string, headline?: string) => string;
+
+async function memberMessage(
+  db: TaskDatabase,
+  job: MemberJob,
+  now: number,
+  verified: SQL,
+  notice: NoticeBuilder,
+  taskBody: TaskBodyBuilder,
+): Promise<{ mail: Mail; eligible: SQL } | undefined> {
+  const { userId } = job;
+  const ownerRestriction = alias(userRestriction, "me_msg_owner_restriction");
+  const memberRestriction = alias(userRestriction, "me_msg_member_restriction");
+  if (job.topic === "schedule_overdue") {
+    const slot = overdueOccurrences(db, now, job.taskId!);
+    const recipients = db
+      .select({ email: user.email })
+      .from(slot)
+      .innerJoin(project, and(eq(project.id, job.projectId), eq(project.boardId, job.boardId)))
+      .innerJoin(
+        projectMember,
+        and(
+          eq(projectMember.projectId, project.id),
+          eq(projectMember.boardId, project.boardId),
+          eq(projectMember.userId, userId),
+        ),
+      )
+      .innerJoin(user, eq(user.id, userId))
+      .leftJoin(memberRestriction, eq(memberRestriction.userId, userId))
+      .where(
+        and(
+          eq(slot.boardId, job.boardId),
+          eq(slot.projectId, job.projectId),
+          eq(slot.assignedToOwner, false),
+          ne(slot.userId, userId),
+          verified,
+          isNull(project.archivedAt),
+          isNull(memberRestriction.userId),
+          sql`${projectMember.joinedAt} <= ${job.dueAt}`,
+          channelEnabled(db, userId, "email", "schedule_overdue", job.dueAt),
+          projectChannelEnabled(db, userId, project.id, "email", job.dueAt),
+        ),
+      );
+    const [consentRows, [recipient]] = await db.batch([
+      acceptedQuery(db, { userId }),
+      recipients,
+    ]);
+    if (!isAccepted(consentRows) || !recipient) return;
+    return notice(
+      recipient.email,
+      taskBody(job.taskId!, subjects.schedule_overdue),
+      exists(recipients),
+      subjects.schedule_overdue,
+    );
+  }
+  const recipients = db
+    .select({ email: user.email })
+    .from(user)
+    .innerJoin(
+      projectMember,
+      and(
+        eq(projectMember.projectId, job.projectId),
+        eq(projectMember.boardId, job.boardId),
+        eq(projectMember.userId, user.id),
+      ),
+    )
+    .innerJoin(project, and(eq(project.id, projectMember.projectId), eq(project.boardId, projectMember.boardId)))
+    .innerJoin(board, eq(board.id, project.boardId))
+    .leftJoin(ownerRestriction, eq(ownerRestriction.userId, board.ownerId))
+    .leftJoin(memberRestriction, eq(memberRestriction.userId, user.id))
+    .leftJoin(
+      notificationPreference,
+      and(
+        eq(notificationPreference.userId, user.id),
+        eq(notificationPreference.topic, job.topic),
+      ),
+    )
+    .where(
+      and(
+        eq(user.id, userId),
+        ne(user.id, board.ownerId),
+        verified,
+        isNull(project.archivedAt),
+        isNull(ownerRestriction.userId),
+        isNull(memberRestriction.userId),
+        sql`${projectMember.joinedAt} <= ${job.dueAt}`,
+        job.topic === "question" ? inArray(projectMember.role, ["admin", "editor"]) : undefined,
+        sql`coalesce(${notificationPreference.enabled}, ${Number(defaults[job.topic])}) = 1`,
+        projectChannelEnabled(db, userId, project.id, "email", job.dueAt),
+      ),
+    );
+  const sources = db
+    .select({ id: task.id })
+    .from(taskEvent)
+    .innerJoin(task, eq(task.id, taskEvent.taskId))
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .where(
+      and(
+        eq(taskEvent.id, job.eventId!),
+        eq(task.boardId, job.boardId),
+        eq(task.projectId, job.projectId),
+        isNull(task.cancelledAt),
+        job.topic === "question"
+          ? and(
+              eq(taskEvent.kind, "question"),
+              eq(taskState.latestEventId, job.eventId!),
+              eq(taskState.status, "waiting_for_input"),
+            )
+          : job.topic === "completion"
+            ? eq(taskEvent.kind, "complete")
+            : and(eq(taskEvent.kind, "claim"), isNotNull(task.scheduleId)),
+        channelEnabled(db, userId, "email", "all", taskEvent.occurredAt),
+      ),
+    );
+  const [consentRows, [recipient], [source]] = await db.batch([
+    acceptedQuery(db, { userId }),
+    recipients,
+    sources,
+  ]);
+  if (!isAccepted(consentRows) || !recipient || !source) return;
+  return notice(recipient.email, taskBody(source.id), sql`${exists(recipients)} AND ${exists(sources)}`);
 }

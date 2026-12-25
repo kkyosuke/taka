@@ -1,4 +1,4 @@
-import { and, eq, exists, gt, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import {
   notificationChannelPreference as setting,
@@ -6,6 +6,7 @@ import {
   notificationPreference,
   notificationTopics,
 } from "../db/schema/operations.ts";
+import { projectMemberPreference } from "../db/schema/sharing.ts";
 import type { Actor } from "../tasks/identity.ts";
 import { bad, fields, forbidden, type Input } from "../tasks/validation.ts";
 
@@ -142,4 +143,48 @@ export function channelEnabled(
   return channel === "email" && topic !== "all"
     ? and(enabled("all"), enabled(topic))
     : enabled(topic);
+}
+
+// Per-project opt-out check for email/push notifications (works for both owners and shared members).
+// Tasks without a project or without a stored preference row remain enabled by default.
+// Re-enabling a previously muted project channel never replays earlier occurrences.
+export function projectChannelEnabled(
+  db: TaskDatabase,
+  userId: string | SQLWrapper,
+  projectId: SQLWrapper,
+  channel: "email" | "push",
+  at?: number | SQLWrapper,
+) {
+  const col = channel === "email" ? projectMemberPreference.emailEnabled : projectMemberPreference.pushEnabled;
+  const updatedCol = channel === "email" ? projectMemberPreference.emailUpdatedAt : projectMemberPreference.pushUpdatedAt;
+  const muted = db
+    .select({ one: sql`1` })
+    .from(projectMemberPreference)
+    .where(
+      and(
+        eq(projectMemberPreference.projectId, projectId),
+        eq(projectMemberPreference.userId, userId),
+        or(eq(col, false), at === undefined ? undefined : gt(updatedCol, at)),
+      ),
+    );
+  return or(isNull(projectId), notExists(muted))!;
+}
+
+// Per-project Todo visibility check for owners (missing preference or unclassified task defaults to visible).
+export function projectTodoVisible(
+  db: TaskDatabase,
+  userId: string | SQLWrapper,
+  projectId: SQLWrapper,
+) {
+  const hidden = db
+    .select({ one: sql`1` })
+    .from(projectMemberPreference)
+    .where(
+      and(
+        eq(projectMemberPreference.projectId, projectId),
+        eq(projectMemberPreference.userId, userId),
+        eq(projectMemberPreference.showInTodo, false),
+      ),
+    );
+  return or(isNull(projectId), notExists(hidden))!;
 }

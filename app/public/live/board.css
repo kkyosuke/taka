@@ -3657,6 +3657,9 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
   body:has(#mobile-sky[data-light=night]) .s-share-issued .s-code button {
     color: #93c5fd;
   }
+  body:has(#mobile-sky[data-light=night]) .project-pref-card {
+    border-color: #2f466d;
+  }
   body:has(#mobile-sky[data-light=night]) .s-role-badge,
   body:has(#mobile-sky[data-light=night]) .project-shared-badge,
   body:has(#mobile-sky[data-light=night]) .detail-readonly-note,

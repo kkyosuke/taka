@@ -12,6 +12,7 @@ import { getForecast } from "@/server/forecast";
 import { configurePush, PushError, testPush } from "@/server/notifications/push";
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { takeEventNotice } from "@/server/notifications/event-push";
+import { takeMemberPushNotice } from "@/server/notifications/member-push";
 import { allowPushTest, authSecret, getAttachmentBucket, notificationMailer, pushSecret } from "@/lib/runtime";
 import { manageSchedule, previewSchedule, scheduleCalendar } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
@@ -52,6 +53,7 @@ import {
   revokeEmailInvitation,
   revokeInviteLink,
   updateMemberRole,
+  updateProjectPreferences,
   type InviteMailSender,
 } from "@/server/tasks/sharing";
 import {
@@ -178,12 +180,14 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       const badgeCount = await pendingTodoBadgeCount(db, actor);
       if (reminder.taskId) return json({ ...reminder, badgeCount });
       const event = await takeEventNotice(db, actor, input);
+      if (event) return json({ topic: event.topic, eventTaskId: event.taskId, badgeCount });
+      const sharedNotice = await takeMemberPushNotice(db, actor, input);
+      if (sharedNotice?.kind === "overdue") return json({ taskId: sharedNotice.taskId, badgeCount });
+      if (sharedNotice?.kind === "event") {
+        return json({ topic: sharedNotice.topic, eventTaskId: sharedNotice.taskId, badgeCount });
+      }
       // Installed legacy workers interpret any taskId as an overdue reminder.
-      return json(
-        event
-          ? { topic: event.topic, eventTaskId: event.taskId, badgeCount }
-          : { ...reminder, badgeCount },
-      );
+      return json({ ...reminder, badgeCount });
     }
     if (id === "push" && path.length === 2 && action === "test" && method === "POST")
       return json(await testPush(db, actor, pushSecret(), new URL(process.env.BETTER_AUTH_URL!).origin,
@@ -339,6 +343,9 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       }
       if (sub === "leave" && path.length === 3 && method === "POST") {
         return json(await leaveProject(db, actor, projectId));
+      }
+      if (sub === "preferences" && path.length === 3 && method === "PATCH") {
+        return json(await updateProjectPreferences(db, actor, projectId, await parseBody(request)));
       }
       missing();
     }

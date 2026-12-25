@@ -20,14 +20,24 @@ import { acknowledgeInstructionProposal } from "./instruction-learning.ts";
 import { bad, fields, forbidden, value, type Input } from "./validation.ts";
 import { dependencyEligibility } from "../../shared/dependency-eligibility.ts";
 import { HOUR } from "../schedules/clock.ts";
+import { projectTodoVisible } from "../notifications/preferences.ts";
 import { stalledWork } from "./activity.ts";
 
 const expiry = 7 * 24 * HOUR;
 const maxNotices = 30;
 type Key = { kind: "stalled" | "dependency"; taskId: string; eventId: string };
 
-export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, key?: Key) {
+export function todoNoticeQueries(
+  db: TaskDatabase,
+  boardId: string,
+  now: Date,
+  key?: Key,
+  userId?: string,
+) {
   const from = new Date(now.getTime() - expiry);
+  const visibleTask = !key && userId ? projectTodoVisible(db, userId, task.projectId) : undefined;
+  const visibleLearning =
+    !key && userId ? projectTodoVisible(db, userId, instructionLearningProposal.projectId) : undefined;
   const noAck = (taskId: typeof task.id | typeof dependencyNotice.taskId, eventId: typeof taskState.latestEventId | typeof dependencyNotice.eventId, kind: Key["kind"]) =>
     notExists(db.select({ id: todoNoticeRead.taskId }).from(todoNoticeRead).where(and(
       eq(todoNoticeRead.boardId, boardId), eq(todoNoticeRead.kind, kind),
@@ -39,6 +49,7 @@ export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, 
   }).from(taskState).innerJoin(task, eq(task.id, taskState.taskId))
     .where(and(eq(taskState.boardId, boardId), stalledWork(now), isNotNull(taskState.latestEventId),
       gte(taskState.stallAt, from),
+      visibleTask,
       key ? and(eq(task.id, key.taskId), eq(taskState.latestEventId, key.eventId)) : noAck(task.id, taskState.latestEventId, "stalled")))
     .orderBy(desc(taskState.stallAt), task.id).limit(key ? 1 : maxNotices);
   const reservation = alias(agent, "todo_reservation");
@@ -61,6 +72,7 @@ export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, 
     .where(and(eq(dependencyNotice.boardId, boardId), eq(taskState.status, "pending"),
       isNull(task.ownerCompletedAt),
       gte(dependencyNotice.at, from), lte(dependencyNotice.at, now),
+      visibleTask,
       sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE ${noticeBlockerScope} AND pt.owner_completed_at IS NULL))`,
       // Withdrawn scheduled occurrences aren't visible in the task list.
       or(isNull(task.scheduleId), isNotNull(taskCandidate.taskId)),
@@ -86,6 +98,7 @@ export function todoNoticeQueries(db: TaskDatabase, boardId: string, now: Date, 
     .leftJoin(project, and(eq(project.id, instructionLearningProposal.projectId), eq(project.boardId, instructionLearningProposal.boardId)))
     .where(and(
       eq(instructionLearningProposal.boardId, boardId),
+      visibleLearning,
       or(
         eq(instructionLearningProposal.status, "pending"),
         and(
@@ -289,7 +302,7 @@ export function formatTodoNotices(
 
 export async function listTodoNotices(db: TaskDatabase, actor: Actor, now: Date) {
   if (!actor.userId) forbidden();
-  const { stalled, dependencies, learning } = todoNoticeQueries(db, actor.boardId, now);
+  const { stalled, dependencies, learning } = todoNoticeQueries(db, actor.boardId, now, undefined, actor.userId);
   const [stalls, releases, proposals, sharedRows] = await db.batch([
     stalled,
     dependencies,

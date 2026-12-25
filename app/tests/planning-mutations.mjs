@@ -157,6 +157,7 @@ const files = {
   projects: "src/server/tasks/projects.ts",
   collaboration: "src/server/tasks/collaboration.ts",
   appStyleCss: "src/app/style.css",
+  memberPush: "src/server/notifications/member-push.ts",
 };
 const cases = [
   [
@@ -614,8 +615,8 @@ const cases = [
   ["alerts","trailing>=3","trailing>=2","monitor"],
   ["metrics","Math.ceil(n*p)","Math.floor(n*p)","monitor"],
   ["groups", 'start + 6 * hour', 'start + 7 * hour', "hayate"],
-  ["tools", 'actor.boardId, session, q,', 'actor.boardId, q,', "hayate-tools"],
-  ["tools", '[t.id,t.version,t.latestEventId]', '[t.id]', "hayate-tools"],
+  ["tools", '    projectId ?? "",\n    session,\n    q,', '    projectId ?? "",\n    q,', "hayate-tools"],
+  ["tools", '[t.id, t.version, t.latestEventId]', '[t.id]', "hayate-tools"],
   ["tools", 'total: matches.length', 'total: page.length', "hayate-tools"],
   ["tools", '(!enabled || enabled.includes(d.name))', 'true', "hayate-tools"],
   ["tools", "if (cached) return cached;", "if (false) return cached;", "hayate-tools"],
@@ -1033,7 +1034,7 @@ const cases = [
   ["instructions", '        can_update: canManageProject(projectAccess.role),\n        project_id,\n        board_instructions: "",', '        can_update: true,\n        project_id,\n        board_instructions: "",', "project-sharing"],
   ["instructions", '        can_update: canManageProject(projectAccess.role),\n        project_id,\n        board_instructions: "",', '        can_update: false,\n        project_id,\n        board_instructions: "",', "project-sharing-collab"],
   ["instructions", 'projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "manage"),', 'projectAccessExistsSql(actor.userId!, targetBoardId, project_id!, "edit"),', "project-sharing-collab"],
-  ["sharingAccess", "level === \"manage\" ? sql`pm.role = 'admin'` : sql`pm.role IN ('admin', 'editor')`;", "sql`pm.role IN ('admin', 'editor', 'viewer')`;", "project-sharing-collab"],
+  ["sharingAccess", "level === \"manage\"\n      ? sql`AND pm.role = 'admin'`\n      : level === \"edit\"\n        ? sql`AND pm.role IN ('admin', 'editor')`\n        : sql``;", "sql`AND pm.role IN ('admin', 'editor', 'viewer')`;", "project-sharing-collab"],
   ["service", 'canEdit: canEditProjectTasks(sharedRole),', 'canEdit: true,', "project-sharing"],
   ["service", 'if (shared && toOwner) forbidden();', 'if (false && toOwner) forbidden();', "project-sharing-collab"],
   ["service", 'if (shared && assignedToOwner) forbidden();', 'if (false && assignedToOwner) forbidden();', "project-sharing-collab"],
@@ -1054,6 +1055,24 @@ const cases = [
   ["collaboration", 'if (!canEditProjectTasks(taskAccess.role)) forbidden();', 'if (false) forbidden();', "project-sharing-collab"],
   ["followups", 'canApprove: canDecide && !entry.decision && !agentDisabledAt && sourceStatus !== "cancelled",', 'canApprove: !entry.decision && !agentDisabledAt && sourceStatus !== "cancelled",', "project-sharing-collab"],
   ["service", 'const sharedTodo = hydrateSharedProjects(sharedAccessRows).filter(\n    (s) => canEditProjectTasks(s.role) && s.showInTodo,\n  );', 'const sharedTodo = hydrateSharedProjects(sharedAccessRows).filter(\n    (s) => canEditProjectTasks(s.role),\n  );', "project-sharing-collab"],
+  // Step 3: per-project Todo/notification settings, multi-recipient delivery, Hayate shared projects
+  ["sharingService", 'const requiredLevel = input.showInTodo === true ? "edit" : "read";', 'const requiredLevel = "read";', "project-sharing-notifications"],
+  ["sharingService", 'const effectiveShowInTodo = sql<boolean>`CASE WHEN ${editGuard} THEN ${Number(desiredShowInTodo)} ELSE 0 END`;', 'const effectiveShowInTodo = sql<boolean>`${Number(desiredShowInTodo)}`;', "project-sharing-notifications"],
+  ["channelPreferences", 'or(eq(col, false), at === undefined ? undefined : gt(updatedCol, at)),', 'or(eq(col, true), at === undefined ? undefined : gt(updatedCol, at)),', "project-sharing-notifications"],
+  ["channelPreferences", 'at === undefined ? undefined : gt(updatedCol, at)', 'undefined', "project-sharing-notifications"],
+  ["channelPreferences", 'eq(projectMemberPreference.showInTodo, false),', 'eq(projectMemberPreference.showInTodo, true),', "project-sharing-notifications"],
+  ["delivery", 'inArray(projectMember.role, ["admin", "editor"]),', 'inArray(projectMember.role, ["admin", "editor", "viewer"]),', "project-sharing-notifications"],
+  ["delivery", 'lte(projectMember.joinedAt, taskEvent.occurredAt),', 'sql`1 = 1`,', "project-sharing-notifications"],
+  ["delivery", 'eq(slot.assignedToOwner, false),', 'sql`1 = 1`,', "project-sharing-notifications"],
+  ["delivery", 'projectChannelEnabled(db, userId, task.projectId, "email", taskEvent.occurredAt),', 'sql`1 = 1`,', "project-sharing-notifications"],
+  ["memberPush", 'inArray(projectMember.role, ["admin", "editor"]),', 'inArray(projectMember.role, ["admin", "editor", "viewer"]),', "project-sharing-notifications"],
+  ["memberPush", 'or(\n          ne(queue.topic, "question"),\n          isNull(userTaskSnooze.until),\n          lte(userTaskSnooze.until, new Date(now)),\n        ),', 'sql`1 = 1`,', "project-sharing-notifications"],
+  ["memberPush", 'const signalAt = job.topic === "question" ? null : now;', 'const signalAt = now;', "project-sharing-notifications"],
+  ["eventPush", 'projectChannelEnabled(db, queue.userId, task.projectId, "push", queue.dueAt),', 'sql`1 = 1`,', "project-sharing-notifications"],
+  ["diagnostic", 'const sharedAllowed = canEditProjectTasks(sharedProject.role)', 'const sharedAllowed = true', "project-sharing-notifications"],
+  ["diagnostic", 'const quota = await reserveAiCall(db, actor.boardId, now, plan);', 'const quota = await reserveAiCall(db, sharedProject?.boardId ?? actor.boardId, now, plan);', "project-sharing-notifications"],
+  ["hayateContexts", 'boardConfigured: false,', 'boardConfigured: true,', "project-sharing-notifications"],
+  ["hayateContexts", '        agent: match.assignedToOwner\n          ? shared\n            ? "所有者"\n            : "自分"', '        agent: match.assignedToOwner\n          ? "自分"', "project-sharing-notifications"],
 ];
 const requestedWorkers = Number(process.env.TAKA_MUTATION_WORKERS);
 const workerCount = Math.max(

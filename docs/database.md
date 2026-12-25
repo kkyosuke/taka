@@ -86,9 +86,11 @@ erDiagram
 | project_member | `(project_id, user_id)` 主キー。所有ボードのプロジェクトに参加する非所有者メンバーとロール（`admin` / `editor` / `viewer`）を保持。複合外部キー `(board_id, project_id)` でボード整合性を保証 |
 | project_invitation | メールアドレス指定の単回招待。`token_hash` は SHA-256 hex 一意、同一プロジェクト×同一メールの有効招待を一意制約で重複防止 |
 | project_invite_link | ロール付きの共有招待リンク。`token_hash` 一意、`expires_at`・`max_uses`・`use_count`・`revoked_at` を保持し、承諾時に上限検査と加算を原子的に実行 |
-| project_member_preference | `(project_id, user_id)` 主キー。プロジェクト単位の Todo 表示・メール通知・Push 通知の個別オン／オフを保持 |
+| project_member_preference | `(project_id, user_id)` 主キー。プロジェクト単位の Todo 表示・メール通知・Push 通知の個別オン／オフと、再有効化時に過去通知を遡及配信しないための `email_updated_at`・`push_updated_at` を保持 |
 | user_task_snooze | `(user_id, question_id)` 主キー。共有プロジェクトの質問に対するメンバー個別のスヌーズ期限を保持（所有ボードは既存の `task_snooze` を継続利用） |
 | user_todo_notice_read | `(user_id, kind, task_id, event_id)` 主キー。共有プロジェクトの Todo 通知（`dependency` / `stalled` / `instruction_auto_applied`）に対するメンバー個別の既読状態を保持 |
+| member_notification_delivery | 共有プロジェクトの非所有者メンバー向けメール配信キュー（`question` / `completion` / `schedule_start` / `schedule_overdue`）。`(event_id, user_id)`・`(task_id, user_id)` の部分一意インデックスで重複配信を防止し、既存の所有者向けトリガーと独立して運用 |
+| member_push_delivery | 共有プロジェクトの非所有者メンバー向け Web Push 配信キュー（`question` / `completion` / `schedule_start` / `schedule_overdue`）。`(event_id, endpoint)`・`(task_id, endpoint)` の部分一意インデックスと `signal_at` で 1 端末あたり 1 通知の解決と `user_task_snooze` 連携を実現 |
 
 共有メンバーが実行したタスク作成・返信・作業操作・提案判断では、`task.requested_by_user_id`・`task_event.acted_by_user_id`・`followup_proposal.decided_by_user_id`・`work_change.acted_by_user_id`・`work_proposal.decided_by_user_id` に実行メンバーの `user.id`（削除時は `SET NULL`）を記録する。既存の所有ボード整合性トリガーを維持するため、`user_id` / `owner_id` / `decided_by` はボード所有者 ID を入れつつ、書き込み SQL 内の `EXISTS` ガードで共有プロジェクトの権限・アーカイブ・利用停止を原子的に再検証する。
 

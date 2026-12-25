@@ -175,6 +175,37 @@ export function formatInstructionSummary(
   };
 }
 
+export async function sharedInstructionSummary(
+  db: TaskDatabase,
+  targetBoardId: string,
+  project_id: string,
+) {
+  const [[stateRow], projectRows] = await db.batch([
+    db.select({
+      version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
+      projectText: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, "on_claim")}), '')`.as("project_text"),
+    }).from(board).where(eq(board.id, targetBoardId)),
+    db.select({
+      hook: revision.hook,
+      version: revision.version,
+      configured: sql<number>`CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END`.as("configured"),
+      instructions: revision.instructions,
+    }).from(revision).where(and(
+      eq(revision.boardId, targetBoardId),
+      eq(revision.projectId, project_id),
+      sql`(${revision.hook}, ${revision.version}) IN (SELECT hook, max(version) FROM instruction_entry WHERE board_id = ${targetBoardId} AND project_id = ${project_id} GROUP BY hook)`,
+    )),
+  ]);
+  if (!stateRow) missing();
+  // Do not expose the project owner's board-wide instructions to shared members.
+  return formatInstructionSummary(
+    [{ version: stateRow.version, found: 1, projectText: stateRow.projectText }],
+    [],
+    projectRows,
+    project_id,
+  );
+}
+
 export async function listInstructionSummary(db: TaskDatabase, actor: Actor, input: Input) {
   const parsed = instructionSummaryScope.safeParse(input);
   if (!parsed.success) bad();
@@ -183,31 +214,7 @@ export async function listInstructionSummary(db: TaskDatabase, actor: Actor, inp
     const projectAccess = await resolveProjectAccess(db, actor, project_id);
     if (!projectAccess) missing();
     if (projectAccess.boardId !== actor.boardId) {
-      const targetBoardId = projectAccess.boardId;
-      const [[stateRow], projectRows] = await db.batch([
-        db.select({
-          version: sql<number>`(${instructionVersion(db, targetBoardId)})`.as("version"),
-          projectText: sql<string>`coalesce((${currentText(db, targetBoardId, project_id, "on_claim")}), '')`.as("project_text"),
-        }).from(board).where(eq(board.id, targetBoardId)),
-        db.select({
-          hook: revision.hook,
-          version: revision.version,
-          configured: sql<number>`CASE WHEN length(${revision.instructions}) > 0 THEN 1 ELSE 0 END`.as("configured"),
-          instructions: revision.instructions,
-        }).from(revision).where(and(
-          eq(revision.boardId, targetBoardId),
-          eq(revision.projectId, project_id),
-          sql`(${revision.hook}, ${revision.version}) IN (SELECT hook, max(version) FROM instruction_entry WHERE board_id = ${targetBoardId} AND project_id = ${project_id} GROUP BY hook)`,
-        )),
-      ]);
-      if (!stateRow) missing();
-      // Do not expose the project owner's board-wide instructions to shared members.
-      const full = formatInstructionSummary(
-        [{ version: stateRow.version, found: 1, projectText: stateRow.projectText }],
-        [],
-        projectRows,
-        project_id,
-      );
+      const full = await sharedInstructionSummary(db, projectAccess.boardId, project_id);
       return {
         version: full.version,
         project_id,

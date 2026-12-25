@@ -8,14 +8,17 @@ import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { TaskDatabase } from "../db/queries.ts";
 import { project } from "../db/schema/board.ts";
 import { taskEvent } from "../db/schema/task.ts";
+import { resolveProjectAccess, resolveTaskAccess, type ProjectAccess } from "./access.ts";
 import type { Actor } from "./identity.ts";
 import {
   formatInstructionRead,
   formatInstructionSummary,
+  getInstructions,
   instructionReadQuery,
   instructionSummaryQueries,
+  sharedInstructionSummary,
 } from "./instructions.ts";
-import { hydrateListedTasks, listTasksQuery } from "./service.ts";
+import { hydrateListedTasks, listTasksQuery, loadAccessibleTask } from "./service.ts";
 import { bad, fields, missing, value } from "./validation.ts";
 
 export const maxHayateContexts = 5;
@@ -167,9 +170,28 @@ export async function resolveHayateContexts(
     : await db.batch(batch as [BatchItem, ...BatchItem[]]);
 
   const projectNames = new Map<string, string>();
+  const sharedProjects = new Map<string, ProjectAccess>();
   if (projectQueryIndex >= 0) {
     for (const row of results[projectQueryIndex] as { id: string; name: string }[]) {
       projectNames.set(row.id, row.name);
+    }
+  }
+  const missingProjectIds = projectIds.filter((pid) => !projectNames.has(pid));
+  if (missingProjectIds.length) {
+    for (const pid of missingProjectIds) {
+      const access = await resolveProjectAccess(db, actor, pid);
+      if (!access || access.boardId === actor.boardId) missing();
+      sharedProjects.set(pid, access);
+    }
+    const sharedProjRows = await db
+      .select({ id: project.id, boardId: project.boardId, name: project.name })
+      .from(project)
+      .where(and(inArray(project.id, missingProjectIds), isNull(project.archivedAt)));
+    for (const row of sharedProjRows) {
+      const access = sharedProjects.get(row.id);
+      if (access && access.boardId === row.boardId) {
+        projectNames.set(row.id, row.name);
+      }
     }
   }
   function projectNameFor(projectId: string) {
@@ -179,7 +201,7 @@ export async function resolveHayateContexts(
   }
 
   type ListedTask = ReturnType<typeof hydrateListedTasks>[number];
-  const matchedTasks = new Map<number, ListedTask>();
+  const matchedTasks = new Map<number, { task: ListedTask; shared: boolean }>();
   const eventQueries: ReturnType<typeof eventHistoryQuery>[] = [];
   const eventRefIndices: number[] = [];
   function eventHistoryQuery(taskId: string, version: number) {
@@ -196,9 +218,17 @@ export async function resolveHayateContexts(
     const slot = refSlots[i]!;
     if (ref.kind === "task" && slot.kind === "task") {
       const [rawMatch] = results[slot.index] as Awaited<ReturnType<typeof listTasksQuery>>;
-      const match = rawMatch ? hydrateListedTasks([rawMatch], actor, now)[0] : undefined;
+      let match = rawMatch ? hydrateListedTasks([rawMatch], actor, now)[0] : undefined;
+      let shared = false;
+      if (!match) {
+        const access = await resolveTaskAccess(db, actor, ref.taskId);
+        if (access && access.boardId !== actor.boardId) {
+          match = await loadAccessibleTask(db, actor, ref.taskId, access);
+          shared = Boolean(match);
+        }
+      }
       if (!match) missing();
-      matchedTasks.set(i, match);
+      matchedTasks.set(i, { task: match, shared });
       eventRefIndices.push(i);
       eventQueries.push(eventHistoryQuery(match.id, match.version));
     } else if (ref.kind !== "task" && ref.projectId) {
@@ -221,7 +251,7 @@ export async function resolveHayateContexts(
     const ref = refs[i]!;
     const slot = refSlots[i]!;
     if (ref.kind === "task") {
-      const match = matchedTasks.get(i)!;
+      const { task: match, shared } = matchedTasks.get(i)!;
       const rows = taskEvents.get(i) ?? [];
       resolved.push({
         kind: "task",
@@ -231,7 +261,11 @@ export async function resolveHayateContexts(
         priority: match.priority,
         dueOn: match.dueOn ?? null,
         project: match.projectName ?? null,
-        agent: match.assignedToOwner ? "自分" : (match.agentName ?? match.assignedAgentName ?? null),
+        agent: match.assignedToOwner
+          ? shared
+            ? "所有者"
+            : "自分"
+          : (match.agentName ?? match.assignedAgentName ?? null),
         ...(match.description ? { description: match.description.slice(0, 1600) } : {}),
         messages: [...rows].reverse().map(({ kind, body, at }) => ({
           kind,
@@ -240,61 +274,101 @@ export async function resolveHayateContexts(
         })),
       });
     } else if (ref.kind === "instruction" && slot.kind === "instruction") {
-      const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
-      const [row] = results[slot.index] as Awaited<ReturnType<typeof instructionReadQuery>>;
-      const result = formatInstructionRead(row, ref.hook, ref.projectId);
-      resolved.push({
-        kind: "instruction",
-        hook: ref.hook,
-        label: instructionHookById[ref.hook].label,
-        scope: scopeName,
-        version: result.version,
-        instructions: result.instructions,
-        ...(result.board_instructions !== undefined ? { boardInstructions: result.board_instructions } : {}),
-      });
-    } else if (ref.kind === "instruction_overview" && slot.kind === "instruction_overview") {
-      const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
-      const summary = formatInstructionSummary(
-        results[slot.stateIndex] as { version: number; found: number; projectText: string }[],
-        results[slot.boardIndex] as { hook: string; version: number; configured: number; instructions: string }[],
-        slot.projectIndex >= 0
-          ? (results[slot.projectIndex] as { hook: string; version: number; configured: number; instructions: string }[])
-          : [],
-        ref.projectId,
-      );
-      const hooks: Extract<ResolvedHayateContext, { kind: "instruction_overview" }>["hooks"] = [];
-      for (const item of summary.hooks) {
-        const meta = instructionHookById[item.hook];
-        const useProject = Boolean(ref.projectId && item.project_supported);
-        const hasText = useProject
-          ? Boolean(item.project_configured || item.board_configured)
-          : item.board_configured;
-        let text: string | undefined;
-        if (hasText) {
-          const combined = useProject
-            ? [
-                item.project_instructions ?? "",
-                item.board_instructions ? `（ボード全体）${item.board_instructions}` : "",
-              ]
-                .filter(Boolean)
-                .join("\n")
-            : item.board_instructions;
-          if (combined) text = combined.slice(0, 800);
-        }
-        hooks.push({
-          hook: item.hook,
-          label: meta.label,
-          boardConfigured: item.board_configured,
-          ...(ref.projectId ? { projectConfigured: Boolean(item.project_configured) } : {}),
-          ...(text ? { instructions: text } : {}),
+      const sharedAccess = ref.projectId ? sharedProjects.get(ref.projectId) : undefined;
+      if (sharedAccess && ref.projectId) {
+        const scopeName = `プロジェクト「${projectNameFor(ref.projectId)}」`;
+        const result = await getInstructions(db, actor, { project_id: ref.projectId, hook: ref.hook });
+        resolved.push({
+          kind: "instruction",
+          hook: ref.hook,
+          label: instructionHookById[ref.hook].label,
+          scope: scopeName,
+          version: result.version,
+          instructions: result.instructions,
+        });
+      } else {
+        const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
+        const [row] = results[slot.index] as Awaited<ReturnType<typeof instructionReadQuery>>;
+        const result = formatInstructionRead(row, ref.hook, ref.projectId);
+        resolved.push({
+          kind: "instruction",
+          hook: ref.hook,
+          label: instructionHookById[ref.hook].label,
+          scope: scopeName,
+          version: result.version,
+          instructions: result.instructions,
+          ...(result.board_instructions !== undefined ? { boardInstructions: result.board_instructions } : {}),
         });
       }
-      resolved.push({
-        kind: "instruction_overview",
-        scope: scopeName,
-        version: summary.version,
-        hooks,
-      });
+    } else if (ref.kind === "instruction_overview" && slot.kind === "instruction_overview") {
+      const sharedAccess = ref.projectId ? sharedProjects.get(ref.projectId) : undefined;
+      if (sharedAccess && ref.projectId) {
+        const scopeName = `プロジェクト「${projectNameFor(ref.projectId)}」`;
+        const summary = await sharedInstructionSummary(db, sharedAccess.boardId, ref.projectId);
+        const hooks: Extract<ResolvedHayateContext, { kind: "instruction_overview" }>["hooks"] = [];
+        for (const item of summary.hooks) {
+          const meta = instructionHookById[item.hook];
+          const text = item.project_supported && item.project_instructions
+            ? item.project_instructions.slice(0, 800)
+            : undefined;
+          hooks.push({
+            hook: item.hook,
+            label: meta.label,
+            boardConfigured: false,
+            projectConfigured: Boolean(item.project_configured),
+            ...(text ? { instructions: text } : {}),
+          });
+        }
+        resolved.push({
+          kind: "instruction_overview",
+          scope: scopeName,
+          version: summary.version,
+          hooks,
+        });
+      } else {
+        const scopeName = ref.projectId ? `プロジェクト「${projectNameFor(ref.projectId)}」` : "ボード全体";
+        const summary = formatInstructionSummary(
+          results[slot.stateIndex] as { version: number; found: number; projectText: string }[],
+          results[slot.boardIndex] as { hook: string; version: number; configured: number; instructions: string }[],
+          slot.projectIndex >= 0
+            ? (results[slot.projectIndex] as { hook: string; version: number; configured: number; instructions: string }[])
+            : [],
+          ref.projectId,
+        );
+        const hooks: Extract<ResolvedHayateContext, { kind: "instruction_overview" }>["hooks"] = [];
+        for (const item of summary.hooks) {
+          const meta = instructionHookById[item.hook];
+          const useProject = Boolean(ref.projectId && item.project_supported);
+          const hasText = useProject
+            ? Boolean(item.project_configured || item.board_configured)
+            : item.board_configured;
+          let text: string | undefined;
+          if (hasText) {
+            const combined = useProject
+              ? [
+                  item.project_instructions ?? "",
+                  item.board_instructions ? `（ボード全体）${item.board_instructions}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n")
+              : item.board_instructions;
+            if (combined) text = combined.slice(0, 800);
+          }
+          hooks.push({
+            hook: item.hook,
+            label: meta.label,
+            boardConfigured: item.board_configured,
+            ...(ref.projectId ? { projectConfigured: Boolean(item.project_configured) } : {}),
+            ...(text ? { instructions: text } : {}),
+          });
+        }
+        resolved.push({
+          kind: "instruction_overview",
+          scope: scopeName,
+          version: summary.version,
+          hooks,
+        });
+      }
     }
   }
   return resolved;

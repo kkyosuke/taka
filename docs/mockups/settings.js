@@ -248,6 +248,7 @@ const preferences = (() => {
         ids: idsByProject.get(tag.id) || [],
       })),
     );
+    refreshProjectPreferencesSection();
   }
   function workLinks(work) {
     return work.map(task=>{
@@ -398,6 +399,68 @@ const preferences = (() => {
       <div class="topic-list" id="${channel}-topics"></div>
     </section>`;
   }
+  let projectPrefSaving = false;
+  const projectPrefLabels = {
+    showInTodo: "Todo に表示",
+    emailEnabled: "メール通知",
+    pushEnabled: "プッシュ通知",
+  };
+  function projectPrefControlsHtml(p) {
+    const prefs = p.preferences || { showInTodo: p.role !== "viewer", emailEnabled: true, pushEnabled: true };
+    const viewerOnly = p.role === "viewer";
+    const showChecked = !viewerOnly && prefs.showInTodo !== false;
+    const emailChecked = prefs.emailEnabled !== false;
+    const pushChecked = prefs.pushEnabled !== false;
+    const pid = escape(p.id);
+    const pname = escape(p.name);
+    return `<div class="project-pref-controls" data-project-pref-group="${pid}">
+      <label class="project-pref-row" data-disabled="${viewerOnly}">
+        <span>Todo に表示${viewerOnly ? "<small>閲覧者は変更できません</small>" : "<small>質問カード・提案・お知らせを Todo に表示</small>"}</span>
+        <input type="checkbox" role="switch" aria-label="${pname}のTodo に表示"
+          data-project-pref="showInTodo" data-project-id="${pid}" ${showChecked ? "checked" : ""} ${viewerOnly ? "disabled" : ""}>
+      </label>
+      <label class="project-pref-row">
+        <span>メール通知<small>このプロジェクトのメール通知を受け取る</small></span>
+        <input type="checkbox" role="switch" aria-label="${pname}のメール通知"
+          data-project-pref="emailEnabled" data-project-id="${pid}" ${emailChecked ? "checked" : ""}>
+      </label>
+      <label class="project-pref-row">
+        <span>プッシュ通知<small>このプロジェクトの端末通知を受け取る</small></span>
+        <input type="checkbox" role="switch" aria-label="${pname}のプッシュ通知"
+          data-project-pref="pushEnabled" data-project-id="${pid}" ${pushChecked ? "checked" : ""}>
+      </label>
+    </div>`;
+  }
+  function projectPreferencesInner() {
+    const header = `<div class="channel-heading"><h3 id="project-prefs-heading">プロジェクト別の通知・Todo 設定</h3></div>
+      <p class="channel-guide">プロジェクトごとに、Todo への表示とメール・プッシュ通知の受信を切り替えられます。</p>`;
+    if (!loaded) return header + boardPending("プロジェクト別の通知設定");
+    if (!projects.length) return header + '<p class="s-note">プロジェクトはまだありません。</p>';
+    const cards = projects
+      .map((p) => {
+        const sub = p.shared
+          ? `所有者: ${escape(p.ownerName || "")} ・ ${shareRoleLabels[p.role] || "閲覧者"}`
+          : "自分のプロジェクト";
+        return `<article class="project-pref-card" data-project-pref-card="${escape(p.id)}">
+          <div class="project-pref-head">
+            <span class="project-pref-dot" style="--accent:${escape(p.color || "#205bda")}" aria-hidden="true"></span>
+            <div class="project-pref-title">
+              <strong>${escape(p.name)}${p.shared ? '<span class="project-shared-badge">共有</span>' : ""}</strong>
+              <small>${sub}</small>
+            </div>
+          </div>
+          ${projectPrefControlsHtml(p)}
+        </article>`;
+      })
+      .join("");
+    return `${header}<div class="project-prefs-list">${cards}</div><p class="s-note" id="project-pref-status" role="status"></p>`;
+  }
+  function refreshProjectPreferencesSection() {
+    if (!live || projectPrefSaving) return;
+    const host = get("#project-notification-preferences");
+    if (!host || host.hidden) return;
+    host.innerHTML = projectPreferencesInner();
+  }
   function notificationsView() {
     return `<div id="notices">
       <div class="channel-heading"><h3 id="channels-heading">受け取る通知</h3></div>
@@ -406,6 +469,7 @@ const preferences = (() => {
         ${live ? "" : channelGroup("push", demoChoices.pushEnabled)}
         <div id="channel-options">${live ? pendingNotices() : channelTable(demoChoices)}</div>
       </div>
+      ${live ? `<section id="project-notification-preferences" class="project-prefs-section" aria-labelledby="project-prefs-heading" hidden></section>` : ""}
     </div>`;
   }
   function channelTable(choices) {
@@ -604,8 +668,16 @@ const preferences = (() => {
     if (agentState) restoreAgentFocus(agentState);
     if (key === "notifications") {
       if (live) {
-        void setupPush(get("#notices"), channelTitle("push"));
-        void loadNotices();
+        const noticesRoot = get("#notices");
+        const prefHost = get("#project-notification-preferences");
+        void Promise.allSettled([
+          setupPush(noticesRoot, channelTitle("push")),
+          loadNotices(),
+        ]).then(() => {
+          if (!prefHost?.isConnected) return;
+          prefHost.hidden = false;
+          refreshProjectPreferencesSection();
+        });
       }
       arrangeNotices();
     }
@@ -1179,6 +1251,73 @@ const preferences = (() => {
       }
       return;
     }
+    if (input.matches("[data-project-pref]")) {
+      if (!live) return;
+      const projectId = input.dataset.projectId;
+      const key = input.dataset.projectPref;
+      if (!projectId || !Object.hasOwn(projectPrefLabels, key)) return;
+      const project = projects.find((item) => item.id === projectId);
+      const enabled = input.checked;
+      const dialogHost = input.closest(".s-share-dialog");
+      const status = dialogHost ? dialogHost.querySelector("#share-status") : get("#project-pref-status");
+      const errorBox = dialogHost ? dialogHost.querySelector("#share-error") : null;
+      const switches = [
+        ...document.querySelectorAll(`[data-project-pref][data-project-id="${CSS.escape(projectId)}"]`),
+      ];
+      const focused = document.activeElement === input;
+      projectPrefSaving = true;
+      switches.forEach((el) => {
+        el.disabled = true;
+      });
+      if (errorBox) errorBox.textContent = "";
+      if (status) {
+        delete status.dataset.failed;
+        status.textContent = "保存中…";
+      }
+      try {
+        const result = await liveBoard.api(
+          "projects/" + encodeURIComponent(projectId) + "/preferences",
+          "PATCH",
+          { [key]: enabled },
+        );
+        if (project && result?.preferences) {
+          project.preferences = { ...result.preferences };
+        }
+        const confirmed = result?.preferences ?? { [key]: enabled };
+        switches.forEach((el) => {
+          const prefKey = el.dataset.projectPref;
+          if (prefKey && typeof confirmed[prefKey] === "boolean") {
+            el.checked = confirmed[prefKey];
+          }
+        });
+        if (status) {
+          const label = projectPrefLabels[key];
+          const title = project ? `「${project.name}」の` : "";
+          status.textContent = `${title}${label}を${confirmed[key] ? "オン" : "オフ"}にしました。`;
+        }
+        await liveBoard.sync(true).catch(() => {});
+      } catch (error) {
+        input.checked = !enabled;
+        if (errorBox) {
+          if (status) status.textContent = "";
+          errorBox.textContent = error?.message || "保存を確認できませんでした。もう一度お試しください。";
+        } else if (status) {
+          status.dataset.failed = "";
+          status.textContent = error?.message || "保存を確認できませんでした。もう一度お試しください。";
+        }
+      } finally {
+        projectPrefSaving = false;
+        const latestProject = projects.find((item) => item.id === projectId);
+        const viewerOnly = latestProject?.role === "viewer";
+        switches.forEach((el) => {
+          el.disabled = viewerOnly && el.dataset.projectPref === "showInTodo";
+        });
+        if (focused && document.activeElement === document.body && input.isConnected && !input.disabled) {
+          input.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
     if (!input.matches("[data-notice], [data-master]")) return;
     const { notice: topic, master } = input.dataset;
     const channel = master || input.dataset.channel;
@@ -1367,6 +1506,10 @@ const preferences = (() => {
       <section class="s-share-block" aria-labelledby="share-members-heading">
         <h3 id="share-members-heading">メンバー（${sharing.members.length + 1}人）</h3>
         ${memberListHtml}
+      </section>
+      <section class="s-share-block" aria-labelledby="share-prefs-heading">
+        <h3 id="share-prefs-heading">自分の Todo・通知設定</h3>
+        ${projectPrefControlsHtml({ ...project, role: sharing.myRole })}
       </section>
       ${inviteSections}
       ${leaveSection}

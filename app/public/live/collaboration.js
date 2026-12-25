@@ -3,7 +3,7 @@ function renderWorkInbox(waiting) {
   const box = $("#work-inbox");
   const visibleProjects = new Map((liveBoard.overview()?.projects ?? []).map((p) => [p.id, p]));
   const inTodoScope = (r) =>
-    !r.raw?.sharedProject || visibleProjects.get(r.raw.projectId)?.preferences?.showInTodo !== false;
+    !r.raw?.projectId || visibleProjects.get(r.raw.projectId)?.preferences?.showInTodo !== false;
   const pending = rows.filter(
     (r) => r.raw?.canEdit !== false && inTodoScope(r) && (r.raw?.pendingProposal || r.raw?.pendingFollowup),
   );

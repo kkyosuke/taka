@@ -286,18 +286,22 @@ function mountInstructions(host, projects) {
   function refresh() {
     const inDetail = view === "detail";
     const selectedProject = scope.value ? projectById.get(scope.value) : null;
+    const isSharedProject = Boolean(selectedProject?.shared);
+    const sharedBoardOnlyHook = Boolean(
+      isSharedProject && selectedHook && !hookById.get(selectedHook)?.projectSupported,
+    );
     listView.hidden = inDetail;
     detailView.hidden = !inDetail;
     scope.disabled = busy;
     boardVersion.hidden = inDetail;
     boardVersion.textContent = summary ? "v" + summary.version : "";
-    consultOverview.hidden = Boolean(selectedProject?.shared);
+    consultOverview.hidden = false;
     consultOverview.disabled = busy || !summary;
     learningPanel.hidden = Boolean(selectedProject?.shared);
     reloadSummary.hidden = busy || !!summary;
     hookGroups.querySelectorAll("button[data-hook]").forEach(btn => { btn.disabled = busy; });
     backButton.disabled = busy;
-    consult.hidden = Boolean(selectedProject?.shared);
+    consult.hidden = sharedBoardOnlyHook;
     field.disabled = consult.disabled = toggle.disabled = busy || !current;
     field.setAttribute("aria-busy", String(busy));
     reload.hidden = busy || !!current;
@@ -390,7 +394,8 @@ function mountInstructions(host, projects) {
       }
       field.value = current.instructions;
       detailNote.textContent = "";
-      if (expectedProjectId) {
+      const isSharedScope = Boolean(expectedProjectId && projectById.get(expectedProjectId)?.shared);
+      if (expectedProjectId && !isSharedScope) {
         inherited.hidden = false;
         inheritedText.classList.toggle("task-message", !!common);
         inheritedText.replaceChildren(common || current.board_instructions || "（ボード全体の指示はありません）");

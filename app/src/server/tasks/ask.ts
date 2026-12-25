@@ -1,5 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { project } from "../db/schema/board.ts";
+import { canEditProjectTasks } from "../../shared/sharing.ts";
 import { sampleServer } from "../metrics.ts";
 import { checkAiUserLimit } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf } from "../ai-usage.ts";
@@ -9,7 +8,13 @@ import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/g
 import { jstDate } from "../schedules/clock.ts";
 import { consentStatus } from "../legal.ts";
 import { catalog } from "../../ui/companions.ts";
-import { boardTools, linkedChatTools, selectHayateTools } from "./hayate-tools.ts";
+import { resolveProjectAccess } from "./access.ts";
+import {
+  boardTools,
+  linkedChatTools,
+  selectHayateTools,
+  type SharedHayateProject,
+} from "./hayate-tools.ts";
 import { summarize } from "./hayate-prompt.ts";
 import { githubSource } from "./github-reviews.ts";
 import { imageParts } from "./hayate-images.ts";
@@ -61,12 +66,18 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
 
   const session = input.conversationId === undefined ? undefined : value(input.conversationId, 36);
   let projectId: string | undefined;
+  let sharedProject: SharedHayateProject | undefined;
   if (input.projectId !== undefined) {
     projectId = value(input.projectId, 128);
-    const [selected] = await db.select({ id: project.id }).from(project).where(and(
-      eq(project.id, projectId), eq(project.boardId, actor.boardId), isNull(project.archivedAt),
-    ));
-    if (!selected) missing();
+    const projectAccess = await resolveProjectAccess(db, actor, projectId);
+    if (!projectAccess) missing();
+    if (projectAccess.boardId !== actor.boardId) {
+      sharedProject = {
+        boardId: projectAccess.boardId,
+        projectId: projectAccess.projectId,
+        role: projectAccess.role,
+      };
+    }
   }
   if (input.images !== undefined) {
     // A worker may start before the image policy migration has been applied.
@@ -86,7 +97,15 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     throw new TaskError(503, "現在 AI を利用できません。しばらくしてからもう一度お試しください。");
   }
   // Recheck for this actor even if a caller reuses a previously built profile.
-  if (tools === chatTools || tools.allows("list_github_reviews")) {
+  if (sharedProject) {
+    // Shared projects never access personal GitHub reviews; viewers cannot propose tasks.
+    const sharedAllowed = canEditProjectTasks(sharedProject.role)
+      ? (["search_tasks", "aggregate_tasks", "get_task", "ask_user", "propose_task"] as const)
+      : (["search_tasks", "aggregate_tasks", "get_task", "ask_user"] as const);
+    tools = selectHayateTools(
+      tools === chatTools ? sharedAllowed : sharedAllowed.filter((t) => tools.allows(t)),
+    );
+  } else if (tools === chatTools || tools.allows("list_github_reviews")) {
     tools = (question && await linkedChatTools(db, actor.userId, github)) || chatTools;
   }
   const quota = await reserveAiCall(db, actor.boardId, now, plan);
@@ -94,7 +113,15 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     trace.reason = "AI_PLAN_LIMIT";
     throw new TaskError(429, "今月の相棒 AI の利用上限に達しました。プラン画面からプランを変更すると上限を増やせます。");
   }
-  const execute = boardTools(db, actor, now, session, projectId, tools.allows("list_github_reviews") ? github : undefined);
+  const execute = boardTools(
+    db,
+    actor,
+    now,
+    session,
+    projectId,
+    !sharedProject && tools.allows("list_github_reviews") ? github : undefined,
+    sharedProject,
+  );
   const signal = AbortSignal.timeout(30000);
   const gateway = AI.gateway(INTAKE_GATEWAY);
   async function generate(contents: Content[], compress = false) {
@@ -186,8 +213,17 @@ export async function askBoard(db: TaskDatabase, actor: Actor, input: Input, env
     // Replay completed text turns in their original order so a follow-up extends
     // the previous prompt. The server supplies roles and never replays tool calls.
     const contents: Content[] = [];
-    const context = { summary, name, screen, today: jstDate(now), timeZone: "Asia/Tokyo",
-      ...(projectId ? { projectScoped: true } : {}) };
+    const context = {
+      summary,
+      name,
+      screen,
+      today: jstDate(now),
+      timeZone: "Asia/Tokyo",
+      ...(projectId ? { projectScoped: true } : {}),
+      ...(sharedProject
+        ? { sharedProject: true, readOnlyProject: !canEditProjectTasks(sharedProject.role) }
+        : {}),
+    };
     function userText(question: string, focus?: string, includeAttached = false) {
       return {
         text: JSON.stringify({

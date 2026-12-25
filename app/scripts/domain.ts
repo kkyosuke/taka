@@ -91,6 +91,7 @@ function migrationSteps() {
     ["0066_agent_icons", read("0066_agent_icons.sql")],
     ["0067_billing_terms_v4_revision", read("0067_billing_terms_v4_revision.sql")],
     ["0068_project_sharing_collab", read("0068_project_sharing_collab.sql")],
+    ["0069_project_sharing_notifications", read("0069_project_sharing_notifications.sql")],
   ];
   return cachedSteps;
 }

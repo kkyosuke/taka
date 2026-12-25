@@ -23,7 +23,7 @@ import { user } from "../db/schema/auth.ts";
 import { agent, agentCredential, agentIcon, board, project } from "../db/schema/board.ts";
 import { mcpGrant } from "../db/schema/oauth.ts";
 import { snooze } from "../db/schema/snooze.ts";
-import { userTaskSnooze } from "../db/schema/sharing.ts";
+import { projectMemberPreference, userTaskSnooze } from "../db/schema/sharing.ts";
 import { task, taskState, taskEvent, taskCandidate } from "../db/schema/task.ts";
 import { revisionImage, taskAttachment } from "../db/schema/attachment.ts";
 import { attachmentScope } from "../attachments/access.ts";
@@ -36,6 +36,7 @@ import {
   type ProjectAccessRole,
   type ProjectMemberRole,
 } from "../../shared/sharing.ts";
+import { projectTodoVisible } from "../notifications/preferences.ts";
 import { jstDate, dayStart } from "../schedules/clock.ts";
 import {
   scheduleHistoriesQuery,
@@ -297,7 +298,7 @@ function maskSharedRowLinks<T extends ListedTaskRow>(
   };
 }
 
-function maskSharedRows<T extends ListedTaskRow>(items: T[]): (T & { hasPrivateBlocker?: boolean })[] {
+export function maskSharedRows<T extends ListedTaskRow>(items: T[]): (T & { hasPrivateBlocker?: boolean })[] {
   const idsByProject = new Map<string, Set<string>>();
   for (const item of items) {
     if (!item.projectId) continue;
@@ -621,21 +622,27 @@ export async function ownerTaskDetail(db: TaskDatabase, actor: Actor, id: string
   };
 }
 
-function ownProjectsQuery(db: TaskDatabase, { boardId, userId }: Actor) {
+function ownProjectsQuery(db: TaskDatabase, boardId: string, userId: string) {
   return db
     .select({
       id: project.id,
       name: project.name,
       color: project.color,
-      ...(userId
-        ? {
-            defaults: project.defaults,
-            instructionsVersion: projectInstructionVersion.as("instructions_version"),
-            memberCount: sql<number>`(SELECT count(*) FROM project_member pm WHERE pm.project_id = ${project.id} AND pm.board_id = ${project.boardId})`.as("member_count"),
-          }
-        : {}),
+      defaults: project.defaults,
+      instructionsVersion: projectInstructionVersion.as("instructions_version"),
+      memberCount: sql<number>`(SELECT count(*) FROM project_member pm WHERE pm.project_id = ${project.id} AND pm.board_id = ${project.boardId})`.as("member_count"),
+      showInTodo: projectMemberPreference.showInTodo,
+      emailEnabled: projectMemberPreference.emailEnabled,
+      pushEnabled: projectMemberPreference.pushEnabled,
     })
     .from(project)
+    .leftJoin(
+      projectMemberPreference,
+      and(
+        eq(projectMemberPreference.projectId, project.id),
+        eq(projectMemberPreference.userId, userId),
+      ),
+    )
     .where(and(eq(project.boardId, boardId), isNull(project.archivedAt)))
     .orderBy(asc(project.createdAt));
 }
@@ -670,12 +677,17 @@ function formatBoardProjects(
   sharedAccess: readonly SharedProjectAccess[],
 ) {
   const accessById = new Map(sharedAccess.map((s) => [s.projectId, s]));
-  const own = ownRows.map((p) => ({
+  const own = ownRows.map(({ showInTodo, emailEnabled, pushEnabled, ...p }) => ({
     ...p,
     role: "owner" as ProjectAccessRole,
     shared: false,
     canManage: true,
     canEditTasks: true,
+    preferences: {
+      showInTodo: showInTodo ?? true,
+      emailEnabled: emailEnabled ?? true,
+      pushEnabled: pushEnabled ?? true,
+    },
   }));
   const joined = sharedRows.flatMap((p) => {
     const info = accessById.get(p.id);
@@ -707,10 +719,14 @@ function formatBoardProjects(
 
 export async function listProjects(db: TaskDatabase, actor: Actor) {
   if (!actor.userId) {
-    return ownProjectsQuery(db, actor);
+    return db
+      .select({ id: project.id, name: project.name, color: project.color })
+      .from(project)
+      .where(and(eq(project.boardId, actor.boardId), isNull(project.archivedAt)))
+      .orderBy(asc(project.createdAt));
   }
   const [ownRows, sharedAccessRows] = await db.batch([
-    ownProjectsQuery(db, actor),
+    ownProjectsQuery(db, actor.boardId, actor.userId),
     listUserSharedProjectsQuery(db, actor.userId),
   ]);
   const sharedAccess = hydrateSharedProjects(sharedAccessRows);
@@ -721,14 +737,33 @@ export async function listProjects(db: TaskDatabase, actor: Actor) {
   return formatBoardProjects(ownRows, sharedRows, sharedAccess);
 }
 
-export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input, projectId?: string) {
+export async function searchHistory(
+  db: TaskDatabase,
+  actor: Actor,
+  input: Input,
+  projectId?: string,
+  ownOnly = false,
+) {
   if (!actor.userId) forbidden();
-  fields(input,"q");
-  const q = value(input.q,500);
+  fields(input, "q");
+  const q = value(input.q, 500);
+  if (ownOnly) {
+    const ownMatches = await db
+      .select({ id: task.id })
+      .from(task)
+      .where(
+        and(
+          eq(task.boardId, actor.boardId),
+          projectId ? eq(task.projectId, projectId) : undefined,
+          sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
+        ),
+      );
+    return ownMatches.map((row) => row.id);
+  }
   const [ownMatches, sharedRows] = await db.batch([
-    db.select({id:task.id}).from(task)
+    db.select({ id: task.id }).from(task)
       .where(and(
-        eq(task.boardId,actor.boardId),
+        eq(task.boardId, actor.boardId),
         projectId ? eq(task.projectId, projectId) : undefined,
         sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
       )),
@@ -738,14 +773,14 @@ export async function searchHistory(db:TaskDatabase, actor:Actor, input:Input, p
   const filteredShared = projectId
     ? shared.filter((s) => s.projectId === projectId)
     : shared;
-  if (!filteredShared.length) return ownMatches.map(row => row.id);
+  if (!filteredShared.length) return ownMatches.map((row) => row.id);
   const sharedMatches = await db.select({ id: task.id }).from(task)
     .where(and(
       inArray(task.boardId, [...new Set(filteredShared.map((s) => s.boardId))]),
       inArray(task.projectId, filteredShared.map((s) => s.projectId)),
       sql`EXISTS (SELECT 1 FROM task_event e WHERE e.task_id = ${task.id} AND instr(lower(e.body), lower(${q})) > 0)`,
     ));
-  return [...ownMatches.map(row => row.id), ...sharedMatches.map(row => row.id)];
+  return [...ownMatches.map((row) => row.id), ...sharedMatches.map((row) => row.id)];
 }
 
 export async function snoozeQuestion(db: TaskDatabase, actor: Actor, input: Input) {
@@ -832,7 +867,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .leftJoin(agentCredential, eq(agentCredential.id, agent.id))
     .where(and(eq(agent.boardId, boardId), isNull(agent.disabledAt)))
     .orderBy(asc(agent.createdAt), asc(agent.id));
-  const boardProjects = ownProjectsQuery(db, actor);
+  const boardProjects = ownProjectsQuery(db, boardId, actor.userId);
   const boardReplies = db
     .select({
       taskId: taskEvent.taskId,
@@ -874,7 +909,7 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     .where(and(eq(taskState.boardId, boardId), eq(taskState.latestKind, "question"),
       eq(taskState.status, "waiting_for_input"), gt(snooze.until, now)));
   const boardSchedules = scheduleHistoriesQuery(db, { boardId });
-  const notices = todoNoticeQueries(db, boardId, now);
+  const notices = todoNoticeQueries(db, boardId, now, undefined, actor.userId);
   const sharedMemberships = listUserSharedProjectsQuery(db, actor.userId);
   const [
     taskRows,
@@ -1096,6 +1131,7 @@ export async function pendingTodoBadgeCount(
 ) {
   if (!actor.userId) forbidden();
   const { boardId } = actor;
+  const visible = projectTodoVisible(db, actor.userId, task.projectId);
   const openQuestions = db
     .select({ n: count() })
     .from(task)
@@ -1109,6 +1145,7 @@ export async function pendingTodoBadgeCount(
         eq(taskState.status, "waiting_for_input"),
         eq(taskState.latestKind, "question"),
         or(isNull(snooze.until), lte(snooze.until, now)),
+        visible,
       ),
     );
   const openOwnerTasks = db
@@ -1124,6 +1161,7 @@ export async function pendingTodoBadgeCount(
         eq(taskState.status, "pending"),
         sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
         or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+        visible,
       ),
     );
   const openDecisions = db
@@ -1133,6 +1171,7 @@ export async function pendingTodoBadgeCount(
     .where(
       and(
         eq(task.boardId, boardId),
+        visible,
         or(
           pendingProposal,
           sql`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id = ${task.id} AND f.decision IS NULL)`,
@@ -1251,7 +1290,7 @@ export async function writeTask(
   return detail(db, actor, id);
 }
 
-async function loadAccessibleTask(
+export async function loadAccessibleTask(
   db: TaskDatabase,
   actor: Actor,
   id: string,
