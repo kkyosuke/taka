@@ -4643,3 +4643,342 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     border-color: #60a5fa;
   }
 }
+
+.radio-briefing-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid #c4d7f5;
+  background: rgba(255, 255, 255, 0.9);
+  color: #163b8c;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.radio-briefing-trigger svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.radio-briefing-trigger--desktop {
+  margin-left: auto;
+}
+#morning-report .morning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+#morning-report .morning-actions [data-morning-radio] {
+  background: #0b57d0;
+  color: #ffffff;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+dialog.radio-briefing-dialog {
+  width: min(480px, calc(100vw - 24px));
+  max-height: min(88dvh, 720px);
+  padding: 20px;
+  border-radius: 24px;
+  border: 1px solid #d4e2f7;
+  background: #ffffff;
+  color: #14294c;
+  box-shadow: 0 22px 60px rgba(10, 26, 56, 0.28);
+  box-sizing: border-box;
+  overflow: auto;
+}
+dialog.radio-briefing-dialog::backdrop {
+  background: rgba(8, 20, 44, 0.48);
+  backdrop-filter: blur(4px);
+}
+.radio-briefing__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.radio-briefing__eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1e4eb8;
+  letter-spacing: 0.04em;
+}
+.radio-briefing__head h2 {
+  margin: 2px 0 0;
+  font-size: 19px;
+  line-height: 1.3;
+}
+.radio-briefing__close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid #d7e3f6;
+  background: #f3f7ff;
+  color: #21406f;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.radio-briefing__close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.radio-briefing__progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #466088;
+}
+.radio-briefing__counter {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #eaf1ff;
+  color: #164099;
+}
+.radio-briefing__card {
+  margin-top: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #f4f8ff;
+  border: 1px solid #d6e4fb;
+}
+.radio-briefing__seg-title {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.radio-briefing__caption {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.radio-briefing__fallback {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #4f678c;
+}
+.radio-briefing__controls {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 8px;
+  margin-top: 14px;
+}
+.radio-briefing__controls button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid #c9daf6;
+  background: #f1f6ff;
+  color: #163b8c;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.radio-briefing__controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.radio-briefing__controls .radio-briefing__play {
+  background: #0b57d0;
+  border-color: #0b57d0;
+  color: #ffffff;
+}
+.radio-briefing__reply {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #dce6f7;
+}
+.radio-briefing__reply-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.radio-briefing__mic {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 14px;
+  border: 1px solid #0b57d0;
+  background: #edf4ff;
+  color: #0f3d91;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.radio-briefing__reply-status {
+  font-size: 12px;
+  color: #466088;
+  min-height: 1.2em;
+}
+.radio-briefing__draft {
+  margin-top: 10px;
+}
+.radio-briefing__decision {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.radio-briefing__decision button {
+  min-height: 42px;
+  border-radius: 12px;
+  border: 1px solid #b8cceb;
+  background: #f5f9ff;
+  color: #183663;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.radio-briefing__decision button[aria-pressed="true"] {
+  background: #0b57d0;
+  border-color: #0b57d0;
+  color: #ffffff;
+}
+.radio-briefing__draft label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3e577e;
+}
+.radio-briefing__draft textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #bfd2f1;
+  background: #ffffff;
+  color: #14294c;
+  font: inherit;
+  font-size: 15px;
+}
+.radio-briefing__draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.radio-briefing__draft-actions button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid #c6d7f2;
+  background: #f3f7ff;
+  color: #1d3c74;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.radio-briefing__draft-actions .radio-briefing__send {
+  background: #0b57d0;
+  border-color: #0b57d0;
+  color: #ffffff;
+}
+@media (max-width: 800px) {
+  .radio-briefing-trigger--desktop {
+    display: none;
+  }
+  #page-todo .deck-tools .radio-briefing-trigger--mobile {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    margin-left: auto;
+  }
+  dialog.radio-briefing-dialog[open] {
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(90dvh, calc(100dvh - 16px));
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    padding: 18px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+  body[data-handedness="left"] .radio-briefing__head,
+  body[data-handedness="left"] .radio-briefing__draft-actions {
+    flex-direction: row-reverse;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing-trigger {
+    background: rgba(24, 42, 74, 0.9);
+    border-color: #3a5684;
+    color: #dbeafe;
+  }
+  body:has(#mobile-sky[data-light=night]) dialog.radio-briefing-dialog {
+    background: #182a4a;
+    color: #f0f5ff;
+    border-color: #334e7c;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__eyebrow {
+    color: #93c5fd;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__close {
+    background: #22395f;
+    border-color: #3a5684;
+    color: #e2eeff;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__progress,
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__fallback,
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__reply-status,
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__draft label {
+    color: #b8cceb;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__counter {
+    background: #243e6b;
+    color: #dbeafe;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__card {
+    background: #10203d;
+    border-color: #2f4975;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__controls button,
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__decision button,
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__draft-actions button {
+    background: #22395f;
+    border-color: #3b5888;
+    color: #e2eeff;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__controls .radio-briefing__play,
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__decision button[aria-pressed="true"],
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__draft-actions .radio-briefing__send {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__mic {
+    background: #1e355b;
+    border-color: #60a5fa;
+    color: #dbeafe;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__reply {
+    border-top-color: #2f4975;
+  }
+  body:has(#mobile-sky[data-light=night]) .radio-briefing__draft textarea {
+    background: #0f203d;
+    border-color: #3a5684;
+    color: #f0f5ff;
+  }
+}

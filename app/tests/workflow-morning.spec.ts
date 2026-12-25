@@ -24,7 +24,8 @@ test("朝の報告から判断待ちの内訳を確認し、その日は閉じ�
   await capture(page,"morning");
   const badge = page.locator("#mobile-notice-count");
   const unread = Number(await badge.textContent());
-  await panel.locator("button").click();
+  await expect(panel.getByRole("button", { name: "耳で聴く" })).toBeVisible();
+  await panel.getByRole("button", { name: "確認済みにする" }).click();
   await expect(badge).toHaveText(String(unread - 1));
   await page.reload();
   await expect(page.locator("#notice-heading")).toBeVisible();
