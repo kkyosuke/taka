@@ -7,7 +7,13 @@ const cloudX = (clouds: Locator) => clouds.evaluate((el) => {
 });
 
 const sunX = (sky: Locator) => sky.evaluate(async (el) => {
-  await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  const sunAnimations = el.getAnimations({ subtree: true }).filter((animation) => {
+    const effect = animation.effect;
+    if (!(effect instanceof KeyframeEffect)) return false;
+    if (effect.target !== el || effect.pseudoElement !== "::before") return false;
+    return Number.isFinite(effect.getComputedTiming().activeDuration);
+  });
+  await Promise.all(sunAnimations.map((animation) => animation.finished));
   const style = getComputedStyle(el, "::before");
   return parseFloat(style.left) + parseFloat(style.translate) + parseFloat(style.width) / 2;
 });
@@ -155,3 +161,117 @@ test("動きを減らす設定、直リンクの読み込みエラー、PCでは
   await expect(page.getByRole("heading", { name: "タスク一覧" })).toBeVisible();
   await expect(page.getByRole("searchbox", { name: "タスクを検索" })).toBeVisible();
 });
+
+test.describe("スマホ 390px 空の常時アニメーションとの両立", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent: devices["Pixel 7"].userAgent,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.238" },
+  });
+
+  test("オーロラ・雲海・通過イベント・雨天のアニメーション中でも太陽と月の移動完了だけを測定できる", async ({ page }) => {
+    await loginByAPI(page.request, "sky-infinite-anim@example.test");
+
+    await page.clock.setFixedTime(new Date(2026, 0, 15, 20));
+    await page.goto("/app?shared-sky=infinite#tasks");
+    const sky = page.locator("#mobile-sky");
+    const clouds = sky.locator(".mobile-sky__clouds");
+    const nav = page.getByRole("navigation", { name: "メイン" });
+    const todo = nav.getByRole("link", { name: /^Todo/ });
+    const notices = nav.getByRole("link", { name: "お知らせ" });
+    const tasks = nav.getByRole("link", { name: "タスク一覧" });
+
+    await expect(sky).toHaveAttribute("data-light", "night");
+    await expect(clouds).toHaveCSS("transition-duration", "0.56s");
+
+    // 1. Night: Aurora (infinite) + Night airplane (16.5s flight + infinite beacon).
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        takaMobileSky: {
+          refreshPhenomena: (roll?: number) => unknown;
+          spawnVisitor: (kind?: string, direction?: number) => HTMLElement | null;
+        };
+      }).takaMobileSky;
+      api.refreshPhenomena(0);
+      api.spawnVisitor("plane", 1);
+    });
+    await expect(sky).toHaveAttribute("data-rare-sky", "aurora");
+    await expect(sky.locator(".sky-visitor--plane")).toBeVisible();
+
+    const nightInfiniteCount = await sky.evaluate((el) =>
+      el.getAnimations({ subtree: true }).filter(
+        (animation) => !Number.isFinite(animation.effect?.getComputedTiming().activeDuration),
+      ).length,
+    );
+    expect(nightInfiniteCount).toBeGreaterThanOrEqual(3);
+
+    const initialStarted = Date.now();
+    const tasksMoon = await sunX(sky);
+    expect(Date.now() - initialStarted).toBeLessThan(8000);
+    const expectedStep = Math.min(Math.max(390 * 0.04, 390 * 0.25 - 64), 390 * 0.07);
+
+    // Tap Todo and immediately await sunX without waiting for cloudX first so ::before transition must be awaited.
+    const started = Date.now();
+    await todo.tap();
+    await expect(sky).toHaveAttribute("data-sky-slot", "todo");
+    const todoMoon = await sunX(sky);
+    expect(Date.now() - started).toBeLessThan(8000);
+    expect(tasksMoon - todoMoon).toBeCloseTo(2 * expectedStep, 1);
+
+    // 2. Morning: Sea of clouds (infinite) + Birds (13.5s flight + infinite wing flap).
+    await page.clock.setFixedTime(new Date(2026, 0, 15, 7));
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        takaMobileSky: {
+          clearVisitors: () => void;
+          updateLight: () => void;
+          refreshPhenomena: (roll?: number) => unknown;
+          spawnVisitor: (kind?: string, direction?: number) => HTMLElement | null;
+        };
+      }).takaMobileSky;
+      api.clearVisitors();
+      api.updateLight();
+      api.refreshPhenomena(0);
+      api.spawnVisitor("birds", -1);
+    });
+    await expect(sky).toHaveAttribute("data-light", "morning");
+    await expect(sky).toHaveAttribute("data-rare-sky", "sea-of-clouds");
+    await expect(sky.locator(".sky-visitor--birds")).toBeVisible();
+
+    const morningInfiniteCount = await sky.evaluate((el) =>
+      el.getAnimations({ subtree: true }).filter(
+        (animation) => !Number.isFinite(animation.effect?.getComputedTiming().activeDuration),
+      ).length,
+    );
+    expect(morningInfiniteCount).toBeGreaterThanOrEqual(4);
+
+    await notices.tap();
+    await expect(sky).toHaveAttribute("data-sky-slot", "notices");
+    const noticesSun = await sunX(sky);
+    expect(todoMoon - noticesSun).toBeCloseTo(2 * expectedStep, 1);
+
+    // 3. Rain weather: .precipitation infinite rainfall animation.
+    await page.evaluate(() => {
+      const el = document.querySelector("#mobile-sky") as HTMLElement;
+      el.dataset.weather = "rain";
+      (window as unknown as {
+        takaMobileSky: { refreshPhenomena: (roll?: number) => unknown };
+      }).takaMobileSky.refreshPhenomena(0);
+    });
+    await expect(sky).not.toHaveAttribute("data-rare-sky");
+    const rainInfiniteCount = await sky.evaluate((el) =>
+      el.getAnimations({ subtree: true }).filter(
+        (animation) => !Number.isFinite(animation.effect?.getComputedTiming().activeDuration),
+      ).length,
+    );
+    expect(rainInfiniteCount).toBeGreaterThanOrEqual(1);
+
+    await tasks.tap();
+    await expect(sky).toHaveAttribute("data-sky-slot", "tasks");
+    const backToTasksSun = await sunX(sky);
+    expect(backToTasksSun).toBeCloseTo(tasksMoon, 1);
+  });
+});
+
