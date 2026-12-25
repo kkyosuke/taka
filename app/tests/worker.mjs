@@ -930,8 +930,8 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.deepEqual(await dispatch(), {sent:0,skipped:0,retry:0,failed:0});
   assert.equal(pushes.length,5);
   const notice = async () => (await ownerPost("push/notice", {endpoint})).json();
-  assert.deepEqual(await notice(), {taskId:occurrenceId});
-  assert.deepEqual(await notice(), {taskId:null});
+  assert.deepEqual(await notice(), {taskId:occurrenceId,badgeCount:1});
+  assert.deepEqual(await notice(), {taskId:null,badgeCount:1});
   // Owner push delivery is independent of who may pick up this occurrence.
   async function pending() {
     const response = await check("/mcp", 200, {
@@ -981,8 +981,8 @@ test("本番 Worker で D1・OTP・セッション・Cron 認証が動く", asyn
   assert.deepEqual(await dispatch(), { sent: 0, skipped: 0, retry: 0, failed: 0 });
   assert.equal(pushes.length, 6);
   // Older workers treat any taskId as an overdue reminder.
-  assert.deepEqual(await notice(), { topic: "completion", eventTaskId: occurrenceId });
-  assert.deepEqual(await notice(), { taskId: null });
+  assert.deepEqual(await notice(), { topic: "completion", eventTaskId: occurrenceId, badgeCount: 1 });
+  assert.deepEqual(await notice(), { taskId: null, badgeCount: 1 });
   // The email switch suppresses queued and new announcements without clearing
   // topic choices. Re-enabling it only allows new mail.
   assert.equal(selected.email.announcement, true);

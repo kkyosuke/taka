@@ -102,7 +102,7 @@ test("ChromiumのService Workerが質問と定期タスクの未着手・開始�
       const consumed = await page.request.post("/api/tasks/push/notice", {
         headers: { origin }, data: { endpoint },
       });
-      expect(await consumed.json()).toEqual({ taskId: null });
+      expect(await consumed.json()).toEqual({ taskId: null, badgeCount: 0 });
       await page.goto("/app?launch=home#tasks/" + id);
       await expect(page.getByRole("region", { name: "非公開の予定" })).toBeVisible();
       for (const topic of ["schedule_start", "completion"]) {
