@@ -713,7 +713,7 @@ nav .home-icon.asking .ask-ring { display:block; }
   display:flex; align-items:center; gap:3px; color:inherit; font-size:12px; line-height:1.5;
 }
 @media (max-width:600px) {
-  .hayate-ask header { touch-action:pan-x pinch-zoom; user-select:none; }
+  .hayate-ask header { touch-action:pan-x; user-select:none; }
   .hayate-ask header::before {
     content:""; position:absolute; top:4px; left:calc(50% - 17px);
     width:34px; height:4px; border-radius:4px; background:currentColor; opacity:.35;

@@ -807,3 +807,9 @@ SSE による常時接続は将来の検討対象とする。担当の自動割�
 - カレンダー画面は **月グリッド ⇄ 週ストリップ（件数バー付き）⇄ 日タイムライン（現在時刻ライン付き）** の 3 段階を、スマホの 2 本指ピンチ拡大・縮小（リアルタイムの拡大縮小フィードバック＋切替ピル＋滑らかな遷移アニメーション、タブスワイプと非競合）・PC の `Ctrl+ホイール`・上部の「月 / 週 / 日」ピルボタンで滑らかに切り替えられる。`prefers-reduced-motion: reduce` 時は遷移アニメーションを抑止する。
 - 「毎時をまとめる」トグル（既定オン）で毎時タスクを 1 行のまとめピルへ集約・展開でき、選択日の「＋ この日に予定を追加」から選択日の曜日・日付を初期値にした定期予定作成ダイアログ（`editPlan(null, seedRule)`）を直接開ける。PC 幅（801px 以上）では月／週表示と選択日アジェンダの 2 カラムで表示する。
 
+### 画面全体のブラウザ 2 本指拡大縮小の抑止（カレンダー・画像編集は例外）
+
+- 認証済みボード（`/app`）の `viewport` メタタグに `maximum-scale=1,user-scalable=no` を指定し、スマホ幅の CSS `touch-action` から `pinch-zoom` を外して `pan-x pan-y`（タブスワイプ対象は `pan-y`）とすることで、Android Chrome 等でのブラウザ標準 2 本指ピンチ拡大縮小を抑止する。
+- `user-scalable=no` を無視する iOS Safari / PWA でも確実に抑止するため、`app/public/live/viewport-zoom-lock.js`（`window.takaZoomLock`）で通常画面上の 2 本指 `touchstart` / `touchmove`（`touches.length > 1` または `scale !== 1`）および Safari 独自の `gesturestart` / `gesturechange` を `preventDefault()` する。1 本指のタップ・スクロール・タブスワイプには影響しない。
+- 例外として、定期タブのカレンダー領域（`[data-calendar-stage]`）では 2 本指タッチイベントを通過させて月 ⇄ 週 ⇄ 日タイムラインのピンチ切替を維持しつつ、`gesturestart` / `gesturechange` は抑止して iOS でのページ全体の誤拡大を防ぐ。画像赤入れエディタ（`.image-editor .image-stage`）ではタッチ・ジェスチャの両方を除外し、既存の拡大・移動操作を完全に維持する。
+

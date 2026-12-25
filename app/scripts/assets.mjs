@@ -405,6 +405,7 @@ const [
     "public/live/gyro-parallax.js",
     "public/live/shake-gesture.js",
     "public/live/schedule-calendar.js",
+    "public/live/viewport-zoom-lock.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",

@@ -2978,11 +2978,15 @@ body[data-authenticated][data-plan="premium"] {
     --mobile-nav-bar-opacity: inherit;
   }
   body[data-authenticated] nav::after { --mobile-nav-arc-opacity: inherit; }
+  html:has(> body[data-authenticated]),
+  body[data-authenticated] {
+    touch-action: pan-x pan-y;
+  }
   /* The backdrop below a short list is the root itself. Leave controls
      inside horizontal scrollers free to pan with their container. */
   html:has(> body[data-authenticated] > main > :is(#page-tasks, #page-create, #page-todo, #page-schedules, #page-notices):not([hidden])),
   body[data-authenticated] #day-timeline .timeline-list {
-    touch-action: pan-y pinch-zoom;
+    touch-action: pan-y;
   }
   html[data-tab-swipe], html[data-tab-swipe] body[data-authenticated] main {
     overflow-x: clip;
