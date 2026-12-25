@@ -757,7 +757,7 @@ nav .nav-short-label {
     background: #1558d4;
     isolation: isolate;
     outline: 1px solid white;
-    touch-action: pan-y pinch-zoom;
+    touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
     cursor: grab;

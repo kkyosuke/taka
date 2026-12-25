@@ -167,8 +167,16 @@ const files = {
   accountContentTsx: "src/app/account/content.tsx",
   planPanel: "src/app/account/plan-panel.tsx",
   accountStyleCss: "src/app/style.css",
+  viewportZoomLock: "public/live/viewport-zoom-lock.js",
+  mockupIndex: "../docs/mockups/index.html",
 };
 const cases = [
+  ["viewportZoomLock", "if (opts.inCalendar || opts.inImageEditor) return false;", "if (opts.inImageEditor) return false;", "viewport-zoom-lock"],
+  ["viewportZoomLock", "if (opts.inCalendar || opts.inImageEditor) return false;", "if (opts.inCalendar) return false;", "viewport-zoom-lock"],
+  ["viewportZoomLock", 'if (typeof opts.touchesLength === "number" && opts.touchesLength > 1) return true;', 'if (typeof opts.touchesLength === "number" && opts.touchesLength >= 1) return true;', "viewport-zoom-lock"],
+  ["viewportZoomLock", 'if (typeof opts.scale === "number" && Number.isFinite(opts.scale) && opts.scale !== 1) return true;', "if (false) return true;", "viewport-zoom-lock"],
+  ["viewportZoomLock", "if (opts.inImageEditor) return false;", "if (false) return false;", "viewport-zoom-lock"],
+  ["mockupIndex", "maximum-scale=1,user-scalable=no,", "", "viewport-zoom-lock"],
   ["projectChoice", 'if (key === "theme") return "theme";', 'if (false) return "theme";', "choice-icons"],
   ["projectChoice", 'if (key === "handedness") return "handedness";', 'if (false) return "handedness";', "choice-icons"],
   ["projectChoice", 'if (key === "sky") return "sky";', 'if (false) return "sky";', "choice-icons"],
@@ -1259,6 +1267,7 @@ function createWorkspace() {
     files.gyroParallax,
     files.shakeGesture,
     files.scheduleCalendarJs,
+    files.viewportZoomLock,
     files.loadingCss,
     files.loadingJs,
     files.boardLoadingCss,
@@ -1280,6 +1289,7 @@ function createWorkspace() {
   for (const external of [
     files.graph,
     files.siteHtml,
+    files.mockupIndex,
     files.mockupApp,
     files.mockupSettings,
     files.mockupAppCss,
