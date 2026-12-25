@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { PNG } from "pngjs";
 import { login, loginByAPI } from "./task-client";
 import { capture } from "./workflow";
 
@@ -253,3 +254,113 @@ test("プロジェクト追加・編集モーダルは「詳細」と担当AI共
     await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-mobile-light-390.png` });
   }
 });
+
+test("アイコン設定済みプロジェクトの編集モーダルで「アイコンを選ぶ」枠右端の×ボタンから削除でき、謎のボックスが出ない", async ({
+  page,
+  baseURL,
+}) => {
+  await loginByAPI(page.request, "project-edit-icon-box@example.test");
+  const origin = new URL(baseURL!).origin;
+  const png = new PNG({ width: 64, height: 64 });
+  for (let i = 0; i < png.data.length; i += 4) png.data.set([32, 91, 218, 255], i);
+  const iconDataUrl = "data:image/png;base64," + PNG.sync.write(png).toString("base64");
+  const created = await page.request.post("/api/tasks/projects", {
+    headers: { origin },
+    data: {
+      name: "アイコン付き案件",
+      color: "#205bda",
+      defaults: { icon: iconDataUrl, agentId: null, instructions: "デザイン確認用" },
+    },
+  });
+  expect(created.ok()).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app#projects");
+  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
+  const edit = page.getByRole("dialog", { name: "プロジェクトを編集" });
+  await expect(edit).toBeVisible();
+
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-icon-mobile-light-390.png` });
+  }
+
+  const clearBtn = edit.getByRole("button", { name: "アイコンを削除" });
+  await expect(clearBtn).toBeVisible();
+  await expect(edit.locator('input[type="checkbox"][name="removeIcon"]')).toHaveCount(0);
+
+  const layout = await edit.evaluate(() => {
+    const upload = document.querySelector("#edit-setting .project-upload");
+    const pick = document.querySelector("#edit-setting .project-upload-pick");
+    const clear = document.querySelector("#edit-setting .project-icon-clear");
+    if (!upload || !pick || !clear) return null;
+    const uploadRect = upload.getBoundingClientRect();
+    const pickRect = pick.getBoundingClientRect();
+    const clearRect = clear.getBoundingClientRect();
+    return {
+      uploadRect: {
+        left: uploadRect.left,
+        right: uploadRect.right,
+        top: uploadRect.top,
+        bottom: uploadRect.bottom,
+      },
+      pickRight: pickRect.right,
+      clearRect: {
+        left: clearRect.left,
+        right: clearRect.right,
+        top: clearRect.top,
+        bottom: clearRect.bottom,
+        width: clearRect.width,
+        height: clearRect.height,
+      },
+    };
+  });
+  expect(layout).not.toBeNull();
+  // ×ボタンは 44x44px 以上で、「アイコンを選ぶ」枠の右端に収まり、選択領域と重ならないこと
+  expect(layout!.clearRect.width).toBeGreaterThanOrEqual(44);
+  expect(layout!.clearRect.height).toBeGreaterThanOrEqual(44);
+  expect(layout!.clearRect.left).toBeGreaterThanOrEqual(layout!.pickRight - 1);
+  expect(layout!.clearRect.right).toBeLessThanOrEqual(layout!.uploadRect.right + 1);
+  expect(layout!.clearRect.top).toBeGreaterThanOrEqual(layout!.uploadRect.top - 1);
+  expect(layout!.clearRect.bottom).toBeLessThanOrEqual(layout!.uploadRect.bottom + 1);
+
+  // ダークモードでも同様に崩れないことを確認
+  await edit.getByRole("button", { name: "閉じる" }).click();
+  await page.evaluate(() => {
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "dark", sky: "off" }));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
+  await expect(edit).toBeVisible();
+  await expect(clearBtn).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-icon-mobile-dark-390.png` });
+  }
+  await edit.getByRole("button", { name: "閉じる" }).click();
+
+  // PC 表示 (1280x820) でも崩れないことを確認し、×ボタン削除→プレビュー切替→保存を検証
+  await page.evaluate(() => {
+    localStorage.setItem("taka.display.v1", JSON.stringify({ theme: "light", sky: "off" }));
+  });
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.reload();
+  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
+  await expect(edit).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/project-edit-icon-desktop-1280.png` });
+  }
+
+  await expect(edit.locator(".project-upload .s-tile img")).toHaveCount(1);
+  await clearBtn.click();
+  await expect(edit.locator(".project-upload .s-tile img")).toHaveCount(0);
+  await expect(clearBtn).toBeHidden();
+
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(edit).toBeHidden();
+
+  await page.reload();
+  await page.getByRole("button", { name: /アイコン付き案件/ }).click();
+  await expect(edit).toBeVisible();
+  await expect(edit.locator(".project-upload .s-tile img")).toHaveCount(0);
+  await expect(clearBtn).toBeHidden();
+});
+

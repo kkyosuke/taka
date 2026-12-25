@@ -1090,12 +1090,15 @@ const preferences = (() => {
     const defaults = project?.defaults;
     const projectAgents = project ? (liveBoard.availableAgents?.(project.id) ?? agents) : agents;
     const extra = isTag ? projectColors(project?.color) + (live ? `
-      <label class="project-upload">
-        <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
-        <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
-        <input name="icon" type="file" accept="image/png,image/jpeg,image/webp">
-      </label>
-      ${defaults?.icon ? '<label><input type="checkbox" name="removeIcon">アイコンを削除</label>' : ""}
+      <div class="project-upload">
+        <label class="project-upload-pick">
+          <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>
+          <span>アイコンを選ぶ<small>PNG・JPEG・WebP / 8MBまで</small></span>
+          <input name="icon" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <input type="hidden" name="removeIcon" value="">
+        <button type="button" class="project-icon-clear" aria-label="アイコンを削除" title="アイコンを削除"${defaults?.icon ? "" : " hidden"}>${glyph("close")}</button>
+      </div>
       <label>既定の担当 AI<select name="defaultAgent"><option value="">指定なし</option>
       ${projectAgents.map(a => `<option value="${escape(a.id)}" ${a.id===defaults?.agentId ? "selected" : ""}>${escape(a.name)}</option>`).join("")}</select></label>
       <label>詳細<textarea name="instructions" maxlength="1200" rows="3">${escape(defaults?.instructions || "")}</textarea></label>
@@ -1133,7 +1136,7 @@ const preferences = (() => {
             return;
           }
           const body = { name, color: data.get("color") || data.get("customColor") };
-          let icon = data.has("removeIcon") ? null : defaults?.icon ?? null;
+          let icon = data.get("removeIcon") === "1" ? null : defaults?.icon ?? null;
           const file = data.get("icon");
           if (file?.size) {
             if (file.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(file.type))
@@ -1204,11 +1207,21 @@ const preferences = (() => {
       const file = editor.querySelector("[name=icon]");
       if (file) {
         const tile = editor.querySelector(".project-upload .s-tile");
-        const initial = tile.innerHTML;
+        const removeIcon = editor.querySelector('input[name="removeIcon"]');
+        const clearBtn = editor.querySelector(".project-icon-clear");
+        const fallbackTile = glyph("tag");
+        if (clearBtn) {
+          clearBtn.onclick = () => {
+            file.value = "";
+            if (removeIcon) removeIcon.value = "1";
+            tile.innerHTML = fallbackTile;
+            clearBtn.hidden = true;
+          };
+        }
         file.onchange = () => {
           const image = file.files[0];
-          tile.innerHTML = initial;
           if (!image || image.size > 8000000 || !["image/png","image/jpeg","image/webp"].includes(image.type)) return;
+          if (removeIcon) removeIcon.value = "";
           const reader = new FileReader();
           reader.onload = () => {
             if (file.files[0] !== image) return;
@@ -1216,6 +1229,7 @@ const preferences = (() => {
             img.alt = "選択したアイコン";
             img.src = reader.result;
             tile.replaceChildren(img);
+            if (clearBtn) clearBtn.hidden = false;
           };
           reader.readAsDataURL(image);
         };
