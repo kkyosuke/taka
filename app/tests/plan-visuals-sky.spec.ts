@@ -336,13 +336,13 @@ test("タップ反応と完了祝いは Pro・Premium で豪華になり、飛�
   expect(await page.locator("#todo-greeting-replay .hayate-lift").evaluate((el) => el.getAnimations().length)).toBe(0);
 });
 
-test("時間帯と天気に応じた低確率の雲海・オーロラと、飛行機・ほかの鳥が表示され可読性と動き設定を守る", async ({ page }) => {
+test("時間帯と天気に応じた低確率の雲海・オーロラと、鷹テイストの通過モチーフ3種が表示され可読性と動き設定を守る", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { ask, origin } = await setup(page, "sky-rare-visitors");
   await setPlan(page, "premium", origin);
   await seedDisplay(page, { companion: "hayate", theme: "auto", sky: "off" });
 
-  // 1. Morning (06:30): low roll reveals Sea of Clouds + daytime birds & airplane.
+  // 1. Morning (06:30): low roll reveals Sea of Clouds + wing-plane, crested mini-hawks & winged Taka balloon.
   await page.clock.install({ time: new Date(2026, 11, 24, 6, 30) });
   await page.goto("/app?sky-morning#todo");
   const sky = page.locator("#mobile-sky");
@@ -354,12 +354,13 @@ test("時間帯と天気に応じた低確率の雲海・オーロラと、飛�
   await expect(sky.locator(".mobile-sky__aurora")).toBeHidden();
   expect(await sky.locator(".mobile-sky__sea-of-clouds").evaluate((el) => getComputedStyle(el).stroke)).toBe("none");
 
-  // Spawn airplane & birds in morning sea-of-clouds sky and freeze mid-flight for verification.
+  // Spawn all 3 visitors in morning sea-of-clouds sky and freeze mid-flight for verification.
   await page.evaluate(() => {
     const api = (window as unknown as { takaMobileSky: { spawnVisitor: (k: string, d: number) => HTMLElement | null } }).takaMobileSky;
     const plane = api.spawnVisitor("plane", 1);
     const birds = api.spawnVisitor("birds", -1);
-    for (const [node, time] of [[plane, 5200], [birds, 5400]] as const) {
+    const balloon = api.spawnVisitor("balloon", 1);
+    for (const [node, time] of [[plane, 3600], [birds, 4400], [balloon, 12800]] as const) {
       if (!node) continue;
       for (const anim of node.getAnimations()) {
         anim.pause();
@@ -369,26 +370,68 @@ test("時間帯と天気に応じた低確率の雲海・オーロラと、飛�
   });
   await expect(sky.locator(".sky-visitor--plane")).toBeVisible();
   await expect(sky.locator(".sky-visitor--birds")).toBeVisible();
+  await expect(sky.locator(".sky-visitor--balloon")).toBeVisible();
   expect(await sky.locator(".sky-visitor--plane").evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+  expect(await sky.locator(".sky-visitor--balloon").evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
   expect((await sky.locator(".sky-visitor--plane svg").boundingBox())!.width).toBeGreaterThanOrEqual(100);
-  expect((await sky.locator(".sky-visitor--birds svg").boundingBox())!.width).toBeGreaterThanOrEqual(60);
-  await evidenceShot(page, "sky-sea-of-clouds-visitors-390");
+  expect((await sky.locator(".sky-visitor--birds svg").boundingBox())!.width).toBeGreaterThanOrEqual(70);
+  expect((await sky.locator(".sky-visitor--balloon svg").boundingBox())!.width).toBeGreaterThanOrEqual(40);
+  // Daytime hides night-only beacons and lantern glow.
+  await expect(sky.locator(".sky-visitor--plane .sky-plane-beacon")).toBeHidden();
+  await expect(sky.locator(".sky-visitor--balloon .sky-balloon-glow")).toBeHidden();
+  await expect(sky.locator(".sky-visitor--balloon .sky-balloon-beacon")).toBeHidden();
+  await evidenceShot(page, "sky-taka-morning-visitors-390");
 
   // High roll clears Sea of Clouds.
   await page.evaluate(() => (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.5));
   await expect(sky).not.toHaveAttribute("data-rare-sky");
 
-  // 2. Daytime (12:00): even roll 0 produces neither Sea of Clouds nor Aurora.
+  // 2. Daytime (12:00): even roll 0 produces neither Sea of Clouds nor Aurora; Taka daytime palette applies; unknown visitor kind is rejected.
   await page.clock.setFixedTime(new Date(2026, 11, 24, 12, 0));
-  await page.evaluate(() => {
-    const api = (window as unknown as { takaMobileSky: { updateLight: () => void; refreshPhenomena: (r?: number) => unknown } }).takaMobileSky;
+  const unknownSpawned = await page.evaluate(() => {
+    const api = (window as unknown as {
+      takaMobileSky: {
+        clearVisitors: () => void;
+        updateLight: () => void;
+        refreshPhenomena: (r?: number) => unknown;
+        spawnVisitor: (k: string, d: number) => HTMLElement | null;
+      };
+    }).takaMobileSky;
+    api.clearVisitors();
     api.updateLight();
     api.refreshPhenomena(0);
+    const bad = api.spawnVisitor("ufo", 1) !== null;
+    const plane = api.spawnVisitor("plane", 1);
+    const birds = api.spawnVisitor("birds", -1);
+    const balloon = api.spawnVisitor("balloon", 1);
+    for (const [node, time] of [[plane, 3800], [birds, 4600], [balloon, 12500]] as const) {
+      if (!node) continue;
+      for (const anim of node.getAnimations()) {
+        anim.pause();
+        anim.currentTime = time;
+      }
+    }
+    return bad;
   });
+  expect(unknownSpawned).toBe(false);
   await expect(sky).toHaveAttribute("data-light", "day");
   await expect(sky).not.toHaveAttribute("data-rare-sky");
+  expect(await sky.locator(".mobile-sky__visitors").evaluate((el) => getComputedStyle(el).getPropertyValue("--sky-plane-line").trim())).toBe("#1850b8");
+  await expect(sky.locator(".sky-visitor--plane")).toBeVisible();
+  await expect(sky.locator(".sky-visitor--birds")).toBeVisible();
+  await expect(sky.locator(".sky-visitor--balloon")).toBeVisible();
+  await evidenceShot(page, "sky-taka-day-visitors-390");
 
-  // 3. Night (22:00) empty Todo: low roll reveals Aurora + night airplane with blinking beacon.
+  // 2b. Evening (17:30): dusk palette applies to visitors.
+  await page.clock.setFixedTime(new Date(2026, 11, 24, 17, 30));
+  await page.evaluate(() => {
+    (window as unknown as { takaMobileSky: { updateLight: () => void } }).takaMobileSky.updateLight();
+  });
+  await expect(sky).toHaveAttribute("data-light", "evening");
+  expect(await sky.locator(".mobile-sky__visitors").evaluate((el) => getComputedStyle(el).getPropertyValue("--sky-plane-line").trim())).toBe("#5d437d");
+  await evidenceShot(page, "sky-taka-evening-visitors-390");
+
+  // 3. Night (22:00) empty Todo: low roll reveals Aurora + night wing-plane & glowing Taka balloon with blinking beacons.
   await page.clock.setFixedTime(new Date(2026, 11, 24, 22, 0));
   await page.evaluate(() => {
     const api = (window as unknown as {
@@ -403,10 +446,12 @@ test("時間帯と天気に応じた低確率の雲海・オーロラと、飛�
     api.updateLight();
     api.refreshPhenomena(0.05);
     const plane = api.spawnVisitor("plane", 1);
-    if (plane) {
-      for (const anim of plane.getAnimations()) {
+    const balloon = api.spawnVisitor("balloon", -1);
+    for (const [node, time] of [[plane, 4200], [balloon, 7600]] as const) {
+      if (!node) continue;
+      for (const anim of node.getAnimations()) {
         anim.pause();
-        anim.currentTime = 5600;
+        anim.currentTime = time;
       }
     }
   });
@@ -415,32 +460,85 @@ test("時間帯と天気に応じた低確率の雲海・オーロラと、飛�
   await expect(sky.locator(".mobile-sky__aurora")).toBeVisible();
   expect(await sky.locator(".mobile-sky__aurora").evaluate((el) => getComputedStyle(el).stroke)).toBe("none");
   await expect(sky.locator(".sky-visitor--plane .sky-plane-beacon")).toBeVisible();
-  await evidenceShot(page, "sky-aurora-night-390");
+  await expect(sky.locator(".sky-visitor--balloon .sky-balloon-glow")).toBeVisible();
+  await expect(sky.locator(".sky-visitor--balloon .sky-balloon-beacon")).toBeVisible();
+  await evidenceShot(page, "sky-taka-night-visitors-390");
 
-  // 4. Night Todo card over Aurora sky keeps text contrast readable.
+  // 4. Night Todo card over Aurora sky + active visitors keeps text contrast readable and pauses visitor animations when a dialog opens.
   await ask("オーロラの夜の確認事項");
   await page.goto("/app?sky-night-card#todo");
   await expect(sky).toHaveAttribute("data-light", "night");
-  await page.evaluate(() => (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.05));
+  await page.evaluate(() => {
+    const api = (window as unknown as {
+      takaMobileSky: {
+        refreshPhenomena: (r?: number) => unknown;
+        spawnVisitor: (k: string, d: number) => HTMLElement | null;
+      };
+    }).takaMobileSky;
+    api.refreshPhenomena(0.05);
+    const plane = api.spawnVisitor("plane", 1);
+    const balloon = api.spawnVisitor("balloon", -1);
+    for (const [node, time] of [[plane, 4200], [balloon, 8200]] as const) {
+      if (!node) continue;
+      for (const anim of node.getAnimations()) {
+        anim.pause();
+        anim.currentTime = time;
+      }
+    }
+  });
   await expect(sky).toHaveAttribute("data-rare-sky", "aurora");
   await readable(page.locator("#cards .deck .card h1"));
+  await evidenceShot(page, "sky-taka-night-card-390");
 
-  // Reduced motion: clears moving visitors and refuses to spawn new ones, while static aurora remains.
+  // Opening a modal dialog pauses infinite CSS visitor animations and resumes them on close.
+  await page.locator("#profile").click();
+  await page.locator("#settings-menu [data-ask-companion]").click();
+  const dialog = page.locator("dialog.hayate-ask[open]");
+  await expect(dialog).toBeVisible();
+  expect(await sky.locator(".sky-plane-prop").evaluate((el) => getComputedStyle(el).animationPlayState)).toBe("paused");
+  expect(await sky.locator(".sky-balloon-sway").evaluate((el) => getComputedStyle(el).animationPlayState)).toBe("paused");
+  await dialog.locator('header button[aria-label="閉じる"]').click();
+  await expect(dialog).toHaveCount(0);
+  expect(await sky.locator(".sky-plane-prop").evaluate((el) => getComputedStyle(el).animationPlayState)).toBe("running");
+  expect(await sky.locator(".sky-balloon-sway").evaluate((el) => getComputedStyle(el).animationPlayState)).toBe("running");
+
+  // Reduced motion: clears moving visitors and refuses to spawn plane/birds/balloon, while static aurora remains.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(sky.locator(".sky-visitor")).toHaveCount(0);
-  const spawned = await page.evaluate(() =>
-    (window as unknown as { takaMobileSky: { spawnVisitor: (k: string, d: number) => HTMLElement | null } }).takaMobileSky.spawnVisitor("plane", 1) !== null,
-  );
-  expect(spawned).toBe(false);
+  const spawnedUnderReduced = await page.evaluate(() => {
+    const api = (window as unknown as { takaMobileSky: { spawnVisitor: (k: string, d: number) => HTMLElement | null } }).takaMobileSky;
+    return [api.spawnVisitor("plane", 1), api.spawnVisitor("birds", -1), api.spawnVisitor("balloon", 1)].some(Boolean);
+  });
+  expect(spawnedUnderReduced).toBe(false);
   await expect(sky.locator(".mobile-sky__aurora")).toBeVisible();
   await expect(sky.locator(".mobile-sky__aurora-band-a").first()).toHaveCSS("animation-name", "none");
   await expect(sky.locator(".mobile-sky__aurora-band-a").nth(1)).toHaveCSS("animation-name", "none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 
-  // Weather=snow clears Aurora cleanly.
+  // Weather=snow clears Aurora and active visitors cleanly.
   await page.evaluate(() => {
+    const api = (window as unknown as {
+      takaMobileSky: {
+        refreshPhenomena: (r?: number) => unknown;
+        spawnVisitor: (k: string, d: number) => HTMLElement | null;
+      };
+    }).takaMobileSky;
+    api.spawnVisitor("balloon", 1);
     const el = document.querySelector("#mobile-sky") as HTMLElement;
     el.dataset.weather = "snow";
-    (window as unknown as { takaMobileSky: { refreshPhenomena: (r?: number) => unknown } }).takaMobileSky.refreshPhenomena(0.01);
+    api.refreshPhenomena(0.01);
   });
   await expect(sky).not.toHaveAttribute("data-rare-sky");
+  await expect(sky.locator(".sky-visitor")).toHaveCount(0);
+
+  // Desktop viewport (>800px) clears visitors and hides #mobile-sky cleanly.
+  await page.evaluate(() => {
+    const el = document.querySelector("#mobile-sky") as HTMLElement;
+    el.dataset.weather = "off";
+    (window as unknown as { takaMobileSky: { spawnVisitor: (k: string, d: number) => HTMLElement | null } }).takaMobileSky.spawnVisitor("plane", 1);
+  });
+  await expect(sky.locator(".sky-visitor")).toHaveCount(1);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(sky).toBeHidden();
+  await expect(sky.locator(".sky-visitor")).toHaveCount(0);
 });

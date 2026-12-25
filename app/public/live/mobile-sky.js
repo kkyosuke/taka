@@ -44,31 +44,66 @@
     return rare;
   }
 
+  const visitorConfigs = {
+    plane: { width: 118, yBase: 0.08, ySpan: 0.055, driftMin: -12, driftSpan: 16, duration: 15500, opacity: 0.92 },
+    birds: { width: 96, yBase: 0.09, ySpan: 0.06, driftMin: -10, driftSpan: 16, duration: 13500, opacity: 0.88 },
+    balloon: { width: 48, yBase: 0.085, ySpan: 0.05, driftMin: -10, driftSpan: 14, duration: 22500, opacity: 0.92 },
+  };
+
   function visitorMarkup(kind) {
     if (kind === "plane") {
-      const gradId = `sky-contrail-${++visitorSeq}`;
-      return `<svg viewBox="0 0 118 24" aria-hidden="true" focusable="false">
-        <defs>
-          <linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="currentColor" stop-opacity="0"/>
-            <stop offset="100%" stop-color="currentColor" stop-opacity=".58"/>
-          </linearGradient>
-        </defs>
-        <path d="M2 12.5 H86" stroke="url(#${gradId})" stroke-width="2.2" stroke-linecap="round"/>
-        <path d="M26 15 H84" stroke="url(#${gradId})" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>
-        <path d="M86 12.5 L112 12.5 L106 10.6 L97 10.6 L91 4.5 L88.2 4.5 L92 10.8 L86 11 L82 8.2 L80.2 8.2 L82.6 12.5 L80.2 16.4 L82 16.4 L86 14 L92 14.2 L88.2 20 L91 20 L97 14.4 L106 14.4 Z" fill="currentColor"/>
-        <circle class="sky-plane-beacon" cx="99" cy="12.5" r="1.8" fill="#fb7185"/>
+      return `<svg viewBox="0 0 132 44" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="var(--sky-plane-trail)" stroke-linecap="round">
+          <circle class="sky-plane-ring sky-plane-ring--far" cx="14" cy="23" r="3" stroke-width="1.5" opacity=".4"/>
+          <circle class="sky-plane-ring" cx="29" cy="22" r="4" stroke-width="1.7" opacity=".58"/>
+          <path d="M40 19 H54 M44 25 H58" stroke-width="1.8" opacity=".65"/>
+        </g>
+        <g class="sky-plane-bob">
+          <path d="M72 20 L65 8 Q74 8 81 15 L84 19 Z" fill="#ffca07" stroke="var(--sky-plane-line)" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M70 22 C74 14 96 12 112 16 C119 18 121 24 116 28 C108 32 82 31 70 26 Z" fill="var(--sky-plane-body)" stroke="var(--sky-plane-line)" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M96 15.8 C103 15.5 110 17.5 112.5 20.8 C108 22 100 22 94.5 20.5 C93.5 18.5 94 16.2 96 15.8 Z" fill="var(--sky-plane-visor)"/>
+          <path d="M99 18.2 Q103 16.5 106 18.5" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M88 22 C83 28 79 34 83 35 C90 34 98 29 101 23 Z" fill="#ffca07" stroke="var(--sky-plane-line)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M89 21.5 L103 22 L96 29 L86 27 Z" fill="var(--sky-plane-body)" stroke="var(--sky-plane-line)" stroke-width="1.8" stroke-linejoin="round"/>
+          <circle cx="118.5" cy="22.5" r="3" fill="#ffca07" stroke="var(--sky-plane-line)" stroke-width="1.8"/>
+          <ellipse class="sky-plane-prop" cx="122.8" cy="22.5" rx="1.4" ry="7.2" fill="#ffffff" stroke="var(--sky-plane-line)" stroke-width="1"/>
+          <circle class="sky-plane-beacon" cx="105" cy="18.2" r="2.2" fill="#fde047"/>
+        </g>
       </svg>`;
     }
-    return `<svg viewBox="0 0 72 36" aria-hidden="true" focusable="false">
-      <g class="sky-bird-wings" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M40 12 Q45 6 50 11 Q55 6 60 12"/>
-        <path d="M18 19 Q22.5 14 27 18.5 Q31.5 14 36 19"/>
+    if (kind === "balloon") {
+      const glowId = `sky-balloon-glow-${++visitorSeq}`;
+      return `<svg viewBox="0 0 58 66" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="${glowId}" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fde047" stop-opacity=".8"/>
+            <stop offset="100%" stop-color="#fde047" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <g class="sky-balloon-sway">
+          <circle class="sky-balloon-glow" cx="29" cy="27" r="24" fill="url(#${glowId})"/>
+          <path d="M12 24 L4 20 L10 30 Z M46 24 L54 20 L48 30 Z" fill="#ffca07" stroke="var(--sky-balloon-line)" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M29 7 C16 7 10 16 11.5 26 C13 35 20 41 24 44 H34 C38 41 45 35 46.5 26 C48 16 42 7 29 7 Z" fill="var(--sky-balloon-body)" stroke="var(--sky-balloon-line)" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M18 22 L29 29 L40 22 L38 27 L29 33 L20 27 Z" fill="#ffca07"/>
+          <path d="M29 12 Q30.5 16 34.5 17.5 Q30.5 19 29 23 Q27.5 19 23.5 17.5 Q27.5 16 29 12 Z" fill="var(--sky-balloon-star)"/>
+          <path d="M25 44 L25.5 51 M33 44 L32.5 51" stroke="var(--sky-balloon-line)" stroke-width="1.6"/>
+          <rect x="23" y="51" width="12" height="8" rx="3" fill="#ffca07" stroke="var(--sky-balloon-line)" stroke-width="2"/>
+          <circle class="sky-balloon-beacon" cx="29" cy="55" r="2" fill="#ffffff"/>
+        </g>
+      </svg>`;
+    }
+    const miniHawk = (x, y, scale, wingMod, opacity) => `<g transform="translate(${x} ${y}) scale(${scale})" opacity="${opacity}">
+      <g class="sky-bird-bob">
+        <path class="sky-bird-wings${wingMod}" d="M12 14 C8 6 2 3 -4 6 C1 9 4 12 7 15 Z" fill="var(--sky-bird-fill)" stroke="var(--sky-bird-line)" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M0 15.5 L-7 14 L-4.5 16.8 L-7 19 L1 17.5 C6 19.2 14 18.5 19 15.8 C20.5 15 20.5 13.4 18.5 12.8 C14.5 11.8 6 12.6 0 15.5 Z" fill="var(--sky-bird-fill)" stroke="var(--sky-bird-line)" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M15 12.4 L10.5 9.5 L16.8 11.4 Z" fill="#ffca07"/>
+        <path class="sky-bird-wings${wingMod}" d="M12.5 15.2 C8 8.5 1.5 6.5 -5 10 C0 12 4.5 15 8.5 17.2 Z" fill="var(--sky-bird-fill)" stroke="var(--sky-bird-line)" stroke-width="1.7" stroke-linejoin="round"/>
       </g>
-      <g class="sky-bird-wings sky-bird-wings--offset" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M28 28 Q32 23.5 36 27.5 Q40 23.5 44 28"/>
-        <path d="M4 11 Q7.5 7 11 10.5 Q14.5 7 18 11" opacity=".82"/>
-      </g>
+    </g>`;
+    return `<svg viewBox="0 0 108 50" aria-hidden="true" focusable="false">
+      ${miniHawk(66, 9, 1.08, "", 0.92)}
+      ${miniHawk(34, 23, 0.88, " sky-bird-wings--offset", 0.84)}
+      ${miniHawk(12, 13, 0.7, " sky-bird-wings--far", 0.7)}
     </svg>`;
   }
 
@@ -78,23 +113,27 @@
     if (activeVisitors.size >= 2 && !forcedKind) return null;
     const light = sky.dataset.light;
     const weather = sky.dataset.weather || "off";
-    const kind = forcedKind === "plane" || forcedKind === "birds"
-      ? forcedKind
-      : phenomena.selectSkyVisitor(light, weather, Math.random());
+    const isKnown = (value) =>
+      typeof phenomena.isSkyVisitor === "function"
+        ? phenomena.isSkyVisitor(value)
+        : value === "plane" || value === "birds" || value === "balloon";
+    const kind = forcedKind == null
+      ? phenomena.selectSkyVisitor(light, weather, Math.random())
+      : isKnown(forcedKind) ? forcedKind : null;
     if (!kind) return null;
+
+    const config = visitorConfigs[kind];
+    if (!config) return null;
 
     const direction = forcedDirection === -1 || forcedDirection === 1
       ? forcedDirection
       : (Math.random() < 0.5 ? 1 : -1);
     const width = Math.max(window.innerWidth || 390, 320);
     const height = Math.max(window.innerHeight || 740, 560);
-    const isPlane = kind === "plane";
-    const nodeWidth = isPlane ? 118 : 72;
-    const startX = direction === 1 ? -nodeWidth - 16 : width + 16;
-    const endX = direction === 1 ? width + 24 : -nodeWidth - 24;
-    const startY = Math.round(height * (isPlane ? 0.09 + Math.random() * 0.07 : 0.11 + Math.random() * 0.08));
-    const endY = startY + Math.round((isPlane ? -16 : -10) + Math.random() * 20);
-    const duration = isPlane ? 16500 : 13500;
+    const startX = direction === 1 ? -config.width - 16 : width + 16;
+    const endX = direction === 1 ? width + 24 : -config.width - 24;
+    const startY = Math.round(height * (config.yBase + Math.random() * config.ySpan));
+    const endY = startY + Math.round(config.driftMin + Math.random() * config.driftSpan);
 
     const node = document.createElement("div");
     node.className = `sky-visitor sky-visitor--${kind}`;
@@ -106,10 +145,10 @@
 
     const animation = node.animate([
       { transform: `translate3d(${startX}px, ${startY}px, 0)`, opacity: 0 },
-      { transform: `translate3d(${Math.round(startX + (endX - startX) * 0.1)}px, ${Math.round(startY + (endY - startY) * 0.1)}px, 0)`, opacity: isPlane ? 0.9 : 0.78, offset: 0.1 },
-      { transform: `translate3d(${Math.round(startX + (endX - startX) * 0.9)}px, ${Math.round(startY + (endY - startY) * 0.9)}px, 0)`, opacity: isPlane ? 0.9 : 0.78, offset: 0.9 },
+      { transform: `translate3d(${Math.round(startX + (endX - startX) * 0.1)}px, ${Math.round(startY + (endY - startY) * 0.1)}px, 0)`, opacity: config.opacity, offset: 0.1 },
+      { transform: `translate3d(${Math.round(startX + (endX - startX) * 0.9)}px, ${Math.round(startY + (endY - startY) * 0.9)}px, 0)`, opacity: config.opacity, offset: 0.9 },
       { transform: `translate3d(${endX}px, ${endY}px, 0)`, opacity: 0 },
-    ], { duration, easing: "linear", fill: "both" });
+    ], { duration: config.duration, easing: "linear", fill: "both" });
     animation.id = `sky-visitor-${kind}`;
 
     const entry = { node, animation };
