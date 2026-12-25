@@ -79,8 +79,8 @@ test("利用規約第3版・プライバシーポリシー第6版・特定商取
   await page.goto("/tokushoho");
   await expect(page.getByRole("heading", { level: 1, name: "特定商取引法に基づく表記" })).toBeVisible();
   await expect(page.getByText("TAKA運営者")).toBeVisible();
-  await expect(page.getByText("Proプラン：¥300／月（税込）")).toBeVisible();
-  await expect(page.getByText("Premiumプラン：¥500／月（税込）")).toBeVisible();
+  await expect(page.getByText("Proプラン：¥300／月（税込）（リリース記念特典 50% OFF／通常 ¥600／月）")).toBeVisible();
+  await expect(page.getByText("Premiumプラン：¥500／月（税込）（リリース記念特典 50% OFF／通常 ¥1,000／月）")).toBeVisible();
   await expect(page.getByRole("link", { name: "kyosuke.dev のお問い合わせフォームを開く" })).toHaveAttribute(
     "href",
     "https://kyosuke.dev/about?service=taka#contact",

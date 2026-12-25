@@ -266,7 +266,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
         amountDue: 300,
         amountPaid: 300,
         total: 300,
-        subtotal: 300,
+        subtotal: 600,
+        discountAmount: 300,
         tax: 27,
         createdAt: "2026-12-24T00:00:00.000Z",
         periodStart: "2026-12-24T00:00:00.000Z",
@@ -275,8 +276,8 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
         invoicePdf: "https://pay.stripe.com/invoice/acct_demo/in_demo_1/pdf",
         lines: [
           {
-            description: "1 × TAKA Pro（月額）",
-            amount: 300,
+            description: "1 × TAKA Pro（月額・通常価格）",
+            amount: 600,
             currency: "jpy",
             periodStart: "2026-12-24T00:00:00.000Z",
             periodEnd: "2027-01-24T00:00:00.000Z",
@@ -436,9 +437,14 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
 
   const dialog = content.getByRole("dialog", { name: "プランを選択" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("¥600／月")).toBeVisible();
   await expect(dialog.getByText("¥300／月")).toBeVisible();
+  await expect(dialog.getByText("¥1,000／月")).toBeVisible();
   await expect(dialog.getByText("¥500／月")).toBeVisible();
+  await expect(dialog.getByText("50% OFF", { exact: true })).toHaveCount(2);
   await expect(dialog.getByText(/表示価格はすべて税込です/)).toBeVisible();
+  await expect(dialog.getByText(/リリース記念特典（50% OFF）が自動適用/)).toBeVisible();
+  await capture(page, "stripe-plan-chooser-1280");
   await expect(
     dialog.getByRole("link", { name: "特定商取引法に基づく表記" }),
   ).toHaveAttribute("href", "/tokushoho");
@@ -489,7 +495,9 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     content.getByRole("heading", { level: 1, name: "プラン・お支払い" }),
   ).toBeVisible();
   await expect(content.getByText("現在のプラン：Pro", { exact: true })).toBeVisible();
-  await expect(content.getByText("¥300／月（税込）")).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("通常 ¥600／月")).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("50% OFF", { exact: true })).toBeVisible();
+  await expect(content.locator(".plan-price").getByText("¥300／月（税込）")).toBeVisible();
   await expect(content.getByText("次回更新日：2027年1月24日", { exact: true })).toBeVisible();
   await expect(content.getByRole("button", { name: "最新の状態に同期" })).toBeVisible();
   // #plan stays uncluttered: usage metrics live in #usage, linked via shortcut.
@@ -503,12 +511,14 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
   await expect(content.getByText("支払い済み")).toBeVisible();
   await capture(page, "stripe-plan-billing-1280");
 
-  // 2. In-app invoice detail dialog shows line items, tax, total, and Stripe PDF/receipt links.
+  // 2. In-app invoice detail dialog shows line items, discount, tax, total, and Stripe PDF/receipt links.
   await content.getByRole("button", { name: /請求書を見る/ }).click();
   const invoiceDialog = content.getByRole("dialog", { name: "請求書詳細" });
   await expect(invoiceDialog).toBeVisible();
   await expect(invoiceDialog.getByText("TAKA-2026-0001")).toBeVisible();
-  await expect(invoiceDialog.getByText("1 × TAKA Pro（月額）")).toBeVisible();
+  await expect(invoiceDialog.getByText("1 × TAKA Pro（月額・通常価格）")).toBeVisible();
+  await expect(invoiceDialog.getByText("割引")).toBeVisible();
+  await expect(invoiceDialog.getByText("-￥300")).toBeVisible();
   await expect(invoiceDialog.getByText("消費税")).toBeVisible();
   await expect(
     invoiceDialog.getByRole("link", { name: "PDF をダウンロード" }),
@@ -531,6 +541,7 @@ test("Stripe 課金モードの2画面分離・画面内プラン変更・解約
     "「Premium」プランに変更しました。",
   );
   await expect(content.getByText("現在のプラン：Premium", { exact: true })).toBeVisible();
+  await expect(content.getByText("通常 ¥1,000／月")).toBeVisible();
   await expect(content.getByText("¥500／月（税込）")).toBeVisible();
   expect(subscriptionRequests[0]).toEqual({
     action: "change_plan",

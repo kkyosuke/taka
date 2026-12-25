@@ -319,6 +319,35 @@ html:has(.plan-dialog[open]) {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+.board-plan .plan-price-regular {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--soft, var(--muted));
+  text-decoration: line-through;
+}
+.board-plan .plan-discount-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9b1c1c;
+  background: #feeceb;
+  white-space: nowrap;
+}
+.plan-invoice-discount-row {
+  color: #0b6e4f;
+  font-weight: 600;
+}
+@media (max-width: 800px) {
+  body:has(> #mobile-sky[data-light=night]) .board-plan .plan-discount-pill {
+    color: #ffd0cc;
+    background: #5c1f1a;
+  }
+  body:has(> #mobile-sky[data-light=night]) .plan-invoice-discount-row {
+    color: #7ee3be;
+  }
+}
 .plan-invoice-grand-total {
   padding-top: 4px;
   font-size: 15px;

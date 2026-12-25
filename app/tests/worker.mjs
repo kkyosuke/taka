@@ -231,6 +231,15 @@ export default {
           STRIPE_WEBHOOK_SECRET: stripe.webhookSecret,
           STRIPE_PRICE_PRO_MONTHLY: stripe.proPriceId,
           STRIPE_PRICE_PREMIUM_MONTHLY: stripe.premiumPriceId,
+          ...(stripe.legacyProPriceId
+            ? { STRIPE_LEGACY_PRICE_PRO_MONTHLY: stripe.legacyProPriceId }
+            : {}),
+          ...(stripe.legacyPremiumPriceId
+            ? { STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: stripe.legacyPremiumPriceId }
+            : {}),
+          ...(stripe.releaseCouponId
+            ? { STRIPE_RELEASE_COUPON_ID: stripe.releaseCouponId }
+            : {}),
           STRIPE_PORTAL_CONFIGURATION_ID: stripe.portalConfigurationId,
         } : {}),
         TAKA_STAGE: stage,
@@ -1152,8 +1161,11 @@ test("prd の TAKA_RELEASE_VERSION は正規の SemVer だけを /app と /api/r
 test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・画面内解約／変更・請求書取得・Customer Portal が動く", async (t) => {
   const secretKey = ["sk", "test", "w".repeat(24)].join("_");
   const webhookSecret = ["whsec", "test", "w".repeat(24)].join("_");
-  const proPriceId = "price_worker_pro_monthly";
-  const premiumPriceId = "price_worker_premium_monthly";
+  const proPriceId = "price_worker_pro_monthly_regular";
+  const premiumPriceId = "price_worker_premium_monthly_regular";
+  const legacyProPriceId = "price_worker_pro_monthly_legacy";
+  const legacyPremiumPriceId = "price_worker_premium_monthly_legacy";
+  const releaseCouponId = "coupon_worker_release_50";
   const portalConfigurationId = "bpc_worker_test";
   const stripeCalls = [];
   let redirectNextPortal = true;
@@ -1166,6 +1178,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
     cancel_at_period_end: false,
     metadata: { board_id: "" },
     items: { data: [{ id: "si_worker_1", price: { id: proPriceId } }] },
+    discounts: [{ coupon: { id: releaseCouponId } }],
   };
 
   const stripe = {
@@ -1173,6 +1186,9 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
     webhookSecret,
     proPriceId,
     premiumPriceId,
+    legacyProPriceId,
+    legacyPremiumPriceId,
+    releaseCouponId,
     portalConfigurationId,
     handler: async (req) => {
       assert.equal(req.headers.get("authorization"), `Bearer ${secretKey}`);
@@ -1191,6 +1207,7 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
         assert.equal(params.get("mode"), "subscription");
         assert.equal(params.get("customer"), "cus_worker_1");
         assert.equal(params.get("line_items[0][price]"), proPriceId);
+        assert.equal(params.get("discounts[0][coupon]"), releaseCouponId);
         assert.equal(params.get("success_url"), "https://taka.example.org/app?billing=success#plan");
         assert.equal(params.get("cancel_url"), "https://taka.example.org/app?billing=cancel#plan");
         assert.equal(params.get("client_reference_id"), capturedBoardId);
@@ -1250,15 +1267,16 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
               currency: "jpy",
               amount_due: 300,
               amount_paid: 300,
-              subtotal: 300,
+              subtotal: 600,
               total: 300,
+              total_discount_amounts: [{ amount: 300 }],
               hosted_invoice_url: "https://invoice.stripe.com/i/acct_w/in_worker_1",
               invoice_pdf: "https://pay.stripe.com/invoice/acct_w/in_worker_1/pdf",
               lines: {
                 data: [
                   {
-                    description: "1 × TAKA Pro（月額）",
-                    amount: 300,
+                    description: "1 × TAKA Pro（月額・通常価格）",
+                    amount: 600,
                     currency: "jpy",
                     period: { start: 1_797_000_000, end: 1_800_000_000 },
                   },
@@ -1497,6 +1515,9 @@ test("Worker で Stripe Checkout・リダイレクト拒否・Webhook 同期・�
   });
   assert.equal(invoicePayload.invoices.length, 1);
   assert.equal(invoicePayload.invoices[0].number, "TAKA-WORKER-0001");
+  assert.equal(invoicePayload.invoices[0].subtotal, 600);
+  assert.equal(invoicePayload.invoices[0].discountAmount, 300);
+  assert.equal(invoicePayload.invoices[0].total, 300);
 
   const portal = await check("/api/billing/portal", 200, {
     method: "POST",

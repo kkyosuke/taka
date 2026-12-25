@@ -78,6 +78,11 @@ try {
       (stack === "prd" ? "sk_" + "live_" : "sk_" + "test_") + "0".repeat(24);
     const preview = await pulumi("preview", "--stack", stack, "--config-file", config);
     assert.deepEqual(queries.splice(0), ["taka.example.org", "example.org"]);
+    assert.match(preview, /stripe:index:Coupon\s+taka-coupon-release-half-price/);
+    assert.match(preview, /stripe:index:Price\s+taka-price-pro-monthly-regular/);
+    assert.match(preview, /stripe:index:Price\s+taka-price-premium-monthly-regular/);
+    assert.match(preview, /stripe:index:Price\s+taka-price-pro-monthly\b/);
+    assert.match(preview, /stripe:index:Price\s+taka-price-premium-monthly\b/);
     if (stack === "dev") {
       assert.match(preview, /ZeroTrustAccessPolicy\s+dev-public-access-policy/);
       assert.match(preview, /ZeroTrustAccessApplication\s+dev-public-access-app/);

@@ -1,12 +1,12 @@
 // Single source of truth for the Specified Commercial Transactions Act disclosure (/tokushoho).
 // Keep this module free of ORM/SDK dependencies so server, UI, and tests share one definition.
 
-import { formatPlanPriceYen, planList } from "./plans.ts";
+import { formatPlanPriceYen, hasPlanDiscount, planList } from "./plans.ts";
 
 export const TOKUSHOHO_CONTACT_URL =
   "https://kyosuke.dev/about?service=taka#contact";
 
-export const TOKUSHOHO_UPDATED_ON = "2026-12-23";
+export const TOKUSHOHO_UPDATED_ON = "2026-12-25";
 
 export type TokushohoRowId =
   | "seller"
@@ -32,9 +32,11 @@ const planPriceLines: readonly string[] = Object.freeze([
   ...planList.map((plan) =>
     plan.monthlyPriceYen <= 0
       ? `${plan.name}プラン：無料（¥0／月）`
-      : `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）`,
+      : hasPlanDiscount(plan) && plan.discount
+        ? `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）（リリース記念特典 ${plan.discount.shortLabel}／通常 ${formatPlanPriceYen(plan.regularMonthlyPriceYen)}）`
+        : `${plan.name}プラン：${formatPlanPriceYen(plan.monthlyPriceYen)}（税込）`,
   ),
-  "表示価格はすべて消費税込みの月額料金です。各プランの利用上限はログイン後の「プラン」画面に表示します。",
+  "表示価格はすべて消費税込みの月額料金です。リリース記念特典として通常価格から50%OFFの特別割引（継続適用）が Stripe 決済時に自動適用されます。各プランの利用上限はログイン後の「プラン」画面に表示します。",
 ]);
 
 export const tokushohoRows: readonly TokushohoRow[] = Object.freeze([

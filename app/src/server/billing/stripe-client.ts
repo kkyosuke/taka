@@ -20,6 +20,7 @@ export type StripeSubscriptionObject = Readonly<{
   status: StripeSubscriptionStatus;
   itemId: string | null;
   priceId: string | null;
+  couponIds: readonly string[];
   createdSec: number | null;
   currentPeriodEndMs: number | null;
   cancelAtPeriodEnd: boolean;
@@ -186,12 +187,44 @@ export function parseStripeSubscription(
       ? Math.trunc(obj.created)
       : null;
 
+  const couponIds: string[] = [];
+  const collectDiscount = (entry: unknown) => {
+    if (!entry || typeof entry !== "object") return;
+    const disc = entry as Record<string, unknown>;
+    const extractCouponId = (rawCoupon: unknown): string | null => {
+      if (typeof rawCoupon === "string" && rawCoupon) return rawCoupon;
+      if (
+        rawCoupon &&
+        typeof rawCoupon === "object" &&
+        typeof (rawCoupon as Record<string, unknown>).id === "string" &&
+        (rawCoupon as Record<string, unknown>).id
+      ) {
+        return (rawCoupon as Record<string, unknown>).id as string;
+      }
+      return null;
+    };
+    const source =
+      disc.source && typeof disc.source === "object"
+        ? (disc.source as Record<string, unknown>)
+        : null;
+    const couponId =
+      extractCouponId(disc.coupon) ?? extractCouponId(source?.coupon);
+    if (couponId && !couponIds.includes(couponId)) {
+      couponIds.push(couponId);
+    }
+  };
+  if (Array.isArray(obj.discounts)) {
+    for (const entry of obj.discounts) collectDiscount(entry);
+  }
+  collectDiscount(obj.discount);
+
   return {
     id,
     customer,
     status: obj.status,
     itemId,
     priceId,
+    couponIds: Object.freeze(couponIds),
     createdSec,
     currentPeriodEndMs: topPeriodEnd ?? itemPeriodEnd,
     cancelAtPeriodEnd: obj.cancel_at_period_end === true,
@@ -279,6 +312,7 @@ export async function createCheckoutSession(
   input: {
     customerId: string;
     priceId: string;
+    couponId?: string | null;
     successUrl: string;
     cancelUrl: string;
     boardId: string;
@@ -296,6 +330,9 @@ export async function createCheckoutSession(
       customer: input.customerId,
       "line_items[0][price]": input.priceId,
       "line_items[0][quantity]": "1",
+      ...(input.couponId
+        ? { "discounts[0][coupon]": input.couponId }
+        : {}),
       success_url: input.successUrl,
       cancel_url: input.cancelUrl,
       client_reference_id: input.boardId,
@@ -397,6 +434,7 @@ export async function updateStripeSubscription(
     itemId?: string;
     priceId?: string;
     planId?: PaidPlanId;
+    couponId?: string | null;
   },
   fetchImpl: typeof fetch = fetch,
 ): Promise<StripeSubscriptionObject> {
@@ -410,6 +448,9 @@ export async function updateStripeSubscription(
     params.proration_behavior = "create_prorations";
     if (input.planId) {
       params["metadata[plan_id]"] = input.planId;
+    }
+    if (input.couponId) {
+      params["discounts[0][coupon]"] = input.couponId;
     }
   }
   const raw = await stripeRequest<unknown>(
@@ -488,6 +529,22 @@ function parseStripeInvoice(
     typeof obj.currency === "string" && obj.currency ? obj.currency : "jpy";
   const intField = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0;
+  let discountAmount: number | null = null;
+  if (Array.isArray(obj.total_discount_amounts) && obj.total_discount_amounts.length > 0) {
+    let sum = 0;
+    for (const entry of obj.total_discount_amounts) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as Record<string, unknown>).amount === "number" &&
+        Number.isFinite((entry as Record<string, unknown>).amount)
+      ) {
+        const amt = Math.trunc((entry as Record<string, unknown>).amount as number);
+        if (amt > 0) sum += amt;
+      }
+    }
+    if (sum > 0) discountAmount = sum;
+  }
   let tax: number | null = null;
   if (typeof obj.tax === "number" && Number.isFinite(obj.tax)) {
     tax = Math.trunc(obj.tax);
@@ -529,6 +586,7 @@ function parseStripeInvoice(
     amountPaid: intField(obj.amount_paid),
     total: intField(obj.total),
     subtotal: intField(obj.subtotal),
+    discountAmount,
     tax,
     createdAt,
     periodStart,
