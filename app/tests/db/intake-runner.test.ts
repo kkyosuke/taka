@@ -40,7 +40,7 @@ async function fixture() {
   }
   async function completed(who = runner, title = "画面を修正", projectId?: string) {
     const task = await writeTask(db, who, { title, description: "private completed body", projectId: projectId ?? null });
-    await recordEvent(db, who, task.id, "claim", {});
+    await recordEvent(db, who, task.id, "claim", { assignedOnly: false });
     await recordEvent(db, who, task.id, "complete", { version: 1, message: "private result https://secret.invalid/" });
   }
   async function request(title = "モバイル画面を直す", desc = "admin@example.invalid https://private.invalid/ Bearer SECRET") {

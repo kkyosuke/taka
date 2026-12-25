@@ -18,7 +18,7 @@ test("タスク番号はスマホ・PCの一覧、詳細、Todoで同じで一�
   const task = await api("", { title: "番号2" }, 201);
   expect(task.id).toMatch(/^[0-9a-f-]{36}$/);
   expect(task.number).toBeUndefined();
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   await api("/" + task.id + "/questions", { version: 1, message: "番号を確認" });
   await page.reload();
   for (const [width, listing] of [[320, "#list"], [1280, "#board"]] as const) {

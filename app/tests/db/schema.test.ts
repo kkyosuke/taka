@@ -170,7 +170,7 @@ test("D1 の通知設定の移行で既存メール・登録端末を引き継�
   await exec("INSERT INTO agent(id,board_id,name,created_at) VALUES ('a','b','AI',0)");
   const ai = { boardId: "b", agentId: "a" };
   const task = await writeTask(store, ai, { title: "プッシュのみ" });
-  await recordEvent(store, ai, task.id, "claim", {});
+  await recordEvent(store, ai, task.id, "claim", { assignedOnly: false });
   await recordEvent(store, ai, task.id, "complete", { version: 1, message: "完了" });
   assert.equal(await binding.prepare("SELECT count(*) AS n FROM notification_delivery").first("n"), 0);
   const now = Date.now();
@@ -685,7 +685,7 @@ test("日次生成の再試行・予定時刻・停止と再開・同じ回の�
 test("D1 のボードは最新の進捗、詳細はすべての報告を返す", async () => {
   const actor = { boardId: "two", agentId: "c" };
   const { id } = await writeTask(appDb, actor, { title: "レビュー" });
-  await recordEvent(appDb, actor, id, "claim", {});
+  await recordEvent(appDb, actor, id, "claim", { assignedOnly: false });
   await writeTask(appDb, actor, { description: "対象の変更" }, id);
   await recordEvent(appDb, actor, id, "progress", {
     version: 1,
@@ -722,7 +722,7 @@ test("D1 の認証済みボードは同じデータを1往復で取得する", a
   await run("INSERT INTO project(id,board_id,name,color,created_at) VALUES (?,?,?,?,?)",
     "perf-project", owner.boardId, "架空の性能測定プロジェクト", "#214678", now);
   const answered = await writeTask(appDb, worker, { title: "許可の履歴", projectId: "perf-project" });
-  await recordEvent(appDb, worker, answered.id, "claim", {});
+  await recordEvent(appDb, worker, answered.id, "claim", { assignedOnly: false });
   const question = await recordEvent(appDb, worker, answered.id, "questions", {
     version: 1, message: "この架空の作業を進めますか？", questionType: "permission",
   });
@@ -730,7 +730,7 @@ test("D1 の認証済みボードは同じデータを1往復で取得する", a
     questionId: question.latestEventId, version: 2, permissionDecision: "allow", message: "架空の回答",
   });
   const waiting = await writeTask(appDb, worker, { title: "あとで確認する架空の作業" });
-  await recordEvent(appDb, worker, waiting.id, "claim", {});
+  await recordEvent(appDb, worker, waiting.id, "claim", { assignedOnly: false });
   await recordEvent(appDb, worker, waiting.id, "progress", { version: 1, message: "架空の中間報告" });
   const deferred = await recordEvent(appDb, worker, waiting.id, "questions", {
     version: 2, message: "ここまでで問題ないですか？",
@@ -942,7 +942,7 @@ test("D1 schedule sweep isolates failed batches across boards and resumes bounde
 test("D1 の確認済みユーザーの通知を配信し、同じイベントの重複登録を拒否する", async () => {
   const actor = { boardId: "two", agentId: "c" };
   const task = await writeTask(appDb, actor, { title: "メール確認" });
-  await recordEvent(appDb, actor, task.id, "claim", {});
+  await recordEvent(appDb, actor, task.id, "claim", { assignedOnly: false });
   const q = await recordEvent(appDb, actor, task.id, "questions", {
     version: 1,
     message: "対象は？",
@@ -1095,7 +1095,7 @@ test("既存の D1 を最新版に移行して履歴・通知・制約を保ち�
   await assert.rejects(saveRequest(database, human, edit, request.id), {
     status: 409,
   });
-  const claimed = await recordEvent(database, ai, edited.id, "claim", {});
+  const claimed = await recordEvent(database, ai, edited.id, "claim", { assignedOnly: false });
   assert.equal(claimed.title, edit.title);
   assert.equal(claimed.agentId, "agent");
   await assert.rejects(
@@ -1172,7 +1172,7 @@ test("D1 follow-up decisions are immutable and atomically create only an owner-a
   const actor = { boardId: "one", agentId: "a" };
   const draft = { title: "後続案件", description: "内容\nそのまま", reason: "切り分けるため" };
   const source = await writeTask(appDb, actor, { title: "提案元" });
-  await recordEvent(appDb, actor, source.id, "claim", {});
+  await recordEvent(appDb, actor, source.id, "claim", { assignedOnly: false });
   await assert.rejects(proposeFollowup(appDb, owner, source.id, draft), { status: 403 });
   await assert.rejects(proposeFollowup(appDb, { ...actor, agentId: "b" }, source.id, draft), { status: 403 });
   const entry = await proposeFollowup(appDb, actor, source.id, draft);
@@ -1210,7 +1210,7 @@ test("D1 follow-up decisions are immutable and atomically create only an owner-a
   await assert.rejects(decideFollowup(appDb, owner, source.id, entry.id, { decision: "reject" }), { status: 409 });
 
   const stopped = await writeTask(appDb, actor, { title: "中止する元タスク" });
-  await recordEvent(appDb, actor, stopped.id, "claim", {});
+  await recordEvent(appDb, actor, stopped.id, "claim", { assignedOnly: false });
   const second = await proposeFollowup(appDb, actor, stopped.id, draft);
   await controlTask(appDb, owner, stopped.id, "cancel", { version: 1 });
   await assert.rejects(proposeFollowup(appDb, actor, stopped.id, draft), { status: 409 });
@@ -1426,7 +1426,7 @@ test("D1 では分解の承認を一括確定し、一時停止・引き継ぎ�
   const a = { boardId: "one", agentId: "a" };
   const b = { boardId: "one", agentId: "b" };
   const { id } = await writeTask(appDb, a, { title: "引き継ぎ確認" });
-  await recordEvent(appDb, a, id, "claim", {});
+  await recordEvent(appDb, a, id, "claim", { assignedOnly: false });
   const refused = (e: unknown) => [403, 404, 409].includes(taskErrorStatus(e));
   const draft = {
     version: 1,
@@ -1750,7 +1750,7 @@ test("D1 と R2 では修正の丸印を返信と一括で保存し、引き継�
   const a = { boardId: "one", agentId: "a" };
   const b = { boardId: "one", agentId: "b" };
   const { id } = await writeTask(appDb, a, { title: "画像の引き継ぎ" });
-  await recordEvent(appDb, a, id, "claim", {});
+  await recordEvent(appDb, a, id, "claim", { assignedOnly: false });
   const png = new PNG({ width: 8, height: 6 });
   png.data.fill(255);
   const file = await submitArtifact(appDb, a, id, 1, "案.png", PNG.sync.write(png).toString("base64"), bucket);
@@ -1793,7 +1793,7 @@ test("D1 でエージェントの削除を一括反映し、削除後の再割�
   const task = await saveRequest(appDb, owner, { requestId: crypto.randomUUID(), title: "予約", assignedAgentId: ai.id });
   const worker = { boardId: "one", agentId: ai.id };
   const active = await writeTask(appDb, worker, { title: "進行中" });
-  await recordEvent(appDb, worker, active.id, "claim", {});
+  await recordEvent(appDb, worker, active.id, "claim", { assignedOnly: false });
   const remove = () => manage(appDb, owner, path, "DELETE", {});
   await assert.rejects(remove(), { status: 409 });
   assert.equal((await detail(appDb, owner, task.id)).assignedAgentId, ai.id);
@@ -2058,7 +2058,7 @@ test("D1 のバッチ化により主要読取・詳細・コンテキスト・�
   const worker = { boardId: "one", agentId: "perf-reader" };
   const triager = { boardId: "one", agentId: triagerId };
   const taskItem = await writeTask(appDb, worker, { title: "バッチ検証タスク", projectId: "perf-project" });
-  await recordEvent(appDb, worker, taskItem.id, "claim", {});
+  await recordEvent(appDb, worker, taskItem.id, "claim", { assignedOnly: false });
   const q = await recordEvent(appDb, worker, taskItem.id, "questions", {
     version: 1,
     message: "確認してください",

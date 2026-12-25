@@ -17,7 +17,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   const api = agentClient(page, agent.token);
   const resumeTitle = "返信済みのサンプル作業";
   const waiting = await api("", { title: resumeTitle }, 201);
-  await api("/" + waiting.id + "/claim", {});
+  await api("/" + waiting.id + "/claim", { assignedOnly: false });
   const question = await api("/" + waiting.id + "/questions", { version: 1, message: "内容を確認できますか？" });
   const reply = await page.request.post("/api/tasks/" + waiting.id + "/replies", {
     headers: { origin },
@@ -53,7 +53,7 @@ test("スマホのTodoではAI再開待ちを表示せず、人の返信と停�
   await screenshot("todo-empty-390");
 
   const human = await api("", { title: "人の確認が必要なサンプル" }, 201);
-  await api("/" + human.id + "/claim", {});
+  await api("/" + human.id + "/claim", { assignedOnly: false });
   await api("/" + human.id + "/questions", { version: 1, message: "見出しの文言を確認してください。" });
   await page.goto("/app?queue-populated#todo");
   await expect(todo.locator("#cards textarea")).toBeVisible();

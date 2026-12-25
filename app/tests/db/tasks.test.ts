@@ -131,10 +131,13 @@ test("複数の AI が依頼を共有し、人の判断を待ってから作業�
     title: "テスト",
     description: "範囲を確認",
   });
-  await recordEvent(db, worker, id, "claim", {});
-  await assert.rejects(recordEvent(db, creator, id, "claim", {}), {
-    status: 409,
-  });
+  await recordEvent(db, worker, id, "claim", { assignedOnly: false });
+  await assert.rejects(
+    recordEvent(db, creator, id, "claim", { assignedOnly: false }),
+    {
+      status: 409,
+    },
+  );
   await assert.rejects(
     recordEvent(db, creator, id, "progress", { version: 1, message: "別AI" }),
     { status: 403 },
@@ -276,7 +279,7 @@ test("所有者だけが対象の AI を削除でき、未着手の担当だけ�
   assert.equal(transferred.events[1].formerAgentName, "調査");
   assert.equal(transferred.events[1].body, "確認");
   assert.equal(sqlite.prepare("SELECT assigned_agent_id FROM task WHERE id=?").get(started.id)?.assigned_agent_id, a.id);
-  await recordEvent(db, b.actor, waiting.id, "claim", {});
+  await recordEvent(db, b.actor, waiting.id, "claim", { assignedOnly: false });
 });
 
 test("新規依頼の担当確認直後に AI が削除されても、依頼を担当未定で保存する", async (t) => {
@@ -482,7 +485,9 @@ test("人からの依頼は着手前は本人、着手後は担当 AI だけが�
   await assert.rejects(recordEvent(db, human, item.id, "claim", {}), {
     status: 403,
   });
-  const claim = await recordEvent(db, ai, item.id, "claim", {});
+  const claim = await recordEvent(db, ai, item.id, "claim", {
+    assignedOnly: false,
+  });
   assert.equal(claim.version, 1);
   await assert.rejects(saveRequest(db, human, edit, item.id), { status: 409 });
   assert.equal((await detail(db, human, item.id)).title, request.title);
@@ -601,7 +606,7 @@ test("重複グループは所有者だけが変更し、履歴を保ち、別�
   const [a, b, c, foreign] = await Promise.all([
     make(human, "代表A"), make(human, "対応中B"), make(human, "代表C"), make(other, "別ボード"),
   ]);
-  await recordEvent(db, actor, b.id, "claim", {});
+  await recordEvent(db, actor, b.id, "claim", { assignedOnly: false });
   const before = await detail(db, human, b.id);
   const groupInput = { representativeId: a.id, version: 0 };
   await assert.rejects(saveDuplicate(db, actor, b.id, groupInput), { status: 403 });
@@ -751,7 +756,7 @@ test("QUICK project routing preserves a human choice, rejects foreign or incompl
   const done = await writeTask(db, execution.actor, { title: "関連の完了", projectId: primary.id });
   const outside = await writeTask(db, foreign.actor, { title: "他所の完了", projectId: foreignTag.id });
   for (const [who, id] of [[execution, done.id], [foreign, outside.id]] as const) {
-    await recordEvent(db, who.actor, id, "claim", {});
+    await recordEvent(db, who.actor, id, "claim", { assignedOnly: false });
     await recordEvent(db, who.actor, id, "complete", { version: 1, message: "完了" });
   }
   const create = () => saveRequest(db, human, { quickText: "検索を調整\nスマホで確認する", requestId: crypto.randomUUID() });
@@ -896,7 +901,7 @@ test("明示された成果確認は現在の所有者の承認だけを使い�
   const { id: next } = await writeTask(db, ai, { title: "後続", dependencyIds: [id] });
   const post = async (action: string, input: Record<string, unknown>, actor = ai) =>
     recordEvent(db, actor, id, action, { version: (await detail(db, ai, id)).version, ...input });
-  await post("claim", {});
+  await post("claim", { assignedOnly: false });
   const question = (message: string, reviewRequired = true) => post("questions", { message, reviewRequired });
   const reply = (questionId: string, reviewDecision?: string) =>
     post("replies", { questionId, reviewDecision, message: "確認しました" }, human);
@@ -957,7 +962,7 @@ test("質問種別の組み合わせと実行許可を検証し、成果承認�
   assert.ok("token" in key && key.token);
   const ai = await login(key.token);
   const { id } = await writeTask(db, ai, { title: "公開の許可" });
-  await recordEvent(db, ai, id, "claim", {});
+  await recordEvent(db, ai, id, "claim", { assignedOnly: false });
   const ask = (input: object) => recordEvent(db, ai, id, "questions", { version: 1, message: "公開しますか？", ...input });
   for (const input of [
     { questionType: "other" }, { questionType: "choice", replyOptions: ["A"] },
@@ -1079,7 +1084,7 @@ test("自分担当の単発タスク・担当変更・完了・AI引き受け拒
     assignmentVersion: dependentOwn.assignmentVersion,
   }), { status: 409, message: /先行タスク/ });
   // Complete prereq by AI -> dependentOwn becomes completable.
-  await recordEvent(db, ai, prereq.id, "claim", {});
+  await recordEvent(db, ai, prereq.id, "claim", { assignedOnly: false });
   await recordEvent(db, ai, prereq.id, "complete", { version: 1, message: "完了" });
   assert.deepEqual((await detail(db, human, dependentOwn.id)).blockedBy, []);
 
@@ -1171,4 +1176,420 @@ test("自分担当の単発タスク・担当変更・完了・AI引き受け拒
   assert.throws(() => sqlite.prepare(
     "UPDATE task SET owner_completion_note = 'orphan' WHERE id = ?",
   ).run(retriedOwn.id));
+});
+
+test("引き受けは既定で自分宛てに限り、明示指定でも権限・受付・先行・状態制約を守る", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  async function connect(name: string) {
+    const created = await manage(db, human, ["agents"], "POST", { name });
+    assert.ok("id" in created && created.id);
+    const key = await manage(db, human, ["agents", created.id, "key"], "POST", {});
+    assert.ok("token" in key && typeof key.token === "string");
+    return { id: created.id, actor: await login(key.token) };
+  }
+  const a = await connect("担当A");
+  const b = await connect("担当B");
+
+  // Unassigned task: omitted / true -> 409 with explicit guidance, false -> 200.
+  const unassigned = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "未割当タスク",
+  });
+  await assert.rejects(recordEvent(db, a.actor, unassigned.id, "claim", {}), {
+    status: 409,
+    message: /assignedOnly: false/,
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, unassigned.id, "claim", { assignedOnly: true }),
+    { status: 409, message: /assignedOnly: false/ },
+  );
+  const claimedUnassigned = await recordEvent(db, a.actor, unassigned.id, "claim", {
+    assignedOnly: false,
+  });
+  assert.equal(claimedUnassigned.status, "in_progress");
+  assert.equal(claimedUnassigned.agentId, a.id);
+
+  // Assigned-to-me task: omitted succeeds directly.
+  const mine = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "自分宛てタスク",
+    assignedAgentId: a.id,
+  });
+  const claimedMine = await recordEvent(db, a.actor, mine.id, "claim", {});
+  assert.equal(claimedMine.status, "in_progress");
+  assert.equal(claimedMine.agentId, a.id);
+
+  // Explicit assignedOnly: false must still respect owner, intake, other-AI, blocked, and already-claimed guards.
+  const ownerTask = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "自分担当",
+    assignedToOwner: true,
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, ownerTask.id, "claim", { assignedOnly: false }),
+    { status: 409, message: /自分担当/ },
+  );
+
+  const intakeTask = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "未振り分け受付",
+    intake: true,
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, intakeTask.id, "claim", { assignedOnly: false }),
+    { status: 409, message: /受付中/ },
+  );
+
+  const othersTask = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "別AI宛て",
+    assignedAgentId: b.id,
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, othersTask.id, "claim", { assignedOnly: false }),
+    { status: 409, message: /別の AI/ },
+  );
+
+  const blockedTask = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "先行待ち",
+    dependencyIds: [mine.id],
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, blockedTask.id, "claim", { assignedOnly: false }),
+    { status: 409, message: /先行タスク/ },
+  );
+
+  // Already claimed task returns stale-version conflict (not misleading assignedOnly hint).
+  await assert.rejects(
+    recordEvent(db, b.actor, mine.id, "claim", {}),
+    (error: unknown) =>
+      taskErrorStatus(error) === 409 &&
+      !/assignedOnly: false/.test(String((error as Error).message)),
+  );
+  await assert.rejects(
+    recordEvent(db, b.actor, mine.id, "claim", { assignedOnly: false }),
+    { status: 409 },
+  );
+});
+
+test("成果確認は questionType=review で既定有効になり、承認直後の直接完了を原子的に処理する", async (t) => {
+  const { sqlite, db, owner, login } = fixture();
+  t.after(() => sqlite.close());
+  const human = await owner("u");
+  async function connect(name: string) {
+    const created = await manage(db, human, ["agents"], "POST", { name });
+    assert.ok("id" in created && created.id);
+    const key = await manage(db, human, ["agents", created.id, "key"], "POST", {});
+    assert.ok("token" in key && typeof key.token === "string");
+    return { id: created.id, actor: await login(key.token) };
+  }
+  const a = await connect("確認AI");
+  const b = await connect("引継先AI");
+
+  // 1. questionType="review" defaults reviewRequired=true, and direct complete right after approve succeeds atomically.
+  const mainTask = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "承認直後に完了",
+    assignedAgentId: a.id,
+  });
+  const dependent = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "後続タスク",
+    dependencyIds: [mainTask.id],
+  });
+  await recordEvent(db, a.actor, mainTask.id, "claim", {});
+  const report = {
+    summary: "承認対象の成果",
+    checks: ["単体テスト済み"],
+    links: [{ label: "PR", url: "https://example.test/pr/1" }],
+  };
+  const asked = await recordEvent(db, a.actor, mainTask.id, "questions", {
+    version: 1,
+    questionType: "review",
+    report,
+  });
+  assert.equal(asked.reviewRequired, true);
+  assert.equal(asked.questionType, "review");
+
+  // Explicit reviewRequired: false on review question is still respected when no prior reviewRequired=true exists.
+  const optOut = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "成果確認の任意解除",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, optOut.id, "claim", {});
+  const optOutQ = await recordEvent(db, a.actor, optOut.id, "questions", {
+    version: 1,
+    questionType: "review",
+    reviewRequired: false,
+    message: "参考共有",
+  });
+  assert.equal(optOutQ.reviewRequired, false);
+
+  // Approve mainTask and race two direct complete calls at reply version.
+  const approved = await recordEvent(db, human, mainTask.id, "replies", {
+    version: 2,
+    questionId: asked.latestEventId,
+    reviewDecision: "approve",
+    message: "問題ありません",
+  });
+  assert.equal(approved.version, 3);
+  const directRace = await Promise.allSettled([
+    recordEvent(db, a.actor, mainTask.id, "complete", {
+      version: approved.version,
+      message: "完了します",
+      artifactUrl: "https://example.test/ignored",
+    }),
+    recordEvent(db, a.actor, mainTask.id, "complete", {
+      version: approved.version,
+      message: "重複完了",
+    }),
+  ]);
+  assert.equal(directRace.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    taskErrorStatus((directRace.find((r) => r.status === "rejected") as PromiseRejectedResult).reason),
+    409,
+  );
+  const finished = await detail(db, a.actor, mainTask.id);
+  assert.equal(finished.status, "completed");
+  assert.equal(finished.version, 5);
+  assert.deepEqual(
+    finished.events.map((e) => e.kind),
+    ["claim", "question", "reply", "resume", "complete"],
+  );
+  assert.equal(finished.events[3].body, "承認を確認しました。");
+  assert.deepEqual(finished.structuredReport, asked.structuredReport);
+  assert.equal(finished.artifactUrl, null);
+  assert.deepEqual((await detail(db, a.actor, dependent.id)).blockedBy, []);
+
+  // 2. Atomic rollback: parent with incomplete child fails direct complete with 409 and leaves NO orphan resume.
+  const parent = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "親タスク",
+    assignedAgentId: a.id,
+  });
+  const child = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "子タスク",
+    parentId: parent.id,
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, parent.id, "claim", {});
+  const parentQ = await recordEvent(db, a.actor, parent.id, "questions", {
+    version: 1,
+    questionType: "review",
+    message: "親の成果",
+  });
+  const parentApproved = await recordEvent(db, human, parent.id, "replies", {
+    version: 2,
+    questionId: parentQ.latestEventId,
+    reviewDecision: "approve",
+    message: "承認",
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, parent.id, "complete", {
+      version: parentApproved.version,
+      message: "親完了試行",
+    }),
+    (error) => taskErrorStatus(error) === 409,
+  );
+  const stillWaiting = await detail(db, a.actor, parent.id);
+  assert.equal(stillWaiting.status, "waiting_for_input");
+  assert.equal(stillWaiting.version, parentApproved.version);
+  assert.deepEqual(stillWaiting.events.map((e) => e.kind), ["claim", "question", "reply"]);
+  await recordEvent(db, a.actor, child.id, "claim", {});
+  await recordEvent(db, a.actor, child.id, "complete", { version: 1, message: "子完了" });
+  const parentDone = await recordEvent(db, a.actor, parent.id, "complete", {
+    version: parentApproved.version,
+    message: "親完了",
+  });
+  assert.equal(parentDone.status, "completed");
+
+  // 3. Direct complete is rejected (and leaves no resume) for non-approve replies, permission replies,
+  //    reviewRequired=false after earlier reviewRequired=true, and handoff after approve.
+  const guarded = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "ガード検証",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, guarded.id, "claim", {});
+  const q1 = await recordEvent(db, a.actor, guarded.id, "questions", {
+    version: 1,
+    questionType: "review",
+    message: "初稿",
+  });
+  const reqChanges = await recordEvent(db, human, guarded.id, "replies", {
+    version: 2,
+    questionId: q1.latestEventId,
+    reviewDecision: "request_changes",
+    message: "修正してください",
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, guarded.id, "complete", {
+      version: reqChanges.version,
+      message: "完了不可",
+    }),
+    (error) => taskErrorStatus(error) === 409,
+  );
+  assert.equal((await detail(db, a.actor, guarded.id)).version, reqChanges.version);
+  await recordEvent(db, a.actor, guarded.id, "resume", {
+    version: reqChanges.version,
+    message: "修正開始",
+  });
+
+  const q2 = await recordEvent(db, a.actor, guarded.id, "questions", {
+    version: 4,
+    questionType: "permission",
+    message: "実行許可？",
+  });
+  const allowed = await recordEvent(db, human, guarded.id, "replies", {
+    version: 5,
+    questionId: q2.latestEventId,
+    permissionDecision: "allow",
+    message: "許可します",
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, guarded.id, "complete", {
+      version: allowed.version,
+      message: "許可だけで完了不可",
+    }),
+    (error) => taskErrorStatus(error) === 409,
+  );
+  assert.equal((await detail(db, a.actor, guarded.id)).version, allowed.version);
+  await recordEvent(db, a.actor, guarded.id, "resume", {
+    version: allowed.version,
+    message: "許可を受けて再開",
+  });
+
+  // Approve on reviewRequired=false question after earlier reviewRequired=true must NOT allow direct complete.
+  const q3 = await recordEvent(db, a.actor, guarded.id, "questions", {
+    version: 7,
+    questionType: "review",
+    reviewRequired: false,
+    message: "途中確認",
+  });
+  const approvedNonRequired = await recordEvent(db, human, guarded.id, "replies", {
+    version: 8,
+    questionId: q3.latestEventId,
+    reviewDecision: "approve",
+    message: "OK",
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, guarded.id, "complete", {
+      version: approvedNonRequired.version,
+      message: "完了不可",
+    }),
+    { status: 409 },
+  );
+  assert.equal((await detail(db, a.actor, guarded.id)).version, approvedNonRequired.version);
+  await recordEvent(db, a.actor, guarded.id, "resume", {
+    version: approvedNonRequired.version,
+    message: "再開",
+  });
+
+  // Approve on reviewRequired=true followed by owner handoff to B must reject direct complete by B.
+  const q4 = await recordEvent(db, a.actor, guarded.id, "questions", {
+    version: 10,
+    questionType: "review",
+    message: "最終成果",
+  });
+  const approvedFinal = await recordEvent(db, human, guarded.id, "replies", {
+    version: 11,
+    questionId: q4.latestEventId,
+    reviewDecision: "approve",
+    message: "承認",
+  });
+  const handedOff = await changeWork(db, human, guarded.id, {
+    version: approvedFinal.version,
+    kind: "handoff",
+    targetId: b.id,
+    note: "最終確認を引き継ぎ",
+  });
+  await assert.rejects(
+    recordEvent(db, b.actor, guarded.id, "complete", {
+      version: handedOff.version,
+      message: "引継直後の直接完了は不可",
+    }),
+    (error) => taskErrorStatus(error) === 409,
+  );
+  assert.equal((await detail(db, b.actor, guarded.id)).version, handedOff.version);
+
+  // Classic 2-step resume -> complete still works with reviewRequired defaulted from questionType="review".
+  const classic = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "従来の2段階完了",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, classic.id, "claim", {});
+  const classicQ = await recordEvent(db, a.actor, classic.id, "questions", {
+    version: 1,
+    questionType: "review",
+    message: "2段階確認",
+  });
+  const classicApproved = await recordEvent(db, human, classic.id, "replies", {
+    version: 2,
+    questionId: classicQ.latestEventId,
+    reviewDecision: "approve",
+    message: "承認",
+  });
+  const classicResumed = await recordEvent(db, a.actor, classic.id, "resume", {
+    version: classicApproved.version,
+    message: "再開",
+  });
+  const classicDone = await recordEvent(db, a.actor, classic.id, "complete", {
+    version: classicResumed.version,
+    message: "完了",
+  });
+  assert.equal(classicDone.status, "completed");
+
+  // 4. Even on tasks without reviewRequired=true, direct complete MUST NOT bypass resume
+  //    after a normal text reply or after an owner handoff following an optional review approve.
+  const normalReplyTask = await saveRequest(db, human, {
+    requestId: crypto.randomUUID(),
+    title: "通常質問タスク",
+    assignedAgentId: a.id,
+  });
+  await recordEvent(db, a.actor, normalReplyTask.id, "claim", {});
+  const textQ = await recordEvent(db, a.actor, normalReplyTask.id, "questions", {
+    version: 1,
+    questionType: "text",
+    message: "詳細を教えてください",
+  });
+  const textReplied = await recordEvent(db, human, normalReplyTask.id, "replies", {
+    version: 2,
+    questionId: textQ.latestEventId,
+    message: "この仕様で続けてください",
+  });
+  await assert.rejects(
+    recordEvent(db, a.actor, normalReplyTask.id, "complete", {
+      version: textReplied.version,
+      message: "再開せず完了試行",
+    }),
+    (error) => taskErrorStatus(error) === 409,
+  );
+  assert.equal((await detail(db, a.actor, normalReplyTask.id)).version, textReplied.version);
+
+  const optOutApproved = await recordEvent(db, human, optOut.id, "replies", {
+    version: optOutQ.version,
+    questionId: optOutQ.latestEventId,
+    reviewDecision: "approve",
+    message: "参考共有を確認",
+  });
+  const optOutHandedOff = await changeWork(db, human, optOut.id, {
+    version: optOutApproved.version,
+    kind: "handoff",
+    targetId: b.id,
+    note: "別担当で仕上げてください",
+  });
+  await assert.rejects(
+    recordEvent(db, b.actor, optOut.id, "complete", {
+      version: optOutHandedOff.version,
+      message: "引き継ぎ後に再開せず完了試行",
+    }),
+    (error) => taskErrorStatus(error) === 409,
+  );
+  assert.equal((await detail(db, b.actor, optOut.id)).version, optOutHandedOff.version);
 });

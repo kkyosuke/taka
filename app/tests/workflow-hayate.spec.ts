@@ -428,7 +428,7 @@ test("一時停止解除後の再開待ちをTodoと相棒で同じように数�
   const { api, origin } = await setup(page, "ask-restart");
   await stubHayate(page);
   const { id } = await api("", { title: "再開を待つ依頼" }, 201);
-  const claimed = await api("/" + id + "/claim", {});
+  const claimed = await api("/" + id + "/claim", { assignedOnly: false });
   let version = claimed.version;
   for (const kind of ["pause", "restart"]) {
     const result = await page.request.post("/api/tasks/" + id + "/work", {

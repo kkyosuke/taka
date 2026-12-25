@@ -141,7 +141,7 @@ test("320pxの追加は詳細専用。ハヤテだけをリセットし、権限
   const triage = await registerAgent(page, "受付担当");
   const api = agentClient(page, triage.token);
   const past = await api("", { title: "スマホの検索欄を改善", projectId: web }, 201);
-  await api("/" + past.id + "/claim", {});
+  await api("/" + past.id + "/claim", { assignedOnly: false });
   await api("/" + past.id + "/complete", { version: 1, message: "完了" });
   await page.reload();
 
@@ -347,7 +347,7 @@ test("ハヤテが新しいざっくり依頼だけを分類し、実績のあ�
   })).json();
   for (const title of ["モバイルの一覧画面を改善", "設定画面のボタン配置"]) {
     const past = await api("", { title, projectId: project.id }, 201);
-    await api("/" + past.id + "/claim", {});
+    await api("/" + past.id + "/claim", { assignedOnly: false });
     await api("/" + past.id + "/complete", { version: 1, message: "確認済み" });
   }
   await page.reload();

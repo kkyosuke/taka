@@ -6,11 +6,11 @@ test("親の一覧から詳細に進んでも子の進捗がわかる", async ({
   const {id} = await api("",{title:"新メニューの公開"},201);
   await api("",{title:"紹介文を書く",parentId:id},201);
   const child = await api("",{title:"写真を撮る",parentId:id},201);
-  await api("/"+child.id+"/claim",{});
+  await api("/"+child.id+"/claim",{ assignedOnly: false });
   await api("/"+child.id+"/complete",{version:1,message:"撮影済み"});
   await api("",{title:"価格を決める",parentId:id},201);
   const other = await api("", { title: "店舗情報の更新" }, 201);
-  for (const task of [other.id, id]) await api("/" + task + "/claim", {});
+  for (const task of [other.id, id]) await api("/" + task + "/claim", { assignedOnly: false });
   await page.route("**/api/tasks/board", async (route) => {
     const response = await fetchUnconditional(route);
     const data = await response.json();
@@ -83,10 +83,10 @@ test("子タスク数で外周を分け、1件や全件完了でも中心を塗�
     for (let i = 0; i < n; i++) {
       const child = await api("", { title: "確認項目 " + (i + 1), parentId: parent.id }, 201);
       if (n < 5 || i < 3) {
-        await api("/" + child.id + "/claim", {});
+        await api("/" + child.id + "/claim", { assignedOnly: false });
         await api("/" + child.id + "/complete", { version: 1, message: "確認済み" });
       } else if (i < 6) {
-        await api("/" + child.id + "/claim", {});
+        await api("/" + child.id + "/claim", { assignedOnly: false });
         if (i >= 4) {
           const question = await api("/" + child.id + "/questions", { version: 1, message: "成果を確認してください。" });
           if (i === 5) {

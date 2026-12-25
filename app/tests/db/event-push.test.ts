@@ -58,19 +58,19 @@ test("定期の開始と完了はメールと独立し、選んだ本人の登�
   device.run("https://web.push.apple.com/other-account", "v", 1);
   await set("completion", false, 1, "email");
   const before = await writeTask(db, agent, { title: "設定前" });
-  await recordEvent(db, agent, before.id, "claim", {});
+  await recordEvent(db, agent, before.id, "claim", { assignedOnly: false });
   await recordEvent(db, agent, before.id, "complete", { version: 1, message: "完了" });
   await set("schedule_start");
   await set("completion");
   const single = await writeTask(db, agent, { title: "単発" });
-  await recordEvent(db, agent, single.id, "claim", {});
+  await recordEvent(db, agent, single.id, "claim", { assignedOnly: false });
   assert.equal((await pendingEventPush(db, Date.now())).length, 0);
   await saveSchedule(db, agent, {
     title: "定期", brief: { goal: "運用", work: "状況を確認", done: "報告する" },
     time_zone: "Asia/Tokyo", rule: { frequency: "hourly", minute: 0 },
   }, new Date("2025-01-01T00:00:00+09:00"));
   const id = String(sqlite.prepare("SELECT id FROM task WHERE schedule_id IS NOT NULL ORDER BY scheduled_at").get()!.id);
-  await recordEvent(db, agent, id, "claim", {});
+  await recordEvent(db, agent, id, "claim", { assignedOnly: false });
   await recordEvent(db, agent, id, "complete", { version: 1, message: "非公開の報告" });
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notification_delivery").get()!.n, 0);
   const now = Date.now();
@@ -98,7 +98,7 @@ test("予約時と再送時に設定を照合し、オフの間や再度オン�
   const { db, set, flush, calls, take } = fixture(t);
   await set("completion");
   const task = await writeTask(db, agent, { title: "検証用" });
-  await recordEvent(db, agent, task.id, "claim", {});
+  await recordEvent(db, agent, task.id, "claim", { assignedOnly: false });
   await recordEvent(db, agent, task.id, "complete", { version: 1, message: "完了" });
   const now = Date.now();
   assert.equal((await flush(now, 503)).retry, 1);

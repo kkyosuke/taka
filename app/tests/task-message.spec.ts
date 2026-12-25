@@ -36,7 +36,7 @@ test("報告と返信のURL、Markdownリンク、Jikuをタスク詳細で表�
     201,
   );
   const id = "/" + task.id;
-  await api(id + "/claim", {});
+  await api(id + "/claim", { assignedOnly: false });
   const oldUrl = "https://github.com/kkyosuke/taka/pull/36";
   const longUrl = "https://example.com/" + "a".repeat(200);
   const progress = "PRを作成しました\n" + oldUrl + "\n" + longUrl;
@@ -102,7 +102,7 @@ test("Todoの確認と返信の本文を共通表示し、安全なリンクを�
     description: "下調べ\n[作業資料](https://example.com/work)",
   }, 201);
   const id = "/" + task.id;
-  await api(id + "/claim", {});
+  await api(id + "/claim", { assignedOnly: false });
   const bare = "https://example.com/todo/" + "long".repeat(26);
   const question = [
     bare,
@@ -281,7 +281,7 @@ test("一覧の説明と進捗にも安全なリンクを表示し、詳細と�
     description: `[資料を開く](${labeled}) [危険](javascript:alert(1)) <img src=x>`,
   }, 201);
   const task = await api("", { title: "進捗のリンクを確認" }, 201);
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   await api("/" + task.id + "/progress", {
     version: 1,
     message: ["進捗です", bare, "```jiku", '[[overview #progress]] "変更内容"', "```"].join("\n"),

@@ -11,7 +11,7 @@ test("現在の確認と短いリンクを先に表示し、前回の確認と�
   const api = agentClient(page, agent.token);
   const task = await api("", { title: "資料を公開する", description: "元の作業内容" }, 201);
   const path = "/" + task.id;
-  await api(path + "/claim", {});
+  await api(path + "/claim", { assignedOnly: false });
   await api(path + "/questions", { version: 1, message: "前回は見出しを確認してください。" });
   await page.reload();
 

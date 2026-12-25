@@ -185,7 +185,7 @@ test("Todoのスキップ順は画面移動や更新で残り、ページ再読�
   for (const n of [1, 2, 3]) {
     const task = await api("", { title: `スキップ順 ${n}` }, 201);
     tasks.push(task.id);
-    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/claim", { assignedOnly: false });
     await api("/" + task.id + "/questions", { version: 1, message: "確認してください" });
   }
   await page.reload();

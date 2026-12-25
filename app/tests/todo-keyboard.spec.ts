@@ -38,7 +38,7 @@ test("Todoの返信中だけソフトキーボードに合わせて下部ナビ�
   const { token } = await registerAgent(page, "キーボード確認");
   const api = agentClient(page, token);
   const task = await api("", { title: "下部ナビの位置を確認" }, 201);
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   await api("/" + task.id + "/questions", { version: 1, message: "入力できますか？" });
 
   await page.goto("/app#todo");
@@ -99,7 +99,7 @@ test("長い質問でも返信欄と送信ボタンが見える最小限だけ�
   const { token } = await registerAgent(page, "返信位置確認");
   const api = agentClient(page, token);
   const task = await api("", { title: "長い質問への返信" }, 201);
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   await api("/" + task.id + "/questions", {
     version: 1,
     message: "位置を確認してください。長い質問の本文もスクロールできます。\n\n".repeat(16),

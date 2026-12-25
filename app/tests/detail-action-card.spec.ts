@@ -10,7 +10,7 @@ test("スマホのタスク操作はまとまったカード。停止・添付�
   const agent = await registerAgent(page, "確認担当");
   const api = agentClient(page, agent.token);
   const item = await api("", { title: "サンプルの作業" }, 201);
-  await api("/" + item.id + "/claim", {});
+  await api("/" + item.id + "/claim", { assignedOnly: false });
   await page.goto("/app#tasks/" + item.id);
   const card = page.locator(".detail-action-card");
   const title = card.getByRole("heading", { name: "このタスクでできること" });

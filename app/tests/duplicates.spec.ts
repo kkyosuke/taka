@@ -10,7 +10,7 @@ test("処理中の重複を代表とまとめ、両側から詳細を開いて�
   const api = agentClient(page, agent.token);
   const representative = await api("", { title: "販売前に集計する" }, 201);
   const member = await api("", { title: "同じ集計に対応中" }, 201);
-  await api("/" + member.id + "/claim", {});
+  await api("/" + member.id + "/claim", { assignedOnly: false });
   const before = await api("/" + member.id);
   const detailPath = "/app#tasks/" + member.id;
   await page.goto(detailPath);

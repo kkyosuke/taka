@@ -71,10 +71,10 @@ test("スマホで親子と先行タスクを指定し、MCPで着手、通信�
     expect(children.structuredContent).toMatchObject({
       tasks: [{ id: taskId, dependencyIds: [prereq.id] }],
     });
-    await api(path + "/claim", {}, 409);
-    await api("/" + prereq.id + "/claim", {});
+    await api(path + "/claim", { assignedOnly: false }, 409);
+    await api("/" + prereq.id + "/claim", { assignedOnly: false });
     await api("/" + prereq.id + "/complete", { version: 1, message: "完了" });
-    await api(path + "/claim", {});
+    await api(path + "/claim", { assignedOnly: false });
     await api(path + "/cancel", { version: 1 }, 403);
     await page.goto("/app#agents");
     await page.reload();
@@ -158,7 +158,7 @@ test("停滞の発生・件数変更・解消で一覧の操作位置が動か�
       { title, priority: "high", dueOn: "2030-10-01" },
       201,
     );
-    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/claim", { assignedOnly: false });
     if (title === "資料の更新") {
       await api("/" + task.id + "/questions", {
         version: 1,

@@ -50,7 +50,7 @@ test("Todoだけで分解・引き継ぎを判断し、成果物を読んで返�
       name: "get_attachment", arguments: { task_id:id, attachment_id:fileId },
     });
     expect((await read(0)).isError).toBe(true);
-    await api("/" + id + "/claim", {});
+    await api("/" + id + "/claim", { assignedOnly: false });
     expect((await read(0)).structuredContent).toMatchObject({ html:expect.stringContaining("合成資料") });
     expect((await read(1)).isError).toBe(true);
     await call(0, "propose_task_plan", {
@@ -211,7 +211,7 @@ test("PCで却下した案は登録せず、回答後に担当を変更しても
   const second = await registerAgent(page, "集計係");
   const api = agentClient(page, actor.token);
   const { id } = await api("", { title: "集計の依頼" }, 201);
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   const url = new URL("/mcp", page.url());
   const client = new Client({ name: "desktop", version: "1" });
   try {

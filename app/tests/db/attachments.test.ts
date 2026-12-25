@@ -278,7 +278,7 @@ test("saveAttachment は不正なヘッダー・ポリシー不一致を本文�
   assert.equal(badMarks.wasRead(), false);
 
   // 4. submitArtifact saves valid base64 artifact directly without constructing a Request.
-  await recordEvent(db, ai, task.id, "claim", {});
+  await recordEvent(db, ai, task.id, "claim", { assignedOnly: false });
   const htmlB64 = Buffer.from("<h1>成果物</h1>").toString("base64");
   const artifact = await submitArtifact(db, ai, task.id, 1, "summary.html", htmlB64, bucket);
   assert.equal(artifact.name, "summary.html");

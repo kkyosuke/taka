@@ -14,7 +14,7 @@ test("スマホではカードの見出しと質問だけを縮め、入力と�
   const agent = await registerAgent(page, "画面レビュー係");
   const api = agentClient(page, agent.token);
   const { id } = await api("", { title: "ダッシュボードの表示を確認" }, 201);
-  await api("/" + id + "/claim", {});
+  await api("/" + id + "/claim", { assignedOnly: false });
   await api("/" + id + "/questions", {
     version: 1,
     message: "ダッシュボードの集計に、今週と先週のデータを並べました。\n数字の並びが分かりやすいか、スマホとPCで確認してください。\n見出しを直したい場合は、気になる箇所を一つ教えてください。\n\n例：最初に表示される数値の説明を短くする。",

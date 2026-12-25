@@ -14,7 +14,7 @@ for (const width of [390, 1280]) {
     const other = await registerAgent(page, "レビュー担当");
     const api = agentClient(page, agent.token);
     const task = await api("", { title: "調査結果のまとめ" }, 201);
-    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/claim", { assignedOnly: false });
     await api("/" + task.id + "/complete", { version: 1, message: "調査完了" });
     const path = "/agents/" + agent.id;
     await api(path, undefined, 403, "DELETE");
@@ -103,7 +103,7 @@ test("削除の確認中に AI が着手したら接続と担当を維持し、�
   await page.goto("/app?manage#mcp/" + agent.id);
   const remove = page.getByRole("button", { name: "エージェントを削除" });
   await remove.click();
-  await api("/" + task.id + "/claim", {});
+  await api("/" + task.id + "/claim", { assignedOnly: false });
   const dialog = page.getByRole("dialog", { name: "エージェントを削除しますか？" });
   const confirm = dialog.getByRole("button", { name: "削除する" });
   await confirm.click();
@@ -143,7 +143,7 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
   const quiet = await registerAgent(page, "待機 AI");
   const api = agentClient(page, active.token);
   const first = await api("", { title: "確認が必要なタスク" }, 201);
-  await api("/" + first.id + "/claim", {});
+  await api("/" + first.id + "/claim", { assignedOnly: false });
   await api("/" + first.id + "/questions", {
     version: 1,
     message: "確認をお願いします",
@@ -174,7 +174,7 @@ test("担当タスクは件数だけ表示し、開閉とフォーカスを更�
   await expect(task).toBeFocused();
 
   const second = await api("", { title: "進行中の追加タスク" }, 201);
-  await api("/" + second.id + "/claim", {});
+  await api("/" + second.id + "/claim", { assignedOnly: false });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(summary).toContainText("進行中 1・確認待ち 1");
   await expect(page.getByRole("link", { name: /進行中の追加タスク/ })).toBeVisible();

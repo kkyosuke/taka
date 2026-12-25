@@ -14,7 +14,7 @@ test("Todo と詳細では、人が明示的に送信した確認結果だけを
   const api = agentClient(page, agent.token);
   const task = await api("", { title: "確認結果の記録" }, 201);
   const path = "/" + task.id;
-  await api(path + "/claim", {});
+  await api(path + "/claim", { assignedOnly: false });
   await api(path + "/questions", { version: 1, message: "確認してください", replyOptions: ["承認", "修正依頼"] });
   await page.reload();
 

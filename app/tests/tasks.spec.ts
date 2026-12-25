@@ -69,8 +69,8 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await api(id, { title: "日次レビュー", status: "completed" }, 400, "PATCH");
   await api(id, { title: "日次レビュー" }, 200, "PATCH");
   expect((await api("?claimable_only=true&q=日次")).tasks).toHaveLength(1);
-  await api(id + "/claim", {});
-  await api(id + "/claim", {}, 409);
+  await api(id + "/claim", { assignedOnly: false });
+  await api(id + "/claim", { assignedOnly: false }, 409);
   await api(id + "/resume", { version: 1, message: "未回答" }, 409);
   await api(id + "/progress", { message: "12 件のうち 8 件確認", version: 1 });
   const asked = await api(id + "/questions", {
@@ -92,7 +92,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   await deck.getByRole("button", { name: "スキップ" }).click();
   await page.getByText("もう一度表示").click();
   const next = await api("", { title: "次の仕事" }, 201);
-  await api("/" + next.id + "/claim", {});
+  await api("/" + next.id + "/claim", { assignedOnly: false });
   await api("/" + next.id + "/questions", {
     version: 1,
     message: "次に進みますか？",
@@ -161,7 +161,7 @@ test("スマホでキーを発行し、タスクの質問に返信。PC で履�
   const claim = (token: string) =>
     page.request.post("/api/tasks/" + fresh.id + "/claim", {
       headers: { authorization: "Bearer " + token },
-      data: {},
+      data: { assignedOnly: false },
     });
 
   const responses = await Promise.all([claim(workerOne.token), claim(token)]);

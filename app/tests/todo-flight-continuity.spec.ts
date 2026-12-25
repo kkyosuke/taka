@@ -18,7 +18,7 @@ for (const { width, height, elapsed, result, octet } of [
       const { token } = await registerAgent(page, "中央ローダー確認");
       const api = agentClient(page, token);
       const { id } = await api("", { title: "すぐ読める実カード" }, 201);
-      await api(`/${id}/claim`, {});
+      await api(`/${id}/claim`, { assignedOnly: false });
       await api(`/${id}/questions`, { version: 1, message: "進めてよいですか？" });
     }
     await page.setViewportSize({ width, height });

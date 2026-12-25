@@ -5,7 +5,7 @@ import { priorityOrder, readyCandidate, type TaskDatabase } from "../db/queries.
 import { task, taskCandidate, taskState } from "../db/schema/task.ts";
 import { agent } from "../db/schema/board.ts";
 import { HOUR } from "../schedules/clock.ts";
-import { stalledWork } from "./activity.ts";
+import { pendingProposal, stalledWork } from "./activity.ts";
 import { forbidden } from "./validation.ts";
 import type { Actor } from "./identity.ts";
 
@@ -32,7 +32,15 @@ export async function hasPendingReplies(db: TaskDatabase, actor: Actor) {
 }
 
 // The order is also the priority of a patrol. Each task has exactly one reason.
-const actions = ["pending_reply", "stalled", "scheduled_overdue", "assigned_overdue", "assigned_ready"] as const;
+const actions = [
+  "pending_reply",
+  "handoff",
+  "restarted",
+  "stalled",
+  "scheduled_overdue",
+  "assigned_overdue",
+  "assigned_ready",
+] as const;
 type Bucket = typeof actions[number] | "in_progress" | "paused";
 
 function inboxQueries(db: TaskDatabase, actor: Actor, now: Date) {
@@ -45,6 +53,8 @@ function inboxQueries(db: TaskDatabase, actor: Actor, now: Date) {
   const reason = sql<Bucket>`CASE
     WHEN ${taskState.status} = 'waiting_for_input' THEN 'pending_reply'
     WHEN ${taskState.paused} THEN 'paused'
+    WHEN ${taskState.status} = 'in_progress' AND ${taskState.controlKind} = 'handoff' AND NOT ${pendingProposal} THEN 'handoff'
+    WHEN ${taskState.status} = 'in_progress' AND ${taskState.controlKind} = 'restart' AND NOT ${pendingProposal} THEN 'restarted'
     WHEN ${stalledWork(now)} THEN 'stalled'
     WHEN ${taskState.status} = 'in_progress' THEN 'in_progress'
     WHEN ${task.scheduledAt} <= ${cutoff} THEN 'scheduled_overdue'
@@ -52,6 +62,7 @@ function inboxQueries(db: TaskDatabase, actor: Actor, now: Date) {
     ELSE 'assigned_ready' END`;
   const since = sql<Date>`CASE
     WHEN ${taskState.status} = 'waiting_for_input' THEN ${taskState.updatedAt}
+    WHEN ${taskState.status} = 'in_progress' AND ${taskState.controlKind} IN ('handoff', 'restart') AND NOT ${pendingProposal} THEN ${taskState.updatedAt}
     WHEN ${taskState.status} = 'in_progress' THEN ${taskState.stallAt}
     ELSE coalesce(${task.scheduledAt}, ${assignedAt}) END`.mapWith(task.createdAt);
 
@@ -82,12 +93,14 @@ function summarize(groups: { reason: Bucket; n: number }[], version = 0) {
   for (const group of groups) n[group.reason] = group.n;
   // Preserve the original totals. The new overdue counts are subsets.
   const ready = (n.assigned_ready ?? 0) + (n.assigned_overdue ?? 0) + (n.scheduled_overdue ?? 0);
-  const running = (n.in_progress ?? 0) + (n.stalled ?? 0);
+  const running = (n.in_progress ?? 0) + (n.stalled ?? 0) + (n.handoff ?? 0) + (n.restarted ?? 0);
   return {
     ...(version > 0 && { instructions_version: version }),
     has_pending_replies: !!n.pending_reply,
-    has_pending_actions: !!(n.pending_reply || n.stalled || ready),
+    has_pending_actions: !!(n.pending_reply || n.handoff || n.restarted || n.stalled || ready),
     ...(n.pending_reply && { pending_replies: n.pending_reply }),
+    ...(n.handoff && { handoffs: n.handoff }),
+    ...(n.restarted && { restarted_tasks: n.restarted }),
     ...(n.stalled && { stalled_tasks: n.stalled }),
     ...(n.scheduled_overdue && { scheduled_overdue: n.scheduled_overdue }),
     ...(n.assigned_overdue && { assigned_overdue: n.assigned_overdue }),

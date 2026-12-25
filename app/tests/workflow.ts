@@ -17,7 +17,7 @@ export async function setup(page: Page, name: string, options?: { open?: boolean
   const origin = localOrigin();
   const ask = async (title: string, priority = "normal") => {
     const { id } = await api("", { title, priority }, 201);
-    await api("/" + id + "/claim", {});
+    await api("/" + id + "/claim", { assignedOnly: false });
     await api("/" + id + "/questions", { version: 1, message: "この内容で公開してもよいですか？" });
     return id;
   };

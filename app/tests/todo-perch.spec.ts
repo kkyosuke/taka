@@ -8,7 +8,7 @@ test("ハヤテの全身がカード上辺に留まり、スクロールにつ�
   const { token } = await registerAgent(page, "全身のハヤテ");
   const api = agentClient(page, token);
   const { id } = await api("", { title: "カードの上でひと休み" }, 201);
-  await api(`/${id}/claim`, {});
+  await api(`/${id}/claim`, { assignedOnly: false });
   await api(`/${id}/questions`, { version: 1, message: "表示が自然に見えますか。".repeat(50) });
   const stage = page.locator(".todo-flight-stage");
   const cards = page.locator("#cards");

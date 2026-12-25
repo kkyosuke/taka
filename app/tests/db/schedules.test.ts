@@ -429,11 +429,11 @@ test("定期タスクの担当を引き継いで元の AI を削除すると、�
   await manage(db, owner, ["agents", "a"], "DELETE", {});
   assert.equal((await detail(db, owner, next.id)).assignedAgentId, "c");
   assert.equal((await detail(db, owner, first.id)).assignedAgentId, null);
-  await recordEvent(db, worker, first.id, "claim", {});
+  await recordEvent(db, worker, first.id, "claim", { assignedOnly: false });
   await recordEvent(db, worker, first.id, "complete", { version: 1, message: "集計済み" });
   const second = (await tasks()).find(row => row.parentId === run.id && row.id !== first.id)!;
   assert.equal(second.assignedAgentId, null);
-  await recordEvent(db, worker, second.id, "claim", {});
+  await recordEvent(db, worker, second.id, "claim", { assignedOnly: false });
   assert.equal((await generateDay(db, "2025-02-04")).written, 24);
   const tomorrow = (await tasks()).filter(row => row.scheduleId === plan.id && row.scheduledAt! >= at(24));
   assert.equal(tomorrow.length, 24);
@@ -447,7 +447,7 @@ test("定期フローは依存・前回を待ち、次の工程を完了時だ�
   await assert.rejects(saveSchedule(db,{boardId:"other",agentId:"d"},{...input,workflow},at(21.5)),{status:400});
   await saveSchedule(db,actor,{...input,workflow},at(21.5));
   const [a,b] = (await tasks()).filter(x=>x.scheduleId).sort((x,y)=>+x.scheduledAt! - +y.scheduledAt!);
-  const claim = (id:string)=>recordEvent(db,actor,id,"claim",{});
+  const claim = (id:string)=>recordEvent(db,actor,id,"claim",{assignedOnly:false});
   const finish = (id:string)=>recordEvent(db,actor,id,"complete",{version:1,message:"完了"});
   await assert.rejects(claim(a.id),{status:409});
   await claim(request.id);

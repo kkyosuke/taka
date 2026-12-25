@@ -69,7 +69,7 @@ test("スマホの詳細作成から、振り分け、別の担当の着手、�
       title: "検索モバイル表示の調整", description: "スマホの検索フォームを修正",
     });
     const oldTask = { task_id: previous.id };
-    const oldClaim = await call<{ version: number }>(execute, "claim_task", oldTask);
+    const oldClaim = await call<{ version: number }>(execute, "claim_task", { ...oldTask, assigned_only: false });
     const oldReview = await call<{ version: number; latestEventId: string }>(execute, "report_progress", {
       ...oldTask, version: oldClaim.version, status: "waiting_for_input", message: "スマホの検索フォームを修正しました。成果を確認してください。",
     });

@@ -39,7 +39,7 @@ test("短い報告を構造化して保存し、スマホの詳細と既存の�
     const brief = { goal: "Android の検索を使いやすくする", work: "検索欄を調整する", done: "ボタンが見切れない" };
     const item = await call(http, "create_task", { title: "Android検索画面", brief }) as { id: string };
     const task_id = item.id;
-    const claim = await call(http, "claim_task", { task_id }) as { version: number };
+    const claim = await call(http, "claim_task", { task_id, assigned_only: false }) as { version: number };
     const base = { task_id, version: claim.version, status: "in_progress" };
     const longLegacy = "既存のレポートの本文".repeat(100);
     const legacy = await call(stdio, "report_progress", { ...base, message: longLegacy }) as { version: number; message: string };

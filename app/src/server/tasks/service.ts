@@ -783,8 +783,7 @@ export async function recordEvent(
   if (current.status === "cancelled")
     throw new TaskError(409, "このタスクは中止されました。");
   if (input.assignedOnly !== undefined && typeof input.assignedOnly !== "boolean") bad();
-  if (input.assignedOnly && !current.isAssignedToMe)
-    throw new TaskError(409, "自分宛ての未着手タスクではありません。担当を確認してください。");
+  const assignedOnly = kind === "claim" ? (input.assignedOnly ?? true) : false;
   if (kind === "claim" && current.assignedToOwner)
     throw new TaskError(409, "自分担当のタスクのため AI は引き受けられません。");
   if (kind === "claim" && current.intake && current.status === "pending" && !current.assignedAgentId)
@@ -798,12 +797,33 @@ export async function recordEvent(
   const version = kind === "claim" ? (input.version ?? 0) : input.version;
   if (!Number.isSafeInteger(version)) bad("version を指定してください。");
   if (version !== current.version) conflict();
-  const approvedResult = sql`SELECT question_id FROM completion_review WHERE task_id = ${id} AND version = ${current.version}`;
+  if (assignedOnly && !current.isAssignedToMe)
+    throw new TaskError(409, "自分宛ての未着手タスクではありません。担当を確認してください。未割当タスクを明示的に引き受ける場合のみ assignedOnly: false を指定してください。");
+  const autoResume =
+    kind === "complete" &&
+    Boolean(actor.agentId) &&
+    current.status === "waiting_for_input" &&
+    current.latestKind === "reply" &&
+    current.reviewDecision === "approve" &&
+    !current.controlKind;
+  const completionVersion = autoResume ? current.version + 1 : current.version;
+  const approvedResult = sql`SELECT question_id FROM completion_review WHERE task_id = ${id} AND version = ${completionVersion}`;
+  const pendingApprovedResult = sql`SELECT q.id AS question_id
+    FROM task_state s
+    JOIN board b ON b.id = s.board_id
+    JOIN task_event reply ON reply.id = s.latest_event_id
+    JOIN task_event q ON q.task_id = s.task_id AND q.sequence = s.version - 1
+    WHERE s.task_id = ${id} AND s.version = ${current.version}
+      AND s.control_kind IS NULL AND s.paused = 0
+      AND q.agent_id = s.assignee_id AND q.agent_id = ${actor.agentId}
+      AND reply.kind = 'reply' AND reply.sequence = s.version
+      AND reply.review_decision = 'approve' AND reply.user_id = b.owner_id
+      AND reply.question_id = q.id AND q.kind = 'question' AND q.review_required = 1`;
   const reviewed = kind === "complete" && await db.select({ id: taskEvent.id }).from(taskEvent)
     .where(and(eq(taskEvent.taskId, id), eq(taskEvent.reviewRequired, true))).limit(1).then((rows) => rows.length > 0);
   if (reviewed && !(await db.select({ id: taskEvent.id }).from(taskEvent)
-      .where(sql`${taskEvent.id} = (${approvedResult})`).limit(1)).length)
-    throw new TaskError(409, "現在の成果を確認依頼し、所有者の承認後に再開してください。");
+      .where(sql`${taskEvent.id} = (${autoResume ? pendingApprovedResult : approvedResult})`).limit(1)).length)
+    throw new TaskError(409, "現在の成果を確認依頼し、所有者の承認後に完了してください。");
   const question = kind === "question" ? questionFields(input) : undefined;
   const reply = kind === "reply" ? replyFields(input, current.questionType) : undefined;
   if (input.report !== undefined && input.message !== undefined)
@@ -826,16 +846,30 @@ export async function recordEvent(
     image = await validateRevisionImage(db, actor, id, input.revisionImage, bucket);
   }
   const eventId = randomUUID();
+  const occurredAt = new Date();
+  const resumeInsert = autoResume
+    ? db.insert(taskEvent).values({
+        id: randomUUID(),
+        taskId: id,
+        sequence: current.version + 1,
+        kind: "resume",
+        occurredAt,
+        agentId: actor.agentId,
+        userId: null,
+        questionId: null,
+        body: "承認を確認しました。",
+      })
+    : undefined;
   const insert = db.insert(taskEvent).values({
     nextUpdateMinutes: minutes,
     id: eventId,
     taskId: id,
-    sequence: current.version + 1,
+    sequence: autoResume ? current.version + 2 : current.version + 1,
     kind,
-    occurredAt: new Date(),
+    occurredAt,
     // A release can race the read above. Resolve the same authenticated
     // agent inside INSERT. A miss yields NULL and validate_task_event aborts.
-    agentId: input.assignedOnly
+    agentId: assignedOnly
       ? sql`(SELECT assigned_agent_id FROM task WHERE id = ${id} AND assigned_agent_id = ${actor.agentId})`
       : actor.agentId,
     userId: actor.userId,
@@ -848,18 +882,28 @@ export async function recordEvent(
     reviewDecision: reply?.reviewDecision,
     artifactUrl: reviewed ? null : artifactUrl,
   });
+  const releaseNextStep =
+    kind === "complete" && current.parentId
+      ? db.update(task).set({ assignedAgentId: null }).where(and(
+          eq(task.boardId, actor.boardId), eq(task.parentId, current.parentId),
+          eq(task.flowStep, sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
+          inArray(task.assignedAgentId, db.select({ id: agent.id }).from(agent)
+            .where(and(eq(agent.boardId, actor.boardId), isNotNull(agent.disabledAt)))),
+        ))
+      : undefined;
   if (image) {
     await db.batch([insert, db.insert(revisionImage).values({ replyId: eventId, ...image })]);
-  } else if (kind === "complete" && current.parentId) {
+  } else if (resumeInsert && releaseNextStep) {
+    // Atomically record resume + complete (and step cleanup) so DB triggers
+    // validate completion_review without requiring an extra round-trip.
+    await db.batch([resumeInsert, insert, releaseNextStep]);
+  } else if (resumeInsert) {
+    await db.batch([resumeInsert, insert]);
+  } else if (releaseNextStep) {
     // schedule_step_next copies the first claimant of the parent. After a
     // handoff that agent may have been deleted. Release only the new step,
     // in the same transaction that creates it.
-    await db.batch([insert, db.update(task).set({ assignedAgentId: null }).where(and(
-      eq(task.boardId, actor.boardId), eq(task.parentId, current.parentId),
-      eq(task.flowStep, sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
-      inArray(task.assignedAgentId, db.select({ id: agent.id }).from(agent)
-        .where(and(eq(agent.boardId, actor.boardId), isNotNull(agent.disabledAt)))),
-    ))]);
+    await db.batch([insert, releaseNextStep]);
   } else {
     await insert;
   }

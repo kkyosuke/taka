@@ -38,7 +38,8 @@ function setup(t: TestContext) {
   const db = localDatabase(sqlite);
   const create = (input: Record<string, unknown> = {}) =>
     writeTask(db, ai, { title: "作業", ...input });
-  const claim = (id: string) => recordEvent(db, ai, id, "claim", {});
+  const claim = (id: string) =>
+    recordEvent(db, ai, id, "claim", { assignedOnly: false });
   const finish = (id: string) =>
     recordEvent(db, ai, id, "complete", { version: 1, message: "完了" });
   const ready = async () =>

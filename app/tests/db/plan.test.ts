@@ -481,7 +481,7 @@ test("ハヤテの自動振り分けも月間相棒 AI 上限を消費・判定�
 
   for (let i = 0; i < 3; i++) {
     const t = await writeTask(db, agentActor, { title: `画面を修正 ${i}`, description: "UI調整" });
-    await recordEvent(db, agentActor, t.id, "claim", {});
+    await recordEvent(db, agentActor, t.id, "claim", { assignedOnly: false });
     await recordEvent(db, agentActor, t.id, "complete", { version: 1, message: "完了" });
   }
 
@@ -546,7 +546,7 @@ test("添付ファイル保存容量カウントは追加・AI提出・削除に
     const ai = await addAgent(db, owner, "Builder");
     const agentActor = { boardId: owner.boardId, agentId: ai.id };
     const created = await writeTask(db, agentActor, { title: "添付容量確認", description: "確認" });
-    await recordEvent(db, agentActor, created.id, "claim", { version: created.version });
+    await recordEvent(db, agentActor, created.id, "claim", { version: created.version, assignedOnly: false });
 
     const html = "<p>hello plan storage</p>";
     const upload = (name: string) =>

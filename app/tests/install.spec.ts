@@ -32,7 +32,7 @@ test.describe("iPhone", () => {
     const { token } = await registerAgent(page, "調査 AI");
     const api = agentClient(page, token);
     const task = await api("", { title: "今週のレポート" }, 201);
-    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/claim", { assignedOnly: false });
     await api("/" + task.id + "/questions", {
       version: 1,
       message: "集計期間は今週でよいですか？",

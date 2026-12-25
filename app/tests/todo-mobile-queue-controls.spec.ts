@@ -20,7 +20,7 @@ test("スマホTodoでカードより先に位置だけを表示し、下部ナ�
   const agent = await registerAgent(page, "モバイル操作確認");
   const api = agentClient(page, agent.token);
   const history = await api("", { title: "返信したタスクの履歴" }, 201);
-  await api("/" + history.id + "/claim", {});
+  await api("/" + history.id + "/claim", { assignedOnly: false });
   const prior = await api("/" + history.id + "/questions", { version: 1, message: "前回の返信" });
   const sent = await page.request.post("/api/tasks/" + history.id + "/replies", {
     headers: { origin: new URL(page.url()).origin },
@@ -29,7 +29,7 @@ test("スマホTodoでカードより先に位置だけを表示し、下部ナ�
   expect(sent.ok()).toBe(true);
   for (const n of [1, 2, 3]) {
     const task = await api("", { title: "カード " + n }, 201);
-    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/claim", { assignedOnly: false });
     await api("/" + task.id + "/questions", {
       version: 1,
       message: "確認したい内容が複数あります。末尾の操作まで確認してください。\n\n".repeat(14),

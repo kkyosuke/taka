@@ -91,7 +91,7 @@ test("メールで登録し、パスキーで再ログインして削除でき�
   await expect(page.getByText("AI と仕事を始めましょう")).toBeVisible();
   const ai = agentClient(page, (await registerAgent(page, "Codex")).token);
   const task = await ai("", { title: "レビュー" }, 201);
-  await ai("/" + task.id + "/claim", {});
+  await ai("/" + task.id + "/claim", { assignedOnly: false });
   await ai("/" + task.id + "/questions", {
     message: "実行しますか？",
     version: 1,

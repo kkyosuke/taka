@@ -101,13 +101,16 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     expect(tasks).toMatchObject([{ id: task_id, version: 0 }]);
     expect(await call(stdio, "get_task", { task_number:1 })).toMatchObject({id:task_id, version:0});
     expect(await call(http, "get_task", { task_id:"#1" })).toMatchObject({id:task_id});
-    expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
+    const deniedUnassigned = await stdio.callTool({ name: "claim_task", arguments: { task_id } });
+    expect(deniedUnassigned.isError).toBe(true);
+    expect((deniedUnassigned.content as { text: string }[])[0].text).toContain("assigned_only=false");
+    expect(await call(stdio, "claim_task", { task_id, assigned_only: false })).toMatchObject({
       agentId: worker.id,
       agent_inbox: { in_progress: 1 },
       version: 1,
     });
     expect(
-      (await http.callTool({ name: "claim_task", arguments: { task_id } }))
+      (await http.callTool({ name: "claim_task", arguments: { task_id, assigned_only: false } }))
         .isError,
     ).toBe(true);
     const report = {
@@ -223,9 +226,9 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
     });
     expect(muteCompletion.status()).toBe(200);
     const gated = await call(http, "create_task", { title: "確認必須の成果" });
-    await call(http, "claim_task", { task_id: gated.id });
+    await call(http, "claim_task", { task_id: gated.id, assigned_only: false });
     const review = await call(http, "report_progress", {
-      task_id: gated.id, version: 1, status: "waiting_for_input", review_required: true,
+      task_id: gated.id, version: 1, status: "waiting_for_input", question_type: "review",
       report: { summary: "人に提示した成果", links: [{ label: "成果物", url: "https://example.org/approved" }] },
     });
     expect(review).toMatchObject({ reviewRequired: true, version: 2 });
@@ -234,18 +237,16 @@ test("HTTP と stdio の別担当でタスクを共有し、Todo の回答を受
       data: { version: 2, questionId: review.latestEventId, reviewDecision: "approve" },
     });
     expect(ownerReply.status()).toBe(200);
-    await call(http, "report_progress", {
-      task_id: gated.id, version: 3, status: "in_progress", message: "確認後に再開",
-    });
+    // Direct completion at reply version atomically records resume + complete.
     expect(await call(http, "complete_task", {
-      task_id: gated.id, version: 4, summary: "完了を記録",
-    })).toMatchObject({ status: "completed", structuredReport: review.structuredReport });
+      task_id: gated.id, version: 3, summary: "完了を記録",
+    })).toMatchObject({ status: "completed", version: 5, structuredReport: review.structuredReport });
     const race = await call(http, "create_task", { title: "同時引き受け" });
     const claims = await Promise.all(
       [http, stdio].map((client) =>
         client.callTool({
           name: "claim_task",
-          arguments: { task_id: race.id },
+          arguments: { task_id: race.id, assigned_only: false },
         }),
       ),
     );
@@ -463,7 +464,7 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
       expect(await call(transport, "get_task", { task_id }))
         .toMatchObject({ ...origin, scheduledRunGuidance: note, boardGuidance, isAssignedToMe: transport === stdio });
     }
-    expect(await call(stdio, "claim_task", { task_id, ...own })).toMatchObject({
+    expect(await call(stdio, "claim_task", { task_id })).toMatchObject({
       ...origin, id: task_id, agentId: worker.id, scheduledRunGuidance: note,
     });
     await page.goto("/app#schedules");
@@ -513,6 +514,7 @@ test("定期予定を登録し、日次生成・再試行・引き受け・停�
 test("MCP の共通件数と対応待ちの順序が一致し、報告・引き受け後は対象から外れる", { tag: "@api" }, async ({ request, baseURL }) => {
   await loginByAPI(request, "mcp-pending@example.test");
   const worker = await registerAgent({ request }, "担当");
+  const partner = await registerAgent({ request }, "前任");
   const authorization = "Bearer " + worker.token;
   // The signed-in session alone cannot act as an AI, even for discovery.
   expect((await request.post("/mcp", { data: {} })).status()).toBe(401);
@@ -557,8 +559,49 @@ test("MCP の共通件数と対応待ちの順序が一致し、報告・引き�
       actions: [{ id: assigned, reason: "assigned_overdue" }], nextOffset: null, agent_inbox: totals,
     });
     await call(client, "report_progress", { task_id: stalled, status: "in_progress", version: 1, message: "再確認" });
-    expect((await call(client, "claim_task", { task_id: assigned, assigned_only: true })).agent_inbox)
+    expect((await call(client, "claim_task", { task_id: assigned })).agent_inbox)
       .toEqual({ ...emptyInbox.agent_inbox, in_progress: 2 });
+    expect((await call(client, "get_pending_actions")).actions).toEqual([]);
+
+    // Owner handoff and pause->restart surface immediately in get_pending_actions and clear after report_progress.
+    const origin = new URL(baseURL!).origin;
+    const partnerTask = await request.post("/api/tasks", {
+      headers: { authorization: "Bearer " + partner.token },
+      data: { title: "引き継ぎ対象" },
+    });
+    expect(partnerTask.status()).toBe(201);
+    const handoffId = (await partnerTask.json()).id as string;
+    expect((await request.post(`/api/tasks/${handoffId}/claim`, {
+      headers: { authorization: "Bearer " + partner.token },
+      data: { assignedOnly: false },
+    })).status()).toBe(200);
+    expect((await request.post(`/api/tasks/${handoffId}/work`, {
+      headers: { origin },
+      data: { kind: "handoff", version: 1, targetId: worker.id, note: "続きをお願いします" },
+    })).status()).toBe(200);
+    expect((await request.post(`/api/tasks/${assigned}/work`, {
+      headers: { origin },
+      data: { kind: "pause", version: 1 },
+    })).status()).toBe(200);
+    expect((await request.post(`/api/tasks/${assigned}/work`, {
+      headers: { origin },
+      data: { kind: "restart", version: 2 },
+    })).status()).toBe(200);
+    const immediate = await call(client, "get_pending_actions");
+    expect(immediate).toMatchObject({
+      actions: [
+        { id: handoffId, reason: "handoff", version: 2 },
+        { id: assigned, reason: "restarted", version: 3 },
+      ],
+      agent_inbox: {
+        has_pending_actions: true,
+        handoffs: 1,
+        restarted_tasks: 1,
+        in_progress: 3,
+      },
+    });
+    await call(client, "report_progress", { task_id: handoffId, status: "in_progress", version: 2, message: "引き継ぎを受けました" });
+    await call(client, "report_progress", { task_id: assigned, status: "in_progress", version: 3, message: "再開しました" });
     expect((await call(client, "get_pending_actions")).actions).toEqual([]);
   } finally {
     db.close();

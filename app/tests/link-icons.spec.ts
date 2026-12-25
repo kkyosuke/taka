@@ -25,7 +25,7 @@ test("タスクのリンク先をアイコンで区別し、ラベル・遷移�
   });
   const { id } = await api("", { title:"イベント案内の確認", description:"公開前の資料を確認する" }, 201);
   const path = "/" + id;
-  await api(path + "/claim", {});
+  await api(path + "/claim", { assignedOnly: false });
   const message = ["案内ページを更新しました。", repo, "[変更内容]("+repo+"/pull/12)", "[会場の地図]("+notes+")"].join("\n");
   await api(path + "/questions", { version:1, message });
   await page.setViewportSize({width:390,height:844});

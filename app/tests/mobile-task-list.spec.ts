@@ -17,7 +17,7 @@ test("Todoから開いた完了一覧は要約だけを見せ、短い報告も�
       checks: ["休憩所の位置", "入口からの順路"], details: "案内所の場所も追記しました。" } }],
   ] as const) {
     const task = await api("", { title }, 201);
-    await api("/" + task.id + "/claim", {});
+    await api("/" + task.id + "/claim", { assignedOnly: false });
     await api("/" + task.id + "/complete", { version: 1, ...result });
   }
   await page.goto("/app?from-todo#todo");

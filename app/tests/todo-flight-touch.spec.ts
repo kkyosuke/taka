@@ -14,7 +14,7 @@ test("着地演出中も実カードは定位置で、すぐタップしてス�
   const { token } = await registerAgent(page, "タップ確認");
   const api = agentClient(page, token);
   const { id } = await api("", { title: "指で押せる確認" }, 201);
-  await api(`/${id}/claim`, {});
+  await api(`/${id}/claim`, { assignedOnly: false });
   await api(`/${id}/questions`, { version: 1, message: "画面を確認してください。" });
 
   // Pause just the incoming decorative animation at its first frame. The
@@ -51,7 +51,7 @@ test("相棒は1体で、カードを持ち上げてから次のカードや吹�
   const api = agentClient(page, token);
   for (const title of ["原稿の確認", "公開日の確認"]) {
     const { id } = await api("", { title }, 201);
-    await api(`/${id}/claim`, {});
+    await api(`/${id}/claim`, { assignedOnly: false });
     await api(`/${id}/questions`, { version: 1, message: "進めますか？" });
   }
   await page.goto("/app?handoff#todo");
