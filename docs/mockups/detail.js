@@ -35,7 +35,7 @@ function openTask(task, origin) {
   dialog.innerHTML = `
     <div class="w-bar"><div class="w-max">
       <div class="w-brand"><img src="../../assets/brand/icon.svg" alt="" width="36"><img src="../../assets/brand/wordmark.svg" alt="taka" width="79"> <span>開発チーム</span></div>
-      <button class="w-return" autofocus aria-label="${origin}に戻る">${icon("M14 5L7 12L14 19")}<span>${origin}に戻る</span></button>
+      <button class="w-return" autofocus aria-label="${origin}に戻る">${icon("M15 18l-6-6 6-6")}<span>${origin}に戻る</span></button>
       <span class="w-code">TK-${id}</span>
       <span class="w-demo">デモ</span>
     </div></div>

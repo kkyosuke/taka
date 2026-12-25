@@ -193,8 +193,18 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 }
 #w02 .w-context .w-return {
   margin: 0 auto 0 0;
-  color: #15418b;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #143d8f;
+  box-shadow: none;
+  transition: background-color .15s ease;
 }
+#w02 .w-context .w-return:hover {
+  background: rgba(20, 61, 143, .08);
+}
+#w02 .w-context .w-return svg { transition: transform .15s ease; }
+#w02 .w-context .w-return:hover svg { transform: translateX(-2px); }
 #w02 .w-context svg { width: 22px; height: 22px; }
 #w02 .w-task-code {
   font-size: 13px;
@@ -517,6 +527,27 @@ body[data-authenticated] main:has(> #w02:not([hidden])) > section {
 #page-schedules[data-plan-detail] #day-timeline,
 #page-schedules[data-plan-detail] > .title :is(time, #new-plan) {
   display: none;
+}
+#page-schedules .plan-back,
+#settings-content .s-back {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #143d8f;
+  box-shadow: none;
+  transition: background-color .15s ease;
+}
+#page-schedules .plan-back:hover,
+#settings-content .s-back:hover {
+  background: rgba(20, 61, 143, .08);
+}
+#page-schedules .plan-back svg,
+#settings-content .s-back svg {
+  transition: transform .15s ease;
+}
+#page-schedules .plan-back:hover svg,
+#settings-content .s-back:hover svg {
+  transform: translateX(-2px);
 }
 .plan-summary {
   display: block;

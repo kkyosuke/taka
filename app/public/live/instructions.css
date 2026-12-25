@@ -138,7 +138,27 @@
 
 /* Detail View */
 #board-instructions .rules-detail-nav { margin-top:4px; }
-#board-instructions .rules-back { justify-content:flex-start; padding-inline:0 8px; }
+#board-instructions .rules-back {
+  justify-content:flex-start;
+  min-height:44px;
+  gap:3px;
+  padding:0 8px 0 2px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  box-shadow:none;
+  font-size:13px;
+  font-weight:650;
+  color:var(--accent,#143d8f);
+  transition:background-color .15s ease;
+}
+#board-instructions .rules-back:hover {
+  background:rgba(20,61,143,.08);
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+#board-instructions .rules-back svg { transition:transform .15s ease; }
+#board-instructions .rules-back:hover svg { transform:translateX(-2px); }
 #board-instructions .rules-detail-head {
   margin-top:2px; align-items:baseline; flex-wrap:wrap;
 }

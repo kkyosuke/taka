@@ -27,7 +27,7 @@ const preferences = (() => {
     account: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z",
     display: "M3 4h18v13H3zM8 21h8M12 17v4",
     logout: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
-    back: "M15 5l-7 7 7 7",
+    back: "M15 18l-6-6 6-6",
     plus: "M12 5v14M5 12h14",
     edit: "M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3",
     tag: "M3 4h9l9 9-8 8-10-10zM8 8h.01",

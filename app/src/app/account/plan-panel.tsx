@@ -1229,14 +1229,30 @@ export default function BoardPlanPanel({
               {section === "plan" && (
                 <div className="plan-usage-shortcut-row">
                   <a className="plan-usage-shortcut plan-nav-link" href="#usage">
-                    <span>今月の使用量</span>
-                    <small>
-                      {hasCurrentOverage
-                        ? "上限超過中の項目があります"
-                        : reachedOrOver.length > 0
-                          ? "上限到達の項目があります"
-                          : "相棒 AI・エージェント・定期タスク・容量を確認"}
-                    </small>
+                    <div className="plan-usage-shortcut-body">
+                      <span>今月の使用量</span>
+                      <small>
+                        {hasCurrentOverage
+                          ? "上限超過中の項目があります"
+                          : reachedOrOver.length > 0
+                            ? "上限到達の項目があります"
+                            : "相棒 AI・エージェント・定期タスク・容量を確認"}
+                      </small>
+                    </div>
+                    <svg
+                      className="plan-usage-shortcut-chevron"
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 5l7 7-7 7" />
+                    </svg>
                   </a>
                 </div>
               )}

@@ -321,7 +321,10 @@ export default function AccountContent({
             aria-labelledby="account-support-heading"
           >
             <h2 id="account-support-heading">サポート</h2>
-            <a href="/account/support">サポートに問い合わせ →</a>
+            <a className="account-forward-link" href="/account/support">
+              <span>サポートに問い合わせ</span>
+              <SymbolIcon icon="arrow" />
+            </a>
           </section>
         </>
       )}

@@ -102,14 +102,22 @@ html:has(.plan-dialog[open]) {
 }
 .board-plan .plan-usage-shortcut {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 12px;
   min-height: 48px;
   padding: 10px 2px;
   color: inherit;
   text-decoration: none;
+}
+.board-plan .plan-usage-shortcut-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .board-plan .plan-usage-shortcut span {
   font-size: 14px;
@@ -121,9 +129,18 @@ html:has(.plan-dialog[open]) {
   color: var(--account-accent, var(--blue));
   font-weight: 600;
 }
+.board-plan .plan-usage-shortcut-chevron {
+  flex: none;
+  color: var(--soft, var(--muted));
+  transition: transform .15s ease, color .15s ease;
+}
 .board-plan .plan-usage-shortcut:hover small {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.board-plan .plan-usage-shortcut:hover .plan-usage-shortcut-chevron {
+  color: var(--account-accent, var(--blue));
+  transform: translateX(2px);
 }
 .board-plan .plan-payment-section {
   padding: 16px 0;

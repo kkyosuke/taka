@@ -684,3 +684,135 @@ test.describe("スマホの共通の空", () => {
     expect(afterSkip.pointerEvents).toBe("auto");
   });
 });
+
+test("設定・MCP接続設定・AIへの指示詳細・タスク詳細の戻るリンクがコンパクトに統一され、右スワイプでも戻れる", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { agent, api } = await setup(page, "unified-back-nav");
+  const task = await api("", { title: "戻るボタン統一確認タスク" }, 201);
+
+  const expectCompactBackLink = async (
+    selector: string,
+    label: string,
+  ) => {
+    const btn = page.locator(selector).first();
+    await expect(btn, `${label}: visible`).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(btn, `${label}: transparent resting link surface`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const info = await btn.evaluate((el) => {
+      const path = el.querySelector("svg path")?.getAttribute("d") || "";
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        path,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+        borderWidth: parseFloat(style.borderTopWidth),
+        shadow: style.boxShadow,
+      };
+    });
+    expect(info.path, `${label}: must use left chevron, not upward arrow`).toBe("M15 18l-6-6 6-6");
+    expect(info.height, `${label}: tap target height >= 44`).toBeGreaterThanOrEqual(44);
+    expect(info.borderWidth, `${label}: compact borderless link`).toBe(0);
+    expect(info.shadow, `${label}: no heavy drop shadow`).toBe("none");
+    return info;
+  };
+
+  const swipeRight = async (startX: number, startY: number, dx: number, dy = 4) => {
+    await page.evaluate(
+      ({ sx, sy, deltaX, deltaY }) => {
+        const target = document.elementFromPoint(sx, sy) || document.body;
+        const base = { pointerId: 7, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
+        target.dispatchEvent(new PointerEvent("pointerdown", { ...base, clientX: sx, clientY: sy }));
+        target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: sx + deltaX * 0.4, clientY: sy + deltaY * 0.4 }));
+        target.dispatchEvent(new PointerEvent("pointermove", { ...base, clientX: sx + deltaX, clientY: sy + deltaY }));
+        target.dispatchEvent(new PointerEvent("pointerup", { ...base, clientX: sx + deltaX, clientY: sy + deltaY }));
+      },
+      { sx: startX, sy: startY, deltaX: dx, deltaY: dy },
+    );
+  };
+
+  // スマホ (390x844 ライト): AIエージェント一覧 -> MCP接続設定 -> コンパクト戻るリンク＆右スワイプで戻る
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedDisplay(page, { theme: "light", sky: "off" });
+  await page.goto("/app#agents");
+  await expectCompactBackLink(".settings-up", "agents mobile light");
+  // 詳細への遷移アイコンは右端の右向きシェブロン
+  const agentRow = page.locator(".agent-summary").first();
+  await expect(agentRow).toBeVisible();
+  const chevronPath = await agentRow.locator(":scope > svg:last-of-type path").getAttribute("d");
+  expect(chevronPath).toBe("M9 5l7 7-7 7");
+
+  await agentRow.click();
+  await expect(page.locator("#settings-content h1")).toHaveText("MCP接続設定");
+  await expectCompactBackLink(".settings-up", "mcp mobile light");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-mcp-mobile-light-390.png` });
+  }
+
+  // 縦方向のスワイプでは誤って戻らないこと
+  await swipeRight(160, 420, 20, 140);
+  await expect(page.locator("#settings-content h1")).toHaveText("MCP接続設定");
+
+  // 右スワイプで AIエージェント管理（一覧）へ戻れること
+  await swipeRight(48, 360, 120, 6);
+  await expect(page).toHaveURL(/#agents$/);
+
+  // スマホ ダーク (390x844): MCP接続設定とAIへの指示詳細
+  await seedDisplay(page, { theme: "dark", sky: "off" });
+  await page.goto("/app?dark#mcp/" + agent.id);
+  await expect(page.locator("#mobile-sky")).toHaveAttribute("data-light", "night");
+  await expect(page.locator("#settings-content h1")).toHaveText("MCP接続設定");
+  await expectCompactBackLink(".settings-up", "mcp mobile dark");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-mcp-mobile-dark-390.png` });
+  }
+
+  // 戻るリンククリック -> AIへの指示 -> タイミング詳細 -> 右スワイプで一覧へ戻る
+  await page.locator(".settings-up").click();
+  await expect(page).toHaveURL(/#agents$/);
+  await page.goto("/app?dark#instructions");
+  await expect(page.locator("#settings-content h1")).toHaveText("AIへの指示");
+  await expectCompactBackLink(".settings-up", "instructions mobile dark");
+  await page.locator("#board-instructions button[data-hook]").first().click();
+  await expectCompactBackLink("#board-instructions .rules-back", "instructions detail back");
+  await expect(page.locator("#board-instructions textarea")).toBeVisible();
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-instructions-mobile-dark-390.png` });
+  }
+  await swipeRight(48, 360, 120, 6);
+  await expect(page.locator("#board-instructions button[data-hook]").first()).toBeVisible();
+
+  // プラン画面の使用量ショートカットも右端に右向きシェブロンを表示する
+  await page.goto("/app?dark#plan");
+  await expect(page.locator("#settings-content h1")).toHaveText("プラン・お支払い");
+  await expectCompactBackLink(".settings-up", "plan mobile dark");
+  const usageChevronPath = await page
+    .locator(".plan-usage-shortcut .plan-usage-shortcut-chevron path")
+    .getAttribute("d");
+  expect(usageChevronPath).toBe("M9 5l7 7-7 7");
+
+  // タスク詳細のコンパクト戻るリンク（左上）＆右スワイプで詳細を閉じる
+  await page.goto("/app?dark#tasks/" + task.id);
+  await expect(page.locator("#w02")).toContainText(task.title);
+  await expect(page.locator("#w02 .taka-sk")).toHaveCount(0);
+  await expectCompactBackLink("#w02 .w-return", "task detail back");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-task-detail-mobile-dark-390.png` });
+  }
+  await swipeRight(48, 360, 120, 6);
+  await expect(page.locator("#w02")).toBeHidden();
+
+  // PC (1280x820 ライト): MCP接続設定
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await seedDisplay(page, { theme: "light", sky: "off" });
+  await page.goto("/app?light#mcp/" + agent.id);
+  await expect(page.locator("#settings-content h1")).toHaveText("MCP接続設定");
+  await expectCompactBackLink(".settings-up", "mcp desktop light");
+  if (process.env.TAKA_EVIDENCE_DIR) {
+    await page.screenshot({ path: `${process.env.TAKA_EVIDENCE_DIR}/nav-mcp-desktop-1280.png` });
+  }
+});
+

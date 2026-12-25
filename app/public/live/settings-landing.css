@@ -51,13 +51,31 @@
   display:inline-flex;
   align-items:center;
   min-height:44px;
-  gap:6px;
-  padding-inline:6px;
-  margin:6px 0 0 14px;
+  gap:3px;
+  padding:0 8px 0 2px;
+  margin:2px 0 -4px 16px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  box-shadow:none;
+  font-size:13px;
   font-weight:650;
-  color:#164996;
+  letter-spacing:.01em;
+  color:#143d8f;
+  text-decoration:none;
+  transition:background-color .15s ease;
 }
-.settings-up svg { stroke-width:2.4; }
+.settings-up:hover {
+  background:rgba(20,61,143,.08);
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.settings-up:focus-visible {
+  outline:2px solid #1d4ed8;
+  outline-offset:2px;
+}
+.settings-up svg { width:16px; height:16px; stroke-width:2.35; flex:none; transition:transform .15s ease; }
+.settings-up:hover svg { transform:translateX(-2px); }
 .settings-land {
   position:absolute;
   inset:0 0 0 auto;
@@ -308,7 +326,7 @@
     .settings-hills { mask-image:linear-gradient(90deg,transparent 40%,black 72%); }
   }
   .settings-hayate, .companion-picker { height:min(47%,25vw); top:71%; }
-  .settings-up { margin:3px 0 0 calc(5% - 6px); font-size:14px; }
+  .settings-up { margin:0 0 -4px 5%; font-size:13px; }
   .settings-scene .s-page-heading { margin:0 0 0 5%; width:91%; }
   #settings-content .settings-scene h1 { max-width:70%; font-size:clamp(18px,5.45vw,23px); }
   /* The board can already lay out the return target behind this inert page. */
@@ -335,7 +353,13 @@
   #account-controls :is(summary,a,button) { scroll-margin-block:4px; }
   #mobile-sky[data-light=night] ~ main {
     & .settings-hills { filter:brightness(.65) saturate(.76) hue-rotate(25deg); }
-    & .settings-up { color:var(--accent); }
+    & .settings-up {
+      color:#dbeaff;
+      background:transparent;
+    }
+    & .settings-up:hover {
+      background:rgba(163,200,255,.14);
+    }
     & #account-controls :is(.account-exit,.remove,.error) { color:#ffb3a9; }
   }
   /* Hidden for painting, still measurable for a moving return target. */

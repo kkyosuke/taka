@@ -93,12 +93,44 @@ body:has(.account-section) {
   justify-content: flex-start;
 }
 .account-heading a {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   flex: none;
-  border-radius: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #143d8f;
+  box-shadow: none;
+  transition: background-color .15s ease;
+}
+.account-heading a:hover {
+  background: rgba(20, 61, 143, .08);
+}
+.account-heading a svg {
+  transition: transform .15s ease;
+}
+.account-heading a:hover svg {
+  transform: translateX(-2px);
+}
+.account-forward-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.account-forward-link svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .account-section {
   padding: 22px 0;
