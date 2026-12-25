@@ -76,11 +76,16 @@ test("利用規約第3版・プライバシーポリシー第6版・特定商取
 
   // Public /tokushoho page across PC (1280px), Mobile (390px), and narrow Mobile (320px).
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/tokushoho");
+  await page.goto("/tokushoho#refund-policy");
   await expect(page.getByRole("heading", { level: 1, name: "特定商取引法に基づく表記" })).toBeVisible();
   await expect(page.getByText("TAKA運営者")).toBeVisible();
   await expect(page.getByText("Proプラン：¥300／月（税込）（リリース記念特典 50% OFF／通常 ¥600／月）")).toBeVisible();
   await expect(page.getByText("Premiumプラン：¥500／月（税込）（リリース記念特典 50% OFF／通常 ¥1,000／月）")).toBeVisible();
+  const refundRow = page.locator("#refund-policy");
+  await expect(refundRow).toBeVisible();
+  await expect(refundRow).toContainText("返品・キャンセル・解約・返金ポリシー");
+  await expect(refundRow).toContainText("返金には原則として応じられません");
+  await expect(refundRow).toContainText("契約期間途中の解約");
   await expect(page.getByRole("link", { name: "kyosuke.dev のお問い合わせフォームを開く" })).toHaveAttribute(
     "href",
     "https://kyosuke.dev/about?service=taka#contact",

@@ -842,6 +842,7 @@
   color:var(--account-accent);
   text-decoration:underline;
   text-underline-offset:2px;
+  white-space:nowrap;
 }
 #account-controls .board-plan .plan-legal-links {
   display:flex;
