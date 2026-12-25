@@ -20,14 +20,58 @@ function mergeVoiceTranscript(existing, chunk, maxLength) {
   return { ok: true, value: appended };
 }
 
+const VOICE_CONSENT_STORAGE_SLOT = "taka.voice-consent.v1";
+const VOICE_CONSENT_MESSAGE =
+  "音声はブラウザの音声認識サービスに送られる場合があります。日本語で入力しますか？";
+let voiceConsentFallback = false;
+
+function readVoiceConsent(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  if (voiceConsentFallback) return true;
+  try {
+    return storage?.getItem?.(VOICE_CONSENT_STORAGE_SLOT) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveVoiceConsent(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  try {
+    if (storage?.setItem) {
+      storage.setItem(VOICE_CONSENT_STORAGE_SLOT, "1");
+      if (storage.getItem?.(VOICE_CONSENT_STORAGE_SLOT) === "1") {
+        voiceConsentFallback = false;
+        return;
+      }
+    }
+  } catch {
+    /* Fall back to in-memory consent when storage is unavailable or full. */
+  }
+  voiceConsentFallback = true;
+}
+
+function ensureVoiceConsent(
+  confirmFn = confirm,
+  storage = typeof localStorage !== "undefined" ? localStorage : null,
+) {
+  if (readVoiceConsent(storage)) return true;
+  if (!confirmFn(VOICE_CONSENT_MESSAGE)) return false;
+  saveVoiceConsent(storage);
+  return true;
+}
+
 if (typeof window !== "undefined") {
   window.takaVoicePtt = {
     PTT_HOLD_MS,
     PTT_CANCEL_UP_PX,
     PTT_HOLD_DRIFT_PX,
+    VOICE_CONSENT_STORAGE_SLOT,
+    VOICE_CONSENT_MESSAGE,
     shouldStartPtt,
     classifyPttMove,
     mergeVoiceTranscript,
+    readVoiceConsent,
+    saveVoiceConsent,
+    ensureVoiceConsent,
   };
 }
 
@@ -328,7 +372,7 @@ function enableVoice(field, host, request = false) {
     if (button.classList.contains("voice-active")) return activeDictation?.stop();
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) return alert("このブラウザでは音声入力を利用できません。キーボードのマイクをお試しください。");
-    if (!confirm("音声はブラウザの音声認識サービスに送られる場合があります。日本語で入力しますか？")) return;
+    if (!ensureVoiceConsent()) return;
     activeDictation?.abort();
     const recognition = new Recognition();
     activeDictation = recognition;
