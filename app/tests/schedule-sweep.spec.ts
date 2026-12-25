@@ -6,7 +6,9 @@ test("認証付き定期生成 API は失敗を分離し、ページを継続・
   const start = Date.parse(date + "T00:00:00+09:00");
   const endpoint = "/api/internal/schedules";
   const headers = { authorization: "Bearer " + process.env.TAKA_TEST_CRON_SECRET };
-  const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite");
+  const sqlite = new DatabaseSync(process.env.TAKA_TEST_DIR + "/auth.sqlite", {
+    timeout: 15000,
+  });
   const ids = Array.from({ length: 17 }, (_, n) => "sweep-fixture-" + String(n).padStart(2, "0"));
   const generate = async (cursor?: string) => request.post(endpoint, { headers, data: { date, cursor } });
   try {

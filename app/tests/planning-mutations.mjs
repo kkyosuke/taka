@@ -125,8 +125,10 @@ const files = {
   instructionsUi: "public/live/instructions.js",
   billingTermsV4: "drizzle/0067_billing_terms_v4_revision.sql",
   radioMode: "public/live/radio-mode.js",
+  authOptions: "src/lib/auth-options.ts",
 };
 const cases = [
+  ["authOptions", "PRAGMA busy_timeout=15000;", "PRAGMA busy_timeout=0;", "domain-migrate"],
   ["domainMigrate", '    ["0067_billing_terms_v4_revision", read("0067_billing_terms_v4_revision.sql")],\n', "", "legal"],
   ["billingTermsV4", "通常価格 Pro：月額600円（税込）、Premium：月額1,000円（税込）", "Pro：月額300円（税込）、Premium：月額500円（税込）", "legal"],
   ["billingTermsV4", "返金には原則として応じられません", "いつでも全額返金します", "legal"],
