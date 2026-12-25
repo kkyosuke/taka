@@ -18,3 +18,14 @@ export async function disableDevicePush(current) {
     throw Error("解除を確認できません。接続を確認して再度お試しください。");
   }
 }
+
+export async function clearDeviceBadge() {
+  try {
+    if (typeof navigator !== "undefined") {
+      if (typeof navigator.clearAppBadge === "function") await navigator.clearAppBadge();
+      else if (typeof navigator.setAppBadge === "function") await navigator.setAppBadge(0);
+    }
+  } catch {
+    /* Best-effort badge cleanup on sign-out. */
+  }
+}

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -956,6 +957,63 @@ export async function boardSnapshot(db: TaskDatabase, actor: Actor) {
     todoNotices: formatTodoNotices(stalledNotices, dependencyNotices, learningNotices, now),
     today: jstDate(now),
   };
+}
+
+// Match the owner board's live #badge total (non-snoozed questions, ready
+// owner-assigned tasks, and pending work/followup decisions) for background
+// Badging API updates without exposing any task text or identifiers.
+export async function pendingTodoBadgeCount(
+  db: TaskDatabase,
+  actor: Actor,
+  now = new Date(),
+) {
+  if (!actor.userId) forbidden();
+  const { boardId } = actor;
+  const openQuestions = db
+    .select({ n: count() })
+    .from(task)
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .leftJoin(snooze, eq(snooze.questionId, taskState.latestEventId))
+    .where(
+      and(
+        eq(task.boardId, boardId),
+        isNull(task.cancelledAt),
+        isNull(task.ownerCompletedAt),
+        eq(taskState.status, "waiting_for_input"),
+        eq(taskState.latestKind, "question"),
+        or(isNull(snooze.until), lte(snooze.until, now)),
+      ),
+    );
+  const openOwnerTasks = db
+    .select({ n: count() })
+    .from(task)
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .where(
+      and(
+        eq(task.boardId, boardId),
+        eq(task.assignedToOwner, true),
+        isNull(task.cancelledAt),
+        isNull(task.ownerCompletedAt),
+        eq(taskState.status, "pending"),
+        sql`(${task.dependencyIds} = '[]' AND ${task.scheduleId} IS NULL OR NOT EXISTS (SELECT 1 FROM task_blocker b LEFT JOIN task pt ON pt.id = b.prerequisite WHERE b.task_id = ${task.id} AND pt.owner_completed_at IS NULL))`,
+        or(isNull(task.scheduledAt), lte(task.scheduledAt, now)),
+      ),
+    );
+  const openDecisions = db
+    .select({ n: count() })
+    .from(task)
+    .innerJoin(taskState, eq(taskState.taskId, task.id))
+    .where(
+      and(
+        eq(task.boardId, boardId),
+        or(
+          pendingProposal,
+          sql`EXISTS (SELECT 1 FROM followup_proposal f WHERE f.source_id = ${task.id} AND f.decision IS NULL)`,
+        ),
+      ),
+    );
+  const [[q], [o], [d]] = await db.batch([openQuestions, openOwnerTasks, openDecisions]);
+  return (q?.n ?? 0) + (o?.n ?? 0) + (d?.n ?? 0);
 }
 
 const planFields = ["priority", "dueOn", "parentId", "dependencyIds"];

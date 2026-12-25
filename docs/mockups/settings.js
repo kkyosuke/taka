@@ -1339,7 +1339,10 @@ const preferences = (() => {
         "ログアウト",
         async () => {
           if (live) {
-            await disablePush().catch(() => {});
+            await Promise.allSettled([
+              disablePush(),
+              window.takaAppBadge?.clear(),
+            ]);
             const result = await fetch("/api/auth/sign-out", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
