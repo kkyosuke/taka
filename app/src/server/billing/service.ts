@@ -26,6 +26,8 @@ import {
 import {
   effectivePlanForSubscription,
   isActiveStripeSubscription,
+  isLegacyPriceId,
+  planIdForPriceId,
   priceIdForPlan,
   resolveBillingConfig,
   type BillingEnv,
@@ -247,6 +249,7 @@ export async function createBoardCheckout(
       {
         customerId,
         priceId: priceIdForPlan(resolved.config, input.planId),
+        couponId: resolved.config.releaseCouponId,
         successUrl: urls.successUrl,
         cancelUrl: urls.cancelUrl,
         boardId: actor.boardId,
@@ -433,20 +436,36 @@ export async function updateBoardSubscription(
         throw new StripeApiError(502, "Stripe subscription item missing");
       }
       const targetPriceId = priceIdForPlan(resolved.config, targetPlanId);
-      updatedSub =
-        liveSub.priceId === targetPriceId && !liveSub.cancelAtPeriodEnd
-          ? liveSub
-          : await updateStripeSubscription(
-              resolved.config,
-              existing.stripeSubscriptionId,
-              {
-                itemId: liveSub.itemId,
-                priceId: targetPriceId,
-                planId: targetPlanId,
-                cancelAtPeriodEnd: false,
-              },
-              fetchImpl,
-            );
+      const currentSubPlanId = planIdForPriceId(resolved.config, liveSub.priceId);
+      if (currentSubPlanId === targetPlanId && !liveSub.cancelAtPeriodEnd) {
+        updatedSub = liveSub;
+      } else if (currentSubPlanId === targetPlanId) {
+        updatedSub = await updateStripeSubscription(
+          resolved.config,
+          existing.stripeSubscriptionId,
+          { cancelAtPeriodEnd: false },
+          fetchImpl,
+        );
+      } else {
+        const attachReleaseCoupon =
+          resolved.config.releaseCouponId &&
+          isLegacyPriceId(resolved.config, liveSub.priceId) &&
+          liveSub.couponIds.length === 0
+            ? resolved.config.releaseCouponId
+            : undefined;
+        updatedSub = await updateStripeSubscription(
+          resolved.config,
+          existing.stripeSubscriptionId,
+          {
+            itemId: liveSub.itemId,
+            priceId: targetPriceId,
+            planId: targetPlanId,
+            couponId: attachReleaseCoupon,
+            cancelAtPeriodEnd: false,
+          },
+          fetchImpl,
+        );
+      }
     }
     if (updatedSub.customer !== existing.stripeCustomerId) {
       throw new StripeApiError(502, "Stripe subscription customer mismatch");

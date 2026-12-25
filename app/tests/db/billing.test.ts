@@ -6,6 +6,7 @@ import { migrateDomain } from "../../scripts/domain.ts";
 import {
   effectivePlanForSubscription,
   isActiveStripeSubscription,
+  isLegacyPriceId,
   planIdForPriceId,
   priceIdForPlan,
   resolveBillingConfig,
@@ -1652,6 +1653,7 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
         status: "canceled",
         itemId: null,
         priceId: TEST_PRO_PRICE,
+        couponIds: [],
         createdSec: 300,
         currentPeriodEndMs: null,
         cancelAtPeriodEnd: false,
@@ -1663,6 +1665,7 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
         status: "active",
         itemId: null,
         priceId: TEST_PRO_PRICE,
+        couponIds: [],
         createdSec: 100,
         currentPeriodEndMs: null,
         cancelAtPeriodEnd: false,
@@ -1674,6 +1677,7 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
         status: "active",
         itemId: null,
         priceId: TEST_PREMIUM_PRICE,
+        couponIds: [],
         createdSec: 200,
         currentPeriodEndMs: null,
         cancelAtPeriodEnd: false,
@@ -1843,4 +1847,241 @@ test("reconcileBillingSubscriptions は期限切れ・遅延・退会済み有�
   assert.deepEqual(visitedCustomers, []);
 });
 
+test("リリース記念特典50%OFFクーポンの自動適用、旧Price互換判定、旧Priceからのプラン変更移行、請求書割引明細を検証する", async () => {
+  const LEGACY_PRO = "price_legacy_pro_300";
+  const LEGACY_PREMIUM = "price_legacy_premium_500";
+  const RELEASE_COUPON = "coupon_release_half_off";
 
+  // 1. Config parsing: active regular prices, legacy prices, and release coupon.
+  const resolved = resolveBillingConfig(
+    stripeEnv({
+      STRIPE_LEGACY_PRICE_PRO_MONTHLY: `${LEGACY_PRO}, ${TEST_PRO_PRICE}, ${LEGACY_PRO}`,
+      STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
+      STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON,
+    }),
+  );
+  assert.equal(resolved.mode, "stripe");
+  assert.equal(resolved.config.releaseCouponId, RELEASE_COUPON);
+  assert.deepEqual(resolved.config.legacyProMonthlyPriceIds, [LEGACY_PRO]);
+  assert.deepEqual(resolved.config.legacyPremiumMonthlyPriceIds, [LEGACY_PREMIUM]);
+  assert.equal(planIdForPriceId(resolved.config, TEST_PRO_PRICE), "pro");
+  assert.equal(planIdForPriceId(resolved.config, TEST_PREMIUM_PRICE), "premium");
+  assert.equal(planIdForPriceId(resolved.config, LEGACY_PRO), "pro");
+  assert.equal(planIdForPriceId(resolved.config, LEGACY_PREMIUM), "premium");
+  assert.equal(isLegacyPriceId(resolved.config, TEST_PRO_PRICE), false);
+  assert.equal(isLegacyPriceId(resolved.config, LEGACY_PRO), true);
+  assert.equal(isLegacyPriceId(resolved.config, LEGACY_PREMIUM), true);
+  assert.equal(isLegacyPriceId(resolved.config, "price_unknown"), false);
+  assert.equal(
+    effectivePlanForSubscription(resolved.config, "active", LEGACY_PRO, "free"),
+    "pro",
+  );
+  assert.equal(
+    effectivePlanForSubscription(resolved.config, "active", LEGACY_PREMIUM, "free"),
+    "premium",
+  );
+  // Partial config with only STRIPE_RELEASE_COUPON_ID must fail closed.
+  assert.equal(
+    resolveBillingConfig({ TAKA_STAGE: "dev", STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON }).mode,
+    "unavailable",
+  );
+
+  const { db } = setup();
+  const owner = await resolveActor(db, null, async () => "u");
+  const env = stripeEnv({
+    STRIPE_LEGACY_PRICE_PRO_MONTHLY: LEGACY_PRO,
+    STRIPE_LEGACY_PRICE_PREMIUM_MONTHLY: LEGACY_PREMIUM,
+    STRIPE_RELEASE_COUPON_ID: RELEASE_COUPON,
+  });
+
+  // 2. Checkout automatically passes discounts[0][coupon] when STRIPE_RELEASE_COUPON_ID is configured.
+  let checkoutParams: URLSearchParams | null = null;
+  const checkoutRes = await createBoardCheckout(
+    db,
+    owner,
+    { email: "owner@example.test", name: "Owner" },
+    { planId: "pro", boardId: owner.boardId },
+    env,
+    "https://taka.example",
+    new Date("2026-12-25T00:00:00Z"),
+    async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/customers")) {
+        return Response.json({ id: "cus_rel_1" });
+      }
+      if (url.endsWith("/v1/checkout/sessions")) {
+        checkoutParams = new URLSearchParams(String(init?.body ?? ""));
+        return Response.json({
+          id: "cs_rel_1",
+          url: "https://checkout.stripe.com/c/pay/cs_rel_1",
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    },
+  );
+  assert.equal(checkoutRes.url, "https://checkout.stripe.com/c/pay/cs_rel_1");
+  assert.equal(checkoutParams!.get("line_items[0][price]"), TEST_PRO_PRICE);
+  assert.equal(checkoutParams!.get("discounts[0][coupon]"), RELEASE_COUPON);
+
+  // 3. Legacy-price Pro subscription is recognized by sync without downgrading to Free.
+  const nowSec = Math.floor(Date.now() / 1000);
+  let liveSub: Record<string, unknown> = {
+    id: "sub_legacy_1",
+    customer: "cus_rel_1",
+    status: "active",
+    created: nowSec - 1000,
+    current_period_end: nowSec + 86400 * 30,
+    cancel_at_period_end: true,
+    items: { data: [{ id: "si_legacy_1", price: { id: LEGACY_PRO } }] },
+    discounts: [],
+  };
+  const updateRequests: URLSearchParams[] = [];
+  const stripeMock: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.includes("/v1/subscriptions?customer=cus_rel_1")) {
+      return Response.json({ data: [liveSub] });
+    }
+    if (method === "GET" && url.endsWith("/v1/subscriptions/sub_legacy_1")) {
+      return Response.json(liveSub);
+    }
+    if (method === "POST" && url.endsWith("/v1/subscriptions/sub_legacy_1")) {
+      const params = new URLSearchParams(String(init?.body ?? ""));
+      updateRequests.push(params);
+      if (params.has("cancel_at_period_end")) {
+        liveSub = {
+          ...liveSub,
+          cancel_at_period_end: params.get("cancel_at_period_end") === "true",
+        };
+      }
+      if (params.get("items[0][price]")) {
+        liveSub = {
+          ...liveSub,
+          items: {
+            data: [{ id: "si_legacy_1", price: { id: params.get("items[0][price]") } }],
+          },
+        };
+      }
+      if (params.get("discounts[0][coupon]")) {
+        liveSub = {
+          ...liveSub,
+          discounts: [{ coupon: { id: params.get("discounts[0][coupon]") } }],
+        };
+      }
+      return Response.json(liveSub);
+    }
+    if (method === "GET" && url.includes("/v1/invoices?customer=cus_rel_1")) {
+      return Response.json({
+        data: [
+          {
+            id: "in_rel_1",
+            number: "TAKA-REL-0001",
+            status: "paid",
+            created: nowSec,
+            currency: "jpy",
+            amount_due: 300,
+            amount_paid: 300,
+            subtotal: 600,
+            total: 300,
+            total_discount_amounts: [{ amount: 300 }],
+            lines: {
+              data: [
+                {
+                  description: "1 × TAKA Pro（月額・通常価格）",
+                  amount: 600,
+                  currency: "jpy",
+                  period: { start: nowSec, end: nowSec + 86400 * 30 },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    if (method === "GET" && url.includes("default_payment_method")) {
+      return Response.json({ default_payment_method: null });
+    }
+    if (method === "GET" && url.includes("/v1/customers/cus_rel_1")) {
+      return Response.json({ invoice_settings: { default_payment_method: null } });
+    }
+    if (method === "GET" && url.includes("/v1/payment_methods")) {
+      return Response.json({ data: [] });
+    }
+    throw new Error(`Unexpected Stripe fetch: ${method} ${url}`);
+  };
+
+  const synced = await syncBoardBilling(db, owner, { boardId: owner.boardId }, env, new Date(), stripeMock);
+  assert.equal(synced.plan.id, "pro");
+  assert.equal(synced.billing.cancelAtPeriodEnd, true);
+
+  // 4. Same-plan change_plan on a cancel-scheduled legacy Pro subscription only clears cancel_at_period_end (keeps legacy price).
+  const resumedSamePlan = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "pro", boardId: owner.boardId },
+    env,
+    new Date(),
+    stripeMock,
+  );
+  assert.equal(resumedSamePlan.plan.id, "pro");
+  assert.equal(resumedSamePlan.billing.cancelAtPeriodEnd, false);
+  assert.equal(updateRequests.length, 1);
+  assert.equal(updateRequests[0].get("cancel_at_period_end"), "false");
+  assert.equal(updateRequests[0].get("items[0][price]"), null);
+
+  // 5. Switching legacy Pro (with existing custom coupon) to Premium must NOT overwrite existing coupon.
+  liveSub = {
+    ...liveSub,
+    discounts: [{ coupon: { id: "coupon_custom_existing" } }],
+  };
+  await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "premium", boardId: owner.boardId },
+    env,
+    new Date(),
+    stripeMock,
+  );
+  assert.equal(updateRequests.length, 2);
+  assert.equal(updateRequests[1].get("items[0][price]"), TEST_PREMIUM_PRICE);
+  assert.equal(updateRequests[1].get("discounts[0][coupon]"), null);
+
+  // 6. Switching legacy Pro (no coupon) to Premium migrates to regular Premium Price AND attaches release 50% OFF coupon.
+  liveSub = {
+    ...liveSub,
+    items: { data: [{ id: "si_legacy_1", price: { id: LEGACY_PRO } }] },
+    discounts: [],
+  };
+  const migrated = await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "premium", boardId: owner.boardId },
+    env,
+    new Date(),
+    stripeMock,
+  );
+  assert.equal(migrated.plan.id, "premium");
+  assert.equal(updateRequests.length, 3);
+  assert.equal(updateRequests[2].get("items[0][price]"), TEST_PREMIUM_PRICE);
+  assert.equal(updateRequests[2].get("discounts[0][coupon]"), RELEASE_COUPON);
+
+  // 7. Subsequent regular Premium -> regular Pro switch preserves subscription-level forever coupon without re-sending discounts.
+  await updateBoardSubscription(
+    db,
+    owner,
+    { action: "change_plan", planId: "pro", boardId: owner.boardId },
+    env,
+    new Date(),
+    stripeMock,
+  );
+  assert.equal(updateRequests.length, 4);
+  assert.equal(updateRequests[3].get("items[0][price]"), TEST_PRO_PRICE);
+  assert.equal(updateRequests[3].get("discounts[0][coupon]"), null);
+
+  // 8. Invoice parsing extracts total_discount_amounts into discountAmount.
+  const invoiceRes = await getBoardBillingInvoices(db, owner, env, stripeMock);
+  assert.equal(invoiceRes.invoices.length, 1);
+  assert.equal(invoiceRes.invoices[0].subtotal, 600);
+  assert.equal(invoiceRes.invoices[0].discountAmount, 300);
+  assert.equal(invoiceRes.invoices[0].total, 300);
+});

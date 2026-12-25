@@ -14,13 +14,27 @@ export type PlanLimits = Readonly<{
   activeAgentLimit: number | null;
 }>;
 
+export type PlanDiscount = Readonly<{
+  percentOff: number;
+  label: string;
+  shortLabel: string;
+}>;
+
 export type PlanDefinition = Readonly<{
   id: PlanId;
   name: string;
   summary: string;
+  regularMonthlyPriceYen: number;
   monthlyPriceYen: number;
+  discount: PlanDiscount | null;
   limits: PlanLimits;
 }>;
+
+export const releaseHalfPriceDiscount: PlanDiscount = Object.freeze({
+  percentOff: 50,
+  label: "リリース記念特典（50% OFF）",
+  shortLabel: "50% OFF",
+});
 
 export const stripeWebhookEvents = [
   "checkout.session.completed",
@@ -39,7 +53,9 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "free",
     name: "無料",
     summary: "個人利用や少数の AI 連携を試すための標準プラン",
+    regularMonthlyPriceYen: 0,
     monthlyPriceYen: 0,
+    discount: null,
     limits: Object.freeze({
       attachmentStorageLimitBytes: 50 * MiB,
       monthlyAiCallsLimit: 30,
@@ -51,7 +67,9 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "pro",
     name: "Pro",
     summary: "複数の AI や定期タスク、相棒 AI を本格的に活用するプラン",
+    regularMonthlyPriceYen: 600,
     monthlyPriceYen: 300,
+    discount: releaseHalfPriceDiscount,
     limits: Object.freeze({
       attachmentStorageLimitBytes: 1 * GiB,
       monthlyAiCallsLimit: 300,
@@ -63,7 +81,9 @@ export const planCatalog: Readonly<Record<PlanId, PlanDefinition>> = Object.free
     id: "premium",
     name: "Premium",
     summary: "多数の AI 連携や定期タスクの自動生成を余裕をもって活用する上位プラン",
+    regularMonthlyPriceYen: 1000,
     monthlyPriceYen: 500,
+    discount: releaseHalfPriceDiscount,
     limits: Object.freeze({
       attachmentStorageLimitBytes: 5 * GiB,
       monthlyAiCallsLimit: 1000,
@@ -94,6 +114,23 @@ export function resolvePlanId(
 
 export function formatPlanPriceYen(yen: number): string {
   return yen <= 0 ? "無料" : `¥${yen.toLocaleString("ja-JP")}／月`;
+}
+
+export function discountedPriceYen(regularYen: number, percentOff: number): number {
+  if (!Number.isFinite(regularYen) || regularYen <= 0) return 0;
+  if (!Number.isFinite(percentOff) || percentOff <= 0) return Math.round(regularYen);
+  if (percentOff >= 100) return 0;
+  return Math.round((regularYen * (100 - percentOff)) / 100);
+}
+
+export function hasPlanDiscount(
+  plan: Pick<PlanDefinition, "regularMonthlyPriceYen" | "monthlyPriceYen" | "discount">,
+): boolean {
+  return (
+    plan.discount !== null &&
+    plan.discount.percentOff > 0 &&
+    plan.regularMonthlyPriceYen > plan.monthlyPriceYen
+  );
 }
 
 export function nextUpgradePlanId(planId: PlanId): PlanId | null {

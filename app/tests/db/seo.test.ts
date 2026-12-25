@@ -4,6 +4,11 @@ import { test } from "node:test";
 import robots from "../../src/app/robots.ts";
 import sitemap from "../../src/app/sitemap.ts";
 import {
+  formatStorageBytes,
+  planCatalog,
+  releaseHalfPriceDiscount,
+} from "../../src/shared/plans.ts";
+import {
   disallowedPaths,
   indexablePaths,
   legalPageMetadata,
@@ -112,4 +117,95 @@ test("OGP 画像は 1200x630 の PNG であり、公開トップページ HTML �
   assert.equal(ld.url, `${siteOrigin}/`);
   assert.equal(ld.image, `${siteOrigin}${ogImage.url}`);
   assert.equal(ld.inLanguage, "ja");
+});
+
+test("公開トップページ HTML は plans.ts 正本の価格・上限・リリース記念特典・デモ動画・接続導線と一致し、CSP に違反しない", () => {
+  const html = readFileSync(new URL("../../../docs/site/index.html", import.meta.url), "utf8");
+
+  // CSP hygiene: no inline event handlers and no inline scripts other than JSON-LD.
+  assert.equal(/\son[a-z]+\s*=/i.test(html), false, "Inline event handler found in site HTML");
+  const scripts = [...html.matchAll(/<script\b([^>]*)>/gi)].map((m) => m[1]);
+  for (const attrs of scripts) {
+    assert.ok(
+      /type="application\/ld\+json"/.test(attrs) || /\bsrc="site\.js"/.test(attrs),
+      `Unexpected script tag attrs: ${attrs}`,
+    );
+  }
+
+  // Required sections, anchors, and server replacement marker.
+  assert.ok(html.includes("<!-- account-links -->"));
+  for (const id of ["demo-video", "features", "usage", "cases", "setup", "plugins", "mcp", "plans", "news", "contact"]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing anchor #${id}`);
+  }
+
+  // Demo video assets exist on disk and are wired in the HTML.
+  for (const [ref, rel] of [
+    ["../../app/public/recordings/onboarding-demo.mp4", "../../public/recordings/onboarding-demo.mp4"],
+    ["../../app/public/recordings/onboarding-demo.webm", "../../public/recordings/onboarding-demo.webm"],
+    ["../../app/public/onboarding-demo.webp", "../../public/onboarding-demo.webp"],
+    ["../../app/public/recordings/demo.mp4", "../../public/recordings/demo.mp4"],
+    ["../../app/public/recordings/demo.webm", "../../public/recordings/demo.webm"],
+    ["../../app/public/demo.webp", "../../public/demo.webp"],
+  ]) {
+    assert.ok(html.includes(ref), `Missing video asset reference ${ref}`);
+    const data = readFileSync(new URL(rel, import.meta.url));
+    assert.ok(data.length > 0, `Empty asset ${rel}`);
+  }
+
+  // Client setup commands match taka-plugin distribution.
+  assert.ok(html.includes("codex plugin marketplace add kkyosuke/taka-plugin"));
+  assert.ok(html.includes("claude plugin marketplace add kkyosuke/taka-plugin"));
+  assert.ok(html.includes("claude plugin install taka@taka"));
+  assert.ok(html.includes("https://taka.kyosuke.dev/mcp"));
+
+  // Pricing and plan limits stay in sync with app/src/shared/plans.ts SSOT.
+  assert.ok(html.includes("リリース記念特典"));
+  assert.ok(html.includes(releaseHalfPriceDiscount.shortLabel));
+  for (const id of ["free", "pro", "premium"] as const) {
+    const plan = planCatalog[id];
+    const cardMatch = html.match(
+      new RegExp(`<article[^>]*data-plan-card="${id}"[\\s\\S]*?<\\/article>`),
+    );
+    assert.ok(cardMatch, `Missing plan card for ${id}`);
+    const card = cardMatch[0];
+    assert.ok(
+      card.includes(`¥${plan.monthlyPriceYen.toLocaleString("ja-JP")}`),
+      `${id} card missing monthlyPriceYen`,
+    );
+    if (plan.regularMonthlyPriceYen > plan.monthlyPriceYen) {
+      assert.ok(
+        card.includes(`¥${plan.regularMonthlyPriceYen.toLocaleString("ja-JP")}／月`),
+        `${id} card missing regularMonthlyPriceYen`,
+      );
+      assert.ok(card.includes(releaseHalfPriceDiscount.shortLabel), `${id} card missing discount label`);
+    }
+    assert.ok(
+      card.includes(
+        plan.limits.activeAgentLimit === null
+          ? "無制限"
+          : `${plan.limits.activeAgentLimit} 体`,
+      ),
+      `${id} card missing activeAgentLimit`,
+    );
+    assert.ok(
+      card.includes(
+        plan.limits.monthlyAiCallsLimit === null
+          ? "無制限"
+          : `${plan.limits.monthlyAiCallsLimit.toLocaleString("ja-JP")} 回／月`,
+      ),
+      `${id} card missing monthlyAiCallsLimit`,
+    );
+    assert.ok(
+      card.includes(
+        plan.limits.monthlyScheduledTasksLimit === null
+          ? "無制限"
+          : `${plan.limits.monthlyScheduledTasksLimit} 件／月`,
+      ),
+      `${id} card missing monthlyScheduledTasksLimit`,
+    );
+    assert.ok(
+      card.includes(formatStorageBytes(plan.limits.attachmentStorageLimitBytes)),
+      `${id} card missing attachmentStorageLimitBytes`,
+    );
+  }
 });

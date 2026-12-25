@@ -4,7 +4,12 @@ const config: NextConfig = {
   devIndicators: false,
   // Next serves ranges locally. On Cloudflare the edge handler serves these URLs.
   async rewrites() {
-    return ["/demo.mp4", "/demo.webm"].map((source) => ({
+    return [
+      "/demo.mp4",
+      "/demo.webm",
+      "/onboarding-demo.mp4",
+      "/onboarding-demo.webm",
+    ].map((source) => ({
       source,
       destination: "/recordings" + source,
     }));
