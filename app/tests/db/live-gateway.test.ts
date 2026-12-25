@@ -11,6 +11,7 @@ import {
   LIVE_INPUT_SAMPLE_RATE,
   LIVE_MAX_MESSAGE_BYTES,
   parseLiveServerMessage,
+  readLiveMessageData,
 } from "../../src/server/live/protocol.ts";
 import {
   connectLiveGatewaySocket,
@@ -46,7 +47,13 @@ function createFakeSocket(
           onSend(
             parsed,
             (msg) => {
-              const raw = typeof msg === "string" ? msg : JSON.stringify(msg);
+              const raw =
+                typeof msg === "string" ||
+                msg instanceof ArrayBuffer ||
+                msg instanceof Uint8Array ||
+                msg instanceof Blob
+                  ? msg
+                  : JSON.stringify(msg);
               for (const fn of listeners.message) fn({ data: raw });
             },
             (code = 1000, reason = "closed") => {
@@ -238,11 +245,43 @@ test("Gemini Live サーバーメッセージのパースは setup・音声・�
     { kind: "usage", input: 120, output: 45 },
   );
 
+  // Binary ArrayBuffer and Uint8Array slice with non-zero byteOffset decode cleanly.
+  const encodedSetup = new TextEncoder().encode(JSON.stringify({ setupComplete: {} }));
+  const padded = new Uint8Array(encodedSetup.byteLength + 4);
+  padded.set(encodedSetup, 2);
+  const sliced = padded.subarray(2, 2 + encodedSetup.byteLength);
+  assert.deepEqual(parseLiveServerMessage(encodedSetup.buffer), { kind: "setupComplete" });
+  assert.deepEqual(parseLiveServerMessage(sliced), { kind: "setupComplete" });
+
+  // Upstream error envelopes extract only sanitized allowlisted codes, never body text.
+  assert.deepEqual(
+    parseLiveServerMessage(JSON.stringify({ error: { code: 400, message: "secret details" } })),
+    { kind: "error", code: "400" },
+  );
+  assert.deepEqual(
+    parseLiveServerMessage(JSON.stringify({ success: false, errors: [{ code: 2003, message: "secret" }] })),
+    { kind: "error", code: "2003" },
+  );
+  assert.deepEqual(
+    parseLiveServerMessage(JSON.stringify({ error: { code: "bad code with spaces!" } })),
+    { kind: "error" },
+  );
+
   // Oversized valid JSON or malformed payloads are safely rejected.
   const oversizedValidJson = JSON.stringify({ setupComplete: {}, pad: "a".repeat(LIVE_MAX_MESSAGE_BYTES) });
   assert.equal(parseLiveServerMessage(oversizedValidJson), undefined);
   assert.equal(parseLiveServerMessage("not-json"), undefined);
   assert.equal(parseLiveServerMessage("[]"), undefined);
+});
+
+test("readLiveMessageData は Blob フレームを安全に復元し、サイズ上限超過 Blob を読み込み前に拒否する", async () => {
+  const okBlob = new Blob([JSON.stringify({ setupComplete: {} })]);
+  const decoded = await readLiveMessageData(okBlob);
+  assert.ok(decoded instanceof ArrayBuffer);
+  assert.deepEqual(parseLiveServerMessage(decoded), { kind: "setupComplete" });
+
+  const oversizedBlob = new Blob([new Uint8Array(LIVE_MAX_MESSAGE_BYTES + 1)]);
+  assert.equal(await readLiveMessageData(oversizedBlob), undefined);
 });
 
 test("AI Gateway Realtime WebSockets 設定は必須項目・ログ無効ヘッダー・/google の api_key パラメータを強制する", async () => {
@@ -277,10 +316,13 @@ test("AI Gateway Realtime WebSockets 設定は必須項目・ログ無効ヘッ�
   assert.equal(liveGatewayConfig({ ...validEnv, GEMINI_API_KEY: undefined }), undefined);
   assert.equal(liveGatewayAvailable({ ...validEnv, AI_GATEWAY_TOKEN: undefined }), false);
 
-  // WebSocket upgrade helper sends requestUrl + headers, checks status 101, and calls accept().
+  // WebSocket upgrade helper sets binaryType="arraybuffer" before accept() for Workers compat >= 2026-03-17.
   let accepted = false;
+  let binaryTypeAtAccept: string | undefined;
   const fakeWs = {
+    binaryType: "blob",
     accept() {
+      binaryTypeAtAccept = fakeWs.binaryType;
       accepted = true;
     },
     send() {},
@@ -293,6 +335,7 @@ test("AI Gateway Realtime WebSockets 設定は必須項目・ログ無効ヘッ�
     return { status: 101, webSocket: fakeWs } as unknown as Response;
   }) as typeof fetch);
   assert.equal(accepted, true);
+  assert.equal(binaryTypeAtAccept, "arraybuffer");
 
   await assert.rejects(
     connectLiveGatewaySocket(cfg, (async () => new Response("nope", { status: 403 })) as typeof fetch),
@@ -378,6 +421,51 @@ test("Live Gateway 疎通プローブは AUDIO モダリティ・署名・環境
   assert.equal(networkFailed.headers.get("x-taka-live-stage"), "upgrade");
   assert.equal(networkFailed.headers.get("x-taka-live-code"), "network");
   assert.equal((await networkFailed.text()).includes(fakeGeminiKey), false);
+
+  // Workers compat >= 2026-03-17 Blob frames (binary JSON from Gemini Live) succeed in strict order.
+  const blobConnector = async () =>
+    createFakeSocket((payload, emit) => {
+      if (payload.setup) {
+        emit(new Blob([JSON.stringify({ setupComplete: {} })]));
+      } else if (payload.realtimeInput) {
+        emit(
+          new Blob([
+            JSON.stringify({
+              serverContent: {
+                modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AQID" } }] },
+                outputTranscription: { text: "OK" },
+                turnComplete: true,
+              },
+            }),
+          ]),
+        );
+      }
+    });
+  assert.deepEqual(await runLiveGatewayProbe(validEnv, blobConnector, 500), { status: "ok" });
+
+  // Upstream JSON error envelope fails fast with sanitized err_<code>.
+  const errorJsonConnector = async () =>
+    createFakeSocket((payload, emit) => {
+      if (payload.setup) {
+        emit(new Blob([JSON.stringify({ success: false, errors: [{ code: 2003, message: fakeGeminiKey }] })]));
+      }
+    });
+  assert.deepEqual(await runLiveGatewayProbe(validEnv, errorJsonConnector, 500), {
+    status: "failed",
+    stage: "setup",
+    code: "err_2003",
+  });
+
+  // Unparseable frame followed by timeout reports timeout_unparsed.
+  const unparsedConnector = async () =>
+    createFakeSocket((payload, emit) => {
+      if (payload.setup) emit("not-json");
+    });
+  assert.deepEqual(await runLiveGatewayProbe(validEnv, unparsedConnector, 50), {
+    status: "failed",
+    stage: "setup",
+    code: "timeout_unparsed",
+  });
 
   // Setup close with 1007 reports setup/ws_1007.
   const setupRejected = async () =>
