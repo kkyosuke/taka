@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { task } from "@/server/db/schema/task";
 import { getInstructions, listInstructionHistory, listInstructionSummary, updateInstructions } from "@/server/tasks/instructions";
 import {
   decideInstructionProposal,
@@ -433,9 +435,17 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
         action === "replies" && input.revisionImage !== undefined ? getAttachmentBucket() : undefined);
       if (action === "complete") {
         const env = hayateEnv();
-        after(() => runInstructionLearningOnComplete(db, actor.boardId, id, env, {
-          observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
-        }));
+        after(async () => {
+          const [row] = await db
+            .select({ boardId: task.boardId })
+            .from(task)
+            .where(eq(task.id, id))
+            .limit(1);
+          if (!row) return;
+          await runInstructionLearningOnComplete(db, row.boardId, id, env, {
+            observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
+          });
+        });
       }
       return json(recorded);
     }

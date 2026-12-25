@@ -64,13 +64,14 @@ export function monthlyScheduledTaskCountSql(
   )`;
 }
 
-// Matches active agent listing: excludes soft-deleted agents (disabled_at IS NOT NULL).
+// Matches active agent listing: excludes soft-deleted agents and shared-project proxy rows.
 export function activeAgentCountSql(boardId: string): SQL<number> {
   return sql<number>`(
     SELECT count(*)
     FROM agent AS a
     WHERE a.board_id = ${boardId}
       AND a.disabled_at IS NULL
+      AND a.source_agent_id IS NULL
   )`;
 }
 

@@ -24,6 +24,7 @@ export async function issueCode(
         eq(agent.boardId, boardId),
         eq(agent.id, agentId),
         isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
       ),
     );
   if (!owned) return null;
@@ -170,6 +171,7 @@ export async function authenticateOAuth(
         gt(grant.accessUntil, now),
         gt(grant.expiresAt, now),
         isNull(agent.disabledAt),
+        isNull(agent.sourceAgentId),
         isNull(userRestriction.userId),
       ),
     );

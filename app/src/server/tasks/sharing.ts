@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { emailAddress } from "../../lib/login-id.ts";
 import {
   canManageProject,
@@ -13,7 +13,7 @@ import {
 } from "../../shared/sharing.ts";
 import type { TaskDatabase } from "../db/queries.ts";
 import { user } from "../db/schema/auth.ts";
-import { board, project } from "../db/schema/board.ts";
+import { agent, board, project } from "../db/schema/board.ts";
 import { userRestriction } from "../db/schema/operations.ts";
 import {
   projectInvitation,
@@ -889,6 +889,9 @@ export async function acceptInviteToken(
             ),
         )
         .onConflictDoNothing(),
+      ...(inv.role !== "viewer"
+        ? [reactivateMemberProxyAgents(db, inv.boardId, inv.projectId, actor.userId)]
+        : []),
     ]);
 
     if (!consumed || !joined) {
@@ -1024,6 +1027,9 @@ export async function acceptInviteToken(
           ),
       )
       .onConflictDoNothing(),
+    ...(link.role !== "viewer"
+      ? [reactivateMemberProxyAgents(db, link.boardId, link.projectId, actor.userId)]
+      : []),
   ]);
 
   if (!consumed || !joined) {
@@ -1064,6 +1070,122 @@ function unassignInactiveMemberTasks(
             AND pm.board_id = ${boardId}
             AND pm.user_id = ${targetUserId}
             AND pm.role IN ('admin', 'editor')
+        )`,
+      ),
+    );
+}
+
+// Atomically releases unstarted reservations, clears project default AI, and disables
+// proxy agent rows belonging to a downgraded/removed/departed member.
+// In-progress / waiting_for_input tasks keep their history & state intact while the
+// disabled proxy row immediately blocks further writes so admins can hand off or cancel.
+function disableInactiveMemberProxyAgents(
+  db: TaskDatabase,
+  boardId: string,
+  projectId: string,
+  targetUserId: string,
+  now: Date,
+) {
+  const inactiveMemberGuard = sql`NOT EXISTS (
+    SELECT 1 FROM project_member pm
+    WHERE pm.project_id = ${projectId}
+      AND pm.board_id = ${boardId}
+      AND pm.user_id = ${targetUserId}
+      AND pm.role IN ('admin', 'editor')
+  )`;
+  const memberProxyIdsSql = sql`(
+    SELECT a.id FROM agent a
+    WHERE a.board_id = ${boardId}
+      AND a.proxy_project_id = ${projectId}
+      AND a.proxy_user_id = ${targetUserId}
+      AND a.source_agent_id IS NOT NULL
+  )`;
+  return [
+    db
+      .update(task)
+      .set({
+        assignedAgentId: null,
+        intakeRoutingReason: null,
+        hayateUntil: null,
+        assignmentVersion: sql`${task.assignmentVersion} + 1`,
+      })
+      .where(
+        and(
+          eq(task.boardId, boardId),
+          eq(task.projectId, projectId),
+          sql`${task.assignedAgentId} IN ${memberProxyIdsSql}`,
+          isNull(task.cancelledAt),
+          isNull(task.ownerCompletedAt),
+          sql`NOT EXISTS (SELECT 1 FROM task_event WHERE task_id = ${task.id})`,
+          inactiveMemberGuard,
+        ),
+      ),
+    db
+      .update(project)
+      .set({
+        defaults: sql`json_set(${project.defaults}, '$.agentId', NULL)`,
+      })
+      .where(
+        and(
+          eq(project.boardId, boardId),
+          eq(project.id, projectId),
+          sql`json_extract(${project.defaults}, '$.agentId') IN ${memberProxyIdsSql}`,
+          inactiveMemberGuard,
+        ),
+      ),
+    db
+      .update(agent)
+      .set({
+        disabledAt: now,
+        manageProjects: false,
+        manageInstructions: false,
+        routeIntake: false,
+      })
+      .where(
+        and(
+          eq(agent.boardId, boardId),
+          eq(agent.proxyProjectId, projectId),
+          eq(agent.proxyUserId, targetUserId),
+          isNotNull(agent.sourceAgentId),
+          isNull(agent.disabledAt),
+          inactiveMemberGuard,
+        ),
+      ),
+  ] as const;
+}
+
+function reactivateMemberProxyAgents(
+  db: TaskDatabase,
+  boardId: string,
+  projectId: string,
+  targetUserId: string,
+) {
+  return db
+    .update(agent)
+    .set({
+      disabledAt: null,
+    })
+    .where(
+      and(
+        eq(agent.boardId, boardId),
+        eq(agent.proxyProjectId, projectId),
+        eq(agent.proxyUserId, targetUserId),
+        isNotNull(agent.sourceAgentId),
+        isNotNull(agent.disabledAt),
+        sql`EXISTS (
+          SELECT 1 FROM project_member pm
+          WHERE pm.project_id = ${projectId}
+            AND pm.board_id = ${boardId}
+            AND pm.user_id = ${targetUserId}
+            AND pm.role IN ('admin', 'editor')
+        )`,
+        sql`EXISTS (
+          SELECT 1 FROM agent sa
+          JOIN board sb ON sb.id = sa.board_id
+          WHERE sa.id = ${agent.sourceAgentId}
+            AND sb.owner_id = ${targetUserId}
+            AND sa.source_agent_id IS NULL
+            AND sa.disabled_at IS NULL
         )`,
       ),
     );
@@ -1127,8 +1249,9 @@ export async function updateMemberRole(
               ),
             ),
           unassignInactiveMemberTasks(db, access.boardId, access.projectId, targetUserId),
+          ...disableInactiveMemberProxyAgents(db, access.boardId, access.projectId, targetUserId, now),
         ]
-      : []),
+      : [reactivateMemberProxyAgents(db, access.boardId, access.projectId, targetUserId)]),
   ]);
 
   if (!updated) missing();
@@ -1140,6 +1263,7 @@ export async function removeMember(
   actor: Actor,
   projectId: string,
   targetUserId: string,
+  now = new Date(),
 ) {
   if (!actor.userId) forbidden();
   const access = await resolveProjectAccess(db, actor, projectId);
@@ -1181,6 +1305,7 @@ export async function removeMember(
         ),
       ),
     unassignInactiveMemberTasks(db, access.boardId, access.projectId, targetUserId),
+    ...disableInactiveMemberProxyAgents(db, access.boardId, access.projectId, targetUserId, now),
   ]);
 
   if (!removed) missing();
@@ -1191,6 +1316,7 @@ export async function leaveProject(
   db: TaskDatabase,
   actor: Actor,
   projectId: string,
+  now = new Date(),
 ) {
   if (!actor.userId) forbidden();
   const access = await resolveProjectAccess(db, actor, projectId);
@@ -1219,6 +1345,7 @@ export async function leaveProject(
         ),
       ),
     unassignInactiveMemberTasks(db, access.boardId, access.projectId, actor.userId),
+    ...disableInactiveMemberProxyAgents(db, access.boardId, access.projectId, actor.userId, now),
   ]);
 
   if (!left) missing();

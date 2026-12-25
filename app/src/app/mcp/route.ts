@@ -1,4 +1,6 @@
+import { eq } from "drizzle-orm";
 import { after } from "next/server";
+import { task } from "@/server/db/schema/task";
 import { getInstructions, listInstructionHistory, resolveHookInstructions, updateInstructions, updateInstructionsBatch } from "@/server/tasks/instructions";
 import { runInstructionLearningOnComplete } from "@/server/tasks/instruction-learning";
 import { sampleServer } from "@/server/metrics";
@@ -117,9 +119,17 @@ async function respond(request: Request) {
         const res = await recordEvent(db, actor, id, action, body);
         if (action === "complete") {
           const env = hayateEnv();
-          after(() => runInstructionLearningOnComplete(db, actor.boardId, id, env, {
-            observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
-          }));
+          after(async () => {
+            const [row] = await db
+              .select({ boardId: task.boardId })
+              .from(task)
+              .where(eq(task.id, id))
+              .limit(1);
+            if (!row) return;
+            await runInstructionLearningOnComplete(db, row.boardId, id, env, {
+              observe: (sample) => sampleServer(db, { channel: "instruction_learning", ...sample }),
+            });
+          });
         }
         return res;
       },

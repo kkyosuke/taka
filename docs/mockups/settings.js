@@ -1088,7 +1088,7 @@ const preferences = (() => {
       project: "プロジェクト名",
     }[action];
     const defaults = project?.defaults;
-    const projectAgents = project?.shared ? (liveBoard.availableAgents?.(project.id) ?? []) : agents;
+    const projectAgents = project ? (liveBoard.availableAgents?.(project.id) ?? agents) : agents;
     const extra = isTag ? projectColors(project?.color) + (live ? `
       <label class="project-upload">
         <span class="s-tile">${defaults?.icon ? `<img alt="" src="${escape(defaults.icon)}">` : glyph("tag")}</span>

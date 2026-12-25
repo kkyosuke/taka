@@ -51,8 +51,11 @@ function eventRow(event, row, renderMessage, currentQuestion) {
     ? `<h2 id="detail-current-question" tabindex="-1">${eventLabels.question}</h2>`
     : `<strong>${eventLabels[event.kind]}</strong>`;
   const author = event.agentId ? liveBoard.agentIndex(event.agentId) : row.a;
+  const authorName = event.formerAgentName
+    ? (event.agentId && liveBoard.agentName(event.agentId)) || escapeHtml(event.formerAgentName) + "（削除済み）"
+    : names[author];
   return `<div class="w-row">${avatar(author)}<div>
-  <div class="w-author">${event.formerAgentName ? escapeHtml(event.formerAgentName) + "（削除済み）" : names[author]} <time>${time}</time></div>
+  <div class="w-author">${authorName} <time>${time}</time></div>
   <div class="w-message ${event.kind === "question" ? "w-ask" : ""}">${label}<div class="task-message">${body}</div></div></div></div>`;
 }
 function hayateSummary(task) {
@@ -209,6 +212,7 @@ async function openTask(row, origin) {
       ${currentQuestion && canReply ? '<div class="detail-question-action"><button type="button" class="detail-question-jump" aria-controls="detail-current-question">質問・返信へ <span aria-hidden="true">↓</span></button></div>' : ""}
       <div class="w-grid"><div class="w-info">
         <div class="w-summary">
+          ${task.assigneeDisabled && (task.status === "in_progress" || task.status === "waiting_for_input") ? '<p class="stall-note" data-assignee-disabled-note>担当 AI は現在このプロジェクトで操作できません。引き継ぎまたは中止してください。</p>' : ""}
           ${task.stalled ? `<p class="stall-note">${Date.parse(task.stallAt) - Date.parse(task.updatedAt) < 3600000 ? "報告予定を過ぎました。" : "1時間以上、AI からの進捗報告がありません。"} 担当の確認や引き継ぎができます。</p>` : ""}
           ${result}
           ${requestBody}

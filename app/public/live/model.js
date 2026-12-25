@@ -129,14 +129,23 @@ window.takaBoard = (() => {
         ? [id, target.raw.version, target.raw.status, target.raw.title, target.raw.updatedAt]
         : [id];
     });
-    const agentsSummary = (data?.agents || []).map((a) => [
-      a.id,
-      a.name,
-      a.recentlyActive,
-      a.connected,
-      a.iconPreset ?? null,
-      a.iconRevision ?? null,
-    ]);
+    const agentsSummary = [
+      ...(data?.agents || []).map((a) => [
+        a.id,
+        a.name,
+        a.recentlyActive,
+        a.connected,
+        a.iconPreset ?? null,
+        a.iconRevision ?? null,
+      ]),
+      ...(data?.sharedAgents || []).map((a) => [
+        a.id,
+        a.name,
+        a.iconPreset ?? null,
+        a.ownerName ?? null,
+        Boolean(a.disabled),
+      ]),
+    ];
     return JSON.stringify([row.raw, row.a, row.tag, linked, agentsSummary]);
   }
   async function api(path, method = "GET", payload) {
@@ -300,10 +309,20 @@ window.takaBoard = (() => {
         : "";
       return `<span class="project-label">${image}${escapeHtml(name)}${sharedBadge}</span>`;
     };
+    const formatAgentLabel = (a, sharedFallback = false) => {
+      if (a.proxyProjectId) {
+        if (a.proxyUserId && a.proxyUserId === data.currentUserId) return `${a.name}（自分のAI）`;
+        if (a.ownerName) return `${a.name}（${a.ownerName}）`;
+      }
+      return sharedFallback ? `${a.name}（共有）` : a.name;
+    };
     const agentIndexes = new Map();
+    const activeAgentIndexes = new Map();
     const agentsMap = new Map();
     for (const a of agents) {
-      agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
+      const idx = names.push(escapeHtml(a.name)) - 1;
+      agentIndexes.set(a.id, idx);
+      activeAgentIndexes.set(a.id, idx);
       agentsMap.set(a.id, a);
       colors.push(
         ["#162747", "#cf643d", "#5865de", "#167064"][(colors.length - 1) % 4],
@@ -311,7 +330,9 @@ window.takaBoard = (() => {
     }
     for (const a of sharedAgents) {
       if (agentIndexes.has(a.id)) continue;
-      agentIndexes.set(a.id, names.push(escapeHtml(a.name)) - 1);
+      const idx = names.push(escapeHtml(formatAgentLabel(a))) - 1;
+      agentIndexes.set(a.id, idx);
+      if (!a.disabled) activeAgentIndexes.set(a.id, idx);
       agentsMap.set(a.id, a);
       colors.push(
         ["#162747", "#cf643d", "#5865de", "#167064"][(colors.length - 1) % 4],
@@ -387,7 +408,7 @@ window.takaBoard = (() => {
       ["owner", "自分"],
       ...[...filterMemberMap.entries()].map(([uid, label]) => [`user:${uid}`, label]),
       ...agents.map((a) => [a.id, a.name]),
-      ...filterSharedAgents.map((a) => [a.id, `${a.name}（共有）`]),
+      ...filterSharedAgents.map((a) => [a.id, formatAgentLabel(a, true)]),
       ...(tasks.some((t) => t.hayate === "classifying") ? [["hayate", "ハヤテ（分類中）"]] : []),
       ["none", "担当未定"],
     ]);
@@ -449,7 +470,7 @@ window.takaBoard = (() => {
       const row = {
         id: t.id,
         number: t.number,
-        readiness: t.status === "pending" ? snapshotEligibility(t, agentIndexes, snapshotTime) : null,
+        readiness: t.status === "pending" ? snapshotEligibility(t, activeAgentIndexes, snapshotTime) : null,
         shortId: escapeHtml(t.id.slice(0, 8)),
         raw: t,
         title: escapeHtml(t.title),
@@ -1852,17 +1873,39 @@ window.takaBoard = (() => {
     }
   }
   function emptyInbox() {
-    if (boardRefreshFailed || data?.agents.length || data?.sharedAgents?.length) return;
+    if (boardRefreshFailed || data?.agents.length || data?.sharedAgents?.some((a) => !a.disabled)) return;
     $("#prompt").innerHTML =
       "<strong>AI と仕事を始めましょう</strong><small>エージェントを登録すると、AI からの質問にここで返信できます。</small>";
+  }
+  function agentDisplayLabel(id, fallback = "") {
+    const a = id ? agentById.get(id) : null;
+    if (!a) return fallback;
+    if (a.proxyProjectId) {
+      if (a.proxyUserId && a.proxyUserId === data?.currentUserId) return `${a.name}（自分のAI）`;
+      if (a.ownerName) return `${a.name}（${a.ownerName}）`;
+    }
+    return a.name || fallback;
   }
   function availableAgentsForProject(projectId) {
     if (!data) return [];
     const proj = projectId ? data.projects.find((p) => p.id === projectId) : null;
+    const memberAgents = Array.isArray(proj?.memberAgents)
+      ? proj.memberAgents.map((a) => ({
+          id: a.id,
+          name: a.isOwnAgent ? `${a.name}（自分のAI）` : `${a.name}（${a.ownerName}）`,
+          iconPreset: a.iconPreset ?? null,
+          proxyProjectId: proj.id,
+          proxyUserId: a.ownerUserId,
+          ownerName: a.ownerName,
+        }))
+      : [];
     if (proj?.shared) {
-      return (data.sharedAgents || []).filter((a) => a.boardId === proj.boardId);
+      const ownerNative = (data.sharedAgents || []).filter(
+        (a) => a.boardId === proj.boardId && !a.proxyProjectId && !a.disabled,
+      );
+      return [...ownerNative, ...memberAgents];
     }
-    return data.agents;
+    return memberAgents.length ? [...data.agents, ...memberAgents] : data.agents;
   }
   function availableMembersForProject(projectId) {
     if (!data || !projectId) return [];
@@ -1883,7 +1926,7 @@ window.takaBoard = (() => {
             ? "担当予定: 自分"
             : `担当予定: ${row.raw.assignedUserName || "所有者"}`)
         : row.raw.assignedAgentName
-          ? `担当予定: ${row.raw.assignedAgentName}`
+          ? `担当予定: ${agentDisplayLabel(row.raw.assignedAgentId, row.raw.assignedAgentName)}`
           : "担当未定 · 担当をつける";
     return `<button type="button" class="assignment-button" data-assignment="${escapeHtml(row.id)}" aria-label="${escapeHtml(label)}（${row.title}）">${escapeHtml(label)}</button>`;
   }
@@ -2090,8 +2133,8 @@ window.takaBoard = (() => {
     api,
     agentIndex: id => agentIndexById.get(id) ?? 0,
     agentName: id => {
-      const agent = agentById.get(id);
-      return agent ? escapeHtml(agent.name) : "";
+      const label = agentDisplayLabel(id);
+      return label ? escapeHtml(label) : "";
     },
     assignmentButton,
     sync,
@@ -2126,7 +2169,7 @@ window.takaBoard = (() => {
     completeOwn,
     emptyInbox,
     readyPrerequisites: () => data?.readyPrerequisites ?? [],
-    todoEmptyStatus: () => boardRefreshFailed ? "stale" : (data?.agents.length || data?.sharedAgents?.length) ? "ready" : "setup",
+    todoEmptyStatus: () => boardRefreshFailed ? "stale" : (data?.agents.length || data?.sharedAgents?.some((a) => !a.disabled)) ? "ready" : "setup",
     bindReplyOptions,
     routePlan,
     renderRuns,
@@ -2257,8 +2300,11 @@ window.takaBoard = (() => {
       if (member) {
         return escapeHtml(window.takaAgentIcons ? window.takaAgentIcons.initial(member.name) : Array.from(member.name)[0].toUpperCase());
       }
-      const allAgents = [...(data?.agents || []), ...(data?.sharedAgents || [])];
-      const name = allAgents[index - 1]?.name;
+      const ownAgents = data?.agents || [];
+      const uniqueShared = (data?.sharedAgents || []).filter(
+        a => !ownAgents.some(own => own.id === a.id),
+      );
+      const name = [...ownAgents, ...uniqueShared][index - 1]?.name;
       if (!name) return "–";
       return escapeHtml(window.takaAgentIcons ? window.takaAgentIcons.initial(name) : Array.from(name)[0].toUpperCase());
     },
