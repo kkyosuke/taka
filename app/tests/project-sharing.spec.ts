@@ -10,14 +10,18 @@ import { capture } from "./workflow";
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" } });
 
 test("プロジェクト共有の招待メール・招待リンク・権限管理・境界分離をAPIで検証する @api", async ({
-  browser,
+  playwright,
 }) => {
   const origin = localOrigin();
   const headers = { origin };
+  const contextOptions = {
+    baseURL: origin,
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.77" },
+  };
 
-  const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
-  const ctxC = await browser.newContext();
+  const ctxA = { request: await playwright.request.newContext(contextOptions) };
+  const ctxB = { request: await playwright.request.newContext(contextOptions) };
+  const ctxC = { request: await playwright.request.newContext(contextOptions) };
 
   try {
     await loginByAPI(ctxA.request, "share-api-a@example.test");
@@ -195,9 +199,9 @@ test("プロジェクト共有の招待メール・招待リンク・権限管�
     const afterLeaveB = await ctxB.request.get(`/api/tasks/${sharedTask.id}`);
     expect(afterLeaveB.status()).toBe(404);
   } finally {
-    await ctxA.close();
-    await ctxB.close();
-    await ctxC.close();
+    await ctxA.request.dispose();
+    await ctxB.request.dispose();
+    await ctxC.request.dispose();
   }
 });
 
