@@ -4544,3 +4544,79 @@ body:has(#mobile-sky[data-light=night]) dialog.instruction-learning-dialog .lear
     border-color: #60a5fa;
   }
 }
+
+.taka-sheet-handle {
+  display: none;
+}
+@media (max-width: 800px) {
+  dialog[data-mobile-sheet][open] {
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(88dvh, calc(100dvh - 24px));
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    transform: translateY(var(--sheet-drag-y, 0px));
+    transition: transform 180ms cubic-bezier(0.2, 0.7, 0.25, 1);
+    overscroll-behavior: contain;
+  }
+  dialog[data-mobile-sheet][data-sheet-dragging="true"] {
+    transition: none;
+    will-change: transform;
+  }
+  dialog[data-mobile-sheet] .taka-sheet-handle {
+    display: flex;
+    justify-content: center;
+    padding: 4px 0 12px;
+    touch-action: none;
+    cursor: grab;
+  }
+  dialog[data-mobile-sheet] .taka-sheet-handle span {
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: #c5d4ea;
+  }
+  body:has(#mobile-sky[data-light=night]) dialog[data-mobile-sheet][open] {
+    background: #132138;
+    color: #eef5ff;
+    border-color: #2f466b;
+  }
+  body:has(#mobile-sky[data-light=night]) dialog[data-mobile-sheet] .taka-sheet-handle span {
+    background: #4b6894;
+  }
+
+  /* Left-handed mobile thumb-zone ergonomics */
+  body[data-handedness="left"] #cards .deck .reply {
+    grid-template-columns: 1.32fr 1fr;
+  }
+  body[data-handedness="left"] #cards .deck .reply button[type="submit"] {
+    order: 1;
+  }
+  body[data-handedness="left"] #cards .deck .reply .skip {
+    order: 2;
+  }
+  body[data-handedness="left"] #cards .deck .author .later-trigger {
+    order: -1;
+    margin-left: 0;
+    margin-right: auto;
+  }
+  body[data-handedness="left"] .request-composer footer,
+  body[data-handedness="left"] #task-filter-sheet footer {
+    flex-direction: row-reverse;
+  }
+  body[data-handedness="left"] .clipboard-quick-chip__actions {
+    direction: ltr;
+  }
+  body[data-handedness="left"] .undo-snackbar {
+    flex-direction: row-reverse;
+    padding: 6px 14px 8px 6px;
+  }
+  body[data-handedness="left"] .voice-field {
+    flex-direction: row-reverse;
+  }
+}

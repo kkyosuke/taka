@@ -120,8 +120,15 @@ const files = {
   undoBar: "public/live/undo-bar.js",
   voice: "public/live/voice.js",
   todoBinarySwipe: "public/live/todo-binary-swipe.js",
+  bottomSheet: "public/live/bottom-sheet.js",
 };
 const cases = [
+  ["bottomSheet", 'return value === "left" ? "left" : "right";', 'return "right";', "bottom-sheet-handedness"],
+  ["bottomSheet", "if (typeof dy !== \"number\" || !Number.isFinite(dy) || dy <= 0) return false;", "if (false) return false;", "bottom-sheet-handedness"],
+  ["bottomSheet", "return dy >= SHEET_DISMISS_DISTANCE || (dy >= SHEET_FLING_DISTANCE && v >= SHEET_FLING_VELOCITY);", "return dy >= SHEET_DISMISS_DISTANCE;", "bottom-sheet-handedness"],
+  ["bottomSheet", 'if (el.matches(".image-editor, .draft-discard, .hayate-ask")) return false;', "if (false) return false;", "bottom-sheet-handedness"],
+  ["bottomSheet", "const SHEET_DISMISS_DISTANCE = 84;", "const SHEET_DISMISS_DISTANCE = 200;", "bottom-sheet-handedness"],
+  ["bottomSheet", "const SHEET_FLING_VELOCITY = 0.45;", "const SHEET_FLING_VELOCITY = 2.0;", "bottom-sheet-handedness"],
   ["todoBinarySwipe", "if (ownerTodo || paused) return null;", "if (false) return null;", "todo-binary-swipe"],
   ["todoBinarySwipe", 'if (questionType === "choice" && Array.isArray(replyOptions) && replyOptions.length === 2) {', 'if (questionType === "choice" && Array.isArray(replyOptions) && replyOptions.length >= 2) {', "todo-binary-swipe"],
   ["todoBinarySwipe", "if (absX <= absY * 1.25) return { state: \"cancel\", side: null, progress: 0 };", "if (false) return { state: \"cancel\", side: null, progress: 0 };", "todo-binary-swipe"],
@@ -944,6 +951,7 @@ function createWorkspace() {
     files.undoBar,
     files.voice,
     files.todoBinarySwipe,
+    files.bottomSheet,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",

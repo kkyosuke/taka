@@ -150,6 +150,11 @@ const displaySettings = `<form id="display-settings" hidden>
     </div>
     <label class="vibration"><input type="checkbox" name="haptics">操作時に振動する</label>
     <small data-vibration></small>
+    <label>利き手モード（スマホ操作）<select name="handedness">
+      <option value="right">右手（標準）</option>
+      <option value="left">左手</option>
+    </select></label>
+    <small>左手モードでは Todo の送信・完了やシートの主操作を左親指側へ寄せます。</small>
     <button value="save" class="s-primary">この端末に保存</button>
 </form>`;
 const mobileSky = compactSvg(`<div id="mobile-sky" aria-hidden="true">
@@ -367,6 +372,7 @@ const [
     "public/live/instructions.js",
     "public/live/share-target.js",
     "public/live/clipboard-chip.js",
+    "public/live/bottom-sheet.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",
