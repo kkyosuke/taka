@@ -17,6 +17,14 @@ export function landscapeFor(companion: Companion, choice?: string) {
 
 // The same catalog supplies the build-time SVG templates and the live picker.
 // A new character can mix existing presets or supply its own artwork and motion.
+export interface CompanionVoice {
+  readonly preset: string;
+  readonly label: string;
+  readonly style: string;
+  readonly previewPitch: number;
+  readonly previewRate: number;
+}
+
 export interface Companion {
   readonly id: string;
   readonly name: string;
@@ -39,7 +47,10 @@ export interface Companion {
   readonly idle: "wave" | "sway";
   readonly takeoff: Takeoff;
   readonly celebrate: Celebrate;
+  readonly voice: CompanionVoice;
 }
+
+const voicePresetPattern = /^[A-Za-z][A-Za-z0-9_-]{1,63}$/;
 
 export const hayate: Companion = {
   id: "hayate", name: "ハヤテ", front: "/brand/mascot.svg", profile: "/brand/hayate-profile.svg", profileGrip: 1, courier: "courier",
@@ -50,6 +61,13 @@ export const hayate: Companion = {
     horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
   },
   idle: "wave", takeoff: breeze, celebrate: spin,
+  voice: {
+    preset: "Puck",
+    label: "爽やかでハキハキ",
+    style: "爽やかでテンポよく、親しみやすく結論から答えます。",
+    previewPitch: 1.06,
+    previewRate: 1.06,
+  },
 };
 
 export const nagi: Companion = {
@@ -61,6 +79,13 @@ export const nagi: Companion = {
     horizon: "/live/todo-orb-waves.svg", highlights: "/live/todo-orb-bubbles.svg",
   },
   idle: "sway", takeoff: glide, celebrate: spreadWings,
+  voice: {
+    preset: "Charon",
+    label: "穏やかで落ち着いた声",
+    style: "穏やかで落ち着いたテンポで、安心感のある口調で簡潔に答えます。",
+    previewPitch: 0.9,
+    previewRate: 0.94,
+  },
 };
 
 export const akane: Companion = {
@@ -72,14 +97,40 @@ export const akane: Companion = {
     horizon: "/live/todo-orb-clouds.svg", highlights: "/live/todo-orb-stars.svg",
   },
   idle: "wave", takeoff: starlight, celebrate: spin,
+  voice: {
+    preset: "Aoede",
+    label: "明るく軽やかな声",
+    style: "明るく軽やかで、前向きに寄り添う口調で簡潔に答えます。",
+    previewPitch: 1.18,
+    previewRate: 1.04,
+  },
 };
+
+function validVoice(voice: CompanionVoice | undefined): boolean {
+  if (!voice) return false;
+  return (
+    voicePresetPattern.test(voice.preset) &&
+    voice.label.trim().length > 0 &&
+    voice.style.trim().length > 0 &&
+    Number.isFinite(voice.previewPitch) &&
+    voice.previewPitch >= 0.5 &&
+    voice.previewPitch <= 2.0 &&
+    Number.isFinite(voice.previewRate) &&
+    voice.previewRate >= 0.5 &&
+    voice.previewRate <= 2.0
+  );
+}
 
 export function createCatalog(characters: readonly Companion[], defaultId: string) {
   const options = Object.freeze([...characters]);
   const entries = new Map(options.map(item => [item.id, item]));
   const fallback = entries.get(defaultId);
-  if (!fallback || entries.size !== options.length || options.some(item => !/^[a-z][a-z0-9-]*$/.test(item.id))) {
-    throw new Error("Companion IDs must be safe, unique and include the default");
+  if (
+    !fallback ||
+    entries.size !== options.length ||
+    options.some(item => !/^[a-z][a-z0-9-]*$/.test(item.id) || !validVoice(item.voice))
+  ) {
+    throw new Error("Companion IDs and voices must be safe, unique and include the default");
   }
   const resolve = (id?: string) => entries.get(id ?? "") ?? fallback;
   function step(id: string, direction: number) {

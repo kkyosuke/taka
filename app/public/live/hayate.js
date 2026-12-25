@@ -1025,7 +1025,7 @@ function openHayate(orb = null, consultation = null, options = null) {
         </summary>
         <div class="ask-data-info-panel">
           <strong>送信データについて</strong>
-          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。ファイル名や過去の画像は送りません。</p>
+          <p>送信すると、入力内容、今回の添付画像（書き込みを含む）、添付したコンテキスト（タスクやAIへの指示）、画面名、会話や要約、必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）に送ります。リアルタイム音声会話ではマイク音声も同様に送信します。ファイル名や過去の画像は送りません。</p>
         </div>
       </details>
       <div class="ask-heading">
@@ -1034,6 +1034,9 @@ function openHayate(orb = null, consultation = null, options = null) {
       </div>
       <button type="button" aria-label="閉じる" autofocus>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+      </button>
+      <button type="button" class="hayate-live-trigger" aria-label="${companion.name}と音声会話" title="${companion.name}と音声会話" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
       </button>
     </header>
     <div class="ask-sky" aria-hidden="true">
@@ -1119,11 +1122,13 @@ function openHayate(orb = null, consultation = null, options = null) {
     getProjectName: () => selectedProject?.name ?? projectPicker.value()?.name ?? "",
     onOpenModal: openContextModal,
   });
+  const liveTrigger = dialog.querySelector(".hayate-live-trigger");
   function showProjects(data) {
     if (!dialog.open) return;
     if (!selectedProject && (!board || data?.boardId === board)) {
       projectPicker.update(data?.projects?.filter(project => !project.archivedAt));
     }
+    if (liveTrigger) liveTrigger.hidden = !data?.hayateUsesLiveVoice;
     contexts.refreshBoard();
   }
   const chat = hayateChat(dialog, section, answer, companion, openContextModal);
@@ -1131,9 +1136,11 @@ function openHayate(orb = null, consultation = null, options = null) {
   submit.title = "送信（Ctrl / ⌘ + Enter）";
   submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   let orbVoiceCleanup = null;
+  let live = null;
   function dismiss() {
     if (returning) return;
     orbVoiceCleanup?.(true);
+    live?.stop({ silent: true });
     if (!orb || reducedMotion.matches) return close();
     returning = true;
     generation++;
@@ -1158,7 +1165,7 @@ function openHayate(orb = null, consultation = null, options = null) {
     if (!hasDraft()) return proceed();
     confirmDraftDiscard(dialog, "下書きを破棄しますか？", proceed);
   }
-  dialog.querySelector("header button").onclick = () => requestDismiss();
+  dialog.querySelector('header button[aria-label="閉じる"]').onclick = () => requestDismiss();
   dialog.oncancel = event => {
     event.preventDefault();
     if (contexts.isPickerOpen()) {
@@ -1173,7 +1180,8 @@ function openHayate(orb = null, consultation = null, options = null) {
   let composing = false;
   let sending = false;
   bindAskPull(dialog, () => dialog.open && !returning && !sending && !composing && !contexts.isPickerOpen() &&
-    !field.readOnly && !form.inert && !dialog.querySelector("details[open], .voice-active, .ask-voice-hold, [aria-expanded=true]") &&
+    !live?.isActive() && !field.readOnly && !form.inert &&
+    !dialog.querySelector("details[open], .voice-active, .ask-voice-hold, [aria-expanded=true]") &&
     !document.querySelector("dialog[open]:not(.hayate-ask)"), settle => {
       if (hasDraft()) {
         settle();
@@ -1552,10 +1560,73 @@ function openHayate(orb = null, consultation = null, options = null) {
     window.visualViewport.addEventListener("resize", scheduleFitViewport);
     window.visualViewport.addEventListener("scroll", scheduleFitViewport);
   }
+  function lockProjectForSession() {
+    if (selectedProject) return;
+    projectPicker.close();
+    selectedProject = projectPicker.value();
+    if (selectedProject.id) {
+      projectContext.replaceChildren(selectedProject.makeIcon(), selectedProject.name);
+      projectContext.title = selectedProject.name;
+      dialog.querySelector(".ask-data-info-panel").insertAdjacentHTML("beforeend",
+        "<p>プロジェクトを変えるには、この相談を閉じて新しく始めてください。</p>");
+      projectContext.hidden = false;
+    }
+  }
+  live = window.takaHayateLive?.createHayateLiveController({
+    dialog,
+    companion,
+    screen,
+    async getBoard() {
+      const current = liveBoard.overview();
+      if (current) return current;
+      await liveBoard.initialRead();
+      return liveBoard.overview();
+    },
+    getProjectId: () => selectedProject?.id ?? projectPicker.value()?.id ?? "",
+    onResult(result, captions) {
+      if (!dialog.open) return;
+      const data = liveBoard.overview();
+      if (!data) return;
+      if (board && data.boardId !== board) return close();
+      lockProjectForSession();
+      if (!quick) bindBoard(data);
+      const spokenQ = captions?.userText || "（音声会話）";
+      chat.start(spokenQ, false, [], []);
+      const turn = { question: spokenQ, answer: "" };
+      showResult(result, turn);
+      history.push(turn);
+    },
+    onTurn({ question: spokenQ, answer: spokenA }) {
+      if (!dialog.open) return;
+      const data = liveBoard.overview();
+      if (!data) return;
+      if (board && data.boardId !== board) return close();
+      lockProjectForSession();
+      if (!quick) bindBoard(data);
+      chat.start(spokenQ, false, [], []);
+      const turn = { question: spokenQ, answer: "" };
+      showResult({ answer: spokenA }, turn);
+      history.push(turn);
+    },
+    onFallbackPtt() {
+      field.focus();
+    },
+    onStateChange(next) {
+      if (liveTrigger) liveTrigger.setAttribute("aria-pressed", String(next !== "idle"));
+    },
+  }) ?? null;
+  if (liveTrigger) {
+    liveTrigger.onclick = () => {
+      if (!live) return;
+      if (live.isActive()) live.stop();
+      else live.open();
+    };
+  }
   const onNavigate = () => requestDismiss(close);
   window.addEventListener("hashchange", onNavigate);
   dialog.onclose = () => {
     orbVoiceCleanup?.(true);
+    live?.stop({ silent: true });
     generation++;
     attachments.close();
     history.length = 0;
@@ -1605,11 +1676,15 @@ function openHayate(orb = null, consultation = null, options = null) {
     }
     if (shouldArmOrbVoiceHold(options?.holdPointer)) {
       const hold = options.holdPointer;
+      const orbHoldAction = window.takaHayateLive?.resolveOrbHoldAction({
+        liveAvailable: Boolean(liveBoard.overview()?.hayateUsesLiveVoice),
+      }) ?? "ptt";
       const badge = document.createElement("aside");
       badge.className = "ask-voice-hold";
       badge.setAttribute("role", "status");
       badge.setAttribute("aria-live", "polite");
       badge.dataset.orbVoiceStage = "charging";
+      badge.dataset.orbVoiceMode = orbHoldAction;
       badge.innerHTML = `<div class="ask-voice-hold__badge" aria-hidden="true">
           <svg class="ask-voice-hold__ring" viewBox="0 0 44 44">
             <circle cx="22" cy="22" r="20" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0"/>
@@ -1620,7 +1695,7 @@ function openHayate(orb = null, consultation = null, options = null) {
           </svg>
         </div>
         <div class="ask-voice-hold__copy">
-          <strong>押し続けて音声入力</strong>
+          <strong>${orbHoldAction === "live" ? `押し続けて${escapeHtml(companion.name)}と音声会話` : "押し続けて音声入力"}</strong>
           <small>指を離すとそのまま文字入力できます</small>
         </div>`;
       dialog.dataset.orbVoiceHold = "active";
@@ -1681,6 +1756,12 @@ function openHayate(orb = null, consultation = null, options = null) {
         if (stage !== "charging" || !dialog.open || returning || document.hidden) return cleanup();
         badge.remove();
         form.inert = false;
+        if (orbHoldAction === "live" && live) {
+          cleanup();
+          window.takaPulse?.("hold");
+          live.open();
+          return;
+        }
         const started = voice?.startPtt(hold.id, currentX, currentY, { onEnd: () => cleanup() });
         if (started) stage = "ptt";
         else cleanup();

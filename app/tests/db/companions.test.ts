@@ -69,3 +69,21 @@ test("背景を固定すると相棒を替えても維持し、未設定や未�
     assert.equal(landscapeFor(companion, "meadow").image, "/live/settings-hills.svg");
   }
 });
+
+test("相棒ごとに固有の Gemini Live 音声プリセットと試聴パラメータを持ち、不正な音声定義を拒否する", () => {
+  assert.equal(hayate.voice.preset, "Puck");
+  assert.equal(nagi.voice.preset, "Charon");
+  assert.equal(akane.voice.preset, "Aoede");
+  const presets = new Set(catalog.options.map((c) => c.voice.preset));
+  assert.equal(presets.size, catalog.options.length);
+  assert.throws(() =>
+    createCatalog([{ ...hayate, voice: { ...hayate.voice, preset: "bad voice!" } }], hayate.id),
+  );
+  assert.throws(() =>
+    createCatalog([{ ...hayate, voice: { ...hayate.voice, previewPitch: 3.0 } }], hayate.id),
+  );
+  assert.throws(() =>
+    createCatalog([{ ...hayate, voice: { ...hayate.voice, label: "  " } }], hayate.id),
+  );
+});
+

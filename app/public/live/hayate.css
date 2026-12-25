@@ -1098,4 +1098,251 @@ nav .home-icon.asking .ask-ring { display:block; }
   }
 }
 
+.hayate-ask header:has(.hayate-live-trigger:not([hidden])) {
+  padding:0 102px;
+}
+.hayate-ask header button.hayate-live-trigger {
+  right:52px;
+}
+.hayate-ask header button.hayate-live-trigger[aria-pressed="true"] {
+  background:#1b4ac6;
+  color:#ffffff;
+}
+.hayate-ask[data-live-voice] form {
+  display:none;
+}
+.hayate-ask[data-live-voice] .ask-sky {
+  margin-bottom:8px;
+}
+.hayate-live-stage {
+  width:100%;
+  margin-bottom:14px;
+  z-index:2;
+}
+.hayate-live-stage[hidden] {
+  display:none;
+}
+.hayate-live-card {
+  display:grid;
+  gap:12px;
+  padding:16px;
+  border-radius:22px;
+  background:#fffffff5;
+  color:#143568;
+  border:1px solid #b8d7f4;
+  box-shadow:0 14px 36px rgba(17, 45, 96, 0.16);
+}
+.hayate-live-top {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.hayate-live-voice-pill {
+  display:inline-flex;
+  align-items:center;
+  padding:4px 10px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:700;
+  color:var(--world-ink, #173b79);
+  background:color-mix(in srgb, var(--world-accent, #1b4ac6) 12%, #ffffff);
+}
+.hayate-live-timer {
+  font-size:12px;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  color:#48628b;
+}
+.hayate-live-card h3 {
+  margin:0;
+  font-size:16px;
+  line-height:1.4;
+}
+.hayate-live-disclosure {
+  margin:0;
+  font-size:13px;
+  line-height:1.65;
+  color:#465f86;
+}
+.hayate-live-visual {
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.hayate-live-meter {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  height:32px;
+  padding:0 10px;
+  border-radius:999px;
+  background:color-mix(in srgb, var(--world-accent, #1b4ac6) 12%, transparent);
+}
+.hayate-live-meter i {
+  display:block;
+  width:4px;
+  height:10px;
+  border-radius:4px;
+  background:var(--world-accent, #1b4ac6);
+  opacity:.72;
+}
+.hayate-live-stage[data-live-state="speaking"] .hayate-live-meter i {
+  height:22px;
+  opacity:1;
+}
+.hayate-live-stage[data-live-state="muted"] .hayate-live-meter i {
+  height:6px;
+  opacity:.35;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .hayate-live-stage:is([data-live-state="listening"],[data-live-state="speaking"],[data-live-state="thinking"]) .hayate-live-meter i {
+    animation:hayate-live-pulse 1.1s ease-in-out infinite;
+  }
+  .hayate-live-meter i:nth-child(2) { animation-delay:120ms; }
+  .hayate-live-meter i:nth-child(3) { animation-delay:240ms; }
+  .hayate-live-meter i:nth-child(4) { animation-delay:360ms; }
+  .hayate-live-meter i:nth-child(5) { animation-delay:480ms; }
+}
+@keyframes hayate-live-pulse {
+  0%, 100% { transform:scaleY(.55); }
+  50% { transform:scaleY(1.35); }
+}
+.hayate-live-status {
+  margin:0;
+  font-size:14px;
+  font-weight:700;
+  line-height:1.45;
+}
+.hayate-live-captions {
+  display:grid;
+  gap:6px;
+}
+.hayate-live-caption {
+  margin:0;
+  padding:8px 12px;
+  border-radius:12px;
+  font-size:13.5px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+.hayate-live-caption[hidden] {
+  display:none;
+}
+.hayate-live-caption--user {
+  background:#eef4ff;
+  color:#173b79;
+}
+.hayate-live-caption--model {
+  background:#f5f8fd;
+  color:#142c52;
+  border:1px solid #d7e5f8;
+}
+.hayate-live-actions, .hayate-live-controls {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.hayate-ask .hayate-live-card button {
+  flex:1 1 130px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-height:46px;
+  height:auto;
+  min-width:0;
+  padding:10px 14px;
+  border-radius:14px;
+  font-size:14px;
+  font-weight:700;
+  cursor:pointer;
+}
+.hayate-ask .hayate-live-card button svg {
+  width:18px;
+  height:18px;
+}
+.hayate-ask .hayate-live-primary {
+  background:#1b4ac6;
+  color:#ffffff;
+}
+.hayate-ask .hayate-live-secondary, .hayate-ask .hayate-live-mute {
+  background:#edf4ff;
+  color:#183f79;
+  border:1px solid #c9dbf4;
+}
+.hayate-ask .hayate-live-mute[aria-pressed="true"] {
+  background:#fef2f2;
+  color:#b91c1c;
+  border-color:#fca5a5;
+}
+.hayate-ask .hayate-live-end {
+  background:#c3333f;
+  color:#ffffff;
+}
+.hayate-ask .hayate-live-link {
+  flex:none;
+  width:100%;
+  background:transparent;
+  color:#1b4ac6;
+  min-height:40px;
+  padding:6px 10px;
+  font-size:13px;
+}
+.hayate-live-plan-link {
+  display:inline-block;
+  font-size:13.5px;
+  font-weight:700;
+  color:#1b4ac6;
+  text-decoration:underline;
+}
+@media (max-width:800px) {
+  body:has(#mobile-sky[data-light=night]) .hayate-live-card {
+    background:#13284af5;
+    color:#eef6ff;
+    border-color:#4468a3;
+    box-shadow:0 16px 40px rgba(4, 10, 22, 0.56);
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-live-voice-pill {
+    color:#e0efff;
+    background:rgba(96, 165, 250, 0.24);
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-live-meter {
+    background:rgba(96, 165, 250, 0.2);
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-live-meter i {
+    background:#7cc0ff;
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-live-timer,
+  body:has(#mobile-sky[data-light=night]) .hayate-live-disclosure {
+    color:#bfd4f5;
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-live-caption--user {
+    background:#1e3a69;
+    color:#eef6ff;
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-live-caption--model {
+    background:#183058;
+    color:#eef6ff;
+    border-color:#3b5d96;
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-ask .hayate-live-secondary,
+  body:has(#mobile-sky[data-light=night]) .hayate-ask .hayate-live-mute {
+    background:#1c3663;
+    color:#eef6ff;
+    border-color:#476ca8;
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-ask .hayate-live-mute[aria-pressed="true"] {
+    background:#7f1d1d;
+    color:#fee2e2;
+    border-color:#f87171;
+  }
+  body:has(#mobile-sky[data-light=night]) .hayate-ask .hayate-live-link,
+  body:has(#mobile-sky[data-light=night]) .hayate-live-plan-link {
+    color:#93c5fd;
+  }
+}
+
 

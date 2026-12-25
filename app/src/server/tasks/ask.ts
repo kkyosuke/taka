@@ -5,7 +5,7 @@ import { checkAiUserLimit } from "../ai-limit.ts";
 import { finishOf, gatewayModel, thinkingConfig, usageOf } from "../ai-usage.ts";
 import { Diagnostic } from "../diagnostics.ts";
 import type { TaskDatabase } from "../db/queries.ts";
-import { boundedJson, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
+import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import { jstDate } from "../schedules/clock.ts";
 import { consentStatus } from "../legal.ts";
 import { catalog } from "../../ui/companions.ts";
@@ -19,10 +19,7 @@ import { releaseAiCall, reserveAiCall } from "../plans/service.ts";
 import type { Actor } from "./identity.ts";
 import { bad, fields, forbidden, missing, TaskError, value, type Input } from "./validation.ts";
 
-export function hayateAvailable(env: IntakeEnv) {
-  return (env.TAKA_STAGE === "dev" || env.TAKA_STAGE === "prd") &&
-    Boolean(env.AI && env.GEMINI_API_KEY && env.INTAKE_GATEWAY === `taka-intake-${env.TAKA_STAGE}`);
-}
+export { hayateAvailable };
 
 // Only the server chooses the set. No personal state is cached in a tool profile.
 const chatTools = selectHayateTools();

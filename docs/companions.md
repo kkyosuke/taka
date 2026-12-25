@@ -13,14 +13,15 @@ const sora: Companion = {
   front: "/brand/sora.svg", profile: "/brand/sora-profile.svg",
   greeting: "ひと息つこう！", cheer: "ありがとう！",
   landscape: nagi.landscape, accent: nagi.accent, ink: nagi.ink,
-  orb: nagi.orb, idle: "sway",
+  orb: nagi.orb,  idle: "sway",
   takeoff: hayate.takeoff, celebrate: hayate.celebrate,
+  voice: nagi.voice,
 };
 
 export const catalog = createCatalog([hayate, nagi, akane, sora], hayate.id);
 ```
 
-3. `bun run dev` を再起動する。設定の選択肢とドット、Todoの飛行、オーブ、カード、質問の画像と名前が同じ定義から決まる。
+3. `bun run dev` を再起動する。設定の選択肢とドット、Todoの飛行、オーブ、カード、質問の画像と名前、音声会話のボイスが同じ定義から決まる。
 
 `id` は保存済みの選択を引き継ぐキー。英小文字で始め、英小文字・数字・ハイフンを使う。衣装変更など同じ相棒の差し替えではIDを保つ。廃止したIDは別の相棒に使い回さない。未設定・廃止済みなら `createCatalog` の第2引数の相棒に戻る。重複や既定値の欠落はビルド時にエラーになる。
 
@@ -37,6 +38,7 @@ export const catalog = createCatalog([hayate, nagi, akane, sora], hayate.id);
 | `orb` | 背景色、下側を流れる層、きらめく層。相棒が戻ってきたら背景の位置を保ったまま止める。 |
 | `idle` | `wave` は羽ばたき、`sway` はゆったりした揺れ。 |
 | `takeoff` / `celebrate` | [飛び出しとお祝い](../app/src/ui/companion-effects.ts) はそれぞれ独立して指定できる。独自の演出は `Takeoff` と `Celebrate` で実装する。 |
+| `voice` | 双方向音声会話で使う Gemini Live のプリセットボイス（`preset`）、表示ラベル（`label`）、話し方ガイド（`style`）、設定画面での試聴パラメータ（`previewPitch`・`previewRate`）。 |
 
 翼・頭・脚の共通フックは `.hayate-flap`、`.hayate-wave`、`.hayate-nod`、`.hayate-feet`。支点が異なる場合は素材側で指定する。高さが832単位と異なる素材は、ルートSVGの `--pose-unit` を「viewBoxの高さ ÷ 832」pxにする。蹴る片足は線も含めて `.kick-foot` にまとめる。インラインSVGは `takaCompanion.clone(role)` がID参照を複製ごとに分離する。
 

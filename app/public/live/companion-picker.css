@@ -121,3 +121,85 @@ button[data-companion-step]:active svg { background: #d4eaff; }
     & .companion-dots [data-current] { background: #ffce21; box-shadow: 0 0 0 1px #704c00; }
   }
 }
+
+#display-settings .companion-voice-setting {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--field, var(--tint));
+  border: 1px solid var(--edge, var(--line));
+  border-radius: 16px;
+}
+.companion-voice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.companion-voice-meta {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.companion-voice-meta strong {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.companion-voice-badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--world-ink, #173b79);
+  background: color-mix(in srgb, var(--world-accent, #164dca) 12%, transparent);
+}
+#display-settings .companion-voice-preview-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--edge, var(--line));
+  background: var(--surface, #fff);
+  color: var(--world-accent, #164dca);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#display-settings .companion-voice-preview-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#display-settings .companion-voice-preview-btn[aria-pressed="true"] {
+  background: var(--world-accent, #164dca);
+  border-color: var(--world-accent, #164dca);
+  color: #ffffff;
+}
+.companion-voice-status:empty {
+  display: none;
+}
+@media (max-width: 800px) {
+  #mobile-sky[data-light=night] ~ main .companion-voice-badge {
+    color: #dbeafe;
+    background: rgba(96, 165, 250, 0.22);
+  }
+  #mobile-sky[data-light=night] ~ main #display-settings .companion-voice-preview-btn {
+    background: #17315c;
+    border-color: #4568a3;
+    color: #e2efff;
+  }
+  #mobile-sky[data-light=night] ~ main #display-settings .companion-voice-preview-btn[aria-pressed="true"] {
+    background: #3b82f6;
+    border-color: #60a5fa;
+    color: #ffffff;
+  }
+}

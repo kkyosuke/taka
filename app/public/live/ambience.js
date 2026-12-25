@@ -100,6 +100,79 @@
       : "反映に時間がかかる場合や、変更の承認・再追加が必要な場合があります。";
     help.textContent = description + (homeIcon.checked || preferences.homeIcon ? "\n" + guide : "");
   }
+  let previewTimer = null;
+  let speakingPreview = false;
+  function stopVoicePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = null;
+    speakingPreview = false;
+    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+    const btn = form.querySelector("[data-voice-preview]");
+    if (btn) {
+      btn.setAttribute("aria-pressed", "false");
+      const label = btn.querySelector("span");
+      if (label) label.textContent = "声を試聴";
+    }
+  }
+  function showVoicePreview(choice) {
+    stopVoicePreview();
+    const title = form.querySelector("[data-voice-title]");
+    const preset = form.querySelector("[data-voice-preset]");
+    const style = form.querySelector("[data-voice-style]");
+    const status = form.querySelector("[data-voice-status]");
+    const voice = choice.voice;
+    if (!title || !voice) return;
+    title.textContent = `${choice.name}の声`;
+    if (preset) preset.textContent = `${voice.label} · ${voice.preset}`;
+    if (style) style.textContent = `${voice.style}（リアルタイム音声会話で使用）`;
+    if (status) status.textContent = "";
+  }
+  const previewVoiceBtn = form.querySelector("[data-voice-preview]");
+  if (previewVoiceBtn) {
+    previewVoiceBtn.addEventListener("click", () => {
+      const status = form.querySelector("[data-voice-status]");
+      if (speakingPreview) {
+        stopVoicePreview();
+        if (status) status.textContent = "試聴を停止しました。";
+        return;
+      }
+      const choice = character.step(companion.value, 0);
+      const voice = choice.voice;
+      if (!voice) return;
+      const sampleText = `${choice.name}です。${choice.greeting}`;
+      if (typeof window.SpeechSynthesisUtterance !== "function" || !window.speechSynthesis) {
+        if (status) {
+          status.textContent = `このブラウザは読み上げ試聴に未対応です（音声会話では ${voice.preset} を使用します）。`;
+        }
+        return;
+      }
+      stopVoicePreview();
+      speakingPreview = true;
+      previewVoiceBtn.setAttribute("aria-pressed", "true");
+      const btnLabel = previewVoiceBtn.querySelector("span");
+      if (btnLabel) btnLabel.textContent = "停止";
+      if (status) status.textContent = `${choice.name}（${voice.label}）のイメージを試聴中…`;
+      try {
+        const utterance = new window.SpeechSynthesisUtterance(sampleText);
+        utterance.lang = "ja-JP";
+        utterance.pitch = voice.previewPitch;
+        utterance.rate = voice.previewRate;
+        const finish = () => {
+          if (!speakingPreview) return;
+          stopVoicePreview();
+          if (status) status.textContent = `${choice.name}（${voice.label}）の試聴が完了しました。`;
+        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        window.speechSynthesis.speak(utterance);
+        previewTimer = setTimeout(finish, 5000);
+      } catch {
+        stopVoicePreview();
+        if (status) status.textContent = `音声会話では ${choice.name} の声（${voice.preset}）で話します。`;
+      }
+    });
+  }
+  window.addEventListener("hashchange", stopVoicePreview);
   function showChoice(picker, choice) {
     if (!picker.querySelector(".companion-preview")) {
       picker.insertAdjacentHTML("beforeend", `
@@ -127,6 +200,7 @@
     if (image.dataset.companionId !== choice.id) image.replaceWith(character.clone("front", choice.id));
     showChoice(picker, choice);
     showHomePreview(choice);
+    showVoicePreview(choice);
   }
   settings.addEventListener("click", event => {
     const button = event.target.closest("button[data-companion-step]");
@@ -160,6 +234,7 @@
   form.onchange = preview;
   form.onsubmit = event => {
     event.preventDefault();
+    stopVoicePreview();
     preferences = {
       theme:theme.value, region:region.value, sky:weather.value, haptics:haptics.checked,
       companion:character.normalize(companion.value), homeIcon:homeIcon.checked,

@@ -18,7 +18,7 @@ export type Source = "auth" | "tasks" | "admin" | "mcp";
 export class Diagnostic {
   started = Date.now();
   stage: Stage = "request";
-  operation: Source | "tasks.ask" | "tasks.requests" | "tasks.board" | "tasks.push";
+  operation: Source | "tasks.ask" | "tasks.live" | "tasks.requests" | "tasks.board" | "tasks.push";
   reason?: Fault;
   upstream?: number;
   private since = this.started;

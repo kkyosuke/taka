@@ -35,11 +35,10 @@ import {
 import { userRestriction } from "../db/schema/operations.ts";
 import { task, taskEvent } from "../db/schema/task.ts";
 import { taskNumber } from "../db/schema/task-number.ts";
-import { boundedJson, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
+import { boundedJson, hayateAvailable, type IntakeEnv } from "../intake-runner/gemini-gateway.ts";
 import { accepted, consentStatus } from "../legal.ts";
 import { supportsInstructionLearning } from "../plans/policy.ts";
 import { getBoardPlan, releaseAiCall, reserveAiCall } from "../plans/service.ts";
-import { hayateAvailable } from "./ask.ts";
 import type { Actor } from "./identity.ts";
 import { getInstructions, updateInstructions } from "./instructions.ts";
 import { bad, fields, forbidden, missing, TaskError, type Input } from "./validation.ts";

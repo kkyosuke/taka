@@ -20,6 +20,11 @@ export type IntakeEnv = AiLimitEnv & {
   GEMINI_API_KEY?: string;
 };
 
+export function hayateAvailable(env: IntakeEnv) {
+  return (env.TAKA_STAGE === "dev" || env.TAKA_STAGE === "prd") &&
+    Boolean(env.AI && env.GEMINI_API_KEY && env.INTAKE_GATEWAY === `taka-intake-${env.TAKA_STAGE}`);
+}
+
 // Keep the request-scoped binding on the Worker. No CF token or direct fetch.
 export function workerAdvisor(
   env: IntakeEnv,
