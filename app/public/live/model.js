@@ -1654,6 +1654,14 @@ window.takaBoard = (() => {
           : "担当未定 · 担当をつける";
     return `<button type="button" class="assignment-button" data-assignment="${escapeHtml(row.id)}" aria-label="${escapeHtml(label)}（${row.title}）">${escapeHtml(label)}</button>`;
   }
+  function attachOwnerProfileIcon(target) {
+    const photo = document.querySelector("#profile .initials img");
+    if (!photo || !target) return;
+    const image = photo.cloneNode();
+    image.alt = "";
+    image.addEventListener("error", () => image.remove(), { once: true });
+    target.append(image);
+  }
   function editAssignment(button) {
     const row = findTask(button.dataset.assignment);
     if (row?.raw.status !== "pending") return;
@@ -1695,8 +1703,12 @@ window.takaBoard = (() => {
       const badge = document.createElement("span");
       badge.className = "assignment-avatar";
       badge.setAttribute("aria-hidden", "true");
-      if (index) badge.innerHTML = avatar(index);
-      else badge.textContent = "—";
+      if (index) {
+        badge.innerHTML = avatar(index);
+        if (id === "__owner__") attachOwnerProfileIcon(badge.firstElementChild);
+      } else {
+        badge.textContent = "—";
+      }
       const title = document.createElement("span");
       title.className = "assignment-choice-name";
       title.textContent = name;
@@ -1869,6 +1881,7 @@ window.takaBoard = (() => {
       const index = id === "__owner__" ? ownerIndex : data.agents.findIndex(agent => agent.id === id) + 1;
       return index > 0 ? avatar(index) : "";
     },
+    attachOwnerProfileIcon,
     agentLamp(index) {
       const agent = data?.agents[index - 1];
       if (!agent) return 'aria-hidden="true"';
