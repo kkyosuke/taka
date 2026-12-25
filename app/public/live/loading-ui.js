@@ -214,6 +214,61 @@
     return wrapHost(announcement, `<div class="taka-sk-admin-monitor" aria-hidden="true">${panel}${panel}${panel}</div>`, "monitor-loading");
   }
 
+  function scheduleCalendarStage(
+    zoom = "month",
+    cellCount = 35,
+    announcement = "カレンダーを読み込んでいます…",
+  ) {
+    let body = "";
+    if (zoom === "week") {
+      const cols = Array.from({ length: 7 }, () => `<div class="taka-sk-cal-week-day">
+        ${bar("18px", 10)}
+        ${bar("22px", 16, "taka-sk--strong")}
+        ${bar("8px", 44)}
+        ${bar("22px", 10)}
+      </div>`).join("");
+      body = `<div class="sched-cal-week-strip taka-sk-cal-week" aria-hidden="true">${cols}</div>`;
+    } else if (zoom === "day") {
+      const rows = Array.from({ length: 6 }, (_, i) => `<div class="sched-cal-tl-row">
+        ${bar("36px", 11)}
+        ${bar(i % 2 === 0 ? "78%" : "54%", i % 2 === 0 ? 28 : 10, i % 2 === 0 ? "taka-sk--rect" : "")}
+      </div>`).join("");
+      body = `<div class="sched-cal-timeline taka-sk-cal-day" aria-hidden="true">${rows}</div>`;
+    } else {
+      const total = Math.max(28, Math.min(42, Number(cellCount) || 35));
+      const weekdays = ["月", "火", "水", "木", "金", "土", "日"]
+        .map((w, i) => `<span${i === 5 ? ' class="is-sat"' : i === 6 ? ' class="is-sun"' : ""}>${w}</span>`)
+        .join("");
+      const cells = Array.from({ length: total }, (_, i) => `<div class="taka-sk-cal-cell">
+        ${bar("18px", 13, "taka-sk--strong")}
+        ${bar(i % 3 === 0 ? "18px" : "8px", 6)}
+      </div>`).join("");
+      body = `<div class="taka-sk-cal-month" aria-hidden="true">
+        <div class="sched-cal-weekdays">${weekdays}</div>
+        <div class="sched-cal-grid">${cells}</div>
+      </div>`;
+    }
+    return wrapHost(announcement, body, "sched-cal-loading");
+  }
+
+  function scheduleCalendarAgenda(announcement = "予定を読み込んでいます…") {
+    const widths = ["64%", "48%"];
+    const events = widths
+      .map(
+        (w) => `<div class="taka-sk-cal-event">
+        ${bar("40px", 13, "taka-sk--strong")}
+        <div class="taka-sk-cal-event-main">${bar(w, 14, "taka-sk--strong")}${bar("44%", 11)}</div>
+        ${bar("46px", 20)}
+      </div>`,
+      )
+      .join("");
+    const body = `<div class="taka-sk-cal-agenda" aria-hidden="true">
+      <div class="taka-sk-cal-agenda-head">${bar("112px", 16, "taka-sk--strong")}${bar("126px", 36, "taka-sk--rect")}</div>
+      <div class="sched-cal-event-list">${events}</div>
+    </div>`;
+    return wrapHost(announcement, body, "sched-cal-agenda-loading");
+  }
+
   function setButtonBusy(button, busy, busyLabel) {
     if (!button) return;
     button.classList.add("taka-busy-btn");
@@ -241,6 +296,8 @@
     taskBoard,
     taskList,
     scheduleList,
+    scheduleCalendarStage,
+    scheduleCalendarAgenda,
     dependencyView,
     createForm,
     detail,

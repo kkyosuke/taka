@@ -198,4 +198,21 @@ test("CLS ゼロの構造不変条件が全入口（ボード・詳細・設定�
   assert.match(companionPickerCss, /\.companion-voice-status\s*\{[\s\S]*min-block-size:\s*1lh;/);
   assert.doesNotMatch(companionPickerCss, /\.companion-voice-status:empty\s*\{\s*display:\s*none;/);
   assert.match(ambienceCss, /#display-settings \[data-district\] output\s*\{[\s\S]*min-block-size:\s*1lh;/);
+
+  // Schedule calendar UI (#399): unified month/week/day & agenda skeletons without plain-text jump.
+  const scheduleCalendarJs = readFileSync("public/live/schedule-calendar.js", "utf8");
+  assert.match(scheduleCalendarJs, /window\.takaLoading\.scheduleCalendarStage\(/);
+  assert.match(scheduleCalendarJs, /window\.takaLoading\.scheduleCalendarAgenda\(/);
+  const api = loadTakaLoading();
+  for (const [name, args] of [
+    ["scheduleCalendarStage", ["month", 35, "カレンダーを読み込んでいます…"]],
+    ["scheduleCalendarStage", ["week", 35, "カレンダーを読み込んでいます…"]],
+    ["scheduleCalendarStage", ["day", 35, "カレンダーを読み込んでいます…"]],
+    ["scheduleCalendarAgenda", ["予定を読み込んでいます…"]],
+  ] as Array<[string, unknown[]]>) {
+    const html = String(api[name](...args));
+    assert.match(html, /class="[^"]*\btaka-sk\b/);
+    assert.match(html, /role="status"/);
+    assert.doesNotMatch(html, /<(button|a|input|textarea|select)\b|tabindex=/i);
+  }
 });

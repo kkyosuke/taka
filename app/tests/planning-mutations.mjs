@@ -164,6 +164,7 @@ const cases = [
   ["outboxJs", 'window.takaLoading?.setButtonBusy(retryBtn, true, "再送しています…");', "/* busy disabled */", "loading-ui"],
   ["hayateCss", "animation:taka-inline-spin 0.85s linear infinite;", "animation:none;", "loading-ui"],
   ["companionPickerCss", "min-block-size: 1lh;", "display: none;", "loading-ui"],
+  ["scheduleCalendarJs", 'window.takaLoading.scheduleCalendarStage(zoom, cellCount, "カレンダーを読み込んでいます…")', '"<p>loading</p>"', "loading-ui"],
   ["schedules", "if (!actor.userId) forbidden();\n  const rawMonth", "const rawMonth", "schedule-calendar"],
   ["schedules", "if (year < 2000 || year > 2100 || monthNum < 1 || monthNum > 12)", "if (monthNum < 1 || monthNum > 12)", "schedule-calendar"],
   ["schedules", "if (isShared && (!row.projectId || !sharedProjectIds.has(row.projectId))) continue;", "if (false) continue;", "schedule-calendar"],

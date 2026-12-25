@@ -597,3 +597,65 @@ test("表示設定の声試聴は幅・行高予約で CLS ゼロ、Outbox 再�
     retryGate.release();
   }
 });
+
+test("定期カレンダーは初回取得中に統一月グリッド＆アジェンダスケルトンを表示し完了時の CLS がゼロ", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "192.0.2.251" });
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const { agent, origin } = await setup(page, "cls-sched-calendar");
+  const res = await page.request.post(origin + "/api/tasks/schedules", {
+    headers: { origin },
+    data: {
+      title: "定期カレンダーCLS確認",
+      agentId: agent.id,
+      brief: { goal: "確認", work: "定期実行", done: "記録" },
+      time_zone: "Asia/Tokyo",
+      rule: { frequency: "daily", hour: 9, minute: 0 },
+    },
+  });
+  expect(res.ok()).toBe(true);
+
+  await installClsObserver(page);
+  await page.goto("/app#schedules");
+  const calBtn = page.locator('.sched-view-toggle button[data-sched-view="calendar"]');
+  await expect(calBtn).toBeVisible();
+
+  const calGate = gate();
+  await page.route(
+    "**/api/tasks/schedules/calendar?*",
+    async (route) => {
+      await calGate.wait;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await calBtn.click();
+    const cal = page.locator("#schedule-calendar");
+    await expect(cal.locator(".taka-sk-cal-month")).toBeVisible();
+    await expect(cal.locator(".taka-sk-cal-agenda")).toBeVisible();
+
+    const stage = cal.locator(".sched-cal-stage");
+    const agenda = cal.locator(".sched-cal-agenda");
+    const hint = cal.locator(".sched-cal-hint");
+    const beforeStage = await rect(stage);
+    const beforeAgendaY = (await rect(agenda)).y;
+    const beforeHintY = (await rect(hint)).y;
+
+    await page.waitForTimeout(550);
+    await capture(page, "loading-schedule-calendar-1280", "allow");
+    const start = await page.evaluate(() => performance.now());
+    calGate.release();
+
+    await expect(cal.locator(".sched-cal-grid .sched-cal-cell").first()).toBeVisible();
+    await expect(cal.locator(".taka-sk-cal-month")).toHaveCount(0);
+    expect(await rect(stage)).toEqual(beforeStage);
+    expect((await rect(agenda)).y).toBe(beforeAgendaY);
+    expect((await rect(hint)).y).toBe(beforeHintY);
+    expect(await measureClsSince(page, start)).toBeLessThan(0.001);
+  } finally {
+    calGate.release();
+  }
+});
