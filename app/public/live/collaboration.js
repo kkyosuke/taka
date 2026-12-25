@@ -85,8 +85,11 @@ function workDialog(title) {
   const box = document.createElement("dialog");
   box.className = "work-dialog";
   box.setAttribute("aria-label", title);
+  const loading = window.takaLoading
+    ? window.takaLoading.dialogBody("読み込み中…", title === "成果物" ? "artifacts" : "default")
+    : '<span role="status">読み込み中…</span>';
   box.innerHTML = `<header><h2>${escapeHtml(title)}</h2><button class="detail-utility-quiet icon-button" type="button" aria-label="閉じる" title="閉じる">${actionIcons.close}</button></header>
-    <div class="work-body" role="status">読み込み中…</div>`;
+    <div class="work-body">${loading}</div>`;
   box.querySelector("button").onclick = () => box.close();
   box.onclose = () => box.remove();
   document.body.append(box);

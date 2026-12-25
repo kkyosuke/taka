@@ -27,6 +27,11 @@ import {
   type PlanUsageState,
 } from "@/shared/plans";
 import { REFUND_POLICY_PATH } from "@/shared/tokushoho";
+import {
+  BusyButton,
+  PlanInvoicesSkeleton,
+  PlanPaymentSkeleton,
+} from "@/ui/loading-ui";
 
 export type PlanUsageData = Readonly<{
   attachmentStorageBytes: number;
@@ -1004,14 +1009,16 @@ export default function BoardPlanPanel({
             </a>
           ) : (
             showBillingDetails && (
-              <button
+              <BusyButton
                 type="button"
                 className="plan-sync-button"
-                disabled={actionBusy}
+                disabled={actionBusy && !syncing}
+                busy={syncing}
+                busyLabel="同期しています…"
                 onClick={() => void syncBillingState({ mode: "manual" })}
               >
-                {syncing ? "同期しています…" : "最新の状態に同期"}
-              </button>
+                最新の状態に同期
+              </BusyButton>
             )
           )}
         </div>
@@ -1177,14 +1184,16 @@ export default function BoardPlanPanel({
                     プランを変更
                   </button>
                   {billing.cancelAtPeriodEnd ? (
-                    <button
+                    <BusyButton
                       type="button"
                       className="plan-secondary"
-                      disabled={actionBusy}
+                      disabled={actionBusy && !saving}
+                      busy={saving}
+                      busyLabel="更新しています…"
                       onClick={() => void submitSubscriptionAction("resume")}
                     >
-                      {saving ? "更新しています…" : "解約を取り消す"}
-                    </button>
+                      解約を取り消す
+                    </BusyButton>
                   ) : (
                     <button
                       type="button"
@@ -1244,23 +1253,25 @@ export default function BoardPlanPanel({
                           お支払い方法
                         </Heading>
                         <p className="plan-lead">
-                          {invoicesState === "loading" && !paymentMethod
-                            ? "お支払い方法を確認しています…"
-                            : paymentMethod
-                              ? `${formatCardBrand(paymentMethod.brand)} •••• ${paymentMethod.last4}（有効期限 ${String(paymentMethod.expMonth).padStart(2, "0")}/${paymentMethod.expYear}）`
-                              : "登録済みのお支払い方法はありません。"}
+                          {invoicesState === "loading" && !paymentMethod ? (
+                            <PlanPaymentSkeleton />
+                          ) : paymentMethod ? (
+                            `${formatCardBrand(paymentMethod.brand)} •••• ${paymentMethod.last4}（有効期限 ${String(paymentMethod.expMonth).padStart(2, "0")}/${paymentMethod.expYear}）`
+                          ) : (
+                            "登録済みのお支払い方法はありません。"
+                          )}
                         </p>
                       </div>
-                      <button
+                      <BusyButton
                         type="button"
                         className="plan-secondary plan-compact-button"
-                        disabled={actionBusy}
+                        disabled={actionBusy && !portalOpening}
+                        busy={portalOpening}
+                        busyLabel="カード変更ページを開いています…"
                         onClick={openPaymentMethodUpdate}
                       >
-                        {portalOpening
-                          ? "カード変更ページを開いています…"
-                          : "カードを変更"}
-                      </button>
+                        カードを変更
+                      </BusyButton>
                     </div>
                   </section>
 
@@ -1280,9 +1291,7 @@ export default function BoardPlanPanel({
                       )}
                     </div>
                     {invoicesState === "loading" && invoices.length === 0 ? (
-                      <p className="plan-note">
-                        請求履歴を読み込んでいます…
-                      </p>
+                      <PlanInvoicesSkeleton rows={2} />
                     ) : invoicesState === "error" ? (
                       <div className="plan-invoices-error">
                         <p className="error" role="alert">
@@ -1563,14 +1572,15 @@ export default function BoardPlanPanel({
               >
                 やめる
               </button>
-              <button
+              <BusyButton
                 type="button"
                 className="plan-danger-solid"
-                disabled={saving}
+                busy={saving}
+                busyLabel="解約しています…"
                 onClick={() => void submitSubscriptionAction("cancel")}
               >
-                {saving ? "解約しています…" : "期間終了時に解約する"}
-              </button>
+                期間終了時に解約する
+              </BusyButton>
               {cancelDialogOpen && planError && (
                 <p className="error" role="alert">
                   {planError}

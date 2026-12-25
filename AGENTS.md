@@ -12,6 +12,11 @@
 - 利用者が直接操作するネイティブ `<select>` と画面独自のドロップダウンは禁止。ボードは選択肢を用意した後に `mountBoardChoices(root, projects)` を呼び、React 画面では `BoardChoice` を使う。値・必須検証・送信用の非表示の select とスクリプトが使えない場合の代替だけを許容する。
 - `app/tests/db/choice-ui.test.ts` で共通部品を経由しない追加を検査する。同じファイル内の初期化漏れは静的検査だけでは分からないため、E2E では表示中の combobox から操作し、ラベル・キーボード・タッチ・無効時・保存値を確認する。
 
+### ローディングと CLS 防止
+
+- ローディング表示とレイアウト安定性の基準は [loading-ui.md](docs/loading-ui.md) を正本とする。構造が決まっているデータ取得には共通スケルトン（`loading-ui.css` の `.taka-sk` と GPU 合成シマー）、操作中・再取得・AI 思考にはインラインローディング（幅固定の `.taka-busy-btn` 等）、PWA 起動・スマホ Todo 初回・作成配達のみ相棒演出を使う。
+- 読み込み完了後に既存の見出し・タブ・カードの上へ要素を差し込まず、固定シェルの座標を維持して CLS ゼロを守る。`app/tests/db/loading-ui.test.ts` で共通定義と禁止パターンを検査し、E2E では `PerformanceObserver("layout-shift")` で CLS < 0.001 と固定 UI 座標の一致を確認する。
+
 ### 共通定義と依存関係の方針
 
 - **定義の正本（SSOT）**　値や条件を追加する前に、DB・API・MCP・画面・テストで同じ概念を検索する。タスクの列挙値と優先順位は [task-values.ts](mcp/src/task-values.ts)、MCP の共通入力は [fields.ts](mcp/src/fields.ts)、質問と返信候補の組み合わせは [reply-options.ts](mcp/src/reply-options.ts) から参照する。公開仕様の期待値はテスト側で独立に検証する。

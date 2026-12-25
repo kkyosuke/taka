@@ -50,7 +50,7 @@
   display:grid;
   grid-template-columns:minmax(0,1fr);
   margin:14px 0 16px;
-  min-height:180px;
+  min-height:394px;
 }
 #board-instructions .rules-list-stage > * { grid-area:1 / 1; }
 #board-instructions .rules-groups { display:grid; gap:14px; align-content:start; }
@@ -203,12 +203,15 @@
 #rule-history [data-entries] { color:var(--rule-muted); font-size:14px; }
 #rule-history [data-more] { width:100%; }
 
-/* Share the textarea's grid cell without changing the editor's height. */
+/* Share the textarea's grid cell without changing the editor's height.
+   List view renders the unified 6-hook skeleton; detail view uses the shared
+   inline spinner animation from loading-ui.css. */
 #board-instructions .rules-editor { display:grid; grid-template-columns:minmax(0,1fr); }
 #board-instructions :is(textarea,.rules-editor .rules-progress) { grid-area:2 / 1; }
 #board-instructions textarea:disabled::placeholder { opacity:0; }
 #board-instructions .rules-progress { pointer-events:none; }
-#board-instructions .rules-progress:not(:empty) {
+#board-instructions .rules-list-stage .rules-progress:empty { display:none; }
+#board-instructions .rules-editor .rules-progress:not(:empty) {
   z-index:1;
   place-self:center;
   display:grid;
@@ -218,16 +221,17 @@
   font-size:calc(14px * var(--taka-text-scale,1));
   color:var(--rule-muted);
 }
-.rules-progress:not(:empty)::before {
+#board-instructions .rules-editor .rules-progress:not(:empty)::before {
   content:"";
   width:22px; height:22px;
-  border:3px solid var(--rule-edge);
-  border-top-color:var(--rule-link);
+  border:3px solid var(--taka-sk-spinner-track, var(--rule-edge));
+  border-top-color:var(--taka-sk-spinner-head, var(--rule-link));
   border-radius:50%;
 }
 @media (prefers-reduced-motion:no-preference) {
-  .rules-progress:not(:empty)::before { animation:rules-spin .9s linear infinite; }
-  @keyframes rules-spin { to { transform:rotate(1turn); } }
+  #board-instructions .rules-editor .rules-progress:not(:empty)::before {
+    animation:taka-inline-spin .85s linear infinite;
+  }
 }
 
 @media (max-width:800px) {
@@ -358,7 +362,7 @@
   #board-instructions .rules-detail-nav { margin-top:0; }
   #board-instructions .rules-editor { margin:4px 0 8px; }
   #board-instructions textarea { margin:4px 0 6px; }
-  #board-instructions .rules-progress:not(:empty) {
+  #board-instructions .rules-editor .rules-progress:not(:empty) {
     align-self:start;
     margin-top:10px;
     grid-auto-flow:column;

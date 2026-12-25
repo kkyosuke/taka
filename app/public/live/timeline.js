@@ -82,13 +82,17 @@ function timelineSlot(group, index) {
   </section>`;
 }
 
+let dayTimelinePanel;
 function scheduleTimeline(runs) {
-  let panel = $("#day-timeline");
+  const host = $("#plans");
+  if (!host) return;
+  let panel = $("#day-timeline") || dayTimelinePanel;
   if (!panel) {
     panel = document.createElement("details");
     panel.id = "day-timeline";
-    $("#overview").after(panel);
   }
+  dayTimelinePanel = panel;
+  if (panel.parentElement !== host) host.prepend(panel);
   panel.hidden = !runs.length;
   const markup = `<summary>${icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2")}
     今日のタイムライン <span>${runs.length}件</span>${arrow}</summary>

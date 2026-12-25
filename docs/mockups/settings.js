@@ -187,7 +187,7 @@ const preferences = (() => {
       <span class="sr-only" role="status">${label}を取得しています</span>
       <div class="s-list settings-placeholder" aria-busy="true">
         ${Array.from({ length: count }, () =>
-          '<div class="settings-placeholder-line" aria-hidden="true"><i></i><b></b><small></small></div>',
+          '<div class="settings-placeholder-line" aria-hidden="true"><i class="taka-sk taka-sk--rect"></i><b class="taka-sk taka-sk--strong"></b><small class="taka-sk"></small></div>',
         ).join("")}
       </div></div>`;
   }
@@ -208,7 +208,7 @@ const preferences = (() => {
     return `<div class="s-list-heading">
       <h2>${name}一覧 ${loaded ? `<small>${count}</small>` : ""}</h2>
       <button class="s-primary icon-button" type="button" data-action="${kind}" aria-label="${label}" title="${label}" ${kind === "project" && !loaded ? "disabled" : ""}>${glyph("plus")}</button>
-      ${loaded ? `<p class="s-note">${summary}</p>` : ""}
+      ${loaded ? `<p class="s-note">${summary}</p>` : '<p class="s-note s-note-skeleton" aria-hidden="true"><span class="taka-sk" style="inline-size:56%;block-size:12px"></span></p>'}
     </div>`;
   }
   function update(items, tags, tasks) {
@@ -569,7 +569,14 @@ const preferences = (() => {
       agents: () => agentsView(agentState?.expanded),
       notifications: notificationsView,
       integrations: integrationsView,
-      instructions: () => loaded ? '<div id="board-instructions"></div>' : boardPending(labels.instructions),
+      instructions: () =>
+        loaded
+          ? '<div id="board-instructions"></div>'
+          : boardFailed
+            ? boardError()
+            : window.takaLoading
+              ? window.takaLoading.instructionList("AIへの指示を取得しています")
+              : boardPending(labels.instructions),
       account: () => accountView(key),
       support: () => accountView(key),
       display: () => "",

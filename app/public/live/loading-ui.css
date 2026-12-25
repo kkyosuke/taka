@@ -1,0 +1,561 @@
+/* Unified loading tokens, GPU-composited shimmer skeletons, fixed-size inline
+   busy controls, and Zero-CLS layout reservations shared across /app, React
+   account pages, and /_admin. See docs/loading-ui.md. */
+
+:root {
+  --taka-sk-base: #e3ecf8;
+  --taka-sk-strong: #d4e2f8;
+  --taka-sk-warm-base: #f1dfad;
+  --taka-sk-warm-shine: rgba(255, 250, 232, 0.72);
+  --taka-sk-shine: rgba(255, 255, 255, 0.7);
+  --taka-sk-surface: #ffffff;
+  --taka-sk-surface-soft: #f6f9ff;
+  --taka-sk-edge: #d8e3f3;
+  --taka-sk-spinner-track: #d6e1f3;
+  --taka-sk-spinner-head: #174fc1;
+}
+
+@media (max-width: 800px) {
+  body:has(> #mobile-sky[data-light="night"]) {
+    --taka-sk-base: rgba(148, 179, 224, 0.17);
+    --taka-sk-strong: rgba(148, 179, 224, 0.26);
+    --taka-sk-warm-base: rgba(246, 206, 118, 0.22);
+    --taka-sk-warm-shine: rgba(255, 236, 179, 0.18);
+    --taka-sk-shine: rgba(226, 240, 255, 0.16);
+    --taka-sk-surface: var(--surface, #13233d);
+    --taka-sk-surface-soft: rgba(255, 255, 255, 0.04);
+    --taka-sk-edge: var(--edge, rgba(148, 179, 224, 0.22));
+    --taka-sk-spinner-track: rgba(148, 179, 224, 0.26);
+    --taka-sk-spinner-head: var(--accent, #7eb0ff);
+  }
+}
+
+body:has(> #mobile-sky[data-light="night"]) dialog.desk-monitor-dialog {
+  --taka-sk-base: rgba(148, 179, 224, 0.17);
+  --taka-sk-strong: rgba(148, 179, 224, 0.26);
+  --taka-sk-shine: rgba(226, 240, 255, 0.16);
+}
+
+/* Prevent horizontal scrollbar-induced shifts across all authenticated surfaces. */
+html:has(body[data-authenticated]),
+html:has(body[data-hosted]),
+html:has(.account-section) {
+  scrollbar-gutter: stable;
+}
+
+.taka-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Unified Shimmer Primitive (GPU-composited translate3d) ---- */
+.taka-sk {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--taka-sk-base);
+  flex: none;
+}
+.taka-sk--strong {
+  background: var(--taka-sk-strong);
+}
+.taka-sk--warm {
+  background: var(--taka-sk-warm-base);
+}
+.taka-sk--rect {
+  border-radius: 10px;
+}
+.taka-sk--circle {
+  border-radius: 50%;
+}
+.taka-sk--inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .taka-sk::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 16%,
+      var(--taka-sk-shine) 48%,
+      transparent 80%
+    );
+    transform: translate3d(-100%, 0, 0);
+    animation: taka-skeleton-shimmer 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    pointer-events: none;
+  }
+  .taka-sk--warm::after {
+    background: linear-gradient(
+      105deg,
+      transparent 16%,
+      var(--taka-sk-warm-shine) 48%,
+      transparent 80%
+    );
+  }
+  @keyframes taka-skeleton-shimmer {
+    from {
+      transform: translate3d(-100%, 0, 0);
+    }
+    to {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+}
+
+/* ---- Unified Inline Spinner & Fixed-Width Busy Button ---- */
+.taka-inline-spinner {
+  display: inline-block;
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border: 2.5px solid var(--taka-sk-spinner-track);
+  border-top-color: var(--taka-sk-spinner-head);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.taka-busy-btn {
+  position: relative;
+}
+.taka-busy-btn[data-busy="true"] > .taka-busy-label {
+  visibility: hidden;
+}
+.taka-busy-btn[data-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: 18px;
+  block-size: 18px;
+  border: 2.5px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .taka-inline-spinner,
+  .taka-busy-btn[data-busy="true"]::after {
+    animation: taka-inline-spin 0.85s linear infinite;
+  }
+  @keyframes taka-inline-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+
+/* ---- Skeleton Container Wrapper ---- */
+.taka-sk-host {
+  overflow-anchor: none;
+  min-width: 0;
+  max-width: 100%;
+}
+.taka-sk-host[hidden] {
+  display: none !important;
+}
+#board > .taka-sk-host,
+#cards > .taka-sk-host {
+  grid-column: 1 / -1;
+}
+
+/* Override legacy centered single-box styling when board-load holds a skeleton. */
+.board-load.taka-sk-host {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  min-height: 0;
+}
+
+/* ---- PC 4-Column Task Board Skeleton ---- */
+.taka-sk-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 17px;
+  min-width: 0;
+}
+.taka-sk-board-col {
+  display: grid;
+  gap: 13px;
+  align-content: start;
+  min-width: 0;
+}
+.taka-sk-board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 11px;
+  border-bottom: 3px solid var(--taka-sk-edge);
+}
+.taka-sk-board-card {
+  display: grid;
+  gap: 10px;
+  padding: 15px 17px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 16px;
+  background: var(--taka-sk-surface);
+  min-block-size: 112px;
+}
+.taka-sk-row-flex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.taka-sk-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ---- Mobile Task List / Notices List Skeleton ---- */
+.taka-sk-list {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.taka-sk-list-group {
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 18px;
+  background: var(--taka-sk-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+.taka-sk-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--taka-sk-edge);
+}
+.taka-sk-list-item {
+  display: grid;
+  gap: 9px;
+  padding: 13px 14px;
+  min-block-size: 76px;
+}
+.taka-sk-list-item + .taka-sk-list-item {
+  border-top: 1px solid var(--taka-sk-edge);
+}
+
+/* ---- Schedule Cards Skeleton ---- */
+.taka-sk-schedules {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.taka-sk-schedule-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 18px;
+  background: var(--taka-sk-surface);
+  min-block-size: 118px;
+}
+
+/* ---- Dependencies Skeleton ---- */
+.taka-sk-dependencies {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.taka-sk-dep-list,
+.taka-sk-dep-canvas {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 18px;
+  background: var(--taka-sk-surface);
+  align-content: start;
+  min-width: 0;
+}
+.taka-sk-dep-canvas {
+  min-block-size: 260px;
+}
+.taka-sk-dep-nodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.taka-sk-dep-node {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 14px;
+  background: var(--taka-sk-surface-soft);
+}
+@media (max-width: 800px) {
+  .taka-sk-dependencies {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .taka-sk-dep-nodes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Create Request Form Skeleton ---- */
+.taka-sk-form {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 18px;
+  background: var(--taka-sk-surface);
+  min-width: 0;
+}
+.taka-sk-form-field {
+  display: grid;
+  gap: 8px;
+}
+
+/* ---- Task Detail (#w02) Skeleton ---- */
+.taka-sk-detail {
+  min-width: 0;
+}
+.taka-sk-detail .w-info,
+.taka-sk-detail .w-feed {
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  border-color: var(--taka-sk-edge);
+  background: var(--taka-sk-surface);
+}
+.taka-sk-detail .w-info {
+  min-block-size: 250px;
+}
+.taka-sk-detail .w-feed {
+  min-block-size: 300px;
+}
+.taka-sk-detail-event {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 14px;
+  background: var(--taka-sk-surface-soft);
+}
+@media (max-width: 800px) {
+  .taka-sk-detail .w-info,
+  .taka-sk-detail .w-feed {
+    padding: 16px;
+  }
+}
+
+/* ---- Instructions 6-Hook Grouped List Skeleton ---- */
+.taka-sk-instructions {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-width: 0;
+}
+.taka-sk-inst-group {
+  display: grid;
+  gap: 6px;
+}
+.taka-sk-inst-card {
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 16px;
+  background: var(--taka-sk-surface);
+  overflow: hidden;
+}
+.taka-sk-inst-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 52px;
+  padding: 9px 12px;
+}
+.taka-sk-inst-row + .taka-sk-inst-row {
+  border-top: 1px solid var(--taka-sk-edge);
+}
+
+/* ---- Settings Description Slot Reservation (prevents s-note CLS) ---- */
+.s-note-skeleton {
+  display: flex;
+  align-items: center;
+  min-block-size: 1lh;
+  margin: 0;
+}
+#plans > #day-timeline {
+  margin: 0;
+}
+
+/* ---- Dialog / Modal Content Skeleton ---- */
+.taka-sk-dialog {
+  display: grid;
+  gap: 14px;
+  padding: 8px 0;
+  min-block-size: 180px;
+  min-width: 0;
+}
+.taka-sk-dialog--artifacts {
+  min-block-size: 260px;
+}
+.taka-sk-dialog--image {
+  min-block-size: 240px;
+  place-items: center;
+}
+.taka-sk-picker {
+  display: grid;
+  gap: 8px;
+  padding: 8px 4px;
+  min-width: 0;
+}
+.taka-sk-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 40px;
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+
+/* ---- Plan / Billing Skeletons ---- */
+.taka-sk-plan-payment {
+  display: flex;
+  align-items: center;
+  min-block-size: 23px;
+}
+.taka-sk-plan-invoices {
+  display: grid;
+  gap: 10px;
+  min-block-size: 132px;
+}
+.taka-sk-plan-invoice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  min-block-size: 60px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 12px;
+  background: var(--taka-sk-surface);
+}
+.taka-sk-plan-invoice-main {
+  display: grid;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ---- Admin Dashboard & Table Skeletons ---- */
+.taka-sk-admin-table-cell {
+  display: flex;
+  align-items: center;
+  min-block-size: 22px;
+}
+.taka-sk-admin-stat {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0;
+}
+.taka-sk-admin-chart {
+  display: grid;
+  gap: 14px;
+  padding: 14px 4px 8px;
+  min-block-size: 210px;
+  align-content: end;
+}
+.taka-sk-admin-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+  block-size: 148px;
+}
+.taka-sk-admin-monitor {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-block-end: 20px;
+}
+.taka-sk-admin-panel {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--taka-sk-edge);
+  border-radius: 16px;
+  background: var(--taka-sk-surface);
+  min-block-size: 152px;
+  align-content: start;
+}
+@media (max-width: 960px) {
+  .taka-sk-admin-monitor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Schedule Calendar Skeleton (exact match to .sched-cal-* box model) ---- */
+.taka-sk-cal-cell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 48px;
+  padding: 5px 2px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+}
+.taka-sk-cal-week-day {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px;
+  border-radius: 15px;
+  border: 1px solid var(--taka-sk-edge);
+  background: var(--taka-sk-surface-soft);
+}
+.taka-sk-cal-agenda {
+  display: grid;
+  gap: 10px;
+}
+.taka-sk-cal-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.taka-sk-cal-event {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--taka-sk-edge);
+  background: var(--taka-sk-surface);
+}
+.taka-sk-cal-event-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}

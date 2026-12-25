@@ -200,6 +200,10 @@
     const board = boardRef();
     if (!board?.api) return { sent: 0, remaining: 0, failed: 0 };
     flushing = true;
+    const retryBtn = bannerEl?.querySelector("[data-outbox-retry]") || null;
+    const clearBtn = bannerEl?.querySelector("[data-outbox-clear]") || null;
+    window.takaLoading?.setButtonBusy(retryBtn, true, "再送しています…");
+    if (clearBtn) clearBtn.disabled = true;
     try {
       const store = currentStore();
       const result = await store.flush((item) => board.api(item.path, item.method, item.payload));
@@ -211,6 +215,8 @@
       return result;
     } finally {
       flushing = false;
+      window.takaLoading?.setButtonBusy(retryBtn, false, "再送しています…");
+      if (clearBtn) clearBtn.disabled = false;
     }
   }
 

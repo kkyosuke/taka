@@ -330,6 +330,7 @@ const [
     "public/demo/deck.css",
     "public/demo/settings.css",
     "public/live/board.css",
+    "public/live/loading-ui.css",
     "public/live/board-loading.css",
     "public/live/todo-flight.css",
     "public/live/workflow.css",
@@ -348,6 +349,7 @@ const [
   emitBundle("companion", "bundle.js", await readFile("public/live/companion.bundle.js", "utf8")),
   bundleFiles("board-core", "bundle.js", [
     "public/live/board.bundle.js",
+    "public/live/loading-ui.js",
     "public/live/model.js",
     "public/live/collaboration.js",
     "public/live/revision-image.js",
@@ -416,7 +418,7 @@ const [
 
 // The first painted frame and a retry use the same noninteractive shapes.
 function todoSkeletonCard(withStatus) {
-  return `<div class="todo-skeleton"><div class="todo-skeleton-top"><span class="todo-skeleton-fill todo-skeleton-ticket"></span>${withStatus ? '<span class="todo-skeleton-status"><i></i>タスクを読み込んでいます…</span>' : '<span class="todo-skeleton-fill todo-skeleton-ticket"></span>'}</div><span class="todo-skeleton-fill todo-skeleton-title"></span><div class="todo-skeleton-byline"><span class="todo-skeleton-fill todo-skeleton-avatar"></span><span class="todo-skeleton-fill todo-skeleton-name"></span></div><div class="todo-skeleton-message"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div><div class="todo-skeleton-reply"><span class="todo-skeleton-fill"></span></div><div class="todo-skeleton-actions"><span class="todo-skeleton-fill"></span><span class="todo-skeleton-fill"></span></div></div>`;
+  return `<div class="todo-skeleton"><div class="todo-skeleton-top"><span class="todo-skeleton-fill taka-sk todo-skeleton-ticket"></span>${withStatus ? '<span class="todo-skeleton-status"><i></i>タスクを読み込んでいます…</span>' : '<span class="todo-skeleton-fill taka-sk todo-skeleton-ticket"></span>'}</div><span class="todo-skeleton-fill taka-sk taka-sk--strong todo-skeleton-title"></span><div class="todo-skeleton-byline"><span class="todo-skeleton-fill taka-sk taka-sk--strong todo-skeleton-avatar"></span><span class="todo-skeleton-fill taka-sk todo-skeleton-name"></span></div><div class="todo-skeleton-message"><span class="todo-skeleton-fill taka-sk taka-sk--warm"></span><span class="todo-skeleton-fill taka-sk taka-sk--warm"></span></div><div class="todo-skeleton-reply"><span class="todo-skeleton-fill taka-sk"></span></div><div class="todo-skeleton-actions"><span class="todo-skeleton-fill taka-sk"></span><span class="todo-skeleton-fill taka-sk taka-sk--strong"></span></div></div>`;
 }
 const todoLoading = `<div class="todo-loading" aria-hidden="true">${todoSkeletonCard(true)}${todoSkeletonCard(false)}</div>`;
 const todoLoadingAnnouncement = "返信待ちのタスクを読み込んでいます";
@@ -477,6 +479,14 @@ const board = demo
   .replaceAll("<!-- board-version -->",
     `<small class="board-version">バージョン ${version}</small>`)
   .replace(
+    'id="mobile-new-request" aria-label="タスクを追加" hidden>',
+    'id="mobile-new-request" aria-label="タスクを追加">',
+  )
+  .replace(
+    'id="mobile-notices-link" hidden>',
+    'id="mobile-notices-link">',
+  )
+  .replace(
     '<span class="initials">KK</span>\n          </button>',
     '<span class="initials"></span><span class="profile-plan-badge" aria-hidden="true"></span>\n          </button>',
   )
@@ -525,8 +535,10 @@ const board = demo
     '<select aria-label="担当" disabled><option value="">すべての担当</option></select><select id="project-filter" aria-label="プロジェクト" disabled><option value="">全プロジェクト</option></select>',
   )
   .replace('<section id="page-todo">', '<section id="page-todo" data-todo-loading>')
-  .replace('<div class="sr-only" role="status" id="deck-status">', '<details id="work-queue" hidden></details><div class="sr-only" role="status" id="deck-status">')
-  .replace('<span id="todo-notice-slot"', '<details id="work-inbox" hidden></details><span id="todo-notice-slot"')
+  .replace(
+    '<div class="sr-only" role="status" id="deck-status">',
+    '<details id="work-inbox" hidden></details><details id="work-queue" hidden></details><div class="sr-only" role="status" id="deck-status">',
+  )
   .replace('<div class="tabs" id="inbox"', todoCompact + '<div class="tabs" id="inbox"')
   .replace(
     '<div id="cards"></div>',

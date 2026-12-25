@@ -443,7 +443,7 @@ function renderBoard({ historyOnly = false } = {}) {
   );
   board.classList.toggle("single", k !== -1);
   if (pending) {
-    const loading = liveBoard.initialPanel();
+    const loading = liveBoard.initialPanel(mobile ? "list" : "board");
     if (mobile) {
       list.innerHTML = loading;
       board.replaceChildren();
@@ -620,7 +620,7 @@ function renderPlans() {
 const dependencyView = createDependencyView($("#page-dependencies"));
 function renderDependencies() {
   dirty.dependencies = false;
-  const loading = liveBoard && !liveBoard.isReady() ? liveBoard.initialPanel() : "";
+  const loading = liveBoard && !liveBoard.isReady() ? liveBoard.initialPanel("dependencies") : "";
   dependencyView(rows, Boolean(liveBoard), loading, liveBoard?.readyPrerequisites());
 }
 function isPageVisible(page) {

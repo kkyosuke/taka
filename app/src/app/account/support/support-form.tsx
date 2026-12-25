@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BusyButton } from "@/ui/loading-ui";
 
 export default function SupportForm() {
   return (
@@ -81,7 +82,9 @@ function InquiryForm() {
       </div>
       <textarea id="support-body" required maxLength={3000} rows={7} value={body} readOnly={!ready || busy}
         aria-describedby="support-body-limit" onChange={(e) => setBody(e.currentTarget.value)} />
-      <button className="primary" type="submit" disabled={!ready || busy}>{busy ? "送信中…" : "問い合わせを送信"}</button>
+      <BusyButton className="primary" type="submit" disabled={!ready} busy={busy} busyLabel="送信中…">
+        問い合わせを送信
+      </BusyButton>
       {error && <p ref={feedback} className="error" role="alert">{error}</p>}
       {receipt && <p ref={feedback} role="status">お問い合わせを受け付けました。受付ID：{receipt}</p>}
     </form>

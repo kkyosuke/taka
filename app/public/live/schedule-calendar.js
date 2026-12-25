@@ -470,13 +470,27 @@
     const agenda = hostEl.querySelector(".sched-cal-agenda");
 
     if (loading && !calendarData) {
-      const msg = document.createElement("p");
-      msg.className = "sched-cal-empty";
-      msg.textContent = "カレンダーを読み込んでいます…";
-      stage.append(msg);
-      agenda.hidden = true;
+      hostEl.setAttribute("aria-busy", "true");
+      const cellCount = buildMonthGrid(selectedDate.slice(0, 7)).length || 35;
+      stage.insertAdjacentHTML(
+        "beforeend",
+        window.takaLoading
+          ? window.takaLoading.scheduleCalendarStage(zoom, cellCount, "カレンダーを読み込んでいます…")
+          : '<p class="sched-cal-empty">カレンダーを読み込んでいます…</p>',
+      );
+      if (zoom === "day") {
+        agenda.hidden = true;
+      } else {
+        agenda.hidden = false;
+        agenda.innerHTML = window.takaLoading
+          ? window.takaLoading.scheduleCalendarAgenda("選択日の予定を読み込んでいます…")
+          : "";
+      }
       return;
     }
+
+    if (loading) hostEl.setAttribute("aria-busy", "true");
+    else hostEl.removeAttribute("aria-busy");
 
     const dayItems = daysMap[selectedDate] || [];
 

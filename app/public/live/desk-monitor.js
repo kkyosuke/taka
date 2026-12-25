@@ -96,20 +96,47 @@
           ? window.takaBoard
           : null;
     const overview = board?.overview?.() || null;
+    const waitingEl = dialog.querySelector("[data-desk-waiting]");
+    const runningEl = dialog.querySelector("[data-desk-running]");
+    const agentsEl = dialog.querySelector("[data-desk-agents]");
+    const statusEl = dialog.querySelector(".desk-monitor__status");
+    const list = dialog.querySelector(".desk-monitor__list");
+
+    const waitingForInitial =
+      !overview &&
+      typeof board?.initialRead === "function" &&
+      dialog.dataset.deskSettled !== "true";
+    if (waitingForInitial) {
+      dialog.dataset.deskLoading = "true";
+      dialog.setAttribute("aria-busy", "true");
+      const kpiSk =
+        '<span class="taka-sk taka-sk--strong" style="inline-size:2.4em;block-size:20px" aria-hidden="true"></span>';
+      waitingEl.innerHTML = kpiSk;
+      runningEl.innerHTML = kpiSk;
+      agentsEl.innerHTML =
+        '<span class="taka-sk taka-sk--strong" style="inline-size:3.6em;block-size:20px" aria-hidden="true"></span>';
+      statusEl.innerHTML =
+        '<span class="taka-sk" style="inline-size:12em;block-size:14px" aria-hidden="true"></span><span class="taka-sr-only">状況を読み込んでいます…</span>';
+      list.innerHTML = `<li class="desk-monitor__sk-row" aria-hidden="true"><span class="taka-sk taka-sk--strong" style="inline-size:58%;block-size:13px"></span><span class="taka-sk" style="inline-size:64px;block-size:12px"></span></li>
+        <li class="desk-monitor__sk-row" aria-hidden="true"><span class="taka-sk taka-sk--strong" style="inline-size:44%;block-size:13px"></span><span class="taka-sk" style="inline-size:56px;block-size:12px"></span></li>`;
+      return;
+    }
+
+    delete dialog.dataset.deskLoading;
+    dialog.removeAttribute("aria-busy");
     const snoozedIds =
       typeof board?.snoozed === "function" ? board.snoozed().map((s) => s.questionId) : [];
     const stats = summarizeDeskTasks(overview, snoozedIds);
-    dialog.querySelector("[data-desk-waiting]").textContent = String(stats.waitingCount);
-    dialog.querySelector("[data-desk-running]").textContent = String(stats.inProgressCount);
-    dialog.querySelector("[data-desk-agents]").textContent = `${stats.activeAgents} / ${stats.totalAgents}`;
-    dialog.querySelector(".desk-monitor__status").textContent =
+    waitingEl.textContent = String(stats.waitingCount);
+    runningEl.textContent = String(stats.inProgressCount);
+    agentsEl.textContent = `${stats.activeAgents} / ${stats.totalAgents}`;
+    statusEl.textContent =
       stats.waitingCount > 0
         ? `確認待ちが ${stats.waitingCount} 件あります`
         : stats.inProgressCount > 0
           ? `AI が ${stats.inProgressCount} 件の作業を進行中`
           : "待機中・すべて順調です";
 
-    const list = dialog.querySelector(".desk-monitor__list");
     list.replaceChildren();
     if (!stats.highlights.length) {
       const empty = document.createElement("li");
@@ -190,14 +217,22 @@
     dialog.showModal();
     renderMonitor(dialog);
     void acquireWakeLock();
-    if (
-      typeof liveBoard !== "undefined" &&
-      !liveBoard.overview?.() &&
-      typeof liveBoard.initialRead === "function"
-    ) {
-      Promise.resolve(liveBoard.initialRead()).then(
-        () => renderMonitor(dialog),
-        () => {},
+    const board =
+      typeof liveBoard !== "undefined"
+        ? liveBoard
+        : typeof window !== "undefined"
+          ? window.takaBoard
+          : null;
+    if (board && !board.overview?.() && typeof board.initialRead === "function") {
+      Promise.resolve(board.initialRead()).then(
+        () => {
+          dialog.dataset.deskSettled = "true";
+          renderMonitor(dialog);
+        },
+        () => {
+          dialog.dataset.deskSettled = "true";
+          renderMonitor(dialog);
+        },
       );
     }
     clockTimer = setInterval(() => renderMonitor(dialog), 15000);

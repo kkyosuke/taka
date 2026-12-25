@@ -159,7 +159,9 @@ button[data-companion-step]:active svg { background: #d4eaff; }
   flex: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 112px;
   min-height: 44px;
   padding: 0 14px;
   border-radius: 999px;
@@ -184,8 +186,11 @@ button[data-companion-step]:active svg { background: #d4eaff; }
   border-color: var(--world-accent, #164dca);
   color: #ffffff;
 }
-.companion-voice-status:empty {
-  display: none;
+#display-settings .companion-voice-status {
+  margin-top: 0;
+  line-height: 1.45;
+  min-height: 1.45em;
+  min-block-size: 1lh;
 }
 @media (max-width: 800px) {
   #mobile-sky[data-light=night] ~ main .companion-voice-badge {

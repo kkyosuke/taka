@@ -170,6 +170,9 @@ function syncListAction() {
   $(".page-action").innerHTML = listAction();
 }
 function statusTable(head, failed = false, retry = true) {
+  if (!failed && window.takaLoading) {
+    return `<span class="taka-sr-only" role="status">読み込んでいます…</span>${table(head, [window.takaLoading.adminTableRows(head.length, 4)])}`;
+  }
   const status = failed ? "管理情報を取得できませんでした。" : "読み込んでいます…";
   return table(head, [
     messageRow(head, `<span role="${failed ? "alert" : "status"}">${status}</span>${failed && retry ? button("retry", "再読み込み") : ""}`),
@@ -212,8 +215,12 @@ function gradient(id, c) {
 }
 function stat(title, k, ready = true) {
   const label = `<div class="stat-label"><span class="tile" style="--tint:${colors[k]}">${icon(["users", "tasks", "agents"][k])}</span>${title}</div>`;
-  if (!ready)
+  if (!ready) {
+    if (window.takaLoading) {
+      return `<div class="stat panel">${label}<strong aria-hidden="true">${window.takaLoading.bar("54%", 32, "taka-sk--strong")}</strong><div class="growth" aria-hidden="true">${window.takaLoading.bar("64%", 14)}</div></div>`;
+    }
     return `<div class="stat panel">${label}<strong>—</strong><div class="growth">期間初日比 —</div></div>`;
+  }
   const s = series(k),
     low = Math.min(...s),
     high = Math.max(...s);
@@ -432,9 +439,17 @@ function refreshDashboard() {
   syncTabs("period", periods.indexOf(period));
   syncTabs("metric", metric);
   $(".period-range").textContent = ready ? store.date(period - 1) + " 〜 " + store.date(0) : "—";
+  const alertsEl = $(".service-alerts");
+  if (hosted && !ready && !failed && alertsEl && !alertsEl.children.length && window.takaLoading) {
+    alertsEl.innerHTML = `<div class="checked" aria-hidden="true">${window.takaLoading.bar("240px", 12)}</div>`;
+  }
   $(".stats").innerHTML = metrics.map((title, k) => stat(title, k, ready)).join("");
   $(".distribution").innerHTML = distribution(ready);
-  $(".monitor").innerHTML = ready && hosted && store.health ? jobPanel(store.health) + performancePanel(store.performance||[]) + qualityPanel(store.metrics||[]) : "";
+  $(".monitor").innerHTML = ready && hosted && store.health
+    ? jobPanel(store.health) + performancePanel(store.performance || []) + qualityPanel(store.metrics || [])
+    : hosted && !ready && !failed && window.takaLoading
+      ? window.takaLoading.adminMonitor("監視情報を読み込んでいます…")
+      : "";
   $(".recent-results").innerHTML = ready
     ? table(config.logs.head, store.logs.slice(0, 3).map(config.logs.row))
     : statusTable(config.logs.head, failed, false);
@@ -444,7 +459,9 @@ function refreshDashboard() {
     plot.onpointermove = plot.onpointerleave = null;
     plot.innerHTML = failed
       ? `<div class="chart-status"><span role="alert">管理情報を取得できませんでした。</span>${button("retry", "再読み込み")}</div>`
-      : '<div class="chart-status" role="status">読み込んでいます…</div>';
+      : window.takaLoading
+        ? window.takaLoading.adminChart("読み込んでいます…")
+        : '<div class="chart-status" role="status">読み込んでいます…</div>';
   }
 }
 const supportListUrl = () => "/_admin/support?" + new URLSearchParams({
@@ -603,7 +620,12 @@ function openDialog(title, body, buttons = "", submit) {
   if (!modal.open) modal.showModal();
 }
 async function supportDetail(sender, id) {
-  openDialog("お問い合わせ詳細", '<p role="status">読み込んでいます…</p>');
+  openDialog(
+    "お問い合わせ詳細",
+    window.takaLoading
+      ? window.takaLoading.dialogBody("読み込んでいます…")
+      : '<p role="status">読み込んでいます…</p>',
+  );
   const loading = modal.querySelector("form");
   try {
     const inquiry = await store.supportDetail(sender, id);
