@@ -1386,16 +1386,42 @@ window.takaBoard = (() => {
     field.readOnly = true;
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     form.parentElement.querySelector(".reply-error")?.remove();
+    const replyPayload = {
+      questionId: row.raw.latestEventId,
+      version: row.raw.version,
+      message,
+      ...(decision ? { [decisionKey]: decision } : {}),
+      ...(decision === "request_changes" ? revisionImages.payload(row.raw.latestEventId) : {}),
+    };
     let result;
     try {
-      result = await api(row.id + "/replies", "POST", {
-        questionId: row.raw.latestEventId,
-        version: row.raw.version,
-        message,
-        ...(decision ? { [decisionKey]: decision } : {}),
-        ...(decision === "request_changes" ? revisionImages.payload(row.raw.latestEventId) : {}),
-      });
+      result = await api(row.id + "/replies", "POST", replyPayload);
     } catch (error) {
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.onLine === false &&
+        !replyPayload.revisionImage &&
+        window.takaOutbox
+      ) {
+        const queued = window.takaOutbox.enqueue({
+          kind: "reply",
+          label: "返信：" + row.raw.title,
+          path: row.id + "/replies",
+          method: "POST",
+          payload: replyPayload,
+        });
+        if (queued.ok) {
+          if (deck) clearSendSwipe(deck);
+          drafts.delete(row.raw.latestEventId);
+          reviewDrafts.delete(row.raw.latestEventId);
+          field.value = "";
+          field.readOnly = false;
+          if (choices) choices.disabled = false;
+          form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          sending = false;
+          return;
+        }
+      }
       const alert = document.createElement("p");
       if (deck) clearSendSwipe(deck);
       alert.className = "reply-error";
@@ -1460,13 +1486,36 @@ window.takaBoard = (() => {
     field.readOnly = true;
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     form.parentElement.querySelector(".reply-error")?.remove();
+    const completePayload = {
+      assignmentVersion: row.raw.assignmentVersion,
+      ...(message ? { message } : {}),
+    };
     let result;
     try {
-      result = await api(row.id + "/owner-complete", "POST", {
-        assignmentVersion: row.raw.assignmentVersion,
-        ...(message ? { message } : {}),
-      });
+      result = await api(row.id + "/owner-complete", "POST", completePayload);
     } catch (error) {
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.onLine === false &&
+        window.takaOutbox
+      ) {
+        const queued = window.takaOutbox.enqueue({
+          kind: "owner-complete",
+          label: "完了：" + row.raw.title,
+          path: row.id + "/owner-complete",
+          method: "POST",
+          payload: completePayload,
+        });
+        if (queued.ok) {
+          if (deck) clearSendSwipe(deck);
+          drafts.delete("owner:" + row.id);
+          field.value = "";
+          field.readOnly = false;
+          form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          sending = false;
+          return;
+        }
+      }
       const alert = document.createElement("p");
       if (deck) clearSendSwipe(deck);
       alert.className = "reply-error";

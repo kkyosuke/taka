@@ -1637,6 +1637,7 @@ const preferences = (() => {
             await Promise.allSettled([
               disablePush(),
               window.takaAppBadge?.clear(),
+              window.takaOutbox?.clearAll?.(),
             ]);
             const result = await fetch("/api/auth/sign-out", {
               method: "POST",

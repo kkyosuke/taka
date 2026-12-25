@@ -377,6 +377,7 @@ const [
     "public/live/bottom-sheet.js",
     "public/live/radio-mode.js",
     "public/live/desk-monitor.js",
+    "public/live/outbox.js",
   ], minifyJs),
   bundleFiles("hayate", "bundle.js", [
     "public/live/hayate-quick.js",

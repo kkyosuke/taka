@@ -131,8 +131,15 @@ const files = {
   liveProtocol: "src/server/live/protocol.ts",
   liveGateway: "src/server/live/gateway.ts",
   liveProbe: "src/server/live/probe.ts",
+  outboxJs: "public/live/outbox.js",
 };
 const cases = [
+  ["outboxJs", "if (online === false) return true;", "if (false) return true;", "outbox"],
+  ["outboxJs", 'if (typeof err.status === "number" && err.status >= 400) return false;', "if (false) return false;", "outbox"],
+  ["outboxJs", "if (!ALLOWED_KINDS.includes(item.kind)) return null;", "if (false) return null;", "outbox"],
+  ["outboxJs", 'if (typeof item.path !== "string" || !item.path || item.path.startsWith("http")) return null;', 'if (typeof item.path !== "string" || !item.path) return null;', "outbox"],
+  ["outboxJs", "if (current.length >= MAX_ITEMS) return { ok: false, reason: \"full\" };", "if (false) return { ok: false, reason: \"full\" };", "outbox"],
+  ["outboxJs", 'if (typeof err?.status === "number" && err.status >= 400 && err.status < 500) {', "if (false) {", "outbox"],
   ["liveProtocol", 'if (sampleRate !== LIVE_INPUT_SAMPLE_RATE) {', 'if (false) {', "live-gateway"],
   ["liveProtocol", 'if (options.voiceName && options.modalities.includes("AUDIO")) {', 'if (false) {', "live-gateway"],
   ["liveProtocol", 'if (p.thought) continue;', 'if (false) continue;', "live-gateway"],
@@ -1009,6 +1016,7 @@ function createWorkspace() {
     files.radioMode,
     files.annotateJs,
     files.deskMonitor,
+    files.outboxJs,
     "public/taka.webmanifest",
     "public/live/push-device.js",
     "public/push-sw.js",
