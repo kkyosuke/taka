@@ -109,6 +109,20 @@ const displaySettings = `<form id="display-settings" hidden>
       </label>
       <small id="home-icon-help"></small>
     </div>
+    <div class="s-line companion-voice-setting" data-companion-voice>
+      <div class="companion-voice-head">
+        <div class="companion-voice-meta">
+          <strong data-voice-title>相棒の声</strong>
+          <span class="companion-voice-badge" data-voice-preset></span>
+        </div>
+        <button type="button" class="companion-voice-preview-btn" data-voice-preview aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5zm4.5 3.5a5 5 0 0 1 0 7m2.8-9.8a9 9 0 0 1 0 12.6"/></svg>
+          <span>声を試聴</span>
+        </button>
+      </div>
+      <small data-voice-style></small>
+      <small class="companion-voice-status" data-voice-status role="status" aria-live="polite"></small>
+    </div>
     <label>設定画面の背景<select name="landscape">
       <option value="auto">自動（相棒に合わせる）</option>
       ${landscapes.map(({ id, name }) => `<option value="${id}">${name}</option>`).join("")}
@@ -383,6 +397,7 @@ const [
     "public/live/hayate-quick.js",
     "public/live/hayate-reviews.js",
     "public/live/hayate-contexts.js",
+    "public/live/hayate-live.js",
     "public/live/hayate.js",
     "public/live/ambience.js",
   ], minifyJs),

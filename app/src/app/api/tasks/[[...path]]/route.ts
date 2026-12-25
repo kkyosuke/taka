@@ -12,12 +12,14 @@ import { getForecast } from "@/server/forecast";
 import { configurePush, PushError, testPush } from "@/server/notifications/push";
 import { takeScheduleNotice } from "@/server/notifications/schedule-push";
 import { takeEventNotice } from "@/server/notifications/event-push";
-import { allowPushTest, getAttachmentBucket, notificationMailer, pushSecret } from "@/lib/runtime";
+import { allowPushTest, authSecret, getAttachmentBucket, notificationMailer, pushSecret } from "@/lib/runtime";
 import { manageSchedule, previewSchedule } from "@/server/schedules/service";
 import { changeWork, decideWork, templates } from "@/server/tasks/collaboration";
 import { after } from "next/server";
 import { reviewAction } from "@/server/tasks/github-reviews";
 import { askBoard, hayateAvailable } from "@/server/tasks/ask";
+import { liveGatewayAvailable } from "@/server/live/gateway";
+import { createLiveSession } from "@/server/live/session";
 import { readAskBody } from "@/server/tasks/hayate-images";
 import { hayateEnv, intakeAdvisor } from "@/lib/runtime";
 import { runHayate } from "@/server/intake-runner/runner";
@@ -198,6 +200,13 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
       if (!actor.userId) forbidden();
       return json(await askBoard(db, actor, await readAskBody(request), hayateEnv(), trace));
     }
+    if (id === "live" && action === "session" && path.length === 2 && method === "POST") {
+      if (!actor.userId) forbidden();
+      trace.operation = "tasks.live";
+      return json(
+        await createLiveSession(db, actor, await parseBody(request), hayateEnv(), authSecret(), trace),
+      );
+    }
     if (id === "github-reviews" && path.length <= 2 && method === "POST") {
       if (!actor.userId) forbidden();
       return json(await reviewAction(db, actor, await parseBody(request), action));
@@ -340,10 +349,12 @@ async function respond(request: Request, context: Context, trace: Diagnostic) {
         return json({ projects: await listProjects(db, actor) });
       if (path.length === 1) {
         if (id === "board") {
+          const env = hayateEnv();
           const payload = JSON.stringify({
             ...await boardSnapshot(db, actor),
             geminiBoardId: intakeAdvisor() ? actor.boardId : undefined,
-            hayateUsesGemini: hayateAvailable(hayateEnv()),
+            hayateUsesGemini: hayateAvailable(env),
+            hayateUsesLiveVoice: liveGatewayAvailable(env),
           });
           const tagBody = `"${createHash("sha256").update(payload).digest("base64url").slice(0, 22)}"`;
           const etag = `W/${tagBody}`;

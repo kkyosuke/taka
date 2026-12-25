@@ -1,0 +1,538 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { runInNewContext } from "node:vm";
+import { migrateDomain } from "../../scripts/domain.ts";
+import { liveGatewayModel } from "../../src/server/ai-usage.ts";
+import { localDatabase } from "../../src/server/db/local.ts";
+import { daily } from "../../src/server/db/schema/telemetry.ts";
+import type { LiveGatewayEnv, LiveSocket } from "../../src/server/live/gateway.ts";
+import {
+  bridgeLiveSession,
+  buildLiveSystemInstruction,
+  handleLiveWebSocket,
+  LIVE_CLIENT_MAX_MESSAGE_BYTES,
+  liveWsPath,
+  parseLiveClientMessage,
+  type LiveRelayEnv,
+} from "../../src/server/live/relay.ts";
+import {
+  createLiveSession,
+  LIVE_SESSION_TICKET_TTL_MS,
+  signLiveTicket,
+  verifyLiveTicket,
+} from "../../src/server/live/session.ts";
+import { resolveBoardPlan } from "../../src/server/plans/policy.ts";
+import { boardTools, selectHayateTools } from "../../src/server/tasks/hayate-tools.ts";
+import { resolveActor } from "../../src/server/tasks/identity.ts";
+import { saveProject } from "../../src/server/tasks/projects.ts";
+import { saveRequest } from "../../src/server/tasks/service.ts";
+import { TaskError } from "../../src/server/tasks/validation.ts";
+import { akane, hayate, nagi } from "../../src/ui/companions.ts";
+
+const fakeSecret = "v".repeat(32);
+const fakeAig = "test-aig-" + "1".repeat(12);
+const fakeKey = "test-key-" + "1".repeat(12);
+
+const liveEnv: LiveGatewayEnv = {
+  TAKA_STAGE: "dev",
+  INTAKE_GATEWAY: "taka-intake-dev",
+  CLOUDFLARE_ACCOUNT_ID: "b".repeat(32),
+  AI_GATEWAY_TOKEN: fakeAig,
+  GEMINI_API_KEY: fakeKey,
+  AI_LIMIT: { limit: async () => ({ success: true }) },
+};
+
+async function fixture(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec(
+    "CREATE TABLE session(userId TEXT); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT); INSERT INTO user VALUES ('u','u@example.test'), ('v','v@example.test')",
+  );
+  migrateDomain(sqlite);
+  const db = localDatabase(sqlite);
+  const owner = (id: string) => resolveActor(db, null, async () => id);
+  const actor = await owner("u");
+  const other = await owner("v");
+  return { db, actor, other, sqlite };
+}
+
+type FakeSocket = LiveSocket & {
+  sent: Record<string, unknown>[];
+  closed: boolean;
+  closeCode?: number;
+  emitMessage(data: unknown): void;
+  emitClose(code?: number): void;
+  emitError(): void;
+  accept(): void;
+  accepted: boolean;
+};
+
+function makeFakeSocket(): FakeSocket {
+  const listeners = {
+    message: [] as ((ev: { data: string | ArrayBuffer | Uint8Array }) => void)[],
+    close: [] as ((ev: { code?: number; reason?: string }) => void)[],
+    error: [] as (() => void)[],
+  };
+  const socket: FakeSocket = {
+    sent: [],
+    closed: false,
+    accepted: false,
+    accept() {
+      socket.accepted = true;
+    },
+    send(data: string) {
+      socket.sent.push(JSON.parse(data) as Record<string, unknown>);
+    },
+    close(code?: number) {
+      socket.closed = true;
+      socket.closeCode = code;
+    },
+    addEventListener(type: "message" | "close" | "error", listener: (ev: never) => void) {
+      listeners[type].push(listener as never);
+    },
+    emitMessage(data: unknown) {
+      const payload = typeof data === "string" || data instanceof Uint8Array || data instanceof ArrayBuffer
+        ? data
+        : JSON.stringify(data);
+      for (const fn of listeners.message) fn({ data: payload });
+    },
+    emitClose(code = 1000) {
+      socket.closed = true;
+      for (const fn of listeners.close) fn({ code });
+    },
+    emitError() {
+      for (const fn of listeners.error) fn();
+    },
+  };
+  return socket;
+}
+
+test("Live セッションチケットの署名と検証は改ざん・期限切れ・相棒声不一致を拒否する", () => {
+  const now = 1_750_000_000_000;
+  for (const companion of [hayate, nagi, akane]) {
+    const token = signLiveTicket(
+      {
+        sid: "sid-1",
+        uid: "u",
+        bid: "b-1",
+        cid: companion.id,
+        vp: companion.voice.preset,
+        sc: "Todo",
+        gh: false,
+        exp: now + LIVE_SESSION_TICKET_TTL_MS,
+      },
+      fakeSecret,
+    );
+    const verified = verifyLiveTicket(token, fakeSecret, now);
+    assert.ok(verified);
+    assert.equal(verified.cid, companion.id);
+    assert.equal(verified.vp, companion.voice.preset);
+  }
+
+  const valid = signLiveTicket(
+    {
+      sid: "sid-2",
+      uid: "u",
+      bid: "b-1",
+      cid: "nagi",
+      vp: "Charon",
+      gh: true,
+      exp: now + LIVE_SESSION_TICKET_TTL_MS,
+    },
+    fakeSecret,
+  );
+  // Expiry boundary & far-future forgery.
+  assert.equal(verifyLiveTicket(valid, fakeSecret, now + LIVE_SESSION_TICKET_TTL_MS), undefined);
+  assert.equal(verifyLiveTicket(valid, fakeSecret, now - 60_000), undefined);
+  // Wrong secret & tampered signature.
+  assert.equal(verifyLiveTicket(valid, "w".repeat(32), now), undefined);
+  assert.equal(verifyLiveTicket(valid.slice(0, -2) + "xx", fakeSecret, now), undefined);
+  assert.equal(verifyLiveTicket("not-a-ticket", fakeSecret, now), undefined);
+  assert.equal(verifyLiveTicket(valid, "short", now), undefined);
+
+  // Voice preset tampered relative to companion catalog is rejected even with valid signature.
+  const mismatched = signLiveTicket(
+    {
+      sid: "sid-3",
+      uid: "u",
+      bid: "b-1",
+      cid: "nagi",
+      vp: "Puck",
+      gh: false,
+      exp: now + 30_000,
+    },
+    fakeSecret,
+  );
+  assert.equal(verifyLiveTicket(mismatched, fakeSecret, now), undefined);
+
+  const invalidScreen = signLiveTicket(
+    {
+      sid: "sid-4",
+      uid: "u",
+      bid: "b-1",
+      cid: "hayate",
+      vp: "Puck",
+      sc: "UnknownScreen",
+      gh: false,
+      exp: now + 30_000,
+    },
+    fakeSecret,
+  );
+  assert.equal(verifyLiveTicket(invalidScreen, fakeSecret, now), undefined);
+});
+
+test("createLiveSession は認証・同意・相棒声正本・プロジェクト権限・レートとプラン上限を検証する", async (t) => {
+  const { db, actor, other } = await fixture(t);
+  const ownedProject = await saveProject(db, actor, { name: "音声テストPJ", color: "#205bda" });
+  const otherProject = await saveProject(db, other, { name: "他人のPJ", color: "#205bda" });
+
+  // Companion voice preset is resolved server-side for every companion.
+  const nagiGrant = await createLiveSession(
+    db,
+    actor,
+    { consent: true, boardId: actor.boardId, companion: "nagi", projectId: ownedProject.id, screen: "Todo" },
+    liveEnv,
+    fakeSecret,
+  );
+  assert.equal(nagiGrant.wsPath, liveWsPath);
+  assert.equal(nagiGrant.companion.id, "nagi");
+  assert.equal(nagiGrant.companion.voicePreset, "Charon");
+  const decoded = verifyLiveTicket(nagiGrant.ticket, fakeSecret);
+  assert.ok(decoded);
+  assert.equal(decoded.vp, "Charon");
+  assert.equal(decoded.pid, ownedProject.id);
+
+  // Unknown companion falls back safely to default hayate (Puck).
+  const fallbackGrant = await createLiveSession(
+    db,
+    actor,
+    { consent: true, companion: "unknown-id" },
+    liveEnv,
+    fakeSecret,
+  );
+  assert.equal(fallbackGrant.companion.id, "hayate");
+  assert.equal(fallbackGrant.companion.voicePreset, "Puck");
+
+  // Client cannot inject arbitrary voicePreset field.
+  await assert.rejects(
+    createLiveSession(
+      db,
+      actor,
+      { consent: true, companion: "hayate", voicePreset: "Aoede" },
+      liveEnv,
+      fakeSecret,
+    ),
+    (err: unknown) => err instanceof TaskError && err.status === 400,
+  );
+
+  // Missing consent, wrong boardId, unauthenticated actor, foreign project.
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: false }, liveEnv, fakeSecret),
+    (err: unknown) => err instanceof TaskError && err.status === 400,
+  );
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true, boardId: other.boardId }, liveEnv, fakeSecret),
+    (err: unknown) => err instanceof TaskError && err.status === 403,
+  );
+  await assert.rejects(
+    createLiveSession(db, { boardId: actor.boardId, agentId: "agent-1" }, { consent: true }, liveEnv, fakeSecret),
+    (err: unknown) => err instanceof TaskError && err.status === 403,
+  );
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true, projectId: otherProject.id }, liveEnv, fakeSecret),
+    (err: unknown) => err instanceof TaskError && err.status === 404,
+  );
+
+  // Unconfigured gateway / missing secret / rate limited / missing limiter / plan limit.
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_GATEWAY_TOKEN: undefined }, fakeSecret),
+    (err: unknown) => err instanceof TaskError && err.status === 503,
+  );
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true }, liveEnv, "short"),
+    (err: unknown) => err instanceof TaskError && err.status === 503,
+  );
+  await assert.rejects(
+    createLiveSession(
+      db,
+      actor,
+      { consent: true },
+      { ...liveEnv, AI_LIMIT: { limit: async () => ({ success: false }) } },
+      fakeSecret,
+    ),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+  await assert.rejects(
+    createLiveSession(db, actor, { consent: true }, { ...liveEnv, AI_LIMIT: undefined }, fakeSecret),
+    (err: unknown) => err instanceof TaskError && err.status === 503,
+  );
+  await assert.rejects(
+    createLiveSession(
+      db,
+      actor,
+      { consent: true },
+      liveEnv,
+      fakeSecret,
+      undefined,
+      undefined,
+      resolveBoardPlan("free", { monthlyAiCallsLimit: 2 }),
+    ),
+    (err: unknown) => err instanceof TaskError && err.status === 429,
+  );
+});
+
+test("bridgeLiveSession は相棒音声で初期化し、双方向音声・ツール実行・割り込み・上限終了を安全に中継する", async (t) => {
+  const { db, actor } = await fixture(t);
+  await saveRequest(db, actor, { title: "ログイン画面の修正", description: "詳細", requestId: crypto.randomUUID() });
+
+  const client = makeFakeSocket();
+  const upstream = makeFakeSocket();
+  const toolsProfile = selectHayateTools();
+  const executeTool = boardTools(db, actor, new Date("2026-12-25T09:00:00+09:00"), "sid-live");
+  let finishedSummary: { outcome: string; elapsedMs: number; usage?: { input: number; output: number } } | undefined;
+
+  const session = bridgeLiveSession({
+    client,
+    upstream,
+    ticket: {
+      sid: "sid-live",
+      uid: actor.userId!,
+      bid: actor.boardId,
+      cid: "nagi",
+      vp: "Charon",
+      sc: "Todo",
+      gh: false,
+      exp: Date.now() + 60_000,
+    },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    maxDurationMs: 60_000,
+    idleTimeoutMs: 30_000,
+    onFinish(summary) {
+      finishedSummary = summary;
+    },
+  });
+
+  // Setup sent with Nagi's Charon voice and audio modality + transcriptions.
+  assert.equal(upstream.sent.length, 1);
+  const setup = (upstream.sent[0] as { setup: Record<string, unknown> }).setup;
+  assert.equal(setup.model, `models/${liveGatewayModel}`);
+  assert.deepEqual(
+    (setup.generationConfig as { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } } })
+      .speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
+    "Charon",
+  );
+  assert.deepEqual(setup.inputAudioTranscription, {});
+  assert.deepEqual(setup.outputAudioTranscription, {});
+
+  // Audio sent before setupComplete is dropped safely.
+  client.emitMessage({ type: "audio", data: "AAAA" });
+  assert.equal(upstream.sent.length, 1);
+
+  // Complete setup -> client receives ready with companion voice metadata.
+  upstream.emitMessage({ setupComplete: {} });
+  assert.equal(client.sent[0].type, "ready");
+  assert.equal((client.sent[0].companion as { voicePreset: string }).voicePreset, "Charon");
+
+  // Audio chunk after ready is relayed to upstream as 16kHz PCM.
+  client.emitMessage({ type: "audio", data: "AQIDBA==" });
+  assert.equal(upstream.sent.length, 2);
+  assert.deepEqual(upstream.sent[1], {
+    realtimeInput: { mediaChunks: [{ mimeType: "audio/pcm;rate=16000", data: "AQIDBA==" }] },
+  });
+
+  // Tool calls: allowed search_tasks, allowed propose_task, and disallowed tool.
+  upstream.emitMessage({
+    toolCall: {
+      functionCalls: [
+        { id: "c1", name: "search_tasks", args: { keyword: "ログイン" } },
+        { id: "c2", name: "propose_task", args: { title: "認証テスト追加", description: "失敗ケースを追加する" } },
+        { id: "c3", name: "list_github_reviews", args: {} },
+      ],
+    },
+  });
+  await new Promise((r) => setTimeout(r, 30));
+
+  const toolResultFrames = client.sent.filter((f) => f.type === "result");
+  assert.equal(toolResultFrames.length, 2);
+  assert.equal((toolResultFrames[0].result as { view: { total: number } }).view.total, 1);
+  assert.equal((toolResultFrames[1].result as { tool: string; title: string }).tool, "propose_task");
+
+  const toolResponseFrame = upstream.sent.find((f) => "toolResponse" in f) as {
+    toolResponse: { functionResponses: { id: string; name: string; response: Record<string, unknown> }[] };
+  };
+  assert.ok(toolResponseFrame);
+  assert.equal(toolResponseFrame.toolResponse.functionResponses.length, 3);
+  assert.deepEqual(toolResponseFrame.toolResponse.functionResponses[1].response, {
+    displayed: true,
+    requiresUserConfirmation: true,
+  });
+  assert.deepEqual(toolResponseFrame.toolResponse.functionResponses[2].response, {
+    error: "tool_not_allowed",
+  });
+
+  // Server content (transcripts, audio, interrupted, turnComplete, usage).
+  upstream.emitMessage({
+    serverContent: {
+      inputTranscription: { text: "ログインの件どうなってる？" },
+      outputTranscription: { text: "ログイン画面の修正が1件あります。" },
+      modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "////" } }] },
+      interrupted: true,
+      turnComplete: true,
+    },
+  });
+  upstream.emitMessage({ usageMetadata: { promptTokenCount: 80, responseTokenCount: 35 } });
+
+  assert.ok(client.sent.some((f) => f.type === "interrupted"));
+  assert.ok(client.sent.some((f) => f.type === "inputTranscript" && f.text === "ログインの件どうなってる？"));
+  assert.ok(client.sent.some((f) => f.type === "outputTranscript" && f.text === "ログイン画面の修正が1件あります。"));
+  assert.ok(client.sent.some((f) => f.type === "audio" && f.data === "////"));
+  assert.ok(client.sent.some((f) => f.type === "turnComplete"));
+
+  client.emitMessage({ type: "close" });
+  assert.equal(session.isClosed(), true);
+  assert.equal(upstream.closed, true);
+  assert.equal(client.closed, true);
+  assert.equal(finishedSummary?.outcome, "client_close");
+  assert.deepEqual(finishedSummary?.usage, { input: 80, output: 35 });
+
+  // Idle timeout closes both sockets cleanly.
+  const idleClient = makeFakeSocket();
+  const idleUpstream = makeFakeSocket();
+  let idleOutcome = "";
+  bridgeLiveSession({
+    client: idleClient,
+    upstream: idleUpstream,
+    ticket: { sid: "s-idle", uid: actor.userId!, bid: actor.boardId, cid: "akane", vp: "Aoede", gh: false, exp: Date.now() + 60_000 },
+    model: liveGatewayModel,
+    toolsProfile,
+    executeTool,
+    idleTimeoutMs: 40,
+    maxDurationMs: 5000,
+    onFinish(s) {
+      idleOutcome = s.outcome;
+    },
+  });
+  idleUpstream.emitMessage({ setupComplete: {} });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(idleOutcome, "idle_timeout");
+  assert.ok(idleClient.sent.some((f) => f.type === "closed" && f.reason === "idle_timeout"));
+
+  // Client parser rejects oversized payloads regardless of message type.
+  assert.equal(parseLiveClientMessage(JSON.stringify({ type: "close", pad: "a".repeat(LIVE_CLIENT_MAX_MESSAGE_BYTES) })), undefined);
+  assert.equal(parseLiveClientMessage(JSON.stringify({ type: "text", text: "a".repeat(4001) })), undefined);
+  assert.equal(parseLiveClientMessage("not-json"), undefined);
+  assert.match(buildLiveSystemInstruction(akane, { screen: "Todo", projectScoped: true }), /アカネ/);
+});
+
+test("handleLiveWebSocket は Upgrade・Origin・署名チケット・レート制限を検証し、接続後にメトリクスを記録する", async (t) => {
+  const { db, actor } = await fixture(t);
+  const env: LiveRelayEnv = {
+    ...liveEnv,
+    BETTER_AUTH_SECRET: fakeSecret,
+    BETTER_AUTH_URL: "https://taka.example.test",
+    WEB_LIMIT: { limit: async () => ({ success: true }) },
+  };
+  const ticket = signLiveTicket(
+    {
+      sid: "sid-ws",
+      uid: actor.userId!,
+      bid: actor.boardId,
+      cid: "hayate",
+      vp: "Puck",
+      gh: false,
+      exp: Date.now() + 60_000,
+    },
+    fakeSecret,
+  );
+  const makeReq = (overrides: { method?: string; headers?: Record<string, string>; qs?: string } = {}) =>
+    new Request(`https://taka.example.test${liveWsPath}${overrides.qs ?? `?ticket=${ticket}`}`, {
+      method: overrides.method ?? "GET",
+      headers: {
+        Upgrade: "websocket",
+        Origin: "https://taka.example.test",
+        "CF-Connecting-IP": "192.0.2.10",
+        ...overrides.headers,
+      },
+    });
+
+  // Method, Upgrade, Origin, Ticket, Rate-limit, Config guards.
+  assert.equal((await handleLiveWebSocket(makeReq({ method: "POST" }), env)).status, 405);
+  assert.equal((await handleLiveWebSocket(makeReq({ headers: { Upgrade: "h2c" } }), env)).status, 426);
+  assert.equal((await handleLiveWebSocket(makeReq({ headers: { Origin: "https://evil.example" } }), env)).status, 403);
+  assert.equal((await handleLiveWebSocket(makeReq({ qs: "?ticket=invalid" }), env)).status, 401);
+  assert.equal(
+    (await handleLiveWebSocket(makeReq(), { ...env, WEB_LIMIT: { limit: async () => ({ success: false }) } })).status,
+    429,
+  );
+  assert.equal((await handleLiveWebSocket(makeReq(), { ...env, AI_GATEWAY_TOKEN: undefined })).status, 503);
+
+  // Upstream failure returns generic 502 without leaking secrets.
+  const failed = await handleLiveWebSocket(makeReq(), env, {
+    createDb: () => db,
+    connect: async () => {
+      throw new Error(fakeKey);
+    },
+  });
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.text()).includes(fakeKey), false);
+
+  // Happy path upgrades, relays, and persists aggregate live telemetry on close.
+  const pairClient = makeFakeSocket();
+  const pairServer = makeFakeSocket();
+  const upstream = makeFakeSocket();
+  let pendingMetric: Promise<unknown> | undefined;
+  const upgraded = await handleLiveWebSocket(makeReq(), env, {
+    createDb: () => db,
+    connect: async () => upstream,
+    createPair: () => ({ 0: pairClient, 1: pairServer }),
+    createUpgradeResponse: (ws) => ({ status: 101, webSocket: ws } as unknown as Response),
+    ctx: { waitUntil(p) { pendingMetric = p; } },
+  });
+  assert.equal(upgraded.status, 101);
+  assert.equal(pairServer.accepted, true);
+  upstream.emitMessage({ setupComplete: {} });
+  pairServer.emitMessage({ type: "close" });
+  await pendingMetric;
+  const rows = await db.select().from(daily);
+  assert.ok(rows.some((r) => r.channel === "live" && r.result === "client_close"));
+});
+
+test("hayate-live.js のオーブ判定・PCM16変換・状態ラベルが境界値を含めて正しく動く", () => {
+  const source = readFileSync("public/live/hayate-live.js", "utf8");
+  const mod = runInNewContext(
+    `${source}\n({ resolveOrbHoldAction, encodePcm16Base64, decodePcm16ToFloat32, liveStateLabel, formatLiveElapsed })`,
+    { Buffer, Float32Array, Uint8Array, DataView },
+  );
+
+  assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true }), "live");
+  assert.equal(mod.resolveOrbHoldAction({ liveAvailable: true, preferredMode: "ptt" }), "ptt");
+  assert.equal(mod.resolveOrbHoldAction({ liveAvailable: false }), "ptt");
+  assert.equal(mod.resolveOrbHoldAction(null), "ptt");
+
+  // PCM16 round-trip & clamping.
+  const input = new Float32Array([-2, -0.5, 0, 0.5, 2]);
+  const b64 = mod.encodePcm16Base64(input, 16000);
+  assert.ok(b64.length > 0);
+  const decoded = mod.decodePcm16ToFloat32(b64);
+  assert.equal(decoded.length, 5);
+  assert.ok(Math.abs(decoded[0] - -1) < 0.001);
+  assert.ok(Math.abs(decoded[1] - -0.5) < 0.001);
+  assert.ok(Math.abs(decoded[2]) < 0.001);
+  assert.ok(Math.abs(decoded[3] - 0.5) < 0.001);
+  assert.ok(Math.abs(decoded[4] - 1) < 0.001);
+
+  // 48kHz -> 16kHz downsampling produces 1/3 sample length.
+  const down = mod.decodePcm16ToFloat32(mod.encodePcm16Base64(new Float32Array(48), 48000));
+  assert.equal(down.length, 16);
+  assert.equal(mod.encodePcm16Base64(new Float32Array(0), 16000), "");
+  assert.equal(mod.decodePcm16ToFloat32("").length, 0);
+
+  assert.equal(mod.liveStateLabel("speaking", "ナギ"), "ナギが話しています");
+  assert.equal(mod.liveStateLabel("muted", "ナギ"), "マイクをミュート中");
+  assert.equal(mod.formatLiveElapsed(0), "00:00");
+  assert.equal(mod.formatLiveElapsed(185), "03:05");
+});

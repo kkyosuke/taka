@@ -18,6 +18,8 @@ declare global {
     TAKA_EMAIL_FROM: string;
     TAKA_VAPID_JWK?: string;
     TAKA_STAGE: string;
+    BETTER_AUTH_SECRET?: string;
+    BETTER_AUTH_URL?: string;
     TAKA_RELEASE_VERSION?: string;
     PUSH_TEST_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> };
     TAKA_SIGNUP_POLICY?: string;
@@ -106,6 +108,9 @@ export function getAttachmentBucket(): AttachmentBucket {
   return ATTACHMENTS;
 }
 export function pushSecret() { return getCloudflareContext().env.TAKA_VAPID_JWK; }
+export function authSecret() {
+  return getCloudflareContext().env.BETTER_AUTH_SECRET ?? process.env.BETTER_AUTH_SECRET;
+}
 export function releaseVersion() {
   return parseSemverTag(getCloudflareContext().env.TAKA_RELEASE_VERSION);
 }

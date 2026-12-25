@@ -31,6 +31,7 @@ export function getAttachmentBucket() {
   return localAttachments(process.env.TAKA_DATA_DIR || ".data");
 }
 export function pushSecret() { return process.env.TAKA_VAPID_JWK; }
+export function authSecret() { return process.env.BETTER_AUTH_SECRET; }
 export function releaseVersion() { return parseSemverTag(process.env.TAKA_RELEASE_VERSION); }
 export async function allowPushTest(_userId: string) { return true; }
 export function billingEnv(): import("@/server/billing/config").BillingEnv {

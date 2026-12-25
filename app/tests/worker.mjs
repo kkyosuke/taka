@@ -456,9 +456,16 @@ test("dev は IP 制限なしで本番同様に動作しつつ、noindex・指�
 });
 
 test("prd で認証の上限に達したら 429 を返し、通常の Web と MCP は維持する", async (t) => {
-  const { check } = await worker(t, "open");
+  const { check, origin } = await worker(t, "open");
   await check("/api/internal/intake-gateway-check", 401, { method: "POST" });
   await check("/api/internal/live-gateway-check", 401, { method: "POST" });
+  await check("/api/tasks/live", 426);
+  await check("/api/tasks/live", 403, {
+    headers: { Upgrade: "websocket", Origin: "https://evil.example" },
+  });
+  await check("/api/tasks/live?ticket=invalid", 401, {
+    headers: { Upgrade: "websocket", Origin: origin },
+  });
   // A GET exercises the auth bucket without creating clients or sending mail.
   await delay(rateLimitWaitMs("AUTH_LIMIT", Date.now()));
   const responses = await Promise.all(

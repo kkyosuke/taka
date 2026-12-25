@@ -1,0 +1,611 @@
+// Real-time bidirectional voice conversation controller for the companion dialog.
+const LIVE_INPUT_SAMPLE_RATE = 16000;
+const LIVE_OUTPUT_SAMPLE_RATE = 24000;
+const LIVE_CONSENT_STORAGE_SLOT = "taka.liveVoiceConsent.v1";
+
+function resolveOrbHoldAction(options) {
+  const liveAvailable = Boolean(options?.liveAvailable);
+  const preferredMode = options?.preferredMode;
+  if (liveAvailable && preferredMode !== "ptt") return "live";
+  return "ptt";
+}
+
+function encodePcm16Base64(float32, inputSampleRate = LIVE_INPUT_SAMPLE_RATE) {
+  if (!float32 || !float32.length) return "";
+  if (!Number.isFinite(inputSampleRate) || inputSampleRate <= 0) return "";
+  const ratio = inputSampleRate / LIVE_INPUT_SAMPLE_RATE;
+  const outLength = Math.max(1, Math.floor(float32.length / ratio));
+  const bytes = new Uint8Array(outLength * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < outLength; i++) {
+    const srcPos = i * ratio;
+    const idx = Math.floor(srcPos);
+    const frac = srcPos - idx;
+    const s0 = float32[idx] ?? 0;
+    const s1 = float32[Math.min(idx + 1, float32.length - 1)] ?? s0;
+    const sample = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
+    const int16 = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
+    view.setInt16(i * 2, int16, true);
+  }
+  let binary = "";
+  const chunkSize = 0x4000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return typeof btoa === "function"
+    ? btoa(binary)
+    : Buffer.from(bytes).toString("base64");
+}
+
+function decodePcm16ToFloat32(base64) {
+  if (typeof base64 !== "string" || !base64.length) return new Float32Array(0);
+  let bytes;
+  try {
+    if (typeof atob === "function") {
+      const binary = atob(base64);
+      bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    } else {
+      bytes = Uint8Array.from(Buffer.from(base64, "base64"));
+    }
+  } catch {
+    return new Float32Array(0);
+  }
+  const sampleCount = Math.floor(bytes.byteLength / 2);
+  if (!sampleCount) return new Float32Array(0);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+  const out = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    out[i] = view.getInt16(i * 2, true) / 0x8000;
+  }
+  return out;
+}
+
+function liveStateLabel(state, companionName = "ハヤテ") {
+  switch (state) {
+    case "confirm": return `${companionName}とリアルタイム音声会話`;
+    case "connecting": return `${companionName}に接続中…`;
+    case "listening": return "話しかけてください";
+    case "thinking": return `${companionName}が確認中…`;
+    case "speaking": return `${companionName}が話しています`;
+    case "muted": return "マイクをミュート中";
+    case "error": return "音声会話に接続できませんでした";
+    case "ended": return "音声会話を終了しました";
+    default: return "";
+  }
+}
+
+function formatLiveElapsed(seconds) {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const min = String(Math.floor(safe / 60)).padStart(2, "0");
+  const sec = String(safe % 60).padStart(2, "0");
+  return `${min}:${sec}`;
+}
+
+function hasLiveVoiceConsent() {
+  try {
+    return sessionStorage.getItem(LIVE_CONSENT_STORAGE_SLOT) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function rememberLiveVoiceConsent() {
+  try {
+    sessionStorage.setItem(LIVE_CONSENT_STORAGE_SLOT, "1");
+  } catch { /* Private browsing can disable sessionStorage. */ }
+}
+
+function createHayateLiveController({
+  dialog,
+  companion,
+  getBoard,
+  getProjectId,
+  screen,
+  onResult,
+  onTurn,
+  onFallbackPtt,
+  onStateChange,
+}) {
+  const form = dialog.querySelector("form");
+  const stage = document.createElement("aside");
+  stage.className = "hayate-live-stage";
+  stage.setAttribute("aria-label", `${companion.name}とのリアルタイム音声会話`);
+  stage.hidden = true;
+  form.before(stage);
+
+  let state = "idle";
+  let socket = null;
+  let stream = null;
+  let inputCtx = null;
+  let inputNode = null;
+  let inputSource = null;
+  let outputCtx = null;
+  let nextPlayTime = 0;
+  let activeSources = new Set();
+  let muted = false;
+  let isReady = false;
+  let sessionId = "";
+  let maxDurationSec = 180;
+  let elapsedSec = 0;
+  let clockTimer = null;
+  let currentVoiceLabel = companion.voice?.label ?? "";
+  let currentVoicePreset = companion.voice?.preset ?? "";
+  let userCaption = "";
+  let assistantCaption = "";
+  let turnHasCard = false;
+  let errorText = "";
+  let showPlanLink = false;
+  let generation = 0;
+
+  function setState(next) {
+    state = next;
+    stage.dataset.liveState = next;
+    if (next === "idle") {
+      stage.hidden = true;
+      delete dialog.dataset.liveVoice;
+    } else {
+      stage.hidden = false;
+      dialog.dataset.liveVoice = next;
+    }
+    onStateChange?.(next);
+  }
+
+  function stopPlayback() {
+    for (const source of activeSources) {
+      try {
+        source.stop();
+        source.disconnect();
+      } catch { /* Ignore already-stopped audio sources. */ }
+    }
+    activeSources.clear();
+    nextPlayTime = 0;
+  }
+
+  function releaseMediaAndSocket(sendCloseFrame) {
+    clearInterval(clockTimer);
+    clockTimer = null;
+    isReady = false;
+    if (socket) {
+      const ws = socket;
+      socket = null;
+      if (sendCloseFrame && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify({ type: "close" })); } catch { /* ignore */ }
+      }
+      try { ws.close(1000, "client_done"); } catch { /* ignore */ }
+    }
+    if (inputNode) {
+      try { inputNode.disconnect(); } catch { /* ignore */ }
+      inputNode.onaudioprocess = null;
+      inputNode = null;
+    }
+    if (inputSource) {
+      try { inputSource.disconnect(); } catch { /* ignore */ }
+      inputSource = null;
+    }
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        try { track.stop(); } catch { /* ignore */ }
+      }
+      stream = null;
+    }
+    stopPlayback();
+    if (inputCtx) {
+      try { void inputCtx.close(); } catch { /* ignore */ }
+      inputCtx = null;
+    }
+    if (outputCtx) {
+      try { void outputCtx.close(); } catch { /* ignore */ }
+      outputCtx = null;
+    }
+  }
+
+  function playAudioChunk(base64) {
+    const samples = decodePcm16ToFloat32(base64);
+    if (!samples.length) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      if (!outputCtx) outputCtx = new AudioCtx({ sampleRate: LIVE_OUTPUT_SAMPLE_RATE });
+      if (outputCtx.state === "suspended") void outputCtx.resume?.();
+      const buffer = outputCtx.createBuffer(1, samples.length, LIVE_OUTPUT_SAMPLE_RATE);
+      buffer.copyToChannel(samples, 0);
+      const source = outputCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(outputCtx.destination);
+      const now = outputCtx.currentTime;
+      const startAt = Math.max(now + 0.01, nextPlayTime);
+      nextPlayTime = startAt + buffer.duration;
+      activeSources.add(source);
+      source.onended = () => {
+        activeSources.delete(source);
+      };
+      source.start(startAt);
+    } catch { /* Audio playback failure should not break live transcripts. */ }
+  }
+
+  function render() {
+    const voiceSummary = currentVoicePreset
+      ? `${companion.name} · ${currentVoiceLabel} (${currentVoicePreset})`
+      : companion.name;
+    if (state === "confirm") {
+      stage.innerHTML = `<div class="hayate-live-card hayate-live-confirm">
+        <div class="hayate-live-top">
+          <span class="hayate-live-voice-pill"></span>
+        </div>
+        <h3>${escapeHtml(companion.name)}とリアルタイム音声会話</h3>
+        <p class="hayate-live-disclosure">マイク音声と必要なタスク情報を Cloudflare AI Gateway 経由で Gemini（Google）にリアルタイム送信します。1回あたり最大3分・無音30秒で自動終了します。</p>
+        <div class="hayate-live-actions">
+          <button type="button" class="hayate-live-primary" data-live-start>音声会話を開始</button>
+          <button type="button" class="hayate-live-secondary" data-live-cancel>文字入力に戻る</button>
+        </div>
+        ${onFallbackPtt ? '<button type="button" class="hayate-live-link" data-live-ptt>音声テキスト入力を使う</button>' : ""}
+      </div>`;
+      stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
+      stage.querySelector("[data-live-start]").onclick = () => void start();
+      stage.querySelector("[data-live-cancel]").onclick = () => stop();
+      const pttBtn = stage.querySelector("[data-live-ptt]");
+      if (pttBtn) {
+        pttBtn.onclick = () => {
+          stop();
+          onFallbackPtt?.();
+        };
+      }
+      return;
+    }
+
+    if (state === "error") {
+      stage.innerHTML = `<div class="hayate-live-card hayate-live-error-card">
+        <div class="hayate-live-top">
+          <span class="hayate-live-voice-pill"></span>
+        </div>
+        <p class="hayate-live-status" role="alert"></p>
+        <div class="hayate-live-actions">
+          <button type="button" class="hayate-live-primary" data-live-retry>もう一度接続</button>
+          <button type="button" class="hayate-live-secondary" data-live-cancel>文字入力に戻る</button>
+        </div>
+        ${showPlanLink ? '<a href="#plan" class="hayate-live-plan-link">プランを確認する</a>' : ""}
+        ${onFallbackPtt ? '<button type="button" class="hayate-live-link" data-live-ptt>音声テキスト入力を使う</button>' : ""}
+      </div>`;
+      stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
+      stage.querySelector(".hayate-live-status").textContent = errorText || liveStateLabel("error", companion.name);
+      stage.querySelector("[data-live-retry]").onclick = () => void start();
+      stage.querySelector("[data-live-cancel]").onclick = () => stop();
+      const planLink = stage.querySelector(".hayate-live-plan-link");
+      if (planLink) planLink.onclick = () => dialog.close();
+      const pttBtn = stage.querySelector("[data-live-ptt]");
+      if (pttBtn) {
+        pttBtn.onclick = () => {
+          stop();
+          onFallbackPtt?.();
+        };
+      }
+      return;
+    }
+
+    stage.innerHTML = `<div class="hayate-live-card">
+      <div class="hayate-live-top">
+        <span class="hayate-live-voice-pill"></span>
+        <span class="hayate-live-timer" data-live-timer></span>
+      </div>
+      <div class="hayate-live-visual">
+        <div class="hayate-live-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <p class="hayate-live-status" role="status" aria-live="polite" data-live-status></p>
+      </div>
+      <div class="hayate-live-captions">
+        <p class="hayate-live-caption hayate-live-caption--user" data-live-input hidden></p>
+        <p class="hayate-live-caption hayate-live-caption--model" data-live-output hidden></p>
+      </div>
+      <div class="hayate-live-controls">
+        <button type="button" class="hayate-live-mute" data-live-mute aria-pressed="${String(muted)}">
+          <svg viewBox="0 0 24 24" aria-hidden="true">${muted
+            ? '<path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11.4 5.4M12 18v3M8.5 21h7M3 3l18 18"/>'
+            : '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/>'}</svg>
+          <span>${muted ? "ミュート解除" : "ミュート"}</span>
+        </button>
+        <button type="button" class="hayate-live-end" data-live-end>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+          <span>会話を終了</span>
+        </button>
+      </div>
+    </div>`;
+    stage.querySelector(".hayate-live-voice-pill").textContent = voiceSummary;
+    updateLiveView();
+    stage.querySelector("[data-live-mute]").onclick = () => {
+      muted = !muted;
+      if (state === "listening" || state === "muted") {
+        setState(muted ? "muted" : "listening");
+      }
+      render();
+    };
+    stage.querySelector("[data-live-end]").onclick = () => stop();
+  }
+
+  function updateLiveView() {
+    const statusEl = stage.querySelector("[data-live-status]");
+    if (statusEl) statusEl.textContent = liveStateLabel(state, companion.name);
+    const timerEl = stage.querySelector("[data-live-timer]");
+    if (timerEl) {
+      timerEl.textContent = `${formatLiveElapsed(elapsedSec)} / ${formatLiveElapsed(maxDurationSec)}`;
+    }
+    const inputEl = stage.querySelector("[data-live-input]");
+    if (inputEl) {
+      inputEl.textContent = userCaption ? `あなた: ${userCaption}` : "";
+      inputEl.hidden = !userCaption;
+    }
+    const outputEl = stage.querySelector("[data-live-output]");
+    if (outputEl) {
+      outputEl.textContent = assistantCaption ? `${companion.name}: ${assistantCaption}` : "";
+      outputEl.hidden = !assistantCaption;
+    }
+  }
+
+  function fail(message, { planLink = false } = {}) {
+    releaseMediaAndSocket(false);
+    errorText = message;
+    showPlanLink = planLink;
+    setState("error");
+    render();
+  }
+
+  async function startMicCapture(myGen) {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw Object.assign(new Error("mic unavailable"), { code: "MIC_UNAVAILABLE" });
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
+    if (myGen !== generation || !dialog.open) {
+      for (const track of stream.getTracks()) track.stop();
+      stream = null;
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    inputCtx = new AudioCtx();
+    if (inputCtx.state === "suspended") void inputCtx.resume?.();
+    inputSource = inputCtx.createMediaStreamSource(stream);
+    if (typeof inputCtx.createScriptProcessor === "function") {
+      inputNode = inputCtx.createScriptProcessor(4096, 1, 1);
+      inputNode.onaudioprocess = (event) => {
+        if (myGen !== generation || muted || !isReady || !socket || socket.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        const channel = event.inputBuffer.getChannelData(0);
+        const encoded = encodePcm16Base64(channel, inputCtx.sampleRate || LIVE_INPUT_SAMPLE_RATE);
+        if (encoded) {
+          try {
+            socket.send(JSON.stringify({ type: "audio", data: encoded }));
+          } catch { /* ignore transient send error */ }
+        }
+      };
+      inputSource.connect(inputNode);
+      inputNode.connect(inputCtx.destination);
+    }
+  }
+
+  async function start() {
+    const myGen = ++generation;
+    rememberLiveVoiceConsent();
+    releaseMediaAndSocket(false);
+    muted = false;
+    userCaption = "";
+    assistantCaption = "";
+    turnHasCard = false;
+    elapsedSec = 0;
+    errorText = "";
+    showPlanLink = false;
+    setState("connecting");
+    render();
+
+    const boardData = await getBoard();
+    if (myGen !== generation || !dialog.open) return;
+    if (!boardData?.boardId) {
+      return fail("ボードを取得できません。読み込み後にもう一度お試しください。");
+    }
+    if (!boardData.hayateUsesLiveVoice) {
+      return fail("リアルタイム音声会話は現在利用できません。文字入力または音声テキスト入力をご利用ください。");
+    }
+
+    let grant;
+    try {
+      const projectId = getProjectId?.();
+      grant = await liveBoard.api("live/session", "POST", {
+        consent: true,
+        boardId: boardData.boardId,
+        companion: companion.id,
+        ...(projectId ? { projectId } : {}),
+        ...(screen ? { screen } : {}),
+      });
+    } catch (error) {
+      if (myGen !== generation || !dialog.open) return;
+      if (error?.status === 429 && error.message) {
+        return fail(error.message, { planLink: error.code !== "AI_USER_RATE_LIMITED" });
+      }
+      return fail(error?.message || "音声会話セッションを開始できませんでした。");
+    }
+    if (myGen !== generation || !dialog.open) return;
+
+    sessionId = grant.sessionId || "";
+    maxDurationSec = Number(grant.maxDurationSec) || 180;
+    if (grant.companion?.voiceLabel) currentVoiceLabel = grant.companion.voiceLabel;
+    if (grant.companion?.voicePreset) currentVoicePreset = grant.companion.voicePreset;
+    render();
+
+    try {
+      await startMicCapture(myGen);
+    } catch (err) {
+      if (myGen !== generation || !dialog.open) return;
+      const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+      return fail(
+        denied
+          ? "マイクの許可が必要です。ブラウザの設定を確認するか、文字入力をご利用ください。"
+          : "このブラウザではマイク入力を開始できませんでした。文字入力をご利用ください。",
+      );
+    }
+    if (myGen !== generation || !dialog.open) return;
+
+    const wsBase = location.origin.replace(/^http/i, (m) => (m.toLowerCase() === "https" ? "wss" : "ws"));
+    const wsUrl = `${wsBase}${grant.wsPath}?ticket=${encodeURIComponent(grant.ticket)}`;
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch {
+      return fail("音声会話の WebSocket 接続を開始できませんでした。");
+    }
+    socket = ws;
+
+    ws.addEventListener("message", (event) => {
+      if (myGen !== generation || !dialog.open) return;
+      let msg;
+      try {
+        msg = JSON.parse(typeof event.data === "string" ? event.data : "");
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
+
+      if (msg.type === "ready") {
+        isReady = true;
+        if (msg.companion?.voiceLabel) currentVoiceLabel = msg.companion.voiceLabel;
+        if (msg.companion?.voicePreset) currentVoicePreset = msg.companion.voicePreset;
+        if (msg.maxDurationSec) maxDurationSec = Number(msg.maxDurationSec) || maxDurationSec;
+        setState(muted ? "muted" : "listening");
+        clearInterval(clockTimer);
+        clockTimer = setInterval(() => {
+          elapsedSec += 1;
+          updateLiveView();
+        }, 1000);
+        render();
+        return;
+      }
+      if (msg.type === "inputTranscript" && typeof msg.text === "string") {
+        userCaption = (userCaption + msg.text).trim();
+        updateLiveView();
+        return;
+      }
+      if ((msg.type === "outputTranscript" || msg.type === "text") && typeof msg.text === "string") {
+        assistantCaption = (assistantCaption + msg.text).trim();
+        updateLiveView();
+        return;
+      }
+      if (msg.type === "audio" && typeof msg.data === "string") {
+        if (state !== "speaking") setState("speaking");
+        updateLiveView();
+        playAudioChunk(msg.data);
+        return;
+      }
+      if (msg.type === "interrupted") {
+        stopPlayback();
+        setState(muted ? "muted" : "listening");
+        updateLiveView();
+        return;
+      }
+      if (msg.type === "toolActivity") {
+        setState("thinking");
+        updateLiveView();
+        return;
+      }
+      if (msg.type === "result" && msg.result) {
+        turnHasCard = true;
+        onResult?.(msg.result, { userText: userCaption, assistantText: assistantCaption });
+        return;
+      }
+      if (msg.type === "turnComplete") {
+        if (!turnHasCard && (userCaption || assistantCaption)) {
+          onTurn?.({
+            question: userCaption || "（音声会話）",
+            answer: assistantCaption || "（音声で回答しました）",
+          });
+        }
+        userCaption = "";
+        assistantCaption = "";
+        turnHasCard = false;
+        setState(muted ? "muted" : "listening");
+        updateLiveView();
+        return;
+      }
+      if (msg.type === "closed") {
+        if (!turnHasCard && (userCaption || assistantCaption)) {
+          onTurn?.({
+            question: userCaption || "（音声会話）",
+            answer: assistantCaption || "（音声で回答しました）",
+          });
+        }
+        releaseMediaAndSocket(false);
+        setState("idle");
+        return;
+      }
+      if (msg.type === "error") {
+        fail(typeof msg.message === "string" ? msg.message : "音声会話が中断されました。");
+      }
+    });
+
+    ws.addEventListener("error", () => {
+      if (myGen !== generation || state === "idle" || state === "error") return;
+      fail("音声接続が途切れました。もう一度お試しください。");
+    });
+
+    ws.addEventListener("close", () => {
+      if (myGen !== generation || state === "idle" || state === "error") return;
+      if (!isReady) {
+        fail("音声会話サーバーに接続できませんでした。もう一度お試しください。");
+      } else {
+        releaseMediaAndSocket(false);
+        setState("idle");
+      }
+    });
+  }
+
+  function open({ skipConfirm = false } = {}) {
+    if (state !== "idle") return;
+    if (skipConfirm || hasLiveVoiceConsent()) {
+      void start();
+      return;
+    }
+    setState("confirm");
+    render();
+    stage.querySelector("[data-live-start]")?.focus();
+  }
+
+  function stop({ silent = false } = {}) {
+    generation++;
+    if (!silent && !turnHasCard && (userCaption || assistantCaption)) {
+      onTurn?.({
+        question: userCaption || "（音声会話）",
+        answer: assistantCaption || "（音声で回答しました）",
+      });
+    }
+    userCaption = "";
+    assistantCaption = "";
+    turnHasCard = false;
+    releaseMediaAndSocket(true);
+    setState("idle");
+  }
+
+  return {
+    open,
+    stop,
+    isActive: () => state !== "idle",
+    sessionId: () => sessionId,
+  };
+}
+
+if (typeof window !== "undefined") {
+  window.takaHayateLive = {
+    LIVE_INPUT_SAMPLE_RATE,
+    LIVE_OUTPUT_SAMPLE_RATE,
+    LIVE_CONSENT_STORAGE_SLOT,
+    resolveOrbHoldAction,
+    encodePcm16Base64,
+    decodePcm16ToFloat32,
+    liveStateLabel,
+    formatLiveElapsed,
+    createHayateLiveController,
+  };
+}
