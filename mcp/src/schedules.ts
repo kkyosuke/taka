@@ -13,6 +13,7 @@ import {
   weekdaysToMask,
   type ScheduleRuleTiming,
   type ScheduleStepStart,
+  type TaskWorkflow,
 } from "./schedule-values.ts";
 
 export {
@@ -27,6 +28,7 @@ export {
   weekdaysToMask,
   type ScheduleRuleTiming,
   type ScheduleStepStart,
+  type TaskWorkflow,
 };
 
 const minute = z.number().int().min(0).max(59);
@@ -93,6 +95,13 @@ const ruleSchema = z.discriminatedUnion("frequency", [
       .describe("1〜31日（存在しない月はスキップ）、または last（月末）"),
   }),
 ]);
+const stepTitle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .refine((s) => !s.includes("\0"), "工程名に無効な文字が含まれています。");
+
 const workflow = z.strictObject({
   overlap: z.enum(["parallel","serial"]).describe("serial は前回の終了まで着手しない"),
   depends_on: z
@@ -101,14 +110,7 @@ const workflow = z.strictObject({
     .refine((ids) => new Set(ids).size === ids.length, "先行タスクが重複しています。")
     .describe("完了を待つ通常タスクのID"),
   steps: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1)
-        .max(160)
-        .refine((s) => !s.includes("\0"), "工程名に無効な文字が含まれています。"),
-    )
+    .array(stepTitle)
     .max(20)
     .describe("順番に作成する子タスクのタイトル"),
   step_agent_ids: z.array(id.nullable()).max(20).optional()
@@ -129,6 +131,29 @@ const workflow = z.strictObject({
     if (err) ctx.addIssue({ code: "custom", path: ["step_starts"], message: err });
   });
 export type ScheduleWorkflow = z.infer<typeof workflow>;
+export const taskWorkflowSchema = z.strictObject({
+  steps: z
+    .array(stepTitle)
+    .min(1, "子タスクの工程を1件以上指定してください。")
+    .max(20)
+    .describe("親タスクの着手後に順番に作成する子タスクのタイトル（1〜20件）"),
+  step_agent_ids: z.array(id.nullable()).max(20).optional()
+    .describe("steps と同じ順の担当AI ID。null は親の初回担当を継承。別AIの指定には所有者の許可が必要。list_schedules の stepAgentCandidates の id を使う"),
+  step_starts: z.array(stepStartSchema.nullable()).max(20).optional()
+    .describe("steps と同じ順の開始タイミング。null は前工程の完了後すぐ。親タスクの着手日（日本時間）を基準に day_offset（0=当日、1=翌日、最大30）と任意の hour/minute（省略時は 00:00）を指定。前の工程以降にする"),
+})
+  .refine(
+    w => !w.step_agent_ids || w.step_agent_ids.length === w.steps.length,
+    "子タスクの担当AIの件数が工程数と一致していません。",
+  )
+  .refine(
+    w => !w.step_starts || w.step_starts.length === w.steps.length,
+    "子タスクの開始タイミングの件数が工程数と一致していません。",
+  )
+  .superRefine((w, ctx) => {
+    const err = validateStepStarts(w.step_starts);
+    if (err) ctx.addIssue({ code: "custom", path: ["step_starts"], message: err });
+  });
 export const scheduleFieldsSchema = z.strictObject({
   title,
   brief: briefSchema,

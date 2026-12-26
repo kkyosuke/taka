@@ -125,7 +125,8 @@ async function openTask(row, origin) {
       task.hayate !== row.raw.hayate ||
       task.hayateDecision?.gemini !== row.raw.hayateDecision?.gemini ||
       task.requestUpdatedAt !== row.raw.requestUpdatedAt ||
-      task.stepStartAt !== row.raw.stepStartAt
+      task.stepStartAt !== row.raw.stepStartAt ||
+      JSON.stringify(task.runWorkflow ?? null) !== JSON.stringify(row.raw.runWorkflow ?? null)
     ) {
       if (!(await liveBoard.sync(true))) throw Error();
       return;
@@ -250,6 +251,7 @@ async function openTask(row, origin) {
         <div><dt>最終更新</dt><dd>${row.time}</dd></div>
         <div><dt>タスク ID</dt><dd>${escapeHtml(task.id)}</dd></div></dl>
         ${hayateSummary(task)}
+        ${taskWorkflowSection(task)}
         ${taskLinks(task)}
       </div>
       <div class="w-activity">
@@ -526,6 +528,80 @@ function bindFollowups(task, root = dialog, onVote) {
   };
 }
 
+function taskWorkflowSection(task) {
+  const flow = task.runWorkflow;
+  if (!flow?.steps?.length) return "";
+  const boardRows = typeof rows !== "undefined" ? rows : [];
+  const childrenByStep = new Map();
+  for (const r of boardRows) {
+    if (r.raw?.parentId === task.id && Number.isInteger(r.raw.flowStep)) {
+      childrenByStep.set(r.raw.flowStep, r);
+    }
+  }
+  const overview = typeof liveBoard !== "undefined" ? liveBoard.overview?.() : null;
+  const allAgents = [...(overview?.agents ?? []), ...(overview?.sharedAgents ?? [])];
+  const doneCount = flow.steps.reduce((acc, _, idx) => {
+    const child = childrenByStep.get(idx);
+    return acc + (child && child.raw.status === "completed" ? 1 : 0);
+  }, 0);
+  let chainStopped = task.status === "cancelled";
+  const items = flow.steps.map((name, index) => {
+    const child = childrenByStep.get(index);
+    if (child && (child.k === 4 || child.raw?.status === "cancelled")) chainStopped = true;
+    const stepAgentId = flow.step_agent_ids?.[index];
+    const stepAgentName = child
+      ? (child.raw.agentName || child.raw.assignedAgentName || "")
+      : stepAgentId
+        ? (allAgents.find((a) => a.id === stepAgentId)?.name || "削除済みのAI")
+        : "";
+    const startLabel = child?.raw.stepStartAt && typeof formatTime === "function"
+      ? formatTime(child.raw.stepStartAt) + "〜"
+      : typeof formatStepStart === "function"
+        ? formatStepStart(flow.step_starts?.[index])
+        : "";
+    const waitLabel = child?.raw && typeof waitingReason === "function"
+      ? (waitingReason(child.raw)?.[0] || "")
+      : "";
+    const meta = [
+      stepAgentName ? `担当 · ${stepAgentName}` : "",
+      startLabel ? `開始 · ${startLabel}` : "",
+    ].filter(Boolean);
+    const num = String(index + 1).padStart(2, "0");
+    if (child) {
+      return `<li class="detail-workflow-step" data-step-state="${escapeHtml(child.raw.status)}">
+        <a href="${link(child, currentPage)}">
+          <span class="detail-workflow-num" aria-hidden="true">${num}</span>
+          <span class="detail-workflow-body">
+            <strong class="detail-workflow-title">${child.title}</strong>
+            ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
+          </span>
+          <span class="detail-workflow-badges">${waitLabel ? `<small class="stop-wait">${escapeHtml(waitLabel)}</small>` : ""}${statusTag(child.k)}</span>
+        </a>
+      </li>`;
+    }
+    const pendingTag = chainStopped
+      ? '<span class="detail-workflow-state is-cancelled">中止</span>'
+      : '<span class="detail-workflow-state">未生成</span>';
+    return `<li class="detail-workflow-step is-unspawned">
+      <div class="detail-workflow-static">
+        <span class="detail-workflow-num" aria-hidden="true">${num}</span>
+        <span class="detail-workflow-body">
+          <strong class="detail-workflow-title">${escapeHtml(name)}</strong>
+          ${meta.length ? `<small class="detail-workflow-meta">${escapeHtml(meta.join(" / "))}</small>` : ""}
+        </span>
+        <span class="detail-workflow-badges">${pendingTag}</span>
+      </div>
+    </li>`;
+  }).join("");
+  return `<section class="detail-workflow" aria-labelledby="detail-workflow-heading">
+    <div class="detail-workflow-head">
+      <h2 id="detail-workflow-heading">${icon("M4 6h16M4 12h10M4 18h14")}実行フロー</h2>
+      <span class="detail-workflow-progress">${doneCount}/${flow.steps.length}工程</span>
+    </div>
+    <ol class="detail-workflow-steps">${items}</ol>
+  </section>`;
+}
+
 function taskLinks(task) {
   const items = new Map(rows.map((r) => [r.id, r]));
   function section(title, ids) {
@@ -541,10 +617,13 @@ function taskLinks(task) {
     if (!links.length) return "";
     return `<div class="related"><b>${title}</b>${links.join("")}</div>`;
   }
+  const regularChildIds = task.runWorkflow?.steps?.length
+    ? task.childIds.filter((id) => !Number.isInteger(items.get(id)?.raw?.flowStep))
+    : task.childIds;
   return `
     ${section("親タスク", task.parentId ? [task.parentId] : [])}
     ${section("先行タスク", task.dependencyIds)}
-    ${section("サブタスク", task.childIds)}
+    ${section("サブタスク", regularChildIds)}
     ${section("再実行元", task.retryOf ? [task.retryOf] : [])}
     ${section("再実行先", task.retryId ? [task.retryId] : [])}
     ${task.cancelledAt ? `<p>中止日時　${formatTime(task.cancelledAt)}（日本時間）</p>` : ""}

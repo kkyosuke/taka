@@ -112,6 +112,16 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       <label>親タスク<select name="parentId"><option value="">なし</option></select></label>
       <fieldset><legend>先行タスク</legend><small>すべて完了すると着手できます。</small><div class="prerequisites"></div></fieldset>
     </details>
+    ${task?.quickRequest || task?.assignedToOwner ? "" : `<details class="task-workflow"${(task?.workflow?.steps?.length || task?.runWorkflow?.steps?.length || draft?.detailed?.workflow?.steps?.length) ? " open" : ""}${parentId ? " hidden" : ""}>
+      <summary>${icon("M4 6h16M4 12h10M4 18h14")}子タスクの実行順<span class="workflow-count" hidden></span>${arrow}</summary>
+      <fieldset class="plan-steps">
+        <legend class="sr-only">子タスクの実行順</legend>
+        <small>親タスクの着手後に上から順に子タスクを自動作成します。開始タイミングは親の着手日（日本時間）基準です（時刻省略時は 00:00）。</small>
+        <ol></ol>
+        <button type="button" data-add-step class="icon-button" aria-label="＋ 子タスクを追加" title="子タスクを追加">${actionIcons.add}</button>
+        <small data-step-count aria-live="polite"></small>
+      </fieldset>
+    </details>`}
     ${!task && !parentId ? `<label>受付方法<select name="intake"><option value="">通常の依頼</option><option value="true">AI に担当の振り分けを依頼</option></select></label>` : ""}
     <p>${task?.assignedToOwner ? "完了するまで編集できます。" : "着手または完了するまで編集できます。"}</p>
     </div>
@@ -165,8 +175,95 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
   let candidates = [];
   const links = form.querySelector(".task-links");
   const linkCount = links.querySelector(".link-count");
+  const workflowDetails = form.querySelector(".task-workflow");
+  const workflowCount = workflowDetails?.querySelector(".workflow-count");
   const deps = () => [...form.querySelectorAll('input[name="dependency"]:checked')].map((el) => el.value);
   const isHumanAssigneeValue = (val) => val === "__owner__" || String(val || "").startsWith("__user__:");
+  const initialWorkflow = task
+    ? (task.workflow ?? task.runWorkflow ?? null)
+    : (draft?.detailed?.workflow ?? null);
+  const workflowStepRows = () =>
+    workflowDetails ? Array.from(workflowDetails.querySelectorAll(".plan-steps li")) : [];
+  function readWorkflowDraft() {
+    if (!workflowDetails || workflowDetails.hidden) return null;
+    const stepRows = workflowStepRows();
+    if (!stepRows.length) return null;
+    const steps = stepRows.map((row) => row.querySelector("[name=step]")?.value ?? "");
+    const targets = stepRows.map((row) => row.querySelector("[name=stepAgent]")?.value || null);
+    const { stepStarts } = collectAndValidateStepStarts(stepRows);
+    return {
+      steps,
+      ...(targets.some(Boolean) ? { step_agent_ids: targets } : {}),
+      ...(stepStarts.some(Boolean) ? { step_starts: stepStarts } : {}),
+    };
+  }
+  function syncWorkflowCount() {
+    if (!workflowDetails || !workflowCount) return;
+    const total = workflowStepRows().length;
+    workflowCount.hidden = !total;
+    workflowCount.textContent = total ? total + "件" : "";
+  }
+  function syncWorkflowLiveValidation() {
+    syncWorkflowCount();
+    if (!workflowDetails || workflowDetails.hidden) {
+      if (error.textContent.startsWith("子タスク")) {
+        error.textContent = "";
+        error.hidden = true;
+      }
+      return;
+    }
+    const stepRows = workflowStepRows();
+    if (!stepRows.length) {
+      if (error.textContent.startsWith("子タスク")) {
+        error.textContent = "";
+        error.hidden = true;
+      }
+      return;
+    }
+    const check = collectAndValidateStepStarts(stepRows);
+    if (check.error) {
+      error.textContent = check.error;
+      error.hidden = false;
+    } else if (error.textContent.startsWith("子タスク")) {
+      error.textContent = "";
+      error.hidden = true;
+    }
+  }
+  function syncWorkflowAvailability() {
+    if (!workflowDetails) return;
+    const disabled = Boolean(
+      task?.quickRequest ||
+      task?.assignedToOwner ||
+      form.elements.parentId.value ||
+      isHumanAssigneeValue(assignee?.value),
+    );
+    workflowDetails.hidden = disabled;
+    for (const input of workflowDetails.querySelectorAll("[name=step], [name=stepDay]")) {
+      input.disabled = disabled;
+    }
+    for (const row of workflowStepRows()) {
+      const day = row.querySelector("[name=stepDay]");
+      const clock = row.querySelector("[name=stepClock]");
+      if (clock) {
+        const hasDay = Boolean(day?.value);
+        clock.hidden = !hasDay;
+        clock.disabled = disabled || !hasDay;
+      }
+    }
+    if (disabled && error.textContent.startsWith("子タスク")) {
+      error.textContent = "";
+      error.hidden = true;
+    }
+  }
+  if (workflowDetails && typeof setupPlanSteps === "function") {
+    setupPlanSteps(
+      form,
+      initialWorkflow ?? { steps: [] },
+      () => liveBoard.availableAgents(projectId.value).filter((a) => !a.proxyProjectId),
+    );
+    form.addEventListener("taka-step-timing-change", syncWorkflowLiveValidation);
+    syncWorkflowCount();
+  }
   function updateLinks() {
     const currentParentId = form.elements.parentId.value;
     if (currentParentId && isHumanAssigneeValue(assignee?.value)) {
@@ -195,6 +292,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     const total = Number(!!form.elements.parentId.value) + deps().length;
     linkCount.hidden = !total;
     linkCount.textContent = total ? total + "件" : "";
+    syncWorkflowAvailability();
   }
   links.addEventListener("change", updateLinks);
   function populateLinks(preserveCurrent = false) {
@@ -296,6 +394,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
         form.elements.parentId.value = "";
         form.elements.parentId.syncChoice?.();
       }
+      syncWorkflowAvailability();
     };
     if (form.elements.intake) form.elements.intake.onchange = () => {
       if (form.elements.intake.value) {
@@ -344,10 +443,11 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
     };
   } else {
     populateLinks();
-    editor.oncancel = (event) => {
+    editor.addEventListener("cancel", (event) => {
+      if (event.defaultPrevented) return;
       event.preventDefault();
       cancel();
-    };
+    });
     const leave = () => editor.close();
     window.addEventListener("popstate", leave);
     editor.onclose = () => {
@@ -356,6 +456,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       editor.remove();
     };
   }
+  syncWorkflowAvailability();
   function rememberDraft() {
       draft.detailed = {
         agentId: assignee.value, manualAssignee,
@@ -363,6 +464,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
         dueOn: form.elements.dueOn.value, priority: form.elements.priority.value,
         parentId: form.elements.parentId.value, intake: form.elements.intake?.value,
         dependencyIds: deps(),
+        workflow: readWorkflowDraft(),
       };
   }
   title.oninput = () => title.setCustomValidity("");
@@ -374,6 +476,36 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       title.reportValidity();
       return;
     }
+    const allowWorkflow = Boolean(workflowDetails && !workflowDetails.hidden);
+    const stepRows = allowWorkflow ? workflowStepRows() : [];
+    let workflowPayload;
+    if (stepRows.length) {
+      for (const row of stepRows) {
+        const stepInput = row.querySelector("[name=step]");
+        if (!stepInput?.value.trim()) {
+          if (workflowDetails) workflowDetails.open = true;
+          stepInput?.setCustomValidity("作業名を入力してください");
+          stepInput?.reportValidity();
+          return;
+        }
+      }
+      const validated = collectAndValidateStepStarts(stepRows);
+      if (validated.error) {
+        if (workflowDetails) workflowDetails.open = true;
+        error.textContent = validated.error;
+        error.hidden = false;
+        validated.focusEl?.focus();
+        return;
+      }
+      const targets = stepRows.map((row) => row.querySelector("[name=stepAgent]")?.value || null);
+      workflowPayload = {
+        steps: stepRows.map((row) => row.querySelector("[name=step]").value.trim()),
+        ...(targets.some(Boolean) ? { step_agent_ids: targets } : {}),
+        ...(validated.stepStarts.some(Boolean) ? { step_starts: validated.stepStarts } : {}),
+      };
+    } else if (task && (task.workflow || task.runWorkflow)) {
+      workflowPayload = null;
+    }
     if (draft) rememberDraft();
     form.inert = true;
     error.hidden = true;
@@ -384,6 +516,7 @@ function editRequest(projects, task, parentId, createHost, onSaved) {
       parentId: form.elements.parentId.value || null,
       dependencyIds: deps(),
       description: description.value,
+      ...(workflowPayload !== undefined ? { workflow: workflowPayload } : {}),
       ...(choice?.checked ? { keepUnclassified: true } : {}),
       ...(task && task.projectId === (projectId.value || null)
         ? {}

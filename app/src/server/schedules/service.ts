@@ -12,6 +12,7 @@ import {
   weekdaysToMask,
   type ScheduleChange,
   type ScheduleWorkflow,
+  type TaskWorkflow,
 } from "@taka/mcp/schedules";
 import { canEditProjectTasks, type ProjectMemberRole } from "../../shared/sharing.ts";
 import { activeAgentOnBoard, activeAgentsOnBoard, inJsonArray, type TaskDatabase } from "../db/queries.ts";
@@ -373,9 +374,9 @@ export function summarizeScheduleRows(
     );
 }
 
-function sameStepDelegations(
-  prev: ScheduleWorkflow,
-  next: ScheduleWorkflow,
+export function sameStepDelegations(
+  prev: Pick<ScheduleWorkflow, "steps" | "step_agent_ids">,
+  next: Pick<ScheduleWorkflow, "steps" | "step_agent_ids">,
 ): boolean {
   if (prev.steps.length !== next.steps.length) return false;
   for (let i = 0; i < prev.steps.length; i++) {
@@ -385,7 +386,7 @@ function sameStepDelegations(
   return true;
 }
 
-function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
+export function stepPermission(db: TaskDatabase, boardId: string, agentId: string) {
   return db.select({ id: agent.id }).from(agent).where(and(
     activeAgentOnBoard(boardId, agentId), eq(agent.assignScheduleSteps, true),
   ));
@@ -620,6 +621,7 @@ function children(
             stepStartAt: sql<Date | null>`NULL`.as("step_start_at"),
             requestedByUserId: sql<string | null>`NULL`.as("requested_by_user_id"),
             assignedUserId: assignedUserExpr.as("assigned_user_id"),
+            workflow: sql<TaskWorkflow | null>`NULL`.as("workflow"),
           })
           .from(board)
           .where(

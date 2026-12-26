@@ -34,7 +34,7 @@ function attachRunSteps(rows) {
   for (const row of rows) {
     const flow = row.raw.runWorkflow;
     if (!flow) continue;
-    const required = new Set(flow.depends_on);
+    const required = new Set(flow.depends_on ?? []);
     row.stops = [...new Set([...required, ...row.raw.blockedBy])].map(id => ({
       label: required.has(id) ? "先行" : "前回待ち",
       task: byId.get(id),
@@ -66,7 +66,7 @@ function planPreview(flow, agents = []) {
   if (!flow) return "";
   // These conditions gate the parent run. Child tasks always follow array order.
   const conditions = [
-    flow.depends_on.length && `先行タスク${flow.depends_on.length}件の完了を待つ`,
+    flow.depends_on?.length && `先行タスク${flow.depends_on.length}件の完了を待つ`,
     flow.overlap === "serial" && "前回の完了を待つ",
   ].filter(Boolean);
   const start = conditions.length
