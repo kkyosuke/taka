@@ -151,6 +151,7 @@ test("右上で本文だけを開閉し、タイトルから同じプロジェ�
       await toggle.click();
       await expect(card.locator("details")).toHaveAttribute("open","");
       await expect(page).toHaveURL(/#tasks$/);
+      await expect(card).not.toHaveCSS("box-shadow", /inset/);
       await capture(page,"expanded-"+width);
       await toggle.press("Space");
       await expect(card.locator("details")).not.toHaveAttribute("open","");

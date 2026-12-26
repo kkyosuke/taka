@@ -424,7 +424,7 @@
 }
 #board-instructions .instruction-case { margin-top:10px; }
 #board-instructions .instruction-case h5 {
-  padding-inline-start:9px; border-inline-start:3px solid var(--rule-link);
+  color:var(--rule-link);
 }
 #board-instructions .instruction-document dl {
   display:grid; grid-template-columns: minmax(0,4em) minmax(0,1fr);

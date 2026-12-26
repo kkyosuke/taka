@@ -19,6 +19,7 @@ test("現在のプランと上限通知の余白を保ち、制約と上限の�
     const panel = page.locator("#account-controls .board-plan");
     const alert = panel.getByRole("region", {name:"無料プランの上限に達した項目があります"});
     await expect(alert).toBeVisible();
+    await expect(alert).toHaveCSS("border-left-width", "0px");
     await expect(alert).toContainText("相棒 AI");
     await expect(alert.getByRole("listitem")).toHaveCount(1);
     await expect(alert.getByRole("listitem")).toContainText(/2.*→.*5/);

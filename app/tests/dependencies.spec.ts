@@ -214,6 +214,11 @@ test("分岐と合流、試算と実タスクの分離、フロー一覧・詳�
     expect(width === 1280 ? a.x + a.width < b.x : a.y + a.height < b.y).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await expect.poll(() => panel.locator(".df-map path").first().getAttribute("d")).toBeTruthy();
+    if (width === 1280) {
+      const selected = view.locator('.df-item[aria-current="true"]');
+      await expect(selected).toHaveCount(1);
+      await expect(selected).not.toHaveCSS("box-shadow", /inset/);
+    }
     if (width !== 320) await capture(page, "dependencies-" + width);
   }
   await node("配信を実装する").click();

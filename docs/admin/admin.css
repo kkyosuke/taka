@@ -980,7 +980,7 @@ textarea {
 .service-alerts { font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
 body[data-hosted] .service-alerts { min-height:31px; }
 .service-alerts .checked { color:var(--muted); font-size:12px; margin-bottom:12px; display:flex; align-items:center; min-height:19px; }
-.service-alerts .issue,.service-alerts .resolved { padding:14px 18px; margin-bottom:12px; background:#fff1ed; border-left:4px solid #c74933; border-radius:8px; }
+.service-alerts .issue,.service-alerts .resolved { padding:14px 18px; margin-bottom:12px; background:#fff1ed; border:1px solid #c74933; border-radius:8px; }
 .service-alerts .resolved { background:#e3f8f1; border-color:var(--green); }
 .service-alerts strong { color:#a82f1d; font-size:16px; margin-right:16px; }
 .service-alerts .resolved strong { color:#00674e; }

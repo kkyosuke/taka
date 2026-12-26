@@ -2026,31 +2026,15 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
   padding: 0;
 }
 #todo-notices li {
-  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 12px;
   row-gap: 4px;
   align-items: start;
-  padding: 11px 0 11px 12px;
+  padding: 11px 0;
   border-top: 1px solid #d4e2f8;
   overflow-wrap: anywhere;
-  --notice-accent: #0d9488;
 }
-#todo-notices li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 12px;
-  bottom: 12px;
-  width: 3.5px;
-  border-radius: 999px;
-  background: var(--notice-accent);
-}
-#todo-notices li[data-notice-kind="dependency"] { --notice-accent: #0d9488; }
-#todo-notices li[data-notice-kind="stalled"] { --notice-accent: #d97706; }
-#todo-notices li[data-notice-kind="instruction_proposal"] { --notice-accent: #7c3aed; }
-#todo-notices li[data-notice-kind="instruction_auto_applied"] { --notice-accent: #2563eb; }
 #todo-notices li .notice-meta {
   grid-column: 1;
 }
@@ -2665,9 +2649,8 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
   #w-title { min-width: 0; overflow-wrap: anywhere; }
   #page-notices #todo-notices li {
     display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:start;
-    padding:14px 0 14px 12px; column-gap:10px; row-gap:5px; border-color:var(--edge,#d4e2f8);
+    padding:14px 0; column-gap:10px; row-gap:5px; border-color:var(--edge,#d4e2f8);
   }
-  #page-notices #todo-notices li::before { top:14px; bottom:14px; }
   #page-notices #todo-notices li:first-child { border-top:0; }
   #page-notices #todo-notices li .notice-meta { grid-column:1; }
   #page-notices #todo-notices li p { grid-column:1; margin:0; color:var(--soft,#506480); font-size:.92em; line-height:1.55; }
@@ -3234,7 +3217,6 @@ body[data-authenticated][data-plan="apex"] {
   }
   #list .row:has(.mobile-task-message[open]) {
     background:color-mix(in srgb,var(--accent,#2563c7) 5%,transparent);
-    box-shadow:inset 3px 0 var(--accent,#2563c7);
   }
   #list .row .mobile-task-message[open] summary { color:var(--accent,#2563c7); }
   #list .row:has(.mobile-task-message[open]) :is(.mobile-pull-requests,.mobile-task-excerpt) { display:none; }
