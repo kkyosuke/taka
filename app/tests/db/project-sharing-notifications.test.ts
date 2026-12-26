@@ -382,7 +382,7 @@ test("マルチメール配信: 質問は編集者・管理者のみ（閲覧者
     ).n,
     0,
   );
-  // Set admin joined_at to after lateTask but before step 5's scheduled occurrence (2026-12-26)
+  // Set admin joined_at to after lateTask but before step 5's scheduled occurrence
   const joinedForStep5 = Date.now() + 30_000;
   sqlite.prepare("UPDATE project_member SET joined_at = ?, updated_at = ? WHERE user_id = ?").run(
     joinedForStep5,
@@ -393,7 +393,9 @@ test("マルチメール配信: 質問は編集者・管理者のみ（閲覧者
   // 5. Scheduled start & overdue: AI-assigned overdue reaches shared members; owner-assigned does NOT
   sent.length = 0;
   await updateProjectPreferences(db, ownerA, sharedProj.id, { emailEnabled: true });
-  const baseNow = new Date("2026-12-26T00:00:00.000Z"); // 09:00 JST
+  // Keep the occurrence after membership and notification preferences, even across midnight.
+  const baseNow = new Date(joinedForStep5);
+  baseNow.setUTCHours(24, 0, 0, 0); // next 09:00 JST
   const schedAi = await manageSchedule(
     db,
     ownerA,
@@ -422,7 +424,7 @@ test("マルチメール配信: 質問は編集者・管理者のみ（閲覧者
   );
   assert.ok(schedAi.id && schedOwner.id);
   // 11:05 JST (1h05m past 10:00 JST scheduled_at)
-  const overdueAt = new Date("2026-12-26T02:05:00.000Z").getTime();
+  const overdueAt = baseNow.getTime() + 125 * 60_000;
   await flush(overdueAt);
   await flush(overdueAt + 1_000);
   const overdueByTo = sent.reduce<Record<string, number>>((acc, m) => {

@@ -2413,29 +2413,37 @@ export async function recordEvent(
     reviewDecision: reply?.reviewDecision,
     artifactUrl: reviewed ? null : artifactUrl,
   });
-  const releaseNextStep =
-    kind === "complete" && current.parentId
-      ? db.update(task).set({ assignedAgentId: null }).where(and(
-          eq(task.boardId, targetBoardId), eq(task.parentId, current.parentId),
-          eq(task.flowStep, sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
-          inArray(task.assignedAgentId, db.select({ id: agent.id }).from(agent)
-            .where(and(eq(agent.boardId, targetBoardId), isNotNull(agent.disabledAt)))),
-        ))
-      : undefined;
+  // schedule_step_next initially assigns the parent’s first claimant. Resolve
+  // the override from the run's pinned revision in the same atomic batch.
+  const stepParent = kind === "claim" && current.scheduleId ? id
+    : kind === "complete" && current.parentId ? current.parentId : null;
+  const assignStep = stepParent
+    ? db.update(task).set({
+        assignedAgentId: sql`(
+          SELECT a.id FROM task p
+          JOIN schedule_revision r ON r.schedule_id=p.schedule_id AND r.effective_at=p.revision_at
+          LEFT JOIN json_each(r.workflow, '$.step_agent_ids') target ON target.key=task.flow_step
+          JOIN agent a ON a.board_id=p.board_id AND a.disabled_at IS NULL
+            AND a.id=coalesce(target.value, task.assigned_agent_id)
+            AND (target.value IS NULL OR a.source_agent_id IS NULL)
+          WHERE p.id=${stepParent} AND p.board_id=${targetBoardId}
+        )`,
+      }).where(and(
+        eq(task.boardId, targetBoardId), eq(task.parentId, stepParent),
+        eq(task.flowStep, kind === "claim" ? 0 : sql`(SELECT flow_step + 1 FROM task WHERE id = ${id})`),
+      ))
+    : undefined;
   try {
     if (image) {
       await db.batch([insert, db.insert(revisionImage).values({ replyId: eventId, ...image })]);
-    } else if (resumeInsert && releaseNextStep) {
-      // Atomically record resume + complete (and step cleanup) so DB triggers
+    } else if (resumeInsert && assignStep) {
+      // Atomically record resume + complete (and step assignment) so DB triggers
       // validate completion_review without requiring an extra round-trip.
-      await db.batch([resumeInsert, insert, releaseNextStep]);
+      await db.batch([resumeInsert, insert, assignStep]);
     } else if (resumeInsert) {
       await db.batch([resumeInsert, insert]);
-    } else if (releaseNextStep) {
-      // schedule_step_next copies the first claimant of the parent. After a
-      // handoff that agent may have been deleted. Release only the new step,
-      // in the same transaction that creates it.
-      await db.batch([insert, releaseNextStep]);
+    } else if (assignStep) {
+      await db.batch([insert, assignStep]);
     } else {
       await insert;
     }

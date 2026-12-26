@@ -41,7 +41,7 @@ function attachRunSteps(rows) {
   }
 }
 
-function planPreview(flow) {
+function planPreview(flow, agents = []) {
   if (!flow) return "";
   // These conditions gate the parent run. Child tasks always follow array order.
   const conditions = [
@@ -51,12 +51,17 @@ function planPreview(flow) {
   const start = conditions.length
     ? `<p class="plan-start"><b>開始条件</b> ${conditions.join("、")}</p>` : "";
   if (!flow.steps.length) return start;
+  function stepAgent(index) {
+    const id = flow.step_agent_ids?.[index];
+    if (!id) return "";
+    return `<small class="step-agent">担当 · ${escapeHtml(agents.find(a => a.id === id)?.name ?? "削除済みのAI")}</small>`;
+  }
   return `${start}<section class="plan-flow" aria-labelledby="plan-flow-title">
     <div class="plan-flow-heading"><h2 id="plan-flow-title">実行フロー</h2>
       ${flow.steps.length > 1 ? "<span>順番に実行</span>" : ""}
     </div>
     <ol role="list">${flow.steps.map((name, index) =>
-      `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(name)}</strong></li>`
+      `<li><span aria-hidden="true">${String(index + 1).padStart(2, "0")}</span><div><strong>${escapeHtml(name)}</strong>${stepAgent(index)}</div></li>`
     ).join("")}</ol>
   </section>`;
 }

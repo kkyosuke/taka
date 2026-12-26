@@ -1,15 +1,18 @@
+import { registerAgent } from "./task-client";
 import { chooseOption } from "./board-choice";
 import { test,expect } from "@playwright/test";
 import { setup,capture, fetchUnconditional } from "./workflow";
 import { readable, setDarkMode } from "./contrast";
 test("Webから直列の予定を作成して停止、再開する", async ({page})=>{
-  await setup(page,"web-plan");
+  const {agent} = await setup(page,"web-plan");
+  const reviewer = await registerAgent(page,"Reviewer");
   await setDarkMode(page);
   await page.goto("/app#schedules");
   await page.getByRole("button",{name:"定期予定を追加"}).click();
   const form = page.locator(".plan-form");
   for (const [key,value] of Object.entries({title:"朝の分析",goal:"週末の売上を確認",work:"日別に集計",done:"結果を共有"}))
     await form.locator("[name="+key+"]").fill(value);
+  await chooseOption(form.locator("[name=agentId]"),agent.id);
   await chooseOption(form.locator("[name=overlap]"), "serial");
   const add = form.getByRole("button",{name:"＋ 子タスクを追加"});
   const steps = form.locator("[name=step]");
@@ -17,6 +20,17 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
     await add.click();
     await steps.last().fill(text);
   }
+  const inherited = form.getByRole("combobox",{name:"子タスク 1の担当"});
+  await chooseOption(inherited,reviewer.id);
+  await expect(inherited.locator(".ask-project-name")).toBeHidden();
+  await expect(inherited.locator(".ask-project-icon .agent")).toBeVisible();
+  await expect(inherited).toHaveAccessibleDescription("Reviewer");
+  await expect(inherited).toHaveAttribute("title", "Reviewer");
+  await chooseOption(inherited,{label:"親タスクの担当を継承"});
+  await expect(inherited).toHaveAccessibleDescription("親タスクの担当を継承");
+  await expect(inherited.locator(".ask-project-name")).toBeHidden();
+  await expect(inherited.locator(".ask-project-icon svg")).toBeVisible();
+  await chooseOption(form.getByRole("combobox",{name:"子タスク 3の担当"}),reviewer.id);
   await form.getByRole("button",{name:"子タスク 4を削除"}).click();
   await form.locator("[type=submit]").scrollIntoViewIfNeeded();
   const handles = form.getByRole("button",{name:/を並べ替え/});
@@ -34,6 +48,18 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await capture(page,"schedule-drag");
   await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   await expect.poll(values).toEqual(["集計","検算","報告"]);
+  for (const width of [320,1280,390]) {
+    await page.setViewportSize({width,height:844});
+    await form.locator("[type=submit]").scrollIntoViewIfNeeded();
+    const field = (await steps.nth(1).boundingBox())!;
+    const picker = (await form.getByRole("combobox",{name:"子タスク 2の担当"}).boundingBox())!;
+    expect((await inherited.boundingBox())!.width).toBeLessThanOrEqual(50);
+    expect((await steps.first().boundingBox())!.width).toBe(field.width);
+    expect(picker.x).toBeGreaterThanOrEqual(field.x + field.width);
+    expect(Math.abs(field.y + field.height/2 - picker.y - picker.height/2)).toBeLessThan(2);
+    expect(await form.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+    await capture(page,"step-row-" + width);
+  }
   await capture(page,"schedule");
   await handles.nth(1).press("ArrowDown");
   expect(await values()).toEqual(["集計","報告","検算"]);
@@ -45,6 +71,7 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   await plan.click();
   await expect(plan.locator(".plan-start")).toContainText("前回の完了を待つ");
   await expect(plan.locator(".plan-flow strong")).toHaveText(["集計","検算","報告"]);
+  await expect(plan.locator(".step-agent")).toHaveText("担当 · Reviewer");
   const pencil = plan.getByRole("button", { name: "予定を編集" });
   await expect(pencil).toHaveAttribute("title", "予定を編集");
   await expect(pencil).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
@@ -59,6 +86,8 @@ test("Webから直列の予定を作成して停止、再開する", async ({pag
   for (const state of ["no","yes"]) {
     await pencil.click();
     await expect(steps).toHaveCount(3);
+    await expect(form.locator("[name=stepAgent]").nth(1)).toHaveValue(reviewer.id);
+    await expect(form.locator("[name=stepAgent]").first()).toHaveValue("");
     for (const [i,label] of ["集計","検算","報告"].entries())
       await expect(steps.nth(i)).toHaveValue(label);
     await chooseOption(form.locator("[name=enabled]"), state);
