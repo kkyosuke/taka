@@ -2138,10 +2138,6 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 .request-composer [data-detailed-fields]:not([hidden]) {
   display: contents;
 }
-.request-composer [data-quick-fields]:not([hidden]) {
-  display: grid;
-  gap: 8px;
-}
 #w02 .hayate-result {
   padding: 12px 16px;
   background: #f2f6ff;
@@ -2169,26 +2165,8 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
 #w02 [data-gemini-status="confirmed"] { color: #006849; }
 #w02 [data-gemini-status="checking"] { color: #134fc5; }
 #w02 [data-gemini-status="failed"], #w02 [data-gemini-status="declined"] { color: #8b450a; }
-.request-composer :is([data-detailed-fields], [data-quick-fields])[hidden] {
+.request-composer [data-detailed-fields][hidden] {
   display: none;
-}
-.request-modes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 4px;
-  background: #edf3fc;
-  border-radius: 14px;
-}
-.request-modes button {
-  min-height: 44px;
-  font-weight: 700;
-  color: var(--muted);
-  border-radius: 10px;
-}
-.request-modes button[aria-pressed="true"] {
-  color: var(--blue);
-  background: white;
-  box-shadow: 0 1px 5px #173d7420;
 }
 .request-plan {
   display: grid;
@@ -2545,10 +2523,6 @@ body[data-attachment-delete-only] .attachment-selection [type=submit] {
   #create-editor form {
     padding: 16px;
     gap: 12px;
-  }
-  #create-editor [data-quick-fields] textarea {
-    min-height: clamp(130px, 22svh, 220px);
-    line-height: 1.65;
   }
   #create-editor footer { padding-bottom: 0; }
   #create-editor footer button { flex: 1; }
@@ -3633,10 +3607,6 @@ dialog.instruction-learning-dialog::backdrop {
 .instruction-learning-dialog .learning-btn-primary {
   background: #204bc4;
   color: #fff;
-}
-.instruction-learning-dialog .learning-btn-secondary {
-  background: var(--header-shortcut-tint, #edf3ff);
-  color: var(--accent, #174fc1);
 }
 .instruction-learning-dialog .learning-btn-danger {
   background: #fee2e2;

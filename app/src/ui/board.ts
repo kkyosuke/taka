@@ -1,15 +1,10 @@
 import { updateAgentGuide } from "./agent-guide.ts";
 import { attachmentLimits, previewScale } from "../shared/attachments.ts";
 import {
-  agentIconCatalog,
-  agentIconPresetIds,
   agentIconPresetList,
   agentIconRevisionPattern,
   agentIconUrl,
   agentInitial,
-  defaultAgentColor,
-  inferAgentIconPreset,
-  isAgentIconPreset,
   renderAgentIconSvg,
   resolveAgentIcon,
 } from "../shared/agent-icons.ts";
@@ -36,15 +31,10 @@ Object.assign(window, {
   takaSharing: Object.freeze({ roleLabels: projectRoleLabels, memberRoles: projectMemberRoles }),
   skyPhenomena: Object.freeze({ isSkyVisitor, rareSkyBucket, selectRareSky, selectSkyVisitor, skyVisitors }),
   takaAgentIcons: Object.freeze({
-    catalog: agentIconCatalog,
-    presetIds: agentIconPresetIds,
     presets: agentIconPresetList,
     revisionPattern: agentIconRevisionPattern,
     url: agentIconUrl,
     initial: agentInitial,
-    defaultColor: defaultAgentColor,
-    infer: inferAgentIconPreset,
-    isPreset: isAgentIconPreset,
     renderSvg: renderAgentIconSvg,
     resolve: resolveAgentIcon,
   }),

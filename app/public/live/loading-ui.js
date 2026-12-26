@@ -195,14 +195,6 @@
     }).join("");
   }
 
-  function adminStat(label) {
-    return `<div class="taka-sk-admin-stat" aria-hidden="true">
-      ${label ? "" : bar("44%", 12)}
-      ${bar("54%", 26, "taka-sk--strong")}
-      ${bar("68%", 11)}
-    </div>`;
-  }
-
   function adminChart(announcement = "読み込んでいます…") {
     const heights = [48, 76, 62, 108, 92, 128, 114];
     const bars = heights.map((h) => bar("100%", h, "taka-sk--rect")).join("");
@@ -330,7 +322,6 @@
     dialogBody,
     pickerList,
     adminTableRows,
-    adminStat,
     adminChart,
     adminMonitor,
     setButtonBusy,

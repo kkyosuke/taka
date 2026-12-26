@@ -155,9 +155,6 @@ test("各タブと設定のアイコンは長い名前でも重ならず、キ�
         await expect(editor.getByRole("button", {name:"音声入力"})).toBeVisible();
         await checkLayout(page, "create", width);
         if (mobile) {
-          if (await editor.locator("[data-quick-fields]").isVisible()) {
-            await editor.getByRole("button", { name: "詳細作成に切り替える" }).click();
-          }
           await expect(editor.getByRole("textbox", { name: /作業内容/ })).toBeVisible();
           await expect(editor.getByRole("button", {name:"音声入力"})).toBeVisible();
           await checkLayout(page, "create-detailed", width);

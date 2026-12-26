@@ -44,24 +44,85 @@
   let listening = false;
   let baseline = null;
   let current = { x: 0, y: 0 };
+  let mobileMql = null;
+  let reducedMql = null;
+  let skyEl = null;
+  let skyActive = false;
+  let rafId = 0;
+  let lastTiltX = null;
+  let lastTiltY = null;
 
-  function resetSky() {
+  function getMediaQueries() {
+    if (!mobileMql && typeof matchMedia === "function") {
+      mobileMql = matchMedia("(max-width: 800px)");
+      reducedMql = matchMedia("(prefers-reduced-motion: reduce)");
+    }
+    return { mobile: mobileMql, reduced: reducedMql };
+  }
+
+  function getSky() {
+    if (typeof document === "undefined") return null;
+    if (!skyEl || skyEl.isConnected === false) {
+      skyEl = document.getElementById("mobile-sky");
+    }
+    return skyEl;
+  }
+
+  function cancelScheduledFrame() {
+    if (!rafId) return;
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  function flushSky() {
+    rafId = 0;
+    if (!canRunNow()) {
+      resetSky();
+      return;
+    }
+    const sky = getSky();
+    if (!sky) return;
+    const x = current.x.toFixed(3);
+    const y = current.y.toFixed(3);
+    if (x !== lastTiltX) {
+      sky.style.setProperty("--sky-tilt-x", x);
+      lastTiltX = x;
+    }
+    if (y !== lastTiltY) {
+      sky.style.setProperty("--sky-tilt-y", y);
+      lastTiltY = y;
+    }
+    if (!skyActive) {
+      sky.dataset.gyroActive = "true";
+      skyActive = true;
+    }
+  }
+
+  function resetSky(force = false) {
+    cancelScheduledFrame();
     current = { x: 0, y: 0 };
     baseline = null;
-    if (typeof document === "undefined") return;
-    const sky = document.getElementById("mobile-sky");
-    if (!sky) return;
+    lastTiltX = null;
+    lastTiltY = null;
+    const sky = getSky();
+    if (!sky) {
+      skyActive = false;
+      return;
+    }
+    if (!force && !skyActive && !sky.dataset?.gyroActive) return;
     sky.style.removeProperty("--sky-tilt-x");
     sky.style.removeProperty("--sky-tilt-y");
     delete sky.dataset.gyroActive;
+    skyActive = false;
   }
 
   function canRunNow() {
     if (typeof window === "undefined" || typeof document === "undefined") return false;
+    const { mobile, reduced } = getMediaQueries();
     return shouldEnableGyroParallax({
       enabled,
-      mobile: matchMedia("(max-width: 800px)").matches,
-      reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      mobile: Boolean(mobile?.matches),
+      reducedMotion: Boolean(reduced?.matches),
       hidden: document.hidden,
       hasOpenDialog: Boolean(document.querySelector("dialog[open]")),
     });
@@ -78,11 +139,11 @@
     if (!baseline) baseline = { beta, gamma };
     const target = computeTiltParallax(beta, gamma, baseline);
     current = smoothTilt(current, target, 0.35);
-    const sky = document.getElementById("mobile-sky");
-    if (!sky) return;
-    sky.style.setProperty("--sky-tilt-x", current.x.toFixed(3));
-    sky.style.setProperty("--sky-tilt-y", current.y.toFixed(3));
-    sky.dataset.gyroActive = "true";
+    if (typeof requestAnimationFrame === "function") {
+      if (!rafId) rafId = requestAnimationFrame(flushSky);
+    } else {
+      flushSky();
+    }
   }
 
   function setEnabled(next) {
@@ -131,7 +192,7 @@
     shouldEnableGyroParallax,
     setEnabled,
     requestPermission,
-    reset: resetSky,
+    reset: () => resetSky(true),
   };
 
   if (typeof window !== "undefined") {

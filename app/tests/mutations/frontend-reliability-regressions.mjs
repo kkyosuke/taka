@@ -79,8 +79,8 @@ export default {
     ],
     [
       "hayateViews",
-      "const task = item.taskId && (overview?.tasks ?? []).find(t => t.id === item.taskId);",
-      "const task = item.taskId && overview.tasks.find(t => t.id === item.taskId);",
+      "const allTasks = overview?.tasks ?? [];",
+      "const allTasks = overview.tasks;",
     ],
 
     // 5. radio-mode.js: speechToken guards, rateBtn decision preservation, stale recognition guard, submit control lock & post-close guard

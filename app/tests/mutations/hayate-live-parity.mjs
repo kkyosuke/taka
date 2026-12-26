@@ -38,7 +38,7 @@ export default {
     ["contextsClient", "if (task.status === \"in_progress\" && task.paused) return \"一時停止中\";", "if (false) return \"一時停止中\";"],
     ["contextsClient", "if (task.status === \"pending\" && task.hasPrivateBlocker) return \"先行タスク待ち\";", "if (false) return \"先行タスク待ち\";"],
     ["actionsClient", "const futureStepStart = Boolean(task.stepStartAt && Date.parse(task.stepStartAt) > now);", "const futureStepStart = false;"],
-    ["viewsClient", "if (excludedTaskIds.has(t.id)) continue;", "if (false) continue;"],
+    ["viewsClient", "return rows.filter(row => !excludedTaskIds.has(row.task.id));", "return rows.slice();"],
     ["viewsClient", "if (projectId && t.projectId !== projectId) continue;", "if (false) continue;"],
   ],
 };

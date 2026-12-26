@@ -38,10 +38,15 @@
   }
 
   function handleTouchEvent(event) {
+    if (!event.cancelable) return;
+    const touchesLength = event.touches?.length ?? 0;
+    const hasPinchScale =
+      typeof event.scale === "number" && Number.isFinite(event.scale) && event.scale !== 1;
+    if (touchesLength <= 1 && !hasPinchScale) return;
     const scope = classifyZoomTarget(event.target);
     if (
       shouldPreventTouchZoom({
-        touchesLength: event.touches?.length ?? 0,
+        touchesLength,
         scale: event.scale,
         inCalendar: scope.inCalendar,
         inImageEditor: scope.inImageEditor,
@@ -53,6 +58,7 @@
   }
 
   function handleGestureEvent(event) {
+    if (!event.cancelable) return;
     const scope = classifyZoomTarget(event.target);
     if (
       shouldPreventGestureZoom({

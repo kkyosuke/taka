@@ -1,22 +1,20 @@
 import {
   isPlanId,
   planCatalog,
+  type PlanDiscount,
   type PlanId,
   type PlanLimits,
 } from "../../shared/plans.ts";
 
 export {
   releaseDiscount,
-  releaseHalfPriceDiscount,
   discountedPriceYen,
   formatDurationSeconds,
   formatPlanPriceYen,
   hasPlanDiscount,
-  isPaidPlanId,
   isPlanId,
   liveVoicePlanPolicy,
   nextUpgradePlanId,
-  paidPlanIds,
   planCatalog,
   planIds,
   planList,
@@ -28,14 +26,8 @@ export {
   supportsInstructionLearning,
 } from "../../shared/plans.ts";
 export type {
-  LiveVoicePlanPolicy,
-  PaidPlanId,
-  PlanDefinition,
-  PlanDiscount,
   PlanId,
   PlanLimits,
-  PlanUsageState,
-  PlanUsageStatus,
 } from "../../shared/plans.ts";
 
 // Capacity and resource limits are aggregated per board, not per project, task, or uploader.
@@ -46,7 +38,7 @@ export type BoardPlan = Readonly<
     summary: string;
     regularMonthlyPriceYen: number;
     monthlyPriceYen: number;
-    discount: import("../../shared/plans.ts").PlanDiscount | null;
+    discount: PlanDiscount | null;
   } & PlanLimits
 >;
 
